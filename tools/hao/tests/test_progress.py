@@ -620,3 +620,37 @@ class InstallerOutput(unittest.TestCase):
         self.assertNotIn('command.py', out.getvalue()+err.getvalue())
         self.assertIn('Log: create-installer.json', out.getvalue())
         self.assertIn('ValueError', next(e['traceback'] for e in events if e['ev'] == 'crash'))
+
+    def test_build_estimate_spans_rows_and_child_commands(self):
+        now = [0]
+        c = CON.Console(out=Pipe(), colour=False, clock=lambda: now[0])
+        c.build_task = c.task('[3/3] Build')
+        runner = PROG.Runner(c, 'create-installer')
+        view = PROG.InstallerBuild(runner)
+        view.event(dict(ev='build.row', done=2, total=20, count=2))
+        now[0] = 120
+        view.progress(50, 100, 'bytes')
+        self.assertEqual(c.build_task.done, 3)
+        self.assertEqual(c.build_task.total, 22)
+        self.assertIn('left overall', c.build_task.tail)
+        next_view = PROG.InstallerBuild(runner, phase='kit')
+        self.assertIs(next_view.estimate, view.estimate)
+        self.assertEqual(next_view.estimate['started'], 0)
+        next_view.end(0)
+        self.assertEqual(c.build_task.done, 21)
+        c.build_task.drop()
+
+    def test_installer_nonterminal_heartbeat_stays_at_thirty_seconds(self):
+        import contextlib
+        import runpy
+        import types
+        from unittest import mock
+        hao = runpy.run_path(str(HERE.parent/'hao'))
+        seen = []
+        with mock.patch.dict(hao['guarded'].__globals__, hook_backends=lambda *a: None,
+                             finish_line=lambda *a: None), mock.patch.object(hao['REP'], 'save_log', return_value=None), \
+             mock.patch.object(CON, 'animate_for', return_value=False), contextlib.redirect_stdout(Pipe()):
+            rc = hao['guarded'](lambda a, c: seen.append(c.heartbeat) or 0,
+                                log='create-installer')(types.SimpleNamespace(dry_run=True))
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [30])

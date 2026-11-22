@@ -462,7 +462,7 @@ def run_steps(todo, fs, made, only=(), dry=False):
         if not rows:
             continue
         if os.environ.get('HAO_EVENTS') == '1':
-            print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total)), flush=True)
+            print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=len(rows))), flush=True)
         done += len(rows)
         if all(checks(fs, x) for x in rows):
             print('ok   %s (already in place)' % ', '.join(rows))
@@ -483,6 +483,8 @@ def run_steps(todo, fs, made, only=(), dry=False):
         if bad:
             print('  STOPPED: %s did not check' % ', '.join(bad))
             return bad
+    if os.environ.get('HAO_EVENTS') == '1':
+        print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=0)), flush=True)
     return []
 
 

@@ -339,6 +339,8 @@ class RichSurface:
         parts = []
         task = self.c.live
         if task is not None:
+            if getattr(task, 'on_tick', None):
+                task.on_tick()
             task.frame = int(time.monotonic() / TICK)
             parts.append(self.Text.from_ansi(fit(task.render(), self.c.width() - 1), no_wrap=True))
         footer = self.c.footer() if self.c.footer else None
@@ -795,6 +797,8 @@ class Task:
                 if self.ended:
                     return
                 self.frame += 1
+                if getattr(self, 'on_tick', None):
+                    self.on_tick()
                 if self.c.animate:
                     self.c._clear_live()
                     self.c._draw_live()

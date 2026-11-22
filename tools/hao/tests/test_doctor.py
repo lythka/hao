@@ -218,3 +218,19 @@ class AppleMirror(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UnsignedNotice(unittest.TestCase):
+    def test_unsigned_signature_shows_notice_without_waiver(self):
+        import os
+        import signing
+        from unittest import mock
+        path = Path('/fixture/release.json')
+        key = os.path.abspath(str(path))
+        with mock.patch.object(signing, 'load_keys', return_value={}), \
+             mock.patch.object(signing, 'verified', return_value=path), \
+             mock.patch.dict(signing._VERIFIED, {key:(None, 'UNSIGNED (owner waiver: private words)', 'sha256 checked')}):
+            rows = D.check_signature(path, 'create-installer')
+        self.assertEqual(rows[0]['detail'],
+                         'This developer preview is not signed. hao checks every file against SHA256SUMS.')
+        self.assertNotIn('waiver', str(rows))

@@ -591,7 +591,7 @@ def create_installer(a, c, host, acquire=None):
     if not a.dry_run:
         c.event('step.start', step=STEPS[2], index=3, of=3)
         c.build_task = c.task('[3/3] Build', 'quiet')
-        c.heartbeat = 2
+        c.heartbeat = 2 if c.animate else 30
     if make_here and not a.dry_run:
         if parts is not None:
             try:
@@ -625,14 +625,22 @@ def create_installer(a, c, host, acquire=None):
                'steps', ok=True)
         c.event('stick.written', stick=rec)
         left = finish_kit(a, c, kit) + [STICK.CUSTODY]
+        c.build_task.on_tick = None
         c.build_task.total = None
         c.build_task.tail = ''
         c.build_task.end(True)
         c.done('USB installer contents written to %s (a volume with these files at its root installs as the USB '
                'installer does: ./install)' % folder, more=left)
         return 0
-    c.build_task.total = None
-    c.build_task.update(tail='writing and checking the USB installer')
+    estimate = getattr(c.build_task, 'build_estimate', None)
+    if estimate and estimate['total']:
+        completed = estimate['total'] + 1
+        estimate.update(done=completed, count=0, fraction=0, writing=True,
+                        finish_at=c.clock() + (c.clock() - estimate['started']) / completed)
+        c.build_task.on_tick()
+    else:
+        c.build_task.total = None
+        c.build_task.update(tail='writing and checking the USB installer')
     try:
         rec = STICK.write(host, disk, basesystem, opencore, kit, TOP,
                           release=signed_release(a, release_path) if release else None,
@@ -647,6 +655,7 @@ def create_installer(a, c, host, acquire=None):
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
     c.event('stick.written', stick=rec)
     left = finish_kit(a, c, kit) + [STICK.CUSTODY]
+    c.build_task.on_tick = None
     c.build_task.total = None
     c.build_task.tail = ''
     c.build_task.end(True)

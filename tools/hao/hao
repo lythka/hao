@@ -349,7 +349,7 @@ def guarded(fn, log=None):
                     c.hide = ('Disk   ',)     # the Erase panel names the disk
             elif log == 'create-installer':
                 c.wrap = True
-                c.heartbeat = 2
+                c.heartbeat = 2 if c.animate else 30
                 c.column, c.gap = 60, True    # P(text, 58), a blank line between steps
                 c.hide = ('hao makes a USB installer',)   # the backend's intro: the mockups open with the header
         try:
@@ -525,7 +525,8 @@ def header_panel(c, command, profile, asm):
     else:
         grid.add_row('For', Text.from_ansi(' · '.join(x for x in (profile['model'], gpu) if x) + '   ' + check))
         grid.add_row('Host', Text.from_ansi(host_line(c)))
-    grid.add_row('Packs', ' · '.join(profile.get('packs', [])))
+    if command != 'create-installer' or c.at('files'):
+        grid.add_row('Packs', ' · '.join(profile.get('packs', [])))
     head = Text.from_ansi('%s %s  %s' % (c.paint('bold', title), c.paint('bold', c.release or ''),
                                          c.paint('dim', 'macOS 27 %s' % asm.get('golden_build', ''))))
     c.block(Panel(grid, title=head, title_align='left', border_style=c.style('dim'), padding=(1, 2), expand=False))

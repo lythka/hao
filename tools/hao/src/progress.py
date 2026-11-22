@@ -315,7 +315,7 @@ class Runner:
     def view_for(self, argv):
         words = [str(x) for x in argv]
         if self.command == 'create-installer' and getattr(self.c, 'build_task', None) is not None:
-            return InstallerBuild(self)
+            return InstallerBuild(self, phase='kit' if '--stage-kit' in words else 'inputs')
         if any(w.endswith('golden-assemble.sh') for w in words):
             at = next(i for i, w in enumerate(words) if w.endswith('golden-assemble.sh'))
             return Assembly(self, kit=words[at + 1] if len(words) > at + 1 else None,
@@ -491,13 +491,15 @@ def download_view(c, acquire, origin_of=lambda row: ''):
 
 class InstallerBuild:
     """Keep the installer's single Build line while children write diagnostic events."""
-    def __init__(self, runner):
+    def __init__(self, runner, phase='inputs'):
+        self.phase = phase
         self.r, self.task = runner, runner.c.build_task
         self.resumed = False
-        self.row = ''
-        self.began = time.monotonic()
-        self.last_done = 0
-        self.last_total = None
+        if not hasattr(self.task, 'build_estimate'):
+            self.task.build_estimate = dict(started=runner.c.clock(), done=0, total=0, count=1, fraction=0)
+        self.estimate = self.task.build_estimate
+        self.task.bar_at, self.task.width = 15, 12
+        self.task.on_tick = lambda: self.draw(refresh=False)
 
     def start(self):
         self.task.total = None
@@ -514,31 +516,56 @@ class InstallerBuild:
 
     def event(self, ev):
         if ev.get('ev') == 'build.row':
-            self.row = '%s of %s' % (ev['done'], ev['total'])
-            self.task.unit = 'rows'
-            self.task.update(done=ev['done'], total=ev['total'], tail='making the system')
-            self.began = time.monotonic()
+            self.estimate.update(done=ev['done'], total=ev['total'], count=ev.get('count', 1), fraction=0)
+            self.draw()
+
+    def draw(self, refresh=True):
+        e = self.estimate
+        if not e['total']:
+            return
+        completed = e['done'] + e['count'] * e['fraction']
+        # Reserve two further work units for staging the kit and writing/checking it.
+        total = e['total'] + 2
+        spent = self.r.c.clock() - e['started']
+        left = ''
+        label = '%d/%d rows' % (min(e['done'], e['total']), e['total'])
+        if e.get('writing'):
+            label = 'writing/checking'
+        expired = e.get('finish_at') is not None and self.r.c.clock() >= e['finish_at']
+        if expired:
+            label = 'finishing writing/checking'
+        if completed > 0 and spent >= 30 and not expired:
+            import console
+            seconds = (max(1, e['finish_at'] - self.r.c.clock()) if e.get('finish_at') else
+                       max(1, spent * (total - completed) / completed))
+            left = ' · ~%s left overall' % console.elapsed(seconds)
+        self.task.unit = '%'
+        fields = dict(done=completed, total=total, tail=label + left)
+        if refresh:
+            self.task.update(**fields)
+        else:
+            for key, value in fields.items():
+                setattr(self.task, key, value)
 
     def progress(self, done, total, unit):
         if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
             return
-        self.task.unit = unit
-        if done < self.last_done or total != self.last_total:
-            self.began = time.monotonic()
-        self.last_done, self.last_total = done, total
-        spent = time.monotonic() - self.began
-        left = ''
-        if done > 0 and spent > 5:
-            import console
-            left = ' · about %s left' % console.elapsed(max(1, spent * (total - done) / done))
-        self.task.update(done=done, total=total, tail=self.row + left)
+        if self.estimate['total']:
+            self.estimate['fraction'] = max(self.estimate['fraction'], min(.99, max(0, done / total)))
+            self.draw()
+        else:
+            self.task.unit = unit
+            self.task.update(done=done, total=total)
 
     def tick(self):
-        self.task.update()
+        self.draw()
 
     def end(self, rc):
         if rc:
             self.task.end(False)
+        elif self.phase == 'kit' and self.estimate['total']:
+            self.estimate.update(done=self.estimate['total'] + 1, count=0, fraction=0)
+            self.draw()
 
 
 class Single:
