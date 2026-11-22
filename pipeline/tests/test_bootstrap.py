@@ -252,7 +252,7 @@ class BootstrapTests(unittest.TestCase):
             (self.mirror / name).unlink()
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('this release is not signed', result.stderr)
+        self.assertIn('This developer preview is not signed.', result.stderr)
         held = {p.name for p in (self.root / 'hao-fixture/kit/tools/hao').iterdir()}
         self.assertEqual(held, {'hao', 'release.json', 'SHA256SUMS'})
         # the checksum list still decides: a release.json it does not list is refused

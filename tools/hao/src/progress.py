@@ -314,6 +314,8 @@ class Runner:
 
     def view_for(self, argv):
         words = [str(x) for x in argv]
+        if self.command == 'create-installer' and getattr(self.c, 'build_task', None) is not None:
+            return InstallerBuild(self)
         if any(w.endswith('golden-assemble.sh') for w in words):
             at = next(i for i, w in enumerate(words) if w.endswith('golden-assemble.sh'))
             return Assembly(self, kit=words[at + 1] if len(words) > at + 1 else None,
@@ -381,6 +383,8 @@ class Runner:
 
     def feed(self, view, line):
         import safety as SAFE
+        if self.command == 'create-installer':
+            self.c.event('backend.output', text=line)
         text = SAFE.text(line.strip())                  # external text: no control sequences reach the terminal
         if text.startswith('@hao '):
             try:
@@ -390,6 +394,8 @@ class Runner:
             if not isinstance(ev, dict):
                 return
             kind = ev.get('ev')
+            if hasattr(view, 'event'):
+                view.event(ev)
             if kind == 'step':
                 view.step(str(ev.get('name', '')))
             elif kind == 'progress':
@@ -425,7 +431,7 @@ class Runner:
                     setattr(x, k, self.stop[k])
             x.options = list(self.stop.get('options') or []) + [o for o in x.options if o not in
                                                                  (self.stop.get('options') or [])]
-        elif not x.cause and self.error:
+        elif self.command != 'create-installer' and not x.cause and self.error:
             x.cause = 'the last message was: ' + self.error[:200]
         if self.log and not x.log:
             x.log = str(self.log)
@@ -481,6 +487,58 @@ def download_view(c, acquire, origin_of=lambda row: ''):
             for t in live.values():
                 t.end(False)
     return dict(acquire, fetch=shown)
+
+
+class InstallerBuild:
+    """Keep the installer's single Build line while children write diagnostic events."""
+    def __init__(self, runner):
+        self.r, self.task = runner, runner.c.build_task
+        self.resumed = False
+        self.row = ''
+        self.began = time.monotonic()
+        self.last_done = 0
+        self.last_total = None
+
+    def start(self):
+        self.task.total = None
+        self.task.update(done=0, tail='preparing the installer')
+
+    def command(self, text):
+        pass
+
+    def line(self, text):
+        pass
+
+    def step(self, name):
+        self.task.update(tail=SAY.get(name, 'preparing the installer'))
+
+    def event(self, ev):
+        if ev.get('ev') == 'build.row':
+            self.row = '%s of %s' % (ev['done'], ev['total'])
+            self.task.unit = 'rows'
+            self.task.update(done=ev['done'], total=ev['total'], tail='making the system')
+            self.began = time.monotonic()
+
+    def progress(self, done, total, unit):
+        if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
+            return
+        self.task.unit = unit
+        if done < self.last_done or total != self.last_total:
+            self.began = time.monotonic()
+        self.last_done, self.last_total = done, total
+        spent = time.monotonic() - self.began
+        left = ''
+        if done > 0 and spent > 5:
+            import console
+            left = ' · about %s left' % console.elapsed(max(1, spent * (total - done) / done))
+        self.task.update(done=done, total=total, tail=self.row + left)
+
+    def tick(self):
+        self.task.update()
+
+    def end(self, rc):
+        if rc:
+            self.task.end(False)
 
 
 class Single:

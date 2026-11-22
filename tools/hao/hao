@@ -348,6 +348,8 @@ def guarded(fn, log=None):
                 if c.rich:
                     c.hide = ('Disk   ',)     # the Erase panel names the disk
             elif log == 'create-installer':
+                c.wrap = True
+                c.heartbeat = 2
                 c.column, c.gap = 60, True    # P(text, 58), a blank line between steps
                 c.hide = ('hao makes a USB installer',)   # the backend's intro: the mockups open with the header
         try:
@@ -367,15 +369,29 @@ def guarded(fn, log=None):
             c.stopped(CON.Stopped(str(x), options=[INST.REPORT] if log else ()))
             return 1
         except KeyboardInterrupt:
+            if c.live is not None:
+                c.live.end(False)
             c.event('interrupted')
             print('\nstopped: Control-C pressed', file=sys.stderr)
             return 130
-        except BaseException as x:
-            c.event('crash', error='%s: %s' % (type(x).__name__, x))
+        except Exception as x:
+            if c.live is not None:
+                c.live.end(False)
+            import traceback
+            c.event('crash', error='%s: %s' % (type(x).__name__, x), traceback=traceback.format_exc())
+            if log == 'create-installer':
+                c.stopped(CON.Stopped('the installer stopped unexpectedly',
+                                      options=['run the same command again; if it stops again, attach the log to a report']))
+                return 1
             raise
         finally:
+            if c.live is not None:
+                c.live.drop()
+            c.close()
             if log:
-                REP.save_log(log, sys.argv[1:], c.events)
+                saved = REP.save_log(log, sys.argv[1:], c.events)
+                if log == 'create-installer' and saved:
+                    c.print('Log: %s' % saved, 'quiet')
     return run
 
 
@@ -413,6 +429,8 @@ def hook_backends(a, c, build=BUILD, inst=INST):
 
     def write_hook(*args, on_step=None, **kw):
         """The stick's parts, each on a live line while it is written (the kit takes minutes)."""
+        if getattr(c, 'build_task', None) is not None:
+            return write(*args, on_step=on_step, **kw)
         parts = iter(STICK_PARTS)
         live = [c.task('  ' + next(parts))]
 
@@ -603,15 +621,7 @@ def host_line(c):
                                          .free // 10 ** 9, ','), c.ok)
     except OSError:
         free = ''
-    xcode = ''
-    try:
-        r = subprocess.run(['xcodebuild', '-version'], capture_output=True, text=True, timeout=20)
-        if r.returncode == 0 and r.stdout.startswith('Xcode'):
-            xcode = '%s %s' % (r.stdout.split('\n')[0], c.ok)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    xcode = xcode or c.paint('warn', 'no Xcode (needed for the Metal libraries)')
-    return ' · '.join(x for x in ('macOS ' + mac if mac else '', arch, xcode, free) if x)
+    return ' · '.join(x for x in ('macOS ' + mac if mac else '', arch, free) if x)
 
 
 def finish_line(c, command):
@@ -619,8 +629,14 @@ def finish_line(c, command):
     done = c.done
 
     def wrapped(text, more=(), **fields):
+        if getattr(c, 'build_task', None) is not None:
+            c.build_task.total = None
+            c.build_task.tail = ''
+            c.build_task.end(True)
         took = CON.elapsed(c.clock() - c.started)
         log = getattr(getattr(c, 'run', None), 'log', None)
+        if command == 'create-installer':
+            log = None   # the complete JSON log is named after it is saved
         more = list(more) + (['Log: %s' % log] if log else [])
         low = text.lower()
         installed = command in ('install', 'build-disk') and ('installed on ' in low or low.startswith('installed macos 27 on '))
@@ -816,7 +832,7 @@ def cmd_verify_release(a, c, opener=None):
                ok={'PASS': True, 'FAIL': False}.get(k['state']), ev='release.check', **{
                    x: y for x, y in k.items() if x in ('name', 'state', 'file')})
     if any(str(k.get('key', '')).startswith(SIGN.UNSIGNED) for k in checks):
-        c.item('UNSIGNED release (owner waiver): nothing proves who made it; the checksums prove it is unchanged',
+        c.item('This developer preview is not signed. hao checks every file against SHA256SUMS.',
                'quiet', ok=False, ev='release.unsigned')
     candidate = any(SIGN.is_candidate(k.get('key')) for k in checks)
     if candidate:
@@ -898,10 +914,12 @@ def signed_release(a, c, path, required=True):
                           untouched='nothing was downloaded or written',
                           options=['download the release again from its GitHub release page'], code=4)
     if SIGN.is_unsigned(kid):
-        c.item('%s is an UNSIGNED release: %s; %s. Its files are checked by sha256 only' % (path.name, kid, hashed),
-               'quiet', ok=False, ev='release.unsigned', reason=kid)
-    c.item('%s signed (key %s, %s)' % (path.name, kid, hashed), 'files', ok=True, ev='release.signature',
-           checked=True, key=kid, hash=hashed)
+        c.event('release.unsigned', reason=kid, hash=hashed)
+        if not os.environ.get('HAO_UNSIGNED_NOTICE'):
+            c.print('This developer preview is not signed. hao checks every file against SHA256SUMS.', 'quiet')
+    else:
+        c.item('%s signed (key %s, %s)' % (path.name, kid, hashed), 'files', ok=True,
+               ev='release.signature', checked=True, key=kid, hash=hashed)
     return copy
 
 
@@ -1050,8 +1068,7 @@ def main():
     q.add_argument('--image-size', type=int, default=INST.STICK_GB * 10 ** 9, help='--image: its size in bytes (sparse)')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
-                                                                 acquire=PROG.download_view(
-        c, runpy.run_path(str(INST.ACQUIRE)), INST.origin_of)), log='create-installer'))
+                                                                 acquire=runpy.run_path(str(INST.ACQUIRE))), log='create-installer'))
     q = sub.add_parser('install'); builder_args(q); kit_args(q)
     q.add_argument('--resume', metavar='WORK', help='the folder of a failed install on the same disk (hao-install-DATE): '
                    'continue at its failed step instead of erasing the disk again')

@@ -54,6 +54,19 @@ class Cut(unittest.TestCase):
                     for row in acquire['load'](path):
                         self.assertTrue(acquire['intact'](cache, row))
                         checked.append(row['name'])
+                # The default screen from this cut, with no disk or download writes.
+                for width in (60, 100):
+                    c, screen, _ = fixtures['console']([])
+                    c.wrap = True
+                    c.width = lambda: width
+                    args = fixtures['ns'](release=str(path), cache=str(cache), model='MacBookPro9,2',
+                                          disk='disk4', dry_run=True)
+                    with mock.patch.dict('os.environ', env), mock.patch.object(inst, 'DOCTOR_CHECKS', survey):
+                        self.assertEqual(inst.create_installer(args, c, fixtures['FakeMac'](), acquire=acquire), 0)
+                    text = screen.getvalue()
+                    for token in ('$ ', '/var/folders', '.py', 'GENERATE.md', 'owner', 'waiver'):
+                        self.assertNotIn(token, text)
+                    self.assertLessEqual(max(map(len, text.splitlines())), width)
                 return real(cmd, cwd, log, env)
             return real(cmd, cwd, log, env)
         self.fake_run = run

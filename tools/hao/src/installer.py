@@ -48,7 +48,7 @@ ACQUIRE = TOP / 'tools' / 'acquire' / 'acquire'
 STICK_GB = 64                      # what the README asks for: a stick sold as 64 GB
 MINIMUM_BYTES = 60 * 10 ** 9       # sticks sold as 64 GB hold 60 to 64 * 10^9 bytes
 DOCTOR_CHECKS = DOCTOR.checks    # hao doctor's survey; tests put a fake here
-STEPS = ('Download', 'Prepare packs', 'Write the USB installer')
+STEPS = ('Download', 'Prepare', 'Build')
 # the stick's launchers export HAO_STICK (the HAO volume): there the report command is the stick's own
 REPORT = ('save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; attach it to '
           'a GitHub issue)' % os.environ['HAO_STICK'] if os.environ.get('HAO_STICK') else
@@ -376,16 +376,14 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None):
         return rows
     done = {}
     by_name = {r['name']: r for r in rows}
-    tty = hasattr(c.out, 'isatty') and c.out.isatty() and c.level == 'steps'
+    task = c.task('[1/3] Download', 'quiet', total=total, unit='bytes')
 
     def on(ev):
         k = ev['ev']
         if k == 'progress':
             done[ev['name']] = ev['done']
-            if tty:
-                print('\r  ' + c.paint('bar', '%3d%%  %s of %s ' % (100 * sum(done.values()) // max(total, 1),
-                                                                 human_size(sum(done.values())), human_size(total))),
-                      end='', file=c.out, flush=True)
+            task.update(done=sum(done.values()))
+            c.event('fetch.progress', **{x: y for x, y in ev.items() if x != 'ev'})
             return
         c.event('fetch.' + k, **{x: y for x, y in ev.items() if x != 'ev'})
         if k == 'streamed':
@@ -394,6 +392,7 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None):
         if k in ('ok', 'reused'):
             # the release archive is not a row: its bytes are counted through its members
             done[ev['name']] = by_name[ev['name']]['size'] if ev['name'] in by_name else 0
+            task.update(done=sum(done.values()))
             c.item('%s %-44s %s' % (c.paint.origin(origin_of(by_name.get(ev['name'], {})), 6), ev['name'],
                                     'already here' if k == 'reused' else 'sha256'), 'files', ok=True)
         elif k == 'mirror-failed':
@@ -401,16 +400,19 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None):
     try:
         acquire['fetch'](rows, cache, on_event=on)
     except acquire['AcquireError'] as x:
-        if tty:
-            print('', file=c.out)
+        task.end(False)
         raise Stopped('a download failed', cause=str(x).splitlines()[0],
                       why='hao uses only the exact files the release pins',
                       options=['check the internet connection and run the same command again: finished files are '
                                'kept and a partial one resumes', REPORT],
                       untouched='the USB drive is erased and holds no installer yet')
-    if tty:
-        print('\r' + ' ' * 40 + '\r', end='', file=c.out, flush=True)
-    c.item('%d files, %s' % (len(rows), human_size(total)), ok=True, ev='download.done', files=len(rows))
+    except BaseException:
+        task.end(False)
+        raise
+    task.total = None
+    task.update(text='[1/3] Download  %d files, %s' % (len(rows), human_size(total)))
+    task.end(True)
+    c.event('download.done', files=len(rows), bytes=total)
     return rows
 
 
@@ -441,10 +443,13 @@ def check_space(c, release, cache, drive_bytes):
     return p
 
 
-def make_rows(a, c, release_path, cache, userspace_on, run=subprocess.call):
+def make_rows(a, c, release_path, cache, userspace_on, run=None):
     """place + make-on-mac: the rows the release does not ship, made here from Apple's files (the IPSW and the
     installer read by range), the userspace images straight onto the drive. The plan's check has run, so the
     maintainers' disk floor (pipeline/diskguard.py) is not applied."""
+    if run is None:
+        import progress
+        run = getattr(c, 'run', None) or progress.Runner(c, 'create-installer')
     env = dict(os.environ, HAO_DISK_FLOOR_GB=os.environ.get('HAO_DISK_FLOOR_GB', '1'))
     (TOP / 'store').mkdir(exist_ok=True)
     import safety as SAFE
@@ -462,16 +467,18 @@ def make_rows(a, c, release_path, cache, userspace_on, run=subprocess.call):
             raise Stopped('making the inputs failed (%s)' % Path(cmd[2]).name,
                           options=['run the same command again: rows already made are kept', REPORT],
                           untouched='the USB drive is erased and holds no installer yet')
-    c.item('the rows made on this Mac all check (pipeline/make-on-mac)', ok=True)
+    c.event('inputs.checked', ok=True)
 
 
 def preflight(c, release, cache):
     """hao doctor --for create-installer, before any question: a failed check stops with doctor's own exit code."""
-    failed = DOCTOR.show(c, DOCTOR_CHECKS('create-installer', FD.where(), release, cache, offline=False),
-                         'create-installer')
+    results = DOCTOR_CHECKS('create-installer', FD.where(), release, cache, offline=False)
+    for result in results:
+        c.event('doctor.check', **result)
+    failed = [r for r in results if r['state'] == 'fail']
     if failed:
         raise Stopped('%d check%s failed: %s' % (len(failed), '' if len(failed) == 1 else 's',
-                                                 ', '.join(r['name'] for r in failed)),
+                                                 '; '.join(r['detail'] for r in failed)),
                       why='hao create-installer would stop or make different bytes on this Mac',
                       untouched='nothing was downloaded or written',
                       options=[r['fix'] for r in failed if r['fix']] + ['see every check: ./hao doctor'], code=5)
@@ -548,16 +555,22 @@ def create_installer(a, c, host, acquire=None):
             c.item('USB installer image %s attached as /dev/%s' % (image, disk), 'files')
         if not image and not STICK.own_device(disk):
             administrator(c, host, disk)
+        erase_task = c.task('Preparing the USB drive', 'quiet')
         try:
             parts = STICK.prepare(host, disk, opencore, getattr(a, 'basesystem', None),
-                                  on_step=lambda text: c.item(text, 'steps', ok=True),
+                                  on_step=lambda text: c.event('stick.step', text=text, ok=True),
                                   expect=getattr(a, 'disk_expect', None))
         except (STICK.StickError, OSError, LP.PatchError) as x:
+            erase_task.end(False)
             raise Stopped('erasing the USB drive failed', cause=str(x).splitlines()[0], options=[REPORT],
                           untouched='nothing was downloaded')
+        erase_task.drop()
         a.drive_build = Path(parts[STICK.KIT_NAME][1]) / STICK.BUILD_DIR
     c.steps(len(STEPS))
-    c.step(STEPS[0], plan=a.dry_run)
+    if a.dry_run:
+        c.step(STEPS[0], plan=True)
+    else:
+        c.event('step.start', step=STEPS[0], index=1, of=3)
     if getattr(a, 'kit', None):
         c.item('the kit is given (--kit): it holds every input, nothing is downloaded', ev='download.plan', files=0)
     elif release is None:
@@ -567,11 +580,18 @@ def create_installer(a, c, host, acquire=None):
                             if release.get('candidate') else None)
         download(c, release_path, cache, acquire or runpy.run_path(str(ACQUIRE)), a.dry_run,
                  assets_from=candidate_source)
-    c.step(STEPS[1], plan=a.dry_run)
-    c.item('%d packs, %d recipes chosen for %s' % (len(profile['packs']), sum(len(v) for v in groups.values()),
+    if a.dry_run:
+        c.step(STEPS[1], plan=True)
+    else:
+        c.event('step.start', step=STEPS[1], index=2, of=3)
+    c.item('[2/3] Prepare  %d packs, %d fixes for %s' % (len(profile['packs']), sum(len(v) for v in groups.values()),
                                              profile['model']), ok=not a.dry_run, ev='packs', packs=profile['packs'])
     for pack, names in groups.items():
         c.item('%s %d recipes' % (c.paint('bold', '%-22s' % pack), len(names)), 'files')
+    if not a.dry_run:
+        c.event('step.start', step=STEPS[2], index=3, of=3)
+        c.build_task = c.task('[3/3] Build', 'quiet')
+        c.heartbeat = 2
     if make_here and not a.dry_run:
         if parts is not None:
             try:
@@ -589,7 +609,6 @@ def create_installer(a, c, host, acquire=None):
     kit = prepare_kit(a, c, path)
     a.kit_dir = kit
     basesystem, opencore = stick_inputs(a, asm)
-    c.step(STEPS[2])
     record = dict(created=datetime.datetime.now().isoformat(timespec='seconds'), model=profile['model'],
                   target=asm['target'], assembly=path.stem, golden_build=asm['golden_build'],
                   donor_build=asm['donor_build'], basesystem=Path(basesystem).name,
@@ -606,13 +625,18 @@ def create_installer(a, c, host, acquire=None):
                'steps', ok=True)
         c.event('stick.written', stick=rec)
         left = finish_kit(a, c, kit) + [STICK.CUSTODY]
+        c.build_task.total = None
+        c.build_task.tail = ''
+        c.build_task.end(True)
         c.done('USB installer contents written to %s (a volume with these files at its root installs as the USB '
                'installer does: ./install)' % folder, more=left)
         return 0
+    c.build_task.total = None
+    c.build_task.update(tail='writing and checking the USB installer')
     try:
         rec = STICK.write(host, disk, basesystem, opencore, kit, TOP,
                           release=signed_release(a, release_path) if release else None,
-                          record=record, on_step=lambda text: c.item(text, 'steps', ok=True), parts=parts)
+                          record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True), parts=parts)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
                       why='the USB drive is erased and incomplete; it will not start',
@@ -623,6 +647,9 @@ def create_installer(a, c, host, acquire=None):
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
     c.event('stick.written', stick=rec)
     left = finish_kit(a, c, kit) + [STICK.CUSTODY]
+    c.build_task.total = None
+    c.build_task.tail = ''
+    c.build_task.end(True)
     if image:
         c.done('USB installer image written: %s' % image, disk=disk, more=left)
         return 0
@@ -655,9 +682,8 @@ def finish_kit(a, c, kit):
         return ['The staged kit is still on this Mac: %s' % stage]
     freed = max(0, shutil.disk_usage(stage.parent).free - before)
     c.event('kit.removed', path=str(stage), freed=freed)
-    c.item('removed the staged kit from this Mac (the USB installer has it)', 'steps', ok=True)
-    return ['%s on this Mac: the staged kit is on the USB installer now (--keep-kit keeps it)'
-            % ('%s freed' % human_size(freed) if freed >= 1 << 20 else 'Space freed')]
+    c.item('removed the staged kit from this Mac (the USB installer has it)', 'files', ok=True)
+    return []
 
 
 def input_paths(a, cache, release_path):

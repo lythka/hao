@@ -42,9 +42,13 @@ fetch() {
         cp "$HAO_BOOTSTRAP_FILES/$staged" "$2" || fail "local mirror miss: $1"
         return
     fi
-    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
+    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
 }
-[ "$unsigned" != true ] || echo 'hao: this release is not signed; its files are checked against SHA256SUMS and release.json only' >&2
+if [ "$unsigned" = true ]; then
+    echo 'This developer preview is not signed. hao checks every file against SHA256SUMS.' >&2
+    HAO_UNSIGNED_NOTICE=1
+    export HAO_UNSIGNED_NOTICE
+fi
 for name in release.json SHA256SUMS; do
     fetch "$base/$name" "$scratch/$name"
     [ "$unsigned" != true ] || continue

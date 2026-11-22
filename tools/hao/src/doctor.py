@@ -374,7 +374,7 @@ def checks(purpose='create-installer', where='build', release=None, cache=None, 
         out += check_xcode(purpose, p, run)
     out += check_macos(p, mac)
     if purpose != 'ci':
-        out += signature if signature is not None else check_signature(None, purpose)
+        out += signature if signature is not None else ([] if purpose == 'create-installer' else check_signature(None, purpose))
         out += check_disk(release, cache or Path.home() / 'Library' / 'Caches' / 'hao')
         out += check_urls(release, p, offline, opener) + check_mirror(release, purpose)
         out += check_hao_mirror(release, p, offline, opener=opener, release_path=release_path)

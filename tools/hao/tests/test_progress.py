@@ -538,3 +538,85 @@ class RunnerEnv(unittest.TestCase):
         env = seen[0][1]['env']
         self.assertEqual(env.get('KIT_ON_DRIVE'), '/Volumes/HAO/.hao-build')
         self.assertEqual(env.get('HAO_EVENTS'), '1')
+
+
+class InstallerOutput(unittest.TestCase):
+    def test_child_output_is_only_in_events_and_log(self):
+        noisy = '$ command.py /var/folders/example\nplaced 39\nGENERATE.md owner waiver\n'
+        for level in ('steps', 'quiet', 'json'):
+            with self.subTest(level=level), tempfile.TemporaryDirectory() as d:
+                out = Pipe()
+                c = CON.Console(level, out=out, colour=False)
+                c.build_task = c.task('[3/3] Build', 'quiet')
+                runner = PROG.Runner(c, 'create-installer', log=Path(d)/'backend.log',
+                                     popen=popen_of(noisy + '@hao {"ev":"progress","done":4,"total":8,"unit":"bytes"}\n'))
+                self.assertEqual(runner(['producer']), 0)
+                self.assertEqual((c.build_task.done, c.build_task.total), (4, 8))
+                c.build_task.end(True)
+                captured = '\n'.join(e['text'] for e in c.events if e['ev'] == 'backend.output')
+                for token in ('$ command.py', 'placed 39', 'GENERATE.md owner waiver'):
+                    self.assertIn(token, captured)
+                    self.assertIn(token, (Path(d)/'backend.log').read_text())
+                    if level != 'json':
+                        self.assertNotIn(token, out.getvalue())
+                if level == 'json':
+                    for line in out.getvalue().splitlines():
+                        self.assertIsInstance(json.loads(line), dict)
+
+    def test_build_clears_previous_counts_between_commands(self):
+        c = CON.Console(out=Pipe(), colour=False)
+        c.build_task = c.task('[3/3] Build')
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.progress(8, 8, 'bytes')
+        view.start()
+        self.assertIsNone(c.build_task.total)
+        self.assertEqual(c.build_task.tail, 'preparing the installer')
+        c.build_task.drop()
+
+    def test_plain_and_rich_lines_fit_terminal(self):
+        from unittest import mock
+        for colour in (False, True):
+            for width in (60, 210):
+                with self.subTest(colour=colour, width=width), mock.patch.dict(os.environ, COLUMNS=str(width)):
+                    out = Pipe()
+                    c = CON.Console(out=out, colour=colour, env={'TERM':'xterm-256color', 'HAO_THEME':'dark'})
+                    c.wrap = True
+                    c.print('word ' * 70)
+                    c.close()
+                    self.assertLessEqual(max(map(len, CON.plain(out.getvalue()).splitlines())), min(width,100))
+
+    def test_interrupted_fetch_ends_as_failed(self):
+        import installer
+        from unittest import mock
+        c = CON.Console(out=Pipe(), colour=False)
+        class AcquireError(Exception):
+            pass
+        acquire = dict(load=lambda *a, **kw: [dict(name='file', size=10)],
+                       fetch=mock.Mock(side_effect=KeyboardInterrupt), AcquireError=AcquireError)
+        with self.assertRaises(KeyboardInterrupt):
+            installer.download(c, 'release.json', 'cache', acquire, False)
+        self.assertIsNone(c.live)
+        self.assertFalse([e for e in c.events if e['ev'] == 'task.end'][-1]['ok'])
+
+    def test_unexpected_failure_is_reported_without_traceback(self):
+        import contextlib
+        import runpy
+        import types
+        from unittest import mock
+        hao = runpy.run_path(str(HERE.parent/'hao'))
+        out, err, events = Pipe(), Pipe(), []
+        def save(command, argv, rows):
+            events.extend(rows)
+            return 'create-installer.json'
+        def fail(a, c):
+            raise ValueError('internal command.py detail')
+        with mock.patch.dict(hao['guarded'].__globals__, hook_backends=lambda *a: None,
+                             finish_line=lambda *a: None), mock.patch.object(hao['REP'], 'save_log', save), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = hao['guarded'](fail, log='create-installer')(types.SimpleNamespace(dry_run=True))
+        self.assertEqual(rc, 1)
+        self.assertIn('installer stopped unexpectedly', err.getvalue())
+        self.assertNotIn('Traceback', out.getvalue()+err.getvalue())
+        self.assertNotIn('command.py', out.getvalue()+err.getvalue())
+        self.assertIn('Log: create-installer.json', out.getvalue())
+        self.assertIn('ValueError', next(e['traceback'] for e in events if e['ev'] == 'crash'))

@@ -288,3 +288,16 @@ class MakeOnMac(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ProducerConsole(unittest.TestCase):
+    def test_child_diagnostics_and_progress_are_forwarded(self):
+        import sys
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, HAO_EVENTS='1'):
+            log, screen = io.StringIO(), io.StringIO()
+            run = M['Run']([], Path(d), log, False)
+            with redirect_stdout(screen):
+                run.sh(sys.executable, '-c', 'print("child diagnostic"); print(\'@hao {"ev":"progress","done":1,"total":2,"unit":"bytes"}\')')
+            self.assertIn('child diagnostic', log.getvalue())
+            self.assertIn('child diagnostic', screen.getvalue())
+            self.assertIn('@hao {"ev":"progress"', screen.getvalue())
