@@ -135,7 +135,8 @@ class FakeWriter:
         self.tmp = tempfile.TemporaryDirectory()
         d = Path(self.tmp.name)
         self.saved = (INST.prepare_kit, INST.stick_inputs, INST.STICK.write, INST.STICK.attach_image,
-                      INST.STICK.prepare, INST.opencore_input)
+                      INST.STICK.prepare, INST.opencore_input, INST.installer_recovery)
+        INST.installer_recovery = lambda c, host, source: __import__('contextlib').nullcontext((source, d / 'startup.tar'))
         INST.prepare_kit = lambda a, c, path: d / 'kit'
         INST.stick_inputs = lambda a, asm: (d / 'BaseSystem.dmg', d / 'esp.tar')
         INST.opencore_input = lambda a, asm: d / 'esp.tar'
@@ -154,7 +155,7 @@ class FakeWriter:
 
     def __exit__(self, *exc):
         (INST.prepare_kit, INST.stick_inputs, INST.STICK.write, INST.STICK.attach_image, INST.STICK.prepare,
-         INST.opencore_input) = self.saved
+         INST.opencore_input, INST.installer_recovery) = self.saved
         self.tmp.cleanup()
 
 

@@ -26,8 +26,10 @@ curl -fsSL https://github.com/lythka/hao-assets/releases/download/<RELEASE>/hao 
 ```
 
 hao verifies the release and its downloads, then asks which Mac and which
-USB drive to use. Confirm the drive by name. Your password is requested once to
-write it. Keep the work folder; running the same command again reuses verified downloads.
+USB drive to use. Confirm the drive by name. Administrator access is needed to erase
+it and prepare automatic startup. If that authorization expires during the build,
+hao asks for your password again before preparing startup. Keep the work folder;
+running the same command again reuses verified downloads.
 
 Keep the finished installer with you until installation. Its manifest detects
 changed files before installation.
@@ -35,13 +37,13 @@ changed files before installation.
 ## Install on the MacBook Pro
 
 1. Plug in the USB installer. Hold Option while starting the Mac and choose **EFI Boot**.
-2. In Recovery, open Utilities > Terminal and run:
-
-   ```sh
-   /Volumes/HAO/install
-   ```
-
-3. Choose the internal disk and confirm. Leave the Mac connected to power while
+2. A **hao installer** loading message appears, followed by the Apple logo and its
+   progress bar. Reading the installer can take a few minutes on a slow USB connection.
+   There is no second boot picker. For diagnosis, hold Escape just after selecting EFI Boot.
+3. Recovery opens a window titled **hao installer** automatically. You do not need
+   to open Terminal or type a command. It briefly waits for the USB drive, checks
+   its files, then asks which internal disk to use.
+4. Choose the internal disk and confirm. Leave the Mac connected to power while
    installation and the shared-cache rebuild finish, then follow the restart instructions.
 
 ## During installation
@@ -79,3 +81,6 @@ on the installed Mac, run `hao report`. Attach the report to a
 [GitHub issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
 To inspect the build Mac's readiness, run `sh hao doctor`.
+
+For troubleshooting only, Recovery's Utilities > Terminal remains available. The
+manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.

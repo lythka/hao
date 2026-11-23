@@ -31,6 +31,8 @@ import plistlib
 import runpy
 import subprocess
 import sys
+import contextlib
+import tempfile
 
 from console import Stopped, human_size
 import builder as BUILD
@@ -335,6 +337,54 @@ def administrator(c, host, disk, run=subprocess.run):
                       why='erasing a drive needs an administrator\'s password',
                       options=['run ./hao create-installer again and type your password when asked'],
                       untouched='nothing was written to the USB drive')
+
+
+@contextlib.contextmanager
+def installer_recovery(c, host, source):
+    """Private, root-owned startup additions; the pinned Apple input stays unchanged."""
+    import progress
+    try:
+        assets = lock_path(TOP / 'pipeline/inputs/common', 'installer_boot')
+    except Stopped as error:
+        raise Stopped('the installer startup files could not be checked', cause=str(error),
+                      untouched='the USB installer is incomplete',
+                      options=['Download the release again and rerun the same command.']) from None
+    prefix = []
+    if host.euid() != 0:
+        prefix = ['sudo', '-n']
+        if subprocess.run(prefix + ['/usr/bin/true'], stdout=subprocess.DEVNULL,
+                          stderr=subprocess.DEVNULL).returncode:
+            c.item('Preparing automatic installer startup needs administrator access.', 'quiet')
+            if subprocess.run(['sudo', '-v', '-p', 'Password to prepare installer startup: ']).returncode:
+                raise Stopped('installer startup could not be prepared',
+                              options=['Run the same command again and enter your administrator password.'])
+    work = tempfile.mkdtemp(prefix='hao-installer-startup-')
+    c.event('installer.startup.work', path=work)
+    prepared = False
+    try:
+        output = Path(work) / 'BaseSystem.dmg'
+        c.build_task.on_tick = None
+        c.build_task.total = None
+        c.build_task.update(tail='preparing automatic installer startup')
+        runner = progress.Runner(c, 'create-installer')
+        command = prefix + [sys.executable, '-I', str(TOP / 'tools/installer-boot/prepare'),
+                            str(source), str(assets), str(output), '--control-stdin']
+        if runner(command, cancel_stdin=True) or not output.is_file():
+            raise Stopped('installer startup could not be prepared',
+                          options=['Run the same command again. The downloads are kept.', REPORT])
+        prepared = True  # helper returned after confirmed unmount and detach
+        c.event('installer.startup', source_sha256=STICK.sha256(source),
+                prepared_sha256=STICK.sha256(output), assets_sha256=STICK.sha256(assets),
+                prepared_bytes=output.stat().st_size)
+        c.build_task.update(tail='writing and checking the USB installer')
+        yield output, assets
+    finally:
+        if prepared:
+            shutil.rmtree(work)
+        else:
+            # A privileged helper interrupted during detach may retain a mount.
+            # Never recursively remove its workspace without a confirmed exit.
+            c.event('installer.startup.retained', path=work)
 
 
 def no_release(path):
@@ -643,9 +693,11 @@ def create_installer(a, c, host, acquire=None):
         c.build_task.total = None
         c.build_task.update(tail='writing and checking the USB installer')
     try:
-        rec = STICK.write(host, disk, basesystem, opencore, kit, TOP,
-                          release=signed_release(a, release_path) if release else None,
-                          record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True), parts=parts)
+        with installer_recovery(c, host, basesystem) as (prepared_recovery, boot_assets):
+            rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
+                              release=signed_release(a, release_path) if release else None,
+                              record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),
+                              parts=parts, boot_assets=boot_assets)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
                       why='the USB drive is erased and incomplete; it will not start',

@@ -310,6 +310,8 @@ class Runner:
     def view_for(self, argv):
         words = [str(x) for x in argv]
         if self.command == 'create-installer' and getattr(self.c, 'build_task', None) is not None:
+            if any(w.endswith('/installer-boot/prepare') for w in words):
+                return InstallerBuild(self, phase='startup')
             return InstallerBuild(self, phase='kit' if '--stage-kit' in words else 'inputs')
         if any(w.endswith('golden-assemble.sh') for w in words):
             at = next(i for i, w in enumerate(words) if w.endswith('golden-assemble.sh'))
@@ -323,6 +325,9 @@ class Runner:
 
     def __call__(self, argv, **kw):
         c = self.c
+        cancel_stdin = kw.pop('cancel_stdin', False)
+        if cancel_stdin:
+            kw['stdin'] = subprocess.PIPE
         self.view = view = self.view_for(argv)
         out = self.logfile()
         c.event('backend', argv=[str(x) for x in argv], log=str(self.log))
@@ -368,12 +373,20 @@ class Runner:
             rc = p.wait()
         except KeyboardInterrupt:
             try:
-                if getattr(p, 'pid', None):
+                if cancel_stdin and p.stdin:
+                    c.item('Stopping safely. Closing the installer image...', 'quiet')
+                    p.stdin.close()
+                if cancel_stdin:
+                    pass  # EOF is the single graceful signal; sudo may otherwise deliver a second SIGINT.
+                elif getattr(p, 'pid', None):
                     os.killpg(p.pid, signal.SIGINT)
                 else:
                     p.terminate()
                 try:
-                    rc = p.wait(timeout=15) if getattr(p, 'pid', None) else p.wait()
+                    # Startup preparation bounds each cleanup command at 5s plus
+                    # 2s to stop it: 45s covers unmount, census, detach/retry and
+                    # final census. Keep its control pipe alive through cleanup.
+                    rc = p.wait(timeout=45 if cancel_stdin else 15) if getattr(p, 'pid', None) else p.wait()
                 except subprocess.TimeoutExpired:
                     rc = 130
             finally:
@@ -387,6 +400,8 @@ class Runner:
             out.close()
             raise
         out.write('### exit %d\n' % rc)
+        if cancel_stdin and p.stdin:
+            p.stdin.close()
         out.close()
         view.end(rc)
         return rc
@@ -509,7 +524,8 @@ class InstallerBuild:
 
     def start(self):
         self.task.total = None
-        self.task.update(done=0, tail='preparing the installer')
+        self.task.update(done=0, tail='preparing automatic installer startup' if self.phase == 'startup'
+                         else 'preparing the installer')
 
     def command(self, text):
         pass
@@ -526,6 +542,10 @@ class InstallerBuild:
             self.draw()
 
     def draw(self, refresh=True):
+        if self.phase == 'startup':
+            if refresh:
+                self.task.update()
+            return
         e = self.estimate
         if not e['total']:
             return

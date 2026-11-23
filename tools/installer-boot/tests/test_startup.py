@@ -1,0 +1,150 @@
+import importlib.machinery
+import importlib.util
+from pathlib import Path
+import plistlib
+import subprocess
+import tempfile
+import unittest
+import os
+import signal
+import sys
+import threading
+import time
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def load(name):
+    loader = importlib.machinery.SourceFileLoader('startup_'+name, str(ROOT/name))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+BUILD, PREPARE = load('build'), load('prepare')
+
+
+class StartupTests(unittest.TestCase):
+    def test_cancel_stops_descendants_after_command_leader_exits(self):
+        with tempfile.TemporaryDirectory() as folder:
+            pidfile = Path(folder)/'pid'
+            inner = ('import signal,time,os,pathlib; signal.signal(signal.SIGTERM,signal.SIG_IGN); '
+                     'pathlib.Path(%r).write_text(str(os.getpid())); time.sleep(120)' % str(pidfile))
+            outer = ('import subprocess,sys,time,pathlib; subprocess.Popen([sys.executable,"-c",%r]); '
+                     'p=pathlib.Path(%r)\nwhile not p.exists(): time.sleep(.01)' % (inner, str(pidfile)))
+            def cancel():
+                deadline = time.monotonic()+5
+                while not pidfile.exists() and time.monotonic() < deadline:
+                    time.sleep(.01)
+                PREPARE.CANCELLED.set()
+            watcher = threading.Thread(target=cancel)
+            watcher.start()
+            try:
+                with self.assertRaises(KeyboardInterrupt):
+                    PREPARE.run(sys.executable, '-c', outer)
+                self.assertTrue(pidfile.exists())
+                pid = int(pidfile.read_text())
+                deadline = time.monotonic()+2
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        break
+                    time.sleep(.02)
+                else:
+                    self.fail('command descendant survived cancellation')
+            finally:
+                watcher.join()
+                PREPARE.CANCELLED.clear()
+                if pidfile.exists():
+                    try:
+                        os.kill(int(pidfile.read_text()), signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+
+    def test_cleanup_command_has_a_deadline_even_after_cancellation(self):
+        PREPARE.CANCELLED.set()
+        try:
+            with PREPARE.cleanup(), patch.object(PREPARE.time, 'monotonic', side_effect=[0, 6]):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    PREPARE.run(sys.executable, '-c', 'import time; time.sleep(120)')
+        finally:
+            PREPARE.CANCELLED.clear()
+
+    def test_terminal_runs_directly_without_echo_or_shell_prompt(self):
+        settings = BUILD.profile()['Window Settings']['hao installer']
+        self.assertTrue(settings['RunCommandAsShell'])
+        self.assertEqual(settings['ShellExitAction'], 2)
+        self.assertEqual(settings['WindowTitle'], 'hao installer')
+        self.assertFalse(any(value for key, value in settings.items() if key.startswith('Show')))
+
+    def test_attached_image_detaches_even_after_bad_attach_output(self):
+        image = Path('/private/test/writable.dmg')
+        commands = []
+        def run(*argv):
+            commands.append(argv)
+            if 'attach' in argv:
+                return b'not a plist'
+            if 'info' in argv:
+                return plistlib.dumps({'images': [
+                    {'image-path': '/another/image.dmg', 'system-entities': [{'dev-entry': '/dev/disk8'}]},
+                    {'image-path': str(image), 'system-entities': [{'dev-entry': '/dev/disk9'}]}]})
+            return b''
+        with patch.object(PREPARE, 'run', run), self.assertRaises(plistlib.InvalidFileException):
+            with PREPARE.attached_image(image):
+                self.fail('malformed attach result reached the caller')
+        self.assertEqual(commands[-1], ('/usr/bin/hdiutil', 'detach', '/dev/disk9'))
+        self.assertFalse(any('detach' in c and '/dev/disk8' in c for c in commands))
+
+    def test_failed_detach_retries_only_the_private_image(self):
+        image = Path('/private/test/writable.dmg')
+        commands = []
+        def run(*argv):
+            commands.append(argv)
+            if 'attach' in argv:
+                return plistlib.dumps({'system-entities': []})
+            if 'info' in argv:
+                return plistlib.dumps({'images': [{'image-path': str(image),
+                                                   'system-entities': [{'dev-entry': '/dev/disk9'}]}]})
+            if 'detach' in argv and '-force' not in argv:
+                raise subprocess.CalledProcessError(1, argv)
+            return b''
+        with patch.object(PREPARE, 'run', run):
+            with PREPARE.attached_image(image):
+                pass
+        self.assertEqual(commands[-1], ('/usr/bin/hdiutil', 'detach', '-force', '/dev/disk9'))
+
+    def test_failed_cleanup_never_recursively_deletes_attached_image(self):
+        with tempfile.TemporaryDirectory() as parent:
+            active = None
+            def run(*argv):
+                return plistlib.dumps({'images': [{'image-path': str(active/'writable.dmg')}]})
+            with patch.object(PREPARE, 'run', run), patch.object(PREPARE.shutil, 'rmtree') as remove:
+                with self.assertRaisesRegex(RuntimeError, 'cleanup could not be confirmed'):
+                    with PREPARE.workspace(parent) as work:
+                        active = work
+                        (work/'keep').write_text('still mounted')
+                remove.assert_not_called()
+                self.assertTrue((work/'keep').is_file())
+
+    def test_cleanup_unknown_census_retains_workspace(self):
+        with tempfile.TemporaryDirectory() as parent:
+            with patch.object(PREPARE, 'run', side_effect=OSError('census unavailable')):
+                with self.assertRaisesRegex(RuntimeError, 'cleanup could not be confirmed'):
+                    with PREPARE.workspace(parent) as work:
+                        (work/'output.dmg').write_bytes(b'completed output is not cleanup proof')
+                self.assertTrue(work.is_dir())
+
+    def test_prepare_refuses_unprivileged_and_device_inputs(self):
+        with patch.object(PREPARE.os, 'geteuid', return_value=501):
+            with self.assertRaisesRegex(RuntimeError, 'administrator'):
+                PREPARE.prepare('/dev/disk0', 'assets', 'output')
+        with patch.object(PREPARE.os, 'geteuid', return_value=0):
+            with self.assertRaisesRegex(ValueError, 'regular disk image'):
+                PREPARE.prepare('/dev/null', 'assets', 'output')
+
+
+if __name__ == '__main__':
+    unittest.main()
