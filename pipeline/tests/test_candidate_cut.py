@@ -49,7 +49,8 @@ class Cut(unittest.TestCase):
                 args = fixtures['ns'](release=str(path), cache=str(cache), model='MacBookPro9,2',
                                       image=cmd[cmd.index('--image')+1], image_size=64*10**9, dry_run=False)
                 with mock.patch.dict('os.environ', env), mock.patch.object(inst, 'DOCTOR_CHECKS', survey), \
-                     fixtures['FakeWriter'](), mock.patch.object(inst, 'finish_kit', return_value=[]):
+                     fixtures['FakeWriter'](), mock.patch.object(inst, 'finish_kit', return_value=[]), \
+                     mock.patch('admin.Authorization.authorize'):
                     self.assertEqual(inst.create_installer(args, c, fixtures['FakeMac'](), acquire=acquire), 0)
                     for row in acquire['load'](path):
                         self.assertTrue(acquire['intact'](cache, row))
