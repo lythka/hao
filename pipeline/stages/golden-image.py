@@ -109,15 +109,32 @@ class Commands:
         log = self.work/f'command-{index:03d}.log'
         row = dict(command=command, log=str(log), started=datetime.now(timezone.utc).isoformat())
         self.entries.append(row)
-        result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        log.write_bytes(result.stdout+b'\n--- stderr ---\n'+result.stderr)
+        if capture:
+            result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            log.write_bytes(result.stdout+b'\n--- stderr ---\n'+result.stderr)
+            if result.stderr:
+                print(result.stderr.decode(errors='replace'), end='', file=sys.stderr, flush=True)
+        else:
+            # Relay progress before the child exits; the parent Runner keeps the full output.
+            process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = bytearray()
+            try:
+                with log.open('wb') as stream:
+                    for line in iter(process.stdout.readline, b''):
+                        stream.write(line)
+                        stream.flush()
+                        output.extend(line)
+                        print(line.decode(errors='replace'), end='', flush=True)
+                result = subprocess.CompletedProcess(command, process.wait(), bytes(output), b'')
+            except BaseException:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                raise
         row['returncode'] = result.returncode
-        if not capture:
-            for data in (result.stdout, result.stderr):
-                if data:
-                    print(data.decode(errors='replace'), end='', flush=True)
-        elif result.stderr:
-            print(result.stderr.decode(errors='replace'), end='', file=sys.stderr, flush=True)
         result.check_returncode()
         return result.stdout
 

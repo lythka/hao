@@ -434,7 +434,7 @@ class StickTest(unittest.TestCase):
         STICK.write(FakeHost(self.mnt), 'disk4', self.bs, self.esp, self.kit, self.top)
         text = (self.mnt / 'HAO' / 'install').read_text()
         self.assertIn('ditto "$PY" "$M"', text)
-        self.assertLess(text.index('PY=$M'), text.index('exec "$PY/bin/python3.12"'))
+        self.assertLess(text.index('PY=$M'), text.index('"$PY/bin/python3.12"'))
 
     def test_the_generic_serial_has_a_year_and_week_macos_reads(self):
         from unittest import mock
@@ -473,7 +473,8 @@ class StickTest(unittest.TestCase):
         (py / 'python3.12').write_text('#!/bin/sh\necho "$@"\n')
         (py / 'python3.12').chmod(0o755)
         out = subprocess.run([str(kit / 'install'), '/dev/disk0'], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(out.split(), ['-I', '-B', str(kit / 'hao/tools/hao/hao'), 'install', '--kit', str(kit / 'kit'),
+        self.assertTrue(out.startswith('Starting hao install...'))
+        self.assertEqual(out.splitlines()[-1].split(), ['-I', '-B', str(kit / 'hao/tools/hao/hao'), 'install', '--kit', str(kit / 'kit'),
                                        '/dev/disk0'])
 
     def test_release_archive_without_git(self):

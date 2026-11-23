@@ -1,31 +1,34 @@
-[1/7] Lay out the disk
-  copy the installer's tools and Python                       ✓
-  GPT partition map and an APFS container                     ✓
-[2/7] Copy macOS 27
-  the System volume, from the installer's filesystem image    ✓
-  Data, Preboot, Recovery and VM volumes                      ✓
-[3/7] Add Intel support
-  Tahoe's Intel drivers, the Data template and firmlinks      ✓
-  Intel boot files and the EFI partition                      ✓
-  OCLP's legacy hardware support: graphics, Wi-Fi, audio      ✓
-[4/7] Link the kernel  Tahoe kmutil
-  kernel collections linked with Tahoe's kmutil               ✓
-[5/7] Apply packs  what each pack brings, from the kit
-  base                    1 recipe                            ✓
-  metal-3802              1 recipe                            ✓
-  other fixes             1 recipe                            ✓
-[6/7] Seal
-  update Preboot, bless, take the system snapshot             ✓
-[7/7] Make it bootable
-  settings, caches and the OpenCore configuration             ✗  unmount of /Volumes/macOS refused: Resource busy
+[1/8] Partitioning the disk
+  Prepare the disk for macOS.
+[1/8] Partitioned the disk  0s ✓
+[2/8] Copying macOS 27
+  Copy the operating system to the disk.
+[2/8] Copied macOS 27  0s ✓
+[3/8] Adding support for this Mac
+  Install the drivers this Mac needs.
+[3/8] Added support for this Mac  0s ✓
+[4/8] Building the kernel
+  Prepare the core of macOS and its drivers.
+[4/8] Prepared the kernel  0s ✓
+[5/8] Applying fixes
+  Adapt macOS to run on this Mac.
+[5/8] Applied fixes  0s ✓
+[6/8] Building system libraries
+  Prepare the libraries used by macOS and apps.
+[6/8] Prepared system libraries  0s ✓
+[7/8] Finishing the system
+  Check and save the installed system.
+[7/8] Finished the system  0s ✓
+[8/8] Making the disk bootable
+  Set up the disk to start this Mac.
+[8/8] Making the disk bootable stopped  0s ✗
 
-STOPPED after the EFI partition was written. This Mac will not start from disk0 yet.
+STOPPED The destination disk may be incomplete. Start from the USB installer to try again.
 
-  What happened    the build onto /dev/disk0 failed (exit 1) in step posts
+  What happened    installation could not finish
   Why it matters   the disk is erased and incomplete; it will not start
-  Likely cause     the last message was: unmount of /Volumes/macOS refused: Resource busy
 
   What you can do
-    1  run it again: /Volumes/HAO/install
+    1  Start the installer again to retry.
 
   Log: <LOG>

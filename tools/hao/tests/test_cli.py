@@ -243,7 +243,7 @@ class DiskGateTest(unittest.TestCase):
         self.assertIn('too small', self.check('disk6', 'external'))
         self.assertIn('whole disk', self.check('disk4s1', 'external'))
         self.assertIn('whole disk name', self.check('/Volumes/X', 'external'))
-        self.assertEqual(self.check('disk7', 'external'), 'diskutil info failed')
+        self.assertEqual(self.check('disk7', 'external'), 'the disk could not be read; reconnect it and try again')
 
     def test_internal(self):
         self.assertIsNone(self.check('disk0', 'internal', root_device='disk9s1'))
@@ -254,7 +254,7 @@ class DiskGateTest(unittest.TestCase):
     def test_sources(self):
         host = FakeMac(root_device='disk9s1')
         host.df['/src'] = 'disk5s2'
-        self.assertIn('own files', DISKS.refusal(host, 'disk5', 'external', 1, sources=['/src']))
+        self.assertIn('drive the installer is running from', DISKS.refusal(host, 'disk5', 'external', 1, sources=['/src']))
 
     def test_reads_only(self):
         host = FakeMac()
@@ -348,7 +348,7 @@ class VerifyTest(unittest.TestCase):
                             str(self.ovl)], capture_output=True, text=True,
                            env=dict(os.environ, HAO_LOGS=self.tmp.name, HAO_ANYWHERE='1'))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn('changed as expected: Metal compiles append to it on first GPU use', r.stdout + r.stderr)
+        self.assertIn('changed as expected: Metal compiles append to it on first GPU use', ' '.join((r.stdout + r.stderr).split()))
         self.assertIn('1 seed changed as expected', r.stdout + r.stderr)
 
     def test_installed_manifests_default(self):
@@ -522,7 +522,7 @@ class BuilderTest(unittest.TestCase):
         self.assertIn('external', x.exception.what)
         a = ns(model='MacBookPro9,2', disk='/dev/disk5')
         self.assertEqual(BUILD.build_disk(a, c, host), 0)
-        self.assertIn('[10/10] Make it bootable', out.getvalue())
+        self.assertIn('[11/11] Making the disk bootable', out.getvalue())
 
     def test_writes_stop_before_anything(self):
         host = FakeMac(root_device='disk9s1')
@@ -593,7 +593,7 @@ class BuilderTest(unittest.TestCase):
             a = ns(model='MacBookPro9,2', disk='disk5', dry_run=False, confirm='disk5', work=d)
             with self.assertRaises(CON.Stopped) as x:
                 BUILD.build_disk(a, c, host, run=run)
-            self.assertIn('failed (exit 3)', x.exception.what)
+            self.assertIn('installation could not finish', x.exception.what)
             self.assertEqual(2, len(ran))   # staged and assembled; nothing collected
 
     def test_install_needs_a_kit_and_uses_it_on_the_internal_disk(self):
@@ -664,7 +664,7 @@ class BuilderTest(unittest.TestCase):
                     BUILD.install(ns(disk='disk0', dry_run=False, confirm='ERASE', kit=str(kit)), c, host, run=run)
             finally:
                 os.chmod(kit.parent, 0o755)
-            self.assertIn('can be written by others', x.exception.what)
+            self.assertIn('can be changed by another user', x.exception.what)
             self.assertEqual(ran, [])                    # the assembler never ran
 
     def test_install_refuses_a_work_folder_with_old_files(self):
@@ -744,7 +744,7 @@ class BuilderTest(unittest.TestCase):
             with self.assertRaises(CON.Stopped) as x:
                 BUILD.install(ns(disk='disk0', dry_run=False, confirm='ERASE', kit=str(kit)), c, host, run=run)
             self.assertEqual((x.exception.code, ran), (4, []))
-            self.assertIn('install (a different size)', x.exception.what)
+            self.assertIn('has changed or is damaged', x.exception.what)
 
     # What `diskutil info -plist /Volumes/HAO/kit` answers in the USB installer's Recovery (byte for byte, QEMU
     # 2026-11-19; the HAO volume itself reports GlobalPermissionsEnabled false and is mounted noowners): a folder is no
@@ -789,8 +789,8 @@ class BuilderTest(unittest.TestCase):
             c, _ = console('quiet')
             with self.assertRaises(CON.Stopped) as x:
                 BUILD.kit_ownership(c, stuck, d, owner=stuck.probe, euid=lambda: 0)
-            self.assertIn('uid 99', x.exception.what)
-            self.assertEqual(x.exception.untouched, 'nothing was written to any disk')
+            self.assertIn('file permissions needed', x.exception.what)
+            self.assertEqual(x.exception.untouched, 'nothing was erased')
 
     def test_install_stops_before_erasing_when_the_owner_test_cannot_run(self):
         host = FakeMac(root_device='disk9s1', **self.RELAXED)
@@ -803,7 +803,7 @@ class BuilderTest(unittest.TestCase):
             with mock.patch.object(BUILD, 'new_file_owner', fails), self.assertRaises(CON.Stopped) as x:
                 BUILD.install(ns(disk='disk0', dry_run=False, confirm='ERASE', kit=str(kit), work=str(Path(d) / 'w')),
                               c, host, run=run)
-            self.assertIn('could not test who owns', x.exception.what)
+            self.assertIn('could not save a test file', x.exception.what)
             self.assertEqual(ran, [])                                    # nothing assembled, nothing erased
 
     def test_install_tests_the_owner_where_assembly_works(self):
@@ -866,8 +866,9 @@ class BuilderTest(unittest.TestCase):
             c, _ = console('quiet')
             with self.assertRaises(CON.Stopped) as x:
                 BUILD.install(ns(disk='disk0', dry_run=False, confirm='ERASE', kit=str(kit), work=str(work)), c, host, run=run)
-            self.assertIn('in step boot-and-esp', x.exception.what)
-            self.assertTrue(any('--resume %s' % work.resolve() in o for o in x.exception.options))
+            self.assertIn('installation could not finish', x.exception.what)
+            self.assertTrue(any('saved work folder' in o for o in x.exception.options))
+            self.assertEqual([e for e in c.events if e['ev'] == 'install.failed'][-1]['step'], 'boot-and-esp')
 
     def test_install_end_blesses_the_internal_esp(self):
         esp = Path(tempfile.mkdtemp())
@@ -1089,7 +1090,7 @@ class BuilderTest(unittest.TestCase):
         self.assertEqual(BUILD.install(ns(disk='disk0'), c, host), 0)
         text = out.getvalue()
         self.assertIn('intel-hd4000', text)
-        self.assertIn('[7/7] Make it bootable', text)
+        self.assertIn('[8/8] Making the disk bootable', text)
         with self.assertRaises(CON.Stopped):
             BUILD.install(ns(disk='disk5'), c, host)
 
@@ -1110,7 +1111,7 @@ class CommandLineTest(unittest.TestCase):
                                text=True, cwd=d)
             self.assertEqual(r.returncode, 0, r.stderr)
             (made,) = Path(d).glob('hao-profile-*.json')
-            self.assertIn('Profile written to ', r.stdout); self.assertIn(made.name, r.stdout)
+            self.assertIn('Profile written to ', r.stdout); self.assertIn(made.name, r.stdout.replace('\n', ''))
             self.assertNotIn('{', r.stdout)
             self.assertIn('model', json.loads(made.read_text()))
 
@@ -1170,7 +1171,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual((Path(cache) / 'sha256' / hashlib.sha256(ours).hexdigest()).read_bytes(), ours)
             r = self.hao('fetch', '--unsigned', str(rel), '--cache', cache, '--verify')
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn('1 downloads, 1 assets', r.stdout)
+            self.assertIn('1 downloads, 1 assets', ' '.join(r.stdout.split()))
             (Path(cache) / 'sha256' / hashlib.sha256(ours).hexdigest()).write_bytes(b'changed')
             r = self.hao('fetch', '--unsigned', str(rel), '--cache', cache, '--verify')
             self.assertEqual(r.returncode, 4)       # a changed file fails its sha256

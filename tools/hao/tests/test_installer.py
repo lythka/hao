@@ -482,7 +482,7 @@ class CreateInstallerTest(unittest.TestCase):
         with self.assertRaises(CON.Stopped) as x:
             INST.create_installer(ns(), c, FakeMac())
         self.assertIn('got none', x.exception.what)
-        self.assertIn('./hao create-installer', x.exception.options[0])
+        self.assertIn('keyboard connected', x.exception.options[0])
         self.assertNotIn('sudo', x.exception.options[0])
 
     def test_refuses_internal_system_image_and_small_disks(self):

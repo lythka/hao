@@ -46,9 +46,12 @@ display drivers.
 
 ## Validation
 
+NEEDS VALIDATION: r17 adds progress events around the existing collection operations; installed bytes are unchanged.
+
 Laptop 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15): boots to the desktop with automatic login, no panic. The same day a hands-free install of the fb6542df release kit on a second laptop booted its kernel and brought the network up.
 
 ## Revisions
+- r17 2026-11-22 Report completed kernel collections to the installer console.
 - r16 2026-11-19 Validated r15 on hardware (Validation). Nothing it installs changes.
 - r15 2026-11-18 README names no model or GPU (S15). Nothing it installs changes.
 - r14 2026-11-17 boot-kc.json's reason names no GPU (GEN1, S15). Declaration only.

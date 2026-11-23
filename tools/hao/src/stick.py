@@ -45,10 +45,16 @@ export HAO_STICK=$D
 case $(uname -m) in x86_64) PY=$D/kit/py-x86_64 ;; *) PY=$D/kit/py ;; esac
 # Run that CPython from memory (64 MB): the install first reads the whole drive to check it, and a page of a running
 # program read back from a USB drive under that load can fail (SIGBUS). Where /private/var/tmp is not writable, as is.
-M=/private/var/tmp/hao-py.$$
-if [ -w /private/var/tmp ] && ditto "$PY" "$M" 2>/dev/null; then PY=$M; fi
+M=
+case " $* " in *" --quiet "*|*" --log json "*) ;; *) printf 'Starting hao %(cmd)s...\\n' ;; esac
+if [ -w /private/var/tmp ]; then
+    M=$(mktemp -d /private/var/tmp/hao-py.XXXXXXXX) || exit 1
+    trap 'rm -rf "$M"' EXIT
+    if ditto "$PY" "$M" 2>/dev/null; then PY=$M; fi
+fi
 export PYTHONDONTWRITEBYTECODE=1
-exec "$PY/bin/python3.12" -I -B "$D/hao/tools/hao/hao" %(cmd)s %(args)s"$@"
+"$PY/bin/python3.12" -I -B "$D/hao/tools/hao/hao" %(cmd)s %(args)s"$@"
+exit $?
 '''
 LAUNCHERS = {
     'install': dict(what='Install macOS 27', cmd='install', args='--kit "$D/kit" %(assembly)s%(unproven)s'),

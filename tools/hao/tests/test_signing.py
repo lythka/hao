@@ -287,7 +287,7 @@ class Commands(unittest.TestCase):
             rel = self.release(d, sign=False)
             r = self.hao('fetch', str(rel), '--cache', d + '/cache', env={'HAO_LOGS': d})
             self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-            self.assertIn('not signed by hao', r.stdout + r.stderr)
+            self.assertIn('not signed by hao', ' '.join((r.stdout + r.stderr).split()))
             self.assertFalse((Path(d) / 'cache').exists())
 
     def test_fetch_refuses_an_unsigned_v001(self):

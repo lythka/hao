@@ -342,7 +342,13 @@ class RichSurface:
             if getattr(task, 'on_tick', None):
                 task.on_tick()
             task.frame = int(time.monotonic() / TICK)
+            if getattr(task, 'caption', None):
+                parts.append(self.Text.from_ansi(task.caption, overflow='fold'))
+            if getattr(task, 'description', None):
+                parts.append(self.Text.from_ansi(task.description, overflow='fold'))
             parts.append(self.Text.from_ansi(fit(task.render(), self.c.width() - 1), no_wrap=True))
+            if getattr(task, 'detail', None):
+                parts.append(self.Text.from_ansi(task.detail, overflow='fold'))
         footer = self.c.footer() if self.c.footer else None
         if footer:
             parts.append(self.Text.from_ansi(fit(footer, self.c.width() - 1), no_wrap=True))
@@ -528,12 +534,24 @@ class Console:
             return False
 
     def _clear_live(self):
-        if self.live is not None and self.animate:
+        rows = getattr(self, '_live_rows', 0)
+        if self.animate and rows:
             self.out.write('\r\033[K')
+            for _ in range(rows - 1):
+                self.out.write('\033[1A\r\033[K')
+            self._live_rows = 0
 
     def _draw_live(self):
         if self.live is not None and self.animate:
-            self.out.write(fit(self.live.render(), self.width() - 1))
+            import textwrap
+            task = self.live
+            parts = [getattr(task, 'caption', ''), getattr(task, 'description', ''), task.render(),
+                     getattr(task, 'detail', ''), self.footer() if self.footer else '']
+            lines = []
+            for part in filter(None, parts):
+                lines.extend(textwrap.wrap(plain(part), width=max(1, self.width() - 1), replace_whitespace=False))
+            self.out.write('\n'.join(lines))
+            self._live_rows = len(lines)
             self.out.flush()
 
     def col(self):
@@ -606,6 +624,9 @@ class Console:
     def warning(self, text):
         self.event('warning', text=text)
         if self.level != 'json':
+            if getattr(self, 'wrap', False):
+                import textwrap
+                text = textwrap.fill(plain(text), width=max(1, self.width() - 9), replace_whitespace=False)
             with self.lock:
                 if isinstance(self.surface, PlainSurface):
                     self._clear_live()
@@ -855,11 +876,14 @@ class Task:
         """Without a terminal: one "still working" line (called by update and by Runner's ticks)."""
         if self.shown and not self.c.animate and not self.ended:
             self.beat = self.c.clock()
-            what = plain(self.text).strip()
-            more = ' ' + plain(self.count()) if self.total else ''
-            self.c.print('  ... %s%s (%s so far)' % (what, more, elapsed(self.seconds())), self.level)
+            what = plain(getattr(self, 'caption', None) or self.text).strip()
+            more = ' · '.join(plain(x) for x in (getattr(self, 'description', ''),
+                              self.count() if self.total else '', getattr(self, 'detail', ''), self.tail) if x)
+            import textwrap
+            line = '  ... %s%s (%s so far)' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
+            self.c.print(textwrap.fill(line, width=max(1, self.c.width()), replace_whitespace=False), self.level)
 
-    def drop(self):
+    def drop(self, ok=True):
         """End without a final line (a line another one sums up)."""
         c = self.c
         with c.lock:
@@ -870,7 +894,7 @@ class Task:
                 c.live = None
                 if c.animate:
                     c.surface.release(self)
-            c.event('task.end', text=self.text, ok=True, seconds=round(self.seconds(), 1), shown=False, **self.fields)
+            c.event('task.end', text=self.text, ok=ok, seconds=round(self.seconds(), 1), shown=False, **self.fields)
         if getattr(self, '_thread', None) is not None:
             self._stop.set()
 

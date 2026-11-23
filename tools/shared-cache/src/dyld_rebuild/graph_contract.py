@@ -73,8 +73,9 @@ def objc_inventory(family):
     """Independently inventory HeaderInfo members from actual image sections."""
     from .cache import commands
     from .objc_transfer import sections
+    from .progress import libraries
     rows=[]
-    for path,mh in family.images:
+    for path,mh in libraries(family.images, 'Checking library metadata'):
         info=[(address,size) for segment,name,address,size in sections(commands(family,mh))
               if segment.startswith('__DATA') and name=='__objc_imageinfo']
         require(len(info)<=1,'multiple ObjC imageinfo sections')

@@ -63,7 +63,7 @@ def _answer(c, prompt):
     except EOFError:
         raise Stopped('hao needs an answer and got none',
                       why='it was started without a keyboard to answer its questions',
-                      options=['run it in Terminal: ./hao create-installer'],
+                      options=['Start the installer again with a keyboard connected.'],
                       untouched='nothing was downloaded or written') from None
 
 
@@ -223,13 +223,13 @@ def profile_release(a, path, release, cache):
 def plain_refusal(why):
     """disks.refusal's reason in a user's words."""
     for start, words in (('not a whole disk name', 'it is not a whole disk; name the whole disk, like disk4'),
-                         ('diskutil info failed', 'there is no such disk'),
+                         ('the disk could not be read', 'there is no such disk'),
                          ('not a whole disk', 'it is part of a disk; name the whole disk, like disk4'),
                          ('virtual', 'it is a disk image, not a USB drive'),
                          ('internal', 'it is this Mac\'s internal disk'),
                          ('holds the running system', 'it holds the macOS you are running'),
                          ('too small', 'it is too small: a USB drive of at least %d GB is needed' % STICK_GB),
-                         ('holds this command', 'it holds this hao folder or its downloads')):
+                         ('this is the drive the installer', 'it holds this hao folder or its downloads')):
         if why.startswith(start):
             return words
     return why
@@ -247,7 +247,7 @@ def sticks(host, minimum, sources):
     out = []
     for disk in whole:
         why = DISKS.refusal(host, disk, 'external', minimum, sources=sources)
-        if why and not why.startswith(('too small', 'holds this command')):
+        if why and not why.startswith(('too small', 'this is the drive the installer')):
             continue
         info, _ = DISKS.describe(host, disk)
         out.append((disk, info, why))

@@ -164,12 +164,41 @@ def _snap(s):
     return s if isinstance(s, str) or s is None else s.get('name')
 
 
-def printer(level):
+def printer(level, c=None):
     s = CON.Style(level != 'json' and CON.colour_for(sys.stdout))      # the console palette (src/console.py)
     ok = s('ok', '✓' if 'utf' in (getattr(sys.stdout, 'encoding', None) or 'utf-8').lower() else 'ok')
 
+    task = [None]
+    completed = [0]
     def emit(ev):
         k = ev['ev']
+        if c is not None:
+            c.event(k, **{key: value for key, value in ev.items() if key != 'ev'})
+            if level == 'json':
+                return
+            if level != 'show':
+                if k == 'plan':
+                    total = ev['write'] + ev.get('attrs', 0)
+                    c.item('%d files need changes; %d are already current' % (total, ev['same']))
+                    if ev.get('needs_recovery'):
+                        c.item('Some changes require starting the Mac from the USB installer.')
+                    if total:
+                        task[0] = c.task('Applying changes', 'quiet', total=total, unit='files')
+                elif k in ('file.write', 'file.attrs', 'file.revert'):
+                    completed[0] += 1
+                    if task[0]:
+                        task[0].update(done=completed[0])
+                elif k in ('done', 'reverted', 'rolled-back'):
+                    if task[0]:
+                        task[0].end(k != 'rolled-back')
+                    if k == 'rolled-back':
+                        c.warning('Changes could not be applied. The previous files were restored.')
+                    else:
+                        c.done('Changes reverted.' if k == 'reverted' else 'Changes applied.' if ev.get('id') else 'Already up to date.',
+                               more=['Restart the Mac to use the changes.'] if ev.get('reboot') else [])
+                elif k == 'warning':
+                    c.warning(ev['text'])
+                return
         if level == 'json':
             print(json.dumps(ev), flush=True)
             return
@@ -274,8 +303,9 @@ def deferred_entries(a):
     return json.loads(path.read_text()) if path else []
 
 
-def cmd_patch(a):
+def cmd_patch(a, c):
     level = 'json' if a.log == 'json' else 'quiet' if a.quiet else 'show' if a.show else 'steps'
+    emit = printer(level, c)
     try:
         if a.probe:
             r = MAC.probe(MAC.SystemHost(), a.state or MAC.STATE, a.mount_point)
@@ -298,7 +328,7 @@ def cmd_patch(a):
         backend = MAC.MacOSLiveBackend(acknowledged=a.i_have_a_backup, mount_point=a.mount_point,
                                        bless=a.bless) if a.live else None
         if a.revert:
-            LP.revert(root, state, patch_id=a.id, backend=backend, on_event=printer(level))
+            LP.revert(root, state, patch_id=a.id, backend=backend, on_event=emit)
             return 0
         if not a.overlays:
             print('hao: no overlays given', file=sys.stderr)
@@ -307,7 +337,6 @@ def cmd_patch(a):
         deferred = deferred_entries(a)
         mode = 'installer' if a.installer else 'live'
         if a.dry_run:
-            emit = printer(level)
             if backend:
                 for problem in backend.inspect():
                     emit({'ev': 'warning', 'text': 'a live patch would be refused: ' + problem})
@@ -316,20 +345,19 @@ def cmd_patch(a):
             else:
                 p = LP.plan(overlays, root, mode, classify=LP.Classifier(root) if mode == 'live' else None)
             emit(LP.plan_event(p))
-            for row in p['write']:
+            for row in p['write'] if c.at('files') else []:
                 print('  %-6s %-22s %s' % ('new' if row['old_sha256'] is None else 'write', row['pack'], row['path']))
-            for row in p['attrs']:
+            for row in p['attrs'] if c.at('files') else []:
                 print('  %-6s %-22s %s  (%s)' % ('attrs', row['pack'], row['path'], ', '.join(row['attrs'])))
             classify = backend.classifier(root) if backend else LP.Classifier(root)
             for ev in LP.deferred_report(deferred, {m['pack']: m['phase'] for m in overlays}, classify,
                                          bool(p['write'])):
                 emit(ev)
             return 0
-        LP.apply(overlays, root, state, mode=mode, backend=backend, on_event=printer(level), deferred=deferred)
+        LP.apply(overlays, root, state, mode=mode, backend=backend, on_event=emit, deferred=deferred)
         return 0
-    except LP.PatchError as x:
-        print('hao patch: %s' % x, file=sys.stderr)
-        return 1
+    except LP.PatchError:
+        raise
 
 
 def guarded(fn, log=None):
@@ -337,6 +365,8 @@ def guarded(fn, log=None):
     events are kept as that command's log (src/report.py), which hao report attaches."""
     def run(a):
         c = CON.Console(CON.level_of(a))
+        c.wrap = True
+        c.heartbeat = 2 if c.animate else 30
         v = REP.version()
         c.release = v.get('release') or dev_label(v.get('commit'))
         if log:
@@ -366,31 +396,32 @@ def guarded(fn, log=None):
             c.stopped(x)
             return FD.code_of(x)
         except (LP.PatchError, DETECT.DetectError) as x:
+            c.event('error', message=str(x), detail=getattr(x, 'detail', None))
             c.stopped(CON.Stopped(str(x), options=[INST.REPORT] if log else ()))
             return 1
         except KeyboardInterrupt:
             if c.live is not None:
                 c.live.end(False)
             c.event('interrupted')
-            print('\nstopped: Control-C pressed', file=sys.stderr)
+            c.stopped(CON.Stopped('installation cancelled' if log == 'install' else 'cancelled',
+                                  why='The destination disk may be incomplete and may not start.' if log == 'install' else None,
+                                  options=['Start the Mac from the USB installer to try again.'] if log == 'install' else []))
             return 130
         except Exception as x:
             if c.live is not None:
                 c.live.end(False)
             import traceback
             c.event('crash', error='%s: %s' % (type(x).__name__, x), traceback=traceback.format_exc())
-            if log == 'create-installer':
-                c.stopped(CON.Stopped('the installer stopped unexpectedly',
-                                      options=['run the same command again; if it stops again, attach the log to a report']))
-                return 1
-            raise
+            c.stopped(CON.Stopped('the command stopped unexpectedly',
+                                  options=['Try again; if it stops again, attach the log to a report.']))
+            return 1
         finally:
             if c.live is not None:
                 c.live.drop()
             c.close()
-            if log:
-                saved = REP.save_log(log, sys.argv[1:], c.events)
-                if log == 'create-installer' and saved:
+            if log or any(e['ev'] == 'crash' for e in c.events):
+                saved = REP.save_log(log or getattr(a, 'action', 'command'), sys.argv[1:], c.events)
+                if saved:
                     c.print('Log: %s' % saved, 'quiet')
     return run
 
@@ -525,7 +556,7 @@ def header_panel(c, command, profile, asm):
     else:
         grid.add_row('For', Text.from_ansi(' · '.join(x for x in (profile['model'], gpu) if x) + '   ' + check))
         grid.add_row('Host', Text.from_ansi(host_line(c)))
-    if command != 'create-installer' or c.at('files'):
+    if c.at('files'):
         grid.add_row('Packs', ' · '.join(profile.get('packs', [])))
     head = Text.from_ansi('%s %s  %s' % (c.paint('bold', title), c.paint('bold', c.release or ''),
                                          c.paint('dim', 'macOS 27 %s' % asm.get('golden_build', ''))))
@@ -563,7 +594,7 @@ def header_lines(c, command, profile, asm):
     else:
         c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (profile['model'], gpu) if x)), 67) + check)
         c.print('%-7s%s' % ('host', host_line(c)))
-    c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))))
+    c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))), 'files')
     detection(c, profile)
     c.event('header', command=command, model=profile.get('model'), packs=profile.get('packs'))
 
@@ -647,17 +678,8 @@ def finish_line(c, command):
             disk = text.split(' on ', 1)[1].split(';')[0]
             s = getattr(c.run, 'summary', {}) if getattr(c, 'run', None) else {}
             parts = ['macOS 27 on %s in %s' % (disk, took)]
-            if s.get('files'):
-                parts.append('%s files from packs' % format(s['files'], ','))
-            if s.get('edits'):
-                parts.append('%s edits' % format(s['edits'], ','))
-            if s.get('repairs'):
-                parts.append('%d kernel repairs' % s['repairs'])
-            parts.append('no notes' if not s.get('notes') else '%d notes' % s['notes'])
             rows = [('Time', took), ('Disk', disk)]
-            rows += [('Files from packs', format(s['files'], ','))] if s.get('files') else []
-            rows += [('Edits', format(s['edits'], ','))] if s.get('edits') else []
-            rows += [('Kernel repairs', str(s['repairs']))] if s.get('repairs') else []
+            c.event('install.summary', **s)
             rows += [('Log', str(log))] if log else []
             restart = 'restart to use it' in text
             card = dict(title=c.paint('ok', '✓ ') + c.paint('bold', 'macOS 27 is installed'), rows=rows,
@@ -1008,7 +1030,7 @@ def main():
     g = q.add_mutually_exclusive_group()
     g.add_argument('--quiet', action='store_true'); g.add_argument('--show', action='store_true')
     g.add_argument('--log', choices=['json'])
-    q.set_defaults(fn=cmd_patch)
+    q.set_defaults(fn=guarded(cmd_patch, log='patch'))
     q = sub.add_parser('explain', help='where a file comes from and every edit to it')
     q.add_argument('what', nargs='?', help='a file path, a file name or a recipe name (all declared files when left out)')
     q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'pipeline/patches.py'), 'explain']
@@ -1117,7 +1139,7 @@ def main():
     q = sub.add_parser('report', help='one file with what a developer needs, for a GitHub issue')
     q.add_argument('--output', help='the file to write (default hao-report-DATE.txt in this folder)')
     CON.add_level_flags(q)
-    q.set_defaults(fn=guarded(lambda a, c: REP.report(a, c, MAC.SystemHost())))
+    q.set_defaults(fn=guarded(lambda a, c: REP.report(a, c, MAC.SystemHost()), log='report'))
     a = p.parse_args()
     if a.action is None:
         return cmd_help(a)

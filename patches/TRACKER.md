@@ -8,7 +8,7 @@ Optional: the patch's optional group (skipped when its inputs are missing or the
 
 | Patch | Rev | Stage | Status | Optional | golden-gate-26B131 | golden-gate | recovery | stock | Validation | Newest revision |
 |---|---|---|---|---|---|---|---|---|---|---|
-| darwin27-kernel | r16 | oclp-hook | product |  | x | x |  |  | ok (r15) | r16 2026-11-19 Validated r15 on hardware (Validation). Nothing it installs changes. |
+| darwin27-kernel | r17 | oclp-hook | product |  | x | x |  |  | **needs** | r17 2026-11-22 Report completed kernel collections to the installer console. |
 | darwin27-sandbox-disk-space | r5 | oclp-hook | experiment |  |  | x |  |  | **needs** | r5 2026-11-17 Declares its scope (`requires`, docs/requires.md): only 26A428 lacks the rule; 27.2 ships it. No |
 | dev-access | r8 | post | dev |  |  |  |  |  | **needs** | r8 2026-11-17 Every path in apply.sh is quoted: the user's install runs posts from the installer volume ("/Vol |
 | dev-capture | r5 | post | dev |  |  |  |  |  | **needs** | r5 2026-11-22 hao_crash=1 left out: with it a dev image's first boot stalls before sandboxd (QEMU, ab855d51; w |
@@ -40,7 +40,7 @@ Optional: the patch's optional group (skipped when its inputs are missing or the
 | golden-gate-shader-caches | r18 | post | product | caches | x |  |  |  | ok (r17) | r18 2026-11-22 Validated r17 on hardware (Validation). Nothing it installs changes. |
 | golden-gate-shared-cache | r11 | oclp-hook | product |  |  |  |  |  | **needs** | r11 2026-11-19 The folded OS cryptex is copied into an image sized to what it holds before it is sealed |
 | golden-gate-shared-cache-catalog | r9 | oclp-hook | experiment |  |  |  |  |  | ok | r9 2026-11-20 Verify adds the on-target adoption check (tools/shared-cache prespecialization-adoption.py); r8' |
-| golden-gate-shared-cache-install | r2 | oclp-hook | product |  |  |  |  |  | ok (r1) | r2 2026-11-22 Validated r1 on hardware (Validation). Status product: it ships in the beta release. Nothing it  |
+| golden-gate-shared-cache-install | r3 | oclp-hook | product |  |  |  |  |  | **needs** | r3 2026-11-22 Pin the producer with live library progress events. |
 | golden-gate-store | r7 | oclp-hook | product |  |  |  |  |  | **needs** | r7 2026-11-18 The policy library is installed as usr/lib/hao/hao-appstore-policy.dylib, and the three specs lo |
 | golden-gate-unsupported-daemons | r4 | post | product |  | x |  |  |  | ok (r3) | r4 2026-11-19 Validated r3 on hardware (Validation). Nothing it installs changes. |
 | golden-gate-update-policy | r3 | post | product |  | x |  |  |  | ok (r2) | r3 2026-11-18 Validated r2 on hardware (Validation); nothing it installs changes. |

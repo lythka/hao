@@ -13,6 +13,10 @@ cmp -s "$K" "$SYS/System/Library/Kernels/kernel" ||
 # Paths inside the target must differ from the live builder's paths for kmutil.
 KC=System/Library/KernelCollections; B=/.darwin27-kc-build   # the build path is linked into the BootKC: changing it changes the bytes the repairs are bound to
 W=
+progress() {
+    [ -z "${HAO_EVENTS:-}" ] || printf '@hao {"ev":"progress","operation":"kernel","done":%s,"total":2,"unit":"collections"}\n' "$1"
+}
+progress 0
 if [ -f "$H/prelinked/prelinked.json" ]; then
     # A kit for an install that cannot link here (the stick's Recovery: its kmutil links a kernel-only collection, it
     # reads no kext of the target volume): the three files a builder VM linked from the same tree (golden-run,
@@ -37,6 +41,7 @@ PRELINKED
     for f in BootKernelExtensions.kc BootKernelExtensions.kc.elides SystemKernelExtensions.kc; do
         cp "$H/prelinked/$f" "$SYS$B/$f"
     done
+    progress 2
     HOW="installed the prelinked collections (key $(plutil -extract key raw -o - "$H/prelinked/prelinked.json"))"
 else
     W=$(mktemp -d)
@@ -51,10 +56,12 @@ else
     rm -rf "$SYS$B"; mkdir "$SYS$B"
     set -- -a x86_64 --allow-missing-kdk -R "$SYS" -k "$SYS/System/Library/Kernels/kernel" -V release -B "$B/BootKernelExtensions.kc"
     "$W/kmutil" create -n boot "$@"
+    progress 1
     "$OCLP_PYTHON" -I "$H/members.py" "$SYS$B/BootKernelExtensions.kc" > "$W/members"
     grep -vx com.apple.kernel "$W/members" > "$SYS$B/BootKernelExtensions.kc.elides" ||
         { echo "darwin27-kernel: kmutil linked a BootKC with no kext (it read none under $SYS)" >&2; exit 1; }
     "$W/kmutil" create -n sys "$@" -S "$B/SystemKernelExtensions.kc" $(sed 's/^/--elide-identifier /' "$SYS$B/BootKernelExtensions.kc.elides")
+    progress 2
     HOW=built
 fi
 install -d -m 755 "$SYS/$KC"
