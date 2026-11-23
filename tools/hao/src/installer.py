@@ -584,8 +584,9 @@ def create_installer(a, c, host, acquire=None):
         c.step(STEPS[1], plan=True)
     else:
         c.event('step.start', step=STEPS[1], index=2, of=3)
-    c.item('[2/3] Prepare  %d packs, %d fixes for %s' % (len(profile['packs']), sum(len(v) for v in groups.values()),
-                                             profile['model']), ok=not a.dry_run, ev='packs', packs=profile['packs'])
+    c.item(('%s%d fixes for %s' % ('' if a.dry_run else '[2/3] Prepare  ',
+           sum(len(v) for v in groups.values()), profile['model'])),
+           ok=not a.dry_run, ev='packs', packs=profile['packs'])
     for pack, names in groups.items():
         c.item('%s %d recipes' % (c.paint('bold', '%-22s' % pack), len(names)), 'files')
     if not a.dry_run:
@@ -602,7 +603,7 @@ def create_installer(a, c, host, acquire=None):
         make_rows(a, c, release_path, cache, a.drive_build)
     if a.dry_run:
         c.step(STEPS[2], plan=True)
-        c.item('erase %s; partition 1: OpenCore and the Recovery; partition 2: hao, the kit and the install command'
+        c.item('prepare %s with startup files and the macOS installer'
                % (disk or 'the image'))
         c.done('dry run: nothing was downloaded or written')
         return 0

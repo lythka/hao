@@ -43,8 +43,8 @@ def version_tuple(text):
     return tuple(int(x) for x in re.findall(r'\d+', text or '')[:3])
 
 
-def check(name, state, detail, fix=None):
-    return dict(name=name, state=state, detail=detail, fix=fix)
+def check(name, state, detail, fix=None, **more):
+    return dict(name=name, state=state, detail=detail, fix=fix, **more)
 
 
 def check_python(where, p, version=None, which=shutil.which):
@@ -197,7 +197,7 @@ def check_signature(release, purpose, keys_path=None):
     except SIGN.SignatureError as x:
         return [check('signature', 'fail', 'release.json: %s' % x, 'download the release again from its GitHub page')]
     if SIGN.is_unsigned(kid):
-        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.')]
+        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.', reason=SIGN.unsigned_reason(release))]
     return [check('signature', 'ok', 'release.json signed (key %s, %s)' % (kid, hashed))]
 
 

@@ -579,7 +579,7 @@ class CreateInstallerTest(unittest.TestCase):
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B', text)
         self.assertIn('[2/3] Prepare', text)
-        self.assertIn('6 packs', text)
+        self.assertIn('fixes for MacBookPro9,2', text)
         self.assertIn('[3/3] Build', text)
         self.assertIn('/Volumes/HAO/install', text)
         self.assertIn('ejected: you can unplug it', text)

@@ -350,9 +350,36 @@ class Unsigned(unittest.TestCase):
     def test_the_waived_release_is_used_and_said_unsigned(self):
         copy, kid, how = SIGN.verified_release(self.folder() / 'release.json', KEYS)
         self.assertTrue(SIGN.is_unsigned(kid))
-        self.assertIn('Ship v0.0.1 as unsigned', kid)
+        self.assertEqual(kid, 'UNSIGNED')
+        self.assertIn('Ship v0.0.1 as unsigned', SIGN.unsigned_reason(copy))
         self.assertEqual(how, 'sha256 checked against SHA256SUMS')
         self.assertTrue((copy.parent / 'SHA256SUMS').is_file())            # it goes with the copy, onto the drive
+
+    def test_unsigned_notice_across_user_entry_points(self):
+        from unittest import mock
+        import doctor
+        import console as CON
+        import argparse
+        folder = self.folder()
+        hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
+        with mock.patch.dict(os.environ, HAO_STICK=str(folder), HAO_UNSIGNED_NOTICE=''):
+            for command in ('install', 'create-installer', 'doctor', 'verify-release'):
+                with self.subTest(command=command):
+                    out = io.StringIO()
+                    c = CON.Console('steps', out=out, err=out, colour=False)
+                    a = argparse.Namespace(release=str(folder/'release.json'), unsigned=False,
+                                           target=str(folder), cache=None, offline=True)
+                    if command == 'install':
+                        hao['stick_release'](a, c)
+                    elif command == 'create-installer':
+                        hao['signed_create'](a, c)
+                    elif command == 'doctor':
+                        doctor.show(c, doctor.check_signature(folder/'release.json', 'create-installer'), 'create-installer')
+                    else:
+                        hao['cmd_verify_release'](a, c)
+                    for word in ('owner', 'waiver'):
+                        self.assertNotIn(word, out.getvalue().lower())
+                    self.assertTrue(any(e.get('reason') and 'owner' in e['reason'] for e in c.events))
 
     def test_without_sha256sums_it_is_refused(self):
         f = self.folder()

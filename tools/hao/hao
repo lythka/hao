@@ -831,7 +831,7 @@ def cmd_verify_release(a, c, opener=None):
     for k in checks:
         c.item('%-4s  %-9s  %s' % (k['state'], k['name'], SAFE.text(k['detail'])), 'quiet',
                ok={'PASS': True, 'FAIL': False}.get(k['state']), ev='release.check', **{
-                   x: y for x, y in k.items() if x in ('name', 'state', 'file')})
+                   x: y for x, y in k.items() if x in ('name', 'state', 'file', 'reason')})
     if any(str(k.get('key', '')).startswith(SIGN.UNSIGNED) for k in checks):
         c.item('This developer preview is not signed. hao checks every file against SHA256SUMS.',
                'quiet', ok=False, ev='release.unsigned')
@@ -915,7 +915,7 @@ def signed_release(a, c, path, required=True):
                           untouched='nothing was downloaded or written',
                           options=['download the release again from its GitHub release page'], code=4)
     if SIGN.is_unsigned(kid):
-        c.event('release.unsigned', reason=kid, hash=hashed)
+        c.event('release.unsigned', reason=SIGN.unsigned_reason(copy), hash=hashed)
         if not os.environ.get('HAO_UNSIGNED_NOTICE'):
             c.print('This developer preview is not signed. hao checks every file against SHA256SUMS.', 'quiet')
     else:

@@ -528,7 +528,7 @@ class InstallerBuild:
         total = e['total'] + 2
         spent = self.r.c.clock() - e['started']
         left = ''
-        label = '%d/%d rows' % (min(e['done'], e['total']), e['total'])
+        label = '%d/%d complete' % (min(e['done'], e['total']), e['total'])
         if e.get('writing'):
             label = 'writing/checking'
         expired = e.get('finish_at') is not None and self.r.c.clock() >= e['finish_at']
