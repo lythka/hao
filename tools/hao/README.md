@@ -26,7 +26,7 @@ The user commands of the hao builder (workflow plan, step 9a on): `hao patch` (l
 `hao inspect`, `hao report`, and the builder and installer commands below (`detect`, `fetch`, `verify`,
 `build-image`, `build-disk`, `create-installer`, `install`).
 
-Every command has the five detail levels of the console mockups (`src/console.py`): `--quiet` (progress and the one
+Every command has the five detail levels of the console mockups (`src/console_ui.py`): `--quiet` (progress and the one
 question), default (one line per step with its check), `--show` (one line per file or repair), `--show-edits` (origin
 and reason of each change), `--log json` (every event as a JSON line). A failed check stops the command with what
 happened, why it matters, what was left untouched and what to do next (exit 1).
@@ -212,3 +212,8 @@ Not done yet:
 ```sh
 python3.14 -I -B -m unittest discover -s tools/hao/tests
 ```
+
+The validated cache-install recipe bundles `src/cachebuild.py`, `src/console.py` and
+`src/safety.py`. Keep those support files unchanged with that recipe. The CLI uses
+`cachebuild_ui.py` and `console_ui.py`; installation progress observes the recipe’s
+existing output from outside its payload.

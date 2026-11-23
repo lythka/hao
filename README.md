@@ -66,19 +66,19 @@ Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
 ## Install
 
-On any Mac, Intel or Apple silicon, running macOS 13 or newer, with a USB drive of at least 64 GB and about 26 GB
+On a Mac, Intel or Apple silicon, running macOS 13 or newer (not one already running hao), with a USB drive of at least 64 GB and about 26 GB
 free, run one command. No clone, Xcode or Python installation is needed: the release supplies its own tools.
 
 ```sh
 curl -fsSL https://github.com/lythka/hao-assets/releases/download/27.2.1-26B131.1/hao -o hao && sh hao
 ```
 
-Choose the target Mac and USB drive, confirm, and enter your password when asked.
+Choose the target Mac and USB drive, then confirm. Administrator access is needed to erase the drive and prepare
+automatic startup. You may be asked for your password twice if authorization expires during the build.
 Making the installer takes about 25 minutes after the downloads (more than 20 GB). This first preview is not signed:
 `hao` says so and checks every file against the release's checksums.
-Boot the MacBook Pro from **EFI Boot**, then run `/Volumes/HAO/install` in Recovery's
-Terminal. For a problem, run `hao report` on the installed Mac or `sh hao report`
-on the build Mac. [Requirements and steps](docs/install.md).
+Boot the MacBook Pro from **EFI Boot**. The installer opens automatically.
+For a problem, run `hao report` on the installed Mac or `sh hao report` on the build Mac. [Requirements and steps](docs/install.md).
 
 ## Building
 

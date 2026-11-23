@@ -1,5 +1,5 @@
 // Recovery opens its utilities window after Aqua launch agents start. Bring
-// the installer forward once it is ready; never fight a user's other apps.
+// the installer forward and hide Recovery utilities once it is ready.
 #import <AppKit/AppKit.h>
 
 int main(void) {
@@ -12,6 +12,13 @@ int main(void) {
       NSArray *terminals = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.Terminal"];
       NSRunningApplication *terminal = terminals.firstObject;
       NSString *front = workspace.frontmostApplication.bundleIdentifier;
+      if (terminal.finishedLaunching) {
+        for (NSRunningApplication *recovery in [NSRunningApplication
+             runningApplicationsWithBundleIdentifier:@"com.apple.Recovery-Springboard"]) {
+          sawRecovery = YES;
+          [recovery hide];
+        }
+      }
       if (terminal.finishedLaunching && [front isEqualToString:@"com.apple.Recovery-Springboard"]) {
         sawRecovery = YES;
         [terminal activateWithOptions:NSApplicationActivateIgnoringOtherApps];

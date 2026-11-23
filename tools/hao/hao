@@ -139,7 +139,7 @@ SAFE.harden_env()        # as root: no developer variables, the system PATH, the
 SAFE.ca_bundle()         # python.org's Python before "Install Certificates": macOS's own CA bundle
 import livepatch as LP   # noqa: E402
 import macos as MAC      # noqa: E402
-import console as CON    # noqa: E402
+import console_ui as CON    # noqa: E402
 import detect as DETECT  # noqa: E402
 import verify as VERIFY  # noqa: E402
 import builder as BUILD  # noqa: E402
@@ -150,7 +150,7 @@ import progress as PROG  # noqa: E402
 import frontdoor as FD   # noqa: E402
 import status as STATUS  # noqa: E402
 import run as RUN        # noqa: E402
-import cachebuild as CACHEBUILD  # noqa: E402
+import cachebuild_ui as CACHEBUILD  # noqa: E402
 import aot as AOT        # noqa: E402
 import doctor as DOCTOR  # noqa: E402
 import signing as SIGN   # noqa: E402

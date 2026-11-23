@@ -24,7 +24,7 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 TOP = TOOL.parents[1]
 sys.path.insert(0, str(TOOL / 'src'))
-import console as CON   # noqa: E402
+import console_ui as CON   # noqa: E402
 import detect as DETECT  # noqa: E402
 import disks as DISKS   # noqa: E402
 import verify as VERIFY  # noqa: E402

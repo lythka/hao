@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 sys.path.insert(0, str(TOOL / 'src'))
 sys.path.insert(0, str(HERE))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import detect as DETECT    # noqa: E402
 import installer as INST   # noqa: E402
 import report as REP       # noqa: E402

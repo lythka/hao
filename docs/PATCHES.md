@@ -13,7 +13,7 @@ attributes, not its bytes.
 
 ## darwin27-kernel
 
-Revision r17, status product. [Recipe](../patches/darwin27-kernel/README.md)
+Revision r16, status product. [Recipe](../patches/darwin27-kernel/README.md)
 
 - `System/Library/Kernels/kernel`: whole file from Apple (row darwin27_kernel). Golden Gate's own x86_64 kernel from the IPSW, unchanged; installed once by the base layer (golden-pristine.sh finalize) and only checked by the kc-hook. Installed mode 0644, owner root:wheel.
 - `System/Library/KernelCollections/BootKernelExtensions.kc`: from hao · no earlier file; 1 edit, applied by the installer. Installed mode 0644, owner root:wheel.
@@ -349,7 +349,7 @@ Revision r9, status experiment. [Recipe](../patches/golden-gate-shared-cache-cat
 
 ## golden-gate-shared-cache-install
 
-Revision r3, status product. [Recipe](../patches/golden-gate-shared-cache-install/README.md)
+Revision r2, status product. [Recipe](../patches/golden-gate-shared-cache-install/README.md)
 
 - 36 whole files from hao, under `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/` (for example `dyld_shared_cache_x86_64`). Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe. Listed by `patches.py explain golden-gate-shared-cache-install`.
 - `System/Library/CoreServices/golden-gate-shared-cache.json`: whole file from hao. Generated and verified during installation from the target System and pinned cache inputs; installed by the shared-cache fold recipe. Installed mode 0644, owner root:wheel.

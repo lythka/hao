@@ -184,29 +184,21 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
           swift_runtime_toolchain=None, prebuilt_loaders=True):
-    from .progress import activity
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
-    activity('Reading system libraries')
     intake = prepare_inputs(os_root, system, build_id, work / 'intake', provider_profile=selection)
-    activity('Preparing system libraries')
     prepared = prepare_producer(work / 'intake', work / 'prepare', intake_pins=intake, build=build_id)
     prep = prepared['report']
-    activity('Laying out system libraries')
     structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'])['structural_manifest']
-    activity('Preparing library metadata')
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
                             preparation_sha256=prep['sha256'], structural_sha256=structure['sha256'],
                             swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain)['report']
-    activity('Adapting system libraries')
     patch = prepare_patch(prep['path'], meta['path'], structure['path'], work / 'patch',
                           preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
                           structural_sha256=structure['sha256'])
-    activity('Connecting system libraries')
     global_ = prepare_global_objc(prep['path'], meta['path'], structure['path'], work / 'global',
                                  preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
                                  structural_sha256=structure['sha256'])['report']
-    activity('Writing system libraries')
     assembly = assemble_bootstrap(prep['path'], meta['path'], global_['path'], structure['path'],
                                  patch['patch_report']['path'], patch['lookup_report']['path'], work / 'assembled',
                                  preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
@@ -215,14 +207,12 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
                                  lookup_sha256=patch['lookup_report']['sha256'])['assembled_manifest']
     from .swift_conformance import regenerate
     print('Rebuild Swift conformance lookups', flush=True)
-    activity('Preparing Swift libraries')
     assembly = regenerate(assembly['path'], work / 'conformance')
     md = read(meta)
     allocation = md['outputs']['metadata-layout.json']
     layout = read(allocation)
     source = intake['capture-manifest.json']
     if prebuilt_loaders:
-        activity('Preparing app launch information')
         final_collection = _loaders(system, os_root, app, data, program_files, intake, assembly, meta, work)
     else:
         # fold-in v1 (pm 2026-11-14): no loader sets. Nothing from the source cache's sets is carried; dyld uses
@@ -231,7 +221,6 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         _run(work, 'no-loaders', 'tools/finalize-no-loaders.py', '--bootstrap-manifest', assembly['path'],
              '--output', work / 'final')
         final_collection = None
-    activity('Checking system libraries')
     main, files, images, _ = cache_manifest(work / 'final/build-report.json')
     source_info = read(source)
     original = CandidateFamily(source_info['main'], image_count=source_info['images'], subcache_count=source_info['cache_files'] - 1)

@@ -286,7 +286,7 @@ class Candidate(unittest.TestCase):
 
     def test_verify_release_prints_candidate(self):
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
-        import console as CON
+        import console_ui as CON
         d = Path(self.d.name)
         with tempfile.TemporaryDirectory() as rel:
             f = Path(rel)
@@ -358,7 +358,7 @@ class Unsigned(unittest.TestCase):
     def test_unsigned_notice_across_user_entry_points(self):
         from unittest import mock
         import doctor
-        import console as CON
+        import console_ui as CON
         import argparse
         folder = self.folder()
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
@@ -459,7 +459,7 @@ class Unsigned(unittest.TestCase):
 class Command(unittest.TestCase):
     def run_cmd(self, target, opener=None, offline=True):
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
-        import console as CON
+        import console_ui as CON
         with tempfile.TemporaryDirectory() as k:
             (Path(k) / 'keys.pub').write_text(sshsig_files(SECRET, b'')[0])
             keys, SIGN.KEYS = SIGN.KEYS, Path(k) / 'keys.pub'

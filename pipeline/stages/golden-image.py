@@ -126,6 +126,15 @@ class Commands:
                         output.extend(line)
                         print(line.decode(errors='replace'), end='', flush=True)
                 result = subprocess.CompletedProcess(command, process.wait(), bytes(output), b'')
+            except KeyboardInterrupt:
+                # The outer Runner already interrupted the process group. Allow
+                # the frozen cache helper to stop its detached producer (15s).
+                try:
+                    process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                raise
             except BaseException:
                 process.terminate()
                 try:

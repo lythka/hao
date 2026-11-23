@@ -248,7 +248,7 @@ def show_edits(c, recipe, top=None, pack=None):
 
 def pack_table(c, rows):
     """The packs applied: a table on a Rich terminal (pack, recipes, files, size, edits, ✓), else one line each."""
-    import console
+    import console_ui as console
     plain = [console.at_column('  ' + (pack_line(c, pack, files, size) if files else '%-24s%d recipe%s' % (
         pack_name(pack), len(names), '' if len(names) == 1 else 's')), c.col()) + c.ok
         for pack, names, files, size, edits in rows]
@@ -372,6 +372,7 @@ class Runner:
                 self.feed(view, line.rstrip('\n'))
             rc = p.wait()
         except KeyboardInterrupt:
+            deadline = time.monotonic() + (45 if cancel_stdin else 25)
             try:
                 if cancel_stdin and p.stdin:
                     c.item('Stopping safely. Closing the installer image...', 'quiet')
@@ -385,10 +386,20 @@ class Runner:
                 try:
                     # Startup preparation bounds each cleanup command at 5s plus
                     # 2s to stop it: 45s covers unmount, census, detach/retry and
-                    # final census. Keep its control pipe alive through cleanup.
-                    rc = p.wait(timeout=45 if cancel_stdin else 15) if getattr(p, 'pid', None) else p.wait()
+                    # final census. Ordinary children get 25s so the frozen cache
+                    # helper can finish its own 15s descendant cleanup first.
+                    rc = p.wait(timeout=max(.1, deadline - time.monotonic())) if getattr(p, 'pid', None) else p.wait()
                 except subprocess.TimeoutExpired:
                     rc = 130
+                # The shell leader may exit before a recipe's cleanup finishes.
+                # Keep its group alive for the frozen helper's descendant cleanup.
+                if not cancel_stdin and getattr(p, 'pid', None):
+                    while time.monotonic() < deadline:
+                        try:
+                            os.killpg(p.pid, 0)
+                        except ProcessLookupError:
+                            break
+                        time.sleep(.1)
             finally:
                 if getattr(p, 'pid', None):
                     try:
@@ -554,14 +565,14 @@ class InstallerBuild:
         total = e['total'] + 2
         spent = self.r.c.clock() - e['started']
         left = ''
-        label = '%d/%d complete' % (min(e['done'], e['total']), e['total'])
+        label = 'preparing macOS'
         if e.get('writing'):
-            label = 'writing/checking'
+            label = 'saving the installer'
         expired = e.get('finish_at') is not None and self.r.c.clock() >= e['finish_at']
         if expired:
-            label = 'finishing writing/checking'
+            label = 'finishing the installer'
         if completed > 0 and spent >= 30 and not expired:
-            import console
+            import console_ui as console
             seconds = (max(1, e['finish_at'] - self.r.c.clock()) if e.get('finish_at') else
                        max(1, spent * (total - completed) / completed))
             left = ' · ~%s left overall' % console.elapsed(seconds)
@@ -759,7 +770,7 @@ class Assembly:
         self.c.footer = self.footer
 
     def footer(self):
-        import console
+        import console_ui as console
         return 'Step %d of %d · %s so far' % (self.index, len(self.phases),
                                              console.elapsed(self.c.clock() - self.began))
 
@@ -783,7 +794,7 @@ class Assembly:
     def finish(self, ok=True):
         if not self.task:
             return
-        import console
+        import console_ui as console
         task, self.task = self.task, None
         seconds = task.seconds()
         task.drop(ok=ok)
@@ -829,6 +840,14 @@ class Assembly:
         pass
 
     def line(self, text):
+        if self.last == 'recipe darwin27-kernel' and re.fullmatch(
+                r'Linked the Darwin 27 kernel \(.*\): Boot [0-9a-f]{16} and System collections', text):
+            self.show_progress(dict(done=2, total=2, unit='collections', operation='Prepared the kernel'))
+        if text.startswith('Shared cache: '):
+            from cachebuild_ui import cache_activity
+            activity = cache_activity(text[len('Shared cache: '):])
+            if activity:
+                self.event(dict(ev='activity', text=activity))
         if text.startswith('Installed ') and ' recorded kernel repairs' in text:
             match = re.match(r'Installed (\d+)', text)
             if match:
@@ -872,7 +891,7 @@ class Assembly:
             self.samples.popleft()
         dt = now - self.samples[0][0]
         rate = (done - self.samples[0][1]) / dt if dt > 0 else 0
-        import console
+        import console_ui as console
         tail = []
         if unit == 'bytes':
             files, count = ev.get('files_done'), ev.get('files_total')

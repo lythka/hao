@@ -1,2 +1,2 @@
-# Hao installer startup assets, tools/installer-boot/build. OpenCore ABI BSD-3-Clause; NOTICE included.
-4e3c5b57e2cacd0b053b25af437efca368ec134dfab0899119b9252058151d47 store/artifacts/astra-20261122-installer-boot-v3/installer-boot.tar
+# Automatic installer startup: tools/installer-boot/build; licences in tools/installer-boot/NOTICE.md.
+3ab2fe1633dd2ee7c9b5151026f0389a449a1bf065e043b98a75b4054ca92684 store/artifacts/astra-20261123-installer-boot-c3/installer-boot.tar

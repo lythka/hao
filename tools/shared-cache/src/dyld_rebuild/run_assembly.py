@@ -34,8 +34,7 @@ def _fresh(output):
 def _run(out,name,tool,*argv):
     print(name, flush=True)
     with (out/(name+'.log')).open('w') as log:
-        from .progress import run_logged
-        run_logged([sys.executable,str(ROOT/tool),*map(str,argv)], log)
+        subprocess.run([sys.executable,str(ROOT/tool),*map(str,argv)],stdout=log,stderr=subprocess.STDOUT,check=True)
 
 
 def _record(out,kind,inputs,results):

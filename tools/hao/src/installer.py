@@ -1,5 +1,5 @@
 """hao create-installer: the one command a user runs to make the USB installer (`./hao create-installer`; it asks for
-the password once, only to erase the USB drive).
+administrator access to erase the USB drive and prepare startup).
 
 It asks only what it must, one question at a time, with numbered choices, then runs without further questions:
 
@@ -322,14 +322,14 @@ def load_release(path):
 
 
 def administrator(c, host, disk, run=subprocess.run):
-    """As a user: ask for the password once, now, for the one step that needs it (erasing DISK); the erase commands
+    """Authorize erasing DISK; startup preparation may need fresh authorization. The erase commands
     then run through sudo -n (stick.as_admin). As root: nothing to ask."""
     if host.euid() == 0:
         return
-    c.item('erasing the USB drive needs an administrator: macOS asks for your password (once, for that step only)',
+    c.item('Administrator access is needed to erase the USB drive and prepare startup. You may be asked twice.',
            'quiet', ev='admin.ask', disk=disk)
     try:
-        ok = run(['sudo', '-v', '-p', 'Password to erase /%s (hao asks once): ' % ('dev/' + disk)]).returncode == 0
+        ok = run(['sudo', '-v', '-p', 'Password to erase /%s: ' % ('dev/' + disk)]).returncode == 0
     except OSError:
         ok = False
     if not ok:
@@ -634,9 +634,12 @@ def create_installer(a, c, host, acquire=None):
         c.step(STEPS[1], plan=True)
     else:
         c.event('step.start', step=STEPS[1], index=2, of=3)
-    c.item(('%s%d fixes for %s' % ('' if a.dry_run else '[2/3] Prepare  ',
-           sum(len(v) for v in groups.values()), profile['model'])),
-           ok=not a.dry_run, ev='packs', packs=profile['packs'])
+    prepared = '%d fixes for %s' % (sum(len(v) for v in groups.values()), profile['model'])
+    c.event('packs', text=prepared, ok=not a.dry_run, packs=profile['packs'])
+    if a.dry_run:
+        c.item(prepared)
+    else:
+        c.print('[2/3] Prepare  ' + prepared + '  ' + c.ok, 'quiet')
     for pack, names in groups.items():
         c.item('%s %d recipes' % (c.paint('bold', '%-22s' % pack), len(names)), 'files')
     if not a.dry_run:

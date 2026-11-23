@@ -14,7 +14,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
 sys.path.insert(0, str(HERE))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import progress as PROG    # noqa: E402
 from test_progress import ASSEMBLY, GROUPS, popen_of, Pipe   # noqa: E402
 

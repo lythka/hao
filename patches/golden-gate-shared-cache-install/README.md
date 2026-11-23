@@ -15,12 +15,9 @@ Run the recipe tests and the pipeline assembler resume tests. Image, Recovery an
 
 ## Validation
 
-NEEDS VALIDATION: installer progress now streams through the pinned producer. Cache construction algorithms are unchanged; target proof is pending.
-
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r1; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
-- r3 2026-11-22 Pin the producer with live library progress events.
 - r2 2026-11-22 Validated r1 on hardware (Validation). Status product: it ships in the beta release. Nothing it installs changes.
 
 - r1 2026-11-22 Build and verify the cache on the target before installing it and sealing System.

@@ -135,69 +135,25 @@ def awake():
 
 
 def run_logged(command, *, env, stdout, stderr, console):
-    import queue
-    import threading
-    own_session = not os.environ.get('HAO_EVENTS')
-    process = subprocess.Popen(command, env=dict(env, HAO_EVENTS='1'), stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, start_new_session=own_session)
-    pending = queue.Queue()
-    def read():
-        for raw in iter(process.stdout.readline, b''):
-            pending.put(raw)
-        pending.put(None)
-    threading.Thread(target=read, daemon=True).start()
-    task = console.task('Building system libraries') if hasattr(console, 'task') else None
-    code = 1
+    process = subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr, start_new_session=True)
     try:
         while True:
             try:
-                raw = pending.get(timeout=1)
-            except queue.Empty:
-                if task:
-                    task.update()
-                continue
-            if raw is None:
-                break
-            text = raw.decode(errors='replace')
-            stdout.write(text)
-            stdout.flush()
-            if hasattr(console, 'event'):
-                console.event('backend.output', text=text.rstrip())
-            if not text.startswith('@hao '):
-                continue
-            try:
-                ev = json.loads(text[5:])
-            except ValueError:
-                continue
-            if os.environ.get('HAO_EVENTS'):
-                print(text, end='', flush=True)
-            if task and ev.get('ev') == 'activity':
-                task.total = None
-                task.update(text=safety.text(ev.get('text', 'Building system libraries')), tail='')
-            elif task and ev.get('ev') == 'progress':
-                task.unit = ev.get('unit')
-                task.update(done=ev.get('done'), total=ev.get('total'))
-                console.event('cache.progress', **{k: v for k, v in ev.items() if k != 'ev'})
-        code = process.wait()
-        return subprocess.CompletedProcess(command, code)
+                code = process.wait(timeout=30)
+                return subprocess.CompletedProcess(command, code)
+            except subprocess.TimeoutExpired:
+                with Path(stdout.name).open('rb') as log:
+                    log.seek(max(0, log.seek(0, 2) - 2048))
+                    lines = log.read().decode(errors='replace').splitlines()
+                console.item('Still rebuilding' + (': ' + safety.text(lines[-1]) if lines else ''))
     except BaseException:
-        if own_session:
-            os.killpg(process.pid, signal.SIGINT)
-        else:
-            process.send_signal(signal.SIGINT)
+        os.killpg(process.pid, signal.SIGINT)
         try:
             process.wait(timeout=15)
         except subprocess.TimeoutExpired:
-            if own_session:
-                os.killpg(process.pid, signal.SIGKILL)
-            else:
-                process.kill()
+            os.killpg(process.pid, signal.SIGKILL)
             process.wait()
         raise
-    finally:
-        if task:
-            task.total = None
-            task.end(code == 0)
 
 
 def build(spec, builder, catalog, system, os_root, app, data, workspace, console,
@@ -224,7 +180,7 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
     env['DEVELOPER_DIR'] = str(workspace / 'no-developer-tools')
     env['PATH'] = '/usr/bin:/bin:/usr/sbin:/sbin'
     started = time.monotonic()
-    console.item('Building system libraries')
+    console.item('Rebuilding the shared cache; details: ' + str(workspace / 'build.log'))
     with (workspace / 'build.log').open('w') as log:
         if run is None:
             result = run_logged(command, env=env, stdout=log, stderr=subprocess.STDOUT, console=console)
@@ -232,7 +188,7 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
             result = run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
     if result.returncode:
         raise Stopped('shared-cache rebuild failed', cause='see ' + str(workspace / 'build.log'), code=1)
-    console.item('Checking the finished system libraries')
+    console.item('Checking the cache UUID and every file against the release')
     hashes = verify_family(family, spec)
     record = dict(state='verified', build=spec['build'], cache_uuid=spec['cache_uuid'], files=hashes,
                   seconds=round(time.monotonic() - started, 3), installed=False)
@@ -254,7 +210,7 @@ def command(args, console, release_path):
             if r.get('row') in spec['rows'].values()]
     if len(rows) != len(spec['rows']) or {r['row'] for r in rows} != set(spec['rows'].values()):
         raise Stopped('release is missing cache rebuild assets', code=4)
-    console.item('Preparing system libraries for macOS ' + spec['build'])
+    console.item('Build ' + spec['build'] + '; expected cache ' + spec['cache_uuid'])
     console.item('%d MB of rebuild inputs; at least %d GB free' %
                  (sum(r['size'] for r in rows) // 10**6, spec['space_bytes'] // 10**9))
     if args.dry_run:
@@ -265,7 +221,7 @@ def command(args, console, release_path):
         raise Stopped('cache workspace must be owned by root and not writable by others: ' + str(unsafe), code=5)
     work_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     workspace = Path(tempfile.mkdtemp(prefix='rebuild-', dir=work_parent))
-    console.event('cache.workspace', path=str(workspace))
+    console.item('Workspace: ' + str(workspace))
     with awake():
         try:
             acquire['fetch'](rows, workspace / 'downloads')

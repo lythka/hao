@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
 import assets as ASSETS   # noqa: E402
 import builder as BUILD   # noqa: E402
-import console as CON     # noqa: E402
+import console_ui as CON     # noqa: E402
 
 
 def fake_rows(*_):

@@ -131,8 +131,7 @@ def collect(family):
         require(base <= address < base+(1 << 47), 'conformance reference outside cache offset range')
         family.read(address, 1)
         return address-base
-    from .progress import libraries
-    for path, mh in libraries(family.images, 'Checking Swift libraries'):
+    for path, mh in family.images:
         for segment, name, address, size in sections(commands(family, mh)):
             if segment != '__TEXT' or name != '__swift5_proto':
                 continue

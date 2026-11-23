@@ -7,7 +7,8 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a signed release ki
 
 ## Requirements
 
-- A Mac, Intel or Apple silicon, running macOS 13 or newer, with internet access and power.
+- A Mac, Intel or Apple silicon, running macOS 13 or newer, with internet access and power. A Mac already running hao
+  cannot make the installer.
 - A USB drive of at least 64 GB; it will be erased.
 - About 26 GB free on the build Mac, plus the release's builder tools. hao checks the exact requirement before writing.
 - Allow roughly 30–60 minutes to prepare the drive and several hours to install and rebuild the shared cache. Download speed and the target Mac affect the time.
@@ -55,7 +56,7 @@ The installer checks the USB drive before asking to erase the internal disk. It 
 3. **Adding support for this Mac** — install drivers.
 4. **Building the kernel** — prepare two kernel collections, or check and copy the supplied collections.
 5. **Applying fixes** — adapt macOS for this Mac.
-6. **Building system libraries** — prepare the libraries used by macOS and apps. Library counts describe the named operation and restart when another operation begins. This step can take hours.
+6. **Building system libraries** — prepare the libraries used by macOS and apps. The current activity and elapsed time remain visible; the validated builder does not report per-library counts. This step can take hours.
 7. **Finishing the system** — check and save the installed system.
 8. **Making the disk bootable** — prepare it to start the Mac.
 

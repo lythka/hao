@@ -12,7 +12,7 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / 'src')]
-import console as CON
+import console_ui as CON
 import progress as PROG
 from test_progress import Pipe, Tty, render
 from test_cli import FakeMac, ns
@@ -72,6 +72,38 @@ class InstallScreen(unittest.TestCase):
         self.assertNotIn('MB/s', view.task.tail)
         view.end(0)
 
+    def test_validated_recipe_log_messages_drive_progress(self):
+        import cachebuild_ui as cachebuild
+        c = CON.Console('steps', out=Pipe(), env={})
+        view = PROG.Assembly(PROG.Runner(c, 'install'))
+        view.start()
+        view.step('recipe darwin27-kernel')
+        view.line('Linked the Darwin 27 kernel (built): Boot 0123456789abcdef and System collections')
+        self.assertEqual(view.counter['done'], 2)
+        view.step('cache-build')
+        view.line('Shared cache: Rebuilding the shared cache; details: /private/work/build.log')
+        self.assertEqual(view.task.description, 'Preparing system libraries')
+        self.assertIsNone(view.task.total)
+        view.line('Shared cache: Still rebuilding: emit')
+        self.assertEqual(view.task.description, 'Laying out system libraries')
+        self.assertEqual(cachebuild.cache_activity('emit'), 'Laying out system libraries')
+        self.assertIsNone(cachebuild.cache_activity('internal/path: failed'))
+        view.end(0)
+
+    def test_old_producer_output_is_translated_without_changing_producer(self):
+        import cachebuild_ui as cachebuild
+        c = CON.Console('steps', out=Pipe(), env={})
+        log = io.StringIO()
+        with mock.patch.dict(os.environ, HAO_EVENTS='1'), contextlib.redirect_stdout(io.StringIO()) as events:
+            result = cachebuild.run_logged([sys.executable, '-c',
+                "print('Read cache and selected providers'); print('emit'); print('private detail')"],
+                env=os.environ, stdout=log, stderr=None, console=c)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('Reading system libraries', events.getvalue())
+        self.assertIn('Laying out system libraries', events.getvalue())
+        self.assertNotIn('private detail', events.getvalue())
+        self.assertIn('private detail', log.getvalue())
+
     def test_install_and_report_crashes_keep_traceback_in_log_only(self):
         hao = runpy.run_path(str(HERE.parent / 'hao'))
         for command in ('install', 'report'):
@@ -88,6 +120,12 @@ class InstallScreen(unittest.TestCase):
 
 class NestedCancellation(unittest.TestCase):
     def test_cancel_stops_cache_producer_that_ignores_interrupt(self):
+        self.check_cancel('cachebuild_ui')
+
+    def test_cancel_stops_frozen_recipe_producer(self):
+        self.check_cancel('cachebuild')
+
+    def check_cancel(self, module):
         import signal
         import subprocess
         import time
@@ -96,11 +134,17 @@ class NestedCancellation(unittest.TestCase):
             pidfile = root / 'producer.pid'
             inner = ("import os,signal,time,pathlib; signal.signal(signal.SIGINT,signal.SIG_IGN); "
                      "pathlib.Path(%r).write_text(str(os.getpid())); time.sleep(120)" % str(pidfile))
-            outer = ("import sys,os; sys.path.insert(0,%r); import cachebuild; "
+            outer = ("import sys,os; sys.path.insert(0,%r); import %s as cachebuild; "
                      "c=type('C',(),{'item':lambda *a:None})(); "
                      "log=open(%r,'w'); cachebuild.run_logged([sys.executable,'-c',%r],env=os.environ,stdout=log,stderr=None,console=c)"
-                     % (str(HERE.parent / 'src'), str(root / 'cache.log'), inner))
-            driver = ("import sys; sys.path.insert(0,%r); import console,progress; "
+                     % (str(HERE.parent / 'src'), module, str(root / 'cache.log'), inner))
+            if module == 'cachebuild':
+                stages = HERE.parents[2] / 'pipeline/stages/golden-image.py'
+                outer = ("import runpy,pathlib,sys; m=runpy.run_path(%r); "
+                         "m['Commands'](pathlib.Path(%r)).run(['/bin/sh','-c',"
+                         "'\"$@\"', 'recipe',sys.executable,'-c',%r])"
+                         % (str(stages), str(root), outer))
+            driver = ("import sys; sys.path.insert(0,%r); import console_ui as console; import progress; "
                       "c=console.Console('quiet'); r=progress.Runner(c,'install',log=%r)\n"
                       "try: r([sys.executable,'-c',%r])\nexcept KeyboardInterrupt: sys.exit(130)"
                       % (str(HERE.parent / 'src'), str(root / 'install.log'), outer))
@@ -113,7 +157,7 @@ class NestedCancellation(unittest.TestCase):
                 self.assertTrue(pidfile.exists())
                 producer = int(pidfile.read_text())
                 process.send_signal(signal.SIGINT)
-                process.communicate(timeout=25)
+                process.communicate(timeout=35)
                 self.assertEqual(process.returncode, 130)
                 deadline = time.monotonic() + 3
                 while time.monotonic() < deadline:
