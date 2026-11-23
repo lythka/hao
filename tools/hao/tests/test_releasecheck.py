@@ -360,23 +360,26 @@ class Unsigned(unittest.TestCase):
         import doctor
         import console_ui as CON
         import argparse
-        folder = self.folder()
+        SIGN.UNSIGNED_LIST = TOOL / 'data/unsigned-releases.json'
+        folder = self.folder('v0.0.1-beta.2')
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
         with mock.patch.dict(os.environ, HAO_STICK=str(folder), HAO_UNSIGNED_NOTICE=''):
-            for command in ('install', 'create-installer', 'doctor', 'verify-release'):
-                with self.subTest(command=command):
+            import itertools
+            for command, level in itertools.product(('install', 'create-installer', 'doctor', 'verify-release', 'report'), ('steps', 'quiet')):
+                with self.subTest(command=command, level=level):
                     out = io.StringIO()
-                    c = CON.Console('steps', out=out, err=out, colour=False)
+                    c = CON.Console(level, out=out, err=out, colour=False)
                     a = argparse.Namespace(release=str(folder/'release.json'), unsigned=False,
                                            target=str(folder), cache=None, offline=True)
-                    if command == 'install':
+                    if command in ('install', 'report'):
                         hao['stick_release'](a, c)
                     elif command == 'create-installer':
                         hao['signed_create'](a, c)
                     elif command == 'doctor':
                         doctor.show(c, doctor.check_signature(folder/'release.json', 'create-installer'), 'create-installer')
                     else:
-                        hao['cmd_verify_release'](a, c)
+                        with mock.patch.object(hao['SIGN'], 'load_keys', side_effect=hao['SIGN'].SignatureError('no keys')):
+                            hao['cmd_verify_release'](a, c)
                     for word in ('owner', 'waiver'):
                         self.assertNotIn(word, out.getvalue().lower())
                     self.assertTrue(any(e.get('reason') and 'owner' in e['reason'] for e in c.events))

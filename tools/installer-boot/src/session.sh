@@ -7,7 +7,13 @@ if ! mkdir "$LOCK" 2>/dev/null; then
     printf 'The installer is already open in another window.\n'
     exit 1
 fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+finish() {
+    rmdir "$LOCK" 2>/dev/null
+    /System/Library/CoreServices/hao-installer/foreground --restore
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
 if [ "$(id -u)" != 0 ]; then
     printf 'The installer could not get permission to prepare your disk.\nRestart this Mac from the USB installer and try again.\n'
     exit 1

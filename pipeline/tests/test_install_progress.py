@@ -18,6 +18,23 @@ spec.loader.exec_module(layout)
 
 
 class CopyCounters(unittest.TestCase):
+    def test_inventory_avoids_a_target_tree_walk_and_checks_identity(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root/'one').write_bytes(b'123')
+            os.link(root/'one', root/'two')
+            inventory = layout.copy_inventory(root, 'a'*64)
+            with mock.patch.object(layout.os, 'walk', side_effect=AssertionError('target walk')):
+                progress = layout.CopyProgress(root, inventory, 'a'*64, emit=lambda e: None)
+                progress.complete('one'); progress.complete('two')
+                self.assertEqual((progress.done, progress.files), (3, 2))
+            with self.assertRaisesRegex(ValueError, 'image differs'):
+                layout.inventory_entries(inventory, 'b'*64)
+            inventory['entries']['../outside'] = [2, 1]
+            with self.assertRaisesRegex(ValueError, 'path'):
+                layout.inventory_entries(inventory, 'a'*64)
+
     def test_completed_bytes_are_unique_and_ambiguous_names_wait(self):
         with tempfile.TemporaryDirectory() as d:
             source = Path(d)
@@ -27,7 +44,7 @@ class CopyCounters(unittest.TestCase):
             # A newline filename could forge a valid ditto completion record.
             (source / 'tree' / 'evil\ncloned one').write_bytes(b'x')
             events = []
-            progress = layout.CopyProgress(source, emit=events.append)
+            progress = layout.CopyProgress(source, layout.copy_inventory(source, 'a'*64), 'a'*64, emit=events.append)
             progress.line('4 bytes for ./one\n', 'tree')
             self.assertEqual(progress.done, 0)
             progress.subtree('tree')
@@ -45,7 +62,7 @@ class CopyCounters(unittest.TestCase):
             (source / 'tree' / 'spaces in name').write_bytes(b'x' * 8192)
             (source / 'tree' / 'link').symlink_to('spaces in name')
             events = []
-            progress = layout.CopyProgress(source, emit=events.append)
+            progress = layout.CopyProgress(source, layout.copy_inventory(source, 'a'*64), 'a'*64, emit=events.append)
             with contextlib.redirect_stdout(io.StringIO()):
                 progress.copy(source / 'tree', target, 'tree')
             progress.update(force=True)
@@ -59,7 +76,7 @@ class CopyCounters(unittest.TestCase):
             source = Path(d)
             (source / 'tree').mkdir()
             (source / 'tree' / 'one').write_bytes(b'1234')
-            progress = layout.CopyProgress(source, emit=lambda ev: None)
+            progress = layout.CopyProgress(source, layout.copy_inventory(source, 'a'*64), 'a'*64, emit=lambda ev: None)
             progress.line('400 bytes for ./one\n', 'tree')
             self.assertEqual(progress.done, 0)
             progress.line('4 bytes for ./one\n', 'tree')

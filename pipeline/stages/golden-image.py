@@ -518,7 +518,9 @@ class Assembler:
         self.run('sh',c['pristine_script'],'system','--filesystem',Path(c['payload'])/'filesystem.dmg',
                  '--system',self.mounts['system'],'--image',self.target.binding,
                  '--layout-helper',c['layout_helper'],'--python',c['python'],
-                 '--set-id-record',self.work/'set-id.json')
+                 '--set-id-record',self.work/'set-id.json',
+                 *(['--inventory',c['copy_inventory'],'--image-sha256',c['copy_image_sha256']]
+                   if c.get('copy_inventory') else []))
 
     def group_volumes(self):
         c = self.config

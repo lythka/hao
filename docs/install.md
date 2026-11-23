@@ -15,7 +15,7 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a signed release ki
 
 The release supplies its own Python and builder tools. Use a release that contains
 `hao`, `hao-<RELEASE>.tar`, `release.json`, `SHA256SUMS`, and both signatures
-([what each file is](verify.md#what-a-release-holds)). The first preview, v0.0.1-beta.1, is
+([what each file is](verify.md#what-a-release-holds)). This preview, v0.0.1-beta.2, is
 not signed and has no signature files.
 
 ## Make the USB installer
@@ -28,8 +28,8 @@ curl -fsSL https://github.com/lythka/hao-assets/releases/download/<RELEASE>/hao 
 
 hao verifies the release and its downloads, then asks which Mac and which
 USB drive to use. Confirm the drive by name. Administrator access is needed to erase
-it and prepare automatic startup. If that authorization expires during the build,
-hao asks for your password again before preparing startup. Keep the work folder;
+it and prepare automatic startup. Enter your password once; hao keeps that authorization
+active until it exits. Keep the work folder;
 running the same command again reuses verified downloads.
 
 Keep the finished installer with you until installation. Its manifest detects

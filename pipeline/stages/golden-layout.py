@@ -351,29 +351,58 @@ def restore_set_id(source, target, relative=''):
     return found
 
 
-class CopyProgress:
-    """Logical file bytes completed by ditto, with a source inventory as the denominator."""
+def copy_inventory(source, image_sha256):
+    """Count once on the build Mac; the USB manifest protects this inventory."""
+    source = Path(source)
+    entries, groups, sizes = {}, {}, {}
+    def failed(error):
+        raise error
+    for directory, dirs, files in os.walk(source, onerror=failed):
+        for name in dirs + files:
+            path = Path(directory) / name
+            st = path.lstat()
+            if stat.S_ISDIR(st.st_mode):
+                continue
+            key = (st.st_dev, st.st_ino)
+            group = groups.setdefault(key, len(groups))
+            size = st.st_size if stat.S_ISREG(st.st_mode) else 0
+            entries[str(path.relative_to(source))] = [group, size]
+            sizes[group] = size
+    return dict(format=1, image_sha256=image_sha256, entries=entries,
+                files=len(entries), bytes=sum(sizes.values()))
 
-    def __init__(self, source, emit=None, clock=time.monotonic):
+
+def inventory_entries(record, image_sha256):
+    require(isinstance(record, dict) and record.get('format') == 1, 'invalid copy inventory format')
+    require(bool(re.fullmatch('[0-9a-f]{64}', str(image_sha256))) and
+            record.get('image_sha256') == image_sha256, 'copy inventory image differs')
+    entries = record.get('entries')
+    require(isinstance(entries, dict), 'missing copy inventory entries')
+    sizes = {}
+    for name, entry in entries.items():
+        require(isinstance(name, str) and name and not name.startswith('/') and
+                all(part not in ('', '.', '..') for part in name.split('/')), 'invalid copy inventory path')
+        require(isinstance(entry, list) and len(entry) == 2 and
+                all(type(n) is int and n >= 0 for n in entry), 'invalid copy inventory entry')
+        group, size = entry
+        require(group not in sizes or sizes[group] == size, 'conflicting copy inventory hardlink')
+        sizes[group] = size
+    require(record.get('files') == len(entries) and record.get('bytes') == sum(sizes.values()),
+            'copy inventory totals differ')
+    return entries
+
+
+class CopyProgress:
+    """Logical bytes from completed ditto records and the kit's source inventory."""
+
+    def __init__(self, source, inventory, image_sha256, emit=None, clock=time.monotonic):
         self.source, self.clock = Path(source), clock
         self.emit = emit or (lambda ev: print('@hao ' + json.dumps(ev), flush=True))
-        self.emit(dict(ev='activity', text='Counting the files to copy'))
-        self.entries, self.seen, self.inodes = {}, set(), set()
-        self.done = self.files = self.total = 0
+        self.entries = inventory_entries(inventory, image_sha256)
+        self.seen, self.inodes = set(), set()
+        self.done = self.files = 0
+        self.total = inventory['bytes']
         self.last = 0
-        counted = set()
-        for directory, dirs, files in os.walk(source):
-            for name in dirs + files:
-                path = Path(directory) / name
-                st = path.lstat()
-                if stat.S_ISDIR(st.st_mode):
-                    continue
-                key = (st.st_dev, st.st_ino)
-                size = st.st_size if stat.S_ISREG(st.st_mode) else 0
-                self.entries[str(path.relative_to(source))] = (key, size)
-                if key not in counted:
-                    self.total += size
-                    counted.add(key)
         self.ambiguous = tuple(name for name in self.entries if '\n' in name or '\r' in name
                                or any(0xD800 <= ord(c) <= 0xDFFF for c in name))
         self.update(force=True)
@@ -445,6 +474,8 @@ class CopyProgress:
                     process.kill()
                     process.wait()
             raise
+        finally:
+            process.stdout.close()
         self.subtree(relative)
 
 
@@ -489,10 +520,19 @@ def copy_system_tree(source, target, copy=copy_metadata, command=subprocess.run,
     return counts
 
 
-def copy_system(image, system_root, source, record=None):
+def copy_system(image, system_root, source, record=None, inventory=None, image_sha256=None):
     state = topology(image,system_root)
     require(all(not row['group'] for row in state['volumes'].values()),'System must be sole and ungrouped')
-    progress = CopyProgress(source) if os.environ.get('HAO_EVENTS') else None
+    progress = None
+    if os.environ.get('HAO_EVENTS') and inventory:
+        def unique(pairs):
+            result = {}
+            for key, value in pairs:
+                require(key not in result, 'duplicate copy inventory key')
+                result[key] = value
+            return result
+        value = json.loads(Path(inventory).read_text(), object_pairs_hook=unique)
+        progress = CopyProgress(source, value, image_sha256)
     result = copy_system_tree(source,system_root,progress=progress)
     if record:      # golden-image's pre-seal check reads it (check_set_id)
         Path(record).write_text(json.dumps(result['set_id'], indent=1) + '\n')
@@ -510,14 +550,17 @@ def main():
             command.add_argument('--link-target', required=True)
             command.add_argument('--altlink-hex', required=True)
         elif name in ('copy-altlink','copy-system'): command.add_argument('--source', type=Path, required=True)
-        if name == 'copy-system': command.add_argument('--set-id-record', type=Path)
+        if name == 'copy-system':
+            command.add_argument('--set-id-record', type=Path)
+            command.add_argument('--inventory', type=Path)
+            command.add_argument('--image-sha256')
         elif name == 'group': command.add_argument('--data', required=True)
     args = parser.parse_args()
     if args.command == 'check-system':
         result = topology(args.image, args.system)
         require(all(not row['group'] for row in result['volumes'].values()), 'System must be ungrouped')
     elif args.command == 'seed': result = seed(args.image, args.system, args.link_target, bytes.fromhex(args.altlink_hex))
-    elif args.command == 'copy-system': result = copy_system(args.image,args.system,args.source,args.set_id_record)
+    elif args.command == 'copy-system': result = copy_system(args.image,args.system,args.source,args.set_id_record,args.inventory,args.image_sha256)
     elif args.command == 'copy-altlink':
         result = seed(args.image, args.system, os.readlink(args.source), read_xattr(args.source))
     else: result = group(args.image, args.system, args.data)

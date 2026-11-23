@@ -540,12 +540,12 @@ class CreateInstallerTest(unittest.TestCase):
         INST.administrator(c, FakeMac(), 'disk4', run=ok)
         self.assertEqual(len(asked), 1)
         self.assertEqual(asked[0][:2], ['sudo', '-v'])
-        self.assertIn('/dev/disk4', asked[0][-1])
+        self.assertIn('USB installer', asked[0][-1])
         INST.administrator(c, FakeMac(uid=0), 'disk4', run=ok)      # as root: nothing asked
         self.assertEqual(len(asked), 1)
         with self.assertRaises(CON.Stopped) as x:
             INST.administrator(c, FakeMac(), 'disk4', run=lambda argv: sp.CompletedProcess(argv, 1))
-        self.assertIn('not erased', x.exception.what)
+        self.assertIn('not given', x.exception.what)
 
     def test_confirmation_is_the_disk_name(self):
         host = FakeMac(uid=0)
@@ -582,7 +582,7 @@ class CreateInstallerTest(unittest.TestCase):
         self.assertIn('[2/3] Prepare', text)
         self.assertIn('fixes for MacBookPro9,2', text)
         self.assertIn('[3/3] Build', text)
-        self.assertIn('/Volumes/HAO/install', text)
+        self.assertIn('installer opens automatically', text)
         self.assertIn('ejected: you can unplug it', text)
         self.assertIn(['diskutil', 'eject', '/dev/disk4'], host.calls)
         self.assertEqual(writes(host), [])                # the fake writer touched no disk
@@ -598,13 +598,16 @@ class CreateInstallerTest(unittest.TestCase):
         self.assertIn('busy', x.exception.cause)
         self.assertIn(INST.REPORT, x.exception.options)
 
-    def test_image_needs_no_root_disk_or_confirmation(self):
+    def test_image_authorizes_startup_without_a_disk_question_or_confirmation(self):
+        from unittest import mock
         host = FakeMac(uid=501)
-        with FakeWriter() as w, tempfile.TemporaryDirectory() as d:
+        with FakeWriter() as w, tempfile.TemporaryDirectory() as d, \
+             mock.patch('admin.Authorization.authorize') as authorize:
             c, _, asked = console([])
             a = ns(dry_run=False, model='MacBookPro9,2', release='/nonexistent/release.json',
                    image=str(Path(d) / 'stick.img'), image_size=64 * GB)
             self.assertEqual(INST.create_installer(a, c, host), 0)
+            authorize.assert_called_once()
         self.assertEqual(asked, [])
         self.assertEqual(w.attached, [((Path(d) / 'stick.img').resolve(), 64 * GB)])
         self.assertEqual(w.calls[0][0][0], 'disk9')

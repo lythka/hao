@@ -8,7 +8,7 @@ and macOS versions; `hao help --all` adds the developer commands; `hao COMMAND -
 
 | Command | Runs on | What it does |
 |---|---|---|
-| [`create-installer`](#hao-create-installer) | any Mac on its own macOS | makes the USB installer (asks for your password to erase the drive) |
+| [`create-installer`](#hao-create-installer) | any Mac on its own macOS | makes the USB installer (asks once to erase the drive and prepare startup) |
 | [`verify-release`](#hao-verify-release) | anywhere | checks a release is the one the project published |
 | [`install`](#hao-install) | the USB installer's Recovery | installs macOS 27 on this Mac |
 | [`doctor`](#hao-doctor) | any Mac on its own macOS | checks this Mac is ready to make the USB installer |
@@ -30,12 +30,12 @@ sh hao [create-installer] [/dev/diskN] [--model MODEL | --profile FILE] [--unpro
 
 `hao` is the file the [install command](install.md) downloads. Run it as yourself, not with `sudo`: it brings its own
 Python and build tools, checks the release's files against `SHA256SUMS` and `release.json` before it runs any of them,
-and asks for your password only to erase the USB drive. With no command it runs `create-installer`; `sh hao COMMAND`
+and asks for your password once to erase the USB drive and prepare automatic startup. With no command it runs `create-installer`; `sh hao COMMAND`
 runs any other command below with the same tools. Running the `hao` inside its work folder directly is not supported:
 it lacks those tools and stops.
 
 A signed release carries `release.json.sig` and `SHA256SUMS.sig`, checked against the release key
-`SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. v0.0.1-beta.1, the first preview, is not signed: `hao` says so,
+`SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. v0.0.1-beta.2, this preview, is not signed: `hao` says so,
 and the checksums are the only check.
 
 Asks which Mac the installer is for (a proven model, or a profile file from `hao detect`) and which USB drive to use,
@@ -63,7 +63,7 @@ sh hao verify-release [vX.Y.Z | FOLDER]
 ```
 
 Checks that the release files are the ones the project published: the signatures on `SHA256SUMS` and `release.json`
-against the keys hao carries (for the unsigned v0.0.1-beta.1, `release.json` against the published `SHA256SUMS`),
+against the keys hao carries (for the unsigned v0.0.1-beta.2, `release.json` against the published `SHA256SUMS`),
 every file present against its sha256 (with the downloads in `~/Library/Caches/hao`), and that the public tag is the
 commit `release.json` names. With `vX.Y.Z` it downloads that release's checksum lists first; with a folder it checks
 the files there, or a USB installer (`/Volumes/HAO`). On the USB installer, plain `hao verify-release` checks that

@@ -801,16 +801,16 @@ def cmd_verify_release(a, c, opener=None):
     """hao verify-release [vX.Y.Z | PATH]: PASS, FAIL or SKIP per check (src/releasecheck.py); exit 4 on any FAIL."""
     if getattr(a, 'keys', None) and not (REPO / '.git').exists():
         raise CON.Stopped('--keys is refused: this hao is a release, not a checkout',
-                          why='a release is verified against the owner\'s keys, which come with hao', code=5)
+                          why='a release is verified against hao\'s signing key, which comes with hao', code=5)
     try:
         keys = SIGN.load_keys(getattr(a, 'keys', None))
     except SIGN.SignatureError as x:
         if getattr(a, 'keys', None):
-            raise CON.Stopped(str(x), why='a release is verified against the owner\'s keys', code=4)
+            raise CON.Stopped(str(x), why='a release is verified against hao\'s signing key', code=4)
         # v0.0.1 ships unsigned and without keys: an owner-waived release still checks out by its checksums; any
         # signature then fails as untrusted
         keys = {}
-        c.item('this hao carries no release keys: only an owner-waived unsigned release can pass', 'quiet', ok=False,
+        c.item('This release is not signed; its files are checked by SHA256.', 'quiet', ok=False,
                ev='release.keys', keys=None)
     target, stick = a.target, os.environ.get('HAO_STICK')
     here = None
@@ -839,7 +839,7 @@ def cmd_verify_release(a, c, opener=None):
     c.banner('hao verify-release  %s  (%s)' % (target or where, 'USB installer' if kind == 'drive' else 'release files'),
              target=str(target or where), kind=kind)
     if getattr(a, 'keys', None):
-        c.item('keys from %s (--keys, a checkout): not the owner\'s unless that file is theirs' % a.keys, ok=False,
+        c.item('keys from %s (--keys, a checkout): supplied by this checkout' % a.keys, ok=False,
                ev='release.keys', keys=str(a.keys))
     if kind == 'drive':
         import stick as STICK
@@ -923,7 +923,7 @@ def signed_release(a, c, path, required=True):
     if getattr(a, 'unsigned', False):
         if not (REPO / '.git').exists():
             raise CON.Stopped('--unsigned is refused: this hao is a release, not a checkout',
-                              why='a release is used only when the owner\'s signature on it holds', code=5)
+                              why='a release is used only when hao\'s signature on it holds', code=5)
         c.item('%s: signature not checked (--unsigned, a checkout)' % path, ok=False, ev='release.signature',
                checked=False)
         return path
@@ -932,7 +932,7 @@ def signed_release(a, c, path, required=True):
         _, kid, hashed = SIGN._VERIFIED[os.path.abspath(str(path))]
     except SIGN.SignatureError as x:
         raise CON.Stopped('%s is not signed by hao: %s' % (path, x),
-                          why='hao reads a release only when the signature beside it (%s.sig) is the owner\'s'
+                          why='hao reads a release only when the signature beside it (%s.sig) matches hao\'s signing key'
                               % path.name,
                           untouched='nothing was downloaded or written',
                           options=['download the release again from its GitHub release page'], code=4)
@@ -1115,14 +1115,14 @@ def main():
     g.add_argument('--clear', action='store_true', help='remove the caches in /private/var/db/hao (sudo)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: AOT.aot(a, c), log='aot'))
-    q = sub.add_parser('verify-release', help='check a release yourself: the owner\'s signatures, every file, the '
+    q = sub.add_parser('verify-release', help='check a release yourself: hao\'s signatures, every file, the '
                        'public tag; or a USB installer against its signed release')
     q.add_argument('target', nargs='?', help='vX.Y.Z (downloads its signed files), a folder of release files, or a '
                    'USB installer (e.g. /Volumes/HAO); default: the release beside hao, or this USB installer')
     q.add_argument('--cache', type=Path, default=CACHE, help='downloads to check as well (default %s)' % CACHE)
     q.add_argument('--offline', action='store_true', help='no network: the public tag is not looked up (SKIP)')
     q.add_argument('--keys', help='(developers, in a hao checkout only) public key lines to verify against instead '
-                   'of the owner\'s (data/release-keys.pub), e.g. a test key')
+                   'of hao\'s signing key (data/release-keys.pub), e.g. a test key')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_verify_release, log='verify-release'))
     q = sub.add_parser('doctor', help='is this Mac ready: Python, Xcode, macOS, disk, download URLs, mirrors')

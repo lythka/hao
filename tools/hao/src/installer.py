@@ -21,7 +21,7 @@ stick (stick.py: OpenCore and the Recovery on a FAT32 partition, hao and the kit
 Until the kit is made from the downloads on the user's Mac (workflow plan steps 12/13), the kit is staged from the
 checkout's store (golden-run --stage-kit) or named with --kit; the Recovery is the donor build's stock Tahoe
 BaseSystem (row `tahoe_basesystem`), or --basesystem FILE. --image FILE (development) writes a raw stick image instead of a
-disk: no root, no disk question, no confirmation; QEMU or `dd` take it from there.
+disk: no disk question or confirmation; preparing startup still needs administrator access; QEMU or `dd` take it from there.
 """
 import datetime
 import json
@@ -326,17 +326,14 @@ def administrator(c, host, disk, run=subprocess.run):
     then run through sudo -n (stick.as_admin). As root: nothing to ask."""
     if host.euid() == 0:
         return
-    c.item('Administrator access is needed to erase the USB drive and prepare startup. You may be asked twice.',
+    c.item('Administrator access is needed to erase the drive and prepare startup. Enter your password once.',
            'quiet', ev='admin.ask', disk=disk)
-    try:
-        ok = run(['sudo', '-v', '-p', 'Password to erase /%s: ' % ('dev/' + disk)]).returncode == 0
-    except OSError:
-        ok = False
-    if not ok:
-        raise Stopped('the USB drive was not erased: no administrator password was given',
-                      why='erasing a drive needs an administrator\'s password',
-                      options=['run ./hao create-installer again and type your password when asked'],
-                      untouched='nothing was written to the USB drive')
+    if getattr(c, 'authorization', None) is not None:
+        c.authorization.authorize('Password to prepare the USB installer: ')
+    else:
+        from admin import Authorization
+        with Authorization(run=run) as authorization:
+            authorization.authorize('Password to prepare the USB installer: ')
 
 
 @contextlib.contextmanager
@@ -352,15 +349,12 @@ def installer_recovery(c, host, source):
     prefix = []
     if host.euid() != 0:
         prefix = ['sudo', '-n']
-        if subprocess.run(prefix + ['/usr/bin/true'], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode:
-            c.item('Preparing automatic installer startup needs administrator access.', 'quiet')
-            if subprocess.run(['sudo', '-v', '-p', 'Password to prepare installer startup: ']).returncode:
-                raise Stopped('installer startup could not be prepared',
-                              options=['Run the same command again and enter your administrator password.'])
+        c.authorization.authorize('Password to prepare the USB installer: ')
+        c.authorization.check()
     work = tempfile.mkdtemp(prefix='hao-installer-startup-')
     c.event('installer.startup.work', path=work)
     prepared = False
+    started = c.clock()
     try:
         output = Path(work) / 'BaseSystem.dmg'
         c.build_task.on_tick = None
@@ -375,7 +369,7 @@ def installer_recovery(c, host, source):
         prepared = True  # helper returned after confirmed unmount and detach
         c.event('installer.startup', source_sha256=STICK.sha256(source),
                 prepared_sha256=STICK.sha256(output), assets_sha256=STICK.sha256(assets),
-                prepared_bytes=output.stat().st_size)
+                prepared_bytes=output.stat().st_size, seconds=round(c.clock() - started, 3))
         c.build_task.update(tail='writing and checking the USB installer')
         yield output, assets
     finally:
@@ -535,6 +529,16 @@ def preflight(c, release, cache):
 
 
 def create_installer(a, c, host, acquire=None):
+    from admin import Authorization
+    with Authorization() as authorization:
+        c.authorization = authorization
+        try:
+            return _create_installer(a, c, host, acquire)
+        finally:
+            del c.authorization
+
+
+def _create_installer(a, c, host, acquire=None):
     release_path = Path(getattr(a, 'release', None) or TOP / 'tools' / 'hao' / 'release.json')
     cache = Path(getattr(a, 'cache', None) or BUILD.BUILDS.parent)
     minimum = getattr(a, 'minimum_bytes', None) or MINIMUM_BYTES
@@ -603,7 +607,7 @@ def create_installer(a, c, host, acquire=None):
         if image:
             disk = STICK.attach_image(host, Path(image).expanduser().resolve(), a.image_size)
             c.item('USB installer image %s attached as /dev/%s' % (image, disk), 'files')
-        if not image and not STICK.own_device(disk):
+        if image or not STICK.own_device(disk):
             administrator(c, host, disk)
         erase_task = c.task('Preparing the USB drive', 'quiet')
         try:
@@ -721,7 +725,7 @@ def create_installer(a, c, host, acquire=None):
     # the writer leaves the stick unmounted; eject it, so the last line can say it may be unplugged
     ejected = host.run(['diskutil', 'eject', '/dev/' + disk], check=False, timeout=300).returncode == 0
     c.done('the USB installer is ready%s. On the Intel Mac: hold Option while it starts, choose EFI Boot, then in the '
-           'Recovery open Terminal and run /Volumes/HAO/install' % (
+           'Recovery the installer opens automatically' % (
                ' and ejected: you can unplug it' if ejected else
                ' (it could not be ejected: eject it in Finder before unplugging)'), disk=disk, ejected=ejected,
            more=left)

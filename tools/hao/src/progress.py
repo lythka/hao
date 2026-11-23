@@ -338,7 +338,11 @@ class Runner:
         env = dict(base, HAO_EVENTS='1', PYTHONUNBUFFERED='1')
         view.start()
         try:
-            kw.setdefault('start_new_session', True)
+            # Keep the controlling terminal for sudo's tty-scoped authorization;
+            # a separate group still lets cancellation stop this helper safely.
+            kw.setdefault('start_new_session', not cancel_stdin)
+            if cancel_stdin:
+                kw.setdefault('process_group', 0)
             p = self.popen([str(x) for x in argv], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, **kw)
         except OSError as x:
             out.write('cannot start: %s\n' % x)
