@@ -35,6 +35,26 @@ class CopyCounters(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'path'):
                 layout.inventory_entries(inventory, 'a'*64)
 
+    @unittest.skipIf(os.geteuid() == 0, 'root enters every folder')
+    def test_inventory_leaves_out_folders_the_user_cannot_enter(self):
+        """Golden Gate's Data template has mode-0600 folders (dslocal nodes/Default): the build Mac's user lists them
+        but cannot enter them, even with ownership off. The census leaves them out and names them; it does not stop."""
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root/'open').write_bytes(b'12')
+            locked = root/'nodes'/'Default'
+            (locked/'computers').mkdir(parents=True)
+            (locked/'users.plist').write_bytes(b'xyz')
+            os.chmod(locked, 0o600)
+            try:
+                inventory = layout.copy_inventory(root, 'a'*64)
+            finally:
+                os.chmod(locked, 0o700)
+            self.assertEqual(sorted(inventory['entries']), ['open'])
+            self.assertEqual((inventory['files'], inventory['bytes']), (1, 2))
+            self.assertEqual(inventory['unread'], ['nodes/Default'])
+            layout.inventory_entries(inventory, 'a'*64)   # still a valid inventory
+
     def test_completed_bytes_are_unique_and_ambiguous_names_wait(self):
         with tempfile.TemporaryDirectory() as d:
             source = Path(d)

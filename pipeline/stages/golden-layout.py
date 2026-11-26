@@ -352,15 +352,24 @@ def restore_set_id(source, target, relative=''):
 
 
 def copy_inventory(source, image_sha256):
-    """Count once on the build Mac; the USB manifest protects this inventory."""
+    """Count once on the build Mac; the USB manifest protects this inventory. The census only feeds the copy's
+    progress (CopyProgress ignores a copied file it does not list), so a folder the build Mac's user cannot enter
+    (Golden Gate's Data template has mode-0600 folders that only root traverses, even with ownership off) is left
+    out and named in "unread" instead of stopping the build; any other error still stops it."""
     source = Path(source)
-    entries, groups, sizes = {}, {}, {}
+    entries, groups, sizes, unread = {}, {}, {}, set()
     def failed(error):
-        raise error
+        if not isinstance(error, PermissionError):
+            raise error
+        unread.add(str(Path(error.filename).relative_to(source)))
     for directory, dirs, files in os.walk(source, onerror=failed):
         for name in dirs + files:
             path = Path(directory) / name
-            st = path.lstat()
+            try:
+                st = path.lstat()
+            except PermissionError:
+                unread.add(str(Path(directory).relative_to(source)))
+                continue
             if stat.S_ISDIR(st.st_mode):
                 continue
             key = (st.st_dev, st.st_ino)
@@ -369,7 +378,8 @@ def copy_inventory(source, image_sha256):
             entries[str(path.relative_to(source))] = [group, size]
             sizes[group] = size
     return dict(format=1, image_sha256=image_sha256, entries=entries,
-                files=len(entries), bytes=sum(sizes.values()))
+                files=len(entries), bytes=sum(sizes.values()),
+                unread=sorted(u for u in unread if not any(u.startswith(o + '/') for o in unread)))
 
 
 def inventory_entries(record, image_sha256):
