@@ -89,11 +89,17 @@ class SystemHost(Host):
             r = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                timeout=timeout)
         except subprocess.TimeoutExpired:
-            raise LP.PatchError('%s did not finish in %d s' % (' '.join(argv), timeout)) from None
+            error = LP.PatchError('macOS took too long to respond; try again')
+            error.detail = dict(argv=argv, timeout=timeout)
+            raise error from None
         except OSError as x:
-            raise LP.PatchError('%s: %s' % (argv[0], x)) from None
+            error = LP.PatchError('a required macOS tool could not start')
+            error.detail = dict(argv=argv, error=str(x))
+            raise error from None
         if check and r.returncode:
-            raise LP.PatchError('%s failed (%d): %s' % (' '.join(argv), r.returncode, _text(r)))
+            error = LP.PatchError('macOS could not complete the operation; try again')
+            error.detail = dict(argv=argv, returncode=r.returncode, output=_text(r))
+            raise error
         return r
 
     def csr_config(self):

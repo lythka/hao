@@ -43,8 +43,8 @@ def version_tuple(text):
     return tuple(int(x) for x in re.findall(r'\d+', text or '')[:3])
 
 
-def check(name, state, detail, fix=None):
-    return dict(name=name, state=state, detail=detail, fix=fix)
+def check(name, state, detail, fix=None, **more):
+    return dict(name=name, state=state, detail=detail, fix=fix, **more)
 
 
 def check_python(where, p, version=None, which=shutil.which):
@@ -184,7 +184,7 @@ def check_signature(release, purpose, keys_path=None):
                 SIGN.load_keys(keys_path)
             except SIGN.SignatureError as x:
                 if SIGN.waiver('v0.0.1'):     # v0.0.1 ships unsigned (owner waiver): no keys yet is expected
-                    return [check('signature', 'warn', '%s (v0.0.1 ships unsigned, owner waiver)' % x)]
+                    return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.')]
                 return [check('signature', 'fail', str(x), 'the owner\'s public key goes in tools/hao/data/release-keys.pub')]
         return [check('signature', 'warn', 'no release.json beside hao: no signature to check')]
     try:
@@ -197,7 +197,7 @@ def check_signature(release, purpose, keys_path=None):
     except SIGN.SignatureError as x:
         return [check('signature', 'fail', 'release.json: %s' % x, 'download the release again from its GitHub page')]
     if SIGN.is_unsigned(kid):
-        return [check('signature', 'warn', 'release.json is an UNSIGNED release: %s; %s' % (kid, hashed))]
+        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.', reason=SIGN.unsigned_reason(release))]
     return [check('signature', 'ok', 'release.json signed (key %s, %s)' % (kid, hashed))]
 
 
@@ -374,7 +374,7 @@ def checks(purpose='create-installer', where='build', release=None, cache=None, 
         out += check_xcode(purpose, p, run)
     out += check_macos(p, mac)
     if purpose != 'ci':
-        out += signature if signature is not None else check_signature(None, purpose)
+        out += signature if signature is not None else ([] if purpose == 'create-installer' else check_signature(None, purpose))
         out += check_disk(release, cache or Path.home() / 'Library' / 'Caches' / 'hao')
         out += check_urls(release, p, offline, opener) + check_mirror(release, purpose)
         out += check_hao_mirror(release, p, offline, opener=opener, release_path=release_path)

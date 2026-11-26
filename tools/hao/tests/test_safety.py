@@ -261,7 +261,7 @@ class Text(unittest.TestCase):
         self.assertEqual(SAFE.text('a\tb'), 'a\tb')
 
     def test_backend_lines_and_stops_are_sanitized(self):
-        import console as CON
+        import console_ui as CON
         import progress as PROG
         sys.path.insert(0, str(HERE))
         from test_progress import popen_of, Pipe

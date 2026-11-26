@@ -45,10 +45,16 @@ export HAO_STICK=$D
 case $(uname -m) in x86_64) PY=$D/kit/py-x86_64 ;; *) PY=$D/kit/py ;; esac
 # Run that CPython from memory (64 MB): the install first reads the whole drive to check it, and a page of a running
 # program read back from a USB drive under that load can fail (SIGBUS). Where /private/var/tmp is not writable, as is.
-M=/private/var/tmp/hao-py.$$
-if [ -w /private/var/tmp ] && ditto "$PY" "$M" 2>/dev/null; then PY=$M; fi
+M=
+case " $* " in *" --quiet "*|*" --log json "*) ;; *) printf 'Starting hao %(cmd)s...\\n' ;; esac
+if [ -w /private/var/tmp ]; then
+    M=$(mktemp -d /private/var/tmp/hao-py.XXXXXXXX) || exit 1
+    trap 'rm -rf "$M"' EXIT
+    if ditto "$PY" "$M" 2>/dev/null; then PY=$M; fi
+fi
 export PYTHONDONTWRITEBYTECODE=1
-exec "$PY/bin/python3.12" -I -B "$D/hao/tools/hao/hao" %(cmd)s %(args)s"$@"
+"$PY/bin/python3.12" -I -B "$D/hao/tools/hao/hao" %(cmd)s %(args)s"$@"
+exit $?
 '''
 LAUNCHERS = {
     'install': dict(what='Install macOS 27', cmd='install', args='--kit "$D/kit" %(assembly)s%(unproven)s'),
@@ -176,7 +182,7 @@ PICKER_TIMEOUT = 5
 RECOVERY_LABEL = 'hao Installer'
 
 
-def opencore_files(tar_path, esp, log=False):
+def opencore_files(tar_path, esp, log=False, boot_assets=None):
     """The ESP row's tree, as OCLP installs it, onto the stick's EFI partition ESP: EFI/OC (OpenCore.efi, config.plist,
     drivers, kexts, resources), System/Library/CoreServices/boot.efi (OpenCore's Bootstrap: what a Mac's firmware
     starts from an EFI partition, and what then loads EFI/OC/OpenCore.efi), .VolumeIcon.icns; plus the same Bootstrap
@@ -210,6 +216,23 @@ def opencore_files(tar_path, esp, log=False):
     p = oc / 'config.plist'
     c = opencore_config(plistlib.loads(p.read_bytes()))
     c['Misc']['Boot'].update(ShowPicker=True, Timeout=PICKER_TIMEOUT)
+    if boot_assets:
+        # The loading driver draws after OpenCore installs its text renderer.
+        # Escape/0 still opens the built-in picker for diagnosis.
+        c['Misc']['Boot'].update(ShowPicker=False, Timeout=0, PickerMode='Builtin')
+        c['UEFI'].setdefault('Output', {})['InitialMode'] = 'Text'
+        c['UEFI']['Drivers'] = [d for d in c['UEFI'].get('Drivers', [])
+                               if d.get('Path') != 'HaoLoading.efi']
+        c['UEFI']['Drivers'].insert(0, dict(Path='HaoLoading.efi', Enabled=True, Arguments='',
+                                          Comment='hao installer startup message', LoadEarly=False))
+        with tarfile.open(boot_assets) as assets:
+            for name, dest in (('HaoLoading.efi', oc / 'Drivers/HaoLoading.efi'),
+                               ('hao.icns', esp / '.VolumeIcon.icns')):
+                member = assets.getmember(name)
+                if not member.isfile() or member.size > MB:
+                    raise StickError('invalid installer startup asset')
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(assets.extractfile(member).read())
     for tool in c['Misc'].get('Tools', []):        # the Recovery is the one entry (HideAuxiliary cannot do it: OpenCore
         tool['Enabled'] = False                    # counts a Recovery as auxiliary too, and then shows every entry)
     for driver in c['UEFI'].get('Drivers', []):
@@ -544,11 +567,11 @@ def _found(folder, name):
         return None
 
 
-def write_boot(esp, mount, basesystem, opencore_tar, log=False):
+def write_boot(esp, mount, basesystem, opencore_tar, log=False, boot_assets=None):
     """OpenCore onto the EFI partition ESP, the Recovery onto HAOBOOT (MOUNT; not copied again when the same
     BaseSystem.dmg is already there). Returns what stick.json records."""
     esp, mount = Path(esp), Path(mount)
-    c = opencore_files(opencore_tar, esp, log=log)
+    c = opencore_files(opencore_tar, esp, log=log, boot_assets=boot_assets)
     for p in esp.rglob('._*'):
         p.unlink()
     rec = mount / 'com.apple.recovery.boot'
@@ -559,6 +582,10 @@ def write_boot(esp, mount, basesystem, opencore_tar, log=False):
     if not same:
         shutil.copyfile(basesystem, dest)
     (rec / '.contentDetails').write_text(RECOVERY_LABEL)
+    if boot_assets:
+        icon = (esp / '.VolumeIcon.icns').read_bytes()
+        (mount / '.VolumeIcon.icns').write_bytes(icon)
+        (rec / '.VolumeIcon.icns').write_bytes(icon)
     for p in mount.rglob('._*'):
         p.unlink()
     got = sha256(dest)
@@ -569,7 +596,9 @@ def write_boot(esp, mount, basesystem, opencore_tar, log=False):
                 opencore_sha256=sha256(opencore_tar), boot_args=nv['boot-args'],
                 config_sha256=sha256(esp / 'EFI' / 'OC' / 'config.plist'),
                 bootstrap_sha256=sha256(_found(esp / 'EFI' / 'BOOT', 'BOOTX64.EFI')),
-                opencore_log=c['Misc']['Debug']['Target'], opencore_picker_timeout=PICKER_TIMEOUT)
+                opencore_log=c['Misc']['Debug']['Target'],
+                opencore_picker_timeout=c['Misc']['Boot']['Timeout'],
+                automatic_startup=bool(boot_assets))
 
 
 BUILD_DIR = '.hao-build'     # on HAO: what create-installer makes straight onto the drive (the userspace images)
@@ -610,7 +639,7 @@ def adopt_drive_links(kit, mount, moved=None):
     return done
 
 
-def write_kit(mount, kit, hao_top, release=None, record=None):
+def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None):
     """HAO's files: hao, the kit, the launchers, release.json and stick.json. Payloads already made on the drive
     (BUILD_DIR, linked from the kit) are moved into the kit, then BUILD_DIR is removed."""
     mount, kit = Path(mount), Path(kit)
@@ -650,6 +679,8 @@ def write_kit(mount, kit, hao_top, release=None, record=None):
         dict(source='linked by hao install on the target, as root (Tahoe kmutil + its x86_64 collection builder)'))
     write_new(mount / 'stick.json', (json.dumps(rec, indent=1, sort_keys=True) + '\n').encode())
     close_tree(mount)
+    if boot_assets:
+        write_new(Path(mount) / 'installer-boot.tar', Path(boot_assets).read_bytes())
     write_manifest(mount)
     return rec
 
@@ -781,7 +812,8 @@ def prepare(host, disk, opencore_tar, basesystem=None, on_step=None, expect=None
     return parts
 
 
-def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, record=None, on_step=None, parts=None):
+def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, record=None, on_step=None, parts=None,
+          boot_assets=None):
     """The whole stick on DISK (PARTS: already erased by prepare()). ON_STEP(text) is told each part once it is done
     and checked. Returns stick.json's content."""
     step = on_step or (lambda text: None)
@@ -793,11 +825,11 @@ def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, reco
         check_mounts(host, disk, parts)
         step('/dev/%s was erased first: %s and %s' % (disk, BOOT_NAME, KIT_NAME))
     rec = dict(record or {})
-    rec.update(write_boot(parts['EFI'][1], parts[BOOT_NAME][1], basesystem, opencore_tar))
+    rec.update(write_boot(parts['EFI'][1], parts[BOOT_NAME][1], basesystem, opencore_tar, boot_assets=boot_assets))
     step('EFI      OpenCore, as OCLP installs it (Bootstrap + EFI/OC)')
     step('%s  the Recovery (BaseSystem.dmg), sha256 checked' % BOOT_NAME)
     check_mounts(host, disk, parts)
-    rec = write_kit(parts[KIT_NAME][1], kit, hao_top, release, rec)
+    rec = write_kit(parts[KIT_NAME][1], kit, hao_top, release, rec, boot_assets=boot_assets)
     step('%s      hao, the kit (%.1f GB), install and report' % (KIT_NAME, rec['kit_bytes'] / 1e9))
     host.run(['diskutil', 'unmountDisk', '/dev/' + disk], check=False, timeout=300)
     return rec
@@ -845,6 +877,12 @@ def rewrite_boot(host, disk, opencore_tar=None, basesystem=None, log=False, on_s
         raise StickError('%s differs from its manifest (%s: %s): make the USB installer again' % (
             KIT_NAME, problems[0][0], problems[0][1]))
     rec = json.loads(read_plain(info))
+    boot_assets = None
+    if rec.get('automatic_startup'):
+        boot_assets = top / 'installer-boot.tar'
+        read_plain(boot_assets)  # manifest checked above; refuse a link
+        if sha256(basesystem) != rec['basesystem_sha256']:
+            raise StickError('make the USB installer again to change its automatic-startup Recovery')
     reports = real_folder(top / 'reports')
     logs = sorted(p.name for p in esp.glob('opencore-*.txt') if p.is_file() and not p.is_symlink())
     for name in logs:
@@ -855,10 +893,10 @@ def rewrite_boot(host, disk, opencore_tar=None, basesystem=None, log=False, on_s
     for name in ('EFI', 'System'):
         shutil.rmtree(esp / name, ignore_errors=True)
     check_mounts(host, disk, parts)
-    rec.update(write_boot(esp, boot, basesystem, opencore_tar, log=log))
+    rec.update(write_boot(esp, boot, basesystem, opencore_tar, log=log, boot_assets=boot_assets))
     check_mounts(host, disk, parts)
     rec.update(boot_rewritten=datetime.datetime.now().isoformat(timespec='seconds'), opencore_logs_kept=logs)
-    step('EFI      OpenCore again (picker after %d s, log %s)' % (PICKER_TIMEOUT, 'on' if log else 'off'))
+    step('EFI      OpenCore again (picker timeout %d s, log %s)' % (rec['opencore_picker_timeout'], 'on' if log else 'off'))
     step('%s  the Recovery (BaseSystem.dmg), sha256 checked' % BOOT_NAME)
     write_new(info, (json.dumps(rec, indent=1, sort_keys=True) + '\n').encode())
     # stick.json changed (and nothing else on HAO): its entry alone follows

@@ -278,7 +278,8 @@ def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_
     hooks = [(name, folder) for stage, name, folder in rows if stage == 'oclp-hook']
     selected = dict(hooks)
     kdk, = (share/'kdk').iterdir()
-    return dict(image=local+'/target.img', work=local+'/work',size_bytes=recipe['size_bytes'],name=recipe['name'],
+    inventory = json.loads((share/'copy-inventory.json').read_text()) if (share/'copy-inventory.json').is_file() else None
+    return dict(**(dict(copy_inventory=GUEST+'/copy-inventory.json',copy_image_sha256=inventory['image_sha256']) if inventory else {}), image=local+'/target.img', work=local+'/work',size_bytes=recipe['size_bytes'],name=recipe['name'],
                 python=local+'/py/bin/python3.12',layout_helper=local+'/source/golden-layout.py',
                 pristine_script=local+'/source/golden-pristine.sh',
                 # Base layers read two recipe inputs: the 27.x filesystem (golden-system) and the x86_64 kernel file
@@ -302,6 +303,24 @@ def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_
                                       livepatch=local+'/source/livepatch.py')) if overlays else {}),
                 **(dict(cache_rebuild_hook=recipe['cache_rebuild_hook']) if recipe.get('cache_rebuild_hook') else {}),
                 **(dict(cryptex_cache=GUEST+'/cryptex-cache') if cryptex_cache else {}))
+
+
+def stage_copy_inventory(share, config):
+    """Read-only build-time census; never count the source tree on the target USB."""
+    image = share / Path(config['payload']).relative_to(GUEST) / 'filesystem.dmg'
+    with image.open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    mount = Path(tempfile.mkdtemp(prefix='hao-copy-inventory-'))
+    try:
+        command(['hdiutil','attach','-readonly','-nobrowse','-owners','off','-mountpoint',mount,image], capture_output=True)
+        layout = runpy.run_path(str(TOP/'pipeline/stages/golden-layout.py'))
+        write(share/'copy-inventory.json', layout['copy_inventory'](mount, digest))
+    finally:
+        # Never recursively remove a mount if attach or detach failed.
+        if os.path.ismount(mount):
+            command(['hdiutil','detach',mount], capture_output=True)
+        mount.rmdir()
+    return digest
 
 
 def system_build(root):
@@ -598,6 +617,8 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                                                              (golden_lock,build_lock,common));write(record/'build.json',state)
             stage_target(recipe,share)   # HAO_TARGET_DATA of every hook and post
             config=guest_config(recipe,share,local,overlays=bool(overlays),cryptex_cache=cryptex_cache)
+            copy_digest=stage_copy_inventory(share,config)
+            config.update(copy_inventory=GUEST+'/copy-inventory.json',copy_image_sha256=copy_digest)
             write(share/'declared.json',declared_files(share))   # what golden-image records per recipe (hao verify)
             write(share/'guest-config.json',config)
             shutil.copy2(share/'guest-config.json',record/'guest-config.json')

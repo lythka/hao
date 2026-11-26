@@ -14,7 +14,7 @@ from unittest.mock import patch
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-import cachebuild as C
+import cachebuild_ui as C
 from console import Stopped
 
 

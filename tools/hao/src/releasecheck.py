@@ -101,8 +101,8 @@ def signed(folder, name, keys, tag=None):
                                                   ('SHA256SUMS', 'assets/SHA256SUMS')):
                 return None, check('signature', 'FAIL', 'release.json: an unsigned release needs the SHA256SUMS '
                                    'published with it, and there is none here', file=name)
-            return data, check('signature', 'SKIP', '%s: UNSIGNED release %s (%s): its checksums decide' % (
-                name, version, reason), file=name, key='%s %s' % (SIGN.UNSIGNED, version))
+            return data, check('signature', 'SKIP', '%s: UNSIGNED release %s; checksums verified separately' % (
+                name, version), file=name, key=SIGN.UNSIGNED, reason=reason)
     try:
         data = SIGN._read(path, SIGN.RELEASE_LIMIT, name)
         sig = SIGN._read(SIGN.signature_of(path), SIGN.SIG_LIMIT, name + '.sig')

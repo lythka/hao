@@ -26,45 +26,40 @@ from pathlib import Path
 import queue
 import re
 import subprocess
+import signal
 import threading
 import time
 
-# The install's phases (variation 5's [N/7]), each with golden-image.py's steps that belong to it, in order.
-Phase = collections.namedtuple('Phase', 'title note steps seconds')
+# One ordered definition for the install plan, live screen and event log.
+Phase = collections.namedtuple('Phase', 'title note steps finished')
 INSTALL = (
-    Phase('Lay out the disk', None, ('layout',), 120),
-    Phase('Copy macOS 27', None, ('golden-system', 'group-volumes'), 380),
-    Phase('Add Intel support', None, ('golden-finalize', 'boot-and-esp', 'hardware'), 170),
-    Phase('Link the kernel', 'Tahoe kmutil', ('recipe darwin27-kernel',), 155),
-    Phase('Apply packs', 'what each pack brings, from the kit', ('recipe', 'overlay'), 1615),
-    Phase('Seal', None, ('snapshot',), 65),
-    Phase('Make it bootable', None, ('posts', 'post', 'efi-bundle'), 35),
+    Phase('Partitioning the disk', 'Prepare the disk for macOS.', ('layout',), 'Partitioned the disk'),
+    Phase('Copying macOS 27', 'Copy the operating system to the disk.',
+          ('golden-system', 'group-volumes'), 'Copied macOS 27'),
+    Phase('Adding support for this Mac', 'Install the drivers this Mac needs.',
+          ('golden-finalize', 'boot-and-esp', 'hardware'), 'Added support for this Mac'),
+    Phase('Building the kernel', 'Prepare the core of macOS and its drivers.',
+          ('recipe darwin27-kernel',), 'Prepared the kernel'),
+    Phase('Applying fixes', 'Adapt macOS to run on this Mac.', ('recipe', 'overlay'), 'Applied fixes'),
+    Phase('Building system libraries', 'Prepare the libraries used by macOS and apps.',
+          ('cache-build', 'cache-install'), 'Prepared system libraries'),
+    Phase('Finishing the system', 'Check and save the installed system.', ('snapshot',), 'Finished the system'),
+    Phase('Making the disk bootable', 'Set up the disk to start this Mac.',
+          ('posts', 'post', 'efi-bundle'), 'Made the disk bootable'),
 )
-# seconds: the 2026-11-16 builder VM assembly (golden-26B131-20261116-111912); only the --quiet bar's pace uses them.
-
-# What each step does, in the words the screen uses (internal names stay in the log).
-SAY = {
-    'tools': 'copy the installer\'s tools and Python',
-    'layout': 'GPT partition map and an APFS container',
-    'golden-system': 'the System volume, from the installer\'s filesystem image',
-    'group-volumes': 'Data, Preboot, Recovery and VM volumes',
-    'golden-finalize': 'Tahoe\'s Intel drivers, the Data template and firmlinks',
-    'golden-data': 'the Data volume template',
-    'golden-firmlinks': 'firmlinks',
-    'tahoe-extensions': 'Tahoe\'s Intel kernel extensions',
-    'intel-kdk': 'Intel kernel extensions from the KDK',
-    'darwin27-kernel-file': 'the Darwin 27 kernel',
-    'tahoe-native': 'Tahoe\'s Intel system programs',
-    'boot-and-esp': 'Intel boot files and the EFI partition',
-    'hardware': 'OCLP\'s legacy hardware support: graphics, Wi-Fi, audio',
-    'recipe darwin27-kernel': 'kernel collections linked with Tahoe\'s kmutil',
-    'recipe golden-gate-userspace': 'build the shared cache (the longest step)',
-    'recipe golden-gate-native-identities': 'Intel identities for Apple\'s programs',
-    'recipe hao-runtime': 'hao, which runs ARM-only apps',
-    'snapshot': 'update Preboot, bless, take the system snapshot',
-    'posts': 'settings, caches and the OpenCore configuration',
-    'efi-bundle': 'unmount the new volumes',
-}
+SAY = {step: phase.note for phase in INSTALL for step in phase.steps}
+SAY.update({
+    'tools': 'Preparing the installer',
+    'golden-data': 'Preparing your data folders',
+    'golden-firmlinks': 'Connecting the system and data folders',
+    'tahoe-extensions': 'Installing drivers',
+    'intel-kdk': 'Installing drivers',
+    'darwin27-kernel-file': 'Preparing the core of macOS',
+    'tahoe-native': 'Installing system programs',
+    'recipe golden-gate-userspace': 'Preparing system programs',
+    'recipe golden-gate-native-identities': 'Preparing app compatibility',
+    'recipe hao-runtime': 'Adding support for apps',
+})
 STAGE = (   # golden-run --stage-kit's "+ COMMAND" lines, in the words the screen uses
     (r'inputs\.sh', 'every input checked against its sha256'),
     (r'minimal-native', 'Tahoe\'s Intel system programs'),
@@ -253,7 +248,7 @@ def show_edits(c, recipe, top=None, pack=None):
 
 def pack_table(c, rows):
     """The packs applied: a table on a Rich terminal (pack, recipes, files, size, edits, ✓), else one line each."""
-    import console
+    import console_ui as console
     plain = [console.at_column('  ' + (pack_line(c, pack, files, size) if files else '%-24s%d recipe%s' % (
         pack_name(pack), len(names), '' if len(names) == 1 else 's')), c.col()) + c.ok
         for pack, names, files, size, edits in rows]
@@ -314,6 +309,10 @@ class Runner:
 
     def view_for(self, argv):
         words = [str(x) for x in argv]
+        if self.command == 'create-installer' and getattr(self.c, 'build_task', None) is not None:
+            if any(w.endswith('/installer-boot/prepare') for w in words):
+                return InstallerBuild(self, phase='startup')
+            return InstallerBuild(self, phase='kit' if '--stage-kit' in words else 'inputs')
         if any(w.endswith('golden-assemble.sh') for w in words):
             at = next(i for i, w in enumerate(words) if w.endswith('golden-assemble.sh'))
             return Assembly(self, kit=words[at + 1] if len(words) > at + 1 else None,
@@ -326,6 +325,9 @@ class Runner:
 
     def __call__(self, argv, **kw):
         c = self.c
+        cancel_stdin = kw.pop('cancel_stdin', False)
+        if cancel_stdin:
+            kw['stdin'] = subprocess.PIPE
         self.view = view = self.view_for(argv)
         out = self.logfile()
         c.event('backend', argv=[str(x) for x in argv], log=str(self.log))
@@ -336,6 +338,11 @@ class Runner:
         env = dict(base, HAO_EVENTS='1', PYTHONUNBUFFERED='1')
         view.start()
         try:
+            # Keep the controlling terminal for sudo's tty-scoped authorization;
+            # a separate group still lets cancellation stop this helper safely.
+            kw.setdefault('start_new_session', not cancel_stdin)
+            if cancel_stdin:
+                kw.setdefault('process_group', 0)
             p = self.popen([str(x) for x in argv], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env, **kw)
         except OSError as x:
             out.write('cannot start: %s\n' % x)
@@ -369,18 +376,54 @@ class Runner:
                 self.feed(view, line.rstrip('\n'))
             rc = p.wait()
         except KeyboardInterrupt:
-            p.terminate()
-            rc = p.wait()
+            deadline = time.monotonic() + (45 if cancel_stdin else 25)
+            try:
+                if cancel_stdin and p.stdin:
+                    c.item('Stopping safely. Closing the installer image...', 'quiet')
+                    p.stdin.close()
+                if cancel_stdin:
+                    pass  # EOF is the single graceful signal; sudo may otherwise deliver a second SIGINT.
+                elif getattr(p, 'pid', None):
+                    os.killpg(p.pid, signal.SIGINT)
+                else:
+                    p.terminate()
+                try:
+                    # Startup preparation bounds each cleanup command at 5s plus
+                    # 2s to stop it: 45s covers unmount, census, detach/retry and
+                    # final census. Ordinary children get 25s so the frozen cache
+                    # helper can finish its own 15s descendant cleanup first.
+                    rc = p.wait(timeout=max(.1, deadline - time.monotonic())) if getattr(p, 'pid', None) else p.wait()
+                except subprocess.TimeoutExpired:
+                    rc = 130
+                # The shell leader may exit before a recipe's cleanup finishes.
+                # Keep its group alive for the frozen helper's descendant cleanup.
+                if not cancel_stdin and getattr(p, 'pid', None):
+                    while time.monotonic() < deadline:
+                        try:
+                            os.killpg(p.pid, 0)
+                        except ProcessLookupError:
+                            break
+                        time.sleep(.1)
+            finally:
+                if getattr(p, 'pid', None):
+                    try:
+                        os.killpg(p.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    p.wait()
             view.end(rc or 130)
             out.close()
             raise
         out.write('### exit %d\n' % rc)
+        if cancel_stdin and p.stdin:
+            p.stdin.close()
         out.close()
         view.end(rc)
         return rc
 
     def feed(self, view, line):
         import safety as SAFE
+        self.c.event('backend.output', text=line)
         text = SAFE.text(line.strip())                  # external text: no control sequences reach the terminal
         if text.startswith('@hao '):
             try:
@@ -390,6 +433,8 @@ class Runner:
             if not isinstance(ev, dict):
                 return
             kind = ev.get('ev')
+            if hasattr(view, 'event'):
+                view.event(ev)
             if kind == 'step':
                 view.step(str(ev.get('name', '')))
             elif kind == 'progress':
@@ -425,16 +470,13 @@ class Runner:
                     setattr(x, k, self.stop[k])
             x.options = list(self.stop.get('options') or []) + [o for o in x.options if o not in
                                                                  (self.stop.get('options') or [])]
-        elif not x.cause and self.error:
+        elif self.c.at('files') and not x.cause and self.error:
             x.cause = 'the last message was: ' + self.error[:200]
         if self.log and not x.log:
             x.log = str(self.log)
         seen = getattr(self.view, 'seen', None)
         if seen is not None and not x.untouched:
-            disk = re.search(r'/dev/(disk\d+)', x.what or '')
-            later = 'This Mac will not start from %s yet.' % (disk.group(1) if disk else 'that disk')
-            x.untouched = ('before anything was written to the EFI partition. ' if 'boot-and-esp' not in seen
-                           else 'after the EFI partition was written. ') + later
+            x.untouched = 'The destination disk may be incomplete. Start from the USB installer to try again.'
         return x
 
 
@@ -481,6 +523,90 @@ def download_view(c, acquire, origin_of=lambda row: ''):
             for t in live.values():
                 t.end(False)
     return dict(acquire, fetch=shown)
+
+
+class InstallerBuild:
+    """Keep the installer's single Build line while children write diagnostic events."""
+    def __init__(self, runner, phase='inputs'):
+        self.phase = phase
+        self.r, self.task = runner, runner.c.build_task
+        self.resumed = False
+        if not hasattr(self.task, 'build_estimate'):
+            self.task.build_estimate = dict(started=runner.c.clock(), done=0, total=0, count=1, fraction=0)
+        self.estimate = self.task.build_estimate
+        self.task.bar_at, self.task.width = 15, 12
+        self.task.on_tick = lambda: self.draw(refresh=False)
+
+    def start(self):
+        self.task.total = None
+        self.task.update(done=0, tail='preparing automatic installer startup' if self.phase == 'startup'
+                         else 'preparing the installer')
+
+    def command(self, text):
+        pass
+
+    def line(self, text):
+        pass
+
+    def step(self, name):
+        self.task.update(tail=SAY.get(name, 'preparing the installer'))
+
+    def event(self, ev):
+        if ev.get('ev') == 'build.row':
+            self.estimate.update(done=ev['done'], total=ev['total'], count=ev.get('count', 1), fraction=0)
+            self.draw()
+
+    def draw(self, refresh=True):
+        if self.phase == 'startup':
+            if refresh:
+                self.task.update()
+            return
+        e = self.estimate
+        if not e['total']:
+            return
+        completed = e['done'] + e['count'] * e['fraction']
+        # Reserve two further work units for staging the kit and writing/checking it.
+        total = e['total'] + 2
+        spent = self.r.c.clock() - e['started']
+        left = ''
+        label = 'preparing macOS'
+        if e.get('writing'):
+            label = 'saving the installer'
+        expired = e.get('finish_at') is not None and self.r.c.clock() >= e['finish_at']
+        if expired:
+            label = 'finishing the installer'
+        if completed > 0 and spent >= 30 and not expired:
+            import console_ui as console
+            seconds = (max(1, e['finish_at'] - self.r.c.clock()) if e.get('finish_at') else
+                       max(1, spent * (total - completed) / completed))
+            left = ' · ~%s left overall' % console.elapsed(seconds)
+        self.task.unit = '%'
+        fields = dict(done=completed, total=total, tail=label + left)
+        if refresh:
+            self.task.update(**fields)
+        else:
+            for key, value in fields.items():
+                setattr(self.task, key, value)
+
+    def progress(self, done, total, unit):
+        if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
+            return
+        if self.estimate['total']:
+            self.estimate['fraction'] = max(self.estimate['fraction'], min(.99, max(0, done / total)))
+            self.draw()
+        else:
+            self.task.unit = unit
+            self.task.update(done=done, total=total)
+
+    def tick(self):
+        self.draw()
+
+    def end(self, rc):
+        if rc:
+            self.task.end(False)
+        elif self.phase == 'kit' and self.estimate['total']:
+            self.estimate.update(done=self.estimate['total'] + 1, count=0, fraction=0)
+            self.draw()
 
 
 class Single:
@@ -617,227 +743,186 @@ class Kit:
 
 
 class Assembly:
-    """golden-assemble.sh: the seven phases, one line per step, one line per pack, the --quiet bar."""
+    """One current phase; counters describe actual work, never a VM timing budget."""
 
     def __init__(self, runner, phases=INSTALL, kit=None, local=None):
         self.r, self.c, self.phases = runner, runner.c, phases
         self.kit = Path(kit) if kit else None
         self.local = Path(local) if local else None
-        self.seen = set()          # the steps that ran (for "what was left untouched")
-        self.copy_source = None    # the installer's filesystem image, mounted (for the System copy's bar)
-        self.copy_base = None
-        self.sizes = None          # {recipe: (files, bytes)} the kit carries, read when Apply packs starts
-        self.index = 0             # the phase being worked on, 1-based; 0 before the first
+        self.seen = set()
+        self.index = 0
         self.task = None
-        self.resumed = False
-        self.packs = collections.OrderedDict()   # pack -> recipes applied in this phase
-        self.posts = []
-        self.recipe_line = False   # the line on screen is one recipe's
         self.last = None
-        self.bar = None
-        self.phase_started = time.monotonic()
+        self.resumed = False
+        self.counter = None
+        self.completed_counter = None
+        self.samples = collections.deque()
 
-    # -- phases
     def phase_of(self, name):
-        kind = name.split(' ', 1)[0]
-        for i, ph in enumerate(self.phases, 1):
-            if name in ph.steps:
+        for i, phase in enumerate(self.phases, 1):
+            if name in phase.steps:
                 return i
-        for i, ph in enumerate(self.phases, 1):
-            if kind in ph.steps and ' ' in name:
+        kind = name.split(' ', 1)[0]
+        for i, phase in enumerate(self.phases, 1):
+            if ' ' in name and kind in phase.steps:
                 return i
         return None
 
-    def enter(self, n):
-        c = self.c
-        while self.index < n:
-            self.leave()
-            self.index += 1
-            ph = self.phases[self.index - 1]
-            note = 'done in the earlier attempt' if self.index < n and self.resumed else self.note(self.index, ph)
-            c.step(ph.title, note=note, quiet=False)
-            self.phase_started = time.monotonic()
-            self.pace()
-
-    def note(self, n, ph):
-        """The header's subtitle: the origin of what the phase copies (the mockups' "origin: Apple 26B131")."""
-        asm = getattr(self.r, 'asm', None) or {}
-        c = self.c
-        if n == 2 and asm.get('golden_build'):
-            return c.paint('dim', 'origin:') + ' ' + c.paint('apple', 'Apple ' + asm['golden_build'])
-        if n == 3 and asm.get('donor_build'):
-            return c.paint('dim', 'origin:') + ' ' + c.paint('tahoe', 'Apple %s (Tahoe)' % asm['donor_build']) + \
-                ' · ' + c.paint('oclp', 'OCLP')
-        return ph.note
-
-    def finish(self, ok=True):
-        """End the line on screen; a recipe's line is not kept (its pack's line follows)."""
-        t, self.task = self.task, None
-        if t is None:
-            return
-        if self.recipe_line and ok and not self.c.at('files'):
-            t.drop()
-        else:
-            t.end(ok)
-
-    def flush(self):
-        """The closing lines of the recipes so far: one per pack (Apply packs), one for the post recipes."""
-        self.finish()
-        if self.packs and self.sizes is None:
-            self.sizes = recipe_folders(self.kit) if self.kit and self.kit.is_dir() else {}
-        rows = []
-        for pack, names in self.packs.items():
-            edits = sum(len(sp['edits']) for n in names for _, _, sp, _ in declared(n)[0] if sp)
-            self.r.summary['edits'] = self.r.summary.get('edits', 0) + edits
-            files = sum(self.sizes.get(n, (0, 0))[0] for n in names)
-            size = sum(self.sizes.get(n, (0, 0))[1] for n in names)
-            rows.append((pack, names, files, size, edits))
-            self.c.event('pack.applied', pack=pack, recipes=names, files=files, bytes=size, edits=edits)
-            self.r.summary['files'] = self.r.summary.get('files', 0) + files
-        if rows:
-            pack_table(self.c, rows)
-        self.packs = collections.OrderedDict()
-        if self.posts:
-            self.c.item('%s  %d recipes' % (SAY['posts'], len(self.posts)), ok=True, ev='posts.applied',
-                        recipes=self.posts)
-            self.posts = []
-
-    def leave(self):
-        self.flush()
-
-    # -- the footer: the overall phase, a bar, the time so far and about how long is left
-    def fraction(self):
-        total = float(sum(p.seconds for p in self.phases))
-        before = sum(p.seconds for p in self.phases[:max(self.index - 1, 0)])
-        ph = self.phases[self.index - 1] if self.index else None
-        within = min(0.95, (time.monotonic() - self.phase_started) / float(ph.seconds)) * ph.seconds if ph else 0
-        return (before + within) / total
+    def start(self):
+        self.began = self.c.clock()
+        self.c.steps(len(self.phases))
+        self.c.footer = self.footer
 
     def footer(self):
-        import console
-        c = self.c
-        if not self.index:
-            return ''
-        ph = self.phases[self.index - 1]
-        f = self.fraction()
-        spent = time.monotonic() - self.began
-        left = ''
-        if spent > 120 and f > 0.05:
-            left = ' · about %s left' % console.elapsed(max(60, spent / f - spent))
-        width = 24
-        full = int(round(f * width))
-        bar = c.paint('bar', '━' * full) + c.paint('dim', ('╺' if full < width else '') + '━' * max(0, width - full - 1))
-        return '%s %s  %s %3d%%  %s' % (c.paint('dim', '─'), c.paint('bold', '[%d/%d] %s' % (self.index, len(self.phases), ph.title)),
-                                       bar, int(100 * f), c.paint('dim', console.elapsed(spent) + left))
+        import console_ui as console
+        return 'Step %d of %d · %s so far' % (self.index, len(self.phases),
+                                             console.elapsed(self.c.clock() - self.began))
 
-    # -- the --quiet bar
-    def pace(self):
-        if self.c.level != 'quiet':
+    def enter(self, n):
+        self.finish()
+        self.index = n
+        phase = self.phases[n - 1]
+        self.c.index = n
+        self.c.event('step.start', step=phase.title, index=n, of=len(self.phases))
+        if not self.c.rich:
+            self.c.print('[%d/%d] %s' % (n, len(self.phases), phase.title), 'steps')
+            self.c.print('  ' + phase.note, 'steps')
+        self.counter = self.completed_counter = None
+        self.samples.clear()
+        self.task = self.c.task('  ' + phase.title, 'quiet')
+        self.task.bar_at, self.task.width = 2, 12
+        self.task.caption = '[%d/%d] %s' % (n, len(self.phases), phase.title)
+        self.task.description = phase.note
+        self.task.update()
+
+    def finish(self, ok=True):
+        if not self.task:
             return
-        total = float(sum(p.seconds for p in self.phases))
-        before = sum(p.seconds for p in self.phases[:max(self.index - 1, 0)])
-        ph = self.phases[self.index - 1] if self.index else None
-        within = 0
-        if ph:
-            within = min(0.95, (time.monotonic() - self.phase_started) / float(ph.seconds)) * ph.seconds
-        title = ph.title.lower() if ph else 'preparing'
-        if self.bar is None:
-            self.bar = self.c.task('Installing macOS 27', 'quiet', total=1000, unit='%')
-            self.bar.width, self.bar.bar_at = 30, 0       # the mockup: "Installing macOS 27  ████ 42%  Copying macOS 27…"
-        self.bar.update(done=int(1000 * (before + within) / total), tail=title[0].upper() + title[1:] + '…')
-
-    # -- the backend's lines
-    def start(self):
-        self.began = time.monotonic()
-        if self.c.rich and self.c.level != 'quiet':
-            self.c.footer = self.footer
-        self.c.steps(len(self.phases))
-        self.enter(1)
-        self.task = self.c.task('  ' + SAY['tools'])
+        import console_ui as console
+        task, self.task = self.task, None
+        seconds = task.seconds()
+        task.drop(ok=ok)
+        phase = self.phases[self.index - 1]
+        count = ''
+        counter = self.counter or self.completed_counter
+        if counter and counter.get('unit') == 'bytes':
+            count = console.human_size(counter['done']) + ' in '
+        label = phase.finished if ok else phase.title + ' stopped'
+        self.c.print('[%d/%d] %s  %s%s %s' % (self.index, len(self.phases), label, count,
+                     console.elapsed(seconds), self.c.ok if ok else self.c.bad), 'quiet')
+        self.c.event('step.end', step=phase.title, index=self.index, of=len(self.phases), ok=ok,
+                     seconds=round(seconds, 3), counter=counter)
 
     def step(self, name):
         self.seen.add(name)
-        if name == self.last:          # golden-pristine.sh names the step golden-image.py has just started
+        if name == self.last:
             return
         self.last = name
         n = self.phase_of(name)
-        if n is not None and n > self.index:
+        if n and n > self.index:
             self.enter(n)
-        elif n is None and name in SAY and self.task and not self.recipe_line:
-            self.task.update(tail=SAY[name])     # a sub-step of the line on screen (golden-pristine.sh's)
+        if self.task is None:
             return
-        if name in ('recipes', 'posts'):
-            return
-        kind, _, recipe = name.partition(' ')
-        if recipe and kind in ('recipe', 'overlay', 'post') and (self.index >= 5 or kind == 'post'):
-            self.recipe(kind, recipe)
-            return
-        self.flush()
-        self.recipe_line = False
-        self.task = self.c.task('  ' + (SAY.get(name) or name))
-
-    def recipe(self, kind, recipe):
-        """One recipe of Apply packs, or a post recipe: its line shows its pack (Apply packs) or what posts do;
-        the closing line per pack comes when the phase ends."""
-        self.finish()
-        self.recipe_line = True
-        if self.c.at('files'):
-            label = '%s %s' % (self.c.paint('bold', '%-22s' % pack_name(self.r.pack_of(recipe))), recipe)
-        elif kind == 'post':
-            label = '%s  %s' % (SAY['posts'], 'recipe %d' % (len(self.posts) + 1))
-        else:
-            label = '%s %s' % (self.c.paint('bold', '%-22s' % pack_name(self.r.pack_of(recipe))),
-                               SAY.get('recipe ' + recipe, 'recipe %d' % (sum(map(len, self.packs.values())) + 1)))
-        if kind == 'post':
-            self.posts.append(recipe)
-        else:
-            self.packs.setdefault(self.r.pack_of(recipe), []).append(recipe)
-        if self.c.at('edits'):
+        if self.counter:
+            self.completed_counter = self.counter
+            self.counter = None
+            self.samples.clear()
+            self.task.total = None
+            self.task.detail = None
+            self.task.update(text='  ' + self.phases[self.index - 1].title, tail='')
+        self.c.event('install.activity', name=name, phase=self.index)
+        self.c.item(name, 'files')
+        if self.c.at('edits') and name.startswith(('recipe ', 'overlay ', 'post ')):
+            recipe = name.split(' ', 1)[1]
             show_edits(self.c, recipe, pack=self.r.pack_of(recipe))
-        self.task = self.c.task(('    ' if self.c.at('files') else '  ') + label)
+        # Later recipes within the library step must not move the screen backwards.
+        if name in SAY and not self.counter:
+            self.task.description = SAY[name]
+            self.task.update(tail='')
 
     def command(self, cmd):
         pass
 
-    KC = re.compile(r'^Linked the Darwin 27 kernel \((\w+)\): Boot ([0-9a-f]{8,}) and System collections')
-    REPAIRS = re.compile(r'^Installed (\d+) recorded kernel repairs')
-    STAMP = re.compile(r'^stamped .*HaoExec\.kext for kernel ([0-9a-f]{8,})')
-
-    ATTACHED = re.compile(r'^/dev/disk\d+s\d+\s+\S+\s+(/\S+/filesystem)$')
-
     def line(self, text):
-        m = self.ATTACHED.match(text)
-        if m:
-            self.copy_source = m.group(1)          # hdiutil attach of the System's source, golden-pristine.sh
+        if self.last == 'recipe darwin27-kernel' and re.fullmatch(
+                r'Linked the Darwin 27 kernel \(.*\): Boot [0-9a-f]{16} and System collections', text):
+            self.show_progress(dict(done=2, total=2, unit='collections', operation='Prepared the kernel'))
+        if text.startswith('Shared cache: '):
+            from cachebuild_ui import cache_activity
+            activity = cache_activity(text[len('Shared cache: '):])
+            if activity:
+                self.event(dict(ev='activity', text=activity))
+        if text.startswith('Installed ') and ' recorded kernel repairs' in text:
+            match = re.match(r'Installed (\d+)', text)
+            if match:
+                self.r.summary['repairs'] = int(match.group(1))
+                self.bind_detail(int(match.group(1)))
+        self.c.item(text, 'files')
+
+    def event(self, ev):
+        if ev.get('ev') == 'progress':
+            self.show_progress(ev)
+        elif ev.get('ev') == 'activity' and self.task:
+            # Only a producer's human-facing activity text reaches the default screen.
+            self.c.event('install.activity', **{k: v for k, v in ev.items() if k != 'ev'})
+            self.task.total = None
+            self.task.detail = None
+            self.counter = None
+            self.samples.clear()
+            self.task.description = ev.get('text', 'Working')
+            self.task.update(text='  ' + self.phases[self.index - 1].title, tail='')
+
+    def progress(self, done, total, unit):
+        # Runner calls event() first, which retains all counter fields.
+        pass
+
+    def show_progress(self, ev):
+        if not self.task:
             return
-        m = self.KC.match(text)
-        if m:
-            how, boot = m.groups()
-            proven = self.proven_boot()
-            if proven and proven.startswith(boot):
-                tail = self.c.paint('ok', 'matches the proven build')
-            elif proven:
-                tail = self.c.paint('warn', 'differs from the proven build')
-            else:
-                tail = self.c.paint('dim', 'linked here' if how == 'built' else how)
-            self.c.event('kc.link', how=how, boot=boot, proven=proven)
-            if self.task and not self.recipe_line:
-                self.task.update(text='  BootKC and SystemKC linked, Boot %s…' % boot[:12])
-                self.task.final_note = tail
-            else:
-                self.say('BootKC %s…  %s' % (boot[:12], tail))
+        done, total, unit = ev.get('done'), ev.get('total'), ev.get('unit')
+        if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
             return
-        m = self.REPAIRS.match(text)
-        if m:
-            self.r.summary['repairs'] = int(m.group(1))
-            if not self.bind_detail(int(m.group(1))):
-                self.say('%s kernel repairs bound to this kernel, IntelCommpage added' % m.group(1), ok=True,
-                         ev='kc.bind', repairs=int(m.group(1)))
+        if unit not in ('bytes', 'files', 'libraries', 'collections', 'programs') or not 0 <= done <= total:
             return
-        m = self.STAMP.match(text)
-        if m:
-            self.c.item('HaoExec stamped for kernel %s…' % m.group(1)[:12], 'files', ok=True, ev='kc.stamp',
-                        kernel=m.group(1))
+        self.last_progress = dict(ev)
+        operation = ev.get('operation', '')
+        key = (unit, total, operation)
+        if self.counter is None or self.counter.get('key') != key or done < self.counter['done']:
+            self.samples.clear()
+        now = self.c.clock()
+        self.samples.append((now, done))
+        while len(self.samples) > 2 and self.samples[1][0] < now - 15:
+            self.samples.popleft()
+        dt = now - self.samples[0][0]
+        rate = (done - self.samples[0][1]) / dt if dt > 0 else 0
+        import console_ui as console
+        tail = []
+        if unit == 'bytes':
+            files, count = ev.get('files_done'), ev.get('files_total')
+            if isinstance(files, int) and isinstance(count, int):
+                self.task.detail = '%s/%s files · logical file bytes' % (format(files, ','), format(count, ','))
+            if dt > 0:
+                tail.append('%.1f MB/s' % (rate / 1e6))
+        if rate > 0 and done < total:
+            tail.append('about %s left' % console.elapsed((total - done) / rate))
+        self.counter = dict(key=key, done=done, total=total, unit=unit, rate=rate)
+        self.c.event('install.progress', phase=self.index, operation=operation, done=done, total=total,
+                     unit=unit, rate=rate, files_done=ev.get('files_done'), files_total=ev.get('files_total'))
+        self.task.description = operation if operation and operation != 'copy-system' else self.phases[self.index - 1].note
+        if unit != 'bytes':
+            self.task.detail = None
+        self.task.unit = unit
+        self.task.update(text=' ', done=done, total=total, tail=' · '.join(tail))
+
+    def tick(self):
+        if self.task and self.counter:
+            self.show_progress(self.last_progress)
+        elif self.task:
+            self.task.update()
+
+    def end(self, rc):
+        self.c.footer = None
+        self.finish(rc == 0)
 
     def bind_detail(self, repairs):
         """The binder's record (post hao-opencore's kc-binder.json): the mockups' "bind N kernel repairs" line, what
@@ -849,6 +934,9 @@ class Assembly:
         except (OSError, ValueError):
             return False
         c = self.c
+        c.event('kernel.binding', record=rec)
+        if not c.at('files'):
+            return True
         patches, points = rec.get('patches', []), rec.get('points', {})
         c.item('bind  %d kernel repairs against the BootKC just linked' % repairs, ok=True, ev='kc.bind',
                repairs=repairs, mode=rec.get('mode'), patches=len(patches))
@@ -871,65 +959,3 @@ class Assembly:
             c.print('    %s %s' % (c.paint('dim', 'patch'), '%s  (%s bytes at %s)' % (pch['comment'], pch['length'],
                                                                                     pch['offset'])), 'edits')
         return True
-
-    def say(self, text, ok=None, **fields):
-        """A line under the step on screen, printed above its live line."""
-        self.c.item(text, ok=ok, **fields)
-
-    def proven_boot(self):
-        """The BootKC sha256 the kit's prelinked collections were recorded with, or None (a kit linked on the target)."""
-        if not self.kit:
-            return None
-        for found in sorted(self.kit.glob('hooks/*darwin27-kernel/prelinked/prelinked.json')):
-            try:
-                return json.loads(found.read_text())['files']['BootKernelExtensions.kc']
-            except (OSError, ValueError, KeyError):
-                return None
-        return None
-
-    def progress(self, done, total, unit):
-        if self.task:
-            self.task.unit = unit
-            self.task.update(done=done, total=total)
-
-    def tick(self):
-        if self.task and self.last == 'golden-system' and self.copy_source and self.local:
-            self.copy_progress()
-        elif self.task:
-            self.task.update()
-        self.pace()
-
-    def copy_progress(self):
-        """The System copy as a bar: bytes on the new System volume against the source image's."""
-        total = used_bytes(self.copy_source)
-        done = used_bytes(self.local / 'work' / 'mnt' / 'system')
-        if total is None or done is None:
-            self.task.update()
-            return
-        if self.copy_base is None:
-            self.copy_base = done
-        self.task.unit = 'bytes'
-        self.task.update(done=max(0, min(done - self.copy_base, total)), total=total)
-
-    def end(self, rc):
-        self.c.footer = None
-        if rc == 0:
-            self.flush()
-            if self.bar:
-                self.bar.update(done=1000)
-                self.bar.final_note = 'Done'
-                self.bar.end(None, timed=False)
-            return
-        import console
-        room = max(20, self.c.width() - self.c.col() - 5) if self.c.animate else 56
-        why = self.c.paint('bad', console.fit(self.r.error, room)) if self.r.error else ''
-        if self.task is None and self.c.at('steps'):
-            # it stopped between lines (in a step that has no line of its own): mark that step
-            import console
-            self.c.print(console.at_column('  ' + (SAY.get(self.last) or self.last or 'this step'), self.c.col()) +
-                         self.c.bad + ('  ' + why if why else ''))
-        elif self.task is not None:
-            self.task.final_note = why or None
-        self.finish(False)
-        if self.bar:
-            self.bar.end(False)

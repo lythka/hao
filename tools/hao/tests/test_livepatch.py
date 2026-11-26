@@ -324,7 +324,7 @@ class CommandLine(Base):
         o = self.overlay('metal-3802', 'live-capable', {'usr/lib/libhelloblur.dylib': b'new'})
         k = self.overlay('intel-hd4000', 'installer', {'System/Library/Extensions/A.kext/A': b'k'})
         r = self.run_hao('patch', o, k, '--root', self.root, '--dry-run')
-        self.assertIn('needs Recovery (installer-only packs, not applied live): intel-hd4000', r.stdout)
+        self.assertIn('Some changes require starting the Mac from the USB installer.', r.stdout)
         self.assertFalse((self.root / 'usr/lib/libhelloblur.dylib').exists())
         r = self.run_hao('patch', o, '--root', self.root, '--log', 'json')
         self.assertEqual([json.loads(l)['ev'] for l in r.stdout.splitlines()], ['plan', 'file.write', 'done'])

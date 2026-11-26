@@ -8,7 +8,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import run as RUN          # noqa: E402
 
 

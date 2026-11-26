@@ -431,7 +431,7 @@ def verified_release(path, keys=None):
     """(private copy of PATH, fingerprint, hash): PATH and PATH.sig read once, verified, and the same bytes
     written with the signature into a new 0700 folder, which every later step reads instead of PATH. A release with no
     signature file at all whose version has an owner waiver (waiver()) is accepted: the fingerprint is then
-    "UNSIGNED (owner waiver)", and when SHA256SUMS lies beside it, it must be the file listed there."""
+    "UNSIGNED", and when SHA256SUMS lies beside it, it must be the file listed there."""
     path = Path(path)
     data = _read(path, RELEASE_LIMIT, 'release file')
     if not os.path.lexists(signature_of(path)):
@@ -445,7 +445,9 @@ def verified_release(path, keys=None):
             atexit.register(shutil.rmtree, str(folder), True)
             copy = SAFE.create(folder / path.name, data, 0o644)
             SAFE.create(folder / 'SHA256SUMS', sums, 0o644)      # the checked list goes with the copy (the drive)
-            return copy, '%s (owner waiver: %s)' % (UNSIGNED, reason), 'sha256 checked against SHA256SUMS'
+            _UNSIGNED_REASONS[os.path.abspath(str(path))] = reason
+            _UNSIGNED_REASONS[os.path.abspath(str(copy))] = reason
+            return copy, UNSIGNED, 'sha256 checked against SHA256SUMS'
     sig = _read(signature_of(path), SIG_LIMIT, 'signature beside %s (%s.sig)' % (path.name, path.name))
     kid, hashed = verify(data, sig.decode('utf-8', errors='replace'), load_keys() if keys is None else keys)
     import safety as SAFE
@@ -459,6 +461,13 @@ def verified_release(path, keys=None):
 
 
 _VERIFIED = {}
+_UNSIGNED_REASONS = {}
+
+
+def unsigned_reason(path):
+    """The authorization recorded while verifying these bytes; for diagnostic events only."""
+    return _UNSIGNED_REASONS.get(os.path.abspath(str(path)))
+
 
 
 def verified(path, keys=None):

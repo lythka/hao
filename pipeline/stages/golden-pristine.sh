@@ -22,7 +22,7 @@ set -eu
 umask 022
 MODE=${1:---help}
 if [ "$#" -gt 0 ]; then shift; fi
-FILESYSTEM= SYSTEM= DATA= FL= KERNEL= KDK= KDK_PREPARER= DONOR_CLI= EXTENSIONS_ARTIFACT= NATIVE_ARTIFACT= PYTHON= IMAGE= LAYOUT= SET_ID_RECORD=
+FILESYSTEM= SYSTEM= DATA= FL= KERNEL= KDK= KDK_PREPARER= DONOR_CLI= EXTENSIONS_ARTIFACT= NATIVE_ARTIFACT= PYTHON= IMAGE= LAYOUT= SET_ID_RECORD= INVENTORY= IMAGE_SHA256=
 WORK= MOUNTED=0
 usage() { sed -n '2,18p' "$0" >&2; }
 fail() { echo "golden-pristine: $*" >&2; exit 2; }
@@ -46,6 +46,7 @@ while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || fail "missing value for $1"
     option=$1; value=$2; shift 2
     case "$option" in
+        --inventory) INVENTORY=$value ;; --image-sha256) IMAGE_SHA256=$value ;;
         --filesystem) FILESYSTEM=$value ;; --system) SYSTEM=$value ;; --data) DATA=$value ;;
         --fl) FL=$value ;; --kernel) KERNEL=$value ;; --kdk) KDK=$value ;;
         --kdk-preparer) KDK_PREPARER=$value ;;
@@ -71,7 +72,8 @@ if [ "$MODE" = system ]; then
     # Firmlink anchors cannot be copied as ordinary BSD flags/xattrs. Preserve
     # their other metadata and defer only those APFS objects to finalize/fl.
     "$PYTHON" -I "$LAYOUT" copy-system --image "$IMAGE" --system "$SYSTEM" --source "$WORK/filesystem" \
-        ${SET_ID_RECORD:+--set-id-record "$SET_ID_RECORD"}
+        ${SET_ID_RECORD:+--set-id-record "$SET_ID_RECORD"} \
+        ${INVENTORY:+--inventory "$INVENTORY" --image-sha256 "$IMAGE_SHA256"}
     "$PYTHON" -I "$LAYOUT" copy-altlink --image "$IMAGE" --system "$SYSTEM" \
         --source "$WORK/filesystem/System/Cryptexes/OS"
     echo 'Golden System copied; create/group Data before finalize.'

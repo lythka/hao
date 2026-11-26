@@ -52,6 +52,8 @@ def plan(release, cache=None, data=None):
                    'one x86_64 pass over the installer, read by range; its tree is deleted after'))
     mac += m['donor_rows_gb']
     stages.append(('kit', mac + m['kit_stage_mac_gb'], drive, 'the kit staged on this Mac (the images stay on the drive)'))
+    stages.append(('startup', mac + m['kit_stage_mac_gb'] + d.get('recovery_work_gb', 3.0), drive,
+                   'a private writable Recovery copy and its compressed automatic-startup image'))
     drive += m['kit_rest_drive_gb'] + m['hao_folder_gb'] + d['boot_partition_gb']
     stages.append(('write', mac + m['kit_stage_mac_gb'], drive, 'OpenCore and the Recovery, hao and the kit onto the '
                    'drive; the images are moved into the kit, not copied'))
@@ -97,5 +99,5 @@ def lines(p):
                % (p['mac_peak'], p['margin'], p['drive_need'], drive_size_gb(p), p['download'], p['read_by_range']))
     if p.get('install_cache_rebuild'):
         out.append('On the target during install: shared-cache rebuild needs 55 GB free scratch space; '
-                   'allow roughly 25–60 extra minutes on Ivy Bridge (estimated from host measurements).')
+                   'this can take several hours on the target Mac.')
     return out

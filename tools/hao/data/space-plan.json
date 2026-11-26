@@ -20,5 +20,6 @@
  ],
  "boot_partition_gb": 1.8,
  "margin_gb": 3.0,
- "drive_free_fraction": 0.96
+ "drive_free_fraction": 0.96,
+ "recovery_work_gb": 3.0
 }

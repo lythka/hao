@@ -311,7 +311,7 @@ class RichSurface:
         # environment, so a Console given an environment draws as that environment says (TERM=dumb or NO_COLOR
         # inherited by the process no longer turns the live region or the colours off behind the console's back).
         self.rc = RichConsole(file=c.out, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
-                              emoji=False, soft_wrap=True, _environ=c.env)
+                              emoji=False, soft_wrap=False, width=c.width(), _environ=c.env)
         import io
         self.rec = RichConsole(file=io.StringIO(), force_terminal=True, color_system='256', highlight=False,
                                markup=False, emoji=False, soft_wrap=True, record=True, width=c.width(),
@@ -325,7 +325,7 @@ class RichSurface:
             print(text, file=stream, flush=True)
             self.resume()
             return
-        self.show(self.Text.from_ansi(text), soft_wrap=True)
+        self.show(self.Text.from_ansi(text), soft_wrap=not getattr(self.c, 'wrap', False))
 
     def show(self, renderable, **kw):
         kw.setdefault('soft_wrap', False)       # blocks wrap inside their borders; plain lines pass soft_wrap=True
@@ -339,6 +339,8 @@ class RichSurface:
         parts = []
         task = self.c.live
         if task is not None:
+            if getattr(task, 'on_tick', None):
+                task.on_tick()
             task.frame = int(time.monotonic() / TICK)
             parts.append(self.Text.from_ansi(fit(task.render(), self.c.width() - 1), no_wrap=True))
         footer = self.c.footer() if self.c.footer else None
@@ -444,7 +446,7 @@ class Console:
         self.ok = self.paint('ok', '✓' if self.utf else 'ok')
         self.bad = self.paint('bad', '✗' if self.utf else 'FAILED')
         self.animate = level != 'json' and (animate_for(self.out, env) if colour is None else colour)
-        self.width = lambda: shutil.get_terminal_size((100, 24)).columns
+        self.width = lambda: min(100, shutil.get_terminal_size((100, 24)).columns)
         self.live = None          # the Task whose line is being redrawn, if any
         self.lock = threading.RLock()
         self.heartbeat = HEARTBEAT
@@ -482,6 +484,10 @@ class Console:
             with self.lock:
                 if isinstance(self.surface, PlainSurface):
                     self._clear_live()
+                    if getattr(self, 'wrap', False) and len(plain(text)) > self.width():
+                        import textwrap
+                        text = '\n'.join(textwrap.fill(line, width=max(1, self.width()),
+                                                     replace_whitespace=False) for line in plain(text).split('\n'))
                     print(self.paint.erased(text), file=self.out, flush=True)
                     self._draw_live()
                 else:
@@ -620,7 +626,10 @@ class Console:
             self.block(Panel(Text.from_ansi(self.paint.erased(question)), title=Text('Erase', style=self.style('warn')),
                              title_align='left', border_style=self.style('warn'), expand=False, padding=(0, 1)))
         elif self.level != 'json' or given is None:
-            print(self.paint.erased(question), file=self.out, flush=True)
+            if self.level != 'json':
+                self.print(self.paint.erased(question), 'quiet')
+            else:
+                print(self.paint.erased(question), file=self.out, flush=True)
         answer = given if given is not None else self.ask('Type %s to continue: ' % self.paint('bold', word))
         ok = answer.strip() == word
         self.event('confirmed' if ok else 'declined')
@@ -672,6 +681,13 @@ class Console:
         self.footer = None
         self.close()
         w, s = self.err, self.paint_err
+
+        def emit(text, file=w):
+            if getattr(self, 'wrap', False):
+                import textwrap
+                text = '\n'.join(textwrap.fill(line, width=max(1, self.width()),
+                                               replace_whitespace=False) for line in plain(text).split('\n'))
+            print(text, file=file)
         import safety as SAFE                  # the report quotes paths, device names and backend errors: shown as text
         x.what, x.why, x.cause, x.untouched, x.log = (SAFE.text(v) if v else v
                                                       for v in (x.what, x.why, x.cause, x.untouched, x.log))
@@ -683,20 +699,20 @@ class Console:
         if self.rich and s.on:
             self.stopped_panel(x, untouched)
             return
-        print('\n%s\n' % ' '.join(x for x in (s('bad', 'STOPPED'), untouched) if x), file=w)
+        emit('\n%s\n' % ' '.join(x for x in (s('bad', 'STOPPED'), untouched) if x), file=w)
         for label, text in (('What happened', x.what), ('Why it matters', x.why), ('Likely cause', x.cause)):
             if text:
-                print('  %-17s%s' % (label, text), file=w)
+                emit('  %-17s%s' % (label, text), file=w)
         if x.unknown:
-            print('\n  Not proven on this Mac', file=w)
+            emit('\n  Not proven on this Mac', file=w)
             for what, detail in x.unknown:
-                print('    %-22s%s' % (what, detail), file=w)
+                emit('    %-22s%s' % (what, detail), file=w)
         if x.options:
-            print('\n  What you can do', file=w)
+            emit('\n  What you can do', file=w)
             for i, o in enumerate(x.options, 1):
-                print('    %d  %s' % (i, COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)), file=w)
+                emit('    %d  %s' % (i, COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)), file=w)
         if x.log:
-            print('\n  ' + s('dim', 'Log: %s' % x.log), file=w)
+            emit('\n  ' + s('dim', 'Log: %s' % x.log), file=w)
         w.flush()
 
 
@@ -735,7 +751,7 @@ class Console:
         panel = Panel(Group(*parts), title=Text(' STOPPED ', style=bad), title_align='left', border_style=bad,
                       padding=(1, 2))
         RichConsole(file=self.err, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
-                    emoji=False, _environ=self.env).print(panel)
+                    emoji=False, width=self.width(), _environ=self.env).print(panel)
         if self.rich and self.rich.rec is not None:
             self.rich.rec.print(panel)
 
@@ -762,7 +778,7 @@ class Task:
                 if c.animate:
                     c.surface.start(self)
             self._thread = None
-            if c.animate and c.surface.threaded:
+            if (c.animate and c.surface.threaded) or (not c.animate and getattr(c, 'wrap', False)):
                 self._stop = threading.Event()
                 self._thread = threading.Thread(target=self._spin, daemon=True)
                 self._thread.start()
@@ -781,8 +797,13 @@ class Task:
                 if self.ended:
                     return
                 self.frame += 1
-                self.c._clear_live()
-                self.c._draw_live()
+                if getattr(self, 'on_tick', None):
+                    self.on_tick()
+                if self.c.animate:
+                    self.c._clear_live()
+                    self.c._draw_live()
+                elif self.c.clock() - self.beat >= self.c.heartbeat:
+                    self.pulse()
 
     def seconds(self):
         return self.c.clock() - self.started
@@ -836,7 +857,7 @@ class Task:
             self.beat = self.c.clock()
             what = plain(self.text).strip()
             more = ' ' + plain(self.count()) if self.total else ''
-            print('  ... %s%s (%s so far)' % (what, more, elapsed(self.seconds())), file=self.c.out, flush=True)
+            self.c.print('  ... %s%s (%s so far)' % (what, more, elapsed(self.seconds())), self.level)
 
     def drop(self):
         """End without a final line (a line another one sums up)."""
@@ -877,7 +898,7 @@ class Task:
                 if c.animate:
                     c.surface.line(c.paint.erased(line))
                 else:
-                    print(c.paint.erased(line), file=c.out, flush=True)
+                    c.print(line, self.level)
             c.event('task.end', text=self.text, ok=ok, note=note, seconds=round(secs, 1), **self.fields)
         if getattr(self, '_thread', None) is not None:
             self._stop.set()

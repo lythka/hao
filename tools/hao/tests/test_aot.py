@@ -9,7 +9,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import aot as AOT          # noqa: E402
 
 BUILD = '''echo "hao-aot: no FILE given: the 3 programs /usr/lib/hao/aot-list names, 4 at a time" >&2

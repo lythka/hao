@@ -42,9 +42,17 @@ fetch() {
         cp "$HAO_BOOTSTRAP_FILES/$staged" "$2" || fail "local mirror miss: $1"
         return
     fi
-    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
+    if [ "${4:-}" = archive ]; then
+        curl --fail --progress-bar --show-error --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
+        return
+    fi
+    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
 }
-[ "$unsigned" != true ] || echo 'hao: this release is not signed; its files are checked against SHA256SUMS and release.json only' >&2
+if [ "$unsigned" = true ]; then
+    echo 'This developer preview is not signed. hao checks every file against SHA256SUMS.' >&2
+    HAO_UNSIGNED_NOTICE=1
+    export HAO_UNSIGNED_NOTICE
+fi
 for name in release.json SHA256SUMS; do
     fetch "$base/$name" "$scratch/$name"
     [ "$unsigned" != true ] || continue
@@ -69,7 +77,13 @@ pinned() {
     asset="$work/downloads/$4"
     [ ! -L "$asset" ] || fail 'download is a symbolic link'
     if [ ! -f "$asset" ] || [ "$(hash "$asset")" != "$4" ]; then
-        fetch "$2" "$scratch/download" "${5:-}"
+        case "$1" in
+            bundle|kit) label='the release';;
+            python_*) label='Python';;
+            *) label='builder tools';;
+        esac
+        printf 'Downloading %s (%s MB)\n' "$label" "$(( ($3 + 1048575) / 1048576 ))" >&2
+        fetch "$2" "$scratch/download" "${5:-}" archive
         [ "$(hash "$scratch/download")" = "$4" ] || fail "SHA256 mismatch: $1"
         [ "$(stat -f %z "$scratch/download")" = "$3" ] || fail "size mismatch: $1"
         mv "$scratch/download" "$asset"

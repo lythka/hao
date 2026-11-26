@@ -139,7 +139,7 @@ SAFE.harden_env()        # as root: no developer variables, the system PATH, the
 SAFE.ca_bundle()         # python.org's Python before "Install Certificates": macOS's own CA bundle
 import livepatch as LP   # noqa: E402
 import macos as MAC      # noqa: E402
-import console as CON    # noqa: E402
+import console_ui as CON    # noqa: E402
 import detect as DETECT  # noqa: E402
 import verify as VERIFY  # noqa: E402
 import builder as BUILD  # noqa: E402
@@ -150,7 +150,7 @@ import progress as PROG  # noqa: E402
 import frontdoor as FD   # noqa: E402
 import status as STATUS  # noqa: E402
 import run as RUN        # noqa: E402
-import cachebuild as CACHEBUILD  # noqa: E402
+import cachebuild_ui as CACHEBUILD  # noqa: E402
 import aot as AOT        # noqa: E402
 import doctor as DOCTOR  # noqa: E402
 import signing as SIGN   # noqa: E402
@@ -164,12 +164,41 @@ def _snap(s):
     return s if isinstance(s, str) or s is None else s.get('name')
 
 
-def printer(level):
+def printer(level, c=None):
     s = CON.Style(level != 'json' and CON.colour_for(sys.stdout))      # the console palette (src/console.py)
     ok = s('ok', '✓' if 'utf' in (getattr(sys.stdout, 'encoding', None) or 'utf-8').lower() else 'ok')
 
+    task = [None]
+    completed = [0]
     def emit(ev):
         k = ev['ev']
+        if c is not None:
+            c.event(k, **{key: value for key, value in ev.items() if key != 'ev'})
+            if level == 'json':
+                return
+            if level != 'show':
+                if k == 'plan':
+                    total = ev['write'] + ev.get('attrs', 0)
+                    c.item('%d files need changes; %d are already current' % (total, ev['same']))
+                    if ev.get('needs_recovery'):
+                        c.item('Some changes require starting the Mac from the USB installer.')
+                    if total:
+                        task[0] = c.task('Applying changes', 'quiet', total=total, unit='files')
+                elif k in ('file.write', 'file.attrs', 'file.revert'):
+                    completed[0] += 1
+                    if task[0]:
+                        task[0].update(done=completed[0])
+                elif k in ('done', 'reverted', 'rolled-back'):
+                    if task[0]:
+                        task[0].end(k != 'rolled-back')
+                    if k == 'rolled-back':
+                        c.warning('Changes could not be applied. The previous files were restored.')
+                    else:
+                        c.done('Changes reverted.' if k == 'reverted' else 'Changes applied.' if ev.get('id') else 'Already up to date.',
+                               more=['Restart the Mac to use the changes.'] if ev.get('reboot') else [])
+                elif k == 'warning':
+                    c.warning(ev['text'])
+                return
         if level == 'json':
             print(json.dumps(ev), flush=True)
             return
@@ -274,8 +303,9 @@ def deferred_entries(a):
     return json.loads(path.read_text()) if path else []
 
 
-def cmd_patch(a):
+def cmd_patch(a, c):
     level = 'json' if a.log == 'json' else 'quiet' if a.quiet else 'show' if a.show else 'steps'
+    emit = printer(level, c)
     try:
         if a.probe:
             r = MAC.probe(MAC.SystemHost(), a.state or MAC.STATE, a.mount_point)
@@ -298,7 +328,7 @@ def cmd_patch(a):
         backend = MAC.MacOSLiveBackend(acknowledged=a.i_have_a_backup, mount_point=a.mount_point,
                                        bless=a.bless) if a.live else None
         if a.revert:
-            LP.revert(root, state, patch_id=a.id, backend=backend, on_event=printer(level))
+            LP.revert(root, state, patch_id=a.id, backend=backend, on_event=emit)
             return 0
         if not a.overlays:
             print('hao: no overlays given', file=sys.stderr)
@@ -307,7 +337,6 @@ def cmd_patch(a):
         deferred = deferred_entries(a)
         mode = 'installer' if a.installer else 'live'
         if a.dry_run:
-            emit = printer(level)
             if backend:
                 for problem in backend.inspect():
                     emit({'ev': 'warning', 'text': 'a live patch would be refused: ' + problem})
@@ -316,20 +345,19 @@ def cmd_patch(a):
             else:
                 p = LP.plan(overlays, root, mode, classify=LP.Classifier(root) if mode == 'live' else None)
             emit(LP.plan_event(p))
-            for row in p['write']:
+            for row in p['write'] if c.at('files') else []:
                 print('  %-6s %-22s %s' % ('new' if row['old_sha256'] is None else 'write', row['pack'], row['path']))
-            for row in p['attrs']:
+            for row in p['attrs'] if c.at('files') else []:
                 print('  %-6s %-22s %s  (%s)' % ('attrs', row['pack'], row['path'], ', '.join(row['attrs'])))
             classify = backend.classifier(root) if backend else LP.Classifier(root)
             for ev in LP.deferred_report(deferred, {m['pack']: m['phase'] for m in overlays}, classify,
                                          bool(p['write'])):
                 emit(ev)
             return 0
-        LP.apply(overlays, root, state, mode=mode, backend=backend, on_event=printer(level), deferred=deferred)
+        LP.apply(overlays, root, state, mode=mode, backend=backend, on_event=emit, deferred=deferred)
         return 0
-    except LP.PatchError as x:
-        print('hao patch: %s' % x, file=sys.stderr)
-        return 1
+    except LP.PatchError:
+        raise
 
 
 def guarded(fn, log=None):
@@ -337,6 +365,8 @@ def guarded(fn, log=None):
     events are kept as that command's log (src/report.py), which hao report attaches."""
     def run(a):
         c = CON.Console(CON.level_of(a))
+        c.wrap = True
+        c.heartbeat = 2 if c.animate else 30
         v = REP.version()
         c.release = v.get('release') or dev_label(v.get('commit'))
         if log:
@@ -348,6 +378,8 @@ def guarded(fn, log=None):
                 if c.rich:
                     c.hide = ('Disk   ',)     # the Erase panel names the disk
             elif log == 'create-installer':
+                c.wrap = True
+                c.heartbeat = 2 if c.animate else 30
                 c.column, c.gap = 60, True    # P(text, 58), a blank line between steps
                 c.hide = ('hao makes a USB installer',)   # the backend's intro: the mockups open with the header
         try:
@@ -364,18 +396,33 @@ def guarded(fn, log=None):
             c.stopped(x)
             return FD.code_of(x)
         except (LP.PatchError, DETECT.DetectError) as x:
+            c.event('error', message=str(x), detail=getattr(x, 'detail', None))
             c.stopped(CON.Stopped(str(x), options=[INST.REPORT] if log else ()))
             return 1
         except KeyboardInterrupt:
+            if c.live is not None:
+                c.live.end(False)
             c.event('interrupted')
-            print('\nstopped: Control-C pressed', file=sys.stderr)
+            c.stopped(CON.Stopped('installation cancelled' if log == 'install' else 'cancelled',
+                                  why='The destination disk may be incomplete and may not start.' if log == 'install' else None,
+                                  options=['Start the Mac from the USB installer to try again.'] if log == 'install' else []))
             return 130
-        except BaseException as x:
-            c.event('crash', error='%s: %s' % (type(x).__name__, x))
-            raise
+        except Exception as x:
+            if c.live is not None:
+                c.live.end(False)
+            import traceback
+            c.event('crash', error='%s: %s' % (type(x).__name__, x), traceback=traceback.format_exc())
+            c.stopped(CON.Stopped('the command stopped unexpectedly',
+                                  options=['Try again; if it stops again, attach the log to a report.']))
+            return 1
         finally:
-            if log:
-                REP.save_log(log, sys.argv[1:], c.events)
+            if c.live is not None:
+                c.live.drop()
+            c.close()
+            if log or any(e['ev'] == 'crash' for e in c.events):
+                saved = REP.save_log(log or getattr(a, 'action', 'command'), sys.argv[1:], c.events)
+                if saved:
+                    c.print('Log: %s' % saved, 'quiet')
     return run
 
 
@@ -413,6 +460,8 @@ def hook_backends(a, c, build=BUILD, inst=INST):
 
     def write_hook(*args, on_step=None, **kw):
         """The stick's parts, each on a live line while it is written (the kit takes minutes)."""
+        if getattr(c, 'build_task', None) is not None:
+            return write(*args, on_step=on_step, **kw)
         parts = iter(STICK_PARTS)
         live = [c.task('  ' + next(parts))]
 
@@ -507,7 +556,8 @@ def header_panel(c, command, profile, asm):
     else:
         grid.add_row('For', Text.from_ansi(' · '.join(x for x in (profile['model'], gpu) if x) + '   ' + check))
         grid.add_row('Host', Text.from_ansi(host_line(c)))
-    grid.add_row('Packs', ' · '.join(profile.get('packs', [])))
+    if c.at('files'):
+        grid.add_row('Packs', ' · '.join(profile.get('packs', [])))
     head = Text.from_ansi('%s %s  %s' % (c.paint('bold', title), c.paint('bold', c.release or ''),
                                          c.paint('dim', 'macOS 27 %s' % asm.get('golden_build', ''))))
     c.block(Panel(grid, title=head, title_align='left', border_style=c.style('dim'), padding=(1, 2), expand=False))
@@ -544,7 +594,7 @@ def header_lines(c, command, profile, asm):
     else:
         c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (profile['model'], gpu) if x)), 67) + check)
         c.print('%-7s%s' % ('host', host_line(c)))
-    c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))))
+    c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))), 'files')
     detection(c, profile)
     c.event('header', command=command, model=profile.get('model'), packs=profile.get('packs'))
 
@@ -603,15 +653,7 @@ def host_line(c):
                                          .free // 10 ** 9, ','), c.ok)
     except OSError:
         free = ''
-    xcode = ''
-    try:
-        r = subprocess.run(['xcodebuild', '-version'], capture_output=True, text=True, timeout=20)
-        if r.returncode == 0 and r.stdout.startswith('Xcode'):
-            xcode = '%s %s' % (r.stdout.split('\n')[0], c.ok)
-    except (OSError, subprocess.SubprocessError):
-        pass
-    xcode = xcode or c.paint('warn', 'no Xcode (needed for the Metal libraries)')
-    return ' · '.join(x for x in ('macOS ' + mac if mac else '', arch, xcode, free) if x)
+    return ' · '.join(x for x in ('macOS ' + mac if mac else '', arch, free) if x)
 
 
 def finish_line(c, command):
@@ -619,8 +661,14 @@ def finish_line(c, command):
     done = c.done
 
     def wrapped(text, more=(), **fields):
+        if getattr(c, 'build_task', None) is not None:
+            c.build_task.total = None
+            c.build_task.tail = ''
+            c.build_task.end(True)
         took = CON.elapsed(c.clock() - c.started)
         log = getattr(getattr(c, 'run', None), 'log', None)
+        if command == 'create-installer':
+            log = None   # the complete JSON log is named after it is saved
         more = list(more) + (['Log: %s' % log] if log else [])
         low = text.lower()
         installed = command in ('install', 'build-disk') and ('installed on ' in low or low.startswith('installed macos 27 on '))
@@ -630,17 +678,8 @@ def finish_line(c, command):
             disk = text.split(' on ', 1)[1].split(';')[0]
             s = getattr(c.run, 'summary', {}) if getattr(c, 'run', None) else {}
             parts = ['macOS 27 on %s in %s' % (disk, took)]
-            if s.get('files'):
-                parts.append('%s files from packs' % format(s['files'], ','))
-            if s.get('edits'):
-                parts.append('%s edits' % format(s['edits'], ','))
-            if s.get('repairs'):
-                parts.append('%d kernel repairs' % s['repairs'])
-            parts.append('no notes' if not s.get('notes') else '%d notes' % s['notes'])
             rows = [('Time', took), ('Disk', disk)]
-            rows += [('Files from packs', format(s['files'], ','))] if s.get('files') else []
-            rows += [('Edits', format(s['edits'], ','))] if s.get('edits') else []
-            rows += [('Kernel repairs', str(s['repairs']))] if s.get('repairs') else []
+            c.event('install.summary', **s)
             rows += [('Log', str(log))] if log else []
             restart = 'restart to use it' in text
             card = dict(title=c.paint('ok', '✓ ') + c.paint('bold', 'macOS 27 is installed'), rows=rows,
@@ -762,16 +801,16 @@ def cmd_verify_release(a, c, opener=None):
     """hao verify-release [vX.Y.Z | PATH]: PASS, FAIL or SKIP per check (src/releasecheck.py); exit 4 on any FAIL."""
     if getattr(a, 'keys', None) and not (REPO / '.git').exists():
         raise CON.Stopped('--keys is refused: this hao is a release, not a checkout',
-                          why='a release is verified against the owner\'s keys, which come with hao', code=5)
+                          why='a release is verified against hao\'s signing key, which comes with hao', code=5)
     try:
         keys = SIGN.load_keys(getattr(a, 'keys', None))
     except SIGN.SignatureError as x:
         if getattr(a, 'keys', None):
-            raise CON.Stopped(str(x), why='a release is verified against the owner\'s keys', code=4)
+            raise CON.Stopped(str(x), why='a release is verified against hao\'s signing key', code=4)
         # v0.0.1 ships unsigned and without keys: an owner-waived release still checks out by its checksums; any
         # signature then fails as untrusted
         keys = {}
-        c.item('this hao carries no release keys: only an owner-waived unsigned release can pass', 'quiet', ok=False,
+        c.item('This release is not signed; its files are checked by SHA256.', 'quiet', ok=False,
                ev='release.keys', keys=None)
     target, stick = a.target, os.environ.get('HAO_STICK')
     here = None
@@ -800,7 +839,7 @@ def cmd_verify_release(a, c, opener=None):
     c.banner('hao verify-release  %s  (%s)' % (target or where, 'USB installer' if kind == 'drive' else 'release files'),
              target=str(target or where), kind=kind)
     if getattr(a, 'keys', None):
-        c.item('keys from %s (--keys, a checkout): not the owner\'s unless that file is theirs' % a.keys, ok=False,
+        c.item('keys from %s (--keys, a checkout): supplied by this checkout' % a.keys, ok=False,
                ev='release.keys', keys=str(a.keys))
     if kind == 'drive':
         import stick as STICK
@@ -814,9 +853,9 @@ def cmd_verify_release(a, c, opener=None):
     for k in checks:
         c.item('%-4s  %-9s  %s' % (k['state'], k['name'], SAFE.text(k['detail'])), 'quiet',
                ok={'PASS': True, 'FAIL': False}.get(k['state']), ev='release.check', **{
-                   x: y for x, y in k.items() if x in ('name', 'state', 'file')})
+                   x: y for x, y in k.items() if x in ('name', 'state', 'file', 'reason')})
     if any(str(k.get('key', '')).startswith(SIGN.UNSIGNED) for k in checks):
-        c.item('UNSIGNED release (owner waiver): nothing proves who made it; the checksums prove it is unchanged',
+        c.item('This developer preview is not signed. hao checks every file against SHA256SUMS.',
                'quiet', ok=False, ev='release.unsigned')
     candidate = any(SIGN.is_candidate(k.get('key')) for k in checks)
     if candidate:
@@ -884,7 +923,7 @@ def signed_release(a, c, path, required=True):
     if getattr(a, 'unsigned', False):
         if not (REPO / '.git').exists():
             raise CON.Stopped('--unsigned is refused: this hao is a release, not a checkout',
-                              why='a release is used only when the owner\'s signature on it holds', code=5)
+                              why='a release is used only when hao\'s signature on it holds', code=5)
         c.item('%s: signature not checked (--unsigned, a checkout)' % path, ok=False, ev='release.signature',
                checked=False)
         return path
@@ -893,15 +932,17 @@ def signed_release(a, c, path, required=True):
         _, kid, hashed = SIGN._VERIFIED[os.path.abspath(str(path))]
     except SIGN.SignatureError as x:
         raise CON.Stopped('%s is not signed by hao: %s' % (path, x),
-                          why='hao reads a release only when the signature beside it (%s.sig) is the owner\'s'
+                          why='hao reads a release only when the signature beside it (%s.sig) matches hao\'s signing key'
                               % path.name,
                           untouched='nothing was downloaded or written',
                           options=['download the release again from its GitHub release page'], code=4)
     if SIGN.is_unsigned(kid):
-        c.item('%s is an UNSIGNED release: %s; %s. Its files are checked by sha256 only' % (path.name, kid, hashed),
-               'quiet', ok=False, ev='release.unsigned', reason=kid)
-    c.item('%s signed (key %s, %s)' % (path.name, kid, hashed), 'files', ok=True, ev='release.signature',
-           checked=True, key=kid, hash=hashed)
+        c.event('release.unsigned', reason=SIGN.unsigned_reason(copy), hash=hashed)
+        if not os.environ.get('HAO_UNSIGNED_NOTICE'):
+            c.print('This developer preview is not signed. hao checks every file against SHA256SUMS.', 'quiet')
+    else:
+        c.item('%s signed (key %s, %s)' % (path.name, kid, hashed), 'files', ok=True,
+               ev='release.signature', checked=True, key=kid, hash=hashed)
     return copy
 
 
@@ -989,7 +1030,7 @@ def main():
     g = q.add_mutually_exclusive_group()
     g.add_argument('--quiet', action='store_true'); g.add_argument('--show', action='store_true')
     g.add_argument('--log', choices=['json'])
-    q.set_defaults(fn=cmd_patch)
+    q.set_defaults(fn=guarded(cmd_patch, log='patch'))
     q = sub.add_parser('explain', help='where a file comes from and every edit to it')
     q.add_argument('what', nargs='?', help='a file path, a file name or a recipe name (all declared files when left out)')
     q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'pipeline/patches.py'), 'explain']
@@ -1050,8 +1091,7 @@ def main():
     q.add_argument('--image-size', type=int, default=INST.STICK_GB * 10 ** 9, help='--image: its size in bytes (sparse)')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
-                                                                 acquire=PROG.download_view(
-        c, runpy.run_path(str(INST.ACQUIRE)), INST.origin_of)), log='create-installer'))
+                                                                 acquire=runpy.run_path(str(INST.ACQUIRE))), log='create-installer'))
     q = sub.add_parser('install'); builder_args(q); kit_args(q)
     q.add_argument('--resume', metavar='WORK', help='the folder of a failed install on the same disk (hao-install-DATE): '
                    'continue at its failed step instead of erasing the disk again')
@@ -1075,14 +1115,14 @@ def main():
     g.add_argument('--clear', action='store_true', help='remove the caches in /private/var/db/hao (sudo)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: AOT.aot(a, c), log='aot'))
-    q = sub.add_parser('verify-release', help='check a release yourself: the owner\'s signatures, every file, the '
+    q = sub.add_parser('verify-release', help='check a release yourself: hao\'s signatures, every file, the '
                        'public tag; or a USB installer against its signed release')
     q.add_argument('target', nargs='?', help='vX.Y.Z (downloads its signed files), a folder of release files, or a '
                    'USB installer (e.g. /Volumes/HAO); default: the release beside hao, or this USB installer')
     q.add_argument('--cache', type=Path, default=CACHE, help='downloads to check as well (default %s)' % CACHE)
     q.add_argument('--offline', action='store_true', help='no network: the public tag is not looked up (SKIP)')
     q.add_argument('--keys', help='(developers, in a hao checkout only) public key lines to verify against instead '
-                   'of the owner\'s (data/release-keys.pub), e.g. a test key')
+                   'of hao\'s signing key (data/release-keys.pub), e.g. a test key')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_verify_release, log='verify-release'))
     q = sub.add_parser('doctor', help='is this Mac ready: Python, Xcode, macOS, disk, download URLs, mirrors')
@@ -1099,7 +1139,7 @@ def main():
     q = sub.add_parser('report', help='one file with what a developer needs, for a GitHub issue')
     q.add_argument('--output', help='the file to write (default hao-report-DATE.txt in this folder)')
     CON.add_level_flags(q)
-    q.set_defaults(fn=guarded(lambda a, c: REP.report(a, c, MAC.SystemHost())))
+    q.set_defaults(fn=guarded(lambda a, c: REP.report(a, c, MAC.SystemHost()), log='report'))
     a = p.parse_args()
     if a.action is None:
         return cmd_help(a)

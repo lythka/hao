@@ -24,6 +24,7 @@ import stat
 import struct
 import subprocess
 import uuid
+import time
 
 ALT_PATH = 'System/Cryptexes/OS'
 ALT_NAME = b'com.apple.fs.altlink'
@@ -350,7 +351,135 @@ def restore_set_id(source, target, relative=''):
     return found
 
 
-def copy_system_tree(source, target, copy=copy_metadata, command=subprocess.run):
+def copy_inventory(source, image_sha256):
+    """Count once on the build Mac; the USB manifest protects this inventory."""
+    source = Path(source)
+    entries, groups, sizes = {}, {}, {}
+    def failed(error):
+        raise error
+    for directory, dirs, files in os.walk(source, onerror=failed):
+        for name in dirs + files:
+            path = Path(directory) / name
+            st = path.lstat()
+            if stat.S_ISDIR(st.st_mode):
+                continue
+            key = (st.st_dev, st.st_ino)
+            group = groups.setdefault(key, len(groups))
+            size = st.st_size if stat.S_ISREG(st.st_mode) else 0
+            entries[str(path.relative_to(source))] = [group, size]
+            sizes[group] = size
+    return dict(format=1, image_sha256=image_sha256, entries=entries,
+                files=len(entries), bytes=sum(sizes.values()))
+
+
+def inventory_entries(record, image_sha256):
+    require(isinstance(record, dict) and record.get('format') == 1, 'invalid copy inventory format')
+    require(bool(re.fullmatch('[0-9a-f]{64}', str(image_sha256))) and
+            record.get('image_sha256') == image_sha256, 'copy inventory image differs')
+    entries = record.get('entries')
+    require(isinstance(entries, dict), 'missing copy inventory entries')
+    sizes = {}
+    for name, entry in entries.items():
+        require(isinstance(name, str) and name and not name.startswith('/') and
+                all(part not in ('', '.', '..') for part in name.split('/')), 'invalid copy inventory path')
+        require(isinstance(entry, list) and len(entry) == 2 and
+                all(type(n) is int and n >= 0 for n in entry), 'invalid copy inventory entry')
+        group, size = entry
+        require(group not in sizes or sizes[group] == size, 'conflicting copy inventory hardlink')
+        sizes[group] = size
+    require(record.get('files') == len(entries) and record.get('bytes') == sum(sizes.values()),
+            'copy inventory totals differ')
+    return entries
+
+
+class CopyProgress:
+    """Logical bytes from completed ditto records and the kit's source inventory."""
+
+    def __init__(self, source, inventory, image_sha256, emit=None, clock=time.monotonic):
+        self.source, self.clock = Path(source), clock
+        self.emit = emit or (lambda ev: print('@hao ' + json.dumps(ev), flush=True))
+        self.entries = inventory_entries(inventory, image_sha256)
+        self.seen, self.inodes = set(), set()
+        self.done = self.files = 0
+        self.total = inventory['bytes']
+        self.last = 0
+        self.ambiguous = tuple(name for name in self.entries if '\n' in name or '\r' in name
+                               or any(0xD800 <= ord(c) <= 0xDFFF for c in name))
+        self.update(force=True)
+
+    def complete(self, relative):
+        entry = self.entries.get(relative)
+        if entry is None or relative in self.seen:
+            return
+        self.seen.add(relative)
+        self.files += 1
+        key, size = entry
+        if key not in self.inodes:
+            self.inodes.add(key)
+            self.done += size
+        self.update()
+
+    def update(self, force=False):
+        now = self.clock()
+        if force or now - self.last >= 1:
+            self.last = now
+            self.emit(dict(ev='progress', operation='copy-system', done=self.done, total=self.total,
+                           unit='bytes', files_done=self.files, files_total=len(self.entries),
+                           byte_kind='logical'))
+
+    def line(self, text, relative):
+        # Only completion records count. Ambiguous names wait for successful subtree completion.
+        match = re.fullmatch(r'(?:[0-9]+ bytes for |cloned |linked )(.*)', text.rstrip('\n'))
+        if not match:
+            return
+        # A newline in any source name can forge another line in ditto's text output.
+        # Such subtrees are credited only when their whole copy succeeds.
+        if any(name == relative or name.startswith(relative + '/') for name in self.ambiguous):
+            return
+        name = match.group(1)
+        if name.startswith('./'):
+            name = '/'.join(filter(None, (relative, name[2:])))
+        elif name == str(self.source / relative):
+            name = relative
+        else:
+            return
+        entry = self.entries.get(name)
+        byte_count = re.match(r'([0-9]+) bytes for ', text)
+        if entry is None or (byte_count and int(byte_count.group(1)) != entry[1]):
+            return
+        self.complete(name)
+
+    def subtree(self, relative):
+        for name in self.entries:
+            if name == relative or name.startswith(relative + '/'):
+                self.complete(name)
+
+    def copy(self, src, dst, relative):
+        argv = ['ditto', '-V', '--rsrc', '--extattr', '--acl', str(src), str(dst)]
+        process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        try:
+            for raw in iter(process.stdout.readline, b''):
+                text = raw.decode(errors='replace')
+                print(text, end='', flush=True)
+                self.line(text, relative)
+            code = process.wait()
+            if code:
+                raise subprocess.CalledProcessError(code, argv)
+        except BaseException:
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            raise
+        finally:
+            process.stdout.close()
+        self.subtree(relative)
+
+
+def copy_system_tree(source, target, copy=copy_metadata, command=subprocess.run, progress=None):
     """Copy ordinary subtrees intact; defer only declared empty firmlink objects. Set-ID modes are put back after each
     ditto (restore_set_id) and listed in the result's set_id."""
     anchors = firmlink_paths(source)
@@ -368,6 +497,8 @@ def copy_system_tree(source, target, copy=copy_metadata, command=subprocess.run)
             dst.symlink_to(os.readlink(src))
             copy(src,dst,False)
             counts['copied_symlinks'] += 1
+            if progress:
+                progress.complete(relative)
         elif ancestor:
             require(src.is_dir(),'firmlink ancestor is not a directory: '+relative)
             dst.mkdir(mode=0o755,parents=True,exist_ok=True)
@@ -377,17 +508,32 @@ def copy_system_tree(source, target, copy=copy_metadata, command=subprocess.run)
             copy(src,dst,False)
             counts['metadata_directories'] += 1
         else:
-            command(['ditto','--rsrc','--extattr','--acl',str(src),str(dst)],check=True)
+            if progress:
+                progress.copy(src, dst, relative)
+            else:
+                command(['ditto','--rsrc','--extattr','--acl',str(src),str(dst)],check=True)
             counts['set_id'] += restore_set_id(src, dst, relative)
             counts['copied_subtrees'] += 1
     visit(source,target)
+    if progress:
+        progress.update(force=True)
     return counts
 
 
-def copy_system(image, system_root, source, record=None):
+def copy_system(image, system_root, source, record=None, inventory=None, image_sha256=None):
     state = topology(image,system_root)
     require(all(not row['group'] for row in state['volumes'].values()),'System must be sole and ungrouped')
-    result = copy_system_tree(source,system_root)
+    progress = None
+    if os.environ.get('HAO_EVENTS') and inventory:
+        def unique(pairs):
+            result = {}
+            for key, value in pairs:
+                require(key not in result, 'duplicate copy inventory key')
+                result[key] = value
+            return result
+        value = json.loads(Path(inventory).read_text(), object_pairs_hook=unique)
+        progress = CopyProgress(source, value, image_sha256)
+    result = copy_system_tree(source,system_root,progress=progress)
     if record:      # golden-image's pre-seal check reads it (check_set_id)
         Path(record).write_text(json.dumps(result['set_id'], indent=1) + '\n')
     return result
@@ -404,14 +550,17 @@ def main():
             command.add_argument('--link-target', required=True)
             command.add_argument('--altlink-hex', required=True)
         elif name in ('copy-altlink','copy-system'): command.add_argument('--source', type=Path, required=True)
-        if name == 'copy-system': command.add_argument('--set-id-record', type=Path)
+        if name == 'copy-system':
+            command.add_argument('--set-id-record', type=Path)
+            command.add_argument('--inventory', type=Path)
+            command.add_argument('--image-sha256')
         elif name == 'group': command.add_argument('--data', required=True)
     args = parser.parse_args()
     if args.command == 'check-system':
         result = topology(args.image, args.system)
         require(all(not row['group'] for row in result['volumes'].values()), 'System must be ungrouped')
     elif args.command == 'seed': result = seed(args.image, args.system, args.link_target, bytes.fromhex(args.altlink_hex))
-    elif args.command == 'copy-system': result = copy_system(args.image,args.system,args.source,args.set_id_record)
+    elif args.command == 'copy-system': result = copy_system(args.image,args.system,args.source,args.set_id_record,args.inventory,args.image_sha256)
     elif args.command == 'copy-altlink':
         result = seed(args.image, args.system, os.readlink(args.source), read_xattr(args.source))
     else: result = group(args.image, args.system, args.data)

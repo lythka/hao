@@ -697,6 +697,12 @@
    "class": "ours",
    "publish": "tar",
    "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by tools/metal-llvm/make"
+  },
+  "installer_boot": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "tools/installer-boot/build",
+   "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files."
   }
  }
 }

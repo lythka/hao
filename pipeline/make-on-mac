@@ -201,11 +201,20 @@ class Run:
         if self.dry:
             return
         who = dict(user=user[0], group=user[1], extra_groups=user[2]) if user else {}
-        r = subprocess.run([str(c) for c in cmd], stdout=self.log, stderr=subprocess.STDOUT,
-                           env=dict(os.environ, **(env or {})), cwd=TOP, **who)
-        if r.returncode:
-            raise Failed('%s exited %d (see the log)' % (Path(str(cmd[0])).name if cmd[0] not in PY else cmd[2],
-                                                         r.returncode))
+        if os.environ.get('HAO_EVENTS') == '1':
+            # Tee every child line so the console's JSON log includes diagnostics and progress.
+            with subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  env=dict(os.environ, PYTHONUNBUFFERED='1', **(env or {})), cwd=TOP, **who) as proc:
+                for raw in proc.stdout:
+                    text = raw.decode('utf-8', errors='replace')
+                    self.log.write(text); self.log.flush()
+                    print(text, end='', flush=True)
+                rc = proc.wait()
+        else:
+            rc = subprocess.run([str(c) for c in cmd], stdout=self.log, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, **(env or {})), cwd=TOP, **who).returncode
+        if rc:
+            raise Failed('%s exited %d (see the log)' % (Path(str(cmd[0])).name if cmd[0] not in PY else cmd[2], rc))
 
     def mount(self, image, name, passphrase=None, owners='on'):
         """IMAGE mounted read-only at work/mnt-NAME. OWNERS 'off' makes every file the caller's own, so an ordinary
@@ -446,10 +455,15 @@ def find_runtime_tool(top, dev=None):
 def run_steps(todo, fs, made, only=(), dry=False):
     """Make each (rows, function) of TODO whose rows are wanted and not in place, in order; the first producer that
     fails or row that does not check after it stops the rest. The rows that failed."""
+    total = sum(len([x for x in rows if x in made and (not only or x in only)]) for rows, _ in todo)
+    done = 0
     for rows, fn in todo:
         rows = [x for x in rows if x in made and (not only or x in only)]
         if not rows:
             continue
+        if os.environ.get('HAO_EVENTS') == '1':
+            print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=len(rows))), flush=True)
+        done += len(rows)
         if all(checks(fs, x) for x in rows):
             print('ok   %s (already in place)' % ', '.join(rows))
             continue
@@ -469,6 +483,8 @@ def run_steps(todo, fs, made, only=(), dry=False):
         if bad:
             print('  STOPPED: %s did not check' % ', '.join(bad))
             return bad
+    if os.environ.get('HAO_EVENTS') == '1':
+        print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=0)), flush=True)
     return []
 
 

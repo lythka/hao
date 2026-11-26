@@ -373,6 +373,12 @@ def report(a, c, host, env=None, folders=None, state=STATE, ver=None):
             raise Stopped('%s exists' % path, why='hao report writes a new file and never replaces one',
                           options=['name another file with --output, or leave --output out'],
                           untouched='nothing was written')
+        except OSError as exc:
+            from console import Stopped
+            c.event('report.write.failed', path=str(path), error=str(exc))
+            raise Stopped('the report could not be saved',
+                          options=['Choose a writable folder with free space using --output.'],
+                          untouched='no existing report was replaced') from None
     else:
         try:
             path = write(path, text, env, numbered=True)

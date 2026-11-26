@@ -252,7 +252,7 @@ class BootstrapTests(unittest.TestCase):
             (self.mirror / name).unlink()
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('this release is not signed', result.stderr)
+        self.assertIn('This developer preview is not signed.', result.stderr)
         held = {p.name for p in (self.root / 'hao-fixture/kit/tools/hao').iterdir()}
         self.assertEqual(held, {'hao', 'release.json', 'SHA256SUMS'})
         # the checksum list still decides: a release.json it does not list is refused
@@ -274,3 +274,17 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result.returncode, 4)
         self.assertIn('candidate requires HAO_BOOTSTRAP_FILES', result.stderr)
         self.assertNotIn('unexpected-network', result.stderr)
+
+    def test_downloads_have_a_summary_and_archive_progress(self):
+        self.shim('curl', '#!/bin/sh\nprintf "%s\\n" "$*" >> ' + shlex.quote(str(self.root/'curl.args')) + '\n'
+                  + 'for arg do case "$arg" in https://*) url=$arg;; esac; done\n'
+                  + 'for last do :; done\ncp ' + shlex.quote(str(self.mirror)) + '/"${url##*/}" "$last"\n')
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Downloading the release (', result.stderr)
+        self.assertIn('Downloading Python (', result.stderr)
+        calls = (self.root/'curl.args').read_text().splitlines()
+        for line in calls:
+            if '.tar.gz' in line:
+                self.assertIn('--progress-bar', line)
+                self.assertNotIn('--silent', line)

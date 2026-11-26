@@ -45,7 +45,9 @@ TARGETS = TOP / 'pipeline' / 'targets'
 
 # The step lists of the console mockups (Hao Console Variations), per command.
 HOST_STEPS = ('Download', 'Unpack', 'Prepare packs')
-DISK_STEPS = ('Lay out the disk', 'Copy macOS', 'Add Intel support from Tahoe', 'Apply packs', 'Link the kernel', 'Seal',
+from progress import INSTALL
+DISK_STEPS = tuple(phase.title for phase in INSTALL)
+STEPS = ('Lay out the disk', 'Copy macOS', 'Add Intel support from Tahoe', 'Apply packs', 'Link the kernel', 'Seal',
               'Make it bootable')
 STEPS = {
     'build-image': ('Prepare packs', 'Assemble in the builder VM', 'Commit the image'),
@@ -55,15 +57,7 @@ STEPS = {
     'install': DISK_STEPS,
 }
 # What each disk step is, in golden-image.py's terms (LAYERS, then the set, then snapshot/posts/EFI).
-DISK_DETAIL = {
-    'Lay out the disk': 'APFS container, System + Data volume group, firmlinks, Preboot, Recovery',
-    'Copy macOS': 'Golden Gate System and Data template',
-    'Add Intel support from Tahoe': 'kernel, kexts, DriverKit and boot files (donors), OCLP hardware overlay',
-    'Apply packs': 'each overlay file checked against its manifest',
-    'Link the kernel': 'kernel collections with Tahoe\'s kmutil, then kc-binder binds the kernel repairs',
-    'Seal': 'cryptex container and seal, snapshot',
-    'Make it bootable': 'OpenCore to the EFI partition, bless',
-}
+DISK_DETAIL = {phase.title: phase.note for phase in INSTALL}
 HERE_STEPS = ('Prepare the kit', 'Assemble the image on this Mac', 'Keep the reusable parts')
 BUILDS = Path.home() / 'Library' / 'Caches' / 'hao' / 'builds'
 AMFI_RELAXED = re.compile(r'(^|\s)(amfi_get_out_of_my_way=(1|0x1)|amfi=0x80)(\s|$)')
@@ -109,9 +103,11 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
             check = SAFE.others_can_change_tree if where in tree else SAFE.others_can_change
             why = check(where, owners=not on_stick)
             if why:
-                raise Stopped('nothing was erased: %s' % why, untouched='nothing was written to any disk',
-                              options=['make that folder yours and not writable by others (chmod go-w), or use another'])
-    no_one_else(work, TOP / 'store', *([kit] if kit else []), tree=[kit] if kit else [])
+                c.event('folder.refused', detail=why)
+                raise Stopped('the work folder can be changed by another user', untouched='nothing was written to any disk',
+                              options=['Use a private work folder that other users cannot change.'])
+    with c.task('Checking installation files'):
+        no_one_else(work, TOP / 'store', *([kit] if kit else []), tree=[kit] if kit else [])
     if kit is None:
         record = work / 'record'
         cmd = [sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), str(path), '--stage-kit',
@@ -132,7 +128,8 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
            [] if record is not None else ['--no-cryptex-cache']) + ['--disk', name,
            '--confirm-disk', name] + (['--external'] if policy == 'external' else []) + (
            ['--resume', str(prior)] if prior else [])
-    no_one_else(kit, local, tree=[kit])
+    with c.task('Checking installation files'):
+        no_one_else(kit, local, tree=[kit])
     if local.exists() and (not local.is_dir() or local.is_symlink() or any(local.iterdir())):
         # the assembler's own folder is new (its configuration and copies are made there as root, never over old files)
         raise Stopped('nothing was erased: %s is not a new, empty folder' % local, untouched='nothing was written to any disk',
@@ -155,17 +152,16 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
             raise Stopped('/dev/%s was not erased: %s' % (name, why), untouched='nothing was written to any disk',
                           options=['check the disks (diskutil list) and run the command again'])
     c.event('command', argv=cmd)
-    c.item('assemble onto /dev/%s  %s' % (name, DISKS.label(info)), 'steps')
+    c.item('Installing on %s' % DISKS.label(info), 'files')
     rc = run(cmd)
     if rc:
-        options = ['the assembler\'s record and logs: %s' % (local / 'work'),
-                   'run the command again: it starts from an empty disk']
         step = failed_step(local / 'work')
+        c.event('install.failed', disk=name, returncode=rc, step=step, work=str(work))
+        options = ['Start the installer again to retry from an empty disk.']
         if step in RESUMABLE:
-            options.append('or continue at %s once its cause is fixed: the same command with --resume %s'
-                           % (step, work))
-        raise Stopped('the build onto /dev/%s failed (exit %d)%s' % (name, rc, ' in step ' + step if step else ''),
-                      why='the disk is erased and incomplete; it will not start', options=options)
+            options.append('You can also continue this attempt using the saved work folder; see the install guide.')
+        raise Stopped('installation could not finish',
+                      why='The destination disk is incomplete and cannot start macOS yet.', options=options)
     if record is not None and run([sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), '--collect-kit',
                                    str(record)]):
         c.warning('the sealed cryptex images were not kept for reuse; the next build makes them again')
@@ -698,7 +694,8 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
     try:
         got = owner(place)
     except OSError as x:
-        raise Stopped('could not test who owns files made in %s (%s)' % (place, x.strerror or x),
+        c.event('kit.ownership.error', path=str(place), error=str(x))
+        raise Stopped('the USB drive could not save a test file',
                       why='the install checks who owns its working copies there and would refuse them hours in',
                       options=['make that folder writable, or name another work folder'],
                       untouched='nothing was written to any disk') from None
@@ -713,11 +710,8 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
     ok = after == want
     c.event('kit.ownership', mount=mount, before=got, after=after, enabled=ok, rc=r.returncode)
     if not ok:
-        raise Stopped('files made in %s read as owned by uid %s, not %d, even after diskutil enableOwnership %s (rc %d)'
-                      % (place, after if after is not None else got, want, mount, r.returncode),
-                      why='the install checks who owns its working copies there and would refuse them hours in',
-                      options=['turn ownership on for that volume (diskutil enableOwnership %s) and run the command '
-                               'again' % mount], untouched='nothing was written to any disk')
+        raise Stopped('the USB drive cannot keep the file permissions needed for installation',
+                      options=['Make the USB installer again, then retry.'], untouched='nothing was erased')
     c.item('ownership on for %s (the install checks who owns its working copies)' % mount, 'files', ok=True)
     return True
 
@@ -741,7 +735,7 @@ def check_drive(a, c):
     total = _manifest_bytes(top / STICK.MANIFEST)
     done = [0]
     trace = check_trace(top)
-    with c.task('check the USB installer against its manifest', total=total or None, unit='bytes') as t:
+    with c.task('Checking the USB installer', total=total or None, unit='bytes') as t:
         def seen(rel, size):
             done[0] += size
             t.update(done=done[0])
@@ -760,12 +754,10 @@ def check_drive(a, c):
     c.event('drive.check', problems=len(problems), files=None)
     if problems:
         path, what = problems[0]
-        raise Stopped('the USB installer differs from what hao wrote: %s (%s)%s' % (
-                          path, what, ' and %d more' % (len(problems) - 1) if len(problems) > 1 else ''),
-                      why='a changed or damaged USB installer could install something else', code=4,
-                      untouched='nothing was erased',
-                      options=['make the USB installer again with hao create-installer, and keep it with you until '
-                               'the install'])
+        c.event('drive.check.failure', path=path, problem=what, count=len(problems))
+        raise Stopped('the USB installer has changed or is damaged',
+                      why='It cannot be used safely to install macOS.', code=4, untouched='nothing was erased',
+                      options=['Make the USB installer again, then retry.'])
     return True
 
 
@@ -1027,9 +1019,10 @@ def restart(c, host, wait, seconds=RESTART_SECONDS):
     """Restart the Mac after a visible countdown that any key cancels (events restart.countdown, restart.tick,
     restart.cancelled or restart.now: cli renders them). WAIT(1) is True when a key was pressed in that second."""
     c.event('restart.countdown', seconds=seconds)
-    c.print('Restarting in %d s. Press any key to stay in the Recovery.' % seconds, 'quiet')
+    c.print('Press any key to stay in Recovery.', 'quiet')
     for left in range(seconds, 0, -1):
         c.event('restart.tick', left=left)
+        c.print('Restarting in %d s.' % left, 'quiet')
         if wait(1):
             c.event('restart.cancelled', left=left)
             c.print('Not restarting. Restart from the Apple menu when you are ready.', 'quiet')
