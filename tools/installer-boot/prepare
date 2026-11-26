@@ -35,20 +35,24 @@ def cleanup():
 def run(*argv):
     if CANCELLED.is_set() and not CLEANING:
         raise KeyboardInterrupt
-    child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    # stdout only: macOS 27's hdiutil writes a deprecation warning to stderr, which must not follow its -plist
+    # output. stderr goes to this program's stderr (the create-installer log) and into a failure's error.
+    child = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
     started = time.monotonic()
     try:
         while True:
             try:
-                output, _ = child.communicate(timeout=.2)
+                output, errors = child.communicate(timeout=.2)
                 break
             except subprocess.TimeoutExpired:
                 if CLEANING and time.monotonic() - started >= 5:
                     raise subprocess.TimeoutExpired(argv, 5)
                 if CANCELLED.is_set() and not CLEANING:
                     raise KeyboardInterrupt
+        if errors:
+            sys.stderr.write(errors.decode(errors='replace'))
         if child.returncode:
-            raise subprocess.CalledProcessError(child.returncode, argv, output)
+            raise subprocess.CalledProcessError(child.returncode, argv, output, errors)
         return output
     except BaseException:
         try:

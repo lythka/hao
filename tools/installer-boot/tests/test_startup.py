@@ -27,6 +27,23 @@ BUILD, PREPARE = load('build'), load('prepare')
 
 
 class StartupTests(unittest.TestCase):
+    def test_run_returns_stdout_without_stderr(self):
+        """macOS 27's hdiutil prints a deprecation warning on stderr after its -plist output; mixed in, it broke
+        attach (ExpatError "junk after document element") and stopped every USB installer build."""
+        script = ("import plistlib, sys; sys.stdout.buffer.write(plistlib.dumps({'system-entities': []})); "
+                  "sys.stdout.flush(); sys.stderr.write('hdiutil: WARNING: attach is deprecated\\n')")
+        with patch.object(PREPARE.sys, 'stderr') as err:
+            out = PREPARE.run(sys.executable, '-c', script)
+        self.assertEqual(plistlib.loads(out), {'system-entities': []})
+        self.assertIn('deprecated', ''.join(call.args[0] for call in err.write.call_args_list))
+
+    def test_run_failure_carries_stderr(self):
+        with patch.object(PREPARE.sys, 'stderr'):
+            with self.assertRaises(subprocess.CalledProcessError) as caught:
+                PREPARE.run(sys.executable, '-c', 'import sys; sys.stderr.write("no such image"); sys.exit(3)')
+        self.assertEqual(caught.exception.returncode, 3)
+        self.assertIn(b'no such image', caught.exception.stderr)
+
     def test_cancel_stops_descendants_after_command_leader_exits(self):
         with tempfile.TemporaryDirectory() as folder:
             pidfile = Path(folder)/'pid'
