@@ -305,8 +305,9 @@ def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_
                 **(dict(cryptex_cache=GUEST+'/cryptex-cache') if cryptex_cache else {}))
 
 
-def stage_copy_inventory(share, config):
-    """Read-only build-time census; never count the source tree on the target USB."""
+def stage_copy_inventory(share, config, command):
+    """Read-only build-time census; never count the source tree on the target USB. COMMAND runs hdiutil (run()'s
+    command: its environment, check=True)."""
     image = share / Path(config['payload']).relative_to(GUEST) / 'filesystem.dmg'
     with image.open('rb') as stream:
         digest = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -617,7 +618,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                                                              (golden_lock,build_lock,common));write(record/'build.json',state)
             stage_target(recipe,share)   # HAO_TARGET_DATA of every hook and post
             config=guest_config(recipe,share,local,overlays=bool(overlays),cryptex_cache=cryptex_cache)
-            copy_digest=stage_copy_inventory(share,config)
+            copy_digest=stage_copy_inventory(share,config,command)
             config.update(copy_inventory=GUEST+'/copy-inventory.json',copy_image_sha256=copy_digest)
             write(share/'declared.json',declared_files(share))   # what golden-image records per recipe (hao verify)
             write(share/'guest-config.json',config)

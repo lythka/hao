@@ -454,3 +454,27 @@ raise SystemExit(c['rc'])
 
 
 if __name__=='__main__':unittest.main()
+
+
+class StageCopyInventory(unittest.TestCase):
+    def test_runs_hdiutil_through_the_given_command(self):
+        """stage_copy_inventory attaches the payload image read-only through the command run() hands it (a NameError
+        here once stopped every USB installer build at 90%), writes SHARE/copy-inventory.json and returns the image's
+        sha256."""
+        with tempfile.TemporaryDirectory() as tmp:
+            share=Path(tmp)
+            (share/'payload').mkdir()
+            image=share/'payload'/'filesystem.dmg'
+            image.write_bytes(b'fixture image')
+            calls=[]
+            def command(args,**kwargs):
+                calls.append(list(map(str,args)))
+            digest=RUN['stage_copy_inventory'](share,dict(payload=RUN['GUEST']+'/payload'),command)
+            self.assertEqual(digest,__import__('hashlib').sha256(b'fixture image').hexdigest())
+            self.assertEqual(calls[0][:4],['hdiutil','attach','-readonly','-nobrowse'])
+            self.assertEqual(calls[0][-1],str(image))
+            self.assertTrue((share/'copy-inventory.json').is_file())
+
+    def test_run_passes_its_command(self):
+        text=(TOP/'pipeline/golden-run').read_text()
+        self.assertIn('stage_copy_inventory(share,config,command)',text)
