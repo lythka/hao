@@ -37,6 +37,27 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(plistlib.loads(out), {'system-entities': []})
         self.assertIn('deprecated', ''.join(call.args[0] for call in err.write.call_args_list))
 
+    def test_control_stdin_watcher_does_not_abort_exit(self):
+        """With --control-stdin and the caller's pipe still open, the program's exit must be its own (here 1: not
+        root), not SIGABRT from Python 3.14 finalizing while the watcher thread holds stdin's buffered-reader lock.
+        That abort turned a finished Recovery preparation into "installer startup could not be prepared"."""
+        child = subprocess.Popen([sys.executable, '-I', str(ROOT/'prepare'), '--control-stdin',
+                                  '/nonexistent', '/nonexistent', '/nonexistent-out'],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 20
+            while child.poll() is None and time.monotonic() < deadline:
+                time.sleep(.05)
+            self.assertIsNotNone(child.returncode, 'prepare did not exit')
+            err = child.stderr.read().decode(errors='replace')
+        finally:
+            if child.poll() is None:
+                child.kill()
+            child.stdin.close()
+            child.wait()
+        self.assertNotIn('Fatal Python error', err)
+        self.assertEqual(child.returncode, 0 if os.geteuid() == 0 else 1, err)
+
     def test_run_failure_carries_stderr(self):
         with patch.object(PREPARE.sys, 'stderr'):
             with self.assertRaises(subprocess.CalledProcessError) as caught:

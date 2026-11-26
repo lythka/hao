@@ -203,8 +203,10 @@ if __name__ == '__main__':
     if a.control_stdin:
         # EOF travels through sudo. The root helper stops its own command group;
         # cleanup commands finish without a second interrupt halfway through.
+        # os.read on the descriptor, not sys.stdin.buffer: a daemon thread blocked in the buffered reader holds its
+        # lock, and Python 3.14 then aborts the finished program at exit (SIGABRT, "_enter_buffered_busy").
         def cancel_on_eof():
-            if not sys.stdin.buffer.read(1):
+            if not os.read(sys.stdin.fileno(), 1):
                 CANCELLED.set()
         threading.Thread(target=cancel_on_eof, daemon=True).start()
     prepare(a.source, a.assets, a.output)
