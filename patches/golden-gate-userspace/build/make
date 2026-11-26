@@ -13,10 +13,12 @@ import tarfile
 import zipfile
 
 UNIT = 'patches/golden-gate-userspace/build'
-REVISION = 2
+REVISION = 3
 IPSW_VERSION = '3.1.737'
-IPSW_HELP = ('needs blacktop ipsw %s: `hao fetch` gets it (input row ipsw_tool), or install it with '
-             '`brew install blacktop/tap/ipsw` (version %s), or pass --ipsw-tool' % (IPSW_VERSION, IPSW_VERSION))
+IPSW_HELP = ('needs blacktop ipsw %s: `hao fetch` gets it (input row ipsw_tool), or pass --ipsw-tool with its release '
+             'archive or a program you trust (`brew install blacktop/tap/ipsw` at version %s, then '
+             '--ipsw-tool "$(command -v ipsw)"); `ipsw` on PATH is never used by itself'
+             % (IPSW_VERSION, IPSW_VERSION))
 ROLES = {'filesystem': 'OS', 'os': 'Cryptex1,SystemOS',
          'app': 'Cryptex1,AppOS', 'rosetta': 'Cryptex1,RosettaOS'}
 
@@ -30,22 +32,27 @@ def digest(path):
 
 
 def ipsw_tool(given, top, scratch):
-    """The ipsw program to run: --ipsw-tool (the release archive or the program), else the ipsw_tool input row when it
-    is in the store, else `ipsw` on PATH; it must be version IPSW_VERSION."""
+    """The ipsw program to run: --ipsw-tool (the release archive or the program), else the ipsw_tool input row, whose
+    sha256 pipeline/lock.py checks; it must be version IPSW_VERSION. A row that is missing or fails its check stops the
+    build: `ipsw` on PATH is used only when it is passed as --ipsw-tool (this runs as root during create-installer)."""
     path = given
     if path is None:
         lock = subprocess.run([sys.executable, '-I', str(top / 'pipeline/lock.py'), 'path',
                                str(top / 'pipeline/inputs/common'), 'ipsw_tool'], capture_output=True, text=True)
-        path = Path(lock.stdout.strip()) if lock.returncode == 0 else None
-    if path is not None and path.name.endswith('.tar.gz'):
+        if lock.returncode != 0 or not lock.stdout.strip():
+            raise SystemExit('golden-gate-userspace: %s; %s' % (lock.stderr.strip() or 'input row ipsw_tool failed',
+                                                               IPSW_HELP))
+        path = Path(lock.stdout.strip())
+    if path.name.endswith('.tar.gz'):
         scratch.mkdir(mode=0o755, exist_ok=True)
         with tarfile.open(path) as archive:
             archive.extract(archive.getmember('ipsw'), scratch, filter='data')
         path = scratch / 'ipsw'
-    program = str(path) if path is not None else shutil.which('ipsw')
-    if program is None:
-        raise SystemExit('golden-gate-userspace: ' + IPSW_HELP)
-    version = subprocess.run([program, 'version'], capture_output=True, text=True).stdout.strip()
+    program = str(path)
+    try:
+        version = subprocess.run([program, 'version'], capture_output=True, text=True).stdout.strip()
+    except OSError as x:
+        raise SystemExit('golden-gate-userspace: %s does not run (%s); %s' % (program, x.strerror, IPSW_HELP))
     if 'Version: %s,' % IPSW_VERSION not in version:
         raise SystemExit('golden-gate-userspace: %s is %r; %s' % (program, version, IPSW_HELP))
     return program, version

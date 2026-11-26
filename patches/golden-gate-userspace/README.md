@@ -363,9 +363,12 @@ unlisted ad hoc one.
 
 ## Validation
 
+NEEDS VALIDATION: r99 changes only build/make (the producer of `golden_gate_userspace`); the row and what the recipe installs are unchanged since r97, proven below. The next image boot proves r99.
+
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r97; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r99 2026-11-26 build/make r3 fails closed: a missing or mismatched input row `ipsw_tool` stops the build instead of running `ipsw` from PATH (as root under create-installer); PATH only through `--ipsw-tool`. Row and installed bytes unchanged.
 - r98 2026-11-22 Validated r97 on hardware (Validation). Nothing it installs changes.
 - r97 2026-11-21 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 497f126 (hao-runtime-26B131-20261120-497f126-stock). No recipe change.
 - r96 2026-11-19 compact_image keeps its first image under a .dmg name (`built_path`: .golden-gate-os.built.dmg): hdiutil recognises a raw image by that extension, and r95's .dmg.built stopped the VM build ("attach failed - image not recognized"). install_cryptex removes one an earlier run left.

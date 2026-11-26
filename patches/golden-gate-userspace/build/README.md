@@ -22,7 +22,9 @@ Outputs: `payload/{filesystem,os,app,rosetta}.dmg`, `identity.plist`, `userspace
 bytes are deterministic for a given archive; dates, paths and logs vary.
 
 Requirements: macOS with APFS, Python 3.12 or later, and [ipsw](https://github.com/blacktop/ipsw) 3.1.737
-(65ceb7620436150e232970ebd0875cfe8062b63c).
+(65ceb7620436150e232970ebd0875cfe8062b63c): the input row `ipsw_tool` (`hao fetch`, sha256 checked), or the program
+or release archive passed as `--ipsw-tool`. A missing row or one that fails its check stops `make`; `ipsw` on PATH is
+never used unless it is passed as `--ipsw-tool`.
 
 ## Verify
 `python3.14 -I -B -m unittest discover -s patches/golden-gate-userspace/build/tests`. On a real archive, check the
@@ -34,4 +36,5 @@ Apple's BuildManifest supplies the component mapping. The source is the Universa
 SHA-256 `2a5d3c695d501022b7fad9adaffcf2627bcb867d993fb5662dcd41bac99a2836`.
 
 ## Revisions
+- r3 2026-11-26 Fails closed: a missing or mismatched `ipsw_tool` row stops the build instead of running `ipsw` from PATH (as root under create-installer); PATH only through `--ipsw-tool`.
 - r2 2026-11-10 Initial public release.

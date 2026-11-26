@@ -21,8 +21,9 @@ build, which still uses the builder VM:
   `VMCTL_PYTHON` names another).
 - Inputs from [Build inputs](inputs.md). One is a third-party program: blacktop's
   [ipsw](https://github.com/blacktop/ipsw) 3.1.737, which decodes the IPSW's encrypted disk images. `hao fetch`
-  downloads and checks it (input row `ipsw_tool`); instead, `brew install blacktop/tap/ipsw` at that version works
-  too. Without either, making `golden_gate_userspace` stops and says so.
+  downloads and checks it (input row `ipsw_tool`). A missing row or one that fails its sha256 check stops making
+  `golden_gate_userspace`; `ipsw` on PATH (e.g. `brew install blacktop/tap/ipsw` at that version) is used only when
+  passed explicitly: `--ipsw-tool "$(command -v ipsw)"`.
 
 ## 1. Prepare the inputs
 
