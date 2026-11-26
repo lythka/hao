@@ -76,7 +76,7 @@ curl -fsSL https://github.com/lythka/hao-assets/releases/download/27.2.1-26B131.
 
 Choose the target Mac and USB drive, then confirm. Administrator access is needed to erase the drive and prepare
 automatic startup. Enter your password once; authorization stays active until the command finishes.
-Making the installer takes about 25 minutes after the downloads (more than 20 GB). This first preview is not signed:
+Making the installer takes about 25 minutes after the downloads (more than 20 GB). This preview is not signed:
 `hao` says so and checks every file against the release's checksums.
 Boot the MacBook Pro from **EFI Boot**. The installer opens automatically.
 For a problem, run `hao report` on the installed Mac or `sh hao report` on the build Mac. [Requirements and steps](docs/install.md).
