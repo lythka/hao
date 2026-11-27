@@ -56,7 +56,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-wifi-compat | 4af8cf5259ce | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-golden-bootstrap, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
 | golden-gate-windowserver-filter | db01b382d5f3 | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | windowserver_filter_shim 6cc11d3b windowserver_filter.dylib |
 | hao-command | 80cd6d95d164 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
-| hao-opencore | 74306a75ba78 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | hao_runtime 50b4175a payload; kernel_repair_efi acc92dff kernel-repairs-26B131-r44; kernel_repair_binding 8f87fb25 kernel-binding-26B131-r44; intel_commpage_abi 9e389c17 commpage_abi.hpp |
+| hao-opencore | 43d1490d4b4b | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | hao_runtime 50b4175a payload; kernel_repair_efi acc92dff kernel-repairs-26B131-r44; kernel_repair_binding f455351f binding; intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 6f3264dad174 | product | oclp-hook | yes | alpha-v0.1.0, dev-alpha-v0.1.0, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131, golden-gate | hao_runtime 50b4175a payload |
 | hao-runtime-fold | 7bcd259482ea | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | hao_runtime_fold 670b1410 payload |
 | hao-runtime-fold-catalog | f15a1ebdb31f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-full-witness | hao_runtime_fold_catalog 425d3c0e payload |
@@ -360,7 +360,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/local/lib/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/lib/hao/hao`/ (folder): from every file under it from hao
   - `private/var/log/hao`: from hao
-- **hao-opencore** 74306a75ba78
+- **hao-opencore** 43d1490d4b4b
   - `EFI/OC/config.plist`: edited (5 edits) from OCLP · OCLP's OpenCore config.plist for the target's model, as pipeline/stages/build-efi.py generates it
   - `EFI/OC/Kexts/IntelCommpage.kext`/ (folder): from every file under it from hao · IntelCommpage.kext
   - `EFI/OC/Kexts/HaoExec.kext`/ (folder): from every file under it from hao · HaoExec.kext (row hao_runtime)
@@ -541,7 +541,7 @@ one (section 1).
 | intel_commpage_abi | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 | 9e389c17 |
 | io80211_compat | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 | c0558983 |
 | kdk | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 | 219f27c7 |
-| kernel_repair_binding | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 8f87fb25 | 8f87fb25 | 8f87fb25 | 8f87fb25 |
+| kernel_repair_binding | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 461f3fc8* | 8f87fb25* | 8f87fb25* | 8f87fb25* | 8f87fb25* |
 | kernel_repair_efi | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | da6f167f* | acc92dff | acc92dff | acc92dff | acc92dff |
 | libhelloblur | d471519b* | d471519b* | d471519b* | d471519b* | d471519b* | d471519b* | d471519b* | d471519b* | d471519b* | 9c273f39 | 9c273f39 | 9c273f39 | 9c273f39 | 9c273f39 | 9c273f39 |
 | live_text_framework | 99675b0a* | 4434cab6* | 4434cab6* | 4434cab6* | 4434cab6* | 4434cab6* | 4434cab6* | 4434cab6* | 4434cab6* | 69126df9* | 69126df9* | ebc8535d* | ebc8535d* | ebc8535d* | ebc8535d* |
@@ -609,6 +609,7 @@ Image 8fb92d5, pushed 2026-11-14 10:11:23 (built 2026-11-14 09:13 from d970c5b3,
 - row hao_runtime 50b4175a is in no image yet (images have 0d579f6d, 4f9784a2, 6898e6ae, 76086196, a933237d, d4f8aab6, e0e08c1b, e29b10e5).
 - row hao_runtime_fold 670b1410 is in no image yet (images have 3e4feeb7).
 - row hello_metallib_golden_gate df65c1dd is in no image yet (images have 0ff25dac).
+- row kernel_repair_binding f455351f is in no image yet (images have 461f3fc8, 8f87fb25).
 - row live_text_framework ad6b038f is in no image yet (images have 4434cab6, 69126df9, 99675b0a, ebc8535d).
 - row metal_argbuf 3b7d4032 is in no image yet (images have 144f8ca3, 9de18945, d43d2253).
 - row metal_compiler_compat f6ce2899 is in no image yet (images have 66e1e6dd, 954ee9d0, e4780509).

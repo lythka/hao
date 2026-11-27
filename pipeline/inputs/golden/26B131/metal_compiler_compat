@@ -6,4 +6,6 @@
 # src/cache/metallib's current revision), so asset-build reproduces the row; the dylib is the f479d6c7 bytes.
 # 20261127 (0360c10e): built from src/metal/live-text after the move; the dylib and MTLCompilerService are the
 # f479d6c7 bytes; only build.json (unit name, source paths) differs.
+# Remade 2026-11-27 by src/build live-text at 73ddd009 (rows live_text_inputs, libhelloblur, metal_llvm): every file of
+# compiler-service/ and framework/ byte for byte.
 f6ce28993feb0291963d064a6f1859b74fa44ccf4f684688da0e6dd18edbfa39 store/artifacts/live-text-26B131-20261127-0360c10e/compiler-service

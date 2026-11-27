@@ -214,6 +214,12 @@ def patch_sites(data, artifact):
     return sites
 
 
+def producer_identity():
+    """What a profile names as its producer: this file's content, not the commit it was run from, so the profile is
+    the same bytes from any checkout (bind() refuses a profile of another source by source_sha256)."""
+    return dict(unit='src/kernel/fixes', revision=REVISION, source_sha256=sha(Path(__file__).read_bytes()))
+
+
 def source_identity():
     source = Path(__file__).resolve()
     git = subprocess.run(['git', '-C', str(source.parent), 'rev-parse', 'HEAD'],
@@ -264,7 +270,7 @@ def generate_profile(artifact, collection, abi_header, metadata_collection=None)
     referenced |= {c['member'] for c in contexts} | {member_at(identity, s['offset']) for s in patch_sites(data, artifact)}
     referenced |= {m for m in ADAPTED_MEMBERS if m in identity}
     globals_, entries = prelink_parts(metadata)
-    return dict(schema=2, producer=source_identity(), reference_collection_sha256=sha(data),
+    return dict(schema=2, producer=producer_identity(), reference_collection_sha256=sha(data),
                 referenced_members=sorted(referenced), prelink_globals_sha256=globals_, prelink_entries=entries,
                 reference_capture_sha256=repair['capture_sha256'],
                 reference_capture=repair['capture'], members=identity, enclosing=enclosing_identity(data),
@@ -340,7 +346,7 @@ def bind(profile_path, artifact, collection, output):
     (output/'reference-build.json').write_bytes(reference_bytes)
     record = dict(inputs=dict(early_vm_repair=repair))
     record.update(unit='src/kernel/fixes', revision=REVISION,
-                  commit=profile['producer']['commit'], dirty=profile['producer']['dirty'],
+                  commit=profile['producer'].get('commit'), dirty=profile['producer'].get('dirty'),
                   operation='bind-kernel-repairs', date=datetime.now(timezone.utc).isoformat())
     # The original capture remains in the proof, rather than being represented as a new trace.
     record['inputs']['repair_binding'] = dict(
@@ -387,7 +393,7 @@ def main():
         (args.output/'profile.json').write_text(json.dumps(profile, indent=2)+'\n')
         (args.output/'metadata-review.json').write_text(json.dumps(review, indent=2)+'\n')
         record = dict(unit='src/kernel/fixes', revision=REVISION, operation='kernel-repair-binding-profile',
-                      **{k: v for k, v in profile['producer'].items() if k in ('commit', 'dirty')},
+                      **{k: v for k, v in source_identity().items() if k in ('commit', 'dirty')},
                       date=datetime.now(timezone.utc).isoformat(), producer=profile['producer'],
                       inputs={k: dict(path=str(v.resolve()), sha256=sha(v.read_bytes()))
                               for k, v in dict(reference_kc=args.boot_kc, metadata_kc=args.metadata_kc,

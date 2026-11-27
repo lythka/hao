@@ -276,5 +276,46 @@ def main():
     print(args.output.resolve())
 
 
+# src/build targets (src/targets.json). Each input is the pinned row unless the caller passes a checked copy of it
+# (pipeline/make-on-mac: src/build NAME --with KEY=PATH).
+QUAD_SPLIT = '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
+QUAD_LLVM = '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'
+QUAD_COMPILER = '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib'
+
+
+def _row(name):
+    import runpy
+    return Path(runpy.run_path(str(HERE.parents[2] / 'src' / 'build'))['row'](name))
+
+
+def _self(*args):
+    subprocess.run([sys.executable, '-I', str(HERE / 'metallib'), *map(str, args)], check=True)
+
+
+def _from_image(out, profile, system_image, metal_llvm):
+    out = Path(out)
+    _self('from-image', system_image or _row('golden_gate_userspace') / 'filesystem.dmg', out / 'payload',
+          '--work', out / 'work', '--paths', HERE / 'profiles' / profile, '--llvm-bin', metal_llvm or _row('metal_llvm'))
+
+
+def repairs_target(out, system_image=None, metal_llvm=None):
+    """src/build metallib-repairs: the golden-gate profile's libraries from SYSTEM_IMAGE (golden_gate_userspace's
+    filesystem.dmg, attached read-only) with the LLVM 15 tools METAL_LLVM, into OUT/payload."""
+    _from_image(out, 'metallib-repairs-golden-gate.txt', system_image, metal_llvm)
+
+
+def hello_target(out, system_image=None, metal_llvm=None):
+    """src/build metallib-hello: Setup Assistant's hello library, as repairs_target."""
+    _from_image(out, 'hello-golden-gate.txt', system_image, metal_llvm)
+
+
+def quad_target(out, oclp_hardware=None, metal_llvm=None):
+    """src/build metal-quad-runtime: runtime-build of OCLP_HARDWARE's (row oclp_hardware) Intel runtime with its iCBE
+    repaired, assembled by METAL_LLVM's prebuilt assembler (row metal_llvm), into OUT/payload."""
+    o = Path(oclp_hardware or _row('oclp_hardware')) / 'payload'
+    _self('runtime-build', o / QUAD_SPLIT, Path(out) / 'payload', '--llvm', o / QUAD_LLVM, '--compiler', o / QUAD_COMPILER,
+          '--assembler', Path(metal_llvm or _row('metal_llvm')) / 'assemble')
+
+
 if __name__ == '__main__':
     main()

@@ -488,6 +488,17 @@ def run_steps(todo, fs, made, only=(), dry=False):
     return []
 
 
+def no_developer_tools(r):
+    """{} where developer tools are installed; else PATH with a private stub xcrun that fails first, so asking xcrun
+    (src/build's toolchain record) does not open macOS's developer-tools install dialog."""
+    if r.dry or subprocess.run(['/usr/bin/xcode-select', '-p'], capture_output=True).returncode == 0:
+        return {}
+    stub = r.private_folder() / 'xcrun'
+    stub.write_text('#!/bin/sh\necho "xcrun: no developer tools on this Mac" >&2\nexit 1\n')
+    stub.chmod(0o500)
+    return {'PATH': str(stub.parent) + os.pathsep + os.environ.get('PATH', '')}
+
+
 DONOR_ROWS = ['tahoe_kmutil', 'tahoe_os_cache_x86_64h', 'tahoe_basesystem', 'tahoe_native_donors',
               'tahoe_extensions_donors', 'tahoe_driverkit_donors', 'tahoe_boot_donors', 'tahoe_recovery_donors']
 
@@ -599,32 +610,31 @@ def steps(r, fs, a):
         if all(checks(fs, x) for x in DONOR_ROWS):
             r.discard(d)
 
-    def metal_tools():
-        return I('metal_llvm') if any(x.get('row') == 'metal_llvm' for x in r.release.get('assets', [])) else None
+    def built(name, row, given):
+        """Row ROW made by our compiler's one build path, src/build NAME (src/targets.json), from the checked copies
+        GIVEN ({KEY: PATH}, its --with needs), into a stage in the work folder; the stage's payload/ becomes the row's
+        folder. On a Mac without developer tools, xcrun (which src/build asks for its record's toolchain) is a stub
+        that fails, so no install dialog opens; these targets never need it."""
+        out, stage = P(row), r.work / ('build-' + name)
+        for old in (out, stage):
+            if old.exists() and not r.dry:
+                shutil.rmtree(old)
+        r.sh(*PY, 'src/build', name, '--into', stage,
+             *[w for k, v in given.items() for w in ('--with', '%s=%s' % (k, v))], env=no_developer_tools(r))
+        if not r.dry:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(stage / 'payload', out)
+            shutil.rmtree(stage)
 
     def metallibs():
-        llvm = metal_tools()
-        for row, profile in (('hello_metallib_golden_gate', 'hello-golden-gate.txt'),
-                             ('metallib_repairs_golden_gate', 'metallib-repairs-golden-gate.txt')):
-            if checks(fs, row):
-                continue
-            out = P(row)
-            if out.exists() and not r.dry:
-                shutil.rmtree(out)
-            r.sh(*PY, 'src/cache/metallib/metallib', root(), out, '--work', r.work / ('metallib-' + row),
-                 '--paths', 'src/cache/metallib/profiles/' + profile, *(['--llvm-bin', llvm] if llvm else []))
+        for row, name in (('hello_metallib_golden_gate', 'metallib-hello'),
+                          ('metallib_repairs_golden_gate', 'metallib-repairs')):
+            if not checks(fs, row):
+                built(name, row, {'system-image': userspace() / 'filesystem.dmg', 'metal-llvm': I('metal_llvm')})
 
     def quad():
-        o = I('oclp_hardware') / 'payload'
-        llvm = metal_tools()
-        out = P('metal_quad_runtime_golden_gate')
-        if out.exists() and not r.dry:
-            shutil.rmtree(out)
-        r.sh(*PY, 'src/cache/metallib/metallib', 'runtime-build',
-             o / '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split',
-             out, '--llvm', o / '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib',
-             '--compiler', o / '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib',
-             *(['--assembler', llvm/'assemble'] if llvm else []))
+        built('metal-quad-runtime', 'metal_quad_runtime_golden_gate',
+              {'oclp-hardware': I('oclp_hardware'), 'metal-llvm': I('metal_llvm')})
 
     def live_text():
         """A shipped asset's Apple-derived files, made here (metal's src/metal/live-text/on-mac; each file is checked
