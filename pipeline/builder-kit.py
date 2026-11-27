@@ -1,9 +1,14 @@
 #!/usr/bin/env python3.14
-"""Deterministic builder source snapshot, read exclusively from a Git commit."""
+"""Deterministic builder source snapshot, read exclusively from a Git commit.
+
+The kit holds what the build reads, never documents: Markdown files stay out (except licence and notice files, which
+the kit must carry), and the commit it names is its content's (content_commit), so a commit that changes only
+documents gives the same kit, byte for byte."""
 import gzip
 import io
 import json
 from pathlib import Path
+import re
 import subprocess
 import tarfile
 
@@ -14,6 +19,7 @@ ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
          'tools/first-boot-seeds/', 'tools/cache-dylib/', 'tools/gg-recovery/', 'cache/metallib/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/')
 FILES = ('LICENSE', 'NOTICE.md', 'tools/kernel-fixes/profiles/26B131/kc-recipe.json')
+LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 
 
 def selected(name):
@@ -22,6 +28,8 @@ def selected(name):
         return False
     if any(p in ('tests', '__pycache__', '.DS_Store') for p in parts):
         return False
+    if name.endswith('.md') and not LICENCE.match(parts[-1]):
+        return False   # a document: nothing the build runs reads one
     if name == 'cache/metallib/shader-runtime-helpers/assemble.c':
         return True  # runtime-build records its prebuilt assembler's source hash
     if name.endswith(('.c', '.h', '.cpp', '.m', '.mm', '.swift', '.o', '.S')):
@@ -29,9 +37,31 @@ def selected(name):
     return True
 
 
+def listing(top, commit):
+    """[(mode, blob, path)] of the files of COMMIT the kit takes."""
+    out = subprocess.check_output(['git', '-C', str(top), 'ls-tree', '-r', '--full-tree', commit], text=True)
+    rows = [(line.split()[0], line.split()[2], line.split('\t', 1)[1]) for line in out.splitlines()]
+    return [r for r in rows if selected(r[2])]
+
+
+def content_commit(top, commit):
+    """The oldest first-parent ancestor of COMMIT whose kit files are COMMIT's (every commit after it changed only
+    what the kit leaves out): the commit the kit names, so documents-only commits name the same one."""
+    want = listing(top, commit)
+    found = commit
+    for c in subprocess.check_output(['git', '-C', str(top), 'rev-list', '--first-parent', commit],
+                                     text=True).split()[1:]:
+        if listing(top, c) != want:
+            break
+        found = c
+    return found
+
+
 def build(top, commit, output, extras=None):
-    """Write a normalized gzip/tar; neither ignored nor working-tree bytes enter it."""
+    """Write a normalized gzip/tar; neither ignored nor working-tree bytes enter it. It names its content's commit
+    (content_commit), not COMMIT, when later commits changed only documents."""
     commit = subprocess.check_output(['git', '-C', str(top), 'rev-parse', commit + '^{commit}'], text=True).strip()
+    commit = content_commit(top, commit)
     raw = subprocess.check_output(['git', '-C', str(top), 'archive', '--format=tar', commit])
     entries = {}
     with tarfile.open(fileobj=io.BytesIO(raw)) as source:

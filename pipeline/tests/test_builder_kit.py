@@ -66,6 +66,41 @@ class BuilderKitTests(unittest.TestCase):
                 for member in archive:
                     self.assertEqual((member.uid, member.gid, member.mtime), (0, 0, 0))
 
+    def test_a_documents_only_commit_gives_the_same_kit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder)
+            def git(*args):
+                return subprocess.check_output(['git', '-C', str(top), *args], stderr=subprocess.DEVNULL).decode().strip()
+            def commit(message):
+                git('add', '-A')
+                git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', 'commit', '-m', message)
+                return git('rev-parse', 'HEAD')
+            git('init')
+            for name, text in (('pipeline/tool', 'v1\n'), ('patches/r/README.md', '# r\n'), ('NOTICE.md', 'notice\n'),
+                               ('tools/hao/LICENSE.md', 'licence\n'), ('docs/x.md', 'doc\n')):
+                (top / name).parent.mkdir(parents=True, exist_ok=True)
+                (top / name).write_text(text)
+            first = commit('first')
+            (top / 'patches/r/README.md').write_text('# r, said otherwise\n')
+            (top / 'docs/x.md').write_text('another doc\n')
+            docs = commit('documents only')
+            (top / 'pipeline/tool').write_text('v2\n')
+            code = commit('code')
+            kits = {}
+            for name, c in (('first', first), ('docs', docs), ('code', code)):
+                kits[name] = top / (name + '.tar.gz')
+                KIT['build'](top, c, kits[name])
+            self.assertEqual(kits['first'].read_bytes(), kits['docs'].read_bytes())
+            self.assertNotEqual(kits['docs'].read_bytes(), kits['code'].read_bytes())
+            with tarfile.open(kits['docs']) as archive:
+                names = archive.getnames()
+                self.assertNotIn('patches/r/README.md', names)
+                self.assertIn('NOTICE.md', names)                       # licence and notice files stay
+                self.assertIn('tools/hao/LICENSE.md', names)
+                self.assertEqual(archive.extractfile('pipeline/SOURCE_COMMIT').read().decode().strip(), first)
+            with tarfile.open(kits['code']) as archive:
+                self.assertEqual(archive.extractfile('pipeline/SOURCE_COMMIT').read().decode().strip(), code)
+
     def test_cut_pins_infrastructure_and_survives_development(self):
         import copy
         import json
