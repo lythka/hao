@@ -50,7 +50,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-unsupported-daemons | 15a125455778 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | - |
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | - |
 | golden-gate-user-seed | 0f5aee8f0b02 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | - |
-| golden-gate-user-template | 8d13aa9f3cec | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | user_template_golden_gate 4e8121b7 user-template-26B131-20261113-96e70e178981 |
+| golden-gate-user-template | d996296cd90c | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | user_template_golden_gate 7db2a762 payload |
 | golden-gate-userspace | 4744515ff3d2 | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-golden-bootstrap, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | golden_gate_userspace 060bd378 payload; display_state_shim 187c53cd dss_shim.dylib; corewifi_compat ce944f71 corewifi_compat.dylib; display_install_helper - install_dss.py; codeid_carrier 16120d97 codeid-carrier-20261117-002baf5f2e03-ae09c83d (hao-patcher 0ff4a9ae); hao_runtime 50b4175a payload |
 | golden-gate-wallpaper-export | 3f7b18f0a3d2 | product | post | yes | dev-alpha-v0.1.0, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-full-witness | wallpaper_export_golden_gate 089290f7 wallpaper-export-26B131-20261118-f6d4cd4409b6 (hao-patcher e876cc8c) |
 | golden-gate-wifi-compat | 4af8cf5259ce | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-golden-bootstrap, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
@@ -66,17 +66,17 @@ Undeclared: opencore-generic, opencore-mbp92.
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 66849840b56e | product | post | undeclared | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | - |
 | rec-audio | d6e22441e795 | product | recovery | yes | recovery | - |
-| rec-bluetooth-input | cd86d84aaee8 | product | recovery | yes | recovery | - |
-| rec-brightness-keys | 08f9e1e0b180 | product | recovery | yes | recovery | - |
+| rec-bluetooth-input | 8dedd368aa2f | product | recovery | yes | recovery | - |
+| rec-brightness-keys | 08cd0a2ec961 | product | recovery | yes | recovery | - |
 | rec-display-ethernet | 1baf6e39c8c9 | product | recovery | yes | recovery | - |
 | rec-install-volume | fc7e214fe07c | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
-| rec-language-list | 3d26d516c3fe | product | recovery | yes | recovery | - |
+| rec-language-list | 17327fb10539 | product | recovery | yes | recovery | - |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
-| rec-reinstall | 5704c32323c3 | product | recovery | yes | recovery | - |
-| rec-startup-guard | 78861316390c | product | recovery | yes | recovery | - |
+| rec-reinstall | dd1b4a02f920 | product | recovery | yes | recovery | - |
+| rec-startup-guard | 39975bb7087a | product | recovery | yes | recovery | - |
 | rec-wifi | eac84d048b64 | product | recovery | yes | recovery | - |
-| rec-wifi-autojoin | 8a8e4be1e627 | product | recovery | yes | recovery | - |
+| rec-wifi-autojoin | 4228def06249 | product | recovery | yes | recovery | - |
 
 ### Files each patch installs
 
@@ -295,7 +295,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **golden-gate-user-seed** 0f5aee8f0b02
   - `Library/LaunchDaemons/local.peruser-seed.plist`: from hao
   - `Library/Application Support/PerUserSeed/build`: from hao
-- **golden-gate-user-template** 8d13aa9f3cec
+- **golden-gate-user-template** d996296cd90c
   - `Library/User Template/Non_localized/Library/Containers`/ (folder): from every file under it from hao (row user_template_golden_gate)
   - `Library/User Template/Non_localized/Library/Group Containers`/ (folder): from every file under it from hao (row user_template_golden_gate)
   - `Library/User Template/Non_localized/Library/Preferences/com.apple.chronod.plist`: from hao (row user_template_golden_gate)
@@ -414,7 +414,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Library/Extensions/IOAudioFamily.kext`: from Tahoe donor · Tahoe IOAudioFamily.kext
   - `System/Library/Extensions/AppleGFXHDA.kext`: from Tahoe donor · Tahoe AppleGFXHDA.kext
   - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
-- **rec-bluetooth-input** cd86d84aaee8
+- **rec-bluetooth-input** 8dedd368aa2f
   - `System/Library/Extensions/AppleHIDKeyboard.kext`: from Tahoe donor · Tahoe AppleHIDKeyboard.kext
   - `System/Library/Extensions/AppleHIDMouse.kext`: from Tahoe donor · Tahoe AppleHIDMouse.kext
   - `System/Library/Extensions/IOBluetoothHIDDriver.kext`: from Tahoe donor · Tahoe IOBluetoothHIDDriver.kext
@@ -422,7 +422,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/local/ssdtools/btpower`: from hao
   - `System/Library/LaunchDaemons/local.btpower.plist`: from hao
   - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
-- **rec-brightness-keys** 08f9e1e0b180
+- **rec-brightness-keys** 08cd0a2ec961
   - `usr/local/ssdtools/brightkeys`: from hao
   - `System/Library/LaunchAgents/local.brightkeys.plist`: from hao
 - **rec-display-ethernet** 1baf6e39c8c9
@@ -432,7 +432,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-install-volume** fc7e214fe07c
   - `<volume group UUID>/BaseSystem.dmg`: from hao · BaseSystem.dmg (row enduser_recovery)
   - `<volume group UUID>/BaseSystem.chunklist`: from hao · BaseSystem.chunklist (row enduser_recovery)
-- **rec-language-list** 3d26d516c3fe
+- **rec-language-list** 17327fb10539
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser.real`: from Tahoe donor · Language Chooser
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao
@@ -442,19 +442,19 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-progress-phase** 959194e2fec9
   - `usr/local/ssdtools/iasphase.sh`: from hao
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
-- **rec-reinstall** 5704c32323c3
+- **rec-reinstall** dd1b4a02f920
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao
   - `usr/local/ssdtools/ssdinstall`: from hao
   - `usr/local/ssdtools/startup-internal`: from hao
   - `usr/local/ssdtools/bin/ssdpush-agent`: from hao
-- **rec-startup-guard** 78861316390c
+- **rec-startup-guard** 39975bb7087a
   - `usr/local/ssdtools/bootguard`: from hao
   - `usr/local/ssdtools/bootguard.sh`: from hao
   - `usr/local/ssdtools/internal-esp`: from hao
   - `System/Library/LaunchDaemons/local.bootguard.plist`: from hao
 - **rec-wifi** eac84d048b64
   - `System/Library/PrivateFrameworks/IO80211.framework`: from OCLP · Modern Wireless IO80211.framework
-- **rec-wifi-autojoin** 8a8e4be1e627
+- **rec-wifi-autojoin** 4228def06249
   - `usr/local/ssdtools/wifijoin.dylib`: from hao
   - `usr/local/ssdtools/wifijoin.sh`: from hao
   - `System/Library/LaunchDaemons/local.wifijoin.plist`: from hao
@@ -568,7 +568,7 @@ one (section 1).
 | tahoe_recovery_donors | e0e5686e* | e0e5686e* | e0e5686e* | e0e5686e* | e0e5686e* | e0e5686e* | e0e5686e* | e0e5686e* | e0e5686e* | 9b21f27f* | 9b21f27f* | 7e0517e9 | 7e0517e9 | 7e0517e9 | 7e0517e9 |
 | test_authorized_key | 8522212b | 8522212b | 8522212b | 8522212b | 8522212b | 8522212b | 8522212b | 8522212b | - | 8522212b | - | 8522212b | 8522212b | 8522212b | 8522212b |
 | test_host_key | 474bf917 | 474bf917 | 474bf917 | 474bf917 | 474bf917 | 474bf917 | 474bf917 | 474bf917 | - | 474bf917 | - | 474bf917 | 474bf917 | 474bf917 | 474bf917 |
-| user_template_golden_gate | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 | 4e8121b7 |
+| user_template_golden_gate | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* | 4e8121b7* |
 | wifip2p_compat | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 | 20822cf1 |
 | windowserver_filter_shim | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b | 6cc11d3b |
 
@@ -613,6 +613,7 @@ Image 8fb92d5, pushed 2026-11-14 10:11:23 (built 2026-11-14 09:13 from d970c5b3,
 - row oclp_hardware 04474ea3 is in no image yet (images have b8d2c7e4).
 - row rebuilt_cache 22489f4a is in no image yet (images have a8a847b6).
 - row rebuilt_cache_catalog bdc91744 is in no image yet (images have d56244ea).
+- row user_template_golden_gate 7db2a762 is in no image yet (images have 4e8121b7).
 - Test machine B: `/usr/lib/hao/libhao.dylib` (b8f0480f) differs from image 8fb92d5: row hao_runtime.
 - Test machine B: `/Library/LaunchDaemons/org.hao.slice-guard.plist` (a53b4de7) differs from image 8fb92d5: recipe golden-gate-appstore-slices.
 - Test machine B: `/usr/local/libexec/hao-slice-guard` (45466f53) differs from image 8fb92d5: recipe golden-gate-appstore-slices.
