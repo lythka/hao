@@ -103,8 +103,8 @@
    "output": "5f74c8c9b4ef189d3f96da3860d42e527192d71f17a466e4a4b7ba394cc404a1"
   },
   "golden-gate-shared-cache-install": {
-   "digest": "ecc89fb0e07781f997f7c0a470f8e0a2f57f0afca898c282ed71a901aab91c97",
-   "output": "06e04cd106ad2e8327260ea62f8540d8ccacb2dc65fac98f02580e408d914348"
+   "digest": "926789335e8a39058175068fa35e4b980b5106b16bff18493e1afa02e3f2a7dc",
+   "output": "39c1cb2614667753871af891a7dba881cf33bd08803e9e05c37fce6ca9287bca"
   },
   "golden-gate-store": {
    "digest": "130efe258eab3ebcfe016d8b36cc051caadf261227945b585a3df8c1f68b7ce0",
@@ -143,12 +143,12 @@
    "output": "ca41f7ec869a017a75c2774b2b4331a7641a2236a1abb1c296ec6a311c897d35"
   },
   "hao-command": {
-   "digest": "89ca4dd2a0b430351f6543f128ae2db6e7f7e97079f4d1a6fa365a38374f742b",
-   "output": "b47c126e329b60be11df28049db8049ee9180287fdf69962a3223a88a5d60eb8"
+   "digest": "80cd6d95d164dc4edc43a2b351aec3de51083e9d9bc5ac8089261a5a1d10b8e7",
+   "output": "34da00adc0529f7c8f8f1038f1e542e6d99a1d1f85ae7f743c1259ae5f364526"
   },
   "hao-opencore": {
-   "digest": "74306a75ba78288cd2781164c6c33e775dc4540346cea23b8608e79c25a0ba7a",
-   "output": "848123c42b3c92343025f701bcfacbd6fb627c4390262887c686b9e40b015134"
+   "digest": "43d1490d4b4b7314d2b110e6192cccf6d3f909854df53cb20f96f84b9a2318f8",
+   "output": "19d2efee3f9fa26e234141c39fd197bd1cfc85ca0ecb07a308bb207c25375174"
   },
   "hao-runtime": {
    "digest": "6f3264dad17455521fa0edbe50367ce14071cc64980ccc5d65801c5b2529ab27",
