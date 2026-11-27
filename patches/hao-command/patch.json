@@ -1,14 +1,10 @@
 {
- "revision": 16,
  "pack": "base",
  "stage": "post",
  "inputs": [
   "python_x86_64"
  ],
  "status": "product",
- "validated": true,
- "validated_revision": 15,
- "validated_digest": "681c3cf973127fcda6fa763fc7ecad2ccfbc4143fe6a0852c518fa12b5de286d",
  "files": [
   {
    "path": "usr/local/bin/hao",
@@ -48,5 +44,7 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": ["tools/hao", "tools/acquire/acquire", "NOTICE.md"],
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "f5164b954587baf3e8fb2588849a984f527a585f1f7d4d17a72a37092ecb4ae0", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r15)"}]
 }

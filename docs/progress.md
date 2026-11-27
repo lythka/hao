@@ -100,6 +100,5 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 | First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [cache/seeds](../cache/seeds) |
 | macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | laptop test only | [tools/metal-adapter](../tools/metal-adapter) |
 
-[patches/README.md](../patches/README.md) describes the recipe format, and
-[patches/TRACKER.md](../patches/TRACKER.md) lists every recipe with its stage and
-validation state.
+[patches/README.md](../patches/README.md) describes the recipe format; `pipeline/patches.py tracker` lists every
+recipe with its digest, stage and proof.

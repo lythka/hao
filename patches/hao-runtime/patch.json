@@ -1,12 +1,10 @@
 {
- "revision": 95,
  "pack": "base",
  "stage": "oclp-hook",
  "inputs": [
   "hao_runtime"
  ],
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/libexec/hao",

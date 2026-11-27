@@ -1,10 +1,8 @@
 {
- "revision": 11,
  "pack": "dev",
  "stage": "post",
  "inputs": [],
  "status": "dev",
- "validated": false,
  "files": [
   {
    "path": "EFI/OC/config.plist",

@@ -1,14 +1,10 @@
 {
- "revision": 14,
  "pack": "intel-hd4000",
  "stage": "oclp-hook",
  "inputs": [
   "metal_framebuffer"
  ],
  "status": "product",
- "validated": true,
- "validated_revision": 13,
- "validated_digest": "99d9b49be71f0fff924ac2ba61487a7352cf79df8dc2a93273b3c18d557f75ff",
  "files": [
   {
    "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
@@ -38,5 +34,6 @@
    }
   }
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "33be9ea4db011d05648442ded27d8e7bd73147c21722c002b9746ddf407f3b8d", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r13), 48-app sweep"}]
 }

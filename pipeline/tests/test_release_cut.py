@@ -432,7 +432,7 @@ class Write(unittest.TestCase):
             root = Path(d)
             (root / 'patches/exp-a').mkdir(parents=True)
             (root / 'patches/exp-a/patch.json').write_text(json.dumps(
-                {'revision': 3, 'pack': 'base', 'stage': 'post', 'status': 'experiment', 'validated': True}))
+                {'pack': 'base', 'stage': 'post', 'status': 'experiment'}))
             (root / 'packs').mkdir()
             (root / 'packs/base.json').write_text(json.dumps(
                 {'format': 1, 'phase': 'installer', 'layer': 'os', 'detect': {'any_intel': True}}))
@@ -440,6 +440,7 @@ class Write(unittest.TestCase):
             (root / 'profiles/rel.json').write_text(json.dumps({'target': 'mbp92', 'release': True}))
             (root / 'order.txt').write_text('exp-a\n')
             real = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+            digest = real['recipe_digest']('exp-a', str(root / 'patches'))
             packs = real['load_packs'](str(root / 'packs'), str(root / 'patches'))
             real['generate'].__globals__['detect_packs'] = lambda target, packs=None: ['base']
             fixture = lambda name, **kw: real['release_problems'](
@@ -454,7 +455,8 @@ class Write(unittest.TestCase):
             finally:
                 g['runpy'] = saved
         # validation belongs to the release (its walkthrough): the recipe is listed, and the cut goes on
-        why = 'profile rel: exp-a r3 is status experiment (no owner waiver in pipeline/release-waivers.json)'
+        why = ('profile rel: exp-a %s is unproven and status experiment (no owner waiver in '
+               'pipeline/release-waivers.json)' % digest[:12])
         self.assertNotIn(why, problems)
         self.assertEqual(rel['unvalidated'], [why])
         self.assertNotIn('candidate', rel)

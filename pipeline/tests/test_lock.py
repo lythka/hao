@@ -442,16 +442,18 @@ class Key(unittest.TestCase):
         self.assertNotEqual(k, write('~/new/store/esp.tar', sha='b' * 64))
         self.assertNotEqual(k, write('~/new/store/esp.tar', model='N'))
 
-    def test_patch_counts_revision_and_src(self):
+    def test_patch_counts_its_digest(self):
         st = self.store('s')
-        def patch(top, rev=1, body='echo hi\n'):
+        def patch(top, stage='oclp-hook', body='echo hi\n', readme='# demo\n'):
             d = self.d / top / 'patches/demo'; (d / 'src').mkdir(parents=True, exist_ok=True)
-            (d / 'patch.json').write_text(json.dumps({'revision': rev, 'stage': 'oclp-hook'}))
+            (d / 'patch.json').write_text(json.dumps({'stage': stage}))
             (d / 'src/hook.sh').write_text(body)
+            (d / 'README.md').write_text(readme)
             return self.key(st, [], 'patch:%s' % d)
         k = patch('one')
         self.assertEqual(k, patch('two'))   # another checkout
-        self.assertNotEqual(k, patch('one', rev=2))
+        self.assertEqual(k, patch('one', readme='# other words\n'))   # a document is not the recipe
+        self.assertNotEqual(k, patch('one', stage='post'))
         self.assertNotEqual(k, patch('one', body='echo bye\n'))
 
     def test_file_and_text_items(self):

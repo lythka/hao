@@ -238,7 +238,6 @@ def main(args):
         (out/NAME).chmod(0o755)
         (out/'build.json').write_text(json.dumps({
             'unit': 'patches/golden-gate-userspace/src/corewifi',
-            'revision': json.loads((PATCH/'patch.json').read_text())['revision'],
             'commit': source['commit'](TOP),
             'dirty': source['dirty'](TOP, PATCH.relative_to(TOP), DSC) if inside else bool(
                 source['dirty'](TOP, PATCH.relative_to(TOP)) or source['_git'](DSC, 'status', '--porcelain', '--', '.')),

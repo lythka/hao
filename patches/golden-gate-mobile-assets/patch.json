@@ -1,12 +1,10 @@
 {
- "revision": 3,
  "pack": "os-extras",
  "stage": "post",
  "inputs": [
   "mobile_assets"
  ],
  "status": "product",
- "validated": false,
  "optional": "caches",
  "files": [
   {

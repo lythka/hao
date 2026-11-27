@@ -1,12 +1,10 @@
 {
- "revision": 11,
  "pack": "base",
  "stage": "post",
  "inputs": [
   "user_template_golden_gate"
  ],
  "status": "product",
- "validated": false,
  "optional": "caches",
  "files": [
   {

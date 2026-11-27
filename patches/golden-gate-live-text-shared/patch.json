@@ -1,12 +1,10 @@
 {
- "revision": 15,
  "pack": "metal-3802",
  "stage": "oclp-hook",
  "inputs": [
   "live_text_framework"
  ],
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/lib/libhelloblur.dylib",

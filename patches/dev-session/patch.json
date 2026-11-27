@@ -1,12 +1,10 @@
 {
- "revision": 2,
  "pack": "dev",
  "stage": "post",
  "inputs": [
   "dev_session_config"
  ],
  "status": "dev",
- "validated": false,
  "files": [
   {
    "path": "usr/local/libexec/dev-session",

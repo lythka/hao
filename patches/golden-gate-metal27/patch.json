@@ -1,12 +1,10 @@
 {
- "revision": 6,
  "pack": "metal27-trial",
  "stage": "oclp-hook",
  "inputs": [
   "metal27_installed"
  ],
  "status": "dev",
- "validated": false,
  "files": [
   {
    "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",

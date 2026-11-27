@@ -1,12 +1,10 @@
 {
- "revision": 12,
  "pack": "intel-hd4000",
  "stage": "oclp-hook",
  "inputs": [
   "metal_argbuf"
  ],
  "status": "product",
- "validated": true,
  "files": [
   {
    "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
@@ -68,5 +66,6 @@
    }
   }
  ],
- "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "a535c1ebc212e296c161499a2b4ee354b0bfcfceef2620a32038c8a2402bec81", "evidence": "laptop 2026-11-20, image 5e30343 (26B131) with r12's iCBE.dylib (f18394a2) in place, RealityKit probe"}]
 }

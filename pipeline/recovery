@@ -39,7 +39,7 @@ step inputs
 cp -c $($L path $LOCK unpack)/out/BaseSystem-x86_64.dmg $SH/in/BaseSystem.dmg
 python3 -I $P/patches.py plan $P/sets/$SET.txt $TJ $BUILD > $RUN/plan.txt
 awk '$1 == "recovery"' $RUN/plan.txt > $SH/patches.txt
-python3 -I $P/patches.py revisions $(cut -d' ' -f2 $SH/patches.txt) > $RUN/revisions.txt
+python3 -I $P/patches.py digests $(cut -d' ' -f2 $SH/patches.txt) > $RUN/digests.txt
 row() { if [[ -f $LOCK/$1 ]]; then $L path $LOCK $1; else $L path $COMMON $1; fi; }   # the build's row, else common's
 i=0
 while read -r stage name ins; do

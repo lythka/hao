@@ -1,9 +1,7 @@
 {
- "revision": 7,
  "pack": "recovery",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",
@@ -34,5 +32,6 @@
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "make_reads": ["tools/ssdpush"]
 }

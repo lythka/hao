@@ -26,11 +26,12 @@ class Format(unittest.TestCase):
         self.assertTrue(P['requires_problems'](dict(GOOD, firmware=['T2'])))
 
     def test_proven_on(self):
-        ok = {'model': 'MacBookPro9,2', 'os': '26B131', 'donor': '25G342', 'revision': 3, 'evidence': 'bench X'}
-        self.assertEqual(P['proven_problems']([ok], 3), [])
-        self.assertTrue(P['proven_problems']([dict(ok, revision=4)], 3))
-        self.assertTrue(P['proven_problems']([dict(ok, evidence='')], 3))
-        self.assertTrue(P['proven_problems']([dict(ok, works=True)], 3))
+        ok = {'model': 'MacBookPro9,2', 'os': '26B131', 'donor': '25G342', 'digest': 'a' * 64, 'evidence': 'bench X'}
+        self.assertEqual(P['proven_problems']([ok]), [])
+        self.assertTrue(P['proven_problems']([dict(ok, digest='r4')]))
+        self.assertTrue(P['proven_problems']([{**{k: v for k, v in ok.items() if k != 'digest'}, 'revision': 3}]))
+        self.assertTrue(P['proven_problems']([dict(ok, evidence='')]))
+        self.assertTrue(P['proven_problems']([dict(ok, works=True)]))
 
 
 class Unmet(unittest.TestCase):
@@ -68,7 +69,7 @@ class Tree(unittest.TestCase):
         r = self.root = Path(self.d.name)
         for name in ('a', 'b'):
             (r / 'patches' / name).mkdir(parents=True)
-            (r / 'patches' / name / 'patch.json').write_text(json.dumps({'revision': 1, 'stage': 'post', 'applies': 'any'}))
+            (r / 'patches' / name / 'patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any'}))
         (r / 'set.txt').write_text('a\nb\n')
         (r / 'order.txt').write_text('a  # 26B131 only\nb\n')
         (r / 'pending.txt').write_text('b\n')

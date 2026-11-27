@@ -1,12 +1,10 @@
 {
- "revision": 6,
  "pack": "os-extras",
  "stage": "post",
  "inputs": [
   "appstore_slice_guard"
  ],
  "status": "diagnostic",
- "validated": false,
  "files": [
   {
    "path": "usr/local/libexec/hao-slice-guard",

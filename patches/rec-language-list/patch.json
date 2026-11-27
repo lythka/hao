@@ -1,9 +1,7 @@
 {
- "revision": 5,
  "pack": "recovery",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser",

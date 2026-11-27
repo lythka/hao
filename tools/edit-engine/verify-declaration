@@ -5,9 +5,10 @@
                      [--reference PATH=FILE ... --system ROOT [--set NAME] [--target NAME] [--build BUILD]]
 
 Checks, against BASE (default builder/edit-engine), without trusting the branch's own report:
-  1. only patches/NAME/{patch.json,README.md,edits/*,tests/*}, patches/TRACKER.md and docs/PATCHES.md changed
-  2. each changed recipe: revision + 1, newest README Revisions line names it, files declared, and no other
-     patch.json key changed (validated, status, inputs, applies, stage stay as they were)
+  1. only patches/NAME/{patch.json,README.md,edits/*,tests/*} changed
+  2. each changed recipe: files declared, and no other patch.json key changed (status, inputs, applies, stage,
+     proven_on stay as they were). Declaring files changes the recipe's digest (patches.py digest): its proof by an
+     earlier digest no longer counts, which is the point of check 6
   3. no private paths in added lines
   4. each changed recipe's signing calls are accounted for by its specs (src/signlint.py): a hook that signs with
      another file's entitlements needs "entitlements_from", one that keeps the input's metadata needs "preserve"
@@ -34,7 +35,6 @@ import tempfile
 
 REPO = Path(__file__).resolve().parents[2]
 ALLOWED = re.compile(r'patches/([^/]+)/(patch\.json|README\.md|edits/[^/]+\.json|tests/[^/]+\.py)\Z')
-GENERATED = {'patches/TRACKER.md', 'docs/PATCHES.md'}
 TMP = re.compile('/' r'private/tmp/[A-Za-z]')   # scratch folders; the other private patterns come from the repo's test
 PY = sys.executable
 STANDARD_ENV = {'PATH', 'HOME', 'TMPDIR', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'PWD', 'TERM'}
@@ -111,7 +111,7 @@ def main():
         m = ALLOWED.match(path)
         if m:
             recipes.add(m.group(1))
-        elif path not in GENERATED:
+        else:
             problems.append('changed outside the allowed paths: %s' % path)
     if not recipes:
         problems.append('no recipe declared')
@@ -122,29 +122,11 @@ def main():
             problems.append('%s: patch.json missing on one side (new recipes are not declarations)' % name)
             continue
         old, new = json.loads(old), json.loads(new)
-        if new.get('revision') != old.get('revision', 0) + 1:
-            problems.append('%s: revision %s -> %s (must go up by exactly 1)' % (name, old.get('revision'),
-                                                                                 new.get('revision')))
         if not new.get('files'):
             problems.append('%s: patch.json declares no files' % name)
-        keep = {'validated_revision', 'validated_digest'}
-        if old.get('validated') is True and keep <= set(new) and not keep & set(old):
-            # a validated recipe keeps its proof: allowed when it names the revision it had (patches.py check,
-            # run below, confirms the digest of what it installs is unchanged)
-            if new['validated_revision'] != old.get('revision'):
-                problems.append('%s: validated_revision %s, but the validated revision was %s' % (
-                    name, new['validated_revision'], old.get('revision')))
-            ignore = {'revision', 'files'} | keep
-        else:
-            ignore = {'revision', 'files'}
-        for k in sorted((set(old) | set(new)) - ignore):
+        for k in sorted((set(old) | set(new)) - {'files'}):
             if old.get(k) != new.get(k):
                 problems.append('%s: patch.json %s changed (%r -> %r)' % (name, k, old.get(k), new.get(k)))
-        readme = show(a.branch, 'patches/%s/README.md' % name) or ''
-        section = readme.split('\n## Revisions\n', 1)[1] if '\n## Revisions\n' in readme else ''
-        top = re.search(r'^- r(\d+) ', section, re.M)            # the first revision line, after any intro
-        if not top or int(top.group(1)) != new.get('revision'):
-            problems.append('%s: newest README Revisions line is not r%s' % (name, new.get('revision')))
 
     diff = git('diff', '-U0', '%s...%s' % (a.base, a.branch))
     patterns = private_patterns()

@@ -13,7 +13,7 @@ class Plan(unittest.TestCase):
         self.target = self.d / 'm.json'; self.target.write_text(json.dumps({'model': 'MacBookPro9,2'}))
 
     def patch(self, name, **p):
-        (self.d / name).mkdir(); (self.d / name / 'patch.json').write_text(json.dumps({'revision': 1, **p}))
+        (self.d / name).mkdir(); (self.d / name / 'patch.json').write_text(json.dumps(p))
 
     def plan(self, text, build='25G332'):
         s = self.d / 'set.txt'; s.write_text(text)
@@ -58,7 +58,7 @@ class Optional(unittest.TestCase):
         self.artifact('icons_row'); self.artifact('fonts_row')
 
     def patch(self, name, **p):
-        (self.d / name).mkdir(); (self.d / name / 'patch.json').write_text(json.dumps({'revision': 1, 'applies': 'any', **p}))
+        (self.d / name).mkdir(); (self.d / name / 'patch.json').write_text(json.dumps({'applies': 'any', **p}))
 
     def artifact(self, row, body=b'payload', sha=None):
         f = self.d / ('store-' + row); f.write_bytes(body)
@@ -176,20 +176,14 @@ class Repo(unittest.TestCase):
                 self.assertTrue((d / 'apply.sh').is_file(), d.name)
             for r in p.get('inputs', []):
                 self.assertIn(r, rows, d.name)
-            # the README's newest "Revisions" line is the patch.json revision
-            rev = (d / 'README.md').read_text().split('\n## Revisions\n', 1)[-1]
-            self.assertIn('\n- r%d ' % p['revision'], '\n' + rev, d.name)
 
-
-    def test_catalog_is_current(self):
-        # docs/PATCHES.md is generated; regenerate with `python3.14 -I pipeline/patches.py catalog`
+    def test_tracker_and_catalog_are_made_not_committed(self):
+        # made at cut time (patches.py tracker OUT, catalog OUT); a committed copy would be a document to keep current
         import patches
-        self.assertEqual((TOP / 'docs/PATCHES.md').read_text(), patches.catalog(), 'docs/PATCHES.md is stale')
-
-    def test_tracker_is_current(self):
-        # patches/TRACKER.md is generated; regenerate with `python3 -I pipeline/patches.py tracker`
-        import patches
-        self.assertEqual((TOP / 'patches/TRACKER.md').read_text(), patches.tracker(), 'patches/TRACKER.md is stale')
+        self.assertFalse((TOP / 'patches/TRACKER.md').exists())
+        self.assertFalse((TOP / 'docs/PATCHES.md').exists())
+        self.assertIn('| hao-command | %s |' % patches.recipe_digest('hao-command')[:12], patches.tracker())
+        self.assertIn('## hao-command', patches.catalog())
 
 
 class Packs(unittest.TestCase):
@@ -206,7 +200,7 @@ class Packs(unittest.TestCase):
     def test_plan_filters_unselected_packs(self):
         d = Path(tempfile.mkdtemp())
         for n in 'abcd':
-            (d / n).mkdir(); (d / n / 'patch.json').write_text(json.dumps({'revision': 1, 'stage': 'post', 'applies': 'any'}))
+            (d / n).mkdir(); (d / n / 'patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any'}))
         s = d / 'set.txt'; s.write_text('a\nb\nc\nd\n')
         t = d / 't.json'; t.write_text(json.dumps({'model': 'MacBookPro9,2'}))
         run = lambda packs: [n for _, n, _ in patches.plan(s, t, '25G342', root=d, packs=packs, pack_defs=self.DEFS)]
@@ -307,9 +301,9 @@ class DevPack(unittest.TestCase):
 
 
 class Format(unittest.TestCase):
-    """patches.check: patch.json keys and values, required README sections, Validation agrees with "validated",
-    shipping sets select product patches only."""
-    README = '# x\n\n## Verify\nrun it\n\n## Validation\n%s\n\n## Revisions\n- r1 2026-11-02 new (abc)\n'
+    """patches.check: patch.json keys and values, proof by digest, shipping sets select product patches only. The
+    README is a document: only that it exists is checked."""
+    README = '# x\n\n## Verify\nrun it\n\n## Validation\n%s\n'
 
     def setUp(self):
         self.d = Path(tempfile.mkdtemp()); self.sets = self.d / 'sets'; self.sets.mkdir()
@@ -317,8 +311,7 @@ class Format(unittest.TestCase):
 
     def patch(self, name, validation='In use.', **p):
         d = self.d / 'patches' / name; d.mkdir()
-        (d / 'patch.json').write_text(json.dumps({'revision': 1, 'stage': 'post', 'applies': 'any',
-                                                  'status': 'product', 'validated': True, **p}))
+        (d / 'patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any', 'status': 'product', **p}))
         (d / 'README.md').write_text(self.README % validation)
 
     def check(self, shipping=''):
@@ -326,17 +319,20 @@ class Format(unittest.TestCase):
         return patches.check(self.d / 'patches', self.sets)
 
     def test_a_patch_in_the_format_passes(self):
-        self.patch('ok'); self.patch('wip', validation='NEEDS VALIDATION: OPEN.', validated=False)
+        self.patch('ok'); self.patch('wip', validation='NEEDS VALIDATION: OPEN.')
         self.assertEqual(self.check('ok\nwip\n'), [])
 
     def test_each_rule(self):
-        self.patch('nostatus', status='later'); self.patch('mismatch', validation='NEEDS VALIDATION.')
-        self.patch('devship', status='dev'); self.patch('oldrev', revision=2)
+        self.patch('nostatus', status='later'); self.patch('devship', status='dev')
+        self.patch('oldrev', revision=2); self.patch('oldval', validated=True, validated_digest='0' * 64)
         (self.d / 'patches' / 'nojson').mkdir()
+        self.patch('noreadme'); (self.d / 'patches' / 'noreadme' / 'README.md').unlink()
         got = '\n'.join(self.check('devship\n'))
-        for want in ('nostatus: status', 'mismatch: patch.json validated=True', 'devship: status dev, but set recovery',
-                     'oldrev: newest Revisions line is r1', 'nojson: no patch.json'):
+        for want in ('nostatus: status', 'devship: status dev, but set recovery', 'oldrev: "revision" is gone',
+                     'oldval: "validated" is gone', 'oldval: "validated_digest" is gone', 'nojson: no patch.json',
+                     'noreadme: no README.md'):
             self.assertIn(want, got)
+        self.assertNotIn('unknown patch.json keys', got)
 
     def test_optional_keys(self):
         self.patch('opt', optional='caches'); self.patch('cons', optional='caches', needs_any='caches')
@@ -432,29 +428,126 @@ class Format(unittest.TestCase):
                      'badspec: edits/x.json: e: reason is required', 'stray: edits/loose.json is not declared'):
             self.assertIn(want, got)
 
-    def test_validated_revision_keeps_proof_only_while_installed_bytes_are_unchanged(self):
-        self.patch('kept', revision=3)
-        d = self.d / 'patches' / 'kept'
-        (d / 'README.md').write_text(self.README.replace('- r1 ', '- r3 ') % 'In use.')
-        (d / 'src').mkdir(); (d / 'src' / 'kc-hook.sh').write_text('#!/bin/sh\ntrue\n')
-        digest = patches.recipe_digest('kept', root=self.d / 'patches')
-        pj = json.loads((d / 'patch.json').read_text())
-        (d / 'patch.json').write_text(json.dumps(dict(pj, validated_revision=2, validated_digest=digest)))
-        self.assertEqual(self.check(), [])
-        (d / 'edits').mkdir(); (d / 'tests').mkdir(); (d / 'tests' / 't.py').write_text('# declaration only\n')
-        self.assertEqual(patches.recipe_digest('kept', root=self.d / 'patches'), digest)
-        (d / 'src' / 'kc-hook.sh').write_text('#!/bin/sh\nfalse\n')
-        self.assertIn('kept: validated at r2, but what it installs changed since', '\n'.join(self.check()))
+    def digest(self, name):
+        return patches.recipe_digest(name, root=self.d / 'patches')
 
-    def test_validated_revision_rules(self):
-        self.patch('alone', validated_revision=1)
-        self.patch('same', revision=1, validated_revision=1, validated_digest='0' * 64)
-        self.patch('unproven', revision=2, validated=False, validated_revision=1, validated_digest='0' * 64,
-                   validation='NEEDS VALIDATION.')
+    def test_documents_tests_and_text_leave_the_digest(self):
+        self.patch('r', inputs=['row_a'], files=[{'path': 'usr/lib/libx.dylib', 'edits': 'edits/x.json'},
+                                                 {'path': 'usr/lib/new', 'origin': {'kind': 'hao', 'row': 'row_a',
+                                                                                     'note': 'n', 'name': 'shown'}}])
+        self.edits('r', 'x.json', self.SPEC)
+        d = self.d / 'patches' / 'r'
+        (d / 'src').mkdir(); (d / 'src' / 'kc-hook.sh').write_text('#!/bin/sh\ntrue\n')
+        rows = self.d / 'pipeline' / 'inputs' / 'common'; rows.mkdir(parents=True)
+        (rows / 'row_a').write_text('# made by X\n%s store/a\n' % ('a' * 64))
+        first = self.digest('r')
+        self.assertRegex(first, '^[0-9a-f]{64}$')
+        (d / 'README.md').write_text('# other words\n'); (d / 'NOTES.md').write_text('notes\n')
+        (d / 'tests').mkdir(); (d / 'tests' / 't.py').write_text('# a test\n')
+        (d / 'src' / '__pycache__').mkdir(); (d / 'src' / '__pycache__' / 'x.pyc').write_bytes(b'x')
+        (rows / 'row_a').write_text('# made by Y, another comment\n%s store/a\n' % ('a' * 64))
+        spec = dict(self.SPEC, edits=[dict(self.SPEC['edits'][0], reason='other words', evidence='seen')])
+        self.edits('r', 'x.json', spec)
+        pj = json.loads((d / 'patch.json').read_text())
+        pj['files'][1]['origin'].update(note='other', name='shown otherwise')
+        pj.update(status='experiment', proven_on=[{'model': 'M', 'os': '26B131', 'digest': first, 'evidence': 'x'}])
+        (d / 'patch.json').write_text(json.dumps(pj))
+        renamed = self.d / 'patches' / 'renamed'; d.rename(renamed)
+        self.assertEqual(self.digest('renamed'), first)
+        self.assertEqual(self.check(), [])
+        for change in (lambda: (renamed / 'src' / 'kc-hook.sh').write_text('#!/bin/sh\nfalse\n'),
+                       lambda: (rows / 'row_a').write_text('%s store/a\n' % ('b' * 64)),
+                       lambda: (rows / 'row_a').write_text('# check: payload os_build=X\n%s store/a\n' % ('a' * 64)),
+                       lambda: self.edits('renamed', 'x.json', dict(spec, edits=[dict(spec['edits'][0], replace='02')])),
+                       lambda: (renamed / 'patch.json').write_text(json.dumps(dict(pj, stage='oclp-hook'))),
+                       lambda: (renamed / 'patch.json').write_text(json.dumps(dict(pj, files=pj['files'][:1])))):
+            snapshot = {p: p.read_bytes() for p in renamed.rglob('*') if p.is_file()} | {rows / 'row_a': (rows / 'row_a').read_bytes()}
+            change()
+            self.assertNotEqual(self.digest('renamed'), first)
+            for p, b in snapshot.items():
+                p.write_bytes(b)
+            self.assertEqual(self.digest('renamed'), first)
+
+    def test_row_producers_source_is_its_row(self):
+        self.patch('p')
+        d = self.d / 'patches' / 'p'
+        (d / 'apply.sh').write_text('true\n'); (d / 'make.sh').write_text('cc src/a.c\n')
+        (d / 'src').mkdir(); (d / 'src' / 'a.c').write_text('int a;\n')
+        (d / 'src' / 'lib').mkdir(); (d / 'src' / 'lib' / 'make').write_text('#!/bin/sh\n')
+        (d / 'src' / 'lib' / 'x.m').write_text('x\n'); (d / 'src' / 'lib' / 'use.py').write_text('1\n')
+        (d / 'build').mkdir(); (d / 'build' / 'make').write_text('#!/bin/sh\n')
+        first = self.digest('p')
+        for f in ('build/make', 'src/lib/make', 'src/lib/x.m'):          # a producer's source: its output is a row
+            (d / f).write_text('changed\n')
+            self.assertEqual(self.digest('p'), first, f)
+        for f in ('src/a.c', 'make.sh', 'src/lib/use.py', 'apply.sh'):     # built or run at build time: installed
+            old = (d / f).read_text(); (d / f).write_text('changed\n')
+            self.assertNotEqual(self.digest('p'), first, f)
+            (d / f).write_text(old)
+
+    def test_make_reads(self):
+        top = self.d
+        (top / 'tools' / 'x').mkdir(parents=True); (top / 'tools' / 'x' / 'a.py').write_text('1\n')
+        (top / 'tools' / 'x' / 'README.md').write_text('doc\n')
+        self.patch('m', make_reads=['tools/x'])
+        d = self.d / 'patches' / 'm'
+        (d / 'make.sh').write_text('cp "$TOP/tools/x/a.py" "$1"\n')
+        self.assertEqual(self.check(), [])
+        first = self.digest('m')
+        (top / 'tools' / 'x' / 'README.md').write_text('other doc\n')
+        self.assertEqual(self.digest('m'), first)
+        (top / 'tools' / 'x' / 'a.py').write_text('2\n')
+        self.assertNotEqual(self.digest('m'), first)
+        (d / 'make.sh').write_text('cp "$TOP/tools/x/a.py" "$1"; cp "$TOP/tools/z/b" "$1"\n')
+        self.assertIn('m: make.sh reads tools/z/b: list it', '\n'.join(self.check()))
+        self.patch('gone', make_reads=['tools/none'])
+        self.assertIn('gone: make_reads: tools/none is not in the repository', '\n'.join(self.check()))
+
+    def test_proven_on_names_a_digest(self):
+        self.patch('a', proven_on=[{'model': 'M', 'os': '26B131', 'revision': 3, 'evidence': 'x'}])
+        self.patch('b', proven_on=[{'model': 'M', 'os': '26B131', 'digest': 'abc', 'evidence': 'x'}])
         got = '\n'.join(self.check())
-        for want in ('alone: validated_revision and validated_digest go together',
-                     'same: validated_revision must be an earlier revision', 'unproven: validated_revision without'):
-            self.assertIn(want, got)
+        self.assertIn('a: proven_on[0] needs model, os, digest, evidence', got)
+        self.assertIn('b: proven_on[0]: digest must be the recipe digest', got)
+        self.patch('c'); good = self.digest('c')
+        p = {'proven_on': [{'model': 'M', 'os': '26B131', 'digest': '0' * 64, 'evidence': 'old bytes'},
+                           {'model': 'M', 'os': '26B131', 'digest': good, 'evidence': 'now'}]}
+        self.assertEqual([e['evidence'] for e in patches.proven(p, good)], ['now'])
+        self.assertEqual(patches.proof(p, good, 'M', '26B131', None), ('proven', good))
+        self.assertEqual(patches.proof(p, '1' * 64, 'M', '26B131', None), ('stale', good))
+        self.assertEqual(patches.proof(p, good, 'N', '26B131', None), ('unproven', None))
+
+    def test_diff_names_only_recipes_whose_bytes_changed(self):
+        import subprocess
+        top = self.d / 'repo'
+        def git(*a):
+            return subprocess.run(['git', '-C', str(top), *a], capture_output=True, text=True, check=True).stdout.strip()
+        def commit(m):
+            git('add', '-A'); git('-c', 'user.name=F', '-c', 'user.email=f@example.org', 'commit', '-qm', m)
+            return git('rev-parse', 'HEAD')
+        for n in ('a', 'b'):
+            (top / 'patches' / n).mkdir(parents=True)
+            (top / 'patches' / n / 'patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any'}))
+            (top / 'patches' / n / 'apply.sh').write_text('echo %s\n' % n)
+            (top / 'patches' / n / 'README.md').write_text('# %s\n' % n)
+        git('init', '-q')
+        base = commit('base')
+        (top / 'patches' / 'a' / 'README.md').write_text('# a, in other words\n')
+        (top / 'docs.md').write_text('doc\n')
+        docs = commit('documents only')
+        self.assertEqual(patches.diff(base, docs, top=top), [])
+        (top / 'patches' / 'b' / 'apply.sh').write_text('echo b!\n')
+        (top / 'patches' / 'c').mkdir()
+        (top / 'patches' / 'c' / 'patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any'}))
+        hook = commit('hook')
+        got = patches.diff(docs, hook, top=top)
+        self.assertEqual([l.split()[:2] for l in got], [['changed', 'b'], ['added', 'c']])
+        rel = self.d / 'release.json'
+        rel.write_text(json.dumps({'recipes': patches.tree_digests(base, top)}))
+        self.assertEqual([l.split()[:2] for l in patches.diff(str(rel), hook, top=top)], [['changed', 'b'], ['added', 'c']])
+        rel.write_text(json.dumps({'recipes': {'a': 3}}))
+        with self.assertRaises(ValueError):
+            patches.diff(str(rel), hook, top=top)
 
     def test_repo_patches_follow_the_format(self):
         self.assertEqual(patches.check(), [])

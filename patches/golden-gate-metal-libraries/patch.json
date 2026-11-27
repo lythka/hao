@@ -1,12 +1,8 @@
 {
- "revision": 25,
  "pack": "metal-3802",
  "stage": "oclp-hook",
  "inputs": ["metallib_repairs_golden_gate", "metal_quad_runtime_golden_gate"],
  "status": "product",
- "validated": true,
- "validated_revision": 24,
- "validated_digest": "17209ff2a849edff8f48de2d22fe85cd835f28c781bef4cc8a3b6fbbb35a2391",
  "files": [
   {"path": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib", "origin": {"kind": "hao", "row": "metallib_repairs_golden_gate", "note": "the build's own library, already rewritten by cache/metallib (profiles/metallib-repairs-golden-gate.txt) so the HD 4000 compiler accepts it; installed whole, and only over the System library its SOURCES line names (or OCLP's copy on the same build)"}},
   {"path": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib", "origin": {"kind": "hao", "row": "metallib_repairs_golden_gate", "note": "the build's own library, already rewritten by cache/metallib (profiles/metallib-repairs-golden-gate.txt) so the HD 4000 compiler accepts it; installed whole, and only over the System library its SOURCES line names (or OCLP's copy on the same build)"}},
@@ -22,5 +18,6 @@
   {"path": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split", "origin": {"kind": "hao", "row": "metal_quad_runtime_golden_gate", "note": "OCLP's Intel shader runtime extended with the SIMD and quad helpers MPS and MetalFX kernels call (cache/metallib make runtime-build); installed whole"}},
   {"path": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib", "origin": {"kind": "hao", "row": "metal_quad_runtime_golden_gate", "note": "OCLP's compiler with two 1-byte edits in Convert_ACTIVE_CHANNEL_MASK (cache/metallib/lib/compiler_mask.py), then ad-hoc signed; installed whole"}}
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "c303f686818074a97f8e169b4920fd2e9bf3d3f12571ea3343dcefe977967565", "evidence": "laptop 2026-11-22, dev-beta image c3c0a5b with r24's eleven metallibs in place"}]
 }

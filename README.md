@@ -95,7 +95,7 @@ and conventions. To change a fix, follow its
 | Path | Contents |
 |---|---|
 | `pipeline/` | Image assembly, input rows, targets and patch sets |
-| `patches/` | Installation recipes, one folder per fix ([catalog](docs/PATCHES.md)) |
+| `patches/` | Installation recipes, one folder per fix ([format](patches/README.md)) |
 | `tools/` | Fix builders, input preparation, image and QEMU tools |
 | `cache/` | Metal library and shader generators |
 | `docs/` | Status, architecture, inputs and build guide |
