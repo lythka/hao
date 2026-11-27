@@ -163,6 +163,22 @@ class NativeEdit(unittest.TestCase):
         self.assertIn(b'/usr/lib/libz.1.dylib', new['x86_64'])
         self.assertFalse((self.system / E['STUBS']).exists())
 
+    def test_the_materialisers_slice_signing_gives_the_same_bytes(self):
+        # pipeline/materialize.py applies the spec to the whole universal file (engine, "arch": "x86_64") and signs
+        # with "slice": "x86_64" (its sign_slice); on one Mac that is stub-edit's result byte for byte
+        import hashlib
+        import engine
+        import spec as S
+        materialize = runpy.run_path(str(HERE.parents[3] / 'pipeline/materialize.py'))
+        self.write_spec({hashlib.sha256(DATA).hexdigest(): '0' * 64})
+        E['stub_edit'](self.system, self.spec)
+        spec = json.loads(self.spec.read_text())
+        spec['sign']['slice'] = 'x86_64'
+        self.assertEqual(S.validate(spec), [])
+        edited, _ = engine.apply(spec, DATA, repo=str(HERE.parents[2]))
+        made = materialize['sign'](edited, spec['sign'], DATA)
+        self.assertEqual(made, self.program.read_bytes())
+
     def test_another_input_is_refused_untouched(self):
         self.write_spec({'1' * 64: '0' * 64})
         with self.assertRaisesRegex(E['Refused'], 'expect'):

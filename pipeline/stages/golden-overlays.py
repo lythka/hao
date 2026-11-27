@@ -97,7 +97,7 @@ def install(plan, files, recipe, roots, livepatch, attributes=None):
         volume_check(d, volume, links)
         created = made.setdefault(volume, [])
         livepatch._folders(lambda rel, r=Path(roots[volume]): r / rel, d, dirs, attributes, created, itself=True)
-    for d in step.get('folders', []):                       # a declared folder: its mode and owner, even if it is there
+    for d in step.get('folders', []):   # a declared folder, an archive's folder: its attributes, even if it is there
         meta = dirs[d]
         root = Path(roots[meta['volume']])
         if (root / d).is_symlink() or ((root / d).exists() and not (root / d).is_dir()):
@@ -138,9 +138,25 @@ def install(plan, files, recipe, roots, livepatch, attributes=None):
             raise ValueError('%s: wrote %s, expected %s' % (path, after, f['sha256']))
         record['files'].append({'path': path, 'volume': volume, 'before': before, 'after': after,
                                 'not_set': not_set})
+    record['links'] = []
+    for link in step.get('links', []):                  # an unpacked archive's symbolic links (tar -x, ditto -x)
+        path, volume = link['path'], link['volume']
+        if volume in (None, 'esp') or volume not in roots:
+            raise ValueError('%s: a link needs its %s volume' % (path, volume))
+        volume_check(path, volume, links)
+        root = Path(roots[volume])
+        livepatch._folders(lambda rel: root / rel, path, dirs, attributes, made.setdefault(volume, []))
+        not_set = livepatch.install_link(root / path, link, attributes)
+        if os.readlink(root / path) != link['target']:
+            raise ValueError('%s: the link does not point at %s' % (path, link['target']))
+        record['links'].append({'path': path, 'volume': volume, 'target': link['target'], 'not_set': not_set})
     for volume, created in sorted(made.items()):         # a tar folder's mtime, once its files are in (as tar -x)
         livepatch._folder_times(lambda rel, r=Path(roots[volume]): r / rel, created, dirs)
         record['folders'] += created
+    kept = [d for d in step.get('folders', []) if dirs[d].get('set') and dirs[d].get('mtime') is not None
+            and d not in made.get(dirs[d]['volume'], [])]   # an archive folder that was there: its mtime, last
+    for d in sorted(kept, key=lambda s: (-s.count('/'), s)):
+        os.utime(Path(roots[dirs[d]['volume']]) / d, (dirs[d]['mtime'], dirs[d]['mtime']), follow_symlinks=False)
     return record
 
 

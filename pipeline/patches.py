@@ -1189,7 +1189,8 @@ def target_step_problems(d, p):
     """patch.json "target_step": {"script", "reads", "writes", "why"}. A recipe whose stage script exists declares
     it (script = TARGET_STEP_SCRIPT[stage]); a recipe without one has no script and installs only its declared
     "files", from the overlays. reads: "row:NAME" (one of its inputs) or an installed path; writes: every installed
-    path the step makes, changes or removes (its own declared ones, and others'); why: what only the target can do. Without "whole" the step does
+    path the step makes, changes or removes (its own declared ones, and others'; "row:NAME!FILE" for every path FILE of
+    input NAME lists); why: what only the target can do. Without "whole" the step does
     only that: the build installs the recipe's other declared files from the overlays first. "whole": true marks a
     step that still installs every declared file itself (its files come from the overlays only when all are made on
     the host)."""
@@ -1229,9 +1230,16 @@ def target_step_problems(d, p):
             bad.append('target_step reads "row:NAME" or installed paths (relative): %r' % (r,))
     # writes: the recipe's declared paths the step makes, and any other installed path it changes or removes there
     # (another recipe's file, a record of its own run, a cache source it retires)
+    # "row:NAME!FILE": every path FILE of that input row lists (its "files"[].path: hao-runtime's embed manifest)
     if not isinstance(step['writes'], list) or not all(relative_path(w) for w in step['writes']) or \
             len(set(step['writes'])) != len(step['writes']):
         bad.append('target_step writes is a list of installed paths (relative), each once')
+    for w in step['writes'] if isinstance(step['writes'], list) else []:
+        if isinstance(w, str) and w.startswith('row:'):
+            row, _, listing = w[4:].partition('!')
+            if row not in inputs or not relative_path(listing):
+                bad.append('target_step writes %s: "row:NAME!FILE" names one of the patch inputs and the file of it '
+                           'that lists the paths' % w)
     if not (isinstance(step['why'], str) and step['why'].strip()):
         bad.append('target_step why: a sentence saying what only the target can do')
     return bad
@@ -1306,6 +1314,7 @@ def output_parts(name, report, manifests, root=os.path.join(TOP, 'patches'), loc
     p = read_json(os.path.join(d, 'patch.json'))
     files = {m_path: dict(f, pack=pack) for pack, m in manifests.items() for m_path, f in m['files'].items()}
     folders = {k: v for m in manifests.values() for k, v in (m.get('dirs') or {}).items()}
+    links = {k: v for m in manifests.values() for k, v in (m.get('links') or {}).items()}
     by_path = {r['path']: r for r in report}
     parts = [('format', str(OUTPUT_FORMAT))]
     for f in sorted((f for f in p.get('files') or [] if isinstance(f, dict)), key=lambda f: f.get('path', '')):
@@ -1314,10 +1323,12 @@ def output_parts(name, report, manifests, root=os.path.join(TOP, 'patches'), loc
             for path in r.get('paths', [r['path']]):
                 m = files[path]
                 parts.append(('file', json.dumps(dict({k: m[k] for k in ('sha256', 'mode', 'owner', 'flags', 'mtime',
-                                                                          'content') if k in m}, path=path),
+                                                                          'content', 'xattrs') if k in m}, path=path),
                                                  sort_keys=True)))
             for folder in r.get('dirs') or []:
                 parts.append(('folder', json.dumps(dict(folders.get(folder, {}), path=folder), sort_keys=True)))
+            for link in r.get('links') or []:
+                parts.append(('link', json.dumps(dict(links.get(link, {}), path=link), sort_keys=True)))
             continue
         entry = operative(f)
         if isinstance(f.get('edits'), str):
@@ -1458,7 +1469,7 @@ def image_carry(outputs, image, commit, root=os.path.join(TOP, 'patches'), top=T
                             sorted(h.get('flags', [])) != sorted(m.get('flags', [])) or \
                             [hown.get('uid'), hown.get('gid')] != want:
                         ok = False; why.append(m['path']); break
-                elif kind in ('target', 'folder'):
+                elif kind in ('target', 'folder', 'link'):
                     ok = False; why.append('%s part' % kind); break
             if ok:
                 base = output_parts(name, [], {}, os.path.join(tmp, 'patches'), e['locks'], tmp,
@@ -1526,7 +1537,7 @@ def file_problems(d, p):
         paths = set()
         for f in files:
             if not isinstance(f, dict) or set(f) - {'path', 'edits', 'origin', 'tree', 'install', 'source', 'input',
-                                                    'after', 'content', 'reason'} \
+                                                    'after', 'content', 'reason', 'unpack', 'exclude'} \
                     or ('edits' in f) == ('origin' in f):
                 bad.append('files: each entry is {"path", "edits"} or {"path", "origin"} (+ "tree", "install"): %s'
                            % json.dumps(f))
@@ -1553,8 +1564,26 @@ def file_problems(d, p):
                            % (f.get('path'), '|'.join(S['ORIGINS'])))
             if 'tree' in f and (f['tree'] is not True or 'edits' in f):
                 bad.append('files: %s: "tree": true goes with an origin (every file under the folder)' % f.get('path'))
+            unpack = f.get('unpack')
+            if unpack is not None and (unpack is not True or '!' not in str(src or '') or 'mode' in (f.get('install') or {})):
+                bad.append('files: %s: "unpack": true installs what an archive of the row unpacks at its "source" '
+                           '("ARCHIVE!MEMBER", ARCHIVE empty for the row file itself), with each member\'s own mode, '
+                           'owner, flags and extended attributes; install may give "owner", "flags" (added), '
+                           '"mode_clear" and "drop_xattrs", never "mode"' % f.get('path'))
+            exclude = f.get('exclude')
+            if exclude is not None and (not unpack or not f.get('tree') or not isinstance(exclude, list) or not exclude
+                                        or not all(relative_path(x) for x in exclude)):
+                bad.append('files: %s: exclude is a list of paths under an unpacked tree, left out with everything '
+                           'below them' % f.get('path'))
             inst = f.get('install')
-            if inst is not None and (not isinstance(inst, dict) or set(inst) - {'mode', 'owner', 'flags', 'keep'}
+            extra = {'mode_clear', 'drop_xattrs'} if unpack else {'mode_clear'} if (f.get('origin') or {}).get('build') \
+                else set()
+            if inst is not None and isinstance(inst, dict) and unpack and (
+                    ('mode_clear' in inst and not re.fullmatch(r'0[0-7]{3}', str(inst['mode_clear'])))
+                    or not isinstance(inst.get('drop_xattrs', []), list)):
+                bad.append('files: %s: install mode_clear is "0022" (the bits chmod -R removes), drop_xattrs a list '
+                           'of names' % f.get('path'))
+            if inst is not None and (not isinstance(inst, dict) or set(inst) - {'mode', 'owner', 'flags', 'keep'} - extra
                                      or ('keep' in inst and (inst['keep'] is not True or set(inst) != {'keep'}))
                                      or ('mode' in inst and not re.fullmatch(r'0[0-7]{3,4}', str(inst['mode'])))
                                      or ('owner' in inst and not re.fullmatch(r'[a-z_0-9]+:[a-z_0-9]+', str(inst['owner'])))
@@ -1575,8 +1604,8 @@ def file_problems(d, p):
                         'kind', 'name', 'row', 'note', 'file', 'build', 'system', 'moved_from', 'folder'}:
                     bad.append('files: %s: origin is {"kind": %s, "row" | "file" | "build" | "system" | "moved_from", '
                                '"name", "note"}' % (path, '|'.join(S['ORIGINS'])))
-                elif ({'build', 'system', 'moved_from'} & set(o)) and p.get('stage') != 'recovery':
-                    bad.append('files: %s: "build", "system" and "moved_from" are recovery origins (stages/rec-files.py)'
+                elif ({'system', 'moved_from'} & set(o)) and p.get('stage') != 'recovery':
+                    bad.append('files: %s: "system" and "moved_from" are recovery origins (stages/rec-files.py)'
                                % path)
                 elif 'folder' in o and (o['folder'] is not True or o.get('kind') != 'hao' or len(set(o) - {'kind', 'folder', 'name', 'note'})
                                         or not (f.get('install') or {}).get('mode') or set(f) - {'path', 'origin', 'install'}):
