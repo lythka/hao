@@ -30,6 +30,9 @@ import signal
 import threading
 import time
 
+RATE_SECONDS = 10                 # the measuring time before a rate or a time left is shown
+LONGEST_ESTIMATE = 24 * 3600      # a longer time left comes from a stall, not a measurement: not shown
+
 # One ordered definition for the install plan, live screen and event log.
 Phase = collections.namedtuple('Phase', 'title note steps finished')
 INSTALL = (
@@ -895,15 +898,18 @@ class Assembly:
             self.samples.popleft()
         dt = now - self.samples[0][0]
         rate = (done - self.samples[0][1]) / dt if dt > 0 else 0
+        # A rate or a time left is shown only once it is measured over RATE_SECONDS with progress in it: the first
+        # seconds of a copy (or a stall) give "0.0 MB/s" and estimates of days, which say nothing.
+        measured = dt >= RATE_SECONDS and rate > 0
         import console_ui as console
         tail = []
         if unit == 'bytes':
             files, count = ev.get('files_done'), ev.get('files_total')
             if isinstance(files, int) and isinstance(count, int):
-                self.task.detail = '%s/%s files · logical file bytes' % (format(files, ','), format(count, ','))
-            if dt > 0:
+                self.task.detail = '%s of %s files' % (format(files, ','), format(count, ','))
+            if measured and rate >= 50_000:          # what would print as 0.0 MB/s is a stall: not shown
                 tail.append('%.1f MB/s' % (rate / 1e6))
-        if rate > 0 and done < total:
+        if measured and done < total and (total - done) / rate <= LONGEST_ESTIMATE:
             tail.append('about %s left' % console.elapsed((total - done) / rate))
         self.counter = dict(key=key, done=done, total=total, unit=unit, rate=rate)
         self.c.event('install.progress', phase=self.index, operation=operation, done=done, total=total,

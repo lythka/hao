@@ -56,7 +56,7 @@ changed files before installation.
 The installer checks the USB drive before asking to erase the internal disk. It then shows one current step:
 
 1. **Partitioning the disk** — prepare the destination for macOS.
-2. **Copying macOS 27** — completed files and logical file bytes, measured MB/s, and estimated time left for this copy.
+2. **Copying macOS 27** — files and gigabytes copied; after a few seconds of copying, the speed and the time left.
 3. **Adding support for this Mac** — install drivers.
 4. **Building the kernel** — prepare two kernel collections, or check and copy the supplied collections.
 5. **Applying fixes** — adapt macOS for this Mac.

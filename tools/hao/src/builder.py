@@ -128,8 +128,12 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
            [] if record is not None else ['--no-cryptex-cache']) + ['--disk', name,
            '--confirm-disk', name] + (['--external'] if policy == 'external' else []) + (
            ['--resume', str(prior)] if prior else [])
-    with c.task('Checking installation files'):
-        no_one_else(kit, local, tree=[kit])
+    if record is None:
+        # a kit named with --kit had its whole tree checked above (minutes over USB): only the assembler's folder is new
+        no_one_else(local)
+    else:
+        with c.task('Checking the prepared files'):
+            no_one_else(kit, local, tree=[kit])
     if local.exists() and (not local.is_dir() or local.is_symlink() or any(local.iterdir())):
         # the assembler's own folder is new (its configuration and copies are made there as root, never over old files)
         raise Stopped('nothing was erased: %s is not a new, empty folder' % local, untouched='nothing was written to any disk',
