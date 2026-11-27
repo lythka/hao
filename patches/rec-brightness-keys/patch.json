@@ -41,6 +41,6 @@
  "make_reads": [
   "src/recovery/brightkeys",
   "src/build",
-  "src/targets.json"
+  "src/targets.json#brightkeys"
  ]
 }

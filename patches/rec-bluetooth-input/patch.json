@@ -81,6 +81,6 @@
  "make_reads": [
   "src/recovery/btpower",
   "src/build",
-  "src/targets.json"
+  "src/targets.json#btpower"
  ]
 }

@@ -50,6 +50,6 @@
  "make_reads": [
   "src/recovery/language-list",
   "src/build",
-  "src/targets.json"
+  "src/targets.json#language-list"
  ]
 }

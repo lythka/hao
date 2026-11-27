@@ -40,7 +40,7 @@ Recovery build) is the recipe's one declared target step (`target_step`), the st
 | `files` | Every file it adds or changes, with its origin or edit spec (`edits/*.json`). An origin is a row (`row`, with `source` inside it), a file of the recipe folder (`file`), a folder (`"folder": true` with `install` mode and owner, made even when empty), or nothing (made on the target); recovery recipes also have `system`, `build` and `moved_from` (`pipeline/stages/rec-files.py`). |
 | `target_step` | Optional: `{"script", "reads", "writes", "why"[, "whole": true]}`. The stage's script (below), the rows (`row:NAME`) and installed paths it reads, every installed path it makes, changes or removes on the target, and why only the target can do it. Without `whole` it runs after the recipe's overlay files and does only that. `patches.py check` requires it exactly when the script exists; a recipe without one has no script. |
 | `preconditions` | Optional: `[{"path", "present": true/false, "why"}]`, installed paths the build checks at the recipe's turn before installing anything of it (a refusal a script used to make on the target's state). |
-| `make_reads` | Repository paths outside the folder that `make.sh` stages (hashed by content). |
+| `make_reads` | Repository paths outside the folder that `make.sh` stages (hashed by content); `src/targets.json#NAME` is one build-table target. |
 | `status` | `product`, `experiment`, `dev`, `diagnostic`, `unfinished` or `deprecated`. It says what the patch is for, not whether it works. |
 | `proven_on` | Boots that proved the recipe: each names the digest it proved and, computed, its installed output (`output`). |
 

@@ -65,6 +65,8 @@
   "src/recovery/install-assistant",
   "src/installer/ssdpush",
   "src/build",
-  "src/targets.json"
+  "src/targets.json#install-assistant",
+  "src/targets.json#ssdinstall",
+  "src/targets.json#ssdpush-agent"
  ]
 }

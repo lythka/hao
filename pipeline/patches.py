@@ -57,7 +57,8 @@ a reason or note, a comment in a row file or the folder name changes no digest; 
 kexts.txt, an edit's bytes, a "files" entry, the declaration keys in DIGEST_FIELDS, a row's sha256 or path, or what
 make.sh stages from elsewhere ("make_reads": repository paths, hashed by content) changes it. A recipe whose make.sh
 reads a path outside its folder (tools/, pipeline/, src/, a sibling recipe) lists it in "make_reads" (check finds the
-ones it can see in make.sh; a make.sh that calls src/build lists the target's folder, src/build and src/targets.json).
+ones it can see in make.sh; a make.sh that calls src/build lists the target's folder, src/build and
+src/targets.json#NAME for each target it builds: that entry of the table only).
 
 Optional patches ("optional": GROUP in patch.json) need inputs most builders do not have (e.g. caches harvested from a
 running laptop). plan skips one, with a note on stderr, when one of its rows is not in the locks or its path is not
@@ -661,7 +662,8 @@ def make_reads_problems(d, p, top):
     if not (isinstance(reads, list) and all(isinstance(r, str) and r and not r.startswith('/') and '..' not in r.split('/')
                                             for r in reads)):
         return ['make_reads is a list of repository paths (relative, no ..)']
-    bad = ['make_reads: %s is not in the repository' % r for r in reads if not os.path.exists(os.path.join(top, r))]
+    bad = ['make_reads: %s is not in the repository' % r for r in reads if read_lines(top, r) == ['missing']]
+    reads = [r.split('#', 1)[0] for r in reads]
     f = os.path.join(d, 'make.sh')
     text = open(f, errors='replace').read() if os.path.isfile(f) else ''
     text = '\n'.join(l for l in text.splitlines() if not l.lstrip().startswith('#'))
@@ -1028,6 +1030,20 @@ def row_projection(path):
     return '\n'.join(out)
 
 
+def read_lines(top, rel):
+    """tree_lines of make_reads entry REL: a path, or `src/targets.json#NAME`, one target's entry of the build table
+    (canonical JSON), so a recipe built by src/build depends on its own targets only, not on every edit of the table."""
+    if '#' in rel:
+        path, name = rel.split('#', 1)
+        with open(os.path.join(top, path)) as fh:
+            entry = json.load(fh)['targets'].get(name)
+        if entry is None:
+            return ['missing']
+        return [' ' + hashlib.sha256(json.dumps(entry, sort_keys=True).encode()).hexdigest()]
+    path = os.path.join(top, rel)
+    return tree_lines(path, recipe=False) if os.path.exists(path) else ['missing']
+
+
 def tree_lines(top, recipe=False):
     """['RELPATH SHA256'] for the files under TOP that decide bytes: no caches, documents or tests (and, for a recipe
     folder, nothing of DIGEST_SKIP at its top). Any folder holding a `make` leaves out that make and the
@@ -1086,7 +1102,9 @@ def digest_parts(name, root=os.path.join(TOP, 'patches'), inputs=None, top=None)
     staged = []
     for rel in p.get('make_reads') or []:
         path = os.path.join(top, rel)
-        if not os.path.exists(path):
+        if '#' in rel:
+            staged.append(hashlib.sha256('\n'.join(read_lines(top, rel)).encode()).hexdigest())
+        elif not os.path.exists(path):
             staged.append('missing')
         elif os.path.isfile(path) and os.path.abspath(path).startswith(os.path.abspath(inputs) + os.sep):
             staged.append('row ' + row_projection(path).replace('\n', ' | '))
@@ -1270,8 +1288,7 @@ def step_content(d, p, top):
     from elsewhere), by sha256 only: moving them changes nothing, a changed byte does."""
     hashes = [line.rsplit(' ', 1)[1] for line in tree_lines(d, recipe=True)]
     for rel in p.get('make_reads') or []:
-        path = os.path.join(top, rel)
-        hashes += [line.rsplit(' ', 1)[1] for line in tree_lines(path, recipe=False)] if os.path.exists(path) else ['missing']
+        hashes += [line.rsplit(' ', 1)[-1] for line in read_lines(top, rel)]
     return hashlib.sha256('\n'.join(sorted(hashes)).encode()).hexdigest()
 
 
