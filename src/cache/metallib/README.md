@@ -25,6 +25,10 @@ python3.14 -I src/cache/metallib/metallib SYSTEM NEW_OUTPUT --work NEW_WORK \
 
 `profiles/hello-golden-gate.txt` selects the first-boot hello library (row `hello_metallib_golden_gate`) the same way.
 
+`metallib from-image IMAGE NEW_OUTPUT ...` takes the System as a filesystem image instead and attaches it read-only
+for the run: `src/build metallib-repairs` and `src/build metallib-hello` make both rows that way, from the
+`golden_gate_userspace` row's `filesystem.dmg` with the `metal_llvm` row's tools (`--llvm-bin`), into `payload/`.
+
 `NEW_OUTPUT` is System-rooted and holds `SHA256SUMS`, `SOURCES` (the sha256 of SYSTEM's own copy of each library,
 which the output replaces) and `build.json` (revision, commit, SYSTEM's `ProductBuildVersion` as `system_build`,
 every input's sha256 and recipe). A listed library missing from SYSTEM stops the build (`MISSING/unsupported`). `--overlay DIR` (repeatable) takes a library from an existing System-rooted artifact instead of `SYSTEM`; the

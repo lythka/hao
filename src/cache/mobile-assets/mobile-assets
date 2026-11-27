@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""make RAW: turn a raw MobileAssets harvest (harvest.sh) into the artifact golden-gate-mobile-assets installs.
+"""make RAW [--out DIR]: turn a raw MobileAssets harvest (harvest.sh) into the artifact golden-gate-mobile-assets installs.
 
 RAW is store/artifacts/mobile-assets-<build>-raw-<...>/ (mobile-assets.tar, INFO) as harvest.sh wrote it.
-Writes store/artifacts/mobile-assets-<build>-<sha12 of the new tar>/ (mobile-assets.tar, INFO, SHA256SUMS) and
-prints the row (pipeline/inputs/golden/<build>/mobile_assets). Ported from the Tahoe images' src/cache/mobile-assets.
+Writes DIR/mobile-assets-<build>-<sha12 of the new tar>/ (mobile-assets.tar, INFO, SHA256SUMS; DIR defaults to RAW's
+folder, store/artifacts) and prints the row (pipeline/inputs/golden/<build>/mobile_assets). Ported from the Tahoe images' src/cache/mobile-assets.
 
 Kept: every asset type folder (assets + catalogs) and mobileassetd's persisted/ and locks/ (the record of which
 auto-asset sets and instances are installed and locked; without it the shipped UAF/Siri assets are unknown to
@@ -61,11 +61,29 @@ def clean(src, dst):
     return kept, dropped, xattrs
 
 
+def build(out, raw=None):
+    """src/build mobile-assets: OUT/payload from the raw harvest RAW (--with raw=PATH)."""
+    if not raw:
+        raise SystemExit("mobile-assets: give the raw harvest (--with raw=PATH)")
+    final = make(Path(raw).resolve(), Path(out))
+    final.rename(Path(out) / "payload")
+
+
 def main():
     raw = Path(sys.argv[1]).resolve()
+    out = Path(sys.argv[sys.argv.index("--out") + 1]).resolve() if "--out" in sys.argv else raw.parent
+    final = make(raw, out)
+    # golden rows need a sha256: a folder row's is its content hash (pipeline/lock.py content_sha256)
+    import runpy
+    lock = runpy.run_path(str(Path(__file__).resolve().parents[3] / "pipeline/lock.py"), run_name="lock")
+    print(f"row pipeline/inputs/golden/{final.name.split('-')[2]}/mobile_assets:\n"
+          f"{lock['content_sha256'](str(final))}  store/artifacts/{final.name}")
+
+
+def make(raw, out):
     info = dict(line.split(" ", 1) for line in (raw / "INFO").read_text().splitlines() if " " in line)
     build = info["build"].strip()
-    work = raw.parent / f".mobile-assets-{build}.tmp"
+    work = out / f".mobile-assets-{build}.tmp"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     kept, dropped, xattrs = clean(raw / "mobile-assets.tar", work / "mobile-assets.tar")
@@ -78,16 +96,13 @@ def main():
         h = hashlib.file_digest(f, "sha256").hexdigest()
     (work / "SHA256SUMS").write_text(f"{h}  mobile-assets.tar\n"
                                      f"{hashlib.sha256((work / 'INFO').read_bytes()).hexdigest()}  INFO\n")
-    final = raw.parent / f"mobile-assets-{build}-{h[:12]}"
+    final = out / f"mobile-assets-{build}-{h[:12]}"
     if final.exists():
         shutil.rmtree(work)
     else:
         work.rename(final)
     print(f"{kept} entries kept, {dropped} dropped, {xattrs} provenance xattrs removed -> {final}")
-    # golden rows need a sha256: a folder row's is its content hash (pipeline/lock.py content_sha256)
-    import runpy
-    lock = runpy.run_path(str(Path(__file__).resolve().parents[3] / "pipeline/lock.py"), run_name="lock")
-    print(f"row pipeline/inputs/golden/{build}/mobile_assets:\n{lock['content_sha256'](str(final))}  store/artifacts/{final.name}")
+    return final
 
 
 if __name__ == "__main__":

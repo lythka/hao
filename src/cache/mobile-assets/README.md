@@ -6,7 +6,7 @@ new Mac's first login doesn't download them (about 0.9 GB on 26B131, inside the 
 | Step | Command | Result |
 |---|---|---|
 | 1. Harvest | `./harvest.sh "ssh root@HOST" store/artifacts/mobile-assets-BUILD-raw-DATE` after an online first login has settled | the test Mac's `System/Library/AssetsV2` as a tar, with `INFO` |
-| 2. Cut | `./make store/artifacts/mobile-assets-BUILD-raw-DATE` | `store/artifacts/mobile-assets-BUILD-SHA12/` and the row line to paste |
+| 2. Cut | `./mobile-assets store/artifacts/mobile-assets-BUILD-raw-DATE [--out DIR]`, or `src/build mobile-assets --with raw=RAW` | `store/artifacts/mobile-assets-BUILD-SHA12/` and the row line to paste |
 
 `make` keeps every asset type folder and mobileassetd's `persisted/` and `locks/`, which record what is installed.
 They hold asset versions, Apple's catalog IDs and URLs, and mobileassetd's own random UUIDs; no account or device data.

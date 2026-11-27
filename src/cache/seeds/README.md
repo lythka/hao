@@ -21,6 +21,7 @@ seed.zsh copies into each new account.
 ssh root@LAPTOP 'sh -s' < src/cache/seeds/collect.sh > store/artifacts/harvest-<build>-<image>-<stamp>.tar
 # 2. On the host: the three artifacts next to the harvest, and their rows
 python3.14 -I src/cache/seeds/seeds store/artifacts/harvest-<build>-<image>-<stamp>.tar [--uid 501]
+#    or through the table, with the pinned interpreter (targets.py): src/build seeds --with harvest=HARVEST.tar
 # 3. Closed loop, after a boot of an image with the pack: what that boot still compiled
 python3.14 -I src/cache/seeds/seeds compare store/artifacts/shader-caches-<build>-*/data.tar NEW_HARVEST.tar
 ```
@@ -80,6 +81,7 @@ ssh root@LAPTOP 'SEED_USER=ACCOUNT sh -s' < src/cache/seeds/collect-template.sh 
     > store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
 # 2. On the host: the artifact next to the harvest, and its row (user_template_golden_gate)
 python3.14 -I src/cache/seeds/template store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
+#    or: src/build user-template --with harvest=HARVEST.cpio
 ```
 - `collect-template.sh` writes a ditto (cpio) archive, not a tar: the containers' xattrs (containermanager identity,
   data-container personality, up to ~2 MB each) must survive. It copies `Library/Containers`, the chronod and
@@ -91,8 +93,10 @@ python3.14 -I src/cache/seeds/template store/artifacts/template-harvest-<build>-
   0, the harvest user's compiled sandbox profiles removed, the personality flag on every container, chrono.sql
   reduced to ExtensionMetadata and Descriptors without PeopleViewService rows, chronod.plist without its session
   keys, Reminders' `*.sqlite` only. It refuses a result that still contains the account's home path, `/<user>/` or
-  its real name. Entries keep the harvest's mtimes. The cpio is not byte-reproducible (ditto writes inode numbers),
-  so each run makes a new folder. `build.json` counts what the rule did.
+  its real name. Entries keep the harvest's mtimes. The cpio is byte-reproducible: after `ditto -c` its entries are
+  sorted (each `._NAME` after NAME), inodes counted in that order, owners 0:0 and every mtime the harvest's.
+  `build.json` counts what the rule did. Its SQLite file (chrono.sql) carries the writing SQLite's version, so
+  `src/build user-template` runs it with the pinned interpreter (`targets.py`).
 
 ## Facts this is built on
 - Metal keys follow each function's bitcode hash, and Apple rebuilds every metallib per build: 26A428 -> 26B131

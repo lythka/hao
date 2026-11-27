@@ -1082,6 +1082,183 @@
      "--icbe-stub"
     ]
    ]
+  },
+  "metallib-repairs": {
+   "group": "cache",
+   "dir": "src/cache/metallib",
+   "arch": "none (AIR libraries)",
+   "note": "Golden Gate's metallibs rewritten for the HD 4000 compiler from the golden_gate_userspace System (attached read-only) with the metal_llvm row's LLVM 15 tools; payload/ is the row's folder",
+   "sources": [
+    "metallib",
+    "README.md",
+    "lib",
+    "quad-shuffle",
+    "shader-runtime-helpers",
+    "shader-simd-reductions",
+    "profiles/metallib-repairs-golden-gate.txt"
+   ],
+   "outputs": [
+    "payload/SHA256SUMS",
+    "payload/SOURCES",
+    "payload/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+    "payload/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+    "payload/System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib"
+   ],
+   "records": [
+    "payload/build.json"
+   ],
+   "rows": [
+    "metallib_repairs_golden_gate"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/metallib",
+     "from-image",
+     "{row:golden_gate_userspace}/filesystem.dmg",
+     "{out}/payload",
+     "--work",
+     "{out}/work",
+     "--paths",
+     "{dir}/profiles/metallib-repairs-golden-gate.txt",
+     "--llvm-bin",
+     "{row:metal_llvm}"
+    ]
+   ]
+  },
+  "metallib-hello": {
+   "group": "cache",
+   "dir": "src/cache/metallib",
+   "arch": "none (AIR libraries)",
+   "note": "Golden Gate's first-boot hello library rewritten for the HD 4000 compiler, as metallib-repairs; payload/ is the row's folder",
+   "sources": [
+    "metallib",
+    "README.md",
+    "lib",
+    "quad-shuffle",
+    "shader-runtime-helpers",
+    "shader-simd-reductions",
+    "profiles/hello-golden-gate.txt"
+   ],
+   "outputs": [
+    "payload/SHA256SUMS",
+    "payload/SOURCES",
+    "payload/System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib"
+   ],
+   "records": [
+    "payload/build.json"
+   ],
+   "rows": [
+    "hello_metallib_golden_gate"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/metallib",
+     "from-image",
+     "{row:golden_gate_userspace}/filesystem.dmg",
+     "{out}/payload",
+     "--work",
+     "{out}/work",
+     "--paths",
+     "{dir}/profiles/hello-golden-gate.txt",
+     "--llvm-bin",
+     "{row:metal_llvm}"
+    ]
+   ]
+  },
+  "seeds": {
+   "group": "cache",
+   "dir": "src/cache/seeds",
+   "arch": "none (caches)",
+   "note": "shader, icon and font seeds of one laptop harvest by src/cache/seeds/seeds with the pinned python3.14 and SQLite (targets.py); each folder is its row's",
+   "sources": [
+    "seeds",
+    "targets.py",
+    "README.md"
+   ],
+   "outputs": [
+    "shader-caches/data.tar",
+    "icon-caches/icon-caches.tar",
+    "icon-caches/user/__cache_info__",
+    "icon-caches/user/store.index",
+    "font-registry/setup.tar",
+    "font-registry/user/fontregistry.user"
+   ],
+   "records": [
+    "shader-caches/build.json",
+    "shader-caches/SHA256SUMS",
+    "icon-caches/build.json",
+    "icon-caches/SHA256SUMS",
+    "font-registry/build.json",
+    "font-registry/SHA256SUMS"
+   ],
+   "rows": [
+    "shader_caches_golden_gate",
+    "icon_caches_golden_gate",
+    "font_registry_golden_gate"
+   ],
+   "needs": {
+    "harvest": "a collect.sh laptop harvest (the rows: harvest-26B131-4d1c48c-20261111-1627.tar, sha256 7967e64a23f995e81d69baea02d596cce6db58b6994c3941574b0c4683ced6d5)"
+   },
+   "function": "src/cache/seeds/targets.py:seeds"
+  },
+  "user-template": {
+   "group": "cache",
+   "dir": "src/cache/seeds",
+   "arch": "none (an archive)",
+   "note": "the User Template of a first-login harvest by src/cache/seeds/template with the pinned python3.14 and SQLite (targets.py); payload/ is the row's folder, whose build.json the recipe reads",
+   "sources": [
+    "template",
+    "targets.py",
+    "README.md"
+   ],
+   "outputs": [
+    "payload/user-template.cpio"
+   ],
+   "records": [
+    "payload/build.json",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "user_template_golden_gate"
+   ],
+   "needs": {
+    "harvest": "a collect-template.sh harvest (the row: template-harvest-26B131-3b2291a-20261113-105926.cpio, sha256 fe0cb1df637d8aadaf55174bb0d524b8869dfe4e4ca735e8fe3e1046ece5b946)"
+   },
+   "function": "src/cache/seeds/targets.py:user_template"
+  },
+  "mobile-assets": {
+   "group": "cache",
+   "dir": "src/cache/mobile-assets",
+   "arch": "none (an archive)",
+   "note": "the MobileAssets pack cut from a raw harvest.sh harvest; the lock lines are the mobile_assets row's files (its raw harvest is gone, so they are not rebuilt here); payload/ is the row's folder",
+   "sources": [
+    "mobile-assets",
+    "exclude.txt"
+   ],
+   "outputs": [
+    "payload/mobile-assets.tar",
+    "payload/INFO",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "mobile_assets"
+   ],
+   "needs": {
+    "raw": "a harvest.sh folder (mobile-assets.tar, INFO); the row was cut from mobile-assets-26B131-raw-20261118-d5fc7e8"
+   },
+   "function": "src/cache/mobile-assets/mobile-assets:build"
   }
  }
 }
