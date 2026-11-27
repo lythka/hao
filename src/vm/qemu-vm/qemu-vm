@@ -622,7 +622,7 @@ def main(argv):
     lg = sub.add_parser('logs')
     lg.add_argument('run')
     lg.add_argument('--predicate', help='print `log show --archive ... --predicate P --style compact`')
-    lg.add_argument('--out', help='evidence folder (default store/evidence/qemu-RUN)')
+    lg.add_argument('--out', help='evidence folder (default: qemu-RUN in the store evidence folder)')
     a = ap.parse_args(argv)
     if a.cmd == 'start':
         start(a)
