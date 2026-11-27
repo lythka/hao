@@ -323,6 +323,14 @@ class Compare(unittest.TestCase):
         kinds = {d['path']: d['kind'] for d in r['differences']}
         self.assertEqual(kinds, {'bin': 'signature-only', 'other': 'content'})
         self.assertEqual(r['real'], 1)
+    def test_volume_group_folders_compare_by_role(self):
+        """Preboot's volume-group folder is named by each build's own group UUID: compared as GROUP."""
+        a_root, a = self.tree('h', {'3F26046E-47C7-41AC-8B3D-D90F51C4A087/boot/f': b'1'})
+        b_root, b = self.tree('o', {'11111111-2222-3333-4444-555555555555/boot/f': b'2'})
+        r = O['compare'](a, b, a_root, b_root)
+        self.assertEqual([(d['path'], d['kind']) for d in r['differences']], [('GROUP/boot/f', 'content')])
+        self.assertEqual(r['counts']['equal'], 2)
+
     def test_owners_from_a_second_listing(self):
         """An ordinary user lists a volume twice: with owners (attributes, no bytes) and without (every byte); the
         merged tree has the first's uid and gid, and None where the first could not reach."""

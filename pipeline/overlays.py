@@ -361,13 +361,24 @@ def _signature_only(a, b):
 
 
 ATTRS = ('type', 'mode', 'uid', 'gid', 'flags', 'link')
+GROUP_UUID = re.compile(r'^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}(?=/|$)')
+
+
+def _grouped(entries):
+    """(ENTRIES keyed with a leading volume-group UUID folder (Preboot, Recovery) as GROUP, {key: real path}): each
+    build makes its own volume group, so the folder's name differs between any two images."""
+    out, real = {}, {}
+    for path, e in entries.items():
+        key = GROUP_UUID.sub('GROUP', path)
+        out[key], real[key] = e, path
+    return out, real
 
 
 def compare(hook, overlay, hook_root=None, overlay_root=None, overlay_manifests=None, noise=None):
     """{'counts', 'differences': [{path, kind, detail}]} of OVERLAY's tree against HOOK's. Kinds: signature-only,
     derived, noise (listed in NOISE, a previous compare of two hook builds), and the real ones: content, attrs,
     mtime (a tar member the manifest dates), only-hook, only-overlay, unreadable."""
-    a, b = hook['entries'], overlay['entries']
+    (a, real_a), (b, real_b) = _grouped(hook['entries']), _grouped(overlay['entries'])
     mtimes = {p: f['mtime'] for m in (overlay_manifests or {}).values() for p, f in m['files'].items()
               if 'mtime' in f}
     noisy = {d['path'] for d in (noise or {}).get('differences', []) if d['kind'] not in ('noise',)}
@@ -384,7 +395,7 @@ def compare(hook, overlay, hook_root=None, overlay_root=None, overlay_manifests=
         elif x['type'] == 'f' and x['sha256'] != y['sha256']:
             diff = ('content', '%s -> %s' % (x['sha256'][:16], y['sha256'][:16]))
             if hook_root and overlay_root:
-                da, db = Path(hook_root, path).read_bytes(), Path(overlay_root, path).read_bytes()
+                da, db = Path(hook_root, real_a[path]).read_bytes(), Path(overlay_root, real_b[path]).read_bytes()
                 if _derived(path, da, db):
                     diff = ('derived', 'equal without what is keyed on installed CDHashes')
                 else:
