@@ -390,6 +390,50 @@ def install_native(artifact, system, role='system'):
         os.chflags(p, flags, follow_symlinks=False)
 
 
+def _target(command, out, selection, unpack=None):
+    """src/build tahoe-*-donors: role COMMAND into the empty folder OUT (manifest.json, payload/; build.json is the
+    driver's). SELECTION is pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer, UNPACK the full
+    installer unpack (pipeline/unpack/unpack-installer); the boot and recovery trees are row `tree`."""
+    selection = Path(selection)
+    full = Path(unpack)/'tree' if unpack else None
+    recipe = selection/('recipe-cache-images-awdl.json' if command == 'native' else 'recipe.json')
+    args = argparse.Namespace(command=command, recipe=recipe, output=Path(out))
+    if command in ('boot', 'recovery'):
+        tree = runpy.run_path(str(UNIT.parents[2]/'src'/'build'))['row']('tree')
+        args.__dict__.update(tree=Path(tree), unpack=selection, map=selection/'preboot-recovery-map.tsv')
+    elif command == 'driverkit':
+        args.__dict__.update(source=[selection/'out/driverkit'], metadata=selection/'out/driverkit/metadata.tsv',
+                             source_image=None)
+    else:
+        args.__dict__.update(tree=full, metadata=selection/'lists/sys.tsv',
+                             links=selection/'zip/AssetData/payloadv2/links.txt')
+        if command == 'native':
+            cache = runpy.run_path(str(UNIT.parents[2]/'src'/'build'))['row']('tahoe_os_cache_x86_64h')
+            args.cache = Path(cache).parent
+    Path(out).rmdir()
+    package(args)
+
+
+def build_boot(out, selection):
+    _target('boot', out, selection)
+
+
+def build_recovery(out, selection):
+    _target('recovery', out, selection)
+
+
+def build_driverkit(out, selection):
+    _target('driverkit', out, selection)
+
+
+def build_extensions(out, selection, unpack):
+    _target('extensions', out, selection, unpack)
+
+
+def build_native(out, selection, unpack):
+    _target('native', out, selection, unpack)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest='command')

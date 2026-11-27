@@ -1082,6 +1082,282 @@
      "--icbe-stub"
     ]
    ]
+  },
+  "intel-commpage": {
+   "group": "kernel",
+   "dir": "src/kernel/fixes",
+   "arch": "x86_64 (kext)",
+   "note": "IntelCommpage for the pinned Darwin 27 kernel and Boot KC: kdk-donors, the 26B131 profile completed, commpage-kext (Lilu, MacKernelSDK and XNU from third_party/)",
+   "sources": [
+    "kernel-fixes",
+    "kdk_donors.py",
+    "port_profile.py",
+    "profiles/26B131",
+    "/src/kernel/foundation/commpage_build.py",
+    "/src/kernel/foundation/sandbox_layout.py",
+    "/src/kernel/foundation/iosurface_layout.py",
+    "/src/kernel/foundation/sse_codegen.py",
+    "/src/kernel/foundation/unit.py",
+    "/src/kernel/foundation/src"
+   ],
+   "outputs": [
+    "APPLE_LICENSE",
+    "IntelCommpage.kext/Contents/Info.plist",
+    "IntelCommpage.kext/Contents/_CodeSignature/CodeResources",
+    "IntelCommpage.kext/Contents/MacOS/IntelCommpage",
+    "build/commpage-table-layout.json",
+    "build/commpage-table.bin",
+    "build/commpage.o",
+    "build/commpage_abi.hpp",
+    "build/exec_entry.S",
+    "build/exec_entry.o",
+    "build/sse_exec.S",
+    "build/sse_exec.o"
+   ],
+   "rows": [
+    "intel_commpage_abi"
+   ],
+   "needs": {
+    "kdk": "the row kdk's Kernel Debug Kit, unpacked (its System/Library/Extensions)",
+    "rosetta-cache": "System/Library/dyld of the 26B131 IPSW's Rosetta cryptex (row ipsw_27_0), mounted read-only (UUID 262fa161)"
+   },
+   "function": "src/kernel/fixes/kernel-fixes:build_commpage"
+  },
+  "kernel-repairs": {
+   "group": "kernel",
+   "dir": "src/kernel/fixes",
+   "arch": "none (an OpenCore EFI tree)",
+   "note": "the early-VM OpenCore patches for the pinned Boot KC plus IntelCommpage: kernel-fixes build-repairs",
+   "sources": [
+    "kernel-fixes",
+    "port_profile.py",
+    "profiles/26B131",
+    "/src/kernel/foundation/early_vm.py",
+    "/src/kernel/foundation/pv_bootstrap.py"
+   ],
+   "outputs": [
+    "EFI/OC/config.plist",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/Info.plist",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/_CodeSignature/CodeResources",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/MacOS/IntelCommpage"
+   ],
+   "rows": [
+    "kernel_repair_efi"
+   ],
+   "needs": {
+    "commpage": "an intel-commpage build (src/build intel-commpage)"
+   },
+   "function": "src/kernel/fixes/kernel-fixes:build_kernel_repairs"
+  },
+  "tahoe-boot-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's boot role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_boot_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_boot"
+  },
+  "tahoe-recovery-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's recovery role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_recovery_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_recovery"
+  },
+  "tahoe-driverkit-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's driverkit role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_driverkit_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_driverkit"
+  },
+  "tahoe-extensions-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's extensions role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_extensions_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
+    "unpack": "the full 25G342 installer unpack (pipeline/unpack/unpack-installer; its tree/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_extensions"
+  },
+  "tahoe-native-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's native role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py",
+    "cache-dylib",
+    "cache-dylib.pin"
+   ],
+   "outputs": [
+    "manifest.json",
+    "cache-images.json"
+   ],
+   "rows": [
+    "tahoe_native_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
+    "unpack": "the full 25G342 installer unpack (pipeline/unpack/unpack-installer; its tree/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_native"
+  },
+  "tahoe-kc-builder": {
+   "group": "host-tools",
+   "dir": "src/host-tools/cache-dylib",
+   "arch": "x86_64h (Apple binary, cut)",
+   "note": "Tahoe 25G342's /usr/lib/libKernelCollectionBuilder.dylib cut out of the row tahoe_os_cache_x86_64h by pipeline/unpack/kc-builder",
+   "sources": [
+    "cache_dylib.py",
+    "check.py",
+    "dsc.py",
+    "/pipeline/unpack/kc-builder",
+    "/src/host-tools/tahoe-donors/adhoc_signature.py"
+   ],
+   "outputs": [
+    "libKernelCollectionBuilder.dylib",
+    "extraction.json"
+   ],
+   "rows": [
+    "tahoe_kc_builder"
+   ],
+   "function": "pipeline/unpack/kc-builder:target"
+  },
+  "metalold": {
+   "group": "host-tools",
+   "dir": "src/host-tools/cache-dylib",
+   "arch": "x86_64 (Apple binary, cut)",
+   "note": "macOS 13.2.1 (22D68) Metal cut as MetalOld.dylib for the recipe metal-metalold",
+   "sources": [
+    "metalold.py",
+    "cache_dylib.py",
+    "check.py",
+    "dsc.py"
+   ],
+   "outputs": [
+    "MetalOld.dylib",
+    "report.json",
+    "check.json",
+    "cache.json"
+   ],
+   "rows": [
+    "metalold_22d68"
+   ],
+   "needs": {
+    "ventura-cache": "the 22D68 UniversalMac IPSW's dyld_shared_cache_x86_64 family (ipsw download ipsw --device MacBookAir10,1 --build 22D68 --dyld --dyld-arch x86_64)"
+   },
+   "function": "src/host-tools/cache-dylib/metalold.py:build"
+  },
+  "metal27-installed": {
+   "group": "metal",
+   "dir": "src/metal/adapter",
+   "arch": "x86_64",
+   "note": "27.2.1's own Metal for the HD 4000 (recipe golden-gate-metal27): make.py installed, with OCLP's MetalOld from the row oclp_hardware",
+   "sources": [
+    "make.py",
+    "abi.py",
+    "inputs.json",
+    "src",
+    "/src/host-tools/cache-dylib/cache_dylib.py",
+    "/src/host-tools/cache-dylib/check.py",
+    "/src/host-tools/cache-dylib/dsc.py"
+   ],
+   "outputs": [
+    "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+    "root/System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+    "work/Metal27.report.json",
+    "work/Metal27.check.json"
+   ],
+   "rows": [
+    "metal27_installed"
+   ],
+   "needs": {
+    "rosetta-cache": "System/Library/dyld of the 26B131 IPSW's Rosetta cryptex (row ipsw_27_0), mounted read-only (UUID 262fa161)"
+   },
+   "function": "src/metal/adapter/make.py:target"
+  },
+  "metal-wrapper": {
+   "group": "metal",
+   "dir": "src/metal/wrapper",
+   "arch": "x86_64",
+   "note": "hao's own Metal.framework/Versions/A/Metal over MetalOld (OCLP's, from the row oclp_hardware); no recipe installs it yet",
+   "sources": [
+    "make.py",
+    "src",
+    "spec/gap-26B131.json"
+   ],
+   "outputs": [
+    "Metal",
+    "stubs.m",
+    "report.json"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/make.py",
+     "build",
+     "{dir}/spec/gap-26B131.json",
+     "--metalold",
+     "{row:oclp_hardware}/payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+     "--out",
+     "{out}"
+    ]
+   ]
   }
  }
 }

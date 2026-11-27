@@ -13,7 +13,18 @@ python3.14 -I src/host-tools/tahoe-donors/make --help
 ```
 
 Use `native --help`, `extensions --help`, `driverkit --help`, `boot --help`
-and `recovery --help` for each role's input paths. The source is the Tahoe
+and `recovery --help` for each role's input paths. The rows are made through
+the build driver, one target per role, whose manifests are locked in
+`src/outputs.lock`:
+
+```sh
+python3.14 -I src/build tahoe-boot-donors --with selection=SELECTION        # also recovery, driverkit
+python3.14 -I src/build tahoe-native-donors --with selection=SELECTION --with unpack=UNPACK   # also extensions
+```
+
+SELECTION is pipeline/unpack/donor-inputs' 26B131 selection of the 25G342
+installer and UNPACK the full installer unpack; the boot and recovery trees are
+the row `tree`, the native cache the row `tahoe_os_cache_x86_64h`. The source is the Tahoe
 25G332 installer unpacked by [`pipeline/unpack`](../../../pipeline/unpack/README.md),
 with its installer metadata. DriverKit also needs the generic x86_64 cache from
 the SystemOS image. The

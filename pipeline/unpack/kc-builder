@@ -81,6 +81,14 @@ def build(output, inputs):
     return build
 
 
+
+def target(out):
+    """src/build tahoe-kc-builder: the cut into the empty folder OUT, from the 25G342 rows (build.json is the
+    driver's)."""
+    Path(out).rmdir()
+    build(out, REPO/'pipeline'/'inputs'/'25G342')
+
+
 if __name__ == '__main__':
     args = sys.argv[1:]
     inputs = REPO/'pipeline'/'inputs'/'25G342'

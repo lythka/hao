@@ -169,6 +169,59 @@ def build_repairs(capture, collection, commpage, output):
     return record
 
 
+def _row(name):
+    return Path(runpy.run_path(str(REPO/'src/build'))['row'](name))
+
+
+def _profile(work, kdk=None, dyld_cache=None):
+    """The 26B131 profile completed with the pinned kernel and Boot KC (rows darwin27_kernel, darwin27_boot_kc) into
+    WORK/profile; with KDK and DYLD_CACHE also the two definitions generated from the donors and the cache."""
+    kernel, collection = _row('darwin27_kernel'), _row('darwin27_boot_kc')
+    generators = []
+    if kdk:
+        module('kdk_donors', ROOT/'kdk_donors.py').make(kdk, work/'donors', '25G342')
+        generators = [('sandbox-op-layout.json', [sys.executable, '-I', SCRIPTS['sandbox-layout'], '--dyld-cache',
+                       dyld_cache, '--sandbox-kext', work/'donors/Sandbox', '--boot-kc', collection]),
+                      ('iosurface-layout.json', [sys.executable, '-I', SCRIPTS['iosurface-layout'],
+                       '--donor-iosurface', work/'donors/IOSurface', '--boot-kc', collection])]
+    pending = module('port_profile', ROOT/'port_profile.py').complete(PROFILES/'26B131', kernel, collection,
+                                                                       work/'profile', generators)
+    if kdk and pending:
+        raise ValueError('MISSING/unsupported: unfinished definitions '+', '.join(pending))
+    return kernel, collection, work/'profile'
+
+
+def build_commpage(out, kdk, rosetta_cache):
+    """src/build intel-commpage: IntelCommpage for the pinned 26B131 kernel and Boot KC into the empty folder OUT, its
+    donors cut from the Kernel Debug Kit KDK (row kdk, unpacked) and its Sandbox layout read from the 26B131 x86_64
+    dyld cache folder ROSETTA_CACHE. OUT/commpage.json is commpage-kext's record of the Apple inputs."""
+    import tempfile
+    out, cache = Path(out), Path(rosetta_cache)/'dyld_shared_cache_x86_64'
+    with tempfile.TemporaryDirectory(prefix='intel-commpage-') as work:
+        work = Path(work)
+        kernel, collection, profile = _profile(work, kdk, cache)
+        donors = work/'donors'
+        args = commpage_arguments(['--profile', str(profile), '--kernel', str(kernel), '--boot-kc', str(collection),
+                                   '--donor-amfi', str(donors/'AppleMobileFileIntegrity'),
+                                   '--donor-sandbox', str(donors/'Sandbox'),
+                                   '--donor-endpoint', str(donors/'EndpointSecurity'),
+                                   '--dyld-cache', str(cache), '--out', str(out)])
+        out.rmdir()
+        subprocess.run([sys.executable, '-I', str(SCRIPTS['commpage-kext']), *args], check=True,
+                       stdout=subprocess.DEVNULL)
+    (out/'build.json').rename(out/'commpage.json')
+
+
+def build_kernel_repairs(out, commpage):
+    """src/build kernel-repairs: the early-VM repairs for the pinned Boot KC plus the IntelCommpage build COMMPAGE
+    (src/build intel-commpage), as an OpenCore EFI tree, into the empty folder OUT."""
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='kernel-repairs-') as work:
+        _, collection, profile = _profile(Path(work))
+        Path(out).rmdir()
+        build_repairs(profile/'early-vm.json', collection, Path(commpage), Path(out))
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if argv and argv[0] in SCRIPTS:
