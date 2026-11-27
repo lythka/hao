@@ -856,6 +856,114 @@
     ]
    }
   },
+  "autool": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's pristine-stage tool",
+   "sources": [
+    "autool.c"
+   ],
+   "outputs": [
+    "autool"
+   ],
+   "rows": [
+    "autool"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/autool",
+     "src/host-tools/pristine-tools/autool.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "autool"
+    ]
+   }
+  },
+  "hmeta": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's metadata lister (hmeta lists of an unpack)",
+   "sources": [
+    "hmeta.c"
+   ],
+   "outputs": [
+    "hmeta"
+   ],
+   "rows": [
+    "hmeta"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/hmeta",
+     "src/host-tools/pristine-tools/hmeta.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "hmeta"
+    ]
+   }
+  },
+  "fl-noent": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's firmlink tool without the entitlement (fl.c, signed ad hoc only)",
+   "sources": [
+    "fl.c"
+   ],
+   "outputs": [
+    "fl-noent"
+   ],
+   "rows": [
+    "fl-noent"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/fl-noent",
+     "src/host-tools/pristine-tools/fl.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "fl-noent"
+    ]
+   }
+  },
   "oclp-source": {
    "group": "host-tools",
    "dir": "src/host-tools/oclp-source",

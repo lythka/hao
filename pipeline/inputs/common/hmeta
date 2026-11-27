@@ -1,2 +1,3 @@
-# Builder-VM metadata tool built from src/host-tools/pristine-tools.
-7debb7ecd933839f44b2028142354f225fec9d57a158ef6ee54ce13feba15ce4 store/inputs/pristine-tools/hmeta
+# Builder-VM tool built from src/host-tools/pristine-tools (src/build hmeta), Xcode 27.2.
+# Replaces the 2026-10-23 Xcode 27.0 build (7debb7ec...): same source, size and code; the UUID, ld/SDK stamps, libSystem version and ad hoc signature differ.
+80652a73be7072d19c467ad6b83e5c82aaef4bbb711316675e57312a04fe39bb store/artifacts/hmeta-20261127-4f9b14e755b1/hmeta
