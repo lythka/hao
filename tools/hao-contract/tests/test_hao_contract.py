@@ -216,6 +216,18 @@ class Release(unittest.TestCase):
         a['repo'] = 'hao-patcher'
         self.assertIn('asset hao_runtime lacks commit', '\n'.join(self.check()))   # a named repo needs its commit
 
+    def test_the_release_page_and_its_infrastructure(self):
+        (self.d / 'SHA256SUMS').write_text('sums\n')
+        for sig in ('SHA256SUMS.sig', 'release.json.sig'):
+            (self.d / sig).write_text('sig\n')
+        (self.d / 'hao').write_bytes(b'#!/bin/sh\n')
+        self.r['assets'].append({'row': 'hao_bootstrap', 'file': 'hao', 'url': C['URL_PREFIX'] + '/v0.1.0/hao',
+                                 'size': 10, 'sha256': sha(b'#!/bin/sh\n'), 'commit': 'b' * 7, 'format': 'file',
+                                 'role': 'bootstrap'})
+        self.r['profiles'] = {'p': {'assembly': 'mbp92-26B131', 'target': 'mbp92', 'patch_set': 'p',
+                                    'rows': ['kdk', 'hao_runtime', 'tahoe_boot_donors']}}
+        self.assertEqual(self.check(), [])            # the bootstrap is in no profile; the sums are on the page
+
     def test_every_asset_is_in_the_one_release_place(self):
         a = self.r['assets'][0]
         a['url'] = 'https://github.com/lythka/hao-runtime/releases/download/v0.1.0-alpha.1/libhao.dylib'

@@ -1016,6 +1016,10 @@ def main(argv):
         bad = check_stage(rel, stage) if stage is not None else []
         if stage is not None and not bad:
             write_sums(stage, out_path)
+            if not rel.get('dev'):
+                # the release page as the contract reads it: what is published is checked before it is tested
+                contract = runpy.run_path(str(TOP / 'tools' / 'hao-contract' / 'hao_contract.py'))
+                bad = contract['check_release_file'](out_path, stage)
         for b in bad:
             print('release-cut: ' + b, file=sys.stderr)
         print('release-cut: wrote %s (%s; %s; %d downloads, %d assets, %d made on the Mac, %d harvested, %d pending)' % (

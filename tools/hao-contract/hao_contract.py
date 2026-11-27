@@ -255,7 +255,8 @@ def check_profiles(r):
     if not isinstance(ps, dict) or not ps:
         return ['release: profiles must map each profile to its entry']
     bad, used = [], set()
-    placed = {e.get('row'): e for k in ('downloads', 'assets', 'made_on_mac') for e in r[k]}
+    # the release's own infrastructure (the bootstrap, the builder kit) serves every profile: it belongs to none
+    placed = {e.get('row'): e for k in ('downloads', 'assets', 'made_on_mac') for e in r[k] if not e.get('role')}
     for name, p in sorted(ps.items()):
         lacks = [f for f in PROFILE_FIELDS if not isinstance(p, dict) or f not in p]
         if lacks:
@@ -453,8 +454,10 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
         if bundle is not None:
             bad += staged_bundle(stage, bundle, {e['file']: e for e in r['assets'] if e.get('file') in inside})
         top = (files - inside) | ({bundle['file']} if bundle is not None else set())
+        # SHA256SUMS and the signatures are files of the release page beside release.json
+        page = ('SHA256SUMS', 'SHA256SUMS.sig', path.name + '.sig')
         extra = sorted(p.name for p in stage.iterdir() if p.is_file() and p.name not in top and p != path
-                       and p.name != path.name and not p.name.startswith('.'))
+                       and p.name != path.name and p.name not in page and not p.name.startswith('.'))
         bad += ['release: %s is staged but not an asset (it would not be uploaded)' % n for n in extra]
     return bad
 
