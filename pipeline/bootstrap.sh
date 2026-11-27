@@ -1,18 +1,38 @@
 #!/bin/sh
-# Generated for one immutable release. No branch or latest lookup is performed.
+# hao @VERSION@: generated for this one immutable release. It names its own release and fetches only from it (and
+# from the publishers release.json pins); the README's command is the only place that asks GitHub for the newest
+# release. Run under `curl -fsSL URL | sh`; arguments go after `sh -s --`.
+# The whole script is one function called on the last line, so a download cut off part way runs nothing.
+main() {
 set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 umask 077
 fail() { echo "hao: $*" >&2; exit 4; }
-release='@RELEASE@'
-candidate='@CANDIDATE@'
+version='@VERSION@'
 # true only for a release cut while tools/hao/data/unsigned-releases.json names its version
 unsigned='@UNSIGNED@'
-base='https://github.com/lythka/hao-assets/releases/download/@RELEASE@'
+published='https://github.com/lythka/hao-patcher/releases/download/@VERSION@'
+base=$published
+proto='=https'
+# HAO_RELEASE_BASE: only for testing a staged release before it is published (pipeline/release-test serves it on
+# this Mac). It must be a loopback http URL; the release's GitHub address, or any other host, is refused.
+if [ -n "${HAO_RELEASE_BASE:-}" ]; then
+    case "$HAO_RELEASE_BASE" in
+        http://127.0.0.1:[0-9]*|http://localhost:[0-9]*) ;;
+        *) fail 'HAO_RELEASE_BASE is only for a staged release served on this Mac (http://127.0.0.1:PORT); unset it to use the published release';;
+    esac
+    case "$HAO_RELEASE_BASE" in *[!A-Za-z0-9:/._-]*) fail 'HAO_RELEASE_BASE has characters a URL here does not';; esac
+    base=${HAO_RELEASE_BASE%/}
+    proto='=http,https'
+    echo "hao: testing the staged release $version from $base, not the published one" >&2
+fi
+# hao asks its questions on the terminal. Under `curl ... | sh` standard input is this script, so hao reads the
+# terminal itself; without one there is nothing to answer with.
+{ : </dev/tty; } 2>/dev/null || fail 'hao needs a terminal: run the command in Terminal.'
 [ "$(id -u)" != 0 ] || fail 'run hao as your normal account; it asks for a password when needed'
 case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x86_64;; *) fail 'unsupported host architecture';; esac
-work="$PWD/hao-$release"
+work="$PWD/hao-$version"
 [ ! -L "$work" ] || fail 'work folder is a symbolic link'
 mkdir -p "$work"
 [ "$(stat -f %u "$work")" = "$(id -u)" ] || fail 'work folder belongs to another account'
@@ -33,20 +53,18 @@ trap 'exit 4' HUP INT TERM
 cat > "$scratch/allowed" <<'KEY'
 hao-release @KEY@
 KEY
-# fetch URL DESTINATION [FILE]: FILE is the name in a candidate's staged release (default: the URL's last part).
+# where a file of this release is read: the published release, or the staged one under test
+local_url() {
+    case "$1" in "$published"/*) echo "$base/${1#"$published"/}";; *) echo "$1";; esac
+}
+# fetch URL DESTINATION [FILE] [archive]
 fetch() {
-    if [ "$candidate" = true ]; then
-        [ -n "${HAO_BOOTSTRAP_FILES:-}" ] || fail 'candidate requires HAO_BOOTSTRAP_FILES pointing to the staged release'
-        staged=${3:-${1##*/}}
-        [ -f "$HAO_BOOTSTRAP_FILES/$staged" ] || staged="external/$staged"
-        cp "$HAO_BOOTSTRAP_FILES/$staged" "$2" || fail "local mirror miss: $1"
-        return
-    fi
+    url=$(local_url "$1")
     if [ "${4:-}" = archive ]; then
-        curl --fail --progress-bar --show-error --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
+        curl --fail --progress-bar --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
         return
     fi
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
+    curl --fail --silent --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
 }
 if [ "$unsigned" = true ]; then
     echo 'This developer preview is not signed. hao checks every file against SHA256SUMS.' >&2
@@ -54,15 +72,15 @@ if [ "$unsigned" = true ]; then
     export HAO_UNSIGNED_NOTICE
 fi
 for name in release.json SHA256SUMS; do
-    fetch "$base/$name" "$scratch/$name"
+    fetch "$published/$name" "$scratch/$name"
     [ "$unsigned" != true ] || continue
-    fetch "$base/$name.sig" "$scratch/$name.sig"
+    fetch "$published/$name.sig" "$scratch/$name.sig"
     ssh-keygen -Y verify -f "$scratch/allowed" -I hao-release -n hao-release -s "$scratch/$name.sig" < "$scratch/$name" >/dev/null 2>&1 || fail "bad signature: $name"
 done
 hash() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 # Read only authenticated JSON, with macOS's JSON parser (no Python needed yet).
 field() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || fail "missing release field: $1"; }
-[ "$(field release)" = "$release" ] || fail 'wrong release'
+[ "$(field version)" = "$version" ] || fail 'wrong release'
 expected=$(awk '$2 == "release.json" {print $1}' "$scratch/SHA256SUMS")
 [ "$(hash "$scratch/release.json")" = "$expected" ] || fail 'release.json checksum mismatch'
 plain_name() {
@@ -161,4 +179,6 @@ cp "$scratch/release.json" "$scratch/SHA256SUMS" kit/tools/hao/
 PATH="$work/runtime/python/bin:$PATH"
 export PATH
 [ "$#" -gt 0 ] || set -- create-installer
-"$work/runtime/python/bin/python3.12" -I -B "$work/kit/tools/hao/hao" "$@"
+"$work/runtime/python/bin/python3.12" -I -B "$work/kit/tools/hao/hao" "$@" </dev/tty
+}
+main "$@"
