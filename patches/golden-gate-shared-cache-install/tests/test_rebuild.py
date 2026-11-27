@@ -12,6 +12,7 @@ import uuid
 
 TOP = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(TOP/'tools/hao/src'))
+sys.path.insert(0, str(TOP/'tools/edit-engine/src'))   # signing.py, which make.sh stages beside cachebuild
 module = importlib.util.spec_from_file_location('install_cache_rebuild', Path(__file__).parents[1]/'src/rebuild.py')
 R = importlib.util.module_from_spec(module); module.loader.exec_module(R)
 C = R.cache
@@ -114,6 +115,19 @@ class Rebuild(unittest.TestCase):
             (self.system/C.VERSION).write_bytes(b'changed')
             with self.assertRaisesRegex(R.Stopped,'source differs'):self.prepare()
             build.assert_not_called()
+
+    def test_a_source_signed_elsewhere_passes_by_code_identity_only(self):
+        """A file with other bytes than the inventory's passes only when the inventory gives its code identity
+        (signing.code_identity: the signature's layout aside) and the file has it."""
+        row = self.inventory['files'][0]
+        (self.system/C.VERSION).write_bytes(b'other bytes')
+        with self.assertRaisesRegex(R.Stopped, 'source differs'):R.audit_sources(self.inventory,self.system,self.os)
+        with patch.object(R.signing, 'code_identity', return_value='f'*64) as ident:
+            row['code_identity'] = 'f'*64
+            self.assertEqual(R.audit_sources(self.inventory,self.system,self.os), 1)
+            row['code_identity'] = 'e'*64
+            with self.assertRaisesRegex(R.Stopped, 'source differs'):R.audit_sources(self.inventory,self.system,self.os)
+            ident.assert_called()
 
     def test_inventory_cannot_escape_or_be_empty(self):
         for path in ('/../outside','relative'):

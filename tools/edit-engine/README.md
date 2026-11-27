@@ -194,7 +194,7 @@ The tests build synthetic x86_64 Mach-O files (thin and universal), so they need
 symbol, section and offset anchors, masks, counts, already-applied files, overlaps, matchers, dylib insertion and its
 refusals, plist edits, refused external ops, the `expect` note, the result-parses check, each command-line detail
 level, `when_target` (validated, applied with the key, skipped without it, refused with no target), plus the store: reuse, the side-by-side view, re-applying after damage or any change to the key's parts,
-and `inspect`. `golden-gate-hello`'s test proves its spec writes the same bytes as its `edit-metal.py`.
+and `inspect`. `golden-gate-hello`'s test checks its spec's output on a synthetic wrapper (and on OCLP's with `HELLO_OCLP_METAL`).
 
 ## Status
 

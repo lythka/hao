@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'build/cache'))
 import cachebuild as cache
 from console import Stopped
+import signing      # tools/edit-engine/src/signing.py (make.sh): code identity, insensitive to the signature's layout
 
 
 def audit_sources(inventory, system, os_root):
@@ -30,7 +31,11 @@ def audit_sources(inventory, system, os_root):
         if not path.is_relative_to(roots[view]) or not path.is_file():
             raise Stopped('cache source escapes target view: ' + logical, code=4)
         if path.stat().st_size != row['size'] or cache.sha256(path) != row['sha256']:
-            raise Stopped('cache source differs from the verified build: ' + logical, code=4)
+            # A file the overlays sign on the build Mac has other signature bytes than the builder VM's codesign
+            # wrote (the space it reserves, what it leaves there): the same code and signature identity is the same
+            # cache source (signing.code_identity); anything else stops.
+            if not row.get('code_identity') or signing.code_identity(path.read_bytes()) != row['code_identity']:
+                raise Stopped('cache source differs from the verified build: ' + logical, code=4)
     if not seen:
         raise Stopped('empty cache source inventory', code=4)
     return len(seen)

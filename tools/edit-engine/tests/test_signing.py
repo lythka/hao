@@ -106,6 +106,15 @@ class Signatures(unittest.TestCase):
         self.assertEqual(result['problems'], [])
         self.assertEqual(signing.read(padded)['x86_64']['padding'] - signing.read(ref)['x86_64']['padding'], 18000)
 
+    def test_code_identity_ignores_the_signature_layout_only(self):
+        ref = self.signed('ref', '-i', 'local.a', '--entitlements', str(self.ents))
+        self.assertEqual(signing.code_identity(pad(ref, 18000)), signing.code_identity(ref))
+        self.assertNotEqual(signing.code_identity(self.signed('id', '-i', 'local.b', '--entitlements', str(self.ents))),
+                            signing.code_identity(ref))
+        self.assertNotEqual(signing.code_identity(self.signed('none', '-i', 'local.a')), signing.code_identity(ref))
+        code = bytearray(ref); code[signing.slices(ref)[0][1] + 0x400] ^= 1
+        self.assertNotEqual(signing.code_identity(bytes(code)), signing.code_identity(ref))
+
     def test_code_outside_the_signature_must_match(self):
         ref = bytearray(self.signed('ref', '-i', 'local.a'))
         start = next(s for c, s, n, _ in signing.slices(bytes(ref)) if c == 0x1000007)

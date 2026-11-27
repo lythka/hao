@@ -182,6 +182,31 @@ def compare(reference, candidate):
     return {'problems': problems, 'notes': notes}
 
 
+def code_identity(data):
+    """A signed Mach-O's identity without its signature's layout: sha256 over each slice's code outside the signature
+    (outside()) and, for a signed slice, the signature's identifier, CodeDirectory flags, hash type, special slots,
+    entitlements, DER entitlements and requirements. Two files compare() finds without problems have the same
+    identity; the CDHash is not part of it, since it hashes the load commands, which carry the signature's size
+    (the builder VM's codesign reserves about 18 KB more than the host's, and may leave the old signature's bytes in
+    that space)."""
+    code, sig = outside(data), read(data)
+    h = hashlib.sha256(b'code identity 1\n')
+    for name in sorted(code):
+        h.update(b'slice %s %d\n' % (name.encode(), len(code[name])))
+        h.update(code[name])
+        s = sig[name]
+        if s is None:
+            h.update(b'unsigned\n')
+            continue
+        ents = _entitlements(s['entitlements'])
+        fields = [s['identifier'].encode(), b'%d' % s['flags'], b'%d' % s['hash_type'], b'%d' % s['special_slots'],
+                  ents if isinstance(ents, bytes) else plistlib.dumps(ents, sort_keys=True) if ents is not None
+                  else b'-', s['der_entitlements'] or b'-', s['requirements'] or b'-']
+        for x in fields:
+            h.update(b'%d:' % len(x)); h.update(x)
+    return h.hexdigest()
+
+
 def entitlements_xml(path):
     """The entitlements of the signed file at PATH as an XML plist (bytes), as the hooks read them; codesign
     prints nothing for a file without entitlements, which is refused (a recipe error, as in the hooks)."""
@@ -218,3 +243,12 @@ def sign(data, sign_spec, original, entitlements_source=None, codesign_args=None
         if r.returncode:
             raise SignatureError('codesign failed: %s' % r.stderr.strip()[:200])
         return Path(tmp, 'file').read_bytes()
+
+
+if __name__ == '__main__':
+    import sys
+    if len(sys.argv) < 3 or sys.argv[1] != 'identity':
+        sys.exit('usage: signing.py identity FILE...   (code_identity of each signed Mach-O)')
+    for p in sys.argv[2:]:
+        with open(p, 'rb') as fh:
+            print(code_identity(fh.read()), p)

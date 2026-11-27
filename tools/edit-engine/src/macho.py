@@ -2,7 +2,7 @@
 
 Thin images and universal files (the x86_64 slice) are supported. Offsets returned here are offsets in the whole
 file. Bounds checks follow tools/live-text/lib/macho_edit.py; the dylib insertion generalises it and
-patches/golden-gate-hello/src/add_weak_dylib.py (weak or not, any timestamp), which it is meant to replace.
+patches/metalold-selectors/src/add_weak_dylib.py (weak or not, any timestamp), which it is meant to replace.
 """
 import struct
 
