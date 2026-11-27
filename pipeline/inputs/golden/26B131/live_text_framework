@@ -7,4 +7,6 @@
 # hash: release-files  (lock.py scope(): the published files plus the made-on-Mac ones, release-classes.json)
 # 20261127 (0360c10e): built from src/metal/live-text after the move; every installed library, metallib and the
 # detector are the ac8cc312 bytes; only the build records (unit name, source paths) differ.
+# Remade 2026-11-27 by src/build live-text at 73ddd009 (rows live_text_inputs, libhelloblur, metal_llvm): every file of
+# compiler-service/ and framework/ byte for byte.
 ad6b038ff179974febeb038e4f1fd9cd81b75ea8b617b26d76618792d3442f8d store/artifacts/live-text-26B131-20261127-0360c10e/framework
