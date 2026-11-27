@@ -21,7 +21,7 @@ def record(output, extra=()):
     sources += [UNIT.parent / 'shaders/src' / n for n in ('replay.m', 'memo.h', 'capture-replay.m')]
     sources += list(extra)
     git = lambda *args: subprocess.check_output(['git', '-C', UNIT, *args], text=True).strip()
-    value = dict(unit='cache/metallib', revision=int(re.search(
+    value = dict(unit='src/cache/metallib', revision=int(re.search(
         r'^## Revisions\n+- r(\d+)', (UNIT / 'README.md').read_text(), re.M)[1]),
         commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain', '--', str(UNIT))),
         date=datetime.datetime.now(datetime.timezone.utc).isoformat(),

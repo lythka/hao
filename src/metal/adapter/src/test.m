@@ -396,7 +396,7 @@ static int run(char **argv) {
 
 #ifdef HOST_R38_EXPORTS
 // Host-only build (never in the bundle): the r38 replay runtime's patched MetalOld dlsym()s these from the main
-// executable for its in-process compiler; forward them to $RP_MTLCOMPILER (as cache/shaders' replay does).
+// executable for its in-process compiler; forward them to $RP_MTLCOMPILER (as src/cache/shaders' replay does).
 #include <dlfcn.h>
 static void *gMC; static void *mc(const char *s) { if (!gMC) gMC = dlopen(getenv("RP_MTLCOMPILER"), RTLD_NOW | RTLD_GLOBAL); return gMC ? dlsym(gMC, s) : NULL; }
 __attribute__((visibility("default"), used)) void *MTLCodeGenServiceCreate(void) { return ((void *(*)(void))mc("MTLCodeGenServiceCreate"))(); }

@@ -298,7 +298,7 @@ class TextInsert(unittest.TestCase):
 class Results(unittest.TestCase):
     def test_external_op_refused(self):
         e = {'id': 'rw', 'kind': 'op', 'op': 'metallib.rewrite', 'args': {'profile': 'x'}, 'reason': 'x'}
-        with self.assertRaisesRegex(engine.EditError, 'applied by cache/metallib'):
+        with self.assertRaisesRegex(engine.EditError, 'applied by src/cache/metallib'):
             engine.apply(spec(e), image())
 
     def test_expect_is_a_note_not_a_stop(self):

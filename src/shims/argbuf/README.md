@@ -25,7 +25,7 @@ Apps on the MacBookPro9,2 (27.2.1), with libargbuf loaded by the driver bundle:
 | Safari WebGPU | compute (storage buffer) and render (uniform bind group) read back exactly; without the shim the GPU process aborts in `newIndirectArgumentEncoderWithLayout:` from `WebGPU::Device::createBindGroupLayout` |
 
 Not argument buffers, same with and without the shim: Maps (explore, satellite, 3D buildings) works without it,
-thanks to cache/metallib's VectorKit repair, although VectorKit contains argument-buffer encoders; Safari never shows WebGL/WebGPU canvases on screen, and
+thanks to src/cache/metallib's VectorKit repair, although VectorKit contains argument-buffer encoders; Safari never shows WebGL/WebGPU canvases on screen, and
 WebGL draws are dropped; SceneKit's `default.metallib` (macOS and iOSSupport) is missing from the metallib repair
 profile (the 31001 downgrader crashes on its depth sampler-form reads); RealityKit needs placement heaps
 (`MTLHeapTypePlacement`) and shared-storage heaps, which MetalOld refuses on the HD 4000: libargbuf emulates them (below).
@@ -272,7 +272,7 @@ python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
 
 `--driver` writes the driver binary with the weak load (uses `patches/metalold-selectors/src/add_weak_dylib.py`).
 
-**Host harness** (no target Mac; the `cache/shaders` Rosetta replay runtime, default
+**Host harness** (no target Mac; the `src/cache/shaders` Rosetta replay runtime, default
 `store/artifacts/shader-replay-runtime-r38-58517acfb9fa/runtime`, override with `ARGBUF_RT`; `make --runtime` builds
 the wrapped copy for `ARGBUF_RT_WRAP`). Kernels: `xcrun -sdk macosx metal -target air64_v25-apple-macosx13.0
 -std=metal3.0` (Xcode's default AIR is too new for the 3802 reader). AIR text: `air-opt -S` / `air-as` from the Metal

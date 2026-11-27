@@ -119,7 +119,7 @@ declare i32 @air.simd_shuffle.u.i32(i32, i16) nounwind readnone convergent
         (output/'results.json').write_text(json.dumps(results,indent=2)+'\n')
         if not row['equal']:raise ValueError('GPU result differs: '+symbol)
     inputs=[Path(__file__),HERE/'probe.m',Path(collective_runtime.__file__)]
-    report=dict(unit='cache/metallib',revision=revision,date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    report=dict(unit='src/cache/metallib',revision=revision,date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 commit=run(['git','rev-parse','HEAD']).strip(),inputs=[dict(path=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in inputs],
                 results=results,intel_gpu_acceptance=False)
     (output/'build.json').write_text(json.dumps(report,indent=2)+'\n')

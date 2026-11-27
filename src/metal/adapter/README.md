@@ -99,7 +99,7 @@ Tables copied out of Apple binaries (`layouts.inc`) are generated on the buildin
 | type-7 template | built from the framing in `inputs.json`; or `--template FILE`, the MetalOld capture r2 shipped (sha256 `ce4640d4…`) | see below |
 | OCLP's compilers, HD 4000 driver, plugin chain | on the target, at their installed paths, only read | `run.sh` records their sha256 in `system.txt` |
 | OCLP's `MetalOld.dylib` | OCLP hardware artifact, `payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib`; `--metalold FILE` | sha256 `90a1ff7a…`; with the Metal cut, `abi.py` generates `OUT/work/layouts.inc` from it (never committed) |
-| a cache/shaders replay runtime | host replay only (`make.py host-runtime --from RT`) | the runtime's own `sources.json` |
+| a src/cache/shaders replay runtime | host replay only (`make.py host-runtime --from RT`) | the runtime's own `sources.json` |
 
 **The template.** r2 shipped MetalOld's captured type-7 request for `add1` (3,504 bytes). The stand-in only uses its
 framing: it replaces the name and the module, and shifts the five header words that point at the module end. The
@@ -243,7 +243,7 @@ lines identical.
 
 ## Host replay
 
-The host (Apple silicon, x86_64 under Rosetta) has no HD 4000. cache/shaders' replay interposer (`ip.dylib`) fakes
+The host (Apple silicon, x86_64 under Rosetta) has no HD 4000. src/cache/shaders' replay interposer (`ip.dylib`) fakes
 its IOAccelerator, so OCLP's driver creates an `MTLIGAccelDevice` and the whole compile path runs, up to the
 pipeline state. The fake device makes no textures, so nothing past that (draws, read-back) can run on the host.
 The adapter needs a runtime whose OCLP files link `/System/.../Metal` (so Metal27 serves them), not the runtime's
@@ -256,7 +256,7 @@ src/metal/adapter/host-control.sh REPLAY_RUNTIME OUT/metal27-adapter-test OUT/wo
     RUNS NAME render-texture render-27.metallib
 ```
 
-`REPLAY_RUNTIME` is a runtime made by `cache/shaders/lib/prepare.py` (r38 was used). `--laptop-paths` restores OCLP
+`REPLAY_RUNTIME` is a runtime made by `src/cache/shaders/lib/prepare.py` (r38 was used). `--laptop-paths` restores OCLP
 31001 libLLVM's relative helper path, as installed on the target. `host-control.sh` runs the same case under the
 runtime's MetalOld with the stand-in in capture mode (`HAO_STANDIN_ROUTE=3802`), so MetalOld's 3802 requests and
 replies land next to the adapter's for a byte comparison.

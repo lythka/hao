@@ -611,8 +611,8 @@ def steps(r, fs, a):
             out = P(row)
             if out.exists() and not r.dry:
                 shutil.rmtree(out)
-            r.sh(*PY, 'cache/metallib/make', root(), out, '--work', r.work / ('metallib-' + row),
-                 '--paths', 'cache/metallib/profiles/' + profile, *(['--llvm-bin', llvm] if llvm else []))
+            r.sh(*PY, 'src/cache/metallib/metallib', root(), out, '--work', r.work / ('metallib-' + row),
+                 '--paths', 'src/cache/metallib/profiles/' + profile, *(['--llvm-bin', llvm] if llvm else []))
 
     def quad():
         o = I('oclp_hardware') / 'payload'
@@ -620,7 +620,7 @@ def steps(r, fs, a):
         out = P('metal_quad_runtime_golden_gate')
         if out.exists() and not r.dry:
             shutil.rmtree(out)
-        r.sh(*PY, 'cache/metallib/make', 'runtime-build',
+        r.sh(*PY, 'src/cache/metallib/metallib', 'runtime-build',
              o / '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split',
              out, '--llvm', o / '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib',
              '--compiler', o / '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib',

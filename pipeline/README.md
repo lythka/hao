@@ -62,7 +62,7 @@ URL checks): if doctor fails, no other check runs and the run exits 1 with the o
 the `--log` JSON (PROTOCOL S14; `hao create-installer` runs the same doctor before its first question). Then it runs
 `patches.py check`, every profile's set against its file, the edit specs and signing lint, the hygiene check of the
 tree and the commit message, and every test suite (`pipeline/tests`, `tools/*/tests`, `patches/*/tests`,
-`patches/*/build/tests`, `cache/*/tests`, `cache/metallib/lib`). One line per check, then the failing ones' output.
+`patches/*/build/tests`, `cache/*/tests`, `src/cache/metallib/lib`). One line per check, then the failing ones' output.
 No push, merge or tag without a green run on that commit (PROTOCOL S8); a test that needs Apple files skips when
 they are absent. A new check is a function added to `CHECKS`.
 

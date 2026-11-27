@@ -108,7 +108,7 @@ process's warm run.
 Apple's [resource synchronization](https://developer.apple.com/documentation/metal/resource-synchronization)
 documentation and the [Metal Shading Language specification](https://developer.apple.com/metal/Metal-Shading-Language-Specification.pdf)
 define the operation and its builtins. The legacy replay test reuses the modeled
-device and real compiler from `cache/shaders`. No upstream compiler code is vendored.
+device and real compiler from `src/cache/shaders`. No upstream compiler code is vendored.
 
 ## Limitations
 

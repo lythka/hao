@@ -60,7 +60,7 @@ def build(output, llvm=None):
     unit=HERE.parents[1]
     git=lambda *args: subprocess.check_output(['git','-C',str(unit),*args],text=True).strip()
     revision=int(re.search(r'^## Revisions\n+- r(\d+) ',(unit/'README.md').read_text(),re.M)[1])
-    report=dict(unit='cache/metallib',revision=revision,commit=git('rev-parse','HEAD'),
+    report=dict(unit='src/cache/metallib',revision=revision,commit=git('rev-parse','HEAD'),
                 dirty=bool(git('status','--porcelain','--',str(unit))),
                 date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                 compiler=dict(path=clang,sha256=sha(clang)),
@@ -99,7 +99,7 @@ def native_runtime(output,runtime,payload):
     files=[HERE/'native_paths.c',Path(__file__),stub]
     files += [p for part in ('fw','dl','root') for p in (runtime/part).rglob('*') if p.is_file()]
     files += [p for p in (payload/'System').rglob('*') if p.is_file()]
-    report=dict(unit='cache/metallib',revision=revision,commit=git('rev-parse','HEAD'),
+    report=dict(unit='src/cache/metallib',revision=revision,commit=git('rev-parse','HEAD'),
                 dirty=bool(git('status','--porcelain','--',str(unit))),
                 date=datetime.datetime.now(datetime.timezone.utc).isoformat(),command=command,
                 inputs={str(p):sha(p) for p in files},

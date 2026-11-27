@@ -48,7 +48,7 @@ def bundle(output, runtime, payload, libraries):
     # Only executable/data contents affect the cache identity, not timestamps,
     # test drivers, build logs or the host path used to assemble the bundle.
     identity, contents = content_identity(output)
-    report = dict(unit='cache/metallib', revision=translation['revision'],
+    report = dict(unit='src/cache/metallib', revision=translation['revision'],
                   commit=translation['commit'], dirty=translation['dirty'],
                   date=translation['date'], kind='private-translation-bundle',
                   inputs=[dict(path=str(p), sha256=sha(p)) for p in

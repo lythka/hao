@@ -6,7 +6,7 @@ compiler. The runtime holds
                              name: libhelloblur (row libhelloblur) has 64 bytes of header padding, and the load command for
                              /usr/lib/hao-live-text/LiveText.dylib takes 64 (libLiveText.dylib would take 72)
   libLiveTextConfig.dylib    process-local settings (HAO_LIVE_TEXT_ROOT, VISION_MPSNDARRAY_LIBRARY), first
-  gpu-client.dylib           cache/metallib's GPU-client adapter (cold and cached translated shaders)
+  gpu-client.dylib           src/cache/metallib's GPU-client adapter (cold and cached translated shaders)
   libLiveTextPolicy.dylib    TextRecognition E5 compiles: GPU device mask, the prepared detector, MPSGraph non-memref
   libLiveTextLibrary.dylib   HD 4000 devices load MPSNDArray.metallib (legacy-sync repaired) instead of Apple's
   libhao_input_coherence.dylib  IOSurface input coherence for the detector's E5 operations

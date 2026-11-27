@@ -16,7 +16,7 @@ under macOS 27 (Golden Gate; 26A428 and 26B131).
 
 | File on System | Change | Source |
 |---|---|---|
-| `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib` | the build's own library rewritten by [cache/metallib](../../cache/metallib/README.md) (`profiles/hello-golden-gate.txt`) so `textFragment` compiles; Apple's own shader, not a substitute. Installed only when the System's copy has the sha256 the row's `SOURCES` names, otherwise the hook stops with `MISSING/unsupported` | row `hello_metallib_golden_gate` (System-rooted folder) |
+| `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib` | the build's own library rewritten by [src/cache/metallib](../../src/cache/metallib/README.md) (`profiles/hello-golden-gate.txt`) so `textFragment` compiles; Apple's own shader, not a substitute. Installed only when the System's copy has the sha256 the row's `SOURCES` names, otherwise the hook stops with `MISSING/unsupported` | row `hello_metallib_golden_gate` (System-rooted folder) |
 | `System/Library/Frameworks/Metal.framework/Versions/A/Metal` (OCLP's wrapper) | `src/edit-metal.py`: `shouldSkipHello` returns NO, Setup Assistant is not swizzled, `LC_LOAD_WEAK_DYLIB /usr/lib/libhelloblur.dylib`; re-signed ad hoc | made in the hook |
 | `usr/lib/libhelloblur.dylib` (new) | blur cache and Continue-button warm-up | row `libhelloblur` |
 

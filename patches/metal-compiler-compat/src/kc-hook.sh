@@ -1,6 +1,6 @@
 #!/bin/sh
 # metal-compiler-compat (kc-hook, after the OCLP overlay installed the legacy 3802 Metal stack): OCLP's
-# MTLCompilerService loads cache/metallib's compat.dylib at startup (inputs/metal_compiler_compat, tools/live-text),
+# MTLCompilerService loads src/cache/metallib's compat.dylib at startup (inputs/metal_compiler_compat, tools/live-text),
 # and OCLP's GPUCompiler 31001 libLLVM.dylib names libLLVM_helper by an absolute path (edits/libllvm-31001.json):
 # the service runs hardened, where dyld refuses the relative one.
 set -eu

@@ -14,7 +14,7 @@ Post patch; list it after golden-gate-user-seed (apply.sh refuses otherwise). ap
 
 ## When the pack must be remade
 - **Another OS build.** A record's key follows the function's bitcode hash, and Apple rebuilds every metallib per
-  build: 26A428 -> 26B131 kept none of the 3,437 function hashes in the six libraries cache/metallib repairs.
+  build: 26A428 -> 26B131 kept none of the 3,437 function hashes in the six libraries src/cache/metallib repairs.
 - **A change in the Metal compiler stack** (the iCBE wrapper of golden-gate-metal-argbuf, the compiler compat
   library, the 31001 downgrader). MetalOld's cache key ignores the compiler, so a record made before the change is
   served as it is. Harvest from an image that has the current stack.

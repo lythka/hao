@@ -72,7 +72,7 @@ def check(output, revision):
                 if not row['equal']:raise ValueError('block-read GPU mismatch: '+label)
     inputs=[Path(__file__),HERE/'probe.m',HERE/'probe.metal',Path(block_reads.__file__),
             bridge,bridge.with_name('memo.h'),bridge.with_name('capture-replay.m')]
-    report=dict(unit='cache/metallib',revision=revision,commit=run(['git','rev-parse','HEAD']).strip(),
+    report=dict(unit='src/cache/metallib',revision=revision,commit=run(['git','rev-parse','HEAD']).strip(),
                 date=datetime.datetime.now(datetime.timezone.utc).isoformat(),inputs=[dict(path=str(p),sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in inputs],
                 results=results,intel_gpu_acceptance=False)
     (output/'build.json').write_text(json.dumps(report,indent=2)+'\n')

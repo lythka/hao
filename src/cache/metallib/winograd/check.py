@@ -135,7 +135,7 @@ def check(output, revision):
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     sources = [*sorted(HERE.glob('*.*')), Path(winograd_matrix.__file__), Path(winograd_offsets.__file__)]
     git = lambda *args: command(['git', '-C', UNIT, *args]).strip()
-    report = dict(schema=1, unit='cache/metallib', revision=revision,
+    report = dict(schema=1, unit='src/cache/metallib', revision=revision,
                   commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain', '--', UNIT)),
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   operation='winograd-check',

@@ -71,7 +71,7 @@ class Planted(unittest.TestCase):
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
-        for d in ('pipeline/tests', 'tools/hao/tests', 'tools/edit-engine/tests', 'cache/metallib/lib'):
+        for d in ('pipeline/tests', 'tools/hao/tests', 'tools/edit-engine/tests', 'src/cache/metallib/lib'):
             self.assertIn(d, found)
         self.assertFalse([d for d in found if d.startswith('store')])
 

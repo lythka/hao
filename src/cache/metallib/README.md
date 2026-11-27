@@ -1,4 +1,4 @@
-# cache/metallib: Metal shader repairs for the HD 4000
+# src/cache/metallib: Metal shader repairs for the HD 4000
 
 Produces the shader inputs that let OCLP's legacy Intel Metal stack (MetalOld, the 31001 AIR downgrader and the
 MTLCompiler 3802 backend) compile the Golden Gate (macOS 27) system shader libraries on the HD 4000:
@@ -10,8 +10,8 @@ MTLCompiler 3802 backend) compile the Golden Gate (macOS 27) system shader libra
 - **Compiler-entry translation** (opt-in, not installed in the image): dylibs that apply the same repairs to shaders
   compiled at run time, for private test processes.
 
-Both rows are installed by [`golden-gate-metal-libraries`](../../patches/golden-gate-metal-libraries/README.md),
-which also explains why each repair is needed. [`tools/metal-fixes`](../../tools/metal-fixes/README.md) wraps the
+Both rows are installed by [`golden-gate-metal-libraries`](../../../patches/golden-gate-metal-libraries/README.md),
+which also explains why each repair is needed. [`tools/metal-fixes`](../../../tools/metal-fixes/README.md) wraps the
 commands below. Apple binaries are inputs only; nothing from them is committed.
 
 ## Usage
@@ -19,8 +19,8 @@ commands below. Apple binaries are inputs only; nothing from them is committed.
 Repaired libraries, from the read-only mounted Golden Gate System (the `golden_gate_userspace` filesystem):
 
 ```sh
-python3.14 -I cache/metallib/make SYSTEM NEW_OUTPUT --work NEW_WORK \
-  --paths cache/metallib/profiles/metallib-repairs-golden-gate.txt
+python3.14 -I src/cache/metallib/metallib SYSTEM NEW_OUTPUT --work NEW_WORK \
+  --paths src/cache/metallib/profiles/metallib-repairs-golden-gate.txt
 ```
 
 `profiles/hello-golden-gate.txt` selects the first-boot hello library (row `hello_metallib_golden_gate`) the same way.
@@ -35,7 +35,7 @@ last overlay holding the path wins. `--air-lowerer DIR` names a checkout of the
 Extended runtime, from OCLP's original split runtime, its 3802 `libLLVM.dylib` and the original `iCBE.dylib`:
 
 ```sh
-python3.14 -I cache/metallib/make runtime-build ORIGINAL_SPLIT NEW_OUTPUT \
+python3.14 -I src/cache/metallib/metallib runtime-build ORIGINAL_SPLIT NEW_OUTPUT \
   --llvm LEGACY_LLVM --compiler ORIGINAL_ICBE
 ```
 
@@ -89,10 +89,10 @@ driver in the GPU client process, and `sampler-query.dylib` answers the matching
 UUIDs of the compiler, LLVM, IGIL or driver image it patches.
 
 ```sh
-python3.14 -I cache/metallib/make translation-build NEW_OUTPUT [--llvm LEGACY_3802_LIBLLVM]
-python3.14 -I cache/metallib/make translation-package NEW_BUNDLE \
+python3.14 -I src/cache/metallib/metallib translation-build NEW_OUTPUT [--llvm LEGACY_3802_LIBLLVM]
+python3.14 -I src/cache/metallib/metallib translation-package NEW_BUNDLE \
   --runtime REPLAY_RUNTIME --payload HELPER_RUNTIME --libraries REPAIRED_LIBRARIES
-python3.14 -I cache/metallib/make translation-environment NEW_BUNDLE \
+python3.14 -I src/cache/metallib/metallib translation-environment NEW_BUNDLE \
   --role compiler|gpu-client --cache PRIVATE_CACHE_ROOT [--reviewed-mps-dispatch]
 ```
 
@@ -104,8 +104,8 @@ default. Use a fresh private shader cache whenever a translation changes.
 ### Replay runtime
 
 Host tests and controls compile shaders through a Rosetta replay runtime: copies of OCLP's MetalOld, the 3802/31001
-compilers and the HD 4000 driver, prepared from an OCLP-patched System by `cache/shaders/lib/prepare.py` with
-`cache/shaders/profiles/ivybridge.json` and driven by `cache/shaders/lib/harness.py` (sources in `cache/shaders/src`).
+compilers and the HD 4000 driver, prepared from an OCLP-patched System by `src/cache/shaders/lib/prepare.py` with
+`src/cache/shaders/profiles/ivybridge.json` and driven by `src/cache/shaders/lib/harness.py` (sources in `src/cache/shaders/src`).
 Nothing on the source System is modified.
 
 ### Without Xcode
@@ -151,7 +151,7 @@ On Apple silicon hosts every x86_64 binary is ad-hoc signed as it is built: unsi
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s cache/metallib/lib
+python3.14 -I -B -m unittest discover -s src/cache/metallib/lib
 ```
 
 Tests that need Apple binaries are skipped unless `METALLIB_RUNTIME` (a prepared replay runtime),

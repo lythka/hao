@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Host only: the bundle's adapter path against cache/shaders' replay interposer (fake HD 4000; compile only, no GPU).
+# Host only: the bundle's adapter path against src/cache/shaders' replay interposer (fake HD 4000; compile only, no GPU).
 # Laptop-faithful: cwd = bundle root, run.sh's sandbox (all writes denied except OUT/NAME), and with a host runtime
 # made by `make.py host-runtime --laptop-paths` OCLP's 31001 libLLVM keeps its relative helper path.
 # usage: host-replay.sh HOSTRT BUNDLE OUT NAME KERNEL METALLIB [ENV=VALUE...]

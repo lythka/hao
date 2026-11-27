@@ -58,7 +58,7 @@ class ShimTest(unittest.TestCase):
         self.assertGreater(p.stdout.count('\nok '), 30)
 
     @unittest.skipUnless(os.environ.get('METALOLD_SELECTORS_LEGACY_RUNTIME') and os.environ.get('METALOLD_SELECTORS_TARGET_PROTOCOLS'),
-                         'set METALOLD_SELECTORS_LEGACY_RUNTIME (a cache/shaders replay runtime) and METALOLD_SELECTORS_TARGET_PROTOCOLS')
+                         'set METALOLD_SELECTORS_LEGACY_RUNTIME (a src/cache/shaders replay runtime) and METALOLD_SELECTORS_TARGET_PROTOCOLS')
     def test_survey_on_legacy_stack(self):
         import json
         with tempfile.TemporaryDirectory() as tmp:

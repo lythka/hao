@@ -96,7 +96,7 @@ python3.14 -I cache/seeds/template store/artifacts/template-harvest-<build>-<ima
 
 ## Facts this is built on
 - Metal keys follow each function's bitcode hash, and Apple rebuilds every metallib per build: 26A428 -> 26B131
-  (metalfe 32023.921 -> .922) kept 0 of 3,437 function hashes in the six libraries `cache/metallib` repairs. A pack
+  (metalfe 32023.921 -> .922) kept 0 of 3,437 function hashes in the six libraries `src/cache/metallib` repairs. A pack
   serves only the build it was harvested or generated from.
 - On bf10de4 the caches persist across boots: Setup's iconservicesagent tree was last written on boot 1 (07:55) and
   not touched on boot 2, while Setup Assistant, Control Center and the video decoder added records on boot 2.

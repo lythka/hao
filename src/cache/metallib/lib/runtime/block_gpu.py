@@ -91,7 +91,7 @@ def check(output, revision):
     (output / 'run-native.sh').write_text('\n'.join(script) + '\n')
     inputs = [Path(__file__), probe, UNIT / 'block-reads/probe.metal', bridge,
               bridge.with_name('memo.h'), bridge.with_name('capture-replay.m')]
-    report = dict(unit='cache/metallib', revision=revision,
+    report = dict(unit='src/cache/metallib', revision=revision,
                   commit=run(['git', '-C', UNIT, 'rev-parse', 'HEAD']).strip(),
                   dirty=bool(run(['git','-C',UNIT,'status','--porcelain','--',str(UNIT)]).strip()),
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),

@@ -1,6 +1,6 @@
 """Real legacy reflection and persistent cache identities, on the host.
 
-Set METAL_FRAMEBUFFER_RUNTIME to a cache/shaders prepared runtime. The modeled
+Set METAL_FRAMEBUFFER_RUNTIME to a src/cache/shaders prepared runtime. The modeled
 device executes the actual MetalOld/3802 compiler, not a stand-in compiler.
 """
 import json
@@ -14,7 +14,7 @@ import unittest
 
 UNIT = Path(__file__).resolve().parents[1]
 ROOT = UNIT.parents[2]
-sys.path.insert(0, str(ROOT/'cache/shaders/lib'))
+sys.path.insert(0, str(ROOT/'src/cache/shaders/lib'))
 import harness
 
 
@@ -29,7 +29,7 @@ class Frontend(unittest.TestCase):
                            check=True, capture_output=True, text=True)
             obj, executable = work/'replay.o', work/'replay'
             subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
-                '-I', str(ROOT/'cache/shaders/src'), '-I', str(UNIT/'src'), '-c',
+                '-I', str(ROOT/'src/cache/shaders/src'), '-I', str(UNIT/'src'), '-c',
                 str(UNIT/'tests/frontend-replay.m'), '-o', str(obj)], check=True, capture_output=True)
             subprocess.run(['xcrun', 'clang++', '-std=c++17', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
                 '-fobjc-arc', '-framework', 'Foundation', str(obj), str(UNIT/'src/frontend.mm'),

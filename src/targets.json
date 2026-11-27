@@ -882,7 +882,7 @@
    "sources": [
     "metal-llvm",
     "/third_party/llvm-project-15.sparse",
-    "/cache/metallib/shader-runtime-helpers/assemble.c"
+    "/src/cache/metallib/shader-runtime-helpers/assemble.c"
    ],
    "outputs": [
     "payload/llvm-as",

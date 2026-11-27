@@ -1,5 +1,5 @@
 """install_libraries.py SYSTEM ARTIFACT: install the repaired metallibs of ARTIFACT (System-rooted, made by
-cache/metallib/make) into the System mount SYSTEM, only if each library on SYSTEM is the one the repair was made from.
+src/cache/metallib/metallib) into the System mount SYSTEM, only if each library on SYSTEM is the one the repair was made from.
 
 ARTIFACT/SOURCES lists the sha256 of the System library each output was made from. A library still matching it is
 replaced. One OCLP installed (listed in SYSTEM's OpenCore-Legacy-Patcher.plist, such as the Tahoe RenderBox and
@@ -37,7 +37,7 @@ def oclp_paths(system):
 def plan(system, artifact):
     """[(relative, note)] to install, or SystemExit naming what does not match."""
     if not (artifact/'SOURCES').is_file():
-        sys.exit(f'MISSING/unsupported: {artifact} has no SOURCES (made before cache/metallib r53); rebuild it')
+        sys.exit(f'MISSING/unsupported: {artifact} has no SOURCES (made before src/cache/metallib r53); rebuild it')
     sources, outputs = listing(artifact/'SOURCES'), listing(artifact/'SHA256SUMS')
     shipped = {str(p.relative_to(artifact)) for p in (artifact/'System').rglob('*.metallib')}
     if not (set(sources) == set(outputs) == shipped):

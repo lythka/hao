@@ -1,4 +1,4 @@
-"""Where cache/metallib's Metal IR tools come from.
+"""Where src/cache/metallib's Metal IR tools come from.
 
 By default every tool runs through `xcrun` (Xcode or the Metal toolchain asset). With HAO_METAL_LLVM set to a
 folder holding LLVM 15.0.7's `llvm-as` and `llvm-dis` (and optionally `opt`), the AIR tools run from there instead,
@@ -69,7 +69,7 @@ def source(unit):
     unit = Path(unit).resolve()
     top = next((p for p in (unit, *unit.parents) if (p / '.git').exists() or (p / '.hao-source').is_file()), None)
     if top is None:
-        raise SystemExit('cache/metallib: no git checkout and no .hao-source above %s: cannot say which source made this' % unit)
+        raise SystemExit('src/cache/metallib: no git checkout and no .hao-source above %s: cannot say which source made this' % unit)
     if (top / '.git').exists():
         git = lambda *a: subprocess.run(['git', '-C', str(unit), *a], capture_output=True, text=True, check=True).stdout.strip()
         return dict(commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain', '--', str(unit))))

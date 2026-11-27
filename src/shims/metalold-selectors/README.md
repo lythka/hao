@@ -15,7 +15,7 @@ python3.14 -I src/shims/metalold-selectors/survey/survey DYLIB LEGACY_RUNTIME TA
 python3.14 -I -m unittest discover -s src/shims/metalold-selectors/tests
 ```
 
-`LEGACY_RUNTIME` is a `cache/shaders` replay runtime. The survey inputs are made once
+`LEGACY_RUNTIME` is a `src/cache/shaders` replay runtime. The survey inputs are made once
 per target macOS build with [ipsw](https://github.com/blacktop/ipsw):
 
 ```sh
@@ -37,7 +37,7 @@ python3.14 -I src/shims/metalold-selectors/survey/callsites.py SCRATCH MISSING_S
 
 - In: `metalold_selectors.m`, Xcode clang and a macOS 26 or later SDK. The dylib
   targets macOS 13 and links only Foundation; it must not link Metal, because it loads
-  inside Metal. Optional: a `cache/shaders` replay runtime (`runtime.json`, `fw/`,
+  inside Metal. Optional: a `src/cache/shaders` replay runtime (`runtime.json`, `fw/`,
   `bundles/`: MetalOld and the driver under Rosetta) and the target protocols JSON.
 - Out: `src/build metalold-selectors` writes `libmetalold-selectors.dylib` (x86_64 `MH_DYLIB`, install name
   `/usr/lib/libmetalold-selectors.dylib`, ad hoc signed with identifier `libmetalold-selectors`) and the driver's
@@ -91,7 +91,7 @@ Rules for an answer:
   depth-bounds testing.
 
 The survey (`survey/survey.m`, x86_64, run in the replay runtime's environment from
-`cache/shaders/lib/harness.py`) loads the Metal wrapper and the driver bundle,
+`src/cache/shaders/lib/harness.py`) loads the Metal wrapper and the driver bundle,
 optionally the dylib, then for every class takes the protocols it adopts, closes them
 over the target's protocol inheritance and asks `class_respondsToSelector` for every
 method. `survey/callsites.py` finds the code call sites: each importer's
@@ -121,7 +121,7 @@ site is answered by its receiver.
 The answers were read from Tahoe's own `Metal` (disassembled with `ipsw dyld
 extract --objc` and `otool -tV`). The method-donor pattern is the Objective-C
 runtime's documented `class_addMethod` use. Dependencies: Xcode clang, Rosetta for the
-tests, `ipsw` and `otool` for the survey, and `cache/shaders/lib/harness.py` for the
+tests, `ipsw` and `otool` for the survey, and `src/cache/shaders/lib/harness.py` for the
 legacy runtime environment.
 
 ## Limitations

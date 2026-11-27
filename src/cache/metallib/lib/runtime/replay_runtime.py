@@ -1,5 +1,5 @@
-"""The 3802 compiler the runtime layer runs against: a replay runtime prepared by cache/shaders (lib/prepare.py,
-the `runtime` folder of a `cache/shaders/make` work directory), named by METALLIB_RUNTIME."""
+"""The 3802 compiler the runtime layer runs against: a replay runtime prepared by src/cache/shaders (lib/prepare.py,
+the `runtime` folder of a `src/cache/shaders/make` work directory), named by METALLIB_RUNTIME."""
 import os
 from pathlib import Path
 

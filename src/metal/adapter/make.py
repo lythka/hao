@@ -6,7 +6,7 @@
       OUT/metal27-adapter-test.tgz (+ .sha256) with --tar
       OUT/work/                   intermediates (the unsigned Metal cut, cache-dylib's report and check, AIR)
   make.py host-runtime OUT --from RT [--laptop-paths]
-      a host replay runtime for the adapter, derived from a cache/shaders replay runtime RT (see README)
+      a host replay runtime for the adapter, derived from a src/cache/shaders replay runtime RT (see README)
   make.py installed OUT --cache DIR --metalold FILE
       OUT/root/System/...         the files an installed trial puts on the System volume (patches/golden-gate-metal27):
                                   Metal27 (the bundle's, byte for byte), the installed shim beside it, the installed
@@ -285,7 +285,7 @@ HELPER_31001 = 'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/
 
 
 def host_runtime(out, rt, laptop_paths=False):
-    """A host replay runtime for the adapter from a cache/shaders replay runtime RT (cache/shaders/lib/prepare.py):
+    """A host replay runtime for the adapter from a src/cache/shaders replay runtime RT (src/cache/shaders/lib/prepare.py):
     RT's OCLP compilers, HD 4000 driver, plugin chain and IGIL runtime, with every link to RT's own Metal (OCLP's
     wrapper + MetalOld) pointed back at /System/.../Metal, so that the process's Metal (the bundle's Metal27 through
     DYLD_FRAMEWORK_PATH) serves them as on the target. --laptop-paths also restores OCLP 31001 libLLVM's relative

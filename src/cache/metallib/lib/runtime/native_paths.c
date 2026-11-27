@@ -1,4 +1,4 @@
-// Private native compiler path/cache redirects, extracted from cache/shaders/src/interpose.c.
+// Private native compiler path/cache redirects, extracted from src/cache/shaders/src/interpose.c.
 // Uses the actual GPU; no IOAccelerator device or connection is faked.
 #include <stdio.h>
 #include <stdlib.h>

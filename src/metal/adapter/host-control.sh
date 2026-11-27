@@ -1,11 +1,11 @@
 #!/bin/zsh
-# Host only, the control for host-replay.sh: the same test program and metallib under a cache/shaders replay
+# Host only, the control for host-replay.sh: the same test program and metallib under a src/cache/shaders replay
 # runtime's own MetalOld (in-process compile, 31001 downgrade, 3802), on the same fake HD 4000. MetalOld calls the
 # MTLCodeGenService* entry points the host build exports (test.m, HOST_R38_EXPORTS); they go to the bundle's
 # stand-in in capture mode (HAO_STANDIN_ROUTE=3802: to OCLP 3802 unchanged, every request and reply dumped), so
 # MetalOld's 3802 requests and replies can be compared byte for byte with the adapter's.
 # usage: host-control.sh RT BUNDLE R38TEST OUT NAME KERNEL METALLIB [ENV=VALUE...]
-#   RT       the replay runtime (cache/shaders/lib/prepare.py); R38TEST  make.py's work/host/metal-adapter-test-r38
+#   RT       the replay runtime (src/cache/shaders/lib/prepare.py); R38TEST  make.py's work/host/metal-adapter-test-r38
 set -u
 R=${1:A}; B=${2:A}; T=${3:A}; O=$4; name=$5; k=$6; lib=$7; shift 7
 out=$O/$name; rm -rf $out; mkdir -p $out/cache $out/dump $out/tmp; out=${out:A}

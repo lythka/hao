@@ -84,8 +84,8 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 | Fix | Recipe | Source |
 |---|---|---|
 | Intel kernel, boot and platform repairs | `darwin27-kernel`, `hao-opencore` | [src/kernel/fixes](../src/kernel/fixes), [src/kernel/foundation](../src/kernel/foundation) |
-| Metal libraries and framebuffer | `golden-gate-metal-libraries`, `golden-gate-metal-framebuffer` | [tools/metal-fixes](../tools/metal-fixes), [cache/metallib](../cache/metallib) |
-| First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [cache/metallib](../cache/metallib) |
+| Metal libraries and framebuffer | `golden-gate-metal-libraries`, `golden-gate-metal-framebuffer` | [tools/metal-fixes](../tools/metal-fixes), [src/cache/metallib](../src/cache/metallib) |
+| First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [src/cache/metallib](../src/cache/metallib) |
 | Legacy Metal selectors | `metalold-selectors` | [src/shims/metalold-selectors](../src/shims/metalold-selectors) |
 | CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
 | Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [src/shims/display-state](../src/shims/display-state) |
@@ -94,7 +94,7 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 | ARM-only programs | `hao-runtime`, `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |
 | Apple code identity of hao and re-signed programs | `golden-gate-userspace` (carrier in Security), `golden-gate-native-identities` | [src/shims/codeid](../src/shims/codeid), hao-runtime `libhao_codeid` |
 | Boot time: no failing Aux KC build; kernel-manager helper and, before Setup, Setup's system service started early | `hao-opencore` (`auxKCAtBoot=false`), `golden-gate-launchd-warm` | [patches/golden-gate-launchd-warm](../patches/golden-gate-launchd-warm) |
-| Live Text (Vision text recognition) | `metal-compiler-compat`, `golden-gate-live-text-shared`, `golden-gate-live-text-service` | [tools/live-text](../tools/live-text), [cache/metallib](../cache/metallib) |
+| Live Text (Vision text recognition) | `metal-compiler-compat`, `golden-gate-live-text-shared`, `golden-gate-live-text-service` | [tools/live-text](../tools/live-text), [src/cache/metallib](../src/cache/metallib) |
 | Metal argument buffers and ASTC textures (HD 4000) | `golden-gate-metal-argbuf` | [src/shims/argbuf](../src/shims/argbuf) |
 | On-disk Metal libraries without the internal-build flag | `golden-gate-dyld-internal`, `hao-opencore` | [patches/golden-gate-dyld-internal](../patches/golden-gate-dyld-internal) |
 | First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [cache/seeds](../cache/seeds) |

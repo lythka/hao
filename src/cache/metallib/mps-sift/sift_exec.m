@@ -1,6 +1,6 @@
 // sift_exec: run MPSImage's SIFT feature extraction on deterministic inputs and write raw outputs.
 // Builds for the host's Apple GPU (arm64, original MPS) and for the HD 4000 (x86_64, linked with
-// cache/shaders/src/replay.m's bridge so the private MetalOld compiler route works in process).
+// src/cache/shaders/src/replay.m's bridge so the private MetalOld compiler route works in process).
 //
 //   sift_exec api    OUT CASES.json      MPSImageSIFT through its own encode method (Apple's dispatch,
 //                                        constants, arguments); keypoints + count + dispatch log + timings

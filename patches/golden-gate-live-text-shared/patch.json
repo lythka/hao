@@ -31,7 +31,7 @@
    "origin": {
     "kind": "hao",
     "row": "live_text_framework",
-    "note": "the build's own MPSNDArray library repaired by cache/metallib --legacy-sync-only; Intel HD 4000 devices load it instead of Apple's"
+    "note": "the build's own MPSNDArray library repaired by src/cache/metallib --legacy-sync-only; Intel HD 4000 devices load it instead of Apple's"
    },
    "source": "runtime/MPSNDArray.metallib"
   },
@@ -85,7 +85,7 @@
    "origin": {
     "kind": "hao",
     "row": "live_text_framework",
-    "note": "cache/metallib's GPU-client adapter for translated shaders"
+    "note": "src/cache/metallib's GPU-client adapter for translated shaders"
    },
    "source": "runtime/gpu-client.dylib"
   },

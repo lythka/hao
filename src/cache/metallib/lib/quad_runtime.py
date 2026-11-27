@@ -94,7 +94,7 @@ def build(source, llvm, output, revision, compiler=None, assembler=None):
               *sorted(SOURCES.glob('*.ll'))]
     if compiler:
         inputs += [compiler, Path(compiler_mask.__file__)]
-    report = dict(schema=1, unit='cache/metallib', revision=revision,
+    report = dict(schema=1, unit='src/cache/metallib', revision=revision,
                   **toolchain.source(UNIT),
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   inputs=[dict(path=str(p), sha256=sha(p)) for p in inputs],

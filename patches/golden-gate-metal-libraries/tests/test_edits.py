@@ -1,7 +1,7 @@
 """patch.json "files" declares what the kc-hook installs: install_libraries.py's repaired metallibs, and the two
 runtime files the hook copies. All are prebuilt and installed whole (the hook edits nothing in place), so each is
 an origin entry from its row, not an edit spec; metallib.rewrite is therefore not used. No byte test exists for the
-metallib rewrite itself (cache/metallib/make, its own tests).
+metallib rewrite itself (src/cache/metallib/metallib, its own tests).
 python3.14 -I -B -m unittest discover -s patches/golden-gate-metal-libraries/tests
 
 Always: the declared paths and rows match install_libraries.py, kc-hook.sh and compiler_mask.py. With real inputs:
@@ -34,7 +34,7 @@ def load(name, path):
 
 
 install = load('install_libraries', PATCH/'src/install_libraries.py')
-sys.path.insert(0, str(TOP/'cache/metallib/lib'))
+sys.path.insert(0, str(TOP/'src/cache/metallib/lib'))
 import compiler_mask   # noqa: E402
 
 PATCH_JSON = json.loads((PATCH/'patch.json').read_text())

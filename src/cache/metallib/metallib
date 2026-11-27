@@ -65,7 +65,7 @@ def main():
                         inputs='gen.py', compare='compare.py', width8='diagnose_width.py',
                         logical32='diagnose_logical32.py', compile='compile.py')
         if len(sys.argv)<3 or sys.argv[2] not in commands:
-            print('usage: cache/metallib/make mps-sift {build|reference|native|inputs|compare|width8|logical32|compile} ...')
+            print('usage: src/cache/metallib/metallib mps-sift {build|reference|native|inputs|compare|width8|logical32|compile} ...')
             return
         script = HERE/'mps-sift'/commands[sys.argv[2]]
         launcher = ['sh'] if script.suffix=='.sh' else [sys.executable, '-I']
@@ -242,7 +242,7 @@ def main():
     (args.output / 'SOURCES').write_text(''.join('%s  %s\n' % entry for entry in originals))
     version = args.system / 'System/Library/CoreServices/SystemVersion.plist'
     system_build = plistlib.loads(version.read_bytes())['ProductBuildVersion'] if version.is_file() else None
-    record = dict(schema=1, unit='cache/metallib', revision=revision(), system_build=system_build, inputs=inputs,
+    record = dict(schema=1, unit='src/cache/metallib', revision=revision(), system_build=system_build, inputs=inputs,
                   **toolchain.source(HERE))
     if toolchain.identity():
         record['llvm'] = toolchain.identity()

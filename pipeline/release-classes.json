@@ -114,7 +114,7 @@
      "path": "iCBE-real.dylib",
      "from_row": "metal_quad_runtime_golden_gate",
      "path_in_row": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
-     "why": "Apple's Intel HD 4000 compiler back end as repaired by cache/metallib (byte-identical copy)"
+     "why": "Apple's Intel HD 4000 compiler back end as repaired by src/cache/metallib (byte-identical copy)"
     }
    ]
   },
@@ -160,13 +160,13 @@
     "runtime/libLiveTextPolicy.dylib",
     "runtime/libhao_input_coherence.dylib"
    ],
-   "reason": "tools/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (tools/live-text/src), gpu-client.dylib (cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
+   "reason": "tools/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (tools/live-text/src), gpu-client.dylib (src/cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
    "made_on_mac_files": [
     {
      "path": "runtime/MPSNDArray.metallib",
      "from_row": "ipsw_27_0",
      "path_in_row": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib",
-     "producer": "cache/metallib/lib/build_metallib.py --legacy-sync-only (tools/live-text build)",
+     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (tools/live-text build)",
      "why": "Apple's MPSNDArray default.metallib with only the legacy barrier/atomic ABI repaired"
     },
     {
@@ -185,7 +185,7 @@
     "build.json",
     "replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"
    ],
-   "reason": "tools/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
+   "reason": "tools/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (src/cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
    "made_on_mac_files": [
     {
      "path": "replace/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
@@ -268,7 +268,7 @@
   },
   "hello_metallib_golden_gate": {
    "class": "made-on-mac",
-   "producer": "cache/metallib (profiles/hello-golden-gate.txt)",
+   "producer": "src/cache/metallib (profiles/hello-golden-gate.txt)",
    "inputs": [
     "ipsw_27_0",
     "oclp_hardware",
@@ -278,7 +278,7 @@
   },
   "metallib_repairs_golden_gate": {
    "class": "made-on-mac",
-   "producer": "cache/metallib make (profiles/metallib-repairs-26B131.txt)",
+   "producer": "src/cache/metallib/metallib (profiles/metallib-repairs-26B131.txt)",
    "inputs": [
     "ipsw_27_0",
     "oclp_hardware",
@@ -288,7 +288,7 @@
   },
   "metal_quad_runtime_golden_gate": {
    "class": "made-on-mac",
-   "producer": "cache/metallib make runtime-build",
+   "producer": "src/cache/metallib/metallib runtime-build",
    "inputs": [
     "oclp_hardware",
     "metal_llvm"

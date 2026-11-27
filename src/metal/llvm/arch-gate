@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 TOP = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(TOP/'cache/metallib/lib'))
+sys.path.insert(0, str(TOP/'src/cache/metallib/lib'))
 import mtlb
 from build_metallib import md_blob, same_metadata
 
@@ -73,7 +73,7 @@ def main():
         parser.error('--oclp and --runtime-reference are used together')
     args.out.mkdir(parents=True, exist_ok=False)
     source = args.out/'source'
-    shutil.copytree(TOP/'cache/metallib', source/'cache/metallib',
+    shutil.copytree(TOP/'src/cache/metallib', source/'src/cache/metallib',
                     ignore=shutil.ignore_patterns('__pycache__', '.DS_Store'))
     commit = subprocess.check_output(['git','-C',str(TOP),'rev-parse','HEAD'],text=True).strip()
     (source/'.hao-source').write_text(json.dumps({'commit':commit}))
@@ -102,15 +102,15 @@ def main():
             for label, profile, reference in (
                     ('hello','hello-golden-gate.txt',args.hello_reference),
                     ('libraries','metallib-repairs-golden-gate.txt',args.libraries_reference)):
-                command = ['/usr/bin/arch','-'+architecture,sys.executable,'-I',str(source/'cache/metallib/make'),
+                command = ['/usr/bin/arch','-'+architecture,sys.executable,'-I',str(source/'src/cache/metallib/metallib'),
                            str(args.system),str(leg/label),'--work',str(leg/(label+'-work')),
-                           '--paths',str(source/'cache/metallib/profiles'/profile),'--llvm-bin',str(wrappers)]
+                           '--paths',str(source/'src/cache/metallib/profiles'/profile),'--llvm-bin',str(wrappers)]
                 with (leg/(label+'.log')).open('w') as log:
                     subprocess.run(command,env=env,check=True,stdout=log,stderr=subprocess.STDOUT)
                 row['checks'] += compare(reference,leg/label,args.llvm,leg)
             if args.oclp:
                 payload = args.oclp/'payload'
-                command = ['/usr/bin/arch','-'+architecture,sys.executable,'-I',str(source/'cache/metallib/make'),
+                command = ['/usr/bin/arch','-'+architecture,sys.executable,'-I',str(source/'src/cache/metallib/metallib'),
                            'runtime-build', str(payload/'11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'),
                            str(leg/'runtime'), '--llvm',
                            str(payload/'13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib'),

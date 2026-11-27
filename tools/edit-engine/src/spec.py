@@ -20,7 +20,7 @@ OPS = {
 }
 # Ops that are declared here but carried out by their own tool; the engine refuses to apply them.
 EXTERNAL_OPS = {
-    'metallib.rewrite': 'cache/metallib',
+    'metallib.rewrite': 'src/cache/metallib',
     'kc.link': "Tahoe's kmutil",
     'cryptex.build': 'the cryptex builder',
     'hao.embed-stub': 'the hao-runtime installer',

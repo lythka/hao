@@ -57,7 +57,7 @@ class ResolveTests(unittest.TestCase):
 class SourceTests(unittest.TestCase):
     def test_hao_source_without_git(self):
         with tempfile.TemporaryDirectory() as top:
-            unit = Path(top) / 'cache/metallib'
+            unit = Path(top) / 'src/cache/metallib'
             unit.mkdir(parents=True)
             (Path(top) / '.hao-source').write_text(json.dumps({'commit': 'abc123', 'source': 'url'}))
             with mock.patch('subprocess.run', side_effect=AssertionError('git must not run')):

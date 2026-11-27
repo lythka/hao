@@ -10,7 +10,7 @@ from runtime.replay_runtime import paths
 
 HERE=Path(__file__).resolve().parent/'runtime'
 
-@unittest.skipUnless(os.environ.get('METALLIB_RUNTIME'), 'needs METALLIB_RUNTIME, a cache/shaders replay runtime')
+@unittest.skipUnless(os.environ.get('METALLIB_RUNTIME'), 'needs METALLIB_RUNTIME, a src/cache/shaders replay runtime')
 class RuntimeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -84,7 +84,7 @@ class RuntimeTests(unittest.TestCase):
     def test_bound_sampler_upload_preserves_legacy_constants(self):
         import importlib.util
         rt=Path(os.environ['METALLIB_RUNTIME']).resolve()
-        path=HERE.parents[3]/'cache/shaders/lib/harness.py'
+        path=HERE.parents[2]/'shaders/lib/harness.py'
         spec=importlib.util.spec_from_file_location('sampler_harness',path)
         harness=importlib.util.module_from_spec(spec);spec.loader.exec_module(harness)
         env=harness.env(str(rt),None,str(self.root/'sampler-cache'),keys=False,

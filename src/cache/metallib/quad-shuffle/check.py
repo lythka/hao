@@ -165,7 +165,7 @@ declare i32 @air.simd_shuffle.u.i32(i32, i16) nounwind readnone convergent
                 raise ValueError('quad readback differs from bit oracle')
     inputs = [Path(__file__), HERE.parent / 'collectives/probe.m',
               *[HERE / (c[0] + '.ll') for c in CASES]]
-    report = dict(unit='cache/metallib', revision=revision, operation='quad-check',
+    report = dict(unit='src/cache/metallib', revision=revision, operation='quad-check',
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   commit=run(['git', 'rev-parse', 'HEAD']).strip(),
                   inputs=[dict(path=str(p), sha256=hashlib.sha256(p.read_bytes()).hexdigest()) for p in inputs],

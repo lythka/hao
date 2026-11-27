@@ -43,19 +43,19 @@ Metal stack understands, and its frameworks expect those exact libraries:
   FMAs over the existing shared tiles; bounded dynamic offsets become selections
   among constant-offset samples, keeping the requested pixel and residency status.
 
-Recipes, source and limits are in [cache/metallib/README.md](../../cache/metallib/README.md).
+Recipes, source and limits are in [src/cache/metallib/README.md](../../src/cache/metallib/README.md).
 
 ## Inputs
 
 - `metallib_repairs_golden_gate`: a System-rooted tree of repaired `*.metallib`
-  files, made from the build's own System by `cache/metallib/make` with
+  files, made from the build's own System by `src/cache/metallib/metallib` with
   `profiles/metallib-repairs-golden-gate.txt`. Its `SOURCES` lists the sha256 of each
   System library a repair was made from, `build.json` the build (`system_build`).
   `src/install_libraries.py` replaces a library only when the System's copy matches
   `SOURCES`, or, for a copy OCLP installed (RenderBox, Tungsten, VectorKit, AlloyCommon,
   VFX), when the System is that build; otherwise it stops with `MISSING/unsupported` before writing anything.
 - `metal_quad_runtime_golden_gate`: the extended `runtime.igil64.split` and
-  `iCBE.dylib`, made by `cache/metallib/make runtime-build`.
+  `iCBE.dylib`, made by `src/cache/metallib/metallib runtime-build`.
 
 `patch.json` `files` declares every installed file as a whole file from its row (no in-place edit, so no
 `metallib.rewrite` entry): the libraries from `metallib_repairs_golden_gate`, and `runtime.igil64.split` and
@@ -91,12 +91,12 @@ floating association and GPU performance are not measured.
 
 ## Verify
 
-- `python3.14 -I pipeline/patches.py check`, the `cache/metallib` host tests and
+- `python3.14 -I pipeline/patches.py check`, the `src/cache/metallib` host tests and
   `python3.14 -I -m unittest discover -s patches/golden-gate-metal-libraries/tests`
   (`METALLIB_REPAIRS_ROW`, `METALLIB_RUNTIME_ROW`, `METALLIB_ICBE_SOURCE` add the real-artifact checks).
 - Compare the installed files with the input artifacts' `SHA256SUMS`, and the export
   lists with the original libraries.
-- On an Apple GPU: `python3.14 -I cache/metallib/make winograd-check NEW_OUTPUT` and
+- On an Apple GPU: `python3.14 -I src/cache/metallib/metallib winograd-check NEW_OUTPUT` and
   `quad-check NEW_OUTPUT` compare the generated replacements with the originals.
 - On the target: open Photos, the Dock's Apps grid, the Setup Location and
   Analytics panes, and Maps (no "nil functions" from `VectorKit.GeoGL`, icon drop
@@ -115,9 +115,9 @@ Laptop 2026-11-22, a MacBookPro9,2 (HD 4000) on the dev-beta image c3c0a5b with 
 - r21 2026-11-14 Input rows `metallib_repairs_golden_gate` and `metal_quad_runtime_golden_gate` now hash their payload only (`# hash: without build.json ...` in the row: the build record's dates and paths and the quad runtime's build/ intermediates are left out, pipeline/lock.py without()), so a remake of the same payload on a user's Mac matches; their sha256 changed, the artifacts did not, so what this recipe installs is unchanged.
 - r20 2026-11-13 Input rows record their content sha256 (folder rows sealed with `lock.py seal`); the same artifacts at the same paths, so what this recipe installs is unchanged.
 - r19 2026-11-12 Declare the installed files in patch.json `files` (whole-file origins) and test them in tests/test_edits.py; the hook is unchanged.
-- r18 2026-11-12 26B131 artifact from cache/metallib r56: cube and 1D sampler-form reads converted, which changes SceneKit (both), VFX and CoreRE; the other six libraries are byte-identical. SceneKit renders on the laptop (test scene with a cube-map environment, shadows, SSAO; the r55 library crashes it), and Weather renders with the new VFX and CoreRE libraries.
-- r17 2026-11-12 26B131 artifact adds SceneKit (macOS and iOSSupport, cache/metallib r55); the other nine libraries are byte-identical.
-- r16 2026-11-11 26B131 artifact adds VectorKit, AlloyCommon and VFX (cache/metallib r54), superseding OCLP's 26.0 copies; VFX `particle_fill_grid` atomic exchange repaired.
+- r18 2026-11-12 26B131 artifact from src/cache/metallib r56: cube and 1D sampler-form reads converted, which changes SceneKit (both), VFX and CoreRE; the other six libraries are byte-identical. SceneKit renders on the laptop (test scene with a cube-map environment, shadows, SSAO; the r55 library crashes it), and Weather renders with the new VFX and CoreRE libraries.
+- r17 2026-11-12 26B131 artifact adds SceneKit (macOS and iOSSupport, src/cache/metallib r55); the other nine libraries are byte-identical.
+- r16 2026-11-11 26B131 artifact adds VectorKit, AlloyCommon and VFX (src/cache/metallib r54), superseding OCLP's 26.0 copies; VFX `particle_fill_grid` atomic exchange repaired.
 - r15 2026-11-11 README: runs in set order after golden-gate-userspace (which no longer replaces System); documents that replacing OCLP's RenderBox and Tungsten libraries is a deliberate supersede. Recipe unchanged.
 - r14 2026-11-11 Installs a repaired library only over the System library it was made from (`SOURCES`), or over OCLP's copy on the build it was made from; 26B131 libraries.
 
