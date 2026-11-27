@@ -5,9 +5,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 
 HERE = Path(__file__).resolve().parent
+PATCH = HERE.parents[1] / 'third_party/patches/OpenCore-Legacy-Patcher/target.patch'
 UPSTREAM = 'e2107e05d9ce574e9ac3fd8b223e20a2edb7ba53'
 EXPECTED_TREE = '77b788410c4d5d73029d1c3845305eecd8d169eb'
 ORIGINAL = 'fd83bda09bdebc6d128287f5c599b5e0d679b8de'
@@ -21,14 +23,17 @@ def git(root, *args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('output', type=Path, help='new artifact directory')
-    p.add_argument('--upstream', default=URL, help='upstream URL or existing local clone')
+    p.add_argument('--upstream', help='upstream URL or existing local clone (default: the third_party submodule; '
+                   'third_party/fetch OpenCore-Legacy-Patcher)')
     a = p.parse_args()
+    if a.upstream is None:
+        a.upstream = runpy.run_path(str(HERE.parents[1] / 'third_party/fetch'))['checkout']('OpenCore-Legacy-Patcher')
     out = a.output.expanduser().absolute()
     out.mkdir(parents=True, exist_ok=False)
     source = out / 'source'
     subprocess.run(['git', 'clone', '--no-checkout', a.upstream, str(source)], check=True)
     git(source, 'checkout', '--detach', UPSTREAM)
-    subprocess.run(['git', '-C', str(source), 'apply', '--index', str(HERE / 'target.patch')], check=True)
+    subprocess.run(['git', '-C', str(source), 'apply', '--index', str(PATCH)], check=True)
     tree = git(source, 'write-tree')
     if tree != EXPECTED_TREE:
         raise SystemExit(f'OCLP output tree differs: {tree}, expected {EXPECTED_TREE}')
@@ -41,7 +46,7 @@ def main():
         'source_commit': git(HERE, 'rev-parse', 'HEAD'),
         'source_dirty': bool(git(root, 'status', '--porcelain', '--', str(HERE))),
         'upstream': {'repository': URL, 'commit': UPSTREAM},
-        'inputs': {'target.patch': {'sha256': hashlib.sha256((HERE / 'target.patch').read_bytes()).hexdigest()}},
+        'inputs': {'target.patch': {'sha256': hashlib.sha256(PATCH.read_bytes()).hexdigest()}},
         'output': {'path': 'source', 'commit': commit, 'tree': tree},
         'equivalent_original_commit': ORIGINAL,
         'varying_fields': ['output.commit (commit identity and time)'],

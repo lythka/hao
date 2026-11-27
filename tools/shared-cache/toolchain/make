@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Build the host serializers from published dyld source and the local adaptations.
 
-    toolchain/make DYLD_SOURCE OUTPUT [--arch arm64|x86_64] [--availability AVAILABILITY_SOURCE]
+    toolchain/make OUTPUT [--arch arm64|x86_64] [--dyld DYLD_SOURCE] [--availability AVAILABILITY_SOURCE]
 
-DYLD_SOURCE is Apple's dyld at tag dyld-1378. dyld includes <dyld/VersionMap.h>, which Apple generates from its
-AvailabilityVersions project; it is generated here from that project at tag AvailabilityVersions-157.2, cloned from
-GitHub unless --availability names a copy. The three files used are checked against their sha256 below.
+The dyld source is Apple's dyld at tag dyld-1378, third_party/dyld unless --dyld names a copy. dyld includes
+<dyld/VersionMap.h>, which Apple generates from its AvailabilityVersions project; it is generated here from that
+project at tag AvailabilityVersions-157.2, third_party/AvailabilityVersions unless --availability names a copy. The
+three files used are checked against their sha256 below. third_party/fetch dyld AvailabilityVersions fetches both.
 """
 import argparse
 import hashlib
@@ -13,12 +14,13 @@ import json
 import platform
 from pathlib import Path
 import plistlib
+import runpy
 import shutil
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-AVAILABILITY_URL = 'https://github.com/apple-oss-distributions/AvailabilityVersions.git'
+THIRD_PARTY = HERE.parents[2] / 'third_party/fetch'
 AVAILABILITY_TAG = 'AvailabilityVersions-157.2'
 AVAILABILITY_FILES = {
     'availability': '62bd918c5a58cd5853cfd10af5469530ab464f6a4dc6fe3a917fcc22701305fd',
@@ -27,12 +29,14 @@ AVAILABILITY_FILES = {
 }
 
 
+def checkout(name):
+    return runpy.run_path(str(THIRD_PARTY))['checkout'](name)
+
+
 def version_map(availability, output, destination):
-    """Generate dyld's VersionMap.h at DESTINATION from AvailabilityVersions (AVAILABILITY, or a clone in OUTPUT)."""
+    """Generate dyld's VersionMap.h at DESTINATION from AvailabilityVersions (AVAILABILITY, or third_party's)."""
     if availability is None:
-        availability = output / 'availability-source'
-        subprocess.run(['git', '-c', 'advice.detachedHead=false', 'clone', '-q', '--depth', '1', '--branch',
-                        AVAILABILITY_TAG, AVAILABILITY_URL, str(availability)], check=True)
+        availability = checkout('AvailabilityVersions')
     for name, expected in AVAILABILITY_FILES.items():
         if hashlib.sha256((availability / name).read_bytes()).hexdigest() != expected:
             raise SystemExit(f'{availability / name}: not {AVAILABILITY_TAG}\'s file (sha256 differs)')
@@ -42,6 +46,7 @@ def version_map(availability, output, destination):
 
 
 def build(source, output, arch, availability=None):
+    source = checkout('dyld') if source is None else source
     output = output.resolve()
     tree = output / 'source'
     shutil.copytree(source, tree, ignore=shutil.ignore_patterns('.git'))  # a git clone's metadata is not source
@@ -69,11 +74,11 @@ def build(source, output, arch, availability=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('source', type=Path)
     parser.add_argument('output', type=Path)
+    parser.add_argument('--dyld', type=Path, help='a copy of dyld at dyld-1378 (default: third_party/dyld)')
     parser.add_argument('--arch', choices=('arm64', 'x86_64'), default=platform.machine(),
                         help='architecture of the serializers and host adapters (default: this Mac\'s)')
     parser.add_argument('--availability', type=Path,
-                        help=f'a copy of AvailabilityVersions at {AVAILABILITY_TAG} (default: cloned from GitHub)')
+                        help=f'a copy of AvailabilityVersions at {AVAILABILITY_TAG} (default: third_party/AvailabilityVersions)')
     args = parser.parse_args()
-    build(args.source, args.output, args.arch, args.availability.resolve() if args.availability else None)
+    build(args.dyld, args.output, args.arch, args.availability.resolve() if args.availability else None)

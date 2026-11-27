@@ -113,7 +113,9 @@ def commpage_arguments(args):
             raise ValueError('commpage-kext needs --kernel')
         folder = select_profile(hashlib.sha256(Path(kernel).read_bytes()).hexdigest(), needs=needs)
     values = json.loads((folder/'profile.json').read_text())
-    defaults = {'--donor-source': ROOT/'vendor/XNU', '--lilu': ROOT/'vendor/Lilu', '--sdk': ROOT/'vendor/MacKernelSDK',
+    third_party = runpy.run_path(str(REPO/'third_party/fetch'))['checkout']
+    defaults = {**{flag: third_party(name) for flag, name in (('--donor-source', 'xnu'), ('--lilu', 'Lilu'),
+                                                              ('--sdk', 'MacKernelSDK')) if argument(args, flag) is None},
                 **{flag: folder/name for flag, name in COMMPAGE_DEFINITIONS.items()},
                 '--fixed-beyond-max': values['fixed_beyond_max'], '--map-jit-flag': values['map_jit_flag']}
     for flag, value in defaults.items():

@@ -118,8 +118,12 @@ NEEDS VALIDATION: no family built by this revision has been booted yet. A boot o
 
 ## Licences
 
-See [NOTICE.md](NOTICE.md): the vendored frida-gum and Swift headers and Apple's open-source headers and the patch
-against dyld keep their own licences. The rest is covered by the repository's MIT license.
+See the repository's [NOTICE.md](../../NOTICE.md). The frida-gum header, Swift's Remote Mirror headers, dyld,
+AvailabilityVersions and LLVM are `third_party/` submodules pinned by commit (`third_party/fetch frida-gum swift dyld
+AvailabilityVersions llvm-project-21` before a producer runs); Apple's open-source headers in
+`toolchain/added-source` and the patch against dyld keep their own licences, as stated in each file. Frida's licence,
+which the bundle needs for the Frida-linked relocator and runtime object, is in `licenses/`. The rest is covered by
+the repository's MIT license.
 
 ## Rebuild Swift conformance lookups
 

@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'src'))
 from dyld_rebuild.exports import Refusal
 from dyld_rebuild.swift_live import Identities, normalize, ROOT
+from dyld_rebuild.third_party import fetched, swift_remote_mirror
 
 
 class References:
@@ -80,11 +81,12 @@ class LiveTests(unittest.TestCase):
         self.assertNotIn('class_instance_not_observed',r['nodes'][1]['unresolved'])
 
     @unittest.skipUnless(sys.platform=='darwin' and shutil.which('xcrun'), 'requires Apple Swift reflection runtime')
+    @unittest.skipUnless(fetched('swift'), 'needs the Remote Mirror headers: third_party/fetch swift')
     def test_upstream_reflects_native_values_classes_tuples_functions_and_enums(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp=Path(tmp);sdk=subprocess.check_output(['xcrun','--show-sdk-path'],text=True).strip()
             subprocess.run(['xcrun','clang','-O2','-Wall','-Wextra','-Werror',
-                            '-Dmain=reflection_main','-I',str(ROOT/'vendor/swift-remote-mirror'),
+                            '-Dmain=reflection_main','-I',str(swift_remote_mirror()),
                             '-c',str(ROOT/'tools/swift-reflection-reader.c'),'-o',str(tmp/'reader.o')],check=True)
             subprocess.run(['xcrun','swiftc',str(ROOT/'tests/swift-reflection.swift'),str(tmp/'reader.o'),
                             '-L'+sdk+'/usr/lib/swift','-lswiftRemoteMirror','-o',str(tmp/'fixture')],check=True)

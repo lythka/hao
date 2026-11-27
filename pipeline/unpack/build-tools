@@ -10,8 +10,9 @@ the user's Mac needs no compiler and no git checkout (VM-free primary build, ste
                                                     (BSD 3-clause); the builder reads OCLP's support code from it
   build-tools oclp-source-rebuild NEW_DIR [--upstream URL_OR_CLONE]
                                                     the same two files without the pinned repository: upstream OCLP
-                                                    (default github.com/dortania) at 3.0.0-rc.5 plus
-                                                    tools/oclp-integration/target.patch, archived as fd83bda09
+                                                    (default third_party/OpenCore-Legacy-Patcher, at 3.0.0-rc.5) plus
+                                                    third_party/patches/OpenCore-Legacy-Patcher/target.patch, archived
+                                                    as fd83bda09
 
 Each NEW_DIR gets build.json: the producing hao-patcher commit and whether the checkout was clean, the inputs' sha256,
 and the tool versions. Run from a clean checkout for a release (release-cut refuses a dirty record).
@@ -102,13 +103,16 @@ def name_commit(tar, built, original):
 
 
 def oclp_rebuilt(out, upstream):
-    """oclp-source without the original repository: upstream OCLP plus tools/oclp-integration/target.patch gives the
+    """oclp-source without the original repository: upstream OCLP (UPSTREAM: a clone or URL, default the
+    third_party/OpenCore-Legacy-Patcher submodule) plus third_party/patches/OpenCore-Legacy-Patcher/target.patch gives the
     pinned commit's tree exactly (checked); committed at the pinned commit's committer time, `git archive` stamps every
     entry with that time, and its pax header is made to name the pinned commit, so the tar equals the one made from the
     pinned commit itself. No user or system git configuration applies (tar.umask, attributes)."""
     o = runpy.run_path(str(TOP / 'tools' / 'oclp-integration' / 'make'))
     original, upstream_commit, tree = o['ORIGINAL'], o['UPSTREAM'], o['EXPECTED_TREE']
-    patch = TOP / 'tools' / 'oclp-integration' / 'target.patch'
+    patch = TOP / 'third_party/patches/OpenCore-Legacy-Patcher/target.patch'
+    if upstream is None:
+        upstream = runpy.run_path(str(TOP / 'third_party/fetch'))['checkout']('OpenCore-Legacy-Patcher')
     env = dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1',
                GIT_AUTHOR_NAME='oclp-source', GIT_AUTHOR_EMAIL='oclp-source@invalid', GIT_AUTHOR_DATE=ORIGINAL_TIME,
                GIT_COMMITTER_NAME='oclp-source', GIT_COMMITTER_EMAIL='oclp-source@invalid',
@@ -117,7 +121,7 @@ def oclp_rebuilt(out, upstream):
     with tempfile.TemporaryDirectory(prefix='oclp-source-') as tmp:
         src = Path(tmp) / 'oclp'
         git = lambda *a: subprocess.run(['git', '-C', str(src), *a], check=True, capture_output=True, env=env).stdout
-        subprocess.run(['git', 'clone', '--quiet', '--no-checkout', str(upstream or o['URL']), str(src)], check=True,
+        subprocess.run(['git', 'clone', '--quiet', '--no-checkout', str(upstream), str(src)], check=True,
                        env=env)
         git('checkout', '--quiet', '--detach', upstream_commit)
         git('apply', '--index', str(patch))
@@ -132,7 +136,7 @@ def oclp_rebuilt(out, upstream):
     git_version = subprocess.run(['git', '--version'], capture_output=True, text=True).stdout.strip()
     record(out, 'pipeline/unpack/build-tools oclp-source-rebuild',
            {'oclp_commit': original, 'upstream': upstream_commit, 'tree': tree,
-            'tools/oclp-integration/target.patch': sha256(patch)},
+            'third_party/patches/OpenCore-Legacy-Patcher/target.patch': sha256(patch)},
            {'git': git_version}, ['oclp-source.tar', 'LICENSE.txt'])
     return out / 'oclp-source.tar'
 

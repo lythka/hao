@@ -582,8 +582,9 @@ _IntelCommpage_iosurface_set_value_original:
     inputs = {n:dict(path=str(getattr(args,n).resolve()),sha256=hashlib.sha256(getattr(args,n).read_bytes()).hexdigest())
               for n in ('kernel','boot_kc','donor_amfi','amfi_layout','exec_entry','fixed_entry','donor_sandbox','rename_layout','donor_endpoint','port_policy_layout','sandbox_op_layout','iosurface_layout')}
     source = args.donor_source/'osfmk/vm/vm_shared_region.c'
+    donor = dependency_identity(args.donor_source)   # source.json of a copy, or a checkout's commit
     inputs['donor_source'] = dict(path=str(args.donor_source.resolve()),
-        identity=json.loads((args.donor_source/'source.json').read_text()),
+        identity=donor.get('source', dict(commit=donor['commit'])),
         file_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
     source = runpy.run_path(str(here.parents[1]/'pipeline'/'source_commit.py'))
     record = dict(unit='tools/kernel-foundation',revision=runpy.run_path(str(Path(__file__).resolve().parent / 'unit.py'))['REVISION'],operation='commpage-kext',

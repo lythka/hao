@@ -1,0 +1,6 @@
+# LLVM 15.0.7 (llvmorg-15.0.7): tools/metal-llvm/make builds llvm-as, llvm-dis and opt from llvm/ for the AIR
+# tools; its LICENSE.TXT goes beside them. Tests and unit tests are left out.
+/cmake/
+/llvm/
+!/llvm/test/
+!/llvm/unittests/

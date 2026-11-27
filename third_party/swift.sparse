@@ -1,0 +1,6 @@
+# Swift (caab90f): the remote-mirror headers tools/shared-cache compiles its Swift reflection reader against.
+/include/swift/SwiftRemoteMirror/SwiftRemoteMirror.h
+/include/swift/SwiftRemoteMirror/SwiftRemoteMirrorTypes.h
+/include/swift/SwiftRemoteMirror/MemoryReaderInterface.h
+/include/swift/SwiftRemoteMirror/Platform.h
+/LICENSE.txt

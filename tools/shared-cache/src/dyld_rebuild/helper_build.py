@@ -12,8 +12,7 @@ SOURCES = {
     'swift-conformance-probe': ('swift-conformance-probe.c', []),
     'swift-capture': ('swift-capture.c', []),
     'swift-graph': ('swift-graph.c', []),
-    'swift-reflection-reader': ('swift-reflection-reader.c',
-                                ['-I' + str(ROOT / 'vendor/swift-remote-mirror'), '-lswiftRemoteMirror']),
+    'swift-reflection-reader': ('swift-reflection-reader.c', ['-lswiftRemoteMirror']),
 }
 
 
@@ -24,6 +23,8 @@ def compile_probe(name, destination):
     if '-dynamiclib' in extra:
         extra = [*extra, '-Wl,-install_name,@rpath/' + name]
     if name == 'swift-reflection-reader':
+        from .third_party import swift_remote_mirror
+        extra = ['-I' + str(swift_remote_mirror()), *extra]
         sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
         extra = [*extra, '-L' + sdk + '/usr/lib/swift']
     arches = ['-arch', 'arm64', '-arch', 'x86_64'] if name == 'swift-reflection-reader' else ['-arch', 'x86_64']

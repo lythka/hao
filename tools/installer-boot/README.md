@@ -5,11 +5,13 @@ install macOS, change the target disk, or replace the CLI with another UI.
 
 `build` produces a deterministic tar containing an x64 EFI loading-message driver,
 an ad-hoc-signed x64 foreground helper, a Terminal profile, two session scripts,
-an icon, a launch agent and third-party notices. Build with EDK II
-`edk2-stable202508` headers, LLVM clang/lld-link, and Xcode's clang/codesign:
+an icon, a launch agent and third-party notices (`NOTICE.md`, shipped in the tar). Build with EDK II
+`edk2-stable202508` headers (the `third_party/edk2` submodule, or `--edk2 DIR`), LLVM clang/lld-link, and Xcode's
+clang/codesign:
 
 ```sh
-python3.14 -I tools/installer-boot/build --edk2 /path/to/edk2 \
+python3.14 -I third_party/fetch edk2
+python3.14 -I tools/installer-boot/build \
   --clang /path/to/clang --lld-link /path/to/lld-link --output /path/to/installer-boot.tar
 ```
 

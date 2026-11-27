@@ -27,10 +27,10 @@ offsets. `profile.json` lists the definitions with their sha256. `sandbox-layout
 `iosurface-layout` regenerate two of them from new inputs; the others (AMFI, entry points,
 rename, early VM) come from binary analysis and have no generator.
 
-`vendor/` holds the minimal third-party source the kext compiles against: four Lilu headers,
-a subset of MacKernelSDK headers and XNU's `vm_shared_region.c`, with upstream commits and file
-hashes in [`vendor/provenance.json`](vendor/provenance.json). No Apple binary, kernel collection
-or Lilu binary is included; the image's OpenCore loads Lilu at boot.
+The third-party source the kext compiles against comes from the repository's `third_party/` submodules, pinned by
+commit: four Lilu headers, MacKernelSDK's headers and XNU's `vm_shared_region.c` (`third_party/fetch Lilu
+MacKernelSDK xnu`; `--lilu`, `--sdk` and `--donor-source` name other copies). No Apple binary, kernel collection or
+Lilu binary is included; the image's OpenCore loads Lilu at boot.
 
 Requirements: Python 3.9 or later, Xcode command-line tools (clang, ld, codesign) and Git.
 
@@ -135,7 +135,7 @@ unless these variables name them: `DARWIN27_BOOT_KC`, `DARWIN27_TARGET_KERNEL`,
 - Host tests do not show that a kext and repair combination boots; test it in QEMU
   ([`tools/qemu-vm`](../qemu-vm/README.md)) and then on hardware.
 
-Third-party terms: [NOTICE.md](NOTICE.md).
+Third-party terms: the repository's [NOTICE.md](../../NOTICE.md).
 
 ## Completing a kernel recipe
 

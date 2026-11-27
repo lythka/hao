@@ -29,6 +29,7 @@ sys.path.insert(0, TOOLS)
 from ssdimg import cli, gpt, push  # noqa: E402
 
 ZSTD_CANDIDATES = [os.environ.get("SSDPUSH_ZSTD", ""),
+                   os.path.join(os.path.dirname(TOOLS), "third_party/zstd"),       # third_party/fetch zstd
                    os.path.join(os.path.dirname(TOOLS), "store/cache/zstd/zstd-1.5.7")]
 SECTOR = 512
 CS = 64 << 10                       # repository chunk size of the test images

@@ -1,0 +1,4 @@
+# frida-gum 17.25.0: the x86 relocator header the shared-cache witness relocator compiles against (the devkits it
+# links are download rows). Only this header: its neighbours in gum/arch-x86 would shadow the devkit's.
+/gum/arch-x86/gumx86relocator.h
+/COPYING

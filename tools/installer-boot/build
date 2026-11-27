@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import plistlib
+import runpy
 import struct
 import subprocess
 import tarfile
@@ -53,13 +54,16 @@ def icon(size):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--edk2', type=Path, required=True, help='edk2-stable202508 checkout (MdePkg/Include)')
+    p.add_argument('--edk2', type=Path, help='edk2-stable202508 checkout with MdePkg/Include (default: third_party/edk2, '
+                   'from third_party/fetch edk2)')
     p.add_argument('--clang', required=True)
     p.add_argument('--lld-link', required=True)
     p.add_argument('--output', type=Path, required=True)
     a = p.parse_args()
     if a.output.exists():
         p.error('output already exists')
+    if a.edk2 is None:
+        a.edk2 = runpy.run_path(str(HERE.parents[1] / 'third_party/fetch'))['checkout']('edk2')
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         inc = a.edk2 / 'MdePkg/Include'

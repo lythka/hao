@@ -1,0 +1,52 @@
+[submodule "llvm-project-15"]
+	path = third_party/llvm-project-15
+	url = https://github.com/llvm/llvm-project.git
+	shallow = true
+[submodule "llvm-project-21"]
+	path = third_party/llvm-project-21
+	url = https://github.com/llvm/llvm-project.git
+	shallow = true
+[submodule "dyld"]
+	path = third_party/dyld
+	url = https://github.com/apple-oss-distributions/dyld.git
+	shallow = true
+[submodule "AvailabilityVersions"]
+	path = third_party/AvailabilityVersions
+	url = https://github.com/apple-oss-distributions/AvailabilityVersions.git
+	shallow = true
+[submodule "xnu"]
+	path = third_party/xnu
+	url = https://github.com/apple-oss-distributions/xnu.git
+	shallow = true
+[submodule "zstd"]
+	path = third_party/zstd
+	url = https://github.com/facebook/zstd.git
+	shallow = true
+[submodule "edk2"]
+	path = third_party/edk2
+	url = https://github.com/tianocore/edk2.git
+	shallow = true
+[submodule "OpenCorePkg"]
+	path = third_party/OpenCorePkg
+	url = https://github.com/acidanthera/OpenCorePkg.git
+	shallow = true
+[submodule "MacKernelSDK"]
+	path = third_party/MacKernelSDK
+	url = https://github.com/acidanthera/MacKernelSDK.git
+	shallow = true
+[submodule "Lilu"]
+	path = third_party/Lilu
+	url = https://github.com/acidanthera/Lilu.git
+	shallow = true
+[submodule "frida-gum"]
+	path = third_party/frida-gum
+	url = https://github.com/frida/frida-gum.git
+	shallow = true
+[submodule "swift"]
+	path = third_party/swift
+	url = https://github.com/swiftlang/swift.git
+	shallow = true
+[submodule "OpenCore-Legacy-Patcher"]
+	path = third_party/OpenCore-Legacy-Patcher
+	url = https://github.com/dortania/OpenCore-Legacy-Patcher.git
+	shallow = true
