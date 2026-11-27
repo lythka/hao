@@ -1,7 +1,7 @@
 """x86_64 Mach-O reading and load-command insertion for the edit engine.
 
 Thin images and universal files (the x86_64 slice) are supported. Offsets returned here are offsets in the whole
-file. Bounds checks follow tools/live-text/lib/macho_edit.py; the dylib insertion generalises it and
+file. Bounds checks follow src/metal/live-text/lib/macho_edit.py; the dylib insertion generalises it and
 patches/metalold-selectors/src/add_weak_dylib.py (weak or not, any timestamp), which it is meant to replace.
 """
 import struct

@@ -85,7 +85,7 @@ The refusal names the image and symbol.
 4. **Readback.** The signed family is read back independently of the writer: image list, loader fields, ObjC roots
    in both dyld's and libobjc's views, every Swift key and every relocated pointer. `optimizations.json` records it.
 
-`tools/live-text/interpose-check FAMILY RUNTIME` checks step 2 on a family through `ipsw`, independently of this
+`src/metal/live-text/interpose-check FAMILY RUNTIME` checks step 2 on a family through `ipsw`, independently of this
 tool.
 
 ## Other commands

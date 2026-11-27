@@ -10,7 +10,7 @@ import paths
 
 class RepoPath(unittest.TestCase):
     def test_inside_the_repository_and_its_store(self):
-        self.assertEqual('tools/live-text/lib/paths.py', paths.repo_path(paths.REPO/'tools/live-text/lib/paths.py'))
+        self.assertEqual('src/metal/live-text/lib/paths.py', paths.repo_path(paths.REPO/'src/metal/live-text/lib/paths.py'))
         self.assertEqual('store/artifacts/x/y', paths.repo_path(paths.REPO/'store/artifacts/x/y'))
 
     def test_outside_by_name_only(self):

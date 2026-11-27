@@ -1,7 +1,7 @@
 """How build records name their inputs: as the repository does, never by an absolute path (a home folder)."""
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 
 
 def repo_path(path):

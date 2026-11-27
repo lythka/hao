@@ -30,7 +30,7 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | metalold_selectors | src/build metalold-selectors | libmetalold-selectors.dylib (row: `# hash: release-files`) |
 | metal_framebuffer | src/build metal-framebuffer | libmetal-framebuffer.dylib (row: `# hash: release-files`) |
 | metal_argbuf | src/build argbuf (argbuf --icbe-stub: linked against an empty stub with Apple's iCBE install name) | iCBE.dylib, libargbuf.dylib (with the store, each against the row's copy; iCBE-real.dylib is made on the Mac) |
-| metal_compiler_compat, live_text_framework | tools/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
+| metal_compiler_compat, live_text_framework | src/metal/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
 
 The compiled rows were made with Xcode 27.2 (27B52: Apple clang 21.0.0 clang-2100.4.1.1, ld-27106.1, SDK 27.2);
 another Xcode can change their bytes. `oclp_source` clones upstream OCLP from the `third_party/OpenCore-Legacy-Patcher`

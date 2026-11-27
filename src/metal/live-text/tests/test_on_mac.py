@@ -1,7 +1,7 @@
 """on-mac: the made-on-Mac files are checked against the row's own records, and nothing is written on a mismatch.
 
 The full remake runs when these are set (Apple and OCLP inputs, Xcode's Metal toolchain):
-  LIVE_TEXT_ON_MAC_BUILD   a tools/live-text build folder (framework/ and compiler-service/)
+  LIVE_TEXT_ON_MAC_BUILD   a src/metal/live-text build folder (framework/ and compiler-service/)
   LIVE_TEXT_ON_MAC_SYSTEM  the System root it was built from
   LIVE_TEXT_ON_MAC_OCLP    the oclp_hardware row folder
 """

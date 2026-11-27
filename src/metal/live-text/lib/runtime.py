@@ -23,7 +23,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 UNIT = HERE.parent
-REPO = UNIT.parents[1]
+REPO = UNIT.parents[2]
 sys.path.insert(0, str(HERE))
 import detector as detector_tool  # noqa: E402
 
@@ -105,7 +105,7 @@ def build(output, install_root, compat, metallib, detector, source_metallib):
     umbrella.unlink()
     files = {str(f.relative_to(out)): sha(f) for f in sorted(out.rglob('*')) if f.is_file() and not f.is_symlink()}
     # Installed and released: content hashes only (no commit, date or folder), so the same source gives the same bytes.
-    manifest = dict(unit='tools/live-text', operation='runtime', compiler_mode='shared', install_root=root,
+    manifest = dict(unit='src/metal/live-text', operation='runtime', compiler_mode='shared', install_root=root,
                     source_sha256={str(p.relative_to(REPO)): sha(p) for p in sorted(src.iterdir()) if p.is_file()},
                     inputs=inputs, files=files, load_paths=[root + '/' + UMBRELLA],
                     helper_paths=[root + '/' + name for name in HELPERS])
@@ -118,7 +118,7 @@ def verify(runtime):
     runtime = Path(runtime).resolve()
     record = json.loads((runtime/'build.json').read_text())
     root = record.get('install_root')
-    if (record.get('unit') != 'tools/live-text' or record.get('operation') != 'runtime'
+    if (record.get('unit') != 'src/metal/live-text' or record.get('operation') != 'runtime'
             or record.get('compiler_mode') != 'shared' or not isinstance(root, str)
             or record.get('load_paths') != [check_root(root) + '/' + UMBRELLA]):
         raise ValueError('expected a shared-compiler Live Text runtime')

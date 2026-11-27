@@ -1,5 +1,5 @@
 """patch.json and edits/libhelloblur.json declare what the recipe installs on the System: the runtime from the row,
-and libhelloblur with one more load command (tools/live-text/lib/framework.py attach(), built by tools/live-text).
+and libhelloblur with one more load command (src/metal/live-text/lib/framework.py attach(), built by src/metal/live-text).
 python3.14 -I -B -m unittest discover -s patches/golden-gate-live-text-shared/tests
 
 The existing code edits the load commands in dylib mode (append_dylibs(resign_filetype=6)): it writes
@@ -8,7 +8,7 @@ framework.build() then runs `codesign -f -s - --preserve-metadata=identifier,ent
 is the same load command and `sign` adhoc with the library's own identifier (local.libhelloblur).
 Always runs on a synthetic dylib. Real input, set one variable each:
   LIVE_TEXT_SHARED_INPUT=PATH      libhelloblur.dylib (row libhelloblur, sha256 9c273f39...)
-  LIVE_TEXT_SHARED_FRAMEWORK=PATH  the framework/ folder of the tools/live-text build (row live_text_framework);
+  LIVE_TEXT_SHARED_FRAMEWORK=PATH  the framework/ folder of the src/metal/live-text build (row live_text_framework);
                                    its replace/usr/lib/libhelloblur.dylib is the signed reference output
 The signed comparison also needs macOS codesign (skipped without it)."""
 import json
@@ -24,7 +24,7 @@ PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
 sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/tests'))
-sys.path.insert(0, str(TOP / 'tools/live-text/lib'))
+sys.path.insert(0, str(TOP / 'src/metal/live-text/lib'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 import fixture   # noqa: E402

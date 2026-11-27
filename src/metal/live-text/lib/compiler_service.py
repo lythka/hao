@@ -19,7 +19,7 @@ import uuid
 
 HERE = Path(__file__).resolve().parent
 UNIT = HERE.parent
-REPO = UNIT.parents[1]
+REPO = UNIT.parents[2]
 SERVICE = 'System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService'
 LIBRARY = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'
 UUID = uuid.UUID('3716D20F-B990-3906-B3E5-44E88AE63AF8').bytes
@@ -119,7 +119,7 @@ def build(source, compat_artifact, output):
     run('install_name_tool', '-id', '/'+LIBRARY, target_lib)
     run('codesign', '-f', '-s', '-', target_lib)
     run('codesign', '--verify', target_lib)
-    record = {'unit':'tools/live-text', 'operation':'compiler-service',
+    record = {'unit':'src/metal/live-text', 'operation':'compiler-service',
               # Released record: content hashes only (no commit, date or folder), so the same source gives the same bytes.
               'inputs':{'service/'+p.name:sha(p) for p in (source/'MTLCompilerService',source/'Info.plist',source/'CodeResources')}|{'compat.dylib':sha(compat_artifact/'compat.dylib')},
               'source_sha256':{str(p.relative_to(REPO)):sha(p) for p in (HERE/'compiler_service.py',HERE/'macho_edit.py')},

@@ -71,12 +71,12 @@ def codeid(tmp, out, args):
 
 
 def live_text(sub):
-    """tools/live-text build from the Apple inputs folder `live-text inputs` makes (--live-text-inputs)."""
+    """src/metal/live-text build from the Apple inputs folder `live-text inputs` makes (--live-text-inputs)."""
     def build(tmp, out, args):
         if not args.live_text_inputs:
-            sys.exit('asset-build: %s needs --live-text-inputs DIR (tools/live-text/live-text inputs)' % sub)
+            sys.exit('asset-build: %s needs --live-text-inputs DIR (src/metal/live-text/live-text inputs)' % sub)
         blur = runpy.run_path(str(TOP/'src'/'build'))['make']('helloblur', Path(tmp)/'blur')
-        run(*PY, 'tools/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
+        run(*PY, 'src/metal/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
             blur/'libhelloblur.dylib', '--output', Path(tmp)/'lt')
         shutil.copytree(Path(tmp)/'lt'/sub, out, symlinks=True)
         return out
@@ -127,7 +127,7 @@ def main(argv=None):
     p.add_argument('out', type=Path, nargs='?')
     p.add_argument('--hao-runtime', type=Path)
     p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of the submodule')
-    p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `tools/live-text/live-text inputs` made')
+    p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `src/metal/live-text/live-text inputs` made')
     args = p.parse_args(argv)
     if args.row == 'list':
         print('\n'.join(ASSETS))

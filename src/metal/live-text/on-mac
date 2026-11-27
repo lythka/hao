@@ -23,7 +23,7 @@ import sys
 import tempfile
 
 UNIT = Path(__file__).resolve().parent
-REPO = UNIT.parents[1]
+REPO = UNIT.parents[2]
 sys.path.insert(0, str(UNIT/'lib'))
 import compiler_service as cs  # noqa: E402
 import detector as detector_tool  # noqa: E402

@@ -1,6 +1,6 @@
-"""patch.json "files" declares what the recipe installs, and the row's two files are the bytes tools/live-text
+"""patch.json "files" declares what the recipe installs, and the row's two files are the bytes src/metal/live-text
 produces from OCLP's service. Both are prebuilt and installed whole, so both are origin entries: the load command
-(LC_LOAD_DYLIB, timestamp 0) and the ad-hoc re-signature are made by tools/live-text/lib/compiler_service.py when the
+(LC_LOAD_DYLIB, timestamp 0) and the ad-hoc re-signature are made by src/metal/live-text/lib/compiler_service.py when the
 row is built, and the service is a thin x86_64 file.
 python3.14 -I -B -m unittest discover -s patches/metal-compiler-compat/tests
 
@@ -131,7 +131,7 @@ class RealRow(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('METAL_COMPILER_COMPAT_SOURCE') and os.environ.get('METAL_COMPILER_COMPAT_ADAPTER'),
                          'set METAL_COMPILER_COMPAT_SOURCE and METAL_COMPILER_COMPAT_ADAPTER')
     def test_same_bytes_as_compiler_service_build(self):
-        producer = load('compiler_service', TOP/'tools/live-text/lib/compiler_service.py')
+        producer = load('compiler_service', TOP/'src/metal/live-text/lib/compiler_service.py')
         source = Path(os.environ['METAL_COMPILER_COMPAT_SOURCE'])
         self.assertEqual(sha((source/'MTLCompilerService').read_bytes()), self.build['source_service_sha256'])
         with tempfile.TemporaryDirectory() as tmp:

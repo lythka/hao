@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 UNIT = Path(__file__).resolve().parent
-REPO = UNIT.parents[1]
+REPO = UNIT.parents[2]
 sys.path.insert(0, str(UNIT/'lib'))
 import compiler_service  # noqa: E402
 from paths import repo_path  # noqa: E402
@@ -80,7 +80,7 @@ def stage_inputs(system, hardware, output):
     (output/'service').mkdir()
     for name, relative in SERVICE_FILES.items():
         shutil.copyfile(services[0]/relative, output/'service'/name)
-    record = dict(unit='tools/live-text', operation='inputs', system_build=version['ProductBuildVersion'],
+    record = dict(unit='src/metal/live-text', operation='inputs', system_build=version['ProductBuildVersion'],
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   sources={'MPSNDArray.metallib': MPSNDARRAY, 'detector': DETECTOR,
                            'service': repo_path(services[0])},
@@ -117,7 +117,7 @@ def build(inputs, startup, output, install_root):
                   pieces/'mpsndarray/default.metallib', inputs/'detector', inputs/'MPSNDArray.metallib')
     compiler_service.build(inputs/'service', pieces/'compiler-adapters', output/'compiler-service')
     framework.build(startup, pieces/'runtime', output/'framework')
-    manifest = dict(unit='tools/live-text', operation='build', system_build=record['system_build'],
+    manifest = dict(unit='src/metal/live-text', operation='build', system_build=record['system_build'],
                     commit=git('rev-parse', 'HEAD'),
                     dirty=bool(git('status', '--porcelain', '--', str(UNIT), str(REPO/'src/cache/metallib'))),
                     date=datetime.datetime.now(datetime.timezone.utc).isoformat(),

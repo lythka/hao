@@ -1,4 +1,4 @@
-"""Helpers shared by the tools/live-text tests."""
+"""Helpers shared by the src/metal/live-text tests."""
 import hashlib
 from pathlib import Path
 import platform
@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 UNIT = Path(__file__).resolve().parents[1]
-REPO = UNIT.parents[1]
+REPO = UNIT.parents[2]
 FIXTURES = Path(__file__).resolve().parent/'fixtures'
 sys.path.insert(0, str(UNIT/'lib'))
 

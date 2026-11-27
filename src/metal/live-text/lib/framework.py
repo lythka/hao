@@ -15,7 +15,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 UNIT = HERE.parent
-REPO = UNIT.parents[1]
+REPO = UNIT.parents[2]
 sys.path.insert(0, str(HERE))
 import macho_edit as editor  # noqa: E402
 import runtime as runtime_tool  # noqa: E402
@@ -65,7 +65,7 @@ def build(library, runtime, output):
     (output/'original').mkdir()
     shutil.copy2(library, output/'original/libhelloblur.dylib')
     # Released record: content hashes only (no commit, date or folder), so the same source gives the same bytes.
-    manifest = dict(unit='tools/live-text', operation='framework',
+    manifest = dict(unit='src/metal/live-text', operation='framework',
                     inputs={'startup_library': sha(library), 'runtime/build.json': sha(runtime/'build.json')},
                     source_sha256={str(p.relative_to(REPO)): sha(p) for p in (HERE/'framework.py', HERE/'macho_edit.py')},
                     runtime_root=record['install_root'], umbrella=umbrella,

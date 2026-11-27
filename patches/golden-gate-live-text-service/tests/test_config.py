@@ -61,7 +61,7 @@ class ConfigTests(unittest.TestCase):
             runtime.mkdir(parents=True)
             (runtime/m.UMBRELLA).write_bytes(b'umbrella')
             (runtime/'build.json').write_text(json.dumps(dict(
-                unit='tools/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
+                unit='src/metal/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
                 files={m.UMBRELLA: hashlib.sha256(b'umbrella').hexdigest()})))
             (system/m.STARTUP).write_bytes(b'mach-o without the load command')
             with self.assertRaisesRegex(ValueError, 'does not load'):
@@ -79,7 +79,7 @@ class ConfigTests(unittest.TestCase):
             runtime.mkdir(parents=True)
             want = hashlib.sha256(b'umbrella').hexdigest()
             (runtime/'build.json').write_text(json.dumps(dict(
-                unit='tools/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
+                unit='src/metal/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
                 files={m.UMBRELLA: want})))
             (system/m.STARTUP).parent.mkdir(parents=True, exist_ok=True)
             with self.assertRaisesRegex(ValueError, 'neither on disk nor folded with'):

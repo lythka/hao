@@ -74,7 +74,7 @@ def installed_runtime(system):
         raise ValueError('MISSING: /%s (golden-gate-live-text-shared must be in the set)' % RUNTIME)
     record = json.loads(manifest.read_text())
     umbrella = '/' + RUNTIME + '/' + UMBRELLA
-    if (record.get('unit') != 'tools/live-text' or record.get('compiler_mode') != 'shared'
+    if (record.get('unit') != 'src/metal/live-text' or record.get('compiler_mode') != 'shared'
             or record.get('install_root') != '/' + RUNTIME or record.get('load_paths') != [umbrella]):
         raise ValueError('/%s is not a shared-compiler Live Text runtime' % RUNTIME)
     loose = [p for p in (umbrella.lstrip('/'), STARTUP) if (system/p).is_file()]

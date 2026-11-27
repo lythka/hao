@@ -51,7 +51,7 @@ class FrameworkTests(unittest.TestCase):
             folder = Path(tmp)
             library = folder/runtime.UMBRELLA
             library.write_bytes(b'authored')
-            record = dict(unit='tools/live-text', operation='runtime', compiler_mode='shared', install_root=ROOT,
+            record = dict(unit='src/metal/live-text', operation='runtime', compiler_mode='shared', install_root=ROOT,
                           load_paths=[ROOT + '/' + runtime.UMBRELLA], files={runtime.UMBRELLA: common.sha(library)})
             write = lambda: (folder/'build.json').write_text(json.dumps(record))
             write()

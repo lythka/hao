@@ -627,12 +627,12 @@ def steps(r, fs, a):
              *(['--assembler', llvm/'assemble'] if llvm else []))
 
     def live_text():
-        """A shipped asset's Apple-derived files, made here (metal's tools/live-text/on-mac; each file is checked
+        """A shipped asset's Apple-derived files, made here (metal's src/metal/live-text/on-mac; each file is checked
         against the row's own build.json, nothing is written on a mismatch)."""
-        r.sh(*PY, 'tools/live-text/on-mac', 'runtime', P('live_text_framework'), '--system', root())
+        r.sh(*PY, 'src/metal/live-text/on-mac', 'runtime', P('live_text_framework'), '--system', root())
 
     def compiler_service():
-        r.sh(*PY, 'tools/live-text/on-mac', 'compiler-service', P('metal_compiler_compat'),
+        r.sh(*PY, 'src/metal/live-text/on-mac', 'compiler-service', P('metal_compiler_compat'),
              '--oclp-hardware', I('oclp_hardware'))
 
     def runtime(row):
@@ -685,7 +685,7 @@ def steps(r, fs, a):
 
     completions = [([row], lambda row=row: runtime(row))
                    for row in ('hao_runtime', 'hao_runtime_fold', 'hao_runtime_fold_catalog')]
-    if (TOP / 'tools/live-text/on-mac').is_file():      # a checkout before metal's producers lists those rows as waiting
+    if (TOP / 'src/metal/live-text/on-mac').is_file():      # a checkout before metal's producers lists those rows as waiting
         completions += [(['live_text_framework'], live_text), (['metal_compiler_compat'], compiler_service)]
     return [(['golden_gate_userspace'], gg_userspace), (['darwin27_kernel'], kernel), (['python_site'], python_site),
             (['oclp_hardware'], oclp_hardware), (['qemu_reference_efi'], qemu_reference), (DONOR_ROWS, donors), (['tahoe_kc_builder'], kc_builder),

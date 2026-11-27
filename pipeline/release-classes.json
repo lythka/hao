@@ -160,20 +160,20 @@
     "runtime/libLiveTextPolicy.dylib",
     "runtime/libhao_input_coherence.dylib"
    ],
-   "reason": "tools/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (tools/live-text/src), gpu-client.dylib (src/cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
+   "reason": "src/metal/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (src/metal/live-text/src), gpu-client.dylib (src/cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
    "made_on_mac_files": [
     {
      "path": "runtime/MPSNDArray.metallib",
      "from_row": "ipsw_27_0",
      "path_in_row": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib",
-     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (tools/live-text build)",
+     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (src/metal/live-text build)",
      "why": "Apple's MPSNDArray default.metallib with only the legacy barrier/atomic ABI repaired"
     },
     {
      "path": "runtime/detector",
      "from_row": "ipsw_27_0",
      "path_in_row": "System/Library/PrivateFrameworks/TextRecognition.framework/Versions/A/Resources/cr_td_model_v3_e5.mlmodelc.bundle",
-     "producer": "tools/live-text/lib/detector.py prepare",
+     "producer": "src/metal/live-text/lib/detector.py prepare",
      "why": "Apple's text detector CoreML model, copied; model.mil's input binding rewritten (two statements)"
     }
    ]
@@ -185,13 +185,13 @@
     "build.json",
     "replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"
    ],
-   "reason": "tools/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (src/cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
+   "reason": "src/metal/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (src/cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
    "made_on_mac_files": [
     {
      "path": "replace/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
      "from_row": "oclp_hardware",
      "path_in_row": "payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
-     "producer": "tools/live-text/lib/compiler_service.py build",
+     "producer": "src/metal/live-text/lib/compiler_service.py build",
      "why": "OCLP's legacy Apple MTLCompilerService with one load command added and re-signed ad hoc; build.json's files entry pins the result"
     }
    ]

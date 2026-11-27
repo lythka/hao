@@ -5,9 +5,9 @@ patches install what it builds:
 
 | Patch | Stage | Installs | Input row |
 |---|---|---|---|
-| [`metal-compiler-compat`](../../patches/metal-compiler-compat) | oclp-hook | OCLP's legacy `MTLCompilerService` loading `libhaoMetalCompilerCompat.dylib` | `metal_compiler_compat` (`compiler-service/`) |
-| [`golden-gate-live-text-shared`](../../patches/golden-gate-live-text-shared) | oclp-hook | the runtime in `/usr/lib/hao-live-text`, attached through `libhelloblur` | `live_text_framework` (`framework/`) |
-| [`golden-gate-live-text-service`](../../patches/golden-gate-live-text-service) | post | OpenCore config without RestrictEvents' `media` block, so `mediaanalysisd` starts | none |
+| [`metal-compiler-compat`](../../../patches/metal-compiler-compat) | oclp-hook | OCLP's legacy `MTLCompilerService` loading `libhaoMetalCompilerCompat.dylib` | `metal_compiler_compat` (`compiler-service/`) |
+| [`golden-gate-live-text-shared`](../../../patches/golden-gate-live-text-shared) | oclp-hook | the runtime in `/usr/lib/hao-live-text`, attached through `libhelloblur` | `live_text_framework` (`framework/`) |
+| [`golden-gate-live-text-service`](../../../patches/golden-gate-live-text-service) | post | OpenCore config without RestrictEvents' `media` block, so `mediaanalysisd` starts | none |
 
 ## Why it is needed
 
@@ -65,9 +65,9 @@ Run from this folder, every output folder new:
 
 ```sh
 python3.14 -I live-text inputs --system APPLE_SYSTEM_ROOT \
-  --oclp-hardware ../../store/artifacts/oclp-hardware-mbp92-psp2.0.5-20261109-157bf4246bcc --output NEW_INPUTS
+  --oclp-hardware ../../../store/artifacts/oclp-hardware-mbp92-psp2.0.5-20261109-157bf4246bcc --output NEW_INPUTS
 python3.14 -I live-text build --inputs INPUTS \
-  --startup-library ../../store/artifacts/libhelloblur-9c273f39/libhelloblur.dylib --output NEW_BUILD
+  --startup-library ../../../store/artifacts/libhelloblur-9c273f39/libhelloblur.dylib --output NEW_BUILD
 ```
 
 `APPLE_SYSTEM_ROOT` is the target build's System (for 26B131, the 27.2.1 IPSW's filesystem). `inputs` copies
