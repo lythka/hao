@@ -22,7 +22,7 @@
    "origin": {
     "kind": "hao",
     "row": "metalold_selectors",
-    "note": "new file: Metal selector shim built by build/make, ad hoc signed"
+    "note": "new file: Metal selector shim built by src/build metalold-selectors, ad hoc signed"
    },
    "source": "libmetalold-selectors.dylib",
    "install": {

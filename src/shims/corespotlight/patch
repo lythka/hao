@@ -6,7 +6,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
-PATCH = ROOT.parent  # this builder lives in the recipe's build/ folder
+TOP = ROOT.parents[2]
+PATCH = TOP / 'patches' / 'golden-gate-corespotlight-compat'   # the recipe whose hook installs it
 
 
 def main():
@@ -21,7 +22,8 @@ def main():
     args = parser.parse_args()
     if args.command == 'build':
         args.output.mkdir(parents=True, exist_ok=True)
-        subprocess.run([sys.executable, '-I', str(PATCH / 'make'), str(args.output.resolve())], check=True)
+        subprocess.run([sys.executable, '-I', str(TOP / 'src' / 'build'), 'corespotlight', '--artifact',
+                        str(args.output.resolve())], check=True)
     else:
         system = args.system.resolve()
         if system == Path('/'):

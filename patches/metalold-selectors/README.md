@@ -52,7 +52,7 @@ their Metal 306 names; residency-set calls are no-ops; dynamic-attribute-stride
 encoder calls forward to the static variants; `forwardProgressUsage` and
 `shaderValidation` are stored and returned. Selectors with no honest answer are left
 out so the call still fails loudly. The full list is in
-[build/src/metalold_selectors.m](build/src/metalold_selectors.m).
+[src/shims/metalold-selectors/metalold_selectors.m](../../src/shims/metalold-selectors/metalold_selectors.m).
 
 `METALOLD_SELECTORS=0` in a process's environment disables the shim for that process.
 
@@ -72,7 +72,7 @@ re-run the survey against 26B131's Metal clients.
 ## Build
 
 ```sh
-python3.14 -I patches/metalold-selectors/build/make OUTPUT_PARENT
+python3.14 -I src/build metalold-selectors --artifact OUTPUT_PARENT
 ```
 
 See [build/README.md](build/README.md) for the survey options and outputs.
@@ -85,7 +85,7 @@ See [build/README.md](build/README.md) for the survey options and outputs.
 - On the target, in a user session: `qlmanage -p` of a system USDZ file shows the
   preview, `log show --predicate 'subsystem == "metalold-selectors"'` has
   `N Metal selectors added` lines, and no RAQL* or WindowServer crash report appears.
-- On the host: `python3.14 -I -m unittest discover -s patches/metalold-selectors/build/tests`.
+- On the host: `python3.14 -I -m unittest discover -s src/shims/metalold-selectors/tests`.
 - The declared edit: `python3.14 -I -B -m unittest discover -s patches/metalold-selectors/tests`
   (`METALOLD_SELECTORS_INPUT=PATH`, OCLP's HD 4000 driver, adds the real file).
 

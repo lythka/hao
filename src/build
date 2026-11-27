@@ -26,7 +26,8 @@ A target in the table has:
   steps     commands, run in order from the checkout (or from "cwd"); or
   function  "FILE:NAME": a Python function NAME(OUT) of FILE that builds OUT (a target whose producer is a
             program of its own: LLVM, EDK II, the Wi-Fi libraries)
-In a step, {top} is the checkout, {dir} the target's folder, {out} OUT/NAME, {third_party:NAME} a fetched
+In a step, {top} is the checkout, {dir} the target's folder, {out} OUT/NAME, {sdk} the macOS SDK (xcrun; the
+environment's HAO_BUILD_SDK overrides it), {third_party:NAME} a fetched
 third_party/ checkout (third_party/fetch NAME) and {row:NAME} the file an input row pins (store/).
 """
 import argparse
@@ -148,6 +149,9 @@ def expand(word, name, t, out, given):
             return str(TOP / t['dir'])
         if k == 'out':
             return str(out)
+        if k == 'sdk':
+            return os.environ.get('HAO_BUILD_SDK') or subprocess.run(['xcrun', '--sdk', 'macosx', '--show-sdk-path'],
+                                                                       capture_output=True, text=True).stdout.strip()
         if k.startswith('third_party:'):
             return third_party(k.split(':', 1)[1])
         if k.startswith('row:'):
@@ -225,6 +229,13 @@ def build(name, t, out, given):
                   outputs={o: s for o, (s, _) in made.items()})
     (out / 'build.json').write_text(json.dumps(record, indent=1) + '\n')
     return made
+
+
+def make(name, parent, given=None):
+    """Build target NAME into the new folder PARENT/NAME (for callers in Python: runpy this file); returns it."""
+    out = Path(parent) / name
+    build(name, table()[name], out, dict(given or {}))
+    return out
 
 
 def artifact(parent, name, out, made):

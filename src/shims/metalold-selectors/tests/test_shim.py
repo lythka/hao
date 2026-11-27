@@ -1,4 +1,4 @@
-"""Host tests for patches/metalold-selectors/build: build the shim, load it into an x86_64 process with stand-in legacy
+"""Host tests for src/shims/metalold-selectors: build the shim, load it into an x86_64 process with stand-in legacy
 classes (tests/fake_stack.m) and check every answer; check the Mach-O; check the kill switch. Needs Xcode's clang
 and Rosetta (the shim and the stand-ins are x86_64 like the image's Metal clients); skips without them."""
 import os
@@ -10,7 +10,9 @@ import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
 UNIT = HERE.parent
-MAKE = UNIT / 'make'
+TOP = UNIT.parents[2]
+DRIVER = TOP / 'src' / 'build'
+SURVEY = UNIT / 'survey' / 'survey'
 
 
 def rosetta():
@@ -25,9 +27,10 @@ class ShimTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        out = subprocess.run([sys.executable, '-I', str(MAKE), cls.tmp.name], capture_output=True, text=True)
+        out = subprocess.run([sys.executable, '-I', str(DRIVER), 'metalold-selectors', '--out', cls.tmp.name],
+                             capture_output=True, text=True)
         assert out.returncode == 0, out.stderr
-        cls.artifact = pathlib.Path(out.stdout.strip())
+        cls.artifact = pathlib.Path(cls.tmp.name) / 'metalold-selectors'
         cls.dylib = cls.artifact / 'libmetalold-selectors.dylib'
         cls.fake = pathlib.Path(cls.tmp.name) / 'fake_stack'
         subprocess.run(['clang', '-arch', 'x86_64', '-fobjc-arc', '-framework', 'Foundation', '-o', str(cls.fake),
@@ -45,7 +48,7 @@ class ShimTest(unittest.TestCase):
     # The host's own x86_64 Metal is in the test process (Foundation loads it) under the real class names, and its
     # classes cannot be initialized under Rosetta here, so the constructor stays off (METALOLD_SELECTORS=0, which is
     # also the kill switch under test) and the stand-ins are attached through the prefixed entry point. The
-    # constructor path runs for real in `make --survey` against a legacy runtime (test_survey_on_legacy_stack).
+    # constructor path runs for real in `survey/survey` against a legacy runtime (test_survey_on_legacy_stack).
     def test_answers(self):
         p = self.run_fake({'METALOLD_SELECTORS': '0'})
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -55,14 +58,14 @@ class ShimTest(unittest.TestCase):
         self.assertGreater(p.stdout.count('\nok '), 30)
 
     @unittest.skipUnless(os.environ.get('METALOLD_SELECTORS_LEGACY_RUNTIME') and os.environ.get('METALOLD_SELECTORS_TARGET_PROTOCOLS'),
-                         'set METALOLD_SELECTORS_LEGACY_RUNTIME (a cache/shaders replay runtime) and METALOLD_SELECTORS_TARGET_PROTOCOLS')
+                         'set METALOLD_SELECTORS_LEGACY_RUNTIME (a src/cache/shaders replay runtime) and METALOLD_SELECTORS_TARGET_PROTOCOLS')
     def test_survey_on_legacy_stack(self):
         import json
         with tempfile.TemporaryDirectory() as tmp:
-            out = subprocess.run([sys.executable, '-I', str(MAKE), tmp, '--survey', os.environ['METALOLD_SELECTORS_LEGACY_RUNTIME'],
-                                  '--protocols', os.environ['METALOLD_SELECTORS_TARGET_PROTOCOLS']], capture_output=True, text=True)
+            out = subprocess.run([sys.executable, '-I', str(SURVEY), str(self.dylib), os.environ['METALOLD_SELECTORS_LEGACY_RUNTIME'],
+                                  os.environ['METALOLD_SELECTORS_TARGET_PROTOCOLS'], tmp], capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
-            artifact = pathlib.Path(out.stdout.strip())
+            artifact = pathlib.Path(tmp)
             after = json.loads((artifact / 'survey-after.json').read_text())
         device = after['classes']['MTLIGAccelDevice']
         still = {m['selector'] for m in device['missing']}
@@ -82,10 +85,9 @@ class ShimTest(unittest.TestCase):
     def test_build_record(self):
         import json
         record = json.loads((self.artifact / 'build.json').read_text())
-        self.assertEqual(record['unit'], 'patches/metalold-selectors/build')
-        self.assertIn('src/metalold_selectors.m', record['inputs'])
+        self.assertEqual(record['target'], 'metalold-selectors')
+        self.assertIn('src/shims/metalold-selectors/metalold_selectors.m', record['sources'])
         self.assertIn('libmetalold-selectors.dylib', record['outputs'])
-        self.assertTrue(self.artifact.name.startswith('metalold-selectors-'))
 
 
 class SurveyToolsTest(unittest.TestCase):

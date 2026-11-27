@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
+SHIM = PATCH.parents[1]/'src/shims/windowserver-filter'
 spec = importlib.util.spec_from_file_location('load_shim', PATCH/'src/load_shim.py')
 loader = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(loader)
@@ -20,7 +21,7 @@ class FilterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'backdrops'
             run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra',
-                '-Wno-unused-function', '-Werror', PATCH/'tests/backdrop_test.c', '-o', exe)
+                '-Wno-unused-function', '-Werror', SHIM/'tests/backdrop_test.c', '-o', exe)
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
 
@@ -28,7 +29,7 @@ class FilterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'adapter'
             run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra', '-Werror',
-                PATCH/'tests/adapter_test.c', '-o', exe)
+                SHIM/'tests/adapter_test.c', '-o', exe)
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
             for slot in ('124', '126'):
@@ -64,7 +65,7 @@ class FilterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             src = tmp/'gate.c'
-            src.write_text('#include "'+str(PATCH/'src/filter_shim.c')+'"\n'
+            src.write_text('#include "'+str(SHIM/'filter_shim.c')+'"\n'
                 '#include <assert.h>\nint main(void) {\n'
                 'struct { struct mach_header_64 h; struct uuid_command u; } m = {0};\n'
                 'uint8_t id[16]; m.h.magic=MH_MAGIC_64; m.h.cputype=CPU_TYPE_X86_64;\n'
@@ -98,7 +99,7 @@ class FilterTest(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('derive', PATCH/'src/derive.py')
         derive = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(derive)
-        table = (PATCH/'src/profiles.h').read_text().splitlines()
+        table = (SHIM/'profiles.h').read_text().splitlines()
         for item in caches:
             build, dsc = item.split('=', 1)
             for line in derive.derive(build, dsc=dsc):

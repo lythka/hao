@@ -1,6 +1,6 @@
 # corespotlight-fix
 
-Standalone build and offline installer for [golden-gate-corespotlight-compat](../README.md), for use outside the
+Standalone build and offline installer for [golden-gate-corespotlight-compat](../../../patches/golden-gate-corespotlight-compat/README.md), for use outside the
 image pipeline. See the patch README for the root cause and validation state. Run the commands from this folder.
 
 ## Build
@@ -12,7 +12,8 @@ no Apple binaries are distributed here.
 python3 patch build --output /absolute/path/to/artifacts
 ```
 
-Prints a new artifact directory containing the signed `corespotlight_compat.dylib` and `build.json`.
+Builds with `src/build corespotlight` and prints a new artifact directory containing the signed
+`corespotlight_compat.dylib` and `build.json`.
 
 ## Install
 
@@ -21,16 +22,16 @@ Supply a writable, offline Golden Gate (26A428 or 26B131) System volume containi
 
 ```sh
 sudo python3 patch install --system /Volumes/TargetSystem \
-  --artifact /absolute/path/to/artifacts/corespotlight-compat-26A428-DATE-HASH
+  --artifact /absolute/path/to/artifacts/corespotlight-DATE-HASH
 ```
 
-This patches and signs both daemons and installs the adapter, using the patch's own `src/kc-hook.sh`. Mounting,
+This patches and signs both daemons and installs the adapter, using the recipe's own `src/kc-hook.sh`. Mounting,
 snapshot creation and boot selection stay with the caller. The command refuses `/`; it does not format disks or
 modify accounts.
 
 ## Verify
 
-Run the patch tests as described in the [patch README](../README.md#verify).
+Run the patch tests as described in the [patch README](../../../patches/golden-gate-corespotlight-compat/README.md#verify).
 
 ## License
 

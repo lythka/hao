@@ -1,4 +1,4 @@
-"""Builds libhelloblur.dylib with make.sh and checks the Mach-O; with HELLOBLUR_REFERENCE (the row's file) also
+"""Builds libhelloblur.dylib with src/build helloblur and checks the Mach-O; with HELLOBLUR_REFERENCE (the row's file) also
 checks compare.py accepts the rebuild. Skips without clang or the SDK. Nothing is run: the dylib is x86_64."""
 import os
 import pathlib
@@ -16,7 +16,7 @@ def xcode_sdk():
         return ''
 
 
-SDK = os.environ.get('HELLOBLUR_SDK') or xcode_sdk()
+SDK = os.environ.get('HAO_BUILD_SDK') or xcode_sdk()
 compare = runpy.run_path(str(BUILD / 'compare.py'))
 
 
@@ -25,8 +25,8 @@ class Build(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
-        subprocess.run([str(BUILD / 'make.sh'), cls.tmp.name], check=True, capture_output=True)
-        cls.dylib = os.path.join(cls.tmp.name, 'libhelloblur.dylib')
+        made = runpy.run_path(str(BUILD.parents[2] / 'src' / 'build'))['make']('helloblur', cls.tmp.name)
+        cls.dylib = str(made / 'libhelloblur.dylib')
 
     @classmethod
     def tearDownClass(cls):

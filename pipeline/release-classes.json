@@ -31,7 +31,7 @@
    "include": [
     "hao-slice-guard"
    ],
-   "reason": "hao-slice-guard compiled from patches/golden-gate-appstore-slices/build/slice_guard.c (our source) by build/make, the only file the recipe installs; build.json is left out"
+   "reason": "hao-slice-guard compiled from src/shims/slice-guard/slice_guard.c (our source) by src/build slice-guard, the only file the recipe installs; build.json is left out"
   },
   "codeid_carrier": {
    "class": "ours",
@@ -75,7 +75,7 @@
   "libhelloblur": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-hello/build (our source; identifier local.libhelloblur); make.sh with Xcode 27.2 (27B52) gives these bytes"
+   "reason": "x86_64 dylib compiled from src/shims/helloblur (our source; identifier local.libhelloblur); make.sh with Xcode 27.2 (27B52) gives these bytes"
   },
   "metalold_selectors": {
    "class": "ours",
@@ -83,7 +83,7 @@
    "include": [
     "libmetalold-selectors.dylib"
    ],
-   "reason": "libmetalold-selectors.dylib compiled from patches/metalold-selectors/build/src/metalold_selectors.m (our source), the only file the recipe installs; build.json is left out (it holds the build's commit and date); no Apple code, no private paths"
+   "reason": "libmetalold-selectors.dylib compiled from src/shims/metalold-selectors/metalold_selectors.m (our source), the only file the recipe installs; build.json is left out (it holds the build's commit and date); no Apple code, no private paths"
   },
   "metal_framebuffer": {
    "class": "ours",
@@ -99,7 +99,7 @@
    "include": [
     "libhd4000-planes.dylib"
    ],
-   "reason": "libhd4000-planes.dylib compiled from patches/golden-gate-hd4000-planes/build/hd4000_planes.m (our source) by build/make, which reproduces it byte for byte, the only file the recipe installs; build.json is left out"
+   "reason": "libhd4000-planes.dylib compiled from src/shims/hd4000-planes/hd4000_planes.m (our source) by build/make, which reproduces it byte for byte, the only file the recipe installs; build.json is left out"
   },
   "metal_argbuf": {
    "class": "ours",

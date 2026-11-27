@@ -1,4 +1,4 @@
-#include "../src/adapter.h"
+#include "../adapter.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>

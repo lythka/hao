@@ -1,3 +1,9 @@
 # Our outputs: SHA256 SIZE TARGET/FILE, one line per output of src/build all (src/targets.json).
 # src/build NAME --update-lock rewrites a target's lines; pipeline/ci checks the format and that every output has one.
+7f7f5fcc7a732a7bcc04401ce8adf8361f15d6d41c64ab7b078ccbdb8e509200 13920 corespotlight/corespotlight_compat.dylib
+fee66603f0ae5a3d130bc89cd345f077249ee2e7ce9b389ac63cbdaea79dd957 32656 hd4000-planes/libhd4000-planes.dylib
+9c273f39a1429a1ef02ae5cae74ba97df73027c91c8eecb99924ba0107adae72 19744 helloblur/libhelloblur.dylib
+36faea409ab69d7652a187b35298c85c02f8ad814324e4fd5843991615dcc371 47808 metalold-selectors/libmetalold-selectors.dylib
+45466f53d8f9f1f0cbf66019b21e4e8ea2849f76bf78ec45c188d70061a92d3e 20192 slice-guard/hao-slice-guard
 5afae0f0e2013a2b48e1a2fff56ac2667dc0b5dae0738c649dc8ca7436634a3f 83040 ssdvm/ssdvm
+6cc11d3b15a93ef971448dd6bcfdecc23b3775d2573fc6a9d639cdf6e4653cf0 18672 windowserver-filter/windowserver_filter.dylib

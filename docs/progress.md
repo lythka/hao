@@ -86,8 +86,8 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 | Intel kernel, boot and platform repairs | `darwin27-kernel`, `hao-opencore` | [tools/kernel-fixes](../tools/kernel-fixes), [tools/kernel-foundation](../tools/kernel-foundation) |
 | Metal libraries and framebuffer | `golden-gate-metal-libraries`, `golden-gate-metal-framebuffer` | [tools/metal-fixes](../tools/metal-fixes), [cache/metallib](../cache/metallib) |
 | First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [cache/metallib](../cache/metallib) |
-| Legacy Metal selectors | `metalold-selectors` | [patches/metalold-selectors/build](../patches/metalold-selectors/build) |
-| CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [patches/golden-gate-corespotlight-compat/build](../patches/golden-gate-corespotlight-compat/build) |
+| Legacy Metal selectors | `metalold-selectors` | [src/shims/metalold-selectors](../src/shims/metalold-selectors) |
+| CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
 | Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [tools/display-state-shim](../tools/display-state-shim) |
 | Userspace, Wi-Fi, Wi-Fi peer-to-peer and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
 | Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [tools/tahoe-donors](../tools/tahoe-donors), [patches/golden-gate-userspace/src/corewifi](../patches/golden-gate-userspace/src/corewifi) |

@@ -9,18 +9,18 @@ enumerate the gap and check the artifact against the real legacy stack.
 ## Usage
 
 ```sh
-python3.14 -I patches/metalold-selectors/build/make OUTPUT_PARENT          # dylib + build.json
-python3.14 -I patches/metalold-selectors/build/make OUTPUT_PARENT \
-    --survey LEGACY_RUNTIME --protocols TARGET_PROTOCOLS.json              # + survey-before/after.json
-python3.14 -I -m unittest discover -s patches/metalold-selectors/build/tests
+python3.14 -I src/build metalold-selectors --artifact OUTPUT_PARENT          # dylib + build.json
+python3.14 -I src/shims/metalold-selectors/survey/survey DYLIB LEGACY_RUNTIME TARGET_PROTOCOLS.json OUT
+                                                                          # OUT/survey-before/after.json, survey.json
+python3.14 -I -m unittest discover -s src/shims/metalold-selectors/tests
 ```
 
-`LEGACY_RUNTIME` is a `cache/shaders` replay runtime. The survey inputs are made once
+`LEGACY_RUNTIME` is a `src/cache/shaders` replay runtime. The survey inputs are made once
 per target macOS build with [ipsw](https://github.com/blacktop/ipsw):
 
 ```sh
 ipsw dyld macho TARGET_CACHE /System/Library/Frameworks/Metal.framework/Versions/A/Metal --objc > metal-objc.txt
-python3.14 -I patches/metalold-selectors/build/survey/parse_protocols.py metal-objc.txt TARGET_PROTOCOLS.json
+python3.14 -I src/shims/metalold-selectors/survey/parse_protocols.py metal-objc.txt TARGET_PROTOCOLS.json
 ```
 
 The call-site analysis over an image's shared cache finds which missing selectors
@@ -30,20 +30,19 @@ are actually sent, by whom, and whether the call is guarded:
 ipsw dyld imports IMAGE_CACHE /System/Library/Frameworks/Metal.framework/Versions/A/Metal   # Metal importers
 # For each importer: `ipsw dyld macho IMAGE_CACHE IMG --objc --objc-refs` (the "@selectors refs" section)
 # into SCRATCH/selrefs-addr/<name>.txt; `ipsw dyld extract` and `otool -tV` into SCRATCH/extract and SCRATCH/asm.
-python3.14 -I patches/metalold-selectors/build/survey/callsites.py SCRATCH MISSING_SELECTORS.json callsites.tsv
+python3.14 -I src/shims/metalold-selectors/survey/callsites.py SCRATCH MISSING_SELECTORS.json callsites.tsv
 ```
 
 ## Inputs and outputs
 
-- In: `src/metalold_selectors.m`, Xcode clang and a macOS 26 or later SDK. The dylib
+- In: `metalold_selectors.m`, Xcode clang and a macOS 26 or later SDK. The dylib
   targets macOS 13 and links only Foundation; it must not link Metal, because it loads
-  inside Metal. Optional: a `cache/shaders` replay runtime (`runtime.json`, `fw/`,
+  inside Metal. Optional: a `src/cache/shaders` replay runtime (`runtime.json`, `fw/`,
   `bundles/`: MetalOld and the driver under Rosetta) and the target protocols JSON.
-- Out: `OUTPUT_PARENT/metalold-selectors-YYYYMMDD-<hash12>/` (hash12 = SHA-256 of the
-  source, clang and SDK versions) holding `libmetalold-selectors.dylib` (x86_64
-  `MH_DYLIB`, install name `/usr/lib/libmetalold-selectors.dylib`, ad hoc signed),
-  `build.json` (unit, revision, commit, dirty flag, inputs, toolchain, output hashes,
-  survey summary) and, with `--survey`, the two survey JSON files.
+- Out: `src/build metalold-selectors` writes `libmetalold-selectors.dylib` (x86_64 `MH_DYLIB`, install name
+  `/usr/lib/libmetalold-selectors.dylib`, ad hoc signed with identifier `libmetalold-selectors`) and the driver's
+  `build.json`; `--artifact OUTPUT_PARENT` copies both into `OUTPUT_PARENT/metalold-selectors-YYYYMMDD-<hash12>/`.
+  `survey/survey` writes the two survey JSON files and `survey.json` (inputs and summaries).
 - Survey JSON: `classes` (each legacy class adopting a target protocol: its chain,
   adopted protocols, their closure over the target's protocol inheritance, and missing
   selectors with protocol and required flag), `class_missing` (target classes present

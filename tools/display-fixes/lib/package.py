@@ -22,7 +22,7 @@ from macho import add_load_dylib, section_ranges
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]  # repository root: patches/, cache/, tools/
 # The display sources whose hashes the build record lists.
-SOURCES = ('tools/display-fixes', 'tools/display-state-shim', 'patches/golden-gate-windowserver-filter')
+SOURCES = ('tools/display-fixes', 'tools/display-state-shim', 'src/shims/windowserver-filter', 'patches/golden-gate-windowserver-filter')
 WINDOWSERVER = 'System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer'
 LIBRARIES = ('usr/lib/dss_shim.dylib', 'usr/lib/windowserver_filter.dylib')
 
@@ -73,8 +73,7 @@ def build(output):
     producer = load('dss_producer', REPO / 'tools/display-state-shim/display-state-shim')
     producer.build(output)
     with tempfile.TemporaryDirectory(prefix='display-filter-') as temporary:
-        make = load('filter_producer', REPO / 'patches/golden-gate-windowserver-filter/make')
-        directory = make.main(Path(temporary))
+        directory = runpy.run_path(str(REPO / 'src' / 'build'))['make']('windowserver-filter', temporary)
         shutil.copy2(directory / 'windowserver_filter.dylib', output / 'windowserver_filter.dylib')
         (output / 'filter-build.json').write_bytes((directory / 'build.json').read_bytes())
     (output / 'dss-build.json').write_bytes((output / 'build.json').read_bytes())

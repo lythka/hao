@@ -18,16 +18,16 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 |---|---|---|
 | display_state_shim | tools/display-state-shim | the dylib |
 | io80211_compat, wifip2p_compat, corewifi_compat | patches/golden-gate-userspace/src/{io80211,wifip2p,corewifi}/make `build()` | the dylib |
-| windowserver_filter_shim | patches/golden-gate-windowserver-filter/make | the dylib |
-| corespotlight_compat_shim | patches/golden-gate-corespotlight-compat/make | the dylib |
+| windowserver_filter_shim | src/build windowserver-filter | the dylib |
+| corespotlight_compat_shim | src/build corespotlight | the dylib |
 | codeid_carrier | patches/golden-gate-userspace/src/codeid/make | carrier.o, libhao_codeid.a (row: `# hash: without build.json`) |
-| appstore_slice_guard | patches/golden-gate-appstore-slices/build/make | hao-slice-guard (row: `# hash: release-files`) |
+| appstore_slice_guard | src/build slice-guard | hao-slice-guard (row: `# hash: release-files`) |
 | fl | pipeline/unpack/pristine-tools/build-fl | the binary (ad hoc signed with ent.plist) |
 | ripatch | pipeline/unpack/build-tools ripatch | the binary |
 | oclp_source | pipeline/unpack/build-tools oclp-source-rebuild | oclp-source.tar |
-| hd4000_planes | patches/golden-gate-hd4000-planes/build/make | libhd4000-planes.dylib (row: `# hash: release-files`) |
-| libhelloblur | patches/golden-gate-hello/build/make.sh | the dylib |
-| metalold_selectors | patches/metalold-selectors/build/make | libmetalold-selectors.dylib (row: `# hash: release-files`) |
+| hd4000_planes | src/build hd4000-planes | libhd4000-planes.dylib (row: `# hash: release-files`) |
+| libhelloblur | src/build helloblur | the dylib |
+| metalold_selectors | src/build metalold-selectors | libmetalold-selectors.dylib (row: `# hash: release-files`) |
 | metal_framebuffer | patches/golden-gate-metal-framebuffer/build/metal-framebuffer build | libmetal-framebuffer.dylib (row: `# hash: release-files`) |
 | metal_argbuf | tools/metal-argbuf/make, linked against an empty stub with Apple's iCBE install name | iCBE.dylib, libargbuf.dylib (with the store, each against the row's copy; iCBE-real.dylib is made on the Mac) |
 | metal_compiler_compat, live_text_framework | tools/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |

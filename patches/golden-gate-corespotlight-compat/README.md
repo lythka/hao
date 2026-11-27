@@ -21,7 +21,7 @@ and ivar up by name, so the same artifact serves both builds.
 
 ## How it works
 
-`src/corespotlight_compat.m` builds `corespotlight_compat.dylib` (x86_64, links Foundation and CoreSpotlight). At
+`src/shims/corespotlight/corespotlight_compat.m` builds `corespotlight_compat.dylib` (x86_64, links Foundation and CoreSpotlight). At
 load it adds the getter only when the class lacks it, mirroring the arm64e code: with a ranking configuration it
 returns `[configuration compile]` (nil where x86_64 has no `-compile`, which selects default ranking); otherwise the
 ivar. If Apple ships the method, the library does nothing.
@@ -37,11 +37,11 @@ same bytes as `add_load_dylib.py`. The hook is unchanged.
 ## Build
 
 ```sh
-python3.14 patches/golden-gate-corespotlight-compat/make /path/to/artifacts
+python3.14 -I src/build corespotlight --artifact /path/to/artifacts
 ```
 
-Needs Xcode clang/SDK and codesign. Produces `corespotlight-compat-26A428-DATE-HASH12/` with the ad-hoc-signed
-dylib and `build.json`; point input row `corespotlight_compat_shim` at the dylib. [build/](build/README.md) wraps
+Needs Xcode clang/SDK and codesign. Produces `corespotlight-DATE-HASH12/` with the ad-hoc-signed
+dylib and `build.json`; point input row `corespotlight_compat_shim` at the dylib. [src/shims/corespotlight](../../src/shims/corespotlight/README.md) wraps
 the same build and an offline installer for use outside the image pipeline.
 
 ## Verify

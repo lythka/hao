@@ -38,7 +38,7 @@ class Shim(unittest.TestCase):
             tmp = Path(tmp)
             dylib, probe = tmp/'corespotlight_compat.dylib', tmp/'probe'
             subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-fobjc-arc', '-dynamiclib', '-framework', 'Foundation',
-                            '-framework', 'CoreSpotlight', str(HERE/'src/corespotlight_compat.m'), '-o', str(dylib)], check=True)
+                            '-framework', 'CoreSpotlight', str(HERE.parents[1]/'src/shims/corespotlight/corespotlight_compat.m'), '-o', str(dylib)], check=True)
             (tmp/'probe.m').write_text(PROBE)
             subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-fobjc-arc', '-framework', 'Foundation',
                             '-framework', 'CoreSpotlight', str(tmp/'probe.m'), '-o', str(probe)], check=True)

@@ -13,4 +13,5 @@ python3.14 -I src/build --check-table       # what pipeline/ci checks: the table
 
 | Folder | What it is |
 |---|---|
+| `shims/` | the small x86_64 libraries and tools the image installs beside Apple's code, one folder each |
 | `vm/` | the builder VM's launcher (ssdvm) and the QEMU boot tool (qemu-vm) |

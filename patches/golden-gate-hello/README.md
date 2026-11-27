@@ -34,7 +34,7 @@ signature; `build/compare.py` checks that, and `pipeline/reproductions.json` rec
 ## Verify
 ```sh
 python3.14 -I -B -m unittest discover -s patches/golden-gate-hello/tests   # HELLO_OCLP_METAL=PATH adds OCLP's wrapper
-python3.14 -I -B -m unittest discover -s patches/golden-gate-hello/build/tests   # HELLOBLUR_REFERENCE=PATH adds the row's file
+python3.14 -I -B -m unittest discover -s src/shims/helloblur/tests   # HELLOBLUR_REFERENCE=PATH adds the row's file
 ```
 Boot with NVRAM `prev-lang:kbd` cleared so the Mac starts at the Language Chooser: hello draws there, then Welcome in
 Setup Assistant, with no MTLCompilerService crash report. The hook log lists the SHA-256 of the three files.

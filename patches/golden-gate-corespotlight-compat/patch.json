@@ -14,7 +14,7 @@
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
     {"path": "usr/lib/corespotlight_compat.dylib",
      "origin": {"kind": "hao", "row": "corespotlight_compat_shim",
-                "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/corespotlight_compat.m, built by make)"},
+                "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/shims/corespotlight/corespotlight_compat.m, built by src/build corespotlight)"},
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
   ],
   "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},

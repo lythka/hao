@@ -1,6 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
-#include "../src/adapter.h"
+#include "../adapter.h"
 
 static unsigned calls, clips, original_finalizes;
 static unsigned char update[0x560];

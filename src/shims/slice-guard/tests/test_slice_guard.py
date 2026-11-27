@@ -1,10 +1,10 @@
-"""hao-slice-guard on fixture bundles: built from build/slice_guard.c for the host's architecture (the logic does not
+"""hao-slice-guard on fixture bundles: built from slice_guard.c (src/build slice-guard, the host's architecture: the logic does not
 depend on it); Mach-O fixtures are headers only.
-python3.14 -I -B -m unittest discover -s patches/golden-gate-appstore-slices/build/tests"""
-import importlib.machinery
-import importlib.util
+python3.14 -I -B -m unittest discover -s src/shims/slice-guard/tests"""
+import json
 import os
 import pathlib
+import runpy
 import platform
 import plistlib
 import struct
@@ -17,12 +17,19 @@ BUILD = pathlib.Path(__file__).resolve().parents[1]
 X86_64, ARM64, I386 = 0x01000007, 0x0100000c, 7
 
 
-def load_make():
-    loader = importlib.machinery.SourceFileLoader('slice_make', str(BUILD / 'make'))
-    spec = importlib.util.spec_from_loader('slice_make', loader)
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
+DRIVER = runpy.run_path(str(BUILD.parents[2] / 'src' / 'build'))
+
+
+class load_make:
+    """The table's slice-guard target, for another architecture when the test runs the tool on this Mac."""
+    @staticmethod
+    def build(out_dir, arch='x86_64'):
+        t = json.loads(json.dumps(DRIVER['table']()['slice-guard']))
+        t['steps'] = [[arch if w == 'x86_64' else w for w in step] for step in t['steps']]
+        out = pathlib.Path(out_dir) / 'slice-guard'
+        DRIVER['build']('slice-guard', t, out, {})
+        record = json.loads((out / 'build.json').read_text())
+        return out / 'hao-slice-guard', record['commands'][0].split()
 
 
 def thin(cputype):

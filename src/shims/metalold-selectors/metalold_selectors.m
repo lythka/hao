@@ -3,7 +3,7 @@
 // feature gives. Loaded by the GPU driver bundle (LC_LOAD_WEAK_DYLIB added by patches/metalold-selectors), so it is
 // in the process exactly when the legacy device classes are.
 //
-// Rules of this file (patches/metalold-selectors/build/README.md "How it works"):
+// Rules of this file (src/shims/metalold-selectors/README.md "How it works"):
 //   - a method is added only when the class, with its superclasses, does not answer the selector (never an override);
 //   - a capability query answers NO, a factory for an object kind this stack has answers nil (with an NSError where
 //     the call takes one), a renamed selector forwards to its pre-rename name, a residency-set call is a no-op (the

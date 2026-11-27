@@ -1,7 +1,7 @@
 // Golden Gate x86_64 SkyLight passes a render context, not CA::WindowServer::Display.
 // Keep its QuartzCore API entries and provide Display::actual_inverse_color at the
 // build's vtable slot for colorInvertDisplayAware. Apple's x86_64 default returns false.
-// The build-specific values come from src/profiles.h.
+// The build-specific values come from profiles.h.
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>

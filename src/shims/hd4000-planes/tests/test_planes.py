@@ -1,8 +1,8 @@
 """Host tests for libhd4000-planes.dylib.
 
-python3.14 -I -B -m unittest discover -s patches/golden-gate-hd4000-planes/build/tests
+python3.14 -I -B -m unittest discover -s src/shims/hd4000-planes/tests
 
-Always: the build is reproducible from build/hd4000_planes.m and yields the bytes of the input row's artifact
+Always: the build (src/build hd4000-planes) is reproducible from hd4000_planes.m and yields the bytes of the input row's artifact
 (when the row resolves), an x86_64 dylib with the install name the driver's weak load command names.
 With HD4000_PLANES_PROBE=PATH (the plane-texture probe, phase D): the probe passes with the
 library inserted, and shadows are made for exactly the surfaces whose plane pitches differ. The host GPU does not
@@ -13,6 +13,7 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -20,10 +21,16 @@ import unittest
 
 BUILD = Path(__file__).resolve().parents[1]
 TOP = BUILD.parents[2]
-loader = importlib.machinery.SourceFileLoader('hd4000_make', str(BUILD / 'make'))
-spec = importlib.util.spec_from_loader('hd4000_make', loader)
-make = importlib.util.module_from_spec(spec)
-loader.exec_module(make)
+DRIVER = runpy.run_path(str(TOP / 'src' / 'build'))
+
+
+class make:
+    INSTALL_NAME = '/usr/lib/libhd4000-planes.dylib'
+    sha256 = staticmethod(DRIVER['sha256'])
+
+    @staticmethod
+    def build(parent):
+        return DRIVER['make']('hd4000-planes', parent) / 'libhd4000-planes.dylib', None
 
 
 class Build(unittest.TestCase):

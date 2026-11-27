@@ -1,5 +1,5 @@
 # App Store slice guard: hao-slice-guard (x86_64, ad hoc signed, 45466f53...) built by
-# patches/golden-gate-appstore-slices/build/make from build/slice_guard.c (5b3f353e...); build.json names source,
+# src/build slice-guard from build/slice_guard.c (5b3f353e...); build.json names source,
 # compiler and command.
 # hash: release-files
 f61a65eed8f7ae378224697489ef791c4c7abe0b790e59b0e88c75007890b529 store/artifacts/appstore-slices-20261114-5b3f353e7405

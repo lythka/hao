@@ -45,31 +45,22 @@ def compiled(make):
     return build
 
 
-def made(make, pattern):
-    """A producer that writes PARENT/<name>-.../FILE."""
+def target(name, *files, folder=False):
+    """A src/build target: its FILE (a file row), or a folder OUT holding FILES (a folder row, or folder=True)."""
     def build(tmp, out, args):
-        run(*PY, make, tmp)
-        return one(Path(tmp)/pattern)
+        made = runpy.run_path(str(TOP/'src'/'build'))['make'](name, tmp)
+        if len(files) == 1 and not folder:
+            return made/files[0]
+        out.mkdir()
+        for f in files:
+            shutil.copy(made/f, out/f)
+        return out
     return build
 
 
 def dss(tmp, out, args):
     run(*PY, 'tools/display-state-shim/display-state-shim', '--out', Path(tmp)/'a')
     return Path(tmp)/'a/dss_shim.dylib'
-
-
-def slice_guard(tmp, out, args):
-    run(*PY, 'patches/golden-gate-appstore-slices/build/make', tmp)
-    out.mkdir()
-    shutil.copy(one(Path(tmp)/'appstore-slices-*/hao-slice-guard'), out/'hao-slice-guard')
-    return out
-
-
-def hd4000(tmp, out, args):
-    run(*PY, 'patches/golden-gate-hd4000-planes/build/make', tmp)
-    out.mkdir()
-    shutil.copy(one(Path(tmp)/'hd4000-planes-*/libhd4000-planes.dylib'), out/'libhd4000-planes.dylib')
-    return out
 
 
 def store(tmp, out, args):
@@ -86,19 +77,6 @@ def codeid(tmp, out, args):
         sys.exit('asset-build: %s is not hao-runtime %s' % (args.hao_runtime, HAO_RUNTIME_CODEID))
     run(*PY, 'patches/golden-gate-userspace/src/codeid/make', tmp, '--hao-runtime', args.hao_runtime)
     shutil.copytree(one(Path(tmp)/'codeid-carrier-*'), out)
-    return out
-
-
-def helloblur(tmp, out, args):
-    run('sh', 'patches/golden-gate-hello/build/make.sh', tmp)
-    return Path(tmp)/'libhelloblur.dylib'
-
-
-
-def selectors(tmp, out, args):
-    run(*PY, 'patches/metalold-selectors/build/make', tmp)
-    out.mkdir()
-    shutil.copy(one(Path(tmp)/'metalold-selectors-*/libmetalold-selectors.dylib'), out/'libmetalold-selectors.dylib')
     return out
 
 
@@ -132,8 +110,7 @@ def live_text(sub):
     def build(tmp, out, args):
         if not args.live_text_inputs:
             sys.exit('asset-build: %s needs --live-text-inputs DIR (tools/live-text/live-text inputs)' % sub)
-        blur = Path(tmp)/'blur'
-        run('sh', 'patches/golden-gate-hello/build/make.sh', blur)
+        blur = runpy.run_path(str(TOP/'src'/'build'))['make']('helloblur', Path(tmp)/'blur')
         run(*PY, 'tools/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
             blur/'libhelloblur.dylib', '--output', Path(tmp)/'lt')
         shutil.copytree(Path(tmp)/'lt'/sub, out, symlinks=True)
@@ -155,19 +132,17 @@ ASSETS = {
     'io80211_compat': compiled('patches/golden-gate-userspace/src/io80211/make'),
     'wifip2p_compat': compiled('patches/golden-gate-userspace/src/wifip2p/make'),
     'corewifi_compat': compiled('patches/golden-gate-userspace/src/corewifi/make'),
-    'windowserver_filter_shim': made('patches/golden-gate-windowserver-filter/make',
-                                     'windowserver-filter-*/windowserver_filter.dylib'),
-    'corespotlight_compat_shim': made('patches/golden-gate-corespotlight-compat/make',
-                                      'corespotlight-compat-*/corespotlight_compat.dylib'),
+    'windowserver_filter_shim': target('windowserver-filter', 'windowserver_filter.dylib'),
+    'corespotlight_compat_shim': target('corespotlight', 'corespotlight_compat.dylib'),
     'codeid_carrier': codeid,
     'store_service': store,
-    'appstore_slice_guard': slice_guard,
+    'appstore_slice_guard': target('slice-guard', 'hao-slice-guard', folder=True),
     'fl': tool('pipeline/unpack/pristine-tools/build-fl', name='fl'),
     'ripatch': tool('pipeline/unpack/build-tools', 'ripatch', name='ripatch'),
     'oclp_source': tool('pipeline/unpack/build-tools', 'oclp-source-rebuild', name='oclp-source.tar'),
-    'hd4000_planes': hd4000,
-    'libhelloblur': helloblur,
-    'metalold_selectors': selectors,
+    'hd4000_planes': target('hd4000-planes', 'libhd4000-planes.dylib', folder=True),
+    'libhelloblur': target('helloblur', 'libhelloblur.dylib'),
+    'metalold_selectors': target('metalold-selectors', 'libmetalold-selectors.dylib', folder=True),
     'metal_framebuffer': framebuffer,
     'metal_argbuf': argbuf,
     'metal_compiler_compat': live_text('compiler-service'),

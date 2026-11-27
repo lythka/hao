@@ -1,13 +1,308 @@
 {
  "targets": {
   "ssdvm": {
-   "group": "vm", "dir": "src/vm/ssdvm", "arch": "arm64",
+   "group": "vm",
+   "dir": "src/vm/ssdvm",
+   "arch": "arm64",
    "note": "the builder-VM launcher; built for the build Mac (no -arch)",
-   "sources": ["ssdvm.m", "ssdvm.entitlements"],
-   "outputs": ["ssdvm"],
-   "steps": [["xcrun", "clang", "-fobjc-arc", "-fblocks", "-O2", "-framework", "Foundation", "-framework", "Virtualization",
-              "{dir}/ssdvm.m", "-o", "{out}/ssdvm"]],
-   "sign": {"identity": "-", "entitlements": "ssdvm.entitlements", "files": ["ssdvm"]}
+   "sources": [
+    "ssdvm.m",
+    "ssdvm.entitlements"
+   ],
+   "outputs": [
+    "ssdvm"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-fobjc-arc",
+     "-fblocks",
+     "-O2",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "Virtualization",
+     "{dir}/ssdvm.m",
+     "-o",
+     "{out}/ssdvm"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "ssdvm.entitlements",
+    "files": [
+     "ssdvm"
+    ]
+   }
+  },
+  "windowserver-filter": {
+   "group": "shims",
+   "dir": "src/shims/windowserver-filter",
+   "arch": "x86_64",
+   "note": "the Siri-filter inversion and backdrop-clip adapters for WindowServer (recipe golden-gate-windowserver-filter)",
+   "sources": [
+    "filter_shim.c",
+    "adapter.h",
+    "profiles.h"
+   ],
+   "outputs": [
+    "windowserver_filter.dylib"
+   ],
+   "rows": [
+    "windowserver_filter_shim"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-dynamiclib",
+     "-framework",
+     "QuartzCore",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-install_name",
+     "/usr/lib/windowserver_filter.dylib",
+     "{dir}/filter_shim.c",
+     "-o",
+     "{out}/windowserver_filter.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "windowserver_filter.dylib"
+    ]
+   }
+  },
+  "corespotlight": {
+   "group": "shims",
+   "dir": "src/shims/corespotlight",
+   "arch": "x86_64",
+   "note": "CoreSpotlight compatibility for corespotlightd (recipe golden-gate-corespotlight-compat)",
+   "sources": [
+    "corespotlight_compat.m"
+   ],
+   "outputs": [
+    "corespotlight_compat.dylib"
+   ],
+   "rows": [
+    "corespotlight_compat_shim"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-dynamiclib",
+     "-fobjc-arc",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "CoreSpotlight",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-install_name",
+     "/usr/lib/corespotlight_compat.dylib",
+     "{dir}/corespotlight_compat.m",
+     "-o",
+     "{out}/corespotlight_compat.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "corespotlight_compat.dylib"
+    ]
+   }
+  },
+  "slice-guard": {
+   "group": "shims",
+   "dir": "src/shims/slice-guard",
+   "arch": "x86_64",
+   "note": "hao-slice-guard: keeps App Store installs to their x86_64 slices (recipe golden-gate-appstore-slices)",
+   "sources": [
+    "slice_guard.c"
+   ],
+   "outputs": [
+    "hao-slice-guard"
+   ],
+   "rows": [
+    "appstore_slice_guard"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-Os",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/hao-slice-guard",
+     "{dir}/slice_guard.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "org.hao.slice-guard",
+    "files": [
+     "hao-slice-guard"
+    ]
+   }
+  },
+  "hd4000-planes": {
+   "group": "shims",
+   "dir": "src/shims/hd4000-planes",
+   "arch": "x86_64",
+   "note": "per-plane IOSurface textures for the HD 4000 Metal driver (recipe golden-gate-hd4000-planes)",
+   "sources": [
+    "hd4000_planes.m"
+   ],
+   "outputs": [
+    "libhd4000-planes.dylib"
+   ],
+   "rows": [
+    "hd4000_planes"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "Metal",
+     "-framework",
+     "IOSurface",
+     "-dynamiclib",
+     "-install_name",
+     "/usr/lib/libhd4000-planes.dylib",
+     "-o",
+     "{out}/libhd4000-planes.dylib",
+     "{dir}/hd4000_planes.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "libhd4000-planes.dylib"
+    ]
+   }
+  },
+  "metalold-selectors": {
+   "group": "shims",
+   "dir": "src/shims/metalold-selectors",
+   "arch": "x86_64",
+   "note": "selectors MetalOld lacks, for the legacy Metal stack (recipe metalold-selectors); survey/survey checks it",
+   "sources": [
+    "metalold_selectors.m"
+   ],
+   "outputs": [
+    "libmetalold-selectors.dylib"
+   ],
+   "rows": [
+    "metalold_selectors"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-Wno-unused-command-line-argument",
+     "-dynamiclib",
+     "-install_name",
+     "/usr/lib/libmetalold-selectors.dylib",
+     "-framework",
+     "Foundation",
+     "-Wl,-no_warn_inits",
+     "-o",
+     "{out}/libmetalold-selectors.dylib",
+     "{dir}/metalold_selectors.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "libmetalold-selectors",
+    "files": [
+     "libmetalold-selectors.dylib"
+    ]
+   }
+  },
+  "helloblur": {
+   "group": "shims",
+   "dir": "src/shims/helloblur",
+   "arch": "x86_64",
+   "note": "libhelloblur: Setup's blur cache for the HD 4000 (recipe golden-gate-hello); compare.py tells a toolchain difference from a real one",
+   "sources": [
+    "hello_blurcache.m"
+   ],
+   "outputs": [
+    "libhelloblur.dylib"
+   ],
+   "rows": [
+    "libhelloblur"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-isysroot",
+     "{sdk}",
+     "-dynamiclib",
+     "-fno-objc-arc",
+     "-O2",
+     "-Wall",
+     "-Werror",
+     "-Wl,-no_warn_inits",
+     "-install_name",
+     "/usr/lib/libhelloblur.dylib",
+     "-framework",
+     "Foundation",
+     "-lobjc",
+     "-o",
+     "{out}/libhelloblur.dylib",
+     "{dir}/hello_blurcache.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "local.libhelloblur",
+    "files": [
+     "libhelloblur.dylib"
+    ]
+   }
   }
  }
 }
