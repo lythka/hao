@@ -21,12 +21,12 @@
     "is_internal_build_offset": "0x1a72d8"
   },
   "cache_dylib": {
-    "what": "src/host-tools/cache-dylib of the tooling repository (MIT, same owner), used from its own checkout",
-    "revision": "r6",
-    "commit": "7e5dd2a609980b2922cf45398b793b86454b0bc4",
+    "what": "src/host-tools/cache-dylib of this repository (CACHE_DYLIB names another copy)",
+    "revision": "r9",
+    "commit": "4075d4994f4df3c93b4b0aa1a5f63a566c466f3b",
     "files": {
-      "cache_dylib.py": "fa7592755be5dff3cd334a47c006a7126d6f5e3908cc1ad47ac5806e8aba038f",
-      "check.py": "84811f68a9e9229b3502b9a5332078d58c81cd83793104b25d4096663aab35d5",
+      "cache_dylib.py": "f6c2f712537de58134dcdfb8d8c26362988a5252defa377b8de5a63dd8439af6",
+      "check.py": "78af1bf42a3e266d3f78c3475def4757cf6e62929062809711569158fe1701c8",
       "dsc.py": "724e63e109ab6aa1f3d4ad47f010c5795540ca27b49806e88ae63e7fa0e3ad77"
     }
   },

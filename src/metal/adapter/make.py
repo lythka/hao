@@ -21,7 +21,7 @@ Inputs (all read-only, each checked against inputs.json before use; nothing Appl
   --metalold FILE   OCLP's MetalOld.dylib (13.2.1-25): abi.py reads its descriptor struct encodings and 27's from
                     the Metal cut and writes OUT/work/layouts.inc, the shim's translation table (generated here,
                     never committed: it carries Apple's private type encodings)
-  CACHE_DYLIB       src/host-tools/cache-dylib of the tooling repository (required)
+  CACHE_DYLIB       another copy of src/host-tools/cache-dylib (default: this checkout's)
   --template FILE   optional: the captured MetalOld type-7 request r2 shipped; without it the bundle gets the
                     template built from the framing in inputs.json (same requests on the wire, see README)
 Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib, codesign, dwarfdump). Every x86_64 binary built here
@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -40,7 +41,7 @@ HERE = Path(__file__).resolve().parent
 SRC = HERE / 'src'
 INPUTS = json.loads((HERE / 'inputs.json').read_text())
 REPO = HERE.parents[2]
-CACHE_DYLIB = Path(os.environ['CACHE_DYLIB']) if os.environ.get('CACHE_DYLIB') else None
+CACHE_DYLIB = Path(os.environ.get('CACHE_DYLIB') or REPO / 'src' / 'host-tools' / 'cache-dylib')
 METAL = '/System/Library/Frameworks/Metal.framework/Versions/A'
 MTLCOMPILER = '/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions'
 BUNDLE = 'metal27-adapter-test'
@@ -79,8 +80,6 @@ def check_inputs(cache, template=None, metalold=None):
         if got != digest:
             raise SystemExit(f'input {p}: sha256 {got}, expected {digest}')
     cd = INPUTS['cache_dylib']
-    if CACHE_DYLIB is None:
-        raise SystemExit('set CACHE_DYLIB to the cache-dylib tool folder (inputs.json cache_dylib)')
     for name, digest in cd['files'].items():
         p = CACHE_DYLIB / name
         if not p.is_file():
@@ -112,6 +111,9 @@ def cut_metal(cd, cache, w, dest):
     Returns its UUID."""
     run(sys.executable, '-I', cd / 'cache_dylib.py', 'extract', cache, 'x86_64', f'{METAL}/Metal', w / 'Metal27.cut',
         '--report', w / 'Metal27.report.json')
+    report = json.loads((w / 'Metal27.report.json').read_text())
+    report['cache']['directory'] = 'cache'      # the --cache input by its role, not where this Mac mounts it
+    (w / 'Metal27.report.json').write_text(json.dumps(report, indent=2) + '\n')
     if sha(w / 'Metal27.cut') != INPUTS['metal27']['cut_sha256']:
         raise SystemExit(f'Metal cut {sha(w / "Metal27.cut")} differs from the pinned cut; cache-dylib changed?')
     run(sys.executable, '-I', SRC / 'add_reexport.py', w / 'Metal27.cut', dest, '@loader_path/libHaoMetalShim.dylib')
@@ -345,6 +347,15 @@ def main(argv=None):
         host_runtime(a.out, a.rt, a.laptop_paths)
     else:
         print('inputs OK; cache-dylib', check_inputs(a.cache, a.template, a.metalold))
+
+
+def target(out, rosetta_cache):
+    """src/build metal27-installed: the installed trial into the empty folder OUT from the 26B131 x86_64 dyld cache
+    folder ROSETTA_CACHE and OCLP's MetalOld in the row oclp_hardware (OUT/build.json is the driver's record)."""
+    row = runpy.run_path(str(REPO / 'src' / 'build'))['row']
+    metalold = Path(row('oclp_hardware')) / 'payload/13.2.1-25' / METAL.lstrip('/') / 'MetalOld.dylib'
+    Path(out).rmdir()
+    build_installed(out, rosetta_cache, metalold)
 
 
 if __name__ == '__main__':
