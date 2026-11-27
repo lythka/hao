@@ -1,0 +1,32 @@
+--- a/stdlib/public/RemoteInspection/TypeRefBuilder.cpp
++++ b/stdlib/public/RemoteInspection/TypeRefBuilder.cpp
+@@ -790,9 +790,11 @@
+           auto fieldName =
+               Builder.getTypeRefString(readTypeRef(field, field->FieldName));
+           if (field->hasMangledTypeName()) {
+-            std::string mangledFieldTypeName =
+-                std::string(field->MangledTypeName);
+             auto fieldTypeRef = readTypeRef(field, field->MangledTypeName);
++            // Relative pointers belong to the remote image, not this copied
++            // descriptor buffer. Preserve symbolic references through the reader.
++            std::string mangledFieldTypeName = fieldTypeRef
++                ? Builder.getTypeRefString(fieldTypeRef).str() : std::string();
+             auto optionalMangledfieldTypeName =
+                 normalizeReflectionName(fieldTypeRef);
+             if (optionalMangledfieldTypeName.has_value()) {
+--- a/include/swift/RemoteInspection/TypeRefBuilder.h
++++ b/include/swift/RemoteInspection/TypeRefBuilder.h
+@@ -697,10 +697,11 @@
+                           readTypeRef(associatedType, associatedType->Name))
+                       .str();
+ 
+-              std::string mangledSubstitutedTypeName =
+-                  std::string(associatedType->SubstitutedTypeName);
+               auto substitutedTypeRef = readTypeRef(
+                   associatedType, associatedType->SubstitutedTypeName);
++              std::string mangledSubstitutedTypeName = substitutedTypeRef
++                  ? Builder.getTypeRefString(substitutedTypeRef).str()
++                  : std::string();
+               auto optionalMangledSubstitutedTypeName =
+                   normalizeReflectionName(substitutedTypeRef);
+               if (optionalMangledSubstitutedTypeName.has_value()) {

@@ -1,0 +1,23 @@
+--- a/lib/StaticMirror/ObjectFileContext.cpp
++++ b/lib/StaticMirror/ObjectFileContext.cpp
+@@ -69,6 +69,20 @@
+       HeaderAddress = std::min(HeaderAddress, (uint64_t)Seg.vmaddr);
+     }
+   }
++
++  // LLVM decodes modern Mach-O chained binds and rebases for every supported
++  // pointer format. Feed those records to the existing Swift memory reader.
++  llvm::Error chainedError = llvm::Error::success();
++  auto chainedObject = const_cast<llvm::object::MachOObjectFile *>(O);
++  for (const auto &fixup : chainedObject->fixupTable(chainedError)) {
++    if (fixup.isBind())
++      DynamicRelocations.insert({fixup.address(),
++                                 {fixup.symbolName(), uint64_t(fixup.addend())}});
++    else
++      DynamicRelocations.insert({fixup.address(), {{}, fixup.pointerValue()}});
++  }
++  if (chainedError)
++    llvm::report_fatal_error(llvm::toString(std::move(chainedError)).c_str());
+ 
+   // Walk through the bindings list to collect all the external references
+   // in the image.

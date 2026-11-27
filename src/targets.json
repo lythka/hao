@@ -1082,6 +1082,31 @@
      "--icbe-stub"
     ]
    ]
+  },
+  "swift-static-toolchain": {
+   "group": "cache",
+   "dir": "src/cache/swift-analysis",
+   "arch": "the build Mac's",
+   "note": "Swift Static Mirror, Remote Inspection and the demangler (third_party/swift with third_party/patches/swift) against the llvm_22 bottle; consumer-helpers and swift-demangle compile against this folder (--with swift-toolchain=OUT/swift-static-toolchain)",
+   "sources": [
+    "swift-toolchain",
+    "lib",
+    "static-mirror",
+    "/third_party/swift.sparse",
+    "/third_party/patches/swift"
+   ],
+   "outputs": [
+    "build/swift-static-scan",
+    "build/swift-reflection-dump",
+    "build/swift-type-graph-json",
+    "build/swift-type-resolve",
+    "build/libSwiftStaticMirror.dylib",
+    "build/libSwiftMemoryView.dylib",
+    "build/libSwiftAnalysis.a",
+    "build/include/swift/Config.h",
+    "build/include/swift/Runtime/CMakeConfig.h"
+   ],
+   "function": "src/cache/swift-analysis/swift-toolchain:build"
   }
  }
 }

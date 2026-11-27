@@ -1,0 +1,60 @@
+--- a/include/swift/StaticMirror/ObjectFileContext.h
++++ b/include/swift/StaticMirror/ObjectFileContext.h
+@@ -122,11 +122,7 @@
+ 
+   reflection::RemoteAddress getImageStartAddress(unsigned i) const;
+ 
+-  // TODO: We could consult the dynamic symbol tables of the images to
+-  // implement this.
+-  reflection::RemoteAddress getSymbolAddress(const std::string &name) override {
+-    return reflection::RemoteAddress();
+-  }
++  reflection::RemoteAddress getSymbolAddress(const std::string &name) override;
+ 
+   ReadBytesResult readBytes(reflection::RemoteAddress Addr,
+                             uint64_t Size) override;
+--- a/lib/StaticMirror/ObjectFileContext.cpp
++++ b/lib/StaticMirror/ObjectFileContext.cpp
+@@ -369,7 +369,17 @@
+         llvm::consumeError(SymbName.takeError());
+         continue;
+       }
+-      if (*SymbName != Name)
++      // MemoryReader names follow dlsym spelling; Mach-O nlist symbols
++      // include the leading underscore. Also accept explicit object spelling.
++      if (*SymbName != Name &&
++          !(isa<llvm::object::MachOObjectFile>(O) && SymbName->starts_with("_") && SymbName->drop_front() == Name))
++        continue;
++      auto Flags = Symb.getFlags();
++      if (!Flags) {
++        llvm::consumeError(Flags.takeError());
++        continue;
++      }
++      if (*Flags & llvm::object::SymbolRef::SF_Undefined)
+         continue;
+       auto Value = Symb.getValue();
+       if (!Value) {
+@@ -537,6 +547,23 @@
+       &Images[i].TheImage,
+       remote::RemoteAddress(Images[i].TheImage.getStartAddress(),
+                             reflection::RemoteAddress::DefaultAddressSpace)));
++}
++
++reflection::RemoteAddress
++ObjectMemoryReader::getSymbolAddress(const std::string &name) {
++  reflection::RemoteAddress result;
++  for (const auto &entry : Images) {
++    if (auto address = entry.TheImage.getSymbolAddress(name)) {
++      auto resolved = encodeImageIndexAndAddress(
++          &entry.TheImage, reflection::RemoteAddress(
++              *address, reflection::RemoteAddress::DefaultAddressSpace));
++      // A static inventory cannot infer interposition among duplicate definitions.
++      if (result && result != resolved)
++        return reflection::RemoteAddress();
++      result = resolved;
++    }
++  }
++  return result;
+ }
+ 
+ reflection::RemoteAddress

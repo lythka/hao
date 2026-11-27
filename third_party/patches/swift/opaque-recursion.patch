@@ -1,0 +1,42 @@
+--- a/include/swift/RemoteInspection/TypeRefBuilder.h
++++ b/include/swift/RemoteInspection/TypeRefBuilder.h
+@@ -27,6 +27,7 @@
+ #include "swift/RemoteInspection/TypeLowering.h"
+ #include "swift/RemoteInspection/TypeRef.h"
+ #include "llvm/ADT/SmallVector.h"
++#include "llvm/ADT/ScopeExit.h"
+ #include <iomanip>
+ #include <iostream>
+ #include <optional>
+@@ -1158,6 +1159,22 @@
+   const TypeRef *resolveUnderlyingOpaqueType(
+       remote::RemoteAddress descriptorAddr, unsigned ordinal,
+       llvm::ArrayRef<llvm::ArrayRef<const TypeRef *>> genericArgs) {
++    // An associated-type witness can lead back to this opaque substitution.
++    // Preserve an unresolved edge instead of recursively exhausting the stack.
++    TypeRefID key;
++    key.addInteger(descriptorAddr.getRawAddress());
++    key.addInteger(uint32_t(descriptorAddr.getAddressSpace()));
++    key.addInteger(ordinal);
++    key.addInteger(uint64_t(genericArgs.size()));
++    for (auto args : genericArgs) {
++      key.addInteger(uint64_t(args.size()));
++      for (auto *arg : args)
++        key.addPointer(arg);
++    }
++    if (!ActiveOpaqueTypes.emplace(key, true).second)
++      return nullptr;
++    auto cleanup = llvm::make_scope_exit([&] { ActiveOpaqueTypes.erase(key); });
++
+     auto underlyingTy = OpaqueUnderlyingTypeReader(descriptorAddr, ordinal);
+     if (!underlyingTy)
+       return nullptr;
+@@ -1615,6 +1632,8 @@
+   unsigned PointerSize;
+   RefDemangler TypeRefDemangler;
+   UnderlyingTypeReader OpaqueUnderlyingTypeReader;
++  std::unordered_map<TypeRefID, bool, TypeRefID::Hash, TypeRefID::Equal>
++      ActiveOpaqueTypes;
+ 
+   /// Reason the most recent TypeRefDemangler run produced a null node.
+   remote::DemangleFailureReason LastTypeRefDemangleFailure =

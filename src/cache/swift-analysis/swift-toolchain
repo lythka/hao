@@ -1,0 +1,60 @@
+#!/usr/bin/env python3.14
+"""Build the Swift static toolchain: swift-toolchain OUTPUT (or src/build swift-static-toolchain).
+
+Upstream Swift Static Mirror, Remote Inspection and the demangler (third_party/swift at caab90f7, the parts
+lib/static_mirror.py names, with third_party/patches/swift), compiled against Homebrew's llvm@22 22.1.8 as the row
+llvm_22 pins its bottle: the bottle is unpacked to OUTPUT/llvm (any other LLVM is refused by that row's sha256), so
+no installed LLVM is read. The tools load /opt/homebrew/opt/llvm@22/lib/libLLVM.dylib when they run.
+
+OUTPUT holds swift-caab90f7.../ (the patched source), build/ (the tools and the generated Config headers) and llvm/
+(the unpacked bottle): consumer-helpers and swift-demangle compile against all three. Requires Xcode's clang and
+CMake. OUTPUT must be new or empty.
+"""
+import argparse
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tarfile
+
+HERE = Path(__file__).resolve().parent
+TOP = HERE.parents[2]
+LLVM_VERSION = '22.1.8'
+
+
+def unpack_llvm(bottle, destination):
+    """Unpack the llvm@22 bottle's keg into DESTINATION, with libLLVM.dylib's install name as Homebrew pours it."""
+    keg = 'llvm@22/%s/' % LLVM_VERSION
+    with tarfile.open(bottle) as archive:
+        members = [m for m in archive.getmembers() if m.name.startswith(keg)]
+        for m in members:
+            m.name = m.name[len(keg):]
+        archive.extractall(destination, members=[m for m in members if m.name], filter='tar')
+    library = destination / 'lib/libLLVM.dylib'
+    subprocess.run(['install_name_tool', '-id', '/opt/homebrew/opt/llvm@22/lib/libLLVM.dylib', str(library)],
+                   check=True, capture_output=True)
+    version = (destination / 'lib/cmake/llvm/LLVMConfigVersion.cmake').read_text()
+    if 'set(PACKAGE_VERSION "%s")' % LLVM_VERSION not in version:
+        raise SystemExit('%s: not LLVM %s' % (bottle, LLVM_VERSION))
+
+
+def build(out, jobs=8):
+    out = Path(out).resolve()
+    out.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    if any(out.iterdir()):
+        raise SystemExit('%s is not empty' % out)
+    checkout = runpy.run_path(str(TOP / 'third_party/fetch'))['checkout']('swift')
+    bottle = runpy.run_path(str(TOP / 'src/build'))['row']('llvm_22')
+    unpack_llvm(Path(bottle), out / 'llvm')
+    sys.path.insert(0, str(HERE / 'lib'))
+    from static_mirror import toolchain
+    toolchain(out, checkout, out / 'llvm', TOP / 'third_party/patches/swift', jobs)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--jobs', type=int, default=min(8, os.cpu_count() or 1))
+    args = parser.parse_args()
+    build(args.output, args.jobs)
