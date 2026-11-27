@@ -1234,7 +1234,7 @@
     "user_template_golden_gate"
    ],
    "needs": {
-    "harvest": "a collect-template.sh harvest (the row: template-harvest-26B131-3b2291a-20261113-105926.cpio, sha256 fe0cb1df637d8aadaf55174bb0d524b8869dfe4e4ca735e8fe3e1046ece5b946)"
+    "template-harvest": "a collect-template.sh harvest (the row: template-harvest-26B131-3b2291a-20261113-105926.cpio, sha256 fe0cb1df637d8aadaf55174bb0d524b8869dfe4e4ca735e8fe3e1046ece5b946)"
    },
    "function": "src/cache/seeds/targets.py:user_template"
   },

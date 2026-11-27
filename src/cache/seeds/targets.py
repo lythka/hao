@@ -27,7 +27,7 @@ def interpreter():
 
 def run(out, program, harvest, kinds):
     if not harvest:
-        raise SystemExit('seeds: give the harvest (--with harvest=PATH)')
+        raise SystemExit('seeds: give the harvest (--with harvest=PATH, or template-harvest=PATH)')
     work = out / '.make'
     work.mkdir()
     subprocess.run([interpreter(), '-I', str(HERE / program), str(Path(harvest).resolve()), '--out', str(work)],
@@ -45,6 +45,6 @@ def seeds(out, harvest=None):
     run(out, 'seeds', harvest, [(k, k) for k in ('shader-caches', 'icon-caches', 'font-registry')])
 
 
-def user_template(out, harvest=None):
+def user_template(out, template_harvest=None):
     """OUT/payload (user-template.cpio, build.json, SHA256SUMS) from a collect-template.sh harvest."""
-    run(out, 'template', harvest, [('user-template', 'payload')])
+    run(out, 'template', template_harvest, [('user-template', 'payload')])

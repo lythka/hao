@@ -81,7 +81,7 @@ ssh root@LAPTOP 'SEED_USER=ACCOUNT sh -s' < src/cache/seeds/collect-template.sh 
     > store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
 # 2. On the host: the artifact next to the harvest, and its row (user_template_golden_gate)
 python3.14 -I src/cache/seeds/template store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
-#    or: src/build user-template --with harvest=HARVEST.cpio
+#    or: src/build user-template --with template-harvest=HARVEST.cpio
 ```
 - `collect-template.sh` writes a ditto (cpio) archive, not a tar: the containers' xattrs (containermanager identity,
   data-container personality, up to ~2 MB each) must survive. It copies `Library/Containers`, the chronod and
