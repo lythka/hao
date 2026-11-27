@@ -62,7 +62,8 @@
    "requirements",
    "flags",
    "runtime"
-  ]
+  ],
+  "slice": "x86_64"
  },
  "expect": {
   "99c826aab3b02b21fa9aa925d4e3303e86377376889f00cd79d5f7dcf3242cd8": "6fbc36a323d14f46ee5c0e25f4b09ff0ca420055c4253bc9d5c134cc262d5f3a"

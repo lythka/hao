@@ -6,10 +6,13 @@ image.
 
 ## How it works
 The input row `hao_runtime` selects a complete payload built from hao-runtime; its `build.json` identifies the runtime
-commit and the exact target files. The kc-hook runs after [golden-gate-userspace](../golden-gate-userspace/README.md)
-and runs the payload's `hao-install.py` against the offline System. The installer copies the runtime libraries, embeds
-an x86_64 launcher slice into each selected ARM64-only executable, applies the payload's dyld repair and records the
-installation in `usr/lib/hao/install.json`. Native Intel donors stay native.
+commit and the exact target files. The payload's files (the runtime libraries, interface units, AOT caches, the
+launcher and the payload's dyld repair) are declared and installed from the overlays. The target step, after
+[golden-gate-userspace](../golden-gate-userspace/README.md), runs `src/embed_step.py`: the payload's own
+`hao-install.py` steps against the offline System, without `install_root` (it checks the overlays installed every
+root file) and without writing usr/lib/dyld (its overlay): it embeds an x86_64 launcher slice into each selected
+ARM64-only executable (every path of the row's `embed/manifest.json`), checks the System for unbound stubs and records
+the installation in `usr/lib/hao/install.json`. Native Intel donors stay native.
 
 Programs in the App and OS cryptexes (Safari's agents, Safari's and WebKit's XPC services) have manifest entries under
 `System/Volumes/Preboot/Cryptexes/{App,OS}`, where the running system grafts those images. On the offline System
@@ -46,6 +49,7 @@ NEEDS VALIDATION: r92 (row hao-runtime 5a7d3fc, the JIT arena): its libhao was s
 Laptop 2026-11-19, a MacBookPro9,2 with image 8305fdd (26B131, built from fb6542df with r90): hao runs the image's ARM programs to a logged-in desktop; 965 AOT files are in place; fma64 equals native arm64; Control Center, Notification Center, Font Book, Stocks and Tips run with no refusal. Open and tracked on their own: Weather (#9, #62), gamed (#18), the AOT job's done marker (#78).
 
 ## Revisions
+- r97 2026-11-27 The payload's files come from the overlays; the target step (src/embed_step.py) runs hao-install.py's own steps without install_root and without writing usr/lib/dyld (its declared overlay), so it only embeds the stubs, checks the System and writes install.json. On a scratch 26B131 System both give the same files but dyld. Nothing it installs changes.
 - r96 2026-11-27 Its target step states why it still installs every file: the payload's hao-install.py embeds the stubs on the target and has no mode that leaves the payload's files to the overlays. Nothing it installs changes.
 - r95 2026-11-21 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 497f126 (hao-runtime-26B131-20261120-497f126-stock). No recipe change.
 - r94 2026-11-20 Row hao_runtime is hao-runtime 90c2b9e: b05855f plus #78 (the auto-AOT marker) and install-live; libhao 076cc54f. The Maps PreferencesOutputs crash (#87) is not fixed by it.

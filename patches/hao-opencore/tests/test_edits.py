@@ -172,15 +172,25 @@ def sections(binary, name):
 
 class Kexts(unittest.TestCase):
     def test_declared_as_whole_folders_of_rows_the_recipe_has(self):
+        # HaoExec.kext comes from the overlays (its executable apart); IntelCommpage.kext is the step's: kc_bind.py
+        # writes the row's kext bound to the target's BootKC
         inputs = json.loads((PATCH / 'patch.json').read_text())['inputs']
-        for kext, row in (('IntelCommpage', 'kernel_repair_efi'), ('HaoExec', 'hao_runtime')):
-            entry = FILES['EFI/OC/Kexts/%s.kext' % kext]
-            self.assertTrue(entry['tree'])
-            self.assertEqual(entry['origin']['row'], row)
-            self.assertIn(row, inputs)
+        entry = FILES['EFI/OC/Kexts/HaoExec.kext']
+        self.assertTrue(entry['tree'])
+        self.assertEqual(entry['origin']['row'], 'hao_runtime')
+        self.assertIn('hao_runtime', inputs)
+        entry = FILES['EFI/OC/Kexts/IntelCommpage.kext']
+        self.assertTrue(entry['tree'])
+        self.assertNotIn('row', entry['origin'])
+        self.assertIn('kernel_repair_efi', inputs)
+        step = json.loads((PATCH / 'patch.json').read_text())['target_step']
+        self.assertNotIn('whole', step)
+        self.assertIn('EFI/OC/Kexts/IntelCommpage.kext', step['writes'])
         script = (PATCH / 'apply.sh').read_text()
         self.assertIn('ditto --norsrc --noextattr --noacl "$REPAIR_WORK/bound/EFI/OC/Kexts/IntelCommpage.kext" "$ESP/EFI/OC/Kexts/IntelCommpage.kext"', script)
-        self.assertIn('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext" "$ESP/EFI/OC/Kexts/HaoExec.kext"', script)
+        self.assertNotIn('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext" "$ESP', script)
+        self.assertIn('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext/Contents/MacOS/HaoExec" \\\n'
+                      '    "$ESP/EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec"', script)
 
     def test_haoexec_identity_stamp_is_declared_as_a_target_side_op(self):
         """apply.sh stamps the executable after the ditto, against this image's BootKC: the executable is its own
@@ -196,7 +206,7 @@ class Kexts(unittest.TestCase):
         self.assertEqual(edit['args']['kernel_collection'], 'System/Library/KernelCollections/BootKernelExtensions.kc')
         self.assertIsNone(spec['sign'])
         script = (PATCH / 'apply.sh').read_text()
-        ditto = script.index('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext"')
+        ditto = script.index('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext/Contents/MacOS/HaoExec"')
         stamp = script.index('"$P/inputs/hao_runtime/stamp_identity.py" \\\n'
                              '    "$SYS/System/Library/KernelCollections/BootKernelExtensions.kc" '
                              '"$ESP/EFI/OC/Kexts/HaoExec.kext"')

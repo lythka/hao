@@ -114,18 +114,13 @@ class SpacesInPaths(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             p = self.kit(tmp / 'HAO 1', 'hao-command')
-            (tmp / 'py/python/bin').mkdir(parents=True)
-            (tmp / 'py/python/bin/python3.12').write_text('#!/bin/sh\n')
-            (tmp / 'py/python/bin/python3.12').chmod(0o755)
-            subprocess.run(['tar', '-czf', str(p / 'inputs/python_x86_64'), '-C', str(tmp / 'py'), 'python'], check=True)
-            (p / 'build/hao/tools/hao').mkdir(parents=True)
-            (p / 'build/hao/tools/hao/hao').write_text('hao')
             data = tmp / 'HAO 1' / 'Data volume'
-            (data / 'usr').mkdir(parents=True)
+            # its declared files are in (the overlays); the step checks the folders on the way
+            (data / 'usr/local/lib/hao/hao/tools/hao').mkdir(parents=True)
+            (data / 'usr/local/bin').mkdir(parents=True)
+            (data / 'usr/local/bin/hao').write_text('#!/bin/sh\n')
             self.run_apply('hao-command', {'P': p, 'DATA': data}, tmp)
             self.assertTrue((data / 'usr/local/bin/hao').is_file())
-            self.assertTrue((data / 'usr/local/lib/hao/python/bin/python3.12').is_file())
-            self.assertTrue((data / 'usr/local/lib/hao/hao/tools/hao/hao').is_file())
 
 
 if __name__ == '__main__':

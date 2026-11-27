@@ -22,6 +22,7 @@ slice for slice (only the x86_64 slice alignment differs: Apple's is kept).
 NEEDS VALIDATION on an image built with this recipe.
 
 ## Revisions
+- r9 2026-11-27 appstored, appstoreagent and the policy library are declared overlay files (the daemons' x86_64 slice signed alone: sign "slice"); the target step edits only App Store's stub and its stub-identities line. Nothing it installs changes.
 - r8 2026-11-27 Its target step states why it still installs every file (App Store's stub is made on the target; stub-edit keeps the daemons' arm64e slices, the materialiser's codesign does not). Nothing it installs changes.
 - r7 2026-11-18 The policy library is installed as usr/lib/hao/hao-appstore-policy.dylib, and the three specs load it from there. Under the old name, hao-install took the two edited daemons for hao stubs and refused them. The library's bytes are unchanged.
 - r6 2026-11-17 Declares its scope (`requires`, docs/requires.md): its row is for 26B131. Nothing it installs changes.
