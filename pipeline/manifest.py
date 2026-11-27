@@ -13,11 +13,12 @@
   patches.py manifest --private                print the local view: each row's store path and whether it resolves here
 
 The document is generated from tracked files only, so the pipeline tests can tell when it is stale: patches/*/patch.json
-(revision, status, stage, inputs, "files"), the input rows of the dev assembly's builds (pipeline/assemblies/
+(status, stage, inputs, "files"; each recipe's digest), the input rows of the dev assembly's builds (pipeline/assemblies/
 dev-26B131.json: inputs/golden/BUILD, inputs/DONOR, inputs/common), pipeline/sets/*.txt, pipeline/reproductions.json,
 pipeline/live-swaps.tsv, and two records this tool writes from the store:
-  pipeline/images.json   {ID: {label, repo, built, commit, dirty, set, target, golden_build, donor_build, revisions
-                         {patch: N}, rows {row: sha256}, optional {ran, skipped}}}: ID is the image repository commit
+  pipeline/images.json   {ID: {label, repo, built, commit, dirty, set, target, golden_build, donor_build, recipes
+                         {patch: DIGEST12} (records made before digests: revisions {patch: N}), rows {row: sha256},
+                         optional {ran, skipped}}}: ID is the image repository commit
                          (what bench pushes), the rest comes from the build record (build.json, MANIFEST.txt, inputs.json)
   pipeline/laptops.json  {NAME: {label, image, pushed, cleared, swaps [{date, path, sha256, proven, payload, now}]}}: the
                          newest swap of each laptop path since the push (the ledger's laptop column), proven = the
@@ -148,11 +149,15 @@ def image_commit(repository, commit, after):
 
 
 def revisions_of(manifest_text):
-    """{patch: N} from MANIFEST.txt's 'set NAME: patch rN ...' line."""
+    """("recipes", {patch: DIGEST12}) from MANIFEST.txt's 'set NAME: patch DIGEST12 ...' line, or ("revisions",
+    {patch: N}) from an older build's 'set NAME: patch rN ...'."""
     for line in manifest_text.splitlines():
         if line.startswith('set ') and ':' in line:
             words = line.split(':', 1)[1].split()
-            return {words[i]: int(words[i + 1][1:]) for i in range(0, len(words) - 1, 2) if words[i + 1].startswith('r')}
+            pairs = [(words[i], words[i + 1]) for i in range(0, len(words) - 1, 2)]
+            if pairs and all(re.fullmatch(r'r\d+', v) for _, v in pairs):
+                return 'revisions', {n: int(v[1:]) for n, v in pairs}
+            return 'recipes', {n: v for n, v in pairs if re.fullmatch(r'[0-9a-f]{12}', v)}
     raise ValueError('MANIFEST.txt has no "set NAME: ..." line')
 
 
@@ -177,7 +182,7 @@ def record_image(run, label=None, images=IMAGES):
         'built': time.strftime('%Y-%m-%d %H:%M', time.localtime(stamp_time(stamp))),
         'commit': b['commit'][:8], 'dirty': bool(b.get('dirty')),
         'set': r['patch_set'], 'target': r['target'], 'golden_build': r['golden_build'], 'donor_build': r['donor_build'],
-        'revisions': revisions_of((run / 'MANIFEST.txt').read_text()),
+        **dict([revisions_of((run / 'MANIFEST.txt').read_text())]),
         'rows': {k: v['sha256'] for k, v in sorted(inputs.items())},
         'optional': {'ran': opt.get('ran', {}), 'skipped': opt.get('skipped', {})},
     }
@@ -324,6 +329,7 @@ def generate():
     sw = _swaps()
     info = patch_info()
     declared = P['declared_files']()
+    ident = {n: P['recipe_digest'](n)[:12] for n in info}
     declaring = {r[0] for r in declared}
     lock_dirs = locks()
     rows = row_files(lock_dirs)
@@ -358,7 +364,7 @@ def generate():
                len(info), len(counts.get('yes', [])), len(counts.get('undeclared', [])), len(counts.get('no', []))), '']
     if counts.get('undeclared'):
         md += ['Undeclared: %s.' % ', '.join(counts['undeclared']), '']
-    md += ['| Patch | Rev | Status | Stage | Installable | Sets | Rows (sha256, artifact, source commit) |',
+    md += ['| Patch | Digest | Status | Stage | Installable | Sets | Rows (sha256, artifact, source commit) |',
            '|---|---|---|---|---|---|---|']
     for n, p in info.items():
         row_text = []
@@ -366,18 +372,19 @@ def generate():
             sha, where, art, _ = prow[n].get(r, ('?', '?', '?', False))
             src = repro.get(r)
             row_text.append('%s %s %s%s' % (r, short(sha), art, ' (%s %s)' % (src['repo'], src['commit']) if src else ''))
-        md.append('| %s | r%s | %s | %s | %s | %s | %s |' % (
-            n, p.get('revision'), p.get('status'), p.get('stage'), installable(n), ', '.join(in_sets.get(n, [])) or '-',
+        md.append('| %s | %s | %s | %s | %s | %s | %s |' % (
+            n, ident[n], p.get('status'), p.get('stage'), installable(n), ', '.join(in_sets.get(n, [])) or '-',
             md_cell('; '.join(row_text)) or '-'))
     md += ['', '### Files each patch installs', '']
     for n in info:
         if n in declaring:
-            md += ['- **%s** r%s' % (n, info[n].get('revision'))] + files_lines(n, declared, S)
+            md += ['- **%s** %s' % (n, ident[n])] + files_lines(n, declared, S)
     md.append('')
     # 2. images
     md += ['## 2. Installed in images', '',
-           'From each image\'s build record: the commit it was built from, its set, and the patch revisions and row',
-           'hashes it has. A cell marked * differs from the current one (section 1).', '']
+           'From each image\'s build record: the commit it was built from, its set, and the recipe digests and row',
+           'hashes it has (images built before digests list revisions, rN). A cell marked * differs from the current',
+           'one (section 1).', '']
     if not ids:
         md += ['No images recorded.', '']
     else:
@@ -390,14 +397,14 @@ def generate():
             md_cell(', '.join(sorted(set(images[i]['optional']['ran'].values()))) or '-') +
             (' (skipped %s)' % ', '.join(sorted(images[i]['optional']['skipped'])) if images[i]['optional']['skipped'] else '')
             for i in ids))
-        names_ = sorted({n for i in ids for n in images[i]['revisions']})
+        names_ = sorted({n for i in ids for n in images[i].get('recipes', images[i].get('revisions', {}))})
         md += ['', '| Patch | ' + ' | '.join(ids) + ' |', '|---|' + '---|' * len(ids)]
         for n in names_:
-            cur = info.get(n, {}).get('revision')
+            cur = ident.get(n)
             cells = []
             for i in ids:
-                r = images[i]['revisions'].get(n)
-                cells.append('-' if r is None else 'r%d%s' % (r, '*' if r != cur else ''))
+                d, r = images[i].get('recipes', {}).get(n), images[i].get('revisions', {}).get(n)
+                cells.append('%s%s' % (d, '*' if d != cur else '') if d else 'r%d' % r if r is not None else '-')
             md.append('| %s | %s |' % (n, ' | '.join(cells)))
         rnames = sorted({r for i in ids for r in images[i]['rows']})
         md += ['', '| Row | ' + ' | '.join(ids) + ' |', '|---|' + '---|' * len(ids)]
@@ -445,9 +452,9 @@ def generate():
     md += ['## 4. Drift', '']
     drift = []
     for n, p in info.items():
-        built = [images[i]['revisions'][n] for i in ids if n in images[i]['revisions']]
-        if built and p.get('revision') > max(built):
-            drift.append('- %s r%s is newer than every image built with it (newest r%d).' % (n, p.get('revision'), max(built)))
+        built = [images[i]['recipes'][n] for i in ids if n in images[i].get('recipes', {})]
+        if built and ident[n] not in built:
+            drift.append('- %s %s is in no image yet (images have %s).' % (n, ident[n], ', '.join(sorted(set(built)))))
     for r, (sha, _, _, _) in sorted(rows.items()):
         had = [images[i]['rows'][r] for i in ids if r in images[i]['rows']]
         if had and sha != '-' and sha not in had:

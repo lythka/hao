@@ -127,7 +127,7 @@ fi
 {
     echo "oclp $OCLP_FULL ($OCLP), PatcherSupportPkg $($L psp $SHARE/oclp)"
     echo "kdk $KDK ($(shasum -a 256 $KDKDMG | cut -c1-16))"
-    echo "set ${SET:t:r}: $(python3 -I $TOP/pipeline/patches.py revisions $(cut -d' ' -f2 $SHARE/patches.txt))"
+    echo "set ${SET:t:r}: $(python3 -I $TOP/pipeline/patches.py digests $(cut -d' ' -f2 $SHARE/patches.txt))"
     echo "foundation $FOUNDATION"
 } > $SHARE/MANIFEST.txt
 cat $SHARE/MANIFEST.txt

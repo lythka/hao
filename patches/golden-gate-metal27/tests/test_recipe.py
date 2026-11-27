@@ -39,7 +39,7 @@ class Declaration(unittest.TestCase):
             self.assertEqual(f['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
 
     def test_dev_only_in_one_opt_in_pack_and_no_default_set(self):
-        self.assertEqual((PATCH['status'], PATCH['validated']), ('dev', False))
+        self.assertEqual((PATCH['status'], PATCH.get('proven_on', [])), ('dev', []))
         # docs/layout.md: the recipe declares its pack; the pack's members are collected from the declarations
         self.assertEqual(PATCH['pack'], 'metal27-trial')
         pack = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))['load_packs']()['metal27-trial']

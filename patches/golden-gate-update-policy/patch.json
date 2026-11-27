@@ -1,10 +1,8 @@
 {
- "revision": 3,
  "pack": "base",
  "stage": "post",
  "inputs": [],
  "status": "product",
- "validated": true,
  "files": [
   {
    "path": "Library/Preferences/com.apple.SoftwareUpdate.plist",
@@ -25,6 +23,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "validated_revision": 2,
- "validated_digest": "60d91879e7b3c5e7b7e5255ae08ddbb85169df99d43d2beb1f522e9ffedc5c05"
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "debeb7ec2ab22cfa4f248ce56549e6543e5d7ae02ca9d893b0543796d193cd82", "evidence": "laptop 2026-11-18, fresh install of the v0.0.1 candidate C2 (26B131), two boots"}]
 }

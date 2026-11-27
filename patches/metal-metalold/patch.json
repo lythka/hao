@@ -1,12 +1,10 @@
 {
- "revision": 4,
  "pack": "metal-3802-extras",
  "stage": "oclp-hook",
  "inputs": [
   "metalold_22d68"
  ],
  "status": "unfinished",
- "validated": false,
  "files": [
   {
    "path": "System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",

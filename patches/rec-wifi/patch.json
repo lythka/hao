@@ -1,9 +1,7 @@
 {
- "revision": 4,
  "pack": "recovery-mbp92",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Library/PrivateFrameworks/IO80211.framework",

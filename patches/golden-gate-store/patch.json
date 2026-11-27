@@ -1,9 +1,7 @@
 {
- "revision": 7,
  "pack": "os-extras",
  "stage": "oclp-hook",
  "status": "product",
- "validated": false,
  "inputs": [
   "store_service",
   "edit_engine"

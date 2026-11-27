@@ -1,5 +1,4 @@
 {
- "revision": 11,
  "pack": "base",
  "variant": "cache-fold",
  "stage": "oclp-hook",
@@ -7,7 +6,6 @@
   "rebuilt_cache"
  ],
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
@@ -355,5 +353,6 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": ["patches/golden-gate-userspace/src"]
 }

@@ -1,12 +1,10 @@
 {
- "revision": 5,
  "pack": "os-extras",
  "stage": "post",
  "inputs": [
   "root_launchservices_golden_gate"
  ],
  "status": "experiment",
- "validated": false,
  "optional": "boot-seeds",
  "files": [
   {

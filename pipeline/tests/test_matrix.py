@@ -17,8 +17,8 @@ FX = {'model': MODEL, 'facts': {'gpu': ['intel-ivb'], 'firmware': 'none'},
       'oclp_hardware_profile': {'cpu': {'flags': ['AVX1.0'], 'leafs': []}}}
 
 
-def proven(rev, os_build='26B131'):
-    return [{'model': MODEL, 'os': os_build, 'donor': '25G342', 'revision': rev, 'evidence': 'laptop boot'}]
+def proven(digest, os_build='26B131'):
+    return [{'model': MODEL, 'os': os_build, 'donor': '25G342', 'digest': digest, 'evidence': 'laptop boot'}]
 
 
 class Matrix(unittest.TestCase):
@@ -28,14 +28,18 @@ class Matrix(unittest.TestCase):
         for sub in ('patches', 'packs', 'profiles', 'targets', 'assemblies'):
             (r / sub).mkdir()
         recipes = {
-            'proven': dict(revision=1, requires=dict(ANY, os=['26B131', '26A428']), proven_on=proven(1)),
-            'gpu-hsw': dict(revision=1, requires=dict(ANY, gpu=['intel-hsw'])),
-            'fresh': dict(revision=1, requires=ANY),
-            'stale': dict(revision=2, requires=ANY, proven_on=proven(1)),
+            'proven': dict(requires=dict(ANY, os=['26B131', '26A428'])),
+            'gpu-hsw': dict(requires=dict(ANY, gpu=['intel-hsw'])),
+            'fresh': dict(requires=ANY),
+            'stale': dict(requires=ANY),
         }
         for name, p in recipes.items():
             (r / 'patches' / name).mkdir()
             (r / 'patches' / name / 'patch.json').write_text(json.dumps(dict(p, stage='post', pack='base')))
+        self.digests = {n: P['recipe_digest'](n, str(r / 'patches')) for n in recipes}
+        for name, digest in (('proven', self.digests['proven']), ('stale', '0' * 64)):   # stale: other bytes proved
+            f = r / 'patches' / name / 'patch.json'
+            f.write_text(json.dumps(dict(json.loads(f.read_text()), proven_on=proven(digest))))
         (r / 'packs' / 'base.json').write_text(json.dumps({'format': 1, 'phase': 'installer', 'layer': 'os',
                                                            'detect': {'any_intel': True}}))
         (r / 'order.txt').write_text(''.join(n + '\n' for n in recipes))
@@ -78,8 +82,8 @@ class Matrix(unittest.TestCase):
         self.assertEqual(list(c['refused']), ['gpu-hsw'])        # a refused recipe, with unmet()'s reason
         self.assertIn('gpu intel-ivb is not one of intel-hsw', c['refused']['gpu-hsw'][0])
         self.assertEqual(c['run'], ['proven', 'fresh', 'stale'])
-        self.assertEqual(c['unproven'], ['fresh', 'stale'])      # proven: proof for this model, os and revision
-        self.assertEqual(c['stale'], {'stale': 'proven r1, now r2'})
+        self.assertEqual(c['unproven'], ['fresh', 'stale'])      # proven: proof for this model, os and digest
+        self.assertEqual(c['stale'], {'stale': 'proven 000000000000, now %s' % self.digests['stale'][:12]})
         self.assertEqual(c['host'], 'unrecorded')
         old = self.cell(cells, 'rel', '26A428')
         self.assertFalse(old['own'])

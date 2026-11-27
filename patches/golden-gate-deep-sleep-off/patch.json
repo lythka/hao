@@ -1,10 +1,8 @@
 {
- "revision": 2,
  "pack": "base",
  "stage": "post",
  "inputs": [],
  "status": "product",
- "validated": true,
  "files": [
   {
    "path": "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
@@ -23,6 +21,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "validated_revision": 1,
- "validated_digest": "cc8b2feaaf19898ac885a2ebe6e287dad328818b496b53c7b81a36dd6b8353eb"
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "a78aab1c44649927b84e17f6828f8bd83680a728a9314afe42518a6b38d307f4", "evidence": "laptop 2026-11-18, v0.0.1 candidate C2 with r1's file installed, two boots and three sleep/wake cycles"}]
 }

@@ -1,9 +1,7 @@
 {
- "revision": 5,
  "pack": "recovery",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/local/ssdtools/bootguard",

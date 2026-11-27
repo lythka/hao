@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import re
 import stat
 import subprocess
 import sys
@@ -645,7 +646,7 @@ class BuilderTest(unittest.TestCase):
             self.assertEqual((r['schema'], r['model'], r['disk'], r['command']), (1, 'MacBookPro9,2', 'disk0', 'install'))
             self.assertEqual(r['board_id'], 'Mac-6F01561E16C75D06')
             self.assertEqual(r['kit']['kit_json_sha256'], hashlib.sha256(b'{"schema": 1}').hexdigest())
-            self.assertTrue(r['recipes'] and all(isinstance(v, int) for v in r['recipes'].values()), r['recipes'])
+            self.assertTrue(r['recipes'] and all(re.fullmatch('[0-9a-f]{64}', v) for v in r['recipes'].values()), r['recipes'])
             self.assertEqual(sorted(sum(r['recipes_by_pack'].values(), [])), sorted(r['recipes']))
             self.assertIn('install record', out.getvalue())
             host.data_mount = None                  # no Data volume mounted (and mounting does not help): a warning

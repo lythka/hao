@@ -9,12 +9,10 @@ Families (ROW: where its artifacts are, what counts as finished):
 
 The row file is found in pipeline/inputs/golden/BUILD, then pipeline/inputs/BUILD. When it already names the newest
 artifact nothing changes (exit 0). Otherwise: the row's path line is replaced and the commit and libhao tokens in its
-comment are refreshed; every patch whose patch.json inputs name the row gets revision + 1 and a "## Revisions" line
-(a validated patch becomes validated false with NEEDS VALIDATION, since what it installs changed);
-patches/TRACKER.md is regenerated. Nothing is committed: review, run `patches.py check` and the tests, then commit
-(CLAUDE.md). --dry-run prints the choice and the planned edits without writing.
+comment are refreshed. Nothing else is edited: the digest of every patch whose patch.json inputs name the row changes
+with the row (patches.py digest), so a proof of its earlier bytes no longer counts; the patches are listed. Nothing is
+committed: review, run `patches.py check` and the tests, then commit. --dry-run prints the choice without writing.
 """
-import datetime
 import hashlib, glob, json, os, re, subprocess, sys
 
 TOP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -61,37 +59,12 @@ def users(top, row):
     return names
 
 
-def bump(top, name, line, today):
-    pj = os.path.join(top, 'patches', name, 'patch.json')
-    text = open(pj).read()
-    n = int(re.search(r'"revision": (\d+)', text).group(1)) + 1
-    open(pj, 'w').write(re.sub(r'"revision": \d+', '"revision": %d' % n, text, count=1))
-    rd = os.path.join(top, 'patches', name, 'README.md')
-    text = open(rd).read()
-    if text.count('## Revisions\n') != 1:
-        sys.exit('latest: %s README has no single "## Revisions" heading' % name)
-    text = text.replace('## Revisions\n', '## Revisions\n- r%d %s %s\n' % (n, today, line), 1)
-    # a moved row changes what the patch installs: a boot test's proof of an earlier revision no longer covers it
-    pjtext = open(pj).read()
-    if re.search(r'"validated":\s*true', pjtext):
-        pjtext = re.sub(r'"validated":\s*true', '"validated": false', pjtext, count=1)
-        pjtext = re.sub(r',\s*"validated_(revision|digest)":\s*("[0-9a-f]*"|\d+)', '', pjtext)
-        open(pj, 'w').write(pjtext)
-        if '\n## Validation\n' in text:
-            head, rest = text.split('\n## Validation\n', 1)
-            text = head + '\n## Validation\nNEEDS VALIDATION: r%d moved an input row (%s); earlier evidence:\n\n' % (
-                n, line) + rest.lstrip('\n')
-    open(rd, 'w').write(text)
-    return n
-
-
 def main(argv, top=TOP, today=None):
     dry = '--dry-run' in argv
     args = [a for a in argv if a != '--dry-run']
     if len(args) != 2 or args[0] != 'hao_runtime':
         sys.exit(__doc__)
     row, build = args
-    today = today or datetime.date.today().isoformat()
     cands = runtime_candidates(top, build)
     if not cands:
         sys.exit('latest: no finished hao-runtime-%s artifact (build.log rc=0, hao_dirty false) under store/artifacts' % build)
@@ -115,19 +88,12 @@ def main(argv, top=TOP, today=None):
         lines = re.sub(r'(bound to libhao(?:\n#)?\s+)[0-9a-f]{8}', r'\g<1>' + uuid8, '\n'.join(lines)).split('\n')
     new = '\n'.join(lines + ['- ' + rel]) + '\n'
     who = users(top, row)
-    line = ('Input row `%s` (%s) now names the payload built with hao-runtime %s (%s). No recipe change.'
-            % (row, build, commit, os.path.basename(art)))
     print('latest: %s (%s): %s -> %s (hao %s, libhao %s)' % (row, build, paths[0] if paths else '-', rel, commit, uuid8 or '?'))
-    print('latest: revisions + 1 for %s' % ', '.join(who))
+    print('latest: new digest (proof of the old bytes no longer counts) for %s' % (', '.join(who) or 'no patch'))
     if dry:
         return 0
     open(rf, 'w').write(new)
-    for name in who:
-        print('latest: %s r%d' % (name, bump(top, name, line, today)))
-    tracker = os.path.join(top, 'pipeline', 'patches.py')
-    if os.path.isfile(tracker):
-        subprocess.run([sys.executable, '-I', tracker, 'tracker'], check=True)
-    print('latest: TRACKER regenerated; next: patches.py check, the pipeline tests, commit, then golden-run')
+    print('latest: next: patches.py check, the pipeline tests, commit, then golden-run')
     return 0
 
 

@@ -1,9 +1,7 @@
 {
- "revision": 99,
  "pack": "base",
  "stage": "oclp-hook",
  "status": "product",
- "validated": false,
  "inputs": [
   "golden_gate_userspace",
   "display_state_shim",
@@ -244,5 +242,6 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": ["tools/audiomxd-fix", "tools/metal-fixes"]
 }

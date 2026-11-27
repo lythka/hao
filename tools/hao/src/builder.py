@@ -884,10 +884,14 @@ def install_record(a, c, profile, path, asm, groups, disk, kit=None, now=None):
     """The install record (schema 1) hao status, hao verify and hao update read: what was installed, from what."""
     release, patcher, runtime = release_of()
     recipes = {}
+    try:   # each recipe's identity: the digest of what it installs (pipeline/patches.py recipe_digest)
+        digest = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))['recipe_digest']
+    except (OSError, SyntaxError, KeyError):
+        digest = None
     for names in groups.values():
         for name in names:
             try:
-                recipes[name] = json.loads((TOP / 'patches' / name / 'patch.json').read_text()).get('revision')
+                recipes[name] = digest(name) if digest else None
             except (OSError, ValueError):
                 recipes[name] = None
     kit_json = Path(kit) / 'kit.json' if kit else None

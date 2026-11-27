@@ -1,12 +1,10 @@
 {
- "revision": 2,
  "pack": "os-extras",
  "stage": "post",
  "inputs": [
   "wallpaper_export_golden_gate"
  ],
  "status": "product",
- "validated": false,
  "optional": "caches",
  "files": [
   {

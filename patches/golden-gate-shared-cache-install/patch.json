@@ -1,5 +1,4 @@
 {
- "revision": 2,
  "pack": "base",
  "variant": "cache-install",
  "replaces": "golden-gate-shared-cache-catalog",
@@ -9,9 +8,6 @@
   "swift_metadata_catalog"
  ],
  "status": "product",
- "validated": true,
- "validated_revision": 1,
- "validated_digest": "63e14c7b471576e6c6ec9811ae3884bd669e51310e66bd96b17d1f82a0672eea",
  "files": [
   {
    "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
@@ -287,5 +283,7 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": ["patches/golden-gate-shared-cache-catalog/make.sh", "patches/golden-gate-shared-cache/src", "patches/golden-gate-shared-cache/make.sh", "patches/golden-gate-userspace/src", "tools/hao/src/cachebuild.py", "tools/hao/src/console.py", "tools/hao/src/safety.py", "pipeline/cache-rebuild/26B131.json", "pipeline/cache-rebuild/26B131-inputs.json", "pipeline/inputs/common/shared_cache_builder", "pipeline/inputs/common/swift_metadata_catalog"],
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "0e574d779a85532e9d62454fd6fa11d44080e0ca6b34a39b591b036321940e1b", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r1)"}]
 }

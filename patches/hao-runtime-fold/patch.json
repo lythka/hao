@@ -1,5 +1,4 @@
 {
- "revision": 10,
  "pack": "base",
  "variant": "cache-fold",
  "replaces": "hao-runtime",
@@ -8,7 +7,6 @@
   "hao_runtime_fold"
  ],
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/libexec/hao",

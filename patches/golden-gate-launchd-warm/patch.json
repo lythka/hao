@@ -1,11 +1,7 @@
 {
- "revision": 7,
  "pack": "base",
  "stage": "oclp-hook",
  "status": "product",
- "validated": true,
- "validated_revision": 6,
- "validated_digest": "c2402f8848b7e3fe02c7cbcde83ee28e6bc73e85cae68129aba940b95bafc646",
  "files": [
   {
    "path": "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
@@ -23,5 +19,6 @@
    "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}
   }
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "d960a8bcbd2f3eb17f3a9b031b4a61860fd5e8d738b602182f9da8d41cbd1649", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6)"}]
 }

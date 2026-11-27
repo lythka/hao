@@ -23,9 +23,9 @@ class OclpKeys(unittest.TestCase):
 
     def patch(self, name, files=('kc-hook.sh',), rev=1, body='true\n'):
         d = self.patches / name; (d / 'src').mkdir(parents=True, exist_ok=True)
-        (d / 'patch.json').write_text(json.dumps({'revision': rev, 'stage': 'oclp-hook'}))
-        for f in files:
-            (d / 'src' / f).write_text(body)
+        (d / 'patch.json').write_text(json.dumps({'stage': 'oclp-hook'}))
+        for f in files:      # rev: another version of the hook (other bytes, so another recipe digest)
+            (d / 'src' / f).write_text(body if rev == 1 else body + '# version %d\n' % rev)
 
     def keys(self, hooks):
         """{'full': KEY, NAME: KEY for the point before kc-hook NAME, 'resume': NAME or None}"""

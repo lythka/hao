@@ -44,7 +44,6 @@ def main(root):
         (out/binary.name).chmod(0o755)
         (out/'build.json').write_text(json.dumps({
             'unit': 'patches/golden-gate-windowserver-filter',
-            'revision': json.loads((HERE/'patch.json').read_text())['revision'],
             'commit': run('git', 'rev-parse', 'HEAD'),
             'dirty': bool(run('git', 'status', '--porcelain')),
             'date': now.isoformat(), 'inputs': sources, 'profiles': builds,

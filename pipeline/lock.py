@@ -573,8 +573,12 @@ def key_line(item, store, locks):
     if kind == 'file':
         return 'file %s %s' % (os.path.basename(arg), sha256(arg))
     if kind == 'patch':
-        rev = json.load(open(os.path.join(arg, 'patch.json'))).get('revision')
-        return 'patch %s r%s %s' % (os.path.basename(arg.rstrip('/')), rev, tree_digest(os.path.join(arg, 'src')))
+        # the recipe's identity (patches.py recipe_digest: what it installs; its inputs/ rows are keyed as row: items)
+        import runpy
+        here = os.path.dirname(os.path.abspath(__file__))
+        digest = runpy.run_path(os.path.join(here, 'patches.py'))['recipe_digest']
+        d = os.path.abspath(arg.rstrip('/'))
+        return 'patch %s %s' % (os.path.basename(d), digest(os.path.basename(d), os.path.dirname(d)))
     if kind == 'text':
         return 'text ' + ' '.join(arg.split())
     sys.exit('key: bad item %r (want row:, json:, file:, patch: or text:)' % item)

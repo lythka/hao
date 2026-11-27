@@ -1,5 +1,4 @@
 {
- "revision": 9,
  "pack": "base",
  "variant": "cache-catalog",
  "replaces": "golden-gate-shared-cache",
@@ -8,7 +7,6 @@
   "rebuilt_cache_catalog"
  ],
  "status": "experiment",
- "validated": true,
  "files": [
   {
    "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
@@ -356,5 +354,7 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": ["patches/golden-gate-shared-cache/src", "patches/golden-gate-shared-cache/make.sh", "patches/golden-gate-userspace/src"],
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "2fe696d9ea21411ed48ef7aed9d6bba86906914d98038f3059bf00b2b2e8e1f2", "evidence": "laptop boot 2026-11-20, image a0bae56 (26B131, r8: the same digest as r9)"}]
 }

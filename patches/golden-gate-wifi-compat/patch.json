@@ -1,11 +1,7 @@
 {
- "revision": 4,
  "pack": "wifi-broadcom-modern",
  "stage": "oclp-hook",
  "status": "product",
- "validated": true,
- "validated_revision": 3,
- "validated_digest": "2dcfe27990c24aaebfc852f1641acae75f394c7027f390b2786ad4640cbf6ca0",
  "inputs": [
   "io80211_compat",
   "wifip2p_compat"
@@ -72,5 +68,6 @@
    }
   }
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"}]
 }

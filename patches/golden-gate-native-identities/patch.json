@@ -1,14 +1,10 @@
 {
- "revision": 16,
  "pack": "base",
  "stage": "oclp-hook",
  "inputs": [
   "golden_gate_userspace"
  ],
  "status": "product",
- "validated": true,
- "validated_revision": 15,
- "validated_digest": "53efe42dff0db73ae7549cc225e2b3133a09ed6ed93822d926c5ca474b0650d3",
  "files": [
   {
    "path": "usr/lib/hao/native-identities",
@@ -91,5 +87,6 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "04cc972ccc32bd9353025011976b4121bb914995874ce4b4f2cbe72bd8db616a", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r15)"}]
 }

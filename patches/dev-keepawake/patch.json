@@ -1,10 +1,8 @@
 {
- "revision": 3,
  "pack": "dev",
  "stage": "post",
  "inputs": [],
  "status": "dev",
- "validated": false,
  "files": [
   {
    "path": "Library/LaunchDaemons/dev.hao.keepawake.plist",

@@ -1,9 +1,7 @@
 {
- "revision": 5,
  "pack": "recovery-mbp92",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Library/Extensions/AppleHDA.kext",

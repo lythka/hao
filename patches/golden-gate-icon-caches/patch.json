@@ -1,15 +1,11 @@
 {
- "revision": 10,
  "pack": "base",
  "stage": "post",
  "inputs": [
   "icon_caches_golden_gate"
  ],
  "status": "product",
- "validated": true,
  "optional": "caches",
- "validated_revision": 3,
- "validated_digest": "1d3b4656730f3788aa31546fbd9aa42518495789237a9e2d6173744ca91add16",
  "files": [
   {
    "path": "Library/Caches/com.apple.iconservices.store/007F36FE-7D6C-3B42-BF6A-5D1CC54204B0.isdata",
@@ -6092,5 +6088,5 @@
   }
  ],
  "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 3, "evidence": "laptop boot 2026-11-11, image 4d1c48c: iconservicesagent idle during first boot"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "cddcd323f83ed1a5e6542af40fcd4d07056704d1c1b275d2a9d8f2bc13da6de4", "evidence": "laptop boot 2026-11-11, image 4d1c48c: iconservicesagent idle during first boot"}]
 }

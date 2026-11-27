@@ -58,7 +58,6 @@ def main(root, system, cache, oclp):
         (out/NAME).chmod(0o755)
         (out/'build.json').write_text(json.dumps({
             'unit': 'patches/golden-gate-userspace/src/io80211',
-            'revision': json.loads((PATCH/'patch.json').read_text())['revision'],
             'commit': run('git', 'rev-parse', 'HEAD'),
             'dirty': bool(run('git', 'status', '--porcelain', '--', PATCH)),
             'date': now.isoformat(), 'inputs': sources,
