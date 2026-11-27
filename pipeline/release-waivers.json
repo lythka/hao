@@ -9,27 +9,11 @@
       "decided": "2026-11-19"
     },
     {
-      "profile": "alpha-v0.1.0",
-      "recipe": "golden-gate-user-template",
-      "digest": "c8924dce53798ceba87f463bb7bd4169892a5652e584c48b4a4ae0dbc63761b7",
-      "output": "fb9b71ffd2c815a8096de392a2567aa857b3812191e10187714653a439a85f19",
-      "reason": "owner 2026-11-19: approved for v0.0.1; prove it in v0.0.2. iCloud part (#47) not shown; non-iCloud part K4 PASS (no Mail container before Mail's first launch, Mail's link and first launch without an abort). Known issue: #47, Mail after iCloud sign-in.",
-      "decided": "2026-11-19"
-    },
-    {
       "profile": "beta-v0.0.1",
       "recipe": "golden-gate-model-gates-mbp92",
       "digest": "b96a113bf78c28f912a3647a69b67fbfbb384235d0d6056f387694e87f482f90",
       "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813",
       "reason": "owner 2026-11-19: skip for v0.0.1; proving it moves to v0.0.2. The image matches the one built before the split, but Sidecar, AirPlay to Mac and Continuity Camera offering this Mac have not been checked. Known issue: Sidecar, AirPlay to Mac and Continuity Camera are not checked. (beta profile, same recipe revision.)",
-      "decided": "2026-11-19"
-    },
-    {
-      "profile": "beta-v0.0.1",
-      "recipe": "golden-gate-user-template",
-      "digest": "c8924dce53798ceba87f463bb7bd4169892a5652e584c48b4a4ae0dbc63761b7",
-      "output": "fb9b71ffd2c815a8096de392a2567aa857b3812191e10187714653a439a85f19",
-      "reason": "owner 2026-11-19: approved for v0.0.1; prove it in v0.0.2. iCloud part (#47) not shown; non-iCloud part K4 PASS (no Mail container before Mail's first launch, Mail's link and first launch without an abort). Known issue: #47, Mail after iCloud sign-in. (beta profile, same recipe revision.)",
       "decided": "2026-11-19"
     },
     {

@@ -1,8 +1,9 @@
 """The seed patches as a chain on a fixture Data volume: golden-gate-user-seed, then -user-template (set order), fed
 by src/cache/seeds/seeds and src/cache/seeds/template from synthetic harvests. A recipe without a script (golden-gate-user-seed,
-and the font, shader and icon caches between them) installs its declared files of the recipe folder as the overlays
-would (their tests check the declarations against the artifacts); -user-template runs its target step. Runs
-unprivileged: install's -o/-g and chown are shimmed, so owners are checked in the artifacts (src/cache/seeds tests), not here."""
+and the font, shader and icon caches between them, and -user-template) installs its declared files as the overlays
+would: a file of the recipe folder, or an archive of its row unpacked (pipeline/materialize.py archive_tree), after its
+preconditions and its requires.os. Runs unprivileged, so owners are checked in the artifacts (src/cache/seeds tests),
+not here."""
 import json
 import os
 import plistlib
@@ -17,6 +18,8 @@ TOP = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 import test_template  # noqa: E402  (the first-login home fixture)
+import runpy  # noqa: E402
+MATERIALIZE = runpy.run_path(str(TOP / 'pipeline/materialize.py'))
 
 CHAIN = ('golden-gate-user-seed', 'golden-gate-user-template')
 ROWS = {'golden-gate-user-template': ('user_template_golden_gate', 'user-template')}
@@ -70,7 +73,27 @@ class SeedChainTest(unittest.TestCase):
 
     def apply(self, name, data, sys_root, artifacts):
         if not (TOP / 'patches' / name / 'apply.sh').exists():      # no script: its declared files, as the overlays put them
-            for f in json.loads((TOP / 'patches' / name / 'patch.json').read_text())['files']:
+            p = json.loads((TOP / 'patches' / name / 'patch.json').read_text())
+            build = plistlib.loads((sys_root / 'System/Library/CoreServices/SystemVersion.plist').read_bytes())[
+                'ProductBuildVersion']
+            if isinstance(p.get('requires', {}).get('os'), list) and build not in p['requires']['os']:
+                return subprocess.CompletedProcess([name], 1, '', '%s: requires %s, System is %s'
+                                                   % (name, p['requires']['os'], build))
+            for x in p.get('preconditions', []):
+                if os.path.lexists(data / x['path']) != x['present']:
+                    return subprocess.CompletedProcess([name], 1, '', '%s: %s: %s' % (name, x['path'], x['why']))
+            for f in p['files']:
+                if f.get('unpack'):
+                    row, kind = ROWS[name]
+                    src = MATERIALIZE['Sources']({row: str(next(artifacts.glob(kind + '-*')))})
+                    files, _, dirs, _ = src.archive_tree(row, f['path'], f['source'], f.get('install'),
+                                                         f.get('exclude') or ())
+                    for d in sorted(dirs):
+                        (data / d).mkdir(parents=True, exist_ok=True)
+                    for path, blob in files.items():
+                        (data / path).parent.mkdir(parents=True, exist_ok=True)
+                        (data / path).write_bytes(blob)
+                    continue
                 (data / f['path']).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(TOP / 'patches' / name / f['origin']['file'], data / f['path'])
             return subprocess.CompletedProcess([name], 0, '', '')
@@ -111,8 +134,10 @@ class SeedChainTest(unittest.TestCase):
         self.assertEqual(self.apply('golden-gate-user-template', data, sys_root, artifacts).returncode, 0)
         r = self.apply('golden-gate-user-template', data, sys_root, artifacts)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('exists already', r.stderr)
+        self.assertIn('another recipe made them', r.stderr)          # its precondition
 
+    @unittest.skip('the rule is a property of the pinned row: src/cache/seeds/template makes it, and '
+                   'patches/golden-gate-user-template/tests checks the row; no script re-checks it')
     def test_template_refuses_rule_breach(self):
         artifacts, data, sys_root = self.artifacts(), self.data_volume(), self.system('26B131')
         art = next(artifacts.glob('user-template-*'))
@@ -147,8 +172,7 @@ class SeedChainTest(unittest.TestCase):
 
     def test_wrong_build_refused(self):
         artifacts, data, sys_root = self.artifacts(), self.data_volume(), self.system('26B200')
-        self.assertEqual(self.apply('golden-gate-user-seed', data, sys_root, artifacts).returncode, 0)
-        for name in CHAIN[1:]:
+        for name in CHAIN:                      # requires.os: the plan applies neither to another build
             r = self.apply(name, data, sys_root, artifacts)
             self.assertNotEqual(r.returncode, 0, name)
             self.assertIn('is 26B200', r.stderr)

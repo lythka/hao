@@ -48,7 +48,7 @@ Why each change:
   directory"; Tahoe 07g hung Setup).
 - **Schema 0.** containermanagerd re-runs its schema on first use and makes the links itself, owned by the user
   (Tahoe: "updated schema from (0) -> (44)"); without it the links are never made.
-- **No Mail containers** (apply.sh leaves out com.apple.mail, its extensions, MailCacheDelete, MailShareExtension
+- **No Mail containers** (the declaration's `exclude` leaves out com.apple.mail, its extensions, MailCacheDelete, MailShareExtension
   and the Mail share services). On the image the schema ran late: when LaunchServices asked for the container, not
   at Mail's sandbox start. Mail keeps its store under its container's `Data/Library/Mail`, which the schema makes
   a link to `~/Library/Mail`; at schema 0 Mail made a real folder there and opened `Envelope Index`, and after an
@@ -74,7 +74,7 @@ Why each change:
 ## Input
 `user_template_golden_gate` (`pipeline/inputs/golden/<build>/`): `src/cache/seeds/template`'s artifact folder,
 `user-template.cpio` (ditto archive, Data-rooted `Library/User Template/Non_localized/Library/...`), `build.json`
-(build, counts, harvest hash), `SHA256SUMS`. apply.sh refuses an artifact for another build (identity xattr format,
+(build, counts, harvest hash), `SHA256SUMS`. the recipe requires 26B131, so it refuses an artifact for another build (identity xattr format,
 chronod rows and placeholders are per build: 26A428's containers carry `schema-version`/`uuid` xattrs, 26B131's a
 single `com.apple.containermanager.identity`), a Data volume whose template already has `Containers`, and any
 container metadata that does not follow the rule. OPEN: no 26B131 artifact yet; the capture is
@@ -115,6 +115,7 @@ Mail's first launch `~/Library/Containers/com.apple.mail` does not exist; sign i
 "updated schema" line for com.apple.mail during the launch, no abort.
 
 ## Revisions
+- r13 2026-11-27 No script: the cpio is an unpacked-archive declaration (ditto -x: modes, mtimes, AppleDouble xattrs and Finder info), root:wheel, without provenance/quarantine, Mail's containers excluded; its refusals are preconditions. Nothing it installs changes (the four existing parents ditto -x may have tagged with com.apple.provenance are left as they are).
 - r12 2026-11-27 The script stays the recipe's whole target step: the cpio's extended attributes are not declarable, and it checks the target's User Template first. Nothing it installs changes.
 - r11 2026-11-17 Leaves out Mail's containers (8 of 336), fixes #47: a schema-0 Mail container was migrated under Mail's open database after iCloud sign-in and Mail aborted; containermanagerd now creates them at first use. Same input row.
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.

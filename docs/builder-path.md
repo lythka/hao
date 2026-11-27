@@ -112,9 +112,8 @@ This currently saves a verified artifact only; cache/runtime activation and reve
 - **Target steps cut to what only the target can do.** Every build installs from the overlays
   ([building](building.md#installing-from-the-overlays)); a recipe's target step runs after its overlay files and
   makes only what the target can (kernel collections, `kc.bind`, stamps, cryptexes, native identities, hao's stub
-  slices in the target's own programs). Two steps are still `whole`: `hao-runtime-fold`, whose payload row's
-  installer has no separate steps (re-pinning the row lets it be cut as `hao-runtime` is), and
-  `golden-gate-user-template`, whose unpacked-cpio declaration waits for its release waivers to be renewed.
+  slices in the target's own programs). One step is still `whole`: `hao-runtime-fold`, whose payload row's
+  installer has no separate steps (re-pinning the row lets it be cut as `hao-runtime` is).
 - **Recovery recipes.** The offline Recovery build runs each `rec-*` recipe's `apply.sh`; it installs nothing from
   overlays.
 - **On the laptop:** the live patch's snapshot and revert (`tools/hao/laptop/run-9a.sh`).

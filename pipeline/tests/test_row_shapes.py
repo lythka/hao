@@ -55,8 +55,9 @@ class RowShapes(unittest.TestCase):
 
     def test_scan_finds_the_seed_rows(self):
         rows = rows_read_as_folders()
-        # the seed rows of target steps (the caches, the wallpaper export and root's LaunchServices store have no script now: the overlays read them)
-        for row in ('user_template_golden_gate',):
+        # no seed row is read by a target step now (the overlays unpack them); the scan still finds the rows the
+        # remaining steps read as folders (hao-opencore's kernel repair binding profile)
+        for row in ('kernel_repair_binding',):
             self.assertIn(row, rows)
 
 
