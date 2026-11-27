@@ -27,6 +27,11 @@
                                      the gate, no recipe unproven (no proven_on entry names its digest) or of status
                                      experiment unless pipeline/release-waivers.json holds an owner waiver for that
                                      profile, recipe and digest; exit 1 on any problem
+  patches.py proofs NAME             every proven_on entry of NAME: current (proves its digest), carried (proves its
+                                     installed output) or archived (history; entries are never deleted)
+  patches.py outputs --overlays DIR... [--write] [--backfill-from COMMIT]
+                                     each recipe's installed-output hash (output_hash) from materialize.py output;
+                                     --write records them in pipeline/proof-outputs.json, keyed on the digest
   patches.py digest NAME [--parts]   the recipe's identity: sha256 (format 2) of everything that decides what NAME
                                      installs (recipe_digest); --parts prints what is hashed
   patches.py diff A B                the recipes whose digest differs between A and B (commits, or release.json
@@ -61,8 +66,14 @@ input is never skipped. "needs_any": GROUP skips a patch unless a patch of GROUP
 with nothing to consume). Rows of patches that are not optional are not looked at here; staging stops on a missing one.
 
 Proof is by digest: "proven_on": [{"model", "os", "donor" (optional), "digest", "evidence"}] records that a boot on
-MODEL with OS (and DONOR) proved the recipe whose digest is DIGEST. An entry counts only while the recipe's digest is
-that one: a byte change leaves the entry as history and the recipe unproven; a documents-only change keeps it.
+MODEL with OS (and DONOR) proved the recipe whose digest is DIGEST. An entry counts while the recipe's digest is
+that one, or while what the recipe installs is unchanged: "output" (optional, computed by patches.py outputs, never
+typed) is the installed-output hash at DIGEST, and when pipeline/proof-outputs.json records the same output for the
+recipe's current digest the proof carries over (a source move, a deleted hook). Otherwise the entry stays as history
+and the recipe is unproven; entries are never deleted (patches.py proofs NAME lists them).
+The installed-output hash (output_hash) covers every declared file as materialised (path, sha256, mode, owner,
+flags), each file made on the target by its declaration, the content of every input row and, for a recipe with a
+"target_step", the content of that step's script and what it stages: the step must be unchanged too.
 
 "files" (optional) declares every file the patch adds or changes on the installed system, for patches.py explain, the
 catalog and (later) the ledger: [{"path": RELATIVE, "edits": "edits/FILE.json"} | {"path": RELATIVE, "origin": {"kind":
@@ -133,7 +144,7 @@ GPUS = ('intel-snb', 'intel-ivb', 'intel-hsw', 'intel-bdw', 'intel-skl', 'intel-
 FIRMWARE = ('none', 't1', 't2')        # the Mac's security chip (requires.firmware, a target's facts.firmware)
 BUILD_ID = re.compile(r'\d\d[A-Z]\d{1,4}[a-z]?')
 CPU_FEATURE = re.compile(r'!?[a-z0-9][a-z0-9_.]*')
-PROVEN_KEYS = {'model', 'os', 'donor', 'digest', 'evidence'}
+PROVEN_KEYS = {'model', 'os', 'donor', 'digest', 'output', 'evidence'}
 SHA256 = re.compile(r'[0-9a-f]{64}')
 REQUIRES_PENDING = os.path.join(TOP, 'pipeline', 'requires-pending.txt')
 
@@ -173,6 +184,8 @@ def proven_problems(proven):
             bad.append('proven_on[%d]: os/donor must be build ids' % i)
         if not (isinstance(e['digest'], str) and SHA256.fullmatch(e['digest'])):
             bad.append('proven_on[%d]: digest must be the recipe digest the boot proved (patches.py digest NAME)' % i)
+        if 'output' in e and not (isinstance(e['output'], str) and SHA256.fullmatch(e['output'])):
+            bad.append('proven_on[%d]: output must be the installed-output hash of that digest (patches.py outputs)' % i)
         if not (isinstance(e['model'], str) and e['model'] and isinstance(e['evidence'], str) and e['evidence'].strip()):
             bad.append('proven_on[%d]: model and evidence must be named' % i)
     return bad
@@ -253,10 +266,12 @@ def requires_table(root=os.path.join(TOP, 'patches')):
     return '\n'.join(out)
 
 
-def proven(p, digest, model=None, os_build=None, donor=None):
+def proven(p, digest, model=None, os_build=None, donor=None, output=None):
     """The proven_on entries of patch.json P that prove DIGEST (for MODEL and OS_BUILD, and DONOR when the entry names
-    one, when those are given)."""
-    return [e for e in p.get('proven_on') or [] if isinstance(e, dict) and e.get('digest') == digest
+    one, when those are given), or that prove OUTPUT (the recipe's installed-output hash at DIGEST, from
+    pipeline/proof-outputs.json: current_output()), carried over from an earlier digest."""
+    return [e for e in p.get('proven_on') or [] if isinstance(e, dict)
+            and (e.get('digest') == digest or (output is not None and e.get('output') == output))
             and (model is None or e.get('model') == model) and (os_build is None or e.get('os') == os_build)
             and (donor is None or e.get('donor', donor) == donor)]
 
@@ -505,14 +520,15 @@ def build_pairs(assemblies=ASSEMBLIES):
     return pairs
 
 
-def proof(p, digest, model, os_build, donor):
+def proof(p, digest, model, os_build, donor, output=None):
     """("proven", DIGEST) when a proven_on entry for MODEL and OS_BUILD (and DONOR, when the entry names one) proves
-    DIGEST; ("stale", D) when such entries exist but prove other digests (D: the last one's); ("unproven", None)."""
+    DIGEST, or proves OUTPUT (carried over by installed output, current_output()); ("stale", D) when such entries
+    exist but prove other digests and outputs (D: the last one's digest); ("unproven", None)."""
     here = [e for e in p.get('proven_on') or [] if isinstance(e, dict) and e.get('model') == model
             and e.get('os') == os_build and e.get('donor', donor) == donor and isinstance(e.get('digest'), str)]
     if not here:
         return 'unproven', None
-    if any(e['digest'] == digest for e in here):
+    if any(e['digest'] == digest or (output is not None and e.get('output') == output) for e in here):
         return 'proven', digest
     return 'stale', here[-1]['digest']
 
@@ -557,7 +573,8 @@ def matrix(profiles=PROFILES, targets=TARGETS, assemblies=ASSEMBLIES, root=os.pa
                     cell['run'].append(name)
                     if name not in ids:
                         ids[name] = recipe_digest(name, root)
-                    state, was = proof(p, ids[name], facts['model'], os_build, donor)
+                    state, was = proof(p, ids[name], facts['model'], os_build, donor,
+                                       current_output(name, ids[name], root))
                     if state != 'proven':
                         cell['unproven'].append(name)
                     if state == 'stale':
@@ -597,9 +614,9 @@ def matrix_text(cells):
 TRACKED_SETS = ('golden-gate-26B131', 'golden-gate', 'recovery', 'stock')
 
 
-def proof_text(p, digest):
+def proof_text(p, digest, name=None, root=os.path.join(TOP, 'patches')):
     """'MODEL OS[/DONOR], ...' of the entries proving DIGEST; 'unproven (N entries for other digests)'; 'unproven'."""
-    here = proven(p, digest)
+    here = proven(p, digest, output=current_output(name, digest, root)) if name else proven(p, digest)
     if here:
         return ', '.join(sorted({'%s %s%s' % (e['model'], e['os'], '/' + e['donor'] if e.get('donor') else '')
                                  for e in here}))
@@ -626,7 +643,7 @@ def tracker(root=os.path.join(TOP, 'patches')):
         digest = recipe_digest(name, root)
         rows.append('| %s | %s | %s | %s | %s | %s | %s |' % (
             name, digest[:12], p.get('stage', '?'), p.get('status', '?'), p.get('optional', ''),
-            ' | '.join('x' if name in sets[s] else '' for s in TRACKED_SETS), proof_text(p, digest)))
+            ' | '.join('x' if name in sets[s] else '' for s in TRACKED_SETS), proof_text(p, digest, name, root)))
     return '\n'.join(rows) + '\n'
 
 
@@ -685,7 +702,7 @@ def check(root=os.path.join(TOP, 'patches'), sets_dir=os.path.join(TOP, 'pipelin
         if 'needs_any' in p and 'optional' not in p:
             bad.append('%s: needs_any without optional (a patch that can be skipped must be optional)' % name)
         unknown = set(p) - {'stage', 'applies', 'inputs', 'status', 'optional', 'needs_any', 'files', 'pack', 'variant',
-                            'replaces', 'requires', 'proven_on', 'input_reads', 'make_reads'}
+                            'replaces', 'requires', 'proven_on', 'input_reads', 'make_reads', 'target_step'}
         for gone in ('revision', 'validated', 'validated_revision', 'validated_digest'):
             if gone in p:
                 bad.append('%s: "%s" is gone: a recipe is its digest, and proof is a proven_on entry naming it' % (name, gone))
@@ -703,6 +720,7 @@ def check(root=os.path.join(TOP, 'patches'), sets_dir=os.path.join(TOP, 'pipelin
         if unknown:
             bad.append('%s: unknown patch.json keys %s' % (name, ', '.join(sorted(unknown))))
         bad += ['%s: %s' % (name, problem) for problem in file_problems(d, p)]
+        bad += ['%s: %s' % (name, problem) for problem in target_step_problems(d, p)]
         if not os.path.isfile(os.path.join(d, 'README.md')):
             bad.append('%s: no README.md' % name)
         for s, members in shipping.items():
@@ -761,18 +779,26 @@ def release_problems(name, root=os.path.join(TOP, 'patches'), packs=None, profil
         if not gate:
             continue
         digest = recipe_digest(r, root) if os.path.isfile(pj) else None
-        why = (['unproven'] if not proven(p, digest) else []) + \
+        why = (['unproven'] if not proven(p, digest, output=current_output(r, digest, root)) else []) + \
               (['status %s' % status] if status in RELEASE_GATED_STATUSES else [])
-        if why and not any(w.get('profile') == name and w.get('recipe') == r and w.get('digest') == digest
+        if why and not any(w.get('profile') == name and w.get('recipe') == r and waives(w, digest, root)
                            for w in waivers):
             bad.append('profile %s: %s %s is %s (no owner waiver in pipeline/release-waivers.json)'
                        % (name, r, (digest or '?')[:12], ' and '.join(why)))
     return bad
 
 
+def waives(w, digest, root=os.path.join(TOP, 'patches')):
+    """Whether waiver W covers its recipe at DIGEST: it names that digest, or its "output" (computed by patches.py
+    outputs --backfill-from, never typed) is the recipe's recorded installed output at DIGEST (current_output)."""
+    return w.get('digest') == digest or bool(w.get('output')) and w.get('output') == current_output(
+        str(w.get('recipe')), digest, root)
+
+
 def waiver_problems(root=os.path.join(TOP, 'patches'), packs=None, profiles=PROFILES, order=ORDER, waivers=None):
     """pipeline/release-waivers.json: each waiver names a release profile, a recipe of it and that recipe's current
-    digest (other bytes need a new waiver; a stale one must go), and the owner's decision with its date."""
+    digest, or carries its installed output over as proofs do (waives()); other bytes need a new waiver, and a stale
+    one must go. It holds the owner's decision with its date."""
     try:
         waivers = load_waivers() if waivers is None else waivers
     except ValueError as e:
@@ -808,10 +834,13 @@ def waiver_problems(root=os.path.join(TOP, 'patches'), packs=None, profiles=PROF
             continue
         p = json.load(open(pj))
         digest = recipe_digest(str(w['recipe']), root)
-        if w['digest'] != digest:
+        if 'output' in w and not (isinstance(w['output'], str) and SHA256.fullmatch(w['output'])):
+            bad.append('%s: output must be the installed-output hash of the waived digest' % label)
+        if not waives(w, digest, root):
             bad.append('%s: waives %s but the recipe is %s (stale: remove it, or the owner waives %s)'
                        % (label, str(w['digest'])[:12], digest[:12], digest[:12]))
-        elif proven(p, digest) and p.get('status') not in RELEASE_GATED_STATUSES:
+        elif proven(p, digest, output=current_output(str(w['recipe']), digest, root)) and \
+                p.get('status') not in RELEASE_GATED_STATUSES:
             bad.append('%s: %s is proven and not an experiment; the waiver is not needed' % (label, digest[:12]))
     return bad
 
@@ -960,7 +989,7 @@ PRODUCER = 'make'
 PRODUCER_SOURCE = ('.c', '.h', '.m', '.mm', '.cc', '.cpp', '.swift', '.s', '.S', '.tbd')
 # The patch.json keys that change what is installed or where it runs; status, proven_on and input_reads do not.
 DIGEST_FIELDS = ('stage', 'applies', 'inputs', 'pack', 'variant', 'replaces', 'requires', 'optional', 'needs_any',
-                 'make_reads')
+                 'make_reads', 'target_step')
 # Text in edit specs and "files" entries that explains and decides no byte (also any key ending in _note, and an
 # origin's display "name").
 TEXT_KEYS = frozenset({'reason', 'note', 'evidence', 'asm', 'arg_reasons'})
@@ -1123,6 +1152,244 @@ def diff(a, b, top=TOP):
     return out
 
 
+# --- target steps: what only the target can do, one declared script per recipe ---
+
+# The script each stage runs a recipe's target step with (golden-image.py, post.sh, pipeline/recovery).
+TARGET_STEP_SCRIPT = {'oclp-hook': 'src/kc-hook.sh', 'post': 'apply.sh', 'recovery': 'apply.sh'}
+TARGET_STEP_KEYS = {'script', 'reads', 'writes', 'why'}
+
+
+def relative_path(x):
+    return isinstance(x, str) and x and not x.startswith('/') and '..' not in x.split('/')
+
+
+def target_step_problems(d, p):
+    """patch.json "target_step": {"script", "reads", "writes", "why"}. A recipe whose stage script exists declares
+    it (script = TARGET_STEP_SCRIPT[stage]); a recipe without one has no script and installs only its declared
+    "files", from the overlays. reads: "row:NAME" (one of its inputs) or an installed path; writes: declared paths
+    (every one, when the recipe declares files); why: what only the target can do. Without "whole" the step does
+    only that: the build installs the recipe's other declared files from the overlays first. "whole": true marks a
+    step that still installs every declared file itself (its files come from the overlays only when all are made on
+    the host)."""
+    stage = p.get('stage')
+    want = TARGET_STEP_SCRIPT.get(stage)
+    step = p.get('target_step')
+    script = os.path.join(d, want) if want else None
+    if step is None:
+        if script and os.path.isfile(script):
+            return ['%s exists but no "target_step" declares it (a recipe is its overlay files plus at most one '
+                    'declared target step)' % want]
+        if stage == 'recovery':
+            import runpy
+            rec = runpy.run_path(os.path.join(TOP, 'pipeline', 'stages', 'rec-files.py'))
+            try:
+                rec['entries'](p)
+            except (ValueError, KeyError, AttributeError) as e:
+                return ['recovery files: %s' % e]
+        return []
+    if stage == 'recovery':
+        return ['a recovery recipe has no target step: pipeline/recovery installs its declared files '
+                '(stages/rec-files.py) and rebuilds the kernel collection from kexts.txt']
+    if not isinstance(step, dict) or set(step) - {'whole'} != TARGET_STEP_KEYS or step.get('whole', True) is not True:
+        return ['target_step is {"script", "reads", "writes", "why"} and, for a step that still installs every file '
+                'the recipe declares itself, "whole": true']
+    bad = []
+    if step['script'] != want:
+        bad.append('target_step script is %s for stage %s, not %r' % (want, stage, step['script']))
+    elif not os.path.isfile(script):
+        bad.append('target_step script %s does not exist' % want)
+    inputs = set(p.get('inputs') or [])
+    for r in step['reads'] if isinstance(step['reads'], list) else [None]:
+        if isinstance(r, str) and r.startswith('row:'):
+            if r[4:] not in inputs:
+                bad.append('target_step reads %s, which is not one of the patch inputs' % r)
+        elif not relative_path(r):
+            bad.append('target_step reads "row:NAME" or installed paths (relative): %r' % (r,))
+    declared = {f.get('path') for f in p.get('files') or [] if isinstance(f, dict)}
+    if not isinstance(step['writes'], list) or not all(relative_path(w) for w in step['writes']):
+        bad.append('target_step writes is a list of installed paths (relative)')
+    elif declared and set(step['writes']) - declared:
+        bad.append('target_step writes undeclared paths: %s' % ', '.join(sorted(set(step['writes']) - declared)[:5]))
+    if not (isinstance(step['why'], str) and step['why'].strip()):
+        bad.append('target_step why: a sentence saying what only the target can do')
+    return bad
+
+
+# --- proof by installed output: proofs carry over when what a recipe installs is unchanged ---
+
+OUTPUT_FORMAT = 1
+OUTPUTS = os.path.join(TOP, 'pipeline', 'proof-outputs.json')
+_outputs = {}
+
+
+def outputs_record(root=os.path.join(TOP, 'patches')):
+    """pipeline/proof-outputs.json beside ROOT's patches folder ({} when there is none), read once."""
+    path = os.path.join(os.path.dirname(os.path.abspath(root)), 'pipeline', 'proof-outputs.json')
+    if path not in _outputs:
+        _outputs[path] = read_json(path) if os.path.isfile(path) else {}
+    return _outputs[path]
+
+
+def current_output(name, digest, root=os.path.join(TOP, 'patches')):
+    """NAME's installed-output hash when pipeline/proof-outputs.json has one made at DIGEST (its current digest),
+    else None: an output hash counts only for the recipe bytes it was computed from."""
+    e = (outputs_record(root).get('recipes') or {}).get(name)
+    return e['output'] if isinstance(e, dict) and e.get('digest') == digest and e.get('output') else None
+
+
+def row_content(path):
+    """A row file's content identity, without its path: the sha256 (or "-" for a folder row) and the check lines."""
+    out = []
+    for line in row_projection(path).splitlines():
+        words = line.split()
+        out.append(line if line.startswith('#') else words[0] if words and SHA256.fullmatch(words[0]) else line)
+    return ' | '.join(out)
+
+
+def step_content(d, p, top):
+    """The content of a recipe's target step (its folder's files, as the digest hashes them, and what make.sh stages
+    from elsewhere), by sha256 only: moving them changes nothing, a changed byte does."""
+    hashes = [line.rsplit(' ', 1)[1] for line in tree_lines(d, recipe=True)]
+    for rel in p.get('make_reads') or []:
+        path = os.path.join(top, rel)
+        hashes += [line.rsplit(' ', 1)[1] for line in tree_lines(path, recipe=False)] if os.path.exists(path) else ['missing']
+    return hashlib.sha256('\n'.join(sorted(hashes)).encode()).hexdigest()
+
+
+def output_parts(name, report, manifests, root=os.path.join(TOP, 'patches'), locks=None, top=None, step=None):
+    """[(kind, text)] that output_hash hashes: every declared file of NAME as the materialiser made it (path, sha256,
+    mode, owner, flags, mtime, content; a tar's folders), each declared file made on the target as its operative
+    declaration, the sha256 of every input row it installs (LOCKS: row folders in lookup order), and, for a recipe
+    with a target step, that step's content (step_content). REPORT and MANIFESTS: a materialize.py --out folder's
+    report.json and {pack: manifest.json}. STEP (default: whether patch.json declares "target_step") decides whether
+    the step's content is hashed."""
+    d = directory(name, root)
+    top = os.path.dirname(os.path.abspath(root)) if top is None else top
+    p = read_json(os.path.join(d, 'patch.json'))
+    files = {m_path: dict(f, pack=pack) for pack, m in manifests.items() for m_path, f in m['files'].items()}
+    folders = {k: v for m in manifests.values() for k, v in (m.get('dirs') or {}).items()}
+    by_path = {r['path']: r for r in report}
+    parts = [('format', str(OUTPUT_FORMAT))]
+    for f in sorted((f for f in p.get('files') or [] if isinstance(f, dict)), key=lambda f: f.get('path', '')):
+        r = by_path.get(f.get('path'))
+        if r and r['outcome'] == 'made':
+            for path in r.get('paths', [r['path']]):
+                m = files[path]
+                parts.append(('file', json.dumps(dict({k: m[k] for k in ('sha256', 'mode', 'owner', 'flags', 'mtime',
+                                                                          'content') if k in m}, path=path),
+                                                 sort_keys=True)))
+            for folder in r.get('dirs') or []:
+                parts.append(('folder', json.dumps(dict(folders.get(folder, {}), path=folder), sort_keys=True)))
+            continue
+        entry = operative(f)
+        if isinstance(f.get('edits'), str):
+            try:
+                entry['edits'] = operative(read_json(os.path.join(d, f['edits'])))
+            except (OSError, ValueError):
+                entry['edits'] = 'unreadable ' + f['edits']
+        parts.append(('target', json.dumps(dict(entry, outcome=r['outcome'] if r else 'not materialised'),
+                                           sort_keys=True)))
+    for row in sorted(p.get('inputs') or []):
+        lock = next((l for l in locks or [] if os.path.isfile(os.path.join(l, row))), None)
+        parts.append(('row', '%s %s' % (row, row_content(os.path.join(lock, row)) if lock else 'missing')))
+    if 'target_step' in p if step is None else step:
+        parts.append(('step', step_content(d, p, top)))
+    return parts
+
+
+def output_hash(name, report, manifests, root=os.path.join(TOP, 'patches'), locks=None, top=None, step=None):
+    """sha256 over output_parts: what NAME installs, independent of where its source lives."""
+    h = hashlib.sha256()
+    for kind, text in output_parts(name, report, manifests, root, locks, top, step):
+        h.update(b'%s\0%s\n' % (kind.encode(), text.encode()))
+    return h.hexdigest()
+
+
+def compute_outputs(folders, golden, donor, root=os.path.join(TOP, 'patches'), top=None, steps=None, also=()):
+    """{name: {"digest", "output"}} for every recipe that FOLDERS (materialize.py --out folders) made or deferred a
+    file of; a recipe in two folders must hash the same in both. STEPS: {name: whether its step is hashed} from
+    another tree (a backfill at an older commit uses today's split), default each patch.json's own. ALSO: recipes of
+    the materialised plans that declare no file the folders hold (each is hashed against the first folder)."""
+    top = os.path.dirname(os.path.abspath(root)) if top is None else top
+    inputs = os.path.join(top, 'pipeline', 'inputs')
+    locks = [os.path.join(inputs, 'golden', golden), os.path.join(inputs, donor), os.path.join(inputs, 'common')]
+    out = {}
+    for folder in folders:
+        report = read_json(os.path.join(folder, 'report.json'))
+        manifests = {m['pack']: m for m in (read_json(x) for x in sorted(glob.glob(os.path.join(folder, '*',
+                                                                                                'manifest.json'))))}
+        recipes = {r.get('recipe') for r in report} | {w for r in report for w in r.get('writers') or []}
+        recipes |= set(also) - set(out) if folder == folders[0] else set()
+        for name in sorted(n for n in recipes if n and os.path.isfile(os.path.join(directory(n, root), 'patch.json'))):
+            e = dict(digest=recipe_digest(name, root, top=top), output=output_hash(
+                name, report, manifests, root, locks, top, None if steps is None else steps.get(name, True)))
+            if name in out and out[name] != e:
+                raise ValueError('%s: %s and an earlier folder give different outputs' % (name, folder))
+            out[name] = e
+    return out
+
+
+def backfill(outputs, root=os.path.join(TOP, 'patches')):
+    """Add "output" to every proven_on entry that proves a recipe's current digest and has none (OUTPUTS: compute_outputs
+    of this tree): an edit of the patch.json text, the entry's other text unchanged. Returns [(name, digest)]."""
+    done = []
+    for name, e in sorted(outputs.items()):
+        path = os.path.join(directory(name, root), 'patch.json')
+        text = open(path).read()
+        p = json.loads(text)
+        for entry in p.get('proven_on') or []:
+            if entry.get('digest') == e['digest'] and 'output' not in entry:
+                old = '"digest": "%s"' % e['digest']
+                if text.count(old) != 1:
+                    raise ValueError('%s: cannot place the output after %s' % (name, old))
+                text = text.replace(old, old + ', "output": "%s"' % e['output'])
+                done.append((name, e['digest']))
+        if json.loads(text) != p:
+            open(path, 'w').write(text)
+    return done
+
+
+def backfill_waivers(outputs, path=WAIVERS):
+    """Add "output" to every waiver of pipeline/release-waivers.json that names a recipe's digest in OUTPUTS and has
+    none (text edit, as backfill()). Returns [(recipe, digest)]."""
+    if not os.path.isfile(path):
+        return []
+    text = open(path).read()
+    data, done = json.loads(text), []
+    for w in data.get('waivers', []):
+        e = outputs.get(w.get('recipe'))
+        if e and w.get('digest') == e['digest'] and 'output' not in w:
+            done.append((w['recipe'], e['digest']))
+    for recipe, digest in sorted(set(done)):
+        text = re.sub(r'^( *)"digest": "%s",\n' % digest,
+                      lambda m: m.group(0) + '%s"output": "%s",\n' % (m.group(1), outputs[recipe]['output']), text, flags=re.M)
+    if done:
+        new = json.loads(text)
+        if [{k: v for k, v in w.items() if k != 'output'} for w in new['waivers']] != data['waivers']:
+            raise ValueError('release-waivers.json: the output could not be placed')
+        open(path, 'w').write(text)
+    return done
+
+
+def proofs_text(name, root=os.path.join(TOP, 'patches')):
+    """patches.py proofs NAME: every proven_on entry, current (proves the digest), carried (proves the current
+    installed output, pipeline/proof-outputs.json) or archived (history: neither)."""
+    p = read_json(os.path.join(directory(name, root), 'patch.json'))
+    digest = recipe_digest(name, root)
+    output = current_output(name, digest, root)
+    lines = ['%s digest %s, installed output %s' % (name, digest[:12], output[:12] if output else
+                                                     'not recorded for this digest (patches.py outputs)')]
+    for e in p.get('proven_on') or []:
+        state = ('current' if e.get('digest') == digest else
+                 'carried' if output and e.get('output') == output else 'archived')
+        lines.append('  %-8s %s %s%s digest %s output %s: %s' % (
+            state, e.get('model'), e.get('os'), '/' + e['donor'] if e.get('donor') else '', e.get('digest', '?')[:12],
+            e.get('output', '-')[:12], e.get('evidence')))
+    if not p.get('proven_on'):
+        lines.append('  no proofs')
+    return '\n'.join(lines)
+
+
 def edit_spec():
     """tools/edit-engine/src/spec.py as a module dict (runpy: python -I puts no tool folder on sys.path)."""
     import runpy
@@ -1186,7 +1453,8 @@ def file_problems(d, p):
             if 'tree' in f and (f['tree'] is not True or 'edits' in f):
                 bad.append('files: %s: "tree": true goes with an origin (every file under the folder)' % f.get('path'))
             inst = f.get('install')
-            if inst is not None and (not isinstance(inst, dict) or set(inst) - {'mode', 'owner', 'flags'}
+            if inst is not None and (not isinstance(inst, dict) or set(inst) - {'mode', 'owner', 'flags', 'keep'}
+                                     or ('keep' in inst and (inst['keep'] is not True or set(inst) != {'keep'}))
                                      or ('mode' in inst and not re.fullmatch(r'0[0-7]{3,4}', str(inst['mode'])))
                                      or ('owner' in inst and not re.fullmatch(r'[a-z_0-9]+:[a-z_0-9]+', str(inst['owner'])))
                                      or not isinstance(inst.get('flags', []), list)
@@ -1202,10 +1470,28 @@ def file_problems(d, p):
             paths.add(path)
             if 'origin' in f:
                 o = f['origin']
-                if not isinstance(o, dict) or o.get('kind') not in S['ORIGINS'] or set(o) - {'kind', 'name', 'row', 'note'}:
-                    bad.append('files: %s: origin is {"kind": %s, "row", "name", "note"}' % (path, '|'.join(S['ORIGINS'])))
+                if not isinstance(o, dict) or o.get('kind') not in S['ORIGINS'] or set(o) - {
+                        'kind', 'name', 'row', 'note', 'file', 'build', 'system', 'moved_from'}:
+                    bad.append('files: %s: origin is {"kind": %s, "row" | "file" | "build" | "system" | "moved_from", '
+                               '"name", "note"}' % (path, '|'.join(S['ORIGINS'])))
+                elif ({'build', 'system', 'moved_from'} & set(o)) and p.get('stage') != 'recovery':
+                    bad.append('files: %s: "build", "system" and "moved_from" are recovery origins (stages/rec-files.py)'
+                               % path)
+                elif len({'row', 'file', 'build', 'system', 'moved_from'} & set(o)) > 1:
+                    bad.append('files: %s: an origin names one source' % path)
+                elif 'build' in o and not (isinstance(o['build'], str) and '/' not in o['build']
+                                           and os.path.isfile(os.path.join(d, 'make.sh'))):
+                    bad.append('files: %s: origin build names a make.sh output (a file name in build/)' % path)
+                elif 'system' in o and o['system'] is not True:
+                    bad.append('files: %s: origin system is true (the root-patched System\'s file or folder)' % path)
+                elif 'moved_from' in o and not relative_path(o['moved_from']):
+                    bad.append('files: %s: origin moved_from is a path of the same volume' % path)
                 elif 'row' in o and o['row'] not in p.get('inputs', []):
                     bad.append('files: %s: origin row %s is not one of the patch inputs' % (path, o['row']))
+                elif 'file' in o and (o.get('kind') != 'hao' or 'row' in o or not relative_path(o['file'])
+                                      or not os.path.isfile(os.path.join(d, o['file']))):
+                    bad.append('files: %s: origin file is a file of the recipe folder (kind hao, no row): %r'
+                               % (path, o.get('file')))
                 continue
             rel = f['edits']
             if not (isinstance(rel, str) and rel.startswith('edits/') and rel.endswith('.json') and '..' not in rel):
@@ -1338,11 +1624,18 @@ def catalog(root=os.path.join(TOP, 'patches')):
           'without them gets %s.' % DEFAULT_INSTALL,
           'A file made on the target lists what it is made *after* there. A *seed* file is a starting value macOS',
           'changes after install (`"content": "seed"` with a `"reason"`): `hao verify` checks it is there with its',
-          'attributes, not its bytes.', '',
+          'attributes, not its bytes.',
+          'A patch without a *target step* is installed from the overlays only; one with a target step runs that',
+          'script when anything it declares can only be made on the target (its line says why).', '',
           '%d of %d patches declare their files so far.' % (len(declaring), len(declaring) + len(others)), '']
     for name in declaring:
         mine = [r for r in rows if r[0] == name]
         md += ['## %s' % name, '', 'Digest %s, status %s. Recipe: `patches/%s`.' % (mine[0][1][:12], mine[0][2], name), '']
+        step = read_json(os.path.join(directory(name, root), 'patch.json')).get('target_step')
+        if isinstance(step, dict):
+            md += ['Target step `%s`: %s' % (step.get('script'), step.get('why')), '']
+        else:
+            md += ['No target step: every file below comes from the overlays.', '']
         groups = {}
         key = lambda origin, entry: json.dumps([origin, entry.get('install'), entry.get('after'), entry.get('content'),
                                                 entry.get('reason')], sort_keys=True)
@@ -1447,6 +1740,51 @@ if __name__ == '__main__':
         problems = release_profile_problems(gate=True, names=sys.argv[2:] or None) + waiver_problems()
         print('\n'.join(problems) or 'release-gate: every release profile may ship')
         sys.exit(1 if problems else 0)
+    if sys.argv[1:2] == ['proofs'] and len(sys.argv) == 3:
+        print(proofs_text(sys.argv[2]))
+        sys.exit(0)
+    if sys.argv[1:2] == ['outputs']:
+        import argparse
+        ap = argparse.ArgumentParser(prog='patches.py outputs')
+        ap.add_argument('--overlays', action='append', required=True, metavar='DIR', help='a materialize.py --out')
+        ap.add_argument('--golden', default='26B131'); ap.add_argument('--donor', default='25G342')
+        ap.add_argument('--recipe', action='append', default=[], metavar='NAME',
+                        help='a recipe of the materialised plan with no file in the folders (no declarations)')
+        ap.add_argument('--write', action='store_true', help='write pipeline/proof-outputs.json')
+        ap.add_argument('--backfill-from', metavar='COMMIT',
+                        help='also compute the outputs of COMMIT\'s recipes (its digests, this tree\'s split into '
+                             'target steps) and add each to the proven_on entries proving that digest')
+        a = ap.parse_args(sys.argv[2:])
+        import subprocess
+        try:
+            outs = compute_outputs(a.overlays, a.golden, a.donor, also=a.recipe)
+            if a.backfill_from:
+                import tarfile, tempfile, io
+                raw = subprocess.run(['git', '-C', TOP, 'archive', '--format=tar', a.backfill_from], capture_output=True,
+                                     check=True).stdout
+                steps = {n: 'target_step' in read_json(os.path.join(directory(n, os.path.join(TOP, 'patches')),
+                                                                     'patch.json'))
+                         for n in patch_names(os.path.join(TOP, 'patches'))
+                         if os.path.isfile(os.path.join(TOP, 'patches', n, 'patch.json'))}
+                with tempfile.TemporaryDirectory(prefix='patches-outputs-') as tmp:
+                    with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+                        t.extractall(tmp, filter='data')
+                    old = compute_outputs(a.overlays, a.golden, a.donor, os.path.join(tmp, 'patches'), tmp, steps,
+                                          a.recipe)
+                for n, how in backfill({n: e for n, e in old.items() if n in outs}):
+                    print('backfilled %s: proof of %s gets output %s' % (n, how[:12], old[n]['output'][:12]))
+                for n, how in backfill_waivers({n: e for n, e in old.items() if n in outs}):
+                    print('backfilled %s: waiver of %s gets output %s' % (n, how[:12], old[n]['output'][:12]))
+        except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as e:
+            sys.exit('patches.py outputs: %s' % e)
+        for n, e in sorted(outs.items()):
+            print('%-36s digest %s output %s' % (n, e['digest'][:12], e['output'][:12]))
+        if a.write:
+            record = dict(format=OUTPUT_FORMAT, made_from=dict(golden=a.golden, donor=a.donor),
+                          note='made by patches.py outputs from materialize.py output; never edited by hand',
+                          recipes=outs)
+            open(OUTPUTS, 'w').write(json.dumps(record, indent=1, sort_keys=True) + '\n')
+        sys.exit(0)
     if sys.argv[1:2] == ['requires']:
         print(requires_table())
         sys.exit(0)

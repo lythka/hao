@@ -160,7 +160,8 @@ class Repo(unittest.TestCase):
         self.assertEqual(patches.names(TOP / 'pipeline/sets/stock.txt'), [])
 
     def test_every_patch_folder_has_its_recipe(self):
-        # oclp-hook: src/hook.sh or src/kc-hook.sh; post and recovery: apply.sh; inputs are lock rows
+        # a target step is the stage's script (oclp-hook: src/kc-hook.sh, or src/hook.sh in the legacy runner;
+        # post and recovery: apply.sh); a recipe without one declares the files the overlays install; inputs are rows
         rows = set()
         for lock in (TOP / 'pipeline/inputs').iterdir():
             rows |= {f.name for f in lock.iterdir() if f.is_file()}
@@ -170,7 +171,9 @@ class Repo(unittest.TestCase):
             p, d = json.loads(pj.read_text()), pj.parent
             if p.get('status') == 'unfinished':   # no recipe yet, in no set (patches.check keeps it out of shipping)
                 continue
-            if p['stage'] == 'oclp-hook':
+            if 'target_step' not in p:
+                self.assertTrue(p.get('files'), d.name)
+            elif p['stage'] == 'oclp-hook':
                 self.assertTrue((d / 'src/hook.sh').is_file() or (d / 'src/kc-hook.sh').is_file(), d.name)
             else:
                 self.assertTrue((d / 'apply.sh').is_file(), d.name)
@@ -531,6 +534,97 @@ class Format(unittest.TestCase):
         self.assertEqual(patches.proof(p, good, 'M', '26B131', None), ('proven', good))
         self.assertEqual(patches.proof(p, '1' * 64, 'M', '26B131', None), ('stale', good))
         self.assertEqual(patches.proof(p, good, 'N', '26B131', None), ('unproven', None))
+
+    def test_proof_carries_by_installed_output(self):
+        """A proof of an older digest counts while the recorded installed output of the current digest is the one it
+        proved; another output, or an output recorded for another digest, leaves it as history."""
+        self.patch('c'); now = self.digest('c')
+        p = {'proven_on': [{'model': 'M', 'os': '26B131', 'digest': '0' * 64, 'output': '5' * 64, 'evidence': 'boot'}]}
+        self.assertEqual(patches.proven(p, now), [])
+        self.assertEqual(len(patches.proven(p, now, output='5' * 64)), 1)
+        self.assertEqual(patches.proof(p, now, 'M', '26B131', None, '5' * 64), ('proven', now))
+        self.assertEqual(patches.proof(p, now, 'M', '26B131', None, '6' * 64), ('stale', '0' * 64))
+        (self.d / 'pipeline').mkdir()
+        record = self.d / 'pipeline' / 'proof-outputs.json'
+        root = self.d / 'patches'
+        record.write_text(json.dumps({'recipes': {'c': {'digest': now, 'output': '5' * 64}}}))
+        patches._outputs.clear()
+        self.assertEqual(patches.current_output('c', now, root), '5' * 64)
+        self.assertIsNone(patches.current_output('c', '1' * 64, root))
+        self.patch('d', proven_on=[{'model': 'M', 'os': '26B131', 'digest': '0' * 64, 'output': 'x', 'evidence': 'b'}])
+        self.assertIn('d: proven_on[0]: output must be', '\n'.join(self.check()))
+        patches._outputs.clear()
+
+    def test_output_hash_is_what_is_installed_not_where_source_lives(self):
+        """output_hash: the materialised entries and row content; a moved or deleted script of a pure-file recipe and
+        a row's path leave it, a changed byte, mode or row sha256 change it; a target step's content counts."""
+        top = self.d / 'repo'; d = top / 'patches' / 'r'; (d / 'src').mkdir(parents=True)
+        lock = top / 'pipeline' / 'inputs' / 'common'; lock.mkdir(parents=True)
+        (lock / 'row1').write_text('# a comment\n' + 'a' * 64 + ' store/x/one\n')
+        (d / 'patch.json').write_text(json.dumps({'stage': 'post', 'inputs': ['row1'], 'files': [
+            {'path': 'usr/lib/x', 'origin': {'kind': 'hao', 'row': 'row1'}}]}))
+        report = [{'path': 'usr/lib/x', 'outcome': 'made', 'recipe': 'r', 'writers': ['r'], 'paths': ['usr/lib/x']}]
+        man = {'base': {'pack': 'base', 'files': {'usr/lib/x': {'sha256': 'b' * 64, 'mode': '0755', 'owner': 'root:wheel',
+                                                               'flags': []}}}}
+        h = lambda **k: patches.output_hash('r', report, man, top / 'patches', [str(lock)], top, **k)
+        first = h()
+        (d / 'apply.sh').write_text('cp x y\n')
+        self.assertEqual(h(), first)                      # a pure-file recipe: no step content
+        self.assertNotEqual(h(step=True), first)
+        (lock / 'row1').write_text('a' * 64 + ' store/moved/one\n')
+        self.assertEqual(h(), first)                      # the row's path is not its content
+        man['base']['files']['usr/lib/x']['mode'] = '0644'
+        self.assertNotEqual(h(), first)
+        man['base']['files']['usr/lib/x']['mode'] = '0755'
+        (lock / 'row1').write_text('c' * 64 + ' store/x/one\n')
+        self.assertNotEqual(h(), first)
+
+    def test_a_script_is_one_declared_target_step(self):
+        """A recipe's stage script exists exactly when patch.json declares it as "target_step" (script, reads,
+        writes, why); without one its declared files come from the overlays; a recovery recipe has none: its
+        files are what pipeline/recovery installs."""
+        step = lambda **k: dict({'script': 'apply.sh', 'reads': ['row:r'], 'writes': ['usr/lib/x'],
+                                 'why': 'Links on the target.'}, **k)
+        files = [{'path': 'usr/lib/x', 'origin': {'kind': 'hao', 'row': 'r'}}]
+        self.patch('stray', inputs=['r'], files=files); (self.d / 'patches/stray/apply.sh').write_text('true\n')
+        self.patch('declared', inputs=['r'], files=files, target_step=step())
+        (self.d / 'patches/declared/apply.sh').write_text('true\n')
+        self.patch('pure', inputs=['r'], files=files)
+        self.patch('noscript', inputs=['r'], files=files, target_step=step())
+        self.patch('wrong', inputs=['r'], files=files, target_step=step(script='src/kc-hook.sh', reads=['row:q'],
+                                                                         writes=['usr/lib/y'], why=''))
+        (self.d / 'patches/wrong/apply.sh').write_text('true\n')
+        self.patch('rec', stage='recovery', files=files, inputs=['r'])
+        got = '\n'.join(self.check())
+        self.assertIn('stray: apply.sh exists but no "target_step" declares it', got)
+        self.assertNotIn('declared:', got); self.assertNotIn('pure:', got)
+        self.assertIn('noscript: target_step script apply.sh does not exist', got)
+        for x in ('target_step script is apply.sh for stage post', 'target_step reads row:q, which is not one of the '
+                  'patch inputs', 'target_step writes undeclared paths: usr/lib/y', 'target_step why'):
+            self.assertIn('wrong: ' + x, got)
+        self.assertIn('rec: recovery files: usr/lib/x: a recovery file comes from', got)
+        self.patch('recstep', stage='recovery', target_step=step())
+        (self.d / 'patches/recstep/apply.sh').write_text('true\n')
+        self.assertIn('recstep: a recovery recipe has no target step', '\n'.join(self.check()))
+
+    def test_a_waiver_carries_over_by_installed_output_too(self):
+        self.patch('c'); now = self.digest('c')
+        (self.d / 'pipeline').mkdir()
+        (self.d / 'pipeline' / 'proof-outputs.json').write_text(json.dumps({'recipes': {'c': {'digest': now,
+                                                                                               'output': '5' * 64}}}))
+        patches._outputs.clear()
+        root = self.d / 'patches'
+        self.assertTrue(patches.waives({'recipe': 'c', 'digest': now}, now, root))
+        self.assertTrue(patches.waives({'recipe': 'c', 'digest': '0' * 64, 'output': '5' * 64}, now, root))
+        self.assertFalse(patches.waives({'recipe': 'c', 'digest': '0' * 64, 'output': '6' * 64}, now, root))
+        self.assertFalse(patches.waives({'recipe': 'c', 'digest': '0' * 64}, now, root))
+        patches._outputs.clear()
+
+    def test_proofs_lists_current_carried_and_archived(self):
+        self.patch('c'); now = self.digest('c')
+        self.patch('e', proven_on=[{'model': 'M', 'os': '26B131', 'digest': '0' * 64, 'evidence': 'old'}])
+        text = patches.proofs_text('e', self.d / 'patches')
+        self.assertIn('archived', text); self.assertIn('old', text)
 
     def test_diff_names_only_recipes_whose_bytes_changed(self):
         import subprocess
