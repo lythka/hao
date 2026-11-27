@@ -5,7 +5,7 @@ internal macOS, which points the firmware (`efi-boot-device`, and `Boot0080`/`Bo
 variable routing is off) at macOS's own `boot.efi`. This Mac cannot start that without OpenCore. Stage `recovery`.
 
 ## How it works
-- `bootguard` (`src/bootguard.c`, IOKit NVRAM, built by `make.sh`) checks `efi-boot-device` every second and once
+- `bootguard` (`src/recovery/bootguard/bootguard.c`, IOKit NVRAM, built by `make.sh`) checks `efi-boot-device` every second and once
   more at shutdown. When it names a `boot.efi` on an internal volume, it points it at the internal ESP's
   `\EFI\OC\OpenCore.efi`, whose default entry is that macOS. Other choices (NetBoot, an external disk, a one-time
   `bless --nextonly`) are left alone.

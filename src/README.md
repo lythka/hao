@@ -15,5 +15,6 @@ python3.14 -I src/build --check-table       # what pipeline/ci checks: the table
 |---|---|
 | `shims/` | the small x86_64 libraries and tools the image installs beside Apple's code, one folder each |
 | `metal/` | the Metal layer for the legacy Intel stack: the Metal wrapper |
+| `recovery/` | the x86_64 programs the installer's Recovery adds (Reinstall macOS, Bluetooth, keys, language list, Wi-Fi, start-up guard); the rec-* recipes' make.sh build them here |
 | `installer/` | how an image reaches a Mac: the installer's startup (installer-boot), ssdinstall and the ssdpush agent, the ssdimg image tool, the NetBoot server |
 | `vm/` | the builder VM's launcher (ssdvm) and the QEMU boot tool (qemu-vm) |

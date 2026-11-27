@@ -542,6 +542,245 @@
     "lld-link": "LLVM's lld-link (22.1.8)"
    },
    "function": "src/installer/installer-boot/build:build"
+  },
+  "btpower": {
+   "group": "recovery",
+   "dir": "src/recovery/btpower",
+   "arch": "x86_64",
+   "note": "btpower: powers the Bluetooth controller for keyboards and mice in the Recovery (recipe rec-bluetooth-input, made by its make.sh)",
+   "sources": [
+    "btpower.c",
+    "bt.entitlements"
+   ],
+   "outputs": [
+    "btpower"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "IOBluetooth",
+     "-o",
+     "{out}/btpower",
+     "{dir}/btpower.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "bt.entitlements",
+    "files": [
+     "btpower"
+    ]
+   }
+  },
+  "brightkeys": {
+   "group": "recovery",
+   "dir": "src/recovery/brightkeys",
+   "arch": "x86_64",
+   "note": "brightkeys: brightness and volume keys in the Recovery (recipe rec-brightness-keys, made by its make.sh)",
+   "sources": [
+    "brightkeys.m",
+    "brightkeys.entitlements"
+   ],
+   "outputs": [
+    "brightkeys"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-fobjc-arc",
+     "-O2",
+     "-Wall",
+     "-F/System/Library/PrivateFrameworks",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "DisplayServices",
+     "-framework",
+     "IOKit",
+     "-framework",
+     "CoreAudio",
+     "-framework",
+     "QuartzCore",
+     "-o",
+     "{out}/brightkeys",
+     "{dir}/brightkeys.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "brightkeys.entitlements",
+    "files": [
+     "brightkeys"
+    ]
+   }
+  },
+  "language-list": {
+   "group": "recovery",
+   "dir": "src/recovery/language-list",
+   "arch": "x86_64",
+   "note": "lcwrap and lcfast.dylib: a fast language list in the Recovery's Language Chooser (recipe rec-language-list, made by its make.sh)",
+   "sources": [
+    "lcwrap.c",
+    "lcfast.m"
+   ],
+   "outputs": [
+    "lcwrap",
+    "lcfast.dylib"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-o",
+     "{out}/lcwrap",
+     "{dir}/lcwrap.c"
+    ],
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-dynamiclib",
+     "-install_name",
+     "@rpath/lcfast.dylib",
+     "-framework",
+     "AppKit",
+     "-o",
+     "{out}/lcfast.dylib",
+     "{dir}/lcfast.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "lcwrap",
+     "lcfast.dylib"
+    ]
+   }
+  },
+  "bootguard": {
+   "group": "recovery",
+   "dir": "src/recovery/bootguard",
+   "arch": "x86_64",
+   "note": "bootguard: the Recovery's start-up disk guard (recipe rec-startup-guard, made by its make.sh)",
+   "sources": [
+    "bootguard.c"
+   ],
+   "outputs": [
+    "bootguard"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "IOKit",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/bootguard",
+     "{dir}/bootguard.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "bootguard"
+    ]
+   }
+  },
+  "wifijoin": {
+   "group": "recovery",
+   "dir": "src/recovery/wifijoin",
+   "arch": "x86_64",
+   "note": "wifijoin.dylib: the Recovery joins known Wi-Fi at boot (recipe rec-wifi-autojoin, made by its make.sh)",
+   "sources": [
+    "wifijoin.m"
+   ],
+   "outputs": [
+    "wifijoin.dylib"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-dynamiclib",
+     "-install_name",
+     "@rpath/wifijoin.dylib",
+     "-framework",
+     "Foundation",
+     "-o",
+     "{out}/wifijoin.dylib",
+     "{dir}/wifijoin.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "wifijoin.dylib"
+    ]
+   }
+  },
+  "install-assistant": {
+   "group": "recovery",
+   "dir": "src/recovery/install-assistant",
+   "arch": "x86_64",
+   "note": "the Recovery's Reinstall macOS (InstallAssistant): installs the image from a drive or the build Mac (recipe rec-reinstall, made by its make.sh)",
+   "sources": [
+    "Reinstall.m"
+   ],
+   "outputs": [
+    "InstallAssistant"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "IOKit",
+     "-o",
+     "{out}/InstallAssistant",
+     "{dir}/Reinstall.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "InstallAssistant"
+    ]
+   }
   }
  }
 }

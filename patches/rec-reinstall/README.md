@@ -14,7 +14,7 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   `/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant -RunInOSIEnv`) without a signature or bundle-ID check.
   `apply.sh` reads that path from the plist and replaces only that file, keeping its owner and mode; Apple's
   Info.plist and icon stay, so the menu looks the same.
-- The replacement `InstallAssistant` (`src/Reinstall.m`, AppKit) lists image bundles on attached volumes and, with
+- The replacement `InstallAssistant` (`src/recovery/install-assistant/Reinstall.m`, AppKit) lists image bundles on attached volumes and, with
   none, the images of a server `ssdinstall list-images --find` finds on the network; then the internal disks. It
   runs `ssdinstall install BUNDLE|URL /dev/diskN --startup`. From a server it first shows the handshake code, which
   the build Mac's user must see and confirm there. Then, for either source, the same screens: the erase confirmation
@@ -38,7 +38,7 @@ x86_64 and signs them ad hoc, and builds `ssdpush-agent` with `src/build ssdpush
 
 | Path in the BaseSystem | Source |
 |---|---|
-| the installer button's `Path` | `src/Reinstall.m` |
+| the installer button's `Path` | `src/recovery/install-assistant/Reinstall.m` |
 | `usr/local/ssdtools/ssdinstall` | `src/installer/ssdpush/ssdinstall.c` |
 | `usr/local/ssdtools/startup-internal` | `src/startup-internal` |
 | `usr/local/ssdtools/bin/ssdpush-agent` | `src/installer/ssdpush/agent.c` with zstd 1.5.7 (BSD/GPLv2 dual license) |

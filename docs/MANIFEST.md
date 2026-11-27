@@ -66,17 +66,17 @@ Undeclared: opencore-generic, opencore-mbp92.
 | opencore-generic | e5bacb8feead | experiment | post | undeclared | generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 56804ebc1efb | product | post | undeclared | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | - |
 | rec-audio | f83b1e0ffd19 | product | recovery | yes | recovery | - |
-| rec-bluetooth-input | 07311298a8bd | product | recovery | yes | recovery | - |
-| rec-brightness-keys | 01402304d6e7 | product | recovery | yes | recovery | - |
+| rec-bluetooth-input | 9864fbbf8f11 | product | recovery | yes | recovery | - |
+| rec-brightness-keys | 8a393d67363e | product | recovery | yes | recovery | - |
 | rec-display-ethernet | 15a30ae4233c | product | recovery | yes | recovery | - |
 | rec-install-volume | 36c44c92a137 | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
-| rec-language-list | 5d7e1f96d484 | product | recovery | yes | recovery | - |
+| rec-language-list | d136fac6ebdb | product | recovery | yes | recovery | - |
 | rec-power | 320cea515f2d | product | recovery | yes | recovery | - |
 | rec-progress-phase | 0fe8669ffd84 | product | recovery | yes | recovery | - |
-| rec-reinstall | affdd43f9205 | product | recovery | yes | recovery | - |
-| rec-startup-guard | 9f27f6c5f8b2 | product | recovery | yes | recovery | - |
+| rec-reinstall | 441f938dc75a | product | recovery | yes | recovery | - |
+| rec-startup-guard | 328a21984557 | product | recovery | yes | recovery | - |
 | rec-wifi | d5dd57d98546 | product | recovery | yes | recovery | - |
-| rec-wifi-autojoin | fa0b3cddde5b | product | recovery | yes | recovery | - |
+| rec-wifi-autojoin | 58c4280d0761 | product | recovery | yes | recovery | - |
 
 ### Files each patch installs
 
@@ -346,7 +346,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Library/Extensions/IOAudioFamily.kext`: from Tahoe donor · Tahoe IOAudioFamily.kext
   - `System/Library/Extensions/AppleGFXHDA.kext`: from Tahoe donor · Tahoe AppleGFXHDA.kext
   - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
-- **rec-bluetooth-input** 07311298a8bd
+- **rec-bluetooth-input** 9864fbbf8f11
   - `System/Library/Extensions/AppleHIDKeyboard.kext`: from Tahoe donor · Tahoe AppleHIDKeyboard.kext
   - `System/Library/Extensions/AppleHIDMouse.kext`: from Tahoe donor · Tahoe AppleHIDMouse.kext
   - `System/Library/Extensions/IOBluetoothHIDDriver.kext`: from Tahoe donor · Tahoe IOBluetoothHIDDriver.kext
@@ -354,7 +354,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/local/ssdtools/btpower`: from hao
   - `System/Library/LaunchDaemons/local.btpower.plist`: from hao
   - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
-- **rec-brightness-keys** 01402304d6e7
+- **rec-brightness-keys** 8a393d67363e
   - `usr/local/ssdtools/brightkeys`: from hao
   - `System/Library/LaunchAgents/local.brightkeys.plist`: from hao
 - **rec-display-ethernet** 15a30ae4233c
@@ -364,7 +364,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-install-volume** 36c44c92a137
   - `<volume group UUID>/BaseSystem.dmg`: from hao · BaseSystem.dmg (row enduser_recovery)
   - `<volume group UUID>/BaseSystem.chunklist`: from hao · BaseSystem.chunklist (row enduser_recovery)
-- **rec-language-list** 5d7e1f96d484
+- **rec-language-list** d136fac6ebdb
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser.real`: from Tahoe donor · Language Chooser
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao
@@ -374,19 +374,19 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-progress-phase** 0fe8669ffd84
   - `usr/local/ssdtools/iasphase.sh`: from hao
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
-- **rec-reinstall** affdd43f9205
+- **rec-reinstall** 441f938dc75a
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao
   - `usr/local/ssdtools/ssdinstall`: from hao
   - `usr/local/ssdtools/startup-internal`: from hao
   - `usr/local/ssdtools/bin/ssdpush-agent`: from hao
-- **rec-startup-guard** 9f27f6c5f8b2
+- **rec-startup-guard** 328a21984557
   - `usr/local/ssdtools/bootguard`: from hao
   - `usr/local/ssdtools/bootguard.sh`: from hao
   - `usr/local/ssdtools/internal-esp`: from hao
   - `System/Library/LaunchDaemons/local.bootguard.plist`: from hao
 - **rec-wifi** d5dd57d98546
   - `System/Library/PrivateFrameworks/IO80211.framework`: from OCLP · Modern Wireless IO80211.framework
-- **rec-wifi-autojoin** fa0b3cddde5b
+- **rec-wifi-autojoin** 58c4280d0761
   - `usr/local/ssdtools/wifijoin.dylib`: from hao
   - `usr/local/ssdtools/wifijoin.sh`: from hao
   - `System/Library/LaunchDaemons/local.wifijoin.plist`: from hao

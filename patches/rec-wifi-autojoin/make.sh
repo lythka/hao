@@ -1,7 +1,6 @@
 #!/bin/sh
-# make.sh OUT: wifijoin.dylib for recoveryOS (x86_64), ad-hoc signed (our recovery boots with amfi=0x80).
+# make.sh OUT: wifijoin.dylib for recoveryOS (x86_64), ad hoc signed (our recovery boots with amfi=0x80).
+# Built by src/build wifijoin (source src/recovery/wifijoin); run on the host by pipeline/recovery.
 set -eu
-S=$(cd "$(dirname "$0")" && pwd)/src; O=$1; mkdir -p "$O"
-clang -arch x86_64 -mmacosx-version-min=26.0 -O2 -Wall -fobjc-arc -dynamiclib -install_name @rpath/wifijoin.dylib -framework Foundation \
-    -o "$O/wifijoin.dylib" "$S/wifijoin.m"
-codesign -s - -f "$O/wifijoin.dylib"
+TOP=$(cd "$(dirname "$0")/../.." && pwd)
+python3.14 -I "$TOP/src/build" wifijoin --into "${1:?output}" >/dev/null

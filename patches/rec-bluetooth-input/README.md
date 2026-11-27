@@ -8,9 +8,9 @@ Stage `recovery`.
 - `apply.sh` copies `AppleHIDKeyboard.kext`, `AppleHIDMouse.kext`, `IOBluetoothHIDDriver.kext` and
   `AppleBluetoothMultitouch.kext` from the root-patched System; `kexts.txt` adds the HID and multitouch drivers to
   the rebuilt kernel collection (see [rec-display-ethernet](../rec-display-ethernet/README.md)).
-- `btpower` (`src/btpower.c`, LaunchDaemon `local.btpower`, once at boot) calls
+- `btpower` (`src/recovery/btpower/btpower.c`, LaunchDaemon `local.btpower`, once at boot) calls
   `IOBluetoothPreferenceSetControllerPowerState(1)` until the controller is on, for at most 60 s. This needs the
-  Bluetooth TCC allowance, granted by the ad-hoc entitlements in `src/bt.entitlements` (the Recovery boots with
+  Bluetooth TCC allowance, granted by the ad-hoc entitlements in `src/recovery/btpower/bt.entitlements` (the Recovery boots with
   `amfi=0x80`). Pairing is Apple's cable pairing: connect the Magic Keyboard, Mouse or Trackpad once by cable.
 - `make.sh` builds `btpower` for x86_64 at every Recovery build and signs it with the entitlements.
 

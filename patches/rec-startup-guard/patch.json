@@ -7,7 +7,7 @@
    "path": "usr/local/ssdtools/bootguard",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh from src/bootguard.c (x86_64, ad hoc signed)"
+    "note": "new file built by make.sh (src/build) from src/recovery/bootguard/bootguard.c (x86_64, ad hoc signed)"
    }
   },
   {
@@ -32,5 +32,6 @@
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "make_reads": ["src/recovery/bootguard", "src/build", "src/targets.json"]
 }

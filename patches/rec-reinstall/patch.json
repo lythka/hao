@@ -7,14 +7,14 @@
    "path": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",
    "origin": {
     "kind": "hao",
-    "note": "replaces Tahoe's whole InstallAssistant (the button's Path read from Utilities.plist; 25G332 shown), owner and mode kept; built by make.sh from src/Reinstall.m (x86_64, ad hoc signed)"
+    "note": "replaces Tahoe's whole InstallAssistant (the button's Path read from Utilities.plist; 25G332 shown), owner and mode kept; built by make.sh (src/build) from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed)"
    }
   },
   {
    "path": "usr/local/ssdtools/ssdinstall",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed)"
+    "note": "new file built by make.sh (src/build) from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed)"
    }
   },
   {
@@ -33,5 +33,5 @@
   }
  ],
  "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "make_reads": ["src/installer/ssdpush", "src/build", "src/targets.json"]
+ "make_reads": ["src/recovery/install-assistant", "src/installer/ssdpush", "src/build", "src/targets.json"]
 }

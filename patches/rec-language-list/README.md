@@ -6,11 +6,11 @@ Shows the Recovery's language list as soon as it is ready instead of after a 60-
 `recovery`.
 
 ## How it works
-- `Language Chooser.app/Contents/MacOS/Language Chooser` becomes `lcwrap` (`src/lcwrap.c`); Apple's binary moves
+- `Language Chooser.app/Contents/MacOS/Language Chooser` becomes `lcwrap` (`src/recovery/language-list/lcwrap.c`); Apple's binary moves
   next to it as `Language Chooser.real`. The RecoveryOS agent starts the Language Chooser by its fixed path, so a
   wrapper is the hook point. `lcwrap` sets `DYLD_INSERT_LIBRARIES` to `lcfast.dylib` in the same folder (only if
   the file exists) and execs Apple's binary with the same arguments.
-- `lcfast.dylib` (`src/lcfast.m`) unsets `DYLD_INSERT_LIBRARIES`, checks that both target methods have the
+- `lcfast.dylib` (`src/recovery/language-list/lcfast.m`) unsets `DYLD_INSERT_LIBRARIES`, checks that both target methods have the
   expected type encodings (otherwise it changes nothing), and after
   `showLanguagePickerWindowNotifiy:withSpeechDelay:` calls Apple's `finishFakeProgressWindow`, as every other path
   does. It then hides Installer Progress so the list accepts clicks (see the source).
