@@ -123,6 +123,23 @@ class Schedule(unittest.TestCase):
         with self.assertRaisesRegex(O['PlanError'], 'waits for lib/a'):
             O['schedule'](rows, ledger, report, manifest('lib/a'))
 
+    def test_a_pinned_file_with_other_bytes_stays_on_its_hook(self):
+        """The shared-cache rebuild requires its sources byte for byte: an overlay file with other bytes (signed on
+        the host) keeps its recipe on the hook; one with the pinned bytes installs from the overlay."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'lib/b': entry('lib/b', writer('later'))}
+        report = [made('lib/a', 'fix'), made('lib/b', 'later')]
+        plan = self.plan(ledger, report, manifest('lib/a', 'lib/b'),
+                         pinned={'lib/a': 'f' * 64, 'lib/b': sha(b'lib/b')})
+        steps = {s['name']: s for s in plan['steps']}
+        self.assertEqual((steps['fix']['mode'], steps['later']['mode']), ('hook', 'overlay'))
+        self.assertIn('lib/a is pinned by sha256', steps['fix']['reason'])
+        with tempfile.TemporaryDirectory() as d:
+            inv = Path(d, 'inputs.json')
+            inv.write_text(json.dumps({'files': [{'view': 'system', 'path': '/lib/a', 'sha256': 'f' * 64},
+                                                 {'view': 'os', 'path': '/lib/c', 'sha256': 'e' * 64}]}))
+            self.assertEqual(O['pinned_inventory'](inv), {'lib/a': 'f' * 64})
+            self.assertEqual(O['pinned_inventory'](Path(d, 'none.json')), {})
+
     def test_volumes(self):
         v = O['volume_of']
         self.assertEqual(v('Library/Caches/x', 'oclp-hook', ['Library']), 'system')     # as its hook writes $S/...
@@ -323,6 +340,28 @@ class Compare(unittest.TestCase):
         kinds = {d['path']: d['kind'] for d in r['differences']}
         self.assertEqual(kinds, {'bin': 'signature-only', 'other': 'content'})
         self.assertEqual(r['real'], 1)
+    def test_volume_group_folders_compare_by_role(self):
+        """Preboot's volume-group folder is named by each build's own group UUID: compared as GROUP."""
+        a_root, a = self.tree('h', {'3F26046E-47C7-41AC-8B3D-D90F51C4A087/boot/f': b'1'})
+        b_root, b = self.tree('o', {'11111111-2222-3333-4444-555555555555/boot/f': b'2'})
+        r = O['compare'](a, b, a_root, b_root)
+        self.assertEqual([(d['path'], d['kind']) for d in r['differences']], [('GROUP/boot/f', 'content')])
+        self.assertEqual(r['counts']['equal'], 2)
+
+    def test_owners_from_a_second_listing(self):
+        """An ordinary user lists a volume twice: with owners (attributes, no bytes) and without (every byte); the
+        merged tree has the first's uid and gid, and None where the first could not reach."""
+        root, _ = self.tree('v', {'a/f': b'1', 'b/g': b'2'})
+        owners = O['tree'](root, hashes=False)
+        self.assertNotIn('sha256', owners['entries']['a/f'])
+        del owners['entries']['b/g']                       # as if b were a folder only its owner can list
+        owners['entries']['a/f'].update(uid=0, gid=0)
+        merged = O['with_owners'](O['tree'](root), owners)
+        self.assertEqual((merged['entries']['a/f']['uid'], merged['entries']['a/f']['gid']), (0, 0))
+        self.assertEqual((merged['entries']['b/g']['uid'], merged['entries']['b/g']['gid']), (None, None))
+        self.assertEqual(merged['entries']['b/g']['sha256'], hashlib.sha256(b'2').hexdigest())
+        self.assertEqual(merged['owners_unknown'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

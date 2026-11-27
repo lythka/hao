@@ -1,11 +1,13 @@
 #!/usr/bin/env python3.14
 """golden-run RECIPE --repo EXPERIMENTAL_IMAGE_REPOSITORY: GG-first assembly in an isolated VZ builder.
 
-Opt-in: --from-overlays --overlay-system ROOT materialises the set on the host first (pipeline/materialize.py, its
-edit-engine store in store/cache/edit-engine-store, or --overlay-store, so unchanged specs and inputs are reused) and
-plans which recipes install their files from the overlays instead of running their hooks (pipeline/overlays.py);
-ROOT is the build's Golden Gate file system (its filesystem.dmg attached read-only), whose files the edits start
-from. Every other recipe, and every step only the target can make, runs its hook as without the flag.
+Opt-in: --from-overlays materialises the set on the host first (pipeline/materialize.py, its edit-engine store in
+store/cache/edit-engine-store, or --overlay-store, so unchanged specs and inputs are reused) and plans which recipes
+install their files from the overlays instead of running their hooks (pipeline/overlays.py). The files the edits
+start from are the build's own Golden Gate file system: the filesystem.dmg the build staged and checked for
+golden-system, attached read-only; every row is read from a checked copy, as the hooks read them. --overlay-system
+ROOT, if given, must be the same build and is not read. Every other recipe, and every step only the target can
+make, runs its hook as without the flag.
 
 --from PREVIOUS (an image repository, or a build record) plans the build incrementally (pipeline/incremental.py):
 which set entries changed since the build that committed PREVIOUS, and the saved point the build could start from.
@@ -345,23 +347,77 @@ def declared_files(share):
     return out
 
 
-def prepare_overlays(recipe, share, work, record, source, options):
+def staged_system_image(share):
+    """The filesystem.dmg the build staged (and checked) for golden-system: golden-gate-userspace's
+    golden_gate_userspace row in the share, as guest_config's payload names it."""
+    folder=next(folder for stage,name,folder in set_order(share) if name=='golden-gate-userspace')
+    return share/'hooks'/folder/'inputs/golden_gate_userspace/filesystem.dmg'
+
+
+@contextmanager
+def attached_readonly(image, command, folder):
+    """IMAGE attached read-only (no owners, not browsed) at a new private folder under FOLDER; detached after."""
+    mount=Path(tempfile.mkdtemp(prefix='overlay-system-',dir=folder))
+    try:
+        command(['hdiutil','attach','-readonly','-nobrowse','-owners','off','-mountpoint',mount,image],capture_output=True)
+        yield mount
+    finally:
+        # Never recursively remove a mount if attach or detach failed.
+        if os.path.ismount(mount):
+            command(['hdiutil','detach',mount],capture_output=True)
+        mount.rmdir()
+
+
+def set_packs(share):
+    """The packs of the recipes SHARE/patches.txt builds (opt-in packs such as dev included), comma-separated."""
+    packs=set()
+    for line in (share/'patches.txt').read_text().splitlines():
+        parts=line.split()
+        if len(parts)>=2:
+            pack=json.loads((TOP/'patches'/parts[1]/'patch.json').read_text()).get('pack')
+            if pack:packs.add(pack)
+    return ','.join(sorted(packs))
+
+
+def prepare_overlays(recipe, share, work, record, source, options, command=None, attach=None):
     """Materialise the set, plan the overlay installs for SHARE/patches.txt and stage them on the share.
-    OPTIONS: system (the Golden Gate root), store, hooks (recipes kept on their hooks). Returns the record."""
-    system=Path(options['system']).resolve()
-    if system_build(system)!=recipe['golden_build']:
-        raise ValueError('--overlay-system %s is build %s, the assembly builds %s'%(system,system_build(system),recipe['golden_build']))
+    OPTIONS: store, hooks (recipes kept on their hooks), system (--overlay-system: only checked to be the
+    assembly's build, never read). The Golden Gate files the edits start from come from the build's own staged
+    filesystem.dmg (staged_system_image), attached read-only by ATTACH(image, command, folder) (default
+    attached_readonly); COMMAND runs hdiutil. Returns the record."""
+    given=Path(options['system']).resolve() if options.get('system') else None
+    if given and system_build(given)!=recipe['golden_build']:
+        raise ValueError('--overlay-system %s is build %s, the assembly builds %s'%(given,system_build(given),recipe['golden_build']))
+    image=staged_system_image(share)
+    if not image.is_file():
+        raise ValueError('--from-overlays: the build staged no %s'%image.relative_to(share))
+    with image.open('rb') as stream:
+        image_sha256=hashlib.file_digest(stream,'sha256').hexdigest()
+    with (attach or attached_readonly)(image,command,work) as system:
+        if system_build(system)!=recipe['golden_build']:
+            raise ValueError('the staged %s is build %s, the assembly builds %s'%(image.name,system_build(system),recipe['golden_build']))
+        return _prepare_overlays(recipe,share,work,record,source,options,system,
+                                 dict(image=str(image.relative_to(share)),sha256=image_sha256,given=str(given) if given else None))
+
+
+def _prepare_overlays(recipe, share, work, record, source, options, system, origin):
     materialize=runpy.run_path(str(TOP/'pipeline/materialize.py'))
     overlays=runpy.run_path(str(TOP/'pipeline/overlays.py'))
     out=work/'overlays';store=Path(options['store']).resolve()
     results=lambda:sum(1 for _ in store.glob('results/*.json'))
     before=results();started=time.monotonic()
+    packs=set_packs(share)
     report,ledger=materialize['run'](runpy.run_path(str(TOP/'pipeline/patches.py'))['set_path'](recipe['patch_set']),
                                      str(TOP/'pipeline/targets'/(recipe['target']+'.json')),recipe['donor_build'],
-                                     str(out),str(store),str(system),golden=recipe['golden_build'])
+                                     str(out),str(store),str(system),packs=packs,golden=recipe['golden_build'])
     made=time.monotonic()
+    # The shared-cache rebuild checks its sources against a verified inventory, byte for byte (signatures included)
+    hook=recipe.get('cache_rebuild_hook')
+    folder=next((f for s,n,f in set_order(share) if n==hook),None) if hook else None
+    inventory=share/'hooks'/folder/'build/cache/inputs.json' if folder else None
+    pinned=overlays['pinned_inventory'](inventory)
     plan=overlays['schedule'](overlays['read_rows'](share/'patches.txt'),ledger,report,overlays['load_manifests'](out),
-                              force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system))
+                              force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system),pinned=pinned)
     write(share/'overlay-plan.json',plan);shutil.copy2(share/'overlay-plan.json',record/'overlay-plan.json')
     shutil.copy2(out/'report.json',record/'overlay-report.json');shutil.copy2(out/'deferred.json',record/'overlay-deferred.json')
     staged=overlays['stage_files'](plan,out,share/'overlay-files')
@@ -371,7 +427,7 @@ def prepare_overlays(recipe, share, work, record, source, options):
     print(overlays['render'](plan),flush=True)
     counts={}
     for r in report:counts[r['outcome']]=counts.get(r['outcome'],0)+1
-    return dict(system=str(system),store=str(store),materialize=counts,plan=plan['counts'],staged_bytes=staged,
+    return dict(system=origin,packs=packs.split(','),pinned=len(pinned),store=str(store),materialize=counts,plan=plan['counts'],staged_bytes=staged,
                 materialize_seconds=round(made-started,1),plan_seconds=round(time.monotonic()-made,1),
                 store_results=dict(before=before,new=results()-before),hooks=sorted(options.get('hooks',())))
 
@@ -612,7 +668,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                     +(['--reference',checked_row(reference_row)] if reference_row else []))
             shutil.rmtree(rows_in)
             if overlays:
-                state['overlays']=prepare_overlays(recipe,share,work,record,source,overlays);write(record/'build.json',state)
+                state['overlays']=prepare_overlays(recipe,share,work,record,source,overlays,command);write(record/'build.json',state)
             if cryptex_cache:
                 state['cryptex_cache']=prepare_cryptex_cache(recipe,share,store/'cache/cryptex',lockrows,
                                                              (golden_lock,build_lock,common));write(record/'build.json',state)
@@ -843,7 +899,8 @@ def main():
     parser.add_argument('--from-overlays',action='store_true',
                         help='install declared files from the materialised overlays instead of their recipes\' hooks')
     parser.add_argument('--overlay-system',type=Path,metavar='ROOT',
-                        help='the build\'s Golden Gate file system (read-only), for --from-overlays')
+                        help='with --from-overlays: checked to be the assembly\'s build, not read (the build reads its own '
+                             'staged filesystem.dmg)')
     parser.add_argument('--overlay-store',type=Path,default=TOP/'store/cache/edit-engine-store',
                         help='edit-engine artifact store kept between builds (default store/cache/edit-engine-store)')
     parser.add_argument('--overlay-hook',action='append',default=[],metavar='NAME',
@@ -870,7 +927,6 @@ def main():
     args=parser.parse_args()
     overlays=None
     if args.from_overlays:
-        if not args.overlay_system:parser.error('--from-overlays needs --overlay-system ROOT')
         overlays=dict(system=args.overlay_system,store=args.overlay_store,hooks=args.overlay_hook)
     elif args.overlay_system or args.overlay_hook:parser.error('--overlay-system and --overlay-hook need --from-overlays')
     previous=None

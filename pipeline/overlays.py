@@ -2,7 +2,7 @@
 """overlays: an image build that installs the materialised pack overlays in place of the recipes' hooks (opt-in).
 
   overlays.py plan SET TARGET BUILD --overlays DIR [--patches PATCHES.txt] [--system ROOT] [--hook NAME]... [--json]
-  overlays.py tree ROOT --out TREE.json [--skip PATH]...
+  overlays.py tree ROOT --out TREE.json [--skip PATH]... [--no-hash] [--owners-from OWNERS.json]
   overlays.py compare HOOK.json OVERLAY.json [--hook-root R --overlay-root R] [--overlays DIR] [--noise N.json]
                       [--json OUT]
 
@@ -25,7 +25,9 @@ file the materialiser started from (report.json "base": an edit's input must mat
 A deferred step that waits for "overlays" (native-identities) must come after every System file the overlays
 install, and a step waiting for a path after it; schedule() refuses a set where it would not.
 
-`tree` lists a mounted image volume (read-only) as {path: type, sha256, size, mode, uid, gid, flags, link, mtime};
+`tree` lists a mounted image volume (read-only) as {path: type, sha256, size, mode, uid, gid, flags, link, mtime}; an
+ordinary user lists a volume twice: mounted with owners (--no-hash: the real uid and gid where it can reach) and
+without (every file's bytes), the second with --owners-from the first;
 `compare` sets a hook-built tree beside an overlay-built one: equal, signature-only (tools/edit-engine signing
 compare(): only the CDHash, signature size or padding differ), derived (made on the target from installed CDHashes:
 native-identities and its record, compared without the observed CDHashes), noise (differs between two hook builds as well,
@@ -97,10 +99,15 @@ def volume_of(path, stage, links):
     return 'system'
 
 
-def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None):
+def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinned=None):
     """The install plan for ROWS ([(stage, name)] in run order): {'format', 'steps': [{name, stage, mode, reason,
     files: [...], dirs}], 'deferred': [...], 'counts'}. LEDGER is pipeline/ledger.py build(), REPORT
-    materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks())."""
+    materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks()). PINNED
+    ({path: sha256}, pinned_inventory()) are files a later step requires byte for byte (the shared-cache rebuild's
+    verified source inventory): a recipe whose last write of such a file would install other bytes (a file signed
+    on the host carries another signature) stays on its hook."""
+    pinned = pinned or {}
+    made_sha = {p: f['sha256'] for m in manifests.values() for p, f in m['files'].items()}
     order = {name: i for i, (_, name) in enumerate(rows)}
     stage_of = dict((name, stage) for stage, name in rows)
     by_path = {r['path']: r for r in report}
@@ -124,6 +131,10 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None):
                 if r is None or r['outcome'] != 'made':
                     why = '%s is %s%s' % (p, r['outcome'] if r else 'not materialised',
                                           ': ' + r['reason'] if r and r.get('reason') else '')
+                    break
+                if p in pinned and r.get('recipe') == name and made_sha.get(p) != pinned[p]:
+                    why = '%s is pinned by sha256 (%s) and the overlay holds other bytes (%s)' % (
+                        p, pinned[p][:12], (made_sha.get(p) or 'none')[:12])
                     break
                 foreign = [w['recipe'] for w in ledger[p]['writers'] if w['recipe'] not in order]
                 if foreign:
@@ -192,6 +203,15 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None):
     return {'format': PLAN_FORMAT, 'steps': steps, 'deferred': deferred, 'counts': counts}
 
 
+def pinned_inventory(path):
+    """{path: sha256} of the System files a verified source inventory (the shared-cache rebuild's
+    build/cache/inputs.json: {"files": [{view, path, sha256}]}) requires; {} when PATH is not there."""
+    if not path or not Path(path).is_file():
+        return {}
+    return {r['path'].lstrip('/'): r['sha256'] for r in json.loads(Path(path).read_text()).get('files', [])
+            if r.get('view') == 'system'}
+
+
 def _check_deferred(steps, deferred, order):
     """Refuse a plan where a deferred step would run before what it waits for."""
     installed_at = {f['path']: order[s['name']] for s in steps for f in s.get('files', [])}
@@ -258,8 +278,9 @@ FLAG_NAMES = {0x80000: 'restricted', 0x20000: 'schg', 0x100000: 'sunlnk', 0x2: '
               0x1: 'nodump', 0x20: 'compressed'}
 
 
-def tree(root, skip=()):
-    """{'root', 'entries': {path: {...}}, 'unreadable': [path]} for everything under ROOT on ROOT's own volume."""
+def tree(root, skip=(), hashes=True):
+    """{'root', 'entries': {path: {...}}, 'unreadable': [path]} for everything under ROOT on ROOT's own volume.
+    HASHES False lists attributes only (no sha256), for a listing whose contents another one gives (with_owners)."""
     root = Path(root)
     device = os.lstat(root).st_dev
     entries, unreadable = {}, []
@@ -293,13 +314,27 @@ def tree(root, skip=()):
             elif stat.S_ISREG(st.st_mode):
                 e.update(type='f', size=st.st_size, mtime=int(st.st_mtime))
                 try:
-                    e['sha256'] = sha256_file(item.path)
+                    if hashes:
+                        e['sha256'] = sha256_file(item.path)
                 except OSError:
                     unreadable.append(path)
             else:
                 e['type'] = 'o'
             entries[path] = e
     return {'root': str(root), 'entries': entries, 'unreadable': sorted(unreadable)}
+
+
+def with_owners(content, owners):
+    """CONTENT (a tree of a volume mounted without owners, as an ordinary user reads all of it) with the uid and gid of
+    OWNERS (a tree of the same volume mounted with owners, hashes=False). A path OWNERS could not reach (under a
+    folder only its owner can list) gets uid and gid None, so compare() never takes the mounting user's for real."""
+    by = owners['entries']
+    entries = {}
+    for path, e in content['entries'].items():
+        o = by.get(path)
+        entries[path] = dict(e, uid=o['uid'] if o else None, gid=o['gid'] if o else None)
+    return dict(content, entries=entries, owners_from=owners.get('root'),
+                owners_unknown=sum(1 for p in content['entries'] if p not in by))
 
 
 def _masked(data, column):
@@ -344,13 +379,24 @@ def _signature_only(a, b):
 
 
 ATTRS = ('type', 'mode', 'uid', 'gid', 'flags', 'link')
+GROUP_UUID = re.compile(r'^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}(?=/|$)')
+
+
+def _grouped(entries):
+    """(ENTRIES keyed with a leading volume-group UUID folder (Preboot, Recovery) as GROUP, {key: real path}): each
+    build makes its own volume group, so the folder's name differs between any two images."""
+    out, real = {}, {}
+    for path, e in entries.items():
+        key = GROUP_UUID.sub('GROUP', path)
+        out[key], real[key] = e, path
+    return out, real
 
 
 def compare(hook, overlay, hook_root=None, overlay_root=None, overlay_manifests=None, noise=None):
     """{'counts', 'differences': [{path, kind, detail}]} of OVERLAY's tree against HOOK's. Kinds: signature-only,
     derived, noise (listed in NOISE, a previous compare of two hook builds), and the real ones: content, attrs,
     mtime (a tar member the manifest dates), only-hook, only-overlay, unreadable."""
-    a, b = hook['entries'], overlay['entries']
+    (a, real_a), (b, real_b) = _grouped(hook['entries']), _grouped(overlay['entries'])
     mtimes = {p: f['mtime'] for m in (overlay_manifests or {}).values() for p, f in m['files'].items()
               if 'mtime' in f}
     noisy = {d['path'] for d in (noise or {}).get('differences', []) if d['kind'] not in ('noise',)}
@@ -367,7 +413,7 @@ def compare(hook, overlay, hook_root=None, overlay_root=None, overlay_manifests=
         elif x['type'] == 'f' and x['sha256'] != y['sha256']:
             diff = ('content', '%s -> %s' % (x['sha256'][:16], y['sha256'][:16]))
             if hook_root and overlay_root:
-                da, db = Path(hook_root, path).read_bytes(), Path(overlay_root, path).read_bytes()
+                da, db = Path(hook_root, real_a[path]).read_bytes(), Path(overlay_root, real_b[path]).read_bytes()
                 if _derived(path, da, db):
                     diff = ('derived', 'equal without what is keyed on installed CDHashes')
                 else:
@@ -405,6 +451,9 @@ def main(argv):
     tr = sub.add_parser('tree')
     tr.add_argument('root'); tr.add_argument('--out', required=True)
     tr.add_argument('--skip', action='append', default=[], metavar='PATH')
+    tr.add_argument('--no-hash', action='store_true', help='attributes only (the listing --owners-from reads)')
+    tr.add_argument('--owners-from', metavar='TREE.json',
+                    help='ROOT is mounted without owners: take uid and gid from TREE (the same volume with owners)')
     co = sub.add_parser('compare')
     co.add_argument('hook'); co.add_argument('overlay')
     co.add_argument('--hook-root'); co.add_argument('--overlay-root')
@@ -413,7 +462,9 @@ def main(argv):
     co.add_argument('--json', metavar='OUT')
     a = p.parse_args(argv)
     if a.command == 'tree':
-        t = tree(a.root, a.skip)
+        t = tree(a.root, a.skip, hashes=not a.no_hash)
+        if a.owners_from:
+            t = with_owners(t, json.loads(Path(a.owners_from).read_text()))
         Path(a.out).write_text(json.dumps(t, indent=0, sort_keys=True) + '\n')
         print('tree: %d entries, %d unreadable' % (len(t['entries']), len(t['unreadable'])))
         return 0
