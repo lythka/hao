@@ -1,4 +1,4 @@
-# cache/seeds: shader, icon and font seeds from a laptop harvest
+# src/cache/seeds: shader, icon and font seeds from a laptop harvest
 
 A booted image compiles Metal shaders, renders icons and builds fontd's registry for every account it runs, and on
 the MacBookPro9,2 that is minutes of CPU at first boot and first login (bf10de4, 26B131: MTLCompilerService 4:21,
@@ -18,11 +18,11 @@ seed.zsh copies into each new account.
 
 ```sh
 # 1. On the laptop (read-only, root SSH; best when idle, after Setup and a desktop session):
-ssh root@LAPTOP 'sh -s' < cache/seeds/collect.sh > store/artifacts/harvest-<build>-<image>-<stamp>.tar
+ssh root@LAPTOP 'sh -s' < src/cache/seeds/collect.sh > store/artifacts/harvest-<build>-<image>-<stamp>.tar
 # 2. On the host: the three artifacts next to the harvest, and their rows
-python3.14 -I cache/seeds/make store/artifacts/harvest-<build>-<image>-<stamp>.tar [--uid 501]
+python3.14 -I src/cache/seeds/seeds store/artifacts/harvest-<build>-<image>-<stamp>.tar [--uid 501]
 # 3. Closed loop, after a boot of an image with the pack: what that boot still compiled
-python3.14 -I cache/seeds/make compare store/artifacts/shader-caches-<build>-*/data.tar NEW_HARVEST.tar
+python3.14 -I src/cache/seeds/seeds compare store/artifacts/shader-caches-<build>-*/data.tar NEW_HARVEST.tar
 ```
 
 ## What a harvest holds (`collect.sh`)
@@ -76,10 +76,10 @@ apps opened in it add containers (metadata only), so harvest before using it whe
 
 ```sh
 # 1. On the laptop (read-only except a temp folder; root SSH): SEED_USER is the account
-ssh root@LAPTOP 'SEED_USER=ACCOUNT sh -s' < cache/seeds/collect-template.sh \
+ssh root@LAPTOP 'SEED_USER=ACCOUNT sh -s' < src/cache/seeds/collect-template.sh \
     > store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
 # 2. On the host: the artifact next to the harvest, and its row (user_template_golden_gate)
-python3.14 -I cache/seeds/template store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
+python3.14 -I src/cache/seeds/template store/artifacts/template-harvest-<build>-<image>-<stamp>.cpio
 ```
 - `collect-template.sh` writes a ditto (cpio) archive, not a tar: the containers' xattrs (containermanager identity,
   data-container personality, up to ~2 MB each) must survive. It copies `Library/Containers`, the chronod and
@@ -107,7 +107,7 @@ python3.14 -I cache/seeds/template store/artifacts/template-harvest-<build>-<ima
   image only for bundles whose folder mtimes the build reproduces. The closed loop shows any that do not.
 
 ## Verify
-`python3.14 -I -B -m unittest discover -s cache/seeds/tests`: collect.sh on a fixture tree; make on a synthetic
+`python3.14 -I -B -m unittest discover -s src/cache/seeds/tests`: collect.sh on a fixture tree; make on a synthetic
 harvest (owners, ancestors, user-tree normalisation, index checks, the font placeholder, compare, the LaunchServices
 store and its refusals);
 collect-template.sh on a fixture home and template on its harvest (the rule, the account-trace refusal).

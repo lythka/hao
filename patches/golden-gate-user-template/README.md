@@ -35,7 +35,7 @@ CPU-s for uid 501). BETA7's template fixed it on 25G241: secinitd icon requests 
 159 s -> 1.2 s (07f vs 07g), "Descriptors loaded from cache (32)" (08-all).
 
 ## What ships
-`cache/seeds/template` makes the artifact from a harvest (`cache/seeds/README.md`, "User Template"); the rule:
+`src/cache/seeds/template` makes the artifact from a harvest (`src/cache/seeds/README.md`, "User Template"); the rule:
 | Item | Kept | Changed |
 |---|---|---|
 | `Containers/<id>/` | folders and their xattrs, `.com.apple.containermanagerd.metadata.plist`, `Data/SystemData/com.apple.chrono/placeholders/**` | no symlinks; metadata `MCMMetadataSchemaVersion` 0, `MCMMetadataInfo.LSDataContainerPersonalityInfo` true, `SandboxProfileData` and its validation info removed |
@@ -72,15 +72,15 @@ Why each change:
   UserAccountUpdater (Tahoe: ~16 s of Create Account); with them it loads.
 
 ## Input
-`user_template_golden_gate` (`pipeline/inputs/golden/<build>/`): `cache/seeds/template`'s artifact folder,
+`user_template_golden_gate` (`pipeline/inputs/golden/<build>/`): `src/cache/seeds/template`'s artifact folder,
 `user-template.cpio` (ditto archive, Data-rooted `Library/User Template/Non_localized/Library/...`), `build.json`
 (build, counts, harvest hash), `SHA256SUMS`. apply.sh refuses an artifact for another build (identity xattr format,
 chronod rows and placeholders are per build: 26A428's containers carry `schema-version`/`uuid` xattrs, 26B131's a
 single `com.apple.containermanager.identity`), a Data volume whose template already has `Containers`, and any
 container metadata that does not follow the rule. OPEN: no 26B131 artifact yet; the capture is
-`cache/seeds/collect-template.sh` on the laptop (cache/seeds README). Until that row exists the patch is
+`src/cache/seeds/collect-template.sh` on the laptop (src/cache/seeds README). Until that row exists the patch is
 `unfinished` and in no set. Then: the row `pipeline/inputs/golden/26B131/user_template_golden_gate` as
-`cache/seeds/template` prints it, `status` `experiment`, the next revision, and the line
+`src/cache/seeds/template` prints it, `status` `experiment`, the next revision, and the line
 `golden-gate-user-template` after `golden-gate-icon-caches` in `pipeline/sets/dev-bs-test.txt`.
 
 ## Limits
@@ -93,7 +93,7 @@ container metadata that does not follow the rule. OPEN: no 26B131 artifact yet; 
 - secinitd still compiles one sandbox profile per container at its first launch.
 
 ## Verify
-Host: `python3.14 -I -B -m unittest discover -s cache/seeds/tests` (collect-template.sh on a fixture home, the rule,
+Host: `python3.14 -I -B -m unittest discover -s src/cache/seeds/tests` (collect-template.sh on a fixture home, the rule,
 refusals) and `python3.14 -I -B -m unittest discover -s patches/golden-gate-user-seed/tests` (this patch in the seed
 chain). On the laptop after Setup made an account (read-only):
 - `ls ~/Library/Containers | wc -l` right after Create Account is the template's count; the folders' birth times are
@@ -124,5 +124,5 @@ Mail's first launch `~/Library/Containers/com.apple.mail` does not exist; sign i
 - r5 2026-11-13 Documentation only: the rule's origin is described without naming earlier repositories. apply.sh unchanged.
 - r4 2026-11-13 Input rows record their content sha256 (folder rows sealed with `lock.py seal`); the same artifacts at the same paths, so what this recipe installs is unchanged.
 - r3 2026-11-13 26B131 input row user_template_golden_gate (harvest of the test account's first login on image 3b2291a: 336 containers, 31 chronod descriptors, 3 Reminders stores) and status experiment; in golden-gate-26B131, dev-bs-test and dev-metal27 after golden-gate-user-seed. apply.sh unchanged.
-- r2 2026-11-11 Back for 26B131 with BETA7's full rule (personality flag on every container, no sandbox profile cache, chronod reduced to its descriptor cache without PeopleWidget), made on the host by cache/seeds/template from a collect-template.sh harvest and checked by apply.sh. Root cause of the 4d1c48c login storm: a54ec244 removed the template, so the first login made 328 containers and secinitd retried each personality (this commit).
+- r2 2026-11-11 Back for 26B131 with BETA7's full rule (personality flag on every container, no sandbox profile cache, chronod reduced to its descriptor cache without PeopleWidget), made on the host by src/cache/seeds/template from a collect-template.sh harvest and checked by apply.sh. Root cause of the 4d1c48c login storm: a54ec244 removed the template, so the first login made 328 containers and secinitd retried each personality (this commit).
 - r1 2026-11-06 From user-template r5's rule without its container list, for a 27.0 first-login harvest (removed again before r2).

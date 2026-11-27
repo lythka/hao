@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cache/seeds/make: the shader, icon and font seed artifacts from one laptop harvest (cache/seeds/collect.sh).
+"""src/cache/seeds/seeds: the shader, icon and font seed artifacts from one laptop harvest (src/cache/seeds/collect.sh).
 
     make HARVEST.tar [--uid UID] [--out DIR]     -> DIR/shader-caches-<build>-<date>-<hash12>/
                                                     DIR/icon-caches-<build>-<date>-<hash12>/
@@ -51,7 +51,7 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-UNIT, REVISION = 'cache/seeds', 4
+UNIT, REVISION = 'src/cache/seeds', 4
 SEED = 'Library/Application Support/PerUserSeed'
 STORE = 'Library/Caches/com.apple.iconservices.store'
 METAL = ('com.apple.metal', 'com.apple.metalfe')
@@ -106,7 +106,7 @@ class Harvest:
         try:
             return self.tar.extractfile(name).read().decode()
         except KeyError:
-            raise SystemExit('make: harvest has no %s (not made by cache/seeds/collect.sh?)' % name)
+            raise SystemExit('make: harvest has no %s (not made by src/cache/seeds/collect.sh?)' % name)
 
     def data(self, m):
         return self.tar.extractfile(m).read() if m.isfile() else b''
@@ -461,7 +461,7 @@ def make(args):
         write_tar(w / 'setup.tar', tar)
         shutil.copyfile(user_db, w / 'user/fontregistry.user')
         made.append(('font_registry_golden_gate', finish(w, out_dir, 'font-registry', h, report), None))
-    store = (Path(__file__).resolve().parents[2] / 'store').resolve()   # rows name store/..., the store is a symlink
+    store = (Path(__file__).resolve().parents[3] / 'store').resolve()   # rows name store/..., the store is a symlink
     for row, path, single in made:
         rel = Path('store') / path.relative_to(store) if path.is_relative_to(store) else path
         print('pipeline/inputs/golden/%s/%s:' % (h.build, row))
@@ -504,7 +504,7 @@ def compare(args):
 def launchservices(args):
     h = Harvest(args.harvest, args.uid)
     out_dir = Path(args.out or h.path.parent).resolve()
-    top = Path(__file__).resolve().parents[2]
+    top = Path(__file__).resolve().parents[3]
     stores, record = ls_members(h, top)
     with tempfile.TemporaryDirectory(dir=out_dir) as tmp:
         w = Path(tmp) / 'ls'; (w / 'ls').mkdir(parents=True)
@@ -527,7 +527,7 @@ def main(argv):
         p = argparse.ArgumentParser(prog='make compare')
         p.add_argument('pack'); p.add_argument('harvest'); p.add_argument('--uid', type=int)
         return compare(p.parse_args(argv[1:]))
-    p = argparse.ArgumentParser(prog='make', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(prog='seeds', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('harvest'); p.add_argument('--uid', type=int); p.add_argument('--out')
     return make(p.parse_args(argv))
 

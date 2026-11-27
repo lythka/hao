@@ -1,4 +1,4 @@
-"""cache/seeds: collect.sh on a fixture tree, make on a synthetic harvest (no Apple files, no laptop)."""
+"""src/cache/seeds: collect.sh on a fixture tree, make on a synthetic harvest (no Apple files, no laptop)."""
 import io
 import json
 import os
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
-MAKE = HERE / 'make'
+MAKE = HERE / 'seeds'
 COLLECT = HERE / 'collect.sh'
 SETUP_C = 'private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C'
 ROOT_C = 'private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C'

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""cache/seeds/template: the User Template artifact from one first-login harvest (cache/seeds/collect-template.sh).
+"""src/cache/seeds/template: the User Template artifact from one first-login harvest (src/cache/seeds/collect-template.sh).
 
     template HARVEST.cpio [--out DIR]   -> DIR/user-template-<build>-<date>-<hash12>/{user-template.cpio,build.json,
                                            SHA256SUMS} and prints its input row (user_template_golden_gate)
@@ -35,7 +35,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-UNIT, REVISION = 'cache/seeds/template', 1
+UNIT, REVISION = 'src/cache/seeds/template', 1
 NL = 'Library/User Template/Non_localized'
 META = '.com.apple.containermanagerd.metadata.plist'
 PLACEHOLDERS = 'Data/SystemData/com.apple.chrono/placeholders/'

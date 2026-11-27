@@ -3,7 +3,7 @@ the user's index files under PerUserSeed/is/. All are whole files from one row, 
 no edit spec. The list is derived from the artifact's manifest, never written by hand.
 python3.14 -I -B -m unittest discover -s patches/golden-gate-icon-caches/tests
 
-Always: the declared entries are well formed, and apply.sh run on a fixture Data volume (made by cache/seeds/make from
+Always: the declared entries are well formed, and apply.sh run on a fixture Data volume (made by src/cache/seeds/seeds from
 a synthetic harvest; install -o/-g and chown shimmed) installs exactly the files the manifest rule lists, with the
 bytes of the tar members and user/ files.
   ICON_CACHES_ARTIFACT   the icon_caches_golden_gate artifact folder: its manifest (tar members and user/ files)
@@ -27,7 +27,7 @@ TOP = PATCH.parents[1]
 NAME = PATCH.name
 ROW, KIND, TARNAME, USERDIR = 'icon_caches_golden_gate', 'icon-caches', 'icon-caches.tar', 'is'
 SEED = 'Library/Application Support/PerUserSeed'
-sys.path.insert(0, str(TOP / 'cache/seeds/tests'))
+sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 
 PATCH_JSON = json.loads((PATCH / 'patch.json').read_text())

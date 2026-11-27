@@ -1,4 +1,4 @@
-"""cache/seeds: collect-template.sh on a fixture home, template on its harvest (no Apple files, no laptop)."""
+"""src/cache/seeds: collect-template.sh on a fixture home, template on its harvest (no Apple files, no laptop)."""
 import json
 import os
 import plistlib

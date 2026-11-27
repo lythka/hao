@@ -70,7 +70,7 @@ python3.14 -I pipeline/patches.py plan pipeline/sets/golden-gate-26B131.txt pipe
 ### Optional cache recipes
 
 `golden-gate-shader-caches`, `golden-gate-icon-caches`, `golden-gate-font-registry` and
-`golden-gate-user-template` install caches and templates made by [`cache/seeds`](../cache/seeds/README.md) from a
+`golden-gate-user-template` install caches and templates made by [`src/cache/seeds`](../src/cache/seeds/README.md) from a
 harvest of a running laptop; `golden-gate-user-seed` copies their per-user parts into new accounts. Their patch.json has
 `"optional": "caches"`. Without these files the image still builds; first boot and each new
 account's first login are slower.

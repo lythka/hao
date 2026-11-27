@@ -1,7 +1,7 @@
 #!/bin/sh
-# cache/seeds/collect.sh: read-only harvest of the caches a running image made, for cache/seeds/make.
+# src/cache/seeds/collect.sh: read-only harvest of the caches a running image made, for src/cache/seeds/seeds.
 # Run on the laptop as root, output on stdout:
-#   ssh root@LAPTOP 'sh -s' < cache/seeds/collect.sh > store/artifacts/harvest-<build>-<image>-<stamp>.tar
+#   ssh root@LAPTOP 'sh -s' < src/cache/seeds/collect.sh > store/artifacts/harvest-<build>-<image>-<stamp>.tar
 # The tar holds, with paths relative to / (= Data-rooted: private/var/folders, Library/Caches):
 #   every account's Metal caches   private/var/folders/*/*/C/**/com.apple.metal{,fe}/
 #   the shared icon store          Library/Caches/com.apple.iconservices.store/

@@ -1,4 +1,4 @@
-# golden-gate-font-registry: fontd's registries of this build (input font_registry_golden_gate, cache/seeds/make from a
+# golden-gate-font-registry: fontd's registries of this build (input font_registry_golden_gate, src/cache/seeds/seeds from a
 # laptop harvest of the same OS build): the Setup account's C/com.apple.FontRegistry in place (setup.tar, owner 248),
 # and the account-neutral user registry into PerUserSeed/fonts/, which golden-gate-user-seed's seed.zsh places into
 # each new account with that account's ~/Library/Fonts written into it (list this after golden-gate-user-seed).

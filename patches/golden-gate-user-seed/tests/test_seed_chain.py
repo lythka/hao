@@ -1,7 +1,7 @@
 """The seed patches as a chain on a fixture Data volume: golden-gate-user-seed, -font-registry, -shader-caches,
--icon-caches, -user-template (their set order), fed by cache/seeds/make and cache/seeds/template from synthetic
+-icon-caches, -user-template (their set order), fed by src/cache/seeds/seeds and src/cache/seeds/template from synthetic
 harvests. Runs unprivileged: install's
--o/-g and chown are shimmed, so owners are checked in the artifacts (cache/seeds tests), not here."""
+-o/-g and chown are shimmed, so owners are checked in the artifacts (src/cache/seeds tests), not here."""
 import json
 import os
 import plistlib
@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(TOP / 'cache/seeds/tests'))
+sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 import test_template  # noqa: E402  (the first-login home fixture)
 
