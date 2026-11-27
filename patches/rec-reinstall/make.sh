@@ -1,7 +1,7 @@
 #!/bin/sh
 # make.sh OUT: Reinstall macOS's binaries for the Recovery (x86_64): InstallAssistant (src/Reinstall.m, ad hoc
 # signed), ssdinstall (tools/ssdpush/ssdinstall.c, ad hoc signed) and ssdpush-agent (tools/ssdpush/build.sh, zstd
-# source from store/cache/zstd or $ZSTD). Each output is built at a path with a folder: a bare output name changes
+# source from third_party/zstd or $ZSTD). Each output is built at a path with a folder: a bare output name changes
 # the binary's LC_UUID.
 set -eu
 H=$(cd "$(dirname "$0")" && pwd); TOP=${H%/*/*}; O=$1; mkdir -p "$O"

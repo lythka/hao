@@ -8,32 +8,52 @@
  *   ssdinstall list-disks                      eligible targets: physical internal fixed whole disks
  *   ssdinstall list-images [DIR...]            bundles (default: a bundle folder at the top level of any volume,
  *                                              /Volumes/x/x/IMAGE)
+ *   ssdinstall list-images --find | --server URL [--model M] [--find-port P] [--to ADDR]...
+ *                                              bundles a NetBoot server offers (tools/netboot): --find searches for
+ *                                              servers first; each line's path is the URL install takes
+ *   ssdinstall find-servers [--model M] [--find-port P] [--wait S] [--to ADDR]...
+ *                                              SERVER<TAB>URL<TAB>name=<TAB>from= for each server that answers
+ *   ssdinstall pull URL [--model M]           the handshake, then every frame read from the server and checked
+ *                                              against the index, nothing written: the network's rate
  *   ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]
+ *                                   [--model M] [--confirm-timeout S]
+ *       BUNDLE  a bundle folder, or a server's http://HOST:PORT/v1/images/ID (list-images --find prints them): the
+ *               handshake first (CODE line; the build Mac's user confirms), then the same install from HTTP. A
+ *               dropped connection resumes at the frame it stopped on. No SSH and no key on this Mac.
  *       TARGET  /dev/diskN (must pass the list-disks checks; unmounted first) or, with --file, a regular file
- *               (tests / --simulate in the app). Without --yes it asks for the disk name on the terminal.
+ *               (tests / --simulate in the app). Without --yes it prints "ASK erase NAME" and reads NAME (the
+ *               disk's name, or the file's path) from stdin before anything is written.
  *       --startup  afterwards make the installed disk's OpenCore the firmware default (startup-internal; a NetBoot
  *                  default is kept and the new disk starts once)
  *   A disk target: refused when it holds the bundle itself; afterwards the APFS container is grown to the disk
  *   (the image is smaller than most disks), as `ssdimg push` does.
  *
  * Machine-readable output on stdout (the app parses it), one per line:
- *   STEP <prepare|delta|write|gpt|flush|verify|grow|startup|done>   PROGRESS <phase> <done> <total>
- *   INFO <text>   ERROR <text>   DONE seconds=<s> ...
+ *   STEP <handshake|confirm|prepare|delta|write|gpt|flush|verify|grow|startup|done>   PROGRESS <phase> <done> <total>
+ *   CODE <ddd ddd>   ASK erase <name>   INFO <text>   ERROR <text>   DONE seconds=<s> ...
  * Exit status 0 only when everything was written and verified.
  *
  * Integrity: IMAGE's sha256 of index.bin / head.bin / tail.bin is checked first; every frame header read from the
  * stream must equal its index entry (offset, length, hash, size) before it is forwarded; the agent checks each
- * chunk's BLAKE2b-160 before writing it; the verify pass re-reads the disk. IMAGE itself is not signed.
+ * chunk's BLAKE2b-160 before writing it; the verify pass re-reads the disk. IMAGE itself is not signed; from a
+ * server, its sha256 is part of the handshake code, so the IMAGE (and through it the index) is the one the build
+ * Mac's user confirmed, or the install stops before it writes (tools/netboot/README.md, "The handshake").
  */
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/ps/IOPowerSources.h>
 #include <IOKit/pwr_mgt/IOPMLib.h>
+#include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
+#include <ifaddrs.h>
 #include <limits.h>
+#include <net/if.h>
+#include <netdb.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -41,7 +61,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 #include <sys/time.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -66,14 +89,26 @@ static FILE *to_agent, *from_agent;
 static pid_t agent_pid;
 static uint64_t target_size;
 static uint32_t target_bsize;
+static double t_start;
+
+/* a bundle on a NetBoot server (tools/netboot): http://HOST:PORT/v1/images/ID */
+static int remote;
+static char r_host[256], r_port[16], r_id[128], r_sid[64], r_code[8];
+static uint8_t r_digest[32], r_nt[32], r_ns[32];
+static void r_done(int ok, const char *why);
+static int discard;                        /* pull: frames are read and checked, not sent to an agent */
 
 static double now(void) { struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + t.tv_usec / 1e6; }
 
 static void fail(const char *fmt, ...) {
+    char msg[1024];
     va_list ap; va_start(ap, fmt);
-    printf("ERROR "); vprintf(fmt, ap); printf("\n"); fflush(stdout);
+    vsnprintf(msg, sizeof msg, fmt, ap);
     va_end(ap);
+    printf("ERROR %s\n", msg); fflush(stdout);
     if (agent_pid > 0) kill(agent_pid, SIGTERM);
+    static int failing;
+    if (remote && r_sid[0] && !failing) { failing = 1; r_done(0, msg); }
     exit(1);
 }
 
@@ -82,23 +117,37 @@ static const char *kv(const char *k) {
     return NULL;
 }
 
+/* IMAGE's key=value lines (also the server's replies) into kv_keys / kv_vals */
+static void parse_kv(const uint8_t *b, size_t n) {
+    nkv = 0;
+    for (size_t i = 0; i < n && nkv < 64; ) {
+        size_t e = i; while (e < n && b[e] != '\n') e++;
+        char line[512]; size_t l = e - i < sizeof line - 1 ? e - i : sizeof line - 1;
+        memcpy(line, b + i, l); line[l] = 0;
+        char *eq = strchr(line, '=');
+        if (eq) { *eq = 0; snprintf(kv_keys[nkv], 64, "%s", line); snprintf(kv_vals[nkv], 256, "%s", eq + 1); nkv++; }
+        i = e + 1;
+    }
+}
+
 static int read_kv(const char *dir) {
     char p[PATH_MAX]; snprintf(p, sizeof p, "%s/IMAGE", dir);
     FILE *f = fopen(p, "r");
     if (!f) return -1;
-    char line[512];
-    nkv = 0;
-    while (nkv < 64 && fgets(line, sizeof line, f)) {
-        char *e = strchr(line, '=');
-        if (!e) continue;
-        *e = 0; line[strcspn(line, "\n")] = 0; e[1 + strcspn(e + 1, "\n")] = 0;
-        snprintf(kv_keys[nkv], 64, "%s", line); snprintf(kv_vals[nkv], 256, "%s", e + 1); nkv++;
-    }
+    uint8_t b[16384]; size_t n = fread(b, 1, sizeof b, f);
     fclose(f);
+    parse_kv(b, n);
     return kv("format") && !strcmp(kv("format"), "ssdstream1") ? 0 : -1;
 }
 
+static uint8_t *r_get(const char *name, size_t *len, int *status);
+
 static uint8_t *slurp(const char *name, size_t *len) {
+    if (remote) {
+        int st = 0; uint8_t *b = r_get(name, len, &st);
+        if (st == 403) fail("the server refuses %s: the request is not confirmed there", name);
+        return st == 200 ? b : NULL;
+    }
     char p[PATH_MAX]; snprintf(p, sizeof p, "%s/%s", bundle, name);
     int fd = open(p, O_RDONLY);
     if (fd < 0) return NULL;
@@ -133,9 +182,388 @@ static uint32_t le32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | 
 static void put64(uint8_t *p, uint64_t v) { for (int i = 0; i < 8; i++) p[i] = v >> (8 * i); }
 static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = v >> (8 * i); }
 
+/* ------------------------------------------------------------------ network (a bundle on a NetBoot server) */
+#define NET_RETRIES 60                     /* attempts per frame before a dropped connection fails the install */
+#define NET_TIMEOUT 30                     /* seconds without a byte before a connection counts as dropped */
+static const char COMMIT_LABEL[] = "hao-netboot commit v1";   /* + NUL: tools/netboot/netboot-server.py */
+static const char CODE_LABEL[] = "hao-netboot code v1";
+
+typedef struct { int fd; size_t r, w; uint8_t buf[1 << 16]; } conn_t;
+
+static void hex(const uint8_t *b, size_t n, char *out) { for (size_t i = 0; i < n; i++) sprintf(out + 2 * i, "%02x", b[i]); }
+static int unhex(const char *s, uint8_t *b, size_t n) {
+    if (!s || strlen(s) != 2 * n) return -1;
+    for (size_t i = 0; i < n; i++) { unsigned v; if (sscanf(s + 2 * i, "%2x", &v) != 1) return -1; b[i] = (uint8_t)v; }
+    return 0;
+}
+
+static void urlenc(const char *s, char *out, size_t n) {
+    size_t o = 0;
+    for (; *s && o + 4 < n; s++) {
+        unsigned char c = *s;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || strchr("-._~", c)) out[o++] = c;
+        else o += snprintf(out + o, n - o, "%%%02X", c);
+    }
+    out[o] = 0;
+}
+
+/* http://HOST[:PORT][/PATH]: host and port into r_host / r_port, the path (or "/") into path */
+static int parse_url(const char *url, char *path, size_t pn) {
+    if (strncmp(url, "http://", 7)) return -1;
+    const char *h = url + 7, *e = h + strcspn(h, ":/");
+    if (e == h || (size_t)(e - h) >= sizeof r_host) return -1;
+    memcpy(r_host, h, e - h); r_host[e - h] = 0;
+    snprintf(r_port, sizeof r_port, "80");
+    if (*e == ':') {
+        const char *pe = e + 1 + strcspn(e + 1, "/");
+        if (pe == e + 1 || pe - e - 1 >= (long)sizeof r_port) return -1;
+        memcpy(r_port, e + 1, pe - e - 1); r_port[pe - e - 1] = 0; e = pe;
+    }
+    snprintf(path, pn, "%s", *e ? e : "/");
+    return 0;
+}
+
+static int tcp_connect(void) {
+    struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM }, *ai;
+    if (getaddrinfo(r_host, r_port, &hints, &ai)) return -1;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) { freeaddrinfo(ai); return -1; }
+    int one = 1;
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+    struct timeval tv = { NET_TIMEOUT, 0 };
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    int big = 4 << 20;
+    setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &big, sizeof big);
+    int fl = fcntl(fd, F_GETFL);
+    fcntl(fd, F_SETFL, fl | O_NONBLOCK);              /* connect within 10 s, then blocking with timeouts */
+    int r = connect(fd, ai->ai_addr, ai->ai_addrlen);
+    freeaddrinfo(ai);
+    if (r && errno == EINPROGRESS) {
+        struct pollfd p = { fd, POLLOUT, 0 };
+        int err = 0; socklen_t el = sizeof err;
+        r = poll(&p, 1, 10000) == 1 && !getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) && !err ? 0 : -1;
+    }
+    if (r) { close(fd); return -1; }
+    fcntl(fd, F_SETFL, fl);
+    return fd;
+}
+
+static int c_fill(conn_t *c) {
+    if (c->r == c->w) c->r = c->w = 0;
+    ssize_t n;
+    do n = recv(c->fd, c->buf + c->w, sizeof c->buf - c->w, 0); while (n < 0 && errno == EINTR);
+    if (n <= 0) return -1;
+    c->w += n;
+    return 0;
+}
+
+/* exactly n bytes: 0, or -1 when the connection ends or stalls first */
+static int c_read(conn_t *c, uint8_t *dst, size_t n) {
+    while (n) {
+        if (c->r < c->w) {
+            size_t k = c->w - c->r < n ? c->w - c->r : n;
+            memcpy(dst, c->buf + c->r, k); c->r += k; dst += k; n -= k;
+        } else if (n >= sizeof c->buf) {              /* large reads straight into the destination */
+            ssize_t k;
+            do k = recv(c->fd, dst, n, 0); while (k < 0 && errno == EINTR);
+            if (k <= 0) return -1;
+            dst += k; n -= k;
+        } else if (c_fill(c)) return -1;
+    }
+    return 0;
+}
+
+static int c_line(conn_t *c, char *out, size_t n) {
+    size_t o = 0;
+    for (;;) {
+        if (c->r == c->w && c_fill(c)) return -1;
+        char ch = c->buf[c->r++];
+        if (ch == '\n') { while (o && out[o - 1] == '\r') o--; out[o] = 0; return 0; }
+        if (o + 1 < n) out[o++] = ch;
+    }
+}
+
+static void c_close(conn_t *c) { if (c->fd >= 0) close(c->fd); c->fd = -1; c->r = c->w = 0; }
+
+/* one request (Connection: close); the status (0 = network error) and Content-Length (-1 unknown) */
+static int http_open(conn_t *c, const char *method, const char *path, const char *body, int64_t from, int64_t *clen) {
+    c->r = c->w = 0;
+    if ((c->fd = tcp_connect()) < 0) return 0;
+    char req[2048], rng[64] = "", bl[64] = "";
+    if (from >= 0) snprintf(rng, sizeof rng, "Range: bytes=%lld-\r\n", (long long)from);
+    if (body) snprintf(bl, sizeof bl, "Content-Type: text/plain\r\nContent-Length: %zu\r\n", strlen(body));
+    int n = snprintf(req, sizeof req, "%s %s HTTP/1.1\r\nHost: %s:%s\r\nUser-Agent: ssdinstall\r\nConnection: close\r\n%s%s\r\n%s",
+                     method, path, r_host, r_port, rng, bl, body ? body : "");
+    for (int o = 0; o < n; ) {
+        ssize_t k = send(c->fd, req + o, n - o, 0);
+        if (k <= 0) { c_close(c); return 0; }
+        o += k;
+    }
+    char line[1024]; int status = 0;
+    if (c_line(c, line, sizeof line) || sscanf(line, "HTTP/1.%*d %d", &status) != 1) { c_close(c); return 0; }
+    *clen = -1;
+    for (;;) {
+        if (c_line(c, line, sizeof line)) { c_close(c); return 0; }
+        if (!line[0]) break;
+        if (!strncasecmp(line, "Content-Length:", 15)) *clen = strtoll(line + 15, NULL, 10);
+    }
+    return status;
+}
+
+/* GET/POST PATH: the whole body (malloc'd, NUL-terminated) and the status; network errors retried a few times */
+static uint8_t *http_fetch(const char *method, const char *path, const char *body, size_t *len, int *status) {
+    for (int attempt = 0; attempt < 5; attempt++) {
+        if (attempt) sleep(attempt);
+        conn_t *c = calloc(1, sizeof *c); int64_t cl;
+        int st = http_open(c, method, path, body, -1, &cl);
+        if (!st) { free(c); continue; }
+        size_t cap = cl >= 0 ? (size_t)cl : 65536, n = 0;
+        uint8_t *b = malloc(cap + 1);
+        int ok = 1;
+        if (cl >= 0) ok = !c_read(c, b, cap), n = cap;
+        else for (;;) {                                 /* to the end of the connection */
+            if (n == cap) b = realloc(b, (cap *= 2) + 1);
+            if (c->r == c->w && c_fill(c)) break;
+            size_t k = c->w - c->r < cap - n ? c->w - c->r : cap - n;
+            memcpy(b + n, c->buf + c->r, k); c->r += k; n += k;
+        }
+        c_close(c); free(c);
+        if (!ok) { free(b); continue; }
+        b[n] = 0; *len = n; *status = st;
+        return b;
+    }
+    *status = 0; *len = 0;
+    return NULL;
+}
+
+static void session_path(const char *name, char *out, size_t n) { snprintf(out, n, "/v1/session/%s/%s", r_sid, name); }
+
+static uint8_t *r_get(const char *name, size_t *len, int *status) {
+    char p[256]; session_path(name, p, sizeof p);
+    return http_fetch("GET", p, NULL, len, status);
+}
+
+/* a bundle file's size on the server, or -1 */
+static int64_t r_size(const char *name) {
+    char p[256]; session_path(name, p, sizeof p);
+    for (int attempt = 0; attempt < 5; attempt++) {
+        if (attempt) sleep(attempt);
+        conn_t *c = calloc(1, sizeof *c); int64_t cl = -1;
+        int st = http_open(c, "HEAD", p, NULL, -1, &cl);
+        c_close(c); free(c);
+        if (st == 200) return cl;
+        if (st) return -1;
+    }
+    return -1;
+}
+
+/* the stream connection: frames are read in order from one ranged GET per segment; a frame that does not arrive
+ * whole is read again from its own first byte on a new connection, so nothing partial reaches the agent */
+static conn_t sc = { .fd = -1 };
+static int sc_seg = -1; static uint64_t sc_pos;
+static uint64_t r_resumes;
+
+static void r_read_frame(const frame_t *f, uint8_t *dst, size_t n) {
+    for (int attempt = 0;; attempt++) {
+        int ok = 0;
+        if (sc.fd < 0 || sc_seg != f->seg || sc_pos != f->spos) {
+            c_close(&sc);
+            char name[32], p[256]; snprintf(name, sizeof name, "stream.%03u", f->seg); session_path(name, p, sizeof p);
+            int64_t cl; int st = http_open(&sc, "GET", p, NULL, (int64_t)f->spos, &cl);
+            if (st == 403 || st == 404 || st == 416) fail("the server refuses %s (HTTP %d)", name, st);
+            if (st == 206 || (st == 200 && !f->spos)) { sc_seg = f->seg; sc_pos = f->spos; ok = 1; }
+            else c_close(&sc);
+        } else ok = 1;
+        if (ok && !c_read(&sc, dst, n)) { sc_pos += n; return; }
+        c_close(&sc);
+        if (attempt >= NET_RETRIES) fail("network: the server is not reachable any more (frame at disk offset %llu)", f->off);
+        r_resumes++;
+        printf("INFO network: connection lost at stream.%03u byte %llu (disk offset %llu); resuming at that frame "
+               "(attempt %d of %d)\n", f->seg, (unsigned long long)f->spos, (unsigned long long)f->off, attempt + 1, NET_RETRIES);
+        fflush(stdout);
+        sleep(attempt < 4 ? 1 + attempt : 5);
+    }
+}
+
+static void r_done(int ok, const char *why) {
+    char p[256], body[1200]; snprintf(p, sizeof p, "/v1/session/%s/done", r_sid);
+    if (ok) snprintf(body, sizeof body, "ok=1\nseconds=%.0f\nresumes=%llu\n", now() - t_start, (unsigned long long)r_resumes);
+    else snprintf(body, sizeof body, "ok=0\nerror=%.1000s\n", why);
+    for (char *q = body; *q; q++) if (*q == '\r') *q = ' ';
+    size_t n; int st; free(http_fetch("POST", p, body, &n, &st));
+}
+
+static void this_model(char *out, size_t n) {
+    size_t l = n; out[0] = 0;
+    if (sysctlbyname("hw.model", out, &l, NULL, 0)) snprintf(out, n, "?");
+}
+
+/* the six-digit code (tools/netboot/README.md, "The handshake") */
+static void sas(char out[8]) {
+    uint8_t m[sizeof CODE_LABEL + 96], d[32];
+    memcpy(m, CODE_LABEL, sizeof CODE_LABEL);                        /* with its NUL */
+    memcpy(m + sizeof CODE_LABEL, r_digest, 32); memcpy(m + sizeof CODE_LABEL + 32, r_nt, 32);
+    memcpy(m + sizeof CODE_LABEL + 64, r_ns, 32);
+    CC_SHA256(m, (CC_LONG)sizeof m, d);
+    uint64_t v = 0; for (int i = 0; i < 8; i++) v = v << 8 | d[i];
+    unsigned c = (unsigned)(v % 1000000);
+    snprintf(out, 8, "%03u %03u", c / 1000, c % 1000);
+}
+
+/* request -> commitment; our number -> the server's number, checked against its commitment; then the code. Waits
+ * until the build Mac's user confirms (or refuses) the request. */
+static void r_handshake(const char *model, int timeout) {
+    printf("STEP handshake\n"); fflush(stdout);
+    char body[512];
+    snprintf(body, sizeof body, "model=%s\nimage=%s\n", model, r_id);
+    size_t n; int st;
+    uint8_t *b = http_fetch("POST", "/v1/request", body, &n, &st);
+    if (!b) fail("network: no answer from the server at %s:%s", r_host, r_port);
+    parse_kv(b, n); free(b);
+    if (st != 200) fail("the server refuses the request: %s", kv("error") ?: "?");
+    uint8_t commit[32];
+    if (!kv("session") || strlen(kv("session")) >= sizeof r_sid || unhex(kv("digest"), r_digest, 32) || unhex(kv("commit"), commit, 32))
+        fail("the server's answer is not a handshake");
+    snprintf(r_sid, sizeof r_sid, "%s", kv("session"));
+    arc4random_buf(r_nt, sizeof r_nt);
+    char nth[65]; hex(r_nt, 32, nth);
+    snprintf(body, sizeof body, "session=%s\nnonce=%s\n", r_sid, nth);
+    b = http_fetch("POST", "/v1/nonce", body, &n, &st);
+    if (!b) fail("network: no answer from the server at %s:%s", r_host, r_port);
+    parse_kv(b, n); free(b);
+    if (st != 200 || unhex(kv("reveal"), r_ns, 32)) fail("the server refuses the handshake: %s", kv("error") ?: "?");
+    uint8_t m[sizeof COMMIT_LABEL + 32], h[32];
+    memcpy(m, COMMIT_LABEL, sizeof COMMIT_LABEL); memcpy(m + sizeof COMMIT_LABEL, r_ns, 32);
+    CC_SHA256(m, (CC_LONG)sizeof m, h);
+    if (memcmp(h, commit, 32)) fail("the server's number does not match what it committed to: refusing this server");
+    sas(r_code);
+    printf("CODE %s\n", r_code);
+    printf("INFO the build Mac shows a request from this Mac; confirm it there only if it shows the code %s\n", r_code);
+    printf("STEP confirm\n"); fflush(stdout);
+    double t0 = now();
+    char p[256]; snprintf(p, sizeof p, "/v1/session/%s?wait=20", r_sid);
+    for (;;) {
+        b = http_fetch("GET", p, NULL, &n, &st);
+        if (b) { parse_kv(b, n); free(b); }
+        const char *s = b && st == 200 ? kv("state") : NULL;
+        if (s && !strcmp(s, "confirmed")) break;
+        if (s && strcmp(s, "waiting")) fail("the build Mac %s the request", !strcmp(s, "refused") ? "refused" : s);
+        if (b && st != 200) fail("the server forgot the request (HTTP %d)", st);
+        if (now() - t0 > timeout) fail("the request was not confirmed on the build Mac within %d s", timeout);
+        if (!b) sleep(2);
+    }
+    printf("INFO confirmed on the build Mac (code %s)\n", r_code); fflush(stdout);
+}
+
+/* ---- finding servers: HAOFIND1 MODEL NONCE to every IPv4 interface's broadcast addresses (and each DHCP server
+ * and --to address), HAOHERE1 NONCE URL NAME back */
+#define MAXSRV 16
+static char srv_url[MAXSRV][256], srv_name[MAXSRV][128], srv_from[MAXSRV][64];
+
+static int find_servers(const char *model, int port, double wait, char **to, int nto) {
+    int socks[64], ns = 0, nsrv = 0;
+    uint8_t nb[16]; char nonce[33]; arc4random_buf(nb, sizeof nb); hex(nb, 16, nonce);
+    char msg[256]; int ml = snprintf(msg, sizeof msg, "HAOFIND1 %s %s", model, nonce);
+    struct sockaddr_in dst[128]; int dsock[128], nd = 0;
+    int one = 1;
+    int uni = socket(AF_INET, SOCK_DGRAM, 0);         /* unicast: --to addresses and DHCP servers */
+    setsockopt(uni, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+    socks[ns++] = uni;
+    #define ADD(sock, addr) do { if (nd < 128) { memset(&dst[nd], 0, sizeof dst[nd]); dst[nd].sin_family = AF_INET; \
+        dst[nd].sin_len = sizeof dst[nd]; dst[nd].sin_port = htons(port); dst[nd].sin_addr = (addr); dsock[nd++] = (sock); } } while (0)
+    for (int i = 0; i < nto; i++) { struct in_addr a; if (inet_aton(to[i], &a)) ADD(uni, a); }
+    if (!nto) {
+        struct ifaddrs *ifs, *x;
+        if (!getifaddrs(&ifs)) {
+            for (x = ifs; x; x = x->ifa_next) {
+                if (!x->ifa_addr || x->ifa_addr->sa_family != AF_INET || !(x->ifa_flags & IFF_UP) || (x->ifa_flags & IFF_LOOPBACK)) continue;
+                if (ns >= 64) break;
+                int s = socket(AF_INET, SOCK_DGRAM, 0);   /* one per interface: macOS sends a limited broadcast only
+                                                          * from a socket bound to an interface */
+                unsigned idx = if_nametoindex(x->ifa_name);
+                setsockopt(s, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
+                if (idx) setsockopt(s, IPPROTO_IP, IP_BOUND_IF, &idx, sizeof idx);
+                socks[ns++] = s;
+                struct in_addr all = { htonl(INADDR_BROADCAST) };
+                ADD(s, all);
+                if ((x->ifa_flags & IFF_BROADCAST) && x->ifa_broadaddr) ADD(s, ((struct sockaddr_in *)x->ifa_broadaddr)->sin_addr);
+                char cmd[128], l[64] = ""; struct in_addr sid;           /* the DHCP server: the NetBoot server on a cable */
+                snprintf(cmd, sizeof cmd, "/usr/sbin/ipconfig getoption %.32s server_identifier 2>/dev/null", x->ifa_name);
+                FILE *p = popen(cmd, "r");
+                if (p) { if (fgets(l, sizeof l, p)) l[strcspn(l, "\n")] = 0; pclose(p); }
+                if (l[0] && inet_aton(l, &sid)) ADD(uni, sid);
+            }
+            freeifaddrs(ifs);
+        }
+    }
+    double t0 = now(), next = 0;
+    while (now() - t0 < wait) {
+        if (now() >= next) {                           /* again every 0.5 s: UDP may be lost */
+            for (int k = 0; k < nd; k++) sendto(dsock[k], msg, ml, 0, (struct sockaddr *)&dst[k], sizeof dst[k]);
+            next = now() + 0.5;
+        }
+        struct pollfd pf[64];
+        for (int k = 0; k < ns; k++) pf[k] = (struct pollfd){ socks[k], POLLIN, 0 };
+        if (poll(pf, ns, 100) <= 0) continue;
+        for (int k = 0; k < ns; k++) {
+            if (!(pf[k].revents & POLLIN)) continue;
+            char r[512]; struct sockaddr_in from; socklen_t fl = sizeof from;
+            ssize_t n = recvfrom(socks[k], r, sizeof r - 1, 0, (struct sockaddr *)&from, &fl);
+            if (n <= 0) continue;
+            r[n] = 0; r[strcspn(r, "\r\n")] = 0;
+            char tag[16], rn[40], url[256]; int off = 0;
+            if (sscanf(r, "%15s %39s %255s %n", tag, rn, url, &off) < 3 || strcmp(tag, "HAOHERE1") || strcmp(rn, nonce)) continue;
+            if (strncmp(url, "http://", 7)) continue;
+            int dup = 0; for (int j = 0; j < nsrv; j++) dup |= !strcmp(srv_url[j], url);
+            if (dup || nsrv >= MAXSRV) continue;
+            snprintf(srv_url[nsrv], sizeof srv_url[nsrv], "%s", url);
+            snprintf(srv_name[nsrv], sizeof srv_name[nsrv], "%s", off ? r + off : "");
+            for (char *q = srv_name[nsrv]; *q; q++) if (*q == '\t') *q = ' ';
+            snprintf(srv_from[nsrv], sizeof srv_from[nsrv], "%s", inet_ntoa(from.sin_addr));
+            nsrv++;
+        }
+    }
+    for (int k = 0; k < ns; k++) close(socks[k]);
+    return nsrv;
+}
+
+/* a server's bundles for MODEL as list-images lines (path = the URL install takes); the number printed */
+static int list_server(const char *url, const char *model, const char *sname) {
+    char path[512], mod[128];
+    if (parse_url(url, path, sizeof path)) { fprintf(stderr, "%s: not an http:// URL\n", url); return 0; }
+    urlenc(model, mod, sizeof mod);
+    char p[256]; snprintf(p, sizeof p, "/v1/images?model=%s", mod);
+    size_t n; int st; uint8_t *b = http_fetch("GET", p, NULL, &n, &st);
+    if (!b || st != 200) { fprintf(stderr, "%s: no image list (HTTP %d)\n", url, st); free(b); return 0; }
+    int count = 0;
+    for (char *l = (char *)b, *e; *l; l = e) {
+        e = l + strcspn(l, "\n"); if (*e) *e++ = 0;
+        if (strncmp(l, "id=", 3)) continue;
+        char id[128]; size_t il = strcspn(l + 3, "\t"); if (il >= sizeof id) continue;
+        memcpy(id, l + 3, il); id[il] = 0;
+        printf("http://%s:%s/v1/images/%s%s\tsource=network\tserver=%s\n", r_host, r_port, id, l + 3 + il, sname ? sname : r_host);
+        count++;
+    }
+    free(b);
+    return count;
+}
+
 static void load_bundle(const char *dir) {
-    if (!realpath(dir, bundle)) fail("%s: %s", dir, strerror(errno));
-    if (read_kv(bundle)) fail("%s: not an image bundle (no IMAGE with format=ssdstream1)", bundle);
+    if (remote) {                                  /* IMAGE must be the one the handshake code was computed from */
+        snprintf(bundle, sizeof bundle, "%s", dir);
+        size_t n; uint8_t *img = slurp("IMAGE", &n), d[32];
+        if (!img) fail("cannot read IMAGE from the server");
+        CC_SHA256(img, (CC_LONG)n, d);
+        if (memcmp(d, r_digest, 32))
+            fail("the server's IMAGE is not the one the code %s was computed from (changed on the server after the "
+                 "handshake?): refusing it", r_code);
+        parse_kv(img, n); free(img);
+        if (!kv("format") || strcmp(kv("format"), "ssdstream1")) fail("%s: not an image bundle", bundle);
+    } else {
+        if (!realpath(dir, bundle)) fail("%s: %s", dir, strerror(errno));
+        if (read_kv(bundle)) fail("%s: not an image bundle (no IMAGE with format=ssdstream1)", bundle);
+    }
     img_size = strtoull(kv("size"), NULL, 10); cs = atoi(kv("chunk_size")); sector = atoi(kv("sector_size"));
     stream_total = strtoull(kv("stream_bytes"), NULL, 10);
     tail_index = kv("tail_index") ? strtoll(kv("tail_index"), NULL, 10) : -1;
@@ -159,9 +587,16 @@ static void load_bundle(const char *dir) {
         for (uint32_t i = 0; i < nfr; i++)
             if (fr[i].seg == s && fr[i].spos + (fr[i].type == 'D' ? 37 + fr[i].clen : 13) > need) need = fr[i].spos + (fr[i].type == 'D' ? 37 + fr[i].clen : 13);
         char p[PATH_MAX]; snprintf(p, sizeof p, "%s/stream.%03d", bundle, s);
-        struct stat st;
-        if (stat(p, &st)) fail("%s: %s (bundle incomplete)", p, strerror(errno));
-        if ((uint64_t)st.st_size < need) fail("%s is %lld bytes, the index needs %llu (bundle incomplete)", p, (long long)st.st_size, need);
+        long long have;
+        if (remote) {
+            char name[32]; snprintf(name, sizeof name, "stream.%03d", s);
+            if ((have = r_size(name)) < 0) fail("%s: not on the server (bundle incomplete)", name);
+        } else {
+            struct stat st;
+            if (stat(p, &st)) fail("%s: %s (bundle incomplete)", p, strerror(errno));
+            have = st.st_size;
+        }
+        if ((uint64_t)have < need) fail("%s is %lld bytes, the index needs %llu (bundle incomplete)", p, have, need);
     }
     for (uint32_t i = 0; i < nfr; i++) if (fr[i].seg >= nseg) fail("index entry %u names segment %u of %d", i, fr[i].seg, nseg);
     head = checked("head.bin", &n, 1);
@@ -269,31 +704,30 @@ static void read_at(uint64_t off, uint8_t *dst, size_t n) {   /* 4096-aligned 'P
 /* ------------------------------------------------------------------ frames */
 static FILE *segf; static int seg_open = -1; static uint64_t seg_pos;
 
+/* one whole frame (header + data) from the folder or the server, checked against the index, then to the agent */
 static void send_frame(uint32_t i) {
     frame_t *f = &fr[i];
-    if (f->seg != seg_open) {
-        if (segf) fclose(segf);
-        char p[PATH_MAX]; snprintf(p, sizeof p, "%s/stream.%03u", bundle, f->seg);
-        if (!(segf = fopen(p, "r"))) fail("%s: %s", p, strerror(errno));
-        static char rbuf[4 << 20]; setvbuf(segf, rbuf, _IOFBF, sizeof rbuf);
-        seg_open = f->seg; seg_pos = 0;
+    size_t hl = f->type == 'D' ? 37 : 13, n = hl + (f->type == 'D' ? f->clen : 0);
+    static uint8_t *buf; static size_t cap;
+    if (n > cap) { free(buf); cap = n; buf = malloc(cap); }
+    if (remote) r_read_frame(f, buf, n);
+    else {
+        if (f->seg != seg_open) {
+            if (segf) fclose(segf);
+            char p[PATH_MAX]; snprintf(p, sizeof p, "%s/stream.%03u", bundle, f->seg);
+            if (!(segf = fopen(p, "r"))) fail("%s: %s", p, strerror(errno));
+            static char rbuf[4 << 20]; setvbuf(segf, rbuf, _IOFBF, sizeof rbuf);
+            seg_open = f->seg; seg_pos = 0;
+        }
+        if (seg_pos != f->spos) { if (fseeko(segf, f->spos, SEEK_SET)) fail("seek stream.%03u", f->seg); seg_pos = f->spos; }
+        if (fread(buf, 1, n, segf) != n) fail("stream.%03u: short read at %llu", f->seg, f->spos);
+        seg_pos += n;
     }
-    if (seg_pos != f->spos) { if (fseeko(segf, f->spos, SEEK_SET)) fail("seek stream.%03u", f->seg); seg_pos = f->spos; }
-    size_t hl = f->type == 'D' ? 37 : 13;
-    uint8_t h[37];
-    if (fread(h, 1, hl, segf) != hl) fail("stream.%03u: short read at %llu", f->seg, f->spos);
+    const uint8_t *h = buf;
     int ok = h[0] == f->type && le64(h + 1) == f->off && le32(h + 9) == f->wlen;
     if (f->type == 'D') ok = ok && !memcmp(h + 13, f->hash, 20) && le32(h + 33) == f->clen;
     if (!ok) fail("stream.%03u at %llu: frame header differs from the index (bundle damaged)", f->seg, f->spos);
-    asend(h, hl);
-    seg_pos += hl;
-    if (f->type == 'D') {
-        static uint8_t *blob; static size_t cap;
-        if (f->clen > cap) { free(blob); cap = f->clen; blob = malloc(cap); }
-        if (fread(blob, 1, f->clen, segf) != f->clen) fail("stream.%03u: short read", f->seg);
-        asend(blob, f->clen);
-        seg_pos += f->clen;
-    }
+    if (!discard) asend(buf, n);
 }
 
 static uint64_t frame_bytes(uint32_t i) { return fr[i].type == 'D' ? 37 + fr[i].clen : 13; }
@@ -466,8 +900,46 @@ static void print_image(const char *dir) {
     printf("\n");
 }
 
+/* the options find-servers and list-images share: --model --find-port --wait --to --server --find */
+typedef struct { char model[128]; int port; double wait; char *to[16]; int nto; const char *server; int find; } netopts_t;
+
+static int net_option(netopts_t *o, int argc, char **argv, int *i) {
+    const char *a = argv[*i], *v = *i + 1 < argc ? argv[*i + 1] : NULL;
+    if (!strcmp(a, "--find")) { o->find = 1; return 1; }
+    if (!v) return 0;
+    if (!strcmp(a, "--model")) snprintf(o->model, sizeof o->model, "%s", v);
+    else if (!strcmp(a, "--find-port")) o->port = atoi(v);
+    else if (!strcmp(a, "--wait")) o->wait = atof(v);
+    else if (!strcmp(a, "--to") && o->nto < 16) o->to[o->nto++] = (char *)v;
+    else if (!strcmp(a, "--server")) o->server = v;
+    else return 0;
+    ++*i;
+    return 1;
+}
+
+static void net_defaults(netopts_t *o) {
+    memset(o, 0, sizeof *o); o->port = 4012; o->wait = 3; this_model(o->model, sizeof o->model);
+}
+
+static int cmd_find_servers(int argc, char **argv) {
+    netopts_t o; net_defaults(&o);
+    for (int i = 0; i < argc; i++) if (!net_option(&o, argc, argv, &i)) { fprintf(stderr, "find-servers: unexpected %s\n", argv[i]); return 2; }
+    int n = find_servers(o.model, o.port, o.wait, o.to, o.nto);
+    for (int k = 0; k < n; k++) printf("SERVER\t%s\tname=%s\tfrom=%s\n", srv_url[k], srv_name[k], srv_from[k]);
+    return n ? 0 : 1;
+}
+
 static int cmd_list_images(int argc, char **argv) {
-    if (argc) { for (int i = 0; i < argc; i++) print_image(argv[i]); return 0; }
+    netopts_t o; net_defaults(&o);
+    int nd = 0; char **dirs = calloc(argc + 1, sizeof *dirs);
+    for (int i = 0; i < argc; i++) if (!net_option(&o, argc, argv, &i)) dirs[nd++] = argv[i];
+    if (o.server) { list_server(o.server, o.model, NULL); return 0; }
+    if (o.find) {
+        int n = find_servers(o.model, o.port, o.wait, o.to, o.nto);
+        for (int k = 0; k < n; k++) list_server(srv_url[k], o.model, srv_name[k][0] ? srv_name[k] : srv_from[k]);
+        return 0;
+    }
+    if (nd) { for (int i = 0; i < nd; i++) print_image(dirs[i]); return 0; }
     glob_t g;
     if (glob("/Volumes/*/*/IMAGE", 0, NULL, &g) == 0) {
         for (size_t i = 0; i < g.gl_pathc; i++) { char *s = strdup(g.gl_pathv[i]); *strrchr(s, '/') = 0; print_image(s); free(s); }
@@ -551,11 +1023,23 @@ static const char *find_agent(const char *argv0, const char *opt) {
     return NULL;
 }
 
+/* the erase confirmation: "ASK erase NAME" for the app, a prompt for a terminal; NAME back on stdin, else stop */
+static void ask_erase(const char *name) {
+    printf("ASK erase %s\n", name); fflush(stdout);
+    fprintf(stderr, "ALL DATA ON %s WILL BE DESTROYED. Type %s to continue: ", name, name);
+    char ans[PATH_MAX] = ""; if (!fgets(ans, sizeof ans, stdin)) ans[0] = 0;
+    ans[strcspn(ans, "\n")] = 0;
+    if (strcmp(ans, name)) fail("aborted");
+}
+
 static int cmd_install(int argc, char **argv, const char *argv0) {
     const char *dir = NULL, *target = NULL, *agent = NULL;
-    int yes = 0, delta = 0, noverify = 0, file = 0, startup = 0;
+    int yes = 0, delta = 0, noverify = 0, file = 0, startup = 0, confirm_timeout = 900;
+    char model[128]; this_model(model, sizeof model);
     for (int i = 0; i < argc; i++) {
         if (!strcmp(argv[i], "--yes")) yes = 1;
+        else if (!strcmp(argv[i], "--model") && i + 1 < argc) snprintf(model, sizeof model, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--confirm-timeout") && i + 1 < argc) confirm_timeout = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--delta")) delta = 1;
         else if (!strcmp(argv[i], "--no-verify")) noverify = 1;
         else if (!strcmp(argv[i], "--file")) file = 1;
@@ -565,8 +1049,16 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
         else if (!target) target = argv[i];
         else fail("unexpected argument %s", argv[i]);
     }
-    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]");
-    double t0 = now();
+    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S]");
+    double t0 = t_start = now();
+    if (!strncmp(dir, "http://", 7)) {
+        char path[512];
+        if (parse_url(dir, path, sizeof path) || strncmp(path, "/v1/images/", 11) || !path[11] || strlen(path + 11) >= sizeof r_id)
+            fail("%s: not a server image (http://HOST:PORT/v1/images/ID, from list-images --find)", dir);
+        snprintf(r_id, sizeof r_id, "%s", path + 11);
+        remote = 1;
+        r_handshake(model, confirm_timeout);
+    }
     printf("STEP prepare\n"); fflush(stdout);
     load_bundle(dir);
     printf("INFO image %s (macOS %s %s, %s) %llu bytes, %u frames, %llu bytes to read\n", kv("name"), kv("macos_version") ?: "?",
@@ -578,19 +1070,15 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
         if (stat(target, &st) || !S_ISREG(st.st_mode)) fail("--file: %s is not a regular file", target);
         snprintf(dev, sizeof dev, "%s", target);
         if (strlen(target) >= sizeof dev) fail("--file: path too long");
+        if (!yes) ask_erase(target);
     } else {
         const char *d = !strncmp(target, "/dev/r", 6) ? target + 6 : !strncmp(target, "/dev/", 5) ? target + 5 : target;
         char desc[768]; const char *why = disk_check(d, desc, sizeof desc);
         if (why) fail("/dev/%s: %s; refusing", d, why);
-        if (path_on_disk(bundle, d)) fail("the image is on /dev/%s, the disk it would erase; copy it to a USB disk", d);
+        if (!remote && path_on_disk(bundle, d)) fail("the image is on /dev/%s, the disk it would erase; copy it to a USB disk", d);
         snprintf(dname, sizeof dname, "%.31s", d);
         printf("INFO target /dev/%s\t%s\n", d, desc);
-        if (!yes) {
-            fprintf(stderr, "ALL DATA ON /dev/%s WILL BE DESTROYED. Type %s to continue: ", d, d);
-            char ans[64] = ""; if (!fgets(ans, sizeof ans, stdin)) ans[0] = 0;
-            ans[strcspn(ans, "\n")] = 0;
-            if (strcmp(ans, d)) fail("aborted");
-        }
+        if (!yes) ask_erase(d);
         unmount_disk(d);
         snprintf(dev, sizeof dev, "/dev/r%s", d);
     }
@@ -645,7 +1133,9 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
     printf("STEP flush\n"); fflush(stdout);
     asend("F", 1);
     agent_line(line, sizeof line, "OK");
-    printf("INFO written %llu bytes of stream in %.0fs; agent %s\n", (unsigned long long)total, now() - tw, line + 3);
+    double wsec = now() - tw;
+    printf("INFO written %llu bytes of stream in %.1fs (%.0f MB/s); agent %s\n", (unsigned long long)total, wsec,
+           total / 1e6 / (wsec > 0.001 ? wsec : 0.001), line + 3);
 
     if (!noverify) {
         printf("STEP verify\n"); fflush(stdout);
@@ -707,7 +1197,50 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
         if (!sp || pclose(sp)) fail("startup-internal failed: the disk is installed and verified, but the firmware default was not set");
     }
     IOPMAssertionRelease(as1); IOPMAssertionRelease(as2);
-    printf("STEP done\nDONE seconds=%.0f frames=%u\n", now() - t0, ntodo); fflush(stdout);
+    if (remote) r_done(1, NULL);
+    struct rusage me, kids; getrusage(RUSAGE_SELF, &me); getrusage(RUSAGE_CHILDREN, &kids);
+    #define SEC(t) ((t).tv_sec + (t).tv_usec / 1e6)
+    printf("STEP done\nDONE seconds=%.0f frames=%u write_seconds=%.1f write_mbps=%.0f cpu=%.1f+%.1f agent_cpu=%.1f+%.1f%s%s\n",
+           now() - t0, ntodo, wsec, total / 1e6 / (wsec > 0.001 ? wsec : 0.001), SEC(me.ru_utime), SEC(me.ru_stime),
+           SEC(kids.ru_utime), SEC(kids.ru_stime), remote ? " source=network" : "", remote && r_resumes ? " resumed" : "");
+    fflush(stdout);
+    return 0;
+}
+
+/* the network alone: handshake, IMAGE and index checked, every frame read and its header checked; nothing written */
+static int cmd_pull(int argc, char **argv) {
+    const char *url = NULL; int confirm_timeout = 900;
+    char model[128]; this_model(model, sizeof model);
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "--model") && i + 1 < argc) snprintf(model, sizeof model, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--confirm-timeout") && i + 1 < argc) confirm_timeout = atoi(argv[++i]);
+        else if (!url) url = argv[i];
+        else fail("unexpected argument %s", argv[i]);
+    }
+    char path[512];
+    if (!url || parse_url(url, path, sizeof path) || strncmp(path, "/v1/images/", 11) || !path[11] || strlen(path + 11) >= sizeof r_id)
+        fail("usage: ssdinstall pull http://HOST:PORT/v1/images/ID [--model M]");
+    snprintf(r_id, sizeof r_id, "%s", path + 11);
+    remote = discard = 1; t_start = now();
+    r_handshake(model, confirm_timeout);
+    printf("STEP prepare\n"); fflush(stdout);
+    load_bundle(url);
+    uint64_t total = 0, done = 0;
+    for (uint32_t i = 0; i < nfr; i++) total += frame_bytes(i);
+    printf("STEP pull\n"); fflush(stdout);
+    double tw = now(), last = 0;
+    for (uint32_t i = 0; i < nfr; i++) {
+        send_frame(i);
+        done += frame_bytes(i);
+        if (now() - last > 0.5 || i + 1 == nfr) { last = now(); printf("PROGRESS pull %llu %llu\n", done, total); fflush(stdout); }
+    }
+    double sec = now() - tw;
+    struct rusage me; getrusage(RUSAGE_SELF, &me);
+    char why[160]; snprintf(why, sizeof why, "pull only: %llu bytes read and checked in %.1f s, nothing written", total, sec);
+    r_done(0, why);
+    printf("DONE pull_seconds=%.1f pull_mbps=%.0f bytes=%llu frames=%u cpu=%.1f+%.1f%s\n", sec, total / 1e6 / (sec > 0.001 ? sec : 0.001),
+           total, nfr, me.ru_utime.tv_sec + me.ru_utime.tv_usec / 1e6, me.ru_stime.tv_sec + me.ru_stime.tv_usec / 1e6,
+           r_resumes ? " resumed" : "");
     return 0;
 }
 
@@ -715,7 +1248,9 @@ int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "list-disks")) return cmd_list_disks();
     if (argc >= 2 && !strcmp(argv[1], "list-images")) return cmd_list_images(argc - 2, argv + 2);
+    if (argc >= 2 && !strcmp(argv[1], "find-servers")) return cmd_find_servers(argc - 2, argv + 2);
+    if (argc >= 2 && !strcmp(argv[1], "pull")) return cmd_pull(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "install")) return cmd_install(argc - 2, argv + 2, argv[0]);
-    fprintf(stderr, "usage: ssdinstall list-disks | list-images [DIR...] | install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]\n");
+    fprintf(stderr, "usage: ssdinstall list-disks | list-images [DIR... | --find | --server URL] | find-servers | pull URL | install BUNDLE|URL TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]\n");
     return 2;
 }

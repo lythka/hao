@@ -1,0 +1,55 @@
+diff --git a/src/core/main.c b/src/core/main.c
+index 95e1613..e65d2f0 100644
+--- a/src/core/main.c
++++ b/src/core/main.c
+@@ -18,6 +18,7 @@ FILE_SECBOOT ( PERMITTED );
+ #include <stddef.h>
+ #include <stdio.h>
+ #include <ipxe/init.h>
++#include <ipxe/image.h>
+ #include <ipxe/version.h>
+ #include <usr/autoboot.h>
+ 
+@@ -33,7 +34,12 @@ __asmcall int main ( void ) {
+ 	initialise();
+ 
+ 	/* Some devices take an unreasonably long time to initialise */
+-	printf ( "%s initialising devices...\n", product_short_name );
++	/* hao-netboot: quiet with an embedded script, as the banner in
++	 * usr/autoboot.c (embedded images are registered by
++	 * initialise() above, INIT_LATE)
++	 */
++	if ( ! first_image() )
++		printf ( "%s initialising devices...\n", product_short_name );
+ 	startup();
+ 
+ 	/* Attempt to boot */
+diff --git a/src/usr/autoboot.c b/src/usr/autoboot.c
+index 3d46e65..1ef0ba5 100644
+--- a/src/usr/autoboot.c
++++ b/src/usr/autoboot.c
+@@ -601,12 +601,18 @@ int ipxe ( struct net_device *netdev ) {
+ 	 * to do so.
+ 	 *
+ 	 */
+-	printf ( NORMAL "\n\n" PRODUCT_NAME "\n" BOLD PRODUCT_SHORT_NAME " %s"
+-		 NORMAL " -- " PRODUCT_TAG_LINE " -- "
+-		 CYAN PRODUCT_URI NORMAL "\nFeatures:", product_version );
+-	for_each_table_entry ( feature, FEATURES )
+-		printf ( " %s", feature->name );
+-	printf ( "\n" );
++	/* hao-netboot: with an embedded script the banner is not
++	 * printed, so a NetBoot stays quiet on screen; the embedded script
++	 * prints its own errors. Interactive and autoboot paths keep it.
++	 */
++	if ( ! first_image() ) {
++		printf ( NORMAL "\n\n" PRODUCT_NAME "\n" BOLD PRODUCT_SHORT_NAME
++			 " %s" NORMAL " -- " PRODUCT_TAG_LINE " -- "
++			 CYAN PRODUCT_URI NORMAL "\nFeatures:", product_version );
++		for_each_table_entry ( feature, FEATURES )
++			printf ( " %s", feature->name );
++		printf ( "\n" );
++	}
+ 
+ 	/* Boot system */
+ 	if ( ( image = first_image() ) != NULL ) {

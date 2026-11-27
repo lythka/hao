@@ -2,7 +2,7 @@
 # One row per component, tab-separated: name, title, where, version, licence, licence text, source, use.
 # where: third_party/NAME for a submodule (its commit is the gitlink; licence text is a path inside it, linked at
 # the pinned commit), or a path in this repository (licence text is then a path here). source: the project's URL
-# for a row that is not a submodule. iPXE goes here when the NetBoot loader adds it.
+# for a row that is not a submodule.
 llvm-project-15	LLVM	third_party/llvm-project-15	llvmorg-15.0.7	Apache-2.0 WITH LLVM-exception	llvm/LICENSE.TXT	-	llvm-as, llvm-dis and opt for the AIR tools (tools/metal-llvm/make); the licence ships with them
 llvm-project-21	LLVM	third_party/llvm-project-21	llvmorg-21.1.8	Apache-2.0 WITH LLVM-exception	llvm/LICENSE.TXT	-	the X86 decoder libhao-x86-disasm (tools/shared-cache/llvm-disasm/make) and the Swift demangler's LLVM support; the licence ships with them
 dyld	dyld (Apple open source)	third_party/dyld	dyld-1378	APSL 2.0	APPLE_LICENSE	-	the shared-cache builder and serializers (tools/shared-cache/toolchain/make, with toolchain/source.patch); the licence ships in the cache-builder bundle
@@ -23,3 +23,4 @@ toolchain-headers	Apple open-source headers (Libc, xnu, libplatform, libpthread,
 opencorepkg-release	OpenCorePkg release (Acidanthera)	pipeline/licenses	-	BSD 3-Clause	pipeline/licenses/OpenCorePkg-LICENSE.txt	https://github.com/acidanthera/OpenCorePkg	OpenCore in the image's ESP and the exported boot-efi.zip
 rich	Rich (Will McGugan)	tools/hao/vendor/rich	13.9.4 (unchanged rich/ of rich-13.9.4-py3-none-any.whl, sha256 6049d5e6ec054bf2779ab3358186963bac2ea89175919d699e378b99738c2a90)	MIT	tools/hao/vendor/rich/LICENSE	https://pypi.org/project/rich/13.9.4/	the hao console's live lines, colours and recorded renders; runs without its optional dependencies
 rfc8032	RFC 8032 section 6 Ed25519 reference code (S. Josefsson, I. Liusvaara; Copyright (c) 2017 IETF Trust and the persons identified as the document authors)	tools/hao/src/signing.py	-	Simplified BSD (IETF Trust Legal Provisions 4.e)	tools/hao/src/signing.py	https://www.rfc-editor.org/rfc/rfc8032	the hao release signature check
+ipxe	iPXE	tools/netboot/ipxe	v2.0.0 (12798ec2)	GPL-2.0	tools/netboot/NOTICE.md	https://github.com/ipxe/ipxe	the NetBoot booter snponly.efi (tools/netboot/ipxe/build-ipxe.sh clones the pinned tag and checks the commit)

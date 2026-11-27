@@ -6,7 +6,7 @@
 # Also builds make.sh's x86_64 Recovery binaries. -k keeps WORK/bundle (a test bundle for src/recovery-check.sh).
 set -eu
 W=${1:?work folder (new)}; KEEP=${2:-}
-H=${0:A:h}; TOP=${H:h:h}; SSDIMG=$TOP/tools/bin/ssdimg; ZSTD=${ZSTD:-$TOP/store/cache/zstd/zstd-1.5.7}
+H=${0:A:h}; TOP=${H:h:h}; SSDIMG=$TOP/tools/bin/ssdimg; ZSTD=${ZSTD:-$TOP/third_party/zstd}
 [[ ! -e $W ]] || { echo "$W exists"; exit 2; }
 mkdir -p $W/mnt; D=""
 trap '[[ -z $D ]] || hdiutil detach -force $D >/dev/null 2>&1; [[ $KEEP == -k ]] || rm -rf $W/repo $W/*.img' EXIT

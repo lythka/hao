@@ -21,6 +21,8 @@ diskutil list $d; hdiutil detach $d -force >/dev/null; rm -rf $W
 echo "== 5. refusals: the USB disk holding the bundle (not internal)"
 s=$(diskutil info -plist "$IMG" | plutil -extract ParentWholeDisk raw -o - -)
 $I install "$IMG" /dev/$s --yes 2>&1 | grep ERROR
-echo "== 6. bootguard state and the firmware default (startup-internal keeps a NetBoot default)"
+echo "== 6. the network: NetBoot servers that answer, and their images for this model (none unless one runs)"
+$I find-servers; $I list-images --find
+echo "== 7. bootguard state and the firmware default (startup-internal keeps a NetBoot default)"
 launchctl print system/local.bootguard 2>/dev/null | grep -E 'state|pid' | head -3
 nvram efi-boot-device 2>/dev/null | head -c 300; echo
