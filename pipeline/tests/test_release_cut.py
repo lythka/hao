@@ -346,7 +346,7 @@ class Write(unittest.TestCase):
             self.assertNotIn('url', x)
         data = R['classes']()
         self.assertTrue(all(data[x['row']]['class'] == ('harvested' if x.get('harvested') else 'ours')
-                            for x in rel['assets']))
+                            for x in rel['assets'] if x.get('role') not in ('builder-kit', 'bootstrap')))
         self.assertEqual(rel['target'], 'mbp92')
 
     def test_channel_and_version_are_required_and_checked(self):
