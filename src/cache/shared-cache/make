@@ -113,7 +113,7 @@ def main():
     parser.add_argument('--swift-runner', type=Path, help='native execution adapter; executable argv[1], stdin names, stdout JSONL')
     parser.add_argument('--swift-base-catalog', type=Path, help='catalog retained when extending with a generic-value recipe')
     parser.add_argument('--features', nargs='+', required=True, help='names under features/, or JSON files')
-    parser.add_argument('--toolchain', type=Path, help='developer fallback: output of toolchain/make')
+    parser.add_argument('--toolchain', type=Path, help='developer fallback: output of toolchain/toolchain')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
     parser.add_argument('--keep-work', action='store_true',
@@ -150,7 +150,7 @@ def main():
             source = args.run
             if (source / 'image.json').is_file():
                 exported = args.work / 'source.img'
-                command = [os.environ.get('SSDIMG', str(HERE.parents[1] / 'tools/bin/ssdimg')), '-C', str(source), 'export', str(exported)]
+                command = [os.environ.get('SSDIMG', str(HERE.parents[2] / 'tools/bin/ssdimg')), '-C', str(source), 'export', str(exported)]
                 if args.revision:
                     command += ['--rev', args.revision]
                 subprocess.run(command, check=True)

@@ -3,7 +3,7 @@
 
 RAW is store/artifacts/mobile-assets-<build>-raw-<...>/ (mobile-assets.tar, INFO) as harvest.sh wrote it.
 Writes store/artifacts/mobile-assets-<build>-<sha12 of the new tar>/ (mobile-assets.tar, INFO, SHA256SUMS) and
-prints the row (pipeline/inputs/golden/<build>/mobile_assets). Ported from the Tahoe images' cache/mobile-assets.
+prints the row (pipeline/inputs/golden/<build>/mobile_assets). Ported from the Tahoe images' src/cache/mobile-assets.
 
 Kept: every asset type folder (assets + catalogs) and mobileassetd's persisted/ and locks/ (the record of which
 auto-asset sets and instances are installed and locked; without it the shipped UAF/Siri assets are unknown to
@@ -86,7 +86,7 @@ def main():
     print(f"{kept} entries kept, {dropped} dropped, {xattrs} provenance xattrs removed -> {final}")
     # golden rows need a sha256: a folder row's is its content hash (pipeline/lock.py content_sha256)
     import runpy
-    lock = runpy.run_path(str(Path(__file__).resolve().parents[2] / "pipeline/lock.py"), run_name="lock")
+    lock = runpy.run_path(str(Path(__file__).resolve().parents[3] / "pipeline/lock.py"), run_name="lock")
     print(f"row pipeline/inputs/golden/{build}/mobile_assets:\n{lock['content_sha256'](str(final))}  store/artifacts/{final.name}")
 
 

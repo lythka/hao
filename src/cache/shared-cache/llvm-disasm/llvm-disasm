@@ -2,7 +2,7 @@
 """Build the pinned LLVM X86 MC decoder: make OUTPUT.
 
 The source is third_party/llvm-project-21 (third_party/fetch llvm-project-21), copied to
-OUTPUT/work/llvm-project-21.1.8.src, where the release archive used to be unpacked (swift-demangle/make reads it
+OUTPUT/work/llvm-project-21.1.8.src, where the release archive used to be unpacked (swift-demangle/swift-demangle reads it
 there). Requires macOS compiler/SDK, CMake and make. The resulting library needs none of
 those tools. OUTPUT must be new; source and intermediates stay under OUTPUT/work.
 Reproducibility requires the same compiler, SDK and producer (recorded in build.json).
@@ -18,7 +18,7 @@ import subprocess
 import time
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parents[2]
+REPO = HERE.parents[3]
 TAG = 'llvmorg-21.1.8'
 SUBMODULE = 'llvm-project-21'
 THIRD_PARTY = runpy.run_path(str(REPO / 'third_party/fetch'))
@@ -33,14 +33,16 @@ def capture(*args):
     return subprocess.check_output(args, text=True, cwd=REPO).strip()
 
 
-def build(output, jobs):
+def build(output, jobs=8):
     started = time.monotonic()
     revision = capture('git', 'rev-parse', 'HEAD')
     clean = not bool(capture('git', 'status', '--porcelain'))
     producer = {p.name: digest(p) for p in sorted(HERE.iterdir()) if p.is_file()}
     checkout = THIRD_PARTY['checkout'](SUBMODULE)
     output = output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
+    output.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    if any(output.iterdir()):
+        raise SystemExit('%s is not empty' % output)
     work = output / 'work'
     work.mkdir()
     source = work / 'llvm-project-21.1.8.src'

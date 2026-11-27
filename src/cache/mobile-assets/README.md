@@ -1,4 +1,4 @@
-# cache/mobile-assets
+# src/cache/mobile-assets
 
 Helps image builders ship Apple's MobileAssets (dictionaries, voices, linguistic data, Spotlight resources), so a
 new Mac's first login doesn't download them (about 0.9 GB on 26B131, inside the login window).
@@ -18,7 +18,7 @@ It drops:
 - the `com.apple.provenance` xattr;
 - asset types listed in `exclude.txt`, each with its reason.
 
-Ported from the Tahoe images' `cache/mobile-assets` (the same drop rules, measured on 25G332).
+Ported from the Tahoe images' `src/cache/mobile-assets` (the same drop rules, measured on 25G332).
 
 ## Verify
-`python3.14 -I -B -m unittest discover -s cache/mobile-assets/tests`
+`python3.14 -I -B -m unittest discover -s src/cache/mobile-assets/tests`

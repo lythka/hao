@@ -7,7 +7,7 @@ import shutil
 
 from .exports import require
 
-REPO = Path(__file__).resolve().parents[4]
+REPO = Path(__file__).resolve().parents[5]
 
 
 def helper(name, destination=None):

@@ -1,5 +1,5 @@
 # golden-gate-mobile-assets: Apple's MobileAssets (System/Library/AssetsV2 on the Data volume: dictionaries, voices,
-# linguistic data, Spotlight resources), cut by cache/mobile-assets/make from a harvest after an online first login of
+# linguistic data, Spotlight resources), cut by src/cache/mobile-assets/mobile-assets from a harvest after an online first login of
 # this build. Extracted with their owners, modes and xattrs, so the first login does not download them.
 A="$P/inputs/mobile_assets"
 (cd "$A" && shasum -a 256 -c SHA256SUMS) || { echo "golden-gate-mobile-assets: the pack does not match its SHA256SUMS" >&2; exit 1; }

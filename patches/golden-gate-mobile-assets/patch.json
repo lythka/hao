@@ -13,7 +13,7 @@
    "origin": {
     "kind": "hao",
     "row": "mobile_assets",
-    "note": "Data volume; mobile-assets.tar cut by cache/mobile-assets/make from a harvest of this build after an online first login; extracted with its owners, modes and xattrs, then chflags -R restricted as on a stock Mac"
+    "note": "Data volume; mobile-assets.tar cut by src/cache/mobile-assets/mobile-assets from a harvest of this build after an online first login; extracted with its owners, modes and xattrs, then chflags -R restricted as on a stock Mac"
    }
   }
  ],

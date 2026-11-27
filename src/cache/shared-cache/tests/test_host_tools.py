@@ -1,4 +1,4 @@
-"""host_tools: the toolchain's architecture comes from what toolchain/make built (arm64 or x86_64)."""
+"""host_tools: the toolchain's architecture comes from what toolchain/toolchain built (arm64 or x86_64)."""
 from pathlib import Path
 import sys
 import tempfile

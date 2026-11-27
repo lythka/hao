@@ -896,6 +896,26 @@
     "metal_llvm"
    ],
    "function": "src/metal/llvm/metal-llvm:build"
+  },
+  "llvm-disasm": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/llvm-disasm",
+   "arch": "arm64 and x86_64",
+   "note": "libhao-x86-disasm.dylib, the LLVM 21 X86 decoder the cache builder uses (third_party/llvm-project-21, CMake); the lock lines are the llvm_disasm row's files, which the third-party handoff's rebuild matched",
+   "sources": [
+    "CMakeLists.txt",
+    "initialize.cpp",
+    "exports.txt",
+    "LICENSE.TXT"
+   ],
+   "outputs": [
+    "libhao-x86-disasm.dylib",
+    "LICENSE.TXT"
+   ],
+   "rows": [
+    "llvm_disasm"
+   ],
+   "function": "src/cache/shared-cache/llvm-disasm/llvm-disasm:build"
   }
  }
 }

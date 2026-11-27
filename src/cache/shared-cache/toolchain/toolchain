@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the host serializers from published dyld source and the local adaptations.
 
-    toolchain/make OUTPUT [--arch arm64|x86_64] [--dyld DYLD_SOURCE] [--availability AVAILABILITY_SOURCE]
+    toolchain/toolchain OUTPUT [--arch arm64|x86_64] [--dyld DYLD_SOURCE] [--availability AVAILABILITY_SOURCE]
 
 The dyld source is Apple's dyld at tag dyld-1378, third_party/dyld unless --dyld names a copy. dyld includes
 <dyld/VersionMap.h>, which Apple generates from its AvailabilityVersions project; it is generated here from that
@@ -20,7 +20,7 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
-THIRD_PARTY = HERE.parents[2] / 'third_party/fetch'
+THIRD_PARTY = HERE.parents[3] / 'third_party/fetch'
 AVAILABILITY_TAG = 'AvailabilityVersions-157.2'
 AVAILABILITY_FILES = {
     'availability': '62bd918c5a58cd5853cfd10af5469530ab464f6a4dc6fe3a917fcc22701305fd',

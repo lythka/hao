@@ -1,11 +1,11 @@
-"""toolchain/make: dyld's VersionMap.h is generated only from AvailabilityVersions-157.2's own files."""
+"""toolchain/toolchain: dyld's VersionMap.h is generated only from AvailabilityVersions-157.2's own files."""
 from importlib.machinery import SourceFileLoader
 import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
 
-PATH = Path(__file__).resolve().parents[1] / 'toolchain/make'
+PATH = Path(__file__).resolve().parents[1] / 'toolchain/toolchain'
 LOADER = SourceFileLoader('toolchain_make', str(PATH))
 SPEC = importlib.util.spec_from_loader('toolchain_make', LOADER)
 MAKE = importlib.util.module_from_spec(SPEC)

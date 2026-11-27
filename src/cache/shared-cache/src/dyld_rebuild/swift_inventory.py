@@ -24,7 +24,7 @@ from .swift_graph import record_id
 from .swift_metadata import ROOT, provenance, write_json
 
 # The store this generator's inputs and outputs live in: SHARED_CACHE_STORE, else the repository's store/.
-STORE = Path(os.environ.get('SHARED_CACHE_STORE', str(ROOT.parents[1] / 'store')))
+STORE = Path(os.environ.get('SHARED_CACHE_STORE', str(ROOT.parents[2] / 'store')))
 TOP = STORE.parent
 AREAS = {'artifacts': 'stored', 'inputs': 'stored', 'runs': 'stored', 'cache': 'stored', 'tmp': 'scratch'}
 NOISE = {'inventory', 'reflection', 'swift', 'normalized', 'type-processes', 'graph', 'catalog'}

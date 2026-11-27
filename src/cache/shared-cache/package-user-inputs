@@ -9,7 +9,7 @@ from pathlib import Path
 import subprocess
 import tarfile
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 # The offline build uses these prelinked helpers, not Xcode's intermediate object tree.
 HELPERS = ('generator', 'objc-writer', 'swift-table-writer', 'swift-conformance-writer',
            'runtime-object', 'relocate', 'witness-template')
@@ -23,7 +23,7 @@ def digest(path):
 def package(output, catalog, dyld_license):
     output.mkdir(parents=True, exist_ok=False)
     files = {}
-    for name in subprocess.check_output(['git', '-C', str(REPO), 'ls-files', 'tools/shared-cache'], text=True).splitlines():
+    for name in subprocess.check_output(['git', '-C', str(REPO), 'ls-files', 'src/cache/shared-cache'], text=True).splitlines():
         path = REPO / name
         if path.is_file():
             files[name] = (path.read_bytes(), 0o755 if path.stat().st_mode & 0o111 else 0o644)

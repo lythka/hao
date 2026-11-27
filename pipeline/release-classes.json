@@ -10,8 +10,8 @@
   "llvm_disasm": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/shared-cache/llvm-disasm/make",
-   "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and tools/shared-cache/llvm-disasm/LICENSE.TXT"
+   "producer": "src/cache/shared-cache/llvm-disasm/llvm-disasm",
+   "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and src/cache/shared-cache/llvm-disasm/LICENSE.TXT"
   },
   "test_host_key": {
    "class": "dev-local",
@@ -548,7 +548,7 @@
   },
   "mobile_assets": {
    "class": "harvested",
-   "reason": "Apple's MobileAssets copied from the running laptop after a first login, cut by cache/mobile-assets/make"
+   "reason": "Apple's MobileAssets copied from the running laptop after a first login, cut by src/cache/mobile-assets/mobile-assets"
   },
   "wallpaper_export_golden_gate": {
    "class": "harvested",
@@ -654,13 +654,13 @@
   "shared_cache_builder": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/shared-cache/package-user-inputs",
+   "producer": "src/cache/shared-cache/package-user-inputs",
    "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
   },
   "swift_metadata_catalog": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/shared-cache/package-user-inputs",
+   "producer": "src/cache/shared-cache/package-user-inputs",
    "reason": "Deterministic gzip of 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code."
   },
   "hao_runtime_fold_catalog": {

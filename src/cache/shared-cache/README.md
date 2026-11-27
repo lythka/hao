@@ -29,7 +29,7 @@ show it.
 ```sh
 # The fold-in family: the 26 providers of features/fold-in-26B131.json, Apple's Swift entries kept,
 # no prebuilt loader sets (dyld uses its just-in-time loaders).
-python3.14 -I -B tools/shared-cache/make \
+python3.14 -I -B src/cache/shared-cache/make \
   --system SYSTEM --os OS_CRYPTEX --app APP_CRYPTEX --data DATA \
   --features fold-in-26B131 --no-swift-catalog --no-prebuilt-loaders \
   --work NEW_WORK --output NEW_FAMILY
@@ -79,7 +79,7 @@ The refusal names the image and symbol.
 2. **Interposers.** dyld ignores `__interpose` in cache images, so each interpose tuple of a provider becomes cache
    patches: every use of the original that the cache's patch table lists is retargeted to the replacement, while the
    interposer's own calls through keep the original. The section is zeroed and renamed `__ipose_applied`.
-3. **Cache.** Apple's cache builder (built from dyld-1378 by `toolchain/make`) lays out the new family. The ObjC
+3. **Cache.** Apple's cache builder (built from dyld-1378 by `toolchain/toolchain`) lays out the new family. The ObjC
    selector, class and protocol tables, header-infos and image indexes are rebuilt for the new image set; Swift's
    prespecialized tables are rebuilt with Apple's entries kept and any catalog entries added.
 4. **Readback.** The signed family is read back independently of the writer: image list, loader fields, ObjC roots
@@ -99,12 +99,12 @@ the probes listed in `make`. Each prints its usage with `--help`.
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/shared-cache/tests
+python3.14 -I -B -m unittest discover -s src/cache/shared-cache/tests
 ```
 
 The host suite (about 470 tests, a few seconds) uses synthetic Mach-O and cache fixtures; it needs no Apple data.
 Tests that need a real cache, a built toolchain or a target runtime skip unless their variables are set:
-`CACHE_TOOLCHAIN` (a `toolchain/make` output), `SHARED_CACHE_STORE` (a store with saved catalogs),
+`CACHE_TOOLCHAIN` (a `toolchain/toolchain` output), `SHARED_CACHE_STORE` (a store with saved catalogs),
 `SWIFT_WITNESS_RUNTIME_TOOLCHAIN`, `SWIFT_WITNESS_CONSUMER_BUNDLE`.
 
 The fold-in build is reproducible: built from a fresh clone, with toolchains for arm64 and for x86_64, it gives the
@@ -118,7 +118,7 @@ NEEDS VALIDATION: no family built by this revision has been booted yet. A boot o
 
 ## Licences
 
-See the repository's [NOTICE.md](../../NOTICE.md). The frida-gum header, Swift's Remote Mirror headers, dyld,
+See the repository's [NOTICE.md](../../../NOTICE.md). The frida-gum header, Swift's Remote Mirror headers, dyld,
 AvailabilityVersions and LLVM are `third_party/` submodules pinned by commit (`third_party/fetch frida-gum swift dyld
 AvailabilityVersions llvm-project-21` before a producer runs); Apple's open-source headers in
 `toolchain/added-source` and the patch against dyld keep their own licences, as stated in each file. Frida's licence,
@@ -134,9 +134,9 @@ Python separately checks all values and duplicate chains.
 
 ```sh
 # Inspect a family and emit regenerated table blobs (no cache writes).
-python3.14 -I tools/shared-cache/make swift-conformance --cache CACHE --output NEW_DIRECTORY
+python3.14 -I src/cache/shared-cache/make swift-conformance --cache CACHE --output NEW_DIRECTORY
 # Emit a signed family from a pinned bootstrap manifest.
-python3.14 -I tools/shared-cache/make swift-conformance --manifest MANIFEST --output NEW_DIRECTORY
+python3.14 -I src/cache/shared-cache/make swift-conformance --manifest MANIFEST --output NEW_DIRECTORY
 ```
 
 The writer comes from its verified input row. `--writer` selects an explicit compiled
@@ -151,7 +151,7 @@ in force; host lookup checks do not establish boot success or a speedup.
 
 ### Portable helpers
 
-`llvm-disasm/make OUTPUT` builds the universal LLVM decoder. Both Python architectures use the same verified
+`llvm-disasm/llvm-disasm OUTPUT` (or `src/build llvm-disasm`) builds the universal LLVM decoder. Both Python architectures use the same verified
 `llvm_disasm` row; `SHARED_CACHE_DISASM` remains an explicit override. Its artifact includes the LLVM license.
 
 The rebuild verifies helper hashes before use. An absent row permits compilation only with `--developer-build`;
@@ -160,20 +160,20 @@ a missing or corrupt pinned file always refuses. Developer compilation also need
 
 | Former Xcode dependency | Replacement and input rows |
 | --- | --- |
-| Host C++ serializers and cache-builder objects | `helpers/make`; `shared_cache_generator`, `shared_cache_objc_writer`, `shared_cache_swift_table_writer`, `shared_cache_swift_conformance_writer` |
-| Target C/ObjC probes, capture and reflection reader | `helpers/make`; `shared_cache_objc_probe`, `shared_cache_bind_runtime_probes`, `shared_cache_swift_*`, `shared_cache_witness_probe`, `shared_cache_witness_v4`, `shared_cache_witness_v5` |
-| Swift/C++ witness consumer and graph/replay fixtures | `consumer-helpers/make`; `shared_cache_witness_consumer`, `shared_cache_witness_graph`, `shared_cache_dependency_*` |
+| Host C++ serializers and cache-builder objects | `helpers/helpers`; `shared_cache_generator`, `shared_cache_objc_writer`, `shared_cache_swift_table_writer`, `shared_cache_swift_conformance_writer` |
+| Target C/ObjC probes, capture and reflection reader | `helpers/helpers`; `shared_cache_objc_probe`, `shared_cache_bind_runtime_probes`, `shared_cache_swift_*`, `shared_cache_witness_probe`, `shared_cache_witness_v4`, `shared_cache_witness_v5` |
+| Swift/C++ witness consumer and graph/replay fixtures | `consumer-helpers/consumer-helpers`; `shared_cache_witness_consumer`, `shared_cache_witness_graph`, `shared_cache_dependency_*` |
 | Per-cache witness runtime link | `shared_cache_witness_template`: Python places checked address fields and relocations, preserving the platform linker's bytes |
-| Runtime relocator and target object | `runtime-helpers/make`; `shared_cache_relocate`, `shared_cache_runtime_object` |
+| Runtime relocator and target object | `runtime-helpers/runtime-helpers`; `shared_cache_relocate`, `shared_cache_runtime_object` |
 | `dwarfdump --uuid` | Python reads the x86_64 Mach-O `LC_UUID` |
-| `swift-demangle` | `swift-demangle/make`; `shared_cache_swift_demangle`, a universal upstream Swift demangler |
+| `swift-demangle` | `swift-demangle/swift-demangle`; `shared_cache_swift_demangle`, a universal upstream Swift demangler |
 | SDK discovery and private-framework search paths | Used only by explicit artifact producers |
 | System Git shim used for build records | Python reads checkout HEAD and hashes source; `git_dirty: null` means Git cleanliness was not queried |
 
 Profile-dependent probes read generated data files beside their executables or candidate, instead of compiling
-profile values into code. `runtime-helpers/make` takes the two pinned Frida devkits. `consumer-helpers/make` takes
+profile values into code. `runtime-helpers/runtime-helpers` takes the two pinned Frida devkits. `consumer-helpers/consumer-helpers` takes
 those target headers, a prepared Swift source toolchain, LLVM headers and the runtime object. Each producer's
-`--help` lists its inputs. `helpers/make` takes arm64 and x86_64 outputs from `toolchain/make`; the resulting
+`--help` lists its inputs. `helpers/helpers` takes arm64 and x86_64 outputs from `toolchain/toolchain`; the resulting
 executables include the builder code, so cache rebuilding does not need its source or object tree.
 
 `arch-gate --help` lists the explicit witness inputs. The gate rebuilds under arm64 and x86_64 Python, denies Xcode

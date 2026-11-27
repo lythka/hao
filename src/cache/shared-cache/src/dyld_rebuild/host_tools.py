@@ -8,7 +8,7 @@ BUILDER_OBJECTS = 'objects/dyld.build/Release/libslc_builder.dylib.build'
 
 
 def toolchain_arch(base):
-    """The architecture toolchain/make built BASE for (arm64 on Apple silicon, x86_64 on Intel): the one folder
+    """The architecture toolchain/toolchain built BASE for (arm64 on Apple silicon, x86_64 on Intel): the one folder
     under the builder's Objects-normal."""
     normal = Path(base) / BUILDER_OBJECTS / 'Objects-normal'
     found = [p.name for p in normal.iterdir() if p.is_dir()] if normal.is_dir() else []

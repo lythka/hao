@@ -3,7 +3,7 @@
 from pathlib import Path
 import runpy
 
-REPO = Path(__file__).resolve().parents[4]
+REPO = Path(__file__).resolve().parents[5]
 
 
 def checkout(name):

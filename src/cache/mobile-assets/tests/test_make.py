@@ -1,5 +1,5 @@
-"""cache/mobile-assets/make keeps the assets and mobileassetd's state, and drops what is not the image's.
-python3.14 -I -B -m unittest discover -s cache/mobile-assets/tests"""
+"""src/cache/mobile-assets/mobile-assets keeps the assets and mobileassetd's state, and drops what is not the image's.
+python3.14 -I -B -m unittest discover -s src/cache/mobile-assets/tests"""
 import io
 import runpy
 import subprocess
@@ -28,11 +28,11 @@ def add(tar, name, data=b'x', pax=None):
 class Make(unittest.TestCase):
     def run_make(self, members, exclude=''):
         with tempfile.TemporaryDirectory() as d:
-            tool = Path(d) / 'cache/mobile-assets'
+            tool = Path(d) / 'src/cache/mobile-assets'
             tool.mkdir(parents=True)
-            (tool / 'make').write_text((HERE / 'make').read_text())
+            (tool / 'mobile-assets').write_text((HERE / 'mobile-assets').read_text())
             (Path(d) / 'pipeline').mkdir()
-            (Path(d) / 'pipeline/lock.py').write_text((HERE.parents[1] / 'pipeline/lock.py').read_text())
+            (Path(d) / 'pipeline/lock.py').write_text((HERE.parents[2] / 'pipeline/lock.py').read_text())
             (tool / 'exclude.txt').write_text(exclude)
             raw = Path(d) / 'artifacts' / 'mobile-assets-26B131-raw-test'
             raw.mkdir(parents=True)
@@ -40,7 +40,7 @@ class Make(unittest.TestCase):
                 for m in members:
                     add(t, *m) if isinstance(m, tuple) else add(t, m)
             (raw / 'INFO').write_text('build 26B131\n')
-            out = subprocess.run([sys.executable, '-I', str(tool / 'make'), str(raw)], capture_output=True, text=True)
+            out = subprocess.run([sys.executable, '-I', str(tool / 'mobile-assets'), str(raw)], capture_output=True, text=True)
             self.assertEqual(out.returncode, 0, out.stderr)
             final = next(p for p in (Path(d) / 'artifacts').iterdir() if p.name.startswith('mobile-assets-26B131-')
                          and 'raw' not in p.name)
