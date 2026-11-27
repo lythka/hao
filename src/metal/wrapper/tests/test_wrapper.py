@@ -1,5 +1,5 @@
 """hao's Metal wrapper: generated from the SDK, built x86_64, loaded and exercised under Rosetta.
-python3.14 -I -B -m unittest discover -s tools/metal-wrapper/tests
+python3.14 -I -B -m unittest discover -s src/metal/wrapper/tests
 
 Needs Xcode with a macOS 27 SDK and Rosetta; skips otherwise. MetalOld is a stand-in built here with
 MetalOld's install name (DYLD_LIBRARY_PATH points the re-export at it), so no Apple binary is used.

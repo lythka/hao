@@ -3,7 +3,7 @@
 Builds `libmetalold-selectors.dylib`, which adds to OCLP's legacy Metal stack
 (MetalOld 306 with the Intel HD 4000 driver) the Metal selectors newer frameworks send
 and the stack does not answer, each with the answer a device lacking the feature
-gives. [patches/metalold-selectors](../README.md) installs it. The `survey/` tools
+gives. [patches/metalold-selectors](../../../patches/metalold-selectors/README.md) installs it. The `survey/` tools
 enumerate the gap and check the artifact against the real legacy stack.
 
 ## Usage
@@ -15,7 +15,7 @@ python3.14 -I src/shims/metalold-selectors/survey/survey DYLIB LEGACY_RUNTIME TA
 python3.14 -I -m unittest discover -s src/shims/metalold-selectors/tests
 ```
 
-`LEGACY_RUNTIME` is a `src/cache/shaders` replay runtime. The survey inputs are made once
+`LEGACY_RUNTIME` is a `cache/shaders` replay runtime. The survey inputs are made once
 per target macOS build with [ipsw](https://github.com/blacktop/ipsw):
 
 ```sh
@@ -37,7 +37,7 @@ python3.14 -I src/shims/metalold-selectors/survey/callsites.py SCRATCH MISSING_S
 
 - In: `metalold_selectors.m`, Xcode clang and a macOS 26 or later SDK. The dylib
   targets macOS 13 and links only Foundation; it must not link Metal, because it loads
-  inside Metal. Optional: a `src/cache/shaders` replay runtime (`runtime.json`, `fw/`,
+  inside Metal. Optional: a `cache/shaders` replay runtime (`runtime.json`, `fw/`,
   `bundles/`: MetalOld and the driver under Rosetta) and the target protocols JSON.
 - Out: `src/build metalold-selectors` writes `libmetalold-selectors.dylib` (x86_64 `MH_DYLIB`, install name
   `/usr/lib/libmetalold-selectors.dylib`, ad hoc signed with identifier `libmetalold-selectors`) and the driver's

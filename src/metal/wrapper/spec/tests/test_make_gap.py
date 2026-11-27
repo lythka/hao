@@ -1,6 +1,6 @@
 """Host tests for make_gap.py's parsers and table assembly, on small text fixtures and synthetic Mach-O bytes.
 
-Run: python3.14 -I -B -m unittest discover -s tools/metal-wrapper/spec/tests
+Run: python3.14 -I -B -m unittest discover -s src/metal/wrapper/spec/tests
 """
 import importlib.util
 import json

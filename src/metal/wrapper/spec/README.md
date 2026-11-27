@@ -12,13 +12,13 @@ For each it records whether that build's Metal, MetalOld and Moraea's wrapper ex
 | [tests/](tests) | Parser and table tests on small text fixtures and synthetic Mach-O bytes |
 
 ```sh
-python3.14 -I tools/metal-wrapper/spec/make_gap.py --build 26B131 \
+python3.14 -I src/metal/wrapper/spec/make_gap.py --build 26B131 \
     --cache X86_64_CACHE_DIR/dyld_shared_cache_x86_64 \
     --fs SYSTEM_ROOT --fs rosetta=ROSETTA_CRYPTEX_ROOT \
     --metalold OCLP_METAL/MetalOld.dylib --wrapper OCLP_METAL/Metal \
     --oclp-artifact store/artifacts/oclp-hardware-mbp92-... \
-    --out tools/metal-wrapper/spec/gap-26B131.json        # about 1 minute; --raw-dir DIR caches tool output
-python3.14 -I -B -m unittest discover -s tools/metal-wrapper/spec/tests
+    --out src/metal/wrapper/spec/gap-26B131.json        # about 1 minute; --raw-dir DIR caches tool output
+python3.14 -I -B -m unittest discover -s src/metal/wrapper/spec/tests
 ```
 
 `OCLP_METAL` is `payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A` in the OCLP hardware
@@ -118,7 +118,7 @@ are needed too.
 
 - **Selectors.** The table covers linkage only. A message that a newer framework sends to one of MetalOld's own
   objects (a device, queue, encoder) and that MetalOld does not implement is a separate gap.
-  [patches/metalold-selectors](../../../patches/metalold-selectors/README.md) surveys and fills it.
+  [patches/metalold-selectors](../../../../patches/metalold-selectors/README.md) surveys and fills it.
 - **Lookups by name.** `NSClassFromString`, `objc_getClass`, `dlsym` and soft-linking create no import.
   `ipsw dyld softlinks` over all 3,943 cache images found no soft-linked Metal symbol, but its detector recognizes
   only the SOFT_LINK macro patterns (it found soft links in 52 images), so other by-name lookups are not ruled out.

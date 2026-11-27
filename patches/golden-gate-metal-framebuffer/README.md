@@ -8,7 +8,7 @@ applications, framework exports or shader state.
 
 ## How it works
 
-[build/](build/README.md) builds the `metal_framebuffer` input,
+[src/shims/metal-framebuffer](../../src/shims/metal-framebuffer/README.md) builds the `metal_framebuffer` input,
 `libmetal-framebuffer.dylib`. The kc-hook runs in set order, after
 `metalold-selectors` (both add a weak dependency to the same driver binary), installs
 the dylib and adds a weak dependency on it to the legacy HD 4000 Metal driver from
@@ -39,7 +39,7 @@ and nobody has rerun the probe matrix against 26B131's RenderBox shaders.
 ## Verify
 
 Run the host and legacy-compiler tests and the offscreen GPU probe matrix in
-[build/](build/README.md). On a built image, check that WindowServer and
+[src/shims/metal-framebuffer](../../src/shims/metal-framebuffer/README.md). On a built image, check that WindowServer and
 iconservicesagent map `/usr/lib/libmetal-framebuffer.dylib`, that the menu-bar and
 Control Center symbols render, and that no process loading it crashes.
 

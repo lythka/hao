@@ -12,10 +12,10 @@ lacks.
 ## How it is made
 
 ```sh
-python3.14 -I tools/metal-wrapper/make.py build tools/metal-wrapper/spec/gap-26B131.json \
+python3.14 -I src/metal/wrapper/make.py build src/metal/wrapper/spec/gap-26B131.json \
     --metalold PATH/MetalOld.dylib --out DIR          # DIR/Metal, DIR/stubs.m, DIR/report.json
-python3.14 -I tools/metal-wrapper/make.py generate SPEC OUT.m [--metalold PATH]
-python3.14 -I tools/metal-wrapper/make.py ivars PATH/MetalOld.dylib [CLASS...]
+python3.14 -I src/metal/wrapper/make.py generate SPEC OUT.m [--metalold PATH]
+python3.14 -I src/metal/wrapper/make.py ivars PATH/MetalOld.dylib [CLASS...]
 ```
 
 `make.py` takes the gap table from [spec/](spec/README.md) directly. It builds every required symbol `MetalOld`
@@ -120,9 +120,9 @@ Next:
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/metal-wrapper/tests
+python3.14 -I -B -m unittest discover -s src/metal/wrapper/tests
 METAL_WRAPPER_METALOLD=PATH/MetalOld.dylib METAL_WRAPPER_BUILT=DIR/Metal \
-    python3.14 -I -B -m unittest discover -s tools/metal-wrapper/tests    # with a wrapper built as above
+    python3.14 -I -B -m unittest discover -s src/metal/wrapper/tests    # with a wrapper built as above
 ```
 
 These tests need Xcode with the macOS 27 SDK, and Rosetta. On a macOS 27 host every x86_64 process already has the

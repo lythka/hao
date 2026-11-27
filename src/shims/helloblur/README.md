@@ -1,6 +1,6 @@
 # libhelloblur generator
 
-Builds `libhelloblur.dylib` (row `libhelloblur`), which [golden-gate-hello](../README.md) installs at
+Builds `libhelloblur.dylib` (row `libhelloblur`), which [golden-gate-hello](../../../patches/golden-gate-hello/README.md) installs at
 `/usr/lib/libhelloblur.dylib` and OCLP's Metal wrapper loads weakly.
 
 ## Usage

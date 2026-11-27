@@ -22,7 +22,7 @@ answers nor the driver's, and callers do not guard the calls. Examples:
 A survey of the legacy stack against Metal 373's protocols found 686 selectors not
 answered by the class that should answer them; 35 of those are called from product
 frameworks, mostly without a `respondsToSelector:` guard. The rest are called only
-by Metal debugging and replay tools. Details and tooling: [build/](build/README.md).
+by Metal debugging and replay tools. Details and tooling: [src/shims/metalold-selectors](../../src/shims/metalold-selectors/README.md).
 
 ## What it changes
 
@@ -75,7 +75,7 @@ re-run the survey against 26B131's Metal clients.
 python3.14 -I src/build metalold-selectors --artifact OUTPUT_PARENT
 ```
 
-See [build/README.md](build/README.md) for the survey options and outputs.
+See [src/shims/metalold-selectors](../../src/shims/metalold-selectors/README.md) for the survey options and outputs.
 
 ## Verify
 

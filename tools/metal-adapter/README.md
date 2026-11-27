@@ -1,7 +1,7 @@
 # metal-adapter
 
 Lets macOS 27.2.1's own x86_64 `Metal.framework` (383.1) drive the Intel HD 4000 (MacBookPro9,2) through OCLP's
-legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../metal-wrapper/README.md). The
+legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../../src/metal/wrapper/README.md). The
 fallback, and what every image ships today, is still the wrapper.
 
 **Status: a test bundle, and a dev-only installed trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH`

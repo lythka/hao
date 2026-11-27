@@ -2,10 +2,10 @@
 """Build the Metal wrapper gap table: every Metal class, function and data symbol x86_64 code of one macOS build
 references, and whether that build's Metal, MetalOld and Moraea's wrapper export it.
 
-    python3.14 -I tools/metal-wrapper/spec/make_gap.py --build 26B131 \\
+    python3.14 -I src/metal/wrapper/spec/make_gap.py --build 26B131 \\
         --cache X86_64_DYLD_CACHE --fs FS_ROOT --fs rosetta=ROSETTA_CRYPTEX_ROOT \\
         --metalold METALOLD_DYLIB --wrapper MORAEA_METAL --oclp-artifact OCLP_ARTIFACT_DIR \\
-        --out tools/metal-wrapper/spec/gap-26B131.json
+        --out src/metal/wrapper/spec/gap-26B131.json
 
 Needs `ipsw` (blacktop/ipsw; `dyld imports`, `dyld macho -n/-o/-r/-l`, `dyld patches`) for the shared cache and
 `dyld_info` for on-disk Mach-O files. Read-only on every input. See README.md for the method and its limits.
