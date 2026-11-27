@@ -1,1 +1,3 @@
+# src/build cache-builder makes these bytes again (swift-catalog.json.gz, from the rows swift_catalog_expanded,
+# swift_catalog_allocation and swift_catalog_replay by make swift-filter).
 054f97cf1478aeca24ed9bfff806c2e9c932b8cb10fad5595019d9be5f33d525 store/artifacts/patcher-20261121-user-cache-inputs-v2/swift-catalog.json.gz

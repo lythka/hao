@@ -10,7 +10,7 @@
   "llvm_disasm": {
    "class": "ours",
    "publish": "file",
-   "producer": "src/cache/shared-cache/llvm-disasm/llvm-disasm",
+   "producer": "src/build llvm-disasm",
    "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and src/cache/shared-cache/llvm-disasm/LICENSE.TXT"
   },
   "test_host_key": {
@@ -654,13 +654,13 @@
   "shared_cache_builder": {
    "class": "ours",
    "publish": "file",
-   "producer": "src/cache/shared-cache/package-user-inputs",
+   "producer": "src/build cache-builder",
    "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
   },
   "swift_metadata_catalog": {
    "class": "ours",
    "publish": "file",
-   "producer": "src/cache/shared-cache/package-user-inputs",
+   "producer": "src/build cache-builder",
    "reason": "Deterministic gzip of 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code."
   },
   "hao_runtime_fold_catalog": {
