@@ -37,6 +37,7 @@ def build(output):
         ['xcrun', 'clang++', '-std=c++17', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
          '-fobjc-arc', '-Wall', '-Wextra', '-Werror', '-Wno-deprecated-declarations',
          '-dynamiclib', '-framework', 'Foundation', '-framework', 'Metal',
+         '-install_name', '@rpath/encoder.dylib',     # not the build folder: the dylib names no host path
          str(output/'encoder.o'), str(HERE/'src/frontend.mm'), str(HERE/'src/lower.cpp'),
          '-o', str(output/'encoder.dylib')],
         ['codesign', '-s', '-', str(output/'encoder.dylib')],
