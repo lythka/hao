@@ -113,7 +113,9 @@ boot test of the new revision on the model and macOS build it targets.
   they run only inside the builder VM.
 - Ad-hoc sign every x86_64 binary you build before running it (`codesign -s - FILE`).
 - Never launch GUI applications built for the target on your host.
-- Keep third-party source with its license and list it in that tool's `NOTICE.md`.
+- Third-party source is a `third_party/` submodule pinned by commit (shallow, with a `NAME.sparse`), or a small
+  vendored folder; each has a row in `third_party/components.tsv`, from which `third_party/notice` writes
+  `NOTICE.md`'s table. Changes against upstream go in `third_party/patches/NAME`.
 - The repository is public: `pipeline/tests/test_private_references.py` fails on paths into private repositories or home folders.
 
 ## Commit messages

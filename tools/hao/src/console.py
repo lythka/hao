@@ -248,7 +248,7 @@ VENDOR = Path(__file__).resolve().parents[1] / 'vendor'
 
 
 def rich_modules(env=None):
-    """(Console, Live, Text) from the vendored Rich (tools/hao/vendor, its LICENSE and NOTICE.md there), or None
+    """(Console, Live, Text) from the vendored Rich (tools/hao/vendor, its LICENSE there; listed in NOTICE.md), or None
     when HAO_NO_RICH is set or it cannot be imported (the console then redraws lines itself)."""
     env = os.environ if env is None else env
     if env.get('HAO_NO_RICH'):

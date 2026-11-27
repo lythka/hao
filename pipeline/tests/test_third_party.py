@@ -1,5 +1,5 @@
-"""third_party/: every submodule is pinned by a gitlink, shallow and sparse; fetch checks out only the pinned commit's
-sparse paths."""
+"""third_party/: every submodule is pinned by a gitlink, shallow, sparse and in the components table; NOTICE.md's
+third-party section is what the table generates; fetch checks out only the pinned commit's sparse paths."""
 import os
 from pathlib import Path
 import runpy
@@ -20,6 +20,11 @@ def git(*args, cwd):
 
 
 class Table(unittest.TestCase):
+    def test_notice_is_generated_from_the_table(self):
+        run = subprocess.run([sys.executable, '-I', str(TOP / 'third_party/notice'), '--check'], capture_output=True,
+                             text=True)
+        self.assertEqual(0, run.returncode, run.stderr)
+
     def test_every_submodule_is_shallow_under_third_party_and_every_gitlink_is_declared(self):
         conf = git('config', '-f', '.gitmodules', '--get-regexp', r'^submodule\.', cwd=TOP).splitlines()
         names = {line.split()[0].split('.')[1] for line in conf}

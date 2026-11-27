@@ -75,4 +75,4 @@ image build, and a full build, prepare and copy on synthetic launcher fixtures
 Installation into a physical offline System with this command, and display
 inversion and rendering on hardware, are not yet confirmed.
 
-Licensing: see [NOTICE.md](NOTICE.md).
+Licensing: original to hao-patcher under the repository's MIT license; see the repository's [NOTICE.md](../../NOTICE.md).
