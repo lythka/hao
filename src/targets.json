@@ -1282,6 +1282,28 @@
     "llvm-disasm": "a src/build llvm-disasm folder (its work/ holds the LLVM build)"
    },
    "function": "src/cache/shared-cache/swift-demangle/swift-demangle:target"
+  },
+  "cache-builder": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache",
+   "arch": "none (archives)",
+   "note": "the user-path cache builder bundle (this folder's tracked files, the pinned helper rows, licences) and the gzipped Swift catalog, which make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay",
+   "sources": [
+    "package-user-inputs",
+    "src/dyld_rebuild/swift_filter.py",
+    "/third_party/dyld.sparse"
+   ],
+   "outputs": [
+    "cache-builder.tar.gz",
+    "swift-catalog.json.gz",
+    "catalog/catalog.json",
+    "catalog/dropped.json"
+   ],
+   "rows": [
+    "shared_cache_builder",
+    "swift_metadata_catalog"
+   ],
+   "function": "src/cache/shared-cache/package-user-inputs:target"
   }
  }
 }

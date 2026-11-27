@@ -41,6 +41,9 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='swift-select':
         from dyld_rebuild.swift_inventory import select_command
         return select_command(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='swift-filter':
+        from dyld_rebuild.swift_filter import main as filter_main
+        return filter_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='witness-initializers':
         from dyld_rebuild.witness_initializers import main as initializers_main
         return initializers_main(sys.argv[2:])

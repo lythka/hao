@@ -1,0 +1,4 @@
+# The Swift metadata catalog make metadata-expand wrote for the 26B131 cache on 2026-11-20 (store/runs record
+# consolidate-20261120-catalog, expand-fast2/catalog.json). src/build cache-builder filters it into the catalog row
+# swift_metadata_catalog with make swift-filter.
+722085c01295a54836a1d41f56f521bfc0e0c439e5a62283a36aca2c8ab58c6f store/artifacts/swift-catalog-inputs-26B131-20261120/expanded-catalog.json
