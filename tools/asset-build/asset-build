@@ -70,24 +70,6 @@ def codeid(tmp, out, args):
     return out
 
 
-# The wrapper re-exports Apple's iCBE but imports nothing from it: linking against an empty stub with that library's
-# install name and versions gives the same iCBE.dylib. iCBE-real.dylib itself is made on the Mac (release-classes.json).
-ICBE_NAME = '/Library/Caches/com.apple.xbs/Binaries/GPUDriversIntel/install/Symbols/Release-ivb/iCBE.dylib'
-
-
-def argbuf(tmp, out, args):
-    stub = Path(tmp)/'stub'
-    stub.mkdir()
-    (stub/'empty.c').write_text('\n')
-    run('xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=11.7', '-dynamiclib', stub/'empty.c', '-install_name',
-        ICBE_NAME, '-current_version', '0', '-compatibility_version', '0', '-o', stub/'iCBE.dylib')
-    run('tools/metal-argbuf/make', Path(tmp)/'a', '--icbe', stub/'iCBE.dylib')
-    out.mkdir()
-    for n in ('iCBE.dylib', 'libargbuf.dylib'):
-        shutil.copy(Path(tmp)/'a'/n, out/n)
-    return out
-
-
 def live_text(sub):
     """tools/live-text build from the Apple inputs folder `live-text inputs` makes (--live-text-inputs)."""
     def build(tmp, out, args):
@@ -126,7 +108,7 @@ ASSETS = {
     'libhelloblur': target('helloblur', 'libhelloblur.dylib'),
     'metalold_selectors': target('metalold-selectors', 'libmetalold-selectors.dylib', folder=True),
     'metal_framebuffer': target('metal-framebuffer', 'libmetal-framebuffer.dylib', folder=True),
-    'metal_argbuf': argbuf,
+    'metal_argbuf': target('argbuf', 'iCBE.dylib', 'libargbuf.dylib'),
     'metal_compiler_compat': live_text('compiler-service'),
     'live_text_framework': live_text('framework'),
 }

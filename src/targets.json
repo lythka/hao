@@ -916,6 +916,64 @@
     "llvm_disasm"
    ],
    "function": "src/cache/shared-cache/llvm-disasm/llvm-disasm:build"
+  },
+  "argbuf": {
+   "group": "shims",
+   "dir": "src/shims/argbuf",
+   "arch": "x86_64 (igil_tool: the build Mac's)",
+   "note": "argument buffers and ASTC for the HD 4000: iCBE.dylib (the iCBE wrapper) and libargbuf.dylib (recipe golden-gate-metal-argbuf), with the GPU probes, the host kernels and igil_tool; built against an empty stub with Apple's iCBE install name",
+   "sources": [
+    "src",
+    "probes",
+    "kernels"
+   ],
+   "rows": [
+    "metal_argbuf"
+   ],
+   "outputs": [
+    "iCBE.dylib",
+    "libargbuf.dylib",
+    "iCBE-real.dylib",
+    "igil_tool",
+    "probes/probe",
+    "probes/probe10",
+    "probes/probe11",
+    "probes/probe12",
+    "probes/probe14",
+    "probes/probe15",
+    "probes/probe16",
+    "probes/probe17",
+    "probes/probe18",
+    "probes/probe2",
+    "probes/probe3",
+    "probes/probe4",
+    "probes/probe5",
+    "probes/probe6",
+    "probes/probe7",
+    "probes/probe8",
+    "probes/probe9",
+    "kernels/k.metallib",
+    "kernels/k10.metallib",
+    "kernels/k11.metallib",
+    "kernels/k12.metallib",
+    "kernels/k13.metallib",
+    "kernels/k14.metallib",
+    "kernels/k15.metallib",
+    "kernels/k17.metallib",
+    "kernels/k3.metallib",
+    "kernels/k5.metallib",
+    "kernels/k6.metallib",
+    "kernels/k8.metallib",
+    "kernels/k9.metallib",
+    "kernels/k9ab.metallib"
+   ],
+   "steps": [
+    [
+     "{dir}/argbuf",
+     "{out}",
+     "--icbe-stub"
+    ]
+   ]
   }
  }
 }

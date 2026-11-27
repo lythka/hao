@@ -3,7 +3,7 @@ MTLHeapTypePlacement heap at engine init and MetalOld aborts in -[MTLHeapDescrip
 Builds src/device like make does, links tests/placement_probe.m against it, installs the emulation on the host GPU's
 classes and drives it through the Metal API under Rosetta (x86_64): CoreRE's calls, aliasing by byte range,
 useHeap(s) on render and compute encoders, and a draw, a dispatch and a blit through placed resources.
-Run: python3.14 -I -B -m unittest discover -s tools/metal-argbuf/tests
+Run: python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
 """
 import platform
 import subprocess

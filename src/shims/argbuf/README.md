@@ -4,7 +4,7 @@ Native Metal argument buffers (tier 1) for the Intel HD 4000 (Gen7) under OCLP's
 (MetalOld + `AppleIntelHD4000GraphicsMTLDriver`), on Golden Gate (macOS 27.2.1, 26B131). No software fallback and no
 spoofing: shaders read argument buffers on the GPU, and the driver binds what they refer to.
 
-Installed by the recipe [golden-gate-metal-argbuf](../../patches/golden-gate-metal-argbuf) (26B131). Probe results on
+Installed by the recipe [golden-gate-metal-argbuf](../../../patches/golden-gate-metal-argbuf) (26B131). Probe results on
 the MacBookPro9,2 GPU through the real Metal API, with libargbuf loaded by the driver bundle (2026-11-12):
 
 | Feature | Probe | Result |
@@ -38,7 +38,7 @@ profile (the 31001 downgrader crashes on its depth sampler-form reads); RealityK
 | GPU test programs | [probes](probes) |
 | Host harness scripts | [harness](harness) |
 | Host tests (IGIL rewrite on captured IGIL) | [tests](tests) |
-| Build | [make](make) |
+| Build | [argbuf](argbuf) (`src/build argbuf`) |
 
 ## Why Weather needs argument buffers
 
@@ -266,8 +266,8 @@ like `metalold-selectors`), or injected into a test program (`DYLD_INSERT_LIBRAR
 ## Build and test
 
 ```sh
-tools/metal-argbuf/make NEW_OUT --icbe ORIGINAL_ICBE [--runtime STOCK_REPLAY_RUNTIME] [--driver ORIGINAL_MTL_DRIVER]
-python3.14 -I -B -m unittest discover -s tools/metal-argbuf/tests
+src/shims/argbuf/argbuf NEW_OUT --icbe ORIGINAL_ICBE [--runtime STOCK_REPLAY_RUNTIME] [--driver ORIGINAL_MTL_DRIVER]
+python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
 ```
 
 `--driver` writes the driver binary with the weak load (uses `patches/metalold-selectors/src/add_weak_dylib.py`).

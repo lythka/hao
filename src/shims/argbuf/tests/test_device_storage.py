@@ -2,7 +2,7 @@
 formats asked for as Managed, Shared or Memoryless are made Private (MetalOld's validation aborts otherwise: Weather's
 precipitation map asked for a 4x MSAA Stencil8 target that arrived Managed). Builds src/device/argbuf.m and astc.m like
 make does, links tests/storage_probe.m against it, runs it under Rosetta.
-Run: python3.14 -I -B -m unittest discover -s tools/metal-argbuf/tests
+Run: python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
 """
 import platform
 import subprocess

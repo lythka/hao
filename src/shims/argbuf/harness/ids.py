@@ -1,7 +1,7 @@
 # ids.py MODE JOBS|LIB [FN] OUT: list IGILIntrinsicInfo::getDeclaration IDs requested from IGILair_ldst_handling (stock runtime)
 import os,sys,subprocess,shlex
 from pathlib import Path
-REPO=Path(__file__).resolve().parents[3]
+REPO=Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO/'cache/shaders/lib'))
 import harness
 STOCK=os.environ.get('ARGBUF_RT', str(REPO/'store/artifacts/shader-replay-runtime-r38-58517acfb9fa/runtime'))

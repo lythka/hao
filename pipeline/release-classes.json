@@ -108,7 +108,7 @@
     "iCBE.dylib",
     "libargbuf.dylib"
    ],
-   "reason": "iCBE.dylib (our wrapper, src/compiler/icbe_wrap.c) and libargbuf.dylib compiled from tools/metal-argbuf; iCBE-real.dylib is Apple's repaired iCBE and is made on the Mac",
+   "reason": "iCBE.dylib (our wrapper, src/compiler/icbe_wrap.c) and libargbuf.dylib compiled from src/shims/argbuf; iCBE-real.dylib is Apple's repaired iCBE and is made on the Mac",
    "made_on_mac_files": [
     {
      "path": "iCBE-real.dylib",

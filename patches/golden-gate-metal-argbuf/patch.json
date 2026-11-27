@@ -22,7 +22,7 @@
    "origin": {
     "kind": "hao",
     "row": "metal_argbuf",
-    "note": "new file: device side of tools/metal-argbuf (argument buffers, ASTC, render-target adaptations)"
+    "note": "new file: device side of src/shims/argbuf (argument buffers, ASTC, render-target adaptations)"
    },
    "source": "libargbuf.dylib",
    "install": {
@@ -38,7 +38,7 @@
    "origin": {
     "kind": "hao",
     "row": "metal_argbuf",
-    "note": "replaces the repaired iCBE (golden-gate-metal-libraries) with the tools/metal-argbuf wrapper, which re-exports iCBE-real.dylib"
+    "note": "replaces the repaired iCBE (golden-gate-metal-libraries) with the src/shims/argbuf wrapper, which re-exports iCBE-real.dylib"
    },
    "source": "iCBE.dylib",
    "install": {

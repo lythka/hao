@@ -1,7 +1,7 @@
 """Host tests for the IGIL rewrite (src/compiler/igil_rewrite.c) on IGIL captured from the HD 4000 compiler.
 
 Fixtures are the IGIL text the IGIL target (libIGIL-Metal) produced for this tool's own kernels (kernels/*.metal),
-captured with harness/dbg.py. Run: python3.14 -I -B -m unittest discover -s tools/metal-argbuf/tests
+captured with harness/dbg.py. Run: python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
 """
 import re
 import subprocess

@@ -1,7 +1,7 @@
 # dbg2.py LIB FN OUT NEWIGIL: like dbg.py, but replace the IGIL with the hand-edited file NEWIGIL before iCBE runs
 import os,sys,subprocess,shlex
 from pathlib import Path
-REPO=Path(__file__).resolve().parents[3]
+REPO=Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO/'cache/shaders/lib'))
 import harness
 STOCK=os.environ.get('ARGBUF_RT', str(REPO/'store/artifacts/shader-replay-runtime-r38-58517acfb9fa/runtime'))

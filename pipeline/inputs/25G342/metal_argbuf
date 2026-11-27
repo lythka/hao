@@ -1,4 +1,4 @@
-# Metal argument buffers + ASTC for the HD 4000, made by tools/metal-argbuf/make (tools at d9fa28e7) with
+# Metal argument buffers + ASTC for the HD 4000, made by src/shims/argbuf/argbuf (tools at d9fa28e7) with
 # --icbe = the repaired iCBE of the metal_quad_runtime_golden_gate row. Holds iCBE.dylib (wrapper), iCBE-real.dylib
 # (that iCBE, which the wrapper re-exports) and libargbuf.dylib. Rebuild the wrapper if that iCBE changes.
 # d9cff656: the wrapper's IGIL rewrite also handles `LD_RAW .., C-1` (diag#0016, WebGPU uniforms).
@@ -9,7 +9,7 @@
 # fe579412: the wrapper reads no path from the environment (dump/replace switches only in a make --diagnostics build); a full
 # make at fe579412, whose libargbuf is the d9fa28e7 bytes (60ca7435), so only iCBE.dylib changes.
 # 546fe915: libargbuf emulates placement and shared-storage heaps (RealityKit, diag#0019) and reports ASTC formats; a full
-# make at 546fe915 (tools/metal-argbuf as d977ced2); iCBE.dylib and iCBE-real are the fe579412 bytes.
+# make at 546fe915 (src/shims/argbuf as d977ced2); iCBE.dylib and iCBE-real are the fe579412 bytes.
 # f60029d7: the wrapper's IGIL rewrite reads constant pointers through the inline constant buffer (C0) when the program
 # has program-scope constants (#26, RealityKit lit materials black); a full make at f60029d7. Only iCBE.dylib changes
 # (f18394a2); libargbuf and iCBE-real are the 546fe915 bytes.

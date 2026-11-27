@@ -2,7 +2,7 @@
 # raw words of the llvm::Value* stored at [rbp+SLOT] (e.g. -0x168), its Type and the Type's first contained type
 import os,sys,subprocess,shlex
 from pathlib import Path
-REPO=Path(__file__).resolve().parents[3]
+REPO=Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO/'cache/shaders/lib'))
 import harness
 rt=os.environ.get('ARGBUF_RT', str(REPO/'store/artifacts/shader-replay-runtime-r38-58517acfb9fa/runtime'))

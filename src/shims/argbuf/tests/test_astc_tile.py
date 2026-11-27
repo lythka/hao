@@ -2,7 +2,7 @@
 ASTC 8x8 tile into its pool texture only when the texture's pixelFormat equals the KTX format. libargbuf's stand-in is
 RGBA8, so -pixelFormat must answer the ASTC format to the app (and RGBA8 to the Metal stack). Builds src/device like
 make does, links tests/astc_tile_probe.m against it, runs it under Rosetta with and without AGB_ASTC_REPORT_RGBA8.
-Run: python3.14 -I -B -m unittest discover -s tools/metal-argbuf/tests
+Run: python3.14 -I -B -m unittest discover -s src/shims/argbuf/tests
 """
 import os
 import platform

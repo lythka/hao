@@ -2,7 +2,7 @@
 
 macOS 27.2.1 (26B131) on the development platform, a 2012 MacBook Pro (Intel HD 4000), 2026-11-11 and 11-12. Weather and
 WebGPU need Metal argument buffers and ASTC textures, which the HD 4000's legacy Metal stack does not provide;
-[tools/metal-argbuf](../tools/metal-argbuf) implements them in the shader compiler and the driver. Maps and SceneKit
+[src/shims/argbuf](../src/shims/argbuf) implements them in the shader compiler and the driver. Maps and SceneKit
 need their shader libraries repaired for the old compiler ([cache/metallib](../cache/metallib)).
 
 ## The desktop
@@ -42,7 +42,7 @@ Satellite imagery with 3D buildings, San Francisco:
 ## WebGPU in Safari
 
 A compute shader and a render pass, read back and checked
-([probes/webgpu-check.html](../tools/metal-argbuf/probes/webgpu-check.html)):
+([probes/webgpu-check.html](../src/shims/argbuf/probes/webgpu-check.html)):
 
 ![Safari running a WebGPU compute and render check on the HD 4000](images/gallery/safari-webgpu.jpg)
 

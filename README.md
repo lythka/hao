@@ -19,7 +19,7 @@ Gate's ARM-only programs on the Intel CPU.
 Maps draws its satellite view and 3D buildings with Apple's shader libraries, repaired so the HD 4000's legacy Metal
 compiler accepts them ([cache/metallib](cache/metallib)). Weather's maps need argument buffers and ASTC textures,
 which that legacy stack lacks; hao-patcher adds both to the shader compiler and the driver
-([tools/metal-argbuf](tools/metal-argbuf)):
+([src/shims/argbuf](src/shims/argbuf)):
 
 <p>
 <img src="docs/images/gallery/maps-3d-buildings.jpg" alt="Maps satellite view with 3D buildings on the HD 4000" width="49%">
