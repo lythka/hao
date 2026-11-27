@@ -1149,6 +1149,45 @@
    },
    "function": "src/kernel/fixes/kernel-fixes:build_kernel_repairs"
   },
+  "kernel-repair-binding": {
+   "group": "kernel",
+   "dir": "src/kernel/fixes",
+   "arch": "none (a JSON profile)",
+   "note": "kernel-fixes repair-binding profile of the kernel_repair_efi repairs against the pinned Boot KC (row darwin27_boot_kc, also the metadata reference) and row intel_commpage_abi; binding/ is the row's folder",
+   "sources": [
+    "kernel-fixes",
+    "/patches/hao-opencore/src/repair_binding.py"
+   ],
+   "outputs": [
+    "binding/metadata-review.json",
+    "binding/profile.json"
+   ],
+   "records": [
+    "binding/build.json"
+   ],
+   "rows": [
+    "kernel_repair_binding"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/kernel-fixes",
+     "repair-binding",
+     "profile",
+     "--artifact",
+     "{row:kernel_repair_efi}",
+     "--boot-kc",
+     "{row:darwin27_boot_kc}",
+     "--metadata-kc",
+     "{row:darwin27_boot_kc}",
+     "--abi-header",
+     "{row:intel_commpage_abi}",
+     "--output",
+     "{out}/binding"
+    ]
+   ]
+  },
   "tahoe-boot-donors": {
    "group": "host-tools",
    "dir": "src/host-tools/tahoe-donors",
@@ -1359,6 +1398,48 @@
     ]
    ]
   },
+  "live-text": {
+   "group": "metal",
+   "dir": "src/metal/live-text",
+   "arch": "x86_64 (and AIR, Apple's detector and service, rewritten)",
+   "note": "live-text build from the rows live_text_inputs and libhelloblur with the metal_llvm row's tools (HAO_METAL_LLVM): compiler-service/ is row metal_compiler_compat, framework/ row live_text_framework",
+   "sources": [
+    "live-text",
+    "lib",
+    "src",
+    "/src/cache/metallib/metallib",
+    "/src/cache/metallib/lib"
+   ],
+   "outputs": [
+    "compiler-service/build.json",
+    "compiler-service/replace/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+    "compiler-service/replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+    "framework/build.json",
+    "framework/original/libhelloblur.dylib",
+    "framework/replace/usr/lib/libhelloblur.dylib",
+    "framework/runtime/LiveText.dylib",
+    "framework/runtime/MPSNDArray.metallib",
+    "framework/runtime/build.json",
+    "framework/runtime/detector/analytics/coremldata.bin",
+    "framework/runtime/detector/coremldata.bin",
+    "framework/runtime/detector/metadata.json",
+    "framework/runtime/detector/model.mil",
+    "framework/runtime/detector/weights/weight.bin",
+    "framework/runtime/gpu-client.dylib",
+    "framework/runtime/libLiveTextConfig.dylib",
+    "framework/runtime/libLiveTextLibrary.dylib",
+    "framework/runtime/libLiveTextPolicy.dylib",
+    "framework/runtime/libhao_input_coherence.dylib"
+   ],
+   "records": [
+    "live-text.json"
+   ],
+   "rows": [
+    "live_text_framework",
+    "metal_compiler_compat"
+   ],
+   "function": "src/metal/live-text/live-text:target"
+  },
   "metallib-repairs": {
    "group": "cache",
    "dir": "src/cache/metallib",
@@ -1394,22 +1475,11 @@
    "rows": [
     "metallib_repairs_golden_gate"
    ],
-   "steps": [
-    [
-     "python3.14",
-     "-I",
-     "{dir}/metallib",
-     "from-image",
-     "{row:golden_gate_userspace}/filesystem.dmg",
-     "{out}/payload",
-     "--work",
-     "{out}/work",
-     "--paths",
-     "{dir}/profiles/metallib-repairs-golden-gate.txt",
-     "--llvm-bin",
-     "{row:metal_llvm}"
-    ]
-   ]
+   "needs": {
+    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); pipeline/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+   },
+   "function": "src/cache/metallib/metallib:repairs_target"
   },
   "metallib-hello": {
    "group": "cache",
@@ -1436,22 +1506,43 @@
    "rows": [
     "hello_metallib_golden_gate"
    ],
-   "steps": [
-    [
-     "python3.14",
-     "-I",
-     "{dir}/metallib",
-     "from-image",
-     "{row:golden_gate_userspace}/filesystem.dmg",
-     "{out}/payload",
-     "--work",
-     "{out}/work",
-     "--paths",
-     "{dir}/profiles/hello-golden-gate.txt",
-     "--llvm-bin",
-     "{row:metal_llvm}"
-    ]
-   ]
+   "needs": {
+    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); pipeline/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+   },
+   "function": "src/cache/metallib/metallib:hello_target"
+  },
+  "metal-quad-runtime": {
+   "group": "cache",
+   "dir": "src/cache/metallib",
+   "arch": "none (AIR bitcode and an x86_64 Apple binary, repaired)",
+   "note": "OCLP's legacy Intel runtime.igil64.split extended with the quad and collective helpers, and its iCBE.dylib's active-mask emitter repaired: metallib runtime-build with the metal_llvm row's prebuilt assembler; payload/ is the row's folder",
+   "sources": [
+    "metallib",
+    "lib/quad_runtime.py",
+    "lib/collective_runtime.py",
+    "lib/compiler_mask.py",
+    "lib/adhoc_sign.py",
+    "lib/toolchain.py",
+    "quad-shuffle",
+    "shader-runtime-helpers"
+   ],
+   "outputs": [
+    "payload/SHA256SUMS",
+    "payload/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+    "payload/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib"
+   ],
+   "records": [
+    "payload/build.json"
+   ],
+   "rows": [
+    "metal_quad_runtime_golden_gate"
+   ],
+   "needs": {
+    "oclp-hardware": "the oclp_hardware row folder (default: the row's); pipeline/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+   },
+   "function": "src/cache/metallib/metallib:quad_target"
   },
   "seeds": {
    "group": "cache",

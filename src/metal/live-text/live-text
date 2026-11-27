@@ -161,5 +161,29 @@ def main(argv=None):
     return 0
 
 
+def target(out):
+    """src/build live-text: `build` from the rows live_text_inputs and libhelloblur with the LLVM 15 Metal tools of row
+    metal_llvm (HAO_METAL_LLVM), into OUT: compiler-service/ and framework/ (the rows' folders) and live-text.json
+    (the build's own record)."""
+    import os
+    import runpy
+    import tempfile
+    row = runpy.run_path(str(REPO/'src'/'build'))['row']
+    saved = os.environ.get('HAO_METAL_LLVM')
+    os.environ['HAO_METAL_LLVM'] = row('metal_llvm')
+    try:
+        with tempfile.TemporaryDirectory(prefix='live-text-') as tmp:
+            made = Path(tmp)/'build'
+            manifest = build(row('live_text_inputs'), row('libhelloblur'), made, DEFAULT_ROOT)
+            for name in ('compiler-service', 'framework'):
+                shutil.move(made/name, Path(out)/name)
+            (Path(out)/'live-text.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    finally:
+        if saved is None:
+            os.environ.pop('HAO_METAL_LLVM', None)
+        else:
+            os.environ['HAO_METAL_LLVM'] = saved
+
+
 if __name__ == '__main__':
     raise SystemExit(main())
