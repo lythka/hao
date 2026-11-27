@@ -1,1 +1,4 @@
-70df93f6f9d63b0fe8197d769ac935fc40e841c728dbfb84239aa50e35102416 store/artifacts/shared-cache-helpers-universal-20261120-v2/swift-table-writer
+# src/build helpers at d7335027, against the dyld-toolchain-arm64 and dyld-toolchain-x86 builds. Was 70df93f6: the same
+# code (identical __text in both slices); the UUIDs, which the old toolchains' build folders set, and so the
+# signature differ.
+41b7bca47f70b04c794502e1ed1b8f77cf4262f16754b6b69b2bf01096142b25 store/artifacts/helpers-20261127-4224285cb059/swift-table-writer

@@ -1,1 +1,4 @@
-be8e3393e14ef033414d12fdad19d46c987328f1ae1a987dcf03eebda3ef6857 store/artifacts/shared-cache-helpers-universal-20261120-v2/objc-writer
+# src/build helpers at d7335027, against the dyld-toolchain-arm64 and dyld-toolchain-x86 builds. Was be8e3393: the same
+# code (identical __text in both slices); the UUIDs, which the old toolchains' build folders set, and so the
+# signature differ.
+d056d4f17b5b13278c7776efc561801b179a4abfe1f18a84c59622b396cdd259 store/artifacts/helpers-20261127-4224285cb059/objc-writer
