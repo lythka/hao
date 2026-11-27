@@ -1,5 +1,5 @@
 /*
- * ssdinstall: install an image bundle (`ssdimg bundle`, tools/ssdimg/streamfile.py) from a USB disk on a disk through
+ * ssdinstall: install an image bundle (`ssdimg bundle`, src/installer/ssdimg/streamfile.py) from a USB disk on a disk through
  * ssdpush-agent, without this Mac: the Recovery side of "Reinstall macOS" (patches/rec-reinstall). It plays the bundle's frame stream
  * into the agent exactly as `ssdimg push` does over the cable, so the block copy, hash check and read-back are the
  * agent's own; this program adds what push.py does on the host: the backup GPT relocated to the end of the target,
@@ -9,7 +9,7 @@
  *   ssdinstall list-images [DIR...]            bundles (default: a bundle folder at the top level of any volume,
  *                                              /Volumes/x/x/IMAGE)
  *   ssdinstall list-images --find | --server URL [--model M] [--find-port P] [--to ADDR]...
- *                                              bundles a NetBoot server offers (tools/netboot): --find searches for
+ *                                              bundles a NetBoot server offers (src/installer/netboot): --find searches for
  *                                              servers first; each line's path is the URL install takes
  *   ssdinstall find-servers [--model M] [--find-port P] [--wait S] [--to ADDR]...
  *                                              SERVER<TAB>URL<TAB>name=<TAB>from= for each server that answers
@@ -37,7 +37,7 @@
  * stream must equal its index entry (offset, length, hash, size) before it is forwarded; the agent checks each
  * chunk's BLAKE2b-160 before writing it; the verify pass re-reads the disk. IMAGE itself is not signed; from a
  * server, its sha256 is part of the handshake code, so the IMAGE (and through it the index) is the one the build
- * Mac's user confirmed, or the install stops before it writes (tools/netboot/README.md, "The handshake").
+ * Mac's user confirmed, or the install stops before it writes (src/installer/netboot/README.md, "The handshake").
  */
 #include <CommonCrypto/CommonDigest.h>
 #include <CoreFoundation/CoreFoundation.h>
@@ -91,7 +91,7 @@ static uint64_t target_size;
 static uint32_t target_bsize;
 static double t_start;
 
-/* a bundle on a NetBoot server (tools/netboot): http://HOST:PORT/v1/images/ID */
+/* a bundle on a NetBoot server (src/installer/netboot): http://HOST:PORT/v1/images/ID */
 static int remote;
 static char r_host[256], r_port[16], r_id[128], r_sid[64], r_code[8];
 static uint8_t r_digest[32], r_nt[32], r_ns[32];
@@ -185,7 +185,7 @@ static void put32(uint8_t *p, uint32_t v) { for (int i = 0; i < 4; i++) p[i] = v
 /* ------------------------------------------------------------------ network (a bundle on a NetBoot server) */
 #define NET_RETRIES 60                     /* attempts per frame before a dropped connection fails the install */
 #define NET_TIMEOUT 30                     /* seconds without a byte before a connection counts as dropped */
-static const char COMMIT_LABEL[] = "hao-netboot commit v1";   /* + NUL: tools/netboot/netboot-server.py */
+static const char COMMIT_LABEL[] = "hao-netboot commit v1";   /* + NUL: src/installer/netboot/netboot-server.py */
 static const char CODE_LABEL[] = "hao-netboot code v1";
 
 typedef struct { int fd; size_t r, w; uint8_t buf[1 << 16]; } conn_t;
@@ -399,7 +399,7 @@ static void this_model(char *out, size_t n) {
     if (sysctlbyname("hw.model", out, &l, NULL, 0)) snprintf(out, n, "?");
 }
 
-/* the six-digit code (tools/netboot/README.md, "The handshake") */
+/* the six-digit code (src/installer/netboot/README.md, "The handshake") */
 static void sas(char out[8]) {
     uint8_t m[sizeof CODE_LABEL + 96], d[32];
     memcpy(m, CODE_LABEL, sizeof CODE_LABEL);                        /* with its NUL */

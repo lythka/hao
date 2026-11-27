@@ -11,7 +11,7 @@ clang/codesign:
 
 ```sh
 python3.14 -I third_party/fetch edk2
-python3.14 -I tools/installer-boot/build \
+python3.14 -I src/installer/installer-boot/build \
   --clang /path/to/clang --lld-link /path/to/lld-link --output /path/to/installer-boot.tar
 ```
 
@@ -35,6 +35,6 @@ and leaves failures readable. It never restarts itself through launchd KeepAlive
 Tests use fixtures; boot and physical Mac acceptance are separate evidence:
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/installer-boot/tests
+python3.14 -I -B -m unittest discover -s src/installer/installer-boot/tests
 python3.14 -I -B -m unittest discover -s tools/hao/tests
 ```

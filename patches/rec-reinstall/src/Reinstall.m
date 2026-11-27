@@ -1,6 +1,6 @@
 /*
  * Reinstall macOS (recoveryOS): installs the hao-patcher macOS image from a USB disk, or from the build Mac's NetBoot
- * server (tools/netboot), instead of downloading Apple's macOS, which does not start on this Mac.
+ * server (src/installer/netboot), instead of downloading Apple's macOS, which does not start on this Mac.
  *
  * Recovery Springboard's Utilities.plist launches the installer button's Path ("/Install macOS <name>.app/Contents/
  * MacOS/InstallAssistant -RunInOSIEnv") by path (NSTask, no signature or bundle-ID check) and titles the entry

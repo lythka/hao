@@ -4,10 +4,10 @@ The receiving end of image transfers. `ssdpush-agent` runs on the target Mac (as
 root for a raw disk), reads the frame stream that `ssdimg push` sends, checks each
 chunk's BLAKE2b hash, writes it and reads it back. `ssdinstall` plays an image
 bundle into the same agent, from a USB disk or from the build Mac's NetBoot server
-over HTTP ([`tools/netboot`](../netboot/README.md): a search, a handshake code both
+over HTTP ([`src/installer/netboot`](../netboot/README.md): a search, a handshake code both
 screens show, then the same frames and checks; a dropped connection resumes at the
 frame it stopped on). The Recovery's "Reinstall macOS"
-([`patches/rec-reinstall`](../../patches/rec-reinstall)) uses it.
+([`patches/rec-reinstall`](../../../patches/rec-reinstall)) uses it.
 
 ```sh
 ssdinstall find-servers                         # servers that answer the search
@@ -23,7 +23,7 @@ and the agent.
 ## Build
 
 ```sh
-zsh tools/ssdpush/build.sh [ZSTD_SOURCE]
+python3.14 -I src/build ssdpush-agent --into src/installer/ssdpush   # or: zsh src/installer/ssdpush/ssdpush-agent [ZSTD_SOURCE]
 ```
 
 `ZSTD_SOURCE` is an unpacked [zstd](https://github.com/facebook/zstd) 1.5.x release
@@ -35,7 +35,7 @@ tests) in this folder; they are not tracked. `ssdinstall` is built by
 
 ## Use
 
-See `tools/bin/ssdimg --help` and `tools/ssdimg/push.py`. A push overwrites the
+See `tools/bin/ssdimg --help` and `src/installer/ssdimg/push.py`. A push overwrites the
 selected disk: run it only against a target booted into a Recovery with SSH, after
 confirming the disk. `ssdimg verify` re-reads a disk without writing.
 

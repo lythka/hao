@@ -1,7 +1,7 @@
 # rec-reinstall
 
 Turns the Recovery's **Reinstall macOS** entry into an installer for a hao-patcher image on a USB disk, or from the
-build Mac's NetBoot server ([tools/netboot](../../tools/netboot/README.md)). The entry keeps its name, icon and
+build Mac's NetBoot server ([src/installer/netboot](../../src/installer/netboot/README.md)). The entry keeps its name, icon and
 place, but instead of downloading stock macOS (which does not start on this Mac) it writes the image to the internal
 disk, verifies it, grows the APFS container to fill the disk and makes the internal
 OpenCore the startup disk. Stage `recovery`, any model and build; needs
@@ -21,7 +21,7 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   at ssdinstall's `ASK erase` (nothing is written before it; from a server the sheet repeats the code), a progress
   bar, Restart. It warns when not on AC power. Without an image it explains how to attach one or start the server,
   and offers Try Again; it never offers Apple's downloader.
-- `ssdinstall` ([tools/ssdpush](../../tools/ssdpush/README.md)) checks the bundle's hashes (from a server, also
+- `ssdinstall` ([src/installer/ssdpush](../../src/installer/ssdpush/README.md)) checks the bundle's hashes (from a server, also
   that its `IMAGE` is the one the code was computed from), streams its frames (over HTTP, resuming a dropped
   connection at the frame it stopped on) into
   `ssdpush-agent` (BLAKE2b per chunk with read-back), relocates the backup GPT, re-reads every chunk, grows the APFS
@@ -33,15 +33,15 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
 
 ## Build
 `make.sh OUT` (run by [pipeline/recovery](../../pipeline/recovery)) builds `InstallAssistant` and `ssdinstall` for
-x86_64 and signs them ad hoc, and builds `ssdpush-agent` with `tools/ssdpush/build.sh` (zstd source from
+x86_64 and signs them ad hoc, and builds `ssdpush-agent` with `src/build ssdpush-agent` (zstd source from
 `third_party/zstd`, fetched by `third_party/fetch zstd`, or `$ZSTD`). Installed files:
 
 | Path in the BaseSystem | Source |
 |---|---|
 | the installer button's `Path` | `src/Reinstall.m` |
-| `usr/local/ssdtools/ssdinstall` | `tools/ssdpush/ssdinstall.c` |
+| `usr/local/ssdtools/ssdinstall` | `src/installer/ssdpush/ssdinstall.c` |
 | `usr/local/ssdtools/startup-internal` | `src/startup-internal` |
-| `usr/local/ssdtools/bin/ssdpush-agent` | `tools/ssdpush/agent.c` with zstd 1.5.7 (BSD/GPLv2 dual license) |
+| `usr/local/ssdtools/bin/ssdpush-agent` | `src/installer/ssdpush/agent.c` with zstd 1.5.7 (BSD/GPLv2 dual license) |
 
 The installed files are declared in `patch.json` `files` as whole files (nothing is byte-edited), with paths in the Recovery BaseSystem root: the first is the replaced InstallAssistant, whose path `apply.sh` reads from `Utilities.plist` (declared as 25G332's `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`); `tests/test_files.py` checks them against `apply.sh` and `make.sh`.
 
@@ -57,7 +57,7 @@ tools/bin/ssdimg bundle-check "/Volumes/USB/<name>"
 
 A bundle holds `IMAGE` (key=value metadata and hashes), `index.bin` (64 bytes per frame), `stream.NNN` (frames in
 2 GiB files so FAT32 can hold them), `head.bin` (MBR and GPT) and `tail.bin`; the format is in
-[tools/ssdimg/streamfile.py](../../tools/ssdimg/streamfile.py). Its size is the image's compressed chunks, about
+[src/installer/ssdimg/streamfile.py](../../src/installer/ssdimg/streamfile.py). Its size is the image's compressed chunks, about
 20 GB for a full image, so use a 32 GB disk.
 
 ## Verify
@@ -71,7 +71,7 @@ A bundle holds `IMAGE` (key=value metadata and hashes), `index.bin` (64 bytes pe
   state and `efi-boot-device`.
 - Full test: Reinstall macOS with a real bundle; the internal disk boots the image to Setup Assistant.
 - Host: `python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests` checks the declared files against `apply.sh`.
-- Host, the network path: `python3.14 -I -B -m unittest discover -s tools/netboot/tests` installs from the server over
+- Host, the network path: `python3.14 -I -B -m unittest discover -s src/installer/netboot/tests` installs from the server over
   HTTP into a file (byte-equal to the folder install), resumes dropped connections and refuses a wrong code or a
   bundle changed after the handshake. `src/recovery-check.sh` also lists what a running server offers.
 
@@ -81,7 +81,7 @@ holding the bundle is refused, the bundle index is hash-checked before any write
 writing and re-read at the end, and the exit status is 0 only when everything verified. Bundles are not signed:
 anyone who can put a bundle on a USB disk can have it installed once the user confirms the erase. From a server the
 image is the one whose code the build Mac's user confirmed; what an attacker on the network can and cannot do is in
-[tools/netboot](../../tools/netboot/README.md#the-handshake). To remove the
+[src/installer/netboot](../../src/installer/netboot/README.md#the-handshake). To remove the
 patch, drop it from the set; Apple's InstallAssistant returns with the next Recovery build.
 
 ## Validation

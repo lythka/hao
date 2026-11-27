@@ -262,7 +262,7 @@ builds anyway may remain.
 ### Output
 
 The guest detaches the image. The host mounts the stopped VM's workspace read-only and commits
-the image with [`ssdimg`](../tools/ssdimg), with no copy through the shared folder.
+the image with [`ssdimg`](../src/installer/ssdimg), with no copy through the shared folder.
 
 With `hao-opencore` in the set, `boot-efi.zip` sits beside `image.json`. It holds the final ESP,
 a manifest of model, OS build, KC and every EFI file, and the OpenCorePkg and OCLP license texts

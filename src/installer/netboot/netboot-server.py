@@ -1,8 +1,8 @@
 #!/usr/bin/env python3.14
 """netboot-server.py: start a Mac's Recovery over the network and give its installer an image after a handshake.
 
-    sudo python3.14 -I tools/netboot/netboot-server.py --srv SRV --images BUNDLES [--lan] [--iface enN ...]
-    python3.14 -I tools/netboot/netboot-server.py --images BUNDLES --http-port 8090     (images only, no root)
+    sudo python3.14 -I src/installer/netboot/netboot-server.py --srv SRV --images BUNDLES [--lan] [--iface enN ...]
+    python3.14 -I src/installer/netboot/netboot-server.py --images BUNDLES --http-port 8090     (images only, no root)
 
 It runs in the foreground until Ctrl-C (or SIGTERM, --max-minutes, or --once after one verified install), and is not
 installed as a service. Protocol, checks and what an attacker can do: README.md in this folder.

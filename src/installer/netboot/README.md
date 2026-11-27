@@ -10,8 +10,8 @@ and no key on the target. The same installer reads a bundle from a USB stick or 
 | `ipxe/` | The NetBoot booter's build: `build-ipxe.sh`, `embedded.ipxe`, `quiet-banner.patch`, `local-console.h`. |
 | `tests/` | Server tests without root, and the pull tests (an install over HTTP into a file). |
 
-The receiving end is `ssdinstall` ([tools/ssdpush](../ssdpush/README.md)); the Recovery's Reinstall macOS
-([patches/rec-reinstall](../../patches/rec-reinstall/README.md)) runs it.
+The receiving end is `ssdinstall` ([src/installer/ssdpush](../ssdpush/README.md)); the Recovery's Reinstall macOS
+([patches/rec-reinstall](../../../patches/rec-reinstall/README.md)) runs it.
 
 ## Running it
 
@@ -20,9 +20,9 @@ the target reports a verified install). It is not installed as a service.
 
 ```sh
 # Boot the target's Recovery and offer the images (root: DHCP, TFTP and BPF need it)
-sudo python3.14 -I tools/netboot/netboot-server.py --srv SRV --images BUNDLES [--once]
+sudo python3.14 -I src/installer/netboot/netboot-server.py --srv SRV --images BUNDLES [--once]
 # Offer the images only (the target started its Recovery from a USB stick or SSD); no root
-python3.14 -I tools/netboot/netboot-server.py --images BUNDLES [--http-port 8080]
+python3.14 -I src/installer/netboot/netboot-server.py --images BUNDLES [--http-port 8080]
 ```
 
 - `SRV/tftp/snponly.efi`: the booter (`ipxe/build-ipxe.sh SRV/tftp`).
@@ -118,20 +118,20 @@ the limit, not either program.
 ## Tests
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/netboot/tests
+python3.14 -I -B -m unittest discover -s src/installer/netboot/tests
 ```
 
 `test_netboot_server.py`: UDP ports + 40000, no root: the :67 sockets leave bootpd's port free, TFTP replies leave
 from the address asked, the direct-cable wait, LAN clients and `--allow-mac`, generated boot scripts.
 `test_pull.py`: the server on loopback and this Mac's builds of `ssdinstall` and `ssdpush-agent` (zstd source as in
-[tools/ssdpush](../ssdpush/README.md); without it the install tests skip): search and listing, no image bytes before
+[src/installer/ssdpush](../ssdpush/README.md); without it the install tests skip): search and listing, no image bytes before
 the confirmation, `pull`, an install over HTTP byte-equal to the same install from the folder, dropped connections resumed,
 a refusal on the build Mac, a wrong code (an edited digest or number) refused, a bundle changed on the server after
 the handshake refused, and the erase confirmation on the target.
 
 ## The booter
 
-`sh tools/netboot/ipxe/build-ipxe.sh [OUT]` (default `tools/netboot/build/tftp`) builds `snponly.efi`: iPXE v2.0.0
+`sh src/installer/netboot/ipxe/build-ipxe.sh [OUT]` (default `src/installer/netboot/build/tftp`) builds `snponly.efi`: iPXE v2.0.0
 (commit `12798ec2`, cloned into `store/inputs/ipxe-src/ipxe` or `IPXE_SRC` if missing) as `snponly.efi`, which uses
 the firmware's own network driver, with `embedded.ipxe` built in (DHCP only, no IPv6 wait; syslog to the server;
 chain the server's `boot.ipxe`), `quiet-banner.patch` and `local-console.h` (no screen output). Needs Homebrew's

@@ -1,4 +1,4 @@
-"""Which disk a hao command may erase: tools/ssdpush/ssdinstall.c's checks, as pipeline/stages/golden-image.py's
+"""Which disk a hao command may erase: src/installer/ssdpush/ssdinstall.c's checks, as pipeline/stages/golden-image.py's
 DiskTarget makes them, with the side of the machine the command writes to:
 
   external   hao build-disk (the user's SSD) and hao create-installer (the USB stick): an external, physical whole

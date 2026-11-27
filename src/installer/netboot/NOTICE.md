@@ -1,7 +1,7 @@
 # Notices
 
 `netboot-server.py`, the tests and the files in `ipxe/` are original to hao-patcher and covered by the repository's
-[MIT license](../../LICENSE), except as below.
+[MIT license](../../../LICENSE), except as below.
 
 ## iPXE (GPL-2.0)
 

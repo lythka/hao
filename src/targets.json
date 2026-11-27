@@ -462,6 +462,86 @@
     "lowered-ms.bindings.json"
    ],
    "function": "src/shims/metal-framebuffer/metal-framebuffer:build"
+  },
+  "ssdpush-agent": {
+   "group": "installer",
+   "dir": "src/installer/ssdpush",
+   "arch": "x86_64 and the build Mac's",
+   "note": "the image writer's agent: x86_64 (SSSE3 BLAKE2b) for the target's Recovery, and one for this Mac (tests, ssdimg push)",
+   "sources": [
+    "agent.c",
+    "blake2b.c",
+    "blake2b.h",
+    "blake2b_ssse3.c"
+   ],
+   "outputs": [
+    "ssdpush-agent-macos-x86_64",
+    "ssdpush-agent-macos"
+   ],
+   "steps": [
+    [
+     "zsh",
+     "{dir}/ssdpush-agent",
+     "{third_party:zstd}",
+     "{out}"
+    ]
+   ]
+  },
+  "ssdinstall": {
+   "group": "installer",
+   "dir": "src/installer/ssdpush",
+   "arch": "x86_64",
+   "note": "installs an image bundle from a USB disk or a NetBoot server in the Recovery (recipe rec-reinstall)",
+   "sources": [
+    "ssdinstall.c"
+   ],
+   "outputs": [
+    "ssdinstall"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "CoreFoundation",
+     "-framework",
+     "IOKit",
+     "-o",
+     "{out}/ssdinstall",
+     "{dir}/ssdinstall.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "ssdinstall"
+    ]
+   }
+  },
+  "installer-boot": {
+   "group": "installer",
+   "dir": "src/installer/installer-boot",
+   "arch": "x86_64 (EFI, macOS)",
+   "note": "the installer's startup: HaoLoading.efi (EDK II headers, clang + lld-link for x86_64 EFI), the foreground helper, scripts and plists",
+   "sources": [
+    "src",
+    "NOTICE.md"
+   ],
+   "outputs": [
+    "installer-boot.tar"
+   ],
+   "rows": [
+    "installer_boot"
+   ],
+   "needs": {
+    "clang": "a clang that targets x86_64-pc-windows-msvc (LLVM 22.1.8 made the row)",
+    "lld-link": "LLVM's lld-link (22.1.8)"
+   },
+   "function": "src/installer/installer-boot/build:build"
   }
  }
 }

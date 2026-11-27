@@ -4,7 +4,7 @@ Runs the real server (images only, loopback, free ports, no root) and this Mac's
 ssdpush-agent on a synthetic bundle. Without zstd 1.5.x source (SSDPUSH_ZSTD or third_party/zstd) the
 agent cannot be built and the install tests skip; the protocol tests still run.
 
-    python3.14 -I -B -m unittest discover -s tools/netboot/tests
+    python3.14 -I -B -m unittest discover -s src/installer/netboot/tests
 """
 import hashlib
 import io
@@ -28,7 +28,7 @@ from contextlib import redirect_stderr, redirect_stdout
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOLS = os.path.dirname(HERE)
-TOP = os.path.dirname(TOOLS)
+TOP = os.path.dirname(os.path.dirname(TOOLS))
 sys.path.insert(0, TOOLS)
 
 from ssdimg import cli, gpt, streamfile  # noqa: E402
@@ -112,7 +112,7 @@ def setUpModule():
     if not z:
         SKIP = "no zstd 1.5.x source (SSDPUSH_ZSTD or third_party/zstd) to build ssdpush-agent"
     else:
-        r = subprocess.run(["zsh", os.path.join(TOOLS, "ssdpush", "build.sh"), z, os.path.join(TMP, "bin")],
+        r = subprocess.run(["zsh", os.path.join(TOOLS, "ssdpush", "ssdpush-agent"), z, os.path.join(TMP, "bin")],
                            env={**os.environ, "HOST_ONLY": "1"}, capture_output=True, text=True)
         AGENT = os.path.join(TMP, "bin", "ssdpush-agent-macos")
         if r.returncode or not os.path.isfile(AGENT):

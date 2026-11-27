@@ -53,7 +53,7 @@ from . import disk, gpt
 from .store import Progress, human, chunk_hash
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SSDPUSH = os.path.join(os.path.dirname(HERE), "ssdpush")       # tools/ssdpush: source + build.sh (binaries untracked)
+SSDPUSH = os.path.join(os.path.dirname(HERE), "ssdpush")       # src/installer/ssdpush: source + ssdpush-agent (binaries untracked)
 LOCAL_AGENT = os.environ.get("SSDPUSH_LOCAL_AGENT") or os.path.join(SSDPUSH, "ssdpush-agent-macos")   # tests: a temp build
 REC_AGENT = os.path.join(SSDPUSH, "ssdpush-agent-macos-x86_64")
 REC_TOOLS = "/usr/local/ssdtools/bin"              # the Recovery's tools: ssdpush-agent, oc-launcher
@@ -124,12 +124,12 @@ def rec_disk_info(addr, dev):
 
 def rec_agent(addr):
     """Path of an agent in the Recovery identical to this host's x86_64 build (md5: the Recovery has no sha256
-    tool), uploading it to RAM when the Recovery's own copy differs. Without a host build (tools/ssdpush/build.sh
+    tool), uploading it to RAM when the Recovery's own copy differs. Without a host build (src/build ssdpush-agent --into src/installer/ssdpush
     not run), the Recovery's own copy."""
     import hashlib
     if not os.path.isfile(REC_AGENT):
         if rec_ssh(addr, f"[ -x {REC_BUILTIN_AGENT} ] && echo yes", check=False).strip() != "yes":
-            raise PushError(f"no {REC_AGENT} (run tools/ssdpush/build.sh) and no {REC_BUILTIN_AGENT} in the Recovery")
+            raise PushError(f"no {REC_AGENT} (run src/build ssdpush-agent --into src/installer/ssdpush) and no {REC_BUILTIN_AGENT} in the Recovery")
         print(f"agent: the Recovery's own {REC_BUILTIN_AGENT} (no host build at {REC_AGENT})")
         return REC_BUILTIN_AGENT
     data = open(REC_AGENT, "rb").read()
@@ -159,7 +159,7 @@ class Link:
         try:
             if kind == "local":
                 if not os.path.exists(LOCAL_AGENT):
-                    raise PushError(f"{LOCAL_AGENT} missing; run tools/ssdpush/build.sh")
+                    raise PushError(f"{LOCAL_AGENT} missing; run src/build ssdpush-agent --into src/installer/ssdpush")
                 cmd = [LOCAL_AGENT, path] + self.flags.split()
             else:
                 argv, name, agent = ["ssh", *REC_SSH, f"root@{host}"], host, rec_agent(host)
@@ -384,7 +384,7 @@ def start_listener(kind, host, path):
     token = secrets.token_hex(32)
     if kind == "local":
         if not os.path.exists(LOCAL_AGENT):
-            raise PushError(f"{LOCAL_AGENT} missing; run tools/ssdpush/build.sh")
+            raise PushError(f"{LOCAL_AGENT} missing; run src/build ssdpush-agent --into src/installer/ssdpush")
         cmd = [LOCAL_AGENT, path, "--tcp"]
     else:
         cmd = ["ssh", *REC_SSH, f"root@{host}",

@@ -4,7 +4,7 @@ Runs the real host side (cli + push.py) against the real agent (built here with 
 folder) on `local:` file targets in temporary folders; never a device. The images are synthetic: a GPT with two
 non-APFS partitions of random data (ssdimg keeps non-APFS partitions whole), so no hdiutil is needed.
 
-    python3.14 -I -B -m unittest discover -s tools/ssdimg/tests
+    python3.14 -I -B -m unittest discover -s src/installer/ssdimg/tests
 """
 import argparse
 import io
@@ -29,8 +29,8 @@ sys.path.insert(0, TOOLS)
 from ssdimg import cli, gpt, push  # noqa: E402
 
 ZSTD_CANDIDATES = [os.environ.get("SSDPUSH_ZSTD", ""),
-                   os.path.join(os.path.dirname(TOOLS), "third_party/zstd"),       # third_party/fetch zstd
-                   os.path.join(os.path.dirname(TOOLS), "store/cache/zstd/zstd-1.5.7")]
+                   os.path.join(os.path.dirname(os.path.dirname(TOOLS)), "third_party/zstd"),       # third_party/fetch zstd
+                   os.path.join(os.path.dirname(os.path.dirname(TOOLS)), "store/cache/zstd/zstd-1.5.7")]
 SECTOR = 512
 CS = 64 << 10                       # repository chunk size of the test images
 IMAGE = (16 << 20) + (32 << 10)     # 16 MiB + 32 KiB: the last chunk is partial
@@ -51,7 +51,7 @@ def setUpModule():
     if not zstd_src:
         SKIP = "no zstd 1.5.x source (SSDPUSH_ZSTD or store/cache/zstd/zstd-1.5.7) to build ssdpush-agent"
         return
-    build = os.path.join(TOOLS, "ssdpush", "build.sh")
+    build = os.path.join(TOOLS, "ssdpush", "ssdpush-agent")
     t0 = time.time()
     r = subprocess.run(["zsh", build, zstd_src, TMP], env={**os.environ, "HOST_ONLY": "1"},
                        capture_output=True, text=True)

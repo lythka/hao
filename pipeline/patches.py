@@ -650,7 +650,7 @@ def make_reads_problems(d, p, top):
     named = {m.group(1) for m in MAKE_TOP.finditer(text)}
     named |= {'patches/' + '/'.join(x for x in m.groups() if x) for m in MAKE_SIBLING.finditer(text) if m.group(1) != '..'}
     named |= {'NOTICE.md'} if re.search(r'(?<![\w/])NOTICE\.md', text) else set()
-    named |= {w for w in re.findall(r'(?<![\w/$.-])((?:tools|pipeline|cache)/[A-Za-z0-9_./-]+)', text)}
+    named |= {w for w in re.findall(r'(?<![\w/$.-])((?:tools|pipeline|cache|src)/[A-Za-z0-9_./-]+)', text)}
     for n in sorted(named):
         n = n.rstrip('/')
         if n.startswith('store/') or n in SOURCE_STAMP:

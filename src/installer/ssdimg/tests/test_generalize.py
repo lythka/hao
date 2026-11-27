@@ -1,6 +1,6 @@
 """`ssdimg generalize` plans, on a synthetic Data volume in a temporary folder (no image, no root).
 
-    python3.14 -I -B -m unittest discover -s tools/ssdimg/tests -p test_generalize.py
+    python3.14 -I -B -m unittest discover -s src/installer/ssdimg/tests -p test_generalize.py
 """
 import os
 import sys

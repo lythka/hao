@@ -1,6 +1,6 @@
 """netboot-server.py's boot side without root: UDP ports + 40000, interfaces stubbed, loopback and this Mac's address.
 
-    python3.14 -I -B -m unittest discover -s tools/netboot/tests
+    python3.14 -I -B -m unittest discover -s src/installer/netboot/tests
 """
 import importlib.util
 import os

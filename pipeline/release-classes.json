@@ -700,7 +700,7 @@
   "installer_boot": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/installer-boot/build",
+   "producer": "src/installer/installer-boot/build",
    "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files."
   }
  }

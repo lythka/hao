@@ -12,9 +12,9 @@ mkdir -p $W/mnt; D=""
 trap '[[ -z $D ]] || hdiutil detach -force $D >/dev/null 2>&1; [[ $KEEP == -k ]] || rm -rf $W/repo $W/*.img' EXIT
 ok() { echo "ok   $*"; }
 
-zsh $TOP/tools/ssdpush/build.sh $ZSTD >/dev/null
-clang -O2 -Wall -framework CoreFoundation -framework IOKit -o $W/ssdinstall $TOP/tools/ssdpush/ssdinstall.c
-A=$TOP/tools/ssdpush/ssdpush-agent-macos
+zsh $TOP/src/installer/ssdpush/ssdpush-agent $ZSTD >/dev/null
+clang -O2 -Wall -framework CoreFoundation -framework IOKit -o $W/ssdinstall $TOP/src/installer/ssdpush/ssdinstall.c
+A=$TOP/src/installer/ssdpush/ssdpush-agent-macos
 ZSTD=$ZSTD sh $H/make.sh $W/build >/dev/null && file $W/build/* | grep -c x86_64 | grep -qx 3 && ok "make.sh: 3 x86_64 binaries"
 
 mkfile -n 300m $W/src.img

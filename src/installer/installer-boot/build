@@ -62,8 +62,18 @@ def main():
     a = p.parse_args()
     if a.output.exists():
         p.error('output already exists')
+    print(json.dumps(make(a), indent=2))
+
+
+def build(out, clang, lld_link):
+    """src/build installer-boot: OUT/installer-boot.tar (and its .build.json) with third_party/edk2."""
+    make(argparse.Namespace(edk2=None, clang=clang, lld_link=lld_link, output=Path(out) / 'installer-boot.tar'))
+
+
+def make(a):
+    """Write a.output and its .build.json; returns the record."""
     if a.edk2 is None:
-        a.edk2 = runpy.run_path(str(HERE.parents[1] / 'third_party/fetch'))['checkout']('edk2')
+        a.edk2 = runpy.run_path(str(HERE.parents[2] / 'third_party/fetch'))['checkout']('edk2')
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         inc = a.edk2 / 'MdePkg/Include'
@@ -99,7 +109,7 @@ def main():
                 item.mode = 0o755 if name.endswith('.sh') or name == 'foreground' else 0o644
                 item.uid = item.gid = item.mtime = 0
                 tar.addfile(item, io.BytesIO(data))
-        repo = HERE.parents[1]
+        repo = HERE.parents[2]
         def git(*args):
             return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
         record = dict(commit=git('rev-parse', 'HEAD'), dirty=bool(git('status', '--porcelain')),
@@ -110,7 +120,7 @@ def main():
                       linker=subprocess.check_output([a.lld_link, '--version'], text=True).strip(),
                       xcode_clang=subprocess.check_output(['xcrun', 'clang', '--version'], text=True).splitlines()[0])
         a.output.with_suffix('.build.json').write_text(json.dumps(record, indent=2)+'\n')
-        print(json.dumps(record, indent=2))
+        return record
 
 
 if __name__ == '__main__':

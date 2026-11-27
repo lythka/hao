@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-ipxe.sh [OUT]: the NetBoot booter, OUT/snponly.efi (default tools/netboot/build/tftp, untracked).
+# build-ipxe.sh [OUT]: the NetBoot booter, OUT/snponly.efi (default src/installer/netboot/build/tftp, untracked).
 # Upstream iPXE v2.0.0 (commit below) built as snponly.efi (it drives the network through the firmware's own driver),
 # with embedded.ipxe built in, quiet-banner.patch (no banner or "initialising devices" with an embedded script) and
 # local-console.h (no screen console: iPXE's output goes to syslog on the NetBoot server).
@@ -11,8 +11,8 @@
 # same source and compiler give the same booter.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-TOP=$(cd "$HERE/../../.." && pwd)
-OUT=${1:-$TOP/tools/netboot/build/tftp}
+TOP=$(cd "$HERE/../../../.." && pwd)
+OUT=${1:-$TOP/src/installer/netboot/build/tftp}
 SRC=${IPXE_SRC:-$TOP/store/inputs/ipxe-src/ipxe}
 TAG=v2.0.0; COMMIT=12798ec29aa8a64d8675c4378b99f5fe28447afb
 HI=${IPXE_HOST_INCLUDE:-$TOP/store/inputs/ipxe-src/host-include}
