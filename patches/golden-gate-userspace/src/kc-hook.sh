@@ -8,7 +8,7 @@
 # IO80211 and WiFiPeerToPeer compat libraries for OCLP's Modern Wireless wrappers.
 #   kc-hook.sh SYSTEM_MOUNT     env OCLP_PYTHON GRP PBU, and from golden-image.py (runner-only facts):
 #     TAHOE_DRIVERKIT_ARTIFACT  the assembly's tahoe_driverkit_donors artifact
-#     TAHOE_DONOR_TOOL          tools/tahoe-donors/make, which installs it into the cryptex
+#     TAHOE_DONOR_TOOL          src/host-tools/tahoe-donors/make, which installs it into the cryptex
 #     GOLDEN_CRYPTEX_CACHE      optional: the share's cryptex cache folder (golden-run), see src/cryptex_cache.py
 set -eu
 S=${1:?System mount}; H=$(cd "$(dirname "$0")" && pwd)

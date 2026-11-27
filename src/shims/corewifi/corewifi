@@ -7,7 +7,7 @@
 
 SYSTEM_ROOT is the build's System volume (its SystemVersion.plist names the build and its programs are the on-disk
 clients), X86_64_DYLD_CACHE its RosettaOS dyld_shared_cache_x86_64. TAHOE_NATIVE_DONORS is the tahoe_native_donors
-artifact the image installs: its payload/system holds Tahoe's CoreWiFi (cut from Tahoe's cache by tools/tahoe-donors,
+artifact the image installs: its payload/system holds Tahoe's CoreWiFi (cut from Tahoe's cache by src/host-tools/tahoe-donors,
 recipe cache_images; cache-images.json lists what it binds) and the Tahoe programs that replace the build's own.
 OCLP_ROOT is OCLP's overlay root (13.7.2-25); the two files are the image's IO80211 and WiFiPeerToPeer compat
 libraries (rows io80211_compat, wifip2p_compat).

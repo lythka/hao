@@ -90,7 +90,7 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 | CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
 | Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [src/shims/display-state](../src/shims/display-state) |
 | Userspace, Wi-Fi, Wi-Fi peer-to-peer and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
-| Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [tools/tahoe-donors](../tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |
+| Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [src/host-tools/tahoe-donors](../src/host-tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |
 | ARM-only programs | `hao-runtime`, `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |
 | Apple code identity of hao and re-signed programs | `golden-gate-userspace` (carrier in Security), `golden-gate-native-identities` | [src/shims/codeid](../src/shims/codeid), hao-runtime `libhao_codeid` |
 | Boot time: no failing Aux KC build; kernel-manager helper and, before Setup, Setup's system service started early | `hao-opencore` (`auxKCAtBoot=false`), `golden-gate-launchd-warm` | [patches/golden-gate-launchd-warm](../patches/golden-gate-launchd-warm) |

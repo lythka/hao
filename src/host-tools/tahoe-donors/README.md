@@ -9,12 +9,12 @@ Recovery. Each role becomes one input row (`tahoe_native_donors`,
 ## Usage
 
 ```sh
-python3.14 -I tools/tahoe-donors/make --help
+python3.14 -I src/host-tools/tahoe-donors/make --help
 ```
 
 Use `native --help`, `extensions --help`, `driverkit --help`, `boot --help`
 and `recovery --help` for each role's input paths. The source is the Tahoe
-25G332 installer unpacked by [`pipeline/unpack`](../../pipeline/unpack/README.md),
+25G332 installer unpacked by [`pipeline/unpack`](../../../pipeline/unpack/README.md),
 with its installer metadata. DriverKit also needs the generic x86_64 cache from
 the SystemOS image. The
 recipe is [recipes/25G332.json](recipes/25G332.json).
@@ -58,13 +58,13 @@ library provider for a rebuilt shared cache as well as an on-disk file.
 - Rebuild collections around Darwin 27; omit Tahoe's original kernel and KCs.
 - Use Tahoe `kmutil` only as a maintenance build tool.
 
-[Tahoe donors](../../docs/inputs.md#tahoe-donors) explains why the KDK and
+[Tahoe donors](../../../docs/inputs.md#tahoe-donors) explains why the KDK and
 Universal-Binaries cannot replace every installer input.
 
 ## Verification
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/tahoe-donors/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/tahoe-donors/tests
 ```
 
 Tests use authored filesystem fixtures for extraction, metadata, hardlinks,

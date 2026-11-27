@@ -29,7 +29,7 @@ build, which still uses the builder VM:
 
 1. Download the [archives](inputs.md#downloads) and check their SHA256.
 2. Build the [prepared inputs](inputs.md#prepared-inputs) with their tools (e.g.
-   [`tahoe-donors`](../tools/tahoe-donors/README.md),
+   [`tahoe-donors`](../src/host-tools/tahoe-donors/README.md),
    [`oclp-hardware`](../src/host-tools/oclp-hardware/README.md)).
 3. Point the rows in `pipeline/inputs/` at them ([Input rows](inputs.md#input-rows)).
 
@@ -292,7 +292,7 @@ The host tests use fixtures and start no VM:
 
 ```sh
 python3.14 -I -B -m unittest discover -s pipeline/tests
-python3.14 -I -B -m unittest discover -s tools/tahoe-donors/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/tahoe-donors/tests
 python3.14 -I -B -m unittest discover -s src/host-tools/oclp-hardware/tests
 ```
 

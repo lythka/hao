@@ -14,7 +14,7 @@ import tarfile
 
 ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
          'tools/hao-contract/', 'tools/edit-engine/', 'src/kernel/foundation/',
-         'tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
+         'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
          'src/kernel/kc-binder/', 'tools/live-text/', 'src/cache/shared-cache/',
          'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/')

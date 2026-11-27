@@ -566,7 +566,7 @@ def steps(r, fs, a):
             entry = next(x for x in r.release['downloads'] if x['row'] == 'installer')
             extra = extra + ['--installer-sha256', entry['sha256']]
         r.sh(*PY, 'pipeline/unpack/donor-inputs', installer, d, '--requirements',
-             'tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
+             'src/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
              '--target-system', root(), '--target-cache-images', images, *extra)
         for row, src in (('tahoe_kmutil', d / 'tree/usr/bin/kmutil'),
                          ('tahoe_basesystem', d / 'out/BaseSystem-x86_64.dmg')):
@@ -581,7 +581,7 @@ def steps(r, fs, a):
             if cache.exists() and not r.dry:
                 shutil.rmtree(cache)
             r.sh('cp', '-c', '-R', d / 'out/os-cache', cache)
-        T, R = 'tools/tahoe-donors/make', d / 'recipe.json'
+        T, R = 'src/host-tools/tahoe-donors/make', d / 'recipe.json'
         tree = ['--tree', d / 'tree', '--metadata', d / 'lists/sys.tsv', '--links', d / 'zip/AssetData/payloadv2/links.txt']
         layout = ['--tree', d / 'tree', '--unpack', d, '--map', d / 'preboot-recovery-map.tsv']
         for role, row, args in (

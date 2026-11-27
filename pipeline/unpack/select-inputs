@@ -10,7 +10,7 @@ Reads the InstallAssistant.pkg in place (inplace.py) and writes, under the new O
   out/driverkit-{arm64e,x86_64}/  the DriverKit dyld caches from the rebuilt cryptexes (images deleted)
   preboot-recovery-map.tsv  MAP rebased to this build (same destinations, sources by path or role)
   select-manifest.json    every output's SHA-256 and every step
-The layout matches pipeline/unpack's output, so tools/tahoe-donors runs on it unchanged."""
+The layout matches pipeline/unpack's output, so src/host-tools/tahoe-donors runs on it unchanged."""
 import argparse, datetime, glob, hashlib, json, os, re, shutil, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))

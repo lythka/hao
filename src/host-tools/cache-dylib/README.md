@@ -2,7 +2,7 @@
 
 Turns one image of an x86_64 dyld shared cache back into a standalone dylib that dyld can load from disk. On this
 Mac it supplies Tahoe libraries that exist only inside a Tahoe cache, such as CoreWiFi for
-hao-patcher's `tools/tahoe-donors` (`cache_images`). Apple's extractor (`dsc_extractor`) and
+hao-patcher's `src/host-tools/tahoe-donors` (`cache_images`). Apple's extractor (`dsc_extractor`) and
 `ipsw dyld extract` write debugger files dyld refuses (no fixups; see hao-patcher's tahoe-donors). The output is an Apple binary: it goes under
 `store/` with an input row and is never committed.
 
@@ -94,7 +94,7 @@ CACHE_DYLIB_TAHOE_CACHE=store/inputs/25G342/os-cryptex-x86_64h python3.14 -I -B 
 
 ## Revisions
 - r9 2026-11-15 Ships in hao-patcher as `src/host-tools/cache-dylib`, so a hao checkout runs it without a second checkout
-  (`tools/tahoe-donors` and `pipeline/unpack/kc-builder` find it here unless `CACHE_DYLIB` names another copy).
+  (`src/host-tools/tahoe-donors` and `pipeline/unpack/kc-builder` find it here unless `CACHE_DYLIB` names another copy).
   `cache_dylib.py`, `check.py` and `dsc.py` are byte for byte r8's; no code change.
 - r8 2026-11-13 Null uniqued-GOT candidates, for a GPUCompiler cut-out (27.2.1 26B131 x86_64 GPUCompiler 32023).
   A candidate slot holding 0 is no longer bound: libLLVM.dylib failed with "0x7ffb400000d0 is outside the new image"
@@ -120,7 +120,7 @@ CACHE_DYLIB_TAHOE_CACHE=store/inputs/25G342/os-cryptex-x86_64h python3.14 -I -B 
   runs give the same bytes. macOS 26 behaviour unchanged.
 - r4 2026-11-11 The development copy brought to hao-patcher's r3 (it had r1); links name hao-patcher instead of relative paths.
 - r3 2026-11-11 Also clear objc_image_info bit 0 (dyld categories optimized), and check.py refuses it: with it set, Tahoe CoreWiFi's categories (e.g. -[NSString redactedForWiFi]) were not attached when airportd loaded it at launch, and airportd threw an unrecognized selector at start-up on the laptop.
-- r2 2026-11-11 Used by tools/tahoe-donors (`native --cache`) instead of a recipe of its own; no code change.
+- r2 2026-11-11 Used by src/host-tools/tahoe-donors (`native --cache`) instead of a recipe of its own; no code change.
 - r1 2026-11-11 First version: extracts Tahoe 25G342's CoreWiFi from the x86_64h cache. Verified by check.py: no
   Haswell-only instruction; 720 GOT slots used by code, all bound; 3453 Swift relative pointers resolved. Under Rosetta on 27.2 its classes
   register and secure coding round-trips.

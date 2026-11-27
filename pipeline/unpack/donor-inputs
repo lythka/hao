@@ -12,14 +12,14 @@ HAO_MIRROR set, a URL is read from the local mirror by --installer-sha256 (range
 
 OUT (new) receives:
   report.json / report.txt   every requirement: found or MISSING, required or optional, where it came from
-  recipe.json                REQ plus the detected origin, for tools/tahoe-donors
+  recipe.json                REQ plus the detected origin, for src/host-tools/tahoe-donors
   payload.aa, tree/          the System payload entries under REQ's paths, and those extracted
   fixup.yaa, lists/sys.tsv   Apple's final owners, modes, flags and times for the System
   zip/AssetData/...          links.txt, firmlinks_payload, BuildManifest and the boot/Restore files the layout uses
   out/BaseSystem-<arch>.dmg  rebuilt from its patch and checked against its chunklist
   out/driverkit/             DriverKit dyld cache families found in the system cryptexes (images not kept)
-  out/os-cache/              REQ os_cache: the OS cryptex's shared cache families (tools/tahoe-donors native --cache)
-  preboot-recovery-map.tsv   the layout resolved for this build (tools/tahoe-donors boot/recovery input)
+  out/os-cache/              REQ os_cache: the OS cryptex's shared cache families (src/host-tools/tahoe-donors native --cache)
+  preboot-recovery-map.tsv   the layout resolved for this build (src/host-tools/tahoe-donors boot/recovery input)
 Exit status: 0 everything required was found; 1 something required is missing (see report.txt); 2 usage/error."""
 import argparse, datetime, fnmatch, glob, hashlib, json, os, plistlib, re, shutil, stat, struct, subprocess, sys, tempfile
 
@@ -29,7 +29,7 @@ import inplace  # noqa: E402
 import yaa  # noqa: E402
 PY = [sys.executable, '-I']
 PV2 = 'AssetData/payloadv2/'
-GROUP = 'GROUP'  # placeholder volume-group folder in the resolved map; tools/tahoe-donors drops it
+GROUP = 'GROUP'  # placeholder volume-group folder in the resolved map; src/host-tools/tahoe-donors drops it
 
 
 def sha(p):
@@ -173,7 +173,7 @@ def main():
     zname, z = inplace.open_zip(a.installer, toc_pin); members = set(z.namelist())
     rules = layout_rules(os.path.join(req_dir, req['boot_layout']))
     optional = set(req.get('optional_roots', []))
-    sys.path.insert(0, os.path.join(HERE, '../../tools/tahoe-donors'))
+    sys.path.insert(0, os.path.join(HERE, '../../src/host-tools/tahoe-donors'))
     from selection import target_supplied
     cache_images = [l.strip() for l in open(a.target_cache_images) if l.strip()] if a.target_cache_images else []
     choices = target_supplied(req, a.target_system, cache_images) if a.target_system else []
@@ -284,7 +284,7 @@ def main():
         else:
             steps.run('build-ripatch', ['/usr/bin/cc', '-O2', '-Wall', '-o', ripatch, os.path.join(HERE, '..', '..', 'src', 'host-tools', 'ripatch', 'ripatch.c')])
         dst = os.path.join(o, 'driverkit'); os.makedirs(dst)
-        # REQ os_cache: the OS cryptex's own shared cache families (tools/tahoe-donors native cuts REQ cache_images,
+        # REQ os_cache: the OS cryptex's own shared cache families (src/host-tools/tahoe-donors native cuts REQ cache_images,
         # libraries Tahoe ships only in its cache, out of them). Images are not kept.
         osc = req.get('os_cache'); os_found = {}; os_dst = os.path.join(o, 'os-cache')
         if osc:

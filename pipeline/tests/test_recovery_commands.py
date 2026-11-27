@@ -36,7 +36,7 @@ ALLOWED = {
 }
 # (file, command) -> why that file's use never runs in the install
 ALLOWED_IN = {
-    ('tools/tahoe-donors/make', 'git'): 'only in "package" (the build record\'s commit); the install runs install-*',
+    ('src/host-tools/tahoe-donors/make', 'git'): 'only in "package" (the build record\'s commit); the install runs install-*',
     ('patches/hao-opencore/src/repair_binding.py', 'git'): 'only in "profile" (source_identity, build time); the '
                                                          'install runs "bind"',
 }
@@ -71,7 +71,7 @@ def install_files():
     python = [STAGES / n for n in ('golden-image.py', 'golden-layout.py', 'golden-workspace.py', 'copy-hooks.py',
                                    'recovery-tools.py', 'kdk_intel_payload.py')] + [TOP / 'pipeline' / 'kit.py']
     python += [p for p in (TOP / 'src' / 'host-tools' / 'oclp-hardware').rglob('*.py') if not NOT_RUN.search(str(p))]
-    python += [p for p in (TOP / 'tools' / 'tahoe-donors').glob('make')]
+    python += [p for p in (TOP / 'src' / 'host-tools' / 'tahoe-donors').glob('make')]
     for name in recipes():
         folder = TOP / 'patches' / name
         for p in sorted(folder.rglob('*')):

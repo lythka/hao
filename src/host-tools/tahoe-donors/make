@@ -306,9 +306,9 @@ def package(args):
         manifest['required_driverkit_families'] = recipe.get('required_driverkit_families',[])
     manifest['replacement_policy'] = recipe.get('replacement_policy','replace-maximal-declared-roots')
     write(args.output/'manifest.json', manifest)
-    root = UNIT.parents[1]
+    root = UNIT.parents[2]
     source = runpy.run_path(str(root/'pipeline'/'source_commit.py'))
-    record = dict(unit='tools/tahoe-donors', revision=REVISION, operation=args.command,
+    record = dict(unit='src/host-tools/tahoe-donors', revision=REVISION, operation=args.command,
                   date=datetime.now(timezone.utc).isoformat(),
                   commit=source['commit'](root), dirty=source['dirty'](root),
                   inputs=[dict(path=str(p.resolve()), sha256=sha(p)) for p in inputs],

@@ -317,7 +317,7 @@
   },
   "tahoe_native_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -327,13 +327,13 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_extensions_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -343,13 +343,13 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_driverkit_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -359,13 +359,13 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_recovery_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -375,8 +375,8 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "store_service": {
@@ -389,7 +389,7 @@
   },
   "tahoe_boot_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -399,8 +399,8 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_basesystem": {

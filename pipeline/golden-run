@@ -595,7 +595,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             shutil.copy2(pipeline/'kit.py',source/'kit.py')
             shutil.copy2(share/'oclp/opencore_legacy_patcher/sys_patch/utilities/kdk_intel_payload.py',source/'kdk_intel_payload.py')
             shutil.copy2(share/'pristine/fl',source/'fl')
-            shutil.copytree(TOP/'tools/tahoe-donors',source/'tahoe-donors',ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copytree(TOP/'src/host-tools/tahoe-donors',source/'tahoe-donors',ignore=shutil.ignore_patterns('__pycache__'))
             if hardware:shutil.copytree(extras/'hardware/install-tools',source/'hardware')
             else:print('golden-run: target %s selects no OCLP patch sets: no hardware overlay'%recipe['target'],flush=True)
             work.mkdir(parents=True,exist_ok=True)

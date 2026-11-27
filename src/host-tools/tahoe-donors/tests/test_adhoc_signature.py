@@ -1,5 +1,5 @@
 """adhoc_signature.pin: one form of a codesign ad-hoc signature, whatever reserve the signer left after it.
-python3.14 -I -B -m unittest discover -s tools/tahoe-donors/tests"""
+python3.14 -I -B -m unittest discover -s src/host-tools/tahoe-donors/tests"""
 from pathlib import Path
 import runpy
 import shutil

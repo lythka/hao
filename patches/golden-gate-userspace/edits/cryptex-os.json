@@ -36,7 +36,7 @@
    "id": "tahoe-driverkit-cache",
    "kind": "op",
    "op": "cryptex.build",
-   "args": {"step": "install-driverkit", "row": "tahoe_driverkit_donors", "tool": "tools/tahoe-donors/make"},
+   "args": {"step": "install-driverkit", "row": "tahoe_driverkit_donors", "tool": "src/host-tools/tahoe-donors/make"},
    "reason": "Tahoe's generic x86_64 DriverKit cache is added: 27.x ships DriverKit only for arm64e"
   },
   {

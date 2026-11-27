@@ -53,7 +53,7 @@ def build(output, inputs):
     import check
     record = cache_dylib.extract(main.parent, 'x86_64h', IMAGE, dylib)
     run('codesign', '-f', '-s', '-', dylib)
-    runpy.run_path(str(REPO/'tools'/'tahoe-donors'/'adhoc_signature.py'))['pin'](dylib)   # any macOS's codesign
+    runpy.run_path(str(REPO/'src'/'host-tools'/'tahoe-donors'/'adhoc_signature.py'))['pin'](dylib)   # any macOS's codesign
     verified = check.check(str(dylib), record)
     if verified['errors']:
         sys.exit('the extracted builder fails verification:\n' + '\n'.join(verified['errors']))
@@ -73,7 +73,7 @@ def build(output, inputs):
                                   dirty=source['dirty'](REPO, rel(CACHE_DYLIB))),
                  commands=['cache_dylib.extract(%s, x86_64h, %s)' % (rel(main.parent), IMAGE),
                            'codesign -f -s - libKernelCollectionBuilder.dylib',
-                           'tools/tahoe-donors/adhoc_signature.py libKernelCollectionBuilder.dylib', 'check.check'],
+                           'src/host-tools/tahoe-donors/adhoc_signature.py libKernelCollectionBuilder.dylib', 'check.check'],
                  stats={k: v for k, v in record.get('stats', {}).items() if not isinstance(v, dict)},
                  verification={k: v for k, v in verified.items() if k != 'errors' and not isinstance(v, (list, dict))},
                  files={dylib.name: sha(dylib), report.name: sha(report)})
