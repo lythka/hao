@@ -3,7 +3,7 @@
 Builds, prepares and installs the two native display repairs for Golden Gate
 (26A428, 26B131) on MacBookPro9,2, outside the image build:
 
-- the display-state adapter, [`tools/display-state-shim`](../display-state-shim/README.md);
+- the display-state adapter, [`src/shims/display-state`](../../src/shims/display-state/README.md);
 - the WindowServer display-inversion and deferred software-backdrop filter,
   [`patches/golden-gate-windowserver-filter`](../../patches/golden-gate-windowserver-filter).
 
@@ -68,7 +68,7 @@ The tests cover the display-state converter, library binding and signatures, the
 inversion, backdrop, UUID and process checks, the installer callback used by the
 image build, and a full build, prepare and copy on synthetic launcher fixtures
 (ownership and flags are mocked; no disk is mounted). They also run the
-`display-state-shim` and `golden-gate-windowserver-filter` test suites.
+`src/shims/display-state` and `golden-gate-windowserver-filter` test suites.
 
 ## Limitations
 

@@ -65,7 +65,7 @@
   "display_state_shim": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from tools/display-state-shim (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/display-state (our source), ad hoc signed"
   },
   "windowserver_filter_shim": {
    "class": "ours",
@@ -385,7 +385,7 @@
    "include": [
     "libhao-appstore-policy.dylib"
    ],
-   "reason": "built by tools/appstore-policy/prepare.py from src/store_policy.m"
+   "reason": "built by src/shims/store-policy/prepare.py from src/store_policy.m"
   },
   "tahoe_boot_donors": {
    "class": "made-on-mac",

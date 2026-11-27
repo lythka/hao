@@ -51,14 +51,9 @@ def target(name, *files, folder=False):
     return build
 
 
-def dss(tmp, out, args):
-    run(*PY, 'tools/display-state-shim/display-state-shim', '--out', Path(tmp)/'a')
-    return Path(tmp)/'a/dss_shim.dylib'
-
-
 def store(tmp, out, args):
     out.mkdir()
-    runpy.run_path(str(TOP/'tools/appstore-policy/prepare.py'))['compile_library'](out/'libhao-appstore-policy.dylib')
+    runpy.run_path(str(TOP/'src/shims/store-policy/prepare.py'))['compile_library'](out/'libhao-appstore-policy.dylib')
     return out
 
 
@@ -123,7 +118,7 @@ def tool(*argv, name):
 
 
 ASSETS = {
-    'display_state_shim': dss,
+    'display_state_shim': target('display-state', 'dss_shim.dylib'),
     'io80211_compat': target('io80211', 'io80211_compat.dylib'),
     'wifip2p_compat': target('wifip2p', 'wifip2p_compat.dylib'),
     'corewifi_compat': target('corewifi', 'corewifi_compat.dylib'),

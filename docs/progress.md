@@ -88,7 +88,7 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 | First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [cache/metallib](../cache/metallib) |
 | Legacy Metal selectors | `metalold-selectors` | [src/shims/metalold-selectors](../src/shims/metalold-selectors) |
 | CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
-| Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [tools/display-state-shim](../tools/display-state-shim) |
+| Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [src/shims/display-state](../src/shims/display-state) |
 | Userspace, Wi-Fi, Wi-Fi peer-to-peer and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
 | Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [tools/tahoe-donors](../tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |
 | ARM-only programs | `hao-runtime`, `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |

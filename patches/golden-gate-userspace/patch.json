@@ -16,7 +16,7 @@
    "origin": {
     "kind": "hao",
     "row": "display_state_shim",
-    "note": "new file: the display-state shim (tools/display-state-shim), installed by the display installer helper; WindowServer loads it"
+    "note": "new file: the display-state shim (src/shims/display-state), installed by the display installer helper; WindowServer loads it"
    },
    "install": {
     "mode": "0755",

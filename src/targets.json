@@ -374,6 +374,68 @@
     "hao-runtime": "a clean hao-runtime checkout (asset-build names the commit)"
    },
    "function": "src/shims/codeid/codeid:build"
+  },
+  "display-state": {
+   "group": "shims",
+   "dir": "src/shims/display-state",
+   "arch": "x86_64",
+   "note": "dss_shim.dylib: the display-state adapter WindowServer loads (recipe golden-gate-userspace)",
+   "sources": [
+    "src/dss_shim.c",
+    "src/dss_convert.c",
+    "src/dss_convert.h",
+    "src/dss_builds.h",
+    "stubs/CoreDisplay.tbd"
+   ],
+   "outputs": [
+    "dss_shim.dylib"
+   ],
+   "rows": [
+    "display_state_shim"
+   ],
+   "cwd": "{dir}",
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-dynamiclib",
+     "-o",
+     "{out}/dss_shim.dylib",
+     "-install_name",
+     "/usr/local/lib/dss_shim.dylib",
+     "src/dss_shim.c",
+     "src/dss_convert.c",
+     "stubs/CoreDisplay.tbd"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "dss_shim.dylib"
+    ]
+   }
+  },
+  "store-policy": {
+   "group": "shims",
+   "dir": "src/shims/store-policy",
+   "arch": "x86_64",
+   "note": "libhao-appstore-policy.dylib (recipe golden-gate-store); prepare.py also edits Apple's App Store programs for row store_service",
+   "sources": [
+    "src/store_policy.m"
+   ],
+   "outputs": [
+    "libhao-appstore-policy.dylib"
+   ],
+   "rows": [
+    "store_service"
+   ],
+   "function": "src/shims/store-policy/prepare.py:build"
   }
  }
 }

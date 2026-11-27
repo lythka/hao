@@ -6,7 +6,7 @@ import re
 import shutil
 import subprocess
 
-ROOT = pathlib.Path(__file__).resolve().parents[2]
+ROOT = pathlib.Path(__file__).resolve().parents[3]
 SUPPORT = "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/"
 UI = "System/Applications/App Store.app/Contents/MacOS/App Store"
 

@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-REPO = HERE.parents[1]
+REPO = HERE.parents[2]
 INPUT_HASHES = json.loads((HERE / "profiles/inputs-26B131.json").read_text())
 AGENT_SHA256 = INPUT_HASHES["agent"]
 DAEMON_SHA256 = INPUT_HASHES["daemon"]
@@ -112,6 +112,11 @@ def compile_library(library, trace=False):
                     *map(str, compiled_sources), "-o", str(library)], check=True)
     subprocess.run(["codesign", "-s", "-", str(library)], check=True)
     return compiled_sources
+
+def build(out):
+    """src/build store-policy: OUT/libhao-appstore-policy.dylib, the policy library alone (no Apple input)."""
+    compile_library(pathlib.Path(out) / "libhao-appstore-policy.dylib")
+
 
 def main():
     parser = argparse.ArgumentParser()

@@ -1,7 +1,7 @@
-# display-state-shim
+# display-state
 
 Builds `dss_shim.dylib`, the display-state adapter that
-[`patches/golden-gate-userspace`](../../patches/golden-gate-userspace) loads into
+[`patches/golden-gate-userspace`](../../../patches/golden-gate-userspace) loads into
 WindowServer on Golden Gate Intel images (input row `display_state_shim`). Without it,
 every Golden Gate client fails with "Error deserializing display system state" and
 sees no displays.
@@ -46,14 +46,13 @@ Requires macOS, Python 3.12 or later, the Xcode command-line tools, and Rosetta
 on Apple silicon for the x86_64 tests.
 
 ```sh
-python3 -I tools/display-state-shim/display-state-shim --out NEW_ARTIFACT
+python3.14 -I src/build display-state --artifact PARENT     # PARENT/display-state-DATE-SHA12/
 ```
 
-The destination must not exist. The inputs are the C sources and the handwritten
+The inputs are the C sources and the handwritten
 CoreDisplay link stub in this folder; no Apple binary is needed. The output is
-`dss_shim.dylib` (x86_64, ad hoc signed) and a `build.json` with the source commit,
-source hashes, compiler, SDK, command, the supported builds and UUIDs, and output
-hash. The install name `/usr/local/lib/dss_shim.dylib` is kept for compatibility; the
+`dss_shim.dylib` (x86_64, ad hoc signed) and the driver's `build.json` (commit, source hashes, compiler, SDK,
+commands, output hash); the supported builds and UUIDs are the table in `src/dss_builds.h`. The install name `/usr/local/lib/dss_shim.dylib` is kept for compatibility; the
 image patch installs the library at `/usr/lib/dss_shim.dylib`.
 
 The output bytes depend on the compiler, SDK and linker. To use a new build, put
@@ -62,7 +61,7 @@ its hash and path in the `display_state_shim` row.
 ## Verify
 
 ```sh
-python3 -I -m unittest discover -s tools/display-state-shim/tests
+python3.14 -I -m unittest discover -s src/shims/display-state/tests
 ```
 
 The test runs 14 converter checks on synthetic buffers with the x86_64 layout,

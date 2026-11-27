@@ -1,4 +1,5 @@
 import importlib.util
+import runpy
 import importlib.machinery
 import os
 from pathlib import Path
@@ -39,12 +40,8 @@ class FilterTest(unittest.TestCase):
     def test_real_display_shim_preserves_code_and_existing_interposer(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
-            path = PATCH.parents[1]/'tools/display-state-shim/display-state-shim'
-            source = importlib.machinery.SourceFileLoader('owned_dss_producer', str(path))
-            spec = importlib.util.spec_from_loader(source.name, source)
-            producer = importlib.util.module_from_spec(spec)
-            source.exec_module(producer)
-            producer.build(tmp/'artifact')
+            runpy.run_path(str(PATCH.parents[1]/'src'/'build'))['make']('display-state', tmp/'parent')
+            (tmp/'parent'/'display-state').rename(tmp/'artifact')
             src = tmp/'artifact/dss_shim.dylib'
             original = src.read_bytes()
             changed = bytearray(original)

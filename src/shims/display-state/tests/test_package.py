@@ -1,17 +1,23 @@
 """Exercise captured converter behavior and the component artifact recipe."""
-import importlib.machinery
-import importlib.util
 import json
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parents[1]
-loader = importlib.machinery.SourceFileLoader('display_state_shim', str(HERE / 'display-state-shim'))
-spec = importlib.util.spec_from_loader(loader.name, loader)
-module = importlib.util.module_from_spec(spec)
-loader.exec_module(module)
+DRIVER = runpy.run_path(str(HERE.parents[2] / 'src' / 'build'))
+
+
+class module:
+    digest = staticmethod(DRIVER['sha256'])
+
+    @staticmethod
+    def build(artifact):
+        if artifact.exists():
+            raise FileExistsError(artifact)
+        DRIVER['build']('display-state', DRIVER['table']()['display-state'], artifact, {})
 
 
 class PackageTests(unittest.TestCase):
@@ -41,7 +47,7 @@ class PackageTests(unittest.TestCase):
             subprocess.run(['codesign', '--verify', str(dylib)], check=True)
             self.assertEqual(subprocess.check_output(['lipo', '-archs', str(dylib)],
                                                     text=True).strip(), 'x86_64')
-            self.assertTrue(all(Path(item['path']).is_file() for item in record['inputs']))
+            self.assertTrue(all((HERE.parents[2] / p).is_file() for p in record['sources']))
             loader = root / 'test_load'
             subprocess.run(['xcrun', 'clang', '-arch', 'x86_64',
                             '-mmacosx-version-min=26.0', '-o', str(loader),

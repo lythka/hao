@@ -16,7 +16,7 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 
 | Row | Producer | Compared |
 |---|---|---|
-| display_state_shim | tools/display-state-shim | the dylib |
+| display_state_shim | src/build display-state | the dylib |
 | io80211_compat, wifip2p_compat, corewifi_compat | src/build io80211, wifip2p, corewifi | the dylib |
 | windowserver_filter_shim | src/build windowserver-filter | the dylib |
 | corespotlight_compat_shim | src/build corespotlight | the dylib |
