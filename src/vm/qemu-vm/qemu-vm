@@ -21,7 +21,7 @@ launchd-log: extracts launchd's own text log (/private/var/log/com.apple.xpc.lau
 retire: AGENTS rule 10 (images are not file storage). For a stopped run: runs `logs` into the evidence folder,
        copies its logs and measurements
        (serial.log, launchd-log.txt, faults, exits, network.pcap, the run's own json) and the image's recipe
-       (its build record) into store/evidence/qemu-RUN, appends an entry with the note to IMAGE-LOG.md, and
+       (its build record) into the store's evidence folder (qemu-RUN), appends an entry with the note to IMAGE-LOG.md, and
        moves the run folder (overlay, vars, ESP copy) to store/gc/qemu/.
 logs:  for a stopped run: the guest's unified log as a logarchive (boot.logarchive, rebuilt from the Data
        volume's private/var/db/diagnostics and uuidtext), launchd.log, heartbeat files and crash reports (.ips),
