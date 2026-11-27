@@ -411,8 +411,13 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
                                      str(TOP/'pipeline/targets'/(recipe['target']+'.json')),recipe['donor_build'],
                                      str(out),str(store),str(system),packs=packs,golden=recipe['golden_build'])
     made=time.monotonic()
+    # The shared-cache rebuild checks its sources against a verified inventory, byte for byte (signatures included)
+    hook=recipe.get('cache_rebuild_hook')
+    folder=next((f for s,n,f in set_order(share) if n==hook),None) if hook else None
+    inventory=share/'hooks'/folder/'build/cache/inputs.json' if folder else None
+    pinned=overlays['pinned_inventory'](inventory)
     plan=overlays['schedule'](overlays['read_rows'](share/'patches.txt'),ledger,report,overlays['load_manifests'](out),
-                              force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system))
+                              force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system),pinned=pinned)
     write(share/'overlay-plan.json',plan);shutil.copy2(share/'overlay-plan.json',record/'overlay-plan.json')
     shutil.copy2(out/'report.json',record/'overlay-report.json');shutil.copy2(out/'deferred.json',record/'overlay-deferred.json')
     staged=overlays['stage_files'](plan,out,share/'overlay-files')
@@ -422,7 +427,7 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
     print(overlays['render'](plan),flush=True)
     counts={}
     for r in report:counts[r['outcome']]=counts.get(r['outcome'],0)+1
-    return dict(system=origin,packs=packs.split(','),store=str(store),materialize=counts,plan=plan['counts'],staged_bytes=staged,
+    return dict(system=origin,packs=packs.split(','),pinned=len(pinned),store=str(store),materialize=counts,plan=plan['counts'],staged_bytes=staged,
                 materialize_seconds=round(made-started,1),plan_seconds=round(time.monotonic()-made,1),
                 store_results=dict(before=before,new=results()-before),hooks=sorted(options.get('hooks',())))
 

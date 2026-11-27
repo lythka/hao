@@ -123,6 +123,23 @@ class Schedule(unittest.TestCase):
         with self.assertRaisesRegex(O['PlanError'], 'waits for lib/a'):
             O['schedule'](rows, ledger, report, manifest('lib/a'))
 
+    def test_a_pinned_file_with_other_bytes_stays_on_its_hook(self):
+        """The shared-cache rebuild requires its sources byte for byte: an overlay file with other bytes (signed on
+        the host) keeps its recipe on the hook; one with the pinned bytes installs from the overlay."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'lib/b': entry('lib/b', writer('later'))}
+        report = [made('lib/a', 'fix'), made('lib/b', 'later')]
+        plan = self.plan(ledger, report, manifest('lib/a', 'lib/b'),
+                         pinned={'lib/a': 'f' * 64, 'lib/b': sha(b'lib/b')})
+        steps = {s['name']: s for s in plan['steps']}
+        self.assertEqual((steps['fix']['mode'], steps['later']['mode']), ('hook', 'overlay'))
+        self.assertIn('lib/a is pinned by sha256', steps['fix']['reason'])
+        with tempfile.TemporaryDirectory() as d:
+            inv = Path(d, 'inputs.json')
+            inv.write_text(json.dumps({'files': [{'view': 'system', 'path': '/lib/a', 'sha256': 'f' * 64},
+                                                 {'view': 'os', 'path': '/lib/c', 'sha256': 'e' * 64}]}))
+            self.assertEqual(O['pinned_inventory'](inv), {'lib/a': 'f' * 64})
+            self.assertEqual(O['pinned_inventory'](Path(d, 'none.json')), {})
+
     def test_volumes(self):
         v = O['volume_of']
         self.assertEqual(v('Library/Caches/x', 'oclp-hook', ['Library']), 'system')     # as its hook writes $S/...

@@ -99,10 +99,15 @@ def volume_of(path, stage, links):
     return 'system'
 
 
-def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None):
+def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinned=None):
     """The install plan for ROWS ([(stage, name)] in run order): {'format', 'steps': [{name, stage, mode, reason,
     files: [...], dirs}], 'deferred': [...], 'counts'}. LEDGER is pipeline/ledger.py build(), REPORT
-    materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks())."""
+    materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks()). PINNED
+    ({path: sha256}, pinned_inventory()) are files a later step requires byte for byte (the shared-cache rebuild's
+    verified source inventory): a recipe whose last write of such a file would install other bytes (a file signed
+    on the host carries another signature) stays on its hook."""
+    pinned = pinned or {}
+    made_sha = {p: f['sha256'] for m in manifests.values() for p, f in m['files'].items()}
     order = {name: i for i, (_, name) in enumerate(rows)}
     stage_of = dict((name, stage) for stage, name in rows)
     by_path = {r['path']: r for r in report}
@@ -126,6 +131,10 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None):
                 if r is None or r['outcome'] != 'made':
                     why = '%s is %s%s' % (p, r['outcome'] if r else 'not materialised',
                                           ': ' + r['reason'] if r and r.get('reason') else '')
+                    break
+                if p in pinned and r.get('recipe') == name and made_sha.get(p) != pinned[p]:
+                    why = '%s is pinned by sha256 (%s) and the overlay holds other bytes (%s)' % (
+                        p, pinned[p][:12], (made_sha.get(p) or 'none')[:12])
                     break
                 foreign = [w['recipe'] for w in ledger[p]['writers'] if w['recipe'] not in order]
                 if foreign:
@@ -192,6 +201,15 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None):
               'hook': sum(1 for s in steps if s['mode'] == 'hook'),
               'files': sum(len(s.get('files', [])) for s in steps)}
     return {'format': PLAN_FORMAT, 'steps': steps, 'deferred': deferred, 'counts': counts}
+
+
+def pinned_inventory(path):
+    """{path: sha256} of the System files a verified source inventory (the shared-cache rebuild's
+    build/cache/inputs.json: {"files": [{view, path, sha256}]}) requires; {} when PATH is not there."""
+    if not path or not Path(path).is_file():
+        return {}
+    return {r['path'].lstrip('/'): r['sha256'] for r in json.loads(Path(path).read_text()).get('files', [])
+            if r.get('view') == 'system'}
 
 
 def _check_deferred(steps, deferred, order):
