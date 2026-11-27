@@ -211,6 +211,28 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(ran, ['report'])
         self.assertIn('already open in another window', out)
 
+    def test_recovery_does_not_offer_reinstall_macos(self):
+        # beta.2's Recovery listed "Reinstall macOS Tahoe", which downloads a stock macOS these Macs cannot start
+        buttons = [dict(TitleKey='Restore from Time Machine', Path='/tm'),
+                   dict(BundlePath='/Install macOS Tahoe.app', IsInstallAssistant=True,
+                        Path='/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', Arguments=['-RunInOSIEnv']),
+                   dict(TitleKey='Disk Utility', Path='/du')]
+        menu = [dict(TitleKey='Terminal', Path='/t')]
+        for fmt in (plistlib.FMT_BINARY, plistlib.FMT_XML):
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)/PREPARE.UTILITIES
+                path.parent.mkdir(parents=True)
+                path.write_bytes(plistlib.dumps(dict(Buttons=buttons, Menu=menu), fmt=fmt))
+                os.chmod(path, 0o640)
+                self.assertEqual(PREPARE.hide_reinstall(path), 1)
+                data = plistlib.loads(path.read_bytes())
+                self.assertEqual([b.get('TitleKey') for b in data['Buttons']], ['Restore from Time Machine', 'Disk Utility'])
+                self.assertEqual(data['Menu'], menu)
+                self.assertEqual(path.read_bytes().startswith(b'bplist'), fmt == plistlib.FMT_BINARY)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+                self.assertEqual(PREPARE.hide_reinstall(path), 0)
+        self.assertEqual(PREPARE.hide_reinstall('/nonexistent/Utilities.plist'), 0)
+
     def test_prepare_refuses_unprivileged_and_device_inputs(self):
         with patch.object(PREPARE.os, 'geteuid', return_value=501):
             with self.assertRaisesRegex(RuntimeError, 'administrator'):
