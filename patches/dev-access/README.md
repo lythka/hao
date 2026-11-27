@@ -53,7 +53,6 @@ including the benched dev images (store/runs/bench-mbp92-25G332-dev-*) and the o
 
 ## Revisions
 - r10 2026-11-27 apply.sh is gone; its files and folders install from the overlays.
-- r9 2026-11-27 The script stays the recipe's whole target step: private/var/root/.testssh must be 0700, and a declaration cannot give a folder's mode. Nothing it installs changes.
 - r8 2026-11-17 Every path in apply.sh is quoted: the user's install runs posts from the installer volume ("/Volumes/HAO 1"), and an unquoted path split at the space ("Read-only file system: '1'"). A test runs apply.sh from a folder whose name has a space.
 - r7 2026-11-17 Declares its scope (`requires`, docs/requires.md): an SSH switch: no build, CPU, GPU or firmware dependence. Nothing it installs changes.
 - r6 2026-11-16 Declares its pack (dev): recipe layout format pass; nothing it installs changes.

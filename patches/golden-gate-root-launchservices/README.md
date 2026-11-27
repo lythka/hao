@@ -54,7 +54,6 @@ re-reads each volume's ID at start: "Updating state of volume ... to mounted wit
 
 ## Revisions
 - r7 2026-11-27 apply.sh is gone; its files and folders install from the overlays.
-- r6 2026-11-27 The script stays the recipe's whole target step: it refuses a Data volume with an auth.db, and the store folder is 0744 (a folder mode is not declarable). Nothing it installs changes.
 - r5 2026-11-17 A comment names the test laptop by role, not by model (GEN1, S15). Nothing it installs changes.
 - r4 2026-11-17 Declares its scope (`requires`, docs/requires.md): seed harvested from 26B131. Nothing it installs changes.
 - r3 2026-11-16 Declares its pack (os-extras): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.
