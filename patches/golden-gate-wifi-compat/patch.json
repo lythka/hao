@@ -69,5 +69,5 @@
   }
  ],
  "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b", "output": "ff41a3adc0a1c479b5cd15255e49af8e38f3e4a4c8d59c9ceb9af3e91fa9cb6d", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b", "output": "3d5ce9091727685e06d72550625dddc7ceab9be9b272ce4bc133f528bd0ef894", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"}]
 }

@@ -25,5 +25,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "debeb7ec2ab22cfa4f248ce56549e6543e5d7ae02ca9d893b0543796d193cd82", "output": "d0045253e72d1677ef2f03e5440113e099c0966c25559a7eaeb547bf07018547", "evidence": "laptop 2026-11-18, fresh install of the v0.0.1 candidate C2 (26B131), two boots"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "debeb7ec2ab22cfa4f248ce56549e6543e5d7ae02ca9d893b0543796d193cd82", "output": "59eae18ec1d97f96689492dda2642de9d8ffe42dc2ee685a229502b60b136d3b", "evidence": "laptop 2026-11-18, fresh install of the v0.0.1 candidate C2 (26B131), two boots"}]
 }
