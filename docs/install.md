@@ -10,6 +10,7 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a signed release ki
 - A Mac, Intel or Apple silicon, running macOS 13 or newer, with internet access and power. A Mac already running hao
   cannot make the installer.
 - A USB drive of at least 64 GB; it will be erased.
+- On the MacBook Pro, an internal disk of at least 110 GB (a 120 GB SSD is enough); it will be erased.
 - About 26 GB free on the build Mac, plus the release's builder tools. hao checks the exact requirement before writing.
 - Allow roughly 30–60 minutes to prepare the drive and several hours to install and rebuild the shared cache. Download speed and the target Mac affect the time.
 
@@ -56,7 +57,7 @@ changed files before installation.
 The installer checks the USB drive before asking to erase the internal disk. It then shows one current step:
 
 1. **Partitioning the disk** — prepare the destination for macOS.
-2. **Copying macOS 27** — completed files and logical file bytes, measured MB/s, and estimated time left for this copy.
+2. **Copying macOS 27** — files and gigabytes copied; after a few seconds of copying, the speed and the time left.
 3. **Adding support for this Mac** — install drivers.
 4. **Building the kernel** — prepare two kernel collections, or check and copy the supplied collections.
 5. **Applying fixes** — adapt macOS for this Mac.
@@ -70,7 +71,8 @@ A completed step stays on screen with its elapsed time. At the end, a ten-second
 press any key to remain in Recovery. After restarting, follow Setup Assistant.
 
 If installation stops or you cancel it, the internal disk may be incomplete. Start from the USB installer again.
-The failure panel names the log. For failures that allow continuing, use the saved work folder recorded in that log:
+The failure panel names the log. For failures that allow continuing, choose C in the window and use the saved work
+folder recorded in that log:
 
 ```sh
 /Volumes/HAO/install --resume WORK
@@ -81,11 +83,13 @@ Without `--resume`, another attempt starts from an empty disk. Never erase the U
 
 ## Report a problem
 
-On the build Mac, run the install line again with `sh -s -- report` in place of `sh`. In Recovery, run `/Volumes/HAO/report`;
-on the installed Mac, run `hao report`. Attach the report to a
+On the build Mac, run the install line again with `sh -s -- report` in place of `sh`. In the installer's
+Recovery, when installation stops, press R and Return in the hao installer window: the report is saved in the USB
+installer's `reports` folder. On the installed Mac, run `hao report`. Attach the report to a
 [GitHub issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
 To inspect the build Mac's readiness, end the line with `sh -s -- doctor`.
 
-For troubleshooting only, Recovery's Utilities > Terminal remains available. The
-manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.
+Recovery has no separate Terminal: Utilities > Terminal brings back the hao installer window. For
+troubleshooting only, press C and Return there after a stop to open a command line (type `exit` to come back).
+The manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.

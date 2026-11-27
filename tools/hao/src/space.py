@@ -77,6 +77,24 @@ def problems(p, mac_free_bytes, drive_bytes=None):
     return out
 
 
+CACHE_REBUILD = Path(__file__).resolve().parents[3] / 'pipeline' / 'cache-rebuild' / '26B131.json'
+
+
+def install_disk(cache_rebuild=CACHE_REBUILD, data=None):
+    """The internal disk hao install needs, in GB: {installed, peak, margin, minimum}. During the install the disk holds
+    the new system (installed_gb) and the shared-cache rebuild: it refuses to start with less than its spec's
+    space_bytes free, and installs the family (family_gb) only with its inventory's install_space_bytes free. The peak
+    is the system plus the larger of the two; the minimum adds margin_gb and rounds up to 10 GB."""
+    d = (data or load())['install_disk']
+    installed = sum(d['installed_gb'].values())
+    spec = json.loads(Path(cache_rebuild).read_text())
+    inputs = json.loads(Path(cache_rebuild).with_name(Path(cache_rebuild).stem + '-inputs.json').read_text())
+    rebuild = max(spec['space_bytes'] / GB, d['family_gb'] + inputs['install_space_bytes'] / GB)
+    peak = installed + rebuild
+    minimum = -(-(peak + d['margin_gb']) // 10) * 10
+    return dict(installed=installed, peak=peak, margin=d['margin_gb'], minimum=int(minimum))
+
+
 MINIMUM_DRIVE_GB = 64      # what create-installer accepts (installer.STICK_GB; disks refuses under 60 * 10^9 bytes):
                            # up to 41 GB is written when the userspace images are copied from this Mac's store
 

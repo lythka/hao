@@ -131,6 +131,30 @@ def workspace(parent):
             shutil.rmtree(work)
 
 
+UTILITIES = 'System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist'
+
+
+def hide_reinstall(utilities):
+    """Drop Recovery's Reinstall macOS button (the one marked IsInstallAssistant) from its utilities list: on this
+    installer it would download a stock macOS that does not start on these Macs. Edited in place (owner and mode
+    kept), in the plist's own format. Returns the number of buttons removed; a Recovery without the file has none."""
+    utilities = Path(utilities)
+    if not utilities.is_file():
+        return 0
+    raw = utilities.read_bytes()
+    data = plistlib.loads(raw)
+    buttons = data.get('Buttons', [])
+    kept = [b for b in buttons if not (isinstance(b, dict) and b.get('IsInstallAssistant'))]
+    if len(kept) == len(buttons):
+        return 0
+    data['Buttons'] = kept
+    fmt = plistlib.FMT_BINARY if raw.startswith(b'bplist') else plistlib.FMT_XML
+    with utilities.open('r+b') as f:
+        f.write(plistlib.dumps(data, fmt=fmt))
+        f.truncate()
+    return len(buttons) - len(kept)
+
+
 def prepare(source, assets, output):
     source, assets, output = map(lambda p: Path(p).absolute(), (source, assets, output))
     if os.geteuid() != 0:
@@ -162,7 +186,8 @@ def prepare(source, assets, output):
                 home = mount/'System/Library/CoreServices/hao-installer'
                 agents = mount/'System/Library/LaunchAgents'
                 terminal = mount/'System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal'
-                if any(not p.resolve().is_relative_to(mount.resolve()) for p in (home, agents, terminal)):
+                utilities = mount/UTILITIES
+                if any(not p.resolve().is_relative_to(mount.resolve()) for p in (home, agents, terminal, utilities)):
                     raise ValueError('Recovery startup paths escape the mounted image')
                 if not terminal.is_file() or not agents.is_dir():
                     raise ValueError('this Recovery does not provide the installer window')
@@ -178,6 +203,7 @@ def prepare(source, assets, output):
                             shutil.copyfileobj(tar.extractfile(member), f)
                         os.chmod(target, 0o755 if name.endswith('.sh') or name == 'foreground' else 0o644)
                         os.chown(target, 0, 0)
+                hide_reinstall(utilities)
                 run('/bin/sync')
             finally:
                 if mount.is_mount():

@@ -58,11 +58,16 @@ class InstallScreen(unittest.TestCase):
                             operation='copy-system', files_done=done // 1_000_000, files_total=100))
         event(0)
         now[0] = 2
-        event(20_000_000)
-        self.assertIn('10.0 MB/s', view.task.tail)
-        self.assertIn('8s left', view.task.tail)
-        self.assertIn('20/100 files', view.task.detail)
-        self.assertEqual([e for e in c.events if e['ev'] == 'install.progress'][-1]['rate'], 10_000_000)
+        event(2_000_000)
+        self.assertNotIn('MB/s', view.task.tail)          # 2 s measured: no rate, no time left yet
+        self.assertNotIn('left', view.task.tail)
+        now[0] = 10
+        event(10_000_000)
+        self.assertIn('1.0 MB/s', view.task.tail)
+        self.assertIn('1m 30s left', view.task.tail)
+        self.assertIn('10 of 100 files', view.task.detail)
+        self.assertNotIn('logical', view.task.detail)
+        self.assertEqual([e for e in c.events if e['ev'] == 'install.progress'][-1]['rate'], 1_000_000)
         self.assertNotIn('%', view.footer())
         view.step('group-volumes')
         self.assertIsNone(view.task.total)
@@ -71,6 +76,37 @@ class InstallScreen(unittest.TestCase):
         self.assertEqual(view.task.description, 'Checking Swift libraries')
         self.assertNotIn('MB/s', view.task.tail)
         view.end(0)
+
+    def test_a_stalled_or_starting_copy_shows_no_rate_or_days_left(self):
+        # beta.2 in a VM showed "0.0 MB/s · about 200h left" while the copy started
+        now = [0.0]
+        c = CON.Console('steps', out=Pipe(), env={}, clock=lambda: now[0])
+        view = PROG.Assembly(PROG.Runner(c, 'install'))
+        view.start()
+        view.step('golden-system')
+        def event(done):
+            view.event(dict(ev='progress', done=done, total=21_700_000_000, unit='bytes', operation='copy-system',
+                            files_done=1, files_total=329_914))
+        event(1_400_000_000)
+        for t in (1, 5, 30, 60):
+            now[0] = t
+            event(1_400_000_000 + t * 1000)
+            self.assertNotIn('0.0 MB/s', view.task.tail)
+            self.assertNotIn('h left', view.task.tail)
+        view.end(0)
+
+    def test_in_the_installer_window_a_failure_points_at_its_report_choice(self):
+        # the Recovery has no Terminal to type /Volumes/HAO/report in; the window offers R instead
+        import subprocess
+        code = ('import sys; sys.path.insert(0, %r); import installer; print(installer.REPORT)'
+                % str(HERE.parent / 'src'))
+        for env, want, never in (({'HAO_STICK': '/Volumes/HAO', 'HAO_INSTALLER_SESSION': '1'}, 'choose R', '/report'),
+                                 ({'HAO_STICK': '/Volumes/HAO'}, '/Volumes/HAO/report', 'choose R')):
+            out = subprocess.run([sys.executable, '-I', '-B', '-c', code], capture_output=True, text=True, check=True,
+                                 env=dict({k: v for k, v in os.environ.items()
+                                           if k not in ('HAO_STICK', 'HAO_INSTALLER_SESSION')}, **env)).stdout
+            self.assertIn(want, out)
+            self.assertNotIn(never, out)
 
     def test_validated_recipe_log_messages_drive_progress(self):
         import cachebuild_ui as cachebuild

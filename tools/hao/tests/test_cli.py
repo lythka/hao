@@ -622,6 +622,23 @@ class BuilderTest(unittest.TestCase):
                            '/Volumes/EFI/System/Library/CoreServices/boot.efi', '--setBoot'], host.calls)
             self.assertNotIn('restart.countdown', [e['ev'] for e in c.events])
 
+    def test_install_checks_a_named_kit_once(self):
+        # beta.2 in a VM printed "Checking installation files" twice, each walking the whole kit on the USB drive
+        host = FakeMac(root_device='disk9s1', **self.RELAXED)
+        with tempfile.TemporaryDirectory() as d:
+            kit = Path(d) / 'kit'; kit.mkdir(); (kit / 'kit.json').write_text('{}')
+            c, _ = console('quiet')
+            ran, run = self.fake_run()
+            walked = []
+            real = BUILD.SAFE.others_can_change_tree
+            with mock.patch.object(BUILD.SAFE, 'others_can_change_tree',
+                                   side_effect=lambda p, **k: walked.append(p) or real(p, **k)):
+                self.assertEqual(BUILD.install(ns(disk='disk0', dry_run=False, confirm='ERASE', kit=str(kit)), c, host,
+                                               run=run), 0)
+            self.assertEqual(1, len(walked))
+            starts = [e['text'] for e in c.events if e['ev'] == 'task.start']
+            self.assertEqual(1, starts.count('Checking installation files'), starts)
+
     def test_generic_image_is_not_blessed(self):
         with GenericTree():
             host = FakeMac(root_device='disk9s1', **self.RELAXED)

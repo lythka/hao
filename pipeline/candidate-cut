@@ -40,8 +40,9 @@ committed tree); there:
      written as soon as it finishes, with "fresh_mac" "PENDING" when --fresh-mac follows, so a laptop install can
      start on the QEMU result while the fresh-Mac run goes on; it is written again at the end.
   7. with --fresh-mac, last: pipeline/fresh-mac-run OUT/release COMMIT --out OUT/fresh-mac (the release stick made
-     again the user's way, `sudo ./hao create-installer` from a git clone on a reset Tahoe VM, every download from the
-     local mirror URL, default http://192.168.64.1:8765, in strict mode; VMDIR default $HAO_FRESH_MAC_VM).
+     again the user's way on a reset Tahoe VM: the README's command against OUT/release served by release-test on
+     the guest's loopback, every other download from the local mirror URL, default http://192.168.64.1:8765, in
+     strict mode; VMDIR default $HAO_FRESH_MAC_VM).
      candidate.json "fresh_mac" is "PASS" or "FAIL" and "fresh_mac_result" its OUT/fresh-mac/fresh-mac.json (null
      without --fresh-mac); a FAIL makes candidate-cut exit 1. It checks the MacBookPro9,2 stick only.
      Before it, the mirror fill: every file the release needs (the commit's pipeline/mirror-list) that the mirror

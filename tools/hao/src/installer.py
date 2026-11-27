@@ -51,8 +51,11 @@ STICK_GB = 64                      # what the README asks for: a stick sold as 6
 MINIMUM_BYTES = 60 * 10 ** 9       # sticks sold as 64 GB hold 60 to 64 * 10^9 bytes
 DOCTOR_CHECKS = DOCTOR.checks    # hao doctor's survey; tests put a fake here
 STEPS = ('Download', 'Prepare', 'Build')
-# the stick's launchers export HAO_STICK (the HAO volume): there the report command is the stick's own
-REPORT = ('save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; attach it to '
+# the stick's launchers export HAO_STICK (the HAO volume): there the report command is the stick's own; in the
+# Recovery's installer window (HAO_INSTALLER_SESSION) there is no other Terminal to type it in: the window offers it
+REPORT = ('save a report for developers: choose R when this window asks (it writes the file into the USB installer\'s '
+          'reports folder; attach it to a GitHub issue)' if os.environ.get('HAO_INSTALLER_SESSION') else
+          'save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; attach it to '
           'a GitHub issue)' % os.environ['HAO_STICK'] if os.environ.get('HAO_STICK') else
           'save a report for developers: ./hao report (attach the file it writes to a GitHub issue)')
 

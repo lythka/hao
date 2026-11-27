@@ -21,5 +21,11 @@
  "boot_partition_gb": 1.8,
  "margin_gb": 3.0,
  "drive_free_fraction": 0.96,
- "recovery_work_gb": 3.0
+ "recovery_work_gb": 3.0,
+ "install_disk": {
+  "note": "The internal disk hao install needs (space.install_disk). installed_gb: the APFS volumes of a finished hao 26B131 system with the rebuilt shared cache, largest of eight images on MacBookPro9,2 (2026-11-18; Data after first boot). The install's own peak on the internal disk was not recorded; it is that system plus the larger of the shared-cache rebuild's own free-space gate and the rebuilt family plus its installation gate (pipeline/cache-rebuild). margin_gb covers what these numbers miss; the minimum is rounded up to 10 GB.",
+  "installed_gb": {"system": 20.7, "preboot": 14.4, "recovery": 1.5, "data": 6.6},
+  "family_gb": 8,
+  "margin_gb": 10
+ }
 }

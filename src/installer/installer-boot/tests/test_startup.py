@@ -175,6 +175,64 @@ class StartupTests(unittest.TestCase):
                         (work/'output.dmg').write_bytes(b'completed output is not cleanup proof')
                 self.assertTrue(work.is_dir())
 
+    def session(self, folder, answers, install_rc=1, locked=False):
+        """Run src/session.sh with its fixed paths moved into FOLDER: a USB drive whose install exits INSTALL_RC and
+        whose report records that it ran. Returns (output, ran: the drive's commands in order)."""
+        folder = Path(folder)
+        drive = folder/'HAO'
+        drive.mkdir()
+        log = folder/'ran'
+        (drive/'install').write_text('echo install >> %s\nexit %d\n' % (log, install_rc))
+        (drive/'report').write_text('echo report >> %s\necho report written\n' % log)
+        text = (ROOT/'src/session.sh').read_text()
+        for old, new in (('/Volumes/HAO', str(drive)), ('/private/var/run/hao-installer-session', str(folder/'lock')),
+                         ('/System/Library/CoreServices/hao-installer/foreground', 'true'), ('"$(id -u)"', '0')):
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        if locked:
+            (folder/'lock').mkdir()
+        script = folder/'session.sh'
+        script.write_text(text)
+        result = subprocess.run(['/bin/sh', str(script)], input=answers, capture_output=True, text=True, timeout=30)
+        return result.stdout, log.read_text().split() if log.exists() else []
+
+    def test_a_stopped_install_offers_the_report_in_the_window(self):
+        # Recovery has no plain Terminal (Utilities > Terminal reopens this window): the session saves the report
+        with tempfile.TemporaryDirectory() as folder:
+            out, ran = self.session(folder, 'R\n')
+        self.assertEqual(ran, ['install', 'report'])
+        self.assertIn('save a report for developers onto the USB installer', out)
+        self.assertIn('report written', out)
+        with tempfile.TemporaryDirectory() as folder:
+            out, ran = self.session(folder, '\n')                    # Return: try again
+        self.assertEqual(ran, ['install', 'install'])
+        with tempfile.TemporaryDirectory() as folder:
+            out, ran = self.session(folder, 'r\n', locked=True)       # a second window also offers it
+        self.assertEqual(ran, ['report'])
+        self.assertIn('already open in another window', out)
+
+    def test_recovery_does_not_offer_reinstall_macos(self):
+        # beta.2's Recovery listed "Reinstall macOS Tahoe", which downloads a stock macOS these Macs cannot start
+        buttons = [dict(TitleKey='Restore from Time Machine', Path='/tm'),
+                   dict(BundlePath='/Install macOS Tahoe.app', IsInstallAssistant=True,
+                        Path='/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', Arguments=['-RunInOSIEnv']),
+                   dict(TitleKey='Disk Utility', Path='/du')]
+        menu = [dict(TitleKey='Terminal', Path='/t')]
+        for fmt in (plistlib.FMT_BINARY, plistlib.FMT_XML):
+            with tempfile.TemporaryDirectory() as folder:
+                path = Path(folder)/PREPARE.UTILITIES
+                path.parent.mkdir(parents=True)
+                path.write_bytes(plistlib.dumps(dict(Buttons=buttons, Menu=menu), fmt=fmt))
+                os.chmod(path, 0o640)
+                self.assertEqual(PREPARE.hide_reinstall(path), 1)
+                data = plistlib.loads(path.read_bytes())
+                self.assertEqual([b.get('TitleKey') for b in data['Buttons']], ['Restore from Time Machine', 'Disk Utility'])
+                self.assertEqual(data['Menu'], menu)
+                self.assertEqual(path.read_bytes().startswith(b'bplist'), fmt == plistlib.FMT_BINARY)
+                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
+                self.assertEqual(PREPARE.hide_reinstall(path), 0)
+        self.assertEqual(PREPARE.hide_reinstall('/nonexistent/Utilities.plist'), 0)
+
     def test_prepare_refuses_unprivileged_and_device_inputs(self):
         with patch.object(PREPARE.os, 'geteuid', return_value=501):
             with self.assertRaisesRegex(RuntimeError, 'administrator'):
