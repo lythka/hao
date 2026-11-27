@@ -1,8 +1,9 @@
 # rec-reinstall
 
-Turns the Recovery's **Reinstall macOS** entry into an installer for a hao-patcher image on a USB disk. The entry
-keeps its name, icon and place, but instead of downloading stock macOS (which does not start on this Mac) it writes
-the image to the internal disk, verifies it, grows the APFS container to fill the disk and makes the internal
+Turns the Recovery's **Reinstall macOS** entry into an installer for a hao-patcher image on a USB disk, or from the
+build Mac's NetBoot server ([tools/netboot](../../tools/netboot/README.md)). The entry keeps its name, icon and
+place, but instead of downloading stock macOS (which does not start on this Mac) it writes the image to the internal
+disk, verifies it, grows the APFS container to fill the disk and makes the internal
 OpenCore the startup disk. Stage `recovery`, any model and build; needs
 [rec-startup-guard](../rec-startup-guard/README.md) in the same set. The Recovery reaches the image's own Recovery
 volume through [rec-install-volume](../rec-install-volume/README.md).
@@ -13,11 +14,16 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   `/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant -RunInOSIEnv`) without a signature or bundle-ID check.
   `apply.sh` reads that path from the plist and replaces only that file, keeping its owner and mode; Apple's
   Info.plist and icon stay, so the menu looks the same.
-- The replacement `InstallAssistant` (`src/Reinstall.m`, AppKit) lists image bundles and internal disks through
-  `ssdinstall`, asks for the erase confirmation, warns when not on AC power, runs
-  `ssdinstall install BUNDLE /dev/diskN --yes --startup` with a progress bar and offers Restart. Without a USB
-  bundle it explains how to attach one and offers Try Again; it never offers Apple's downloader.
-- `ssdinstall` ([tools/ssdpush](../../tools/ssdpush/README.md)) checks the bundle's hashes, streams its frames into
+- The replacement `InstallAssistant` (`src/Reinstall.m`, AppKit) lists image bundles on attached volumes and, with
+  none, the images of a server `ssdinstall list-images --find` finds on the network; then the internal disks. It
+  runs `ssdinstall install BUNDLE|URL /dev/diskN --startup`. From a server it first shows the handshake code, which
+  the build Mac's user must see and confirm there. Then, for either source, the same screens: the erase confirmation
+  at ssdinstall's `ASK erase` (nothing is written before it; from a server the sheet repeats the code), a progress
+  bar, Restart. It warns when not on AC power. Without an image it explains how to attach one or start the server,
+  and offers Try Again; it never offers Apple's downloader.
+- `ssdinstall` ([tools/ssdpush](../../tools/ssdpush/README.md)) checks the bundle's hashes (from a server, also
+  that its `IMAGE` is the one the code was computed from), streams its frames (over HTTP, resuming a dropped
+  connection at the frame it stopped on) into
   `ssdpush-agent` (BLAKE2b per chunk with read-back), relocates the backup GPT, re-reads every chunk, grows the APFS
   container and runs `startup-internal`. It accepts only physical, internal, fixed whole disks and refuses the disk
   that holds the bundle.
@@ -65,19 +71,25 @@ A bundle holds `IMAGE` (key=value metadata and hashes), `index.bin` (64 bytes pe
   state and `efi-boot-device`.
 - Full test: Reinstall macOS with a real bundle; the internal disk boots the image to Setup Assistant.
 - Host: `python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests` checks the declared files against `apply.sh`.
+- Host, the network path: `python3.14 -I -B -m unittest discover -s tools/netboot/tests` installs from the server over
+  HTTP into a file (byte-equal to the folder install), resumes dropped connections and refuses a wrong code or a
+  bundle changed after the handshake. `src/recovery-check.sh` also lists what a running server offers.
 
 ## Safety
 Reinstall erases the internal disk the user picks and confirms. Only internal fixed whole disks are offered, the disk
 holding the bundle is refused, the bundle index is hash-checked before any write, every chunk is hashed before
 writing and re-read at the end, and the exit status is 0 only when everything verified. Bundles are not signed:
-anyone who can put a bundle on a USB disk can have it installed once the user confirms the erase. To remove the
+anyone who can put a bundle on a USB disk can have it installed once the user confirms the erase. From a server the
+image is the one whose code the build Mac's user confirmed; what an attacker on the network can and cannot do is in
+[tools/netboot](../../tools/netboot/README.md#the-handshake). To remove the
 patch, drop it from the set; Apple's InstallAssistant returns with the next Recovery build.
 
 ## Validation
 NEEDS VALIDATION: `test.sh` passes on the build Mac and `apply.sh` finds and replaces 25G332's installer; a full
-Reinstall from the Recovery menu on a MacBookPro9,2 has not been run.
+Reinstall from the Recovery menu on a MacBookPro9,2 has not been run, from a USB disk or from a server.
 
 ## Revisions
+- r8 2026-11-26 Reinstall macOS also installs from the build Mac's NetBoot server: it searches the network when no volume has an image, shows the handshake code, and asks for the erase at ssdinstall's `ASK erase` for both sources (ssdinstall reads bundles over HTTP and reports its rate and CPU).
 - r7 2026-11-17 Every expansion in apply.sh is quoted (the plist keys too): an install runs recipe scripts from the installer volume, whose name can have a space ("HAO 1"), and an unquoted path splits there. No installed byte changes.
 - r6 2026-11-17 Declares its scope (`requires`, docs/requires.md): the Tahoe Recovery. Nothing it installs changes.
 - r5 2026-11-16 Declares its pack (recovery): recipe layout format pass; nothing it installs changes.

@@ -777,7 +777,7 @@ Revision r5, status product. [Recipe](../patches/rec-progress-phase/README.md)
 
 ## rec-reinstall
 
-Revision r7, status product. [Recipe](../patches/rec-reinstall/README.md)
+Revision r8, status product. [Recipe](../patches/rec-reinstall/README.md)
 
 - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: whole file from hao. Replaces Tahoe's whole InstallAssistant (the button's Path read from Utilities.plist; 25G332 shown), owner and mode kept; built by make.sh from src/Reinstall.m (x86_64, ad hoc signed).
 - `usr/local/ssdtools/ssdinstall`: whole file from hao. New file built by make.sh from tools/ssdpush/ssdinstall.c (x86_64, ad hoc signed).

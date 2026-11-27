@@ -73,7 +73,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-language-list | r5 | product | recovery | yes | recovery | - |
 | rec-power | r5 | product | recovery | yes | recovery | - |
 | rec-progress-phase | r5 | product | recovery | yes | recovery | - |
-| rec-reinstall | r7 | product | recovery | yes | recovery | - |
+| rec-reinstall | r8 | product | recovery | yes | recovery | - |
 | rec-startup-guard | r5 | product | recovery | yes | recovery | - |
 | rec-wifi | r4 | product | recovery | yes | recovery | - |
 | rec-wifi-autojoin | r5 | product | recovery | yes | recovery | - |
@@ -374,7 +374,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-progress-phase** r5
   - `usr/local/ssdtools/iasphase.sh`: from hao
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
-- **rec-reinstall** r7
+- **rec-reinstall** r8
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao
   - `usr/local/ssdtools/ssdinstall`: from hao
   - `usr/local/ssdtools/startup-internal`: from hao

@@ -68,7 +68,7 @@ Optional: the patch's optional group (skipped when its inputs are missing or the
 | rec-language-list | r5 | recovery | product |  |  |  | x |  | **needs** | r5 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whos |
 | rec-power | r5 | recovery | product |  |  |  | x |  | **needs** | r5 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whos |
 | rec-progress-phase | r5 | recovery | product |  |  |  | x |  | **needs** | r5 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whos |
-| rec-reinstall | r7 | recovery | product |  |  |  | x |  | **needs** | r7 2026-11-17 Every expansion in apply.sh is quoted (the plist keys too): an install runs recipe scripts from  |
+| rec-reinstall | r8 | recovery | product |  |  |  | x |  | **needs** | r8 2026-11-26 Reinstall macOS also installs from the build Mac's NetBoot server: it searches the network when  |
 | rec-startup-guard | r5 | recovery | product |  |  |  | x |  | **needs** | r5 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whos |
 | rec-wifi | r4 | recovery | product |  |  |  | x |  | **needs** | r4 2026-11-17 Declares its scope (`requires`, docs/requires.md): the Tahoe Recovery's IO80211 stack. Nothing i |
 | rec-wifi-autojoin | r5 | recovery | product |  |  |  | x |  | **needs** | r5 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whos |
