@@ -14,6 +14,8 @@
   "state": {"enum": ["complete", "incomplete"], "description": "incomplete: cut with pending rows (--allow-pending); never for beta"},
   "release": {"type": "string", "description": "the release's name: always its version (the tag of hao-patcher's GitHub release that holds every file); the macOS build is golden_build"},
   "prerelease": {"type": "boolean"},
+  "digest_format": {"type": "integer", "const": 2, "description": "the format of the recipe digests in recipes (patches.py digest)"},
+  "recipes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "description": "each recipe of the first profile and the digest of what it installs"},
   "unvalidated": {"type": "array", "items": {"type": "string"}, "description": "recipes not yet validated (or status experiment), listed, never refused: the release's proof is its recorded walkthrough"},
   "proven_models": {"type": "array", "items": {"type": "string"}},
   "assembly": {"type": "string"},

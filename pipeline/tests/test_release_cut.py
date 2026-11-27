@@ -721,9 +721,6 @@ class Profiles(unittest.TestCase):
             g['add_builder_assets'] = infrastructure
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class UpstreamAssets(unittest.TestCase):
     def test_upstream_source_keeps_its_authors_home_folders_but_not_our_private_names(self):
@@ -735,3 +732,20 @@ class UpstreamAssets(unittest.TestCase):
         classes = json.loads((TOP / 'pipeline/release-classes.json').read_text())
         rows = classes.get('rows', classes)
         self.assertEqual(sorted(k for k, v in rows.items() if isinstance(v, dict) and v.get('upstream')), ['oclp_source'])
+
+
+class CutDocs(unittest.TestCase):
+    """The patch tracker and catalog are made at cut time beside the stage, never staged as release assets."""
+
+    def test_write_docs(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage = Path(d) / 'release'
+            stage.mkdir()
+            out = R['write_docs'](stage)
+            self.assertEqual(out, Path(d) / 'release.docs')
+            self.assertEqual(sorted(p.name for p in out.iterdir()), ['PATCHES.md', 'TRACKER.md'])
+            self.assertEqual(list(stage.iterdir()), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

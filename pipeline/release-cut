@@ -14,7 +14,8 @@
         commit), carried in the bundle: hao-runtime has no release of its own.
         With --stage, the release's files are written into DIR (new or empty): `hao` (the bootstrap), release.json
         (when OUT.json is in DIR), SHA256SUMS and hao-VERSION.tar (every file of ours); checked against
-        release.json after. Those are the files of the GitHub release, byte for byte: the release.json that is tested
+        release.json after; the patch tracker and catalog (patches.py tracker, catalog) go to DIR.docs beside it.
+        Those are the files of the GitHub release, byte for byte: the release.json that is tested
         is the one published (cut once; there is no candidate cut and no second cut).
         Refused while the release is incomplete (a pending row, an ours row without a clean producer, a row with no
         content class), unless --allow-pending, which writes it with "state": "incomplete"; a beta is never written
@@ -613,7 +614,7 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
            'state': 'complete' if not problems else 'incomplete',
            'unproven': True,
            'target': a['target'], 'patch_set': a['patch_set'],
-           'recipes': {n: patches['recipe_digest'](n) for _, n, _ in plan},
+           'digest_format': 2, 'recipes': {n: patches['recipe_digest'](n) for _, n, _ in plan},
            'dev_only_recipes': sorted(n for _, n, inputs in plan if set(harvested) & set(inputs)),
            'packs': {n: {'phase': p['phase'], 'recipes': p.get('recipes', [])} for n, p in sorted(packs.items())},
            'in_checkout': in_checkout, **({'dev_local': dev_local} if dev else {}), 'pending': pending, 'notes': notes,
@@ -887,6 +888,22 @@ def bundle_problems(rel, stage):
     return bad
 
 
+def docs_folder(stage):
+    """STAGE.docs: the patch tracker and catalog of the cut, beside the stage (not release assets)."""
+    stage = Path(stage)
+    return stage.with_name(stage.name + '.docs')
+
+
+def write_docs(stage):
+    """TRACKER.md and PATCHES.md, made at cut time by patches.py (no longer committed), into docs_folder(STAGE)."""
+    out = docs_folder(stage)
+    out.mkdir(parents=True, exist_ok=True)
+    for cmd, name in (('tracker', 'TRACKER.md'), ('catalog', 'PATCHES.md')):
+        subprocess.run([sys.executable, '-I', str(TOP / 'pipeline' / 'patches.py'), cmd, str(out / name)],
+                       check=True, stdout=subprocess.DEVNULL)
+    return out
+
+
 def check_stage(rel, stage):
     """Problems: the bundle staged with every asset that names it inside (bundle_problems), every other asset staged
     with its size and sha256, nothing else staged but release.json, SHA256SUMS, their signatures (SIGNATURES) and
@@ -1016,6 +1033,7 @@ def main(argv):
         bad = check_stage(rel, stage) if stage is not None else []
         if stage is not None and not bad:
             write_sums(stage, out_path)
+            write_docs(stage)
             if not rel.get('dev'):
                 # the release page as the contract reads it: what is published is checked before it is tested
                 contract = runpy.run_path(str(TOP / 'tools' / 'hao-contract' / 'hao_contract.py'))
