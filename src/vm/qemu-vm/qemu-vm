@@ -34,8 +34,8 @@ logs:  for a stopped run: the guest's unified log as a logarchive (boot.logarchi
 import argparse, datetime, hashlib, json, os, plistlib, re, shutil, signal, struct, subprocess, sys, tempfile, time
 from pathlib import Path
 
-UNIT, REVISION = 'tools/qemu-vm', 11
-TOP = Path(__file__).resolve().parents[2]
+UNIT, REVISION = 'src/vm/qemu-vm', 11
+TOP = Path(__file__).resolve().parents[3]
 QEMU = '/opt/homebrew/bin/qemu-system-x86_64'
 QEMU_IMG = '/opt/homebrew/bin/qemu-img'
 CODE_FD = '/opt/homebrew/share/qemu/edk2-x86_64-code.fd'

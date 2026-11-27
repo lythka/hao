@@ -1,0 +1,16 @@
+# src
+
+Everything hao-patcher compiles, grouped by what it is. `src/build` is the one build driver; `src/targets.json`
+declares every target (sources, architecture, outputs, signing, the input rows it pins); `src/outputs.lock` lists
+the sha256 and size of every output (`SHA256 SIZE TARGET/FILE`).
+
+```sh
+python3.14 -I src/build --list              # the targets
+python3.14 -I src/build NAME [--check]      # build one into build/NAME (--check: compare with the lock)
+python3.14 -I src/build all --check         # build everything and compare
+python3.14 -I src/build --check-table       # what pipeline/ci checks: the table and the lock agree
+```
+
+| Folder | What it is |
+|---|---|
+| `vm/` | the builder VM's launcher (ssdvm) and the QEMU boot tool (qemu-vm) |

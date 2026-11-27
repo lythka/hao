@@ -5,7 +5,7 @@
   {
    "kind": "hygiene",
    "allow": {
-    "tools/qemu-vm/qemu-vm": [
+    "src/vm/qemu-vm/qemu-vm": [
      "private evidence folder"
     ],
     "cache/seeds/tests/test_seeds.py": [

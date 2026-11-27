@@ -1,0 +1,304 @@
+#!/usr/bin/env python3.14
+"""build: compile our source. One table (src/targets.json) declares every target; one lock (src/outputs.lock)
+lists what each makes.
+
+  src/build --list                       every target: group, architecture, outputs, rows, what it needs
+  src/build NAME... | all [--out DIR | --into DIR] [--with KEY=PATH]... [--check] [--update-lock] [--artifact PARENT]
+  src/build --check-table                the table and the lock agree (pipeline/ci runs this; nothing is built)
+
+Each target is built into a new folder OUT/NAME (OUT defaults to build/ at the top of the checkout, which git
+ignores), and its outputs plus OUT/NAME/build.json (commit, sources' sha256, toolchain, commands) are written there.
+--into DIR builds in a temporary folder and copies only the outputs into DIR (made if missing, files replaced): what
+a recipe's make.sh and the builder-VM launcher use.
+--check compares every output with its lock line `SHA256 SIZE NAME/FILE` and exits 1 on a difference;
+--update-lock rewrites the built targets' lines instead. --artifact PARENT also copies the outputs into a new row
+artifact folder PARENT/NAME-YYYYMMDD-SHA12 (SHA12 of the outputs' sha256 lines), with the build record.
+
+A target in the table has:
+  group     the src/ folder it lives in (shims, metal, kernel, cache, recovery, installer, host-tools, vm)
+  dir       its source folder
+  sources   files under dir (or the checkout, with a leading /) whose sha256 the record keeps
+  arch      the architecture of what it makes
+  outputs   the files it makes, relative to OUT/NAME (each one a lock line)
+  sign      {"identity": "-", "identifier": ID, "entitlements": FILE, "files": [...]}: codesign after the steps
+  rows      the input rows (pipeline/inputs) its outputs are pinned by
+  needs     {KEY: what to pass with --with KEY=PATH}; a step names it as {KEY}
+  steps     commands, run in order from the checkout (or from "cwd"); or
+  function  "FILE:NAME": a Python function NAME(OUT) of FILE that builds OUT (a target whose producer is a
+            program of its own: LLVM, EDK II, the Wi-Fi libraries)
+In a step, {top} is the checkout, {dir} the target's folder, {out} OUT/NAME, {third_party:NAME} a fetched
+third_party/ checkout (third_party/fetch NAME) and {row:NAME} the file an input row pins (store/).
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+
+TOP = Path(__file__).resolve().parents[1]
+TABLE = TOP / 'src' / 'targets.json'
+LOCK = TOP / 'src' / 'outputs.lock'
+GROUPS = ('shims', 'metal', 'kernel', 'cache', 'recovery', 'installer', 'host-tools', 'vm')
+KEYS = {'group', 'dir', 'sources', 'arch', 'outputs', 'sign', 'rows', 'needs', 'steps', 'function', 'cwd', 'note'}
+LINE = re.compile(r'([0-9a-f]{64}) (\d+) ([a-z0-9][a-z0-9-]*)/(\S+)$')
+
+
+class Refused(Exception):
+    pass
+
+
+def table(path=TABLE):
+    with open(path) as f:
+        return json.load(f)['targets']
+
+
+def read_lock(path=LOCK):
+    """{NAME/FILE: (sha256, size)}; refuses a malformed line."""
+    out = {}
+    for n, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line.strip() or line.startswith('#'):
+            continue
+        m = LINE.match(line)
+        if not m:
+            raise Refused('%s:%d: not `SHA256 SIZE NAME/FILE`: %s' % (path, n, line))
+        key = m[3] + '/' + m[4]
+        if key in out:
+            raise Refused('%s:%d: %s listed twice' % (path, n, key))
+        out[key] = (m[1], int(m[2]))
+    return out
+
+
+def write_lock(entries, path=LOCK):
+    head = [l for l in Path(path).read_text().splitlines() if l.startswith('#')] if Path(path).exists() else []
+    body = ['%s %d %s' % (s, z, k) for k, (s, z) in sorted(entries.items())]
+    Path(path).write_text('\n'.join(head + body) + '\n')
+
+
+def table_problems(targets, lock, top=TOP):
+    """What is wrong with the table, or between it and the lock."""
+    bad = []
+    for name, t in sorted(targets.items()):
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]*', name):
+            bad.append('%s: a target name is lower-case letters, digits and -' % name)
+        extra = set(t) - KEYS
+        if extra:
+            bad.append('%s: unknown keys %s' % (name, ', '.join(sorted(extra))))
+        if t.get('group') not in GROUPS:
+            bad.append('%s: group is one of %s' % (name, ', '.join(GROUPS)))
+        d = t.get('dir', '')
+        if not d.startswith('src/%s/' % t.get('group')) or not (top / d).is_dir():
+            bad.append('%s: dir %s is not a folder under src/%s/' % (name, d, t.get('group')))
+        for s in t.get('sources', []):
+            p = top / s[1:] if s.startswith('/') else top / d / s
+            if not p.exists():
+                bad.append('%s: source %s does not exist' % (name, s))
+        if not t.get('outputs'):
+            bad.append('%s: no outputs' % name)
+        if not t.get('arch'):
+            bad.append('%s: no arch' % name)
+        if bool(t.get('steps')) == bool(t.get('function')):
+            bad.append('%s: steps or function, exactly one' % name)
+        for f in (t.get('sign') or {}).get('files', []):
+            if f not in t.get('outputs', []):
+                bad.append('%s: signs %s, which is not an output' % (name, f))
+        for o in t.get('outputs', []):
+            if '%s/%s' % (name, o) not in lock:
+                bad.append('%s: output %s has no line in src/outputs.lock' % (name, o))
+        for r in t.get('rows', []):
+            if not any((top / 'pipeline' / 'inputs').rglob(r)):
+                bad.append('%s: row %s is not under pipeline/inputs' % (name, r))
+    known = {'%s/%s' % (n, o) for n, t in targets.items() for o in t.get('outputs', [])}
+    bad += ['src/outputs.lock: %s is no output of a target' % k for k in sorted(set(lock) - known)]
+    return bad
+
+
+def sha256(p):
+    h = hashlib.sha256()
+    with open(p, 'rb') as f:
+        for b in iter(lambda: f.read(1 << 20), b''):
+            h.update(b)
+    return h.hexdigest()
+
+
+def third_party(name):
+    return str(runpy.run_path(str(TOP / 'third_party' / 'fetch'))['checkout'](name))
+
+
+def row(name):
+    L = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
+    for lock in ('pipeline/inputs/golden/26B131', 'pipeline/inputs/25G342', 'pipeline/inputs/common'):
+        if (TOP / lock / name).is_file():
+            return L['path'](str(TOP / lock), name)
+    raise Refused('no row %s' % name)
+
+
+def expand(word, name, t, out, given):
+    def one(m):
+        k = m[1]
+        if k == 'top':
+            return str(TOP)
+        if k == 'dir':
+            return str(TOP / t['dir'])
+        if k == 'out':
+            return str(out)
+        if k.startswith('third_party:'):
+            return third_party(k.split(':', 1)[1])
+        if k.startswith('row:'):
+            return row(k.split(':', 1)[1])
+        if k in (t.get('needs') or {}):
+            if k not in given:
+                raise Refused('%s needs --with %s=PATH (%s)' % (name, k, t['needs'][k]))
+            return str(Path(given[k]).resolve())
+        raise Refused('%s: unknown placeholder {%s}' % (name, k))
+    return re.sub(r'\{([a-z0-9_:.-]+)\}', one, word)
+
+
+def run(cmd, cwd):
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+    if p.returncode:
+        raise Refused('%s failed (%d):\n%s%s' % (' '.join(cmd), p.returncode, p.stdout[-4000:], p.stderr[-4000:]))
+
+
+def tool(*cmd):
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    return (p.stdout or p.stderr).strip().splitlines()[0] if p.returncode == 0 else None
+
+
+def source_state():
+    S = runpy.run_path(str(TOP / 'pipeline' / 'source_commit.py'))
+    return S['commit'](TOP), S['dirty'](TOP)
+
+
+def build(name, t, out, given):
+    """Build target NAME into the new folder OUT; returns {FILE: (sha256, size)}."""
+    out.mkdir(parents=True)
+    commands = []
+    if t.get('function'):
+        f, fn = t['function'].rsplit(':', 1)
+        cwd = os.getcwd()
+        os.chdir(TOP)
+        try:
+            runpy.run_path(str(TOP / f))[fn](str(out), **{k.replace('-', '_'): given[k] for k in t.get('needs', {})
+                                                         if k in given})
+        finally:
+            os.chdir(cwd)
+        commands.append('%s %s' % (t['function'], out))
+    for step in t.get('steps', []):
+        cmd = [expand(w, name, t, out, given) for w in step]
+        run(cmd, expand(t.get('cwd', '{top}'), name, t, out, given))
+        commands.append(cmd)
+    sign = t.get('sign')
+    if sign:
+        for f in sign['files']:
+            cmd = ['codesign', '-f', '-s', sign.get('identity', '-')]
+            if sign.get('identifier'):
+                cmd += ['-i', sign['identifier']]
+            if sign.get('entitlements'):
+                cmd += ['--entitlements', str(TOP / t['dir'] / sign['entitlements'])]
+            cmd.append(str(out / f))
+            run(cmd, TOP)
+            commands.append(cmd)
+    missing = [o for o in t['outputs'] if not (out / o).is_file()]
+    if missing:
+        raise Refused('%s made no %s' % (name, ', '.join(missing)))
+    made = {o: (sha256(out / o), (out / o).stat().st_size) for o in t['outputs']}
+    commit, dirty = source_state()
+    sources = {}
+    for s in t.get('sources', []):
+        p = TOP / s[1:] if s.startswith('/') else TOP / t['dir'] / s
+        for q in sorted([p] if p.is_file() else p.rglob('*')):
+            if q.is_file() and '__pycache__' not in q.parts:
+                sources[str(q.relative_to(TOP))] = sha256(q)
+    record = dict(target=name, commit=commit, dirty=dirty,
+                  date=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+                  sources=sources, toolchain=dict(clang=tool('xcrun', 'clang', '--version'),
+                                                  sdk=tool('xcrun', '--show-sdk-version')),
+                  commands=[c if isinstance(c, str) else ' '.join(c).replace(str(TOP) + '/', '')
+                            .replace(str(out), 'OUT') for c in commands],
+                  outputs={o: s for o, (s, _) in made.items()})
+    (out / 'build.json').write_text(json.dumps(record, indent=1) + '\n')
+    return made
+
+
+def artifact(parent, name, out, made):
+    ident = hashlib.sha256(''.join('%s %s\n' % (made[o][0], o) for o in sorted(made)).encode()).hexdigest()[:12]
+    dest = Path(parent) / ('%s-%s-%s' % (name, datetime.date.today().strftime('%Y%m%d'), ident))
+    dest.mkdir(parents=True)
+    for o in list(made) + ['build.json']:
+        (dest / o).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(out / o, dest / o)
+    return dest
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('names', nargs='*')
+    p.add_argument('--list', action='store_true')
+    p.add_argument('--check-table', action='store_true')
+    p.add_argument('--out', type=Path, default=TOP / 'build')
+    p.add_argument('--into', type=Path)
+    p.add_argument('--with', dest='given', action='append', default=[], metavar='KEY=PATH')
+    p.add_argument('--check', action='store_true')
+    p.add_argument('--update-lock', action='store_true')
+    p.add_argument('--artifact', type=Path, metavar='PARENT')
+    a = p.parse_args(argv)
+    targets = table()
+    try:
+        lock = read_lock()
+        if a.check_table:
+            bad = table_problems(targets, lock)
+            for b in bad:
+                print(b)
+            print('%d targets, %d outputs locked: %s' % (len(targets), len(lock), 'ok' if not bad else 'FAIL'))
+            return 1 if bad else 0
+        if a.list:
+            for n, t in sorted(targets.items(), key=lambda x: (GROUPS.index(x[1]['group']), x[0])):
+                print('%-22s %-10s %-14s %s%s%s' % (n, t['group'], t['arch'], ' '.join(t['outputs']),
+                                                     '  rows: ' + ' '.join(t['rows']) if t.get('rows') else '',
+                                                     '  needs: ' + ' '.join(t['needs']) if t.get('needs') else ''))
+            return 0
+        names = list(targets) if a.names == ['all'] else a.names
+        if not names:
+            p.error('name a target, all, --list or --check-table')
+        unknown = [n for n in names if n not in targets]
+        if unknown:
+            p.error('no target %s (src/build --list)' % ', '.join(unknown))
+        given = dict(g.split('=', 1) for g in a.given)
+        failed = 0
+        tmp = tempfile.TemporaryDirectory(prefix='build-') if a.into else None
+        for n in names:
+            out = (Path(tmp.name) if tmp else a.out.resolve()) / n
+            if out.exists():
+                raise Refused('%s exists: give a new --out' % out)
+            made = build(n, targets[n], out, given)
+            if a.into:
+                for o in made:
+                    (a.into / o).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(out / o, a.into / o)
+            for o, (s, z) in sorted(made.items()):
+                want = lock.get('%s/%s' % (n, o))
+                state = '' if not a.check else ('ok' if want == (s, z) else 'DIFFERS (lock %s)' % (
+                    '%s %d' % want if want else 'none'))
+                failed += bool(a.check and want != (s, z))
+                print('%s %d %s/%s %s' % (s, z, n, o, state))
+            if a.update_lock:
+                lock = {k: v for k, v in lock.items() if not k.startswith(n + '/')}
+                lock.update({'%s/%s' % (n, o): v for o, v in made.items()})
+                write_lock(lock)
+            if a.artifact:
+                print(artifact(a.artifact, n, out, made))
+        return 1 if failed else 0
+    except Refused as e:
+        print('build: %s' % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

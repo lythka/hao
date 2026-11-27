@@ -133,7 +133,7 @@ unless these variables name them: `DARWIN27_BOOT_KC`, `DARWIN27_TARGET_KERNEL`,
 
 - Kernel-only recipes are selected by kernel hash (26A428 and 26B131). A missing or ambiguous identity stops with `MISSING`. `complete-profile` finishes the recipe against the new Boot KC, target cache and Tahoe kexts; it does not need an older OS image. New kernels require a measured recipe and fresh boot testing.
 - Host tests do not show that a kext and repair combination boots; test it in QEMU
-  ([`tools/qemu-vm`](../qemu-vm/README.md)) and then on hardware.
+  ([`src/vm/qemu-vm`](../../src/vm/qemu-vm/README.md)) and then on hardware.
 
 Third-party terms: the repository's [NOTICE.md](../../NOTICE.md).
 

@@ -25,7 +25,7 @@ ssdvm capabilities
 ## Build
 
 ```sh
-tools/ssdvm/build.sh store/vm/bin
+src/build ssdvm --into store/vm/bin
 ```
 
 Needs the Xcode command-line tools. The binary is signed ad hoc with only the
@@ -33,5 +33,5 @@ Needs the Xcode command-line tools. The binary is signed ad hoc with only the
 
 ## Verify
 
-`build.sh` ends by running `ssdvm capabilities`, which prints `ssdvm-clone-mac-v1`.
+`store/vm/bin/ssdvm capabilities` prints `ssdvm-clone-mac-v1`.
 There are no automated tests, since they would need a VM.

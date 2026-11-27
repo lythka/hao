@@ -5,7 +5,7 @@
     rootls check ARTIFACT --build BUILD [--schema N] [--deny TEXT]... [--dump]
 
 collect reads a mounted, read-only Data volume of an image that has booted once (a builder boot: QEMU through
-tools/qemu-vm, stopped once lsd logged "set seeding complete", before any account exists) and copies exactly two
+src/vm/qemu-vm, stopped once lsd logged "set seeding complete", before any account exists) and copies exactly two
 things: root's store folder
 
     private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/*.csstore   -> ls/

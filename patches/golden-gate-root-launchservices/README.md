@@ -22,7 +22,7 @@ diskarbitrationd. authd imports 204 rules 38.6-42.0 s. Setup Assistant appears a
 boot shows its first screen at 81.4 s.
 
 ## Where the input comes from
-Generated, not harvested: a builder boot of the built image (`tools/qemu-vm start`), stopped after lsd logs "set
+Generated, not harvested: a builder boot of the built image (`src/vm/qemu-vm start`), stopped after lsd logs "set
 seeding complete" and before any account exists, then `tools/first-boot-seeds/rootls collect` on the read-only Data
 volume of that run (`tools/first-boot-seeds/README.md`). Nothing else of that boot is taken (its system keychain,
 Local KDC, logs and hardware state stay with it). The store holds the image's file and volume IDs, so it fits only

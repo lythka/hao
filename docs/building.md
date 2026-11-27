@@ -12,9 +12,9 @@ build, which still uses the builder VM:
 
 - Maintainers: an Apple silicon Mac, Xcode command-line tools, Python 3.14. The image is 80 GiB and the workspace
   160 GiB, both sparse. Building our own assets from source also needs Xcode 27.
-- Builder VM (maintainers): [`tools/ssdvm`](../tools/ssdvm/README.md), `pipeline/vm/`. All formatting, APFS
+- Builder VM (maintainers): [`src/vm/ssdvm`](../src/vm/ssdvm/README.md), `pipeline/vm/`. All formatting, APFS
   writes and kernel-collection builds run in it, never on the host. Build the launcher with
-  `tools/ssdvm/build.sh store/vm/bin`; each build runs in an APFS clone of the VM at `store/vm/base`
+  `src/build ssdvm --into store/vm/bin`; each build runs in an APFS clone of the VM at `store/vm/base`
   (made with `ssdvm install`, see its README; `pipeline/vm/clones.py` provisions each clone). Provisioning drives the
   clone's screen with `pipeline/vm/vmctl`, which needs Pillow and cryptography in `store/cache/vmctl-venv`
   (`python3.14 -m venv store/cache/vmctl-venv && store/cache/vmctl-venv/bin/python3 -m pip install pillow cryptography`;
@@ -46,7 +46,7 @@ mkdir -p ../store && ln -s ../store store                                       
 python3.14 -I tools/hao/hao fetch ASSETS/release.json --cache ../fetch --assets-from ASSETS
 python3.14 -I pipeline/place ASSETS/release.json ../fetch
 python3.14 -I pipeline/make-on-mac ASSETS/release.json --cache ../fetch
-tools/ssdvm/build.sh store/vm/bin
+src/build ssdvm --into store/vm/bin
 python3.14 -I tools/hao/hao build-image ../image --model MacBookPro9,2 --assembly ASSEMBLY      # release.json "assembly"
 ```
 
@@ -133,7 +133,7 @@ Apple-firmware boot layout, which non-Apple firmware cannot start). See [layout]
 `oclp_source`, `ocbinarydata_hfsplus` and `virtualsmc_release`, with the tracked `pipeline/unpack/qemu-reference.plist`
 (the tested config without a machine identity: opencore-generic makes one per image).
 
-Before writing anything, `golden-run`, `hao build-image --here`, `tools/qemu-vm` and the builder VM's start check the
+Before writing anything, `golden-run`, `hao build-image --here`, `src/vm/qemu-vm` and the builder VM's start check the
 free disk space (`pipeline/diskguard.py`): a build needs about 175 GB (staged inputs ~82 GB, the workspace ~66 GB, the
 image commit ~23 GB; an assembly can say more with `disk_need_gb`), a kit alone 90 GB, a QEMU run the size of the disks
 it boots, and each refuses when it would leave less than 150 GB free (`HAO_DISK_FLOOR_GB`). `HAO_DISK_CHECK=COMMAND`
@@ -277,7 +277,7 @@ successful assembly record and a stopped VM.
 | `store/runs/` | Build record: inputs, plan, optional recipes run/skipped, source identities, logs |
 | `store/tmp/` | Workspace and intermediate disks |
 
-Boot the image in [QEMU](../tools/qemu-vm/README.md) before installing it on hardware.
+Boot the image in [QEMU](../src/vm/qemu-vm/README.md) before installing it on hardware.
 
 ## Recovery
 

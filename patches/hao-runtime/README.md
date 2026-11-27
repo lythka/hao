@@ -37,7 +37,7 @@ python3.14 -I -B -m unittest discover -s patches/hao-runtime/tests
 # optional: HAO_RUNTIME_PAYLOAD = the hao_runtime row folder; HAO_RUNTIME_SYSTEM = a pristine 26B131 System volume
 ```
 Check the payload's source and OS identities in its `build.json` and the installed `usr/lib/hao/install.json`, then
-boot the image in [QEMU](../../tools/qemu-vm/README.md) before installing it on hardware. hao's own unit tests live in
+boot the image in [QEMU](../../src/vm/qemu-vm/README.md) before installing it on hardware. hao's own unit tests live in
 hao-runtime and do not replace image boot and application checks.
 
 ## Validation

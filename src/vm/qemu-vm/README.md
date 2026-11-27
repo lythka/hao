@@ -4,9 +4,9 @@ Boot a built image through a disposable overlay before installing it on hardware
 The source image and supplied EFI remain unchanged.
 
 ```sh
-python3.14 -I tools/qemu-vm/qemu-vm start \
+python3.14 -I src/vm/qemu-vm/qemu-vm start \
   --image /path/to/target.img --esp /path/to/efi --out /path/to/new-run
-python3.14 -I tools/qemu-vm/qemu-vm stop /path/to/new-run
+python3.14 -I src/vm/qemu-vm/qemu-vm stop /path/to/new-run
 ```
 
 `--esp` is an OpenCore EFI folder for QEMU, such as the `qemu_esp_hao` input
@@ -27,7 +27,7 @@ command's `--help` before these operations.
 ## Verification
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/qemu-vm/tests
+python3.14 -I -B -m unittest discover -s src/vm/qemu-vm/tests
 ```
 
 Host fixtures exercise commands and lifecycle behavior without starting QEMU.

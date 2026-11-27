@@ -1,0 +1,13 @@
+{
+ "targets": {
+  "ssdvm": {
+   "group": "vm", "dir": "src/vm/ssdvm", "arch": "arm64",
+   "note": "the builder-VM launcher; built for the build Mac (no -arch)",
+   "sources": ["ssdvm.m", "ssdvm.entitlements"],
+   "outputs": ["ssdvm"],
+   "steps": [["xcrun", "clang", "-fobjc-arc", "-fblocks", "-O2", "-framework", "Foundation", "-framework", "Virtualization",
+              "{dir}/ssdvm.m", "-o", "{out}/ssdvm"]],
+   "sign": {"identity": "-", "entitlements": "ssdvm.entitlements", "files": ["ssdvm"]}
+  }
+ }
+}
