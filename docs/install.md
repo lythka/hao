@@ -10,6 +10,7 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a signed release ki
 - A Mac, Intel or Apple silicon, running macOS 13 or newer, with internet access and power. A Mac already running hao
   cannot make the installer.
 - A USB drive of at least 64 GB; it will be erased.
+- On the MacBook Pro, an internal disk of at least 110 GB (a 120 GB SSD is enough); it will be erased.
 - About 26 GB free on the build Mac, plus the release's builder tools. hao checks the exact requirement before writing.
 - Allow roughly 30–60 minutes to prepare the drive and several hours to install and rebuild the shared cache. Download speed and the target Mac affect the time.
 
