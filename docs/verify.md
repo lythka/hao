@@ -8,7 +8,7 @@ through a trusted copy of this project before trusting a newly downloaded bootst
 
 ## What a release holds
 
-The hao-assets release page lists six files:
+A release is the GitHub release `vX.Y.Z` of hao-patcher ([Versioning](versioning.md)). Its page lists these files:
 
 | File | What it is |
 |---|---|
@@ -16,7 +16,7 @@ The hao-assets release page lists six files:
 | `release.json` | Every file the installer uses, each with its origin, size and SHA256 |
 | `SHA256SUMS` | Checksums of `hao`, `release.json` and the archive |
 | `release.json.sig`, `SHA256SUMS.sig` | SSH signatures of those two files |
-| `hao-<RELEASE>.tar` | Everything of ours in one archive: the builder kit, hao-runtime, the compatibility fixes, the cache builder and the pinned build tools |
+| `hao-vX.Y.Z.tar` | Everything of ours in one archive: the builder kit, hao-runtime's archives, the compatibility fixes, the cache builder and the pinned build tools |
 
 `release.json` lists each file inside the archive under `assets`, with its own size, SHA256 and the commit that
 built it. Apple's files and third-party tools (Python, the Kernel Debug Kit, OpenCore) are not on the page: hao
@@ -32,13 +32,14 @@ hash, download or architecture check stops with exit status 4. Finished, verifie
 downloads are kept for the next run.
 
 The manifest pins the code snapshot, Python for each architecture, LLVM tools,
-our binaries, and Apple's inputs. A final cut names one clean tagged commit.
-Development after that cut cannot change the pinned files. A shipped release's
-fixes are cut from its release branch as a new release.
+our binaries, and Apple's inputs. A release is cut once from one clean commit, and
+the tag `vX.Y.Z` names that commit (`hao verify-release vX.Y.Z` checks it).
+Development after that cut cannot change the pinned files. Fixes ship as a new version;
+no published file is ever replaced.
 
 ## Check by hand
 
-Download the six files of one release. Save the trusted public key as `owner.pub`, then run:
+Download the files of one release. Save the trusted public key as `owner.pub`, then run:
 
 ```sh
 ssh-keygen -lf owner.pub
@@ -55,7 +56,7 @@ signed checksum list before running it when verifying manually.
 To check one file inside the archive against `release.json`, for example the builder kit:
 
 ```sh
-tar -xOf hao-<RELEASE>.tar hao-kit-<RELEASE>.tar.gz | shasum -a 256
+tar -xOf hao-vX.Y.Z.tar hao-kit-vX.Y.Z.tar.gz | shasum -a 256
 plutil -extract assets json -o - release.json | grep -B4 -A4 hao-kit
 ```
 

@@ -10,12 +10,21 @@ For anyone checking a release's source: rebuild its files from the public tag an
 - For the hao-runtime archive only: macOS 27 with Xcode 27.2 (a macOS 27 virtual machine is enough). It reproduces
   only there; the rest of the release reproduces on the build Mac.
 
-Download the source archives for the exact hao-patcher and hao-runtime release tags, or use the clones below.
-For v0.0.1-beta.2, `release.json` and the runtime archives' names give hao-runtime commit `497f126`: its ID before the
-2026-11-22 history rewrite, which changed commit messages only. The runtime source commit `a2e29a4` is the same source
-tree (`5dd9b17f`). hao-patcher IDs from before that rewrite resolve through `pipeline/rewritten-commits.tsv`.
-The release's files of ours are the members of `hao-RELEASE.tar`; unpack it with `tar -xf` to compare them.
-The small `hao-kit-RELEASE.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
+Use the hao-patcher tag of the release and the hao-runtime commit its `release.json` names: hao-runtime has no
+release of its own, it is pinned by commit (`"hao_runtime"`) and by the sha256 of its payload archives
+(`"hao_runtime_archives"`, members of the release's `hao-vX.Y.Z.tar`).
+For v0.0.1-beta.2 that is hao-runtime commit `497f12609b7652733d46bbc6699772342c6f167f` and two archives:
+
+| Archive | sha256 |
+|---|---|
+| `hao-runtime-26B131-497f12609b76-public.tar.gz` | `d5b3f8dddb30cb289810624240411ae6d6a28448ed3597404fb92edfaacfbdc2` |
+| `hao-runtime-26B131-497f12609b76-fold-witness-public.tar.gz` | `bbf6d6674ec20895a9fa7253973e9fd327b558d39ff16320f3b9a7f0fdd69070` |
+
+`497f126` is the runtime's ID before the 2026-11-22 history rewrite, which changed commit messages only; the runtime
+source commit `a2e29a4` is the same source tree (`5dd9b17f`). hao-patcher IDs from before that rewrite resolve through
+`pipeline/rewritten-commits.tsv`.
+The release's files of ours are the members of `hao-vX.Y.Z.tar`; unpack it with `tar -xf` to compare them.
+The small `hao-kit-vX.Y.Z.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
 sources, so compiling our binaries needs the full source archives. Keep the signed release manifest and checksums
 with them. Rebuilding also needs the Apple inputs named in that manifest and the pinned upstream sources for any
 third-party tools you choose to compile, including LLVM 15.0.7.
@@ -46,7 +55,7 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
    `ipsw fw aea FILE.aea --output DIR`). It gets the key from Apple's public key service.
 3. Mount each image read-only: `hdiutil attach -readonly -nobrowse -mountpoint M IMAGE.dmg`, at `ROOT`, `OSX`, `APPX`
    and `ROS`.
-4. From a clone of hao-runtime at the tag:
+4. From a clone of hao-runtime at the commit `release.json` names:
 
    ```sh
    tools/hao-runtime-from-source --cryptex OS=OSX --cryptex App=APPX ROOT ROS/System/Library/dyld \
@@ -61,10 +70,10 @@ every file is identical.
 ## What must match
 
 Every file in each release's `SHA256SUMS`, every file `release.json` lists under `assets` (the members of
-`hao-RELEASE.tar`, which is itself a deterministic tar of them in the listed order) and the `release.json`, byte for
+`hao-vX.Y.Z.tar`, which is itself a deterministic tar of them in the listed order) and the `release.json`, byte for
 byte, except these four, in a release that ships them:
 
-| File in hao-assets | What it is |
+| File in the release | What it is |
 |---|---|
 | `user_template_golden_gate.tar` | Harvested cache: the new-account template |
 | `font_registry_golden_gate.tar` | Harvested cache: the font registry |

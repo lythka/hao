@@ -3,11 +3,11 @@
 ## For users
 
 1. On any Mac, run the one command from the [install guide](../../docs/install.md):
-   `curl -fsSL https://github.com/lythka/hao-assets/releases/download/RELEASE/hao -o hao && sh hao`.
+   `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh`.
    It asks which Mac the installer is for and which disk is the USB drive, asks you to type the drive's name and your
    password, then downloads and checks everything and writes the USB installer.
 2. Plug the USB installer into the Intel Mac, hold Option while it starts, and choose **EFI Boot**.
-3. If something fails, run `sh hao report` and attach the file it writes to a GitHub issue. It holds no serial
+3. If something fails, run the same line ending in `sh -s -- report` and attach the file it writes to a GitHub issue. It holds no serial
    number, user names or Wi-Fi names.
 
 | You need | |
@@ -15,7 +15,7 @@
 | An Intel Mac | proven: MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012) |
 | A USB drive | at least 64 GB; everything on it is erased |
 | An internet connection | for Apple's and the project's files, each checked by size and sha256 |
-| A Mac to make the USB installer on | any Mac with macOS 13 or newer; `sh hao` brings its own Python and tools |
+| A Mac to make the USB installer on | any Mac with macOS 13 or newer; the command brings its own Python and tools |
 
 On the Intel Mac, in the USB installer's Recovery, open Terminal (Utilities menu) and run `/Volumes/HAO/install`; if
 something fails, `/Volumes/HAO/report` writes the report onto the USB installer (`HAO/reports`).

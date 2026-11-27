@@ -25,14 +25,16 @@ A command started where it doesn't belong stops and says where it runs (exit cod
 ## hao create-installer
 
 ```sh
-sh hao [create-installer] [/dev/diskN] [--model MODEL | --profile FILE] [--unproven] [--dry-run]
+curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh -s -- [create-installer] [/dev/diskN] [--model MODEL | --profile FILE] [--unproven] [--dry-run]
 ```
 
-`hao` is the file the [install command](install.md) downloads. Run it as yourself, not with `sudo`: it brings its own
-Python and build tools, checks the release's files against `SHA256SUMS` and `release.json` before it runs any of them,
-and asks for your password once to erase the USB drive and prepare automatic startup. With no command it runs `create-installer`; `sh hao COMMAND`
-runs any other command below with the same tools. Running the `hao` inside its work folder directly is not supported:
-it lacks those tools and stops.
+`hao` is the file the [install command](install.md) downloads and runs; it names one release, and every other file it
+takes comes from that release or from the publisher `release.json` pins. Run it as yourself, not with `sudo`, in
+Terminal (it asks its questions there): it brings its own Python and build tools, checks the release's files against
+`SHA256SUMS` and `release.json` before it runs any of them, and asks for your password once to erase the USB drive and
+prepare automatic startup. With no command it runs `create-installer`; `sh -s -- COMMAND` at the end of the line runs
+any other command below with the same tools (`sh hao COMMAND` with the file saved as `hao`). Running the `hao` inside
+its work folder directly is not supported: it lacks those tools and stops.
 
 A signed release carries `release.json.sig` and `SHA256SUMS.sig`, checked against the release key
 `SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. v0.0.1-beta.2, this preview, is not signed: `hao` says so,
@@ -59,13 +61,14 @@ kit on `HAO`. It ends with what to do on the Intel Mac.
 ## hao verify-release
 
 ```sh
-sh hao verify-release [vX.Y.Z | FOLDER]
+hao verify-release [vX.Y.Z | FOLDER]
 ```
 
 Checks that the release files are the ones the project published: the signatures on `SHA256SUMS` and `release.json`
 against the keys hao carries (for the unsigned v0.0.1-beta.2, `release.json` against the published `SHA256SUMS`),
 every file present against its sha256 (with the downloads in `~/Library/Caches/hao`), and that the public tag is the
-commit `release.json` names. With `vX.Y.Z` it downloads that release's checksum lists first; with a folder it checks
+commit `release.json` names. With `vX.Y.Z` it downloads that release's `release.json`, `SHA256SUMS` and their
+signatures from hao-patcher's GitHub release first, and checks that `SHA256SUMS` lists `hao` and `hao-vX.Y.Z.tar`; with a folder it checks
 the files there, or a USB installer (`/Volumes/HAO`). On the USB installer, plain `hao verify-release` checks that
 drive. One line per check: PASS, FAIL, or SKIP with the reason (SKIP means not checked). Any FAIL exits 4: don't go on.
 

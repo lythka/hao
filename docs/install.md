@@ -13,18 +13,22 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a signed release ki
 - About 26 GB free on the build Mac, plus the release's builder tools. hao checks the exact requirement before writing.
 - Allow roughly 30–60 minutes to prepare the drive and several hours to install and rebuild the shared cache. Download speed and the target Mac affect the time.
 
-The release supplies its own Python and builder tools. Use a release that contains
-`hao`, `hao-<RELEASE>.tar`, `release.json`, `SHA256SUMS`, and both signatures
+The release supplies its own Python and builder tools. A release is the GitHub release `vX.Y.Z` of hao-patcher; it
+holds `hao`, `hao-vX.Y.Z.tar`, `release.json`, `SHA256SUMS` and, when signed, both signatures
 ([what each file is](verify.md#what-a-release-holds)). This preview, v0.0.1-beta.2, is
 not signed and has no signature files.
 
 ## Make the USB installer
 
-Replace `<RELEASE>` with the exact release name from the hao-assets release page:
+In Terminal, run:
 
 ```sh
-curl -fsSL https://github.com/lythka/hao-assets/releases/download/<RELEASE>/hao -o hao && sh hao
+curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh
 ```
+
+That is the newest announced release. For a release still in testing, or any other version, put its version in place
+of `latest`: `https://github.com/lythka/hao-patcher/releases/download/vX.Y.Z/hao`. hao works in a folder
+`hao-vX.Y.Z` in the folder you run it from, and needs Terminal: it asks its questions there.
 
 hao verifies the release and its downloads, then asks which Mac and which
 USB drive to use. Confirm the drive by name. Administrator access is needed to erase
@@ -77,11 +81,11 @@ Without `--resume`, another attempt starts from an empty disk. Never erase the U
 
 ## Report a problem
 
-On the build Mac, run `sh hao report`. In Recovery, run `/Volumes/HAO/report`;
+On the build Mac, run the install line again with `sh -s -- report` in place of `sh`. In Recovery, run `/Volumes/HAO/report`;
 on the installed Mac, run `hao report`. Attach the report to a
 [GitHub issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
-To inspect the build Mac's readiness, run `sh hao doctor`.
+To inspect the build Mac's readiness, end the line with `sh -s -- doctor`.
 
 For troubleshooting only, Recovery's Utilities > Terminal remains available. The
 manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.
