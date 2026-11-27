@@ -1,4 +1,4 @@
-# Metal framebuffer adapter made by patches/golden-gate-metal-framebuffer/build/metal-framebuffer (at 789a8c7d); the
+# Metal framebuffer adapter made by src/shims/metal-framebuffer/metal-framebuffer (at 789a8c7d); the
 # same command gives these bytes with Xcode 27.2. Against f8ff3547 only the internal argument and variable names differ.
 # hash: release-files  (lock.py scope(): the published files plus the made-on-Mac ones, release-classes.json)
 # fe579412: lowering always uses the stack's own libLLVM (no METAL_FRAMEBUFFER_LLVM override); the same command at fe579412 gives

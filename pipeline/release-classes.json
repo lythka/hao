@@ -91,7 +91,7 @@
    "include": [
     "libmetal-framebuffer.dylib"
    ],
-   "reason": "libmetal-framebuffer.dylib compiled from patches/golden-gate-metal-framebuffer/build/src (our source), the only file the recipe installs; the folder's build intermediates and build.json are left out (they hold the builder's home-folder paths)"
+   "reason": "libmetal-framebuffer.dylib compiled from src/shims/metal-framebuffer/src (our source), the only file the recipe installs; the folder's build intermediates and build.json are left out (they hold the builder's home-folder paths)"
   },
   "hd4000_planes": {
    "class": "ours",

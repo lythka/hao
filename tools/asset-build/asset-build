@@ -70,13 +70,6 @@ def codeid(tmp, out, args):
     return out
 
 
-def framebuffer(tmp, out, args):
-    run(*PY, 'patches/golden-gate-metal-framebuffer/build/metal-framebuffer', 'build', Path(tmp)/'fb')
-    out.mkdir()
-    shutil.copy(Path(tmp)/'fb/libmetal-framebuffer.dylib', out/'libmetal-framebuffer.dylib')
-    return out
-
-
 # The wrapper re-exports Apple's iCBE but imports nothing from it: linking against an empty stub with that library's
 # install name and versions gives the same iCBE.dylib. iCBE-real.dylib itself is made on the Mac (release-classes.json).
 ICBE_NAME = '/Library/Caches/com.apple.xbs/Binaries/GPUDriversIntel/install/Symbols/Release-ivb/iCBE.dylib'
@@ -133,7 +126,7 @@ ASSETS = {
     'hd4000_planes': target('hd4000-planes', 'libhd4000-planes.dylib', folder=True),
     'libhelloblur': target('helloblur', 'libhelloblur.dylib'),
     'metalold_selectors': target('metalold-selectors', 'libmetalold-selectors.dylib', folder=True),
-    'metal_framebuffer': framebuffer,
+    'metal_framebuffer': target('metal-framebuffer', 'libmetal-framebuffer.dylib', folder=True),
     'metal_argbuf': argbuf,
     'metal_compiler_compat': live_text('compiler-service'),
     'live_text_framework': live_text('framework'),

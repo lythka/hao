@@ -26,10 +26,10 @@ wrapper's symbols; `tests/test_edits.py` proves the engine writes the same bytes
 (`amfi_get_out_of_my_way=1`, set by [hao-opencore](../hao-opencore/README.md)).
 
 ## Source
-The `libhelloblur` row is built by [`build/`](build/README.md) from `build/src/hello_blurcache.m` (`build/make.sh`:
+The `libhelloblur` row is built by [`src/shims/helloblur`](../../src/shims/helloblur/README.md) from `hello_blurcache.m` (`src/build helloblur`:
 x86_64, macOS 13, `MacOSX26.sdk`, install name `/usr/lib/libhelloblur.dylib`, ad hoc signed as `local.libhelloblur`).
 A rebuild with today's linker differs from the row's file only in the linker version, the UUID and the ad hoc
-signature; `build/compare.py` checks that, and `pipeline/reproductions.json` records it.
+signature; `src/shims/helloblur/compare.py` checks that, and `pipeline/reproductions.json` records it.
 
 ## Verify
 ```sh

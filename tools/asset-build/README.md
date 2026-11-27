@@ -28,7 +28,7 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | hd4000_planes | src/build hd4000-planes | libhd4000-planes.dylib (row: `# hash: release-files`) |
 | libhelloblur | src/build helloblur | the dylib |
 | metalold_selectors | src/build metalold-selectors | libmetalold-selectors.dylib (row: `# hash: release-files`) |
-| metal_framebuffer | patches/golden-gate-metal-framebuffer/build/metal-framebuffer build | libmetal-framebuffer.dylib (row: `# hash: release-files`) |
+| metal_framebuffer | src/build metal-framebuffer | libmetal-framebuffer.dylib (row: `# hash: release-files`) |
 | metal_argbuf | tools/metal-argbuf/make, linked against an empty stub with Apple's iCBE install name | iCBE.dylib, libargbuf.dylib (with the store, each against the row's copy; iCBE-real.dylib is made on the Mac) |
 | metal_compiler_compat, live_text_framework | tools/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
 

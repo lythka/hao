@@ -14,7 +14,7 @@ ROOT = HERE.parents[2]
 
 def build(output):
     output = output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
+    output.mkdir(parents=True, exist_ok=True)   # src/build makes it, new and empty
     sys.path.insert(0, str(HERE/'lib'))
     from lower import lower, build_native, use_executable
     native_command = build_native(output/'lower')
@@ -71,7 +71,7 @@ def build(output):
             subprocess.run(command, check=True); commands.append(command)
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
     git = lambda *a: subprocess.check_output(['git', '-C', str(ROOT), *a], text=True).strip()
-    record = dict(unit='patches/golden-gate-metal-framebuffer/build', revision=4, commit=git('rev-parse', 'HEAD'),
+    record = dict(unit='src/shims/metal-framebuffer', revision=4, commit=git('rev-parse', 'HEAD'),
                   dirty=bool(git('status', '--porcelain', '--', str(HERE))),
                   date=datetime.now(timezone.utc).isoformat(), commands=commands,
                   compiler=subprocess.check_output(['xcrun', 'clang', '--version'], text=True),

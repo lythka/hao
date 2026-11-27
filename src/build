@@ -24,7 +24,7 @@ A target in the table has:
   rows      the input rows (pipeline/inputs) its outputs are pinned by
   needs     {KEY: what to pass with --with KEY=PATH}; a step names it as {KEY}
   steps     commands, run in order from the checkout (or from "cwd"); or
-  function  "FILE:NAME": a Python function NAME(OUT) of FILE that builds OUT (a target whose producer is a
+  function  "FILE:NAME": a Python function NAME(OUT) of FILE that builds into the folder OUT (a Path) (a target whose producer is a
             program of its own: LLVM, EDK II, the Wi-Fi libraries)
 In a step, {top} is the checkout, {dir} the target's folder, {out} OUT/NAME, {sdk} the macOS SDK (xcrun; the
 environment's HAO_BUILD_SDK overrides it), {third_party:NAME} a fetched
@@ -189,7 +189,7 @@ def build(name, t, out, given):
         cwd = os.getcwd()
         os.chdir(TOP)
         try:
-            runpy.run_path(str(TOP / f))[fn](str(out), **{k.replace('-', '_'): given[k] for k in t.get('needs', {})
+            runpy.run_path(str(TOP / f))[fn](out, **{k.replace('-', '_'): given[k] for k in t.get('needs', {})
                                                          if k in given})
         finally:
             os.chdir(cwd)

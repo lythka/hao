@@ -436,6 +436,32 @@
     "store_service"
    ],
    "function": "src/shims/store-policy/prepare.py:build"
+  },
+  "metal-framebuffer": {
+   "group": "shims",
+   "dir": "src/shims/metal-framebuffer",
+   "arch": "x86_64",
+   "note": "libmetal-framebuffer.dylib, the framebuffer-read adapter (recipe golden-gate-metal-framebuffer), with its regression probe and lowerer",
+   "sources": [
+    "src",
+    "lib/lower.py"
+   ],
+   "rows": [
+    "metal_framebuffer"
+   ],
+   "outputs": [
+    "libmetal-framebuffer.dylib",
+    "encoder.dylib",
+    "lower",
+    "probe",
+    "probe.metallib",
+    "constants.metallib",
+    "lowered-single.metallib",
+    "lowered-ms.metallib",
+    "lowered-single.bindings.json",
+    "lowered-ms.bindings.json"
+   ],
+   "function": "src/shims/metal-framebuffer/metal-framebuffer:build"
   }
  }
 }

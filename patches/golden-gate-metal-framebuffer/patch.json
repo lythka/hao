@@ -22,7 +22,7 @@
    "origin": {
     "kind": "hao",
     "row": "metal_framebuffer",
-    "note": "new file: framebuffer-read adapter built by build/metal-framebuffer"
+    "note": "new file: framebuffer-read adapter built by src/build metal-framebuffer"
    },
    "source": "libmetal-framebuffer.dylib",
    "install": {

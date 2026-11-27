@@ -3,23 +3,23 @@
 Builds `libmetal-framebuffer.dylib`, which implements Metal fragment color-attachment
 inputs on the legacy Intel graphics stack, and an offscreen probe that checks it pixel
 by pixel. Selection is by AIR metadata only: no application names, shader-state
-overrides or preference changes. [patches/golden-gate-metal-framebuffer](../README.md)
+overrides or preference changes. [patches/golden-gate-metal-framebuffer](../../../patches/golden-gate-metal-framebuffer/README.md)
 installs the dylib.
 
 ## Usage
 
 ```sh
-python3.14 -I patches/golden-gate-metal-framebuffer/build/metal-framebuffer build NEW_BUNDLE
+python3.14 -I src/shims/metal-framebuffer/metal-framebuffer build NEW_BUNDLE
 NEW_BUNDLE/probe NEW_BUNDLE/probe.metallib NEW_RESULTS all
 # Original library, lowered automatically for each pipeline's sample count:
 METAL_FRAMEBUFFER_PROBE=1 DYLD_INSERT_LIBRARIES=NEW_BUNDLE/encoder.dylib \
   NEW_BUNDLE/probe NEW_BUNDLE/probe.metallib NEW_RESULTS native
-python3.14 -I patches/golden-gate-metal-framebuffer/build/metal-framebuffer \
+python3.14 -I src/shims/metal-framebuffer/metal-framebuffer \
   lower-air SPECIALIZED.ll NEW.ll [--multisample]
-python3.14 -I -m unittest discover -s patches/golden-gate-metal-framebuffer/build/tests
+python3.14 -I -m unittest discover -s src/shims/metal-framebuffer/tests
 # Also exercise the real MetalOld/3802 reflection and persistent cache reuse:
 METAL_FRAMEBUFFER_RUNTIME=PREPARED_SHADER_RUNTIME \
-  python3.14 -I -m unittest discover -s patches/golden-gate-metal-framebuffer/build/tests
+  python3.14 -I -m unittest discover -s src/shims/metal-framebuffer/tests
 ```
 
 The probe runs on the target (an HD 4000 Mac), not on the build host. Routes:

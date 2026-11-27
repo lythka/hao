@@ -85,7 +85,7 @@ Runs the `cache/metallib` CPU and compiler tests, the framebuffer lowerer tests
 and this folder's tests, including the MPS initializer checks for every family
 from 0 to 30 and the full `mps-apply` path. Tests that need a supplied legacy
 runtime are skipped without it. No GPU workload runs. The framebuffer target
-tests in `patches/golden-gate-metal-framebuffer/build/tests` need their own
+tests in `src/shims/metal-framebuffer/tests` need their own
 environment.
 
 `tests/test_load_paths.py` scans every Mach-O of the HD 4000 Metal stack that the release assembly installs (OCLP's

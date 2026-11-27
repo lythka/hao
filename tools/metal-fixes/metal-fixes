@@ -78,7 +78,7 @@ def main():
         run(sys.executable, '-I', REPO / 'cache/metallib/make', 'translation-build',
             args.output.resolve(), *(['--llvm', args.llvm.resolve()] if args.llvm else []))
     elif args.command == 'framebuffer':
-        run(sys.executable, '-I', REPO / 'patches/golden-gate-metal-framebuffer/build/metal-framebuffer',
+        run(sys.executable, '-I', REPO / 'src/shims/metal-framebuffer/metal-framebuffer',
             'build', args.output.resolve())
     elif args.command == 'mps-plan':
         sys.path.insert(0, str(REPO / 'patches/golden-gate-userspace/src'))
@@ -97,7 +97,7 @@ def main():
     elif args.command == 'test':
         run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'cache/metallib/lib')
         run(sys.executable, '-I', '-m', 'unittest', 'discover',
-            '-s', 'patches/golden-gate-metal-framebuffer/build/tests', '-p', 'test_lower.py')
+            '-s', 'src/shims/metal-framebuffer/tests', '-p', 'test_lower.py')
         run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'tools/metal-fixes/tests')
     else:
         parser.print_help()
