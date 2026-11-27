@@ -193,7 +193,7 @@ def build(name, t, out, given):
                                                          if k in given})
         finally:
             os.chdir(cwd)
-        commands.append('%s %s' % (t['function'], out))
+        commands.append('%s OUT' % t['function'])
     for step in t.get('steps', []):
         cmd = [expand(w, name, t, out, given) for w in step]
         run(cmd, expand(t.get('cwd', '{top}'), name, t, out, given))
