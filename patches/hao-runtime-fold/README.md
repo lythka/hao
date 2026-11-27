@@ -31,6 +31,7 @@ swapped in reached sshd, with loginwindow and WindowServer up. The payload: 963 
 none failed.
 
 ## Revisions
+- r12 2026-11-27 Still whole: its row's hao-install.py (cabc1d5) has no separate steps, so hao-runtime's embed_step.py cannot run on it; its writes name the row's embed manifest.
 - r11 2026-11-27 Its target step states why it still installs every file: the payload's hao-install.py embeds the stubs on the target and has no mode that leaves the payload's files to the overlays. Nothing it installs changes.
 - r10 2026-11-18 Row `hao_runtime_fold` -> hao-runtime cabc1d5 payload for fold family B 31C0215A (manifest 8e45ee9e,
   libhao b739adbd). The B+catalog set takes hao-runtime-fold-catalog instead.

@@ -150,7 +150,7 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
                 if foreign:
                     why = '%s is also written by %s, which this build leaves out' % (p, ', '.join(foreign))
                     break
-                for f in r.get('paths', [p]) + r.get('dirs', []):
+                for f in r.get('paths', [p]) + r.get('dirs', []) + r.get('links', []):
                     v = volume_of(f, stage, links)
                     if v is None or (stage == 'post' and v == 'system'):
                         why = '%s: a %s recipe cannot install it here (%s)' % (
@@ -177,10 +177,13 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
     if stuck:
         raise PlanError('no hook to fall back on: %s' % '; '.join('%s (%s)' % (n, reason[n]) for n in stuck))
     files_of = {name: [] for _, name in rows}
-    meta = {}
+    links_of = {name: [] for _, name in rows}
+    meta, link_meta = {}, {}
     for pack, m in manifests.items():
         for p, f in m['files'].items():
             meta[p] = dict(f, pack=pack)
+        for p, f in (m.get('links') or {}).items():
+            link_meta[p] = dict(f, pack=pack)
     for r in report:
         if r['outcome'] != 'made' or r.get('recipe') not in order or mode[r['recipe']] != 'overlay':
             continue
@@ -194,6 +197,8 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
             if check and p == r['path']:
                 row['base'] = check
             files_of[r['recipe']].append(row)
+        for p in r.get('links', []):                   # an unpacked archive's symbolic links
+            links_of[r['recipe']].append(dict(link_meta[p], path=p, volume=volume_of(p, stage_of[r['recipe']], links)))
     dirs = {}
     for m in manifests.values():
         for d, a in m.get('dirs', {}).items():
@@ -205,6 +210,8 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
             created.setdefault(r.get('recipe'), set()).update(r['dirs'])
         if r['outcome'] == 'made' and r.get('folder'):
             declared_folders.setdefault(r.get('recipe'), []).append(r['path'])
+        if r['outcome'] == 'made' and r.get('archive'):   # tar -xp gives a folder already there its attributes too
+            declared_folders.setdefault(r.get('recipe'), []).extend(r.get('dirs', []))
     steps = []
     for stage, name in rows:
         step = {'name': name, 'stage': stage, 'mode': mode[name], 'reason': reason[name]}
@@ -215,7 +222,9 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
             step['dirs'] = {d: dict(a, volume=volume_of(d, stage, links)) for d, a in sorted(dirs.items())
                             if d in created.get(name, ()) or any(f['path'].startswith(d + '/') for f in step['files'])}
             if declared_folders.get(name):
-                step['folders'] = sorted(declared_folders[name])
+                step['folders'] = sorted(set(declared_folders[name]))
+            if links_of[name]:
+                step['links'] = sorted(links_of[name], key=lambda f: f['path'])
         steps.append(step)
     deferred = [dict(r, runs_in=r.get('recipe')) for r in report if r['outcome'] == 'deferred'
                 and r.get('recipe') in order]

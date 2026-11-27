@@ -36,7 +36,10 @@ fi
     --record "${PATCH_OUTPUT_DIR:-$P}/kc-binder.json"
 # Data only onto the FAT ESP: a Recovery has no doubleagentd to store xattrs/ACLs there (ditto's default copies them).
 ditto --norsrc --noextattr --noacl "$REPAIR_WORK/bound/EFI/OC/Kexts/IntelCommpage.kext" "$ESP/EFI/OC/Kexts/IntelCommpage.kext"
-ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext" "$ESP/EFI/OC/Kexts/HaoExec.kext"
+# HaoExec.kext's Info.plist and CodeResources come from the overlays; its executable is the row's, stamped here.
+mkdir -p "$ESP/EFI/OC/Kexts/HaoExec.kext/Contents/MacOS"
+ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext/Contents/MacOS/HaoExec" \
+    "$ESP/EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec"
 # Bind HaoExec to the kernel collection this image boots (it stays inactive on any other kernel).
 "$PY" -I "$P/inputs/hao_runtime/stamp_identity.py" \
     "$SYS/System/Library/KernelCollections/BootKernelExtensions.kc" "$ESP/EFI/OC/Kexts/HaoExec.kext"

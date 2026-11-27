@@ -1,7 +1,6 @@
 {
  "pack": "os-extras",
  "stage": "post",
- "target_step": {"script": "apply.sh", "reads": ["row:mobile_assets"], "writes": ["System/Library/AssetsV2"], "why": "Kept whole: mobile-assets.tar carries extended attributes (112 entries), file flags (64) and 8 symlinks, which the overlays do not install, and the step sets the restricted flag on every AssetsV2 entry, folders included (chflags -R), where a declaration gives flags to files only.", "whole": true},
  "inputs": [
   "mobile_assets"
  ],
@@ -11,10 +10,17 @@
   {
    "path": "System/Library/AssetsV2",
    "tree": true,
+   "unpack": true,
    "origin": {
     "kind": "hao",
     "row": "mobile_assets",
-    "note": "Data volume; mobile-assets.tar cut by src/cache/mobile-assets/mobile-assets from a harvest of this build after an online first login; extracted with its owners, modes and xattrs, then chflags -R restricted as on a stock Mac"
+    "note": "Data volume; mobile-assets.tar cut by src/cache/mobile-assets/mobile-assets from a harvest of this build after an online first login; unpacked as tar -xp --numeric-owner does: every member's mode, numeric owner, mtime, extended attributes and flags (64 files archived compressed are stored compressed), its 8 symbolic links, and the folder entries' attributes, System/Library/AssetsV2 itself included; then the restricted flag on every file and folder, as chflags -R restricted did (a link keeps its own)"
+   },
+   "source": "mobile-assets.tar!System/Library/AssetsV2",
+   "install": {
+    "flags": [
+     "restricted"
+    ]
    }
   }
  ],

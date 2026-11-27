@@ -252,7 +252,13 @@ with anything made on the target (kernel collections, the cryptex, HaoExec's sta
 native-identities), or writing a file before such a recipe edits it, runs its target step. `--overlay-hook NAME`
 keeps one more on its step. The guest installs each recipe's files at its turn
 ([`golden-overlays.py`](../pipeline/stages/golden-overlays.py)): staged sha256 checked, the file an edit starts
-from checked, mode, owner and flags (and a tar member's mtime) as the manifest says. The build record keeps
+from checked, mode, owner and flags (and a tar member's mtime) as the manifest says; an unpacked archive's files and
+folders get their extended attributes and mtimes too, its links are made, each of its folders gets its attributes
+even when it is already there (as `tar -xp`), and a file archived compressed is stored compressed
+([patches/README.md](../patches/README.md#unpacked-archives)). An edit spec's `sign` may name `"slice": "x86_64"`:
+that slice of a universal file is signed alone and every other slice kept byte for byte, as stub-edit does. A file
+from a `make.sh` output (origin `build`) is the build's own `build/` (golden-run passes it; the command line runs
+`make.sh` itself). The build record keeps
 `overlay-plan.json`, `overlay-report.json` and the timings (`build.json` `overlays`).
 
 To compare two builds, `pipeline/overlays.py tree` each image's volumes (mounted read-only), then `overlays.py

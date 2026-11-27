@@ -1,7 +1,17 @@
 {
  "pack": "os-extras",
  "stage": "post",
- "target_step": {"script": "apply.sh", "reads": ["row:enduser_recovery"], "writes": ["<volume group UUID>/BaseSystem.dmg", "<volume group UUID>/BaseSystem.chunklist"], "why": "Kept whole: it writes the image's Recovery volume, not System, Data or the EFI partition the overlays install, into the one folder named by the target's volume group UUID, replacing Apple's BaseSystem.dmg and chunklist there in place.", "whole": true},
+ "target_step": {
+  "script": "apply.sh",
+  "reads": [
+   "row:enduser_recovery"
+  ],
+  "writes": [
+   "<volume group UUID>/BaseSystem.dmg",
+   "<volume group UUID>/BaseSystem.chunklist"
+  ],
+  "why": "Writes the image's Recovery volume, which the overlays do not install: the two row files into the one folder named by the target's volume group UUID, in place of Apple's BaseSystem.dmg and chunklist there; the materialiser defers both declared paths (their folder is named on the target)."
+ },
  "inputs": [
   "enduser_recovery"
  ],
@@ -26,5 +36,15 @@
    }
   }
  ],
- "requires": {"os": ["26A428"], "donor": ["25G332"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": [
+   "26A428"
+  ],
+  "donor": [
+   "25G332"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
 }

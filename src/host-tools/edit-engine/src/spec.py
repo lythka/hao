@@ -30,7 +30,7 @@ EXTERNAL_OPS = {
 # Installed paths an external op reads on the target, by argument name: the file can only be made after those exist
 # there, so the materialiser lists them as what the deferred step comes after.
 EXTERNAL_INPUTS = {'hao.stamp': ('kernel_collection',), 'kc.bind': ('kernel_collection',)}
-SIGN_KEYS = {'mode', 'identifier', 'preserve', 'entitlements_from'}
+SIGN_KEYS = {'mode', 'identifier', 'preserve', 'entitlements_from', 'slice'}
 TOP_KEYS = {'format', 'path', 'arch', 'origin', 'applied_by', 'when_target', 'edits', 'sign', 'expect'}
 COMMON_KEYS = {'id', 'kind', 'reason', 'evidence', 'asm'}
 KIND_KEYS = {
@@ -109,9 +109,11 @@ def validate(spec):
                              or not isinstance(sign.get('identifier', ''), str)
                              or not isinstance(sign.get('preserve', []), list)
                              or set(sign.get('preserve', [])) - PRESERVE
-                             or ('identifier' in sign and 'identifier' in sign.get('preserve', []))):
+                             or ('identifier' in sign and 'identifier' in sign.get('preserve', []))
+                             or ('slice' in sign and (sign['slice'] != 'x86_64' or spec.get('arch') != 'x86_64'))):
         bad.append('sign must be null or {"mode": "adhoc", "identifier": NAME | "preserve": [%s], '
-                   '"entitlements_from": SOURCE} (not both an identifier and preserving it)'
+                   '"entitlements_from": SOURCE, "slice": "x86_64"} (not both an identifier and preserving it; '
+                   '"slice" signs that one slice of a universal file, for an "arch": "x86_64" spec)'
                    % ', '.join(sorted(PRESERVE)))
     elif sign is not None and 'entitlements_from' in sign:
         bad += entitlements_problems(sign)

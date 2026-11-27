@@ -10,7 +10,7 @@ recognition 40 MB, and catalogs) between 2 and 10 minutes after Setup, inside th
 |---|---|---|
 | `System/Library/AssetsV2/` | 25 asset types and mobileassetd's `persisted/` and `locks/` state, with their owners, modes and xattrs; then `chflags -R restricted`, as on a stock Mac | row `mobile_assets`, cut by [src/cache/mobile-assets](../../src/cache/mobile-assets/README.md) |
 
-`apply.sh` checks the pack's `SHA256SUMS` and that its `INFO` build is the System's, then extracts it.
+No script: `patch.json` declares the tree unpacked from the row's tar (`"unpack": true`, [patches/README.md](../README.md#unpacked-archives)): each member's owner, mode, mtime, extended attributes and flags (its 64 files archived compressed are stored compressed), its 8 links, and the restricted flag added to every file and folder. The row is pinned by its folder's content hash, so its `SHA256SUMS` hold, and its `INFO` names 26B131, the build `requires` names (tests check both when the store has the row).
 
 ## Why (S18)
 
@@ -33,6 +33,7 @@ recognition 40 MB, and catalogs) between 2 and 10 minutes after Setup, inside th
 NEEDS VALIDATION (r3): host-tested only; not yet in a built image.
 
 ## Revisions
+- r5 2026-11-27 No script: the tar is an unpacked-archive declaration (mode, owner, mtime, xattrs, flags, links, folders; restricted added as chflags -R did). Nothing it installs changes.
 - r4 2026-11-27 The script stays the recipe's whole target step: the tar's extended attributes, flags and symlinks, and the restricted flag on every folder, are not declarable. Nothing it installs changes.
 - r3 2026-11-19 Pack os-extras: dev profiles name it, release profiles leave it out (Apple-derived; returns when made on the user's Mac).
 - r2 2026-11-18 Row mobile_assets carries the folder's content sha256; golden builds refuse a row without one.

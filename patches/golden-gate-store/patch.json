@@ -1,7 +1,19 @@
 {
  "pack": "os-extras",
  "stage": "oclp-hook",
- "target_step": {"script": "src/kc-hook.sh", "reads": ["row:store_service", "row:edit_engine"], "writes": ["usr/lib/hao/hao-appstore-policy.dylib", "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored", "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent", "System/Applications/App Store.app/Contents/MacOS/App Store"], "why": "App Store's x86_64 slice is the stub hao-runtime-fold embeds on the target, which src/host-tools/edit-engine/stub-edit edits there and whose stub-identities line it rewrites with the new CDHash; the two daemons get the same tool because it signs their x86_64 slice alone and keeps the arm64e slices Apple's byte for byte, where the materialiser's codesign re-signs every slice, so the step still installs every declared file.", "whole": true},
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:edit_engine",
+   "usr/lib/hao/stub-identities"
+  ],
+  "writes": [
+   "System/Applications/App Store.app/Contents/MacOS/App Store",
+   "usr/lib/hao/stub-identities",
+   "usr/lib/hao/libhao-appstore-policy.dylib"
+  ],
+  "why": "App Store's x86_64 slice is the stub hao-runtime-fold embeds on the target: src/host-tools/edit-engine/stub-edit edits and re-signs that slice there (edits/app-store-ui.json) and rewrites its stub-identities line with the CDHash it gets; it also removes the policy library's old name. The two daemons and the policy library are declared files."
+ },
  "status": "product",
  "inputs": [
   "store_service",
@@ -44,14 +56,17 @@
   },
   {
    "path": "System/Applications/App Store.app/Contents/MacOS/App Store",
-   "edits": "edits/app-store-ui.json",
    "install": {
     "mode": "0755",
     "owner": "root:wheel",
     "flags": [
      "restricted"
     ]
-   }
+   },
+   "edits": "edits/app-store-ui.json",
+   "after": [
+    "usr/lib/hao/stub-identities"
+   ]
   }
  ],
  "requires": {

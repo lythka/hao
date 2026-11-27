@@ -450,7 +450,9 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
     packs=set_packs(share)
     report,ledger=materialize['run'](runpy.run_path(str(TOP/'pipeline/patches.py'))['set_path'](recipe['patch_set']),
                                      str(TOP/'pipeline/targets'/(recipe['target']+'.json')),recipe['donor_build'],
-                                     str(out),str(store),str(system),packs=packs,golden=recipe['golden_build'])
+                                     str(out),str(store),str(system),packs=packs,golden=recipe['golden_build'],
+                                     builds={n:share/'hooks'/f/'build' for _,n,f in set_order(share)
+                                             if (share/'hooks'/f/'build').is_dir()})   # origin "build": inputs.sh's make.sh output
     made=time.monotonic()
     # The shared-cache rebuild checks its sources against a verified inventory: a host-signed overlay file passes by
     # its code identity (pinned_inventory leaves those out); any other difference keeps its writer on its hook

@@ -35,7 +35,7 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 | Acceptance check | Refuses a declaration that changes anything but declarations, whose specs don't write the same bytes as the recipe's own code on real inputs, or whose signatures lack what the hook signs with (identifier, entitlements, kept metadata) | `src/host-tools/edit-engine/verify-declaration`, [`DECLARING.md`](../src/host-tools/edit-engine/DECLARING.md) |
 | Ledger | One origin and ordered writes per declared file; known chains in `pipeline/ledger-expected.json`, one list for every set (a chain is expected by its path and writers) | `pipeline/ledger.py` |
 | Packs | Hardware packs with detection and phase (installer only, or live) | [`packs/`](../packs/README.md), `patches.py packs`, `plan --packs` |
-| Materialiser | Makes each declared file once into pack overlays (files + manifest with mode, owner, flags and folders); what only the target can make is deferred, in dependency order (`deferred.json`) | `pipeline/materialize.py` |
+| Materialiser | Makes each declared file once into pack overlays (files + manifest with mode, owner, flags, extended attributes, folders and links; rows' archives unpacked as tar or ditto would, a universal file's x86_64 slice signed alone when its spec says so); what only the target can make is deferred, in dependency order (`deferred.json`) | `pipeline/materialize.py` |
 | Live patch | Applies overlays to a folder or the running Mac (System volume written directly, booted as a new snapshot, reverted to the one booted before): only changed files, checked, locked, rolled back on failure, revertible | [`tools/hao`](../tools/hao/README.md) |
 | Kernel binder | Computes the OpenCore kernel repairs and IntelCommpage table from a recipe and the kernel collection just linked, with no compiler on the target. The image build runs it (hao-opencore `kc.bind`) and requires the recorded repairs' bytes where those bind. Elsewhere it writes the table into IntelCommpage, which reads it at load (kernel-foundation r42), so a moved layout needs no rebuilt kext | [`src/kernel/kc-binder`](../src/kernel/kc-binder/README.md) |
 | Assembler targets | One assembler over a raw image or a whole internal disk, the disk gated by the installer's safety checks | `pipeline/stages/golden-image.py` |
@@ -110,9 +110,11 @@ This currently saves a verified artifact only; cache/runtime activation and reve
 - **A generic image.** The generic profile cuts and makes a USB installer; installing from it in QEMU to a first
   boot is not yet shown.
 - **Target steps cut to what only the target can do.** Every build installs from the overlays
-  ([building](building.md#installing-from-the-overlays)); 17 recipes have no script left. A recipe that keeps a
-  target step still runs its whole script when anything it declares is made on the target: the plan installs no
-  part of such a recipe from the overlays yet, so its step also installs the files an overlay could.
+  ([building](building.md#installing-from-the-overlays)); a recipe's target step runs after its overlay files and
+  makes only what the target can (kernel collections, `kc.bind`, stamps, cryptexes, native identities, hao's stub
+  slices in the target's own programs). Two steps are still `whole`: `hao-runtime-fold`, whose payload row's
+  installer has no separate steps (re-pinning the row lets it be cut as `hao-runtime` is), and
+  `golden-gate-user-template`, whose unpacked-cpio declaration waits for its release waivers to be renewed.
 - **Recovery recipes.** The offline Recovery build runs each `rec-*` recipe's `apply.sh`; it installs nothing from
   overlays.
 - **On the laptop:** the live patch's snapshot and revert (`tools/hao/laptop/run-9a.sh`).

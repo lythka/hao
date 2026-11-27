@@ -264,6 +264,7 @@ has a 15-second alarm. Finally load a website in Safari and scroll, navigate and
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r87; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r89 2026-11-27 HaoExec.kext's Info.plist and CodeResources come from the overlays; the step copies its executable and stamps it, binds config.plist and writes IntelCommpage.kext for the BootKC (declared as made on the target). Nothing it installs changes.
 - r88 2026-11-22 Validated r87 on hardware (Validation). Nothing it installs changes.
 - r87 2026-11-21 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 497f126 (hao-runtime-26B131-20261120-497f126-stock). No recipe change.
 - r86 2026-11-20 config-reasons.json records SIP 0x807 (dev-capture r4 adds task-for-pid on dev images); without it every dev-lite build stopped at the efi-bundle check. Nothing it installs changes.

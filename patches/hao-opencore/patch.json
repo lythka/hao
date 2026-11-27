@@ -1,7 +1,21 @@
 {
  "pack": "base",
  "stage": "post",
- "target_step": {"script": "apply.sh", "reads": ["row:hao_runtime", "row:kernel_repair_efi", "row:kernel_repair_binding", "row:intel_commpage_abi"], "writes": ["EFI/OC/config.plist", "EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec"], "why": "Binds the OpenCore kernel repairs to the BootKC the target linked (kc.bind) and stamps HaoExec with the installed runtime (hao.stamp); kept whole because the IntelCommpage.kext it installs is the one kc_bind.py wrote for this BootKC (binder-only mode writes the BootKC's table into it), and its HaoExec copy carries the unstamped executable, so the file lines are not separable.", "whole": true},
+ "target_step": {
+  "script": "apply.sh",
+  "reads": [
+   "row:hao_runtime",
+   "row:kernel_repair_efi",
+   "row:kernel_repair_binding",
+   "row:intel_commpage_abi"
+  ],
+  "writes": [
+   "EFI/OC/config.plist",
+   "EFI/OC/Kexts/IntelCommpage.kext",
+   "EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec"
+  ],
+  "why": "Binds the OpenCore kernel repairs to the BootKC the target linked (kc.bind: config.plist, and IntelCommpage.kext as kc_bind.py writes it for that BootKC) and stamps HaoExec's executable with the installed runtime's kernel identity (hao.stamp); HaoExec.kext's other files are declared and come from the overlays first."
+ },
  "inputs": [
   "hao_runtime",
   "kernel_repair_efi",
@@ -19,9 +33,8 @@
    "tree": true,
    "origin": {
     "kind": "hao",
-    "row": "kernel_repair_efi",
     "name": "IntelCommpage.kext",
-    "note": "EFI/OC/Kexts/IntelCommpage.kext of the row, copied with ditto; src/kc_bind.py refuses unless its files are the ones the kernel_repair_binding profile lists; its __DATA,__ic_table (r42) must equal the table for this image's BootKC, or in binder-only mode is written for it (a kext without the table: every collection-dependent line of row intel_commpage_abi must hold)"
+    "note": "made on the target by the step: src/kc_bind.py writes the kext of row kernel_repair_efi (EFI/OC/Kexts/IntelCommpage.kext; it refuses unless its files are the ones the kernel_repair_binding profile lists) bound to this image's BootKC: its __DATA,__ic_table (r42) must equal the table for that BootKC, or in binder-only mode is written for it (a kext without the table: every collection-dependent line of row intel_commpage_abi must hold); copied onto the ESP with ditto --norsrc --noextattr --noacl"
    }
   },
   {
@@ -31,7 +44,7 @@
     "kind": "hao",
     "row": "hao_runtime",
     "name": "HaoExec.kext",
-    "note": "the row's HaoExec.kext, copied with ditto; its executable is declared on its own below: stamp_identity.py (also from the row) stamps it for this image's BootKC"
+    "note": "the row's HaoExec.kext (Info.plist, _CodeSignature/CodeResources), bytes only onto the FAT EFI partition; its executable is declared on its own below: the step copies the row's and stamp_identity.py (also from the row) stamps it for this image's BootKC"
    }
   },
   {
@@ -50,6 +63,17 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": ["src/kernel/kc-binder", "src/kernel/foundation/commpage_build.py"],
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "3cfe0ac77ffada55617ecc3a94dcc3f9fd4ff84c4ad6290658a1819cfbb8b169", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r87)"}]
+ "make_reads": [
+  "src/kernel/kc-binder",
+  "src/kernel/foundation/commpage_build.py"
+ ],
+ "proven_on": [
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "3cfe0ac77ffada55617ecc3a94dcc3f9fd4ff84c4ad6290658a1819cfbb8b169",
+   "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r87)"
+  }
+ ]
 }

@@ -37,8 +37,8 @@ Recovery build) is the recipe's one declared target step (`target_step`), the st
 | `requires` | Where it is valid ([docs/requires.md](../docs/requires.md)); older recipes have `applies`. |
 | `inputs` | Input row names, resolved from `pipeline/inputs/BUILD/`, then `pipeline/inputs/common/`. The patch sees each as `inputs/NAME`. |
 | `optional`, `needs_any` | An optional group: skipped when its inputs are missing. |
-| `files` | Every file it adds or changes, with its origin or edit spec (`edits/*.json`). An origin is a row (`row`, with `source` inside it), a file of the recipe folder (`file`), a folder (`"folder": true` with `install` mode and owner, made even when empty), or nothing (made on the target); recovery recipes also have `system`, `build` and `moved_from` (`pipeline/stages/rec-files.py`). |
-| `target_step` | Optional: `{"script", "reads", "writes", "why"[, "whole": true]}`. The stage's script (below), the rows (`row:NAME`) and installed paths it reads, every installed path it makes, changes or removes on the target, and why only the target can do it. Without `whole` it runs after the recipe's overlay files and does only that. `patches.py check` requires it exactly when the script exists; a recipe without one has no script. |
+| `files` | Every file it adds or changes, with its origin or edit spec (`edits/*.json`). An origin is a row (`row`, with `source` inside it), a file of the recipe folder (`file`), a `make.sh` output (`build`: a file or folder of `build/`, each file with its staged mode), a folder (`"folder": true` with `install` mode and owner, made even when empty), or nothing (made on the target); recovery recipes also have `system` and `moved_from` (`pipeline/stages/rec-files.py`). An archive of a row is unpacked with `"unpack": true` (below). An edit with `after` is applied on the target by the recipe's step (deferred). |
+| `target_step` | Optional: `{"script", "reads", "writes", "why"[, "whole": true]}`. The stage's script (below), the rows (`row:NAME`) and installed paths it reads, every installed path it makes, changes or removes on the target (`row:NAME!FILE`: every path that file of the input lists, e.g. hao-runtime's embed manifest), and why only the target can do it. Without `whole` it runs after the recipe's overlay files and does only that. `patches.py check` requires it exactly when the script exists; a recipe without one has no script. |
 | `preconditions` | Optional: `[{"path", "present": true/false, "why"}]`, installed paths the build checks at the recipe's turn before installing anything of it (a refusal a script used to make on the target's state). |
 | `make_reads` | Repository paths outside the folder that `make.sh` stages (hashed by content); `src/targets.json#NAME` is one build-table target. |
 | `status` | `product`, `experiment`, `dev`, `diagnostic`, `unfinished` or `deprecated`. It says what the patch is for, not whether it works. |
@@ -50,8 +50,26 @@ Recovery build) is the recipe's one declared target step (`target_step`), the st
 | `post` | `apply.sh` | Files from the overlays, or the step after the snapshot, on the finished volumes. |
 | `recovery` | `apply.sh` (always), optional `make.sh` and `kexts.txt` | In the Recovery build ([pipeline/recovery](../pipeline/recovery)). |
 
-A recipe with a target step installs from the overlays too when the build's plan finds every file it declares made
-on the host; otherwise its whole step runs (it does not yet run only its target-only part).
+A recipe with a target step installs its other files from the overlays first; a step marked `whole` (each says why)
+still installs every file it declares.
+
+### Unpacked archives
+
+`"unpack": true` with `"source": "ARCHIVE!MEMBER"` installs what unpacking that archive of the row puts at the entry's
+path: every member at or under MEMBER (with `"tree": true`), or the one member. ARCHIVE empty means the row file is the
+archive. Read by `pipeline/materialize.py` (`archive_members`):
+
+| Archive | As | Each member keeps |
+|---|---|---|
+| tar, `.tar.gz` | `tar -xp --numeric-owner` | mode, numeric owner, mtime, flags (`SCHILY.fflags`), extended attributes (`LIBARCHIVE.xattr.*`, else `SCHILY.xattr.*`), symbolic links; a member archived `compressed` is stored compressed again |
+| ditto cpio (`070707`) | `ditto -x` | mode, numeric owner, mtime; each `._NAME` AppleDouble entry becomes NAME's extended attributes (its Finder info as `com.apple.FinderInfo`, a resource fork as `com.apple.ResourceFork`) and is not installed |
+
+Every folder entry of the archive is made, or given its attributes when it is already there, as `tar -xp` does.
+`exclude` lists paths under the tree left out with everything below them (what a script removed after unpacking);
+`install` holds what a script changed after unpacking: `owner` (chown -R), `flags` (added to every file and folder,
+not to a link: chflags -R), `mode_clear` (`"0022"`: chmod -R go-w) and `drop_xattrs` (xattr -r -d), never `mode`.
+The manifest carries each file's and folder's `xattrs` (hex), folders' `"set": true` and the links (`links`: target,
+mode, owner, mtime); the installed output (`patches.py outputs`) hashes all of them.
 
 ## Identity and proof
 

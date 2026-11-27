@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/local/lib/hao/python/bin/python3.12 -I /usr/local/lib/hao/hao/tools/hao/hao "$@"

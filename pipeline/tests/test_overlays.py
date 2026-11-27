@@ -334,6 +334,60 @@ class FromOverlays(unittest.TestCase):
             G.install(plan, files, 'caches', roots, LIVEPATCH, attributes=self.attributes(roots, []))
 
 
+class UnpackedInstall(unittest.TestCase):
+    """An "unpack" recipe (pipeline/materialize.py archive_tree) planned and installed as the guest does: its files
+    with their own attributes, its links, and each folder entry of the archive given its attributes even when the
+    folder is already there (tar -xp), mtimes last."""
+
+    def test_folders_links_and_attributes(self):
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        rows = d / 'rows'; rows.mkdir()
+        with tarfile.open(rows / 'assets.tar', 'w', format=tarfile.PAX_FORMAT) as t:
+            for name, kind, uid, data, link in (('Library/A', tarfile.DIRTYPE, 0, b'', ''),
+                                                ('Library/A/b', tarfile.DIRTYPE, 242, b'', ''),
+                                                ('Library/A/b/f', tarfile.REGTYPE, 242, b'f', ''),
+                                                ('Library/A/b/l', tarfile.SYMTYPE, 0, b'', '/Library/A/b/f')):
+                info = tarfile.TarInfo(name); info.type = kind; info.uid = uid; info.mode = 0o755
+                info.mtime = 1600000000; info.size = len(data); info.linkname = link
+                t.addfile(info, io.BytesIO(data) if data else None)
+        patches = d / 'patches'; (patches / 'assets').mkdir(parents=True)
+        (patches / 'assets/patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any', 'files': [
+            {'path': 'Library/A', 'tree': True, 'unpack': True, 'origin': {'kind': 'hao', 'row': 'assets'},
+             'source': 'assets.tar!Library/A', 'install': {'flags': ['restricted']}}]}))
+        (d / 'golden/usr/share').mkdir(parents=True)
+        (d / 'golden/usr/share/firmlinks').write_text('/Library\tLibrary\n')
+        s = d / 'set.txt'; s.write_text('assets\n')
+        t = d / 'mbp92.json'; t.write_text(json.dumps({'model': 'MacBookPro9,2'}))
+        ledger = L['build'](s, t, '25G342', root=patches, layer_data=([], []))
+        out = d / 'overlays'
+        report = M['materialize'](ledger, patches, M['Sources'](rows={'assets': str(rows)}), out, d / 'store',
+                                  lambda r: 'base', lambda p: 'installer', repo=d)
+        plan = O['schedule']([('post', 'assets')], ledger, report, O['load_manifests'](out),
+                             links=O['firmlinks'](d / 'golden'), no_hook={'assets'})
+        step = plan['steps'][0]
+        self.assertEqual(step['mode'], 'overlay')
+        self.assertEqual(step['folders'], ['Library/A', 'Library/A/b'])
+        self.assertEqual([(x['path'], x['target'], x['volume']) for x in step['links']],
+                         [('Library/A/b/l', '/Library/A/b/f', 'data')])
+        files = d / 'share/files'
+        O['stage_files'](plan, out, files)
+        roots = {'system': str(d / 'golden'), 'data': str(d / 'data')}
+        (d / 'data/Library/A').mkdir(parents=True)                # already there, as AssetsV2 is on Data
+        calls = []
+        attrs = LIVEPATCH.Attributes(d / 'data', privileged=True,
+                                     chown=lambda p, u, g: calls.append(('chown', Path(p).name, u)),
+                                     chflags=lambda p, bits: calls.append(('chflags', Path(p).name, bits)))
+        record = G.install(plan, files, 'assets', roots, LIVEPATCH, attrs)
+        self.assertEqual(os.readlink(d / 'data/Library/A/b/l'), '/Library/A/b/f')
+        self.assertEqual(record['links'][0]['target'], '/Library/A/b/f')
+        self.assertIn(('chflags', 'A', 0x80000), calls)            # the existing folder: restricted, as chflags -R
+        self.assertIn(('chown', 'b', 242), calls)
+        self.assertIn(('chflags', 'f', 0x80000), calls)
+        self.assertNotIn(('chflags', 'l', 0x80000), calls)         # chflags -R leaves a link alone
+        self.assertEqual(os.stat(d / 'data/Library/A').st_mtime, 1600000000)   # tar -x dates the folder last
+        self.assertEqual(os.lstat(d / 'data/Library/A/b/l').st_mtime, 1600000000)
+
+
 class Preconditions(unittest.TestCase):
     def test_a_declared_precondition_refuses_the_recipe_turn(self):
         d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)

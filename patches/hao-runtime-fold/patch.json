@@ -3,7 +3,28 @@
  "variant": "cache-fold",
  "replaces": "hao-runtime",
  "stage": "oclp-hook",
- "target_step": {"script": "src/kc-hook.sh", "reads": ["row:hao_runtime_fold"], "writes": ["usr/libexec/hao", "usr/lib/hao/libhao.dylib", "usr/lib/hao/libhao_identity.dylib", "usr/lib/hao/libhao_async_contract.dylib", "usr/lib/hao/async-contract.json", "usr/lib/hao/stub-identities", "usr/lib/hao/trusted-cdhashes", "usr/lib/hao/if", "usr/lib/hao/aot", "usr/lib/dyld", "usr/lib/hao/install.json"], "why": "The payload's own hao-install.py (row hao_runtime_fold) gives every arm64-only program it finds on the target with the recorded source hash an x86_64 stub slice in place, checks the whole installed System for unbound stubs and writes install.json from that run; it has no mode that leaves the payload's files to the overlays, so the step still installs every declared file.", "whole": true},
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:hao_runtime_fold"
+  ],
+  "writes": [
+   "row:hao_runtime_fold!embed/manifest.json",
+   "usr/libexec/hao",
+   "usr/lib/hao/libhao.dylib",
+   "usr/lib/hao/libhao_identity.dylib",
+   "usr/lib/hao/libhao_async_contract.dylib",
+   "usr/lib/hao/async-contract.json",
+   "usr/lib/hao/stub-identities",
+   "usr/lib/hao/trusted-cdhashes",
+   "usr/lib/hao/if",
+   "usr/lib/hao/aot",
+   "usr/lib/dyld",
+   "usr/lib/hao/install.json"
+  ],
+  "why": "Kept whole: the row's own hao-install.py (row hao_runtime_fold, hao-runtime cabc1d5) is one install() without the separate steps hao-runtime's src/embed_step.py runs, so it installs the payload's files itself while it gives every arm64-only program it finds on the target with the recorded source hash an x86_64 stub slice in place (every path the row's embed/manifest.json lists), checks the whole installed System for unbound stubs and writes install.json; re-pinning the row to a payload with those steps lets it be cut as hao-runtime is.",
+  "whole": true
+ },
  "inputs": [
   "hao_runtime_fold"
  ],
