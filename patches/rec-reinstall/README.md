@@ -61,7 +61,7 @@ A bundle holds `IMAGE` (key=value metadata and hashes), `index.bin` (64 bytes pe
 20 GB for a full image, so use a 32 GB disk.
 
 ## Verify
-- On the build Mac: `zsh patches/rec-reinstall/test.sh WORK [-k]` builds the three x86_64 binaries, makes a small
+- In the builder VM (it refuses elsewhere): `zsh patches/rec-reinstall/test.sh WORK [-k]` builds the three x86_64 binaries, makes a small
   GPT/APFS disk with a random file, commits it to an `ssdimg` repository, writes and checks a bundle, installs it into
   a larger file with a verify pass and again with `--delta`, and compares the file. `-k` keeps `WORK/bundle` as a
   test bundle.
