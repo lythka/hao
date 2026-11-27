@@ -3,8 +3,21 @@
 The receiving end of image transfers. `ssdpush-agent` runs on the target Mac (as
 root for a raw disk), reads the frame stream that `ssdimg push` sends, checks each
 chunk's BLAKE2b hash, writes it and reads it back. `ssdinstall` plays an image
-bundle from a USB disk into the same agent, without a host Mac; the Recovery's
-"Reinstall macOS" ([`patches/rec-reinstall`](../../patches/rec-reinstall)) uses it.
+bundle into the same agent, from a USB disk or from the build Mac's NetBoot server
+over HTTP ([`tools/netboot`](../netboot/README.md): a search, a handshake code both
+screens show, then the same frames and checks; a dropped connection resumes at the
+frame it stopped on). The Recovery's "Reinstall macOS"
+([`patches/rec-reinstall`](../../patches/rec-reinstall)) uses it.
+
+```sh
+ssdinstall find-servers                         # servers that answer the search
+ssdinstall list-images [DIR... | --find | --server URL]
+ssdinstall install BUNDLE|URL TARGET [--file] [--yes] [--agent PATH] [--startup]
+```
+
+Without `--yes`, `install` prints `ASK erase NAME` and writes nothing until NAME
+comes back on stdin. `DONE` reports the write rate and the CPU time of `ssdinstall`
+and the agent.
 
 ## Build
 
