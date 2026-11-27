@@ -9,8 +9,9 @@ of the image, so the first boot on the Mac does not build them. Post patch, MacB
 | `auth.db` | `private/var/db/auth.db` (root:wheel 600) |
 | `ls/com.apple.LaunchServices-35651614-v2.csstore`, `ls/SystemDataOnly-...` | root's `DARWIN_USER_DIR` `0/com.apple.LaunchServices.dv/` (folders 755, store folder 744, stores 644) |
 
-apply.sh refuses an artifact for another build, one that fails its `SHA256SUMS`, and a Data volume that already has
-an `auth.db`.
+The recipe has no script: the build installs the declared files and the store folder from the overlays. It is for
+26B131 only (`requires`), the row's content is pinned (a changed file does not match it), and a precondition
+refuses a Data volume that already has an `auth.db` (checked before anything of the recipe is installed).
 
 ## Why
 First boot of image 8f5ddce (26B131), laptop test 2026-11-12 (times
@@ -32,9 +33,11 @@ gets new file IDs, and ships no Apple-derived data, so it cannot use this: there
 boot, and only the order of that boot can be helped (`tools/first-boot-seeds/README.md`, Target warm-up).
 
 ## Declared files
-`patch.json` `files` lists the three files apply.sh installs, whole files from the row. The store names carry 26B131's
-schema (35651614); another build's lsd writes another name. `tests/test_apply.py` makes an artifact with `rootls
-collect` from a fixture Data volume and runs apply.sh on a fixture.
+`patch.json` `files` lists the three files, whole files from the row (auth.db 0600, stores 0644, root:wheel), and
+the folder `com.apple.LaunchServices.dv` (0744; its parents 755); `preconditions` holds the `auth.db` refusal. The
+store names carry 26B131's schema (35651614); another build's lsd writes another name. `tests/test_apply.py` checks
+the declarations, makes an artifact with `rootls collect` from a fixture Data volume and checks that it holds every
+declared source, and runs the precondition check on a fixture.
 
 ## Verify
 Host: `python3.14 -I -B -m unittest discover -s patches/golden-gate-root-launchservices/tests` and
@@ -50,6 +53,7 @@ lsd keeps a store that a QEMU boot of the same image wrote when the laptop numbe
 re-reads each volume's ID at start: "Updating state of volume ... to mounted with volume ID ...").
 
 ## Revisions
+- r7 2026-11-27 apply.sh is gone; its files and folders install from the overlays.
 - r6 2026-11-27 The script stays the recipe's whole target step: it refuses a Data volume with an auth.db, and the store folder is 0744 (a folder mode is not declarable). Nothing it installs changes.
 - r5 2026-11-17 A comment names the test laptop by role, not by model (GEN1, S15). Nothing it installs changes.
 - r4 2026-11-17 Declares its scope (`requires`, docs/requires.md): seed harvested from 26B131. Nothing it installs changes.

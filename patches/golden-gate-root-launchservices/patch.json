@@ -1,7 +1,6 @@
 {
  "pack": "os-extras",
  "stage": "post",
- "target_step": {"script": "apply.sh", "reads": ["row:root_launchservices_golden_gate"], "writes": ["private/var/db/auth.db", "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-35651614-v2.csstore", "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/SystemDataOnly-com.apple.LaunchServices-35651614-v2.csstore"], "why": "Kept whole: it refuses a Data volume that already has an auth.db (the target's state at install), and root's com.apple.LaunchServices.dv folder must be 0744, while a declaration cannot give a folder's mode (the overlays make a missing folder 0755).", "whole": true},
  "inputs": [
   "root_launchservices_golden_gate"
  ],
@@ -15,7 +14,23 @@
     "row": "root_launchservices_golden_gate",
     "note": "authd's rule database as this image's authd wrote it in a builder boot (root 600)"
    },
-   "source": "auth.db"
+   "source": "auth.db",
+   "install": {
+    "mode": "0600",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv",
+   "origin": {
+    "kind": "hao",
+    "folder": true,
+    "note": "root's LaunchServices folder, 0744 as lsd leaves it on a booted Mac (its parents 0755 root:wheel)"
+   },
+   "install": {
+    "mode": "0744",
+    "owner": "root:wheel"
+   }
   },
   {
    "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-35651614-v2.csstore",
@@ -24,7 +39,11 @@
     "row": "root_launchservices_golden_gate",
     "note": "root's LaunchServices store as this image's lsd wrote it in a builder boot (root 644); schema 35651614 is 26B131's"
    },
-   "source": "ls/com.apple.LaunchServices-35651614-v2.csstore"
+   "source": "ls/com.apple.LaunchServices-35651614-v2.csstore",
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
   },
   {
    "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/SystemDataOnly-com.apple.LaunchServices-35651614-v2.csstore",
@@ -33,8 +52,29 @@
     "row": "root_launchservices_golden_gate",
     "note": "lsd's saved system content database from the same boot (root 644)"
    },
-   "source": "ls/SystemDataOnly-com.apple.LaunchServices-35651614-v2.csstore"
+   "source": "ls/SystemDataOnly-com.apple.LaunchServices-35651614-v2.csstore",
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
   }
  ],
- "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": [
+   "26B131"
+  ],
+  "donor": [
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "preconditions": [
+  {
+   "path": "private/var/db/auth.db",
+   "present": false,
+   "why": "authd's rule database must be this image's first: a Data volume that already has one is not a fresh image"
+  }
+ ]
 }

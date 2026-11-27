@@ -5,6 +5,10 @@ Every dev run collects what a failure needs, from its first boot on, with nothin
 
 ## What it changes (Data volume)
 
+`patch.json` `files` declares each path below with its source, mode and owner (root:wheel), the empty folder
+included, and the build installs them from the overlays; `apply.sh` is only the target step on the EFI partition
+(below).
+
 | Path | Content | Why (S18) |
 |---|---|---|
 | `Library/Preferences/Logging/Subsystems/com.hao.plist` (root 644) | Info level enabled and persisted | hao's Info lines survive to the harvest; logd takes it (`log config --status --subsystem com.hao`: `INFO PERSIST_INFO`, laptop 2026-11-18). Owner 2026-11-18: "Every run should be collecting meta data and capturing crashes" |
@@ -14,7 +18,7 @@ Every dev run collects what a failure needs, from its first boot on, with nothin
 Showing hao's `<private>` values cannot be done here: macOS 27 ignores `Enable-Private-Data` in this file (the same test).
 The runtime marks the values it needs as public in its own log calls.
 
-`EFI/OC/config.plist` (after hao-opencore, before dev-diagnostics): no `hao_crash=1` since r5 (it was hao-runtime's crash lines in
+`EFI/OC/config.plist` (after hao-opencore, before dev-diagnostics; `apply.sh`, on the target, where the file is made): no `hao_crash=1` since r5 (it was hao-runtime's crash lines in
 `/private/var/log/hao`) and SIP bit 0x4 (task-for-pid, for the recorder's swift-inspect). dev-lite images have no
 dev-diagnostics, so without these a refusal showed only in .ips frames (U0 image, 2026-11-18). dev-diagnostics adds the
 same only if missing.
@@ -38,6 +42,7 @@ NEEDS VALIDATION: the logging file was tested live on a test laptop (2026-11-18)
 folder and the image build are untested.
 
 ## Revisions
+- r7 2026-11-27 apply.sh does only the ESP edit; its files and folder install from the overlays.
 - r6 2026-11-27 com.hao.plist is declared from src/ (root 644). The script stays the whole target step: it makes the empty hao-capture folder, which a declaration cannot make. Nothing it installs changes.
 - r5 2026-11-22 hao_crash=1 left out: with it a dev image's first boot stalls before sandboxd (QEMU, ab855d51; without it the same image boots in 537 s); hao-runtime's fix is parked until after beta.1.
 - r4 2026-11-18 hao_crash=1 and SIP 0x4 in every dev image: dev-lite has no dev-diagnostics, so its images had neither. Listed before dev-diagnostics.

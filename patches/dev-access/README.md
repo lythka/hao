@@ -10,8 +10,8 @@ image, which is allowed only in dev images.
 | `private/var/root/.testssh/` (700) | |
 | `.../ssh_host_ed25519_key` (600) | inputs row `test_host_key`: the test host key, `SHA256:a/MmAw/0nhj9lw+qzgSpisYAvFoPkXyINJyNASHtDi4` (the key the host's known_hosts already has for the laptop) |
 | `.../authorized_keys` (600) | inputs row `test_authorized_key`: the host's `~/.ssh/mbp92_test.pub` |
-| `.../sshd_config` | `src/sshd_config`: root by key only, no passwords, `UsePAM no` |
-| `Library/LaunchDaemons/local.testssh.plist` | `src/local.testssh.plist`: launchd runs `sshd -i` per connection on port 22 |
+| `.../sshd_config` (644) | `src/sshd_config`: root by key only, no passwords, `UsePAM no` |
+| `Library/LaunchDaemons/local.testssh.plist` (644) | `src/local.testssh.plist`: launchd runs `sshd -i` per connection on port 22 |
 
 Apple's `ssh.plist` and the Remote Login setting are not touched.
 
@@ -20,14 +20,16 @@ The root-SSH-key part of the earlier Tahoe test tooling's dev-access data; the k
 outside the repo). That tooling's testbench recorder, TCC rows and early capture are the `testbench` patch; its
 IconServices logging profile is `dev-telemetry`.
 
-Declared files: `patch.json` `files` lists the four files above with their origins (`tests/test_edits.py` checks them against `apply.sh`).
+Declared files: the recipe has no script. `patch.json` `files` declares every path it installs, the folder
+`private/var/root/.testssh` (root:wheel 0700) and each file with its row or `src/` file, mode and owner, and the
+build installs them from the overlays (`tests/test_edits.py` checks each declaration's source, mode and owner).
 
 ## Screen Sharing (r5)
 Owner, 2026-11-14: Screen Sharing on the test laptops for the test account, on the LAN. `dev.hao.screensharing`
 (`src/dev.hao.screensharing.plist`, a system LaunchDaemon run once at every boot) does what was done by hand on the
 laptops:
 - it creates the group `com.apple.access_screensharing` if it is missing and adds each account named in the row
-  `screensharing_users` (installed as `/private/var/root/.testssh/screensharing-users`) by name, so the entry is in
+  `screensharing_users` (installed as `/private/var/root/.testssh/screensharing-users`, 600; the job's plist 644) by name, so the entry is in
   place before the account exists;
 - it runs `launchctl enable system/com.apple.screensharing` and loads Apple's job if it is not loaded.
 
@@ -50,6 +52,7 @@ In use (FACT, from the build manifests in store/runs): r3 is in 12 image builds,
 including the benched dev images (store/runs/bench-mbp92-25G332-dev-*) and the owner's beta. No open item.
 
 ## Revisions
+- r10 2026-11-27 apply.sh is gone; its files and folders install from the overlays.
 - r9 2026-11-27 The script stays the recipe's whole target step: private/var/root/.testssh must be 0700, and a declaration cannot give a folder's mode. Nothing it installs changes.
 - r8 2026-11-17 Every path in apply.sh is quoted: the user's install runs posts from the installer volume ("/Volumes/HAO 1"), and an unquoted path split at the space ("Read-only file system: '1'"). A test runs apply.sh from a folder whose name has a space.
 - r7 2026-11-17 Declares its scope (`requires`, docs/requires.md): an SSH switch: no build, CPU, GPU or firmware dependence. Nothing it installs changes.
