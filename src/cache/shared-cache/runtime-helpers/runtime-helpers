@@ -7,7 +7,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import runpy
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,10 +45,10 @@ def build(a):
 def target(out):
     """src/build runtime-helpers: the Frida Gum devkits are the rows shared_cache_frida_x86_devkit and
     shared_cache_frida_arm64_devkit."""
-    row = runpy.run_path(str(ROOT.parents[2] / 'src/build'))['row']
+    from dyld_rebuild.built import row
     out.rmdir()                                   # src/build makes it; the producer wants a new folder
-    build(argparse.Namespace(output=out, x86_devkit=Path(row('shared_cache_frida_x86_devkit')),
-                             arm_devkit=Path(row('shared_cache_frida_arm64_devkit'))))
+    build(argparse.Namespace(output=out, x86_devkit=row('shared_cache_frida_x86_devkit'),
+                             arm_devkit=row('shared_cache_frida_arm64_devkit')))
 
 
 if __name__ == '__main__':

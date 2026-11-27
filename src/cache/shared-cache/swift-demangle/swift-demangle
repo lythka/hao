@@ -4,9 +4,9 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import runpy
 import shutil
 import subprocess
+import sys
 
 HERE = Path(__file__).resolve().parent
 SOURCES = 'Ownership Demangler Context ManglingUtils NodeDumper NodePrinter OldDemangler OldRemangler Punycode Remangler DemanglingErrorHandling'.split()
@@ -40,7 +40,8 @@ def build(a):
 def target(out, swift_toolchain, llvm_disasm):
     """src/build swift-demangle --with swift-toolchain=OUT/swift-static-toolchain --with llvm-disasm=OUT/llvm-disasm:
     each folder is refused unless its outputs are their lock lines (llvm-disasm's work/ holds the LLVM it links)."""
-    checked = runpy.run_path(str(HERE.parents[3] / 'src/build'))['checked']
+    sys.path.insert(0, str(HERE.parent / 'src'))
+    from dyld_rebuild.built import checked
     out.rmdir()                                   # src/build makes it; the producer wants a new folder
     build(argparse.Namespace(output=out, swift_toolchain=checked('swift-static-toolchain', swift_toolchain),
                              llvm_decoder=checked('llvm-disasm', llvm_disasm)))
