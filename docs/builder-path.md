@@ -109,8 +109,12 @@ This currently saves a verified artifact only; cache/runtime activation and reve
   shown (the release's reproduce check).
 - **A generic image.** The generic profile cuts and makes a USB installer; installing from it in QEMU to a first
   boot is not yet shown.
-- **Installing from the overlays by default.** Images are still built by the recipes' own hooks; `golden-run
-  --from-overlays` ([building](building.md#installing-from-the-overlays-opt-in)) is opt-in.
+- **Target steps cut to what only the target can do.** Every build installs from the overlays
+  ([building](building.md#installing-from-the-overlays)); 17 recipes have no script left. A recipe that keeps a
+  target step still runs its whole script when anything it declares is made on the target: the plan installs no
+  part of such a recipe from the overlays yet, so its step also installs the files an overlay could.
+- **Recovery recipes.** The offline Recovery build runs each `rec-*` recipe's `apply.sh`; it installs nothing from
+  overlays.
 - **On the laptop:** the live patch's snapshot and revert (`tools/hao/laptop/run-9a.sh`).
 
 ## Verify

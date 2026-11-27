@@ -10,7 +10,7 @@ covers prerequisites, commands, output and validation.
 | `golden-run` | Host staging, isolated VM execution and image capture |
 | `stages/golden-*.py`, `stages/golden-pristine.sh` | Guest filesystem and image assembly |
 | `patches.py` | Ordered patch plan and recipe validation |
-| `materialize.py`, `overlays.py` | Declared files made into pack overlays; with `golden-run --from-overlays`, which recipes install from them instead of their hooks, and the image tree comparison |
+| `materialize.py`, `overlays.py` | Declared files made into pack overlays; which recipes every build installs from them and which keep their target step, and the image tree comparison |
 | `inputs/`, `targets/`, `sets/` | Input rows, hardware profile and patch sets |
 | `incremental.py` | A build's fingerprints, and the plan of a build from the last one (`golden-run --from`) |
 | `lock.py` | Reads input rows and target files; cache keys for `run` |

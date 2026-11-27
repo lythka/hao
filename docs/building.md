@@ -192,9 +192,9 @@ on top of the previous ones. Layers 1–6 are the same for every set.
 | 4 | `golden-finalize` | 27's Data template and firmlinks; Tahoe and KDK Intel kexts; Darwin 27 x86_64 kernel; Tahoe native roots | 27 has no Intel kexts and lacks some x86_64 code. Later layers read the kernel |
 | 5 | `boot-and-esp` | Tahoe Intel Preboot/Recovery files; OpenCore ESP (`build-efi.py`) | 27 has no Intel boot files |
 | 6 | `hardware` | OCLP overlay: HD 4000 Metal/OpenGL, wireless, audio | Checks the kernel's Darwin version |
-| 7 | `recipes` | Each `oclp-hook` entry's `src/kc-hook.sh` (or, with `--from-overlays`, its files from the overlays), in set order, System writable | |
+| 7 | `recipes` | Each `oclp-hook` entry's files from the overlays, or its target step `src/kc-hook.sh`, in set order, System writable | |
 | 8 | `snapshot` | Preboot update, bless, System snapshot | |
-| 9 | `posts` | Each `post` entry's `apply.sh`, in set order, System read-only | |
+| 9 | `posts` | Each `post` entry's files from the overlays, or its target step `apply.sh`, in set order, System read-only | |
 | 10 | `efi-bundle` | Final ESP and manifest | |
 
 The donor artifact decides which frameworks the Tahoe native roots replace. The 26B131 one
@@ -232,32 +232,32 @@ fingerprints means a full build. The guest cannot start from a point yet, so eve
 - the first two entries are `darwin27-kernel`, then `golden-gate-userspace` (later recipes
   edit their output);
 - no recipe uses `src/hook.sh`;
-- no `oclp-hook` entry follows a `post` entry.
+- no `oclp-hook` entry follows a `post` entry;
+- a recipe without a target step can be installed from the overlays (it has no script to fall back on).
 
-### Installing from the overlays (opt-in)
+### Installing from the overlays
 
-```sh
-python3.14 -I pipeline/golden-run pipeline/assemblies/dev-26B131.json --repo /path/to/image-repository \
-  --from-overlays
-```
+Overlays are the one patch mechanism: every build, and every kit (`--stage-kit`: `hao create-installer`,
+`build-disk`, `install`), installs the recipes' declared files from them. A recipe is its declaration
+(`patch.json` `files` and `edits/`) plus at most one declared target step (`target_step`: the script, what it
+reads, what it writes and why only the target can do it; [patches/README.md](../patches/README.md)).
 
-The edits start from the build's own staged, checked Golden Gate file system (its `filesystem.dmg`, attached
-read-only). `--overlay-system PATH` is optional: it is only checked to be the same build and is never read. Before the VM starts, the host materialises the set
+Before the VM starts (or the kit is written), the host materialises the set
 ([`materialize.py`](../pipeline/materialize.py); the edit-engine store is kept in `store/cache/edit-engine-store`,
-`--overlay-store` to change it) and [`overlays.py`](../pipeline/overlays.py) plans, in set order, which recipes
-install their files from the overlays instead of running their hook or `apply.sh`: those whose every declared
-file was made on the host. A recipe with anything made on the target (kernel collections, the cryptex, HaoExec's
-stamp, `kc.bind`, generated records, native-identities), without declarations, or writing a file before such a
-recipe edits it, runs its hook as before. `--overlay-hook NAME` keeps one more on its hook. The guest installs
-each recipe's files at its turn ([`golden-overlays.py`](../pipeline/stages/golden-overlays.py)): staged sha256
-checked, the file an edit starts from checked, mode, owner and flags (and a tar member's mtime) as the manifest
-says. The build record keeps `overlay-plan.json`, `overlay-report.json` and the timings (`build.json`
-`overlays`). Without the flag nothing changes.
+`--overlay-store` to change it), starting from the build's own staged `filesystem.dmg` attached read-only
+(`--overlay-system ROOT` is only checked to be the same build), and [`overlays.py`](../pipeline/overlays.py) plans,
+in set order, which recipes install their files from the overlays: every recipe without a target step must (the
+plan is refused otherwise), and a recipe with one does when every file it declares was made on the host. A recipe
+with anything made on the target (kernel collections, the cryptex, HaoExec's stamp, `kc.bind`, generated records,
+native-identities), or writing a file before such a recipe edits it, runs its target step. `--overlay-hook NAME`
+keeps one more on its step. The guest installs each recipe's files at its turn
+([`golden-overlays.py`](../pipeline/stages/golden-overlays.py)): staged sha256 checked, the file an edit starts
+from checked, mode, owner and flags (and a tar member's mtime) as the manifest says. The build record keeps
+`overlay-plan.json`, `overlay-report.json` and the timings (`build.json` `overlays`).
 
-Before trusting such a build, compare it with a hook build of the same commit (`pipeline/overlays.py tree` on
-each image's volumes, mounted read-only, then `overlays.py compare`): only signature-only differences (files
-signed on the host have other CDHashes), native-identities' observed CDHashes, and what differs between two hook
-builds anyway may remain.
+To compare two builds, `pipeline/overlays.py tree` each image's volumes (mounted read-only), then `overlays.py
+compare`: signature-only differences (files signed on the host have other CDHashes), native-identities' observed
+CDHashes, and what differs between two builds anyway are sorted out from real differences.
 
 ### Output
 
