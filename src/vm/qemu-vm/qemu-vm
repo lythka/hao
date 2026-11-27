@@ -25,7 +25,7 @@ retire: AGENTS rule 10 (images are not file storage). For a stopped run: runs `l
        moves the run folder (overlay, vars, ESP copy) to store/gc/qemu/.
 logs:  for a stopped run: the guest's unified log as a logarchive (boot.logarchive, rebuilt from the Data
        volume's private/var/db/diagnostics and uuidtext), launchd.log, heartbeat files and crash reports (.ips),
-       into store/evidence/qemu-RUN (or --out). Works on a throwaway APFS clone of the image with the overlay
+       into the store's evidence folder (qemu-RUN) (or --out). Works on a throwaway APFS clone of the image with the overlay
        committed into it (store/tmp/qemu-logs/RUN-TIME, deleted afterwards); the run's files are never written.
        A re-run replaces what `logs` wrote there (boot.logarchive, the extras, logs.json) as a whole; the earlier
        ones are moved to replaced-YYYYMMDD-HHMMSS/ in that folder, never deleted; other files are kept.
