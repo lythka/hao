@@ -69,12 +69,14 @@ flag word moved 0x10 bytes (0x540 to 0x550; bits 0 and 2 of its fourth byte keep
 ### Installation
 
 The WindowServer launcher's 48 bytes of load-command padding are already used by `dss_shim.dylib`, so
-`src/kc-hook.sh` adds a dependency on `/usr/lib/windowserver_filter.dylib` to **that dylib**
-(`src/load_shim.py`), re-signs it and installs the filter library. Existing display-state interposition and
-launcher entitlements are preserved. The edit is declared in `edits/dss-shim.json` (one required `LC_LOAD_DYLIB`,
-timestamp 2, versions 1.0.0, then an ad-hoc signature with the shim's own identifier) and the installed library in
-`patch.json` `files`; `tests/test_edits.py` proves the engine writes the same bytes as `load_shim.py`. The hook is
-unchanged. `src/install_dss.py` installs the display-state shim;
+the recipe adds a dependency on `/usr/lib/windowserver_filter.dylib` to **that dylib**, re-signs it and installs the
+filter library. Existing display-state interposition and launcher entitlements are preserved. The edit is declared in
+`edits/dss-shim.json` (one required `LC_LOAD_DYLIB`, timestamp 2, versions 1.0.0, then an ad-hoc signature with the
+shim's own identifier) and the installed library in `patch.json` `files`. `pipeline/materialize.py` makes both on the
+build Mac, and the image build installs them from the overlays at the recipe's turn in set order, checked by sha256,
+with the declared mode, owner and flags; the installer refuses the edit if the shim it finds differs from the one the
+materialiser started from. `tests/test_edits.py` proves the engine writes the same bytes as `src/load_shim.py`, which
+other tools still use. `src/install_dss.py` installs the display-state shim;
 `golden-gate-userspace` uses it through input row `display_install_helper`. Run this patch after `golden-gate-userspace`.
 
 ## Build
@@ -119,6 +121,7 @@ checked statically only: no 26B131 image has run it (OPEN). Correct rendering on
 are not yet proven; restart rendering artifacts after a WindowServer crash are outside this patch.
 
 ## Revisions
+- r11 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r9 2026-11-17 Declares its scope (`requires`, docs/requires.md): profiles for 26A428 and 26B131 in src/profiles.h. `proven_on` records the laptop boot of 2026-11-11. Nothing it installs changes.
 - r8 2026-11-16 Declares its pack (base): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

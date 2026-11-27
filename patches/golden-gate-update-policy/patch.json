@@ -8,8 +8,10 @@
    "path": "Library/Preferences/com.apple.SoftwareUpdate.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; apply.sh sets SplatEnabled and AutomaticallyInstallMacOSUpdates false and removes AutoInstallProductKeys and FirstInstallTonightDateDictionary, keeping every other key; root:wheel 0644"
+    "file": "src/com.apple.SoftwareUpdate.plist",
+    "note": "Data volume; SplatEnabled and AutomaticallyInstallMacOSUpdates false and nothing else (no AutoInstallProductKeys or FirstInstallTonightDateDictionary): the build's Data volume has no such file before this recipe; root:wheel 0644"
    },
+   "install": {"mode": "0644", "owner": "root:wheel"},
    "content": "seed",
    "reason": "softwareupdated adds its scan dates and offers to this file after install, and the user may turn Background Security Improvements or automatic updates back on in System Settings"
   }
@@ -23,5 +25,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "debeb7ec2ab22cfa4f248ce56549e6543e5d7ae02ca9d893b0543796d193cd82", "evidence": "laptop 2026-11-18, fresh install of the v0.0.1 candidate C2 (26B131), two boots"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "debeb7ec2ab22cfa4f248ce56549e6543e5d7ae02ca9d893b0543796d193cd82", "output": "d0045253e72d1677ef2f03e5440113e099c0966c25559a7eaeb547bf07018547", "evidence": "laptop 2026-11-18, fresh install of the v0.0.1 candidate C2 (26B131), two boots"}]
 }

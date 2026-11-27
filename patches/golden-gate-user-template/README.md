@@ -115,6 +115,7 @@ Mail's first launch `~/Library/Containers/com.apple.mail` does not exist; sign i
 "updated schema" line for com.apple.mail during the launch, no abort.
 
 ## Revisions
+- r12 2026-11-27 The script stays the recipe's whole target step: the cpio's extended attributes are not declarable, and it checks the target's User Template first. Nothing it installs changes.
 - r11 2026-11-17 Leaves out Mail's containers (8 of 336), fixes #47: a schema-0 Mail container was migrated under Mail's open database after iCloud sign-in and Mail aborted; containermanagerd now creates them at first use. Same input row.
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r9 2026-11-17 Declares its scope (`requires`, docs/requires.md): containers harvested from 26B131. Nothing it installs changes.

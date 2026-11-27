@@ -8,15 +8,19 @@
    "path": "Library/LaunchDaemons/dev.hao.keepawake.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; src/dev.hao.keepawake.plist: launchd keeps caffeinate -dimsu running from boot on; root:wheel 0644"
-   }
+    "file": "src/dev.hao.keepawake.plist",
+    "note": "Data volume; launchd keeps caffeinate -dimsu running from boot on; root:wheel 0644"
+   },
+   "install": {"mode": "0644", "owner": "root:wheel"}
   },
   {
    "path": "Library/LaunchDaemons/dev.hao.power.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; src/dev.hao.power.plist: at every boot, pmset sleep/displaysleep/disksleep/standby/autopoweroff/powernap 0, womp 1 and disablesleep 1, and the login window's screensaver idle time 0; root:wheel 0644"
-   }
+    "file": "src/dev.hao.power.plist",
+    "note": "Data volume; at every boot, pmset sleep/displaysleep/disksleep/standby/autopoweroff/powernap 0, womp 1 and disablesleep 1, and the login window's screensaver idle time 0; root:wheel 0644"
+   },
+   "install": {"mode": "0644", "owner": "root:wheel"}
   }
  ],
  "requires": {"os": "any", "donor": "any", "cpu": "any", "gpu": "any", "firmware": "any"}

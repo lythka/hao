@@ -38,6 +38,7 @@ NEEDS VALIDATION: the logging file was tested live on a test laptop (2026-11-18)
 folder and the image build are untested.
 
 ## Revisions
+- r6 2026-11-27 com.hao.plist is declared from src/ (root 644). The script stays the whole target step: it makes the empty hao-capture folder, which a declaration cannot make. Nothing it installs changes.
 - r5 2026-11-22 hao_crash=1 left out: with it a dev image's first boot stalls before sandboxd (QEMU, ab855d51; without it the same image boots in 537 s); hao-runtime's fix is parked until after beta.1.
 - r4 2026-11-18 hao_crash=1 and SIP 0x4 in every dev image: dev-lite has no dev-diagnostics, so its images had neither. Listed before dev-diagnostics.
 - r3 2026-11-18 Recorder payload 40309773dd00: its first run waits 1200 s instead of 300 s, so it does not load the timed first login.

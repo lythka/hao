@@ -29,6 +29,10 @@ The recipe reads:
 golden-gate-native-identities. `make.sh` stages golden-gate-userspace's `src` as `build/userspace`, so the image
 build, seal, 4 KiB re-sign and Swift reference check are that recipe's own code.
 
+The step is the recipe's target step and does only what the target can do: `patch.json` declares the 36 cache files
+and the record as made on the target (they go into the sealed OS cryptex the step builds there, from row
+`rebuilt_cache`), so the build installs nothing for it from the overlays.
+
 1. **Roots.** The artifact's roots must include every `R` line of `src/providers.txt` (the 10 images
    golden-gate-userspace's gate counts as overridden) and may include only its `C` lines (companions the providers
    load: the Metal and Wi-Fi wrappers' libraries, and golden-gate-hello's libhelloblur with golden-gate-live-text-shared's
@@ -92,6 +96,7 @@ WindowServer up. The fold sets take row `hao_runtime_fold` (recipe hao-runtime-f
 family's cache UUID.
 
 ## Revisions
+- r12 2026-11-27 The cache files are declared as made on the target (the fold writes them into the OS cryptex it seals there) and the target step does only that (no "whole"); the overlays no longer copy the row's family. Nothing it installs changes.
 - r11 2026-11-19 The folded OS cryptex is copied into an image sized to what it holds before it is sealed
   (golden-gate-userspace's compact_image, r95): it was made at logical size + 2 GiB, about 26 GB on 26B131, and the
   golden-image guard allocates the whole image, which brought back the 13 GB r95 removed. Host tests: tests/test_fold.py

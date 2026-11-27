@@ -1,24 +1,24 @@
-"""patch.json "files" declares what apply.sh installs, and the two LaunchDaemons are system jobs that run at load.
+"""patch.json "files" declares the two LaunchDaemons from src/, root 644, and they are system jobs that run at load.
 python3.14 -I -B -m unittest discover -s patches/dev-keepawake/tests"""
 import json
 from pathlib import Path
 import plistlib
-import re
 import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 PJ = json.loads((PATCH / 'patch.json').read_text())
-APPLY = (PATCH / 'apply.sh').read_text()
 
 
 class Declaration(unittest.TestCase):
-    def test_every_installed_file_is_declared_from_its_source(self):
-        installs = {m.group(2)[len('$DATA/'):]: m.group(1)
-                    for m in re.finditer(r'^install -o root -g wheel -m 644 "(\S+)" "(\S+)"$', APPLY, re.M)}
-        self.assertEqual(set(installs), {f['path'] for f in PJ['files']})
-        for path, source in installs.items():
-            self.assertEqual(source, '$P/src/' + Path(path).name)
-            self.assertTrue((PATCH / 'src' / Path(path).name).is_file())
+    def test_every_file_is_declared_from_src_root_644(self):
+        self.assertNotIn('target_step', PJ)                 # no script: the overlays install the files
+        self.assertFalse((PATCH / 'apply.sh').exists())
+        names = {'dev.hao.keepawake.plist', 'dev.hao.power.plist'}
+        self.assertEqual({f['path'] for f in PJ['files']}, {'Library/LaunchDaemons/' + n for n in names})
+        for f in PJ['files']:
+            self.assertEqual(f['origin']['file'], 'src/' + Path(f['path']).name)
+            self.assertTrue((PATCH / f['origin']['file']).is_file())
+            self.assertEqual(f['install'], {'mode': '0644', 'owner': 'root:wheel'})
 
     def test_daemons_run_at_load_without_a_user(self):
         for name in ('dev.hao.keepawake.plist', 'dev.hao.power.plist'):

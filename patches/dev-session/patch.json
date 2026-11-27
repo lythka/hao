@@ -1,6 +1,7 @@
 {
  "pack": "dev",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:dev_session_config"], "writes": ["usr/local/libexec/dev-session", "Library/LaunchDaemons/dev.hao.session.plist", "private/var/db/hao-dev/session.conf", "private/var/db/.AppleSetupDone"], "why": "Kept whole: its folder private/var/db/hao-dev must be root:wheel 0700 (session.conf names the test account and GUI helper), and a declaration cannot give a folder's mode (the overlays make a missing folder 0755; only a tar row's folders carry their own); every file it installs is otherwise a fixed row or src file.", "whole": true},
  "inputs": [
   "dev_session_config"
  ],

@@ -353,5 +353,6 @@ render replies: each vertex reply loses only its table, each fragment reply is l
 Host replay of the reflection matrix: each case with `HAO_REFLECTION=1` through `host-control.sh` and
 `host-replay.sh`, then the `[test] reflection` lines of the two logs compared. To reproduce the image's driver, add
 the two weak dylibs to a copy of the host runtime's driver with
-`patches/golden-gate-metal-framebuffer/src/add_weak_dylib.py` (the `metalold_selectors` and `metal_framebuffer`
-input rows' dylibs, by their absolute path) and sign it ad hoc.
+`patches/metalold-selectors/src/add_weak_dylib.py` (the edit `patches/golden-gate-metal-framebuffer/edits/driver.json`
+declares; the `metalold_selectors` and `metal_framebuffer` input rows' dylibs, by their absolute path) and sign it
+ad hoc.

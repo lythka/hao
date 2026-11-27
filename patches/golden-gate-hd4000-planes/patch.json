@@ -35,5 +35,5 @@
   }
  ],
  "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "2bd3214434878e02d3a320228a895002ed4158550c3b0f479bdc461abd57df9b", "evidence": "laptop boot 2026-11-19, release-EFI image 8acc07f (26B131, built from fb6542df with r7)"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "2bd3214434878e02d3a320228a895002ed4158550c3b0f479bdc461abd57df9b", "output": "6cf9427e228476b0aa855c87b2da8bdf9f3baa24eb32556c074ef9f88a15c490", "evidence": "laptop boot 2026-11-19, release-EFI image 8acc07f (26B131, built from fb6542df with r7)"}]
 }

@@ -1,6 +1,7 @@
 {
  "pack": "base",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:user_template_golden_gate"], "writes": ["Library/User Template/Non_localized/Library/Containers", "Library/User Template/Non_localized/Library/Group Containers", "Library/User Template/Non_localized/Library/Preferences/com.apple.chronod.plist"], "why": "Kept whole: the row is a ditto cpio whose entries carry containermanagerd's extended attributes, which the materialiser cannot read and the overlays do not install; and it refuses a Data volume without the stock User Template or with Containers already there (the target's state at install).", "whole": true},
  "inputs": [
   "user_template_golden_gate"
  ],

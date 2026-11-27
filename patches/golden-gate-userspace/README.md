@@ -72,6 +72,13 @@ entitlements (`sign.entitlements_from`, as `resign_with_entitlements` reads them
 builds, stub embedding), so `tests/test_edits.py` proves those through the recipe's and the payload's own code. The Preboot copies of
 SystemVersion.plist (under the build's group folder) are not declared.
 
+The target step (`src/kc-hook.sh`, `src/install.py`) does only what the target makes: the two cryptex images with
+their cache repairs and stubs, the Rosetta cache alias, the Preboot SystemVersion.plist copies and the install record.
+The build installs the other declared files from the overlays first: the job plist and launchd's cache, the display-state
+shim, CoreWiFi's compat library and the renamed Tahoe CoreWiFi, and WindowServer with the 27.x identity. The functions
+in `src/install.py` that made them (`disable_jobs`, `install_corewifi`, `resign_with_entitlements`) are no longer called;
+the tests keep them as the reference the edit specs are compared against.
+
 ### Model gates
 27.x keeps unsupported-model lists for three features, and older Intel Macs are on them (the x86_64 cache, image:
 section): Sidecar (SidecarCore `__TEXT,__const`), AirPlay to Mac, i.e. this Mac as an AirPlay receiver
@@ -368,6 +375,7 @@ NEEDS VALIDATION: r99 changes only build/make (the producer of `golden_gate_user
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r97; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r100 2026-11-27 The target step is no longer whole: install.py no longer disables the hybridsearchd job, installs the display-state shim and CoreWiFi's compat library or re-signs WindowServer (it no longer attaches filesystem.dmg for that); those declared files install from the overlays, with the same bytes (signature layout aside), mode, owner and flags. The record's disabled_jobs and corewifi values are unchanged. The cryptex step is unchanged.
 - r99 2026-11-26 build/make r3 fails closed: a missing or mismatched input row `ipsw_tool` stops the build instead of running `ipsw` from PATH (as root under create-installer); PATH only through `--ipsw-tool`. Row and installed bytes unchanged.
 - r98 2026-11-22 Validated r97 on hardware (Validation). Nothing it installs changes.
 - r97 2026-11-21 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 497f126 (hao-runtime-26B131-20261120-497f126-stock). No recipe change.

@@ -40,11 +40,11 @@ class Declaration(unittest.TestCase):
             self.assertEqual(spec['path'], SUPPORT + name)
             entry = next(f for f in files if f['path'] == spec['path'])
             self.assertEqual(entry['edits'], 'edits/%s.json' % name)
-            self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as kc-hook.sh installs it
+            self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
             edit, = spec['edits']
             self.assertEqual((edit['op'], edit['args']), ('macho.add-dylib', {
                 'path': DYLIB, 'weak': False, 'timestamp': 2, 'current_version': 0x10000, 'compat_version': 0x10000}))
-            # as kc-hook.sh: -i <the daemon's own identifier> --preserve-metadata=entitlements,flags,runtime
+            # -i <the daemon's own identifier> --preserve-metadata=entitlements,flags,runtime
             self.assertEqual(spec['sign'], {'mode': 'adhoc', 'preserve': ['identifier', 'entitlements', 'flags', 'runtime']})
         self.assertIn({'path': 'usr/lib/corespotlight_compat.dylib', 'origin': {
             'kind': 'hao', 'row': 'corespotlight_compat_shim', 'note': files[2]['origin']['note']},

@@ -38,6 +38,7 @@ interface 0) give both to the kernel's `IOUSBHostHIDDevice`, which the Boot coll
 The fb6542df image builds print `Tahoe driver already supplied by collection or EFI:` for the framebuffer, HD 4000 and Ethernet drivers. Laptop 2026-11-19, a MacBookPro9,2 with image 8305fdd (26B131, built from fb6542df with r5): boots to the desktop; a hands-free install of the fb6542df release kit on a second MacBookPro9,2 boots with the network up. The sleep/wake panic (#79) stays open.
 
 ## Revisions
+- r7 2026-11-27 Its script is a target step that does only target work (the EFI config and the kernel collections are made on the target). Nothing it installs changes.
 - r6 2026-11-19 Validated r5 on hardware (Validation). Nothing it installs changes.
 - r5 2026-11-17 HIDProxyKernelMatch.kext removed (r4): on hardware the Bluetooth HID-proxy devices stay stuck terminating under the kernel HID driver too, so the kext changed nothing. Five sleep/wake cycles woke without a panic with or without it (#79 stays open: the panic needs EHC1 to go to Off).
 - r4 2026-11-17 Adds HIDProxyKernelMatch.kext (codeless) to Kernel.Add: the Bluetooth HID-proxy devices go to the kernel HID driver, so EHCI can power off on wake (fixes #79).

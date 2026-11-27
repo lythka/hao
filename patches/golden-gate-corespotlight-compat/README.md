@@ -26,13 +26,17 @@ load it adds the getter only when the class lacks it, mirroring the arm64e code:
 returns `[configuration compile]` (nil where x86_64 has no `-compile`, which selects default ranking); otherwise the
 ivar. If Apple ships the method, the library does nothing.
 
-`src/kc-hook.sh` (run after `golden-gate-userspace`) uses `src/add_load_dylib.py` to append
-`LC_LOAD_DYLIB /usr/lib/corespotlight_compat.dylib` to the x86_64 slice of both daemons (other slices unchanged),
-re-signs each ad hoc with its identifier, entitlements and flags (no hardened runtime, so no library validation),
-and installs the dylib. The two daemon edits (and the installed library) are declared in `edits/corespotlightd.json`,
-`edits/managedcorespotlightd.json` and `patch.json` `files`: one required `LC_LOAD_DYLIB` (timestamp 2, versions
-1.0.0) and an ad-hoc signature with each daemon's own identifier; `tests/test_edits.py` proves the engine writes the
-same bytes as `add_load_dylib.py`. The hook is unchanged.
+The recipe (after `golden-gate-userspace` in set order) appends `LC_LOAD_DYLIB /usr/lib/corespotlight_compat.dylib`
+to the x86_64 slice of both daemons (other slices unchanged), re-signs each ad hoc with its identifier, entitlements
+and flags (no hardened runtime, so no library validation), and installs the dylib. The two daemon edits (and the
+installed library) are declared in `edits/corespotlightd.json`, `edits/managedcorespotlightd.json` and `patch.json`
+`files`: one required `LC_LOAD_DYLIB` (timestamp 2, versions 1.0.0) and an ad-hoc signature with each daemon's own
+identifier; `tests/test_edits.py` proves the engine writes the same bytes as `src/add_load_dylib.py`.
+`pipeline/materialize.py` makes the files on the build Mac (the daemons signed there ad hoc), and the image build
+installs them from the overlays at the recipe's turn in set order, checked by sha256, with the declared mode, owner
+and flags (root:wheel 0755 `restricted`). The overlay installer refuses an edit over a daemon other than the one the
+materialiser started from. The shared cache rebuild accepts the host-signed daemons by code identity
+(`pipeline/cache-rebuild/26B131-inputs.json` `code_identity`).
 
 ## Build
 
@@ -66,6 +70,7 @@ Earlier: The host getter and donor Mach-O tests pass and the dylib builds with `
 a built image and stable daemons on the MacBookPro9,2 are not yet proven.
 
 ## Revisions
+- r10 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r9 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r8 2026-11-17 Declares its scope (`requires`, docs/requires.md): shim rows for both builds. `proven_on` records the laptop boot of 2026-11-11. Nothing it installs changes.
 - r7 2026-11-16 Declares its pack (base): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

@@ -6,9 +6,9 @@
  "optional": "caches",
  "needs_any": "caches",
  "files": [
-  {"path": "Library/LaunchDaemons/local.peruser-seed.plist", "origin": {"kind": "hao", "note": "launchd daemon made at install by src/plist.sh, which escapes src/seed.zsh into the plist (root 644): places the seeded caches into each new account"}},
-  {"path": "Library/Application Support/PerUserSeed/build", "origin": {"kind": "hao", "note": "the System's ProductBuildVersion written at install (root 644): seed.zsh places nothing on another build"}}
+  {"path": "Library/LaunchDaemons/local.peruser-seed.plist", "origin": {"kind": "hao", "file": "src/local.peruser-seed.plist", "note": "launchd daemon (root 644), made from src/seed.zsh by src/plist.sh, which escapes the script into the plist: places the seeded caches into each new account"}, "install": {"mode": "0644", "owner": "root:wheel"}},
+  {"path": "Library/Application Support/PerUserSeed/build", "origin": {"kind": "hao", "file": "src/build", "note": "the System's ProductBuildVersion, 26B131 (the one build in requires; root 644): seed.zsh places nothing on another build"}, "install": {"mode": "0644", "owner": "root:wheel"}}
  ],
  "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "17a6226f9d6d8391011a50e0b1e659deb8bb4a0711fef5c88e61726690bec431", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "17a6226f9d6d8391011a50e0b1e659deb8bb4a0711fef5c88e61726690bec431", "output": "e913d6100d94ef95044af2e1fadd00536adb77c13f4042032535cc533e5715c2", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"}]
 }

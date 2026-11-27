@@ -2,7 +2,7 @@
 
 Starts Apple LaunchDaemons that the boot waits on with launchd, at Interactive priority, instead of on demand at
 background priority, by editing each job's plist and its entry in launchd's job cache. One recipe owns these launchd
-edits; the jobs are listed in `JOBS` in [src/warm.py](src/warm.py):
+edits; the jobs are the ones `patch.json` declares, each with its spec in `edits/`:
 
 | Job | Keys set | Who waits for it |
 |---|---|---|
@@ -58,16 +58,18 @@ demand as before (per-user Setup after the first login still reaches it through 
 
 ## How it works
 
-`src/kc-hook.sh` runs `src/warm.py` on the System mount: it writes each job plist and launchd's job cache
-`System/Library/xpc/launchd.plist` (binary; each job's entry is keyed by its plist path and carries the same keys) to
-a work folder, and the hook puts each back root:wheel 0644 `restricted`, as
-[golden-gate-userspace](../golden-gate-userspace/README.md) does for its disabled hybridsearchd job. It must run after
-golden-gate-userspace, which also writes the job cache (the ledger chain apple -> golden-gate-userspace -> this
-recipe). The edits are declared as `plist.set` in [edits/kernelmanager-helper-job.json](edits/kernelmanager-helper-job.json),
+The recipe edits each job plist and launchd's job cache `System/Library/xpc/launchd.plist` (binary; each job's entry is
+keyed by its plist path and carries the same keys). The edits are declared as `plist.set` in
+[edits/kernelmanager-helper-job.json](edits/kernelmanager-helper-job.json),
 [edits/mbsystemadministration-job.json](edits/mbsystemadministration-job.json) and
-[edits/launchd-job-cache.json](edits/launchd-job-cache.json); `tests/test_edits.py` proves the engine writes the
-script's bytes and that the hook installs every file the script writes. No input row. To add a job: append it to
-`JOBS`, add its plist to the hook's list, `patch.json` `files` and a spec, and its edits to the cache spec.
+[edits/launchd-job-cache.json](edits/launchd-job-cache.json), and `patch.json` declares the three files root:wheel
+0644 `restricted`, as [golden-gate-userspace](../golden-gate-userspace/README.md) installs its disabled hybridsearchd
+job. `pipeline/materialize.py` makes them on the build Mac, and the image build installs them from the overlays at the
+recipe's turn in set order, checked by sha256, with the declared mode, owner and flags. It must come after
+golden-gate-userspace, which also edits the job cache (the ledger chain apple -> golden-gate-userspace -> this
+recipe); the installer refuses an edit whose input file differs from the one the materialiser started from.
+`tests/test_edits.py` checks the keys each spec sets and the engine's output. No input row. To add a job: add its plist
+to `patch.json` `files` with a spec, and its edits to the cache spec.
 
 - kernelmanager_helper keeps `EnablePressuredExit`: launchd may stop it under memory pressure when it holds no
   transaction, and relaunches it on the next message, as today.
@@ -84,7 +86,7 @@ script's bytes and that the hook installs every file the script writes. No input
 - `python3.14 -I -B -m unittest discover -s patches/golden-gate-launchd-warm/tests`; with `LAUNCHD_WARM_SYSTEM`
   set to a read-only 26B131 System volume, the real-input test checks the recorded outputs (kernelmanager_helper job
   9c54029c..., mbsystemadministration job 1e78a418..., cache after golden-gate-userspace e4433c0a...).
-- The build log prints `golden-gate-launchd-warm: HASH PATH` for the three files.
+- `hao verify` on the image checks the three installed files against the manifest.
 - On the laptop: `plutil -p` of each job plist shows its keys. In the boot log launchd spawns kernelmanager_helper
   near kernelmanagerd's start (not "because ipc" at the first load report); the helper is listening before
   kernelmanagerd's "Received kext load notification: as.vit9696.Lilu", and the 9 "Did not find identifier" answers
@@ -101,6 +103,7 @@ script's bytes and that the hook installs every file the script writes. No input
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r8 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r7 2026-11-22 Validated r6 on hardware (Validation). Nothing it installs changes.
 - r6 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r5 2026-11-17 Declares its scope (`requires`, docs/requires.md): launchd job edits used on both builds. Nothing it installs changes.

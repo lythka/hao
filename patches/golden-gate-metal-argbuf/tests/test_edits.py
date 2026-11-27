@@ -1,5 +1,5 @@
-"""edits/driver.json declares what src/add_weak_dylib.py does for this recipe: the engine's output is byte-identical
-to the script's (before the hook's `codesign -f -s -`).
+"""edits/driver.json declares the driver's weak load command: the engine's output is byte-identical to
+patches/metalold-selectors/src/add_weak_dylib.py's for this recipe's dylib (before the spec's ad-hoc signature).
 python3.14 -I -B -m unittest discover -s patches/golden-gate-metal-argbuf/tests
 
 Real input: the driver after golden-gate-metal-framebuffer (sha256 a9f430e2...).
@@ -29,7 +29,7 @@ DRIVER = 'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Con
 def script_output(data):
     d = Path(tempfile.mkdtemp())
     (d / 'in').write_bytes(data)
-    r = subprocess.run([sys.executable, '-I', str(PATCH / 'src/add_weak_dylib.py'), str(d / 'in'), str(d / 'out'), DYLIB],
+    r = subprocess.run([sys.executable, '-I', str(TOP / 'patches/metalold-selectors/src/add_weak_dylib.py'), str(d / 'in'), str(d / 'out'), DYLIB],
                        capture_output=True, text=True)
     if r.returncode:
         raise AssertionError(r.stderr)
@@ -43,7 +43,7 @@ class Declaration(unittest.TestCase):
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == DRIVER)
         self.assertEqual(entry['edits'], 'edits/driver.json')
-        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as the hook installs it
+        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         rows = {f['path'].rsplit('/', 1)[-1]: f for f in files if 'source' in f}
         self.assertEqual(sorted(rows), ['iCBE-real.dylib', 'iCBE.dylib', 'libargbuf.dylib'])
         for name, f in rows.items():

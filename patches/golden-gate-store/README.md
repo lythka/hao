@@ -22,6 +22,7 @@ slice for slice (only the x86_64 slice alignment differs: Apple's is kept).
 NEEDS VALIDATION on an image built with this recipe.
 
 ## Revisions
+- r8 2026-11-27 Its target step states why it still installs every file (App Store's stub is made on the target; stub-edit keeps the daemons' arm64e slices, the materialiser's codesign does not). Nothing it installs changes.
 - r7 2026-11-18 The policy library is installed as usr/lib/hao/hao-appstore-policy.dylib, and the three specs load it from there. Under the old name, hao-install took the two edited daemons for hao stubs and refused them. The library's bytes are unchanged.
 - r6 2026-11-17 Declares its scope (`requires`, docs/requires.md): its row is for 26B131. Nothing it installs changes.
 - r5 2026-11-16 Declares its pack (os-extras): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

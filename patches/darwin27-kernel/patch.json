@@ -1,6 +1,7 @@
 {
   "pack": "base",
   "stage": "oclp-hook",
+  "target_step": {"script": "src/kc-hook.sh", "reads": ["row:darwin27_kernel", "row:tahoe_kmutil", "row:tahoe_kc_builder"], "writes": ["System/Library/KernelCollections/BootKernelExtensions.kc", "System/Library/KernelCollections/BootKernelExtensions.kc.elides", "System/Library/KernelCollections/SystemKernelExtensions.kc", "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc", "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides"], "why": "Links the Boot and System kernel collections around the Darwin 27 kernel with Tahoe's kmutil on the target's own driver tree (kc.link) and copies the BootKC and its member list to the volume group's Preboot folder."},
   "inputs": [
     "darwin27_kernel",
     "tahoe_kmutil",
@@ -74,5 +75,5 @@
     }
   ],
   "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "735a7b94631ca836d38cdceb1d0eb6b873bdcacfff06cd3e8849b0cf2453aaa5", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"}]
+  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "735a7b94631ca836d38cdceb1d0eb6b873bdcacfff06cd3e8849b0cf2453aaa5", "output": "786941bb14daf2437fe0b453fb0cfb8c2b9500550e89e6a5fda07ef72c900b3e", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15)"}]
 }

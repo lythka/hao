@@ -1,6 +1,7 @@
 {
  "pack": "os-extras",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:mobile_assets"], "writes": ["System/Library/AssetsV2"], "why": "Kept whole: mobile-assets.tar carries extended attributes (112 entries), file flags (64) and 8 symlinks, which the overlays do not install, and the step sets the restricted flag on every AssetsV2 entry, folders included (chflags -R), where a declaration gives flags to files only.", "whole": true},
  "inputs": [
   "mobile_assets"
  ],

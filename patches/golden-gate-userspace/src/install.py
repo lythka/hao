@@ -4,8 +4,12 @@ The base layers (pipeline/stages/golden-image.py) already copied Golden Gate's S
 donors and OCLP's hardware overlay; nothing here replaces or keeps System trees. This installs the combined OS cryptex
 (Golden Gate SystemOS + RosettaOS x86_64 cache + Tahoe's x86_64 DriverKit cache, with the cache repairs and the code
 identity carrier) and the App cryptex, each with the hao stubs of its arm64-only programs (src/cryptex_stubs.py),
-the CoreWiFi compat library in front of Tahoe's CoreWiFi, the display-state shim and its re-signed clients, and disables jobs that cannot run on this Mac. src/cryptex.py builds the two images; with
---cryptex-cache, src/cryptex_cache.py copies an earlier build of the same inputs, code and builder tools instead."""
+and writes the install record. src/cryptex.py builds the two images; with --cryptex-cache, src/cryptex_cache.py copies
+an earlier build of the same inputs, code and builder tools instead. The recipe's other files (the CoreWiFi compat
+library in front of Tahoe's CoreWiFi, the display-state shim, WindowServer re-signed with the 27.x identity, the
+disabled Apple-silicon-only jobs) are declared in patch.json and installed from the overlays before this runs; the
+functions that made them stay here as the reference the edit-spec tests compare against. The shim and CoreWiFi
+arguments are still accepted (src/kc-hook.sh passes them) and not read."""
 import argparse
 from contextlib import contextmanager, ExitStack
 import importlib.machinery
@@ -251,8 +255,7 @@ def arguments(argv=None):
 
 def main():
     args = arguments()
-    system, payload, shim = args.system, args.payload, args.shim
-    display_installer = load_display_installer()
+    system, payload = args.system, args.payload
     group, preboot_device = os.environ['GRP'], os.environ['PBU']
     metadata = json.loads((payload/'userspace.json').read_text())
     # Never recursively clean mountpoints after a failed unmount: Preboot is
@@ -260,15 +263,16 @@ def main():
     workspace = Path(tempfile.mkdtemp(prefix='golden-gate-'))
     cache = cryptex_cache.Cache(args.cryptex_cache) if args.cryptex_cache else None
     with ExitStack() as stack:
-        source = stack.enter_context(image_mount(payload/'filesystem.dmg', workspace/'filesystem'))
         golden_os = stack.enter_context(image_mount(payload/'os.dmg', workspace/'golden-os'))
         rosetta = stack.enter_context(image_mount(payload/'rosetta.dmg', workspace/'rosetta'))
         preboot = stack.enter_context(volume_mount(preboot_device, workspace/'preboot'))
-        disabled = disable_jobs(system)
-        display_installer.install_library(system, shim, install_file)
-        corewifi = install_corewifi(system, args.corewifi, workspace)
-        display_installer.resign_clients(system, source, workspace, RESIGN_WITH_27_ENTITLEMENTS,
-                                        resign_with_entitlements)
+        # The disabled jobs, the display-state shim, CoreWiFi's compat library and WindowServer's 27.x identity are
+        # declared files: the build installs them from the overlays (patch.json files, edits/), not this step. The
+        # functions above that made them are kept as the reference tests/ checks the edit specs against.
+        disabled = {label: [job_path, LAUNCHD_CACHE] for label, job_path in DISABLED_JOBS.items()}
+        corewifi = ('Tahoe CoreWiFi (native donor) as CoreWiFiTahoe.dylib, under the compat library'
+                    if (system/COREWIFI/'CoreWiFiTahoe.dylib').is_file() else
+                    'not installed: the overlays installed no CoreWiFiTahoe.dylib (27.x cached CoreWiFi kept)')
         # The cache edits keep Swift prespecialized metadata on only for the overridden images they were made for.
         prespecialized = prespecialization.gate(system, rosetta/'System/Library/dyld')
         counts = install_cryptex(payload, preboot, group, golden_os, rosetta, workspace,

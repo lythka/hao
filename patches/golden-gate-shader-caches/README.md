@@ -9,8 +9,10 @@ use compiled shaders instead of compiling them on the 2012 CPU. One input, `shad
 | system accounts' trees | `private/var/folders/zz/.../C/<bundle>/com.apple.metal{,fe}`, owners, modes and ancestor folders as harvested | root (Language Chooser, iconservicesagent), `_windowserver`, `_mbsetupuser` (Setup Assistant, iconservicesagent, Control Center, avatar picker), `_securityagent` |
 | the user's trees | `Library/Application Support/PerUserSeed/metal/<bundle>/` | golden-gate-user-seed copies them into each new account |
 
-Post patch; list it after golden-gate-user-seed (apply.sh refuses otherwise). apply.sh refuses a pack whose
-`build.json` names another build than the System's.
+The files are declared in `patch.json` `files`; `pipeline/materialize.py` puts them in the overlays on the build
+Mac, and the image build installs them from the overlays at the recipe's turn in set order, checked by sha256, with
+the declared mode, owner and flags. Post patch; list it after golden-gate-user-seed. The recipe's `requires` names the
+OS build its artifact was made for.
 
 ## When the pack must be remade
 - **Another OS build.** A record's key follows the function's bitcode hash, and Apple rebuilds every metallib per
@@ -30,8 +32,7 @@ it. Apps not opened there are not covered. To find misses, harvest a boot of an 
 ## Declared files
 `patch.json` `files` lists the 118 regular files of `data.tar`, all whole files from row `shader_caches_golden_gate` (no edit
 specs): the system accounts' Metal trees under `private/var/folders/zz/` and the per-user trees under
-`PerUserSeed/metal/`. `tests/test_edits.py` derives the list from the artifact manifest and runs apply.sh on a fixture;
-it is exact for this row's artifact and goes stale when the row changes. Not declared: folders and their owners, and
+`PerUserSeed/metal/`. `tests/test_edits.py` derives the list from the artifact manifest; it is exact for this row's artifact and goes stale when the row changes. Not declared: folders and their owners, and
 the per-account copy golden-gate-user-seed makes at run time (its path holds the account's uid and cache-folder hash).
 
 ## Verify
@@ -45,6 +46,7 @@ trees with their owners (0, 88, 248, 92); MTLCompilerService CPU during Setup's 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r17; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r19 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r18 2026-11-22 Validated r17 on hardware (Validation). Nothing it installs changes.
 - r17 2026-11-17 The system accounts' Metal cache files (46, under private/var/folders) are declared `"content": "seed"`: Metal appends to them on first GPU use, so `hao verify` checks their presence, mode and owner, not their bytes. The PerUserSeed copies are unchanged sources. Declaration only; nothing installed changes.
 - r16 2026-11-17 `requires`: os 26B131, donor 25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`. status product: it ships in the release profiles (what it installs is unchanged; `validated` stays false until the re-cut's laptop boots prove it).

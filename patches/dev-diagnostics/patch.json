@@ -1,6 +1,7 @@
 {
  "pack": "dev",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": [], "writes": ["EFI/OC/config.plist"], "why": "Edits the EFI partition's OpenCore config.plist (boot-args, OpenCore's file log, SIP 0x24), which is made on the target (build-efi, then hao-opencore's kc.bind); dev-diagnostics is its last writer in every set that has it."},
  "inputs": [],
  "status": "dev",
  "files": [

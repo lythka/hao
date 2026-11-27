@@ -32,8 +32,10 @@ by Metal debugging and replay tools. Details and tooling: [src/shims/metalold-se
 | `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver` | One `LC_LOAD_WEAK_DYLIB /usr/lib/libmetalold-selectors.dylib` in the zero padding after the load commands, then re-signed ad hoc. |
 
 The driver edit is declared in [`edits/driver.json`](edits/driver.json) for
-[tools/edit-engine](../../tools/edit-engine/README.md); `tests/test_edits.py` proves the engine writes the same bytes
-as `src/add_weak_dylib.py`.
+[tools/edit-engine](../../tools/edit-engine/README.md) and both files in `patch.json` `files`;
+`tests/test_edits.py` proves the engine writes the same bytes as `src/add_weak_dylib.py` (kept for
+`src/shims/argbuf/argbuf`). `pipeline/materialize.py` makes both files on the build Mac, and the image build installs
+them from the overlays at the recipe's turn in set order, checked by sha256.
 
 Both are installed root:wheel 0755 with the `restricted` flag. Because both are ad hoc
 signed, the boot arguments must relax AMFI ([hao-opencore](../hao-opencore/README.md)
@@ -42,8 +44,9 @@ does).
 The driver bundle is the right host: it is not part of the shared cache, MetalOld
 `dlopen`s it to create the device, and every missing selector is sent to an object
 that exists only afterwards. The shim is therefore present exactly when the classes
-are, and no shared-cache artifact changes. `src/add_weak_dylib.py` refuses unless the
-padding is zero and large enough.
+are, and no shared-cache artifact changes. The engine's `macho.add-dylib` refuses unless the
+padding is zero and large enough, and the overlay installer refuses the edit if the driver it finds differs from the
+one the materialiser started from.
 
 What the shim answers, in short: capability queries answer NO (except where the stack
 has the capability, such as tier-1 argument buffers); factories for object kinds the
@@ -58,8 +61,9 @@ out so the call still fails loudly. The full list is in
 
 ## When it runs
 
-`src/kc-hook.sh` runs in set order like every other recipe. It needs only OCLP's HD 4000 Metal driver bundle, which
-the hardware overlay (a base layer) installs, so nothing requires it to run before the kernel collections. The set
+Its files install from the overlays in set order like every other recipe's. It needs only OCLP's HD 4000 Metal
+driver bundle, which the hardware overlay (a base layer) installs, so nothing requires it to run before the kernel
+collections. The set
 lists it just before [golden-gate-metal-framebuffer](../golden-gate-metal-framebuffer/README.md), which adds a second
 weak dylib to the same driver binary; that keeps the load-command order of the earlier builds.
 
@@ -79,7 +83,7 @@ See [src/shims/metalold-selectors](../../src/shims/metalold-selectors/README.md)
 
 ## Verify
 
-- The build log shows the kc-hook's two SHA-256 lines (step `recipe metalold-selectors`).
+- `hao verify` on the image checks both installed files against the manifest.
 - In the image, `otool -L` on the driver lists `/usr/lib/libmetalold-selectors.dylib
   (weak)`, and `codesign -vvv` accepts both files.
 - On the target, in a user session: `qlmanage -p` of a system USDZ file shows the
@@ -104,6 +108,7 @@ succeeds with it. Quick Look of USDZ files and WindowServer's desktop effects on
 built image remain open, and nothing has been checked on 26B131.
 
 ## Revisions
+- r11 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r10 2026-11-18 Row metalold_selectors hashes and publishes only libmetalold-selectors.dylib (`# hash: release-files`), so `tools/asset-build` reproduces it from source; the folder and the installed dylib (36faea40) are unchanged.
 - r9 2026-11-17 `requires`: os 26A428/26B131, donor 25G332/25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.
 - r8 2026-11-16 Declares its pack (intel-hd4000): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

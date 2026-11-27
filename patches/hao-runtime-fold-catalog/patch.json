@@ -3,6 +3,7 @@
  "variant": "cache-catalog",
  "replaces": "hao-runtime-fold",
  "stage": "oclp-hook",
+ "target_step": {"script": "src/kc-hook.sh", "reads": ["row:hao_runtime_fold_catalog"], "writes": ["usr/lib/hao/install.json"], "why": "The payload's own hao-install.py (row hao_runtime_fold_catalog) gives every arm64-only program it finds on the target with the recorded source hash an x86_64 stub slice in place, checks the whole installed System for unbound stubs and writes install.json from that run; it has no mode that leaves the payload's files to the overlays, so the step still installs every declared file.", "whole": true},
  "inputs": [
   "hao_runtime_fold_catalog"
  ],
@@ -165,5 +166,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "82ea0076e3a18d47f7d0c3ee252c4b63429796e60d2dbbcfd6ab1c3764e1303b", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6)"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "82ea0076e3a18d47f7d0c3ee252c4b63429796e60d2dbbcfd6ab1c3764e1303b", "output": "97858b655ebc7ba38f29f23cea1e71cd50297a3831c474dbda0744cba003038e", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6)"}]
 }

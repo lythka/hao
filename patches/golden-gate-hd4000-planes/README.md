@@ -24,8 +24,10 @@ which reads it.
 | `usr/lib/libhd4000-planes.dylib` (new) | x86_64 dylib from the `hd4000_planes` input, ad hoc signed. |
 | `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver` | One more `LC_LOAD_WEAK_DYLIB /usr/lib/libhd4000-planes.dylib` in the zero padding after the load commands (after metalold-selectors', metal-framebuffer's and metal-argbuf's), then re-signed ad hoc. |
 
-Both are installed root:wheel 0755 with the `restricted` flag, by `src/kc-hook.sh`, in set order after
-`golden-gate-metal-argbuf`.
+Both are declared in `patch.json` (the driver edit in `edits/driver.json`) and installed root:wheel 0755 with the
+`restricted` flag. `pipeline/materialize.py` makes them on the build Mac, and the image build installs them from the
+overlays at the recipe's turn in set order, after `golden-gate-metal-argbuf`, checked by sha256. The installer
+refuses the edit if the driver it finds differs from the one the materialiser started from.
 
 Every process that uses Metal on the HD 4000 loads the driver, so it also loads the library: WindowServer, Photos
 and the others. The library wraps `-[MTLIGAccelDevice newTextureWithDescriptor:iosurface:plane:]`. Only for a plane
@@ -63,8 +65,10 @@ give the same bytes: the r1 artifact (fee66603...) is the file that ran on lapto
   library and checks the bytes, install name and exported surface. With `HD4000_PLANES_PROBE=PATH` (research's
   ycbcr-plane-texture probe) it also runs phase D with the library inserted. Shadows must appear for exactly 444f,
   444f-cv and 420f-p1pad, and the result must be PASS.
-- Build log: the kc-hook prints the two sha256 lines (step `recipe golden-gate-hd4000-planes`). The library
-  matches the row, and `otool -L` on the driver lists `/usr/lib/libhd4000-planes.dylib (weak)` last.
+- Declaration: `python3.14 -I -B -m unittest discover -s patches/golden-gate-hd4000-planes/tests`
+  (`HD4000_PLANES_DRIVER_INPUT=PATH`, the driver after golden-gate-metal-argbuf, applies the spec to the real file).
+- Image: `hao verify` checks both installed files against the manifest; the library matches the row, and
+  `otool -L` on the driver lists `/usr/lib/libhd4000-planes.dylib (weak)` last.
 - Target: `log show --predicate 'subsystem == "org.hao.hd4000-planes"'` has a `hd4000-planes on` line from
   WindowServer. Research's probe with `YCBCR_PROBE_ONLY_D=1` passes all five cases, and fails again with
   `HD4000_PLANES=0`. Zooming a photo in Photos shows no colour bands or green blocks.
@@ -74,6 +78,7 @@ give the same bytes: the r1 artifact (fee66603...) is the file that ran on lapto
 Laptop 2026-11-19, a MacBookPro9,2 with the release-EFI image 8acc07f (26B131, built from fb6542df with r7): the log has `hd4000-planes on` from WindowServer, which maps the library. Research's probe (3bbe01f9) with `YCBCR_PROBE_ONLY_D=1` passes all five cases; with `HD4000_PLANES=0` it fails 444f, 444f-cv and 420f-p1pad again. The Photos zoom was not run.
 
 ## Revisions
+- r9 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r8 2026-11-19 Validated r7 on hardware (Validation). Nothing it installs changes.
 - r7 2026-11-17 The mode argument in src/kc-hook.sh is quoted, like its paths, so no expansion in an install-time script can split at a space. No installed byte changes.
 - r6 2026-11-17 Declares its scope (`requires`, docs/requires.md): changes the HD 4000's Metal driver. Nothing it installs changes.

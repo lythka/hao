@@ -1,7 +1,8 @@
-"""The seed patches as a chain on a fixture Data volume: golden-gate-user-seed, -font-registry, -shader-caches,
--icon-caches, -user-template (their set order), fed by src/cache/seeds/seeds and src/cache/seeds/template from synthetic
-harvests. Runs unprivileged: install's
--o/-g and chown are shimmed, so owners are checked in the artifacts (src/cache/seeds tests), not here."""
+"""The seed patches as a chain on a fixture Data volume: golden-gate-user-seed, then -user-template (set order), fed
+by src/cache/seeds/seeds and src/cache/seeds/template from synthetic harvests. A recipe without a script (golden-gate-user-seed,
+and the font, shader and icon caches between them) installs its declared files of the recipe folder as the overlays
+would (their tests check the declarations against the artifacts); -user-template runs its target step. Runs
+unprivileged: install's -o/-g and chown are shimmed, so owners are checked in the artifacts (src/cache/seeds tests), not here."""
 import json
 import os
 import plistlib
@@ -17,12 +18,8 @@ sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 import test_template  # noqa: E402  (the first-login home fixture)
 
-CHAIN = ('golden-gate-user-seed', 'golden-gate-font-registry', 'golden-gate-shader-caches', 'golden-gate-icon-caches',
-         'golden-gate-user-template')
-ROWS = {'golden-gate-font-registry': ('font_registry_golden_gate', 'font-registry'),
-        'golden-gate-shader-caches': ('shader_caches_golden_gate', 'shader-caches'),
-        'golden-gate-icon-caches': ('icon_caches_golden_gate', 'icon-caches'),
-        'golden-gate-user-template': ('user_template_golden_gate', 'user-template')}
+CHAIN = ('golden-gate-user-seed', 'golden-gate-user-template')
+ROWS = {'golden-gate-user-template': ('user_template_golden_gate', 'user-template')}
 TEMPLATE = 'Library/User Template/Non_localized/Library'
 SEED = 'Library/Application Support/PerUserSeed'
 SHIMS = {'install': '#!/bin/sh\nn=\nfor a do shift; case $n$a in -o|-g) n=1;; 1*) n=;; *) set -- "$@" "$a";; esac; done\n'
@@ -72,6 +69,11 @@ class SeedChainTest(unittest.TestCase):
         return data
 
     def apply(self, name, data, sys_root, artifacts):
+        if not (TOP / 'patches' / name / 'apply.sh').exists():      # no script: its declared files, as the overlays put them
+            for f in json.loads((TOP / 'patches' / name / 'patch.json').read_text())['files']:
+                (data / f['path']).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(TOP / 'patches' / name / f['origin']['file'], data / f['path'])
+            return subprocess.CompletedProcess([name], 0, '', '')
         folder = self.d / 'hooks' / name
         shutil.rmtree(folder, ignore_errors=True)
         shutil.copytree(TOP / 'patches' / name, folder, ignore=shutil.ignore_patterns('tests'))
@@ -89,14 +91,6 @@ class SeedChainTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, name + ': ' + r.stdout + r.stderr)
         seed = data / SEED
         self.assertEqual((seed / 'build').read_text(), '26B131')
-        self.assertTrue((seed / 'is/store.index').is_file() and (seed / 'is/__cache_info__').is_file())
-        self.assertTrue((seed / 'fonts/fontregistry.user').is_file())
-        self.assertTrue((seed / 'metal/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/'
-                                '0_0/functions.data').is_file())
-        self.assertTrue((data / test_seeds.SETUP_C / 'com.apple.SetupAssistant/com.apple.metal/0_0/functions.data')
-                        .is_file())
-        self.assertTrue((data / test_seeds.STORE / 'store-info.plist').is_file())
-        self.assertTrue((data / test_seeds.SETUP_C / 'com.apple.FontRegistry/fontregistry.user').is_file())
         # the daemon runs seed.zsh exactly as committed
         plist = plistlib.loads((data / 'Library/LaunchDaemons/local.peruser-seed.plist').read_bytes())
         self.assertEqual(plist['ProgramArguments'][:2], ['/bin/zsh', '-c'])
@@ -158,12 +152,6 @@ class SeedChainTest(unittest.TestCase):
             r = self.apply(name, data, sys_root, artifacts)
             self.assertNotEqual(r.returncode, 0, name)
             self.assertIn('is 26B200', r.stderr)
-
-    def test_order_enforced(self):
-        artifacts, data, sys_root = self.artifacts(), self.data_volume(), self.system('26B131')
-        r = self.apply('golden-gate-shader-caches', data, sys_root, artifacts)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn('after golden-gate-user-seed', r.stderr)
 
     def test_place_chunk_leaves_out_metalfe(self):
         """chunk_body_as (place_chunk's work, run as the account) as written in seed.zsh: an old seed's com.apple.metalfe (path-bound clang module caches)

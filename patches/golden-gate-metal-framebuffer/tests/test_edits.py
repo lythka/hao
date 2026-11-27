@@ -1,8 +1,8 @@
-"""edits/driver.json declares what src/add_weak_dylib.py does for this recipe: the engine's output is byte-identical
-to the script's (before the hook's `codesign -f -s -`).
+"""edits/driver.json declares the driver's weak load command: the engine's output is byte-identical to
+patches/metalold-selectors/src/add_weak_dylib.py's for this recipe's dylib (before the spec's ad-hoc signature).
 python3.14 -I -B -m unittest discover -s patches/golden-gate-metal-framebuffer/tests
 
-Real input: the driver after metalold-selectors, i.e. add_weak_dylib.py's output on OCLP's driver (sha256 fb453c0a...).
+Real input: the driver after metalold-selectors, i.e. its edit of OCLP's driver (sha256 fb453c0a...).
 Always runs on a synthetic dylib with the same layout. With GOLDEN_GATE_METAL_FRAMEBUFFER_INPUT=PATH (the driver as metalold-selectors leaves it) it also runs on the real file
 and checks the spec's recorded output hash."""
 import json
@@ -29,7 +29,7 @@ DRIVER = 'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Con
 def script_output(data):
     d = Path(tempfile.mkdtemp())
     (d / 'in').write_bytes(data)
-    r = subprocess.run([sys.executable, '-I', str(PATCH / 'src/add_weak_dylib.py'), str(d / 'in'), str(d / 'out'), DYLIB],
+    r = subprocess.run([sys.executable, '-I', str(TOP / 'patches/metalold-selectors/src/add_weak_dylib.py'), str(d / 'in'), str(d / 'out'), DYLIB],
                        capture_output=True, text=True)
     if r.returncode:
         raise AssertionError(r.stderr)
@@ -43,7 +43,7 @@ class Declaration(unittest.TestCase):
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == DRIVER)
         self.assertEqual(entry['edits'], 'edits/driver.json')
-        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as the hook installs it
+        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         op = SPEC['edits'][0]['args']
         self.assertEqual((op['path'], op['weak'], op['timestamp'], op.get('current_version', 0), op.get('compat_version', 0)),
                          (DYLIB, True, 2, 0, 0))

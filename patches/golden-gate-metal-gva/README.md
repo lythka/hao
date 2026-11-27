@@ -12,10 +12,11 @@ software. H.264 and the other GVA paths are untouched.
 |---|---|
 | `System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA` | `_AVFJPG_GetJPEGDecodeAvailability`: `push rbp; mov rbp,rsp` -> `xor eax,eax; ret` (0 is the function's own "unsupported" answer); ad hoc signed with its identifier and entitlements kept |
 
-Declared in [`edits/applegva.json`](edits/applegva.json); [`src/edit-gva.py`](src/edit-gva.py) makes the same edit
-and [`src/kc-hook.sh`](src/kc-hook.sh) installs it after the OCLP hardware overlay, in set order after
-`golden-gate-hd4000-planes`. Input: OCLP's file `2a4fb182...`;
-output after signing `4b0977c7...` (the file tested on the laptop).
+Declared in [`edits/applegva.json`](edits/applegva.json) and `patch.json` (root:wheel 0755, `restricted`).
+`pipeline/materialize.py` makes it on the build Mac from OCLP's file and the image build installs it from the overlays
+at the recipe's turn, after the OCLP hardware overlay, in set order after `golden-gate-hd4000-planes`, checked by
+sha256. Input: OCLP's file `2a4fb182...`; output after signing on the build Mac `4b0977c7...` (the file tested on the
+laptop; the builder VM's codesign pads the signature differently, `064010304c...`).
 
 ## Overlaps
 
@@ -33,12 +34,13 @@ Pack `metal-3802-extras` (opt-in): no profile takes it yet.
 python3.14 -I -B -m unittest discover -s patches/golden-gate-metal-gva/tests   # GVA_OCLP_APPLEGVA=PATH adds OCLP's AppleGVA
 ```
 On the Mac: import a JPEG into Photos and double-click its thumbnail: the zoom shows no strip; a H.264 video still
-plays with hardware decode. The hook log prints the installed file's SHA-256.
+plays with hardware decode. `hao verify` checks the installed file against the manifest.
 
 ## Validation
 NEEDS VALIDATION: the same bytes ran on the test laptop on 2026-11-14, before golden-gate-hd4000-planes landed; no image built with this recipe. The check: on an image with hd4000-planes, zoom a JPEG in Photos. A strip
 means this recipe goes into the 26B131 sets; none means it is dropped.
 
 ## Revisions
+- r3 2026-11-27 The hook and `src/edit-gva.py` are gone; the file installs from the overlays (patch.json and edits/ are the recipe). The materialiser makes `4b0977c7...`, the hook's bytes on the same Mac.
 - r2 2026-11-20 Current recipe format: kc-hook.sh, pack metal-3802-extras (opt-in), 26B131 requires; overlaps noted.
 - r1 2026-11-14 New: OCLP's AppleGVA reports Intel hardware JPEG decode unavailable (Photos zoom strip, diag#0025).

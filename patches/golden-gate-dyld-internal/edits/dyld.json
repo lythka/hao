@@ -27,7 +27,7 @@
     "after": "xor eax,eax; nop dword [rax]; test eax,eax; sete al"
    },
    "reason": "dyld honours on-disk roots of shared-cache images (OCLP's Metal wrapper and MetalOld) only on an internal install. This makes dyld alone count as one, so the ic_csr_internal boot-arg, which made every process see an Apple-internal build (mobileassetd then used Apple's internal asset server: no Spotlight, Siri or language assets), is no longer needed",
-   "evidence": "hao-opencore r52 refuses an image whose dyld lacks this edit; tests/test_edits.py proves the script and this spec write the same bytes on the hao_runtime row's dyld"
+   "evidence": "hao-opencore r52 refuses an image whose dyld lacks this edit; tests/test_edits.py checks the one edited site on the hao_runtime row's dyld"
   }
  ]
 }

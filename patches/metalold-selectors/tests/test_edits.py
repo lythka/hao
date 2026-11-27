@@ -1,5 +1,5 @@
 """edits/driver.json declares what src/add_weak_dylib.py does for this recipe: the engine's output is byte-identical
-to the script's (before the hook's `codesign -f -s -`).
+to the script's (before the spec's ad-hoc signature).
 python3.14 -I -B -m unittest discover -s patches/metalold-selectors/tests
 
 Real input: OCLP's AppleIntelHD4000GraphicsMTLDriver (PatcherSupportPkg 2.0.5, sha256 43ff24fc...).
@@ -43,7 +43,7 @@ class Declaration(unittest.TestCase):
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == DRIVER)
         self.assertEqual(entry['edits'], 'edits/driver.json')
-        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as the hook installs it
+        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         op = SPEC['edits'][0]['args']
         self.assertEqual((op['path'], op['weak'], op['timestamp'], op.get('current_version', 0), op.get('compat_version', 0)),
                          (DYLIB, True, 2, 0, 0))

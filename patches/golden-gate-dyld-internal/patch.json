@@ -7,5 +7,5 @@
   {"path": "usr/lib/dyld", "edits": "edits/dyld.json", "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
  ],
  "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "ecdaefeb05963fdfa2b914844f013cff715b3a2fab36f314857710fb38212312", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r4)"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "ecdaefeb05963fdfa2b914844f013cff715b3a2fab36f314857710fb38212312", "output": "6c52efd6f3d2342c6567f77d459a04791187cd0cf2ed5c17975c8e3a5550dd7d", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r4)"}]
 }

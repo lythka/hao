@@ -84,11 +84,11 @@ again, with OCLP's wrapper. If the Mac does not boot at all, boot the Recovery o
 ## Image variant
 
 `pipeline/assemblies/dev-26B131-metal27.json` is `dev-26B131.json` with set `dev-metal27` (dev-bs-test plus this
-recipe, before golden-gate-native-identities) and its own image repository. `src/kc-hook.sh` runs `src/install.py`,
-which refuses a System other than the one it was made for (bases in `src/bases.json`: OCLP's wrapper with or without
-hello's edits; OCLP's 3802, 31001, the 31001 helper and the HD 4000 driver present; no other file at the stand-in
-paths) and writes the stand-ins, the shim, then Metal. To go back on such an image: apply the `metal-3802` pack's
-`Metal` (OCLP's wrapper with hello's edits) with `hao patch --live`; the stand-ins and the shim are then unused.
+recipe, before golden-gate-native-identities) and its own image repository. The recipe has no script: `patch.json`
+declares the four files, `pipeline/materialize.py` makes them from the row on the build Mac (each with `build.json`'s
+hash), and the image build installs them from the overlays at the recipe's turn, after golden-gate-hello, checked by
+sha256, root:wheel 0755 `restricted`. To go back on such an image: apply the `metal-3802` pack's `Metal` (OCLP's
+wrapper with hello's edits) with `hao patch --live`; the stand-ins and the shim are then unused.
 
 ## Verify
 
@@ -100,9 +100,9 @@ GOLDEN_GATE_METAL27_OCLP_METAL=OCLP_ARTIFACT/payload/13.2.1-25/System/Library/Fr
 python3.14 -I -B -m unittest discover -s src/metal/adapter/tests     # METAL_ADAPTER_INSTALLED=ROW_FOLDER adds the payload
 ```
 
-The declaration (four whole files, install order), the opt-in pack and that no default set selects it; that the
-hello-edited wrapper and OCLP's are the accepted bases; `install.py --check`'s refusals on synthetic folders; with
-the row, `build.json` against its files and the bundle's Metal.
+The declaration (four whole files from the row, root:wheel 0755 `restricted`, no target step), the opt-in pack and
+that no default set selects it; with the row, `build.json` against its files and the bundle's Metal; with OCLP's
+wrapper, that it is the file golden-gate-hello's spec edits.
 
 ## Validation
 
@@ -110,6 +110,7 @@ NEEDS VALIDATION: never installed as the system's Metal. The pieces passed on th
 (src/metal/adapter r4); the installed builds passed the host replay (same requests as r4, silent).
 
 ## Revisions
+- r7 2026-11-27 The hook, `src/install.py` and `src/bases.json` are gone; the four files install from the overlays (the materialiser makes `build.json`'s hashes). The installer's refusals go with it: the overlay installer checks each file's sha256, and the OCLP 3802/31001 stack it required comes with the gpu this recipe requires (intel-ivb).
 - r6 2026-11-17 `requires`: os 26B131, donor 25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.
 - r5 2026-11-16 Declares its pack (metal27-trial): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.
 - r4 2026-11-15 README: how to try it on a running image, at the level of commands; no file change.

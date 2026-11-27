@@ -1,6 +1,7 @@
 {
  "pack": "base",
  "stage": "oclp-hook",
+ "target_step": {"script": "src/kc-hook.sh", "reads": ["row:golden_gate_userspace"], "writes": ["usr/lib/hao/native-identities", "System/Library/CoreServices/golden-gate-native-identities.json", "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer", "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd", "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd", "usr/lib/hao/originals/System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent", "usr/lib/hao/originals/System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored"], "why": "Scans the finished System for the programs it re-signed ad hoc and, keyed on their installed CDHashes, copies their Apple-signed originals and writes the list and the record, after every overlay file."},
  "inputs": [
   "golden_gate_userspace"
  ],
@@ -88,5 +89,5 @@
   "gpu": "any",
   "firmware": "any"
  },
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "04cc972ccc32bd9353025011976b4121bb914995874ce4b4f2cbe72bd8db616a", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r15)"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "04cc972ccc32bd9353025011976b4121bb914995874ce4b4f2cbe72bd8db616a", "output": "34e5fe6fb7d0d9fa6957dbc2ed8990f139d4f6a0cb3b40581b7a856c1bfafaff", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r15)"}]
 }

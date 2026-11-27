@@ -15,7 +15,9 @@ UUID D3BDB76E), from the same generator commit (5aacad92), System view, roots an
 `make.sh` stages golden-gate-shared-cache's `src/fold.py` and `src/providers.txt` as `build/fold`, and runs that
 recipe's own `make.sh` into `build/fold/build` (golden-gate-userspace's code). `src/kc-hook.sh` runs
 `build/fold/fold.py install` on `inputs/rebuilt_cache_catalog`. Every step, gate and record is golden-gate-shared-cache's.
-A change to that recipe's code reaches this one at the next build without a revision here.
+A change to that recipe's code reaches this one at the next build without a revision here. Its declaration is that recipe's on
+row `rebuilt_cache_catalog`: the 36 cache files and the record are made on the target, so the build installs nothing
+for it from the overlays and runs the step.
 
 ## Verify
 
@@ -37,6 +39,7 @@ the row's artifact (UUID 31DA2287); `prespecialization-adoption.py judge` PASS (
 and Optional<UUID> resolve to the generated metadata.
 
 ## Revisions
+- r10 2026-11-27 The cache files are declared as made on the target (the fold writes them into the OS cryptex it seals there) and the target step does only that (no "whole"); the overlays no longer copy the row's family. Nothing it installs changes.
 - r9 2026-11-20 Verify adds the on-target adoption check (src/cache/shared-cache prespecialization-adoption.py); r8's
   family validated on hardware (a0bae56). Nothing it installs changes.
 - r8 2026-11-20 Row rebuilt_cache_catalog is the witness family 31DA2287: 99,062 prespecialized metadata records and 25,671 protocol witness tables from a native capture, verified in isolation; prebuilt loaders and conformance tables as before.

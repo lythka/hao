@@ -13,7 +13,10 @@ python3.14 -I pipeline/patches.py check
 
 ## Patch format
 
-Each patch has a `patch.json`, an implementation and a `README.md`.
+Each patch has a `patch.json` and a `README.md`. Its files are declared (`files`, with `edits/*.json`) and installed
+from the overlays that `pipeline/materialize.py` makes on the build Mac; that is the one patch mechanism. What only
+the target can do (link the kernel collections, `kc.bind`, stamps, native identities, generated records, the ESP, the
+Recovery build) is the recipe's one declared target step (`target_step`), the stage's script.
 
 ```json
 {
@@ -35,29 +38,44 @@ Each patch has a `patch.json`, an implementation and a `README.md`.
 | `inputs` | Input row names, resolved from `pipeline/inputs/BUILD/`, then `pipeline/inputs/common/`. The patch sees each as `inputs/NAME`. |
 | `optional`, `needs_any` | An optional group: skipped when its inputs are missing. |
 | `files` | Every file it adds or changes, with its origin or edit spec (`edits/*.json`). |
-| `make_reads` | Repository paths outside the folder that `make.sh` stages or builds from (hashed by content); a `make.sh` that calls `src/build` lists the target's `src/` folder, `src/build` and `src/targets.json`. |
+| `target_step` | Optional: `{"script", "reads", "writes", "why"}`. The stage's script (below), the rows (`row:NAME`) and installed paths it reads, the declared paths it writes on the target, and why only the target can do it. `patches.py check` requires it exactly when the script exists; a recipe without one has no script. |
+| `make_reads` | Repository paths outside the folder that `make.sh` stages (hashed by content). |
 | `status` | `product`, `experiment`, `dev`, `diagnostic`, `unfinished` or `deprecated`. It says what the patch is for, not whether it works. |
-| `proven_on` | Boots that proved the recipe: each names the digest it proved. |
+| `proven_on` | Boots that proved the recipe: each names the digest it proved and, computed, its installed output (`output`). |
 
-| Stage | Implementation | Runs |
+| Stage | Target step script | Runs |
 |---|---|---|
-| `oclp-hook` | `src/hook.sh`, `src/kc-hook.sh`, or both | `hook.sh` inside OCLP's root patch; each `kc-hook.sh` after it, in set order, on the live System. |
-| `post` | `apply.sh` | After userspace installation, on the finished volumes. |
-| `recovery` | `apply.sh`, optional `make.sh` and `kexts.txt` | In the Recovery build ([pipeline/recovery](../pipeline/recovery)). |
+| `oclp-hook` | `src/kc-hook.sh` (`src/hook.sh` only in the legacy runner) | Files from the overlays, or the step on the live System, in set order. |
+| `post` | `apply.sh` | Files from the overlays, or the step after the snapshot, on the finished volumes. |
+| `recovery` | `apply.sh` (always), optional `make.sh` and `kexts.txt` | In the Recovery build ([pipeline/recovery](../pipeline/recovery)). |
+
+A recipe with a target step installs from the overlays too when the build's plan finds every file it declares made
+on the host; otherwise its whole step runs (it does not yet run only its target-only part).
 
 ## Identity and proof
 
 A recipe is identified by the bytes it installs: `python3.14 -I pipeline/patches.py digest NAME` (`--parts` lists
 what is hashed). The digest covers the folder's files (hooks, `src/`, `apply.sh`, `make.sh`, `kexts.txt`), the
 operative fields of `patch.json` (`stage`, `applies`, `inputs`, `pack`, `variant`, `replaces`, `requires`, `optional`,
-`needs_any`, `make_reads`), each `files` entry and edit spec without its `reason` and `note` text, each input row's
+`needs_any`, `make_reads`, `target_step`), each `files` entry and edit spec without its `reason` and `note` text, each input row's
 sha256, path and `# check:` lines, and the content of the `make_reads` paths. It leaves out documents (`*.md`),
 `tests/`, comments in rows, `status`, `proven_on`, the folder name, and source whose output is an input row
 (`build/`, a `make` and the compiled sources beside it).
 
 There is no revision to bump and no tracker to regenerate. A boot test adds a `proven_on` entry with the digest it
 proved; the entry counts while the recipe has that digest. A change to the bytes makes the recipe unproven (the old
-entry stays as history); a change to a README or a test keeps the proof.
+entry stays as history: entries are never deleted); a change to a README or a test keeps the proof.
+
+A proof also carries over by installed output. `patches.py outputs --overlays DIR... --write` (from a
+`materialize.py` run with the store) records each recipe's installed-output hash in `pipeline/proof-outputs.json`,
+keyed on its current digest: every declared file as made (path, sha256, mode, owner, flags), each file made on the
+target by its declaration, the content of its input rows and, for a recipe with a target step, that step's content.
+Where a proof's `output` equals the recorded output of today's digest, the recipe counts as proven (`check`,
+`release-gate`, the tracker), citing that proof: a source move, a deleted hook or a new declaration key keeps the
+proof; a different output does not. `--backfill-from COMMIT` adds the output to the proofs (and owner waivers) of
+COMMIT's digests. `patches.py proofs NAME` lists the current, carried and archived proofs.
+Re-run `patches.py outputs --write` after a change that alters digests; an output recorded for another digest is
+not used.
 `python3.14 -I pipeline/patches.py diff A B` (two commits or two `release.json` files) lists the recipes whose digest
 changed: those need testing again.
 

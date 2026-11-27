@@ -1,6 +1,7 @@
 {
  "pack": "dev",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:test_host_key", "row:test_authorized_key", "row:screensharing_users"], "writes": ["private/var/root/.testssh/sshd_config", "Library/LaunchDaemons/local.testssh.plist", "Library/LaunchDaemons/dev.hao.screensharing.plist"], "why": "Kept whole: its folder private/var/root/.testssh must be root:wheel 0700 (it holds the test host's private key), and a declaration cannot give a folder's mode (the overlays make a missing folder 0755; only a tar row's folders carry their own); every file it installs is otherwise a fixed row or src file.", "whole": true},
  "inputs": [
   "test_host_key",
   "test_authorized_key",

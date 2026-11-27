@@ -1,6 +1,7 @@
 {
  "pack": "os-extras",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:enduser_recovery"], "writes": ["<volume group UUID>/BaseSystem.dmg", "<volume group UUID>/BaseSystem.chunklist"], "why": "Kept whole: it writes the image's Recovery volume, not System, Data or the EFI partition the overlays install, into the one folder named by the target's volume group UUID, replacing Apple's BaseSystem.dmg and chunklist there in place.", "whole": true},
  "inputs": [
   "enduser_recovery"
  ],

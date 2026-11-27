@@ -1,13 +1,10 @@
-"""apply.sh on a stand-in Data tree: the keys softwareupdated reads for splats and macOS updates are off, the Install
-Tonight queue is empty, and every other key is kept.
+"""The declared com.apple.SoftwareUpdate.plist: the keys softwareupdated reads for splats and macOS updates are off and
+the Install Tonight queue is empty. The build's Data volume has no such file before this recipe, so the file is fixed.
 python3.14 -I -B -m unittest discover -s patches/golden-gate-update-policy/tests"""
-import datetime
 import json
-import os
 import pathlib
 import plistlib
 import shutil
-import stat
 import subprocess
 import tempfile
 import unittest
@@ -15,80 +12,30 @@ import unittest
 PATCH = pathlib.Path(__file__).resolve().parents[1]
 PJ = json.loads((PATCH / 'patch.json').read_text())
 REL = 'Library/Preferences/com.apple.SoftwareUpdate.plist'
-
-
-@unittest.skipUnless(shutil.which('plutil'), 'needs plutil (macOS)')
-class Apply(unittest.TestCase):
-    def run_apply(self, data):
-        """apply.sh as post.sh runs it (sh -eu, DATA and P), with chown recorded instead of run (not root here)."""
-        bin_dir = pathlib.Path(self.tmp) / 'bin'
-        bin_dir.mkdir(exist_ok=True)
-        log = pathlib.Path(self.tmp) / 'chown.log'
-        shim = bin_dir / 'chown'
-        shim.write_text('#!/bin/sh\necho "$@" >> "%s"\n' % log)
-        shim.chmod(0o755)
-        env = dict(os.environ, PATH='%s:/usr/bin:/bin:/usr/sbin:/sbin' % bin_dir, DATA=str(data), P=str(PATCH),
-                   SYS='/nonexistent')
-        r = subprocess.run(['sh', '-eu', str(PATCH / 'apply.sh')], env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        return log.read_text().split('\n') if log.exists() else []
-
-    def setUp(self):
-        self.tmp = tempfile.mkdtemp()
-        self.addCleanup(shutil.rmtree, self.tmp)
-        self.data = pathlib.Path(self.tmp) / 'data'
-        self.data.mkdir()
-
-    def prefs(self):
-        return plistlib.loads((self.data / REL).read_bytes())
-
-    def test_new_file(self):
-        chowns = self.run_apply(self.data)
-        p = self.prefs()
-        self.assertIs(p['SplatEnabled'], False)
-        self.assertIs(p['AutomaticallyInstallMacOSUpdates'], False)
-        self.assertNotIn('AutoInstallProductKeys', p)
-        self.assertNotIn('FirstInstallTonightDateDictionary', p)
-        self.assertEqual(stat.S_IMODE((self.data / REL).stat().st_mode), 0o644)
-        self.assertIn('root:wheel %s' % (self.data / REL), chowns)
-        self.assertIn('root:wheel %s' % (self.data / 'Library/Preferences'), chowns)
-
-    def test_existing_file_with_a_queued_splat(self):
-        f = self.data / REL
-        f.parent.mkdir(parents=True)
-        when = datetime.datetime(2026, 11, 18, 3, 52, 0)
-        f.write_bytes(plistlib.dumps({
-            'AutomaticCheckEnabled': False, 'AutomaticDownload': False, 'AutomaticallyInstallMacOSUpdates': True,
-            'CriticalUpdateInstall': False, 'ConfigDataInstall': False, 'SplatEnabled': True,
-            'AutoInstallProductKeys': ['MSU_UPDATE_26B131_full_27.2.1_rsr'],
-            'FirstInstallTonightDateDictionary': {'MSU_UPDATE_26B131_full_27.2.1_rsr': when},
-            'LastSuccessfulDate': when}, fmt=plistlib.FMT_BINARY))
-        f.chmod(0o600)
-        chowns = self.run_apply(self.data)
-        p = self.prefs()
-        self.assertIs(p['SplatEnabled'], False)
-        self.assertNotIn('AutoInstallProductKeys', p)
-        self.assertNotIn('FirstInstallTonightDateDictionary', p)
-        self.assertIs(p['AutomaticallyInstallMacOSUpdates'], False)   # was True
-        for k in ('AutomaticCheckEnabled', 'AutomaticDownload', 'CriticalUpdateInstall', 'ConfigDataInstall'):
-            self.assertIs(p[k], False, k)                       # kept as found
-        self.assertEqual(p['LastSuccessfulDate'], when)
-        self.assertEqual(stat.S_IMODE(f.stat().st_mode), 0o644)
-        self.assertNotIn('root:wheel %s' % (self.data / 'Library/Preferences'), chowns)   # existing folder untouched
-
-    def test_twice_is_the_same(self):
-        self.run_apply(self.data)
-        first = (self.data / REL).read_bytes()
-        self.run_apply(self.data)
-        self.assertEqual(plistlib.loads(first), self.prefs())
+SRC = PATCH / 'src/com.apple.SoftwareUpdate.plist'
 
 
 class Declaration(unittest.TestCase):
-    def test_declares_the_file_it_writes_as_a_seed(self):
-        self.assertEqual([f['path'] for f in PJ['files']], [REL])
-        self.assertEqual(PJ['files'][0]['content'], 'seed')
-        self.assertIn('0644', PJ['files'][0]['origin']['note'])
-        self.assertIn('"$DATA/%s"' % REL, (PATCH / 'apply.sh').read_text())
+    def test_declares_the_file_from_its_folder_as_a_seed(self):
+        self.assertNotIn('target_step', PJ)                 # no script: the overlays install the file
+        self.assertFalse((PATCH / 'apply.sh').exists())
+        [f] = PJ['files']
+        self.assertEqual((f['path'], f['origin']['kind'], f['origin']['file']), (REL, 'hao', 'src/' + SRC.name))
+        self.assertEqual(f['install'], {'mode': '0644', 'owner': 'root:wheel'})
+        self.assertEqual(f['content'], 'seed')
+
+    def test_splats_and_macos_updates_off_nothing_queued(self):
+        self.assertEqual(plistlib.loads(SRC.read_bytes()),
+                         {'SplatEnabled': False, 'AutomaticallyInstallMacOSUpdates': False})
+
+    @unittest.skipUnless(shutil.which('plutil'), 'needs plutil (macOS)')
+    def test_the_file_is_what_plutil_writes(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / 'p.plist'
+            subprocess.run(['plutil', '-create', 'xml1', str(f)], check=True)
+            for key in ('SplatEnabled', 'AutomaticallyInstallMacOSUpdates'):
+                subprocess.run(['plutil', '-replace', key, '-bool', 'NO', str(f)], check=True)
+            self.assertEqual(f.read_bytes(), SRC.read_bytes())
 
     def test_scope_and_pack(self):
         self.assertEqual(PJ['stage'], 'post')

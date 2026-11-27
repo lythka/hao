@@ -1,6 +1,7 @@
 {
  "pack": "generic",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:qemu_reference_efi", "row:oclp_source"], "writes": [], "why": "Writes the generic model's part of the EFI partition's OpenCore (made on the target by build-efi): its config.plist with a random SMBIOS identity generated for this image once, and VirtualSMC, Lilu and CryptexFixup in EFI/OC/Kexts."},
  "inputs": [
   "qemu_reference_efi",
   "oclp_source"

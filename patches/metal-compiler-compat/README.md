@@ -15,13 +15,14 @@ resolves its plugin entry: a dependency added to a library loaded later does not
 `tools/live-text/tests/test_compiler_service.py`). `compat.dylib` checks the plugin and LLVM image UUIDs it was
 written for and stays inactive otherwise.
 
-`src/kc-hook.sh` (after the OCLP overlay; in dev-bs-test before `golden-gate-live-text-shared`) runs
-`src/install.py`, which refuses unless the System's service executable, `Info.plist` and `CodeResources` are the
-files the artifact was made from, then writes the library and then the executable.
-
-`patch.json` `files` declares the service executable and the library as whole files from the row (the hook edits
-nothing in place). `tests/test_edits.py` checks them against `install.py` and, with real inputs, rebuilds both with
-`tools/live-text` and compares the bytes with the row.
+`patch.json` `files` declares the service executable and the library as whole files from the row, and OCLP's 31001
+`libLLVM.dylib` as an edit (`edits/libllvm-31001.json`). `pipeline/materialize.py` makes them on the build Mac, and the
+image build installs them from the overlays at the recipe's turn in set order (after the OCLP overlay; in dev-bs-test
+before `golden-gate-live-text-shared`), checked by sha256, with the declared mode, owner and flags. The installer
+refuses the libLLVM edit if the file it finds differs from the one the materialiser started from; for the service,
+which is replaced whole, it records a warning if the one it replaces is not the one the materialiser saw. The
+recipe's `requires` names the OS build. `tests/test_edits.py` checks the declarations and, with real inputs, rebuilds
+both row files with `tools/live-text` and compares the bytes with the row.
 
 ## Input
 
@@ -38,7 +39,7 @@ python3.14 -I -B -m unittest discover -s tools/live-text/tests
 `METAL_COMPILER_COMPAT_ROW`, `METAL_COMPILER_COMPAT_SOURCE` and `METAL_COMPILER_COMPAT_ADAPTER` (see
 `tests/test_edits.py`) add the rebuild-and-compare check.
 
-On the image, the hook log lists the two hashes from `build.json` `files`. On the laptop:
+On the image, `hao verify` checks the three installed files against the manifest. On the laptop:
 `vmmap $(pgrep -n MTLCompilerService) | grep libhaoMetalCompilerCompat` once any app has compiled a shader, no
 `[compat] refused` line in the service's log, and no new MTLCompilerService crash report while Photos, Maps and the
 Dock's Apps grid draw.
@@ -48,6 +49,7 @@ Dock's Apps grid draw.
 Laptop 2026-11-19, a MacBookPro9,2: image 8305fdd (26B131, built from fb6542df with r12): the shared-compiler Vision fixture recognized both lines, and no MTLCompilerService crash report was written over a 48-app sweep (Photos and Maps included). The release-EFI image 8acc07f (same recipes) drew Setup's shader effects with 0 crash reports (r11's fault gave 17+ per boot), and `hao verify` found MTLCompilerService, the 31001 `libLLVM.dylib` and the compat library as installed. On the release-EFI image 8acc07f: all 14 MTLCompilerService processes map `libhaoMetalCompilerCompat.dylib`, and the boot log has no `[compat] refused` line.
 
 ## Revisions
+- r14 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r13 2026-11-19 Validated r12 on hardware (Validation). Nothing it installs changes.
 - r12 2026-11-18 Row metal_compiler_compat is the same tools/live-text build at 46289f6d: build.json records compat_revision 59 (was 58), the dylib is unchanged; `tools/asset-build` now reproduces the row from source.
 - r11 2026-11-17 OCLP's GPUCompiler 31001 `libLLVM.dylib` names `libLLVM_helper.dylib` by an absolute path (`edits/libllvm-31001.json`, `src/llvm_helper_path.py`, re-signed ad hoc as `libLLVM`). Reason (S18): MTLCompilerService runs hardened (code-signing flags 0x22010801), dyld refuses OCLP's relative helper path there ("relative path not allowed in hardened program"), so its dlopen of the 31001 MTLCompiler failed and the service called a null pointer on every 31001 request (Setup's shader effects vanished, 17+ crashes per boot). Evidence (2026-11-17, MacBookPro9,2 running these bytes): a restricted dlopen probe fails before and loads after, no crash after the swap, and the services hold the 31001 and 3802 compilers.

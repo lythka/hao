@@ -23,15 +23,17 @@ Haswell and newer CPUs have AVX2. That is why the recipe is in the Ivy Bridge pa
 
 ## How it works
 
-`src/kc-hook.sh` runs `src/arm64_only.py`, which writes the plist with that one key changed, in its own format and key
-order, as edit-engine's `plist.set` writes it. It refuses a plist that is not the x86_64 AV1 software encoder. The file
-is put back root:wheel 0644 `restricted`, like Apple's.
+The edit is declared in `edits/av1-encoder-info.json` and the file in `patch.json`. `pipeline/materialize.py` makes it
+on the build Mac with edit-engine's `plist.set` (that one key changed, the plist in its own format and key order), and
+the image build installs it from the overlays at the recipe's turn in set order, checked by sha256, root:wheel 0644
+`restricted`, like Apple's. The installer refuses the edit if the Info.plist it finds differs from the one the
+materialiser started from.
 
 ## Verify
 
 - `python3.14 -I -B -m unittest discover -s patches/golden-gate-av1-encoder-x86/tests`. With `AV1_INFO_PLIST` set to
   the 26B131 file, it also checks the recorded output: 6695f08f... becomes bd656487....
-- The build log prints `golden-gate-av1-encoder-x86: HASH PATH`.
+- `hao verify` on the image checks the installed file against the manifest.
 - On the laptop, `plutil -p /System/Library/Video/Plug-Ins/AV1EncoderSW.bundle/Contents/Info.plist` shows
   `CMExecutableArchitectures => ["arm64"]`. With an image on the clipboard, `osascript -e "clipboard info"` as the logged-in
   user exits 0 and lists the flavors, and no osascript SIGILL report appears.
@@ -41,6 +43,7 @@ is put back root:wheel 0644 `restricted`, like Apple's.
 Laptop 2026-11-19, a MacBookPro9,2 with image 8305fdd (26B131, built from fb6542df with r4): AV1EncoderSW's Info.plist lists CMExecutableArchitectures ["arm64"]; with a PNG on the clipboard, `osascript -e "clipboard info"` as the logged-in user exits 0 and lists the types, and no osascript crash report appears.
 
 ## Revisions
+- r6 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r5 2026-11-19 Validated r4 on hardware (Validation). Nothing it installs changes.
 - r4 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r3 2026-11-17 Declares its scope (`requires`, docs/requires.md): only a CPU without AVX2 needs the arm64-only encoder entry. Nothing it installs changes.

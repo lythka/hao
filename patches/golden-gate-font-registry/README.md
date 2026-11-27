@@ -9,7 +9,10 @@ the same build (`src/cache/seeds/README.md`; the recipe of the earlier Tahoe ima
 | `setup.tar`: the Setup account's `C/com.apple.FontRegistry/` (WAL folded in) | `private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/...`, owner 248 | Setup's fontd |
 | `user/fontregistry.user` (user-font-folder row reset to `/var/empty/Library/Fonts`, no bookmark) | `Library/Application Support/PerUserSeed/fonts/` | golden-gate-user-seed writes the new account's `~/Library/Fonts` into it and places it |
 
-Post patch; list it after golden-gate-user-seed (apply.sh refuses otherwise) and refuses an artifact for another build.
+The files are declared in `patch.json` `files`; `pipeline/materialize.py` puts them in the overlays on the build
+Mac, and the image build installs them from the overlays at the recipe's turn in set order, checked by sha256, with
+the declared mode, owner and flags. Post patch; list it after golden-gate-user-seed. The recipe's `requires` names the
+OS build its artifact was made for.
 Split out of golden-gate-user-seed r2/r3 (26A428 registry), so the font seed can be dropped alone.
 
 ## Why per build
@@ -19,10 +22,10 @@ stored bookmark with a fresh one, so a registry from another build is at best re
 `/Users/<account>` path.
 
 ## Declared files
-`patch.json` `files` lists the two files apply.sh installs on the Data volume, both whole files from row
+`patch.json` `files` lists the two files the recipe installs on the Data volume, both whole files from row
 `font_registry_golden_gate` (no edit specs): the Setup account's `C/com.apple.FontRegistry/fontregistry.user` and
-`PerUserSeed/fonts/fontregistry.user`. `tests/test_edits.py` derives them from the artifact manifest and runs apply.sh
-on a fixture. Not declared: the per-account registry golden-gate-user-seed writes at run time (its path holds the account's
+`PerUserSeed/fonts/fontregistry.user`. `tests/test_edits.py` derives them from the artifact manifest and checks a fixture
+artifact holds them. Not declared: the per-account registry golden-gate-user-seed writes at run time (its path holds the account's
 uid and cache-folder hash, and its content has that account's `~/Library/Fonts` in it).
 
 ## Verify
@@ -37,6 +40,7 @@ the earlier Tahoe image project): that fontd adopts a seeded registry without a 
 r2 changes only whether the patch is planned (patch.json "optional"); apply.sh and inputs are r1's, so the result above stands.
 
 ## Revisions
+- r12 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r11 2026-11-19 The Setup account's fontregistry.user is declared `"content": "seed"`: fontd rewrites it at runtime, so `hao verify` checks its presence, type, owner and flags, not its bytes (the release image's verify stopped on it). The PerUserSeed copy stays a checked source. Declaration only; nothing installed changes.
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r9 2026-11-17 Declares its scope (`requires`, docs/requires.md): registries harvested from 26B131. `proven_on` records the laptop boot of 2026-11-11. Nothing it installs changes.

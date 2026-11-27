@@ -51,19 +51,19 @@ Recipes, source and limits are in [src/cache/metallib/README.md](../../src/cache
   files, made from the build's own System by `src/cache/metallib/metallib` with
   `profiles/metallib-repairs-golden-gate.txt`. Its `SOURCES` lists the sha256 of each
   System library a repair was made from, `build.json` the build (`system_build`).
-  `src/install_libraries.py` replaces a library only when the System's copy matches
-  `SOURCES`, or, for a copy OCLP installed (RenderBox, Tungsten, VectorKit, AlloyCommon,
-  VFX), when the System is that build; otherwise it stops with `MISSING/unsupported` before writing anything.
+  The recipe's `requires` names the OS builds it is for; when the library a file replaces is not the one the
+  materialiser saw, the overlay installer records a warning (it replaces whole files, it does not refuse them).
 - `metal_quad_runtime_golden_gate`: the extended `runtime.igil64.split` and
   `iCBE.dylib`, made by `src/cache/metallib/metallib runtime-build`.
 
 `patch.json` `files` declares every installed file as a whole file from its row (no in-place edit, so no
 `metallib.rewrite` entry): the libraries from `metallib_repairs_golden_gate`, and `runtime.igil64.split` and
-`iCBE.dylib` from `metal_quad_runtime_golden_gate`. `tests/test_edits.py` checks the list against
-`install_libraries.py`, the hook and `compiler_mask.py`, and against the real artifacts.
+`iCBE.dylib` from `metal_quad_runtime_golden_gate`. `pipeline/materialize.py` puts them in the overlays on the build
+Mac, and the image build installs them from the overlays at the recipe's turn in set order (after
+`golden-gate-userspace`), checked by sha256, with the declared mode, owner and flags. `tests/test_edits.py` checks the
+list, `compiler_mask.py`'s path among the runtime files, and the real artifacts.
 
-The kc-hook runs in set order after `golden-gate-userspace`. Shader-pack records keyed
-to the old libraries must be re-keyed from captured requests before an image uses this
+Shader-pack records keyed to the old libraries must be re-keyed from captured requests before an image uses this
 patch.
 
 ### Deliberate supersede of OCLP's Metal libraries
@@ -76,8 +76,7 @@ artifact holds with the OS build's own libraries, repaired (26B131: all five). T
 overlay is not trimmed: its installer is the frozen copy inside the `oclp_hardware`
 artifact and has no per-destination skip, and its profile is generated from OCLP and
 not edited by hand. The extra writes are cheap,
-and the overlay's record (`OpenCore-Legacy-Patcher.plist`) still lists them, which is
-how `install_libraries.py` recognises OCLP's copies.
+and the overlay's record (`OpenCore-Legacy-Patcher.plist`) still lists them.
 
 ## Limitations
 
@@ -108,6 +107,7 @@ floating association and GPU performance are not measured.
 Laptop 2026-11-22, a MacBookPro9,2 (HD 4000) on the dev-beta image c3c0a5b with this revision's eleven LLVM-built metallibs swapped in (row metallib_repairs_golden_gate, byte-checked on the laptop) and the Metal caches cleared: Maps draws its vector tiles (VectorKit, AlloyCommon), Chess draws its lit, textured 3D board with reflections (SceneKit), Weather renders fully; no crash report and no Metal library error in the log.
 
 ## Revisions
+- r26 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r25 2026-11-22 Validated r24 on hardware (Validation). Nothing it installs changes.
 - r24 2026-11-22 Pin the portable LLVM 15.0.7 output for 26B131; the builder uses release tools without Xcode.
 - r23 2026-11-17 `requires`: os 26A428/26B131, donor 25G332/25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`. status product: it ships in the release profiles (what it installs is unchanged; `validated` stays false until the re-cut's laptop boots prove it).

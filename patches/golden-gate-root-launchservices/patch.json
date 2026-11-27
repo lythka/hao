@@ -1,6 +1,7 @@
 {
  "pack": "os-extras",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:root_launchservices_golden_gate"], "writes": ["private/var/db/auth.db", "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-35651614-v2.csstore", "private/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/SystemDataOnly-com.apple.LaunchServices-35651614-v2.csstore"], "why": "Kept whole: it refuses a Data volume that already has an auth.db (the target's state at install), and root's com.apple.LaunchServices.dv folder must be 0744, while a declaration cannot give a folder's mode (the overlays make a missing folder 0755).", "whole": true},
  "inputs": [
   "root_launchservices_golden_gate"
  ],

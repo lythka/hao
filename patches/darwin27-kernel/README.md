@@ -18,7 +18,9 @@ Extensions, KDK kexts, OCLP's hardware kexts), then copies the Boot collection t
 Gate's own `/usr/bin/kmutil`. The files are declared in `patch.json` `files`: the kernel as an origin of row `darwin27_kernel`, each collection as a
 `kc.link` spec ([edits/boot-kc.json](edits/boot-kc.json), [edits/system-kc.json](edits/system-kc.json)) naming kmutil's
 inputs as the hook passes them, the member list, and the two Preboot copies; `tests/test_edits.py` checks the specs against
-`src/kc-hook.sh`. The runner keeps a copy of this exact BootKC in the build record
+`src/kc-hook.sh`. Its target step does only what the target makes (the collections and their Preboot copies): the
+build installs the kernel from the overlays first, with the same bytes, mode and owner the base layer gave it, so the
+hook's check still holds. The runner keeps a copy of this exact BootKC in the build record
 (`guest-output/guest/BootKernelExtensions.kc`), from which the `dev-golden-bootstrap` set derives `darwin27_boot_kc`.
 
 The early-boot repairs in [hao-opencore](../hao-opencore/README.md) are bound to the BootKC this recipe produces for
@@ -49,6 +51,7 @@ display drivers.
 Laptop 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15): boots to the desktop with automatic login, no panic. The same day a hands-free install of the fb6542df release kit on a second laptop booted its kernel and brought the network up.
 
 ## Revisions
+- r17 2026-11-27 The target step is no longer whole: the build installs the kernel from the overlays (the base layer's bytes), then runs the hook, which still only checks it and links. The hook is unchanged.
 - r16 2026-11-19 Validated r15 on hardware (Validation). Nothing it installs changes.
 - r15 2026-11-18 README names no model or GPU (S15). Nothing it installs changes.
 - r14 2026-11-17 boot-kc.json's reason names no GPU (GEN1, S15). Declaration only.

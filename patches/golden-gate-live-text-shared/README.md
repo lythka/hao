@@ -24,17 +24,15 @@ None of them requests a GPU, loads MPSGraph or does work until a TextRecognition
 to the repaired service of `metal-compiler-compat`. The MPS matrix initializer repair comes from
 `golden-gate-userspace` (x86_64 dyld cache).
 
-`src/kc-hook.sh` (after `golden-gate-hello` and `metal-compiler-compat`) runs `src/install.py`, which refuses
-unless: the System's `libhelloblur` is the one the artifact was made from (row `libhelloblur`), its MPSNDArray
-`default.metallib` is the one the repaired copy was made from (26B131 `ae6566b2...`; a 26A428 System is refused),
-`libhaoMetalCompilerCompat.dylib` is installed, the runtime folder holds exactly its manifest's files, and
-`/usr/lib/hao-live-text` does not exist. Then it copies the runtime (root:wheel) and replaces `libhelloblur`.
-
 The files this adds to the System are declared in `patch.json` `files`: the runtime's files (origin: row
 `live_text_framework`) and `usr/lib/libhelloblur.dylib`, whose one added load command (`LC_LOAD_DYLIB`, timestamp 0,
-then an ad-hoc signature with identifier `local.libhelloblur`) is `edits/libhelloblur.json`. `tests/test_edits.py`
-proves the spec writes the same bytes as `tools/live-text/lib/framework.py`. Ownership and flags
-(root:wheel, `restricted` on libhelloblur) are set by `src/install.py` and are not part of the spec.
+then an ad-hoc signature with identifier `local.libhelloblur`) is `edits/libhelloblur.json`. `pipeline/materialize.py`
+makes them on the build Mac, and the image build installs them from the overlays at the recipe's turn in set order
+(after `golden-gate-hello` and `metal-compiler-compat`), checked by sha256, with the declared mode, owner and flags
+(root:wheel 0755 `restricted` on libhelloblur). The installer refuses the libhelloblur edit if the file it finds
+differs from the one the materialiser started from. The repaired `MPSNDArray.metallib` is made from 26B131's library
+(`ae6566b2...`); the recipe's `requires` names that build. `tests/test_edits.py` proves the spec writes the same bytes
+as `tools/live-text/lib/framework.py`.
 
 ## Input
 
@@ -72,6 +70,7 @@ NEEDS VALIDATION: r15's `MPSNDArray.metallib` is built by the pinned LLVM 15.0.7
 Laptop 2026-11-19, a MacBookPro9,2. On the release-EFI image 8acc07f (26B131, built from fb6542df with r13), mediaanalysisd maps `LiveText.dylib` and its two libraries, and the boot log has no `Code=11`. On the acceptance image 5e30343 (26B131, same recipe revision), Photos showed the Live Text button on a photo of two lines of text; a drag-select and Copy put the first line on the pasteboard (`pbpaste`). No mediaanalysisd, MTLCompilerService or Photos crash report on image 8305fdd over a 48-app sweep. Background load over the first 30 minutes was not sampled.
 
 ## Revisions
+- r16 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r15 2026-11-22 Row `live_text_framework` (26B131) is built with the release's pinned LLVM 15.0.7 Metal tools instead of Xcode's, the tools a user's Mac makes the library with: a release build stopped because its `MPSNDArray.metallib` was not the recorded one. Installed bytes that change: `runtime/MPSNDArray.metallib` and `runtime/build.json` only.
 - r14 2026-11-19 Validated r13 on hardware (Validation). Nothing it installs changes.
 - r13 2026-11-17 Row `live_text_framework` (26B131) is the ec5fe76b build: before the first TextRecognition compile in a process, `libLiveTextPolicy` removes deny-delete ACEs below e5rt's own cache folder, and it compiles once more if a compile failed and something was removed (diag#0017). Reason (S18): mediaanalysisd's e5 cache held empty entries whose folders deny delete; e5rt's remove_all() failed with EACCES and every TextRecognition compile returned Code 11. Moving those entries aside by hand made Live Text work on the MacBookPro9,2 (2026-11-14); the host test recreates the state and fails without the change. Installed bytes that change: `runtime/libLiveTextPolicy.dylib` and `runtime/build.json` only.

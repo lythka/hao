@@ -15,7 +15,12 @@ Scan, XProtect and system data files (`AutomaticCheckEnabled`, `AutomaticDownloa
 ## What it changes (Data volume)
 | Path | Change |
 |---|---|
-| `Library/Preferences/com.apple.SoftwareUpdate.plist` | `SplatEnabled` false, `AutomaticallyInstallMacOSUpdates` false; `AutoInstallProductKeys` and `FirstInstallTonightDateDictionary` removed (no update queued for Install Tonight); other keys kept; created if missing; root:wheel 0644 |
+| `Library/Preferences/com.apple.SoftwareUpdate.plist` | `SplatEnabled` false, `AutomaticallyInstallMacOSUpdates` false, nothing else: no `AutoInstallProductKeys` or `FirstInstallTonightDateDictionary` (no update queued for Install Tonight); root:wheel 0644 |
+
+The build's Data volume has no such file before this recipe (Golden Gate ships none, and no earlier recipe writes
+it), so the file is fixed: `src/com.apple.SoftwareUpdate.plist`, the bytes `plutil` writes for those two keys. It is
+declared in `patch.json`; `pipeline/materialize.py` puts it in the overlays and the image build installs it from
+there, checked by sha256. The recipe has no script.
 
 The file is a seed: softwareupdated adds its state after install, and the user can turn the setting back on in
 System Settings > Privacy & Security > Background Security Improvements.
@@ -65,8 +70,8 @@ downloaded, notified, queued or installed automatically.
 
 ## Verify
 
-`python3.14 -I -B -m unittest discover -s patches/golden-gate-update-policy/tests` runs apply.sh on a stand-in Data
-tree, with and without an existing file.
+`python3.14 -I -B -m unittest discover -s patches/golden-gate-update-policy/tests` checks the declared file: its
+keys, its bytes against plutil's, and its declaration.
 
 On the image, after `softwareupdate --list` (a forced scan): `defaults read /Library/Preferences/com.apple.SoftwareUpdate`
 shows `SplatEnabled = 0` and `AutomaticallyInstallMacOSUpdates = 0`, and no `AutoInstallProductKeys` or
@@ -81,6 +86,7 @@ AutomaticallyInstallMacOSUpdates were off with no hand edits; softwareupdated lo
 queued nothing and set no product keys; the settings held across a reboot, and Preboot's cryptex was unchanged.
 
 ## Revisions
+- r4 2026-11-27 The hook is gone; the file installs from the overlays (patch.json is the recipe). Same bytes, mode and owner as the hook wrote.
 - r3 2026-11-18 Validated r2 on hardware (Validation); nothing it installs changes.
 - r2 2026-11-18 AutomaticallyInstallMacOSUpdates off too (owner), so no macOS update installs on its own either.
 - r1 2026-11-18 New: SplatEnabled off and the Install Tonight queue cleared, so no Background Security Improvement installs on its own.

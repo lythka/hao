@@ -1,6 +1,7 @@
 {
  "pack": "base",
  "stage": "oclp-hook",
+ "target_step": {"script": "src/kc-hook.sh", "reads": ["row:hao_runtime"], "writes": ["usr/libexec/hao", "usr/lib/hao/libhao.dylib", "usr/lib/hao/libhao_identity.dylib", "usr/lib/hao/libhao_async_contract.dylib", "usr/lib/hao/async-contract.json", "usr/lib/hao/stub-identities", "usr/lib/hao/trusted-cdhashes", "usr/lib/hao/if", "usr/lib/hao/aot-list", "usr/lib/hao/aot", "System/Library/LaunchDaemons/hao.aot.plist", "usr/lib/dyld", "usr/lib/hao/install.json"], "why": "The payload's own hao-install.py (row hao_runtime) gives every arm64-only program it finds on the target with the recorded source hash an x86_64 stub slice in place, checks the whole installed System for unbound stubs and writes install.json from that run; it has no mode that leaves the payload's files to the overlays, so the step still installs every declared file.", "whole": true},
  "inputs": [
   "hao_runtime"
  ],

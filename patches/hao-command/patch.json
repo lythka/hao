@@ -1,6 +1,7 @@
 {
  "pack": "base",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:python_x86_64"], "writes": ["usr/local/bin/hao", "usr/local/lib/hao/python", "usr/local/lib/hao/hao", "private/var/log/hao"], "why": "Kept whole: before anything is unpacked it checks the target's own usr, usr/local, usr/local/lib, lib/hao and bin folders (no symlink, owned by root, ACLs removed); tools/hao is staged by make.sh from the checkout's committed tree and the CPython row is a .tar.gz, neither of which the materialiser reads; and it makes the empty log folder private/var/log/hao 0755.", "whole": true},
  "inputs": [
   "python_x86_64"
  ],

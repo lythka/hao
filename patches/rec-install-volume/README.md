@@ -48,6 +48,7 @@ NEEDS VALIDATION: the Recovery builds and its generated chunklist verifies (0 ba
 Recovery volume, Cmd-R and a full reinstall have not been tested.
 
 ## Revisions
+- r8 2026-11-27 The script stays the recipe's whole target step: it writes the Recovery volume's volume-group folder, which the overlays do not install. Nothing it installs changes.
 - r7 2026-11-17 Declares its scope (`requires`, docs/requires.md): its row (enduser_recovery) exists for 25G332 only. Nothing it installs changes.
 - r6 2026-11-16 Declares its pack (os-extras): recipe layout format pass; nothing it installs changes.
 - r5 2026-11-13 Input rows record their content sha256 (folder rows sealed with `lock.py seal`); the same artifacts at the same paths, so what this recipe installs is unchanged.

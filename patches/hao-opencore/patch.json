@@ -1,6 +1,7 @@
 {
  "pack": "base",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:hao_runtime", "row:kernel_repair_efi", "row:kernel_repair_binding", "row:intel_commpage_abi"], "writes": ["EFI/OC/config.plist", "EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec"], "why": "Binds the OpenCore kernel repairs to the BootKC the target linked (kc.bind); stamps HaoExec with the runtime installed on the target (hao.stamp); it still installs the 2 other declared files itself (cut to its target-only part when an overlay plan installs part of a recipe).", "whole": true},
  "inputs": [
   "hao_runtime",
   "kernel_repair_efi",

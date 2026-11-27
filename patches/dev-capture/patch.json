@@ -1,6 +1,7 @@
 {
  "pack": "dev",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["row:hao_capture_job", "row:hao_capture_inventory", "row:hao_capture_plist"], "writes": ["Library/Preferences/Logging/Subsystems/com.hao.plist", "usr/local/libexec/hao-capture/hao-capture", "usr/local/libexec/hao-capture/inventory.sh", "Library/LaunchDaemons/local.hao.capture.plist", "EFI/OC/config.plist"], "why": "Kept whole: besides the EFI partition's OpenCore config.plist (SIP 0x4; made on the target), it makes the empty folder private/var/db/hao-capture root:wheel 0755, which a declaration cannot make; without it launchd would create the folder 744 for the capture job's StandardErrorPath.", "whole": true},
  "inputs": [
   "hao_capture_job",
   "hao_capture_inventory",
@@ -12,7 +13,12 @@
    "path": "Library/Preferences/Logging/Subsystems/com.hao.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; src/com.hao.plist: the com.hao subsystem's messages persist at Info; root:wheel 0644"
+    "file": "src/com.hao.plist",
+    "note": "Data volume; the com.hao subsystem's messages persist at Info; root:wheel 0644"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   },
   {

@@ -1,5 +1,5 @@
-"""edits/libhelloblur.json declares what src/install.py installs on the System: the runtime from the row, and
-libhelloblur with one more load command (tools/live-text/lib/framework.py attach(), built by tools/live-text).
+"""patch.json and edits/libhelloblur.json declare what the recipe installs on the System: the runtime from the row,
+and libhelloblur with one more load command (tools/live-text/lib/framework.py attach(), built by tools/live-text).
 python3.14 -I -B -m unittest discover -s patches/golden-gate-live-text-shared/tests
 
 The existing code edits the load commands in dylib mode (append_dylibs(resign_filetype=6)): it writes
@@ -46,7 +46,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual(SPEC['path'], 'usr/lib/libhelloblur.dylib')
         entry = next(f for f in FILES if f['path'] == SPEC['path'])
         self.assertEqual(entry['edits'], 'edits/libhelloblur.json')
-        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as the hook installs it
+        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         for f in FILES:
             if 'origin' in f:
                 self.assertEqual(f['origin']['row'], 'live_text_framework')

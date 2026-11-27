@@ -1,6 +1,6 @@
 # corespotlight-fix
 
-Standalone build and offline installer for [golden-gate-corespotlight-compat](../../../patches/golden-gate-corespotlight-compat/README.md), for use outside the
+Standalone build for [golden-gate-corespotlight-compat](../README.md), for use outside the
 image pipeline. See the patch README for the root cause and validation state. Run the commands from this folder.
 
 ## Build
@@ -17,17 +17,9 @@ Builds with `src/build corespotlight` and prints a new artifact directory contai
 
 ## Install
 
-Supply a writable, offline Golden Gate (26A428 or 26B131) System volume containing Apple's `corespotlightd` and
-`managedcorespotlightd`, then run as root:
-
-```sh
-sudo python3 patch install --system /Volumes/TargetSystem \
-  --artifact /absolute/path/to/artifacts/corespotlight-DATE-HASH
-```
-
-This patches and signs both daemons and installs the adapter, using the recipe's own `src/kc-hook.sh`. Mounting,
-snapshot creation and boot selection stay with the caller. The command refuses `/`; it does not format disks or
-modify accounts.
+There is no install script. The recipe's declared files (`patch.json`, `edits/`) are made by
+`pipeline/materialize.py` and installed from the overlays by an image build or `hao patch`, checked by sha256 and
+refused over an unexpected daemon.
 
 ## Verify
 

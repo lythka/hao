@@ -38,7 +38,7 @@ class Declaration(unittest.TestCase):
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == SPEC['path'])
         self.assertEqual(entry['edits'], 'edits/dss-shim.json')
-        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as the hook installs it
+        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         edit, = SPEC['edits']
         self.assertEqual(edit['args']['path'].encode(), SCRIPT['DYLIB'])
         self.assertEqual((edit['op'], edit['args']), ('macho.add-dylib', {
@@ -62,7 +62,7 @@ class Declaration(unittest.TestCase):
         if hashlib.sha256(data).hexdigest() in SPEC['expect']:
             self.assertEqual(record['expected'], 'match')
         ident = subprocess.run(['codesign', '-dv', str(path)], capture_output=True, text=True).stderr
-        self.assertIn('identifier', SPEC['sign']['preserve'])          # kept from the shim, as kc-hook.sh does
+        self.assertIn('identifier', SPEC['sign']['preserve'])          # kept from the shim
         self.assertRegex(ident, r'\nIdentifier=dss_shim-[0-9a-f]+\n')
 
 

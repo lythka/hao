@@ -21,14 +21,10 @@ sys.path.insert(0, str(TOP / 'pipeline'))
 import shellquote   # noqa: E402
 
 # Metal's recipes (CLAUDE.md lanes table): their scripts are metal's to change. Pending metal: each listed hit is a
-# mode argument ("-m $1") in a put() helper, a single value, not a path.
+# mode argument ("-m $1") in a put() helper, a single value, not a path (none left).
 METAL = ('golden-gate-metal-*', 'golden-gate-metal27', 'golden-gate-hello', 'golden-gate-live-text-*',
          'golden-gate-shader-caches', 'metal-compiler-compat', 'metal-metalold', 'metalold-selectors')
-PENDING_METAL = {
-    ('patches/golden-gate-hello/src/kc-hook.sh', '$1'),
-    ('patches/golden-gate-metal-argbuf/src/kc-hook.sh', '$1'),
-    ('patches/metalold-selectors/src/kc-hook.sh', '$1'),
-}
+PENDING_METAL = set()
 # Deliberate splits: (script, token) -> why the expansion is unquoted.
 INTENTIONAL = {
     ('patches/golden-gate-userspace/src/kc-hook.sh', '${GOLDEN_CRYPTEX_CACHE:+--cryptex-cache "$GOLDEN_CRYPTEX_CACHE"}'):
@@ -114,18 +110,6 @@ class SpacesInPaths(unittest.TestCase):
     def declared(self, recipe):
         return [f['path'] for f in json.loads((TOP / 'patches' / recipe / 'patch.json').read_text())['files']]
 
-    def test_appstore_slices(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            p = self.kit(tmp / 'HAO 1', 'golden-gate-appstore-slices')
-            (p / 'inputs/appstore_slice_guard').mkdir()
-            (p / 'inputs/appstore_slice_guard/hao-slice-guard').write_text('guard')
-            data = tmp / 'HAO 1' / 'Data volume'
-            data.mkdir()
-            self.run_apply('golden-gate-appstore-slices', {'P': p, 'DATA': data}, tmp)
-            for f in self.declared('golden-gate-appstore-slices'):
-                self.assertTrue((data / f).is_file(), f)
-
     def test_hao_command(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -142,19 +126,6 @@ class SpacesInPaths(unittest.TestCase):
             self.assertTrue((data / 'usr/local/bin/hao').is_file())
             self.assertTrue((data / 'usr/local/lib/hao/python/bin/python3.12').is_file())
             self.assertTrue((data / 'usr/local/lib/hao/hao/tools/hao/hao').is_file())
-
-    def test_rec_startup_guard(self):
-        # a Recovery recipe: several sources into one folder in one install(1)
-        with tempfile.TemporaryDirectory() as tmp:
-            tmp = Path(tmp)
-            p = self.kit(tmp / 'HAO 1', 'rec-startup-guard')
-            (p / 'build/bootguard').write_text('bootguard')
-            bs = tmp / 'HAO 1' / 'Base System'
-            (bs / 'System/Library/LaunchDaemons').mkdir(parents=True)
-            self.run_apply('rec-startup-guard', {'P': p, 'BS': bs}, tmp)
-            for f in self.declared('rec-startup-guard'):
-                if f.startswith(('usr/local/', 'System/Library/LaunchDaemons/')):
-                    self.assertTrue((bs / f).is_file(), f)
 
 
 if __name__ == '__main__':

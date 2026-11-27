@@ -1,15 +1,15 @@
-"""golden-gate-unsupported-daemons: apply.sh on a stand-in Data tree.
+"""golden-gate-unsupported-daemons: the declared disabled.plist disables exactly the labels of src/disabled-daemons.txt.
 python3.14 -I -B -m unittest discover -s patches/golden-gate-unsupported-daemons/tests"""
-import os
+import json
 import pathlib
 import plistlib
 import shutil
-import stat
 import subprocess
 import tempfile
 import unittest
 
 PATCH = pathlib.Path(__file__).resolve().parents[1]
+PJ = json.loads((PATCH / 'patch.json').read_text())
 REL = 'private/var/db/com.apple.xpc.launchd/disabled.plist'
 
 
@@ -18,46 +18,35 @@ def labels():
     return [r[0] for r in rows], rows
 
 
-@unittest.skipUnless(shutil.which('plutil'), 'needs plutil (macOS)')
-class Apply(unittest.TestCase):
-    def setUp(self):
-        self.tmp = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, self.tmp)
-        self.data = self.tmp / 'data'
-        self.data.mkdir()
-        (self.tmp / 'bin').mkdir()
-        shim = self.tmp / 'bin/chown'
-        shim.write_text('#!/bin/sh\necho "$@" >> "%s"\n' % (self.tmp / 'chown.log'))
-        shim.chmod(0o755)
+class Declaration(unittest.TestCase):
+    def test_declares_the_override_file_root_644_as_a_seed(self):
+        self.assertNotIn('target_step', PJ)                 # no script: the overlays install the file
+        self.assertFalse((PATCH / 'apply.sh').exists())
+        [f] = PJ['files']
+        self.assertEqual((f['path'], f['origin']['kind'], f['origin']['file']), (REL, 'hao', 'src/disabled.plist'))
+        self.assertEqual(f['install'], {'mode': '0644', 'owner': 'root:wheel'})
+        self.assertEqual(f['content'], 'seed')              # launchd and the user change it after install
 
-    def run_apply(self):
-        env = dict(os.environ, PATH='%s:/usr/bin:/bin' % (self.tmp / 'bin'), DATA=str(self.data), P=str(PATCH))
-        r = subprocess.run(['sh', '-eu', str(PATCH / 'apply.sh')], env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        return plistlib.loads((self.data / REL).read_bytes())
-
-    def test_every_label_disabled_new_file(self):
+    def test_every_label_disabled_and_nothing_else(self):
         names, _ = labels()
         self.assertIn('com.apple.modelmanagerd', names)
-        self.assertEqual(self.run_apply(), {n: True for n in names})
-        self.assertEqual(stat.S_IMODE((self.data / REL).stat().st_mode), 0o644)
-        self.assertIn('root:wheel %s' % (self.data / REL), (self.tmp / 'chown.log').read_text())
-
-    def test_keeps_other_entries_and_is_idempotent(self):
-        f = self.data / REL
-        f.parent.mkdir(parents=True)
-        f.write_bytes(plistlib.dumps({'com.apple.ftpd': True, 'com.apple.screensharing': False, 'com.apple.modelmanagerd': False}))
-        once = self.run_apply()
-        self.assertEqual(once['com.apple.ftpd'], True)
-        self.assertEqual(once['com.apple.screensharing'], False)
-        self.assertEqual(once['com.apple.modelmanagerd'], True)
-        self.assertEqual(self.run_apply(), once)
+        self.assertEqual(plistlib.loads((PATCH / 'src/disabled.plist').read_bytes()), {n: True for n in names})
 
     def test_every_label_has_a_reason(self):
         _, rows = labels()
         for row in rows:
             self.assertTrue(row[0].startswith('com.apple.'), row)
             self.assertGreaterEqual(len(row), 6, 'a label needs its S18 reason: %s' % row[0])
+
+    @unittest.skipUnless(shutil.which('plutil'), 'needs plutil (macOS)')
+    def test_the_file_is_what_plutil_writes(self):
+        """The bytes plutil -create and -replace give for the labels, from no file (the build's Data has none)."""
+        with tempfile.TemporaryDirectory() as d:
+            f = pathlib.Path(d) / 'disabled.plist'
+            subprocess.run(['plutil', '-create', 'xml1', str(f)], check=True)
+            for label in labels()[0]:
+                subprocess.run(['plutil', '-replace', label.replace('.', '\\.'), '-bool', 'YES', str(f)], check=True)
+            self.assertEqual(f.read_bytes(), (PATCH / 'src/disabled.plist').read_bytes())
 
 
 if __name__ == '__main__':

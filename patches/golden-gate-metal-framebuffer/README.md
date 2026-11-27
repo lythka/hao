@@ -8,12 +8,11 @@ applications, framework exports or shader state.
 
 ## How it works
 
-[src/shims/metal-framebuffer](../../src/shims/metal-framebuffer/README.md) builds the `metal_framebuffer` input,
-`libmetal-framebuffer.dylib`. The kc-hook runs in set order, after
-`metalold-selectors` (both add a weak dependency to the same driver binary), installs
-the dylib and adds a weak dependency on it to the legacy HD 4000 Metal driver from
-OCLP's hardware overlay; the dylib hooks pipeline factories without creating a device
-from the driver's initializer.
+[build/](build/README.md) builds the `metal_framebuffer` input,
+`libmetal-framebuffer.dylib`. The recipe installs the dylib and adds a weak dependency on it
+to the legacy HD 4000 Metal driver from OCLP's hardware overlay, after `metalold-selectors`
+in set order (both add a weak dependency to the same driver binary); the dylib hooks
+pipeline factories without creating a device from the driver's initializer.
 
 Before pipeline creation the adapter lowers specialized framebuffer inputs into
 attachment-texture reads and builds a new Metal library whose hash is derived from
@@ -22,8 +21,11 @@ actual attachments and order each primitive; wrapper buffers preserve base verte
 base instance and primitive IDs.
 
 The driver edit is declared in [`edits/driver.json`](edits/driver.json) for
-[tools/edit-engine](../../tools/edit-engine/README.md), as an edit of `metalold-selectors`' output (it runs first);
-`tests/test_edits.py` proves the engine writes the same bytes as `src/add_weak_dylib.py`.
+[tools/edit-engine](../../tools/edit-engine/README.md), as an edit of `metalold-selectors`' output (it comes first),
+and both files in `patch.json` `files`. `pipeline/materialize.py` makes them on the build Mac, and the image build
+installs them from the overlays at the recipe's turn in set order, checked by sha256, with the declared mode, owner
+and flags; the installer refuses the edit if the driver it finds differs from the one the materialiser started from.
+`tests/test_edits.py` proves the engine writes the same bytes as `patches/metalold-selectors/src/add_weak_dylib.py`.
 
 Because runtime shader keys change, shader-pack records for these pipelines must be
 regenerated from actual requests and appended to the pack; old shader binaries are
@@ -51,6 +53,7 @@ Declared edit: `python3.14 -I -B -m unittest discover -s patches/golden-gate-met
 Laptop 2026-11-19, a MacBookPro9,2: image 8305fdd (26B131, built from fb6542df with r13) reached the desktop with WindowServer, Dock and Control Center up, and none of them nor iconservicesagent wrote a crash report over a 48-app sweep. The release-EFI image 8acc07f (same recipes) drew Setup Assistant, the menu-bar and Control Center symbols and the desktop with 0 crash reports. On the release-EFI image 8acc07f: WindowServer and iconservicesagent map `libmetal-framebuffer.dylib` (4 regions each).
 
 ## Revisions
+- r15 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r14 2026-11-19 Validated r13 on hardware (Validation). Nothing it installs changes.
 - r13 2026-11-17 Row `metal_framebuffer`: lowering always uses the stack's own libLLVM (no environment override). Same command at fe579412, same bytes.
 - r12 2026-11-17 `requires`: os 26A428/26B131, donor 25G332/25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`. status product: it ships in the release profiles (what it installs is unchanged; `validated` stays false until the re-cut's laptop boots prove it).
