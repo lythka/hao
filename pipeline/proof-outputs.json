@@ -14,6 +14,10 @@
    "digest": "b26f1f155880613267c5c68958f952364a85fd2fa13874c8811b7c632a4f4907",
    "output": "50fd60b567f478bce737fda6d0e48f8f14ba8688d68b220b8cd22ddbe96bff11"
   },
+  "golden-gate-appstore-slices": {
+   "digest": "2f652857d823825fd28b2f0e8873689ae1d2764e90738ec1580347f7dbd23641",
+   "output": "51a27789756180315e16b4cfd263b867e9527b2bdf6e0138b8606ecc13052e20"
+  },
   "golden-gate-av1-encoder-x86": {
    "digest": "16532c3f033fab2bbcc4c7c8b0c12116901e1a41ca6fba3a8a6fd15a7bebb5aa",
    "output": "3335b8afc790b205066ddc7523877befbf441e903b7f0a5ea2474bcce91f505b"
@@ -46,17 +50,21 @@
    "digest": "063de246f1a163feba8b423e6e686c2757c15ef921911fe3d6da99fc77b0a029",
    "output": "30a187a3ca72ad85096b78d9c372572399aa78b2b10b1c32da4e4b4e79451d82"
   },
+  "golden-gate-ids": {
+   "digest": "72e293ab72b6b26128f2e47acafba593aaa0a48ee20a786e5422f3337eef33a2",
+   "output": "e4a86bd5aeea0fed212e1564acbd2665e8c76d34db03091cd78dd711da192f69"
+  },
   "golden-gate-launchd-warm": {
    "digest": "c997aafd1c280d1a18f1dc1714eb9dd384882c31866807cf2b7ce42337dee7c0",
    "output": "d95ab5e0d2502ed60bf99e76333900c5e6377d8a8c07a8a2342c5b30207caa8f"
   },
   "golden-gate-live-text-service": {
-   "digest": "d3f978fd9ee29d085b4862a3215643558aa3cc4671febbaa63cb6eeeb61c2a70",
-   "output": "8fa57d78ab467c0d730002222dcf9a39118565df057cdb9acf2eb71ce5c48380"
+   "digest": "019a247af3406402d73c46c2bd499b5828a9f0d4c93cd8fed5e3a643de0d5bb0",
+   "output": "f957b968d3e0eab75ea1b3491bf291168bc19bcb73fb20895edd39e9ed7c323b"
   },
   "golden-gate-live-text-shared": {
-   "digest": "6c5b8ab8d8da45e359c22cbe717c9e14579c67a85265ba411e450e6f6ccdc1b5",
-   "output": "b893088e731f869ae2df94c21c8b89b794e9d0bc95e557dd4529720b2d9a581d"
+   "digest": "5e74bd04b68724f398d94b7da947be1923efd10334cb89655fab236716271a26",
+   "output": "5737cf22b932ed5d44a546c1362a1806d4ebae5b032986b45ca78e5a4451be9f"
   },
   "golden-gate-metal-argbuf": {
    "digest": "2cb866a634a7a00d481907deba0a75af246e2bc870fe6f9779d78badeb3616bc",
@@ -70,6 +78,10 @@
    "digest": "605dc6104d47bc79f5e271152c9b0a4b22c158578ada09f77fc6a7dc1cf9d825",
    "output": "351bc0802943af2496615e1ee6a2e533ed80f83fae8eb5d8c23d9a7803a33ed2"
   },
+  "golden-gate-mobile-assets": {
+   "digest": "89378e09f712ec45b211972dff2b203629cdf2a151463f9a2413e2f290745c91",
+   "output": "f6b6a8b86f08f367372bdcca1d65baba9c017e608a9f5692783c176362be4c29"
+  },
   "golden-gate-model-gates-mbp92": {
    "digest": "f2303334641c18c6e75c3b9c3c5ebd19987413302aab58e0bb427992b9c015b0",
    "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813"
@@ -82,13 +94,21 @@
    "digest": "83e6f94a557f354b53d1fa68cd3d07d2f62f906f292165ebd95063e85d0c32b9",
    "output": "e6216870f5500e158af23c6f0aec571cfdffa7195f6fd31eb07634e721fbee1e"
   },
+  "golden-gate-shared-cache": {
+   "digest": "01e8f4b5f4971ce7b2eec8c250ac8987fbc72ef49a7e0765de68ff42c58d5e24",
+   "output": "9344b33d52be734d513225ee5182d378aabc3819f555a6227804b96b3fecf3fd"
+  },
   "golden-gate-shared-cache-catalog": {
    "digest": "22406c07d66747652e1404b8928fb63453cd2289359710a2ebab4e3fc4b2bdae",
    "output": "5f74c8c9b4ef189d3f96da3860d42e527192d71f17a466e4a4b7ba394cc404a1"
   },
   "golden-gate-shared-cache-install": {
-   "digest": "fdc2896e7fbbba1bf8710fa2127e17d534193973dcba172141256c2728c87390",
-   "output": "6a187801cabff68fe3d3f086e9f01889aaec36952be642fd1ab28326211ca418"
+   "digest": "ecc89fb0e07781f997f7c0a470f8e0a2f57f0afca898c282ed71a901aab91c97",
+   "output": "06e04cd106ad2e8327260ea62f8540d8ccacb2dc65fac98f02580e408d914348"
+  },
+  "golden-gate-store": {
+   "digest": "130efe258eab3ebcfe016d8b36cc051caadf261227945b585a3df8c1f68b7ce0",
+   "output": "b67ba01e0a87237c26a8ff6ec7cded70357ba706e50595c825a6e0b6bddf6e48"
   },
   "golden-gate-unsupported-daemons": {
    "digest": "15a125455778f6088f3dd76559899b58f1cfa655736c72770409b7dc40001479",
@@ -110,6 +130,10 @@
    "digest": "4744515ff3d24b922258eb0084d2d24f1ce9333cdf1c8540c1414b39fae769da",
    "output": "b5ed44599b710d9754c131bcb3c7f43f6bb755b93198351dfe410f9197fcf46e"
   },
+  "golden-gate-wallpaper-export": {
+   "digest": "3f7b18f0a3d2b4d66cd7eddd28595a18f3bd2ba2a77dae1dd8e859cd42d570d3",
+   "output": "282091a24c414d22af49470d002f2e7634f6f640df3ce796557ebea47b48ee25"
+  },
   "golden-gate-wifi-compat": {
    "digest": "4af8cf5259cef4d8712f741dfa3a2bdd657b4689973acaa5a263124ff7f5ee16",
    "output": "3d5ce9091727685e06d72550625dddc7ceab9be9b272ce4bc133f528bd0ef894"
@@ -119,20 +143,28 @@
    "output": "ca41f7ec869a017a75c2774b2b4331a7641a2236a1abb1c296ec6a311c897d35"
   },
   "hao-command": {
-   "digest": "cbf706f42574ed0d6df4063de85551438c72e8c5511d4ca50805c1f191560d65",
-   "output": "c8b290bdc002892eb55a16d2cc608699ace0c5d8980f637bfdc9c8f85dcf49e0"
+   "digest": "89ca4dd2a0b430351f6543f128ae2db6e7f7e97079f4d1a6fa365a38374f742b",
+   "output": "b47c126e329b60be11df28049db8049ee9180287fdf69962a3223a88a5d60eb8"
   },
   "hao-opencore": {
-   "digest": "4a37ec291045e954b1c7c05d14dd73ddf34d6dff3ff4a2b5a39cbfb2bca21be3",
-   "output": "808aca5fa3597ed0b152d8eb79bb04abf7ec2d2fc8b41b482291f979f6b3fb71"
+   "digest": "74306a75ba78288cd2781164c6c33e775dc4540346cea23b8608e79c25a0ba7a",
+   "output": "848123c42b3c92343025f701bcfacbd6fb627c4390262887c686b9e40b015134"
+  },
+  "hao-runtime": {
+   "digest": "6f3264dad17455521fa0edbe50367ce14071cc64980ccc5d65801c5b2529ab27",
+   "output": "8fe55d03da7684e906a2b128b55f51253a0c80bca0f8cec564f56ca815e90bbf"
+  },
+  "hao-runtime-fold": {
+   "digest": "7bcd259482ea562c2bbdf5bbc4b210708e75ff6a160915eb48a90b72359a0713",
+   "output": "59b528f8dc750488365b4383d1e4d012486d4d0738036ad0399f61885c08f7a9"
   },
   "hao-runtime-fold-catalog": {
-   "digest": "d2ecbf3bff2249c9f1ebea7f94c2dc457cdc52c426c447facc68fb9b2adb1015",
-   "output": "97858b655ebc7ba38f29f23cea1e71cd50297a3831c474dbda0744cba003038e"
+   "digest": "f15a1ebdb31f4ec36a6fe8495a88a662445d8a474aefd41f55854cfedd76f189",
+   "output": "2e50c514323911f694c09d5c0656cbadd9cb0d44e2269c5becd57e053e1b8ec7"
   },
   "metal-compiler-compat": {
-   "digest": "7dc9f6932f9b73090f0f68069295ee4c1e1953bbfd8f6d19e3d7aa878de8db32",
-   "output": "adb08030af15d9444f00422bd0e820fb08d6ed44045d9c71f3b97c1b65848a2f"
+   "digest": "3ad289f593edcca4e9d85d1dbaac0149c03ec36335e62e8d3dbdaecf627638da",
+   "output": "a8e7150cf60e732fc07f2acb82993dffaf7061bc36fc966255460c08ec7d6166"
   },
   "metalold-selectors": {
    "digest": "45852a7d18ea87abc088ae7a2431607cda1cdef2cb70a70ff70d046a4d03ab96",
