@@ -244,8 +244,8 @@ class ImageTarget(Target):
 class DiskTarget(Target):
     """A whole disk, erased, for the USB installer on the target Mac or a running Mac installing to another disk.
 
-    prepare() refuses the disk unless it passes the checks tools/ssdpush/ssdinstall.c makes before it erases a
-    disk (disk_check, path_on_disk, the typed confirmation, unmount_disk; the size check is agent.c's), in its
+    prepare() refuses the disk unless it passes the checks src/installer/ssdpush/ssdinstall.c makes before it
+    erases a disk (disk_check, path_on_disk, the typed confirmation, unmount_disk; the size check is agent.c's), in its
     order. They use only diskutil, df and mount reads until the disk is accepted; then it unmounts everything on
     the disk and fails if anything stays mounted. The container fills the disk, so size_bytes is a minimum."""
     kind = 'disk'

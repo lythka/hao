@@ -238,11 +238,11 @@ fingerprints means a full build. The guest cannot start from a point yet, so eve
 
 ```sh
 python3.14 -I pipeline/golden-run pipeline/assemblies/dev-26B131.json --repo /path/to/image-repository \
-  --from-overlays --overlay-system /path/to/golden-gate-fs
+  --from-overlays
 ```
 
-`--overlay-system` is the build's Golden Gate file system (its `filesystem.dmg` attached read-only): the edits
-start from its files. Before the VM starts, the host materialises the set
+The edits start from the build's own staged, checked Golden Gate file system (its `filesystem.dmg`, attached
+read-only). `--overlay-system PATH` is optional: it is only checked to be the same build and is never read. Before the VM starts, the host materialises the set
 ([`materialize.py`](../pipeline/materialize.py); the edit-engine store is kept in `store/cache/edit-engine-store`,
 `--overlay-store` to change it) and [`overlays.py`](../pipeline/overlays.py) plans, in set order, which recipes
 install their files from the overlays instead of running their hook or `apply.sh`: those whose every declared
