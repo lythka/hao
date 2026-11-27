@@ -1,13 +1,14 @@
 #!/usr/bin/env python3.14
 """golden-run RECIPE --repo EXPERIMENTAL_IMAGE_REPOSITORY: GG-first assembly in an isolated VZ builder.
 
-Opt-in: --from-overlays materialises the set on the host first (pipeline/materialize.py, its edit-engine store in
-store/cache/edit-engine-store, or --overlay-store, so unchanged specs and inputs are reused) and plans which recipes
-install their files from the overlays instead of running their hooks (pipeline/overlays.py). The files the edits
-start from are the build's own Golden Gate file system: the filesystem.dmg the build staged and checked for
-golden-system, attached read-only; every row is read from a checked copy, as the hooks read them. --overlay-system
-ROOT, if given, must be the same build and is not read. Every other recipe, and every step only the target can
-make, runs its hook as without the flag.
+Overlays are the one patch mechanism. Every build (and every kit, --stage-kit) materialises the set on the host first
+(pipeline/materialize.py, its edit-engine store in store/cache/edit-engine-store, or --overlay-store, so unchanged
+specs and inputs are reused) and plans which recipes install their files from the overlays (pipeline/overlays.py):
+every recipe without a target step (patch.json "target_step") must, and one with a target step does when every file it
+declares was made on the host; otherwise its step runs (kernel collections, cryptex, stamps, native identities, ...).
+The files the edits start from are the build's own Golden Gate file system: the filesystem.dmg the build staged and
+checked for golden-system, attached read-only; every row is read from a checked copy. --overlay-system ROOT, if
+given, must be the same build and is not read; --overlay-hook NAME keeps a recipe with a target step on it.
 
 --from PREVIOUS (an image repository, or a build record) plans the build incrementally (pipeline/incremental.py):
 which set entries changed since the build that committed PREVIOUS, and the saved point the build could start from.
@@ -113,10 +114,33 @@ def create_workspace_image(path, size_bytes):
 FIRST_RECIPES = ('darwin27-kernel', 'golden-gate-userspace')
 
 
+STEP_SCRIPT = {'oclp-hook': 'src/kc-hook.sh', 'post': 'apply.sh'}   # patches.py TARGET_STEP_SCRIPT
+
+
+def has_step(name):
+    """Whether recipe NAME has a target step: its stage's script (patches.py check: exactly when patch.json declares
+    "target_step"). One without has no script and installs only its declared files, from the overlays. None for a
+    name that is no recipe of this checkout."""
+    folder=TOP/'patches'/name
+    if not (folder/'patch.json').is_file():
+        return None
+    script=STEP_SCRIPT.get(json.loads((folder/'patch.json').read_text()).get('stage'))
+    return bool(script) and (folder/script).is_file()
+
+
+def whole_step(name):
+    """Whether NAME's target step still installs every file the recipe declares itself (target_step "whole": true),
+    so its files come from the overlays only when all of them were made on the host. A step without it does only
+    what the target makes: the plan installs the recipe's other files from the overlays first, then runs the step."""
+    p=TOP/'patches'/name/'patch.json'
+    return p.is_file() and bool((json.loads(p.read_text()).get('target_step') or {}).get('whole'))
+
+
 def set_order(share):
     """The set's (stage, name, staged folder) rows in set order, after checking that set order is run order:
-    darwin27-kernel then golden-gate-userspace first, every oclp-hook recipe through src/kc-hook.sh only
-    (golden-image.py runs them in one loop), and no oclp-hook after a post (posts run after the snapshot)."""
+    darwin27-kernel then golden-gate-userspace first, every oclp-hook recipe with a target step through src/kc-hook.sh
+    only (golden-image.py runs them in one loop; one without a step has no script: its files come from the overlays),
+    and no oclp-hook after a post (posts run after the snapshot)."""
     rows = []
     for number, line in enumerate((share/'patches.txt').read_text().splitlines(), 1):
         stage, name, *inputs = line.split()
@@ -131,8 +155,8 @@ def set_order(share):
         if (share/'hooks'/folder/'hook.sh').is_file():
             raise ValueError(name+': src/hook.sh is the Tahoe-first runner\'s OCLP hook; golden sets run each recipe '
                              'once, in set order, through src/kc-hook.sh')
-        if not (share/'hooks'/folder/'kc-hook.sh').is_file():
-            raise ValueError(name+': an oclp-hook recipe in a golden set needs src/kc-hook.sh')
+        if has_step(name) not in (None, (share/'hooks'/folder/'kc-hook.sh').is_file()):
+            raise ValueError(name+': an oclp-hook recipe with a target step runs src/kc-hook.sh, one without has none')
     stages = [stage for stage, _, _ in rows]
     if 'post' in stages and 'oclp-hook' in stages[stages.index('post'):]:
         raise ValueError('a post recipe precedes an oclp-hook recipe; posts run after the snapshot, so list them last '
@@ -295,8 +319,11 @@ def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_
                 esp=local+'/source/esp',hardware=dict(tool=local+'/source/hardware/apply',artifact=GUEST+'/assembly-inputs/hardware')
                                                  if hardware_overlay(recipe,inputs=False) else None,
                 declared=GUEST+'/declared.json',
-                hooks=[dict(name=name,kc_hook=local+'/hooks/'+folder+'/kc-hook.sh') for name,folder in hooks],
-                posts=[dict(name=name,script=local+'/post/'+folder+'/apply.sh',folder=local+'/post/'+folder)
+                # kc_hook / script None: a recipe without a target step, installed from the overlays only
+                hooks=[dict(name=name,kc_hook=local+'/hooks/'+folder+'/kc-hook.sh' if (share/'hooks'/folder/'kc-hook.sh').is_file()
+                            else None) for name,folder in hooks],
+                posts=[dict(name=name,script=local+'/post/'+folder+'/apply.sh' if (share/'post'/folder/'apply.sh').is_file()
+                            else None,folder=local+'/post/'+folder)
                        for stage,name,folder in rows if stage=='post'],
                 environment=dict(PYTHONPATH=local+'/site',PYTHONDONTWRITEBYTECODE='1',TMPDIR=local+'/tmp',S=GUEST,OCLP=GUEST+'/oclp',
                                  **target_environment(recipe,GUEST)),
@@ -411,13 +438,18 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
                                      str(TOP/'pipeline/targets'/(recipe['target']+'.json')),recipe['donor_build'],
                                      str(out),str(store),str(system),packs=packs,golden=recipe['golden_build'])
     made=time.monotonic()
-    # The shared-cache rebuild checks its sources against a verified inventory, byte for byte (signatures included)
+    # The shared-cache rebuild checks its sources against a verified inventory: a host-signed overlay file passes by
+    # its code identity (pinned_inventory leaves those out); any other difference keeps its writer on its hook
     hook=recipe.get('cache_rebuild_hook')
     folder=next((f for s,n,f in set_order(share) if n==hook),None) if hook else None
     inventory=share/'hooks'/folder/'build/cache/inputs.json' if folder else None
-    pinned=overlays['pinned_inventory'](inventory)
-    plan=overlays['schedule'](overlays['read_rows'](share/'patches.txt'),ledger,report,overlays['load_manifests'](out),
-                              force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system),pinned=pinned)
+    manifests=overlays['load_manifests'](out)
+    pinned=overlays['pinned_inventory'](inventory,manifests,out)
+    plan=overlays['schedule'](overlays['read_rows'](share/'patches.txt'),ledger,report,manifests,
+                              force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system),pinned=pinned,
+                              no_hook={name for _,name in overlays['read_rows'](share/'patches.txt') if has_step(name) is False},
+                              split={name for _,name in overlays['read_rows'](share/'patches.txt')
+                                     if has_step(name) and not whole_step(name)})
     write(share/'overlay-plan.json',plan);shutil.copy2(share/'overlay-plan.json',record/'overlay-plan.json')
     shutil.copy2(out/'report.json',record/'overlay-report.json');shutil.copy2(out/'deferred.json',record/'overlay-deferred.json')
     staged=overlays['stage_files'](plan,out,share/'overlay-files')
@@ -429,7 +461,8 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
     for r in report:counts[r['outcome']]=counts.get(r['outcome'],0)+1
     return dict(system=origin,packs=packs.split(','),pinned=len(pinned),store=str(store),materialize=counts,plan=plan['counts'],staged_bytes=staged,
                 materialize_seconds=round(made-started,1),plan_seconds=round(time.monotonic()-made,1),
-                store_results=dict(before=before,new=results()-before),hooks=sorted(options.get('hooks',())))
+                store_results=dict(before=before,new=results()-before),hooks=sorted(options.get('hooks',())),
+                pinned_paths=sorted(pinned))
 
 
 def job_script(local, share=GUEST, owner='root:wheel', workspace=None, recovery_commands=False):
@@ -561,6 +594,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
     builder lock, no repository): the kit is then assembled by pipeline/stages/golden-assemble.sh elsewhere. PREVIOUS:
     (record folder, build.json) of the build to plan incrementally from (golden-run --from)."""
     recipe_path = Path(recipe_path).resolve(); recipe=json.loads(recipe_path.read_text())
+    overlays=overlays or dict(system=None,store=TOP/'store/cache/edit-engine-store',hooks=[])
     if recipe['schema'] != 1:
         raise ValueError('unsupported Golden assembly recipe')
     skip=skipped_groups(recipe,skip_optional)
@@ -896,15 +930,15 @@ def main():
     parser.add_argument('--timeout',type=int,default=14400)
     parser.add_argument('--skip-optional',action='append',default=[],metavar='GROUP',
                         help='leave out the optional patches of GROUP (e.g. caches) even when their inputs are there')
-    parser.add_argument('--from-overlays',action='store_true',
-                        help='install declared files from the materialised overlays instead of their recipes\' hooks')
+    # every build installs from the overlays; the old opt-in is accepted and changes nothing
+    parser.add_argument('--from-overlays',action='store_true',help=argparse.SUPPRESS)
     parser.add_argument('--overlay-system',type=Path,metavar='ROOT',
-                        help='with --from-overlays: checked to be the assembly\'s build, not read (the build reads its own '
-                             'staged filesystem.dmg)')
+                        help='checked to be the assembly\'s build, not read (the build reads its own staged '
+                             'filesystem.dmg)')
     parser.add_argument('--overlay-store',type=Path,default=TOP/'store/cache/edit-engine-store',
                         help='edit-engine artifact store kept between builds (default store/cache/edit-engine-store)')
     parser.add_argument('--overlay-hook',action='append',default=[],metavar='NAME',
-                        help='keep recipe NAME on its hook with --from-overlays')
+                        help='keep recipe NAME (one with a target step) on its step instead of its overlay files')
     parser.add_argument('--stage-kit',action='store_true',
                         help='stage the relocatable kit in --work (WORK/share) and stop: no builder VM, no --repo; '
                              'golden-assemble.sh assembles it on the Mac that has the target (hao build-disk, install)')
@@ -925,14 +959,11 @@ def main():
                         help='assemble with only the commands of the donor build\'s Recovery on PATH '
                              '(pipeline/stages/recovery-commands-BUILD.txt), as the stick\'s install runs')
     args=parser.parse_args()
-    overlays=None
-    if args.from_overlays:
-        overlays=dict(system=args.overlay_system,store=args.overlay_store,hooks=args.overlay_hook)
-    elif args.overlay_system or args.overlay_hook:parser.error('--overlay-system and --overlay-hook need --from-overlays')
+    overlays=dict(system=args.overlay_system,store=args.overlay_store,hooks=args.overlay_hook)
     previous=None
     if args.previous:
-        if overlays or args.capture_kit or args.collect_kit or args.capture_record:
-            parser.error('--from plans an assembly build without --from-overlays')
+        if args.capture_kit or args.collect_kit or args.capture_record:
+            parser.error('--from plans an assembly build')
         try:previous=INCREMENTAL['previous_record'](args.previous)
         except INCREMENTAL['Refused'] as x:parser.error('--from: %s'%x)
     signal.signal(signal.SIGTERM,lambda *_:(_ for _ in ()).throw(KeyboardInterrupt('terminated')))
@@ -943,7 +974,7 @@ def main():
         if args.recipe or args.repo or args.capture_record:parser.error('--collect-kit takes only the record')
         print(json.dumps(collect_kit(args.collect_kit).get('cryptex_cache',{}),indent=2))
     elif args.capture_record:
-        if args.recipe or args.repo or args.skip_optional or overlays or args.no_cryptex_cache:parser.error('capture-record does not take a recipe, repository or --skip-optional')
+        if args.recipe or args.repo or args.skip_optional or args.overlay_hook or args.no_cryptex_cache:parser.error('capture-record does not take a recipe, repository or --skip-optional')
         capture_record(args.capture_record)
     else:
         if args.stage_kit:

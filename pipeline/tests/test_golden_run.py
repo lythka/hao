@@ -111,11 +111,22 @@ class GoldenRun(unittest.TestCase):
             self.assertEqual(RUN['set_packs'](share).split(','),sorted({json.loads((TOP/'patches'/n/'patch.json')
                              .read_text())['pack'] for _,n in rows}))
             self.assertIn('dev',RUN['set_packs'](share).split(','))
+        # every build installs from the overlays: --overlay-system and --overlay-hook need no opt-in, and the old
+        # opt-in changes nothing
+        self.assertTrue(RUN['has_step']('darwin27-kernel'))
+        self.assertIsNone(RUN['has_step']('no-such-recipe'))
         for argv in (['golden-run','a.json','--repo','r','--overlay-system','/x'],
-                     ['golden-run','a.json','--repo','r','--overlay-hook','x']):
-            with mock.patch.object(sys,'argv',argv),contextlib.redirect_stderr(io.StringIO()) as err:
-                with self.assertRaises(SystemExit):RUN['main']()
-            self.assertIn('overlay',err.getvalue())
+                     ['golden-run','a.json','--repo','r','--overlay-hook','x'],
+                     ['golden-run','a.json','--repo','r','--from-overlays']):
+            seen=[]
+            real=runpy.run_path
+            fake=type('runpy',(),dict(run_path=staticmethod(lambda p,*a,**k:dict(gate=lambda:[])
+                                                            if str(p).endswith('swaps.py') else real(p,*a,**k))))
+            with mock.patch.object(sys,'argv',argv),mock.patch.dict(RUN['main'].__globals__,
+                    run=lambda *a,**k:seen.append(a),runpy=fake):
+                RUN['main']()
+            self.assertEqual(len(seen),1)
+            self.assertEqual(seen[0][7]['hooks'],['x'] if 'x' in argv else [])
 
     def test_cryptex_cache_stages_matching_entries_and_keeps_new_ones(self):
         """prepare_cryptex_cache: key.json from the staged recipe, rows and donor tool; only entries with the same host
@@ -361,10 +372,13 @@ class GoldenRun(unittest.TestCase):
                                                                   str(TOP/'pipeline/targets/mbp92.json'),'26B131/25G342')]
             with self.subTest(set=name),tempfile.TemporaryDirectory() as folder:
                 share=self.share(folder,rows)
-                for stage,patch in rows:
+                for i,(stage,patch) in enumerate(rows,1):
                     if stage=='oclp-hook':
-                        self.assertTrue((TOP/'patches'/patch/'src/kc-hook.sh').is_file(),patch)
+                        # a target step is src/kc-hook.sh; a recipe without one has no script (overlays only)
+                        step='target_step' in json.loads((TOP/'patches'/patch/'patch.json').read_text())
+                        self.assertEqual((TOP/'patches'/patch/'src/kc-hook.sh').is_file(),step,patch)
                         self.assertFalse((TOP/'patches'/patch/'src/hook.sh').exists(),patch)
+                        if not step:(share/'hooks'/('%02d-%s'%(i,patch))/'kc-hook.sh').unlink()
                 RUN['set_order'](share)
 
     def test_release_26B131_set_is_the_dev_set_without_dev_or_diagnostic_recipes(self):

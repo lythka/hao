@@ -7,8 +7,8 @@ Usage (in the builder VM, by golden-image.py, at the recipe's turn in set order)
 
 PLAN is the host's pipeline/overlays.py schedule() (SHARE/overlay-plan.json), FILES the staged files
 (FILES/<path>). For every file of the recipe's step: the staged copy must have the plan's sha256; when every writer
-of the file comes from the overlays the file there now must be the one the materialiser started from (an edit's
-input: refused if not; a replaced file: recorded); then it is written as tools/hao writes a file (a new file
+of the file comes from the overlays the file there now must be the one the materialiser started from or replaces
+(refused if not, as the recipes' hooks refused to edit or replace an unexpected file); then it is written as tools/hao writes a file (a new file
 renamed over the old one, the old one's flags cleared first), folders it creates get the manifest's "dirs"
 attributes, and mode, owner and flags are the manifest's, the mtime too when the manifest dates the file (a tar
 member). Before the files, every folder of the step's "dirs" that is missing (all the folders the recipe's tar holds,
@@ -96,9 +96,8 @@ def install(plan, files, recipe, roots, livepatch, attributes=None):
             have = sha256_file(at) if at.is_file() and not at.is_symlink() else None
             if have != base['sha256']:
                 message = '%s is %s here; the overlay was made from %s' % (base['path'], have, base['sha256'])
-                if base.get('edited'):
-                    raise ValueError(message + ' (an edit of that file: refusing)')
-                record['warnings'].append(message + ' (replaced whole)')
+                raise ValueError(message + (' (an edit of that file: refusing)' if base.get('edited') else
+                                            ' (it replaces that file whole, and only that file: refusing)'))
         before = sha256_file(target) if target.is_file() and not target.is_symlink() else None
         if volume == 'esp':                                  # FAT: no owners, modes or flags
             target.parent.mkdir(parents=True, exist_ok=True)

@@ -5,8 +5,8 @@ Each command resolves the same things first: the Mac (a hao detect profile, or -
 packs, the assembly (pipeline/assemblies: target, Golden Gate and donor builds, set) and the recipes each pack brings
 (pipeline/patches.py plan --packs). Then it shows its steps at the console's level and, without --dry-run, runs them:
 
-  build-image       materialise the overlays and assemble an image in the builder VM (pipeline/golden-run
-                    --from-overlays), committed to an image repository. Development and CI.
+  build-image       materialise the overlays and assemble an image in the builder VM (pipeline/golden-run),
+                    committed to an image repository. Development and CI.
   build-disk        output (b): the same assembly onto an external SSD (disks.py "external" gate)
   create-installer  output (a): the USB stick, partition 1 OpenCore + Recovery with the launcher, partition 2 the kit
   install           on the target, from the stick: the assembly onto the internal disk (disks.py "internal" gate)
@@ -472,11 +472,13 @@ def show_steps(c, command, groups):
 
 
 def golden_run_command(path, repo, overlay_system=None, store=None):
+    """golden-run's command line: every build installs from the overlays; OVERLAY_SYSTEM is only checked to be the
+    assembly's build, STORE is the edit-engine store."""
     cmd = [sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), str(path), '--repo', str(repo)]
     if overlay_system:
-        cmd += ['--from-overlays', '--overlay-system', str(overlay_system)]
-        if store:
-            cmd += ['--overlay-store', str(store)]
+        cmd += ['--overlay-system', str(overlay_system)]
+    if store:
+        cmd += ['--overlay-store', str(store)]
     return cmd
 
 

@@ -37,9 +37,11 @@ file it starts from or replaces ({path, sha256, edited}), so an image build inst
 member's "mtime" in the manifest unless its declaration gives install attributes.
 
 Signatures: the materialiser signs with the host's codesign, which reserves no extra space after the blobs; the
-builder VM's codesign pads each slice's signature with about 18 KB of zeros. Such a file differs from the image's in
-its CDHash, size and LC_CODE_SIGNATURE/__LINKEDIT sizes only (tools/edit-engine/src/signing.py compare() reports
-it as a note, not a problem); anything keyed on CDHashes must therefore be generated from the installed files.
+builder VM's codesign reserves about 18 KB more per slice (zeros, or what an earlier signature left there; codesign
+--signature-size 18000 reproduces its layout for a file signed once). Such a file differs from the image's in its
+CDHash, size and LC_CODE_SIGNATURE/__LINKEDIT sizes only (tools/edit-engine/src/signing.py compare() reports it as a
+note, not a problem; code_identity() is the same); anything keyed on CDHashes must therefore be generated from the
+installed files, and a check pinned by sha256 names the code identity too (pipeline/cache-rebuild).
 """
 import argparse
 from collections.abc import Mapping
@@ -270,6 +272,11 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
     for w in left:
         if w['action'] == 'origin':
             o = w['origin']
+            if o.get('file'):                      # a file of the recipe folder, installed as it is
+                data = (Path(root) / w['recipe'] / o['file']).read_bytes()
+                original, signing = None, None
+                facts.pop('base', None)
+                continue
             if not o.get('row'):
                 raise Deferred('%s generates %s on the target' % (w['recipe'], entry['path']), after)
             if w.get('tree'):

@@ -10,12 +10,13 @@ pristine_script, kdk_preparer, payload (filesystem/os/app/rosetta.dmg), kernel, 
 donor_tool, donors {native,extensions,boot,driverkit,recovery}, esp (tree),
 hardware {tool,artifact} (or null: the target selects no OCLP patch sets, so
 the step hardware installs nothing), hooks [{name,kc_hook}] in set order, posts
-[{name,script,folder}] in set order, environment (every step, hook and post
+[{name,script,folder}] in set order (kc_hook / script null: a recipe without a
+target step, whose files only come from the overlays), environment (every step, hook and post
 runs with it; golden-run puts the target there: HAO_TARGET_MODEL, the target's
-model, and HAO_TARGET_DATA, the kit's JSON file of its platform_data), and optionally overlays
-{plan,files,installer,livepatch} (golden-run --from-overlays: a recipe the plan
-marks "overlay" has its files installed by golden-overlays.py at its turn in
-set order instead of running its hook or apply.sh), and optionally cryptex_cache
+model, and HAO_TARGET_DATA, the kit's JSON file of its platform_data), overlays
+{plan,files,installer,livepatch} (golden-run: a recipe the plan marks "overlay"
+has its files installed by golden-overlays.py at its turn in set order; a recipe
+with a target step the plan keeps on it runs its kc-hook.sh or apply.sh), and optionally cryptex_cache
 (the share's folder golden-gate-userspace reuses its sealed cryptex images from,
 GOLDEN_CRYPTEX_CACHE in its environment). Staged hook folders already
 contain their declared input files. The host runner owns input selection/staging,
@@ -420,6 +421,10 @@ class Assembler:
         """Whether the overlay plan installs NAME's files instead of running its hook."""
         return bool(self.plan) and self.plan.get(name, {}).get('mode') == 'overlay'
 
+    def then_step(self, name):
+        """Whether NAME's target step runs after its overlay files (a step that makes only what the target makes)."""
+        return bool(self.plan) and bool(self.plan.get(name, {}).get('step'))
+
     def install_overlay(self, name):
         o = self.config['overlays']
         record = self.work/'overlays'/(name+'.json')
@@ -629,15 +634,16 @@ class Assembler:
             # golden-gate-userspace reuses or stores its sealed cryptex images there (golden-run, cryptex_cache.py)
             environment['GOLDEN_CRYPTEX_CACHE'] = str(c['cryptex_cache'])
         for hook in c['hooks']:
-            if not hook.get('kc_hook'):
-                raise ValueError('set entry has no src/kc-hook.sh: '+hook['name'])
+            if not hook.get('kc_hook') and not self.from_overlays(hook['name']):
+                raise ValueError('set entry has no src/kc-hook.sh and the overlay plan does not install it: '+hook['name'])
         # A Spotlight index the builder may have started on the offline System is not image content;
         # drop it before recipes walk System (snapshot drops it again).
         self.run('rm','-rf',self.mounts['system']/'.Spotlight-V100')
         for hook in self.cache_hooks()[0]:
             if self.from_overlays(hook['name']):
                 self.step('overlay '+hook['name'],lambda h=hook:self.install_overlay(h['name']))
-                continue
+                if not self.then_step(hook['name']):
+                    continue
             self.step('recipe '+hook['name'],lambda h=hook:self.run('sh','-eu',h['kc_hook'],self.mounts['system'],env=environment))
             if hook['name'] == 'darwin27-kernel':
                 # Keep the collection exactly as darwin27-kernel linked it, before later recipes:
@@ -659,7 +665,7 @@ class Assembler:
         if len(matches) != 1:
             raise ValueError('cache rebuild hook must appear exactly once')
         at = matches[0]
-        if at < 2 or self.from_overlays(name):
+        if at < 2 or (self.from_overlays(name) and not self.then_step(name)):
             raise ValueError('cache rebuild must follow source recipes and run its hook')
         return hooks[:at], hooks[at], hooks[at+1:]
 
@@ -677,6 +683,8 @@ class Assembler:
             for later in rest:
                 if self.from_overlays(later['name']):
                     self.step('overlay '+later['name'], lambda h=later: self.install_overlay(h['name']))
+                if self.from_overlays(later['name']) and not self.then_step(later['name']):
+                    continue
                 else:
                     self.step('recipe '+later['name'], lambda h=later: self.run(
                         'sh', '-eu', h['kc_hook'], self.mounts['system'], env=environment))
@@ -734,7 +742,10 @@ class Assembler:
         for post in self.config['posts']:
             if self.from_overlays(post['name']):
                 self.step('overlay '+post['name'],lambda p=post:self.install_overlay(p['name']))
-                continue
+                if not self.then_step(post['name']):
+                    continue
+            if not post.get('script'):
+                raise ValueError('post recipe has no apply.sh and the overlay plan does not install it: '+post['name'])
             output = self.work/'post'/post['name']
             output.mkdir(mode=0o755,parents=True,exist_ok=True)
             self.step('post '+post['name'],lambda p=post,o=output:self.run('sh','-eu',p['script'],

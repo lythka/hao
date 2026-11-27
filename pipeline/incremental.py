@@ -313,7 +313,7 @@ def plan(previous, fps, saved=()):
     elif old.get('schema') != fps['schema']:
         out['reasons'].append('fingerprint schema %r, this builder writes %r' % (old.get('schema'), fps['schema']))
     if previous.get('overlays') or previous.get('recipe', {}).get('overlays'):
-        out['reasons'].append('the previous build installed overlays (--from-overlays): not planned incrementally')
+        out['reasons'].append('the previous build installed overlays, which fingerprints do not cover yet: not planned incrementally')
     if out['reasons']:
         return out
     differ = base_differences(old['base'], fps['base'])

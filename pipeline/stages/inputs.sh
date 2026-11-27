@@ -96,7 +96,8 @@ i=0
 while read -r stage name ins; do
     i=$((i + 1))
     recipe=$(python3 -I $TOP/pipeline/patches.py path $name)
-    if [[ $stage == oclp-hook ]]; then d=$SHARE/hooks/$(printf %02d $i)-$name; ditto $recipe/src $d
+    # a recipe without a target step may have no src/: its files come from the overlays (an empty folder for its inputs)
+    if [[ $stage == oclp-hook ]]; then d=$SHARE/hooks/$(printf %02d $i)-$name; if [[ -d $recipe/src ]]; then ditto $recipe/src $d; else mkdir -p $d; fi
     else d=$SHARE/post/$(printf %02d $i)-$name; ditto $recipe $d; fi
     [[ ! -f $recipe/make.sh ]] || sh $recipe/make.sh $d/build   # host build of the patch's binaries, as pipeline/recovery
     mkdir -p $d/inputs

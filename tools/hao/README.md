@@ -70,7 +70,7 @@ hao report [--output FILE]                      # one text file for a GitHub iss
 - **verify** (`src/verify.py`, read-only) checks every file of the pack manifests (sha256, mode, owner, flags) under
   ROOT (default `/`); manifests come from overlay folders or `ROOT/private/var/db/hao/manifests`.
 - **build-image** resolves the Mac, the release assembly of its target (`TARGET-GOLDEN`, or `--assembly`) and the
-  recipes per pack, then runs `pipeline/golden-run` (builder VM; `--overlay-system` adds `--from-overlays`). It builds
+  recipes per pack, then runs `pipeline/golden-run` (builder VM; every build installs from the overlays, `--overlay-system` is checked to be the assembly's build). It builds
   every pack the target detects; a profile with other packs is refused (golden-run has no pack choice yet). It stops
   while a fix proven by a live swap on the laptop is in no recipe (`pipeline/swaps.py`, below the list);
   `--allow-unresolved-swaps` builds anyway.

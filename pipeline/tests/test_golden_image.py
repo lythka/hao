@@ -259,7 +259,8 @@ class GoldenImageTests(unittest.TestCase):
 
     def test_recipe_without_kc_hook_is_not_silently_skipped(self):
         self.config['hooks'].append(dict(name='required-fix',kc_hook=None))
-        with self.assertRaisesRegex(ValueError,'no src/kc-hook.sh: required-fix'):golden.assemble(self.config,self.fake)
+        with self.assertRaisesRegex(ValueError,'no src/kc-hook.sh and the overlay plan does not install it: required-fix'):
+            golden.assemble(self.config,self.fake)
         self.assertFalse(any(h['kc_hook'] and h['kc_hook'] in a for h in self.config['hooks'] for a in self.commands()))
 
     def test_missing_recovery_role_does_not_report_complete_image(self):

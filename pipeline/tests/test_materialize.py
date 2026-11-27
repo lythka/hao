@@ -138,6 +138,17 @@ class Materialize(unittest.TestCase):
         self.assertEqual(files['usr/lib/one.dylib']['mode'], '0755')          # a Mach-O without install attributes
         self.assertEqual(files['private/var/c/store.index']['mode'], '0644')
 
+    def test_a_file_of_the_recipe_folder_is_installed_as_it_is(self):
+        self.recipe('daemon', [{'path': 'Library/LaunchDaemons/local.x.plist',
+                                'origin': {'kind': 'hao', 'file': 'src/local.x.plist'},
+                                'install': {'mode': '0644', 'owner': 'root:wheel'}}])
+        (self.root / 'daemon/src').mkdir(); (self.root / 'daemon/src/local.x.plist').write_bytes(b'<plist/>')
+        report, out = self.run_all()
+        self.assertEqual(report['Library/LaunchDaemons/local.x.plist']['outcome'], 'made')
+        self.assertEqual((out / 'base/files/Library/LaunchDaemons/local.x.plist').read_bytes(), b'<plist/>')
+        self.assertEqual(json.loads((out / 'base/manifest.json').read_text())['files'][
+            'Library/LaunchDaemons/local.x.plist']['mode'], '0644')
+
     def test_system_base_external_ops_and_efi(self):
         self.recipe('sys', [{'path': 'usr/lib/libz.dylib', 'edits': 'edits/z.json'}],
                     {'z.json': {'format': 1, 'path': 'usr/lib/libz.dylib', 'origin': {'kind': 'apple'},
@@ -187,26 +198,6 @@ class Materialize(unittest.TestCase):
         made = sorted(str(p.relative_to(out / 'base/files')) for p in (out / 'base/files').rglob('*') if p.is_file())
         self.assertEqual(made, ['EFI/OC/Kexts/HaoExec.kext/Contents/Info.plist'])
         self.assertEqual(report['EFI/OC/Kexts/Missing.kext']['outcome'], 'unresolved')
-
-    def test_hello_metal_is_signed_once_like_its_hook(self):
-        # the real hello spec on OCLP's real wrapper, when HELLO_OCLP_METAL is set: the overlay's Metal is
-        # byte-identical to edit-metal.py + `codesign -f -s - -i Metal` (what the hook installs)
-        import os, shutil, subprocess
-        real = os.environ.get('HELLO_OCLP_METAL')
-        if not real or not shutil.which('codesign'):
-            self.skipTest('set HELLO_OCLP_METAL to OCLP\'s Metal wrapper')
-        payload = self.d / 'oclp' / 'payload' / '13.2.1-25' / 'System/Library/Frameworks/Metal.framework/Versions/A'
-        shutil.copy(real, payload / 'Metal')
-        d = self.root / 'golden-gate-hello'; shutil.copytree(TOP / 'patches/golden-gate-hello/edits', d / 'edits')
-        (d / 'patch.json').write_text(json.dumps({'revision': 1, 'stage': 'oclp-hook', 'applies': 'any',
-                                                  'files': [{'path': METAL, 'edits': 'edits/metal.json'}]}))
-        self.order.append('golden-gate-hello')
-        self.run_all()
-        ref = self.d / 'ref'
-        subprocess.run([sys.executable, '-I', str(TOP / 'patches/golden-gate-hello/src/edit-metal.py'), real, str(ref)],
-                       check=True, capture_output=True)
-        subprocess.run(['codesign', '-f', '-s', '-', '-i', 'Metal', str(ref)], check=True, capture_output=True)
-        self.assertEqual((self.d / 'out/base/files' / METAL).read_bytes(), ref.read_bytes())
 
     def test_tar_members_keep_their_mode_owner_and_folders(self):
         # as `tar -xp --numeric-owner`: the member's mode and numeric owner, and every folder of the tar (above it

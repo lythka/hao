@@ -99,13 +99,18 @@ def volume_of(path, stage, links):
     return 'system'
 
 
-def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinned=None):
+def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_hook=(), split=(), pinned=None):
     """The install plan for ROWS ([(stage, name)] in run order): {'format', 'steps': [{name, stage, mode, reason,
     files: [...], dirs}], 'deferred': [...], 'counts'}. LEDGER is pipeline/ledger.py build(), REPORT
-    materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks()). PINNED
-    ({path: sha256}, pinned_inventory()) are files a later step requires byte for byte (the shared-cache rebuild's
-    verified source inventory): a recipe whose last write of such a file would install other bytes (a file signed
-    on the host carries another signature) stays on its hook."""
+    materialize()'s report, MANIFESTS {pack: manifest}, LINKS the image's firmlinks (firmlinks()). NO_HOOK: recipes
+    that have no hook (no target step): each must install from the overlays, or the plan is refused. SPLIT: recipes
+    whose target step does only what the target makes (their deferred paths): their other files must install from
+    the overlays (refused otherwise), then the step runs ("step": true). A deferred path a split or no-hook recipe
+    writes is accepted when its own step or another recipe's step of the build makes it on the target (report
+    "recipe"). PINNED ({path: sha256}, pinned_inventory()) are files a later step requires byte for byte (the
+    shared-cache rebuild's verified source inventory) whose overlay copy is neither those bytes nor the same code
+    identity: a recipe whose last write of one would install other bytes stays on its hook (or, without one, the plan
+    is refused)."""
     pinned = pinned or {}
     made_sha = {p: f['sha256'] for m in manifests.values() for p, f in m['files'].items()}
     order = {name: i for i, (_, name) in enumerate(rows)}
@@ -124,10 +129,15 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinn
         elif stage not in ('oclp-hook', 'post'):
             why = 'stage %s' % stage
         elif not paths:
-            why = 'declares no files'
+            why = None if name in split else 'declares no files'
         else:
             for p in paths:
                 r = by_path.get(p)
+                stepped = {w['recipe'] for w in ledger.get(p, {}).get('writers', [])
+                           if w['recipe'] in order and w['recipe'] not in no_hook and w['recipe'] != name}
+                if r and r['outcome'] == 'deferred' and (
+                        (name in split and (r.get('recipe') == name or stepped)) or (name in no_hook and stepped)):
+                    continue                       # made on the target: by this recipe's step, or another writer's
                 if r is None or r['outcome'] != 'made':
                     why = '%s is %s%s' % (p, r['outcome'] if r else 'not materialised',
                                           ': ' + r['reason'] if r and r.get('reason') else '')
@@ -149,7 +159,8 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinn
                 if why:
                     break
         mode[name] = 'hook' if why else 'overlay'
-        reason[name] = why or 'every declared file made on the host (%d)' % len(paths)
+        reason[name] = why or ('every declared file made on the host (%d)' % len(paths) if paths else
+                               'declares no files: its target step only')
     changed = True
     while changed:                                 # an overlay writer never precedes a hook writer of the same path
         changed = False
@@ -157,9 +168,14 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinn
             names = [w['recipe'] for w in e['writers'] if w['recipe'] in order]
             for i, a in enumerate(names):
                 later = next((b for b in names[i + 1:] if mode[b] == 'hook'), None)
-                if mode[a] == 'overlay' and later:
+                # a deferred path is made on the target by a step, not installed by A's overlay: no order to keep
+                if mode[a] == 'overlay' and later and not (
+                        (a in split or a in no_hook) and (by_path.get(path) or {}).get('outcome') == 'deferred'):
                     mode[a], reason[a] = 'hook', '%s: %s edits it after on its hook' % (path, later)
                     changed = True
+    stuck = sorted(n for _, n in rows if (n in no_hook or n in split) and mode[n] == 'hook')
+    if stuck:
+        raise PlanError('no hook to fall back on: %s' % '; '.join('%s (%s)' % (n, reason[n]) for n in stuck))
     files_of = {name: [] for _, name in rows}
     meta = {}
     for pack, m in manifests.items():
@@ -189,6 +205,8 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinn
     steps = []
     for stage, name in rows:
         step = {'name': name, 'stage': stage, 'mode': mode[name], 'reason': reason[name]}
+        if name in split:
+            step['step'] = True                    # after its files: the target step, for what only the target makes
         if mode[name] == 'overlay':
             step['files'] = sorted(files_of[name], key=lambda f: f['path'])
             step['dirs'] = {d: dict(a, volume=volume_of(d, stage, links)) for d, a in sorted(dirs.items())
@@ -203,13 +221,28 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, pinn
     return {'format': PLAN_FORMAT, 'steps': steps, 'deferred': deferred, 'counts': counts}
 
 
-def pinned_inventory(path):
+def pinned_inventory(path, manifests=None, overlays=None):
     """{path: sha256} of the System files a verified source inventory (the shared-cache rebuild's
-    build/cache/inputs.json: {"files": [{view, path, sha256}]}) requires; {} when PATH is not there."""
+    build/cache/inputs.json: {"files": [{view, path, sha256, code_identity?}]}) requires; {} when PATH is not there.
+    An entry with a code_identity (tools/edit-engine signing.code_identity: the code and the signature's identity,
+    not its layout) is left out when the overlay file (OVERLAYS/<pack>/files/<path>, MANIFESTS) has that identity:
+    a file signed on the host differs from the builder VM's only in the space its codesign reserves."""
     if not path or not Path(path).is_file():
         return {}
-    return {r['path'].lstrip('/'): r['sha256'] for r in json.loads(Path(path).read_text()).get('files', [])
-            if r.get('view') == 'system'}
+    pack = {p: pk for pk, m in (manifests or {}).items() for p in m['files']}
+    out = {}
+    for r in json.loads(Path(path).read_text()).get('files', []):
+        if r.get('view') != 'system':
+            continue
+        p = r['path'].lstrip('/')
+        made = Path(overlays, pack[p], 'files', p) if overlays and p in pack else None
+        if r.get('code_identity') and made is not None and made.is_file():
+            sys.path.insert(0, str(TOP / 'tools' / 'edit-engine' / 'src'))
+            import signing
+            if signing.code_identity(made.read_bytes()) == r['code_identity']:
+                continue
+        out[p] = r['sha256']
+    return out
 
 
 def _check_deferred(steps, deferred, order):

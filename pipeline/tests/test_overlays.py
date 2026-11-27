@@ -75,6 +75,42 @@ class Schedule(unittest.TestCase):
         forced = self.plan(ledger, report, manifest('lib/a', 'Library/C/x'), force_hook={'fix'})
         self.assertEqual(forced['steps'][2]['mode'], 'hook')
 
+    def test_a_recipe_without_a_hook_must_install_from_the_overlays(self):
+        """A recipe that has no target step (its hook was deleted) has nothing to fall back on: a plan that would put
+        it on its hook (anything not made, a writer left out, --hook) is refused."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'lib/b': entry('lib/b', writer('later'))}
+        report = [made('lib/a', 'fix'), {'path': 'lib/b', 'outcome': 'unresolved', 'reason': 'no source'}]
+        plan = self.plan(ledger, report, manifest('lib/a'), no_hook={'fix'})
+        self.assertEqual(plan['steps'][2]['mode'], 'overlay')
+        with self.assertRaisesRegex(O['PlanError'], r'no hook to fall back on: later \(lib/b is unresolved'):
+            self.plan(ledger, report, manifest('lib/a'), no_hook={'fix', 'later'})
+        with self.assertRaisesRegex(O['PlanError'], r'fix \(kept on its hook'):
+            self.plan(ledger, report, manifest('lib/a'), no_hook={'fix'}, force_hook={'fix'})
+
+    def test_a_split_step_runs_after_its_overlay_files(self):
+        """A recipe whose target step makes only its deferred paths installs its other files from the overlays and
+        then runs the step; a no-hook recipe may leave a path to another recipe's step."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'gen': entry('gen', writer('fix')),
+                  'cache': entry('cache', writer('later', 'edits'), writer('identities'))}
+        report = [made('lib/a', 'fix'), {'path': 'gen', 'outcome': 'deferred', 'recipe': 'fix', 'reason': 'g',
+                                         'after': []},
+                  {'path': 'cache', 'outcome': 'deferred', 'recipe': 'identities', 'reason': 'c', 'after': []}]
+        plan = self.plan(ledger, report, manifest('lib/a'), split={'fix', 'identities'}, no_hook={'later'})
+        steps = {s['name']: s for s in plan['steps']}
+        self.assertEqual((steps['fix']['mode'], steps['fix'].get('step')), ('overlay', True))
+        self.assertEqual([f['path'] for f in steps['fix']['files']], ['lib/a'])
+        self.assertEqual(steps['later']['mode'], 'overlay')
+        self.assertEqual((steps['identities']['mode'], steps['identities'].get('step')), ('overlay', True))
+        # a later hook writer of a deferred path does not demote them: neither installs that path from the overlays
+        ledger['cache']['writers'].append(writer('whole'))
+        rows = self.rows + [('oclp-hook', 'whole')]
+        plan = O['schedule'](rows, ledger, report, manifest('lib/a'), links=['Library', 'private'],
+                             split={'fix', 'identities'}, no_hook={'later'})
+        self.assertEqual({s['name']: s['mode'] for s in plan['steps']}['later'], 'overlay')
+        report[0] = {'path': 'lib/a', 'outcome': 'unresolved', 'reason': 'no source'}
+        with self.assertRaisesRegex(O['PlanError'], 'no hook to fall back on: fix'):
+            self.plan(ledger, report, manifest(), split={'fix', 'identities'}, no_hook={'later'})
+
     def test_an_overlay_writer_never_precedes_a_hook_writer(self):
         # fix edits lib/a first, then later (on its hook: it also writes a deferred file) edits it again: the overlay
         # only has the final file, so fix must run its hook too. userspace (hook) before fix (overlay) is fine.
@@ -279,10 +315,43 @@ class FromOverlays(unittest.TestCase):
             G.install(plan, files, 'zfix', roots, LIVEPATCH, attributes=self.attributes(roots, []))
         with self.assertRaisesRegex(ValueError, 'not installed from the overlays'):
             G.install(plan, files, 'gen', roots, LIVEPATCH)
+        # a whole-file replacement over another file than the one the materialiser replaced is refused too, as the
+        # hooks refused to replace an unexpected file
+        step = next(s for s in plan['steps'] if s['name'] == 'zfix')
+        one = next(x for x in step['files'] if x['path'] == 'usr/lib/one.dylib')
+        one['base'] = {'path': 'usr/lib/one.dylib', 'sha256': '0' * 64, 'edited': False}
+        Path(files, 'usr/lib/one.dylib').unlink()
+        Path(files, 'usr/lib/one.dylib').write_bytes(Path(self.d / 'rows/one').read_bytes()
+                                                    if Path(self.d / 'rows/one').is_file() else b'')
+        one['sha256'] = G.sha256_file(Path(files, 'usr/lib/one.dylib'))
+        roots = self.image('replaced')
+        Path(roots['system'], 'usr/lib/one.dylib').write_bytes(b'some other one')
+        with self.assertRaisesRegex(ValueError, 'replaces that file whole, and only that file: refusing'):
+            G.install(plan, files, 'zfix', roots, LIVEPATCH, attributes=self.attributes(roots, []))
         # a Data path the image's own firmlinks do not cover
         Path(roots['system'], 'usr/share/firmlinks').write_text('/private\tprivate\n')
         with self.assertRaisesRegex(ValueError, 'no firmlink of this image covers it'):
             G.install(plan, files, 'caches', roots, LIVEPATCH, attributes=self.attributes(roots, []))
+
+
+class Pinned(unittest.TestCase):
+    def test_a_host_signed_file_passes_by_code_identity_only(self):
+        """pinned_inventory leaves out an inventory entry whose code_identity the overlay file has (signed with another
+        layout, same code and signature identity); a different identity, or none named, stays pinned."""
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        made = d / 'base/files/usr/lib/a'; made.parent.mkdir(parents=True); made.write_bytes(b'signed on the host')
+        manifests = {'base': {'files': {'usr/lib/a': {'sha256': 'c' * 64}}}}
+        inv = d / 'inputs.json'
+        sys.path.insert(0, str(TOP / 'tools/edit-engine/src')); import signing
+        from unittest import mock
+        with mock.patch.object(signing, 'code_identity', return_value='9' * 64):
+            for ident, want in (('9' * 64, {}), ('8' * 64, {'usr/lib/a': 'a' * 64}), (None, {'usr/lib/a': 'a' * 64})):
+                row = {'view': 'system', 'path': '/usr/lib/a', 'sha256': 'a' * 64}
+                if ident:
+                    row['code_identity'] = ident
+                inv.write_text(json.dumps({'files': [row, {'view': 'os', 'path': '/x', 'sha256': 'b' * 64}]}))
+                self.assertEqual(O['pinned_inventory'](inv, manifests, d), want)
+        self.assertEqual(O['pinned_inventory'](d / 'none.json'), {})
 
 
 class Compare(unittest.TestCase):

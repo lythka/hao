@@ -491,7 +491,7 @@ class BuilderTest(unittest.TestCase):
                allow_unresolved_swaps=True)
         BUILD.build_image(a, c, run=lambda cmd: ran.append(cmd) or 0)
         self.assertEqual(ran[0][2:], [str(TOP / 'pipeline/golden-run'), str(TOP / 'pipeline/assemblies/mbp92-26B131.json'),
-                                      '--repo', '/r', '--from-overlays', '--overlay-system', '/sys'])
+                                      '--repo', '/r', '--overlay-system', '/sys'])
 
     def test_build_image_stops_on_unresolved_swaps(self):
         with tempfile.TemporaryDirectory() as d:

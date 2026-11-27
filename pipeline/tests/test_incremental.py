@@ -343,11 +343,9 @@ class GoldenRunFrom(unittest.TestCase):
             self.assertIsNone(RUN['incremental_record'](state, f.share, f.records, ASSEMBLY, LOCAL, store))
             self.assertEqual(set(state), {'fingerprints', 'points'})
 
-    def test_from_refuses_overlays_and_capture_modes_and_unknown_records(self):
+    def test_from_refuses_capture_modes_and_unknown_records(self):
         with tempfile.TemporaryDirectory() as folder:
-            for argv, why in ((['a.json', '--repo', 'r', '--from', folder, '--from-overlays', '--overlay-system', '/x'],
-                               'without --from-overlays'),
-                              (['--capture-record', folder, '--from', folder], 'without --from-overlays'),
+            for argv, why in ((['--capture-record', folder, '--from', folder], '--from plans an assembly build'),
                               (['a.json', '--repo', 'r', '--from', folder], 'no build record')):
                 with mock.patch.object(sys, 'argv', ['golden-run'] + argv), \
                         contextlib.redirect_stderr(io.StringIO()) as err:
