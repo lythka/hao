@@ -55,8 +55,8 @@ class RowShapes(unittest.TestCase):
 
     def test_scan_finds_the_seed_rows(self):
         rows = rows_read_as_folders()
-        # the seed rows of target steps (the shader, icon and font caches have no script now: overlays read them)
-        for row in ('user_template_golden_gate', 'root_launchservices_golden_gate', 'wallpaper_export_golden_gate'):
+        # the seed rows of target steps (the caches and the wallpaper export have no script now: the overlays read them)
+        for row in ('user_template_golden_gate', 'root_launchservices_golden_gate'):
             self.assertIn(row, rows)
 
 
