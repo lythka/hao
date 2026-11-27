@@ -593,6 +593,9 @@ class Format(unittest.TestCase):
         self.patch('noscript', inputs=['r'], files=files, target_step=step())
         self.patch('wrong', inputs=['r'], files=files, target_step=step(script='src/kc-hook.sh', reads=['row:q'],
                                                                          writes=['usr/lib/y'], why=''))
+        self.patch('twice', inputs=['r'], files=files, target_step=step(writes=['usr/lib/x', 'usr/lib/x']))
+        (self.d / 'patches/twice/apply.sh').write_text('true\n')
+        self.patch('pre', files=files, inputs=['r'], preconditions=[{'path': 'private/var/db/x', 'present': 'no', 'why': 'w'}])
         (self.d / 'patches/wrong/apply.sh').write_text('true\n')
         self.patch('rec', stage='recovery', files=files, inputs=['r'])
         got = '\n'.join(self.check())
@@ -600,9 +603,11 @@ class Format(unittest.TestCase):
         self.assertNotIn('declared:', got); self.assertNotIn('pure:', got)
         self.assertIn('noscript: target_step script apply.sh does not exist', got)
         for x in ('target_step script is apply.sh for stage post', 'target_step reads row:q, which is not one of the '
-                  'patch inputs', 'target_step writes undeclared paths: usr/lib/y', 'target_step why'):
+                  'patch inputs', 'target_step why'):
             self.assertIn('wrong: ' + x, got)
         self.assertIn('rec: recovery files: usr/lib/x: a recovery file comes from', got)
+        self.assertIn('twice: target_step writes is a list of installed paths (relative), each once', got)
+        self.assertIn('pre: preconditions: each is', got)
         self.patch('recstep', stage='recovery', target_step=step())
         (self.d / 'patches/recstep/apply.sh').write_text('true\n')
         self.assertIn('recstep: a recovery recipe has no target step', '\n'.join(self.check()))

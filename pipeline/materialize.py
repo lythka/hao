@@ -17,7 +17,8 @@ tar member (source "ARCHIVE!MEMBER") otherwise keeps the member's mode and numer
 --numeric-owner` does, and the manifest's "dirs" carries every folder entry of that tar (mode, owner and mtime),
 empty ones included, since `tar -x` creates them all (the report entry of the recipe's first file from that tar lists
 them as "dirs", so an install plan knows which recipe creates them); anything else is root:wheel, 0755 for a Mach-O
-and 0644 otherwise, with no flags. A file whose last writer declares "content": "seed" (bytes macOS changes after
+and 0644 otherwise, with no flags. A folder declared with origin {"kind": "hao", "folder": true} and "install" {"mode", "owner"} is made by the
+overlay install (empty or not) with that mode and owner: the manifest's "dirs" holds it. A file whose last writer declares "content": "seed" (bytes macOS changes after
 install) carries "content": "seed" and that declaration's "reason" in its manifest entry, so `hao verify` checks
 its presence and attributes, not its bytes.
 
@@ -377,6 +378,21 @@ def _materialize(ledger, root, sources, out, store_dir, pack_of, phase_of, repo,
         last = entry['writers'][-1]['recipe']
         pack = pack_of(last)
         facts = {}
+        folder = entry['writers'][-1]
+        if folder['action'] == 'origin' and folder['origin'].get('folder'):
+            # a declared folder (origin "folder": true): made with its install mode and owner, empty or not
+            if pack is None:
+                report.append({'path': path, 'outcome': 'unpacked', 'reason': '%s is in no pack' % last, 'pack': None})
+                continue
+            m = manifests.setdefault(pack, {'format': 1, 'pack': pack, 'phase': phase_of(pack), 'files': {}})
+            install = folder.get('install') or {}
+            m.setdefault('dirs', {})[path] = {'mode': install.get('mode', '0755'),
+                                              'owner': install.get('owner', 'root:wheel')}
+            report.append({'path': path, 'outcome': 'made', 'files': 0, 'pack': pack, 'recipe': last,
+                           'writers': [w['recipe'] for w in entry['writers']], 'paths': [], 'dirs': [path],
+                           'folder': True})
+            emit({'ev': 'made', 'path': path, 'pack': pack, 'files': 0})
+            continue
         try:
             files = compose(entry, root, sources, store, repo, facts, platform_data)
         except Skipped as x:

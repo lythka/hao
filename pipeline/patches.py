@@ -702,7 +702,8 @@ def check(root=os.path.join(TOP, 'patches'), sets_dir=os.path.join(TOP, 'pipelin
         if 'needs_any' in p and 'optional' not in p:
             bad.append('%s: needs_any without optional (a patch that can be skipped must be optional)' % name)
         unknown = set(p) - {'stage', 'applies', 'inputs', 'status', 'optional', 'needs_any', 'files', 'pack', 'variant',
-                            'replaces', 'requires', 'proven_on', 'input_reads', 'make_reads', 'target_step'}
+                            'replaces', 'requires', 'proven_on', 'input_reads', 'make_reads', 'target_step',
+                            'preconditions'}
         for gone in ('revision', 'validated', 'validated_revision', 'validated_digest'):
             if gone in p:
                 bad.append('%s: "%s" is gone: a recipe is its digest, and proof is a proven_on entry naming it' % (name, gone))
@@ -721,6 +722,7 @@ def check(root=os.path.join(TOP, 'patches'), sets_dir=os.path.join(TOP, 'pipelin
             bad.append('%s: unknown patch.json keys %s' % (name, ', '.join(sorted(unknown))))
         bad += ['%s: %s' % (name, problem) for problem in file_problems(d, p)]
         bad += ['%s: %s' % (name, problem) for problem in target_step_problems(d, p)]
+        bad += ['%s: %s' % (name, problem) for problem in precondition_problems(p)]
         if not os.path.isfile(os.path.join(d, 'README.md')):
             bad.append('%s: no README.md' % name)
         for s, members in shipping.items():
@@ -989,7 +991,7 @@ PRODUCER = 'make'
 PRODUCER_SOURCE = ('.c', '.h', '.m', '.mm', '.cc', '.cpp', '.swift', '.s', '.S', '.tbd')
 # The patch.json keys that change what is installed or where it runs; status, proven_on and input_reads do not.
 DIGEST_FIELDS = ('stage', 'applies', 'inputs', 'pack', 'variant', 'replaces', 'requires', 'optional', 'needs_any',
-                 'make_reads', 'target_step')
+                 'make_reads', 'target_step', 'preconditions')
 # Text in edit specs and "files" entries that explains and decides no byte (also any key ending in _note, and an
 # origin's display "name").
 TEXT_KEYS = frozenset({'reason', 'note', 'evidence', 'asm', 'arg_reasons'})
@@ -1166,8 +1168,8 @@ def relative_path(x):
 def target_step_problems(d, p):
     """patch.json "target_step": {"script", "reads", "writes", "why"}. A recipe whose stage script exists declares
     it (script = TARGET_STEP_SCRIPT[stage]); a recipe without one has no script and installs only its declared
-    "files", from the overlays. reads: "row:NAME" (one of its inputs) or an installed path; writes: declared paths
-    (every one, when the recipe declares files); why: what only the target can do. Without "whole" the step does
+    "files", from the overlays. reads: "row:NAME" (one of its inputs) or an installed path; writes: every installed
+    path the step makes, changes or removes (its own declared ones, and others'); why: what only the target can do. Without "whole" the step does
     only that: the build installs the recipe's other declared files from the overlays first. "whole": true marks a
     step that still installs every declared file itself (its files come from the overlays only when all are made on
     the host)."""
@@ -1205,13 +1207,30 @@ def target_step_problems(d, p):
                 bad.append('target_step reads %s, which is not one of the patch inputs' % r)
         elif not relative_path(r):
             bad.append('target_step reads "row:NAME" or installed paths (relative): %r' % (r,))
-    declared = {f.get('path') for f in p.get('files') or [] if isinstance(f, dict)}
-    if not isinstance(step['writes'], list) or not all(relative_path(w) for w in step['writes']):
-        bad.append('target_step writes is a list of installed paths (relative)')
-    elif declared and set(step['writes']) - declared:
-        bad.append('target_step writes undeclared paths: %s' % ', '.join(sorted(set(step['writes']) - declared)[:5]))
+    # writes: the recipe's declared paths the step makes, and any other installed path it changes or removes there
+    # (another recipe's file, a record of its own run, a cache source it retires)
+    if not isinstance(step['writes'], list) or not all(relative_path(w) for w in step['writes']) or \
+            len(set(step['writes'])) != len(step['writes']):
+        bad.append('target_step writes is a list of installed paths (relative), each once')
     if not (isinstance(step['why'], str) and step['why'].strip()):
         bad.append('target_step why: a sentence saying what only the target can do')
+    return bad
+
+
+def precondition_problems(p):
+    """patch.json "preconditions": [{"path", "present": true|false, "why"}]: installed paths the build checks at the
+    recipe's turn, before it installs anything of it (pipeline/stages/golden-overlays.py); a refusal the recipe's
+    script made on the target's state, kept without the script."""
+    pre = p.get('preconditions')
+    if pre is None:
+        return []
+    if not isinstance(pre, list) or not pre:
+        return ['preconditions is a non-empty list of {"path", "present", "why"}']
+    bad = []
+    for x in pre:
+        if not (isinstance(x, dict) and set(x) == {'path', 'present', 'why'} and relative_path(x['path'])
+                and isinstance(x['present'], bool) and isinstance(x['why'], str) and x['why'].strip()):
+            bad.append('preconditions: each is {"path" (installed, relative), "present": true|false, "why"}: %r' % (x,))
     return bad
 
 
@@ -1534,13 +1553,17 @@ def file_problems(d, p):
             if 'origin' in f:
                 o = f['origin']
                 if not isinstance(o, dict) or o.get('kind') not in S['ORIGINS'] or set(o) - {
-                        'kind', 'name', 'row', 'note', 'file', 'build', 'system', 'moved_from'}:
+                        'kind', 'name', 'row', 'note', 'file', 'build', 'system', 'moved_from', 'folder'}:
                     bad.append('files: %s: origin is {"kind": %s, "row" | "file" | "build" | "system" | "moved_from", '
                                '"name", "note"}' % (path, '|'.join(S['ORIGINS'])))
                 elif ({'build', 'system', 'moved_from'} & set(o)) and p.get('stage') != 'recovery':
                     bad.append('files: %s: "build", "system" and "moved_from" are recovery origins (stages/rec-files.py)'
                                % path)
-                elif len({'row', 'file', 'build', 'system', 'moved_from'} & set(o)) > 1:
+                elif 'folder' in o and (o['folder'] is not True or o.get('kind') != 'hao' or len(set(o) - {'kind', 'folder', 'name', 'note'})
+                                        or not (f.get('install') or {}).get('mode') or set(f) - {'path', 'origin', 'install'}):
+                    bad.append('files: %s: a folder is {"path", "origin": {"kind": "hao", "folder": true}, "install": '
+                               '{"mode", "owner"}}' % path)
+                elif len({'row', 'file', 'build', 'system', 'moved_from', 'folder'} & set(o)) > 1:
                     bad.append('files: %s: an origin names one source' % path)
                 elif 'build' in o and not (isinstance(o['build'], str) and '/' not in o['build']
                                            and os.path.isfile(os.path.join(d, 'make.sh'))):

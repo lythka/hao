@@ -199,9 +199,12 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
         for d, a in m.get('dirs', {}).items():
             dirs.setdefault(d, a)
     created = {}                                   # recipe -> the folders its `tar -x` creates (report "dirs")
+    declared_folders = {}                          # recipe -> the folders it declares (mode and owner set always)
     for r in report:
         if r['outcome'] == 'made' and r.get('dirs'):
             created.setdefault(r.get('recipe'), set()).update(r['dirs'])
+        if r['outcome'] == 'made' and r.get('folder'):
+            declared_folders.setdefault(r.get('recipe'), []).append(r['path'])
     steps = []
     for stage, name in rows:
         step = {'name': name, 'stage': stage, 'mode': mode[name], 'reason': reason[name]}
@@ -211,6 +214,8 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
             step['files'] = sorted(files_of[name], key=lambda f: f['path'])
             step['dirs'] = {d: dict(a, volume=volume_of(d, stage, links)) for d, a in sorted(dirs.items())
                             if d in created.get(name, ()) or any(f['path'].startswith(d + '/') for f in step['files'])}
+            if declared_folders.get(name):
+                step['folders'] = sorted(declared_folders[name])
         steps.append(step)
     deferred = [dict(r, runs_in=r.get('recipe')) for r in report if r['outcome'] == 'deferred'
                 and r.get('recipe') in order]

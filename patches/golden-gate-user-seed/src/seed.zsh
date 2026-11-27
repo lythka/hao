@@ -546,7 +546,7 @@ chunk_body_as() {
     fi
     # Never place com.apple.metalfe: its clang module caches (*.pcm) record the harvest account's cache path, and the
     # Metal front end refuses them in any other account ("PCH was compiled with module cache path ..."). Older seed
-    # artifacts carry them; src/cache/seeds r2 leaves them out.
+    # artifacts carry them; cache/seeds r2 leaves them out.
     local -a fe; fe=("$S"/**/com.apple.metalfe(N/))
     (( ${#fe} )) && { zf_rm -rf "${fe[@]}"; log "$u: left out ${#fe} com.apple.metalfe tree(s)" }
     local -a i0 i1 i2

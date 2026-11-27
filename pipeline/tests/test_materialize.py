@@ -149,6 +149,15 @@ class Materialize(unittest.TestCase):
         self.assertEqual(json.loads((out / 'base/manifest.json').read_text())['files'][
             'Library/LaunchDaemons/local.x.plist']['mode'], '0644')
 
+    def test_a_declared_folder_is_made_with_its_mode(self):
+        self.recipe('ssh', [{'path': 'private/var/root/.testssh', 'origin': {'kind': 'hao', 'folder': True},
+                             'install': {'mode': '0700', 'owner': 'root:wheel'}}])
+        report, out = self.run_all()
+        self.assertEqual(report['private/var/root/.testssh']['outcome'], 'made')
+        self.assertEqual(report['private/var/root/.testssh']['dirs'], ['private/var/root/.testssh'])
+        self.assertEqual(json.loads((out / 'base/manifest.json').read_text())['dirs']['private/var/root/.testssh'],
+                         {'mode': '0700', 'owner': 'root:wheel'})
+
     def test_system_base_external_ops_and_efi(self):
         self.recipe('sys', [{'path': 'usr/lib/libz.dylib', 'edits': 'edits/z.json'}],
                     {'z.json': {'format': 1, 'path': 'usr/lib/libz.dylib', 'origin': {'kind': 'apple'},

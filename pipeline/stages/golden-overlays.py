@@ -60,11 +60,28 @@ def volume_check(path, volume, links):
         raise ValueError('%s: planned on Data, but no firmlink of this image covers it' % path)
 
 
+def check(plan, recipe, roots):
+    """Refuse RECIPE's turn when one of its declared preconditions does not hold (a path present or absent on its
+    volume): the refusals its script made on the target's state. Returns the paths checked."""
+    step = next((s for s in plan['steps'] if s['name'] == recipe), None)
+    checked = []
+    for x in (step or {}).get('preconditions', []):
+        root = roots.get(x.get('volume') or 'system')
+        if root is None:
+            raise ValueError('%s: no %s volume given for its precondition on %s' % (recipe, x.get('volume'), x['path']))
+        there = os.path.lexists(os.path.join(root, x['path']))
+        if there != x['present']:
+            raise ValueError('%s: %s is %s: %s' % (recipe, x['path'], 'there' if there else 'missing', x['why']))
+        checked.append(x['path'])
+    return checked
+
+
 def install(plan, files, recipe, roots, livepatch, attributes=None):
     """Install RECIPE's step of PLAN from FILES into ROOTS ({volume: folder}); returns the record."""
     step = next((s for s in plan['steps'] if s['name'] == recipe), None)
     if step is None or step['mode'] != 'overlay':
         raise ValueError('%s is not installed from the overlays in this plan' % recipe)
+    check(plan, recipe, roots)
     lookup = roots.get('data') or roots['system']
     attributes = attributes or livepatch.Attributes(lookup)   # owners by name: the image's own passwd/group
     links = image_firmlinks(roots['system'])
@@ -80,6 +97,14 @@ def install(plan, files, recipe, roots, livepatch, attributes=None):
         volume_check(d, volume, links)
         created = made.setdefault(volume, [])
         livepatch._folders(lambda rel, r=Path(roots[volume]): r / rel, d, dirs, attributes, created, itself=True)
+    for d in step.get('folders', []):                       # a declared folder: its mode and owner, even if it is there
+        meta = dirs[d]
+        root = Path(roots[meta['volume']])
+        if (root / d).is_symlink() or ((root / d).exists() and not (root / d).is_dir()):
+            raise ValueError('%s is not a folder here' % d)
+        if (root / d).is_dir():
+            attributes.apply(root / d, attributes.wanted(meta, '0755'))
+            record['folders'].append(d)
     for f in step['files']:
         path, volume = f['path'], f['volume']
         if volume not in roots:

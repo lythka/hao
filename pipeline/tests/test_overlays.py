@@ -334,6 +334,19 @@ class FromOverlays(unittest.TestCase):
             G.install(plan, files, 'caches', roots, LIVEPATCH, attributes=self.attributes(roots, []))
 
 
+class Preconditions(unittest.TestCase):
+    def test_a_declared_precondition_refuses_the_recipe_turn(self):
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        (d / 'data/private/var/db').mkdir(parents=True)
+        plan = {'steps': [{'name': 'r', 'mode': 'overlay', 'files': [], 'dirs': {}, 'preconditions': [
+            {'path': 'private/var/db/auth.db', 'present': False, 'why': 'not a fresh image', 'volume': 'data'}]}]}
+        roots = {'system': str(d / 'system'), 'data': str(d / 'data')}
+        self.assertEqual(G.check(plan, 'r', roots), ['private/var/db/auth.db'])
+        (d / 'data/private/var/db/auth.db').write_bytes(b'x')
+        with self.assertRaisesRegex(ValueError, 'auth.db is there: not a fresh image'):
+            G.check(plan, 'r', roots)
+
+
 class Pinned(unittest.TestCase):
     def test_a_host_signed_file_passes_by_code_identity_only(self):
         """pinned_inventory leaves out an inventory entry whose code_identity the overlay file has (signed with another

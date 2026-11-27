@@ -427,6 +427,20 @@ def prepare_overlays(recipe, share, work, record, source, options, command=None,
                                  dict(image=str(image.relative_to(share)),sha256=image_sha256,given=str(given) if given else None))
 
 
+def attach_preconditions(plan, system=None):
+    """Each step gets its recipe's declared "preconditions" (patch.json) with the volume of each path: the installed
+    files the guest checks, present or absent, before the recipe's turn (golden-overlays.py check)."""
+    overlays=runpy.run_path(str(TOP/'pipeline/overlays.py'))
+    links=overlays['firmlinks'](system) if system else None
+    for step in plan['steps']:
+        p=TOP/'patches'/step['name']/'patch.json'
+        pre=json.loads(p.read_text()).get('preconditions') if p.is_file() else None
+        if pre:
+            step['preconditions']=[dict(x,volume=overlays['volume_of'](x['path'],step['stage'],links) or 'system')
+                                   for x in pre]
+    return plan
+
+
 def _prepare_overlays(recipe, share, work, record, source, options, system, origin):
     materialize=runpy.run_path(str(TOP/'pipeline/materialize.py'))
     overlays=runpy.run_path(str(TOP/'pipeline/overlays.py'))
@@ -450,6 +464,7 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
                               no_hook={name for _,name in overlays['read_rows'](share/'patches.txt') if has_step(name) is False},
                               split={name for _,name in overlays['read_rows'](share/'patches.txt')
                                      if has_step(name) and not whole_step(name)})
+    attach_preconditions(plan,system)
     write(share/'overlay-plan.json',plan);shutil.copy2(share/'overlay-plan.json',record/'overlay-plan.json')
     shutil.copy2(out/'report.json',record/'overlay-report.json');shutil.copy2(out/'deferred.json',record/'overlay-deferred.json')
     staged=overlays['stage_files'](plan,out,share/'overlay-files')
