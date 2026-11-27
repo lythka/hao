@@ -1,6 +1,6 @@
 #!/opt/homebrew/bin/python3.14
 """Build the IO80211 compat library (input row io80211_compat) into a new, recorded artifact and check it covers one
-27.x build: make STORE_ARTIFACTS --system SYSTEM_ROOT --cache X86_64_DYLD_CACHE --oclp OCLP_IO80211_DIR.
+27.x build: src/shims/io80211/io80211 STORE_ARTIFACTS --system SYSTEM_ROOT --cache X86_64_DYLD_CACHE --oclp OCLP_IO80211_DIR.
 SYSTEM_ROOT is the build's System volume (its SystemVersion.plist names the build and its programs are the on-disk
 clients), X86_64_DYLD_CACHE its RosettaOS dyld_shared_cache_x86_64, OCLP_IO80211_DIR the folder holding OCLP's IO80211
 and IO80211Old.dylib. Any import nothing answers (coverage.py) stops the build with MISSING/unsupported. coverage.py
@@ -16,8 +16,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-PATCH = HERE.parents[1]
-TOP = PATCH.parents[1]
+TOP = HERE.parents[2]
+PATCH = HERE          # the producer folder (its dirty check)
 FRAMEWORK = '/System/Library/PrivateFrameworks/IO80211.framework/Versions/A'
 NAME = 'io80211_compat.dylib'
 
@@ -57,7 +57,7 @@ def main(root, system, cache, oclp):
         (out/NAME).write_bytes(binary.read_bytes())
         (out/NAME).chmod(0o755)
         (out/'build.json').write_text(json.dumps({
-            'unit': 'patches/golden-gate-userspace/src/io80211',
+            'unit': 'src/shims/io80211',
             'commit': run('git', 'rev-parse', 'HEAD'),
             'dirty': bool(run('git', 'status', '--porcelain', '--', PATCH)),
             'date': now.isoformat(), 'inputs': sources,

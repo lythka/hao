@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Make the code identity carrier artifact (row codeid_carrier) from a hao-runtime checkout.
 
-  make ARTIFACTS --hao-runtime CHECKOUT [--cache DIR]
+  src/shims/codeid/codeid ARTIFACTS --hao-runtime CHECKOUT [--cache DIR]
+  src/build codeid --with hao-runtime=CHECKOUT      (carrier.o and libhao_codeid.a only: build())
 
 Builds hao-runtime's build/libhao_codeid.a (its own Makefile, a committed and clean tree), compiles carrier.c against
 its include/, and writes ARTIFACTS/codeid-carrier-DATE-SHA12/{carrier.o, libhao_codeid.a, build.json}. build.json holds
 only what the sources and objects decide (no date, no host path), so a rebuild from the same commits is byte-identical.
-Its "commit" is the last hao-patcher commit that changed this producer (src/codeid/, src/codeid_carrier.py), which
+Its "commit" is the last hao-patcher commit that changed this producer (src/shims/codeid/ and
+patches/golden-gate-userspace/src/codeid_carrier.py), which
 must be clean: release-cut's provenance check reads it, and a later commit that leaves the producer alone names the same
 one, so a rebuild still matches (tools/asset-build codeid_carrier). With --cache (a folder holding an image's dyld_shared_cache_x86_64*, e.g. the
 build's RosettaOS System/Library/dyld) it also plans the cache edit, read-only, and prints the summary, so an artifact
@@ -23,7 +25,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent))
+LINKER = HERE.parents[2] / 'patches' / 'golden-gate-userspace' / 'src'     # codeid_carrier.py: the recipe's cache linker
+sys.path.insert(0, str(LINKER))
 import codeid_carrier as carrier
 
 RUNTIME_SOURCES = ['Makefile', 'src/code_identity.c', 'src/idlist.c', 'include/hao/codeid.h', 'include/hao/idlist.h']
@@ -37,6 +40,20 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def compile_objects(runtime, out):
+    """OUT/carrier.o (carrier.c against RUNTIME's include/) and OUT/libhao_codeid.a (RUNTIME's own Makefile)."""
+    subprocess.run(['make', '-C', str(runtime), 'build/libhao_codeid.a'], check=True)
+    subprocess.run(['clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra', '-Werror', '-fno-common',
+                    '-ffile-prefix-map=' + str(HERE) + '=.', '-I', str(runtime/'include'),
+                    '-c', str(HERE/'carrier.c'), '-o', str(Path(out)/'carrier.o')], check=True)
+    shutil.copyfile(runtime/'build/libhao_codeid.a', Path(out)/'libhao_codeid.a')
+
+
+def build(out, hao_runtime):
+    """src/build codeid: the two objects into OUT, from the hao-runtime checkout HAO_RUNTIME."""
+    compile_objects(Path(hao_runtime).resolve(), out)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('artifacts', type=Path)
@@ -44,27 +61,23 @@ def main():
     parser.add_argument('--cache', type=Path)
     args = parser.parse_args()
     runtime = args.hao_runtime.resolve()
-    producer = [str(HERE), str(HERE.parent/'codeid_carrier.py')]
+    producer = [str(HERE), str(LINKER/'codeid_carrier.py')]
     if git(HERE, 'status', '--porcelain', '--', *producer).strip():
         raise SystemExit(f'uncommitted changes in the producer ({", ".join(producer)})')
     own = git(HERE, 'log', '-1', '--format=%H', '--', *producer).strip()
     if git(runtime, 'status', '--porcelain', '--', *RUNTIME_SOURCES).strip():
         raise SystemExit(f'{runtime}: uncommitted changes in {", ".join(RUNTIME_SOURCES)}')
     commit = git(runtime, 'rev-parse', 'HEAD').strip()
-    subprocess.run(['make', '-C', str(runtime), 'build/libhao_codeid.a'], check=True)
     with tempfile.TemporaryDirectory(prefix='codeid-carrier-') as tmp:
         tmp = Path(tmp)
-        subprocess.run(['clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra', '-Werror', '-fno-common',
-                        '-ffile-prefix-map=' + str(HERE) + '=.', '-I', str(runtime/'include'),
-                        '-c', str(HERE/'carrier.c'), '-o', str(tmp/'carrier.o')], check=True)
-        shutil.copyfile(runtime/'build/libhao_codeid.a', tmp/'libhao_codeid.a')
+        compile_objects(runtime, tmp)
         objects = [carrier.Object('carrier.o', (tmp/'carrier.o').read_bytes())]
         objects += [carrier.Object(name, body) for name, body in carrier.read_archive((tmp/'libhao_codeid.a').read_bytes())]
         record = dict(
             hao_runtime=dict(commit=commit, libhao_codeid_a=sha256(tmp/'libhao_codeid.a'),
                              sources={name: sha256(runtime/name) for name in RUNTIME_SOURCES}),
             carrier_c=sha256(HERE/'carrier.c'), carrier_o=sha256(tmp/'carrier.o'),
-            linker=sha256(HERE.parent/'codeid_carrier.py'),
+            linker=sha256(LINKER/'codeid_carrier.py'),
             members=[obj.name for obj in objects], commit=own, dirty=False)
         if args.cache:
             _, summary = carrier.plan_cache_family(args.cache, objects=objects)

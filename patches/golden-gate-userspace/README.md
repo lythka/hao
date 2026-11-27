@@ -15,12 +15,12 @@ System tree.
 - `display_state_shim`, `display_install_helper`: display adapters and their installer
   ([tools/display-fixes](../../tools/display-fixes)).
 - Not inputs here since r84: `io80211_compat` and `wifip2p_compat`, which
-  [golden-gate-wifi-compat](../golden-gate-wifi-compat/README.md) installs. Their source stays here (`src/io80211`,
-  `src/wifip2p`, below).
+  [golden-gate-wifi-compat](../golden-gate-wifi-compat/README.md) installs. Their source is in `src/shims/io80211` and
+  `src/shims/wifip2p` (below).
 - `corewifi_compat`: the CoreWiFi compatibility library, built and checked for one build (and its Tahoe CoreWiFi
-  donor) by `src/corewifi/make`. Rows exist for 26B131 only.
+  donor) by `src/shims/corewifi/corewifi`. Rows exist for 26B131 only.
 - `codeid_carrier`: the code identity carrier's objects (`carrier.o` and hao-runtime's `libhao_codeid.a`), made by
-  `src/codeid/make` (common row: the objects are build-independent; each cache is checked when it is edited).
+  `src/shims/codeid/codeid` (common row: the objects are build-independent; each cache is checked when it is edited).
 - `hao_runtime`: the [hao-runtime](../hao-runtime/README.md) payload, read only (`src/read-from-share.txt`): its
   stubs for the arm64-only programs in the App and OS cryptexes.
 - The native cache repairs' source is not an input row: `make.sh` copies `tools/metal-fixes` and
@@ -144,12 +144,12 @@ python3.14 -I patches/golden-gate-userspace/src/prespecialization.py gate SYSTEM
 OCLP's Modern Wireless wrapper replaces IO80211 and re-exports IO80211Old.dylib. Once a file overrides the cached
 IO80211, dyld repoints every cached client's binding to it, so the wrapper must answer every symbol 27.x binds. It does
 not: seven functions it exports as data (a CFString pointer), and `Apple80211Get20MhzChannelIndexBitmap`, which
-WiFiAnalytics binds, it lacks. `src/io80211/io80211_compat.c` defines those eight as the build's own x86_64 IO80211
+WiFiAnalytics binds, it lacks. `src/shims/io80211/io80211_compat.c` defines those eight as the build's own x86_64 IO80211
 does (a full 32-bit sweep of 26A428 and 26B131, `tests/io80211-expected-BUILD-x86_64.txt`; they differ in one code)
 and re-exports the wrapper, renamed IO80211OCLP.dylib.
 
 ```sh
-python3.14 -I patches/golden-gate-userspace/src/io80211/make ARTIFACTS \
+python3.14 -I src/shims/io80211/io80211 ARTIFACTS \
   --system SYSTEM_ROOT --cache X86_64_DYLD_CACHE --oclp OCLP_IO80211_DIR
 ```
 
@@ -164,16 +164,16 @@ OCLP's Modern Wireless wrapper also replaces WiFiPeerToPeer (re-exporting WiFiPe
 Wi-Fi Aware classes that 26A428's and 26B131's x86_64 caches bind identically. dyld sets those class references to
 `0xbad4007`; libobjc then aborts every process that loads APTransport's category on `WiFiAwareDatapathInfo`. That
 covers coreaudiod (through the AirPlay HAL plug-in, so there is no audio server), AirPlayXPCHelper, ControlCenter and
-sharingd. `src/wifip2p/wifip2p_compat.m` defines the 36 as empty `NSObject` subclasses, which is their superclass in
+sharingd. `src/shims/wifip2p/wifip2p_compat.m` defines the 36 as empty `NSObject` subclasses, which is their superclass in
 both builds; this Mac has no Wi-Fi Aware hardware. The library links only libobjc and re-exports the wrapper,
 renamed WiFiPeerToPeerOCLP.dylib.
 
 ```sh
-python3.14 -I patches/golden-gate-userspace/src/wifip2p/make ARTIFACTS \
+python3.14 -I src/shims/wifip2p/wifip2p ARTIFACTS \
   --system SYSTEM_ROOT --cache X86_64_DYLD_CACHE --oclp OCLP_WIFIP2P_DIR
 ```
 
-`make` runs the same coverage check as IO80211 (`src/io80211/coverage.py`, given the library name). It skips the
+`make` runs the same coverage check as IO80211 (`src/shims/io80211/coverage.py`, given the library name). It skips the
 build's own `usr/libexec/wifip2pd`, which OCLP overwrites with its x86_64 program, and records that it did so.
 
 A class that exists but lacks a method still fails at run time: 27.x's WiFiAgent sends `-activate` to a new
@@ -183,7 +183,7 @@ empty r43 stand-in the exception stopped it and Setup's own Wi-Fi join timed out
 `WiFiAwareStateMonitor` `-beginMonitoring`/`-endMonitoring`/`-setStateUpdatedHandler:`/`-setRealtimeModeUpdatedHandler:`
 (27.x's airportd, which this image replaces with Tahoe's; Tahoe's binds none of the stand-ins).
 
-The method pass (`src/io80211/methods.py`, run by `coverage.py` for both libraries) lists, for every class of the
+The method pass (`src/shims/io80211/methods.py`, run by `coverage.py` for both libraries) lists, for every class of the
 build's own library a client binds, the selectors the build's class implements, a binding client names in its
 selector references, and neither the provided class (exporting library plus categories, superclasses included) nor
 NSObject answers. Selector references are untyped, so these are candidates. A gap on a stand-in named by an on-disk
@@ -206,7 +206,7 @@ own install name. `install.py` then renames it `CoreWiFiTahoe.dylib` (install na
 the compat library as `CoreWiFi`, re-exporting it, the same way as IO80211 and WiFiPeerToPeer. dyld loads the file
 instead of the cached 27.x CoreWiFi and repoints the cached clients' bindings to it. airportd is not edited.
 
-`src/corewifi/corewifi_compat.m` adds what 27.x clients need beyond Tahoe's CoreWiFi:
+`src/shims/corewifi/corewifi_compat.m` adds what 27.x clients need beyond Tahoe's CoreWiFi:
 - `CWFEventLinkQualityAssessmentKey` (SymptomEvaluator) and the class `CWFColocatedConsentResult` (SpeakerGroupSetupKit),
   both strong imports;
 - 16 methods 27.x clients name on Tahoe's classes (its `kMethods` table), added at load with `class_addMethod`, which
@@ -215,7 +215,7 @@ instead of the cached 27.x CoreWiFi and repoints the cached clients' bindings to
   which runs Tahoe's `-activate` and then the completion block (threadradiod, nearbyd, sharingd).
 
 ```sh
-python3.14 -I patches/golden-gate-userspace/src/corewifi/make ARTIFACTS --system SYSTEM_ROOT \
+python3.14 -I src/shims/corewifi/corewifi ARTIFACTS --system SYSTEM_ROOT \
   --cache X86_64_DYLD_CACHE --donors TAHOE_NATIVE_DONORS --oclp OCLP_ROOT \
   --io80211-compat IO80211_COMPAT --wifip2p-compat WIFIP2P_COMPAT
 ```
@@ -223,10 +223,10 @@ python3.14 -I patches/golden-gate-userspace/src/corewifi/make ARTIFACTS --system
 `make` stops with `MISSING/unsupported` or `MISSING method` and makes no artifact unless:
 - every symbol Tahoe's CoreWiFi binds (the donor's `cache-images.json`) is exported by the build's x86_64 cache or,
   for IO80211 and WiFiPeerToPeer, by the image's own compat, wrapper and Old files;
-- every CoreWiFi symbol a client binds resolves to the compat library or Tahoe's CoreWiFi (`src/io80211/coverage.py`;
+- every CoreWiFi symbol a client binds resolves to the compat library or Tahoe's CoreWiFi (`src/shims/io80211/coverage.py`;
   cache importers whose only uses are CoreWiFi's own need no answer). The build's own airportd, wifip2pd and
   WiFiMigratorPlugin are skipped: the donors and OCLP replace them, and their replacements' imports are checked instead;
-- the method pass (`src/io80211/methods.py`) finds no gap on a class Tahoe's CoreWiFi or the compat library provides,
+- the method pass (`src/shims/io80211/methods.py`) finds no gap on a class Tahoe's CoreWiFi or the compat library provides,
   checking every class of the build's CoreWiFi (instances reach clients through CoreWiFi's API without a binding),
   whoever names the selector, with the `kMethods` table counted. Classes only 27.x has (link-quality assessment,
   direct-to-cloud stats, network path monitor) are recorded: Tahoe's CoreWiFi never creates them, so those features
@@ -250,7 +250,7 @@ evaluated against the listed Apple-signed reference and that verdict returned; a
 native process and every hao process (hao calls native Security through its bridge) gets it, whichever API path
 reaches the check:
 
-- It links `carrier.o` (`src/codeid/carrier.c`) and the members of `libhao_codeid.a` into the zero-filled free tail
+- It links `carrier.o` (`src/shims/codeid/carrier.c`) and the members of `libhao_codeid.a` into the zero-filled free tail
   of the main subcache's `__TEXT` mapping (code, constants) and `__DATA` mapping (about 1 KiB of writable data), after
   the last image. Calls resolve to Security's own symbols, to Security's symbol stubs (which jump through the
   subcache's bound GOT, so they follow dyld binding and root patching like Security's own calls), else to the regular
@@ -277,7 +277,7 @@ describes the stub or the re-signed program. Unwinding through a carrier frame (
 no unwind information; no C++ exception crosses it.
 
 ```sh
-python3.14 -I patches/golden-gate-userspace/src/codeid/make ARTIFACTS --hao-runtime HAO_RUNTIME_CHECKOUT \
+python3.14 -I src/shims/codeid/codeid ARTIFACTS --hao-runtime HAO_RUNTIME_CHECKOUT \
   --cache ROSETTA_OS/System/Library/dyld
 ```
 

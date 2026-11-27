@@ -1,6 +1,6 @@
 #!/opt/homebrew/bin/python3.14
 """Build the WiFiPeerToPeer compat library (input row wifip2p_compat) into a new, recorded artifact and check it covers
-one 27.x build: make STORE_ARTIFACTS --system SYSTEM_ROOT --cache X86_64_DYLD_CACHE --oclp OCLP_WIFIP2P_DIR.
+one 27.x build: src/shims/wifip2p/wifip2p STORE_ARTIFACTS --system SYSTEM_ROOT --cache X86_64_DYLD_CACHE --oclp OCLP_WIFIP2P_DIR.
 SYSTEM_ROOT is the build's System volume (its SystemVersion.plist names the build and its programs are the on-disk
 clients), X86_64_DYLD_CACHE its RosettaOS dyld_shared_cache_x86_64, OCLP_WIFIP2P_DIR the folder holding OCLP's
 WiFiPeerToPeer and WiFiPeerToPeerOld.dylib. Any import nothing answers (../io80211/coverage.py) stops the build with
@@ -18,8 +18,8 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
-PATCH = HERE.parents[1]
-TOP = PATCH.parents[1]
+TOP = HERE.parents[2]
+PATCH = HERE          # the producer folder (its dirty check)
 LEAF = 'WiFiPeerToPeer'
 FRAMEWORK = f'/System/Library/PrivateFrameworks/{LEAF}.framework/Versions/A'
 REEXPORTED = ('WiFiPeerToPeerOld.dylib',)
@@ -109,7 +109,7 @@ def main(root, system, cache, oclp):
         (out/NAME).write_bytes(binary.read_bytes())
         (out/NAME).chmod(0o755)
         (out/'build.json').write_text(json.dumps({
-            'unit': 'patches/golden-gate-userspace/src/wifip2p',
+            'unit': 'src/shims/wifip2p',
             'commit': run('git', 'rev-parse', 'HEAD'),
             'dirty': bool(run('git', 'status', '--porcelain', '--', PATCH)),
             'date': now.isoformat(), 'inputs': sources,

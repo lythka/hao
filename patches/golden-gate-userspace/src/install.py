@@ -161,7 +161,7 @@ def install_file(source, target):
 # CoreWiFi's XPC server, but 27.x's CoreWiFi changed three callout reply blocks (objc_retain(0x2)) and renumbered 213
 # of its 302 request types. The native Tahoe donors put Tahoe 25G342's own CoreWiFi (cut from its shared cache by
 # tools/tahoe-donors) at the framework path; the compat library (row corewifi_compat, made and checked by
-# src/corewifi/make) re-exports it, renamed CoreWiFiTahoe.dylib, and adds the 2 symbols and 16 methods 27.x clients
+# src/shims/corewifi/corewifi) re-exports it, renamed CoreWiFiTahoe.dylib, and adds the 2 symbols and 16 methods 27.x clients
 # need beyond it, so airportd and every client share Tahoe's CoreWiFi.
 COREWIFI = 'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/'
 

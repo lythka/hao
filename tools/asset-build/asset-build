@@ -38,13 +38,6 @@ def one(pattern):
     return Path(found[0])
 
 
-def compiled(make):
-    """A Wi-Fi compat library: the make's own build() (compile and sign); its coverage pass needs Apple files."""
-    def build(tmp, out, args):
-        return runpy.run_path(str(TOP/make))['build'](tmp)
-    return build
-
-
 def target(name, *files, folder=False):
     """A src/build target: its FILE (a file row), or a folder OUT holding FILES (a folder row, or folder=True)."""
     def build(tmp, out, args):
@@ -75,8 +68,10 @@ def codeid(tmp, out, args):
     head = subprocess.run(['git', '-C', str(args.hao_runtime), 'rev-parse', 'HEAD'], capture_output=True, text=True)
     if head.stdout.strip() != HAO_RUNTIME_CODEID:
         sys.exit('asset-build: %s is not hao-runtime %s' % (args.hao_runtime, HAO_RUNTIME_CODEID))
-    run(*PY, 'patches/golden-gate-userspace/src/codeid/make', tmp, '--hao-runtime', args.hao_runtime)
-    shutil.copytree(one(Path(tmp)/'codeid-carrier-*'), out)
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('codeid', tmp, {'hao-runtime': args.hao_runtime})
+    out.mkdir()
+    for f in ('carrier.o', 'libhao_codeid.a'):
+        shutil.copy(made/f, out/f)
     return out
 
 
@@ -129,9 +124,9 @@ def tool(*argv, name):
 
 ASSETS = {
     'display_state_shim': dss,
-    'io80211_compat': compiled('patches/golden-gate-userspace/src/io80211/make'),
-    'wifip2p_compat': compiled('patches/golden-gate-userspace/src/wifip2p/make'),
-    'corewifi_compat': compiled('patches/golden-gate-userspace/src/corewifi/make'),
+    'io80211_compat': target('io80211', 'io80211_compat.dylib'),
+    'wifip2p_compat': target('wifip2p', 'wifip2p_compat.dylib'),
+    'corewifi_compat': target('corewifi', 'corewifi_compat.dylib'),
     'windowserver_filter_shim': target('windowserver-filter', 'windowserver_filter.dylib'),
     'corespotlight_compat_shim': target('corespotlight', 'corespotlight_compat.dylib'),
     'codeid_carrier': codeid,

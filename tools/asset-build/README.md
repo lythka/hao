@@ -17,10 +17,10 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | Row | Producer | Compared |
 |---|---|---|
 | display_state_shim | tools/display-state-shim | the dylib |
-| io80211_compat, wifip2p_compat, corewifi_compat | patches/golden-gate-userspace/src/{io80211,wifip2p,corewifi}/make `build()` | the dylib |
+| io80211_compat, wifip2p_compat, corewifi_compat | src/build io80211, wifip2p, corewifi | the dylib |
 | windowserver_filter_shim | src/build windowserver-filter | the dylib |
 | corespotlight_compat_shim | src/build corespotlight | the dylib |
-| codeid_carrier | patches/golden-gate-userspace/src/codeid/make | carrier.o, libhao_codeid.a (row: `# hash: without build.json`) |
+| codeid_carrier | src/build codeid --with hao-runtime=CHECKOUT | carrier.o, libhao_codeid.a (row: `# hash: without build.json`) |
 | appstore_slice_guard | src/build slice-guard | hao-slice-guard (row: `# hash: release-files`) |
 | fl | pipeline/unpack/pristine-tools/build-fl | the binary (ad hoc signed with ent.plist) |
 | ripatch | pipeline/unpack/build-tools ripatch | the binary |

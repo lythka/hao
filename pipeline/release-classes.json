@@ -36,7 +36,7 @@
   "codeid_carrier": {
    "class": "ours",
    "publish": "tar",
-   "reason": "carrier.o and libhao_codeid.a compiled from hao-runtime's code-identity sources by patches/golden-gate-userspace/src/codeid/make, plus its build.json; no Apple code, no private paths"
+   "reason": "carrier.o and libhao_codeid.a compiled from hao-runtime's code-identity sources by src/shims/codeid/codeid, plus its build.json; no Apple code, no private paths"
   },
   "corespotlight_compat_shim": {
    "class": "ours",
@@ -46,7 +46,7 @@
   "corewifi_compat": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-userspace/src/corewifi (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed"
   },
   "ids_service": {
    "class": "pending",
@@ -55,12 +55,12 @@
   "io80211_compat": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-userspace/src/io80211 (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/io80211 (our source), ad hoc signed"
   },
   "wifip2p_compat": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-userspace/src/wifip2p (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/wifip2p (our source), ad hoc signed"
   },
   "display_state_shim": {
    "class": "ours",

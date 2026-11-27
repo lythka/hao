@@ -303,6 +303,77 @@
      "libhelloblur.dylib"
     ]
    }
+  },
+  "corewifi": {
+   "group": "shims",
+   "dir": "src/shims/corewifi",
+   "arch": "x86_64",
+   "note": "CoreWiFi compatibility in front of Tahoe's CoreWiFi (recipe golden-gate-userspace); the script's own CLI also checks it against a build's clients",
+   "sources": [
+    "corewifi_compat.m",
+    "CoreWiFiTahoe.tbd"
+   ],
+   "outputs": [
+    "corewifi_compat.dylib"
+   ],
+   "rows": [
+    "corewifi_compat"
+   ],
+   "function": "src/shims/corewifi/corewifi:build"
+  },
+  "io80211": {
+   "group": "shims",
+   "dir": "src/shims/io80211",
+   "arch": "x86_64",
+   "note": "IO80211 compatibility over OCLP's IO80211 (recipe golden-gate-wifi-compat); the script's CLI runs coverage.py and methods.py",
+   "sources": [
+    "io80211_compat.c",
+    "IO80211OCLP.tbd"
+   ],
+   "outputs": [
+    "io80211_compat.dylib"
+   ],
+   "rows": [
+    "io80211_compat"
+   ],
+   "function": "src/shims/io80211/io80211:build"
+  },
+  "wifip2p": {
+   "group": "shims",
+   "dir": "src/shims/wifip2p",
+   "arch": "x86_64",
+   "note": "WiFiPeerToPeer compatibility over OCLP's (recipe golden-gate-wifi-compat)",
+   "sources": [
+    "wifip2p_compat.m",
+    "WiFiPeerToPeerOCLP.tbd"
+   ],
+   "outputs": [
+    "wifip2p_compat.dylib"
+   ],
+   "rows": [
+    "wifip2p_compat"
+   ],
+   "function": "src/shims/wifip2p/wifip2p:build"
+  },
+  "codeid": {
+   "group": "shims",
+   "dir": "src/shims/codeid",
+   "arch": "x86_64",
+   "note": "the code identity carrier objects golden-gate-userspace links into the shared cache; libhao_codeid.a is hao-runtime's",
+   "sources": [
+    "carrier.c"
+   ],
+   "outputs": [
+    "carrier.o",
+    "libhao_codeid.a"
+   ],
+   "rows": [
+    "codeid_carrier"
+   ],
+   "needs": {
+    "hao-runtime": "a clean hao-runtime checkout (asset-build names the commit)"
+   },
+   "function": "src/shims/codeid/codeid:build"
   }
  }
 }

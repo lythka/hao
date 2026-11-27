@@ -1,4 +1,4 @@
-"""Host tests for the WiFiPeerToPeer compat library (src/wifip2p): it exports exactly the 36 Wi-Fi Aware classes and
+"""Host tests for the WiFiPeerToPeer compat library (src/shims/wifip2p): it exports exactly the 36 Wi-Fi Aware classes and
 their metaclasses, links only libobjc and libSystem and re-exports WiFiPeerToPeerOCLP.dylib; under Rosetta a category on
 one of its classes loads (the APTransport case that aborted coreaudiod), and the stand-ins answer the methods 27.x's
 WiFiAgent and airportd send them. The coverage check names the library it checks; the method check (io80211/methods.py)
@@ -19,17 +19,18 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent/'src'
-MAKE = runpy.run_path(str(SRC/'wifip2p/make'))
+SHIMS = HERE.parents[2]/'src'/'shims'
+MAKE = runpy.run_path(str(SHIMS/'wifip2p/wifip2p'))
 spec = importlib.util.spec_from_file_location('macho_wifip2p', SRC/'macho.py')
 macho = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(macho)
-spec = importlib.util.spec_from_file_location('wifip2p_coverage', SRC/'io80211/coverage.py')
+spec = importlib.util.spec_from_file_location('wifip2p_coverage', SHIMS/'io80211/coverage.py')
 coverage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(coverage)
 FRAMEWORK = '/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A'
-SOURCE = (SRC/'wifip2p/wifip2p_compat.m').read_text()
+SOURCE = (SHIMS/'wifip2p/wifip2p_compat.m').read_text()
 CLASSES = re.findall(r'^WIFI_AWARE_CLASS\((\w+)\)$', SOURCE, re.M) + re.findall(r'^STAND_IN @interface (\w+) ', SOURCE, re.M)
-spec = importlib.util.spec_from_file_location('wifip2p_methods', SRC/'io80211/methods.py')
+spec = importlib.util.spec_from_file_location('wifip2p_methods', SHIMS/'io80211/methods.py')
 methods = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(methods)
 

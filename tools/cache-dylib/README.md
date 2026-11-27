@@ -66,7 +66,7 @@ python3.14 -I tools/cache-dylib/check.py OUT.dylib report.json
 ```
 
 The report lists every library the dylib binds and the symbols it binds there, so a caller can check them against
-another OS build. hao-patcher's golden-gate-userspace `src/corewifi/make` checks them against 27.x.
+another OS build. hao-patcher's `src/shims/corewifi/corewifi` checks them against 27.x.
 
 ## Limits
 
