@@ -8,7 +8,8 @@
    "origin": {
     "kind": "oclp",
     "name": "AppleIntelFramebufferCapri 11.7.10-23.4",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); OCLP's Ivy Bridge framebuffer"
+    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); OCLP's Ivy Bridge framebuffer",
+    "system": true
    }
   },
   {
@@ -16,7 +17,8 @@
    "origin": {
     "kind": "oclp",
     "name": "AppleIntelHD4000Graphics 11.7.10-23.4",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); OCLP's HD 4000 graphics kext"
+    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); OCLP's HD 4000 graphics kext",
+    "system": true
    }
   },
   {
@@ -24,5 +26,16 @@
    "edits": "edits/kc.json"
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": [
+   "intel-ivb"
+  ],
+  "firmware": "any"
+ }
 }

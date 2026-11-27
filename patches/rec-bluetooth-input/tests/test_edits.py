@@ -1,11 +1,12 @@
-"""Declaration check for rec-bluetooth-input: patch.json `files` lists what apply.sh and make.sh put on the Recovery's BaseSystem
-(paths relative to its root), and edits/ specs follow the edit-engine format. rec-bluetooth-input's recipe edits no bytes of a file
-(whole files and bundles are copied or built), so there is no byte-equality test and no real-input variable: the
-declaration is checked against the recipe's own text instead.
+"""Declaration check for rec-bluetooth-input: patch.json `files` says what pipeline/recovery puts on the Recovery's
+BaseSystem (paths relative to its root): stages/rec-files.py turns it into the lines stages/recovery.sh installs
+(the recipe runs no script of its own), and those lines are the operations the former apply.sh ran. edits/ specs
+follow the edit-engine format. The recipe edits no bytes of a file (whole files and bundles are copied or built),
+so there is no byte-equality test and no real-input variable.
 python3.14 -I -B -m unittest discover -s patches/rec-bluetooth-input/tests"""
 import json
 from pathlib import Path
-import re
+import runpy
 import sys
 import unittest
 
@@ -16,6 +17,7 @@ import spec as S   # noqa: E402
 
 FILES = json.loads((PATCH / 'patch.json').read_text())['files']
 PATHS = [f['path'] for f in FILES]
+ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
 
 
 class Declaration(unittest.TestCase):
@@ -35,17 +37,17 @@ class Declaration(unittest.TestCase):
         self.assertEqual(spec['edits'][0]['args']['bundles'], ids)
         self.assertEqual(spec['path'], 'System/Library/KernelCollections/BaseSystemKernelExtensions.kc')
 
-    def test_every_copied_kext_is_declared(self):
-        script = (PATCH / 'apply.sh').read_text()
-        copied = set(re.findall(r'\$E/(\w+\.kext)', script))
-        self.assertTrue(copied)
-        self.assertEqual({p for p in PATHS if p.endswith('.kext')}, {'System/Library/Extensions/' + k for k in copied})
+    def test_declaration_gives_what_apply_sh_did(self):
+        # the former apply.sh's operations, as rec-files.py lines (action, destination, source, mode)
+        self.assertEqual(ENTRIES(json.loads((PATCH / 'patch.json').read_text())), [
+            ('system', 'System/Library/Extensions/AppleHIDKeyboard.kext', '', ''),
+            ('system', 'System/Library/Extensions/AppleHIDMouse.kext', '', ''),
+            ('system', 'System/Library/Extensions/IOBluetoothHIDDriver.kext', '', ''),
+            ('system', 'System/Library/Extensions/AppleBluetoothMultitouch.kext', '', ''),
+            ('install', 'usr/local/ssdtools/btpower', 'build/btpower', '0755'),
+            ('install', 'System/Library/LaunchDaemons/local.btpower.plist', 'src/local.btpower.plist', '0644'),
+        ])
 
-    def test_installed_files_are_declared(self):
-        script = (PATCH / 'apply.sh').read_text()
-        for dest in re.findall(r'\$BS/([^\s"]+)"?$', script, re.M):
-            if dest.startswith('usr/local/ssdtools/') or dest.startswith('System/Library/Launch'):
-                self.assertIn(dest, PATHS)
 
 if __name__ == '__main__':
     unittest.main()

@@ -8,9 +8,19 @@
    "origin": {
     "kind": "oclp",
     "name": "Modern Wireless IO80211.framework",
-    "note": "a whole folder: replaces the BaseSystem's copy with the root-patched System's (ditto), which holds OCLP's framework; no byte is edited"
+    "note": "a whole folder: replaces the BaseSystem's copy with the root-patched System's (ditto), which holds OCLP's framework; no byte is edited",
+    "system": true
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
 }

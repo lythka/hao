@@ -8,7 +8,11 @@ pipeline/stages/recovery-commands-25G342.txt (the Recovery's /bin, /sbin, /usr/b
   literal opening a subprocess argument list, or an absolute /bin, /sbin, /usr/... path) must be in the Recovery,
   a recovery-tools stand-in, the kit's CPython, a shell builtin or function, or in ALLOWED with its reason;
 - by running golden-assemble.sh on a stub kit with HAO_RECOVERY_COMMANDS (PATH = the Recovery's commands only).
+The recovery set's recipes (rec-*) run no script while the Recovery is built: pipeline/recovery installs their
+declared files (stages/rec-files.py). The shell scripts they install run in that 25G342 Recovery, where no
+recovery-tools stand-in is on PATH, so each command of those must be in the Recovery itself.
 """
+import json
 import os
 from pathlib import Path
 import re
@@ -85,6 +89,49 @@ def install_files():
     return [p for p in shell if p.is_file()], [p for p in python if p.is_file()]
 
 
+def recovery_recipe_scripts():
+    """{recipe: [shell scripts it installs on the Recovery]} for every recipe of the recovery set."""
+    entries = runpy.run_path(str(STAGES / 'rec-files.py'))['entries']
+    out = {}
+    for line in (TOP / 'pipeline' / 'sets' / 'recovery.txt').read_text().splitlines():
+        name = line.split('#', 1)[0].strip()
+        if not name:
+            continue
+        folder = TOP / 'patches' / name
+        p = json.loads((folder / 'patch.json').read_text())
+        out[name] = [folder / src for _, _, src, _ in entries(p) if src.startswith('src/')
+                     and (folder / src).read_bytes().startswith(b'#!/bin/sh')]
+    return out
+
+
+def missing_commands(shell, python, stand_ins=True):
+    """The commands of SHELL / PYTHON files that the Recovery lacks (recovery-tools' stand-ins count when
+    STAND_INS)."""
+    paths, names = recovery()
+    host = set()
+    for d in ('/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec'):
+        host |= set(os.listdir(d)) if os.path.isdir(d) else set()
+    missing = []
+    for files, extract, commands_only in ((shell, shell_commands, False), (python, python_commands, True)):
+        for f in files:
+            for cmd, line in extract(f):
+                base = os.path.basename(cmd)
+                if cmd in ALLOWED or cmd in paths or (str(f.relative_to(TOP)), base) in ALLOWED_IN:
+                    continue
+                if cmd.startswith('/'):
+                    if os.path.exists(cmd) or base in host:
+                        missing.append('%s:%d %s' % (f.relative_to(TOP), line, cmd))
+                    continue
+                if base in names or (stand_ins and base in STAND_INS) or base in KIT_PYTHON:
+                    continue
+                if commands_only and base not in host:
+                    continue   # a Python string that is no command
+                if not commands_only and base not in host and not shutil.which(base):
+                    continue   # a word the extractor took for a command (a path, a variable's text)
+                missing.append('%s:%d %s' % (f.relative_to(TOP), line, cmd))
+    return sorted(set(missing))
+
+
 def shell_commands(path):
     text = path.read_text(errors='replace')
     funcs = set(re.findall(r'^\s*(?:function\s+)?([A-Za-z_][\w-]*)\s*\(\)', text, re.M))
@@ -136,31 +183,21 @@ class RecoveryCommands(unittest.TestCase):
             self.assertNotIn(absent, names)
 
     def test_every_command_of_the_install_path_is_there(self):
-        paths, names = recovery()
-        host = set()
-        for d in ('/bin', '/sbin', '/usr/bin', '/usr/sbin', '/usr/libexec'):
-            host |= set(os.listdir(d)) if os.path.isdir(d) else set()
         shell, python = install_files()
         self.assertGreater(len(shell), 10)
-        missing = []
-        for files, extract, commands_only in ((shell, shell_commands, False), (python, python_commands, True)):
-            for f in files:
-                for cmd, line in extract(f):
-                    base = os.path.basename(cmd)
-                    if cmd in ALLOWED or cmd in paths or (str(f.relative_to(TOP)), base) in ALLOWED_IN:
-                        continue
-                    if cmd.startswith('/'):
-                        if os.path.exists(cmd) or base in host:
-                            missing.append('%s:%d %s' % (f.relative_to(TOP), line, cmd))
-                        continue
-                    if base in names or base in STAND_INS or base in KIT_PYTHON:
-                        continue
-                    if commands_only and base not in host:
-                        continue   # a Python string that is no command
-                    if not commands_only and base not in host and not shutil.which(base):
-                        continue   # a word the extractor took for a command (a path, a variable's text)
-                    missing.append('%s:%d %s' % (f.relative_to(TOP), line, cmd))
-        self.assertEqual([], sorted(set(missing)), 'commands the Recovery lacks (add a recovery-tools stand-in or use one it has)')
+        self.assertEqual([], missing_commands(shell, python),
+                         'commands the Recovery lacks (add a recovery-tools stand-in or use one it has)')
+
+    def test_every_command_the_recovery_recipes_install_is_there(self):
+        scripts = recovery_recipe_scripts()
+        self.assertIn('rec-reinstall', scripts)
+        for name in scripts:
+            self.assertFalse((TOP / 'patches' / name / 'apply.sh').exists(), name)   # no script runs at build
+        shell = [s for name in scripts for s in scripts[name]]
+        self.assertIn(TOP / 'patches/rec-reinstall/src/startup-internal', shell)
+        self.assertIn(TOP / 'patches/rec-power/src/power.sh', shell)
+        self.assertEqual([], missing_commands(shell, [], stand_ins=False),
+                         'commands the Recovery lacks (the recovery recipes\' scripts have no stand-ins)')
 
     def test_pristine_uses_no_rsync(self):
         self.assertNotRegex((STAGES / 'golden-pristine.sh').read_text().split('\n# ')[0], r'(?m)^\s*rsync\b')

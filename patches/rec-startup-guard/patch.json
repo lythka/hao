@@ -7,31 +7,64 @@
    "path": "usr/local/ssdtools/bootguard",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh (src/build) from src/recovery/bootguard/bootguard.c (x86_64, ad hoc signed)"
+    "note": "new file built by make.sh (src/build) from src/recovery/bootguard/bootguard.c (x86_64, ad hoc signed)",
+    "build": "bootguard"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "usr/local/ssdtools/bootguard.sh",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/bootguard.sh: finds the internal OpenCore and runs bootguard"
+    "note": "new file, copied from src/bootguard.sh: finds the internal OpenCore and runs bootguard",
+    "file": "src/bootguard.sh"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "usr/local/ssdtools/internal-esp",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/internal-esp: finds the internal disks' ESP (also used by rec-reinstall)"
+    "note": "new file, copied from src/internal-esp: finds the internal disks' ESP (also used by rec-reinstall)",
+    "file": "src/internal-esp"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchDaemons/local.bootguard.plist",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/local.bootguard.plist: runs bootguard.sh at boot"
+    "note": "new file, copied from src/local.bootguard.plist: runs bootguard.sh at boot",
+    "file": "src/local.bootguard.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "make_reads": ["src/recovery/bootguard", "src/build", "src/targets.json"]
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "make_reads": [
+  "src/recovery/bootguard",
+  "src/build",
+  "src/targets.json"
+ ]
 }

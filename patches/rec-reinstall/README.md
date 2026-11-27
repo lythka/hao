@@ -12,9 +12,10 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
 - Recovery Springboard reads `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`
   and starts the button marked `IsInstallAssistant` by its `Path` (for 25G332,
   `/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant -RunInOSIEnv`) without a signature or bundle-ID check.
-  `apply.sh` reads that path from the plist and replaces only that file, keeping its owner and mode; Apple's
-  Info.plist and icon stay, so the menu looks the same.
-- The replacement `InstallAssistant` (`src/recovery/install-assistant/Reinstall.m`, AppKit) lists image bundles on attached volumes and, with
+  The recipe declares that path (its value on 25G342's BaseSystem, read from `Utilities.plist`:
+  `/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`) and replaces only that file, keeping its owner and mode;
+  the Recovery build stops when that file is not there. Apple's Info.plist and icon stay, so the menu looks the same.
+- The replacement `InstallAssistant` (`src/Reinstall.m`, AppKit) lists image bundles on attached volumes and, with
   none, the images of a server `ssdinstall list-images --find` finds on the network; then the internal disks. It
   runs `ssdinstall install BUNDLE|URL /dev/diskN --startup`. From a server it first shows the handshake code, which
   the build Mac's user must see and confirm there. Then, for either source, the same screens: the erase confirmation
@@ -43,7 +44,7 @@ x86_64 and signs them ad hoc, and builds `ssdpush-agent` with `src/build ssdpush
 | `usr/local/ssdtools/startup-internal` | `src/startup-internal` |
 | `usr/local/ssdtools/bin/ssdpush-agent` | `src/installer/ssdpush/agent.c` with zstd 1.5.7 (BSD/GPLv2 dual license) |
 
-The installed files are declared in `patch.json` `files` as whole files (nothing is byte-edited), with paths in the Recovery BaseSystem root: the first is the replaced InstallAssistant, whose path `apply.sh` reads from `Utilities.plist` (declared as 25G332's `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`); `tests/test_files.py` checks them against `apply.sh` and `make.sh`.
+The installed files are declared in `patch.json` `files` as whole files (nothing is byte-edited), with paths in the Recovery BaseSystem root. [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: the first, the installer button's path (`Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`, the value of the `IsInstallAssistant` button's `Path` in 25G342's `Utilities.plist`), is written over Apple's file from make.sh's `build/` with its owner and mode kept, and the Recovery build stops when that file is not there; the others are installed 0755 root:wheel from `build/` and `src/`. `tests/test_files.py` checks the lines it lists and that make.sh builds each `build/` file.
 
 ## The USB disk
 Any FAT32, exFAT, APFS or HFS+ volume with a bundle folder at its top level (`/Volumes/<USB>/<bundle>/IMAGE`).
@@ -70,7 +71,7 @@ A bundle holds `IMAGE` (key=value metadata and hashes), `index.bin` (64 bytes pe
   into a file in RAM with verify and delta passes, checks that the USB disk is refused, and prints the `bootguard`
   state and `efi-boot-device`.
 - Full test: Reinstall macOS with a real bundle; the internal disk boots the image to Setup Assistant.
-- Host: `python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests` checks the declared files against `apply.sh`.
+- Host: `python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests` checks the declared files and the lines they give.
 - Host, the network path: `python3.14 -I -B -m unittest discover -s src/installer/netboot/tests` installs from the server over
   HTTP into a file (byte-equal to the folder install), resumes dropped connections and refuses a wrong code or a
   bundle changed after the handshake. `src/recovery-check.sh` also lists what a running server offers.
@@ -89,6 +90,7 @@ NEEDS VALIDATION: `test.sh` passes on the build Mac and `apply.sh` finds and rep
 Reinstall from the Recovery menu on a MacBookPro9,2 has not been run, from a USB disk or from a server.
 
 ## Revisions
+- r9 2026-11-27 apply.sh is gone; pipeline/recovery installs the declared files.
 - r8 2026-11-26 Reinstall macOS also installs from the build Mac's NetBoot server: it searches the network when no volume has an image, shows the handshake code, and asks for the erase at ssdinstall's `ASK erase` for both sources (ssdinstall reads bundles over HTTP and reports its rate and CPU).
 - r7 2026-11-17 Every expansion in apply.sh is quoted (the plist keys too): an install runs recipe scripts from the installer volume, whose name can have a space ("HAO 1"), and an unquoted path splits there. No installed byte changes.
 - r6 2026-11-17 Declares its scope (`requires`, docs/requires.md): the Tahoe Recovery. Nothing it installs changes.

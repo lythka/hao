@@ -7,16 +7,35 @@
    "path": "usr/local/ssdtools/power.sh",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/power.sh: sets the sleep policy at every boot"
+    "note": "new file, copied from src/power.sh: sets the sleep policy at every boot",
+    "file": "src/power.sh"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchDaemons/local.power.plist",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/local.power.plist: runs power.sh at load"
+    "note": "new file, copied from src/local.power.plist: runs power.sh at load",
+    "file": "src/local.power.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
 }

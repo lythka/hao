@@ -8,7 +8,8 @@
    "origin": {
     "kind": "tahoe",
     "name": "Tahoe AppleHIDKeyboard.kext",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); external keyboards"
+    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); external keyboards",
+    "system": true
    }
   },
   {
@@ -16,7 +17,8 @@
    "origin": {
     "kind": "tahoe",
     "name": "Tahoe AppleHIDMouse.kext",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); external mice"
+    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); external mice",
+    "system": true
    }
   },
   {
@@ -24,7 +26,8 @@
    "origin": {
     "kind": "tahoe",
     "name": "Tahoe IOBluetoothHIDDriver.kext",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); Bluetooth HID"
+    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); Bluetooth HID",
+    "system": true
    }
   },
   {
@@ -32,21 +35,32 @@
    "origin": {
     "kind": "tahoe",
     "name": "Tahoe AppleBluetoothMultitouch.kext",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); Bluetooth trackpads"
+    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); Bluetooth trackpads",
+    "system": true
    }
   },
   {
    "path": "usr/local/ssdtools/btpower",
    "origin": {
     "kind": "hao",
-    "note": "built from src/recovery/btpower/btpower.c by make.sh through src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot"
+    "note": "built from src/recovery/btpower/btpower.c by make.sh through src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot",
+    "build": "btpower"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchDaemons/local.btpower.plist",
    "origin": {
     "kind": "hao",
-    "note": "src/local.btpower.plist: starts btpower once at boot"
+    "note": "src/local.btpower.plist: starts btpower once at boot",
+    "file": "src/local.btpower.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   },
   {
@@ -54,6 +68,19 @@
    "edits": "edits/kc.json"
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "make_reads": ["src/recovery/btpower", "src/build", "src/targets.json"]
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "make_reads": [
+  "src/recovery/btpower",
+  "src/build",
+  "src/targets.json"
+ ]
 }

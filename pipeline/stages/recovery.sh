@@ -3,7 +3,8 @@
 # runs through vmctl exec (pipeline/recovery's guest()), never from the share.
 #   1. $S/in/BaseSystem.dmg -> UDRW copy on the VM's disk, grown to GROW, its "macOS Base System" volume mounted at BS
 #   2. the System volume SYSU of the target image (attached to the VM as a USB disk) mounted read-only at SYS
-#   3. each $S/rec/NN-NAME/apply.sh in set order (sh -eu) with BS, SYS and P = its own folder (src/, build/, inputs/)
+#   3. each recipe's declared files ($S/rec/NN-NAME/files.txt, written on the host by stages/rec-files.py from its
+#      patch.json) in set order, by install_files below: no recipe runs a script of its own
 #   4. when a patch has kexts.txt: BaseSystemKernelExtensions.kc rebuilt by SYS's kmutil and kernel from the
 #      BaseSystem's own list (.bundles, .elides) + those kexts. The patched /S/L/E is mounted over this VM's
 #      /System/Library/Extensions for the create: kmutil records each kext's path as it read it, and kexts load their
@@ -51,14 +52,39 @@ mount -t apfs -o nobrowse,rdonly /dev/$SYSD $SYS || fail "mount System $SYSU ($S
 echo "System $(ver $SYS) ($SYSD)"
 echo "STEP setup $(( $(date +%s) - T0 )) s"
 
-# 3. patches
+# 3. patches: each recipe's declared files (stages/rec-files.py): move DEST FROM, system DEST (the root-patched
+# System's file or folder, replacing the BaseSystem's), install DEST SRC MODE (root:wheel, missing parents 0755),
+# contents DEST SRC (over the existing file, its owner and mode kept)
+install_files() {   # FOLDER: the staged recipe, holding files.txt
+    folder=$1
+    while IFS='|' read -r action dest src mode; do
+        case $action in
+            move) [ -e "$BS/$src" ] || { echo "no $src to move"; return 1; }
+                  mv "$BS/$src" "$BS/$dest" ;;
+            system) [ -e "$SYS/$dest" ] || { echo "the root-patched System has no $dest"; return 1; }
+                    rm -rf "$BS/$dest"; ditto "$SYS/$dest" "$BS/$dest" ;;
+            install) parents=; case $dest in */*) parents=${dest%/*} ;; esac
+                     made=; old_ifs=$IFS; IFS=/; set -f
+                     for c in $parents; do
+                         made=${made:+$made/}$c
+                         [ -d "$BS/$made" ] || install -d -o root -g wheel -m 755 "$BS/$made" || { IFS=$old_ifs; set +f; return 1; }
+                     done
+                     IFS=$old_ifs; set +f
+                     install -o root -g wheel -m "$mode" "$folder/$src" "$BS/$dest" ;;
+            contents) [ -f "$BS/$dest" ] || { echo "no $dest to replace"; return 1; }
+                      cat "$folder/$src" > "$BS/$dest" ;;
+            *) echo "files.txt: unknown action $action"; return 1 ;;
+        esac || return 1
+        echo "  $action $dest"
+    done < "$folder/files.txt"
+}
 : > $W/kexts
 for p in $S/rec/*/; do
     [ -d $p ] || continue
     n=$(basename $p); t=$(date +%s)
     # off the share and root:wheel: virtiofs files show as uid 99
     mkdir -p $W/p/$n; (cd $p && tar -cf - .) | (cd $W/p/$n && tar -xf -); chown -R root:wheel $W/p/$n
-    BS=$BS SYS=$SYS P=$W/p/$n sh -eu $W/p/$n/apply.sh || fail "$n"
+    install_files $W/p/$n || fail "$n"
     [ -f $W/p/$n/kexts.txt ] && cat $W/p/$n/kexts.txt >> $W/kexts
     echo "STEP $n $(( $(date +%s) - t )) s"
 done

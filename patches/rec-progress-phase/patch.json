@@ -7,16 +7,35 @@
    "path": "usr/local/ssdtools/iasphase.sh",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/iasphase.sh: moves the install phase from Boot 1 to Language Chooser"
+    "note": "new file, copied from src/iasphase.sh: moves the install phase from Boot 1 to Language Chooser",
+    "file": "src/iasphase.sh"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchDaemons/local.iasphase.plist",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/local.iasphase.plist: runs iasphase.sh once at boot"
+    "note": "new file, copied from src/local.iasphase.plist: runs iasphase.sh once at boot",
+    "file": "src/local.iasphase.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
 }

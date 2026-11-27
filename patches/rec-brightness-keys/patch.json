@@ -7,17 +7,40 @@
    "path": "usr/local/ssdtools/brightkeys",
    "origin": {
     "kind": "hao",
-    "note": "built from src/recovery/brightkeys/brightkeys.m by make.sh through src/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel"
+    "note": "built from src/recovery/brightkeys/brightkeys.m by make.sh through src/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel",
+    "build": "brightkeys"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchAgents/local.brightkeys.plist",
    "origin": {
     "kind": "hao",
-    "note": "src/local.brightkeys.plist: starts brightkeys in the Recovery GUI session"
+    "note": "src/local.brightkeys.plist: starts brightkeys in the Recovery GUI session",
+    "file": "src/local.brightkeys.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "make_reads": ["src/recovery/brightkeys", "src/build", "src/targets.json"]
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "make_reads": [
+  "src/recovery/brightkeys",
+  "src/build",
+  "src/targets.json"
+ ]
 }

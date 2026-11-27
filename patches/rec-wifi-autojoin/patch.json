@@ -7,24 +7,52 @@
    "path": "usr/local/ssdtools/wifijoin.dylib",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh (src/build) from src/recovery/wifijoin/wifijoin.m (x86_64, ad hoc signed)"
+    "note": "new file built by make.sh (src/build) from src/recovery/wifijoin/wifijoin.m (x86_64, ad hoc signed)",
+    "build": "wifijoin.dylib"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "usr/local/ssdtools/wifijoin.sh",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/wifijoin.sh: restarts airportd with the dylib inserted"
+    "note": "new file, copied from src/wifijoin.sh: restarts airportd with the dylib inserted",
+    "file": "src/wifijoin.sh"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchDaemons/local.wifijoin.plist",
    "origin": {
     "kind": "hao",
-    "note": "new file, copied from src/local.wifijoin.plist: runs wifijoin.sh once at boot"
+    "note": "new file, copied from src/local.wifijoin.plist: runs wifijoin.sh once at boot",
+    "file": "src/local.wifijoin.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "make_reads": ["src/recovery/wifijoin", "src/build", "src/targets.json"]
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "make_reads": [
+  "src/recovery/wifijoin",
+  "src/build",
+  "src/targets.json"
+ ]
 }
