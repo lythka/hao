@@ -58,7 +58,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | hao-command | 80cd6d95d164 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
 | hao-opencore | 43d1490d4b4b | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | hao_runtime 50b4175a payload; kernel_repair_efi acc92dff kernel-repairs-26B131-r44; kernel_repair_binding f455351f binding; intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 6f3264dad174 | product | oclp-hook | yes | alpha-v0.1.0, dev-alpha-v0.1.0, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131, golden-gate | hao_runtime 50b4175a payload |
-| hao-runtime-fold | 7bcd259482ea | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | hao_runtime_fold 670b1410 payload |
+| hao-runtime-fold | cf9cb2740f87 | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | hao_runtime_fold ecb04933 payload |
 | hao-runtime-fold-catalog | f15a1ebdb31f | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-full-witness | hao_runtime_fold_catalog 425d3c0e payload |
 | metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher f479d6c7) |
 | metal-metalold | de68dca27574 | unfinished | oclp-hook | yes | - | metalold_22d68 46fba581 MetalOld.dylib |
@@ -379,7 +379,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Library/LaunchDaemons/hao.aot.plist`: from hao (row hao_runtime)
   - `usr/lib/dyld`: from hao (row hao_runtime)
   - `usr/lib/hao/install.json`: from hao
-- **hao-runtime-fold** 7bcd259482ea
+- **hao-runtime-fold** cf9cb2740f87
   - `usr/libexec/hao`: from hao (row hao_runtime_fold)
   - `usr/lib/hao/libhao.dylib`: from hao (row hao_runtime_fold)
   - `usr/lib/hao/libhao_identity.dylib`: from hao (row hao_runtime_fold)
@@ -607,7 +607,7 @@ Image 8fb92d5, pushed 2026-11-14 10:11:23 (built 2026-11-14 09:13 from d970c5b3,
 ## 4. Drift
 
 - row hao_runtime 50b4175a is in no image yet (images have 0d579f6d, 4f9784a2, 6898e6ae, 76086196, a933237d, d4f8aab6, e0e08c1b, e29b10e5).
-- row hao_runtime_fold 670b1410 is in no image yet (images have 3e4feeb7).
+- row hao_runtime_fold ecb04933 is in no image yet (images have 3e4feeb7).
 - row hello_metallib_golden_gate df65c1dd is in no image yet (images have 0ff25dac).
 - row kernel_repair_binding f455351f is in no image yet (images have 461f3fc8, 8f87fb25).
 - row live_text_framework ad6b038f is in no image yet (images have 4434cab6, 69126df9, 99675b0a, ebc8535d).

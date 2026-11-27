@@ -123,8 +123,8 @@
    "output": "7aee4bcf127674567499e84655787af146242e619bf69b78598f4bcbdcec0157"
   },
   "golden-gate-user-template": {
-   "digest": "8d13aa9f3cece65773118c835420b33feab60a4277e43c2022629dcbad987b5f",
-   "output": "fb9b71ffd2c815a8096de392a2567aa857b3812191e10187714653a439a85f19"
+   "digest": "172ee25eb4c5eeb8a7999c1c4634c8032f8a7e7c928f6c54ef3954806a241b0f",
+   "output": "6b891b0522c1e76c4fde35ab31acda8272103f60000a08ef4c0ce1d4e0294db9"
   },
   "golden-gate-userspace": {
    "digest": "4744515ff3d24b922258eb0084d2d24f1ce9333cdf1c8540c1414b39fae769da",
@@ -144,7 +144,7 @@
   },
   "hao-command": {
    "digest": "80cd6d95d164dc4edc43a2b351aec3de51083e9d9bc5ac8089261a5a1d10b8e7",
-   "output": "34da00adc0529f7c8f8f1038f1e542e6d99a1d1f85ae7f743c1259ae5f364526"
+   "output": "c57f75ca24c74f3491530d253c900d9729f9bcd98c206cca933a3c719d463c9d"
   },
   "hao-opencore": {
    "digest": "43d1490d4b4b7314d2b110e6192cccf6d3f909854df53cb20f96f84b9a2318f8",
@@ -155,8 +155,8 @@
    "output": "8fe55d03da7684e906a2b128b55f51253a0c80bca0f8cec564f56ca815e90bbf"
   },
   "hao-runtime-fold": {
-   "digest": "7bcd259482ea562c2bbdf5bbc4b210708e75ff6a160915eb48a90b72359a0713",
-   "output": "59b528f8dc750488365b4383d1e4d012486d4d0738036ad0399f61885c08f7a9"
+   "digest": "cf9cb2740f872e0b9b3173dc00d2e2597b00232519e28350984de17ce03e6d9f",
+   "output": "adf74842337c871043ebd62a54e33c43e3ce1ab2ce76f32aecb32b5d427c4480"
   },
   "hao-runtime-fold-catalog": {
    "digest": "f15a1ebdb31f4ec36a6fe8495a88a662445d8a474aefd41f55854cfedd76f189",

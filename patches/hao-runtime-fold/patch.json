@@ -10,20 +10,11 @@
   ],
   "writes": [
    "row:hao_runtime_fold!embed/manifest.json",
-   "usr/libexec/hao",
-   "usr/lib/hao/libhao.dylib",
-   "usr/lib/hao/libhao_identity.dylib",
-   "usr/lib/hao/libhao_async_contract.dylib",
-   "usr/lib/hao/async-contract.json",
-   "usr/lib/hao/stub-identities",
-   "usr/lib/hao/trusted-cdhashes",
-   "usr/lib/hao/if",
+   "usr/lib/hao/install.json",
    "usr/lib/hao/aot",
-   "usr/lib/dyld",
-   "usr/lib/hao/install.json"
+   "private/var/db/hao"
   ],
-  "why": "Kept whole: the row's own hao-install.py (row hao_runtime_fold, hao-runtime cabc1d5) is one install() without the separate steps hao-runtime's src/embed_step.py runs, so it installs the payload's files itself while it gives every arm64-only program it finds on the target with the recorded source hash an x86_64 stub slice in place (every path the row's embed/manifest.json lists), checks the whole installed System for unbound stubs and writes install.json; re-pinning the row to a payload with those steps lets it be cut as hao-runtime is.",
-  "whole": true
+  "why": "Gives each arm64-only program of the target's System that has the recorded source hash an x86_64 stub slice in place (every path the row's embed/manifest.json lists), checks the whole installed System for unbound stubs and writes install.json from that run, with the payload's own hao-install.py steps (src/embed_step.py); the payload's files, usr/lib/dyld's replacement included, are declared and come from the overlays first."
  },
  "inputs": [
   "hao_runtime_fold"
@@ -163,7 +154,7 @@
    "path": "usr/lib/hao/install.json",
    "origin": {
     "kind": "hao",
-    "note": "the installation record hao-install.py writes last (embedded, already embedded, kept native, missing, replaced, AOT, errors); root:wheel 0644"
+    "note": "the record of the target step (src/embed_step.py: hao-install.py install_record and write_record): what was embedded, kept native, missing, replaced (usr/lib/dyld, from the overlays), the AOT folders and caches"
    },
    "install": {
     "mode": "0644",
@@ -186,5 +177,8 @@
   ],
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": [
+  "patches/hao-runtime/src/embed_step.py"
+ ]
 }

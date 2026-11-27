@@ -8,15 +8,16 @@ BASE = PATCH.parent/'hao-runtime'
 
 
 class Recipe(unittest.TestCase):
-    def test_the_rows_whole_installer(self):
-        # its row's hao-install.py (cabc1d5) is one install() with no separate steps, so hao-runtime's embed_step.py
-        # cannot leave the payload's files to the overlays: the step stays whole until the row is re-pinned
+    def test_same_install_as_hao_runtime_on_its_own_row(self):
         mine = (PATCH/'src/kc-hook.sh').read_text().splitlines()[-1]
-        self.assertEqual(mine, '"$OCLP_PYTHON" -I "$H/inputs/hao_runtime_fold/hao-install.py" "$1" '
-                               '"$H/inputs/hao_runtime_fold"')
+        base = (BASE/'src/kc-hook.sh').read_text().splitlines()[-1]
+        self.assertEqual(mine, base.replace('hao_runtime', 'hao_runtime_fold')
+                         .replace('"$H/embed_step.py"', '"$H/build/embed_step.py"'))   # make.sh stages hao-runtime's
         p = json.loads((PATCH/'patch.json').read_text())
         self.assertEqual(p['inputs'], ['hao_runtime_fold'])
-        self.assertIs(p['target_step']['whole'], True)
+        self.assertNotIn('whole', p['target_step'])
+        self.assertEqual((p['variant'], p['replaces']), ('cache-fold', 'hao-runtime'))
+        self.assertEqual({f['origin'].get('row') for f in p['files']} - {None}, {'hao_runtime_fold'})
 
     def test_only_in_the_fold_sets_in_hao_runtimes_place(self):
         sets = PATCH.parents[1]/'pipeline/sets'

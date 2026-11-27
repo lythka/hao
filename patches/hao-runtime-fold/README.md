@@ -8,15 +8,15 @@ other set (and `pipeline/latest`, `swaps.py` and release-cut read that row by na
 
 ## Input
 
-`hao_runtime_fold` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261118-cabc1d5-fold, a payload folder as
-`hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime cabc1d5 for family B (cache 31C0215A,
+`hao_runtime_fold` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261127-497f126-fold, a payload folder as
+`hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 497f126 for family B (cache 31C0215A,
 row `rebuilt_cache`). Its records name that UUID only: the B+catalog family (row `rebuilt_cache_catalog`, set
 `dev-bs-test-fold-catalog`) has another UUID and takes [hao-runtime-fold-catalog](../hao-runtime-fold-catalog/README.md).
 
 ## How it works
 
-`src/kc-hook.sh` runs the payload's own `hao-install.py` exactly as hao-runtime's hook does, on `inputs/hao_runtime_fold`.
-What it installs is hao-runtime's `files` list; it is not declared again here (the fold sets are dev images).
+`src/kc-hook.sh` runs hao-runtime's target step (`src/embed_step.py`, staged by `make.sh`) on `inputs/hao_runtime_fold`,
+after the overlays installed the payload's files. Variant `cache-fold` replaces hao-runtime.
 
 ## Verify
 
@@ -26,11 +26,12 @@ What it installs is hao-runtime's `files` list; it is not declared again here (t
 
 ## Validation
 
-NEEDS VALIDATION: r10 not built by golden-run. A QEMU boot of an aae0ab3 image with family 31C0215A and this payload
+NEEDS VALIDATION: r13 (497f126 payload) not built by golden-run or booted. Earlier, r10: A QEMU boot of an aae0ab3 image with family 31C0215A and this payload
 swapped in reached sshd, with loginwindow and WindowServer up. The payload: 963 embedded, 965 of 969 AOT caches with
 none failed.
 
 ## Revisions
+- r13 2026-11-27 Row `hao_runtime_fold` -> hao-runtime 497f126 payload for family B 31C0215A (manifest 329b1095; the runtime of hao_runtime and hao_runtime_fold_catalog). Its hao-install.py has the separate steps, so the target step is hao-runtime's embed_step.py (make.sh stages it) and the payload's files come from the overlays.
 - r12 2026-11-27 Still whole: its row's hao-install.py (cabc1d5) has no separate steps, so hao-runtime's embed_step.py cannot run on it; its writes name the row's embed manifest.
 - r11 2026-11-27 Its target step states why it still installs every file: the payload's hao-install.py embeds the stubs on the target and has no mode that leaves the payload's files to the overlays. Nothing it installs changes.
 - r10 2026-11-18 Row `hao_runtime_fold` -> hao-runtime cabc1d5 payload for fold family B 31C0215A (manifest 8e45ee9e,
