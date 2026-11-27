@@ -13,7 +13,7 @@ folder names are not scope.
   "firmware": "any"
 },
 "proven_on": [
-  {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 7, "evidence": "laptop boot 2026-11-17, image 0d7818f9"}
+  {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "735a7b94e7a1...", "evidence": "laptop boot 2026-11-17, image 0d7818f9"}
 ]
 ```
 
@@ -41,7 +41,8 @@ not a default.
 - `pipeline/patches.py check` (and so `pipeline/ci`): the keys and values above; `requires` and `applies` together;
   a recipe without `requires` that is not listed in `pipeline/requires-pending.txt`, and a listed one that has it;
   a build id in a recipe's `order.txt` comment that is not in its `requires.os` or `requires.donor`; `proven_on`
-  entries (model, os, revision no newer than the recipe's, evidence; `donor` optional).
+  entries (model, os, digest, evidence; `donor` optional). An entry proves the recipe while its digest is the
+  recipe's (`patches.py digest NAME`); after a byte change it stays as history.
 - `pipeline/patches.py plan SET TARGET OS/DONOR` (e.g. `26B131/25G342`) **stops** when a recipe that would run does
   not meet its `requires`, naming the recipe and each unmet key. golden-run (`stages/inputs.sh`) and `hao
   build-image` pass both builds. Given only `DONOR`, a recipe whose `os` is not `"any"` stops.
@@ -53,7 +54,7 @@ not a default.
 target (`pipeline/targets/*.json`) with every (os, donor) pair an assembly names (`golden_build`, `donor_build`). One
 line per cell: the recipes that run, those `requires` refuses (each with its unmet keys, indented below), and the
 running ones without proof there: no `proven_on` entry for the target's model and the os build (and its donor, when the
-entry names one), or only one for an older revision (`stale`). The build host's architecture is its own proof
+entry names one), or only ones for other digests (`stale`). The build host's architecture is its own proof
 column; `proven_on` does not record it yet, so it reads `unrecorded`. `[own]` marks a profile on its own target and
 the pair of an assembly that builds it.
 
@@ -68,10 +69,10 @@ or no assembly builds it: a release profile must plan cleanly.
 2. Move `applies.builds` into `requires.donor` and drop `applies`.
 3. A build named in the recipe's `order.txt` comment goes into `requires`, or out of the comment ("26B131 only" is
    `"os": ["26B131"]`).
-4. `proven_on`: one entry per boot that proved a revision (model, os build, donor, revision, and the evidence in
+4. `proven_on`: one entry per boot that proved a digest (model, os build, donor, digest, and the evidence in
    public words: the kind of boot, its date and the image's commit; the hygiene check refuses internal ids). It is what "works on" is generated from; leave it out when there is none.
-5. Remove the recipe's line from `pipeline/requires-pending.txt`, bump `revision` with its README line, run
-   `pipeline/patches.py tracker` and `check`. `requires` and `proven_on` are declarations: a recipe's
-   `validated_digest` does not change.
+5. Remove the recipe's line from `pipeline/requires-pending.txt` and run `pipeline/patches.py check`. `requires`
+   decides where the recipe runs, so it is part of the digest (an earlier proof then names the old digest);
+   `proven_on` is not.
 
 When `pipeline/requires-pending.txt` is empty it is deleted and every recipe must have `requires`.

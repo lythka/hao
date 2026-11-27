@@ -61,11 +61,11 @@ one, or with another `base`, before staging anything.
 - A profile marked `"release": true` is one that ships to people. `release-cut` cuts only those, and `patches.py
   check` (so `pipeline/ci`) refuses one that holds a dev-layer pack's recipe or a recipe with status `dev` or
   `diagnostic` (`release_problems`). `release-cut` and `patches.py release-gate [PROFILE...]` also refuse a recipe
-  that is `"validated": false` or has status `experiment`, unless the owner waived it: `pipeline/release-waivers.json`
-  = `{"waivers": [{"profile", "recipe", "revision", "reason", "decided"}]}`, the reason saying `owner DATE: ...`
-  with `decided` that date. A waiver covers only that recipe at that revision in that profile; a new revision needs a
-  new waiver, and `check` refuses one that names an unknown or non-release profile, a recipe not in it, a revision
-  other than the current one, or a recipe that no longer needs it.
+  that is unproven (no `proven_on` entry names its digest) or has status `experiment`, unless the owner waived it:
+  `pipeline/release-waivers.json` = `{"waivers": [{"profile", "recipe", "digest", "reason", "decided"}]}`, the reason
+  saying `owner DATE: ...` with `decided` that date. A waiver covers only that recipe with that digest in that
+  profile; other bytes need a new waiver, and `check` refuses one that names an unknown or non-release profile, a
+  recipe not in it, a digest other than the current one, or a recipe that no longer needs it.
 - The set = `order.txt` filtered to the packs the target detects, the profile's named packs and recipes, and its
   variants (each replacing the recipe it names). `pipeline/patches.py set PROFILE` prints it. golden-run,
   `hao build-image`, release-cut and `patches.py plan` take a set name and read its profile when there is one; the
@@ -76,8 +76,8 @@ one, or with another `base`, before staging anything.
 
 `pipeline/patches.py check` refuses a recipe without a pack, a pack without a layer (a platform pack without its kind
 and platform), a pack that lists recipes, an image recipe missing from `order.txt` or listed twice, a variant that
-replaces a recipe of another pack, a profile that does not generate, and a target whose `platform_data` is malformed. `patches/TRACKER.md` and `docs/PATCHES.md`
-are regenerated from the declarations.
+replaces a recipe of another pack, a profile that does not generate, and a target whose `platform_data` is malformed. The tracker and the catalog
+(`patches.py tracker`, `catalog`) are made from the declarations at cut time.
 
 ## Profiles of a release
 

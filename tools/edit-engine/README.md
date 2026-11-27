@@ -4,7 +4,7 @@ Applies declared file edits. A recipe that changes a file someone else made (App
 change down as an **edit spec**, `patches/NAME/edits/FILE.json`: where the change goes, the bytes it expects, the
 bytes it writes, and why. This tool applies a spec to a file, checks every write before and after, and explains
 specs in plain text. `pipeline/patches.py check` validates every spec, and `patches.py explain` and
-[docs/PATCHES.md](../../docs/PATCHES.md) render them.
+`patches.py catalog` render them.
 
 Each file is described as one origin, then ordered edits, then one signature:
 

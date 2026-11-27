@@ -31,7 +31,7 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 |---|---|---|
 | Edit specs and engine | Declared edits (find/replace near a symbol, matcher sites, Mach-O, plist and text operations), checked before and after every write; output signed once | [`tools/edit-engine`](../tools/edit-engine/README.md) |
 | Artifact store | Every apply kept by content, with original and patched files side by side; a build reuses a result when spec, input and engine hash the same | `edit-engine apply --store`, `edit-engine inspect` |
-| Declarations | Every recipe's `patch.json` `files`: origin, edits, source inside its row, install attributes | [`docs/PATCHES.md`](PATCHES.md), `pipeline/patches.py explain` |
+| Declarations | Every recipe's `patch.json` `files`: origin, edits, source inside its row, install attributes | `pipeline/patches.py explain`, `catalog` (made at cut time) |
 | Acceptance check | Refuses a declaration that changes anything but declarations, whose specs don't write the same bytes as the recipe's own code on real inputs, or whose signatures lack what the hook signs with (identifier, entitlements, kept metadata) | `tools/edit-engine/verify-declaration`, [`DECLARING.md`](../tools/edit-engine/DECLARING.md) |
 | Ledger | One origin and ordered writes per declared file; known chains in `pipeline/ledger-expected.json`, one list for every set (a chain is expected by its path and writers) | `pipeline/ledger.py` |
 | Packs | Hardware packs with detection and phase (installer only, or live) | [`packs/`](../packs/README.md), `patches.py packs`, `plan --packs` |
@@ -44,8 +44,8 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 | Contract | Shared checker for the interfaces between the hao repositories, including `release.json`; other repositories vendor a pinned copy | [`tools/hao-contract`](../tools/hao-contract/README.md) |
 | Metal | Our own legacy-Metal wrapper and MetalOld, generated or extracted and declared | [`tools/metal-wrapper`](../tools/metal-wrapper/README.md), `patches/metal-metalold` |
 
-`validated_revision` and `validated_digest` let a recipe keep a boot test's proof across revisions that only change
-its declarations. Moving an input row clears that proof.
+A recipe is identified by the digest of what it installs (`patches.py digest`); a boot test's proof names that
+digest, so a document change keeps it and any change to the installed bytes, a moved input row included, drops it.
 
 ## Building without Apple silicon
 
@@ -92,7 +92,7 @@ why it matters, what was left untouched and what to do next.
 **The release.** `pipeline/release-cut` cuts the candidate complete: pinned downloads, our assets with the commit
 that made each, and what the user's Mac makes from Apple's files with our public tools (hao-runtime's included).
 Apart from four harvested caches for the MacBook Pro (Mid 2012), nothing Apple-derived ships: recipes that install
-other harvested Apple files (the wallpaper export, MobileAssets) are in dev profiles only. A final cut also needs every shipped recipe validated or waived by the owner.
+other harvested Apple files (the wallpaper export, MobileAssets) are in dev profiles only. A final cut also needs every shipped recipe proven (a `proven_on` entry naming its digest) or waived by the owner.
 
 ## Rebuilding the shared cache after install
 

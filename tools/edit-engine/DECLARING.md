@@ -87,13 +87,13 @@ output. Never run hooks, `install`, `codesign` on system files, or anything that
 When the existing code cannot run on the host (it needs root, a mount, or `xcrun`), test the spec against its
 recorded reference output instead, and explain why in the test docstring and the report.
 
-## 6. Bump and regenerate
+## 6. Declare
 
-- `patch.json`: `revision` + 1, add `files`. Leave `validated`, `status`, `inputs` and `applies` alone.
+- `patch.json`: add `files`. Leave `status`, `inputs`, `applies` and `proven_on` alone. Declaring files changes the
+  recipe's digest (`patches.py digest NAME`), so an earlier boot's proof no longer counts for it: the `--reference`
+  check below is what shows the declared bytes are the hook's.
 - `README.md`: a sentence where the README describes the edit, pointing to `edits/…json` and the test; the test
-  command in `## Verify`; a newest `## Revisions` line `- rN 2026-11-12 Declare … in edits/…; the hook is
-  unchanged.`
-- `python3.14 -I pipeline/patches.py tracker && python3.14 -I pipeline/patches.py catalog`
+  command in `## Verify`.
 - These must all pass:
   ```sh
   python3.14 -I pipeline/patches.py check
@@ -104,7 +104,7 @@ recorded reference output instead, and explain why in the test docstring and the
 
 ## Rules
 
-- Change only `patches/NAME/{patch.json,README.md,edits/,tests/}`, `patches/TRACKER.md` and `docs/PATCHES.md`.
+- Change only `patches/NAME/{patch.json,README.md,edits/,tests/}`.
   Never change a hook, `src/`, `build/`, an input row, `tools/edit-engine`, another patch, or any pipeline code.
 - Never edit pinned producers: `patches/hao-opencore/src/repair_binding.py`, `tools/kernel-fixes/*`,
   `darwin27-kernel/src/kc-hook.sh`.
@@ -123,8 +123,7 @@ python3.14 -I tools/edit-engine/verify-declaration declare/YOURS --env NAME=PATH
 python3.14 -I tools/edit-engine/verify-declaration declare/YOURS --system ROOT --reference PATH=FILE ...
 ```
 
-It refuses changes outside the allowed paths, a revision that does not go up by exactly 1, any other
-`patch.json` change, private paths, a hook signing call no spec accounts for (signlint), and any failing suite; a
+It refuses changes outside the allowed paths, any `patch.json` change other than `files`, private paths, a hook signing call no spec accounts for (signlint), and any failing suite; a
 real-input test without its file is UNVERIFIED. With `--reference` (a file the recipe's hook installed, e.g. from a
 built image), the branch's materialiser makes that path and it must have the same code outside the signature and
 the same signing identifier, flags and entitlements; a different CDHash from signature padding is only a note.
