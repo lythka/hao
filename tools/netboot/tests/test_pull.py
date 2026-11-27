@@ -341,6 +341,25 @@ class Protocol(Base):
         self.assertEqual(status(f"{s.url}v1/session/{a['session']}/index.bin"), 403)
         self.assertEqual(status(s.url + "v1/nonce", f"session={a['session']}\nnonce={'22' * 32}\n"), 409)
 
+    def test_pull_reads_everything_and_writes_nothing(self):
+        s = self.server()
+        p = subprocess.Popen([SSDINSTALL, "pull", f"{s.url}v1/images/test-image", "--model", MODEL], text=True,
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        out = []
+        for line in p.stdout:
+            out.append(line)
+            if line.startswith("CODE "):
+                self.assertEqual(s.codes.get(timeout=20), line.split(None, 1)[1].strip())
+                s.answer("yes")
+        p.wait(60)
+        p.stdout.close()
+        out = "".join(out)
+        self.assertEqual(p.returncode, 0, out)
+        frames = streamfile.read_image(os.path.join(TMP, "bundles", "test-image"))["frames"]
+        self.assertRegex(out, rf"DONE pull_seconds=[\d.]+ pull_mbps=\d+ bytes=\d+ frames={frames} cpu=")
+        time.sleep(0.3)
+        self.assertTrue(any("pull only" in l for l in s.lines), "".join(s.lines))
+
     def test_request_for_another_model_refused(self):
         s = self.server()
         self.assertEqual(status(s.url + "v1/request", "model=Other1,1\nimage=test-image\n"), 409)

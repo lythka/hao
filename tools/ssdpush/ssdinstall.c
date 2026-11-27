@@ -13,6 +13,8 @@
  *                                              servers first; each line's path is the URL install takes
  *   ssdinstall find-servers [--model M] [--find-port P] [--wait S] [--to ADDR]...
  *                                              SERVER<TAB>URL<TAB>name=<TAB>from= for each server that answers
+ *   ssdinstall pull URL [--model M]           the handshake, then every frame read from the server and checked
+ *                                              against the index, nothing written: the network's rate
  *   ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]
  *                                   [--model M] [--confirm-timeout S]
  *       BUNDLE  a bundle folder, or a server's http://HOST:PORT/v1/images/ID (list-images --find prints them): the
@@ -94,6 +96,7 @@ static int remote;
 static char r_host[256], r_port[16], r_id[128], r_sid[64], r_code[8];
 static uint8_t r_digest[32], r_nt[32], r_ns[32];
 static void r_done(int ok, const char *why);
+static int discard;                        /* pull: frames are read and checked, not sent to an agent */
 
 static double now(void) { struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + t.tv_usec / 1e6; }
 
@@ -724,7 +727,7 @@ static void send_frame(uint32_t i) {
     int ok = h[0] == f->type && le64(h + 1) == f->off && le32(h + 9) == f->wlen;
     if (f->type == 'D') ok = ok && !memcmp(h + 13, f->hash, 20) && le32(h + 33) == f->clen;
     if (!ok) fail("stream.%03u at %llu: frame header differs from the index (bundle damaged)", f->seg, f->spos);
-    asend(buf, n);
+    if (!discard) asend(buf, n);
 }
 
 static uint64_t frame_bytes(uint32_t i) { return fr[i].type == 'D' ? 37 + fr[i].clen : 13; }
@@ -1204,12 +1207,50 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
     return 0;
 }
 
+/* the network alone: handshake, IMAGE and index checked, every frame read and its header checked; nothing written */
+static int cmd_pull(int argc, char **argv) {
+    const char *url = NULL; int confirm_timeout = 900;
+    char model[128]; this_model(model, sizeof model);
+    for (int i = 0; i < argc; i++) {
+        if (!strcmp(argv[i], "--model") && i + 1 < argc) snprintf(model, sizeof model, "%s", argv[++i]);
+        else if (!strcmp(argv[i], "--confirm-timeout") && i + 1 < argc) confirm_timeout = atoi(argv[++i]);
+        else if (!url) url = argv[i];
+        else fail("unexpected argument %s", argv[i]);
+    }
+    char path[512];
+    if (!url || parse_url(url, path, sizeof path) || strncmp(path, "/v1/images/", 11) || !path[11] || strlen(path + 11) >= sizeof r_id)
+        fail("usage: ssdinstall pull http://HOST:PORT/v1/images/ID [--model M]");
+    snprintf(r_id, sizeof r_id, "%s", path + 11);
+    remote = discard = 1; t_start = now();
+    r_handshake(model, confirm_timeout);
+    printf("STEP prepare\n"); fflush(stdout);
+    load_bundle(url);
+    uint64_t total = 0, done = 0;
+    for (uint32_t i = 0; i < nfr; i++) total += frame_bytes(i);
+    printf("STEP pull\n"); fflush(stdout);
+    double tw = now(), last = 0;
+    for (uint32_t i = 0; i < nfr; i++) {
+        send_frame(i);
+        done += frame_bytes(i);
+        if (now() - last > 0.5 || i + 1 == nfr) { last = now(); printf("PROGRESS pull %llu %llu\n", done, total); fflush(stdout); }
+    }
+    double sec = now() - tw;
+    struct rusage me; getrusage(RUSAGE_SELF, &me);
+    char why[160]; snprintf(why, sizeof why, "pull only: %llu bytes read and checked in %.1f s, nothing written", total, sec);
+    r_done(0, why);
+    printf("DONE pull_seconds=%.1f pull_mbps=%.0f bytes=%llu frames=%u cpu=%.1f+%.1f%s\n", sec, total / 1e6 / (sec > 0.001 ? sec : 0.001),
+           total, nfr, me.ru_utime.tv_sec + me.ru_utime.tv_usec / 1e6, me.ru_stime.tv_sec + me.ru_stime.tv_usec / 1e6,
+           r_resumes ? " resumed" : "");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IOLBF, 0);
     if (argc >= 2 && !strcmp(argv[1], "list-disks")) return cmd_list_disks();
     if (argc >= 2 && !strcmp(argv[1], "list-images")) return cmd_list_images(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "find-servers")) return cmd_find_servers(argc - 2, argv + 2);
+    if (argc >= 2 && !strcmp(argv[1], "pull")) return cmd_pull(argc - 2, argv + 2);
     if (argc >= 2 && !strcmp(argv[1], "install")) return cmd_install(argc - 2, argv + 2, argv[0]);
-    fprintf(stderr, "usage: ssdinstall list-disks | list-images [DIR... | --find | --server URL] | find-servers | install BUNDLE|URL TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]\n");
+    fprintf(stderr, "usage: ssdinstall list-disks | list-images [DIR... | --find | --server URL] | find-servers | pull URL | install BUNDLE|URL TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]\n");
     return 2;
 }
