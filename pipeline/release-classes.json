@@ -277,7 +277,7 @@
   },
   "hello_metallib_golden_gate": {
    "class": "made-on-mac",
-   "producer": "src/cache/metallib (profiles/hello-golden-gate.txt)",
+   "producer": "src/build metallib-hello (src/cache/metallib, profiles/hello-golden-gate.txt)",
    "inputs": [
     "ipsw_27_0",
     "oclp_hardware",
@@ -287,7 +287,7 @@
   },
   "metallib_repairs_golden_gate": {
    "class": "made-on-mac",
-   "producer": "src/cache/metallib/metallib (profiles/metallib-repairs-26B131.txt)",
+   "producer": "src/build metallib-repairs (src/cache/metallib, profiles/metallib-repairs-golden-gate.txt)",
    "inputs": [
     "ipsw_27_0",
     "oclp_hardware",
@@ -297,7 +297,7 @@
   },
   "metal_quad_runtime_golden_gate": {
    "class": "made-on-mac",
-   "producer": "src/cache/metallib/metallib runtime-build",
+   "producer": "src/build metal-quad-runtime (src/cache/metallib/metallib runtime-build)",
    "inputs": [
     "oclp_hardware",
     "metal_llvm"
