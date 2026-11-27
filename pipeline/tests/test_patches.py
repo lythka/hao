@@ -503,6 +503,21 @@ class Format(unittest.TestCase):
         self.patch('gone', make_reads=['tools/none'])
         self.assertIn('gone: make_reads: tools/none is not in the repository', '\n'.join(self.check()))
 
+    def test_make_reads_of_a_src_build_call(self):
+        top = self.d
+        (top / 'src' / 'recovery' / 'x').mkdir(parents=True); (top / 'src' / 'recovery' / 'x' / 'x.c').write_text('1\n')
+        (top / 'src' / 'build').write_text('driver\n'); (top / 'src' / 'targets.json').write_text('{}\n')
+        self.patch('r', make_reads=['src/build'])
+        (self.d / 'patches' / 'r' / 'make.sh').write_text(
+            'python3.14 -I "$TOP/src/build" x --into "$1"   # source src/recovery/x\n')
+        self.assertIn('r: make.sh reads src/recovery/x: list it', '\n'.join(self.check()))
+        (self.d / 'patches' / 'r' / 'patch.json').write_text(json.dumps(
+            {'stage': 'post', 'applies': 'any', 'status': 'product', 'make_reads': ['src/recovery/x', 'src/build', 'src/targets.json']}))
+        self.assertEqual(self.check(), [])
+        first = self.digest('r')
+        (top / 'src' / 'recovery' / 'x' / 'x.c').write_text('2\n')
+        self.assertNotEqual(self.digest('r'), first)
+
     def test_proven_on_names_a_digest(self):
         self.patch('a', proven_on=[{'model': 'M', 'os': '26B131', 'revision': 3, 'evidence': 'x'}])
         self.patch('b', proven_on=[{'model': 'M', 'os': '26B131', 'digest': 'abc', 'evidence': 'x'}])

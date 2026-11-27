@@ -100,3 +100,28 @@ between them; see [building](building.md#choosing-a-profile).
   `order.txt`.
 - **Another macOS build**: rows under `pipeline/inputs/golden/BUILD`, `applies.builds` widened on the recipes that
   carry over, and the per-build data (caches, seeds, metallib repairs) remade as rows.
+
+## Source tree
+
+A recipe folder holds what is installed and how: `patch.json`, edit specs, its hook (`src/kc-hook.sh` or
+`apply.sh`), a `make.sh` when the build stages files or calls `src/build`, tests and its README. What we compile is
+in `src/`, one folder per program or library, grouped by what it is ([src/README.md](../src/README.md)):
+
+| Folder | Holds |
+|---|---|
+| `src/shims/` | the small x86_64 libraries and tools the image installs beside Apple's code |
+| `src/metal/` | the Metal layer for the legacy Intel stack (LLVM 15 AIR tools, the Metal wrapper, the Metal27 adapter) |
+| `src/kernel/` | the Darwin 27 kernel's Intel repairs and the binder that fits them to each linked collection |
+| `src/cache/` | the per-build caches: shared-cache rebuild, metallib rewrites and their replay runtime, seeds, MobileAssets |
+| `src/recovery/` | the x86_64 programs the installer's Recovery adds |
+| `src/installer/` | how an image reaches a Mac: installer startup, ssdinstall and its agent, ssdimg, the NetBoot server |
+| `src/host-tools/` | what the build Mac and the builder VM run: ripatch, the pristine tools, OCLP's files, Tahoe donors |
+| `src/vm/` | the builder VM's launcher and the QEMU boot tool |
+
+`src/build NAME | all | --list` is the one build driver. `src/targets.json` declares each target (its folder, sources,
+architecture, outputs, signing, the input rows it pins, and the commands or the one script that builds it);
+`src/outputs.lock` lists every output as `SHA256 SIZE TARGET/FILE`. `pipeline/ci` checks that every target's outputs
+have lock lines and the lock names nothing else (`src/build --check-table`). A folder whose program starts from
+Apple's files (the shared-cache rebuild, metallib, seeds, the kernel tools, Tahoe donors) keeps its own tool, named
+for it; only what builds from our source, the SDK and `third_party/` is a table target.
+

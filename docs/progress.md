@@ -78,8 +78,8 @@ faster translated vector and floating-point code.
 
 ## Fixes
 
-Each fix has an installation recipe in `patches/` and its source and builder in `tools/`,
-`cache/` or the patch's own `build/` folder.
+Each fix has an installation recipe in `patches/` and its source in `src/` (built by `src/build`, or by the
+folder's own tool when it starts from Apple's files); a few Python helpers that are not compiled are in `tools/`.
 
 | Fix | Recipe | Source |
 |---|---|---|

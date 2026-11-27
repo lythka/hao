@@ -96,8 +96,8 @@ and conventions. To change a fix, follow its
 |---|---|
 | `pipeline/` | Image assembly, input rows, targets and patch sets |
 | `patches/` | Installation recipes, one folder per fix ([format](patches/README.md)) |
-| `tools/` | Fix builders, input preparation, image and QEMU tools |
-| `cache/` | Metal library and shader generators |
+| `src/` | Everything we compile, grouped by what it is (shims, metal, kernel, cache, recovery, installer, host-tools, vm), and its one build driver `src/build` ([src/README.md](src/README.md)) |
+| `tools/` | The commands people run (`hao`, `hao-contract`, `acquire`, `asset-build`, the `ssdimg` launcher) and Python helpers that are not compiled |
 | `docs/` | Status, architecture, inputs and build guide |
 
 ## Credits
