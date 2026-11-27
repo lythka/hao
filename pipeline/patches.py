@@ -1035,6 +1035,8 @@ def read_lines(top, rel):
     (canonical JSON), so a recipe built by src/build depends on its own targets only, not on every edit of the table."""
     if '#' in rel:
         path, name = rel.split('#', 1)
+        if not os.path.isfile(os.path.join(top, path)):
+            return ['missing']
         with open(os.path.join(top, path)) as fh:
             entry = json.load(fh)['targets'].get(name)
         if entry is None:
