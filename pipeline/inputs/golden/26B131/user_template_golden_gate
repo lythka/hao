@@ -2,4 +2,7 @@
 # the test account's first login on image 3b2291a (2026-11-13, collect-template.sh, sha256 fe0cb1df...).
 # 336 containers (305 personality flags added, 137 sandbox profiles and 11,392 symlinks removed), 2 group containers,
 # chronod cache with 31 descriptors from 27 extensions (2 PeopleWidget rows removed), 3 Reminders stores.
+# Not re-pinned yet: src/build user-template (r2, reproducible cpio) makes 57c36854 (its lock line), the same entries,
+# contents, modes and xattrs with sorted headers, owners 0:0 and the harvest's mtimes; moving the row changes the
+# recipe's installed output, which the owner's v0.0.1 waivers name, so it waits for the owner.
 4e8121b72f80cea0c8453c7758429714329466a04d168635a74417d9a1131cec store/artifacts/user-template-26B131-20261113-96e70e178981

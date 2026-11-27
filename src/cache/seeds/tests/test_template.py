@@ -5,6 +5,7 @@ import plistlib
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -187,6 +188,20 @@ class TemplateTest(unittest.TestCase):
                                 .iterdir()), ['Data-local.sqlite'])
         prefs = plistlib.loads((lib / 'Preferences/com.apple.chronod.plist').read_bytes())
         self.assertEqual(sorted(prefs), ['migrationState'])
+
+    def test_the_same_harvest_gives_the_same_archive(self):
+        harvest = Home(self.d).collect(self.d / 'h.cpio')
+        made = []
+        for n in ('a', 'b'):
+            (self.d / n).mkdir()
+            if made:
+                time.sleep(1.1)     # ditto -c would record this run's times
+            self.assertEqual(template(harvest, self.d / n).returncode, 0)
+            made.append(next((self.d / n).glob('user-template-*')) / 'user-template.cpio')
+        self.assertEqual(made[0].read_bytes(), made[1].read_bytes())
+        x = extract(made[0], self.d / 'x')
+        self.assertTrue((x / NL / 'Library/Containers/com.apple.stocks.widget' / META).is_file())
+        self.assertIn('com.apple.containermanager.identity', xattrs(x / NL / 'Library/Containers/com.apple.weather'))
 
     def test_refuses_account_traces(self):
         home = Home(self.d, placeholder=b'tap url file:///Users/HARVEST/Library/x')

@@ -38,10 +38,10 @@ class Table(unittest.TestCase):
     def test_problems(self):
         t = {'a': dict(group='vm', dir='src/vm/ssdvm', arch='x86_64', outputs=['o'], steps=[['true']]),
              'b': dict(group='nope', dir='src/x', arch='x86_64', outputs=['o'], steps=[['true']],
-                       function='f.py:g', sign={'files': ['p']}, rows=['no_such_row'], surprise=1)}
+                       function='f.py:g', sign={'files': ['p']}, rows=['no_such_row'], records=['o'], surprise=1)}
         bad = '\n'.join(B['table_problems'](t, {'a/o': ('0' * 64, 1), 'c/o': ('0' * 64, 1)}))
         for want in ('b: unknown keys surprise', 'b: group is one of', 'b: dir src/x', 'b: steps or function',
-                     'b: signs p', 'b: output o has no line', 'b: row no_such_row', 'c/o is no output'):
+                     'b: signs p', 'b: o is an output and a record', 'b: output o has no line', 'b: row no_such_row', 'c/o is no output'):
             self.assertIn(want, bad)
         self.assertNotIn('a:', bad)
 
@@ -73,6 +73,17 @@ class Build(unittest.TestCase):
         with self.assertRaises(B['Refused']) as e:
             B['build']('x', t, d / 'x', {})
         self.assertIn('--with kit=PATH', str(e.exception))
+
+    def test_records_go_with_an_artifact_and_are_not_locked(self):
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        t = dict(group='vm', dir='src/vm/ssdvm', arch='none', outputs=['p/x'], records=['p/build.json'],
+                 steps=[['mkdir', '{out}/p'], ['sh', '-c', 'echo x > {out}/p/x; date > {out}/p/build.json']])
+        made = B['build']('r', t, d / 'out' / 'r', {})
+        self.assertEqual(list(made), ['p/x'])
+        dest = B['artifact'](d / 'art', 'r', d / 'out' / 'r', made, t['records'])
+        self.assertTrue((dest / 'p' / 'build.json').is_file() and (dest / 'p' / 'x').is_file())
+        with self.assertRaises(B['Refused']):      # a record the steps did not make
+            B['build']('r', dict(t, steps=[['mkdir', '{out}/p'], ['touch', '{out}/p/x']]), d / 'again' / 'r', {})
 
 
 if __name__ == '__main__':

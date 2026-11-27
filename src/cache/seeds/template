@@ -21,6 +21,11 @@ harvest account:
   card); com.apple.chronod.plist keeps migrationState and drops boot- and session-specific keys.
 - Reminders: remindd's local stores (fixed account and list IDs for every new user), nothing else.
 - com.apple.provenance and com.apple.quarantine xattrs are dropped (the host adds them when it extracts).
+The archive is made byte-reproducible after ditto -c (normalize): entries sorted by path (each AppleDouble `._NAME`
+entry right after NAME and what is below it, where ditto -x expects it), inode numbers counted in that order, device
+0, owner 0:0 (the recipe makes the template root's anyway), and every entry's mtime the harvest's (an AppleDouble
+entry the harvest lacks takes its file's). ditto alone wrote this run's times for the folders it made and those
+whose links the rule removed, and the builder's group.
 """
 import argparse
 import datetime
@@ -35,7 +40,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-UNIT, REVISION = 'src/cache/seeds/template', 1
+UNIT, REVISION = 'src/cache/seeds/template', 2
 NL = 'Library/User Template/Non_localized'
 META = '.com.apple.containermanagerd.metadata.plist'
 PLACEHOLDERS = 'Data/SystemData/com.apple.chrono/placeholders/'
@@ -197,6 +202,53 @@ def rule(lib, stats):
         subprocess.run(['xattr', '-r', '-d', x, str(lib)], capture_output=True)
 
 
+def cpio_entries(data):
+    """[(header fields, name, body)] of an odc cpio (what ditto -c writes), without its trailer."""
+    out, i = [], 0
+    while True:
+        h = data[i:i + 76]
+        if h[:6] != b'070707':
+            raise SystemExit('template: not an odc cpio at byte %d' % i)
+        fields = [int(h[a:b], 8) for a, b in ((6, 12), (12, 18), (18, 24), (24, 30), (30, 36), (36, 42), (42, 48),
+                                               (48, 59))]
+        namesize, size = int(h[59:65], 8), int(h[65:76], 8)
+        name = data[i + 76:i + 76 + namesize - 1].decode()
+        body = data[i + 76 + namesize:i + 76 + namesize + size]
+        i += 76 + namesize + size
+        if name == 'TRAILER!!!':
+            return out
+        out.append((fields, name, body))
+
+
+def cpio_header(fields, name, size):
+    widths = (6, 6, 6, 6, 6, 6, 6, 11)
+    raw = name.encode() + b'\0'
+    return (b'070707' + b''.join(b'%0*o' % (w, v) for w, v in zip(widths, fields)) + b'%06o%011o' % (len(raw), size)
+            + raw)
+
+
+def sort_key(name):
+    # NAME, then what is below it, then its AppleDouble ._NAME
+    return [(c[2:], 1) if c.startswith('._') else (c, 0) for c in name.split('/')]
+
+
+def normalize(archive, harvest):
+    """Rewrite ARCHIVE (ditto -c) so the same harvest gives the same bytes; see the module text."""
+    times = {name: f[7] for f, name, _ in cpio_entries(Path(harvest).read_bytes())}
+    entries = sorted(cpio_entries(Path(archive).read_bytes()), key=lambda e: sort_key(e[1]))
+    out = bytearray()
+    for ino, (f, name, body) in enumerate(entries):
+        head, _, base = name.rpartition('/')
+        mtime = times.get(name, times.get(head + '/' + base[2:]) if base.startswith('._') else None)
+        if mtime is None:
+            raise SystemExit('template: %s is not in the harvest' % name)
+        dev, _, mode, uid, gid, nlink, rdev, _ = f
+        out += cpio_header((0, ino, mode, 0, 0, nlink, rdev, mtime), name, len(body)) + body
+    out += cpio_header((0, len(entries), 0, 0, 0, 1, 0, 0), 'TRAILER!!!', 0)
+    out += b'\0' * (-len(out) % 512)
+    Path(archive).write_bytes(out)
+
+
 def commit():
     here = Path(__file__).resolve().parent
     rev = subprocess.run(['git', '-C', str(here), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
@@ -231,6 +283,7 @@ def template(args):
         (stage / NL).parent.mkdir(parents=True)
         os.rename(x / NL, stage / NL)
         subprocess.run(['ditto', '-c', str(stage), str(work / 'user-template.cpio')], check=True)
+        normalize(work / 'user-template.cpio', harvest)
         rev, clean = commit()
         record = {'unit': UNIT, 'revision': REVISION, 'kind': 'user-template', 'commit': rev, 'clean': clean,
                   'build': build, 'harvest': {'name': harvest.name, 'sha256': sha_file(harvest)},
