@@ -1321,15 +1321,16 @@ def compute_outputs(folders, golden, donor, root=os.path.join(TOP, 'patches'), t
         recipes = {r.get('recipe') for r in report} | {w for r in report for w in r.get('writers') or []}
         recipes |= set(also) - set(out) if folder == folders[0] else set()
         for name in sorted(n for n in recipes if n and os.path.isfile(os.path.join(directory(n, root), 'patch.json'))):
+            step = None if steps is None else steps.get(name, True)
             e = dict(digest=recipe_digest(name, root, top=top), output=output_hash(
-                name, report, manifests, root, locks, top, None if steps is None else steps.get(name, True)))
-            if name in out and out[name] != e:
+                name, report, manifests, root, locks, top, step))
+            if name in out and {k: out[name][k] for k in ('digest', 'output')} != e:
                 raise ValueError('%s: %s and an earlier folder give different outputs' % (name, folder))
-            out[name] = e
+            out[name] = dict(e, parts=output_parts(name, report, manifests, root, locks, top, step), locks=locks)
     return out
 
 
-def backfill(outputs, root=os.path.join(TOP, 'patches')):
+def backfill(outputs, root=os.path.join(TOP, 'patches'), refresh=False):
     """Add "output" to every proven_on entry that proves a recipe's current digest and has none (OUTPUTS: compute_outputs
     of this tree): an edit of the patch.json text, the entry's other text unchanged. Returns [(name, digest)]."""
     done = []
@@ -1338,18 +1339,19 @@ def backfill(outputs, root=os.path.join(TOP, 'patches')):
         text = open(path).read()
         p = json.loads(text)
         for entry in p.get('proven_on') or []:
-            if entry.get('digest') == e['digest'] and 'output' not in entry:
-                old = '"digest": "%s"' % e['digest']
+            if entry.get('digest') == e['digest'] and ('output' not in entry or
+                                                       (refresh and entry['output'] != e['output'])):
+                old = '"digest": "%s"' % e['digest'] + (', "output": "%s"' % entry['output'] if 'output' in entry else '')
                 if text.count(old) != 1:
                     raise ValueError('%s: cannot place the output after %s' % (name, old))
-                text = text.replace(old, old + ', "output": "%s"' % e['output'])
+                text = text.replace(old, '"digest": "%s", "output": "%s"' % (e['digest'], e['output']))
                 done.append((name, e['digest']))
         if json.loads(text) != p:
             open(path, 'w').write(text)
     return done
 
 
-def backfill_waivers(outputs, path=WAIVERS):
+def backfill_waivers(outputs, path=WAIVERS, refresh=False):
     """Add "output" to every waiver of pipeline/release-waivers.json that names a recipe's digest in OUTPUTS and has
     none (text edit, as backfill()). Returns [(recipe, digest)]."""
     if not os.path.isfile(path):
@@ -1358,16 +1360,77 @@ def backfill_waivers(outputs, path=WAIVERS):
     data, done = json.loads(text), []
     for w in data.get('waivers', []):
         e = outputs.get(w.get('recipe'))
-        if e and w.get('digest') == e['digest'] and 'output' not in w:
+        if e and w.get('digest') == e['digest'] and ('output' not in w or (refresh and w['output'] != e['output'])):
             done.append((w['recipe'], e['digest']))
     for recipe, digest in sorted(set(done)):
-        text = re.sub(r'^( *)"digest": "%s",\n' % digest,
-                      lambda m: m.group(0) + '%s"output": "%s",\n' % (m.group(1), outputs[recipe]['output']), text, flags=re.M)
+        text = re.sub(r'^( *)"digest": "%s",\n(?: *"output": "[0-9a-f]{64}",\n)?' % digest,
+                      lambda m: '%s"digest": "%s",\n%s"output": "%s",\n' % (m.group(1), digest, m.group(1),
+                                                                            outputs[recipe]['output']), text, flags=re.M)
     if done:
         new = json.loads(text)
-        if [{k: v for k, v in w.items() if k != 'output'} for w in new['waivers']] != data['waivers']:
+        if [{k: v for k, v in w.items() if k != 'output'} for w in new['waivers']] != \
+                [{k: v for k, v in w.items() if k != 'output'} for w in data['waivers']]:
             raise ValueError('release-waivers.json: the output could not be placed')
         open(path, 'w').write(text)
+    return done
+
+
+OWNER_IDS = {'root': 0, 'wheel': 0, 'admin': 80, 'staff': 20, 'daemon': 1}
+
+
+def image_carry(outputs, image, commit, root=os.path.join(TOP, 'patches'), top=TOP):
+    """Computed carry-over from an image built from COMMIT: for a recipe whose proof names its digest at COMMIT,
+    whose current output differs from the proof's, but whose every current output part is what that image holds
+    (each "file" part's sha256, mode, owner and flags equal the image's file; no part made on the target) and whose
+    rows and step are COMMIT's: the proof gets today's output. IMAGE: a folder of overlays.py tree listings
+    (System.json, Data.json; *.owners.json for owners). Returns [(name, detail)]."""
+    import subprocess, tarfile, tempfile, io
+    trees = {}
+    for vol in ('System', 'Data'):
+        p = os.path.join(image, vol + '.json')
+        if os.path.isfile(p):
+            e = read_json(p)['entries']
+            o = os.path.join(image, vol + '.owners.json')
+            owners = read_json(o)['entries'] if os.path.isfile(o) else {}
+            trees[vol] = (e, owners)
+    raw = subprocess.run(['git', '-C', top, 'archive', '--format=tar', commit], capture_output=True, check=True).stdout
+    done = []
+    with tempfile.TemporaryDirectory(prefix='patches-image-') as tmp:
+        with tarfile.open(fileobj=io.BytesIO(raw)) as t:
+            t.extractall(tmp, filter='data')
+        then = digests(os.path.join(tmp, 'patches'), top=tmp)
+        for name, e in sorted(outputs.items()):
+            pj = os.path.join(directory(name, root), 'patch.json')
+            p = read_json(pj)
+            entries = [x for x in p.get('proven_on') or [] if x.get('digest') == then.get(name)
+                       and x.get('output') != e['output']]
+            if not entries or not e.get('parts'):
+                continue
+            ok, why = True, []
+            for kind, text in e['parts']:
+                if kind == 'file':
+                    m = json.loads(text)
+                    vol = 'System' if not m['path'].startswith(('Library/', 'private/', 'Users/', 'usr/local/')) else 'Data'
+                    tree, owners = trees.get(vol, ({}, {}))
+                    h = tree.get(m['path'])
+                    u, _, g = m['owner'].partition(':')
+                    want = [int(OWNER_IDS.get(u, u)), int(OWNER_IDS.get(g, g))]
+                    hown = owners.get(m['path'], h or {})
+                    if not h or h.get('sha256') != m['sha256'] or h.get('mode') != m['mode'] or \
+                            sorted(h.get('flags', [])) != sorted(m.get('flags', [])) or \
+                            [hown.get('uid'), hown.get('gid')] != want:
+                        ok = False; why.append(m['path']); break
+                elif kind in ('target', 'folder'):
+                    ok = False; why.append('%s part' % kind); break
+            if ok:
+                base = output_parts(name, [], {}, os.path.join(tmp, 'patches'), e['locks'], tmp,
+                                    'target_step' in p)
+                now = [x for x in e['parts'] if x[0] in ('row', 'step')]
+                if [x for x in base if x[0] in ('row', 'step')] != now:
+                    ok = False; why.append('rows or step differ from %s' % commit[:8])
+            if ok:
+                done += backfill({name: dict(digest=then[name], output=e['output'])}, root, refresh=True)
+                done[-1:] = [(name, 'output %s carried from the image of %s' % (e['output'][:12], commit[:8]))]
     return done
 
 
@@ -1754,6 +1817,14 @@ if __name__ == '__main__':
         ap.add_argument('--backfill-from', metavar='COMMIT',
                         help='also compute the outputs of COMMIT\'s recipes (its digests, this tree\'s split into '
                              'target steps) and add each to the proven_on entries proving that digest')
+        ap.add_argument('--base-overlays', action='append', metavar='DIR',
+                        help='with --backfill-from: materialize.py output made at COMMIT (default: --overlays)')
+        ap.add_argument('--carry-from-image', metavar='TREES@COMMIT',
+                        help='overlays.py tree listings of an image built from COMMIT: a proof of COMMIT\'s digest '
+                             'gets today\'s output where every installed file of it equals the image\'s')
+        ap.add_argument('--refresh', action='store_true',
+                        help='with --backfill-from: also replace an output computed before (the recipe has since '
+                             'lost or gained its target step, which the output covers)')
         a = ap.parse_args(sys.argv[2:])
         import subprocess
         try:
@@ -1769,20 +1840,24 @@ if __name__ == '__main__':
                 with tempfile.TemporaryDirectory(prefix='patches-outputs-') as tmp:
                     with tarfile.open(fileobj=io.BytesIO(raw)) as t:
                         t.extractall(tmp, filter='data')
-                    old = compute_outputs(a.overlays, a.golden, a.donor, os.path.join(tmp, 'patches'), tmp, steps,
-                                          a.recipe)
-                for n, how in backfill({n: e for n, e in old.items() if n in outs}):
+                    old = compute_outputs(a.base_overlays or a.overlays, a.golden, a.donor,
+                                          os.path.join(tmp, 'patches'), tmp, steps, a.recipe)
+                for n, how in backfill({n: e for n, e in old.items() if n in outs}, refresh=a.refresh):
                     print('backfilled %s: proof of %s gets output %s' % (n, how[:12], old[n]['output'][:12]))
-                for n, how in backfill_waivers({n: e for n, e in old.items() if n in outs}):
+                for n, how in backfill_waivers({n: e for n, e in old.items() if n in outs}, refresh=a.refresh):
                     print('backfilled %s: waiver of %s gets output %s' % (n, how[:12], old[n]['output'][:12]))
         except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as e:
             sys.exit('patches.py outputs: %s' % e)
         for n, e in sorted(outs.items()):
             print('%-36s digest %s output %s' % (n, e['digest'][:12], e['output'][:12]))
+        if a.carry_from_image:
+            image, _, commit = a.carry_from_image.partition('@')
+            for n, how in image_carry(outs, image, commit):
+                print('carried %s: %s' % (n, how))
         if a.write:
             record = dict(format=OUTPUT_FORMAT, made_from=dict(golden=a.golden, donor=a.donor),
                           note='made by patches.py outputs from materialize.py output; never edited by hand',
-                          recipes=outs)
+                          recipes={n: {k: e[k] for k in ('digest', 'output')} for n, e in outs.items()})
             open(OUTPUTS, 'w').write(json.dumps(record, indent=1, sort_keys=True) + '\n')
         sys.exit(0)
     if sys.argv[1:2] == ['requires']:
