@@ -28,7 +28,9 @@ check is one of
         listed file present with its sha256
   {"kind": "release", "release": PATH, "dir": PATH, "url_prefix": URL}
         a release.json (schemas/release.schema.json): every download and asset has url, size and sha256; asset urls
-        are URL_PREFIX/<release>/<file> (default the hao-assets releases); no row is both an asset and made on the
+        are URL_PREFIX/<version>/<file> (default hao-patcher's GitHub releases, the one release place; the release's
+        name is its version); hao-runtime is named by commit and archive sha256 ("hao_runtime_archives", each one of
+        the release's own assets), never by a release of its own; no row is both an asset and made on the
         user's Mac, and no harvested row ships, except as an asset marked "harvested": true for a target in
         HARVESTED_ASSET_TARGETS (mbp92); every made-on-Mac row names its producer. With dir, every asset
         file is there with its size and sha256, and nothing else is
@@ -43,7 +45,7 @@ import re
 import subprocess
 import sys
 
-__version__ = '0.2.0'
+__version__ = '0.3.0'
 CONTRACT_VERSION = 1
 HOME = ('home folder', re.compile('/' r'Users/(?!Shared\b)[A-Za-z]'))   # built from parts: no self-match
 
@@ -227,12 +229,10 @@ ASSET_FORMATS = ('file', 'tar')
 # "harvested": true. Owner, 2026-11-14: "Ship the caches for 9,2." Every other target still refuses one; release-cut
 # publishes them only while pipeline/release-classes.json's harvested_assets turns it on for the target.
 HARVESTED_ASSET_TARGETS = ('mbp92',)
-URL_PREFIX = 'https://github.com/lythka/hao-assets/releases/download'
-# Other public release hosts an asset may name (published there, fetched from there; not staged for hao-assets).
-OTHER_HOSTS = ('https://github.com/lythka/hao-runtime/releases/download/',)
-RELEASE_NAME = re.compile(r'^\d+(\.\d+){1,2}-\d{2}[A-Z]\d{2,4}[a-z]?\.\d+$')
-# release.json's own format version (2: version and channel, 2026-11-14); contract.json keeps CONTRACT_VERSION
-RELEASE_FORMAT = 2
+URL_PREFIX = 'https://github.com/lythka/hao-patcher/releases/download'
+# release.json's own format version (2: version and channel, 2026-11-14; 3: one release place, named by its version,
+# hao-runtime by commit and archive sha256, no candidate, 2026-11-26); contract.json keeps CONTRACT_VERSION
+RELEASE_FORMAT = 3
 RELEASE_VERSION = re.compile(r'^v\d+\.\d+\.\d+(-(alpha|beta)\.\d+)?$')   # v0.1.0, v0.1.0-alpha.1
 # Channels, earliest first. Owner, 2026-11-13 ("How do we know which is beta? Is that in the .json?"). Each is a
 # prerelease until a later, final channel exists; beta is cut complete (no pending rows), dev and alpha may not be.
@@ -300,8 +300,25 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
     if r['channel'] in CHANNELS and r['prerelease'] is not True:
         bad.append('release: a %s release is a prerelease (there is no final channel yet)' % r['channel'])
     name = r['release']
-    if not isinstance(name, str) or not RELEASE_NAME.match(name):
-        bad.append('release: name %r is not MACOS-BUILD.N (e.g. 27.2.1-26B131.0)' % name)
+    if name != r['version']:
+        bad.append('release: name %r is not its version %r (a release is named by its version only)' % (
+            name, r['version']))
+    if 'candidate' in r:
+        bad.append('release: "candidate" is gone: a release is cut once, and the tested release.json is published')
+    commit = re.compile(r'^[0-9a-f]{40}$')
+    archives = r.get('hao_runtime_archives', [])
+    if r['hao_runtime'] and not commit.match(str(r['hao_runtime'])):
+        bad.append('release: hao_runtime %r is not a commit' % r['hao_runtime'])
+    if not isinstance(archives, list):
+        bad.append('release: hao_runtime_archives is not a list')
+        archives = []
+    own = {(e.get('row'), e.get('file'), e.get('size'), e.get('sha256')) for e in r['assets']}
+    for x in archives:
+        if not isinstance(x, dict) or (x.get('row'), x.get('file'), x.get('size'), x.get('sha256')) not in own:
+            bad.append('release: hao-runtime archive %s is not one of the release\'s assets' % (
+                x.get('file') if isinstance(x, dict) else x))
+        elif not commit.match(str(x.get('commit', ''))):
+            bad.append('release: hao-runtime archive %s names no commit' % x['file'])
     if not isinstance(r['prerelease'], bool):
         bad.append('release: prerelease must be true or false')
 
@@ -366,7 +383,7 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
     for e in r['downloads']:
         bad += pinned('download', e, DOWNLOAD_FIELDS)
         rows.setdefault(e.get('row'), []).append('downloads')
-    files, hosted, inside = set(), set(), set()
+    files, inside = set(), set()
     for e in r['assets']:
         # An asset with no public producing commit is published by its sha256 alone: no repo and commit "".
         sha_only = 'repo' not in e and e.get('commit') == ''
@@ -395,10 +412,6 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
             elif e['url'] != bundle_url:
                 bad.append('release: asset %s is in the bundle, but its url is not the bundle\'s' % e['row'])
             inside.add(e['file'])
-        elif any(e['url'].startswith(h) for h in OTHER_HOSTS):
-            if not e['url'].endswith('/' + e['file']):
-                bad.append('release: asset %s url %s does not end in its file' % (e['row'], e['url']))
-            hosted.add(e['file'])
         elif e['url'] != want:
             bad.append('release: asset %s url %s is not %s' % (e['row'], e['url'], want))
     if bundle is not None:
@@ -429,7 +442,7 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
         for e in r['assets']:
             if e.get('file') in inside:
                 continue
-            f = (stage / 'external' if e.get('file') in hosted else stage) / str(e.get('file', ''))
+            f = stage / str(e.get('file', ''))
             if not e.get('file') or not f.is_file():
                 bad.append('release: asset %s is not staged in %s' % (e.get('file'), stage))
             elif f.stat().st_size != e.get('size'):
@@ -439,7 +452,7 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
                 bad.append('release: staged %s does not match its sha256' % e['file'])
         if bundle is not None:
             bad += staged_bundle(stage, bundle, {e['file']: e for e in r['assets'] if e.get('file') in inside})
-        top = (files - hosted - inside) | ({bundle['file']} if bundle is not None else set())
+        top = (files - inside) | ({bundle['file']} if bundle is not None else set())
         extra = sorted(p.name for p in stage.iterdir() if p.is_file() and p.name not in top and p != path
                        and p.name != path.name and not p.name.startswith('.'))
         bad += ['release: %s is staged but not an asset (it would not be uploaded)' % n for n in extra]

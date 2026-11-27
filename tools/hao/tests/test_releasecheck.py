@@ -151,24 +151,25 @@ class Folder(unittest.TestCase):
 
 
 class Tag(unittest.TestCase):
-    def gh(self, f, tar_listed=True, assets_rel=None):
-        """hao-patcher v0.0.1: SHA256SUMS(.sig) listing its tar; hao-assets 27.2.1-26B131.0: SHA256SUMS(.sig) listing
-        release.json (ASSETS_REL: other release.json bytes)."""
+    def gh(self, f, listed=('hao', 'hao-v0.0.1.tar'), other_rel=None, sign=True):
+        """hao-patcher's GitHub release v0.0.1, the one release place: release.json (OTHER_REL: other bytes),
+        SHA256SUMS listing it and LISTED, and their .sig when SIGN."""
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
-            (t / 'SHA256SUMS').write_text('%s  hao-patcher-v0.0.1.tar\n' % ('c' * 64) if tar_listed else '')
-            sign_into(t, 'SHA256SUMS')
-            files = {'/hao-patcher/releases/download/v0.0.1/' + n: (t / n).read_bytes()
-                     for n in ('SHA256SUMS', 'SHA256SUMS.sig')}
-            (t / 'SHA256SUMS').write_text('%s  release.json\n' % hashlib.sha256(
-                assets_rel or (f / 'release.json').read_bytes()).hexdigest())
-            sign_into(t, 'SHA256SUMS')
-            files.update({'/hao-assets/releases/download/27.2.1-26B131.0/' + n: (t / n).read_bytes()
-                          for n in ('SHA256SUMS', 'SHA256SUMS.sig')})
+            (t / 'release.json').write_bytes((f / 'release.json').read_bytes())
+            listed_rel = other_rel or (f / 'release.json').read_bytes()
+            (t / 'SHA256SUMS').write_text(''.join('%s  %s\n' % (h, n) for n, h in sorted(
+                dict({n: 'c' * 64 for n in listed}, **{'release.json': hashlib.sha256(listed_rel).hexdigest()}).items())))
+            names = ['release.json', 'SHA256SUMS']
+            if sign:
+                for n in list(names):
+                    sign_into(t, n)
+                    names.append(n + '.sig')
+            files = {'/hao-patcher/releases/download/v0.0.1/' + n: (t / n).read_bytes() for n in names}
         return github(files=files)
 
     def checks(self, f, opener, dest):
-        got = RC.download('v0.0.1', opener, beside=f, dest=dest, keys=KEYS)
+        got = RC.download('v0.0.1', opener, dest=dest)
         return RC.check_folder(got, KEYS, tag='v0.0.1', opener=opener) + RC.tag_extra(got, KEYS, 'v0.0.1')
 
     def test_a_good_tag_passes(self):
@@ -176,22 +177,30 @@ class Tag(unittest.TestCase):
             f = release_folder(src)
             checks = self.checks(f, self.gh(f), dest)
             self.assertNotIn('FAIL', [s for _, s in states(checks)], checks)
-            self.assertEqual(sum(1 for k in checks if k['name'] == 'sums' and k['state'] == 'PASS'), 2)
+            self.assertIn(('tag', 'PASS'), states(checks))
             self.assertEqual(sum(1 for k in checks if k['name'] == 'signature' and k['state'] == 'PASS'), 3)
 
-    def test_another_release_json_or_a_missing_archive_fails(self):
+    def test_only_the_one_release_place_is_asked(self):
+        asked = []
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
             f = release_folder(src)
-            self.assertIn(('sums', 'FAIL'), states(self.checks(f, self.gh(f, assets_rel=b'other'), dest)))
-        with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
-            f = release_folder(src)
-            self.assertIn(('sums', 'FAIL'), states(self.checks(f, self.gh(f, tar_listed=False), dest)))
+            opener = self.gh(f)
+            RC.download('v0.0.1', lambda url, limit=None: asked.append(url) or opener(url, limit), dest=dest)
+        self.assertEqual(asked, ['https://github.com/lythka/hao-patcher/releases/download/v0.0.1/' + n for n in
+                                 ('release.json', 'release.json.sig', 'SHA256SUMS', 'SHA256SUMS.sig')])
 
-    def test_without_release_json_beside_hao_it_fails(self):
+    def test_another_release_json_or_a_missing_file_fails(self):
         with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
             f = release_folder(src)
-            got = RC.download('v0.0.1', self.gh(f), beside=None, dest=dest, keys=KEYS)
-            self.assertIn(('sums', 'FAIL'), states(RC.tag_extra(got, KEYS, 'v0.0.1')))
+            self.assertIn(('sums', 'FAIL'), states(self.checks(f, self.gh(f, other_rel=b'other'), dest)))
+        for listed in (('hao',), ('hao-v0.0.1.tar',)):
+            with tempfile.TemporaryDirectory() as src, tempfile.TemporaryDirectory() as dest:
+                f = release_folder(src)
+                self.assertIn(('sums', 'FAIL'), states(self.checks(f, self.gh(f, listed=listed), dest)))
+
+    def test_a_release_without_release_json_fails(self):
+        with tempfile.TemporaryDirectory() as dest:
+            self.assertIn(('sums', 'FAIL'), states(RC.tag_extra(Path(dest), KEYS, 'v0.0.1')))
 
 
 class Drive(unittest.TestCase):
@@ -422,33 +431,31 @@ class Unsigned(unittest.TestCase):
             self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
             self.assertNotIn('UNSIGNED release', r.stdout + r.stderr)
 
-    def published(self, rel_bytes, source_listed=True):
-        """GitHub as beta.1 publishes an unsigned release: no .sig files; the assets release's SHA256SUMS lists the
-        release.json given; the source release's lists the tag's archive."""
-        name = json.loads(rel_bytes)['release']
-        files = {'/hao-assets/releases/download/%s/SHA256SUMS' % name:
-                 ('%s  release.json\n' % hashlib.sha256(rel_bytes).hexdigest()).encode()}
-        if source_listed:
-            files['/hao-patcher/releases/download/v0.0.1/SHA256SUMS'] = ('%s  hao-patcher-v0.0.1.tar\n' % ('c' * 64)).encode()
-        return github(files=files)
+    def published(self, rel_bytes):
+        """GitHub as an unsigned release is published: no .sig files; SHA256SUMS lists the release.json given."""
+        sums = '%s  hao\n%s  hao-v0.0.1.tar\n%s  release.json\n' % ('c' * 64, 'd' * 64,
+                                                                     hashlib.sha256(rel_bytes).hexdigest())
+        return github(files={'/hao-patcher/releases/download/v0.0.1/SHA256SUMS': sums.encode(),
+                             '/hao-patcher/releases/download/v0.0.1/release.json': rel_bytes})
 
     def test_verify_release_vxyz_of_an_unsigned_release(self):
-        # beside hao, as the bootstrap leaves it: release.json and SHA256SUMS, no signatures
         f = self.folder()
         dest = Path(self.d.name) / 'dest'
         dest.mkdir()
         opener = self.published((f / 'release.json').read_bytes())
-        got = RC.download('v0.0.1', opener, beside=f, dest=dest, keys=KEYS)
+        got = RC.download('v0.0.1', opener, dest=dest)
         checks = RC.check_folder(got, KEYS, tag='v0.0.1', opener=opener) + RC.tag_extra(got, KEYS, 'v0.0.1')
         self.assertNotIn('FAIL', [s for _, s in states(checks)], checks)
         self.assertIn(('tag', 'PASS'), states(checks))
-        self.assertIn('release.json is the file listed in the assets release\'s SHA256SUMS',
-                      [k['detail'] for k in checks])
-        # a release.json the assets release does not list is still refused
-        (f / 'release.json').write_text((f / 'release.json').read_text().replace('27.2.1', '27.2.1 '))
+        self.assertIn('release.json is the file listed in the v0.0.1 release\'s SHA256SUMS', [k['detail'] for k in checks])
+        # a published release.json its SHA256SUMS does not list is refused
+        other = (f / 'release.json').read_bytes().replace(b'27.2.1', b'27.2.1 ')
+        opener = github(files={'/hao-patcher/releases/download/v0.0.1/SHA256SUMS':
+                               ('%s  release.json\n' % hashlib.sha256((f / 'release.json').read_bytes()).hexdigest()).encode(),
+                               '/hao-patcher/releases/download/v0.0.1/release.json': other})
         dest2 = Path(self.d.name) / 'dest2'
         dest2.mkdir()
-        got = RC.download('v0.0.1', opener, beside=f, dest=dest2, keys=KEYS)
+        got = RC.download('v0.0.1', opener, dest=dest2)
         checks = RC.check_folder(got, KEYS, tag='v0.0.1', opener=opener) + RC.tag_extra(got, KEYS, 'v0.0.1')
         self.assertIn('FAIL', [s for _, s in states(checks)])
 

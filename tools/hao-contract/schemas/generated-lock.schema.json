@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "$id": "https://github.com/lythka/hao-assets/schemas/generated-lock.schema.json",
+ "$id": "https://github.com/lythka/hao-patcher/tools/hao-contract/schemas/generated-lock.schema.json",
  "title": "generated.lock",
  "description": "Every generated file a runtime tree holds, as exported to it. input_kind decides which build fields are required and what a header stamp is compared with.",
  "type": "object",

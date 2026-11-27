@@ -825,7 +825,7 @@ def cmd_verify_release(a, c, opener=None):
             raise CON.Stopped('verify-release %s downloads the release\'s signed files; --offline forbids it' % target,
                               options=['hao verify-release FOLDER (a folder with the files you downloaded)'], code=5)
         try:
-            where = RC.download(target, opener or RC.opener_default, beside=HERE, keys=keys)
+            where = RC.download(target, opener or RC.opener_default)
         except (OSError, ValueError) as x:
             raise CON.Stopped('the signed files of %s could not be downloaded: %s' % (target, SAFE.text(str(x))),
                               why='GitHub is not reachable from here', code=1,
