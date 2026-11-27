@@ -107,6 +107,14 @@ dropped, 30 s without a byte) is read again from its own first byte on a new con
 the index); a partial frame never reaches the agent. 60 attempts per frame, 1-5 s apart. `INFO network:` lines say
 where it resumed; `DONE ... resumed` says it did.
 
+## Measuring a link
+
+`ssdinstall pull http://SERVER:PORT/v1/images/ID` runs the handshake and reads every frame, checking each against the
+index, and writes nothing; `DONE pull_mbps=... cpu=...` is the network's rate and `ssdinstall`'s CPU. An install's
+`DONE` line gives `write_mbps` and the CPU of `ssdinstall` and the agent. On loopback on an Apple-silicon build Mac a
+10.7 GB bundle pulls at about 3.9-4.4 GB/s with under 2 s of CPU on each end, so a gigabit link (about 118 MB/s) is
+the limit, not either program.
+
 ## Tests
 
 ```sh
@@ -117,7 +125,7 @@ python3.14 -I -B -m unittest discover -s tools/netboot/tests
 from the address asked, the direct-cable wait, LAN clients and `--allow-mac`, generated boot scripts.
 `test_pull.py`: the server on loopback and this Mac's builds of `ssdinstall` and `ssdpush-agent` (zstd source as in
 [tools/ssdpush](../ssdpush/README.md); without it the install tests skip): search and listing, no image bytes before
-the confirmation, an install over HTTP byte-equal to the same install from the folder, dropped connections resumed,
+the confirmation, `pull`, an install over HTTP byte-equal to the same install from the folder, dropped connections resumed,
 a refusal on the build Mac, a wrong code (an edited digest or number) refused, a bundle changed on the server after
 the handshake refused, and the erase confirmation on the target.
 

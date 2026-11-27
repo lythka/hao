@@ -12,6 +12,7 @@ frame it stopped on). The Recovery's "Reinstall macOS"
 ```sh
 ssdinstall find-servers                         # servers that answer the search
 ssdinstall list-images [DIR... | --find | --server URL]
+ssdinstall pull URL                             # the network's rate: read and check, write nothing
 ssdinstall install BUNDLE|URL TARGET [--file] [--yes] [--agent PATH] [--startup]
 ```
 
