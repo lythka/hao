@@ -9,7 +9,7 @@ import runpy
 import subprocess
 
 HERE = Path(__file__).resolve().parent
-PATCH = HERE.parents[1] / 'third_party/patches/OpenCore-Legacy-Patcher/target.patch'
+PATCH = HERE.parents[2] / 'third_party/patches/OpenCore-Legacy-Patcher/target.patch'
 UPSTREAM = 'e2107e05d9ce574e9ac3fd8b223e20a2edb7ba53'
 EXPECTED_TREE = '77b788410c4d5d73029d1c3845305eecd8d169eb'
 ORIGINAL = 'fd83bda09bdebc6d128287f5c599b5e0d679b8de'
@@ -27,7 +27,7 @@ def main():
                    'third_party/fetch OpenCore-Legacy-Patcher)')
     a = p.parse_args()
     if a.upstream is None:
-        a.upstream = runpy.run_path(str(HERE.parents[1] / 'third_party/fetch'))['checkout']('OpenCore-Legacy-Patcher')
+        a.upstream = runpy.run_path(str(HERE.parents[2] / 'third_party/fetch'))['checkout']('OpenCore-Legacy-Patcher')
     out = a.output.expanduser().absolute()
     out.mkdir(parents=True, exist_ok=False)
     source = out / 'source'

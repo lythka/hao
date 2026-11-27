@@ -42,8 +42,8 @@ FRAMEWORK = f'/System/Library/PrivateFrameworks/{LEAF}.framework/Versions/A'
 DONOR = f'System/Library/PrivateFrameworks/{LEAF}.framework/Versions/A'
 NAME = 'corewifi_compat.dylib'
 COVERAGE = HERE.parent/'io80211'/'coverage.py'
-# tools/cache-dylib (this repository's copy) unless CACHE_DYLIB names another directory
-DSC = Path(os.environ.get('CACHE_DYLIB', TOP/'tools'/'cache-dylib'))
+# src/host-tools/cache-dylib (this repository's copy) unless CACHE_DYLIB names another directory
+DSC = Path(os.environ.get('CACHE_DYLIB', TOP/'src'/'host-tools'/'cache-dylib'))
 PRIVATE = '/System/Library/PrivateFrameworks'
 MACHO = (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf')
 TABLE_ENTRY = re.compile(r'^\s*\{"(\w+)", "([\w:]+)", "([^"]+)", \(IMP\)(\w+)\},$', re.M)
@@ -205,7 +205,7 @@ def main(args):
     sources = {str(p.relative_to(TOP)): sha256(p) for p in sorted(HERE.iterdir()) if p.is_file()}
     for helper in (COVERAGE, COVERAGE.parent/'methods.py'):
         sources[str(helper.relative_to(TOP))] = sha256(helper)
-    sources['tools/cache-dylib/dsc.py' if DSC.resolve() == (TOP/'tools'/'cache-dylib').resolve() else str(DSC/'dsc.py')] = \
+    sources['src/host-tools/cache-dylib/dsc.py' if DSC.resolve() == (TOP/'src'/'host-tools'/'cache-dylib').resolve() else str(DSC/'dsc.py')] = \
         sha256(DSC/'dsc.py')
     overrides = {}
     for leaf, compat in (('IO80211', args.io80211_compat), ('WiFiPeerToPeer', args.wifip2p_compat)):

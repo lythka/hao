@@ -30,7 +30,7 @@ Tahoe ships some libraries only inside its OS shared cache. The recipe's
 airportd needs the CoreWiFi it was built with). `native --cache DIR` cuts each
 one out of the cache family in `DIR` (donor-inputs' `out/os-cache/`) with
 the `cache-dylib` tool (r3, pinned in `cache-dylib/`; do not edit it there: its tree is the one
-`cache-dylib.pin` names, checked by tests/test_pin.py, and tools/cache-dylib r9 cuts CoreWiFi differently), keeping its install name, signs it
+`cache-dylib.pin` names, checked by tests/test_pin.py, and src/host-tools/cache-dylib r9 cuts CoreWiFi differently), keeping its install name, signs it
 ad hoc, verifies it with cache-dylib's `check.py` (bound GOT slots, resolvable
 Swift references, no instruction Ivy Bridge lacks) and adds it to the `system`
 role at its own path, with the recipe's owner, mode and flags. The extraction
@@ -95,5 +95,5 @@ file exists or is needed.
 - r14 2026-11-16 Deterministic manifest: entries the installer's metadata does not describe record no mtime (it was the extraction time), and `source` names the input (`tree/`, `unpack/`, `cache/`) instead of this Mac's path, so a user's run of the same inputs writes the same manifest. cache-dylib r3 (hao-patcher 8727b717) is vendored in `cache-dylib/` and pinned: the native donors' CoreWiFi was cut with it, and later revisions cut it differently. Rows tahoe_boot/recovery/native_donors (26B131) remade; payloads identical.
 - r13 2026-11-15 `recipes/intel-donors.json` adds DeviceToDeviceManager.framework/PlugIns/awdl_d2d.bundle to the system roots: 27.x ships the AWDL D2D plugin arm64e only, so the native x86_64 mDNSResponder could not load it and AirDrop never discovered peers over AWDL (diag#0044). Tahoe's copy carries x86_64 with the same plugin interface. Row tahoe_native_donors (26B131) remade with it; every other entry unchanged.
 - r12 2026-11-11 cache-dylib is no longer kept in this repository: found next to it or through `CACHE_DYLIB`; a missing copy is an error before extracting.
-- r11 2026-11-11 `native --cache`: the recipe's `cache_images` (Tahoe CoreWiFi from the x86_64h OS cache) are cut out with tools/cache-dylib, verified and added to the system role at their own path; extraction records in `cache-images.json`.
+- r11 2026-11-11 `native --cache`: the recipe's `cache_images` (Tahoe CoreWiFi from the x86_64h OS cache) are cut out with src/host-tools/cache-dylib, verified and added to the system role at their own path; extraction records in `cache-images.json`.
 - r10 2026-11-11 Select positively identified native target roots before extracting the Tahoe payload; support fat64 Mach-O headers. DriverKit fixture metadata now follows the actual optional metadata argument.

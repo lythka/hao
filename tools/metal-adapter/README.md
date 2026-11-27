@@ -95,7 +95,7 @@ Tables copied out of Apple binaries (`layouts.inc`) are generated on the buildin
 | Input | Where | Pin |
 |---|---|---|
 | 26B131 x86_64 dyld cache | `System/Library/dyld` of the 26B131 IPSW's Rosetta cryptex (input row `ipsw_27_0`), mounted read-only; `--cache DIR` | sha256 of the 7 cache files and `.map`; the unsigned Metal cut `dbb5e8e8…` |
-| `tools/cache-dylib` of the tooling repository | `CACHE_DYLIB=DIR` (required) | r6, commit `7e5dd2a6`, sha256 of `cache_dylib.py`, `check.py`, `dsc.py` |
+| `src/host-tools/cache-dylib` of the tooling repository | `CACHE_DYLIB=DIR` (required) | r6, commit `7e5dd2a6`, sha256 of `cache_dylib.py`, `check.py`, `dsc.py` |
 | type-7 template | built from the framing in `inputs.json`; or `--template FILE`, the MetalOld capture r2 shipped (sha256 `ce4640d4…`) | see below |
 | OCLP's compilers, HD 4000 driver, plugin chain | on the target, at their installed paths, only read | `run.sh` records their sha256 in `system.txt` |
 | OCLP's `MetalOld.dylib` | OCLP hardware artifact, `payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib`; `--metalold FILE` | sha256 `90a1ff7a…`; with the Metal cut, `abi.py` generates `OUT/work/layouts.inc` from it (never committed) |
@@ -112,7 +112,7 @@ either template (tests).
 On the Apple-silicon host, with Xcode (macOS 27 SDK) and the cache mounted:
 
 ```sh
-CACHE_DYLIB=PATH/tools/cache-dylib \
+CACHE_DYLIB=PATH/src/host-tools/cache-dylib \
 python3.14 -I tools/metal-adapter/make.py bundle OUT --cache ROSETTA_CRYPTEX/System/Library/dyld \
     --metalold OCLP_ARTIFACT/payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib --tar
 # OUT/metal27-adapter-test/, OUT/metal27-adapter-test.tgz (+ .sha256), OUT/work/ (cut, cache-dylib report and check,
@@ -208,7 +208,7 @@ pixels: `pixel(0,63)`, `pixel(63,0)`).
 ## The installed trial (`make.py installed`)
 
 ```sh
-CACHE_DYLIB=PATH/tools/cache-dylib \
+CACHE_DYLIB=PATH/src/host-tools/cache-dylib \
 python3.14 -I tools/metal-adapter/make.py installed OUT --cache ROSETTA_CRYPTEX/System/Library/dyld --metalold OCLP_METALOLD
 # OUT/root/System/...: the four files below; OUT/build.json: inputs, toolchain, commit, sha256 of each, Metal27's UUID
 ```

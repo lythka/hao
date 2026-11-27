@@ -21,7 +21,7 @@ Inputs (all read-only, each checked against inputs.json before use; nothing Appl
   --metalold FILE   OCLP's MetalOld.dylib (13.2.1-25): abi.py reads its descriptor struct encodings and 27's from
                     the Metal cut and writes OUT/work/layouts.inc, the shim's translation table (generated here,
                     never committed: it carries Apple's private type encodings)
-  CACHE_DYLIB       tools/cache-dylib of the tooling repository (required)
+  CACHE_DYLIB       src/host-tools/cache-dylib of the tooling repository (required)
   --template FILE   optional: the captured MetalOld type-7 request r2 shipped; without it the bundle gets the
                     template built from the framing in inputs.json (same requests on the wire, see README)
 Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib, codesign, dwarfdump). Every x86_64 binary built here

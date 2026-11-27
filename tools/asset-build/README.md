@@ -22,9 +22,9 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | corespotlight_compat_shim | src/build corespotlight | the dylib |
 | codeid_carrier | src/build codeid --with hao-runtime=CHECKOUT | carrier.o, libhao_codeid.a (row: `# hash: without build.json`) |
 | appstore_slice_guard | src/build slice-guard | hao-slice-guard (row: `# hash: release-files`) |
-| fl | pipeline/unpack/pristine-tools/build-fl | the binary (ad hoc signed with ent.plist) |
-| ripatch | pipeline/unpack/build-tools ripatch | the binary |
-| oclp_source | pipeline/unpack/build-tools oclp-source-rebuild | oclp-source.tar |
+| fl | src/build fl | the binary (ad hoc signed with ent.plist) |
+| ripatch | src/build ripatch | the binary |
+| oclp_source | src/build oclp-source | oclp-source.tar |
 | hd4000_planes | src/build hd4000-planes | libhd4000-planes.dylib (row: `# hash: release-files`) |
 | libhelloblur | src/build helloblur | the dylib |
 | metalold_selectors | src/build metalold-selectors | libmetalold-selectors.dylib (row: `# hash: release-files`) |

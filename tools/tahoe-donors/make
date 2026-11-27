@@ -150,7 +150,7 @@ def describe(source, destination, role, path, overrides=None):
 
 
 def extract_cache_image(cache, family, image, destination):
-    """Cut IMAGE (an install name) out of the donor's CACHE/FAMILY into DESTINATION with tools/cache-dylib, keeping
+    """Cut IMAGE (an install name) out of the donor's CACHE/FAMILY into DESTINATION with src/host-tools/cache-dylib, keeping
     its install name, sign it ad hoc and verify it with cache-dylib's check.py. Apple's own extractor
     (dsc_extractor, dyld_shared_cache_util -extract) and `ipsw dyld extract` write files for debuggers: no rebase,
     bind or (Apple's) export information, cache segment order, so dyld refuses them (README). Returns

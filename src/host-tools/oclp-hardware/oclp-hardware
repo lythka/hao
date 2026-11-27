@@ -52,13 +52,13 @@ def build(psp_root, psp_archive, rsr_repair, output, profile_path=HERE/'profiles
     subprocess.run(['ditto', str(rsr_repair), str(output/'payload/RSRRepair')], check=True)
     (output/'install-map.json').write_text(json.dumps(profile, indent=2)+'\n')
     tools = output/'install-tools'; tools.mkdir(mode=0o755)
-    shutil.copy2(HERE/'make', tools/'apply')
+    shutil.copy2(HERE/'oclp-hardware', tools/'apply')
     shutil.copytree(HERE/'lib', tools/'lib', ignore=shutil.ignore_patterns('__pycache__'))
     shutil.copy2(HERE/'LICENSE.txt', tools/'LICENSE.txt')
     import runpy
-    top = HERE.parents[1]
+    top = HERE.parents[2]
     source = runpy.run_path(str(top/'pipeline/source_commit.py'))
-    record = dict(unit='tools/oclp-hardware', revision=REVISION, date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    record = dict(unit='src/host-tools/oclp-hardware', revision=REVISION, date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   commit=source['commit'](top), dirty=source['dirty'](top),
                   source_files={str(path.relative_to(HERE)):sha(path) for path in sorted(HERE.rglob('*'))
                                 if path.is_file() and '__pycache__' not in path.parts},

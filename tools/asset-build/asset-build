@@ -101,13 +101,12 @@ def live_text(sub):
     return build
 
 
-def tool(*argv, name):
-    """A pipeline/unpack producer that writes NEW_DIR/NAME and its build.json."""
-    def build(tmp, out, args):
-        extra = ['--upstream', args.oclp_upstream] if args.oclp_upstream and argv[-1] == 'oclp-source-rebuild' else []
-        run(*PY, *argv, Path(tmp)/'a', *extra)
-        return Path(tmp)/'a'/name
-    return build
+def oclp_source(tmp, out, args):
+    """src/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
+    if args.oclp_upstream:
+        run(*PY, 'src/host-tools/oclp-source/oclp-source', 'oclp-source-rebuild', Path(tmp)/'a', '--upstream', args.oclp_upstream)
+        return Path(tmp)/'a'/'oclp-source.tar'
+    return runpy.run_path(str(TOP/'src'/'build'))['make']('oclp-source', tmp)/'oclp-source.tar'
 
 
 ASSETS = {
@@ -120,9 +119,9 @@ ASSETS = {
     'codeid_carrier': codeid,
     'store_service': store,
     'appstore_slice_guard': target('slice-guard', 'hao-slice-guard', folder=True),
-    'fl': tool('pipeline/unpack/pristine-tools/build-fl', name='fl'),
-    'ripatch': tool('pipeline/unpack/build-tools', 'ripatch', name='ripatch'),
-    'oclp_source': tool('pipeline/unpack/build-tools', 'oclp-source-rebuild', name='oclp-source.tar'),
+    'fl': target('fl', 'fl'),
+    'ripatch': target('ripatch', 'ripatch'),
+    'oclp_source': oclp_source,
     'hd4000_planes': target('hd4000-planes', 'libhd4000-planes.dylib', folder=True),
     'libhelloblur': target('helloblur', 'libhelloblur.dylib'),
     'metalold_selectors': target('metalold-selectors', 'libmetalold-selectors.dylib', folder=True),

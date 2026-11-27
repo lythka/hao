@@ -140,7 +140,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest='command', required=True)
     command = sub.add_parser('inputs', help='copy the Apple inputs into a new folder')
     command.add_argument('--system', type=Path, required=True, help='the target build\'s System root')
-    command.add_argument('--oclp-hardware', type=Path, required=True, help='tools/oclp-hardware artifact')
+    command.add_argument('--oclp-hardware', type=Path, required=True, help='src/host-tools/oclp-hardware artifact')
     command.add_argument('--output', type=Path, required=True)
     command = sub.add_parser('build', help='build the compiler-service and framework rows')
     command.add_argument('--inputs', type=Path, required=True, help='folder made by `inputs`')

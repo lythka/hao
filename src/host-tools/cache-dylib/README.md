@@ -58,11 +58,11 @@ independent implementation. Where dsce leaves a cache address behind, this tool 
 ## Usage
 
 ```sh
-python3.14 -I tools/cache-dylib/cache_dylib.py extract CACHE_DIR x86_64h \
+python3.14 -I src/host-tools/cache-dylib/cache_dylib.py extract CACHE_DIR x86_64h \
   /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi OUT.dylib \
   --install-name /System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib --report report.json
 codesign -f -s - OUT.dylib
-python3.14 -I tools/cache-dylib/check.py OUT.dylib report.json
+python3.14 -I src/host-tools/cache-dylib/check.py OUT.dylib report.json
 ```
 
 The report lists every library the dylib binds and the symbols it binds there, so a caller can check them against
@@ -87,13 +87,13 @@ another OS build. hao-patcher's `src/shims/corewifi/corewifi` checks them agains
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/cache-dylib/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/cache-dylib/tests
 # with Tahoe 25G342's x86_64h cache (row tahoe_os_cache_x86_64h): extract, verify and load CoreWiFi under Rosetta
-CACHE_DYLIB_TAHOE_CACHE=store/inputs/25G342/os-cryptex-x86_64h python3.14 -I -B -m unittest discover -s tools/cache-dylib/tests
+CACHE_DYLIB_TAHOE_CACHE=store/inputs/25G342/os-cryptex-x86_64h python3.14 -I -B -m unittest discover -s src/host-tools/cache-dylib/tests
 ```
 
 ## Revisions
-- r9 2026-11-15 Ships in hao-patcher as `tools/cache-dylib`, so a hao checkout runs it without a second checkout
+- r9 2026-11-15 Ships in hao-patcher as `src/host-tools/cache-dylib`, so a hao checkout runs it without a second checkout
   (`tools/tahoe-donors` and `pipeline/unpack/kc-builder` find it here unless `CACHE_DYLIB` names another copy).
   `cache_dylib.py`, `check.py` and `dsc.py` are byte for byte r8's; no code change.
 - r8 2026-11-13 Null uniqued-GOT candidates, for a GPUCompiler cut-out (27.2.1 26B131 x86_64 GPUCompiler 32023).

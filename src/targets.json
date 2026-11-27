@@ -781,6 +781,98 @@
      "InstallAssistant"
     ]
    }
+  },
+  "ripatch": {
+   "group": "host-tools",
+   "dir": "src/host-tools/ripatch",
+   "arch": "arm64 and x86_64",
+   "note": "the RIDIFF10 image patcher the user's Mac runs to make donor rows (donor-inputs --ripatch); pipeline/unpack compiles it for this Mac when no prebuilt is given",
+   "sources": [
+    "ripatch.c"
+   ],
+   "outputs": [
+    "ripatch"
+   ],
+   "rows": [
+    "ripatch"
+   ],
+   "steps": [
+    [
+     "/usr/bin/cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "arm64",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=12.0",
+     "-o",
+     "{out}/ripatch",
+     "{dir}/ripatch.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "ripatch"
+    ]
+   }
+  },
+  "fl": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's firmlink tool, signed with ent.plist's com.apple.private.apfs.set-firmlink; compiled from the checkout by relative path",
+   "sources": [
+    "fl.c",
+    "ent.plist"
+   ],
+   "outputs": [
+    "fl"
+   ],
+   "rows": [
+    "fl"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/fl",
+     "src/host-tools/pristine-tools/fl.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "ent.plist",
+    "files": [
+     "fl"
+    ]
+   }
+  },
+  "oclp-source": {
+   "group": "host-tools",
+   "dir": "src/host-tools/oclp-source",
+   "arch": "none (an archive)",
+   "note": "OCLP's support code for the builder: third_party/OpenCore-Legacy-Patcher plus its target.patch, archived as fd83bda09",
+   "sources": [
+    "oclp-source",
+    "/third_party/patches/OpenCore-Legacy-Patcher/target.patch"
+   ],
+   "outputs": [
+    "oclp-source.tar",
+    "LICENSE.txt"
+   ],
+   "rows": [
+    "oclp_source"
+   ],
+   "function": "src/host-tools/oclp-source/oclp-source:build"
   }
  }
 }

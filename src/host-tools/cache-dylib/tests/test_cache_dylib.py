@@ -1,8 +1,8 @@
-"""Host tests for tools/cache-dylib: export trie writer (round trip through the reader), LEB128, slide info v2 chain
+"""Host tests for src/host-tools/cache-dylib: export trie writer (round trip through the reader), LEB128, slide info v2 chain
 walking on an authored page, the check's parsers, and the relative list-of-lists restore. With CACHE_DYLIB_TAHOE_CACHE
 set to a folder holding Tahoe 25G342's dyld_shared_cache_x86_64h family, CoreWiFi is extracted, verified (check.py)
 and, on Apple silicon, loaded under Rosetta: its classes register and secure coding round-trips.
-Run: python3.14 -I -B -m unittest discover -s tools/cache-dylib/tests"""
+Run: python3.14 -I -B -m unittest discover -s src/host-tools/cache-dylib/tests"""
 import io
 import json
 import os

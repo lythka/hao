@@ -1,14 +1,12 @@
 #!/usr/bin/env python3.14
-"""build-tools: the helper tools a user's Mac needs to make its rows, built once here and published as our assets, so
-the user's Mac needs no compiler and no git checkout (VM-free primary build, step 1).
+"""oclp-source: OCLP's support code as one archive, made once here and published as our asset (row oclp_source), so the
+user's Mac needs no git checkout (VM-free primary build, step 1). src/build oclp-source runs oclp-source-rebuild.
 
-  build-tools ripatch NEW_DIR                       NEW_DIR/ripatch: pipeline/unpack/ripatch.c as one universal
-                                                    (arm64 + x86_64) binary, signed ad hoc; donor-inputs --ripatch uses it
-  build-tools oclp-source NEW_DIR --commit C [--repo R]
+  oclp-source oclp-source NEW_DIR --commit C [--repo R]
                                                     NEW_DIR/oclp-source.tar: `git archive` of OpenCore Legacy Patcher at
                                                     C (default repository: store/oclp), with its LICENSE.txt beside it
                                                     (BSD 3-clause); the builder reads OCLP's support code from it
-  build-tools oclp-source-rebuild NEW_DIR [--upstream URL_OR_CLONE]
+  oclp-source oclp-source-rebuild NEW_DIR [--upstream URL_OR_CLONE]
                                                     the same two files without the pinned repository: upstream OCLP
                                                     (default third_party/OpenCore-Legacy-Patcher, at 3.0.0-rc.5) plus
                                                     third_party/patches/OpenCore-Legacy-Patcher/target.patch, archived
@@ -27,8 +25,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-TOP = Path(__file__).resolve().parents[2]
-# the committer time of OCLP fd83bda09 (tools/oclp-integration ORIGINAL): git archive stamps each entry with it
+TOP = Path(__file__).resolve().parents[3]
+# the committer time of OCLP fd83bda09 (src/host-tools/oclp-integration ORIGINAL): git archive stamps each entry with it
 ORIGINAL_TIME = '1793389707 -0400'
 
 
@@ -53,7 +51,9 @@ def source():
 
 def new_dir(path):
     path = Path(path)
-    path.mkdir(parents=True)          # new: an artifact folder is never written over
+    path.mkdir(parents=True, exist_ok=True)     # new: an artifact folder is never written over (src/build makes it empty)
+    if any(path.iterdir()):
+        raise SystemExit('%s is not empty' % path)
     return path
 
 
@@ -63,19 +63,6 @@ def record(out, unit, inputs, tools, files):
         'unit': unit, 'commit': commit, 'dirty': dirty,
         'date': datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
         'inputs': inputs, 'tools': tools, 'files': {f: sha256(out / f) for f in files}}, indent=1) + '\n')
-
-
-def ripatch(out):
-    out = new_dir(out)
-    src = TOP / 'pipeline' / 'unpack' / 'ripatch.c'
-    exe = out / 'ripatch'
-    subprocess.run(['/usr/bin/cc', '-O2', '-Wall', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=12.0',
-                    '-o', str(exe), str(src)], check=True)
-    subprocess.run(['codesign', '-f', '-s', '-', str(exe)], check=True, capture_output=True)
-    cc = subprocess.run(['/usr/bin/cc', '--version'], capture_output=True, text=True).stdout.splitlines()[0]
-    record(out, 'pipeline/unpack/build-tools ripatch', {'pipeline/unpack/ripatch.c': sha256(src)}, {'cc': cc},
-           ['ripatch'])
-    return exe
 
 
 def oclp_source(out, commit, repo):
@@ -88,7 +75,7 @@ def oclp_source(out, commit, repo):
     (out / 'LICENSE.txt').write_bytes(subprocess.run(['git', '-C', str(repo), 'show', full + ':LICENSE.txt'],
                                                      capture_output=True, check=True).stdout)
     git = subprocess.run(['git', '--version'], capture_output=True, text=True).stdout.strip()
-    record(out, 'pipeline/unpack/build-tools oclp-source', {'oclp_commit': full}, {'git': git},
+    record(out, 'src/host-tools/oclp-source oclp-source', {'oclp_commit': full}, {'git': git},
            ['oclp-source.tar', 'LICENSE.txt'])
     return out / 'oclp-source.tar'
 
@@ -108,7 +95,7 @@ def oclp_rebuilt(out, upstream):
     pinned commit's tree exactly (checked); committed at the pinned commit's committer time, `git archive` stamps every
     entry with that time, and its pax header is made to name the pinned commit, so the tar equals the one made from the
     pinned commit itself. No user or system git configuration applies (tar.umask, attributes)."""
-    o = runpy.run_path(str(TOP / 'tools' / 'oclp-integration' / 'make'))
+    o = runpy.run_path(str(TOP / 'src' / 'host-tools' / 'oclp-integration' / 'oclp-integration'))
     original, upstream_commit, tree = o['ORIGINAL'], o['UPSTREAM'], o['EXPECTED_TREE']
     patch = TOP / 'third_party/patches/OpenCore-Legacy-Patcher/target.patch'
     if upstream is None:
@@ -134,17 +121,19 @@ def oclp_rebuilt(out, upstream):
     (out / 'oclp-source.tar').write_bytes(tar)
     (out / 'LICENSE.txt').write_bytes(license_)
     git_version = subprocess.run(['git', '--version'], capture_output=True, text=True).stdout.strip()
-    record(out, 'pipeline/unpack/build-tools oclp-source-rebuild',
+    record(out, 'src/host-tools/oclp-source oclp-source-rebuild',
            {'oclp_commit': original, 'upstream': upstream_commit, 'tree': tree,
             'third_party/patches/OpenCore-Legacy-Patcher/target.patch': sha256(patch)},
            {'git': git_version}, ['oclp-source.tar', 'LICENSE.txt'])
     return out / 'oclp-source.tar'
 
 
+def build(out):
+    """src/build oclp-source: OUT/oclp-source.tar and OUT/LICENSE.txt from third_party/OpenCore-Legacy-Patcher."""
+    oclp_rebuilt(out, None)
+
+
 def main(argv):
-    if len(argv) == 2 and argv[0] == 'ripatch':
-        print(ripatch(argv[1]))
-        return 0
     if len(argv) in (2, 4) and argv[0] == 'oclp-source-rebuild' and argv[2:3] in ([], ['--upstream']):
         print(oclp_rebuilt(argv[1], argv[3] if len(argv) == 4 else None))
         return 0

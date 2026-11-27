@@ -31,7 +31,7 @@ select set shift source test then time trap true type typeset ulimit umask unali
 setopt unsetopt emulate zmodload autoload whence noglob integer float zparseopts'''.split())
 # command -> why it is not needed in the Recovery
 ALLOWED = {
-    '/usr/bin/rsync': 'tools/oclp-hardware lib/files.py tries /usr/bin/rsync --version and merges with ditto when it '
+    '/usr/bin/rsync': 'src/host-tools/oclp-hardware lib/files.py tries /usr/bin/rsync --version and merges with ditto when it '
                       'does not run (OCLP\'s own recoveryOS fallback)',
 }
 # (file, command) -> why that file's use never runs in the install
@@ -70,7 +70,7 @@ def install_files():
     shell = [STAGES / 'golden-assemble.sh', STAGES / 'golden-pristine.sh']
     python = [STAGES / n for n in ('golden-image.py', 'golden-layout.py', 'golden-workspace.py', 'copy-hooks.py',
                                    'recovery-tools.py', 'kdk_intel_payload.py')] + [TOP / 'pipeline' / 'kit.py']
-    python += [p for p in (TOP / 'tools' / 'oclp-hardware').rglob('*.py') if not NOT_RUN.search(str(p))]
+    python += [p for p in (TOP / 'src' / 'host-tools' / 'oclp-hardware').rglob('*.py') if not NOT_RUN.search(str(p))]
     python += [p for p in (TOP / 'tools' / 'tahoe-donors').glob('make')]
     for name in recipes():
         folder = TOP / 'patches' / name

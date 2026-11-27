@@ -71,7 +71,7 @@ patch.
 OCLP's hardware overlay (a base layer) writes Tahoe's RenderBox, Tungsten, VectorKit
 (`default.metallib`, `metal_libraries/AlloyCommonLibrary.metallib`) and VFX libraries
 (patch sets "Metal 3802 .metallibs Tahoe" and "Tahoe Graphics" in
-`tools/oclp-hardware/profiles/mbp92.json`); this recipe then replaces those its
+`src/host-tools/oclp-hardware/profiles/mbp92.json`); this recipe then replaces those its
 artifact holds with the OS build's own libraries, repaired (26B131: all five). The
 overlay is not trimmed: its installer is the frozen copy inside the `oclp_hardware`
 artifact and has no per-destination skip, and its profile is generated from OCLP and

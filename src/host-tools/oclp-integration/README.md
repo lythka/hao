@@ -1,17 +1,17 @@
 # oclp-integration
 
 Reconstructs the OpenCore Legacy Patcher source tree that the image builder runs.
-[`target.patch`](../../third_party/patches/OpenCore-Legacy-Patcher/target.patch) (in `third_party/patches`, beside
+[`target.patch`](../../../third_party/patches/OpenCore-Legacy-Patcher/target.patch) (in `third_party/patches`, beside
 the pinned upstream submodule `third_party/OpenCore-Legacy-Patcher`) extends upstream OCLP with offline target-volume patching from an
 Apple silicon host, recorded hardware profiles and Intel KDK thinning. Builds name
 the resulting commit as their OCLP revision (`oclp` in the
-[assembly recipe](../../pipeline/assemblies/mbp92-golden-first.json)).
+[assembly recipe](../../../pipeline/assemblies/mbp92-golden-first.json)).
 
 ## Usage
 
 ```sh
 python3.14 -I third_party/fetch OpenCore-Legacy-Patcher
-python3 tools/oclp-integration/make NEW_ARTIFACT [--upstream EXISTING_OCLP_CLONE]
+python3 src/host-tools/oclp-integration/oclp-integration NEW_ARTIFACT [--upstream EXISTING_OCLP_CLONE]
 ```
 
 The tool clones the submodule (or `--upstream`), checks out upstream commit `e2107e05d9ce574e9ac3fd8b223e20a2edb7ba53`,
@@ -22,7 +22,7 @@ the build. The output folder holds the `source/` checkout and a `build.json`.
 
 The tree is exact; the commit hash differs from the reference commit `fd83bda09`
 because author and time differ. OCLP's support-package downloads are separate
-build inputs (see [Downloads](../../docs/inputs.md#downloads)); the patch embeds no
+build inputs (see [Downloads](../../../docs/inputs.md#downloads)); the patch embeds no
 binaries.
 
 ## Verify

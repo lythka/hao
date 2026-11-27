@@ -311,7 +311,7 @@ def load_packs(packs_dir=PACKS, root=os.path.join(TOP, 'patches')):
 ORDER = os.path.join(TOP, 'pipeline', 'order.txt')
 PROFILES = os.path.join(TOP, 'pipeline', 'profiles')
 TARGETS = os.path.join(TOP, 'pipeline', 'targets')
-OCLP_PROFILES = os.path.join(TOP, 'tools', 'oclp-hardware', 'profiles')
+OCLP_PROFILES = os.path.join(TOP, 'src', 'host-tools', 'oclp-hardware', 'profiles')
 ASSEMBLIES = os.path.join(TOP, 'pipeline', 'assemblies')
 
 
@@ -395,7 +395,7 @@ def detect_packs(target, packs=None):
 
 
 def oclp_profile(target):
-    """tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json)."""
+    """src/host-tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json)."""
     return os.path.join(OCLP_PROFILES, os.path.splitext(os.path.basename(str(target)))[0] + '.json')
 
 
@@ -404,7 +404,7 @@ def oclp_patchsets(target):
     "patchset_order", stops: without it every platform pack goes undetected and the image would get base only."""
     profile = oclp_profile(target)
     if not os.path.isfile(profile):
-        raise ValueError('target %s has no OCLP hardware profile (%s): make it with tools/oclp-hardware before building'
+        raise ValueError('target %s has no OCLP hardware profile (%s): make it with src/host-tools/oclp-hardware before building'
                          % (os.path.basename(str(target)), os.path.relpath(profile, TOP)))
     with open(profile) as f:
         order = json.load(f).get('patchset_order')

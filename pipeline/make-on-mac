@@ -539,7 +539,7 @@ def steps(r, fs, a):
                 t.extract(t.getmember('payloads/Tools/RSRRepair'), tools, filter='data')
         # PatcherSupportPkg's image is encrypted with the passphrase OCLP itself mounts it with (its public source)
         psp = r.mount(I('psp_2.0.5'), 'psp', passphrase='password')
-        r.sh(*PY, 'tools/oclp-hardware/make', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
+        r.sh(*PY, 'src/host-tools/oclp-hardware/oclp-hardware', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
              '--rsr-repair', tools / 'payloads/Tools/RSRRepair', '--out', P('oclp_hardware'))
 
     def qemu_reference():

@@ -8,19 +8,19 @@ components that OCLP selects for this model.
 ## Inputs
 
 - [OCLP 3.0.0-rc.5](https://github.com/dortania/OpenCore-Legacy-Patcher/releases/tag/3.0.0-rc.5),
-  integrated by [`tools/oclp-integration`](../oclp-integration/README.md).
+  integrated by [`src/host-tools/oclp-integration`](../oclp-integration/README.md).
 - [PatcherSupportPkg 2.0.5 Universal-Binaries.dmg](https://github.com/dortania/PatcherSupportPkg/releases/tag/2.0.5)
   (SHA256 `1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3`), and
   its expanded root, read-only.
 - OCLP's matching `payloads/Tools/RSRRepair`.
 
 Universal-Binaries supplies hardware support, not all Tahoe donors; see
-[Tahoe donors](../../docs/inputs.md#tahoe-donors).
+[Tahoe donors](../../../docs/inputs.md#tahoe-donors).
 
 ## Build and apply
 
 ```sh
-python3.14 -I tools/oclp-hardware/make build \
+python3.14 -I src/host-tools/oclp-hardware/oclp-hardware build \
   --psp-root /path/to/expanded-support \
   --psp-archive /path/to/Universal-Binaries.dmg \
   --rsr-repair /path/to/RSRRepair --out /path/to/new-hardware-artifact
@@ -51,7 +51,7 @@ their hashes). Another model or support package needs its own reviewed profile.
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/oclp-hardware/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/oclp-hardware/tests
 ```
 
 The fixtures cover input hashes, file semantics, application order and use of the

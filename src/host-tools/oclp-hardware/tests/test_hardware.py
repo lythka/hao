@@ -13,7 +13,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parents[1]
-TOOL = runpy.run_path(str(HERE/'make'))
+TOOL = runpy.run_path(str(HERE/'oclp-hardware'))
 INSTALL = runpy.run_path(str(HERE/'lib/installer.py'))
 OWNER = '%d:%d' % (os.getuid(), os.getgid())
 

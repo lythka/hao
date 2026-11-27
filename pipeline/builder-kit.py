@@ -14,9 +14,9 @@ import tarfile
 
 ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
          'tools/hao-contract/', 'tools/edit-engine/', 'src/kernel/foundation/',
-         'tools/tahoe-donors/', 'tools/oclp-hardware/', 'tools/oclp-integration/',
+         'tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
          'src/kernel/kc-binder/', 'tools/live-text/', 'tools/shared-cache/',
-         'tools/first-boot-seeds/', 'tools/cache-dylib/', 'tools/gg-recovery/', 'cache/metallib/')
+         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'cache/metallib/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/')
 FILES = ('LICENSE', 'NOTICE.md', 'src/kernel/fixes/profiles/26B131/kc-recipe.json')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices

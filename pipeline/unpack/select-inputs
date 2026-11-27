@@ -204,7 +204,7 @@ def main():
                                              os.path.join(o, 'BaseSystem-x86_64.dmg')])
 
     ripatch = os.path.join(work, 'ripatch')
-    run(steps, 'build-ripatch', ['/usr/bin/cc', '-O2', '-Wall', '-o', ripatch, os.path.join(HERE, 'ripatch.c')])
+    run(steps, 'build-ripatch', ['/usr/bin/cc', '-O2', '-Wall', '-o', ripatch, os.path.join(HERE, '..', '..', 'src', 'host-tools', 'ripatch', 'ripatch.c')])
     for arch in ('arm64e', 'x86_64'):
         p = os.path.join(work, 'patch-' + arch); img = os.path.join(work, 'cryptex-%s.img' % arch)
         with z.open(PV2 + 'image_patches/cryptex-system-' + arch) as s, open(p, 'xb') as f:

@@ -57,7 +57,7 @@ hao report [--output FILE]                      # one text file for a GitHub iss
 ```
 
 - **detect** (`src/detect.py`, read-only) reads `sysctl`, `ioreg` (board id, PCI devices). Patch sets come from the
-  model's recorded OCLP profile (`tools/oclp-hardware/profiles`), else from `data/detect-rules.json` (PCI ids of the
+  model's recorded OCLP profile (`src/host-tools/oclp-hardware/profiles`), else from `data/detect-rules.json` (PCI ids of the
   proven laptop's devices only; an unknown GPU, Wi-Fi or audio device is named in a note). Packs follow from
   `packs/*.json` (`pipeline/patches.py select_packs`); `any_intel` packs only on an Intel Mac. The profile file is what
   `--profile` takes; `--model` builds the same profile from the recorded one without the Mac. `--profile NAME` (no
