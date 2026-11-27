@@ -140,7 +140,7 @@ class ProvenSwaps(unittest.TestCase):
                      (TOP / 'pipeline/golden-run', TOP / 'pipeline/assemblies/mbp92-26B131.json', '--stage-kit',
                       '--work', self.d / 'stage'),
                      (TOP / 'pipeline/release-cut', TOP / 'pipeline/assemblies/mbp92-26B131.json', '--write',
-                      self.d / 'release.json', '--release', 'x', '--channel', 'dev', '--version', 'v0.0.0')):
+                      self.d / 'release.json', '--channel', 'dev', '--version', 'v0.0.0')):
             r = self.run_tool(*argv)
             self.assertEqual(3, r.returncode, (argv, r.stdout[-500:], r.stderr[-500:]))
             self.assertIn('refused: 1 proven live swap', r.stderr)

@@ -3,7 +3,8 @@
   hao verify-release              the release beside hao (tools/hao/release.json); on the USB installer, the drive
   hao verify-release PATH         a folder of release files (release.json, SHA256SUMS, their .sig, downloaded files),
                                   or a USB installer (a folder with manifest.json and stick.json, e.g. /Volumes/HAO)
-  hao verify-release vX.Y.Z       that release's signed files, downloaded from GitHub into a private folder first
+  hao verify-release vX.Y.Z       that release's small files (release.json, SHA256SUMS, their .sig), downloaded from
+                                  hao-patcher's GitHub release vX.Y.Z into a private folder first
 
 Checks, each PASS, FAIL or SKIP (not made, with the reason; SKIP never hides a FAIL):
   signature   SHA256SUMS.sig and release.json.sig against the release keys hao carries (src/signing.py)
@@ -38,13 +39,13 @@ SUM_LINE = re.compile(r'^([0-9a-f]{64}) [ *]([^/\\\x00-\x1f]+)$')
 
 
 def layout():
-    """Where releases are published (data/host.json "releases"): owner, the source and assets repositories."""
+    """Where releases are published (data/host.json "releases"): the owner and the one repository whose GitHub
+    releases hold every release file."""
     try:
         r = json.loads(HOST.read_text()).get('releases') or {}
     except (OSError, ValueError):
         r = {}
-    return {'owner': r.get('owner', 'lythka'), 'source': r.get('source', 'hao-patcher'),
-            'assets': r.get('assets', 'hao-assets')}
+    return {'owner': r.get('owner', 'lythka'), 'source': r.get('source', 'hao-patcher')}
 
 
 def check(name, state, detail, **more):
@@ -311,43 +312,21 @@ def check_drive(top, keys, stick=None):
     return out
 
 
-def download(tag, opener, beside=None, dest=None, keys=None):
+def download(tag, opener, dest=None):
     """What `verify-release vX.Y.Z` checks, gathered into a new private folder (nothing here is trusted before its
-    signature holds): release.json(.sig) from BESIDE (the files next to hao: the source release carries none); the
-    source repository's release TAG: its SHA256SUMS(.sig) into source/ (they list hao-patcher-TAG.tar); the assets
-    release release.json names: its SHA256SUMS(.sig) into assets/ (they list release.json). Large files are not
-    downloaded; files a release does not have are left out, and the checks say so."""
+    signature holds): release.json, SHA256SUMS and their .sig from hao-patcher's GitHub release TAG, the files the
+    release has (an unsigned one has no .sig). The large files are not downloaded."""
     lay = layout()
     dest = Path(dest or tempfile.mkdtemp(prefix='hao-verify-'))
-
-    def get(repo, rtag, name, into):
-        url = 'https://github.com/%s/%s/releases/download/%s/%s' % (lay['owner'], repo, rtag, name)
+    for name in ('release.json', 'release.json.sig', 'SHA256SUMS', 'SHA256SUMS.sig'):
+        url = 'https://github.com/%s/%s/releases/download/%s/%s' % (lay['owner'], lay['source'], tag, name)
         try:
             data = opener(url, SUMS_LIMIT)
         except urllib.error.HTTPError as x:
             if x.code == 404:
-                return False
+                continue
             raise
-        into.mkdir(exist_ok=True)
-        (into / name).write_bytes(data)
-        return True
-    for name in ('release.json', 'release.json.sig'):
-        if beside is not None and (Path(beside) / name).is_file():
-            (dest / name).write_bytes((Path(beside) / name).read_bytes())
-    for name in ('SHA256SUMS', 'SHA256SUMS.sig'):
-        get(lay['source'], tag, name, dest / 'source')
-    rel_bytes, _ = signed(dest, 'release.json', keys, tag) if keys is not None else (None, None)
-    if rel_bytes is None and (dest / 'release.json').is_file() and not (dest / 'release.json.sig').exists():
-        # an unsigned release (owner waiver): release.json is checked against the assets release's SHA256SUMS, so
-        # that list is fetched by the name release.json claims; nothing in release.json is used before it matches
-        rel_bytes = (dest / 'release.json').read_bytes()
-    try:                                       # the assets release is found by the verified release.json only
-        name = json.loads(rel_bytes).get('release') if rel_bytes is not None else None
-    except (ValueError, AttributeError):
-        name = None
-    if isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9._-]+', name):
-        for f in ('SHA256SUMS', 'SHA256SUMS.sig'):
-            get(lay['assets'], name, f, dest / 'assets')
+        (dest / name).write_bytes(data)
     return dest
 
 
@@ -375,14 +354,13 @@ def sums_checks(folder, keys, label, lists, tag=None):
 
 
 def tag_extra(dest, keys, tag):
-    """The two GitHub releases of a vX.Y.Z check (download()): the assets release lists this release.json, the
-    source release lists the tag's archive."""
+    """A vX.Y.Z check (download()): the release's SHA256SUMS lists its release.json, the bootstrap `hao` and the
+    bundle hao-vX.Y.Z.tar."""
     rel = Path(dest) / 'release.json'
-    digest = hashlib.sha256(rel.read_bytes()).hexdigest() if rel.is_file() else None
-    out = sums_checks(Path(dest) / 'assets', keys, 'assets', {'release.json': digest}, tag) if digest else [
-        check('sums', 'FAIL', 'no release.json beside hao to find the assets release by (download it as the release '
-                              'notes say, or give the folder: hao verify-release FOLDER)')]
-    return out + sums_checks(Path(dest) / 'source', keys, 'source', {'hao-patcher-%s.tar' % tag: None}, tag)
+    if not rel.is_file():
+        return [check('sums', 'FAIL', 'release %s has no release.json' % tag)]
+    digest = hashlib.sha256(rel.read_bytes()).hexdigest()
+    return sums_checks(dest, keys, tag, {'release.json': digest, 'hao': None, 'hao-%s.tar' % tag: None}, tag)
 
 
 def summary(checks):

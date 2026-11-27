@@ -1,6 +1,6 @@
 {
  "$schema": "https://json-schema.org/draft/2020-12/schema",
- "$id": "https://github.com/lythka/hao-assets/schemas/payload-manifest.schema.json",
+ "$id": "https://github.com/lythka/hao-patcher/tools/hao-contract/schemas/payload-manifest.schema.json",
  "title": "payload-manifest.json",
  "description": "A hao-runtime payload as handed to the patcher. File paths are relative to the manifest's folder.",
  "type": "object",

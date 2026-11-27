@@ -47,7 +47,7 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | Accounts | Apple Account sign-in in Setup Assistant |
 | ARM-only programs | macOS 27's ARM-only programs run on the Intel CPU through hao-runtime |
 
-**Releases:** the current release is v0.0.1-beta.2; [Releases](https://github.com/lythka/hao-patcher/releases) (each links its known issues); planned versions are the
+**Releases:** [Releases](https://github.com/lythka/hao-patcher/releases) lists every version (each links its known issues); planned versions are the
 [milestones](https://github.com/lythka/hao-patcher/milestones). [Progress](docs/progress.md) has the detailed lists and every fix.
 
 ## Risks
@@ -71,15 +71,19 @@ least 64 GB and about 26 GB free, run one command. No clone, Xcode or Python ins
 supplies its own tools.
 
 ```sh
-curl -fsSL https://github.com/lythka/hao-assets/releases/download/27.2.1-26B131.2/hao -o hao && sh hao
+curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh
 ```
+
+Run it in Terminal. It gives the newest announced release; a release still in testing runs the same way with its
+version in place of `latest` (`.../releases/download/vX.Y.Z/hao`).
 
 Choose the target Mac and USB drive, then confirm. Administrator access is needed to erase the drive and prepare
 automatic startup. Enter your password once; authorization stays active until the command finishes.
-Making the installer takes about 25 minutes after the downloads (more than 20 GB). This preview is not signed:
-`hao` says so and checks every file against the release's checksums.
+Making the installer takes about 25 minutes after the downloads (more than 20 GB). A release that is not signed says
+so, and `hao` checks every file against the release's checksums.
 Boot the MacBook Pro from **EFI Boot**. The installer opens automatically.
-For a problem, run `hao report` on the installed Mac or `sh hao report` on the build Mac. [Requirements and steps](docs/install.md).
+For a problem, run `hao report` on the installed Mac, or the same line ending in `sh -s -- report` on the build Mac.
+[Requirements and steps](docs/install.md).
 
 ## Building
 

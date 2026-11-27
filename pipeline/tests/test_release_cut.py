@@ -196,16 +196,16 @@ class Archive(unittest.TestCase):
         for name, d in data.items():
             (stage / name).write_bytes(d)
         entry = lambda n: {'file': n, 'size': len(data[n]), 'sha256': R['sha256_file'](stage / n)}
-        url = R['ASSET_URL'] % ('27.2.1-26B131.0', 'hao-27.2.1-26B131.0.tar')
-        inside = [dict(entry(n), url=url, bundle='hao-27.2.1-26B131.0.tar') for n in ('a.dylib', 'b.tar')]
-        KIT['write_bundle'](stage / 'hao-27.2.1-26B131.0.tar', [(n, stage / n) for n in ('a.dylib', 'b.tar')])
-        first = (stage / 'hao-27.2.1-26B131.0.tar').read_bytes()
+        url = R['ASSET_URL'] % ('v0.1.0', 'hao-v0.1.0.tar')
+        inside = [dict(entry(n), url=url, bundle='hao-v0.1.0.tar') for n in ('a.dylib', 'b.tar')]
+        KIT['write_bundle'](stage / 'hao-v0.1.0.tar', [(n, stage / n) for n in ('a.dylib', 'b.tar')])
+        first = (stage / 'hao-v0.1.0.tar').read_bytes()
         KIT['write_bundle'](stage / 'again.tar', [(n, stage / n) for n in ('a.dylib', 'b.tar')])
         self.assertEqual((stage / 'again.tar').read_bytes(), first)          # two cuts: the same archive
         (stage / 'again.tar').unlink()
-        bundle = {'file': 'hao-27.2.1-26B131.0.tar', 'url': url, 'size': len(first),
-                  'sha256': R['sha256_file'](stage / 'hao-27.2.1-26B131.0.tar'), 'members': ['a.dylib', 'b.tar']}
-        rel = {'assets': inside + [dict(entry('hao'), url=R['ASSET_URL'] % ('27.2.1-26B131.0', 'hao'))],
+        bundle = {'file': 'hao-v0.1.0.tar', 'url': url, 'size': len(first),
+                  'sha256': R['sha256_file'](stage / 'hao-v0.1.0.tar'), 'members': ['a.dylib', 'b.tar']}
+        rel = {'assets': inside + [dict(entry('hao'), url=R['ASSET_URL'] % ('v0.1.0', 'hao'))],
                'bundle': bundle}
         # a member left loose beside the archive would be uploaded: only the archive and the bootstrap are staged
         self.assertEqual(R['check_stage'](rel, stage), ['a.dylib is staged but not an asset',
@@ -215,22 +215,22 @@ class Archive(unittest.TestCase):
         self.assertEqual(R['check_stage'](rel, stage), [])
         R['write_sums'](stage, stage / 'release.json')
         self.assertEqual([l.split()[1] for l in (stage / 'SHA256SUMS').read_text().splitlines()],
-                         ['hao', 'hao-27.2.1-26B131.0.tar'])
+                         ['hao', 'hao-v0.1.0.tar'])
         good, inside[1]['sha256'] = inside[1]['sha256'], '0' * 64
         self.assertEqual(R['check_stage'](rel, stage),
-                         ['hao-27.2.1-26B131.0.tar: member b.tar is not the file release.json pins'])
+                         ['hao-v0.1.0.tar: member b.tar is not the file release.json pins'])
         inside[1]['sha256'] = good
         bundle['members'] = ['b.tar', 'a.dylib']
-        self.assertIn('hao-27.2.1-26B131.0.tar: its members are not release.json\'s list, in order',
+        self.assertIn('hao-v0.1.0.tar: its members are not release.json\'s list, in order',
                       R['check_stage'](rel, stage))
         bundle['members'] = ['a.dylib', 'b.tar']
         del inside[1]['bundle']
-        self.assertIn('hao-27.2.1-26B131.0.tar: its members are not the assets that name it',
+        self.assertIn('hao-v0.1.0.tar: its members are not the assets that name it',
                       R['check_stage'](rel, stage))
         inside[1]['bundle'] = bundle['file']
         (stage / bundle['file']).write_bytes(first + b'x')
         self.assertEqual(R['check_stage'](rel, stage),
-                         ['staged hao-27.2.1-26B131.0.tar is not the file release.json pins'])
+                         ['staged hao-v0.1.0.tar is not the file release.json pins'])
         with self.assertRaisesRegex(ValueError, 'not a plain file name'):
             KIT['write_bundle'](stage / 'bad.tar', [('../x', stage / 'hao')])
 
@@ -318,7 +318,7 @@ class Write(unittest.TestCase):
         work = Path(tempfile.mkdtemp())
         out, stage = work / 'release.json', work / 'stage'
         cmd = [sys.executable, '-I', str(TOP / 'pipeline/release-cut'), '--write', str(out), str(ASSEMBLY),
-               '--release', '27.2.1-26B131.0', '--channel', 'dev', '--version', 'v0.1.0', '--stage', str(stage)]
+               '--channel', 'dev', '--version', 'v0.1.0', '--stage', str(stage)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         if r.returncode:                                # incomplete (pending rows): refused, nothing left staged
             self.assertIn('refused', r.stderr)
@@ -328,17 +328,17 @@ class Write(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         rel = json.loads(out.read_text())
         self.assertEqual((rel['contract_version'], rel['release'], rel['prerelease'], rel['channel'], rel['version']),
-                         (2, '27.2.1-26B131.0', True, 'dev', 'v0.1.0'))
+                         (3, 'v0.1.0', True, 'dev', 'v0.1.0'))
+        self.assertNotIn('candidate', rel)
         self.assertIn('MacBookPro9,2', rel['proven_models'])
         self.assertIn('golden-gate-hello', rel['recipes'])
         placed = [x['row'] for k in ('downloads', 'assets', 'made_on_mac') for x in rel[k]] + rel['harvested']
         self.assertEqual(len(placed), len(set(placed)))
         for x in rel['downloads']:
             self.assertTrue(x['url'].startswith('https://') and isinstance(x['size'], int), x['row'])
-        prefix = 'https://' + 'github.com/lythka/hao-assets/releases/download/27.2.1-26B131.0/'
-        data = R['classes']()
+        prefix = 'https://github.com/lythka/hao-patcher/releases/download/v0.1.0/'
         for x in rel['assets']:
-            self.assertEqual(x['url'], data[x['row']].get('url') or prefix + x['file'])   # or its own host's
+            self.assertIn(x['url'], (prefix + x['file'], prefix + 'hao-v0.1.0.tar'))     # the one release place
             self.assertTrue(len(x['commit']) == 40 and x.get('repo') in R['PUBLIC_REPOS'] or
                             (x['commit'] == '' and 'repo' not in x), x['row'])
         self.assertEqual(R['check_stage'](rel, stage), [])
@@ -350,9 +350,8 @@ class Write(unittest.TestCase):
         self.assertEqual(rel['target'], 'mbp92')
 
     def test_channel_and_version_are_required_and_checked(self):
-        base = [sys.executable, '-I', str(TOP / 'pipeline/release-cut'), '--write', '/nonexistent/r.json', str(ASSEMBLY),
-                '--release', '27.2.1-26B131.0']
-        self.assertNotEqual(subprocess.run(base, capture_output=True).returncode, 0)          # no channel, version
+        base = [sys.executable, '-I', str(TOP / 'pipeline/release-cut'), '--write', '/nonexistent/r.json', str(ASSEMBLY)]
+        self.assertNotEqual(subprocess.run(base, capture_output=True).returncode, 0)          # no version
         r = subprocess.run(base + ['--channel', 'nightly', '--version', 'v0.1.0'], capture_output=True, text=True)
         self.assertIn("channel 'nightly'", r.stderr)
         r = subprocess.run(base + ['--channel', 'dev', '--version', '0.1'], capture_output=True, text=True)
@@ -361,13 +360,30 @@ class Write(unittest.TestCase):
                            text=True)
         self.assertIn('no final channel', r.stderr)
 
+    def test_the_version_is_the_only_name_and_the_cut_is_cut_once(self):
+        base = [sys.executable, '-I', str(TOP / 'pipeline/release-cut'), '--write', '/nonexistent/r.json', str(ASSEMBLY),
+                '--version', 'v0.1.0-beta.1']
+        for flag in (['--release', '27.2.1-26B131.0'], ['--candidate']):
+            r = subprocess.run(base + flag, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, flag)
+            self.assertIn('cut once, named by --version only', r.stderr)
+
+    def test_the_channel_follows_the_version(self):
+        self.assertEqual(R['channel_of']('v0.0.1-beta.2'), 'beta')
+        self.assertEqual(R['channel_of']('v0.1.0-alpha.1'), 'alpha')
+        self.assertEqual(R['channel_of']('v0.1.0', 'dev'), 'dev')
+        with self.assertRaisesRegex(ValueError, 'give --channel'):
+            R['channel_of']('v0.1.0')
+        with self.assertRaisesRegex(ValueError, 'is a beta, not channel alpha'):
+            R['channel_of']('v0.0.1-beta.2', 'alpha')
+
     @unittest.skipUnless(STORE, 'needs the store')
     def test_a_beta_is_never_written_incomplete(self):
         work = Path(tempfile.mkdtemp())
         out = work / 'release.json'
         r = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/release-cut'), '--write', str(out), str(ASSEMBLY),
-                            '--release', '27.2.1-26B131.0', '--channel', 'beta', '--version', 'v0.1.0',
-                            '--allow-pending'], capture_output=True, text=True)
+                            '--channel', 'beta', '--version', 'v0.1.0', '--allow-pending'], capture_output=True,
+                           text=True)
         if r.returncode:                    # today the runtime's public archive is missing: refused despite the flag
             self.assertIn('a beta is never written incomplete', r.stderr)
             self.assertFalse(out.exists())
@@ -385,40 +401,31 @@ class Write(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             a = Path(d) / 'a.json'
             a.write_text(json.dumps(dict(json.loads(ASSEMBLY.read_text()), patch_set='dev-bs-test')))
-            rel, problems = R['build_release'](a, '27.2.1-26B131.0')
+            rel, problems = R['build_release'](a, 'v0.1.0-alpha.1')
         self.assertIn('profile dev-bs-test: not marked "release": true', problems)
 
-    def test_dev_cuts_only_a_candidate(self):
-        with self.assertRaises(ValueError):
-            R['build_release'](DEV_ASSEMBLY, '27.2.1-26B131.0', dev=True)
-        r = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/release-cut'), '--write', '/nonexistent/r.json',
-                            str(DEV_ASSEMBLY), '--release', '27.2.1-26B131.0', '--channel', 'dev', '--version',
-                            'v0.0.1', '--dev'], capture_output=True, text=True)
-        self.assertEqual(r.returncode, 2)
-        self.assertIn('--candidate --dev', r.stderr)
-
     def test_dev_refuses_a_release_profile(self):
-        rel, problems = R['build_release'](ALPHA_ASSEMBLY, '27.2.1-26B131.0', candidate=True, dev=True)
+        rel, problems = R['build_release'](ALPHA_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
         self.assertIn('profile alpha-v0.1.0: a release profile is cut without --dev', problems)
 
-    def test_a_dev_candidate_is_marked_and_allows_the_dev_pack(self):
-        rel, problems = R['build_release'](DEV_ASSEMBLY, '27.2.1-26B131.0', candidate=True, dev=True)
+    def test_a_dev_cut_is_marked_and_allows_the_dev_pack(self):
+        rel, problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
         self.assertIs(rel['dev'], True)
-        self.assertIs(rel['candidate'], True)
+        self.assertNotIn('candidate', rel)
         self.assertEqual([p for p in problems if 'dev-layer' in p or 'status dev' in p or 'release": true' in p
                           or 'dev-local' in p], [])
         self.assertEqual({x['row'] for x in rel['dev_local']},
                          {'test_host_key', 'test_authorized_key', 'screensharing_users'})
         self.assertTrue(any('dev-access' in u for u in rel['unvalidated']))
         # without --dev the same profile is refused, and its private rows are problems, never assets
-        plain, plain_problems = R['build_release'](DEV_ASSEMBLY, '27.2.1-26B131.0', candidate=True)
+        plain, plain_problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1')
         self.assertNotIn('dev', plain)
         self.assertNotIn('dev_local', plain)
         self.assertIn('profile dev-alpha-v0.1.0: not marked "release": true', plain_problems)
-        self.assertIn('test_host_key: dev-local, cut only into a dev candidate (--candidate --dev)', plain_problems)
+        self.assertIn('test_host_key: dev-local, cut only into a dev release.json (--dev)', plain_problems)
         self.assertNotIn('test_host_key', [x['row'] for x in plain['assets'] + rel['assets']])
 
-    def test_release_cut_refuses_an_experiment_recipe(self):
+    def test_an_experiment_recipe_is_listed_not_refused(self):
         # release-cut runs release_problems with the validated/experiment gate on; here against a small tree whose
         # release profile holds one experiment recipe.
         with tempfile.TemporaryDirectory() as d:
@@ -443,17 +450,111 @@ class Write(unittest.TestCase):
                 lambda path, *a, **k: dict(saved.run_path(path, *a, **k), release_problems=fixture)
                 if str(path).endswith('patches.py') else saved.run_path(path, *a, **k))})
             try:
-                rel, problems = R['build_release'](ASSEMBLY, '27.2.1-26B131.0')
-                cand, cand_problems = R['build_release'](ASSEMBLY, '27.2.1-26B131.0', candidate=True)
+                rel, problems = R['build_release'](ASSEMBLY, 'v0.1.0-alpha.1')
             finally:
                 g['runpy'] = saved
+        # validation belongs to the release (its walkthrough): the recipe is listed, and the cut goes on
         why = 'profile rel: exp-a r3 is status experiment (no owner waiver in pipeline/release-waivers.json)'
-        self.assertIn(why, problems)
-        self.assertFalse(rel['candidate'])
-        # a candidate cut (proof images) allows it, says so, and lists it
-        self.assertNotIn(why, cand_problems)
-        self.assertTrue(cand['candidate'])
-        self.assertEqual(cand['unvalidated'], [why])
+        self.assertNotIn(why, problems)
+        self.assertEqual(rel['unvalidated'], [why])
+        self.assertNotIn('candidate', rel)
+
+
+def fixture_repo(top, files):
+    """A git repository at TOP holding FILES {path: bytes}, committed; returns (git, commit)."""
+    top.mkdir(parents=True, exist_ok=True)
+    def git(*args):
+        return subprocess.check_output(['git', '-C', str(top), *args], stderr=subprocess.DEVNULL).decode().strip()
+    git('init', '-q')
+    for name, data in files.items():
+        (top / name).parent.mkdir(parents=True, exist_ok=True)
+        (top / name).write_bytes(data)
+    git('add', '.')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', 'commit', '-q', '-m', 'release')
+    return git, git('rev-parse', 'HEAD')
+
+
+class NeverReused(unittest.TestCase):
+    """A version is never reused: its record (docs/releases/VERSION.md) or its tag naming another commit refuses."""
+
+    def test_records_and_tags(self):
+        with tempfile.TemporaryDirectory() as d:
+            git, head = fixture_repo(Path(d) / 'repo', {'a': b'a'})
+            records = Path(d) / 'records'
+            records.mkdir()
+            refuse = lambda v, h=head: R['version_refusal'](v, h, records, Path(d) / 'repo')
+            self.assertIsNone(refuse('v0.0.1-beta.2'))                         # new: allowed
+            (records / 'v0.0.1-beta.1.md').write_text('# v0.0.1-beta.1\n\n- **Status**: withdrawn: the command 404s\n')
+            self.assertIn('was withdrawn', refuse('v0.0.1-beta.1'))
+            (records / 'v0.0.1-beta.2.md').write_text('- **Status**: testing\n- **Commit**: `%s`\n' % head[:12])
+            self.assertIsNone(refuse('v0.0.1-beta.2'))                         # the same commit cuts the same bytes
+            self.assertIn('was cut from', refuse('v0.0.1-beta.2', 'f' * 40))
+            git('tag', 'v0.0.1-beta.3')
+            self.assertIsNone(refuse('v0.0.1-beta.3'))
+            self.assertIn('tag v0.0.1-beta.3 names', refuse('v0.0.1-beta.3', 'f' * 40))
+
+    def test_the_checked_in_records_parse(self):
+        for path in sorted(R['RECORDS'].glob('v*.md')):
+            rec = R['record_of'](path.stem)
+            self.assertTrue(rec and rec.get('status'), path.name)
+            self.assertTrue(rec['status'].split(':')[0] in ('testing', 'announced', 'withdrawn'), path.name)
+
+
+class ReleaseFiles(unittest.TestCase):
+    """add_builder_assets: the files of the one GitHub release, from the release commit alone."""
+
+    def test_the_release_page_and_a_second_cut(self):
+        import copy
+        import hashlib
+        with tempfile.TemporaryDirectory() as folder:
+            top = Path(folder) / 'repo'
+            files = {n: (TOP / n).read_bytes() for n in ('pipeline/bootstrap.sh', 'tools/hao/data/release-keys.pub')}
+            files['tools/hao/data/unsigned-releases.json'] = json.dumps(
+                {'releases': {'v0.0.1-beta.9': 'owner: fixture'}}).encode()
+            downloads = []
+            for arch in ('arm64', 'x86_64'):
+                files['store/python-%s.tar.gz' % arch] = arch.encode()
+                downloads.append(dict(row='python_' + arch, name='python-%s.tar.gz' % arch,
+                                      url='https://example.org/python-%s.tar.gz' % arch, size=len(arch),
+                                      sha256=hashlib.sha256(arch.encode()).hexdigest()))
+            git, commit = fixture_repo(top, files)
+            g = R['add_builder_assets'].__globals__
+            saved = g['TOP']
+            g['TOP'] = top
+            cuts = []
+            try:
+                for n in (1, 2):
+                    stage = Path(folder) / str(n)
+                    stage.mkdir()
+                    rel = dict(release='v0.0.1-beta.9', version='v0.0.1-beta.9', hao_patcher=commit,
+                               downloads=copy.deepcopy(downloads), assets=[])
+                    R['add_builder_assets'](rel, stage)
+                    R['write_sums'](stage, stage / 'release.json')
+                    (stage / 'release.json').write_text(json.dumps(rel, indent=1) + '\n')
+                    R['write_sums'](stage, stage / 'release.json')
+                    # the release page: hao, release.json, SHA256SUMS, hao-VERSION.tar; nothing hosted elsewhere
+                    self.assertEqual(sorted(p.name for p in stage.iterdir()),
+                                     ['SHA256SUMS', 'hao', 'hao-v0.0.1-beta.9.tar', 'release.json'])
+                    prefix = 'https://github.com/lythka/hao-patcher/releases/download/v0.0.1-beta.9/'
+                    self.assertEqual(rel['bundle']['url'], prefix + 'hao-v0.0.1-beta.9.tar')
+                    self.assertEqual({x['url'] for x in rel['assets']}, {prefix + 'hao', rel['bundle']['url']})
+                    self.assertEqual(R['check_stage'](rel, stage), [])
+                    self.assertIs(rel['unsigned'], True)                    # the commit's own waiver names it
+                    hao = (stage / 'hao').read_text()
+                    self.assertIn("version='v0.0.1-beta.9'", hao)
+                    self.assertIn("unsigned='true'", hao)
+                    self.assertNotRegex(hao, r'@[A-Z]+@')                     # every placeholder filled
+                    self.assertTrue(hao.rstrip().endswith('main "$@"'))
+                    self.assertFalse([l for l in hao.splitlines() if 'latest' in l and not l.lstrip().startswith('#')])
+                    self.assertNotIn('releases/latest', json.dumps(rel))
+                    cuts.append({p.name: p.read_bytes() for p in stage.iterdir()})
+                    if n == 1:            # development after the cut does not change what the commit cuts
+                        (top / 'pipeline/bootstrap.sh').write_text('changed\n')
+                        git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.org', 'commit', '-qam',
+                            'development')
+            finally:
+                g['TOP'] = saved
+            self.assertEqual(cuts[0], cuts[1])
 
 
 class Versions(unittest.TestCase):
@@ -477,8 +578,8 @@ class PendingRows(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as d:
                 out = Path(d) / 'r.json'
-                rc = R['main'](['--write', str(out), str(ASSEMBLY), '--release', '27.2.1-26B131.0', '--channel',
-                                channel, '--version', 'v0.1.0', *extra])
+                rc = R['main'](['--write', str(out), str(ASSEMBLY), '--channel', channel, '--version', 'v0.1.0',
+                                *extra])
                 return rc, out.exists()
         finally:
             g['build_release'] = saved
@@ -493,7 +594,7 @@ class PendingRows(unittest.TestCase):
 def one_cut(profile, target, assets, downloads=(), harvested=(), problems=()):
     """A one-assembly release as build_release returns it (the fields merge_releases reads)."""
     rows = sorted([a['row'] for a in assets] + [d['row'] for d in downloads])
-    rel = {'contract_version': 2, 'release': '27.2.1-26B131.0', 'version': 'v0.0.1', 'channel': 'alpha',
+    rel = {'contract_version': 3, 'release': 'v0.0.1', 'version': 'v0.0.1', 'channel': 'alpha',
            'prerelease': True, 'golden_build': '26B131', 'donor_build': '25G342', 'oclp': 'fd83bda09',
            'hao_patcher': 'c' * 40, 'hao_runtime': '', 'state': 'complete' if not problems else 'incomplete',
            'proven_models': ['MacBookPro9,2'], 'assembly': '%s-26B131' % target, 'target': target,
@@ -509,7 +610,7 @@ def one_cut(profile, target, assets, downloads=(), harvested=(), problems=()):
 
 def asset(row, data, harvested=False):
     import hashlib
-    x = {'row': row, 'file': row + '.tar', 'url': R['ASSET_URL'] % ('27.2.1-26B131.0', row + '.tar'),
+    x = {'row': row, 'file': row + '.tar', 'url': R['ASSET_URL'] % ('v0.0.1', row + '.tar'),
          'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(), 'commit': '', 'format': 'tar'}
     if harvested:
         x['harvested'] = True
@@ -602,8 +703,8 @@ class Profiles(unittest.TestCase):
         try:
             with tempfile.TemporaryDirectory() as d:
                 out, stage = Path(d) / 'release.json', Path(d) / 'stage'
-                rc = R['main'](['--write', str(out), 'mbp92.json', 'generic.json', '--release', '27.2.1-26B131.0',
-                                '--channel', 'alpha', '--version', 'v0.0.1', '--stage', str(stage)])
+                rc = R['main'](['--write', str(out), 'mbp92.json', 'generic.json', '--channel', 'alpha',
+                                '--version', 'v0.0.1', '--stage', str(stage)])
                 self.assertEqual(rc, 0)
                 rel = json.loads(out.read_text())
                 self.assertEqual(sorted(rel['profiles']), ['alpha-v0.1.0', 'generic'])

@@ -33,6 +33,8 @@ HERE = Path(__file__).resolve().parents[1]
 PINS = HERE / 'data' / 'host.json'
 TOP = HERE.parents[1]
 PURPOSES = ('create-installer', 'ci', 'release')
+# the one release place: our files come from here, inside the release's bundle (never a URL to check one by one)
+OUR_RELEASES = 'https://github.com/lythka/hao-patcher/releases/download/'
 
 
 def pins():
@@ -309,12 +311,8 @@ def check_hao_mirror(release, p, offline, env=None, opener=None, release_path=No
 
 
 def check_urls(release, p, offline, opener=None):
-    rows = (release or {}).get('downloads', [])
-    if (release or {}).get('candidate'):
-        # Rehosted inputs are checked by hash from the staged cut or mirror.
-        # Their eventual public release URLs must not be contacted pre-release.
-        rows = [r for r in rows if not r['url'].startswith(
-            'https://github.com/lythka/hao-assets/releases/download/')]
+    # the publishers' URLs (Apple, Python, OCLP): every file of ours is in the release's bundle, already checked
+    rows = [r for r in (release or {}).get('downloads', []) if not r['url'].startswith(OUR_RELEASES)]
     if not rows:
         return [check('urls', 'warn', 'no release.json downloads to check')]
     if offline:

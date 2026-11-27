@@ -398,7 +398,7 @@ def origin_of(row):
         return 'apple'
     if 'PatcherSupportPkg' in url or 'OpenCore' in url:
         return 'oclp'
-    if row.get('kind') == 'asset' or 'hao-assets' in url:
+    if row.get('kind') == 'asset' or url.startswith('https://github.com/lythka/hao-patcher/releases/'):
         return 'hao'
     return ''
 
@@ -630,10 +630,7 @@ def _create_installer(a, c, host, acquire=None):
     elif release is None:
         c.item('no release.json beside hao: the files to download are not known here', ev='download.plan', files=None)
     else:
-        candidate_source = (os.environ.get('HAO_BOOTSTRAP_FILES') or a.signed_release_path.parent
-                            if release.get('candidate') else None)
-        download(c, release_path, cache, acquire or runpy.run_path(str(ACQUIRE)), a.dry_run,
-                 assets_from=candidate_source)
+        download(c, release_path, cache, acquire or runpy.run_path(str(ACQUIRE)), a.dry_run)
     if a.dry_run:
         c.step(STEPS[1], plan=True)
     else:

@@ -161,13 +161,13 @@ class Release(unittest.TestCase):
         self.d = Path(tempfile.mkdtemp())
         (self.d / 'libhao.dylib').write_bytes(b'lib')
         self.r = {
-            'contract_version': 2, 'release': '27.2.1-26B131.0', 'prerelease': True, 'proven_models': ['MacBookPro9,2'],
+            'contract_version': 3, 'release': 'v0.1.0', 'prerelease': True, 'proven_models': ['MacBookPro9,2'],
             'version': 'v0.1.0', 'channel': 'dev', 'state': 'incomplete',
             'assembly': 'mbp92-26B131', 'golden_build': '26B131', 'donor_build': '25G342', 'oclp': 'a' * 7,
-            'hao_patcher': 'b' * 7, 'hao_runtime': 'c' * 7,
+            'hao_patcher': 'b' * 7, 'hao_runtime': 'c' * 40,
             'downloads': [{'row': 'kdk', 'name': 'KDK.dmg', 'url': 'https://example.invalid/KDK.dmg', 'size': 1,
                            'sha256': '1' * 64}],
-            'assets': [{'row': 'hao_runtime', 'file': 'libhao.dylib', 'url': C['URL_PREFIX'] + '/27.2.1-26B131.0/libhao.dylib',
+            'assets': [{'row': 'hao_runtime', 'file': 'libhao.dylib', 'url': C['URL_PREFIX'] + '/v0.1.0/libhao.dylib',
                         'size': 3, 'sha256': sha(b'lib'), 'commit': 'c' * 7, 'format': 'file'}],
             'made_on_mac': [{'row': 'tahoe_boot_donors', 'producer': 'tools/donors', 'inputs': ['kdk']}],
             'harvested': ['icon_caches'], 'expected': {'image': '2' * 64}}
@@ -181,7 +181,7 @@ class Release(unittest.TestCase):
 
     def test_seeded_violations(self):
         a = self.r['assets'][0]
-        a['url'] = C['URL_PREFIX'] + '/27.2.1-26B131.1/libhao.dylib'               # another tag
+        a['url'] = C['URL_PREFIX'] + '/v0.1.1/libhao.dylib'                        # another release
         del self.r['downloads'][0]['sha256']                                         # unpinned download
         self.r['made_on_mac'].append({'row': 'hao_runtime', 'producer': ''})          # both, and no producer
         self.r['harvested'].append('tahoe_boot_donors')
@@ -216,29 +216,49 @@ class Release(unittest.TestCase):
         a['repo'] = 'hao-patcher'
         self.assertIn('asset hao_runtime lacks commit', '\n'.join(self.check()))   # a named repo needs its commit
 
-    def test_an_asset_hosted_by_hao_runtime_is_staged_apart(self):
+    def test_the_release_page_and_its_infrastructure(self):
+        (self.d / 'SHA256SUMS').write_text('sums\n')
+        for sig in ('SHA256SUMS.sig', 'release.json.sig'):
+            (self.d / sig).write_text('sig\n')
+        (self.d / 'hao').write_bytes(b'#!/bin/sh\n')
+        self.r['assets'].append({'row': 'hao_bootstrap', 'file': 'hao', 'url': C['URL_PREFIX'] + '/v0.1.0/hao',
+                                 'size': 10, 'sha256': sha(b'#!/bin/sh\n'), 'commit': 'b' * 7, 'format': 'file',
+                                 'role': 'bootstrap'})
+        self.r['profiles'] = {'p': {'assembly': 'mbp92-26B131', 'target': 'mbp92', 'patch_set': 'p',
+                                    'rows': ['kdk', 'hao_runtime', 'tahoe_boot_donors']}}
+        self.assertEqual(self.check(), [])            # the bootstrap is in no profile; the sums are on the page
+
+    def test_every_asset_is_in_the_one_release_place(self):
         a = self.r['assets'][0]
         a['url'] = 'https://github.com/lythka/hao-runtime/releases/download/v0.1.0-alpha.1/libhao.dylib'
-        bad = '\n'.join(self.check())
-        self.assertIn('libhao.dylib is staged but not an asset', bad)   # in the upload folder: refused
-        (self.d / 'external').mkdir()
-        (self.d / 'libhao.dylib').rename(self.d / 'external' / 'libhao.dylib')   # hosted elsewhere: staged apart
-        self.assertEqual(self.check(), [])
-        a['url'] = 'https://example.invalid/libhao.dylib'
+        self.assertIn('asset hao_runtime url', '\n'.join(self.check()))           # no other repository hosts one
+        a['url'] = 'https://github.com/lythka/hao-assets/releases/download/v0.1.0/libhao.dylib'
         self.assertIn('asset hao_runtime url', '\n'.join(self.check()))
+
+    def test_hao_runtime_by_commit_and_archive_sha256(self):
+        a = self.r['assets'][0]
+        self.r['hao_runtime_archives'] = [{'row': a['row'], 'file': a['file'], 'size': a['size'], 'sha256': a['sha256'],
+                                           'commit': 'c' * 40}]
+        self.assertEqual(self.check(), [])
+        self.r['hao_runtime_archives'][0]['sha256'] = '9' * 64
+        self.assertIn('hao-runtime archive libhao.dylib is not one of the release\'s assets', '\n'.join(self.check()))
+        self.r['hao_runtime_archives'][0].update(sha256=a['sha256'], commit='v0.1.0')
+        self.assertIn('hao-runtime archive libhao.dylib names no commit', '\n'.join(self.check()))
+        self.r['hao_runtime'] = 'v0.1.0'
+        self.assertIn("hao_runtime 'v0.1.0' is not a commit", '\n'.join(self.check()))
 
     def bundle(self, members=None):
         """Move the fixture's asset into one staged archive, as release-cut publishes it."""
         import io, tarfile
         members = members if members is not None else {'libhao.dylib': b'lib'}
         (self.d / 'libhao.dylib').unlink(missing_ok=True)
-        path = self.d / 'hao-27.2.1-26B131.0.tar'
+        path = self.d / 'hao-v0.1.0.tar'
         with tarfile.open(path, 'w') as tar:
             for name, data in members.items():
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 tar.addfile(info, io.BytesIO(data))
-        url = C['URL_PREFIX'] + '/27.2.1-26B131.0/' + path.name
+        url = C['URL_PREFIX'] + '/v0.1.0/' + path.name
         self.r['bundle'] = {'file': path.name, 'url': url, 'size': path.stat().st_size, 'sha256': sha(path.read_bytes()),
                             'format': 'tar', 'members': ['libhao.dylib']}
         self.r['assets'][0].update(url=url, bundle=path.name)
@@ -253,7 +273,7 @@ class Release(unittest.TestCase):
     def test_bundle_violations(self):
         self.bundle()
         a, b = self.r['assets'][0], self.r['bundle']
-        a['url'] = C['URL_PREFIX'] + '/27.2.1-26B131.0/libhao.dylib'
+        a['url'] = C['URL_PREFIX'] + '/v0.1.0/libhao.dylib'
         self.assertIn('its url is not the bundle\'s', '\n'.join(self.check()))
         a['url'] = b['url']
         b['members'] = ['libhao.dylib', 'other']
@@ -283,7 +303,7 @@ class Release(unittest.TestCase):
         (self.d / 'icon_caches.tar').write_bytes(b'tar')
         self.r['harvested'].remove('icon_caches')
         self.r['assets'].append({'row': 'icon_caches', 'file': 'icon_caches.tar', 'harvested': True,
-                                 'url': C['URL_PREFIX'] + '/27.2.1-26B131.0/icon_caches.tar', 'size': 3,
+                                 'url': C['URL_PREFIX'] + '/v0.1.0/icon_caches.tar', 'size': 3,
                                  'sha256': sha(b'tar'), 'commit': 'd' * 7, 'format': 'tar'})
         self.r['target'] = 'mbp92'
         self.assertEqual(self.check(), [])
@@ -303,13 +323,16 @@ class Release(unittest.TestCase):
         self.assertIn('is not staged', self.check()[0])
 
     def test_name_and_version(self):
-        self.r['release'] = 'v0.1.0'
-        self.r['contract_version'] = 1
-        self.r['version'] = '0.1.0'
+        self.r['release'] = '27.2.1-26B131.0'
+        self.r['contract_version'] = 2
+        self.r['candidate'] = True
         bad = '\n'.join(self.check(stage=False))
-        self.assertIn("name 'v0.1.0' is not MACOS-BUILD.N", bad)
-        self.assertIn('contract_version 1', bad)
-        self.assertIn("version '0.1.0' is not vX.Y.Z", bad)
+        self.assertIn("name '27.2.1-26B131.0' is not its version 'v0.1.0'", bad)
+        self.assertIn('contract_version 2', bad)
+        self.assertIn('"candidate" is gone', bad)
+        self.r.update(release='0.1.0', version='0.1.0', contract_version=3)
+        del self.r['candidate']
+        self.assertIn("version '0.1.0' is not vX.Y.Z", '\n'.join(self.check(stage=False)))
 
     def test_channels(self):
         self.assertEqual(self.check(), [])                               # dev may be incomplete
@@ -352,7 +375,7 @@ class Schemas(unittest.TestCase):
         self.assertEqual(tuple(items['downloads']['required']), C['DOWNLOAD_FIELDS'])
         self.assertEqual(tuple(items['assets']['required']), C['ASSET_FIELDS'])
         self.assertEqual(tuple(items['assets']['properties']['format']['enum']), C['ASSET_FORMATS'])
-        self.assertTrue(C['RELEASE_NAME'].match('27.2.1-26B131.0'))
+        self.assertEqual(s['properties']['contract_version']['const'], C['RELEASE_FORMAT'])
 
     def test_payload_fields(self):
         self.assertEqual(tuple(self.load('payload-manifest.schema.json')['required']), C['PAYLOAD_FIELDS'])

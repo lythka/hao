@@ -2,27 +2,32 @@
 """release-cut: what a release of an assembly ships, and whether each input could be made again.
 
   release-cut --dry-run ASSEMBLY [--json]                   (ASSEMBLY = pipeline/assemblies/NAME.json)
-  release-cut --write OUT.json ASSEMBLY [ASSEMBLY ...] --release NAME --channel dev|alpha|beta --version vX.Y.Z[-alpha.N|-beta.N] [--stage DIR]
-              [--no-harvested-assets]
-              [--allow-pending | --allow-pending-row ROW ...] [--candidate [--dev]]
-        the release.json of release NAME (the kit version MACOS-BUILD.N, e.g. 27.2.1-26B131.0, also the tag; the
-        hao-assets contract's release schema, format 2), release version VERSION (e.g. v0.1.0) on CHANNEL: downloads (url, size, sha256), our assets (file, url, size, sha256, producing commit, format),
-        the rows made on the user's Mac (producer, Apple input rows), harvested rows, plus pending rows, recipe
-        revisions and packs. With --stage, every asset file is written into DIR (new or empty) and checked against
-        release.json after. Refused while the release is incomplete (a pending row, an ours row without a clean
-        producer, a row with no content class), unless --allow-pending, which writes it with "state": "incomplete";
-        a beta is never written incomplete. --no-harvested-assets leaves the harvested caches out of this cut (listed as
-        harvested, made on the user's Mac) whatever release-classes.json's harvested_assets says. --allow-pending-row ROW (repeatable) allows only those rows' own
-        problems (each still marked pending, the release incomplete); any other problem still refuses. Every channel is a prerelease
-        (there is no final channel yet) unless --not-prerelease (DECISIONS 2026-11-16: "v0.0.1 no pre release").
-        Promotion (alpha -> beta) is a new --write from the same commits with the new --channel: the release.json
-        then differs only in channel (and state/prerelease where the channel rules change them).
-        --candidate cuts a candidate for the proof images: recipes not yet validated (or status experiment) are allowed
-        and listed in "unvalidated", and release.json says "candidate": true. A cut without it is final: every recipe
-        of the profile validated, or waived by the owner (pipeline/release-waivers.json); never publish a candidate.
-        --dev (with --candidate only) cuts a dev candidate for bench boots: the assembly's profile must not be a
-        release profile, and its dev-layer packs and dev/diagnostic recipes are allowed; release.json says "dev": true
-        and "candidate": true. A dev release.json must never be published.
+  release-cut --write OUT.json ASSEMBLY [ASSEMBLY ...] --version vX.Y.Z[-alpha.N|-beta.N] [--channel dev|alpha|beta]
+              [--stage DIR] [--no-harvested-assets] [--allow-pending | --allow-pending-row ROW ...] [--dev]
+        the release.json of release VERSION (docs/versioning.md): the version is the release's only name (its tag
+        on hao-patcher and its file names); the macOS build is the "golden_build" field. Contents: downloads (url,
+        size, sha256), our assets (file, url, size, sha256, producing commit, format), the rows made on the user's
+        Mac (producer, Apple input rows), harvested rows, pending rows, recipe revisions and packs, and
+        "unvalidated": every recipe not yet validated (or status experiment). The cut does not refuse those: a
+        release's proof is its recorded hardware walkthrough (docs/releases/VERSION.md), not a recipe flag.
+        "hao_runtime" is the hao-runtime commit and "hao_runtime_archives" its payload archives (file, size, sha256,
+        commit), carried in the bundle: hao-runtime has no release of its own.
+        With --stage, the release's files are written into DIR (new or empty): `hao` (the bootstrap), release.json
+        (when OUT.json is in DIR), SHA256SUMS and hao-VERSION.tar (every file of ours); checked against
+        release.json after. Those are the files of the GitHub release, byte for byte: the release.json that is tested
+        is the one published (cut once; there is no candidate cut and no second cut).
+        Refused while the release is incomplete (a pending row, an ours row without a clean producer, a row with no
+        content class), unless --allow-pending, which writes it with "state": "incomplete"; a beta is never written
+        incomplete. --allow-pending-row ROW (repeatable) allows only those rows' own problems. --no-harvested-assets
+        leaves the harvested caches out whatever release-classes.json's harvested_assets says.
+        --channel defaults to the version's label (-alpha.N alpha, -beta.N beta); a version without one needs it.
+        Every channel is a prerelease (there is no final channel yet) unless --not-prerelease.
+        A version is never reused: the cut refuses VERSION when docs/releases/VERSION.md records it withdrawn or
+        cut from another commit, or when the tag VERSION names another commit. A cut from the same commit gives
+        the same bytes.
+        --dev cuts a dev release.json for bench boots: the assembly's profile must not be a release profile, and its
+        dev-layer packs and dev/diagnostic recipes are allowed; release.json says "dev": true. A dev release.json
+        is never published.
         Several assemblies (one per profile, e.g. the MacBookPro9,2 image and the generic one) cut one release from
         one commit: an asset they share is one file, each is listed once in SHA256SUMS, and "profiles" {PATCH_SET:
         {assembly, target, patch_set, recipes, dev_only_recipes, proven_models, rows, harvested}} says which
@@ -36,7 +41,7 @@ in pipeline/inputs/golden/BUILD, then the donor build, then common.
 Each row has two classes. By content (pipeline/release-classes.json, with a reason per row):
   ours          our own bytes: published as a release asset, a file row as the file, a folder row as one
                 deterministic tar (sorted, mtime 0, owner 0, modes 0755/0644, no compression) of the listed files
-                Every such asset is a member of one archive, hao-RELEASE.tar (release.json "bundle": file, url,
+                Every such asset is a member of one archive, hao-VERSION.tar (release.json "bundle": file, url,
                 size, sha256, members), the only file of ours on the release page besides the bootstrap `hao`,
                 release.json and SHA256SUMS; each member keeps its own size and sha256 in "assets"
   made-on-mac   made on the user's Mac from Apple's files or third-party downloads (producer, input rows); never
@@ -44,7 +49,7 @@ Each row has two classes. By content (pipeline/release-classes.json, with a reas
   download      Apple or third-party bytes the user's Mac fetches by url, size and sha256 (tools/acquire)
   harvested     made on a running laptop (caches, seeds): never shipped; the target makes its own at first boot
   in-checkout   a tracked file of hao-patcher, delivered with the source at the release commit
-  dev-local     a dev pack's private input (the bench's SSH keys): never published; only a dev candidate cut (--dev)
+  dev-local     a dev pack's private input (the bench's SSH keys): never published; only a dev cut (--dev)
                 lists it, in "dev_local", and the Mac that makes the dev USB installer uses its own store copy
   pending       held out of this release for the reason given
 No asset may hold a private reference (the contract's patterns: home folders, private repositories).
@@ -444,8 +449,11 @@ def make_asset(row, hit, entry, stage=None):
     return name, (Path(stage) / name).stat().st_size, sha256_file(Path(stage) / name), problems
 
 
-ASSET_URL = 'https://github.com/lythka/hao-assets/releases/download/%s/%s'
-RELEASE_NAME = __import__('re').compile(r'^\d+(\.\d+){1,2}-\d{2}[A-Z]\d{2,4}[a-z]?\.\d+$')
+# The one release place: hao-patcher's GitHub release VERSION holds hao, release.json, SHA256SUMS (and their .sig
+# when signed) and hao-VERSION.tar. Only the README's command asks for releases/latest; nothing a release holds does.
+RELEASES = 'https://github.com/lythka/hao-patcher/releases'
+ASSET_URL = RELEASES + '/download/%s/%s'
+RECORDS = TOP / 'docs' / 'releases'          # docs/releases/VERSION.md: a release's record and walkthrough
 
 
 CHANNELS = ('dev', 'alpha', 'beta')          # hao_contract.py's, earliest first
@@ -453,21 +461,31 @@ COMPLETE_CHANNELS = ('beta',)
 VERSION = __import__('re').compile(r'^v\d+\.\d+\.\d+(-(alpha|beta)\.\d+)?$')   # v0.1.0, v0.1.0-alpha.1
 
 
-def build_release(assembly, name, stage=None, prerelease=True, channel='dev', version='v0.0.0', harvested_assets=True,
-                  candidate=False, dev=False):
+def channel_of(version, channel=None):
+    """The channel of VERSION: CHANNEL when given (it must agree with the version's label), else the label's
+    (-alpha.N alpha, -beta.N beta). A version without a label needs CHANNEL."""
+    label = re.match(r'^v\d+\.\d+\.\d+-(alpha|beta)\.\d+$', version or '')
+    if channel is None:
+        if not label:
+            raise ValueError('version %s has no alpha or beta label: give --channel' % version)
+        return label.group(1)
+    if label and label.group(1) != channel:
+        raise ValueError('version %s is a %s, not channel %s' % (version, label.group(1), channel))
+    return channel
+
+
+def build_release(assembly, version, stage=None, prerelease=True, channel=None, harvested_assets=True, dev=False):
     """(release.json as a dict, problems). Every row of release_rows is placed by its content class
     (release-classes.json): ours rows become assets (made, hashed and, with STAGE, written there), downloads carry
     their URL, made-on-mac rows their producer and Apple inputs. A problem is anything that keeps the release from
     being complete: a row with no class, a pending row, an ours row without a clean producer, a download without
     its file here."""
-    if not RELEASE_NAME.match(name):
-        raise ValueError('release %r is not MACOS-BUILD.N (e.g. 27.2.1-26B131.0)' % name)
-    if channel not in CHANNELS:
-        raise ValueError('channel %r is not one of %s' % (channel, ', '.join(CHANNELS)))
-    if not VERSION.match(version):
+    if not isinstance(version, str) or not VERSION.match(version):
         raise ValueError('version %r is not vX.Y.Z or vX.Y.Z-alpha.N / -beta.N (e.g. v0.1.0-alpha.1)' % version)
-    if dev and not candidate:
-        raise ValueError('--dev cuts only a candidate (--candidate --dev)')
+    if channel is not None and channel not in CHANNELS:
+        raise ValueError('channel %r is not one of %s' % (channel, ', '.join(CHANNELS)))
+    channel = channel_of(version, channel)
+    name = version                                  # the release's only name
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
     a = json.loads(Path(assembly).read_text())
     import contextlib, io
@@ -480,11 +498,10 @@ def build_release(assembly, name, stage=None, prerelease=True, channel='dev', ve
     data_settings = settings()
     devkw = {'dev': True} if dev else {}
     problems, notes = list(patches['release_problems'](a['patch_set'], packs=packs, gate=False, **devkw)), []
-    # the validation gate: a candidate cut (for the proof images) records what is not yet validated; a final cut refuses
+    # not yet validated (or status experiment): listed in release.json, never refused; the release's own walkthrough
+    # (docs/releases/VERSION.md) is its proof
     unvalidated = [p for p in patches['release_problems'](a['patch_set'], packs=packs, gate=True, **devkw)
                    if p not in problems]
-    if not candidate:
-        problems += unvalidated
     downloads, assets, made, harvested, in_checkout, pending, dev_local = [], [], [], [], [], [], []
     runtime_commit = None
     runtime_rows = {'hao-runtime':'hao_runtime', 'hao-runtime-fold':'hao_runtime_fold',
@@ -524,7 +541,7 @@ def build_release(assembly, name, stage=None, prerelease=True, channel='dev', ve
             if dev:
                 dev_local.append({'row': row, 'reason': entry['reason']})
             else:
-                problems.append('%s: dev-local, cut only into a dev candidate (--candidate --dev)' % row)
+                problems.append('%s: dev-local, cut only into a dev release.json (--dev)' % row)
         elif kind == 'made-on-mac':
             made.append({'row': row, 'producer': entry['producer'], 'inputs': entry.get('inputs', []),
                          'reason': entry['reason']})
@@ -553,17 +570,15 @@ def build_release(assembly, name, stage=None, prerelease=True, channel='dev', ve
             if record == 'reproducible-except':
                 notes.append('%s: %s' % (row, detail))
             repo, commit = public_provenance(row, *producer_of(row, hit), notes)
-            # An asset another public repository publishes (its class names the url) is checked like every asset,
-            # staged in STAGE/external/ (a subfolder: not uploaded to hao-assets), and fetched from there.
-            hosted = entry.get('url')
-            file, size, digest, bad = make_asset(row, hit, entry, (Path(stage) / 'external') if hosted and stage
-                                                 else stage)
-            if hosted and not bad and hosted.rsplit('/', 1)[-1] != file:
-                bad = ['%s: its url %s does not end in its file %s' % (row, hosted, file)]
+            # every file of ours is in this release (its bundle): no other repository hosts one
+            if entry.get('url'):
+                problems.append('%s: ours, so it is published in this release: its class names another url' % row)
+                continue
+            file, size, digest, bad = make_asset(row, hit, entry, stage)
             if bad:
                 problems += bad
                 continue
-            item = {'row': row, 'file': file, 'url': hosted or ASSET_URL % (name, file), 'size': size, 'sha256': digest,
+            item = {'row': row, 'file': file, 'url': ASSET_URL % (name, file), 'size': size, 'sha256': digest,
                     'commit': commit, 'repo': repo, 'format': entry['publish'], 'reason': entry['reason']}
             if repo is None:
                 del item['repo']
@@ -586,11 +601,13 @@ def build_release(assembly, name, stage=None, prerelease=True, channel='dev', ve
         if left_out and not json.loads((TOP / 'patches' / n / 'patch.json').read_text()).get('optional'):
             problems.append('%s: needs %s, harvested and not shipped, but is not optional: a build from this release '
                             'would stop there' % (n, ', '.join(left_out)))
-    rel = {'contract_version': 2, 'release': name, 'version': version, 'channel': channel, 'prerelease': prerelease,
-           'candidate': candidate, **({'dev': True} if dev else {}), 'unvalidated': unvalidated if candidate else [],
+    rel = {'contract_version': 3, 'release': name, 'version': version, 'channel': channel, 'prerelease': prerelease,
+           **({'dev': True} if dev else {}), 'unvalidated': unvalidated,
            'proven_models': sorted({m for p in packs.values() for m in p.get('proven_on', [])}),
            'assembly': Path(assembly).stem, 'golden_build': a['golden_build'], 'donor_build': a['donor_build'],
            'oclp': a['oclp'], 'hao_patcher': head, 'hao_runtime': runtime_commit or '',
+           'hao_runtime_archives': [{k: x[k] for k in ('row', 'file', 'size', 'sha256', 'commit')}
+                                    for x in assets if x.get('repo') == 'hao-runtime'],
            'downloads': downloads, 'assets': assets, 'made_on_mac': made, 'harvested': sorted(harvested),
            'expected': {},
            'state': 'complete' if not problems else 'incomplete',
@@ -641,8 +658,7 @@ def merge_releases(cuts):
     rel, problems = json.loads(json.dumps(cuts[0][0])), list(cuts[0][1])
     rel.setdefault('profiles', {})
     for other, more in cuts[1:]:
-        for k in ('release', 'version', 'channel', 'golden_build', 'donor_build', 'oclp', 'hao_patcher', 'candidate',
-                  'dev'):
+        for k in ('release', 'version', 'channel', 'golden_build', 'donor_build', 'oclp', 'hao_patcher', 'dev'):
             if other.get(k) != rel.get(k):
                 raise ValueError('the profiles of one release must share %s (%r, %r)' % (k, rel.get(k), other.get(k)))
         if other.get('cache_rebuild'):
@@ -666,6 +682,8 @@ def merge_releases(cuts):
                                                            if u not in rel.get('unvalidated', [])]
         rel['proven_models'] = sorted(set(rel.get('proven_models', [])) | set(other.get('proven_models', [])))
         rel['notes'] = rel.get('notes', []) + [n for n in other.get('notes', []) if n not in rel.get('notes', [])]
+        rel['hao_runtime_archives'] = rel.get('hao_runtime_archives', []) + [
+            x for x in other.get('hao_runtime_archives', []) if x not in rel.get('hao_runtime_archives', [])]
     placed = {x['row'] for k in PLACED for x in rel.get(k, [])}
     for k in PLACED:
         for x in rel.get(k, []):
@@ -683,16 +701,71 @@ def merge_releases(cuts):
 
 
 def add_builder_assets(rel, stage):
-    runpy.run_path(str(TOP / 'pipeline/builder-kit.py'))['release_assets'](TOP, rel, stage)
+    """The release's own files, added to an already classified release REL in STAGE: the builder kit (made by
+    pipeline/builder-kit.py from the release commit), the bundle hao-VERSION.tar holding every asset of ours (each
+    member keeps its own size and sha256; its url becomes the bundle's), the bootstrap `hao` made from that commit's
+    pipeline/bootstrap.sh, and release.json "bootstrap" (the pins the bootstrap reads: kit, LLVM, both Pythons)."""
+    kit_tool = runpy.run_path(str(Path(__file__).resolve().parent / 'builder-kit.py'))
+    version, commit = rel['version'], rel['hao_patcher']
+    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', version):
+        raise ValueError('release version is not safe for a bootstrap')
+    if subprocess.check_output(['git', '-C', str(TOP), 'status', '--porcelain', '--untracked-files=no']).strip():
+        raise ValueError('builder kit requires a clean commit')
+    folder = Path(stage)
+    kit = folder / ('hao-kit-%s.tar.gz' % version)
+    kit_tool['build'](TOP, commit, kit)
+    prefix = ASSET_URL % (version, '')
+
+    def entry(path, row, role):
+        return dict(row=row, file=path.name, url=prefix + path.name, size=path.stat().st_size,
+                    sha256=sha256_file(path), commit=commit, repo='hao-patcher', format='file', role=role,
+                    reason='Frozen release builder infrastructure')
+    kit_row = entry(kit, 'hao_builder_kit', 'builder-kit')
+    pins = {}
+    for arch in ('arm64', 'x86_64'):
+        # third-party: fetched from its publisher by the bootstrap, pinned by size and sha256
+        row = next(x for x in rel['downloads'] if x['row'] == 'python_' + arch)
+        pins[row['row']] = dict({k: row[k] for k in ('url', 'sha256', 'size')}, file=row['name'])
+    metal = next((x for x in rel['assets'] if x['row'] == 'metal_llvm'), None)
+    rel['assets'].append(kit_row)
+    members = sorted((x for x in rel['assets'] if x['url'].startswith(prefix)), key=lambda x: x['file'])
+    bundle = folder / (kit_tool['BUNDLE'] % version)
+    kit_tool['write_bundle'](bundle, [(x['file'], folder / x['file']) for x in members])
+    rel['bundle'] = dict(file=bundle.name, url=prefix + bundle.name, size=bundle.stat().st_size,
+                         sha256=sha256_file(bundle), format='tar', members=[x['file'] for x in members])
+    for x in members:
+        x['url'], x['bundle'] = rel['bundle']['url'], bundle.name
+        (folder / x['file']).unlink()
+    pins['kit'] = dict({k: kit_row[k] for k in ('url', 'sha256', 'size')}, file=kit_row['file'])
+    if metal:
+        pins['metal'] = dict({k: metal[k] for k in ('url', 'sha256', 'size')}, file=metal['file'])
+    rel['bootstrap'] = pins
+    show = lambda path: subprocess.check_output(['git', '-C', str(TOP), 'show', '%s:%s' % (commit, path)]).decode()
+    key = show('tools/hao/data/release-keys.pub').strip()
+    if '\n' in key:
+        raise ValueError('bootstrap expects one owner public key')
+    # an unsigned release: only a version the release commit's own waiver list names
+    try:
+        waivers = json.loads(show('tools/hao/data/unsigned-releases.json')).get('releases', {})
+    except subprocess.CalledProcessError:
+        waivers = {}
+    unsigned = isinstance(waivers.get(version), str)
+    if unsigned:
+        rel['unsigned'] = True
+    bootstrap = folder / 'hao'
+    bootstrap.write_text(show('pipeline/bootstrap.sh').replace('@VERSION@', version).replace('@KEY@', key)
+                         .replace('@UNSIGNED@', 'true' if unsigned else 'false'))
+    bootstrap.chmod(0o755)
+    rel['assets'].append(entry(bootstrap, 'hao_bootstrap', 'bootstrap'))
 
 
-def build_releases(assemblies, name, stage=None, **kw):
+def build_releases(assemblies, version, stage=None, **kw):
     """build_release for each of ASSEMBLIES (one per profile), merged into one release (merge_releases)."""
     import tempfile
     with tempfile.TemporaryDirectory(prefix='hao-cut-') as scratch:
         # the bundle's size and sha256 need its members' bytes: without --stage they are made in a scratch folder
         where = stage if stage is not None else Path(scratch)
-        rel, problems = merge_releases([build_release(a, name, where, **kw) for a in assemblies])
+        rel, problems = merge_releases([build_release(a, version, where, **kw) for a in assemblies])
         if not problems:
             add_builder_assets(rel, where)
     return rel, problems
@@ -768,17 +841,14 @@ SIGN_NAMESPACE = 'hao-release'
 
 def write_sums(stage, release_json):
     """STAGE/SHA256SUMS (owner: every release ships a checksum file): `shasum -a 256` lines for each file at STAGE's top,
-    release.json included when it is written there; STAGE/external/ (hosted by another repository) gets its own."""
-    def sums(folder, extra=()):
-        by_name = {p.name: p for p in list(Path(folder).iterdir()) + list(extra) if p.is_file() and p.name != 'SHA256SUMS'
-                   and p.name not in SIGNATURES and not p.name.startswith('.')}
-        files = [by_name[n] for n in sorted(by_name)]
-        if files:
-            (Path(folder) / 'SHA256SUMS').write_text(''.join('%s  %s\n' % (sha256_file(p), p.name) for p in files))
+    release.json included when it is written there."""
     rel = Path(release_json).resolve()
-    sums(stage, [rel] if rel.parent == Path(stage).resolve() else [])
-    if (Path(stage) / 'external').is_dir():
-        sums(Path(stage) / 'external')
+    extra = [rel] if rel.parent == Path(stage).resolve() else []
+    by_name = {p.name: p for p in list(Path(stage).iterdir()) + extra if p.is_file() and p.name != 'SHA256SUMS'
+               and p.name not in SIGNATURES and not p.name.startswith('.')}
+    files = [by_name[n] for n in sorted(by_name)]
+    if files:
+        (Path(stage) / 'SHA256SUMS').write_text(''.join('%s  %s\n' % (sha256_file(p), p.name) for p in files))
 
 
 def bundle_problems(rel, stage):
@@ -819,14 +889,14 @@ def bundle_problems(rel, stage):
 
 def check_stage(rel, stage):
     """Problems: the bundle staged with every asset that names it inside (bundle_problems), every other asset staged
-    with its size and sha256, nothing else staged but release.json, SHA256SUMS, their signatures (SIGNATURES),
-    external/ and dotfiles."""
+    with its size and sha256, nothing else staged but release.json, SHA256SUMS, their signatures (SIGNATURES) and
+    dotfiles."""
     stage = Path(stage)
     bad = bundle_problems(rel, stage)
     loose = [x for x in rel['assets'] if not x.get('bundle')]
-    names = {x['file'] for x in loose if x.get('url', ASSET_URL).startswith(ASSET_URL.split('%s')[0])}
+    names = {x['file'] for x in loose}
     for x in loose:
-        f = (stage if x['file'] in names else stage / 'external') / x['file']
+        f = stage / x['file']
         if not f.is_file():
             bad.append('%s is not staged' % x['file'])
         elif f.stat().st_size != x['size'] or sha256_file(f) != x['sha256']:
@@ -834,17 +904,52 @@ def check_stage(rel, stage):
     if rel.get('bundle'):
         names.add(rel['bundle']['file'])
     bad += ['%s is staged but not an asset' % p.name for p in sorted(stage.iterdir())
-            if p.name not in names and p.name not in ('release.json', 'external', 'SHA256SUMS') + SIGNATURES and not p.name.startswith('.')]
+            if p.name not in names and p.name not in ('release.json', 'SHA256SUMS') + SIGNATURES and not p.name.startswith('.')]
     return bad
 
 
+def record_of(version, records=None):
+    """docs/releases/VERSION.md's header fields ({'status': ..., 'commit': ...}, lower-case keys), or None."""
+    path = Path(records or RECORDS) / (version + '.md')
+    if not path.is_file():
+        return None
+    fields = {}
+    for line in path.read_text().splitlines():
+        m = re.match(r'^- \*\*(Status|Commit|release\.json|SHA256SUMS)\*\*: (.+)$', line.strip())
+        if m:
+            fields.setdefault(m.group(1).lower(), m.group(2).strip().strip('`'))
+    return fields
+
+
+def version_refusal(version, head, records=None, top=TOP):
+    """Why VERSION may not be cut at commit HEAD (a version is never reused), or None: its record says it was
+    withdrawn or cut from another commit, or its tag names another commit. The same commit cuts the same bytes."""
+    rec = record_of(version, records)
+    if rec is not None:
+        if rec.get('status', '').lower().startswith('withdrawn'):
+            return '%s was withdrawn (docs/releases/%s.md): the fix is the next version' % (version, version)
+        commit = rec.get('commit', '')
+        if re.fullmatch(r'[0-9a-f]{7,40}', commit) and not head.startswith(commit):
+            return '%s was cut from %s (docs/releases/%s.md), not this commit: give the next version' % (
+                version, commit, version)
+    tag = subprocess.run(['git', '-C', str(top), 'rev-parse', '-q', '--verify', 'refs/tags/%s^{commit}' % version],
+                         capture_output=True, text=True)
+    if tag.returncode == 0 and tag.stdout.strip() != head:
+        return 'tag %s names %s, not this commit: a version is never reused' % (version, tag.stdout.strip()[:12])
+    return None
+
+
 def main(argv):
+    if '--candidate' in argv or '--release' in argv:
+        print('release-cut: %s: a release is cut once, named by --version only (docs/versioning.md)' % (
+            '--candidate' if '--candidate' in argv else '--release'), file=sys.stderr)
+        return 2
     if '--write' in argv:
         i = argv.index('--write')
         out_path = Path(argv[i + 1])
         argv = argv[:i] + argv[i + 2:]
         opts = {}
-        for flag in ('--release', '--stage', '--channel', '--version'):
+        for flag in ('--stage', '--channel', '--version'):
             if flag in argv:
                 j = argv.index(flag)
                 opts[flag] = argv[j + 1]
@@ -854,7 +959,7 @@ def main(argv):
             j = argv.index('--allow-pending-row')
             allowed.append(argv[j + 1])
             argv = argv[:j] + argv[j + 2:]
-        if not all(f in opts for f in ('--release', '--channel', '--version')):
+        if '--version' not in opts:
             sys.exit(__doc__)
         if '--final' in argv:
             print('release-cut: --final: there is no final channel yet; every release is a prerelease', file=sys.stderr)
@@ -867,6 +972,11 @@ def main(argv):
         if refusal:
             print('release-cut: refused: ' + '\n'.join(refusal), file=sys.stderr)
             return 3
+        head = subprocess.run(['git', '-C', str(TOP), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        reuse = None if '--dev' in argv else version_refusal(opts['--version'], head)
+        if reuse:
+            print('release-cut: refused: ' + reuse, file=sys.stderr)
+            return 3
         stage = Path(opts['--stage']) if '--stage' in opts else None
         if stage is not None:
             if stage.exists() and any(p for p in stage.iterdir() if not p.name.startswith('.')):
@@ -874,11 +984,9 @@ def main(argv):
                 return 1
             stage.mkdir(parents=True, exist_ok=True)
         try:
-            rel, problems = build_releases(assemblies, opts['--release'], stage, channel=opts['--channel'],
+            rel, problems = build_releases(assemblies, opts['--version'], stage, channel=opts.get('--channel'),
                                           prerelease='--not-prerelease' not in argv,
-                                          version=opts['--version'],
-                                          harvested_assets='--no-harvested-assets' not in argv,
-                                          candidate='--candidate' in argv, dev='--dev' in argv)
+                                          harvested_assets='--no-harvested-assets' not in argv, dev='--dev' in argv)
         except ValueError as x:
             print('release-cut: %s' % x, file=sys.stderr)
             return 2
@@ -898,19 +1006,20 @@ def main(argv):
             if stage is not None:
                 for x in rel['assets']:
                     (stage / x['file']).unlink(missing_ok=True)
-                    (stage / 'external' / x['file']).unlink(missing_ok=True)
                 if rel.get('bundle'):
                     (stage / rel['bundle']['file']).unlink(missing_ok=True)
-                if (stage / 'external').is_dir() and not any((stage / 'external').iterdir()):
-                    (stage / 'external').rmdir()
             return 1
         out_path.write_text(json.dumps(rel, indent=1) + '\n')
         if rel.get('dev'):
-            print('release-cut: DEV CANDIDATE (dev packs, for bench boots): never publish %s or its stage' % out_path,
+            print('release-cut: DEV release.json (dev packs, for bench boots): never publish %s or its stage' % out_path,
                   file=sys.stderr)
         bad = check_stage(rel, stage) if stage is not None else []
         if stage is not None and not bad:
             write_sums(stage, out_path)
+            if not rel.get('dev'):
+                # the release page as the contract reads it: what is published is checked before it is tested
+                contract = runpy.run_path(str(TOP / 'tools' / 'hao-contract' / 'hao_contract.py'))
+                bad = contract['check_release_file'](out_path, stage)
         for b in bad:
             print('release-cut: ' + b, file=sys.stderr)
         print('release-cut: wrote %s (%s; %s; %d downloads, %d assets, %d made on the Mac, %d harvested, %d pending)' % (

@@ -40,7 +40,7 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 | Kernel binder | Computes the OpenCore kernel repairs and IntelCommpage table from a recipe and the kernel collection just linked, with no compiler on the target. The image build runs it (hao-opencore `kc.bind`) and requires the recorded repairs' bytes where those bind. Elsewhere it writes the table into IntelCommpage, which reads it at load (kernel-foundation r42), so a moved layout needs no rebuilt kext | [`tools/kc-binder`](../tools/kc-binder/README.md) |
 | Assembler targets | One assembler over a raw image or a whole internal disk, the disk gated by the installer's safety checks | `pipeline/stages/golden-image.py` |
 | Downloads | Pinned, resumable, content-addressed downloads; a host capability matrix | [`tools/acquire`](../tools/acquire/README.md) |
-| Release cut | Classifies every input by content (ours, made on the Mac, download, harvested; `pipeline/release-classes.json`, a reason per row) and by build record; writes `release.json` (the contract's release schema) and stages our assets (files as they are, folders as one deterministic tar each) as the members of one archive, `hao-RELEASE.tar`, beside the bootstrap `hao` | `pipeline/release-cut` |
+| Release cut | Classifies every input by content (ours, made on the Mac, download, harvested; `pipeline/release-classes.json`, a reason per row) and by build record; writes `release.json` (the contract's release schema) and stages our assets (files as they are, folders as one deterministic tar each) as the members of one archive, `hao-vX.Y.Z.tar`, beside the bootstrap `hao` | `pipeline/release-cut` |
 | Contract | Shared checker for the interfaces between the hao repositories, including `release.json`; other repositories vendor a pinned copy | [`tools/hao-contract`](../tools/hao-contract/README.md) |
 | Metal | Our own legacy-Metal wrapper and MetalOld, generated or extracted and declared | [`tools/metal-wrapper`](../tools/metal-wrapper/README.md), `patches/metal-metalold` |
 
@@ -89,10 +89,12 @@ Every command shows its work at five levels, from progress bars (`--quiet`) thro
 (`--show`) and edits (`--show-edits`) to a JSON trace (`--log json`), and a failed check stops with what happened,
 why it matters, what was left untouched and what to do next.
 
-**The release.** `pipeline/release-cut` cuts the candidate complete: pinned downloads, our assets with the commit
+**The release.** `pipeline/release-cut` cuts a release once, complete: pinned downloads, our assets with the commit
 that made each, and what the user's Mac makes from Apple's files with our public tools (hao-runtime's included).
 Apart from four harvested caches for the MacBook Pro (Mid 2012), nothing Apple-derived ships: recipes that install
-other harvested Apple files (the wallpaper export, MobileAssets) are in dev profiles only. A final cut also needs every shipped recipe validated or waived by the owner.
+other harvested Apple files (the wallpaper export, MobileAssets) are in dev profiles only. Recipes not yet validated
+are listed in `release.json`, not refused: a release's proof is its recorded hardware walkthrough
+([Versioning](versioning.md)).
 
 ## Rebuilding the shared cache after install
 

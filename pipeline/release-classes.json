@@ -199,7 +199,6 @@
   "hao_runtime": {
    "class": "ours",
    "publish": "file",
-   "url": "https://github.com/lythka/hao-runtime/releases/download/v0.0.1/hao-runtime-26B131-497f12609b76-public.tar.gz",
    "unpack": {
     "strip": 1,
     "into": "parent"

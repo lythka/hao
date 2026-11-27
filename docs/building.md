@@ -35,10 +35,10 @@ build, which still uses the builder VM:
 
 ### From a release (developers)
 
-A release (`release.json` on [hao-assets](https://github.com/lythka/hao-assets/releases)) pins every input; our own
-files are the members of its one archive, `hao-RELEASE.tar`. On an Apple silicon Mac with the builder VM's base at
-`store/vm/base` and its tools (Requirements), with the release's four files downloaded into `ASSETS`
-(`gh release download TAG -R lythka/hao-assets -D ASSETS`):
+A release (`release.json` on hao-patcher's [GitHub release](https://github.com/lythka/hao-patcher/releases) `vX.Y.Z`)
+pins every input; our own files are the members of its one archive, `hao-vX.Y.Z.tar`. On an Apple silicon Mac with the
+builder VM's base at `store/vm/base` and its tools (Requirements), with the release's files downloaded into `ASSETS`
+(`gh release download vX.Y.Z -R lythka/hao-patcher -D ASSETS`):
 
 ```sh
 git clone https://github.com/lythka/hao-patcher && cd hao-patcher && git checkout COMMIT   # release.json "hao_patcher"
