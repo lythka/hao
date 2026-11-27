@@ -72,14 +72,47 @@ class GoldenRun(unittest.TestCase):
                                                      files='/private/var/ssdshare/overlay-files',
                                                      installer='/guest/job/source/golden-overlays.py',
                                                      livepatch='/guest/job/source/livepatch.py'))
-            # the host Golden Gate root must be the build the assembly makes
+            # a given --overlay-system must be the build the assembly makes
             import plistlib
-            system=Path(folder)/'fs/System/Library/CoreServices';system.mkdir(parents=True)
-            (system/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':'26A428'}))
+            def root(name, build):
+                system=Path(folder)/name/'System/Library/CoreServices';system.mkdir(parents=True)
+                (system/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':build}))
+                return Path(folder)/name
             with self.assertRaisesRegex(ValueError,'is build 26A428, the assembly builds 26B131'):
-                RUN['prepare_overlays'](recipe,share,Path(folder),Path(folder),share,dict(system=Path(folder)/'fs',store=Path(folder)/'s'))
-        for argv in (['golden-run','a.json','--repo','r','--from-overlays'],
-                     ['golden-run','a.json','--repo','r','--overlay-system','/x']):
+                RUN['prepare_overlays'](recipe,share,Path(folder),Path(folder),share,dict(system=root('fs',
+                                        '26A428'),store=Path(folder)/'s'))
+            # the build stages no filesystem.dmg: nothing to start from (the given root is never read instead)
+            with self.assertRaisesRegex(ValueError,'staged no hooks/02-golden-gate-userspace/inputs/golden_gate_userspace'):
+                RUN['prepare_overlays'](recipe,share,Path(folder),Path(folder),share,dict(system=root('given',
+                                        '26B131'),store=Path(folder)/'s'))
+
+    def test_from_overlays_reads_the_staged_checked_system(self):
+        """SEC: the files the edits start from come from the filesystem.dmg the build staged and checked, attached
+        read-only, never from the --overlay-system path; the materialiser gets the set's packs, opt-in ones too."""
+        rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('post','dev-access')]
+        import plistlib
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);share=self.share(folder/'share',rows)
+            image=share/'hooks/02-golden-gate-userspace/inputs/golden_gate_userspace/filesystem.dmg'
+            image.parent.mkdir(parents=True);image.write_bytes(b'checked image')
+            given=folder/'given/System/Library/CoreServices';given.mkdir(parents=True)
+            (given/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':'26B131'}))
+            staged=folder/'mounted/System/Library/CoreServices';staged.mkdir(parents=True)
+            (staged/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':'26A428'}))
+            attached=[]
+            @contextlib.contextmanager
+            def attach(path,command,work):
+                attached.append(path);yield folder/'mounted'
+            recipe=dict(golden_build='26B131',donor_build='25G342',target='mbp92',patch_set='dev-beta-v0.0.1')
+            with self.assertRaisesRegex(ValueError,'the staged filesystem.dmg is build 26A428'):
+                RUN['prepare_overlays'](recipe,share,folder,folder,share,dict(system=folder/'given',store=folder/'s'),
+                                        attach=attach)
+            self.assertEqual(attached,[image])
+            self.assertEqual(RUN['set_packs'](share).split(','),sorted({json.loads((TOP/'patches'/n/'patch.json')
+                             .read_text())['pack'] for _,n in rows}))
+            self.assertIn('dev',RUN['set_packs'](share).split(','))
+        for argv in (['golden-run','a.json','--repo','r','--overlay-system','/x'],
+                     ['golden-run','a.json','--repo','r','--overlay-hook','x']):
             with mock.patch.object(sys,'argv',argv),contextlib.redirect_stderr(io.StringIO()) as err:
                 with self.assertRaises(SystemExit):RUN['main']()
             self.assertIn('overlay',err.getvalue())
