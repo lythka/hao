@@ -1,2 +1,7 @@
-# macOS 27.2.1 (26B131) own x86_64 Metal for every process on the HD 4000: root/ of src/metal/adapter make.py installed (d399c6f3) from the pinned 26B131 Rosetta cache and OCLP MetalOld (build.json names every file's hash).
-ee0a9671dee425d39e6a848cdc00997c9117a824a0aa1eb720764197034d1e3c store/artifacts/metal27-installed-26B131-20261113-d399c6f3
+# macOS 27.2.1 (26B131) own x86_64 Metal for every process on the HD 4000: `src/build metal27-installed` (src/metal/adapter
+# make.py installed) from the pinned 26B131 Rosetta cache and OCLP's MetalOld in the row oclp_hardware: root/, the cut's
+# report and check, and the driver's build.json.
+# 20261127: the four installed files are byte for byte d399c6f3's (row metal27-installed-26B131-20261113-d399c6f3);
+# the folder is now src/build's outputs, and Metal27.report.json names the cache by role instead of a host folder.
+# hash: without build.json  # the build record: a remake of the same outputs matches
+817b2ad982ae580ae118b093ce80e2b90e99254f74de0d7a9d4fd0588bf2691a store/artifacts/metal27-installed-20261127-0f8336f1e590

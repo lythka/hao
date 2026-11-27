@@ -1,3 +1,6 @@
-# Apple macOS 13.2.1 (22D68) x86_64 Metal, cut out of the IPSW's Rosetta cache by a private cache-dylib extractor r5 (84f3e8c),
-# install name MetalOld.dylib, unedited otherwise; build.json names the pinned IPSW and the six cache hashes.
-dd1ad67623fecdeb746c9ab29ca8d81268f630460089d89006aa6d30fad2525f store/artifacts/metalold-22D68-dd1ad67623fe/MetalOld.dylib
+# Apple macOS 13.2.1 (22D68) x86_64 Metal, cut out of the IPSW's x86_64 dyld cache by `src/build metalold`
+# (src/host-tools/cache-dylib r9), install name MetalOld.dylib, unedited otherwise; cache.json beside it names the six
+# cache files' sha256 (the 22D68 UniversalMac IPSW's, as the r5 row's build.json did).
+# 20261127: re-cut from today's source instead of cache-dylib r5 (84f3e8c): r6 8-aligns the linkedit string table, so
+# the bytes changed (dd1ad676 -> 46fba581, as cache-dylib's r6 note says); the code and the edit offset are unchanged.
+46fba5815d1d84927d6512ab630c8d065535b2bcdb14466cd31077bb91781f19 store/artifacts/metalold-20261127-2673da7ad40c/MetalOld.dylib

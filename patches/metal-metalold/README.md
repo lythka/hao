@@ -5,9 +5,9 @@ and the Metal wrapper sit on. It is meant to replace the copy OCLP's PatcherSupp
 
 ## How it works
 
-- **Input row `metalold_22d68`:** Apple's x86_64 Metal, cut out of the 13.2.1 IPSW's Rosetta cache by
-  `cache-dylib` r5 (a dyld-cache extractor, not yet published), with the install name set to
-  `MetalOld.dylib` and no other change. Its `build.json` names the pinned IPSW (URL, size) and the six cache hashes. The extraction gives the same bytes on every run.
+- **Input row `metalold_22d68`:** Apple's x86_64 Metal, cut out of the 13.2.1 IPSW's x86_64 dyld cache by
+  `src/build metalold` (`src/host-tools/cache-dylib`), with the install name set to `MetalOld.dylib` and no other
+  change. `cache.json` beside it names the six cache hashes. The extraction gives the same bytes on every run.
 - **The one code edit**, declared in [`edits/metalold.json`](edits/metalold.json): in
   `+[MTLLoader sliceIDForDevice:legacyDriverVersion:airntDriverVersion:]`, the `je` after the device-type test
   becomes two NOPs (file offset 0xd94a1), as in OCLP's copy. The file is then signed ad hoc once, keeping its
@@ -32,6 +32,8 @@ NEEDS VALIDATION: not installed on any image yet. Next is an A/B on the target a
 WindowServer effects, the hello shaders).
 
 ## Revisions
+- r5 2026-11-27 The row is re-cut by `src/build metalold` (cache-dylib r9 instead of r5, whose linkedit string table
+  was not 8-aligned): input 46fba581..., edited 77c4a4a9...; the edit and its offset are unchanged.
 - r4 2026-11-17 `requires`: os 26B131, donor 25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.
 - r3 2026-11-16 Declares its pack (metal-3802-extras): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.
 - r2 2026-11-15 edits/metalold.json's evidence line names the comparison instead of a private document; the edit and its bytes are unchanged.
