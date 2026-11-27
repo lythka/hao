@@ -1151,6 +1151,137 @@
     "objects.sha256"
    ],
    "function": "src/cache/shared-cache/toolchain/toolchain:build_x86_64"
+  },
+  "runtime-helpers": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/runtime-helpers",
+   "arch": "arm64 and x86_64 (relocate), x86_64 (runtime.o)",
+   "note": "the offline x86 witness relocator (Frida Gum devkits: rows shared_cache_frida_x86_devkit, shared_cache_frida_arm64_devkit; third_party/frida-gum) and the target witness runtime object",
+   "sources": [
+    "runtime-helpers",
+    "/src/cache/shared-cache/tools/swift-witness-relocate.c",
+    "/src/cache/shared-cache/tools/swift-witness-runtime.c",
+    "/src/cache/shared-cache/tools/swift-witness-runtime.h",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py",
+    "/third_party/frida-gum.sparse"
+   ],
+   "outputs": [
+    "relocate",
+    "runtime.o"
+   ],
+   "rows": [
+    "shared_cache_relocate",
+    "shared_cache_runtime_object"
+   ],
+   "function": "src/cache/shared-cache/runtime-helpers/runtime-helpers:target"
+  },
+  "helpers": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/helpers",
+   "arch": "arm64 and x86_64 (serializers, generator, reflection reader), x86_64 (target probes)",
+   "note": "the host serializers and loader generator, linked against the dyld toolchains, the target probes and the witness template",
+   "sources": [
+    "helpers",
+    "/src/cache/shared-cache/tools",
+    "/src/cache/shared-cache/src/dyld_rebuild/host_tools.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_build.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/loader_generation.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_template.py"
+   ],
+   "outputs": [
+    "generator",
+    "objc-writer",
+    "swift-table-writer",
+    "swift-conformance-writer",
+    "witness-probe",
+    "witness-v4",
+    "witness-v5",
+    "objc-probe",
+    "bind-runtime-probes",
+    "swift-conformance-probe",
+    "swift-capture",
+    "swift-graph",
+    "swift-reflection-reader",
+    "witness-template.json"
+   ],
+   "rows": [
+    "shared_cache_generator",
+    "shared_cache_objc_writer",
+    "shared_cache_swift_table_writer",
+    "shared_cache_swift_conformance_writer",
+    "shared_cache_witness_probe",
+    "shared_cache_witness_v4",
+    "shared_cache_witness_v5",
+    "shared_cache_objc_probe",
+    "shared_cache_bind_runtime_probes",
+    "shared_cache_swift_conformance_probe",
+    "shared_cache_swift_capture",
+    "shared_cache_swift_graph",
+    "shared_cache_swift_reflection_reader",
+    "shared_cache_witness_template"
+   ],
+   "needs": {
+    "arm-toolchain": "a src/build dyld-toolchain-arm64 folder",
+    "x86-toolchain": "a src/build dyld-toolchain-x86 folder",
+    "runtime-toolchain": "a src/build runtime-helpers folder"
+   },
+   "function": "src/cache/shared-cache/helpers/helpers:target"
+  },
+  "consumer-helpers": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/consumer-helpers",
+   "arch": "x86_64",
+   "note": "the Swift witness consumer, the constructor collector and the dependency replays, against the Swift static toolchain (and its llvm@22) and the runtime object",
+   "sources": [
+    "consumer-helpers",
+    "/src/cache/shared-cache/tools",
+    "/src/cache/shared-cache/tests/swift-witness-values.swift",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_consumer.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_graph.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py"
+   ],
+   "outputs": [
+    "witness-consumer",
+    "witness-graph",
+    "dependency-replay/dependency-replay",
+    "dependency-installed/dependency-replay",
+    "dependency-runtime/dependency-replay"
+   ],
+   "rows": [
+    "shared_cache_witness_consumer",
+    "shared_cache_witness_graph",
+    "shared_cache_dependency_replay",
+    "shared_cache_dependency_installed",
+    "shared_cache_dependency_runtime"
+   ],
+   "needs": {
+    "swift-toolchain": "a src/build swift-static-toolchain folder",
+    "runtime-helpers": "a src/build runtime-helpers folder"
+   },
+   "function": "src/cache/shared-cache/consumer-helpers/consumer-helpers:target"
+  },
+  "swift-demangle": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/swift-demangle",
+   "arch": "arm64 and x86_64",
+   "note": "the simplified Swift demangler: Swift's Demangling sources from the Swift static toolchain, LLVMSupport and LLVMDemangle from the llvm-disasm build",
+   "sources": [
+    "swift-demangle",
+    "main.cpp"
+   ],
+   "outputs": [
+    "swift-demangle",
+    "LICENSE.txt"
+   ],
+   "rows": [
+    "shared_cache_swift_demangle"
+   ],
+   "needs": {
+    "swift-toolchain": "a src/build swift-static-toolchain folder",
+    "llvm-disasm": "a src/build llvm-disasm folder (its work/ holds the LLVM build)"
+   },
+   "function": "src/cache/shared-cache/swift-demangle/swift-demangle:target"
   }
  }
 }

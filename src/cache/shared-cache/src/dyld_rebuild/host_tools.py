@@ -37,6 +37,7 @@ def _compile_adapter(directory, name, sources, replacements=()):
     arch = toolchain_arch(base)
     flags = ['xcrun', 'clang++', '-arch', arch, '-std=c++20', '-fblocks', '-fno-exceptions', '-fno-rtti',
              '-Wl,-reproducible', '-g0', '-ffile-prefix-map=' + str(directory) + '=/build',
+             '-ffile-prefix-map=' + str(base) + '=/dyld-toolchain', '-ffile-prefix-map=' + str(ROOT) + '=/source',
              '-DINTERNAL_BUILD=1', '-DBUILDING_CACHE_BUILDER=1', '-DBUILDING_MRM_CACHE_BUILDER=1',
              '-DBUILDING_MACHO_WRITER=1', '-DBOM_SUPPORT=1', '-DOBJC_OLD_DISPATCH_PROTOTYPES=0']
     flags += ['-I' + str(tree / p) for p in ('include', 'include/mach-o', 'dyld', 'common',

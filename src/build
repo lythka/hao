@@ -231,6 +231,19 @@ def build(name, t, out, given):
     return made
 
 
+def checked(name, folder):
+    """FOLDER (a Path), refused unless it is a build of target NAME: each of NAME's outputs in it is its lock line's
+    bytes. For a function target that compiles against another target's build folder (--with KEY=OUT/NAME)."""
+    folder = Path(folder).resolve()
+    lock = read_lock()
+    for o in table()[name]['outputs']:
+        want, f = lock.get('%s/%s' % (name, o)), folder / o
+        if not f.is_file() or (sha256(f), f.stat().st_size) != want:
+            raise SystemExit('%s is not a build of %s: %s is not its lock line (src/build %s --check)'
+                             % (folder, name, o, name))
+    return folder
+
+
 def make(name, parent, given=None):
     """Build target NAME into the new folder PARENT/NAME (for callers in Python: runpy this file); returns it."""
     out = Path(parent) / name

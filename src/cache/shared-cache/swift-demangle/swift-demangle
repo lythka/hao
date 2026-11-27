@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 
@@ -13,7 +14,7 @@ SOURCES = 'Ownership Demangler Context ManglingUtils NodeDumper NodePrinter OldD
 
 def build(a):
     a.output.mkdir(parents=True, exist_ok=False)
-    swift = a.swift_toolchain / ('swift-' + json.loads((a.swift_toolchain / 'build.json').read_text())['swift_commit'])
+    swift, = a.swift_toolchain.glob('swift-*/')     # the toolchain's patched Swift source
     llvm = a.llvm_decoder / 'work/llvm-project-21.1.8.src/llvm'
     llbuild = a.llvm_decoder / 'work/build/llvm'
     sources = [HERE/'main.cpp', *[swift/'lib/Demangling'/(name+'.cpp') for name in SOURCES]]
@@ -34,6 +35,15 @@ def build(a):
     record = dict(command=command,sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                   sources={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in sources})
     (a.output/'build.json').write_text(json.dumps(record,indent=2)+'\n')
+
+
+def target(out, swift_toolchain, llvm_disasm):
+    """src/build swift-demangle --with swift-toolchain=OUT/swift-static-toolchain --with llvm-disasm=OUT/llvm-disasm:
+    each folder is refused unless its outputs are their lock lines (llvm-disasm's work/ holds the LLVM it links)."""
+    checked = runpy.run_path(str(HERE.parents[3] / 'src/build'))['checked']
+    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    build(argparse.Namespace(output=out, swift_toolchain=checked('swift-static-toolchain', swift_toolchain),
+                             llvm_decoder=checked('llvm-disasm', llvm_disasm)))
 
 
 if __name__ == '__main__':

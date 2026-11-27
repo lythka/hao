@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import runpy
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,6 +41,15 @@ def build(a):
     record.update(arm_devkit_sha256=ARM_SHA256, outputs={n:hashlib.sha256((a.output/n).read_bytes()).hexdigest() for n in ('relocate','runtime.o')})
     (a.output/'build.json').write_text(json.dumps(record,indent=2)+'\n')
     print(json.dumps(record['outputs'],indent=2))
+
+
+def target(out):
+    """src/build runtime-helpers: the Frida Gum devkits are the rows shared_cache_frida_x86_devkit and
+    shared_cache_frida_arm64_devkit."""
+    row = runpy.run_path(str(ROOT.parents[2] / 'src/build'))['row']
+    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    build(argparse.Namespace(output=out, x86_devkit=Path(row('shared_cache_frida_x86_devkit')),
+                             arm_devkit=Path(row('shared_cache_frida_arm64_devkit'))))
 
 
 if __name__ == '__main__':

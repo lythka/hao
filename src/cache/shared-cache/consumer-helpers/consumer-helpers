@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -31,6 +32,18 @@ def build(a):
         records[name] = hashlib.sha256(binary.read_bytes()).hexdigest()
     (a.output/'build.json').write_text(json.dumps(records,indent=2)+'\n')
     print(json.dumps(records,indent=2))
+
+
+def target(out, swift_toolchain, runtime_helpers):
+    """src/build consumer-helpers --with swift-toolchain=OUT/swift-static-toolchain
+    --with runtime-helpers=OUT/runtime-helpers: each folder is refused unless its outputs are their lock lines. The
+    Frida Gum devkit is the row shared_cache_frida_x86_devkit; LLVM is the toolchain's unpacked llvm@22 bottle."""
+    driver = runpy.run_path(str(ROOT.parents[2] / 'src/build'))
+    toolchain = driver['checked']('swift-static-toolchain', swift_toolchain)
+    runtime = driver['checked']('runtime-helpers', runtime_helpers)
+    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    build(argparse.Namespace(output=out, toolchain=toolchain, devkit=Path(driver['row']('shared_cache_frida_x86_devkit')),
+                             llvm=toolchain/'llvm', runtime_object=runtime/'runtime.o'))
 
 
 if __name__=='__main__':
