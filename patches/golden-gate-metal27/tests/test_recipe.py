@@ -2,7 +2,7 @@
 python3.14 -I -B -m unittest discover -s patches/golden-gate-metal27/tests
 
 Synthetic always (install.py --check on a folder System and a folder artifact; nothing is installed). With
-GOLDEN_GATE_METAL27_ARTIFACT=DIR (the metal27_installed row's folder, a `tools/metal-adapter/make.py installed`
+GOLDEN_GATE_METAL27_ARTIFACT=DIR (the metal27_installed row's folder, a `src/metal/adapter/make.py installed`
 result): its build.json matches its files and names the pinned cut, and its Metal is the laptop bundle's file. With
 GOLDEN_GATE_METAL27_OCLP_METAL=FILE (OCLP's wrapper from the hardware artifact) it is a base install.py accepts."""
 import hashlib
@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 RECIPE = HERE.parent
 TOP = RECIPE.parents[1]
 INSTALL = runpy.run_path(str(RECIPE / 'src' / 'install.py'))
-MAKE = runpy.run_path(str(TOP / 'tools' / 'metal-adapter' / 'make.py'))
+MAKE = runpy.run_path(str(TOP / 'src' / 'metal' / 'adapter' / 'make.py'))
 PATCH = json.loads((RECIPE / 'patch.json').read_text())
 BASES = json.loads((RECIPE / 'src' / 'bases.json').read_text())
 METAL = INSTALL['METAL']
@@ -69,7 +69,7 @@ class Check(unittest.TestCase):
             (self.art / 'root' / p).parent.mkdir(parents=True, exist_ok=True)
             (self.art / 'root' / p).write_bytes(data)
             files[p] = sha(data)
-        (self.art / 'build.json').write_text(json.dumps({'tool': 'tools/metal-adapter/make.py installed', 'files': files}))
+        (self.art / 'build.json').write_text(json.dumps({'tool': 'src/metal/adapter/make.py installed', 'files': files}))
         self.files = files
         self.wrapper = b'\xcf\xfa\xed\xfe wrapper'
         self.bases = {METAL: {sha(self.wrapper): 'synthetic wrapper'}, 'needs': BASES['needs']}

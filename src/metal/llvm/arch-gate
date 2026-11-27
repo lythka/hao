@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 
-TOP = Path(__file__).resolve().parents[2]
+TOP = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(TOP/'cache/metallib/lib'))
 import mtlb
 from build_metallib import md_blob, same_metadata

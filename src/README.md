@@ -14,7 +14,7 @@ python3.14 -I src/build --check-table       # what pipeline/ci checks: the table
 | Folder | What it is |
 |---|---|
 | `shims/` | the small x86_64 libraries and tools the image installs beside Apple's code, one folder each |
-| `metal/` | the Metal layer for the legacy Intel stack: the Metal wrapper |
+| `metal/` | the Metal layer for the legacy Intel stack: LLVM 15 AIR tools (llvm), the Metal wrapper and the Metal27 adapter (they build from Apple's and OCLP's Metal, so they are tools of their own) |
 | `kernel/` | the Darwin 27 kernel's Intel repairs: IntelCommpage and the kernel profiles (foundation, fixes) and the binder that fits them to each linked collection (kc-binder); they build from Apple's kernel and KDK, so they are tools of their own, not table targets |
 | `recovery/` | the x86_64 programs the installer's Recovery adds (Reinstall macOS, Bluetooth, keys, language list, Wi-Fi, start-up guard); the rec-* recipes' make.sh build them here |
 | `installer/` | how an image reaches a Mac: the installer's startup (installer-boot), ssdinstall and the ssdpush agent, the ssdimg image tool, the NetBoot server |

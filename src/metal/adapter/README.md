@@ -1,7 +1,7 @@
 # metal-adapter
 
 Lets macOS 27.2.1's own x86_64 `Metal.framework` (383.1) drive the Intel HD 4000 (MacBookPro9,2) through OCLP's
-legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../../src/metal/wrapper/README.md). The
+legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../wrapper/README.md). The
 fallback, and what every image ships today, is still the wrapper.
 
 **Status: a test bundle, and a dev-only installed trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH`
@@ -9,7 +9,7 @@ inside a sandboxed test process; nothing on the system is changed. Compute is pr
 aborted on the target in r3 (27's reflection reader, reached through the image's `libmetal-framebuffer` hook); r4
 fixes that, and compute, render and reflection pass on the target with it. `make.py installed` builds the same pieces
 for the whole system (every process, WindowServer included); the dev-only recipe
-[golden-gate-metal27](../../patches/golden-gate-metal27/README.md) (pack `metal27-trial`, in no default set)
+[golden-gate-metal27](../../../patches/golden-gate-metal27/README.md) (pack `metal27-trial`, in no default set)
 installs them. Not booted yet.
 
 | Piece | Source | What |
@@ -113,11 +113,11 @@ On the Apple-silicon host, with Xcode (macOS 27 SDK) and the cache mounted:
 
 ```sh
 CACHE_DYLIB=PATH/src/host-tools/cache-dylib \
-python3.14 -I tools/metal-adapter/make.py bundle OUT --cache ROSETTA_CRYPTEX/System/Library/dyld \
+python3.14 -I src/metal/adapter/make.py bundle OUT --cache ROSETTA_CRYPTEX/System/Library/dyld \
     --metalold OCLP_ARTIFACT/payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib --tar
 # OUT/metal27-adapter-test/, OUT/metal27-adapter-test.tgz (+ .sha256), OUT/work/ (cut, cache-dylib report and check,
 # layouts.inc, AIR, host/metal-adapter-test-r38 for host-control.sh)
-python3.14 -I tools/metal-adapter/abi.py show OCLP_METALOLD OUT/work/Metal27.cut MTLRenderPipelineDescriptorPrivate
+python3.14 -I src/metal/adapter/abi.py show OCLP_METALOLD OUT/work/Metal27.cut MTLRenderPipelineDescriptorPrivate
 # one struct's two layouts, field by field
 ```
 
@@ -154,8 +154,8 @@ then runs each case as its own process under `sandbox-exec`, with every file wri
 `writes-check.txt` shows for Metal's user cache dir. No root. 28 processes, about 2–4 minutes.
 
 On the image, OCLP's HD 4000 driver carries two weak dylibs (`/usr/lib/libmetal-framebuffer.dylib` from
-[golden-gate-metal-framebuffer](../../patches/golden-gate-metal-framebuffer/README.md), `libmetalold-selectors.dylib`
-from [metalold-selectors](../../patches/metalold-selectors/README.md)); they load into the adapter's process with the
+[golden-gate-metal-framebuffer](../../../patches/golden-gate-metal-framebuffer/README.md), `libmetalold-selectors.dylib`
+from [metalold-selectors](../../../patches/metalold-selectors/README.md)); they load into the adapter's process with the
 driver. The framebuffer dylib hooks the device's render pipeline factories and asks every render pipeline for
 argument reflection, so on the target every render case goes through 27's reflection reader, with or without
 `HAO_REFLECTION`. `system.txt` records both dylibs and whether the driver names them (by `grep`: `otool`
@@ -209,7 +209,7 @@ pixels: `pixel(0,63)`, `pixel(63,0)`).
 
 ```sh
 CACHE_DYLIB=PATH/src/host-tools/cache-dylib \
-python3.14 -I tools/metal-adapter/make.py installed OUT --cache ROSETTA_CRYPTEX/System/Library/dyld --metalold OCLP_METALOLD
+python3.14 -I src/metal/adapter/make.py installed OUT --cache ROSETTA_CRYPTEX/System/Library/dyld --metalold OCLP_METALOLD
 # OUT/root/System/...: the four files below; OUT/build.json: inputs, toolchain, commit, sha256 of each, Metal27's UUID
 ```
 
@@ -221,7 +221,7 @@ python3.14 -I tools/metal-adapter/make.py installed OUT --cache ROSETTA_CRYPTEX/
 
 Metal and both MTLCompiler paths are images of the x86_64 dyld cache. On the image dyld loads the file at such a
 path instead of the cache's copy (an on-disk root) because dyld counts as an internal install
-([golden-gate-dyld-internal](../../patches/golden-gate-dyld-internal/README.md); earlier images used the
+([golden-gate-dyld-internal](../../../patches/golden-gate-dyld-internal/README.md); earlier images used the
 `ic_csr_internal=1` boot argument); that is how OCLP's wrapper replaces 27's Metal today. No cache image links MTLCompiler 32023 or 32024 (`ipsw dyld imports`); 27's Metal `dlopen`s them.
 
 What the installed builds change (the routing, the flip, the layouts and the reflection cut are the same code):
@@ -250,9 +250,9 @@ The adapter needs a runtime whose OCLP files link `/System/.../Metal` (so Metal2
 own MetalOld:
 
 ```sh
-python3.14 -I tools/metal-adapter/make.py host-runtime HOSTRT --from REPLAY_RUNTIME [--laptop-paths]
-tools/metal-adapter/host-replay.sh HOSTRT OUT/metal27-adapter-test RUNS NAME render-texture render-27.metallib
-tools/metal-adapter/host-control.sh REPLAY_RUNTIME OUT/metal27-adapter-test OUT/work/host/metal-adapter-test-r38 \
+python3.14 -I src/metal/adapter/make.py host-runtime HOSTRT --from REPLAY_RUNTIME [--laptop-paths]
+src/metal/adapter/host-replay.sh HOSTRT OUT/metal27-adapter-test RUNS NAME render-texture render-27.metallib
+src/metal/adapter/host-control.sh REPLAY_RUNTIME OUT/metal27-adapter-test OUT/work/host/metal-adapter-test-r38 \
     RUNS NAME render-texture render-27.metallib
 ```
 
@@ -317,12 +317,12 @@ vertex replies lose 44 bytes (one table entry), compute replies 8 (an empty tabl
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 METAL_ADAPTER_METALOLD=OCLP_METALOLD METAL_ADAPTER_METAL27=OUT/work/Metal27.cut \
 METAL_ADAPTER_BUNDLE=OUT/metal27-adapter-test \
 METAL_ADAPTER_R2_RESULTS=LAPTOP_RESULTS/20261112-164152 METAL_ADAPTER_TEMPLATE=R2_TEMPLATE \
 METAL_ADAPTER_R3_RESULTS=LAPTOP_RESULTS/20261112-175530 METAL_ADAPTER_INSTALLED=INSTALLED_OUT \
-    python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+    python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 ```
 
 Without Apple binaries (Xcode needed for the compiled parts): inputs and their refusal; the template's framing;

@@ -39,7 +39,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'src'
 INPUTS = json.loads((HERE / 'inputs.json').read_text())
-REPO = HERE.parents[1]
+REPO = HERE.parents[2]
 CACHE_DYLIB = Path(os.environ['CACHE_DYLIB']) if os.environ.get('CACHE_DYLIB') else None
 METAL = '/System/Library/Frameworks/Metal.framework/Versions/A'
 MTLCOMPILER = '/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions'
@@ -260,7 +260,7 @@ def build_installed(out, cache, metalold):
     record = {
         'what': 'metal-adapter installed trial: 27.2.1 (26B131) Metal on the HD 4000 for every process '
                 '(patches/golden-gate-metal27)',
-        'tool': 'tools/metal-adapter/make.py installed', 'commit': git_head(),
+        'tool': 'src/metal/adapter/make.py installed', 'commit': git_head(),
         'inputs': {'x86_64_cache_uuid': INPUTS['x86_64_cache']['uuid'],
                    'metal27_cut_sha256': INPUTS['metal27']['cut_sha256'],
                    'metalold_sha256': INPUTS['metalold']['sha256'],

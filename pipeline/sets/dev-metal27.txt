@@ -1,5 +1,5 @@
 # dev-metal27: dev-bs-test + golden-gate-metal27, an image variant of the laptop bench image in which every process
-# uses macOS 27.2.1's own x86_64 Metal (tools/metal-adapter) instead of OCLP's wrapper over MetalOld. Dev only,
+# uses macOS 27.2.1's own x86_64 Metal (src/metal/adapter) instead of OCLP's wrapper over MetalOld. Dev only,
 # never shipped. Selected by pipeline/assemblies/dev-26B131-metal27.json. Keep it equal to dev-bs-test.txt plus the
 # one golden-gate-metal27 line, after golden-gate-live-text-shared and before golden-gate-native-identities
 # (pipeline/tests/test_golden_run.py checks this). The live route on a running bench image is the metal27-trial

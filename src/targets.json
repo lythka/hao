@@ -873,6 +873,29 @@
     "oclp_source"
    ],
    "function": "src/host-tools/oclp-source/oclp-source:build"
+  },
+  "metal-llvm": {
+   "group": "metal",
+   "dir": "src/metal/llvm",
+   "arch": "arm64 and x86_64",
+   "note": "LLVM 15.0.7 llvm-as, llvm-dis and opt (third_party/llvm-project-15, CMake) and the legacy runtime assembler; the lock lines are the metal_llvm row's payload, which the third_party handoff's rebuild matched",
+   "sources": [
+    "metal-llvm",
+    "/third_party/llvm-project-15.sparse",
+    "/cache/metallib/shader-runtime-helpers/assemble.c"
+   ],
+   "outputs": [
+    "payload/llvm-as",
+    "payload/llvm-dis",
+    "payload/opt",
+    "payload/assemble",
+    "payload/LICENSE.TXT",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "metal_llvm"
+   ],
+   "function": "src/metal/llvm/metal-llvm:build"
   }
  }
 }

@@ -1,5 +1,5 @@
 """metal-adapter: the compiler stand-in's request rewriting, built natively against src/standin.c (no compiler loaded).
-python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 
 Synthetic requests only, unless METAL_ADAPTER_R2_RESULTS names a laptop results folder of r2 or later (its
 adapter-*/dump/ requests): then the stand-in must rebuild the laptop's own type-7 and spliced type-1 requests byte

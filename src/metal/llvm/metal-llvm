@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.14
-"""Build universal LLVM 15.0.7 AIR tools: make OUTPUT.
+"""Build universal LLVM 15.0.7 AIR tools: metal-llvm OUTPUT (or src/build metal-llvm).
 
 The source is third_party/llvm-project-15 (third_party/fetch llvm-project-15),
 copied to OUTPUT/work/llvm-project-15.0.7.src, where the release archive used
@@ -16,7 +16,7 @@ import runpy
 import shutil
 import subprocess
 
-TOP = Path(__file__).resolve().parents[2]
+TOP = Path(__file__).resolve().parents[3]
 THIRD_PARTY = runpy.run_path(str(TOP / 'third_party/fetch'))
 SUBMODULE = 'llvm-project-15'
 
@@ -30,12 +30,14 @@ def capture(*args):
     return subprocess.check_output(args, cwd=TOP, text=True).strip()
 
 
-def build(out, jobs):
+def build(out, jobs=8):
     commit = capture('git', 'rev-parse', 'HEAD')
     if capture('git', 'status', '--porcelain', '--untracked-files=no'):
         raise SystemExit('producer requires a clean committed tree')
     checkout = THIRD_PARTY['checkout'](SUBMODULE)
-    out.mkdir(parents=True, exist_ok=False)
+    out.mkdir(parents=True, exist_ok=True)       # new or empty (src/build makes it)
+    if any(out.iterdir()):
+        raise SystemExit('%s is not empty' % out)
     work = out / 'work'
     work.mkdir()
     source = work / 'llvm-project-15.0.7.src'
@@ -74,7 +76,7 @@ def build(out, jobs):
     files = {p.name: digest(p) for p in sorted(payload.iterdir())}
     record = dict(commit=commit, dirty=False, source='third_party/' + SUBMODULE,
                   source_commit=THIRD_PARTY['pin'](SUBMODULE),
-                  producer='tools/metal-llvm/make', assembler_source_sha256=digest(assembler),
+                  producer='src/metal/llvm/metal-llvm', assembler_source_sha256=digest(assembler),
                   compiler=capture('xcrun', 'clang', '--version'), options=options, files=files)
     (out/'build.json').write_text(json.dumps(record, indent=2)+'\n')
     (payload/'SHA256SUMS').write_text(''.join(h+'  '+n+'\n' for n, h in files.items()))

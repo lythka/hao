@@ -1,8 +1,8 @@
 """metal-adapter: abi.py's layout logic, the private-struct translation table it generates (layouts.inc) and, with a
 built bundle, the shim's translation of real 27 descriptors under Rosetta.
-python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 METAL_ADAPTER_METALOLD=PATH/MetalOld.dylib METAL_ADAPTER_METAL27=OUT/work/Metal27.cut \
-METAL_ADAPTER_BUNDLE=OUT/metal27-adapter-test python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+METAL_ADAPTER_BUNDLE=OUT/metal27-adapter-test python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 
 Without Apple binaries: abi.py's parser, layout and field mapping on small encodings written here.
 layouts.inc carries Apple's encodings, so it is never committed: with METAL_ADAPTER_METALOLD and

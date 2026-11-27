@@ -121,13 +121,13 @@ make runtime-build SPLIT OUT --llvm LIBLLVM_3802 --compiler ICBE --assembler ASS
 ```
 
 `--llvm-bin` (or `HAO_METAL_LLVM`) uses the pinned LLVM 15.0.7 tools built by
-`tools/metal-llvm/make`. The `golden-gate` and `legacy-sync` paths assemble directly.
+`src/metal/llvm/metal-llvm`. The `golden-gate` and `legacy-sync` paths assemble directly.
 The hello `rewrite` path uses `opt` instruction combining with floating-point
 reassociation withheld to match the Metal linker, then `llvm-as`; it preserves
 the container and checks reachable metadata. Runtime extensions use the prebuilt
 `assemble` helper with the pinned legacy LLVM library from OCLP.
 
-`tools/metal-llvm/arch-gate` compares both architecture outputs with Xcode-produced
+`src/metal/llvm/arch-gate` compares both architecture outputs with Xcode-produced
 reference modules while denying Xcode tools. Its result records module equality
 separately from byte equality. Build records use `.hao-source` in a frozen kit.
 

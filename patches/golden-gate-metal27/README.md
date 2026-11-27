@@ -2,7 +2,7 @@
 
 Dev only, in no default set: every process on the image, WindowServer included, uses macOS 27.2.1's own x86_64
 Metal (383.1) on the Intel HD 4000 instead of OCLP's wrapper over MetalOld (13.2.1, 306). The pieces are
-[tools/metal-adapter](../../tools/metal-adapter/README.md)'s, which ran compute, render and reflection on the HD 4000
+[src/metal/adapter](../../src/metal/adapter/README.md)'s, which ran compute, render and reflection on the HD 4000
 in one test process (r4); this recipe installs them for the whole system as a trial. Pack
 [`metal27-trial`](../../packs/metal27-trial.json) (opt in, never detected); set `dev-metal27` for an image variant.
 
@@ -14,7 +14,7 @@ in one test process (r4); this recipe installs them for the whole system as a tr
 | `…/Metal.framework/Versions/A/libHaoMetalShim.dylib` | the shim, installed build: the ivar offsets OCLP's driver and 31001 bind, the three descriptor structs in MetalOld's layout for the driver, the in-process compiler switch (on by default) | new |
 | `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler`, `…/32024/MTLCompiler` | the stand-in, installed build: 27's in-process compiles routed to OCLP's 31001 (AIR downgrade, frontend) and 3802 + the Intel plugin, 3802's reflection in 27's layout | new (cache images only) |
 
-All four come from row `metal27_installed`, a `tools/metal-adapter/make.py installed` result whose `build.json`
+All four come from row `metal27_installed`, a `src/metal/adapter/make.py installed` result whose `build.json`
 names every file's hash, the commit and the inputs. All are root:wheel 0755 `restricted`, as Apple's.
 
 **How a cache image gets replaced.** Metal and both MTLCompiler paths are images of the x86_64 dyld cache.
@@ -97,7 +97,7 @@ python3.14 -I -B -m unittest discover -s patches/golden-gate-metal27/tests
 GOLDEN_GATE_METAL27_ARTIFACT=store/artifacts/metal27-installed-26B131-20261113-d399c6f3 \
 GOLDEN_GATE_METAL27_OCLP_METAL=OCLP_ARTIFACT/payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/Metal \
     python3.14 -I -B -m unittest discover -s patches/golden-gate-metal27/tests
-python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests     # METAL_ADAPTER_INSTALLED=ROW_FOLDER adds the payload
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests     # METAL_ADAPTER_INSTALLED=ROW_FOLDER adds the payload
 ```
 
 The declaration (four whole files, install order), the opt-in pack and that no default set selects it; that the
@@ -107,7 +107,7 @@ the row, `build.json` against its files and the bundle's Metal.
 ## Validation
 
 NEEDS VALIDATION: never installed as the system's Metal. The pieces passed on the HD 4000 in one test process
-(tools/metal-adapter r4); the installed builds passed the host replay (same requests as r4, silent).
+(src/metal/adapter r4); the installed builds passed the host replay (same requests as r4, silent).
 
 ## Revisions
 - r6 2026-11-17 `requires`: os 26B131, donor 25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.
@@ -115,4 +115,4 @@ NEEDS VALIDATION: never installed as the system's Metal. The pieces passed on th
 - r4 2026-11-15 README: how to try it on a running image, at the level of commands; no file change.
 - r3 2026-11-13 Input rows record their content sha256 (folder rows sealed with `lock.py seal`); the same artifacts at the same paths, so what this recipe installs is unchanged.
 - r2 2026-11-13 README: dyld loads cache roots because golden-gate-dyld-internal makes it an internal install (no ic_csr_internal boot argument since hao-opencore r52). No file change.
-- r1 2026-11-13 New dev-only trial: 27.2.1's own Metal for every process (Metal27, the installed shim and stand-in from tools/metal-adapter d399c6f3), pack metal27-trial, set dev-metal27.
+- r1 2026-11-13 New dev-only trial: 27.2.1's own Metal for every process (Metal27, the installed shim and stand-in from src/metal/adapter d399c6f3), pack metal27-trial, set dev-metal27.

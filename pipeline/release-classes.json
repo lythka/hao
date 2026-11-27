@@ -695,7 +695,7 @@
   "metal_llvm": {
    "class": "ours",
    "publish": "tar",
-   "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by tools/metal-llvm/make"
+   "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by src/metal/llvm/metal-llvm"
   },
   "installer_boot": {
    "class": "ours",

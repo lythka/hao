@@ -1,5 +1,5 @@
 """metal-adapter: the installed builds of the shim and the stand-in (make.py installed; patches/golden-gate-metal27).
-python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 
 On the installed system every process that loads Metal loads the shim, and every Metal compile goes through the
 stand-in, WindowServer included. So the installed builds must print nothing unless asked, must never end a process

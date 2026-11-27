@@ -1,5 +1,5 @@
 """metal-adapter: the bundle builder's inputs, the downgrade template, add_reexport and run.sh, without Apple binaries.
-python3.14 -I -B -m unittest discover -s tools/metal-adapter/tests
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 
 Needs Xcode (clang, otool) for the add_reexport test; it skips otherwise."""
 import json
