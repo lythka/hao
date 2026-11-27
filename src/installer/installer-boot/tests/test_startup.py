@@ -23,7 +23,7 @@ def load(name):
     return module
 
 
-BUILD, PREPARE = load('build'), load('prepare')
+BUILD, PREPARE = load('installer-boot'), load('prepare')
 
 
 class StartupTests(unittest.TestCase):

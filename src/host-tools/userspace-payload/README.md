@@ -1,11 +1,11 @@
 # golden-gate-userspace build
 
 Extracts the filesystem, SystemOS, AppOS and RosettaOS images of one Apple silicon restore identity from a stored
-IPSW. The result is the `golden_gate_userspace` input of [golden-gate-userspace](../README.md).
+IPSW. The result is the `golden_gate_userspace` input of [golden-gate-userspace](../../../patches/golden-gate-userspace/README.md).
 
 ## Usage
 ```sh
-python3.14 -I patches/golden-gate-userspace/build/make \
+python3.14 -I src/host-tools/userspace-payload/userspace-payload \
   --ipsw /path/to/UniversalMac_26A428_Restore.ipsw --board j293ap \
   --out store/artifacts/golden-gate-userspace-26A428
 ```
@@ -27,7 +27,7 @@ or release archive passed as `--ipsw-tool`. A missing row or one that fails its 
 never used unless it is passed as `--ipsw-tool`.
 
 ## Verify
-`python3.14 -I -B -m unittest discover -s patches/golden-gate-userspace/build/tests`. On a real archive, check the
+`python3.14 -I -B -m unittest discover -s src/host-tools/userspace-payload/tests`. On a real archive, check the
 component roles and hashes in `build.json`, then the installed SystemVersion and both cache architectures in the built
 image.
 

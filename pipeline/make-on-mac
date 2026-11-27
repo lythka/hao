@@ -515,7 +515,7 @@ def steps(r, fs, a):
             r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', ipsw, '--board', 'j293ap', '--out', made,
                  *(extra or ['--trust-local']))
         else:
-            r.sh(*PY, 'patches/golden-gate-userspace/build/make', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
+            r.sh(*PY, 'src/host-tools/userspace-payload/userspace-payload', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
         if made != out and not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.symlink_to(made)

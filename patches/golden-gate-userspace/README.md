@@ -11,7 +11,7 @@ System tree.
 
 ## Inputs
 - `golden_gate_userspace`: the IPSW's filesystem, SystemOS, AppOS and RosettaOS images, made by
-  [build/](build/README.md).
+  [src/host-tools/userspace-payload](../../src/host-tools/userspace-payload/README.md).
 - `display_state_shim`, `display_install_helper`: display adapters and their installer
   ([tools/display-fixes](../../tools/display-fixes)).
 - Not inputs here since r84: `io80211_compat` and `wifip2p_compat`, which
@@ -331,7 +331,7 @@ python3.14 -I -B -m unittest discover -s patches/golden-gate-userspace/tests
 # optional: WIFIP2P_OCLP_DIR / IO80211_OCLP_DIR = OCLP's 13.7.2-25 framework folders
 # optional on a macOS 27 host: COREWIFI_DONORS = tahoe_native_donors artifact, COREWIFI_COMPAT = corewifi_compat.dylib
 # optional: HAO_RUNTIME_PAYLOAD (hao payload) + GOLDEN_APP_CRYPTEX (mounted app.dmg): real App cryptex embedding
-python3.14 -I -B -m unittest discover -s patches/golden-gate-userspace/build/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/userspace-payload/tests
 # code identity carrier: HAO_RUNTIME = hao-runtime checkout (runs it); CODEID_CACHE = an image cache folder (plans it)
 HAO_RUNTIME=... CODEID_CACHE=.../System/Library/dyld python3.14 -I -B -m unittest discover -s patches/golden-gate-userspace/tests -k codeid
 # Swift prespecialization edits on the pristine cache (and all cache declarations with the arm64e cache and carrier)

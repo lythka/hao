@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 
-MAKE = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'make'))
+MAKE = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'userspace-payload'))
 ipsw_tool = MAKE['ipsw_tool']
 GOOD = 'Version: %s, BuildCommit: 0' % MAKE['IPSW_VERSION']
 

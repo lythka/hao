@@ -541,7 +541,7 @@
     "clang": "a clang that targets x86_64-pc-windows-msvc (LLVM 22.1.8 made the row)",
     "lld-link": "LLVM's lld-link (22.1.8)"
    },
-   "function": "src/installer/installer-boot/build:build"
+   "function": "src/installer/installer-boot/installer-boot:build"
   },
   "btpower": {
    "group": "recovery",

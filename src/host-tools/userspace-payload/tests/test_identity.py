@@ -2,7 +2,7 @@ import runpy
 from pathlib import Path
 import unittest
 
-select = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'make'))['select_identity']
+select = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'userspace-payload'))['select_identity']
 
 
 class IdentityTest(unittest.TestCase):

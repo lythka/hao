@@ -3,7 +3,7 @@
 
   ipsw-stream --ipsw PATH|URL --board BOARD --out DIR [--pins FILE | --trust-local] [--ipsw-tool TOOL] [--spool DIR]
 
-The same payload as patches/golden-gate-userspace/build/make (filesystem, os, app and rosetta .dmg plus
+The same payload as src/host-tools/userspace-payload/userspace-payload (filesystem, os, app and rosetta .dmg plus
 identity.plist, byte for byte; tests/test_ipsw_stream.py and the 1440 run on the real IPSW show it), without the
 download: the IPSW's zip members are read by byte range. An .aea member is first copied whole to a private spool
 folder (--spool, default inside DIR) and checked against its pin; only then does `ipsw fw aea -k` read its first bytes
@@ -38,7 +38,7 @@ import ranged  # noqa: E402
 UNIT = 'pipeline/unpack/ipsw-stream'
 REVISION = 1
 KEY_PREFIX = 4 << 20          # an AEA's prologue (auth data with the key's URL) is in its first bytes
-MAKE = runpy.run_path(str(TOP / 'patches/golden-gate-userspace/build/make'))   # one identity choice, one tool check
+MAKE = runpy.run_path(str(TOP / 'src/host-tools/userspace-payload/userspace-payload'))   # one identity choice, one tool check
 ROLES = MAKE['ROLES']
 
 

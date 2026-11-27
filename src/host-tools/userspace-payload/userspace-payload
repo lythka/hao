@@ -12,7 +12,7 @@ import sys
 import tarfile
 import zipfile
 
-UNIT = 'patches/golden-gate-userspace/build'
+UNIT = 'src/host-tools/userspace-payload'
 REVISION = 3
 IPSW_VERSION = '3.1.737'
 IPSW_HELP = ('needs blacktop ipsw %s: `hao fetch` gets it (input row ipsw_tool), or pass --ipsw-tool with its release '

@@ -259,7 +259,7 @@
   },
   "golden_gate_userspace": {
    "class": "made-on-mac",
-   "producer": "patches/golden-gate-userspace/build",
+   "producer": "src/host-tools/userspace-payload",
    "inputs": [
     "ipsw_27_0",
     "ipsw_tool"
@@ -700,7 +700,7 @@
   "installer_boot": {
    "class": "ours",
    "publish": "file",
-   "producer": "src/installer/installer-boot/build",
+   "producer": "src/build installer-boot",
    "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files."
   }
  }
