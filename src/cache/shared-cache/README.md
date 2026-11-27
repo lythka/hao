@@ -108,8 +108,7 @@ Tests that need a real cache, a built toolchain or a target runtime skip unless 
 `SWIFT_WITNESS_RUNTIME_TOOLCHAIN`, `SWIFT_WITNESS_CONSUMER_BUNDLE`.
 
 The fold-in build is reproducible: built from a fresh clone, with toolchains for arm64 and for x86_64, it gives the
-same family byte for byte apart from `build.json` (date, commit, revision, paths, and the toolchain's compiled
-objects, which embed their build folder).
+same family byte for byte apart from `build.json` (date, commit, revision and paths).
 
 ## Validation
 

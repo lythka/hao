@@ -1107,6 +1107,50 @@
     "build/include/swift/Runtime/CMakeConfig.h"
    ],
    "function": "src/cache/swift-analysis/swift-toolchain:build"
+  },
+  "dyld-toolchain-arm64": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/toolchain",
+   "arch": "arm64",
+   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions (xcodebuild); helpers compiles and links against this folder (--with arm-toolchain=OUT/dyld-toolchain-arm64); objects.sha256 lists every object and header it uses",
+   "sources": [
+    "toolchain",
+    "source.patch",
+    "added-source",
+    "project-semantic-changes.json",
+    "/third_party/dyld.sparse",
+    "/third_party/AvailabilityVersions.sparse"
+   ],
+   "outputs": [
+    "products/Release/slc_builder.dylib",
+    "products/Release/SharedCacheLinker.framework/Versions/A/SharedCacheLinker",
+    "products/Release/libmach_o.a",
+    "products/Release/libmach_o_writer.a",
+    "objects.sha256"
+   ],
+   "function": "src/cache/shared-cache/toolchain/toolchain:build_arm64"
+  },
+  "dyld-toolchain-x86": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/toolchain",
+   "arch": "x86_64",
+   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions (xcodebuild); helpers compiles and links against this folder (--with x86-toolchain=OUT/dyld-toolchain-x86); objects.sha256 lists every object and header it uses",
+   "sources": [
+    "toolchain",
+    "source.patch",
+    "added-source",
+    "project-semantic-changes.json",
+    "/third_party/dyld.sparse",
+    "/third_party/AvailabilityVersions.sparse"
+   ],
+   "outputs": [
+    "products/Release/slc_builder.dylib",
+    "products/Release/SharedCacheLinker.framework/Versions/A/SharedCacheLinker",
+    "products/Release/libmach_o.a",
+    "products/Release/libmach_o_writer.a",
+    "objects.sha256"
+   ],
+   "function": "src/cache/shared-cache/toolchain/toolchain:build_x86_64"
   }
  }
 }
