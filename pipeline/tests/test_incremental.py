@@ -210,7 +210,7 @@ class Incremental(unittest.TestCase):
         after it is reused. A '-' folder of the checkout counts by its content."""
         unpacked = self.f.store/'unpacked'
         unpacked.mkdir(parents=True)
-        tool = self.f.root/'tools/edit-engine'
+        tool = self.f.root/'src/host-tools/edit-engine'
         tool.mkdir(parents=True)
         (tool/'engine.py').write_text('v1')
         self.f.records['kernel'] = dict(sha256='-', path=str(unpacked))

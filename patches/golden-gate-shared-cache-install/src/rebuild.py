@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'build/cache'))
 import cachebuild as cache
 from console import Stopped
-import signing      # tools/edit-engine/src/signing.py (make.sh): code identity, insensitive to the signature's layout
+import signing      # src/host-tools/edit-engine/src/signing.py (make.sh): code identity, insensitive to the signature's layout
 
 
 def audit_sources(inventory, system, os_root):

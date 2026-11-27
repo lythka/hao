@@ -59,7 +59,7 @@ Tahoe's copies of those frameworks first.
 
 ### Declared files
 `patch.json` `files` lists everything this recipe adds or changes on the installed system, and `edits/*.json` holds the
-edit specs ([tools/edit-engine](../../tools/edit-engine/README.md)); `patches.py explain golden-gate-userspace` prints
+edit specs ([src/host-tools/edit-engine](../../src/host-tools/edit-engine/README.md)); `patches.py explain golden-gate-userspace` prints
 them. The in-cache repairs are `matcher` specs with their sites resolved for the 26B131 cache (`cache-*.json`, in the
 OS cryptex where the running system grafts it: trackpad V3, EndpointSecurity selectors, CoreRoutine, the MPSMatrix
 initializer, audiomxd, the model gates, the Swift conformance references, the code identity carrier and the Swift prespecialization switch), followed by the 4 KiB

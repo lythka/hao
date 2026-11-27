@@ -29,10 +29,10 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 
 | Piece | What it does | Where |
 |---|---|---|
-| Edit specs and engine | Declared edits (find/replace near a symbol, matcher sites, Mach-O, plist and text operations), checked before and after every write; output signed once | [`tools/edit-engine`](../tools/edit-engine/README.md) |
+| Edit specs and engine | Declared edits (find/replace near a symbol, matcher sites, Mach-O, plist and text operations), checked before and after every write; output signed once | [`src/host-tools/edit-engine`](../src/host-tools/edit-engine/README.md) |
 | Artifact store | Every apply kept by content, with original and patched files side by side; a build reuses a result when spec, input and engine hash the same | `edit-engine apply --store`, `edit-engine inspect` |
 | Declarations | Every recipe's `patch.json` `files`: origin, edits, source inside its row, install attributes | `pipeline/patches.py explain`, `catalog` (made at cut time) |
-| Acceptance check | Refuses a declaration that changes anything but declarations, whose specs don't write the same bytes as the recipe's own code on real inputs, or whose signatures lack what the hook signs with (identifier, entitlements, kept metadata) | `tools/edit-engine/verify-declaration`, [`DECLARING.md`](../tools/edit-engine/DECLARING.md) |
+| Acceptance check | Refuses a declaration that changes anything but declarations, whose specs don't write the same bytes as the recipe's own code on real inputs, or whose signatures lack what the hook signs with (identifier, entitlements, kept metadata) | `src/host-tools/edit-engine/verify-declaration`, [`DECLARING.md`](../src/host-tools/edit-engine/DECLARING.md) |
 | Ledger | One origin and ordered writes per declared file; known chains in `pipeline/ledger-expected.json`, one list for every set (a chain is expected by its path and writers) | `pipeline/ledger.py` |
 | Packs | Hardware packs with detection and phase (installer only, or live) | [`packs/`](../packs/README.md), `patches.py packs`, `plan --packs` |
 | Materialiser | Makes each declared file once into pack overlays (files + manifest with mode, owner, flags and folders); what only the target can make is deferred, in dependency order (`deferred.json`) | `pipeline/materialize.py` |

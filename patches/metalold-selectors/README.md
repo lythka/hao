@@ -32,7 +32,7 @@ by Metal debugging and replay tools. Details and tooling: [src/shims/metalold-se
 | `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver` | One `LC_LOAD_WEAK_DYLIB /usr/lib/libmetalold-selectors.dylib` in the zero padding after the load commands, then re-signed ad hoc. |
 
 The driver edit is declared in [`edits/driver.json`](edits/driver.json) for
-[tools/edit-engine](../../tools/edit-engine/README.md) and both files in `patch.json` `files`;
+[src/host-tools/edit-engine](../../src/host-tools/edit-engine/README.md) and both files in `patch.json` `files`;
 `tests/test_edits.py` proves the engine writes the same bytes as `src/add_weak_dylib.py` (kept for
 `src/shims/argbuf/argbuf`). `pipeline/materialize.py` makes both files on the build Mac, and the image build installs
 them from the overlays at the recipe's turn in set order, checked by sha256.

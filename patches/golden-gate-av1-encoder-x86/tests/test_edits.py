@@ -20,7 +20,7 @@ def engine(spec, data):
         src, out, s = Path(d) / 'in', Path(d) / 'out', Path(d) / 'spec.json'
         src.write_bytes(data)
         s.write_text(json.dumps(spec))
-        subprocess.run([sys.executable, '-I', str(TOP / 'tools/edit-engine/edit-engine'), 'apply', '--quiet', str(s),
+        subprocess.run([sys.executable, '-I', str(TOP / 'src/host-tools/edit-engine/edit-engine'), 'apply', '--quiet', str(s),
                         str(src), str(out)], check=True)
         return out.read_bytes()
 

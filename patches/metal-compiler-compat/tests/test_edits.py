@@ -40,7 +40,7 @@ SERVICE = ('System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTL
            'Contents/MacOS/MTLCompilerService')
 LIBRARY = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'
 OLD = b'System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib'
-sys.path.insert(0, str(TOP/'tools/edit-engine/src'))
+sys.path.insert(0, str(TOP/'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 LLVM_SPEC = S.load(PATCH/'edits/libllvm-31001.json')

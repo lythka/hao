@@ -1,5 +1,5 @@
 """Edit engine: spec validation, the three edit kinds, refusals, postconditions, events and the command line.
-python3.14 -I -B -m unittest discover -s tools/edit-engine/tests"""
+python3.14 -I -B -m unittest discover -s src/host-tools/edit-engine/tests"""
 import json
 import os
 from pathlib import Path

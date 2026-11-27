@@ -31,7 +31,7 @@ import spec as S   # noqa: E402
 import signing   # noqa: E402
 import store as ST   # noqa: E402
 
-REPO = HERE.parents[1]
+REPO = HERE.parents[2]
 
 
 def printer(level):

@@ -12,7 +12,7 @@ import uuid
 
 TOP = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(TOP/'tools/hao/src'))
-sys.path.insert(0, str(TOP/'tools/edit-engine/src'))   # signing.py, which make.sh stages beside cachebuild
+sys.path.insert(0, str(TOP/'src/host-tools/edit-engine/src'))   # signing.py, which make.sh stages beside cachebuild
 module = importlib.util.spec_from_file_location('install_cache_rebuild', Path(__file__).parents[1]/'src/rebuild.py')
 R = importlib.util.module_from_spec(module); module.loader.exec_module(R)
 C = R.cache

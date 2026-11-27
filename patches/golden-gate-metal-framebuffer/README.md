@@ -21,7 +21,7 @@ actual attachments and order each primitive; wrapper buffers preserve base verte
 base instance and primitive IDs.
 
 The driver edit is declared in [`edits/driver.json`](edits/driver.json) for
-[tools/edit-engine](../../tools/edit-engine/README.md), as an edit of `metalold-selectors`' output (it comes first),
+[src/host-tools/edit-engine](../../src/host-tools/edit-engine/README.md), as an edit of `metalold-selectors`' output (it comes first),
 and both files in `patch.json` `files`. `pipeline/materialize.py` makes them on the build Mac, and the image build
 installs them from the overlays at the recipe's turn in set order, checked by sha256, with the declared mode, owner
 and flags; the installer refuses the edit if the driver it finds differs from the one the materialiser started from.

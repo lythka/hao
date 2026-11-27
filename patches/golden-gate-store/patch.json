@@ -1,7 +1,7 @@
 {
  "pack": "os-extras",
  "stage": "oclp-hook",
- "target_step": {"script": "src/kc-hook.sh", "reads": ["row:store_service", "row:edit_engine"], "writes": ["usr/lib/hao/hao-appstore-policy.dylib", "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored", "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent", "System/Applications/App Store.app/Contents/MacOS/App Store"], "why": "App Store's x86_64 slice is the stub hao-runtime-fold embeds on the target, which tools/edit-engine/stub-edit edits there and whose stub-identities line it rewrites with the new CDHash; the two daemons get the same tool because it signs their x86_64 slice alone and keeps the arm64e slices Apple's byte for byte, where the materialiser's codesign re-signs every slice, so the step still installs every declared file.", "whole": true},
+ "target_step": {"script": "src/kc-hook.sh", "reads": ["row:store_service", "row:edit_engine"], "writes": ["usr/lib/hao/hao-appstore-policy.dylib", "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored", "System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent", "System/Applications/App Store.app/Contents/MacOS/App Store"], "why": "App Store's x86_64 slice is the stub hao-runtime-fold embeds on the target, which src/host-tools/edit-engine/stub-edit edits there and whose stub-identities line it rewrites with the new CDHash; the two daemons get the same tool because it signs their x86_64 slice alone and keeps the arm64e slices Apple's byte for byte, where the materialiser's codesign re-signs every slice, so the step still installs every declared file.", "whole": true},
  "status": "product",
  "inputs": [
   "store_service",

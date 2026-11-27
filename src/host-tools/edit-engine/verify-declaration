@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""verify-declaration: accept or refuse a branch that declares recipes' edits (tools/edit-engine/DECLARING.md).
+"""verify-declaration: accept or refuse a branch that declares recipes' edits (src/host-tools/edit-engine/DECLARING.md).
 
   verify-declaration BRANCH [--base REF] [--env NAME=PATH ...]
                      [--reference PATH=FILE ... --system ROOT [--set NAME] [--target NAME] [--build BUILD]]
@@ -33,7 +33,7 @@ import subprocess
 import sys
 import tempfile
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = Path(__file__).resolve().parents[3]
 ALLOWED = re.compile(r'patches/([^/]+)/(patch\.json|README\.md|edits/[^/]+\.json|tests/[^/]+\.py)\Z')
 TMP = re.compile('/' r'private/tmp/[A-Za-z]')   # scratch folders; the other private patterns come from the repo's test
 PY = sys.executable
@@ -58,8 +58,8 @@ def private_patterns():
 
 def reference_problems(made, refs, tree=REPO):
     """(problems, notes) for REFS ({installed path: reference file}) against the materialiser's output folder MADE
-    (DIR/<pack>/files/<path>, DIR/report.json), compared with TREE's tools/edit-engine/src/signing.py."""
-    signing = runpy.run_path(str(Path(tree) / 'tools/edit-engine/src/signing.py'))
+    (DIR/<pack>/files/<path>, DIR/report.json), compared with TREE's src/host-tools/edit-engine/src/signing.py."""
+    signing = runpy.run_path(str(Path(tree) / 'src/host-tools/edit-engine/src/signing.py'))
     report = {}
     if (Path(made) / 'report.json').is_file():
         report = {r['path']: r for r in json.loads((Path(made) / 'report.json').read_text())}
@@ -156,7 +156,7 @@ def main():
                 notes.append('UNVERIFIED: no --env %s, so its real-input test was skipped' % n)
         clean = {k: v for k, v in os.environ.items() if k not in env_names}
         runs = [('patches.py check', [PY, '-I', 'pipeline/patches.py', 'check'], clean)]
-        suites = ['pipeline/tests', 'tools/edit-engine/tests'] + ['patches/%s/tests' % n for n in sorted(recipes)]
+        suites = ['pipeline/tests', 'src/host-tools/edit-engine/tests'] + ['patches/%s/tests' % n for n in sorted(recipes)]
         for s in suites:
             runs.append(('%s (no real inputs)' % s, [PY, '-I', '-B', '-m', 'unittest', 'discover', '-s', s], clean))
         if env_given:
@@ -175,7 +175,7 @@ def main():
                     m = re.search(r"skipped '(.*)'", l)
                     if m and any(n in m.group(1) for n in env_names):
                         notes.append('UNVERIFIED: %s' % l.strip())
-        lint = runpy.run_path(str(work / 'tools/edit-engine/src/signlint.py'))
+        lint = runpy.run_path(str(work / 'src/host-tools/edit-engine/src/signlint.py'))
         for n in sorted(recipes):
             problems += ['signing: %s' % x for x in lint['problems'](work / 'patches' / n)]
         if a.reference:

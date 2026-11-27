@@ -170,7 +170,7 @@ def declared(recipe, top=None):
             with contextlib.redirect_stdout(io.StringIO()):
                 patches = runpy.run_path(str(top / 'pipeline' / 'patches.py'))
                 rows = patches['declared_files'](str(top / 'patches'))
-                spec = runpy.run_path(str(top / 'tools' / 'edit-engine' / 'src' / 'spec.py'))
+                spec = runpy.run_path(str(top / 'src' / 'host-tools' / 'edit-engine' / 'src' / 'spec.py'))
         except (OSError, ValueError, KeyError, SyntaxError, SystemExit):
             rows, spec = [], None
         for name, rev, _, path, origin, sp, entry in rows:

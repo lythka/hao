@@ -17,17 +17,17 @@ final file = sign( edit_n( … edit_1( origin ) ) )
 Python 3.9 or later, standard library only. From the repository root:
 
 ```sh
-python3.14 -I tools/edit-engine/edit-engine apply SPEC IN OUT                 # one line per edit
-python3.14 -I tools/edit-engine/edit-engine apply --show-edits SPEC IN OUT    # + bytes, instructions, reasons
-python3.14 -I tools/edit-engine/edit-engine apply --quiet SPEC IN OUT         # failures only
-python3.14 -I tools/edit-engine/edit-engine apply --log json SPEC IN OUT      # one JSON event per line
-python3.14 -I tools/edit-engine/edit-engine apply --sign --record R.json SPEC IN OUT
-python3.14 -I tools/edit-engine/edit-engine apply --sign --entitlements-from FILE SPEC IN OUT   # sign.entitlements_from
-python3.14 -I tools/edit-engine/edit-engine apply --store STORE SPEC IN OUT   # keep, and reuse when hashes match
-python3.14 -I tools/edit-engine/edit-engine apply --target pipeline/targets/T.json SPEC IN OUT   # for when_target
-python3.14 -I tools/edit-engine/edit-engine inspect STORE PATH                # original and patched side by side
-python3.14 -I tools/edit-engine/edit-engine check SPEC ...
-python3.14 -I tools/edit-engine/edit-engine explain SPEC ...
+python3.14 -I src/host-tools/edit-engine/edit-engine apply SPEC IN OUT                 # one line per edit
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --show-edits SPEC IN OUT    # + bytes, instructions, reasons
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --quiet SPEC IN OUT         # failures only
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --log json SPEC IN OUT      # one JSON event per line
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --sign --record R.json SPEC IN OUT
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --sign --entitlements-from FILE SPEC IN OUT   # sign.entitlements_from
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --store STORE SPEC IN OUT   # keep, and reuse when hashes match
+python3.14 -I src/host-tools/edit-engine/edit-engine apply --target pipeline/targets/T.json SPEC IN OUT   # for when_target
+python3.14 -I src/host-tools/edit-engine/edit-engine inspect STORE PATH                # original and patched side by side
+python3.14 -I src/host-tools/edit-engine/edit-engine check SPEC ...
+python3.14 -I src/host-tools/edit-engine/edit-engine explain SPEC ...
 ```
 
 `apply` never changes IN. It writes OUT only when every edit applied and every check passed. Otherwise it exits 1
@@ -94,7 +94,7 @@ JSON log). A damaged object, or a changed spec, input, matcher or engine version
 | `arch` | `x86_64`: the file is a Mach-O (thin, or universal with one x86_64 slice) and must still parse after the edits |
 | `origin` | who made the bytes this spec edits: `kind` `apple` (Golden Gate), `tahoe`, `oclp` or `hao`, with optional `name`, `row` (input row) and `note` |
 | `applied_by` | `installer` (default), `opencore` or `kext:IntelCommpage` |
-| `when_target` | optional: a key of the target's `platform_data` ([docs/layout.md](../../docs/layout.md#target-platform-data)). The spec applies only on a target that has it and is skipped on any other (reported as skipped, not an error). Without it the spec applies on every target |
+| `when_target` | optional: a key of the target's `platform_data` ([docs/layout.md](../../../docs/layout.md#target-platform-data)). The spec applies only on a target that has it and is skipped on any other (reported as skipped, not an error). Without it the spec applies on every target |
 | `edits` | applied in order; each sees the result of the ones before |
 | `sign` | `null`, or `{"mode": "adhoc"}` with `"identifier": NAME` or `"preserve": [identifier, entitlements, requirements, flags, runtime]` (keep those from the input file, as `codesign -i <its identifier> --preserve-metadata=…`), and optionally `"entitlements_from"`: the entitlements of another signed file, `{"kind": apple\|tahoe\|oclp\|ventura, "path": P}` (that layer's file at P) or `{"kind": "hao", "row": ROW, "source": P}`, read with `codesign -d --entitlements - --xml` and signed with `--entitlements`, as a hook that gives a program another program's identity does (not with `preserve` entitlements): signed once, after the last edit |
 | `expect` | input SHA-256 → output SHA-256 recorded for that input. A different output is reported, not refused |
@@ -185,8 +185,8 @@ says so (`entitlements_from`, `preserve`). `verify-declaration` runs both: signl
 ## Verify
 
 ```sh
-python3.14 -I -B -m unittest discover -s tools/edit-engine/tests
-python3.14 -I tools/edit-engine/src/signlint.py patches/*/
+python3.14 -I -B -m unittest discover -s src/host-tools/edit-engine/tests
+python3.14 -I src/host-tools/edit-engine/src/signlint.py patches/*/
 python3.14 -I -B -m unittest discover -s patches/golden-gate-hello/tests   # HELLO_OCLP_METAL=PATH: OCLP's wrapper too
 ```
 

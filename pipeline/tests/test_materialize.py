@@ -294,7 +294,7 @@ class Materialize(unittest.TestCase):
         import plistlib, shutil, subprocess
         if sys.platform != 'darwin' or not shutil.which('codesign'):
             self.skipTest('needs macOS codesign')
-        sys.path.insert(0, str(TOP / 'tools/edit-engine/src'))
+        sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
         import signing
         ents = self.d / 'ents.plist'; ents.write_bytes(plistlib.dumps({'com.apple.private.example': True}))
         path = 'usr/libexec/server'
@@ -407,7 +407,7 @@ class Materialize(unittest.TestCase):
 
 class ShippedTarget(unittest.TestCase):
     def test_run_reads_the_targets_platform_data(self):
-        spec = runpy.run_path(str(TOP / 'tools/edit-engine/src/spec.py'))
+        spec = runpy.run_path(str(TOP / 'src/host-tools/edit-engine/src/spec.py'))
         for t in (TOP / 'pipeline/targets').glob('*.json'):
             data = spec['load_platform_data'](target=str(t))
             self.assertEqual(data, json.loads(t.read_text()).get('platform_data', {}), t.name)

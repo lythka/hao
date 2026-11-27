@@ -10,7 +10,7 @@ program of SYSTEM listed in SYSTEM/usr/lib/hao/stub-identities, whose `arch` is 
   1. Lineage. The program's x86_64 CDHash is the stub CDHash its stub-identities line records (the stub this
      image's hao-install embedded, not a copy from another payload), and its Apple arm64 slice has the line's
      Apple CDHash. Exactly one line names the program.
-  2. The x86_64 slice alone is cut out, SPEC's edits are applied (tools/edit-engine) and it is signed as SPEC's
+  2. The x86_64 slice alone is cut out, SPEC's edits are applied (src/host-tools/edit-engine) and it is signed as SPEC's
      `sign` says. The stub binds its bundle (code-signature special slots -1 Info.plist and -3 resources); codesign
      on a lone slice cannot compute them, so the stub's own values are carried into the new CodeDirectory.
   3. The new slice replaces the old one; every other slice is kept byte for byte (checked), and the file is written
@@ -162,7 +162,7 @@ def edit_x86_slice(spec, data, path):
     i = x86[0]
     thin = parts[i][3]
     try:
-        edited, record = engine.apply(spec, thin, repo=str(HERE.parents[1]))
+        edited, record = engine.apply(spec, thin, repo=str(HERE.parents[2]))
     except engine.EditError as x:
         raise Refused('edit refused: %s' % x)
     if not spec.get('sign'):
@@ -245,7 +245,7 @@ def stub_edit(system, spec_path, record_path=None, target_data=None):
         raise Refused('%s: %s CDHash %s is not Apple\'s %s from stub-identities' % (path, arch, seen.get(arch), apple_cd))
     thin = parts[x86[0]][3]
     try:
-        edited, record = engine.apply(spec, thin, repo=str(HERE.parents[1]))
+        edited, record = engine.apply(spec, thin, repo=str(HERE.parents[2]))
     except engine.EditError as x:
         raise Refused('edit refused: %s' % x)
     if not spec.get('sign'):

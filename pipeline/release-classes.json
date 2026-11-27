@@ -134,7 +134,7 @@
   },
   "edit_engine": {
    "class": "in-checkout",
-   "reason": "tools/edit-engine, tracked files of hao-patcher at the release commit (stub-edit for recipe hooks)"
+   "reason": "src/host-tools/edit-engine, tracked files of hao-patcher at the release commit (stub-edit for recipe hooks)"
   },
   "display_install_helper": {
    "class": "in-checkout",

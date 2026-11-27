@@ -33,7 +33,7 @@ letters, digits and `_`, each VALUE any JSON. An OS-layer recipe stays model-neu
   file holding its `platform_data`, `{}` when it has none). golden-run writes the file into the kit
   (`target-data.json`).
 - An edit spec with `"when_target": KEY` applies only on a target whose `platform_data` has KEY and is skipped
-  elsewhere ([tools/edit-engine](../tools/edit-engine/README.md)).
+  elsewhere ([src/host-tools/edit-engine](../src/host-tools/edit-engine/README.md)).
 
 Keys in use: `model_gates` (golden-gate-userspace), `opencore_reasons` and `kext_provenance` (the reasons and
 provenance of the model's own OpenCore elements, merged by hao-opencore's `config_reasons.py`), `opencore_generic`

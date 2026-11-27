@@ -1,5 +1,5 @@
 """stub-edit: a generated stub is edited only when its lineage holds; only its slice changes; its identity follows.
-python3.14 -I -B -m unittest discover -s tools/edit-engine/tests -k stub_edit
+python3.14 -I -B -m unittest discover -s src/host-tools/edit-engine/tests -k stub_edit
 
 Runs macOS codesign on copies of this Mac's universal /usr/bin/true (never executed) in a temporary folder: its
 x86_64 slice, re-signed ad hoc, stands in for hao's stub next to Apple's arm64e slice."""

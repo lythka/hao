@@ -4,7 +4,7 @@ How to write down what a recipe changes, as edit specs and `patch.json` `files`,
 Follow this exactly. The worked example is `patches/golden-gate-hello` r4: `edits/metal.json`,
 `patch.json` `files`, `tests/test_edits.py`.
 
-A declaration is accepted only when a test proves that the spec, applied by `tools/edit-engine`, writes **the same
+A declaration is accepted only when a test proves that the spec, applied by `src/host-tools/edit-engine`, writes **the same
 bytes** as the recipe's existing code: on a synthetic file every time the tests run, and on the real input file
 from the store when its environment variable is set. Never make a spec "close enough".
 
@@ -62,7 +62,7 @@ Copy the shape of `patches/golden-gate-hello/edits/metal.json`. The format is in
 - `expect`: `{real input sha256: output sha256}`, from running the existing code on a copy (step 4).
 
 If a change cannot be expressed with these kinds, **stop for that file**: declare the others, and say in your
-report exactly what is missing. Do not change `tools/edit-engine`.
+report exactly what is missing. Do not change `src/host-tools/edit-engine`.
 
 ## 4. Find the real input and the reference output
 
@@ -78,7 +78,7 @@ output. Never run hooks, `install`, `codesign` on system files, or anything that
 `patches/NAME/tests/test_edits.py`, modelled on golden-gate-hello's:
 
 1. `test_spec_follows_the_format`: `spec.validate` is empty, and `patch.json` `files` lists the spec.
-2. `test_same_bytes_…_synthetic`: build a synthetic input with `tools/edit-engine/tests/fixture.py` (or a few
+2. `test_same_bytes_…_synthetic`: build a synthetic input with `src/host-tools/edit-engine/tests/fixture.py` (or a few
    lines of `struct`), at the same offsets and with the same bytes the existing code expects. Run the existing code
    (subprocess `sys.executable -I`, or import its pure function) and the engine, and assert the bytes are equal.
 3. `test_same_bytes_…_real`: skipped unless `NAME_IN_UPPER_SNAKE_INPUT` (one variable per real file) points at
@@ -98,14 +98,14 @@ recorded reference output instead, and explain why in the test docstring and the
   ```sh
   python3.14 -I pipeline/patches.py check
   python3.14 -I -B -m unittest discover -s pipeline/tests
-  python3.14 -I -B -m unittest discover -s tools/edit-engine/tests
+  python3.14 -I -B -m unittest discover -s src/host-tools/edit-engine/tests
   python3.14 -I -B -m unittest discover -s patches/NAME/tests          # with and without the real-input variables
   ```
 
 ## Rules
 
 - Change only `patches/NAME/{patch.json,README.md,edits/,tests/}`.
-  Never change a hook, `src/`, `build/`, an input row, `tools/edit-engine`, another patch, or any pipeline code.
+  Never change a hook, `src/`, `build/`, an input row, `src/host-tools/edit-engine`, another patch, or any pipeline code.
 - Never edit pinned producers: `patches/hao-opencore/src/repair_binding.py`, `src/kernel/fixes/*`,
   `darwin27-kernel/src/kc-hook.sh`.
 - Never commit Apple binaries, files over 1 MB, or private paths (`/Users/…`, evidence folders). Real inputs
@@ -119,8 +119,8 @@ recorded reference output instead, and explain why in the test docstring and the
 The maintainer runs, on your branch, with each real input you name:
 
 ```sh
-python3.14 -I tools/edit-engine/verify-declaration declare/YOURS --env NAME=PATH ...
-python3.14 -I tools/edit-engine/verify-declaration declare/YOURS --system ROOT --reference PATH=FILE ...
+python3.14 -I src/host-tools/edit-engine/verify-declaration declare/YOURS --env NAME=PATH ...
+python3.14 -I src/host-tools/edit-engine/verify-declaration declare/YOURS --system ROOT --reference PATH=FILE ...
 ```
 
 It refuses changes outside the allowed paths, any `patch.json` change other than `files`, private paths, a hook signing call no spec accounts for (signlint), and any failing suite; a

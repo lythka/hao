@@ -355,7 +355,7 @@ class Pinned(unittest.TestCase):
         made = d / 'base/files/usr/lib/a'; made.parent.mkdir(parents=True); made.write_bytes(b'signed on the host')
         manifests = {'base': {'files': {'usr/lib/a': {'sha256': 'c' * 64}}}}
         inv = d / 'inputs.json'
-        sys.path.insert(0, str(TOP / 'tools/edit-engine/src')); import signing
+        sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src')); import signing
         from unittest import mock
         with mock.patch.object(signing, 'code_identity', return_value='9' * 64):
             for ident, want in (('9' * 64, {}), ('8' * 64, {'usr/lib/a': 'a' * 64}), (None, {'usr/lib/a': 'a' * 64})):

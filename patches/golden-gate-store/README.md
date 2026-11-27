@@ -5,7 +5,7 @@ App Store: Apple-silicon-only apps can be downloaded and updated on macOS 27.2.1
 Changes: adds `usr/lib/hao/hao-appstore-policy.dylib` (row `store_service`'s `libhao-appstore-policy.dylib`, built from
 `src/shims/store-policy/src/store_policy.m`); edits the x86_64 slice of `appstored` and `appstoreagent`
 (`System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/`) and of the App Store app's hao stub
-(`App Store.app/Contents/MacOS/App Store`), as `edits/*.json` say, with `tools/edit-engine/stub-edit` (row
+(`App Store.app/Contents/MacOS/App Store`), as `edits/*.json` say, with `src/host-tools/edit-engine/stub-edit` (row
 `edit_engine`); every other slice is kept. Each spec stops unless its input is the 26B131 file it names. Runs after
 hao-runtime-fold and before golden-gate-native-identities, which lists the two edited daemons.
 

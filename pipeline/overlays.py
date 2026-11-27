@@ -28,7 +28,7 @@ install, and a step waiting for a path after it; schedule() refuses a set where 
 `tree` lists a mounted image volume (read-only) as {path: type, sha256, size, mode, uid, gid, flags, link, mtime}; an
 ordinary user lists a volume twice: mounted with owners (--no-hash: the real uid and gid where it can reach) and
 without (every file's bytes), the second with --owners-from the first;
-`compare` sets a hook-built tree beside an overlay-built one: equal, signature-only (tools/edit-engine signing
+`compare` sets a hook-built tree beside an overlay-built one: equal, signature-only (src/host-tools/edit-engine signing
 compare(): only the CDHash, signature size or padding differ), derived (made on the target from installed CDHashes:
 native-identities and its record, compared without the observed CDHashes), noise (differs between two hook builds as well,
 from a hook-vs-hook compare given as --noise) and real differences. An overlay build is equal to its hook build when
@@ -229,7 +229,7 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
 def pinned_inventory(path, manifests=None, overlays=None):
     """{path: sha256} of the System files a verified source inventory (the shared-cache rebuild's
     build/cache/inputs.json: {"files": [{view, path, sha256, code_identity?}]}) requires; {} when PATH is not there.
-    An entry with a code_identity (tools/edit-engine signing.code_identity: the code and the signature's identity,
+    An entry with a code_identity (src/host-tools/edit-engine signing.code_identity: the code and the signature's identity,
     not its layout) is left out when the overlay file (OVERLAYS/<pack>/files/<path>, MANIFESTS) has that identity:
     a file signed on the host differs from the builder VM's only in the space its codesign reserves."""
     if not path or not Path(path).is_file():
@@ -242,7 +242,7 @@ def pinned_inventory(path, manifests=None, overlays=None):
         p = r['path'].lstrip('/')
         made = Path(overlays, pack[p], 'files', p) if overlays and p in pack else None
         if r.get('code_identity') and made is not None and made.is_file():
-            sys.path.insert(0, str(TOP / 'tools' / 'edit-engine' / 'src'))
+            sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
             import signing
             if signing.code_identity(made.read_bytes()) == r['code_identity']:
                 continue
@@ -407,7 +407,7 @@ def _derived(path, a, b):
 
 
 def _signature_only(a, b):
-    sys.path.insert(0, str(TOP / 'tools' / 'edit-engine' / 'src'))
+    sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
     import signing
     try:
         r = signing.compare(a, b)

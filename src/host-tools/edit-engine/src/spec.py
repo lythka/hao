@@ -1,7 +1,7 @@
 """Edit-spec format 1: load, validate and describe one declared file edit (patches/NAME/edits/*.json).
 
 Self-contained (standard library only, no sibling imports) so pipeline/patches.py can load it with runpy under
-python -I. The format is documented in tools/edit-engine/README.md.
+python -I. The format is documented in src/host-tools/edit-engine/README.md.
 """
 import json
 import re

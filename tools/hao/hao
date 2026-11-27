@@ -1036,7 +1036,7 @@ def main():
     q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'pipeline/patches.py'), 'explain']
                                                 + ([a.what] if a.what else [])))
     q = sub.add_parser('inspect'); q.add_argument('store'); q.add_argument('path')
-    q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'tools/edit-engine/edit-engine'),
+    q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'src/host-tools/edit-engine/edit-engine'),
                                                  'inspect', a.store, a.path]))
     q = sub.add_parser('detect', help='this Mac\'s hardware, OCLP patch sets and packs, as a profile file')
     q.add_argument('--out', help='the profile file to write (default hao-profile-MODEL-DATE.json here)')

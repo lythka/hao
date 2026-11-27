@@ -6,7 +6,7 @@
 The ledger (pipeline/ledger.py) gives every declared path its base and its writers in set order. Each path is
 composed once: the base bytes when the first writer edits (OCLP's payload through its install map, Golden
 Gate's system at --system, or a Tahoe donor payload), then each writer in turn: a whole file from its input row,
-or an edit spec applied by tools/edit-engine (through --store, so an unchanged spec and input are reused by hash),
+or an edit spec applied by src/host-tools/edit-engine (through --store, so an unchanged spec and input are reused by hash),
 and an edited file is signed ad hoc once, after its last edit (macOS codesign), with the entitlements of the file
 the spec's "entitlements_from" names when it has one. A file inside a declared tree that has its own declaration
 (the same recipe edits it, e.g. hao-opencore's stamped HaoExec) is made by that declaration, not by the tree.
@@ -22,7 +22,7 @@ overlay install (empty or not) with that mode and owner: the manifest's "dirs" h
 install) carries "content": "seed" and that declaration's "reason" in its manifest entry, so `hao verify` checks
 its presence and attributes, not its bytes.
 
-An edit spec with "when_target" (tools/edit-engine) is applied only when the target's "platform_data" (pipeline/targets/
+An edit spec with "when_target" (src/host-tools/edit-engine) is applied only when the target's "platform_data" (pipeline/targets/
 TARGET.json) has that key; on another target that writer is left out, and a path no writer is left for is "skipped"
 (reported with the reason; the overlay plan then keeps its recipe on the hook, which sees the same target).
 
@@ -40,7 +40,7 @@ member's "mtime" in the manifest unless its declaration gives install attributes
 Signatures: the materialiser signs with the host's codesign, which reserves no extra space after the blobs; the
 builder VM's codesign reserves about 18 KB more per slice (zeros, or what an earlier signature left there; codesign
 --signature-size 18000 reproduces its layout for a file signed once). Such a file differs from the image's in its
-CDHash, size and LC_CODE_SIGNATURE/__LINKEDIT sizes only (tools/edit-engine/src/signing.py compare() reports it as a
+CDHash, size and LC_CODE_SIGNATURE/__LINKEDIT sizes only (src/host-tools/edit-engine/src/signing.py compare() reports it as a
 note, not a problem; code_identity() is the same); anything keyed on CDHashes must therefore be generated from the
 installed files, and a check pinned by sha256 names the code identity too (pipeline/cache-rebuild).
 """
@@ -56,7 +56,7 @@ import sys
 import tarfile
 
 TOP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOP / 'tools' / 'edit-engine' / 'src'))
+sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
 import engine as ENGINE     # noqa: E402
 import signing as SIGNING   # noqa: E402
 import spec as SPEC         # noqa: E402

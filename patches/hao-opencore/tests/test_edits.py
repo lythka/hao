@@ -28,7 +28,7 @@ import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-sys.path.insert(0, str(TOP / 'tools/edit-engine/src'))
+sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 

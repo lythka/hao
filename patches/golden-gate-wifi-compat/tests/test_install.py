@@ -29,7 +29,7 @@ def load(name, path):
     return module
 
 
-ENGINE_PATHS = [str(TOP/'tools/edit-engine/src'), str(TOP/'tools/edit-engine/tests')]
+ENGINE_PATHS = [str(TOP/'src/host-tools/edit-engine/src'), str(TOP/'src/host-tools/edit-engine/tests')]
 sys.path[0:0] = ENGINE_PATHS
 import engine   # noqa: E402
 import fixture   # noqa: E402

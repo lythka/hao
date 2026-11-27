@@ -285,6 +285,6 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": ["patches/golden-gate-shared-cache-catalog/make.sh", "patches/golden-gate-shared-cache/src", "patches/golden-gate-shared-cache/make.sh", "patches/golden-gate-userspace/src", "tools/edit-engine/src/signing.py", "tools/hao/src/cachebuild.py", "tools/hao/src/console.py", "tools/hao/src/safety.py", "pipeline/cache-rebuild/26B131.json", "pipeline/cache-rebuild/26B131-inputs.json", "pipeline/inputs/common/shared_cache_builder", "pipeline/inputs/common/swift_metadata_catalog"],
+ "make_reads": ["patches/golden-gate-shared-cache-catalog/make.sh", "patches/golden-gate-shared-cache/src", "patches/golden-gate-shared-cache/make.sh", "patches/golden-gate-userspace/src", "src/host-tools/edit-engine/src/signing.py", "tools/hao/src/cachebuild.py", "tools/hao/src/console.py", "tools/hao/src/safety.py", "pipeline/cache-rebuild/26B131.json", "pipeline/cache-rebuild/26B131-inputs.json", "pipeline/inputs/common/shared_cache_builder", "pipeline/inputs/common/swift_metadata_catalog"],
  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "0e574d779a85532e9d62454fd6fa11d44080e0ca6b34a39b591b036321940e1b", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r1)"}]
 }

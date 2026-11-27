@@ -48,7 +48,7 @@ MIRRORS = {
 # Repository paths every Python spike gets in code.tar (plus kc-binder's own stage at kcstage/).
 # The suites the python spike runs read src/kernel/foundation, the 26B131 kernel-fixes profile, and (tools/hao) the
 # pipeline, the packs and recipes, acquire and the OCLP profiles: about 4 MB more than the code alone.
-CODE = ['tools/recovery-spikes/remote', 'tools/edit-engine', 'src/kernel/kc-binder', 'tools/hao', 'src/kernel/foundation',
+CODE = ['tools/recovery-spikes/remote', 'src/host-tools/edit-engine', 'src/kernel/kc-binder', 'tools/hao', 'src/kernel/foundation',
         'src/kernel/fixes/profiles/26B131', 'tools/acquire', 'src/host-tools/oclp-hardware/profiles', 'pipeline', 'packs',
         'patches']
 

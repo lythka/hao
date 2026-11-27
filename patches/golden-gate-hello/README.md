@@ -21,7 +21,7 @@ The recipe installs three files as root:wheel with the `restricted` flag, like A
 | `usr/lib/libhelloblur.dylib` (new) | blur cache and Continue-button warm-up | row `libhelloblur` |
 
 The Metal edits are declared in [`edits/metal.json`](edits/metal.json) for
-[tools/edit-engine](../../tools/edit-engine/README.md), anchored on the wrapper's symbols, each checking the bytes it
+[src/host-tools/edit-engine](../../src/host-tools/edit-engine/README.md), anchored on the wrapper's symbols, each checking the bytes it
 replaces; `tests/test_edits.py` proves the engine writes the same bytes as the two byte flips plus
 `patches/metalold-selectors/src/add_weak_dylib.py`. All three files are declared in `patch.json` `files`.
 `pipeline/materialize.py` makes them on the build Mac (Metal signed there ad hoc), and the image build installs them

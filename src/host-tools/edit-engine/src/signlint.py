@@ -8,7 +8,7 @@ sources (apply.sh, hook.sh and everything under src/, not producers such as make
 signing call no spec of the recipe accounts for. It is a static check: signing.compare() on a reference file is the
 proof, this catches the gap before anyone has one.
 
-  python3.14 -I tools/edit-engine/src/signlint.py patches/NAME ...
+  python3.14 -I src/host-tools/edit-engine/src/signlint.py patches/NAME ...
 """
 import json
 from pathlib import Path

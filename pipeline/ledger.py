@@ -9,7 +9,7 @@ intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (src/host-to
 the EFI partition, "oclp"), then the recipes the set applies, in set order, each through patch.json "files".
 
 For each declared path the ledger finds the file's base (the layer that supplies it) and lists every recipe write:
-"origin" (the recipe installs the whole file) or "edits" (an edit spec, tools/edit-engine). It refuses, unless the
+"origin" (the recipe installs the whole file) or "edits" (an edit spec, src/host-tools/edit-engine). It refuses, unless the
 path is listed with the same writers in pipeline/ledger-expected.json:
   chain        a recipe edits a file another recipe wrote or edited (patch over patch)
   two-origins  two recipes install the whole file

@@ -1,5 +1,5 @@
 """Signatures: "entitlements_from" in the sign format, signing.read/outside/compare, and the sign lint.
-python3.14 -I -B -m unittest discover -s tools/edit-engine/tests -k signing
+python3.14 -I -B -m unittest discover -s src/host-tools/edit-engine/tests -k signing
 
 The signing tests run macOS codesign on copies of this Mac's /usr/bin/true (never executed) in a temporary folder."""
 import json
@@ -246,7 +246,7 @@ class Lint(unittest.TestCase):
         self.assertEqual(signlint.problems(good), [])
 
     def test_every_recipe_in_the_repository(self):
-        root = HERE.parents[2] / 'patches'
+        root = HERE.parents[3] / 'patches'
         bad = [p for d in sorted(root.iterdir()) if (d / 'patch.json').is_file() for p in signlint.problems(d)]
         self.assertEqual(bad, [])
 

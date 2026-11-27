@@ -14,7 +14,7 @@ the tree; if it fails, nothing else runs and the run exits 1 with one check, doc
 Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
   layout      pipeline/patches.py check (recipes, packs, order.txt, profiles, make_reads, proof by digest)
   sets        every pipeline/profiles/NAME.json generates pipeline/sets/NAME.txt line for line
-  edit-specs  tools/edit-engine check on every patches/*/edits/*.json, and the signing lint on those recipes
+  edit-specs  src/host-tools/edit-engine check on every patches/*/edits/*.json, and the signing lint on those recipes
   matrix      pipeline/patches.py matrix --check (a "release": true profile plans cleanly on its own target
               and its assemblies' build pairs)
   hygiene     tools/hao-contract check (contract.json: home folders and private names in tracked files) and
@@ -93,9 +93,9 @@ def check_edit_specs(tree, ctx):
     out = '%d specs in %d recipes\n' % (len(specs), len(recipes))
     ok = True
     if specs:
-        rc, o = run(tree, PY, '-I', 'tools/edit-engine/edit-engine', 'check', *specs)
+        rc, o = run(tree, PY, '-I', 'src/host-tools/edit-engine/edit-engine', 'check', *specs)
         ok &= rc == 0; out += o
-        rc, o = run(tree, PY, '-I', 'tools/edit-engine/src/signlint.py', *recipes)
+        rc, o = run(tree, PY, '-I', 'src/host-tools/edit-engine/src/signlint.py', *recipes)
         ok &= rc == 0; out += o
     return ok, out
 

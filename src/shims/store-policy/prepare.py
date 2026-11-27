@@ -86,7 +86,7 @@ def prepare_executable(source, target, spec, record):
         thin = pathlib.Path(temp) / "original"
         edited = pathlib.Path(temp) / "edited"
         subprocess.run(["xcrun", "lipo", str(source), "-thin", "x86_64", "-output", str(thin)], check=True)
-        subprocess.run([sys.executable, "-I", str(REPO / "tools/edit-engine/edit-engine"),
+        subprocess.run([sys.executable, "-I", str(REPO / "src/host-tools/edit-engine/edit-engine"),
                         "apply", "--sign", "--record", str(record),
                         str(spec), str(thin), str(edited)], check=True)
         preserve_bundle_slots(thin, edited)
