@@ -7,7 +7,7 @@ The target's "efi_build" says which base:
   application; every *.efi it generated is replaced by the release's.
 - "base": "qemu_reference" (generic): the qemu_reference_efi row's tree (--reference: the OpenCore tree tested on OVMF,
   EFI/BOOT/BOOTx64.efi and EFI/OC with OpenCore.efi, Drivers, Kexts and its config.plist), copied as
-  tools/kernel-foundation vm_esp.py copies it, its *.efi replaced by the release's, its apfs_aligned.efi loaded as
+  src/kernel/foundation vm_esp.py copies it, its *.efi replaced by the release's, its apfs_aligned.efi loaded as
   vm_esp.py loads it. No OCLP configuration is generated; "settings" is refused.
 The set's post recipes then complete the ESP (opencore-<model>, hao-opencore).
 """
@@ -71,7 +71,7 @@ def build_reference(recipe, target, opencore, selected, reference, out):
         raise ValueError('target %s: "efi_build" base qemu_reference needs --reference (row qemu_reference_efi)'
                          % target.stem)
     reference = Path(reference).resolve()
-    vm_esp = runpy.run_path(str(ROOT/'tools/kernel-foundation/vm_esp.py'))
+    vm_esp = runpy.run_path(str(ROOT/'src/kernel/foundation/vm_esp.py'))
     lock = runpy.run_path(str(ROOT/'pipeline/lock.py'))
     for name in ('EFI/BOOT/BOOTx64.efi', 'EFI/OC/OpenCore.efi', 'EFI/OC/config.plist'):
         if not (reference/name).is_file():
@@ -86,7 +86,7 @@ def build_reference(recipe, target, opencore, selected, reference, out):
             vm_esp['add_apfs_driver'](config, work, apfs)
         (work/'EFI/OC/config.plist').write_bytes(plistlib.dumps(config))
         shutil.copytree(work, out)
-    shared = ROOT/'tools/kernel-foundation/vm_esp.py'
+    shared = ROOT/'src/kernel/foundation/vm_esp.py'
     return dict(schema=1, operation='qemu-reference-base-efi', base='qemu_reference', model=recipe['model'],
                 builder_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 shared_sha256={str(shared.relative_to(ROOT)): hashlib.sha256(shared.read_bytes()).hexdigest()},

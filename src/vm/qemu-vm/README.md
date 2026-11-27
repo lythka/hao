@@ -10,7 +10,7 @@ python3.14 -I src/vm/qemu-vm/qemu-vm stop /path/to/new-run
 ```
 
 `--esp` is an OpenCore EFI folder for QEMU, such as the `qemu_esp_hao` input
-row made by `tools/kernel-foundation make vm-esp`.
+row made by `src/kernel/foundation/kernel-foundation vm-esp`.
 
 Requirements: macOS, Python 3.14, QEMU and its EDK II firmware. The recorded
 configuration uses Q35/TCG with an Ivy Bridge CPU. `--ssh-port`, `--memory` and

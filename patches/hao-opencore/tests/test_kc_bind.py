@@ -1,7 +1,7 @@
-"""src/kc_bind.py: tools/kc-binder binds the kernel repairs to the image's BootKC and is checked against the row.
+"""src/kc_bind.py: src/kernel/kc-binder binds the kernel repairs to the image's BootKC and is checked against the row.
 python3.14 -I -B -m unittest discover -s patches/hao-opencore/tests
 
-Always run, on synthetic collections (tools/kc-binder/tests/fixture.py) and the binder as make.sh stages it: the three
+Always run, on synthetic collections (src/kernel/kc-binder/tests/fixture.py) and the binder as make.sh stages it: the three
 modes (binder, binder-only, row) and every refusal. Real inputs, skipped when unset:
   HAO_OPENCORE_BOOT_KC=KC[:KC...]           Boot KCs: the darwin27_boot_kc row, a recorded run's
                                             guest-output/guest/BootKernelExtensions.kc
@@ -32,7 +32,7 @@ import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-BINDER = TOP/'tools/kc-binder'
+BINDER = TOP/'src/kernel/kc-binder'
 sys.path.insert(0, str(BINDER/'src'))
 import compare   # noqa: E402
 import kcbind   # noqa: E402
@@ -44,7 +44,7 @@ _spec.loader.exec_module(fixture)
 _spec = importlib.util.spec_from_file_location('hao_opencore_repairs', PATCH/'src/repairs.py')
 repairs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(repairs)
-FOUNDATION = runpy.run_path(str(TOP/'tools/kernel-foundation/commpage_build.py'))
+FOUNDATION = runpy.run_path(str(TOP/'src/kernel/foundation/commpage_build.py'))
 KEXT = 'EFI/OC/Kexts/IntelCommpage.kext'
 BINARY = KEXT+'/Contents/MacOS/IntelCommpage'
 PYTHON = os.environ.get('HAO_OPENCORE_GUEST_PYTHON') or sys.executable
@@ -96,9 +96,9 @@ class Synthetic(Case):
     def stage(self, recipe):
         stage = self.temp/'stage'
         STAGE['stage'](stage)
-        shutil.copyfile(recipe, stage/'tools/kc-binder/recipes/fixture.json')
+        shutil.copyfile(recipe, stage/'src/kernel/kc-binder/recipes/fixture.json')
         record = json.loads((stage/'stage.json').read_text())
-        record['files']['tools/kc-binder/recipes/fixture.json'] = sha(recipe.read_bytes())
+        record['files']['src/kernel/kc-binder/recipes/fixture.json'] = sha(recipe.read_bytes())
         (stage/'stage.json').write_text(json.dumps(record))
         return stage
 
@@ -185,12 +185,12 @@ class Synthetic(Case):
         self.assertIn('IntelCommpage.kext in the row differs', result.stderr)
 
     def test_refuses_a_changed_staged_binder(self):
-        path = self.staged/'tools/kc-binder/src/kcbind.py'
+        path = self.staged/'src/kernel/kc-binder/src/kcbind.py'
         path.write_text(path.read_text()+'\n# changed\n')
         result, _, _ = self.run_kc_bind(self.staged, self.kc, self.row, self.profile, self.header,
                                         self.row_bound(self.row, self.kc))
         self.assertEqual(result.returncode, 1)
-        self.assertIn('staged kc-binder file tools/kc-binder/src/kcbind.py differs', result.stderr)
+        self.assertIn('staged kc-binder file src/kernel/kc-binder/src/kcbind.py differs', result.stderr)
 
     def test_refuses_a_collection_the_binder_refuses_even_when_the_row_bound_it(self):
         fix = fixture.Fixture()
@@ -213,7 +213,7 @@ class Synthetic(Case):
         self.assertEqual(record['mode'], 'binder-only')
         self.assertEqual(record['commpage_table']['restamped'], False)
         self.assertEqual((out/BINARY).read_bytes(), (self.row/BINARY).read_bytes())
-        recipe = kcbind.Recipe(self.staged/'tools/kc-binder/recipes/fixture.json', TOP)
+        recipe = kcbind.Recipe(self.staged/'src/kernel/kc-binder/recipes/fixture.json', TOP)
         patches, _, _ = kcbind.bind_repairs(recipe, kcbind.Collection(bytes(moved.data)))
         self.assertEqual((out/'EFI/OC/config.plist').read_bytes(), kcbind.config_plist(patches))
         self.assertNotEqual(kcbind.config_plist(patches), (self.row/'EFI/OC/config.plist').read_bytes())
@@ -236,7 +236,7 @@ class Synthetic(Case):
         self.assertEqual(record['mode'], 'binder-only')
         self.assertTrue(record['commpage_table']['load_time'])
         self.assertTrue(record['commpage_table']['restamped'])
-        recipe = kcbind.Recipe(self.staged/'tools/kc-binder/recipes/fixture.json', TOP)
+        recipe = kcbind.Recipe(self.staged/'src/kernel/kc-binder/recipes/fixture.json', TOP)
         collection = kcbind.Collection(kc.read_bytes())
         table = kcbind.table_bytes(recipe, kcbind.commpage_table(recipe, collection), FOUNDATION)
         row, installed_binary = (self.row/BINARY).read_bytes(), (out/BINARY).read_bytes()
@@ -273,7 +273,7 @@ class Synthetic(Case):
 
     def test_binder_refuses_a_kext_whose_table_is_not_this_collections(self):
         """The recorded repairs bound, yet the kext's own table differs from the one kc-binder computes."""
-        recipe = kcbind.Recipe(self.staged/'tools/kc-binder/recipes/fixture.json', TOP)
+        recipe = kcbind.Recipe(self.staged/'src/kernel/kc-binder/recipes/fixture.json', TOP)
         other = kcbind.Collection(self.moved().read_bytes())
         (self.row/BINARY).write_bytes(fixture.kext_binary(
             kcbind.table_bytes(recipe, kcbind.commpage_table(recipe, other), FOUNDATION), code=b'a'))
@@ -310,10 +310,10 @@ class Staging(Case):
         subprocess.run(['sh', str(PATCH/'make.sh'), str(out)], check=True, capture_output=True)
         record = STAGE['verify'](out)
         self.assertEqual(set(record['files']), set(STAGE['closure']()))
-        for path in ('tools/kc-binder/src/kcbind.py', 'tools/kc-binder/src/compare.py',
-                     'tools/kernel-foundation/commpage_build.py', 'tools/kc-binder/recipes/26B131.json'):
+        for path in ('src/kernel/kc-binder/src/kcbind.py', 'src/kernel/kc-binder/src/compare.py',
+                     'src/kernel/foundation/commpage_build.py', 'src/kernel/kc-binder/recipes/26B131.json'):
             self.assertEqual(record['files'][path], sha((TOP/path).read_bytes()))
-        for recipe in (TOP/'tools/kc-binder/recipes').glob('*.json'):
+        for recipe in (TOP/'src/kernel/kc-binder/recipes').glob('*.json'):
             pins = json.loads(recipe.read_text())
             self.assertIn(pins['kc_recipe']['path'], record['files'])
             self.assertIn(pins['pv_blob']['path'], record['files'])
@@ -418,7 +418,7 @@ class Recorded(Case):
                              mine['Kernel']['Add'], run)
             image_kext = guest/'boot-efi/payload'/KEXT
             if FOUNDATION['find_table']((image_kext/'Contents/MacOS/IntelCommpage').read_bytes()) is None:
-                # Built before the load-time table (r41, addresses compiled in): tools/kc-binder's Recorded
+                # Built before the load-time table (r41, addresses compiled in): src/kernel/kc-binder's Recorded
                 # test_table_equals_the_compiled_values checks this KC's table against those compiled lines.
                 continue
             for p in sorted((out/KEXT).rglob('*')):

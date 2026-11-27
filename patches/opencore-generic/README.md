@@ -8,7 +8,7 @@ VirtualSMC conflicts with a real Mac's SMC. A Mac uses its own model pack (MacBo
 
 `apply.sh` runs `src/generic.py` on the EFI partition that `pipeline/stages/build-efi.py` made for the generic target,
 right before [hao-opencore](../hao-opencore/README.md). From the row `qemu_reference_efi` (the OpenCore tree tested on
-OVMF, the base of `tools/kernel-foundation vm_esp.py`) it takes:
+OVMF, the base of `src/kernel/foundation vm_esp.py`) it takes:
 
 | Setting | Why |
 |---|---|

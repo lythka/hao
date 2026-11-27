@@ -51,7 +51,7 @@ one, or with another `base`, before staging anything.
   from the pinned OCLP source, with `"settings"` (OCLP build settings).
 - `"base": "qemu_reference"` (`generic`): the row `qemu_reference_efi` (OpenCore tested on OVMF:
   `EFI/BOOT/BOOTx64.efi`, `EFI/OC` with its drivers, kexts and `config.plist`), copied as
-  `tools/kernel-foundation/vm_esp.py` copies it, with the release's binaries. No OCLP configuration; no `settings`.
+  `src/kernel/foundation/vm_esp.py` copies it, with the release's binaries. No OCLP configuration; no `settings`.
 
 ## Sets are generated
 

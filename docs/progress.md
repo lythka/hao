@@ -83,7 +83,7 @@ Each fix has an installation recipe in `patches/` and its source and builder in 
 
 | Fix | Recipe | Source |
 |---|---|---|
-| Intel kernel, boot and platform repairs | `darwin27-kernel`, `hao-opencore` | [tools/kernel-fixes](../tools/kernel-fixes), [tools/kernel-foundation](../tools/kernel-foundation) |
+| Intel kernel, boot and platform repairs | `darwin27-kernel`, `hao-opencore` | [src/kernel/fixes](../src/kernel/fixes), [src/kernel/foundation](../src/kernel/foundation) |
 | Metal libraries and framebuffer | `golden-gate-metal-libraries`, `golden-gate-metal-framebuffer` | [tools/metal-fixes](../tools/metal-fixes), [cache/metallib](../cache/metallib) |
 | First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [cache/metallib](../cache/metallib) |
 | Legacy Metal selectors | `metalold-selectors` | [src/shims/metalold-selectors](../src/shims/metalold-selectors) |

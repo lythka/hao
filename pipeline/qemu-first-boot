@@ -16,7 +16,7 @@ that must run, and how many macOS VMs this host may run at once.
      the working image matches it, an APFS clone of the working image (cp -c: no space, no time); else tools/bin/ssdimg
      export (raw and sparse; diskguard checks its logical size first). A copy costs about the image's used size,
      which qemu-vm's own disk check (the logical size) would then count again.
-  3. The QEMU ESP, OUT/esp: tools/kernel-foundation/make vm-esp with the reference row (pipeline/lock.py, for the
+  3. The QEMU ESP, OUT/esp: src/kernel/foundation/kernel-foundation vm-esp with the reference row (pipeline/lock.py, for the
      assembly's donor build), the image's boot-efi.zip EFI as the donor ESP, its commpage kext and kexts, and the
      boot-args; then its Kernel.Patch is replaced by boot-efi's own, which are bound to the image's BootKC.
   4. src/vm/qemu-vm start (run folder OUT/boot, a free localhost SSH port, key $SSDIMG_TEST_KEY or
@@ -182,7 +182,7 @@ class Host:
         return p.stdout.strip() if p.returncode == 0 else None
 
     def vm_esp(self, args, log):
-        return self.call([PY, '-I', 'tools/kernel-foundation/make', 'vm-esp'] + args, log)
+        return self.call([PY, '-I', 'src/kernel/foundation/kernel-foundation', 'vm-esp'] + args, log)
 
     def start(self, image, esp, run, name, port, memory, log):
         return self.call([PY, '-I', 'src/vm/qemu-vm/qemu-vm', 'start', '--image', image, '--esp', esp, '--out', run,

@@ -136,7 +136,7 @@ class Stage(unittest.TestCase):
         for want in ('tools/recovery-spikes/remote/group_spike.py', 'tools/recovery-spikes/remote/spikelib.py',
                      'pipeline/stages/golden-layout.py', 'patches/darwin27-kernel/src/members.py',
                      'patches/golden-gate-userspace/src/install.py', 'kcstage/stage.json',
-                     'kcstage/tools/kc-binder/kc-binder', 'CODE.json'):
+                     'kcstage/src/kernel/kc-binder/kc-binder', 'CODE.json'):
             self.assertIn(want, names)
         self.assertFalse([n for n in names if '__pycache__' in n or n.endswith('.pyc')])
 

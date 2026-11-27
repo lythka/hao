@@ -58,7 +58,7 @@ class Format(unittest.TestCase):
         self.assertEqual(S.EXTERNAL_INPUTS['hao.stamp'], ('kernel_collection',))
 
     def test_kc_bind_is_external_names_its_input_and_sits_with_plist_set(self):
-        """hao-opencore's config.plist: kc.bind (tools/kc-binder writes the kernel repairs) and plist.set keys in
+        """hao-opencore's config.plist: kc.bind (src/kernel/kc-binder writes the kernel repairs) and plist.set keys in
         one spec. An external op is no byte edit of the engine's, so the mix is allowed; apply refuses the op."""
         s = spec(None)
         s['path'] = 'EFI/OC/config.plist'
@@ -67,8 +67,8 @@ class Format(unittest.TestCase):
                       {'id': 'key', 'kind': 'op', 'op': 'plist.set', 'args': {'key': ['a'], 'value': 1}, 'reason': 'x'}]
         self.assertEqual(S.validate(s), [])
         self.assertEqual(S.EXTERNAL_INPUTS['kc.bind'], ('kernel_collection',))
-        self.assertIn('kc.bind (applied by tools/kc-binder', S.edit_summary(s['edits'][0]))
-        with self.assertRaisesRegex(engine.EditError, 'applied by tools/kc-binder'):
+        self.assertIn('kc.bind (applied by src/kernel/kc-binder', S.edit_summary(s['edits'][0]))
+        with self.assertRaisesRegex(engine.EditError, 'applied by src/kernel/kc-binder'):
             engine.apply(s, b'<?xml version="1.0"?><plist version="1.0"><dict/></plist>')
 
 

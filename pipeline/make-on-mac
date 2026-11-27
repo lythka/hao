@@ -522,7 +522,7 @@ def steps(r, fs, a):
 
     def kernel():
         out = P('darwin27_kernel').parents[1]
-        r.sh(*PY, 'tools/kernel-foundation/make', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
+        r.sh(*PY, 'src/kernel/foundation/kernel-foundation', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
              '--out', out)
 
     def python_site():
