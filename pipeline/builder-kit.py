@@ -16,7 +16,8 @@ ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
          'tools/hao-contract/', 'tools/edit-engine/', 'src/kernel/foundation/',
          'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
          'src/kernel/kc-binder/', 'tools/live-text/', 'src/cache/shared-cache/',
-         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/')
+         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/',
+         'src/installer/installer-boot/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/')
 FILES = ('LICENSE', 'NOTICE.md', 'src/kernel/fixes/profiles/26B131/kc-recipe.json')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
