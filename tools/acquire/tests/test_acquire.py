@@ -203,6 +203,15 @@ class Acquire(unittest.TestCase):
         self.assertTrue(all(A['intact'](self.cache, r) for r in rows))
         self.assertEqual(sorted(Handler.hits), ['/installer.bin', '/shim.tar'])
 
+    def test_the_bootstrap_is_not_fetched(self):
+        stage = Path(tempfile.mkdtemp())
+        m, asset = self.release(stage)
+        release = json.loads(m.read_text())
+        release['assets'].append(dict(release['assets'][0], row='hao_bootstrap', file='hao', role='bootstrap',
+                                      url=self.base + '/not-published-yet/hao'))
+        m.write_text(json.dumps(release))
+        self.assertEqual([r['name'] for r in A['load'](m)], ['installer', 'shim.tar'])
+
     def test_assets_from_a_staged_folder(self):
         stage = Path(tempfile.mkdtemp())
         m, asset = self.release(stage)

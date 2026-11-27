@@ -18,6 +18,8 @@ cached file is opened without following links and must be a regular file of ours
 the one moved into place. A partial is kept for resuming only when the download stopped; wrong bytes are removed. A download marked "stream" (the IPSW, the installer) is not fetched: the producers
 read only the members they need from its URL, each checked against the release's "pins" (pipeline/unpack/ranged.py).
 
+The release's bootstrap (the asset with "role": "bootstrap", the `hao` the README's command runs) is not fetched.
+
 A release that has a "bundle" ({"file", "url", "size", "sha256", "members"}) publishes its assets inside that one
 archive: an asset naming it ("bundle": FILE) is taken from the archive, not from a URL of its own. The archive is
 the file $HAO_BUNDLE names when that is the pinned one (the bootstrap's verified copy), else it is fetched into the
@@ -129,6 +131,10 @@ def load(manifest, assets_from=None):
         if problem:
             raise AcquireError('%s: bundle %r %s' % (manifest, bundle['name'], problem))
     for a in m.get('assets') or []:
+        if a.get('role') == 'bootstrap':
+            # the bootstrap `hao` is the file that started hao: nothing reads it again, and before the release is
+            # published (pipeline/release-test) its URL does not answer yet
+            continue
         row = {'name': a.get('file'), 'url': a.get('url'), 'size': a.get('size'), 'sha256': a.get('sha256'),
                'mirrors': list(a.get('mirrors', [])), 'kind': 'asset', 'row': a.get('row')}
         if a.get('bundle') is not None:
