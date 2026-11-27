@@ -323,6 +323,20 @@ class Compare(unittest.TestCase):
         kinds = {d['path']: d['kind'] for d in r['differences']}
         self.assertEqual(kinds, {'bin': 'signature-only', 'other': 'content'})
         self.assertEqual(r['real'], 1)
+    def test_owners_from_a_second_listing(self):
+        """An ordinary user lists a volume twice: with owners (attributes, no bytes) and without (every byte); the
+        merged tree has the first's uid and gid, and None where the first could not reach."""
+        root, _ = self.tree('v', {'a/f': b'1', 'b/g': b'2'})
+        owners = O['tree'](root, hashes=False)
+        self.assertNotIn('sha256', owners['entries']['a/f'])
+        del owners['entries']['b/g']                       # as if b were a folder only its owner can list
+        owners['entries']['a/f'].update(uid=0, gid=0)
+        merged = O['with_owners'](O['tree'](root), owners)
+        self.assertEqual((merged['entries']['a/f']['uid'], merged['entries']['a/f']['gid']), (0, 0))
+        self.assertEqual((merged['entries']['b/g']['uid'], merged['entries']['b/g']['gid']), (None, None))
+        self.assertEqual(merged['entries']['b/g']['sha256'], hashlib.sha256(b'2').hexdigest())
+        self.assertEqual(merged['owners_unknown'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

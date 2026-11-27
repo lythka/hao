@@ -2,7 +2,7 @@
 """overlays: an image build that installs the materialised pack overlays in place of the recipes' hooks (opt-in).
 
   overlays.py plan SET TARGET BUILD --overlays DIR [--patches PATCHES.txt] [--system ROOT] [--hook NAME]... [--json]
-  overlays.py tree ROOT --out TREE.json [--skip PATH]...
+  overlays.py tree ROOT --out TREE.json [--skip PATH]... [--no-hash] [--owners-from OWNERS.json]
   overlays.py compare HOOK.json OVERLAY.json [--hook-root R --overlay-root R] [--overlays DIR] [--noise N.json]
                       [--json OUT]
 
@@ -25,7 +25,9 @@ file the materialiser started from (report.json "base": an edit's input must mat
 A deferred step that waits for "overlays" (native-identities) must come after every System file the overlays
 install, and a step waiting for a path after it; schedule() refuses a set where it would not.
 
-`tree` lists a mounted image volume (read-only) as {path: type, sha256, size, mode, uid, gid, flags, link, mtime};
+`tree` lists a mounted image volume (read-only) as {path: type, sha256, size, mode, uid, gid, flags, link, mtime}; an
+ordinary user lists a volume twice: mounted with owners (--no-hash: the real uid and gid where it can reach) and
+without (every file's bytes), the second with --owners-from the first;
 `compare` sets a hook-built tree beside an overlay-built one: equal, signature-only (tools/edit-engine signing
 compare(): only the CDHash, signature size or padding differ), derived (made on the target from installed CDHashes:
 native-identities and its record, compared without the observed CDHashes), noise (differs between two hook builds as well,
@@ -258,8 +260,9 @@ FLAG_NAMES = {0x80000: 'restricted', 0x20000: 'schg', 0x100000: 'sunlnk', 0x2: '
               0x1: 'nodump', 0x20: 'compressed'}
 
 
-def tree(root, skip=()):
-    """{'root', 'entries': {path: {...}}, 'unreadable': [path]} for everything under ROOT on ROOT's own volume."""
+def tree(root, skip=(), hashes=True):
+    """{'root', 'entries': {path: {...}}, 'unreadable': [path]} for everything under ROOT on ROOT's own volume.
+    HASHES False lists attributes only (no sha256), for a listing whose contents another one gives (with_owners)."""
     root = Path(root)
     device = os.lstat(root).st_dev
     entries, unreadable = {}, []
@@ -293,13 +296,27 @@ def tree(root, skip=()):
             elif stat.S_ISREG(st.st_mode):
                 e.update(type='f', size=st.st_size, mtime=int(st.st_mtime))
                 try:
-                    e['sha256'] = sha256_file(item.path)
+                    if hashes:
+                        e['sha256'] = sha256_file(item.path)
                 except OSError:
                     unreadable.append(path)
             else:
                 e['type'] = 'o'
             entries[path] = e
     return {'root': str(root), 'entries': entries, 'unreadable': sorted(unreadable)}
+
+
+def with_owners(content, owners):
+    """CONTENT (a tree of a volume mounted without owners, as an ordinary user reads all of it) with the uid and gid of
+    OWNERS (a tree of the same volume mounted with owners, hashes=False). A path OWNERS could not reach (under a
+    folder only its owner can list) gets uid and gid None, so compare() never takes the mounting user's for real."""
+    by = owners['entries']
+    entries = {}
+    for path, e in content['entries'].items():
+        o = by.get(path)
+        entries[path] = dict(e, uid=o['uid'] if o else None, gid=o['gid'] if o else None)
+    return dict(content, entries=entries, owners_from=owners.get('root'),
+                owners_unknown=sum(1 for p in content['entries'] if p not in by))
 
 
 def _masked(data, column):
@@ -405,6 +422,9 @@ def main(argv):
     tr = sub.add_parser('tree')
     tr.add_argument('root'); tr.add_argument('--out', required=True)
     tr.add_argument('--skip', action='append', default=[], metavar='PATH')
+    tr.add_argument('--no-hash', action='store_true', help='attributes only (the listing --owners-from reads)')
+    tr.add_argument('--owners-from', metavar='TREE.json',
+                    help='ROOT is mounted without owners: take uid and gid from TREE (the same volume with owners)')
     co = sub.add_parser('compare')
     co.add_argument('hook'); co.add_argument('overlay')
     co.add_argument('--hook-root'); co.add_argument('--overlay-root')
@@ -413,7 +433,9 @@ def main(argv):
     co.add_argument('--json', metavar='OUT')
     a = p.parse_args(argv)
     if a.command == 'tree':
-        t = tree(a.root, a.skip)
+        t = tree(a.root, a.skip, hashes=not a.no_hash)
+        if a.owners_from:
+            t = with_owners(t, json.loads(Path(a.owners_from).read_text()))
         Path(a.out).write_text(json.dumps(t, indent=0, sort_keys=True) + '\n')
         print('tree: %d entries, %d unreadable' % (len(t['entries']), len(t['unreadable'])))
         return 0
