@@ -67,9 +67,14 @@ def build(source, output, arch, availability=None):
         node[change['path'][-1]] = change['after']
     project.write_bytes(plistlib.dumps(data, sort_keys=False))
     sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
-    # Reproducible wherever OUTPUT is: the compiler maps OUTPUT (source, objects, modules) to /dyld-toolchain, writes
-    # no debug information, archives carry no dates and the linker writes reproducible output.
+    # Reproducible wherever OUTPUT is: the compiler maps OUTPUT (source, objects, modules) to /dyld-toolchain in the
+    # debug information (which also carries the unwind tables helpers link) and file names, module debugging is off,
+    # archives carry no dates and the linker writes reproducible output without a debug map or the mergeable-library
+    # metadata (SharedCacheLinker is never merged into a program). Xcode names a folder under /private/tmp or
+    # /private/var without /private, so that spelling is mapped too.
     prefix = f'-ffile-prefix-map={output}=/dyld-toolchain'
+    if str(output).startswith('/private/'):
+        prefix += f' -ffile-prefix-map={str(output)[len("/private"):]}=/dyld-toolchain'
     subprocess.run(['xcodebuild', '-project', 'dyld.xcodeproj', '-target', 'libslc_builder.dylib',
                     '-configuration', 'Release', '-sdk', 'macosx', f'ARCHS={arch}',
                     'MACOSX_DEPLOYMENT_TARGET=13.0', 'CODE_SIGNING_ALLOWED=NO',
@@ -77,7 +82,8 @@ def build(source, output, arch, availability=None):
                     f'SYMROOT={output}/products', f'OBJROOT={output}/objects',
                     f'CLANG_MODULE_CACHE_PATH={output}/modules',
                     f'OTHER_CFLAGS=$(inherited) {prefix}', f'OTHER_CPLUSPLUSFLAGS=$(inherited) {prefix}',
-                    'OTHER_LDFLAGS=$(inherited) -Wl,-reproducible', 'GCC_GENERATE_DEBUGGING_SYMBOLS=NO',
+                    'OTHER_LDFLAGS=$(inherited) -Wl,-reproducible -Wl,-S', 'CLANG_ENABLE_MODULE_DEBUGGING=NO',
+                    'MERGEABLE_LIBRARY=NO',
                     'DEBUG_INFORMATION_FORMAT=dwarf', 'COMPILER_INDEX_STORE_ENABLE=NO'],
                    cwd=tree, check=True, env=dict(os.environ, ZERO_AR_DATE='1'), stdout=subprocess.DEVNULL)
 
