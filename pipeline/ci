@@ -19,8 +19,10 @@ Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
               and its assemblies' build pairs)
   hygiene     tools/hao-contract check (contract.json: home folders and private names in tracked files) and
               the commit message of COMMIT
+  outputs     src/build --check-table (src/targets.json is well formed, every target's outputs have a line in
+              src/outputs.lock, `SHA256 SIZE NAME/FILE`, and the lock lists nothing else); nothing is built
   suite:DIR   every unittest suite: pipeline/tests, tools/*/tests, tools/*/*/tests, patches/*/tests,
-              patches/*/build/tests, cache/*/tests, cache/metallib/lib
+              patches/*/build/tests, src/tests, src/*/*/tests, src/*/*/*/tests, cache/*/tests, src/cache/metallib/lib
 A later check registers itself by adding a function to CHECKS (requires, boundary, proof gating).
 --log FILE writes the run as JSON (commit, each check's result and output tail): what the push gate records.
 """
@@ -113,9 +115,14 @@ def check_hygiene(tree, ctx):
     return ok, out
 
 
+def check_outputs(tree, ctx):
+    rc, out = run(tree, PY, '-I', 'src/build', '--check-table')
+    return rc == 0, out
+
+
 def suites(tree):
     pats = ['pipeline/tests', 'tools/*/tests', 'tools/*/*/tests', 'patches/*/tests', 'patches/*/build/tests',
-            'cache/*/tests', 'cache/metallib/lib']
+            'src/tests', 'src/*/*/tests', 'src/*/*/*/tests', 'cache/*/tests', 'src/cache/metallib/lib']
     found = []
     for p in pats:
         found += sorted(d for d in tree.glob(p) if d.is_dir() and any(d.glob('test*.py')))
@@ -155,7 +162,7 @@ def check_doctor(tree):
 
 
 CHECKS = [('layout', check_layout), ('sets', check_sets), ('edit-specs', check_edit_specs),
-          ('matrix', check_matrix), ('hygiene', check_hygiene)]
+          ('matrix', check_matrix), ('hygiene', check_hygiene), ('outputs', check_outputs)]
 
 
 def export(commit, where):

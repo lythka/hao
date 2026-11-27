@@ -24,10 +24,10 @@ inputs as the hook passes them, the member list, and the two Preboot copies; `te
 The early-boot repairs in [hao-opencore](../hao-opencore/README.md) are bound to the BootKC this recipe produces for
 each build (row `darwin27_boot_kc`: 26A428 sha256 6494d8e3..., 26B131 c8ae8b05...). The recipe, its build path
 `/.darwin27-kc-build` (linked into the BootKC) and the Tahoe `kmutil` must therefore not change without regenerating
-those repairs ([tools/kernel-foundation](../../tools/kernel-foundation/README.md)).
+those repairs ([src/kernel/foundation](../../src/kernel/foundation/README.md)).
 
 ## Inputs
-- `darwin27_kernel`: the kernel file, copied unchanged from the verified IPSW (`tools/kernel-foundation/make kernel`):
+- `darwin27_kernel`: the kernel file, copied unchanged from the verified IPSW (`src/kernel/foundation/kernel-foundation kernel`):
   26A428 sha256 ce09da26..., 26B131 sha256 3c931751... (row in `pipeline/inputs/golden/26B131`).
 - `tahoe_kmutil`: Tahoe's collection linker, used only in builder scratch space.
 - `tahoe_kc_builder`: Tahoe's x86_64 `libKernelCollectionBuilder.dylib`, cut out of its OS cache by

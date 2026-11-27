@@ -12,9 +12,9 @@ build, which still uses the builder VM:
 
 - Maintainers: an Apple silicon Mac, Xcode command-line tools, Python 3.14. The image is 80 GiB and the workspace
   160 GiB, both sparse. Building our own assets from source also needs Xcode 27.
-- Builder VM (maintainers): [`tools/ssdvm`](../tools/ssdvm/README.md), `pipeline/vm/`. All formatting, APFS
+- Builder VM (maintainers): [`src/vm/ssdvm`](../src/vm/ssdvm/README.md), `pipeline/vm/`. All formatting, APFS
   writes and kernel-collection builds run in it, never on the host. Build the launcher with
-  `tools/ssdvm/build.sh store/vm/bin`; each build runs in an APFS clone of the VM at `store/vm/base`
+  `src/build ssdvm --into store/vm/bin`; each build runs in an APFS clone of the VM at `store/vm/base`
   (made with `ssdvm install`, see its README; `pipeline/vm/clones.py` provisions each clone). Provisioning drives the
   clone's screen with `pipeline/vm/vmctl`, which needs Pillow and cryptography in `store/cache/vmctl-venv`
   (`python3.14 -m venv store/cache/vmctl-venv && store/cache/vmctl-venv/bin/python3 -m pip install pillow cryptography`;
@@ -29,8 +29,8 @@ build, which still uses the builder VM:
 
 1. Download the [archives](inputs.md#downloads) and check their SHA256.
 2. Build the [prepared inputs](inputs.md#prepared-inputs) with their tools (e.g.
-   [`tahoe-donors`](../tools/tahoe-donors/README.md),
-   [`oclp-hardware`](../tools/oclp-hardware/README.md)).
+   [`tahoe-donors`](../src/host-tools/tahoe-donors/README.md),
+   [`oclp-hardware`](../src/host-tools/oclp-hardware/README.md)).
 3. Point the rows in `pipeline/inputs/` at them ([Input rows](inputs.md#input-rows)).
 
 ### From a release (developers)
@@ -46,7 +46,7 @@ mkdir -p ../store && ln -s ../store store                                       
 python3.14 -I tools/hao/hao fetch ASSETS/release.json --cache ../fetch --assets-from ASSETS
 python3.14 -I pipeline/place ASSETS/release.json ../fetch
 python3.14 -I pipeline/make-on-mac ASSETS/release.json --cache ../fetch
-tools/ssdvm/build.sh store/vm/bin
+src/build ssdvm --into store/vm/bin
 python3.14 -I tools/hao/hao build-image ../image --model MacBookPro9,2 --assembly ASSEMBLY      # release.json "assembly"
 ```
 
@@ -70,7 +70,7 @@ python3.14 -I pipeline/patches.py plan pipeline/sets/golden-gate-26B131.txt pipe
 ### Optional cache recipes
 
 `golden-gate-shader-caches`, `golden-gate-icon-caches`, `golden-gate-font-registry` and
-`golden-gate-user-template` install caches and templates made by [`cache/seeds`](../cache/seeds/README.md) from a
+`golden-gate-user-template` install caches and templates made by [`src/cache/seeds`](../src/cache/seeds/README.md) from a
 harvest of a running laptop; `golden-gate-user-seed` copies their per-user parts into new accounts. Their patch.json has
 `"optional": "caches"`. Without these files the image still builds; first boot and each new
 account's first login are slower.
@@ -133,7 +133,7 @@ Apple-firmware boot layout, which non-Apple firmware cannot start). See [layout]
 `oclp_source`, `ocbinarydata_hfsplus` and `virtualsmc_release`, with the tracked `pipeline/unpack/qemu-reference.plist`
 (the tested config without a machine identity: opencore-generic makes one per image).
 
-Before writing anything, `golden-run`, `hao build-image --here`, `tools/qemu-vm` and the builder VM's start check the
+Before writing anything, `golden-run`, `hao build-image --here`, `src/vm/qemu-vm` and the builder VM's start check the
 free disk space (`pipeline/diskguard.py`): a build needs about 175 GB (staged inputs ~82 GB, the workspace ~66 GB, the
 image commit ~23 GB; an assembly can say more with `disk_need_gb`), a kit alone 90 GB, a QEMU run the size of the disks
 it boots, and each refuses when it would leave less than 150 GB free (`HAO_DISK_FLOOR_GB`). `HAO_DISK_CHECK=COMMAND`
@@ -262,7 +262,7 @@ builds anyway may remain.
 ### Output
 
 The guest detaches the image. The host mounts the stopped VM's workspace read-only and commits
-the image with [`ssdimg`](../tools/ssdimg), with no copy through the shared folder.
+the image with [`ssdimg`](../src/installer/ssdimg), with no copy through the shared folder.
 
 With `hao-opencore` in the set, `boot-efi.zip` sits beside `image.json`. It holds the final ESP,
 a manifest of model, OS build, KC and every EFI file, and the OpenCorePkg and OCLP license texts
@@ -277,7 +277,7 @@ successful assembly record and a stopped VM.
 | `store/runs/` | Build record: inputs, plan, optional recipes run/skipped, source identities, logs |
 | `store/tmp/` | Workspace and intermediate disks |
 
-Boot the image in [QEMU](../tools/qemu-vm/README.md) before installing it on hardware.
+Boot the image in [QEMU](../src/vm/qemu-vm/README.md) before installing it on hardware.
 
 ## Recovery
 
@@ -292,8 +292,8 @@ The host tests use fixtures and start no VM:
 
 ```sh
 python3.14 -I -B -m unittest discover -s pipeline/tests
-python3.14 -I -B -m unittest discover -s tools/tahoe-donors/tests
-python3.14 -I -B -m unittest discover -s tools/oclp-hardware/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/tahoe-donors/tests
+python3.14 -I -B -m unittest discover -s src/host-tools/oclp-hardware/tests
 ```
 
 Other suites: [CONTRIBUTING.md](../CONTRIBUTING.md).

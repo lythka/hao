@@ -523,7 +523,7 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             harvested.append(row)
         elif kind == 'harvested':
             # shipped for this target (owner, 2026-11-14, the 9,2): the harvested artifact the build installs, as a tar
-            # asset marked harvested; its commit is the harvest tool's (cache/seeds) from the artifact's build.json
+            # asset marked harvested; its commit is the harvest tool's (src/cache/seeds) from the artifact's build.json
             repo, commit = producer_of(row, hit)
             file, size, digest, bad = make_asset(row, hit, dict(entry, publish='tar'), stage)
             if bad or not commit:

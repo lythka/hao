@@ -160,8 +160,8 @@ def install_file(source, target):
 # airportd crashes on auto-join without this: the image's airportd is Tahoe's (27.x has no Intel one) and hosts
 # CoreWiFi's XPC server, but 27.x's CoreWiFi changed three callout reply blocks (objc_retain(0x2)) and renumbered 213
 # of its 302 request types. The native Tahoe donors put Tahoe 25G342's own CoreWiFi (cut from its shared cache by
-# tools/tahoe-donors) at the framework path; the compat library (row corewifi_compat, made and checked by
-# src/corewifi/make) re-exports it, renamed CoreWiFiTahoe.dylib, and adds the 2 symbols and 16 methods 27.x clients
+# src/host-tools/tahoe-donors) at the framework path; the compat library (row corewifi_compat, made and checked by
+# src/shims/corewifi/corewifi) re-exports it, renamed CoreWiFiTahoe.dylib, and adds the 2 symbols and 16 methods 27.x clients
 # need beyond it, so airportd and every client share Tahoe's CoreWiFi.
 COREWIFI = 'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/'
 
@@ -241,7 +241,7 @@ def arguments(argv=None):
         parser.add_argument(name, type=Path)
     parser.add_argument('--driverkit-artifact', type=Path, required=True,
                         help='tahoe_driverkit_donors artifact (x86_64 DriverKit cache for the cryptex)')
-    parser.add_argument('--donor-tool', type=Path, required=True, help='tools/tahoe-donors/make')
+    parser.add_argument('--donor-tool', type=Path, required=True, help='src/host-tools/tahoe-donors/make')
     parser.add_argument('--hao-runtime', type=Path, required=True,
                         help='hao_runtime payload (its stubs for programs in the App and OS cryptexes)')
     parser.add_argument('--cryptex-cache', type=Path,

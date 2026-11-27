@@ -7,14 +7,14 @@
    "path": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",
    "origin": {
     "kind": "hao",
-    "note": "replaces Tahoe's whole InstallAssistant (the button's Path read from Utilities.plist; 25G332 shown), owner and mode kept; built by make.sh from src/Reinstall.m (x86_64, ad hoc signed)"
+    "note": "replaces Tahoe's whole InstallAssistant (the button's Path read from Utilities.plist; 25G332 shown), owner and mode kept; built by make.sh (src/build) from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed)"
    }
   },
   {
    "path": "usr/local/ssdtools/ssdinstall",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh from tools/ssdpush/ssdinstall.c (x86_64, ad hoc signed)"
+    "note": "new file built by make.sh (src/build) from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed)"
    }
   },
   {
@@ -28,10 +28,10 @@
    "path": "usr/local/ssdtools/bin/ssdpush-agent",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh through tools/ssdpush/build.sh (agent.c with zstd 1.5.7, x86_64)"
+    "note": "new file built by make.sh through src/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64)"
    }
   }
  ],
  "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "make_reads": ["tools/ssdpush"]
+ "make_reads": ["src/recovery/install-assistant", "src/installer/ssdpush", "src/build", "src/targets.json"]
 }

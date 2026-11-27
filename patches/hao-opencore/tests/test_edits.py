@@ -2,7 +2,7 @@
 python3.14 -I -B -m unittest discover -s patches/hao-opencore/tests
 
 edits/config.json declares the kernel repairs and the IntelCommpage Kernel.Add entry as the external op kc.bind
-(src/kc_bind.py with tools/kc-binder, on the target; tests/test_kc_bind.py proves its bytes) and the keys apply.sh's
+(src/kc_bind.py with src/kernel/kc-binder, on the target; tests/test_kc_bind.py proves its bytes) and the keys apply.sh's
 embedded script (the heredoc named PYCONFIG) sets to fixed values. It does not declare the HaoExec entry of Kernel.Add
 (see the spec's origin note and the README). So the tests prove, not byte equality of the whole file, but: every
 declared key holds the value the script writes, and the script's other changes to the config are exactly Kernel.Add.

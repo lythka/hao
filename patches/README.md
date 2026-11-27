@@ -35,7 +35,7 @@ Each patch has a `patch.json`, an implementation and a `README.md`.
 | `inputs` | Input row names, resolved from `pipeline/inputs/BUILD/`, then `pipeline/inputs/common/`. The patch sees each as `inputs/NAME`. |
 | `optional`, `needs_any` | An optional group: skipped when its inputs are missing. |
 | `files` | Every file it adds or changes, with its origin or edit spec (`edits/*.json`). |
-| `make_reads` | Repository paths outside the folder that `make.sh` stages (hashed by content). |
+| `make_reads` | Repository paths outside the folder that `make.sh` stages or builds from (hashed by content); a `make.sh` that calls `src/build` lists the target's `src/` folder, `src/build` and `src/targets.json`. |
 | `status` | `product`, `experiment`, `dev`, `diagnostic`, `unfinished` or `deprecated`. It says what the patch is for, not whether it works. |
 | `proven_on` | Boots that proved the recipe: each names the digest it proved. |
 

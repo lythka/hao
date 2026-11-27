@@ -7,7 +7,7 @@
    "path": "usr/local/ssdtools/wifijoin.dylib",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh from src/wifijoin.m (x86_64, ad hoc signed)"
+    "note": "new file built by make.sh (src/build) from src/recovery/wifijoin/wifijoin.m (x86_64, ad hoc signed)"
    }
   },
   {
@@ -25,5 +25,6 @@
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "make_reads": ["src/recovery/wifijoin", "src/build", "src/targets.json"]
 }

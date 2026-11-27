@@ -10,8 +10,8 @@
   "llvm_disasm": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/shared-cache/llvm-disasm/make",
-   "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and tools/shared-cache/llvm-disasm/LICENSE.TXT"
+   "producer": "src/cache/shared-cache/llvm-disasm/llvm-disasm",
+   "reason": "X86-only LLVM MC decoder built from pinned llvm-project 21.1.8 (Apache 2.0 with LLVM Exceptions), ad-hoc signed; license in the producer output and src/cache/shared-cache/llvm-disasm/LICENSE.TXT"
   },
   "test_host_key": {
    "class": "dev-local",
@@ -31,12 +31,12 @@
    "include": [
     "hao-slice-guard"
    ],
-   "reason": "hao-slice-guard compiled from patches/golden-gate-appstore-slices/build/slice_guard.c (our source) by build/make, the only file the recipe installs; build.json is left out"
+   "reason": "hao-slice-guard compiled from src/shims/slice-guard/slice_guard.c (our source) by src/build slice-guard, the only file the recipe installs; build.json is left out"
   },
   "codeid_carrier": {
    "class": "ours",
    "publish": "tar",
-   "reason": "carrier.o and libhao_codeid.a compiled from hao-runtime's code-identity sources by patches/golden-gate-userspace/src/codeid/make, plus its build.json; no Apple code, no private paths"
+   "reason": "carrier.o and libhao_codeid.a compiled from hao-runtime's code-identity sources by src/shims/codeid/codeid, plus its build.json; no Apple code, no private paths"
   },
   "corespotlight_compat_shim": {
    "class": "ours",
@@ -46,7 +46,7 @@
   "corewifi_compat": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-userspace/src/corewifi (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed"
   },
   "ids_service": {
    "class": "pending",
@@ -55,17 +55,17 @@
   "io80211_compat": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-userspace/src/io80211 (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/io80211 (our source), ad hoc signed"
   },
   "wifip2p_compat": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-userspace/src/wifip2p (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/wifip2p (our source), ad hoc signed"
   },
   "display_state_shim": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from tools/display-state-shim (our source), ad hoc signed"
+   "reason": "x86_64 dylib compiled from src/shims/display-state (our source), ad hoc signed"
   },
   "windowserver_filter_shim": {
    "class": "ours",
@@ -75,7 +75,7 @@
   "libhelloblur": {
    "class": "ours",
    "publish": "file",
-   "reason": "x86_64 dylib compiled from patches/golden-gate-hello/build (our source; identifier local.libhelloblur); make.sh with Xcode 27.2 (27B52) gives these bytes"
+   "reason": "x86_64 dylib compiled from src/shims/helloblur (our source; identifier local.libhelloblur); make.sh with Xcode 27.2 (27B52) gives these bytes"
   },
   "metalold_selectors": {
    "class": "ours",
@@ -83,7 +83,7 @@
    "include": [
     "libmetalold-selectors.dylib"
    ],
-   "reason": "libmetalold-selectors.dylib compiled from patches/metalold-selectors/build/src/metalold_selectors.m (our source), the only file the recipe installs; build.json is left out (it holds the build's commit and date); no Apple code, no private paths"
+   "reason": "libmetalold-selectors.dylib compiled from src/shims/metalold-selectors/metalold_selectors.m (our source), the only file the recipe installs; build.json is left out (it holds the build's commit and date); no Apple code, no private paths"
   },
   "metal_framebuffer": {
    "class": "ours",
@@ -91,7 +91,7 @@
    "include": [
     "libmetal-framebuffer.dylib"
    ],
-   "reason": "libmetal-framebuffer.dylib compiled from patches/golden-gate-metal-framebuffer/build/src (our source), the only file the recipe installs; the folder's build intermediates and build.json are left out (they hold the builder's home-folder paths)"
+   "reason": "libmetal-framebuffer.dylib compiled from src/shims/metal-framebuffer/src (our source), the only file the recipe installs; the folder's build intermediates and build.json are left out (they hold the builder's home-folder paths)"
   },
   "hd4000_planes": {
    "class": "ours",
@@ -99,7 +99,7 @@
    "include": [
     "libhd4000-planes.dylib"
    ],
-   "reason": "libhd4000-planes.dylib compiled from patches/golden-gate-hd4000-planes/build/hd4000_planes.m (our source) by build/make, which reproduces it byte for byte, the only file the recipe installs; build.json is left out"
+   "reason": "libhd4000-planes.dylib compiled from src/shims/hd4000-planes/hd4000_planes.m (our source) by build/make, which reproduces it byte for byte, the only file the recipe installs; build.json is left out"
   },
   "metal_argbuf": {
    "class": "ours",
@@ -108,20 +108,20 @@
     "iCBE.dylib",
     "libargbuf.dylib"
    ],
-   "reason": "iCBE.dylib (our wrapper, src/compiler/icbe_wrap.c) and libargbuf.dylib compiled from tools/metal-argbuf; iCBE-real.dylib is Apple's repaired iCBE and is made on the Mac",
+   "reason": "iCBE.dylib (our wrapper, src/compiler/icbe_wrap.c) and libargbuf.dylib compiled from src/shims/argbuf; iCBE-real.dylib is Apple's repaired iCBE and is made on the Mac",
    "made_on_mac_files": [
     {
      "path": "iCBE-real.dylib",
      "from_row": "metal_quad_runtime_golden_gate",
      "path_in_row": "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
-     "why": "Apple's Intel HD 4000 compiler back end as repaired by cache/metallib (byte-identical copy)"
+     "why": "Apple's Intel HD 4000 compiler back end as repaired by src/cache/metallib (byte-identical copy)"
     }
    ]
   },
   "intel_commpage_abi": {
    "class": "ours",
    "publish": "file",
-   "reason": "commpage_abi.hpp generated by tools/kernel-foundation: Darwin 27 kernel offsets, UUIDs and function-prologue match patterns of at most 17 bytes (recipe byte patterns, no Apple code)"
+   "reason": "commpage_abi.hpp generated by src/kernel/foundation: Darwin 27 kernel offsets, UUIDs and function-prologue match patterns of at most 17 bytes (recipe byte patterns, no Apple code)"
   },
   "kernel_repair_binding": {
    "class": "ours",
@@ -130,7 +130,7 @@
     "metadata-review.json",
     "profile.json"
    ],
-   "reason": "profile.json (tools/kernel-fixes binding profile: hashes, offsets and the repairs' find/replace byte patterns) and metadata-review.json; build.json is left out (home-folder paths; no recipe reads it)"
+   "reason": "profile.json (src/kernel/fixes binding profile: hashes, offsets and the repairs' find/replace byte patterns) and metadata-review.json; build.json is left out (home-folder paths; no recipe reads it)"
   },
   "edit_engine": {
    "class": "in-checkout",
@@ -143,7 +143,7 @@
   "kernel_repair_efi": {
    "class": "ours",
    "publish": "tar",
-   "reason": "EFI/OC/config.plist (OpenCore kernel patches generated by tools/kernel-foundation early_vm.py: our replacement code plus 140 bytes of Apple find patterns), EFI/OC/Kexts/IntelCommpage.kext compiled from tools/kernel-foundation/src (adapted from XNU under APSL 2.0; its source is in hao-patcher) and build.json, rebuilt at 53815151 so build.json names its inputs as store/... paths; EFI/ is byte-identical to the r42 build the images were made with"
+   "reason": "EFI/OC/config.plist (OpenCore kernel patches generated by src/kernel/foundation early_vm.py: our replacement code plus 140 bytes of Apple find patterns), EFI/OC/Kexts/IntelCommpage.kext compiled from src/kernel/foundation/src (adapted from XNU under APSL 2.0; its source is in hao-patcher) and build.json, rebuilt at 53815151 so build.json names its inputs as store/... paths; EFI/ is byte-identical to the r42 build the images were made with"
   },
   "live_text_framework": {
    "class": "ours",
@@ -160,13 +160,13 @@
     "runtime/libLiveTextPolicy.dylib",
     "runtime/libhao_input_coherence.dylib"
    ],
-   "reason": "tools/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (tools/live-text/src), gpu-client.dylib (cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
+   "reason": "tools/live-text build at fa444101: LiveText.dylib, libLiveText{Config,Library,Policy}.dylib and libhao_input_coherence.dylib (tools/live-text/src), gpu-client.dylib (src/cache/metallib), libhelloblur (ours) and its copy with the runtime's load command, and the two build.json files (install.py reads them; they name inputs as store/... paths). runtime/build.json lists every runtime file's sha256, so the Mac can check the two Apple-derived parts it makes",
    "made_on_mac_files": [
     {
      "path": "runtime/MPSNDArray.metallib",
      "from_row": "ipsw_27_0",
      "path_in_row": "System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/Resources/default.metallib",
-     "producer": "cache/metallib/lib/build_metallib.py --legacy-sync-only (tools/live-text build)",
+     "producer": "src/cache/metallib/lib/build_metallib.py --legacy-sync-only (tools/live-text build)",
      "why": "Apple's MPSNDArray default.metallib with only the legacy barrier/atomic ABI repaired"
     },
     {
@@ -185,7 +185,7 @@
     "build.json",
     "replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"
    ],
-   "reason": "tools/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
+   "reason": "tools/live-text build at fa444101: libhaoMetalCompilerCompat.dylib (src/cache/metallib's compat.dylib, our source) and build.json (install.py reads it: the source service's hashes, the result's, both signatures' cdhashes; inputs as store/... paths)",
    "made_on_mac_files": [
     {
      "path": "replace/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
@@ -227,7 +227,7 @@
   "fl": {
    "class": "ours",
    "publish": "file",
-   "reason": "the builder's firmlink tool, compiled by pipeline/unpack/pristine-tools/build-fl from fl.c with ent.plist (our source) at 53815151, ad hoc signed with com.apple.private.apfs.set-firmlink; code and data identical to the earlier stored binary (only the UUID, the ld and SDK stamps, libSystem's recorded version and the signature differ)"
+   "reason": "the builder's firmlink tool, compiled by src/build fl from src/host-tools/pristine-tools/fl.c with ent.plist (our source) at 53815151, ad hoc signed with com.apple.private.apfs.set-firmlink; code and data identical to the earlier stored binary (only the UUID, the ld and SDK stamps, libSystem's recorded version and the signature differ)"
   },
   "python_site": {
    "class": "made-on-mac",
@@ -251,7 +251,7 @@
   },
   "darwin27_kernel": {
    "class": "made-on-mac",
-   "producer": "tools/kernel-foundation make kernel",
+   "producer": "src/kernel/foundation/kernel-foundation kernel",
    "inputs": [
     "ipsw_27_0"
    ],
@@ -259,7 +259,7 @@
   },
   "golden_gate_userspace": {
    "class": "made-on-mac",
-   "producer": "patches/golden-gate-userspace/build",
+   "producer": "src/host-tools/userspace-payload",
    "inputs": [
     "ipsw_27_0",
     "ipsw_tool"
@@ -268,7 +268,7 @@
   },
   "hello_metallib_golden_gate": {
    "class": "made-on-mac",
-   "producer": "cache/metallib (profiles/hello-golden-gate.txt)",
+   "producer": "src/cache/metallib (profiles/hello-golden-gate.txt)",
    "inputs": [
     "ipsw_27_0",
     "oclp_hardware",
@@ -278,7 +278,7 @@
   },
   "metallib_repairs_golden_gate": {
    "class": "made-on-mac",
-   "producer": "cache/metallib make (profiles/metallib-repairs-26B131.txt)",
+   "producer": "src/cache/metallib/metallib (profiles/metallib-repairs-26B131.txt)",
    "inputs": [
     "ipsw_27_0",
     "oclp_hardware",
@@ -288,7 +288,7 @@
   },
   "metal_quad_runtime_golden_gate": {
    "class": "made-on-mac",
-   "producer": "cache/metallib make runtime-build",
+   "producer": "src/cache/metallib/metallib runtime-build",
    "inputs": [
     "oclp_hardware",
     "metal_llvm"
@@ -297,7 +297,7 @@
   },
   "oclp_hardware": {
    "class": "made-on-mac",
-   "producer": "tools/oclp-hardware (OCLP at the assembly's commit)",
+   "producer": "src/host-tools/oclp-hardware (OCLP at the assembly's commit)",
    "inputs": [
     "psp_2.0.5",
     "oclp_source"
@@ -317,7 +317,7 @@
   },
   "tahoe_native_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -327,13 +327,13 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_extensions_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -343,13 +343,13 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_driverkit_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -359,13 +359,13 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_recovery_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -375,8 +375,8 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "store_service": {
@@ -385,11 +385,11 @@
    "include": [
     "libhao-appstore-policy.dylib"
    ],
-   "reason": "built by tools/appstore-policy/prepare.py from src/store_policy.m"
+   "reason": "built by src/shims/store-policy/prepare.py from src/store_policy.m"
   },
   "tahoe_boot_donors": {
    "class": "made-on-mac",
-   "producer": "tools/tahoe-donors from pipeline/unpack/donor-inputs",
+   "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
    "inputs": [
     "installer",
     "golden_gate_userspace",
@@ -399,8 +399,8 @@
    "producer_steps": [
     "pipeline/unpack/cache-images dmg {golden_gate_userspace}/rosetta.dmg {work}/gg-cache-images.txt",
     "hdiutil attach -readonly {golden_gate_userspace}/filesystem.dmg (the target system)",
-    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
-    "tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
+    "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
+    "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
   "tahoe_basesystem": {
@@ -435,7 +435,7 @@
     "installer",
     "ripatch"
    ],
-   "reason": "Tahoe's x86_64h OS cryptex shared cache, rebuilt by pipeline/unpack's ripatch from Apple's installer; read only by the producers that cut libraries out of it (kc-builder)"
+   "reason": "Tahoe's x86_64h OS cryptex shared cache, rebuilt by ripatch (src/host-tools/ripatch) from Apple's installer; read only by the producers that cut libraries out of it (kc-builder)"
   },
   "ipsw_27_0": {
    "class": "download",
@@ -548,7 +548,7 @@
   },
   "mobile_assets": {
    "class": "harvested",
-   "reason": "Apple's MobileAssets copied from the running laptop after a first login, cut by cache/mobile-assets/make"
+   "reason": "Apple's MobileAssets copied from the running laptop after a first login, cut by src/cache/mobile-assets/mobile-assets"
   },
   "wallpaper_export_golden_gate": {
    "class": "harvested",
@@ -643,7 +643,7 @@
   "ripatch": {
    "class": "ours",
    "publish": "file",
-   "reason": "our RIDIFF10 image patcher (pipeline/unpack/ripatch.c), one universal binary built by pipeline/unpack/build-tools from a clean commit; it dlopens the host's libParallelCompression, no Apple code in it"
+   "reason": "our RIDIFF10 image patcher (src/host-tools/ripatch/ripatch.c), one universal binary built by src/build ripatch from a clean commit; it dlopens the host's libParallelCompression, no Apple code in it"
   },
   "oclp_source": {
    "class": "ours",
@@ -654,13 +654,13 @@
   "shared_cache_builder": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/shared-cache/package-user-inputs",
+   "producer": "src/cache/shared-cache/package-user-inputs",
    "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
   },
   "swift_metadata_catalog": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/shared-cache/package-user-inputs",
+   "producer": "src/cache/shared-cache/package-user-inputs",
    "reason": "Deterministic gzip of 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code."
   },
   "hao_runtime_fold_catalog": {
@@ -695,12 +695,12 @@
   "metal_llvm": {
    "class": "ours",
    "publish": "tar",
-   "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by tools/metal-llvm/make"
+   "reason": "LLVM 15.0.7 universal AIR tools and the legacy runtime assembler, built by src/metal/llvm/metal-llvm"
   },
   "installer_boot": {
    "class": "ours",
    "publish": "file",
-   "producer": "tools/installer-boot/build",
+   "producer": "src/build installer-boot",
    "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files."
   }
  }

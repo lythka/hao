@@ -3,7 +3,7 @@
 Runs on the target (its Recovery or an installed macOS), read-only: sysctl for the model and CPU, ioreg for the board
 id and the PCI devices (GPU, Wi-Fi, audio). Patch sets come from, in order:
 
-  1. a recorded OCLP profile for the model (tools/oclp-hardware/profiles/*.json, made by OCLP's own detection on that
+  1. a recorded OCLP profile for the model (src/host-tools/oclp-hardware/profiles/*.json, made by OCLP's own detection on that
      model: patchsets_source "recorded OCLP profile ..."), else
   2. data/detect-rules.json: PCI vendor/device -> patch sets, covering the proven laptop's devices only
      (patchsets_source "device rules"); a device no rule knows is listed under "unknown" and named in a note.
@@ -17,7 +17,7 @@ import plistlib
 import runpy
 
 TOP = Path(__file__).resolve().parents[3]
-PROFILES = TOP / 'tools' / 'oclp-hardware' / 'profiles'
+PROFILES = TOP / 'src' / 'host-tools' / 'oclp-hardware' / 'profiles'
 TARGETS = TOP / 'pipeline' / 'targets'
 RULES = Path(__file__).resolve().parents[1] / 'data' / 'detect-rules.json'
 ROLES = {'0300': 'gpu', '0380': 'gpu', '0280': 'wifi', '0403': 'audio', '0200': 'ethernet'}

@@ -220,7 +220,7 @@ def source_identity():
                          capture_output=True, text=True)
     status = subprocess.run(['git', '-C', str(source.parent), 'status', '--porcelain'],
                             capture_output=True, text=True)
-    return dict(unit='tools/kernel-fixes', revision=REVISION,
+    return dict(unit='src/kernel/fixes', revision=REVISION,
                 dirty=bool(status.stdout.strip()) if status.returncode == 0 else None,
                 commit=git.stdout.strip() if git.returncode == 0 else None,
                 source_sha256=sha(source.read_bytes()))
@@ -339,7 +339,7 @@ def bind(profile_path, artifact, collection, output):
     repair['capture_sha256'] = sha(capture_bytes)
     (output/'reference-build.json').write_bytes(reference_bytes)
     record = dict(inputs=dict(early_vm_repair=repair))
-    record.update(unit='tools/kernel-fixes', revision=REVISION,
+    record.update(unit='src/kernel/fixes', revision=REVISION,
                   commit=profile['producer']['commit'], dirty=profile['producer']['dirty'],
                   operation='bind-kernel-repairs', date=datetime.now(timezone.utc).isoformat())
     # The original capture remains in the proof, rather than being represented as a new trace.
@@ -386,7 +386,7 @@ def main():
         args.output.mkdir(parents=True, exist_ok=False)
         (args.output/'profile.json').write_text(json.dumps(profile, indent=2)+'\n')
         (args.output/'metadata-review.json').write_text(json.dumps(review, indent=2)+'\n')
-        record = dict(unit='tools/kernel-fixes', revision=REVISION, operation='kernel-repair-binding-profile',
+        record = dict(unit='src/kernel/fixes', revision=REVISION, operation='kernel-repair-binding-profile',
                       **{k: v for k, v in profile['producer'].items() if k in ('commit', 'dirty')},
                       date=datetime.now(timezone.utc).isoformat(), producer=profile['producer'],
                       inputs={k: dict(path=str(v.resolve()), sha256=sha(v.read_bytes()))

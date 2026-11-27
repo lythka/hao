@@ -1,4 +1,4 @@
-# golden-gate-icon-caches: IconServices' caches of this build (input icon_caches_golden_gate, cache/seeds/make from a
+# golden-gate-icon-caches: IconServices' caches of this build (input icon_caches_golden_gate, src/cache/seeds/seeds from a
 # laptop harvest of the same OS build): the shared store Library/Caches/com.apple.iconservices.store (_iconservices)
 # and the system accounts' C/com.apple.iconservices indexes in place (icon-caches.tar, owners and modes as harvested),
 # and the user's index into PerUserSeed/is/, which golden-gate-user-seed copies into each new account (list this

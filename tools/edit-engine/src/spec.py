@@ -20,12 +20,12 @@ OPS = {
 }
 # Ops that are declared here but carried out by their own tool; the engine refuses to apply them.
 EXTERNAL_OPS = {
-    'metallib.rewrite': 'cache/metallib',
+    'metallib.rewrite': 'src/cache/metallib',
     'kc.link': "Tahoe's kmutil",
     'cryptex.build': 'the cryptex builder',
     'hao.embed-stub': 'the hao-runtime installer',
     'hao.stamp': "the hao-runtime row's stamp_identity.py, against the target's linked BootKC",
-    'kc.bind': "tools/kc-binder, against the target's linked BootKC",
+    'kc.bind': "src/kernel/kc-binder, against the target's linked BootKC",
 }
 # Installed paths an external op reads on the target, by argument name: the file can only be made after those exist
 # there, so the materialiser lists them as what the deferred step comes after.

@@ -36,7 +36,7 @@ dev key on port 22 (`src/access`, rows `test_host_key`, `test_authorized_key`: d
 ```sh
 python3.14 -I tools/gg-recovery/a0 build                    # -> store/recovery/gg-a0-STAMP
 python3.14 -I tools/gg-recovery/a0 esp OUT/esp              # row qemu_esp_hao with DmgLoading Any
-python3.14 -I tools/qemu-vm/qemu-vm start --image OUT/disk.img --esp OUT/esp --memory 24G --name gg-a0
+python3.14 -I src/vm/qemu-vm/qemu-vm start --image OUT/disk.img --esp OUT/esp --memory 24G --name gg-a0
 ```
 
 `disk.img` is the container as a raw disk (OpenCore boots the volume from Preboot, no RAM disk); `dmgdisk.img` is

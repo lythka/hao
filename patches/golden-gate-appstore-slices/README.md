@@ -37,13 +37,13 @@ and writes its own state and log.
 
 ## Build
 
-`python3.14 -I patches/golden-gate-appstore-slices/build/make store/artifacts` builds
-`appstore-slices-YYYYMMDD-<source sha256 12>/hao-slice-guard` and `build.json`.
+`python3.14 -I src/build slice-guard --artifact store/artifacts` builds
+`slice-guard-YYYYMMDD-<outputs sha256 12>/hao-slice-guard` and the driver's `build.json`.
 
 ## Verify
 
 - `python3.14 -I -B -m unittest discover -s patches/golden-gate-appstore-slices/tests` (declaration and job) and
-  `... -s patches/golden-gate-appstore-slices/build/tests` (the tool on fixture bundles, built for the host).
+  `... -s src/shims/slice-guard/tests` (the tool on fixture bundles, built for the host).
 - The build log prints the sha256 of both installed files.
 - On the image: `launchctl print system/org.hao.slice-guard` shows the job. After an App Store install of a universal
   app, `/Library/Logs/hao/slice-guard.log` has its summary line within a minute, with `main=universal`.

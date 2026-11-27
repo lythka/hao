@@ -1,2 +1,2 @@
-# WindowServer filter dylib made by patches/golden-gate-windowserver-filter/make (r5; profiles 26A428, 26B131).
+# WindowServer filter dylib made by src/build windowserver-filter (r5; profiles 26A428, 26B131).
 6cc11d3b15a93ef971448dd6bcfdecc23b3775d2573fc6a9d639cdf6e4653cf0 store/artifacts/windowserver-filter-26B131-20261111-6cc11d3b15a9/windowserver_filter.dylib

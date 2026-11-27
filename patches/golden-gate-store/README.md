@@ -3,7 +3,7 @@
 App Store: Apple-silicon-only apps can be downloaded and updated on macOS 27.2.1 (26B131), MacBookPro9,2.
 
 Changes: adds `usr/lib/hao/hao-appstore-policy.dylib` (row `store_service`'s `libhao-appstore-policy.dylib`, built from
-`tools/appstore-policy/src/store_policy.m`); edits the x86_64 slice of `appstored` and `appstoreagent`
+`src/shims/store-policy/src/store_policy.m`); edits the x86_64 slice of `appstored` and `appstoreagent`
 (`System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/`) and of the App Store app's hao stub
 (`App Store.app/Contents/MacOS/App Store`), as `edits/*.json` say, with `tools/edit-engine/stub-edit` (row
 `edit_engine`); every other slice is kept. Each spec stops unless its input is the 26B131 file it names. Runs after
@@ -14,7 +14,7 @@ fixes"), there with an embedded agent; this native agent has not run yet. Open: 
 
 ## Verify
 
-`patches.py check`; on the host, the three specs on Apple's 26B131 files give tools/appstore-policy prepare.py's files
+`patches.py check`; on the host, the three specs on Apple's 26B131 files give src/shims/store-policy/prepare.py's files
 slice for slice (only the x86_64 slice alignment differs: Apple's is kept).
 
 ## Validation

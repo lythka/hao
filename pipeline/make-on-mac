@@ -515,14 +515,14 @@ def steps(r, fs, a):
             r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', ipsw, '--board', 'j293ap', '--out', made,
                  *(extra or ['--trust-local']))
         else:
-            r.sh(*PY, 'patches/golden-gate-userspace/build/make', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
+            r.sh(*PY, 'src/host-tools/userspace-payload/userspace-payload', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
         if made != out and not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.symlink_to(made)
 
     def kernel():
         out = P('darwin27_kernel').parents[1]
-        r.sh(*PY, 'tools/kernel-foundation/make', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
+        r.sh(*PY, 'src/kernel/foundation/kernel-foundation', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
              '--out', out)
 
     def python_site():
@@ -539,7 +539,7 @@ def steps(r, fs, a):
                 t.extract(t.getmember('payloads/Tools/RSRRepair'), tools, filter='data')
         # PatcherSupportPkg's image is encrypted with the passphrase OCLP itself mounts it with (its public source)
         psp = r.mount(I('psp_2.0.5'), 'psp', passphrase='password')
-        r.sh(*PY, 'tools/oclp-hardware/make', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
+        r.sh(*PY, 'src/host-tools/oclp-hardware/oclp-hardware', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
              '--rsr-repair', tools / 'payloads/Tools/RSRRepair', '--out', P('oclp_hardware'))
 
     def qemu_reference():
@@ -566,7 +566,7 @@ def steps(r, fs, a):
             entry = next(x for x in r.release['downloads'] if x['row'] == 'installer')
             extra = extra + ['--installer-sha256', entry['sha256']]
         r.sh(*PY, 'pipeline/unpack/donor-inputs', installer, d, '--requirements',
-             'tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
+             'src/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
              '--target-system', root(), '--target-cache-images', images, *extra)
         for row, src in (('tahoe_kmutil', d / 'tree/usr/bin/kmutil'),
                          ('tahoe_basesystem', d / 'out/BaseSystem-x86_64.dmg')):
@@ -581,7 +581,7 @@ def steps(r, fs, a):
             if cache.exists() and not r.dry:
                 shutil.rmtree(cache)
             r.sh('cp', '-c', '-R', d / 'out/os-cache', cache)
-        T, R = 'tools/tahoe-donors/make', d / 'recipe.json'
+        T, R = 'src/host-tools/tahoe-donors/make', d / 'recipe.json'
         tree = ['--tree', d / 'tree', '--metadata', d / 'lists/sys.tsv', '--links', d / 'zip/AssetData/payloadv2/links.txt']
         layout = ['--tree', d / 'tree', '--unpack', d, '--map', d / 'preboot-recovery-map.tsv']
         for role, row, args in (
@@ -611,8 +611,8 @@ def steps(r, fs, a):
             out = P(row)
             if out.exists() and not r.dry:
                 shutil.rmtree(out)
-            r.sh(*PY, 'cache/metallib/make', root(), out, '--work', r.work / ('metallib-' + row),
-                 '--paths', 'cache/metallib/profiles/' + profile, *(['--llvm-bin', llvm] if llvm else []))
+            r.sh(*PY, 'src/cache/metallib/metallib', root(), out, '--work', r.work / ('metallib-' + row),
+                 '--paths', 'src/cache/metallib/profiles/' + profile, *(['--llvm-bin', llvm] if llvm else []))
 
     def quad():
         o = I('oclp_hardware') / 'payload'
@@ -620,7 +620,7 @@ def steps(r, fs, a):
         out = P('metal_quad_runtime_golden_gate')
         if out.exists() and not r.dry:
             shutil.rmtree(out)
-        r.sh(*PY, 'cache/metallib/make', 'runtime-build',
+        r.sh(*PY, 'src/cache/metallib/metallib', 'runtime-build',
              o / '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split',
              out, '--llvm', o / '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib',
              '--compiler', o / '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib',

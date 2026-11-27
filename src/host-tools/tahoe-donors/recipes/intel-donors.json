@@ -1,0 +1,146 @@
+{
+  "schema": 1,
+  "purpose": "Intel files the Golden Gate merge takes from a Tahoe installer. No build is named: pipeline/unpack/donor-inputs detects it and reports anything missing.",
+  "system_roots": [
+    "System/DriverKit",
+    "System/Library/Accounts/DataclassOwners/FreeformDataclassOwner.bundle",
+    "System/Library/Accounts/DataclassOwners/PassbookDataclassOwnerPlugin.bundle",
+    "System/Library/Accounts/Notification/AOSKitNotificationPlugin.bundle",
+    "System/Library/Audio/Plug-Ins/RemoteInput/AudioAppleSiriRemoteInput.bundle",
+    "System/Library/CoreServices/PlatformSupport.plist",
+    "System/Library/CoreServices/UAUPlugins/NetAuthAccountUpdater.bundle",
+    "System/Library/CoreServices/UAUPlugins/PCSAccountUpdater.bundle",
+    "System/Library/CoreServices/UAUPlugins/UAULoginItemsAndTALUpdater.bundle",
+    "System/Library/CoreServices/UAUPlugins/UserAccountUpdater8021XPlugin.bundle",
+    "System/Library/CoreServices/WiFiMigratorPlugin.bundle",
+    "System/Library/CoreServices/boot.efi",
+    "System/Library/DriverExtensions",
+    "System/Library/Filesystems/NetFSPlugins/ftp.bundle",
+    "System/Library/Frameworks/Metal.framework",
+    "System/Library/Frameworks/OpenCL.framework",
+    "System/Library/HIDPlugins",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.plist",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.ram.plist",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.spb.plist",
+    "System/Library/OpenDirectory/Modules/ActiveDirectory.bundle",
+    "System/Library/OpenDirectory/Modules/NetLogon.bundle",
+    "System/Library/OpenDirectory/Modules/proxy.bundle",
+    "System/Library/PrivateFrameworks/AppleGVA.framework",
+    "System/Library/PrivateFrameworks/AppleGVACore.framework",
+    "System/Library/PrivateFrameworks/DeviceToDeviceManager.framework/PlugIns/awdl_d2d.bundle",
+    "System/Library/PrivateFrameworks/DiskImages2.framework/Versions/A/XPCServices/diskimagescontroller.xpc",
+    "System/Library/PrivateFrameworks/GPUCompiler.framework",
+    "System/Library/PrivateFrameworks/IO80211.framework",
+    "System/Library/PrivateFrameworks/MTLCompiler.framework",
+    "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/CursorAsset",
+    "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/CursorAsset_base",
+    "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+    "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework",
+    "System/Library/Spotlight/RichText.mdimporter",
+    "System/Library/SystemConfiguration/CaptiveNetworkSupport.bundle",
+    "System/Library/SystemConfiguration/EAPOLController.bundle",
+    "System/Library/UserEventPlugins/EAPOLMonitor.plugin",
+    "System/Library/UserEventPlugins/com.apple.cts.plugin",
+    "System/Library/UserEventPlugins/com.apple.nsurlsessiond.plugin",
+    "System/Library/UserEventPlugins/com.apple.opendirectory.matching.plugin",
+    "System/Library/UserEventPlugins/com.apple.rapport.events.plugin",
+    "System/Library/UserEventPlugins/com.apple.rcdevent.matching.plugin",
+    "System/Library/UserNotifications/Bundles/com.apple.universalcontrol.notifications.displays-preferences.bundle",
+    "System/Library/UserNotifications/Bundles/com.apple.wifi.usernotifications.autohotspot.bundle",
+    "System/Library/UserNotifications/Bundles/com.apple.wifi.usernotifications.diagnostics.bundle",
+    "System/Library/UserNotifications/Bundles/com.apple.wifi.usernotifications.join.bundle",
+    "System/Library/UserNotifications/Bundles/com.apple.wifi.usernotifications.recommend.bundle",
+    "usr/libexec/airportd",
+    "usr/libexec/diskimagesiod",
+    "usr/standalone"
+  ],
+  "build_tools": [
+    "usr/bin/kmutil"
+  ],
+  "required_image_roles": [
+    "system",
+    "build-tools",
+    "driverkit-cache",
+    "preboot",
+    "extensions"
+  ],
+  "preboot_exclude": [
+    "cryptex1/current/os.dmg",
+    "cryptex1/current/os.clone.dmg",
+    "cryptex1/current/app.dmg",
+    "System/Library/CoreServices/SystemVersion.plist",
+    "boot/System/Library/CoreServices/SystemVersion.plist",
+    "cryptex1/current/SystemVersion.plist"
+  ],
+  "extensions_roots": [
+    "System/Library/Extensions"
+  ],
+  "excluded_names": [
+    ".DS_Store"
+  ],
+  "exclusion_reason": "Observed host Finder metadata absent from Apple sys.tsv; not an installer donor",
+  "replacement_policy": "replace-maximal-declared-roots",
+  "legacy_framework_base_roots": [
+    "System/Library/Frameworks/Metal.framework",
+    "System/Library/Frameworks/OpenCL.framework",
+    "System/Library/PrivateFrameworks/MTLCompiler.framework",
+    "System/Library/PrivateFrameworks/GPUCompiler.framework",
+    "System/Library/PrivateFrameworks/AppleGVA.framework",
+    "System/Library/PrivateFrameworks/AppleGVACore.framework",
+    "System/Library/PrivateFrameworks/IO80211.framework",
+    "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework"
+  ],
+  "framework_base_reason": "Replace whole Golden roots with the established Tahoe base before PSP overlays, as legacy oclp_paths preserved complete patched roots.",
+  "optional_roots": [],
+  "driverkit": {
+    "path": "System/DriverKit/System/Library/dyld",
+    "required_families": [
+      "dyld_shared_cache_x86_64"
+    ],
+    "optional_families": [],
+    "owner_uid": 0
+  },
+  "os_cache": {
+    "path": "System/Library/dyld",
+    "families": [
+      "dyld_shared_cache_x86_64h"
+    ]
+  },
+  "cache_images": [
+    {
+      "path": "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+      "family": "dyld_shared_cache_x86_64h",
+      "metadata": {
+        "uid": 0,
+        "gid": 0,
+        "mode": "755",
+        "flags": "80000"
+      }
+    }
+  ],
+  "cache_images_reason": "Tahoe's airportd (usr/libexec/airportd) hosts CoreWiFi's XPC server and auto-join, and 27.x's CoreWiFi changed its callout reply blocks and renumbered its request types, so the image goes back to Tahoe's CoreWiFi. Tahoe ships it only inside its OS cryptex shared cache (x86_64h only; the code uses no instruction Ivy Bridge lacks), so src/host-tools/tahoe-donors cuts it out as a file at its own path with its own install name; golden-gate-userspace installs the CoreWiFi compat library in front of it.",
+  "basesystem_arch": "x86_64",
+  "basesystem_required": true,
+  "boot_layout": "intel-boot-layout.tsv",
+  "layout_required_volumes": [
+    "preboot",
+    "recovery"
+  ],
+  "keep_donor_roots": [
+    "System/DriverKit",
+    "System/Library/CoreServices/PlatformSupport.plist",
+    "System/Library/CoreServices/boot.efi",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.plist",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.ram.plist",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.spb.plist",
+    "System/Library/PrivateFrameworks/DiskImages2.framework/Versions/A/XPCServices/diskimagescontroller.xpc",
+    "usr/libexec/diskimagesiod"
+  ],
+  "kext_paired_roots": {
+    "usr/libexec/diskimagesiod": "IOHDIXController.kext (disk image attach)",
+    "System/Library/PrivateFrameworks/DiskImages2.framework/Versions/A/XPCServices/diskimagescontroller.xpc": "IOHDIXController.kext (disk image attach)",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.plist": "diskimagesiod (kext-paired)",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.ram.plist": "diskimagesiod (kext-paired)",
+    "System/Library/LaunchDaemons/com.apple.diskimagesiod.spb.plist": "diskimagesiod (kext-paired)"
+  }
+}

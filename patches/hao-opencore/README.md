@@ -24,14 +24,14 @@ and no measurement switches. Dev sets add those with `dev-diagnostics` (pack `de
     every fileset member's UUID, load commands, segment map and segment hashes against the reference profile, checks
     every recorded Find pattern and its context, and writes a per-image artifact whose `build.json` is kept with the
     build log as `kernel-repair-binding.json`. On a collection it was not recorded for it refuses, and the build goes on.
-  - `src/kc_bind.py` runs [tools/kc-binder](../../tools/kc-binder/README.md) (staged into `build/` by `make.sh`),
+  - `src/kc_bind.py` runs [src/kernel/kc-binder](../../src/kernel/kc-binder/README.md) (staged into `build/` by `make.sh`),
     which computes the repairs from the BootKC itself. It refuses unless its `config.plist` is byte-identical to the
     recorded repairs bound above, every patch field and the capture match, and the profile's patch sites and
     IntelCommpage bindings hold, and the IntelCommpage address table kc-binder computes for this BootKC equals the
     one the kext holds (mode `binder`, every image today: the installed files are the row's). When
     `repair_binding.py` refused, it uses its own repairs and writes this BootKC's table into IntelCommpage's
     `__DATA,__ic_table` (mode `binder-only`; IntelCommpage reads its collection addresses from that table at load,
-    see [tools/kernel-foundation](../../tools/kernel-foundation/README.md#intelcommpages-address-table)). It does
+    see [src/kernel/foundation](../../src/kernel/foundation/README.md#intelcommpages-address-table)). It does
     this only if the header lines that are code facts rather than table entries (prologues, boot-args offsets,
     UUIDs) still hold. A kext from before the table (the 26A428 rows) still needs every collection-dependent line of
     `commpage_abi.hpp` to hold; otherwise it names the lines. A kernel no binder recipe covers (26A428) keeps the
@@ -194,16 +194,16 @@ and launcher list `/usr/lib/hao` as an absolute `LC_RPATH`, and every added load
 - `hao_runtime`: the unstamped `HaoExec.kext` and `stamp_identity.py` from a hao-runtime payload (its `build.json`
   records the hao-runtime commit).
 - `kernel_repair_binding`: the reference profile made by `kernel-fixes repair-binding profile`
-  ([tools/kernel-fixes](../../tools/kernel-fixes/README.md)).
-- `kernel_repair_efi`: the repairs (three on 26A428, four on 26B131) and IntelCommpage, from `tools/kernel-foundation`
-  `make vm-esp` ([tools/kernel-foundation](../../tools/kernel-foundation/README.md)): the reference kc-binder must
+  ([src/kernel/fixes](../../src/kernel/fixes/README.md)).
+- `kernel_repair_efi`: the repairs (three on 26A428, four on 26B131) and IntelCommpage, from `src/kernel/foundation`
+  `make vm-esp` ([src/kernel/foundation](../../src/kernel/foundation/README.md)): the reference kc-binder must
   equal, and the IntelCommpage.kext installed.
 - `intel_commpage_abi`: the `commpage_abi.hpp` that IntelCommpage.kext was compiled with (the binding profile pins its
-  SHA-256), from the same `tools/kernel-foundation` build. On 26B131 it is r42's: every r41 line is kept, plus the
+  SHA-256), from the same `src/kernel/foundation` build. On 26B131 it is r42's: every r41 line is kept, plus the
   table definitions.
 
-`make.sh` (on the host, when the build stages this patch) copies tools/kc-binder's run-time files, its recipes and
-their pins, and `tools/kernel-foundation/commpage_build.py` into `build/`, with `build/stage.json`, which `kc_bind.py`
+`make.sh` (on the host, when the build stages this patch) copies src/kernel/kc-binder's run-time files, its recipes and
+their pins, and `src/kernel/foundation/commpage_build.py` into `build/`, with `build/stage.json`, which `kc_bind.py`
 checks before it runs them.
 
 ## Verify
@@ -307,7 +307,7 @@ Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built fr
 - r48 2026-11-12 Input rows `kernel_repair_efi`, `kernel_repair_binding` and `intel_commpage_abi` (26B131) now name r42: IntelCommpage reads its collection addresses from `__DATA,__ic_table` at load. kc_bind.py writes this BootKC's table into it in `binder-only` mode instead of refusing a moved layout, and in `binder` mode requires the table to equal the kext's own. config.plist is unchanged. The IntelCommpage binary is new.
 - r47 2026-11-12 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 0a2c2aa (hao-runtime-26B131-20261112-0a2c2aad4755). No recipe change.
 - r46 2026-11-12 Dev builds add `hao_diag_time=1` (hao-runtime 0a2c2aa): mach-clock stamps and phase lines on hao's console lines, and PID 1's lines from before the Data volume mounts, so a boot log shows launchd's own startup on the kernel's clock.
-- r45 2026-11-12 Bind the kernel repairs to the freshly linked BootKC with tools/kc-binder (src/kc_bind.py, staged by make.sh): refuses unless they equal the recorded repairs repair_binding.py binds, and binds a collection those refuse when IntelCommpage's compiled addresses still hold for it. New input row `intel_commpage_abi`; the repairs are declared as `kc.bind` in edits/config.json. Same config.plist bytes on every recorded 26B131 KC.
+- r45 2026-11-12 Bind the kernel repairs to the freshly linked BootKC with src/kernel/kc-binder (src/kc_bind.py, staged by make.sh): refuses unless they equal the recorded repairs repair_binding.py binds, and binds a collection those refuse when IntelCommpage's compiled addresses still hold for it. New input row `intel_commpage_abi`; the repairs are declared as `kc.bind` in edits/config.json. Same config.plist bytes on every recorded 26B131 KC.
 - r44 2026-11-12 Boot-arg `auxKCAtBoot=false`: kernelmanagerd no longer tries (and fails) to build an Aux KC from the codeless AppleMobileDevice kext before loading the System KC, which cost 18.5 s per boot (23 s first boot).
 - r43 2026-11-12 Declare the HaoExec identity stamp: the executable is its own `files` entry with `edits/haoexec-identity.json` (external op `hao.stamp`, made on the target after the BootKC is linked, not re-signed), so an overlay never ships the unstamped copy; apply.sh is unchanged.
 - r42 2026-11-12 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 273ba98 (hao-runtime-26B131-20261112-273ba980b829). No recipe change.

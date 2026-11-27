@@ -51,7 +51,8 @@ Identity is the digest (recipe_digest, format 2): what the recipe installs decid
 a reason or note, a comment in a row file or the folder name changes no digest; a hook, src/, apply.sh, make.sh,
 kexts.txt, an edit's bytes, a "files" entry, the declaration keys in DIGEST_FIELDS, a row's sha256 or path, or what
 make.sh stages from elsewhere ("make_reads": repository paths, hashed by content) changes it. A recipe whose make.sh
-reads a path outside its folder lists it in "make_reads" (check finds the ones it can see in make.sh).
+reads a path outside its folder (tools/, pipeline/, src/, a sibling recipe) lists it in "make_reads" (check finds the
+ones it can see in make.sh; a make.sh that calls src/build lists the target's folder, src/build and src/targets.json).
 
 Optional patches ("optional": GROUP in patch.json) need inputs most builders do not have (e.g. caches harvested from a
 running laptop). plan skips one, with a note on stderr, when one of its rows is not in the locks or its path is not
@@ -311,7 +312,7 @@ def load_packs(packs_dir=PACKS, root=os.path.join(TOP, 'patches')):
 ORDER = os.path.join(TOP, 'pipeline', 'order.txt')
 PROFILES = os.path.join(TOP, 'pipeline', 'profiles')
 TARGETS = os.path.join(TOP, 'pipeline', 'targets')
-OCLP_PROFILES = os.path.join(TOP, 'tools', 'oclp-hardware', 'profiles')
+OCLP_PROFILES = os.path.join(TOP, 'src', 'host-tools', 'oclp-hardware', 'profiles')
 ASSEMBLIES = os.path.join(TOP, 'pipeline', 'assemblies')
 
 
@@ -395,7 +396,7 @@ def detect_packs(target, packs=None):
 
 
 def oclp_profile(target):
-    """tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json)."""
+    """src/host-tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json)."""
     return os.path.join(OCLP_PROFILES, os.path.splitext(os.path.basename(str(target)))[0] + '.json')
 
 
@@ -404,7 +405,7 @@ def oclp_patchsets(target):
     "patchset_order", stops: without it every platform pack goes undetected and the image would get base only."""
     profile = oclp_profile(target)
     if not os.path.isfile(profile):
-        raise ValueError('target %s has no OCLP hardware profile (%s): make it with tools/oclp-hardware before building'
+        raise ValueError('target %s has no OCLP hardware profile (%s): make it with src/host-tools/oclp-hardware before building'
                          % (os.path.basename(str(target)), os.path.relpath(profile, TOP)))
     with open(profile) as f:
         order = json.load(f).get('patchset_order')
@@ -650,7 +651,7 @@ def make_reads_problems(d, p, top):
     named = {m.group(1) for m in MAKE_TOP.finditer(text)}
     named |= {'patches/' + '/'.join(x for x in m.groups() if x) for m in MAKE_SIBLING.finditer(text) if m.group(1) != '..'}
     named |= {'NOTICE.md'} if re.search(r'(?<![\w/])NOTICE\.md', text) else set()
-    named |= {w for w in re.findall(r'(?<![\w/$.-])((?:tools|pipeline|cache)/[A-Za-z0-9_./-]+)', text)}
+    named |= {w for w in re.findall(r'(?<![\w/$.-])((?:tools|pipeline|cache|src)/[A-Za-z0-9_./-]+)', text)}
     for n in sorted(named):
         n = n.rstrip('/')
         if n.startswith('store/') or n in SOURCE_STAMP:

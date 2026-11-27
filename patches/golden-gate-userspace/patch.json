@@ -16,7 +16,7 @@
    "origin": {
     "kind": "hao",
     "row": "display_state_shim",
-    "note": "new file: the display-state shim (tools/display-state-shim), installed by the display installer helper; WindowServer loads it"
+    "note": "new file: the display-state shim (src/shims/display-state), installed by the display installer helper; WindowServer loads it"
    },
    "install": {
     "mode": "0755",
@@ -28,7 +28,7 @@
    "origin": {
     "kind": "hao",
     "row": "corewifi_compat",
-    "note": "the CoreWiFi compatibility library (src/corewifi), installed under the framework's own name in front of Tahoe's CoreWiFi from the native donors; it re-exports Tahoe's, kept as CoreWiFiTahoe.dylib"
+    "note": "the CoreWiFi compatibility library (src/shims/corewifi), installed under the framework's own name in front of Tahoe's CoreWiFi from the native donors; it re-exports Tahoe's, kept as CoreWiFiTahoe.dylib"
    },
    "install": {
     "mode": "0755",

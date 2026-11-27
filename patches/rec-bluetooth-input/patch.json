@@ -39,7 +39,7 @@
    "path": "usr/local/ssdtools/btpower",
    "origin": {
     "kind": "hao",
-    "note": "built from src/btpower.c by make.sh (x86_64, ad hoc signed with src/bt.entitlements); turns the Bluetooth controller on at boot"
+    "note": "built from src/recovery/btpower/btpower.c by make.sh through src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot"
    }
   },
   {
@@ -54,5 +54,6 @@
    "edits": "edits/kc.json"
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "make_reads": ["src/recovery/btpower", "src/build", "src/targets.json"]
 }

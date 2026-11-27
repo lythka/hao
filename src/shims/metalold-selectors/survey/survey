@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""survey DYLIB LEGACY_RUNTIME TARGET_PROTOCOLS_JSON OUT
+
+Builds survey/survey.m and runs it against the legacy stack of a src/cache/shaders replay runtime
+(LEGACY_RUNTIME/runtime.json) before and after loading DYLIB (src/build metalold-selectors), writing
+OUT/survey-before.json, OUT/survey-after.json and OUT/survey.json (inputs and the two summaries). Run with `python3 -I`.
+"""
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+TOP = HERE.parents[3]
+CFLAGS = ['-arch', 'x86_64', '-mmacosx-version-min=13.0', '-fobjc-arc', '-Wall', '-Wextra', '-Werror']
+
+
+def sha256(path):
+    return hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw)
+
+
+def build_survey(out):
+    survey = pathlib.Path(out) / 'survey'
+    run(['clang', *CFLAGS, '-framework', 'Foundation', '-o', str(survey), str(HERE / 'survey.m')])
+    run(['codesign', '-f', '-s', '-', str(survey)])
+    return survey
+
+
+def run_survey(runtime, survey, protocols, out_json, shim=None):
+    """the replay runtime's env (src/cache/shaders/lib/harness.py) loads MetalOld and the driver bundle under Rosetta"""
+    sys.path.insert(0, str(TOP / 'src' / 'cache' / 'shaders' / 'lib'))
+    import harness
+    with tempfile.TemporaryDirectory() as cache:      # the harness insists on a MetalOld FS cache folder; nothing compiles here
+        env = harness.env(str(runtime), None, cache, out='', keys=False, extra={'RP_SLEEP': '0'})
+        target = harness.cmd(str(runtime))[1:]
+        cmd = [str(survey), *target, str(protocols), str(out_json)] + ([str(shim)] if shim else [])
+        p = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=600)
+    if p.returncode:
+        raise SystemExit(f'survey failed rc={p.returncode}: {p.stderr[-2000:]}')
+    return p.stdout.strip()
+
+
+def main(argv):
+    if len(argv) != 5:
+        print(__doc__)
+        return 2
+    dylib, runtime, protocols, out = (pathlib.Path(a).resolve() for a in argv[1:])
+    out.mkdir(parents=True, exist_ok=True)
+    survey = build_survey(out)
+    record = {'inputs': {'survey/survey.m': sha256(HERE / 'survey.m'), 'dylib': sha256(dylib),
+                         'target_protocols': sha256(protocols)},
+              'legacy_runtime': str(runtime), 'target_protocols': str(protocols),
+              'before': run_survey(runtime, survey, protocols, out / 'survey-before.json'),
+              'after': run_survey(runtime, survey, protocols, out / 'survey-after.json', dylib)}
+    survey.unlink()
+    (out / 'survey.json').write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
+    print(out)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

@@ -1,6 +1,6 @@
 # metal-compiler-compat
 
-OCLP's legacy `MTLCompilerService` (the 3802 compiler the HD 4000 uses) loads `cache/metallib`'s `compat.dylib` at
+OCLP's legacy `MTLCompilerService` (the 3802 compiler the HD 4000 uses) loads `src/cache/metallib`'s `compat.dylib` at
 startup, so every shader it compiles gets the AIR repairs the HD 4000 compiler needs, including the shaders MPSGraph
 and Espresso generate at run time for Vision text recognition (Live Text). Client applications are unchanged.
 
@@ -56,7 +56,7 @@ Laptop 2026-11-19, a MacBookPro9,2: image 8305fdd (26B131, built from fb6542df w
 - r8 2026-11-16 Row `metal_compiler_compat` is the f479d6c7 build, reproducible from source with Xcode 27.2: compat.dylib linked with a fixed install name (code identical), build.json holds content hashes only.
 - r7 2026-11-14 Input row `metal_compiler_compat` now hashes only the files a release can give a user's Mac (`# hash: release-files`: its published files plus the made-on-Mac ones, pipeline/lock.py scope()) (its sha256 is the same: the folder holds only those files). The same artifact, so what this recipe installs is unchanged.
 
-- r6 2026-11-13 Input row `metal_compiler_compat` (26B131) now names compiler-service/ of live-text-26B131-20261113-fa444101, rebuilt from a clean fa444101 so build.json names inputs as `store/...` paths instead of the builder's home folder (the row can be published). Installed bytes that change: `libhaoMetalCompilerCompat.dylib`: its LC_UUID and ad hoc signature differ, every other byte is identical (ld derived the UUID from the build folder's absolute path, which cache/metallib translation-build used as the install name before tools/live-text sets the final one). MTLCompilerService is byte-identical.
+- r6 2026-11-13 Input row `metal_compiler_compat` (26B131) now names compiler-service/ of live-text-26B131-20261113-fa444101, rebuilt from a clean fa444101 so build.json names inputs as `store/...` paths instead of the builder's home folder (the row can be published). Installed bytes that change: `libhaoMetalCompilerCompat.dylib`: its LC_UUID and ad hoc signature differ, every other byte is identical (ld derived the UUID from the build folder's absolute path, which src/cache/metallib translation-build used as the install name before tools/live-text sets the final one). MTLCompilerService is byte-identical.
 - r5 2026-11-13 Input rows record their content sha256 (folder rows sealed with `lock.py seal`); the same artifacts at the same paths, so what this recipe installs is unchanged.
 - r4 2026-11-12 Declare install attributes in patch.json `files` (root:wheel 0755 and `restricted` on the service and the library), as the hook sets them, so overlays carry them; the hook is unchanged.
 - r3 2026-11-12 Declare the two installed files in patch.json `files` (whole-file origins) and test them in tests/test_edits.py; the hook is unchanged.

@@ -1,2 +1,2 @@
-# Builder-VM firmlink tool built from pipeline/unpack/pristine-tools, without the entitlement.
+# Builder-VM firmlink tool built from src/host-tools/pristine-tools, without the entitlement.
 119251c1656a0cf37a1c10f6d5c2ddb30cf77389a110cff33781b0071ceebb54 store/inputs/pristine-tools/fl-noent

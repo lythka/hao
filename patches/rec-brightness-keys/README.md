@@ -6,9 +6,9 @@ working brightness hotkey path, `corebrightnessd` knows no keyboard backlight on
 draws an empty window. Stage `recovery`.
 
 ## How it works
-`brightkeys` (`src/brightkeys.m`, LaunchAgent `local.brightkeys` in the Recovery's GUI session) registers an
+`brightkeys` (`src/recovery/brightkeys/brightkeys.m`, LaunchAgent `local.brightkeys` in the Recovery's GUI session) registers an
 IOHIDEventSystemClient keyboard monitor (ad-hoc entitlement `com.apple.private.hid.client.event-monitor`,
-`src/brightkeys.entitlements`) and acts on seven usages: top-case display (0x04/0x05) and keyboard light (0x08/0x09),
+`src/recovery/brightkeys/brightkeys.entitlements`) and acts on seven usages: top-case display (0x04/0x05) and keyboard light (0x08/0x09),
 consumer 0x6F/0x70 (display keys on external Apple keyboards) and 0xE9/0xEA/0xE2 (volume).
 
 - Display: steps brightness through IOKit (`IODisplaySetFloatParameter`). It does not go through

@@ -53,13 +53,13 @@ A reader whose surface is changed without its seed moving would stay stale.
 
 ## Build
 
-`python3.14 -I patches/golden-gate-hd4000-planes/build/make store/artifacts` builds
-`hd4000-planes-YYYYMMDD-<source sha256 12>/libhd4000-planes.dylib` and `build.json`. The same source and compiler
+`python3.14 -I src/build hd4000-planes --artifact store/artifacts` builds
+`hd4000-planes-YYYYMMDD-<outputs sha256 12>/libhd4000-planes.dylib` and the driver's `build.json`. The same source and compiler
 give the same bytes: the r1 artifact (fee66603...) is the file that ran on laptop 1.
 
 ## Verify
 
-- Host: `python3.14 -I -B -m unittest discover -s patches/golden-gate-hd4000-planes/build/tests`. It builds the
+- Host: `python3.14 -I -B -m unittest discover -s src/shims/hd4000-planes/tests`. It builds the
   library and checks the bytes, install name and exported surface. With `HD4000_PLANES_PROBE=PATH` (research's
   ycbcr-plane-texture probe) it also runs phase D with the library inserted. Shadows must appear for exactly 444f,
   444f-cv and 420f-p1pad, and the result must be PASS.

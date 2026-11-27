@@ -1,4 +1,4 @@
-"""Install the Metal27 trial (tools/metal-adapter make.py installed) on an offline System.
+"""Install the Metal27 trial (src/metal/adapter make.py installed) on an offline System.
 
   install.py SYSTEM ARTIFACT [--check]
 
@@ -33,8 +33,8 @@ def check(system, artifact, bases=None):
         raise ValueError('expected a mounted image System volume, not / (the live path is tools/hao)')
     bases = bases or json.loads((HERE / 'bases.json').read_text())
     record = json.loads((artifact / 'build.json').read_text())
-    if record.get('tool') != 'tools/metal-adapter/make.py installed' or sorted(record.get('files', {})) != sorted(ORDER):
-        raise ValueError('not a tools/metal-adapter installed artifact with the four declared files')
+    if record.get('tool') not in ('src/metal/adapter/make.py installed', 'tools/metal-adapter/make.py installed') or sorted(record.get('files', {})) != sorted(ORDER):
+        raise ValueError('not a src/metal/adapter installed artifact with the four declared files')
     for name, expected in record['files'].items():
         if sha(artifact / 'root' / name) != expected:
             raise ValueError('artifact file differs from build.json: ' + name)

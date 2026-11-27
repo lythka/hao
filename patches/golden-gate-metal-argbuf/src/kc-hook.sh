@@ -1,6 +1,6 @@
 #!/bin/sh
 # golden-gate-metal-argbuf (kc-hook): native Metal argument buffers and ASTC textures for the HD 4000
-# (tools/metal-argbuf). Runs in set order after golden-gate-metal-libraries (which installs the repaired iCBE the
+# (src/shims/argbuf). Runs in set order after golden-gate-metal-libraries (which installs the repaired iCBE the
 # wrapper re-exports) and golden-gate-metal-framebuffer (the previous weak dylib in the same driver binary).
 #   AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib  <- the installed iCBE, moved
 #   AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib       <- inputs/metal_argbuf/iCBE.dylib (wrapper)

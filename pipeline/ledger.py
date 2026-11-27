@@ -4,8 +4,8 @@
   ledger.py SET TARGET BUILD [--json]          SET = pipeline/sets/SET.txt, TARGET = pipeline/targets/NAME.json
   ledger.py SET TARGET BUILD --write-expected  record this set's chains in pipeline/ledger-expected.json (review it)
 
-Layers, lowest first: Golden Gate's own System ("apple"), the Tahoe donor roots (tools/tahoe-donors/recipes/
-intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (tools/oclp-hardware/profiles/TARGET.json, and
+Layers, lowest first: Golden Gate's own System ("apple"), the Tahoe donor roots (src/host-tools/tahoe-donors/recipes/
+intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (src/host-tools/oclp-hardware/profiles/TARGET.json, and
 the EFI partition, "oclp"), then the recipes the set applies, in set order, each through patch.json "files".
 
 For each declared path the ledger finds the file's base (the layer that supplies it) and lists every recipe write:
@@ -42,12 +42,12 @@ def read_json(path):
 def layers(target):
     """(oclp entries [(destination, operation, patchset)], tahoe roots [path]) for TARGET (a targets/*.json path)."""
     name = os.path.splitext(os.path.basename(target))[0]
-    profile = os.path.join(TOP, 'tools', 'oclp-hardware', 'profiles', name + '.json')
+    profile = os.path.join(TOP, 'src', 'host-tools', 'oclp-hardware', 'profiles', name + '.json')
     oclp = []
     if os.path.isfile(profile):
         for e in read_json(profile).get('entries', []):
             oclp.append((e['destination'].lstrip('/'), e['operation'], e['patch']))
-    donors = read_json(os.path.join(TOP, 'tools', 'tahoe-donors', 'recipes', 'intel-donors.json'))
+    donors = read_json(os.path.join(TOP, 'src', 'host-tools', 'tahoe-donors', 'recipes', 'intel-donors.json'))
     tahoe = list(donors.get('system_roots', [])) + list(donors.get('extensions_roots', []))
     return oclp, tahoe
 

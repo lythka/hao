@@ -12,7 +12,7 @@ reads false, 113 descriptor slots nulled) stays as it is.
 ## Input
 
 `rebuilt_cache` (`pipeline/inputs/25G342/`): the shared-cache generator's artifact
-(`rebuilt-cache-fold-in-26B131-20261118-5aacad92`, cache UUID 31C0215A), made by tools/shared-cache r86 from the System
+(`rebuilt-cache-fold-in-26B131-20261118-5aacad92`, cache UUID 31C0215A), made by src/cache/shared-cache r86 from the System
 of a dev-lite image of release/v0.0.1 aae0ab3 and its OS cryptex's x86_64 cache with the two later edit groups of step 3
 taken back out; no prebuilt loaders.
 The recipe reads:
@@ -97,7 +97,7 @@ family's cache UUID.
   golden-image guard allocates the whole image, which brought back the 13 GB r95 removed. Host tests: tests/test_fold.py
   Compact.
 - r10 2026-11-18 Row `rebuilt_cache`: rebuilt-cache-fold-in-26B131-20261118-5aacad92 (cache UUID 31C0215A), from
-  tools/shared-cache r86 on the System of release/v0.0.1 aae0ab3: no prebuilt loaders, the dylibs set at the cache base.
+  src/cache/shared-cache r86 on the System of release/v0.0.1 aae0ab3: no prebuilt loaders, the dylibs set at the cache base.
 - r9 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r8 2026-11-17 Declares its scope (`requires`, docs/requires.md): the rebuilt 26B131 cache family. Nothing it installs changes.
 - r7 2026-11-17 Row `rebuilt_cache`: rebuilt-cache-fold-in-26B131-20261117-2b471bea (cache UUID 954aa5de), made from

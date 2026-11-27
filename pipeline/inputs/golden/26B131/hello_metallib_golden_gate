@@ -1,3 +1,3 @@
-# Golden Gate hello shaders rewritten for the HD 4000 compiler by cache/metallib from 26B131 (SOURCES checked at install).
+# Golden Gate hello shaders rewritten for the HD 4000 compiler by src/cache/metallib from 26B131 (SOURCES checked at install).
 # hash: without build.json README.txt  # build records and intermediates: a remake of the same payload matches
 df65c1dde9534220874d55c39af2cace4c3ff0cc401181c5033eb35bb16147d8 store/artifacts/hello-metallib-llvm15-20261122

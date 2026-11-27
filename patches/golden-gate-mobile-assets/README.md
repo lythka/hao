@@ -8,7 +8,7 @@ recognition 40 MB, and catalogs) between 2 and 10 minutes after Setup, inside th
 
 | Path | Content | From |
 |---|---|---|
-| `System/Library/AssetsV2/` | 25 asset types and mobileassetd's `persisted/` and `locks/` state, with their owners, modes and xattrs; then `chflags -R restricted`, as on a stock Mac | row `mobile_assets`, cut by [cache/mobile-assets](../../cache/mobile-assets/README.md) |
+| `System/Library/AssetsV2/` | 25 asset types and mobileassetd's `persisted/` and `locks/` state, with their owners, modes and xattrs; then `chflags -R restricted`, as on a stock Mac | row `mobile_assets`, cut by [src/cache/mobile-assets](../../src/cache/mobile-assets/README.md) |
 
 `apply.sh` checks the pack's `SHA256SUMS` and that its `INFO` build is the System's, then extracts it.
 
@@ -17,7 +17,7 @@ recognition 40 MB, and catalogs) between 2 and 10 minutes after Setup, inside th
 - **Measured:** a test Mac's 26B131 first login (2026-11-18): Setup Assistant finished at 17:19, and mobileassetd
   wrote these asset folders at 17:27-17:29, while the login was still settling.
 - **What the pack leaves out:** what the OS install lays down itself (`PreinstalledAssetsV2`), mobileassetd's session
-  state, and asset types for disabled services (`cache/mobile-assets/exclude.txt`).
+  state, and asset types for disabled services (`src/cache/mobile-assets/exclude.txt`).
 - **Privacy:** the shipped state holds asset versions, Apple's catalog IDs and URLs, and mobileassetd's own random
   UUIDs, but no account or device data (checked on this pack).
 - **Precedent:** this is the Tahoe images' mobile-assets recipe, ported.

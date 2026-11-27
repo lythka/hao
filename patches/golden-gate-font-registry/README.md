@@ -1,8 +1,8 @@
 # golden-gate-font-registry
 
 fontd's font registries of this OS build, so Setup and each new account do not wait while fontd scans every font
-from scratch. One input, `font_registry_golden_gate`, made by `cache/seeds/make` from a laptop harvest of an image of
-the same build (`cache/seeds/README.md`; the recipe of the earlier Tahoe image project's font-registry recipe r2).
+from scratch. One input, `font_registry_golden_gate`, made by `src/cache/seeds/seeds` from a laptop harvest of an image of
+the same build (`src/cache/seeds/README.md`; the recipe of the earlier Tahoe image project's font-registry recipe r2).
 
 | From the artifact | Installed at | Read by |
 |---|---|---|
@@ -41,7 +41,7 @@ r2 changes only whether the patch is planned (patch.json "optional"); apply.sh a
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r9 2026-11-17 Declares its scope (`requires`, docs/requires.md): registries harvested from 26B131. `proven_on` records the laptop boot of 2026-11-11. Nothing it installs changes.
 - r8 2026-11-16 Declares its pack (base): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.
-- r7 2026-11-15 Row `font_registry_golden_gate` names the cache/seeds r3 remake (font-registry-26B131-20261115-e09b952363a1): the two installed files are the same bytes; only its build.json changes (the reset user-font folder written as ~/Library/Fonts, not the harvest account's home). validated_digest carried forward for that reason.
+- r7 2026-11-15 Row `font_registry_golden_gate` names the src/cache/seeds r3 remake (font-registry-26B131-20261115-e09b952363a1): the two installed files are the same bytes; only its build.json changes (the reset user-font folder written as ~/Library/Fonts, not the harvest account's home). validated_digest carried forward for that reason.
 - r6 2026-11-13 Input rows record their content sha256 (folder rows sealed with `lock.py seal`); the same artifacts at the same paths, so what this recipe installs is unchanged; validated_digest carried forward for that reason.
 - r5 2026-11-12 Declare where each installed file is inside its row ("source"; tar members as ARCHIVE!MEMBER) for pipeline/materialize.py; the hook is unchanged.
 - r4 2026-11-12 Declare the installed files in patch.json `files` (whole files from the row; test derives them from the artifact manifest); the hook is unchanged.

@@ -7,9 +7,9 @@ right after golden-gate-userspace.
 ## Inputs
 
 - `io80211_compat`: the IO80211 compatibility library, built and checked for one build by golden-gate-userspace's
-  `src/io80211/make`.
+  `src/shims/io80211/io80211`.
 - `wifip2p_compat`: the WiFiPeerToPeer compatibility library, built and checked by golden-gate-userspace's
-  `src/wifip2p/make`.
+  `src/shims/wifip2p/wifip2p`.
 
 The source of both stays in golden-gate-userspace for now (its CoreWiFi library shares their coverage and method passes).
 Its README says what each library adds and how `make` checks it.

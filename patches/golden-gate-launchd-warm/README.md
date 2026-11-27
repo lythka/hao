@@ -48,7 +48,7 @@ logs "Starting MBSystemAdministration...", gets an Admin framework authorization
 account, session and reboot work happens only on a client's request.
 
 Who needs it: Setup Assistant, which runs while `/private/var/db/.AppleSetupDone` is missing (every image is
-generalized without it, see `tools/ssdimg/generalize.py`; Setup writes it when it creates the account). On a set-up
+generalized without it, see `src/installer/ssdimg/generalize.py`; Setup writes it when it creates the account). On a set-up
 system nothing asks for it at boot. Started unconditionally (`RunAtLoad`), it would start on every boot and, with no
 client ever connecting, stay resident until shutdown. So the job gets launchd's own condition instead:
 `KeepAlive` `PathState` `/private/var/db/.AppleSetupDone` = false starts it at load while the file is missing and does

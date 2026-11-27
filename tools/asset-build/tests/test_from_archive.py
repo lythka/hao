@@ -1,5 +1,5 @@
 """The producers run from a release archive, a folder with no .git: `git archive HEAD` of this checkout, with `store`
-linked to this checkout's store. Four assets (asset-build) and two Tahoe donor sets (tools/tahoe-donors/make) built
+linked to this checkout's store. Four assets (asset-build) and two Tahoe donor sets (src/host-tools/tahoe-donors/make) built
 there equal their rows, and each build record names the archive's commit.
 
   ASSET_BUILD_COMPILE=1 python3.14 -I -B -m unittest discover -s tools/asset-build/tests -p test_from_archive.py
@@ -64,7 +64,7 @@ class FromArchive(unittest.TestCase):
         locks = str(self.src/'pipeline/inputs/golden/26B131')
         for row, args in runs.items():
             out = Path(self.tmp.name)/row
-            self.run_tool(self.src/'tools/tahoe-donors/make', *args[:1], '--output', out, *args[1:])
+            self.run_tool(self.src/'src/host-tools/tahoe-donors/make', *args[:1], '--output', out, *args[1:])
             want = lock.rows(locks)[row][0]
             self.assertEqual(lock.row_hash(locks, row, str(out)), want, row)
             record = json.loads((out/'build.json').read_text())

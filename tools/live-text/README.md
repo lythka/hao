@@ -21,9 +21,9 @@ photo; the daemon runs Vision's TextRecognition (Espresso E5 models) natively in
   (weights and every other statement unchanged), and the policy compiles that copy instead.
 - MPSGraph's memref bufferization is off for those compiles (the legacy backend cannot run it).
 - MPSNDArray's library uses the barrier/atomic ABI the 3802 compiler lacks; HD 4000 devices load a copy repaired
-  by `cache/metallib` (`--legacy-sync-only`: 241 of 522 functions on 26B131, the same 241 as 26A428's 521).
+  by `src/cache/metallib` (`--legacy-sync-only`: 241 of 522 functions on 26B131, the same 241 as 26A428's 521).
 - Detector input IOSurfaces are locked and unlocked once before each E5 execution so the GPU reads current pixels.
-- Runtime-generated MPSGraph/Espresso shaders need `cache/metallib`'s AIR repairs at compile time: the compiler
+- Runtime-generated MPSGraph/Espresso shaders need `src/cache/metallib`'s AIR repairs at compile time: the compiler
   service loads `compat.dylib` at startup.
 - e5rt replaces an incomplete model-cache entry with `remove_all()`; when the entry's folders carry a
   `deny delete` ACE (seen in `mediaanalysisd`'s container) that fails, e5rt throws and every TextRecognition compile

@@ -13,12 +13,12 @@ import subprocess
 import tarfile
 
 ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
-         'tools/hao-contract/', 'tools/edit-engine/', 'tools/kernel-foundation/',
-         'tools/tahoe-donors/', 'tools/oclp-hardware/', 'tools/oclp-integration/',
-         'tools/kc-binder/', 'tools/live-text/', 'tools/shared-cache/',
-         'tools/first-boot-seeds/', 'tools/cache-dylib/', 'tools/gg-recovery/', 'cache/metallib/')
+         'tools/hao-contract/', 'tools/edit-engine/', 'src/kernel/foundation/',
+         'src/host-tools/tahoe-donors/', 'src/host-tools/oclp-hardware/', 'src/host-tools/oclp-integration/',
+         'src/kernel/kc-binder/', 'tools/live-text/', 'src/cache/shared-cache/',
+         'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/')
-FILES = ('LICENSE', 'NOTICE.md', 'tools/kernel-fixes/profiles/26B131/kc-recipe.json')
+FILES = ('LICENSE', 'NOTICE.md', 'src/kernel/fixes/profiles/26B131/kc-recipe.json')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 
 
@@ -30,7 +30,7 @@ def selected(name):
         return False
     if name.endswith('.md') and not LICENCE.match(parts[-1]):
         return False   # a document: nothing the build runs reads one
-    if name == 'cache/metallib/shader-runtime-helpers/assemble.c':
+    if name == 'src/cache/metallib/shader-runtime-helpers/assemble.c':
         return True  # runtime-build records its prebuilt assembler's source hash
     if name.endswith(('.c', '.h', '.cpp', '.m', '.mm', '.swift', '.o', '.S')):
         return False

@@ -106,7 +106,7 @@ def install(config, patch):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--binder', required=True, type=Path, help='tools/kc-binder as make.sh staged it')
+    parser.add_argument('--binder', required=True, type=Path, help='src/kernel/kc-binder as make.sh staged it')
     parser.add_argument('--boot-kc', required=True, type=Path)
     parser.add_argument('--config', type=Path)
     parser.add_argument('--record', type=Path)

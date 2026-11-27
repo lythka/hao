@@ -250,7 +250,7 @@ def body(s):
         s.info('bootkc-identical-internal', 'yes' if new_sha == internal_sha else
                'no (internal %s, new %s)' % (internal_sha[:16], new_sha[:16]))
         with s.timed('bind'):
-            p = s.run(sys.executable, '-I', s.scratch/'code/kcstage/tools/kc-binder/kc-binder', 'bind',
+            p = s.run(sys.executable, '-I', s.scratch/'code/kcstage/src/kernel/kc-binder/kc-binder', 'bind',
                       '--boot-kc', keep/'BootKernelExtensions.kc', '--out', s.results/'bind-tahoe', check=False)
         tail = ((p.stderr or b'')+(p.stdout or b'')).decode(errors='replace').strip().splitlines()
         s.check('kc-bind', p.returncode == 0, 'kc-binder bind rc=%d%s' % (p.returncode, '' if p.returncode == 0 else

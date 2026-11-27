@@ -3,7 +3,7 @@
 
   on-mac runtime ROW --system SYSTEM_ROOT
       ROW is the placed live_text_framework folder. Makes runtime/MPSNDArray.metallib (Apple's MPSNDArray library with
-      only the legacy barrier/atomic ABI repaired: cache/metallib build_metallib.py --legacy-sync-only; needs Xcode's
+      only the legacy barrier/atomic ABI repaired: src/cache/metallib build_metallib.py --legacy-sync-only; needs Xcode's
       Metal toolchain) and runtime/detector (TextRecognition's text detector, input binding rewritten).
   on-mac compiler-service ROW --oclp-hardware OCLP_HARDWARE_ARTIFACT
       ROW is the placed metal_compiler_compat folder. Makes OCLP's legacy MTLCompilerService with the compat.dylib load
@@ -29,8 +29,8 @@ import compiler_service as cs  # noqa: E402
 import detector as detector_tool  # noqa: E402
 import runtime as runtime_tool  # noqa: E402
 
-# cache/metallib's ad hoc signer, loaded by path (its folder also has a `runtime` package).
-_spec = importlib.util.spec_from_file_location('adhoc_sign', REPO/'cache/metallib/lib/adhoc_sign.py')
+# src/cache/metallib's ad hoc signer, loaded by path (its folder also has a `runtime` package).
+_spec = importlib.util.spec_from_file_location('adhoc_sign', REPO/'src/cache/metallib/lib/adhoc_sign.py')
 adhoc_sign = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(adhoc_sign)
 
@@ -81,7 +81,7 @@ def runtime(row, system):
         tmp = Path(tmp)
         target = row/'runtime/MPSNDArray.metallib'
         if not (target.is_file() and sha(target) == files['MPSNDArray.metallib']):
-            lib = REPO/'cache/metallib/lib'
+            lib = REPO/'src/cache/metallib/lib'
             code = ('import runpy,sys;sys.path.insert(0,sys.argv[1]);sys.argv=sys.argv[2:];'
                     'runpy.run_path(sys.argv[0],run_name="__main__")')
             run(sys.executable, '-I', '-c', code, lib, lib/'build_metallib.py', source, tmp/'mpsndarray',

@@ -6,7 +6,7 @@ because the legacy Broadcom driver keeps reporting the last SSID while disassoci
 [rec-wifi](../rec-wifi/README.md).
 
 ## How it works
-- `wifijoin.dylib` (`src/wifijoin.m`) is loaded only into `airportd` and replaces `-[CWInterface ssidData]`: it
+- `wifijoin.dylib` (`src/recovery/wifijoin/wifijoin.m`) is loaded only into `airportd` and replaces `-[CWInterface ssidData]`: it
   returns Apple's answer while the link is up and nil while it is down (`SIOCGIFMEDIA` without `IFM_ACTIVE`).
 - `src/wifijoin.sh` (LaunchDaemon `local.wifijoin`, once at boot) restarts `airportd` with the dylib inserted.
   launchd drops `DYLD_*` from a job's own environment, so it uses `launchctl debug --environment

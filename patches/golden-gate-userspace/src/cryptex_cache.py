@@ -4,7 +4,7 @@ Building and sealing the two images (src/cryptex.py) is most of this recipe's ti
 - the input rows cryptex.py reads (ROWS) and the assembly's DriverKit donor row,
 - the code that builds them: cryptex.py, every module of this folder it imports, and build/ (the native cache repairs
   make.sh copies in), source_files(),
-- tools/tahoe-donors (install-driverkit puts Tahoe's x86_64 DriverKit cache into the image),
+- src/host-tools/tahoe-donors (install-driverkit puts Tahoe's x86_64 DriverKit cache into the image),
 - the builder's tools: its macOS build, newfs_apfs, apfs_prepare_cryptex and Python, and the target's model and
   platform data (guest_lines()).
 A key over all of them names one image pair. The host (pipeline/golden-run) writes the first three as `host_lines`
@@ -109,7 +109,7 @@ def tree_digest(top):
 def host_lines(folder, rows, driverkit, donor_tool):
     """The host part of the key. FOLDER: the staged recipe; ROWS: {name: (identity, path)} for ROWS (identity as
     pipeline/lock.py key_line gives it); DRIVERKIT: (row line, path) of the assembly's DriverKit donor row;
-    DONOR_TOOL: the staged tools/tahoe-donors folder."""
+    DONOR_TOOL: the staged src/host-tools/tahoe-donors folder."""
     lines = [f'schema golden-gate-userspace cryptex {SCHEMA}']
     for name in ROWS:
         identity, path = rows[name]

@@ -17,14 +17,14 @@ import tempfile
 # an OCLP path) exports 7 functions 27.0's callers use as 8-byte data (a pointer to a CFString of the name), so a call
 # from WiFiPolicy (-[WiFiUsageLinkSession eventDictionary:] -> apple80211_authtype_uppertoStr) runs the wrapper's
 # __DATA, and it lacks Apple80211Get20MhzChannelIndexBitmap, which WiFiAnalytics binds. The compat library (row
-# io80211_compat, made and checked against the build's clients by golden-gate-userspace's src/io80211/make) defines
+# io80211_compat, made and checked against the build's clients by src/shims/io80211/io80211) defines
 # the 8 as the build's x86_64 IO80211 does and re-exports the wrapper, renamed IO80211OCLP.dylib, so every other name
 # resolves as before and the wrapper's initializers still run (it re-exports IO80211Old.dylib itself).
 IO80211 = 'System/Library/PrivateFrameworks/IO80211.framework/Versions/A/'
 # coreaudiod, AirPlayXPCHelper, ControlCenter and sharingd abort in libobjc without this: OCLP's Modern Wireless
 # WiFiPeerToPeer wrapper (13.7.2-25) lacks 36 Wi-Fi Aware classes 27.x's x86_64 cache binds, so dyld sets them to
 # 0xbad4007 and loading APTransport's category on WiFiAwareDatapathInfo is fatal. The compat library (row
-# wifip2p_compat, made and checked by golden-gate-userspace's src/wifip2p/make) defines them and re-exports the
+# wifip2p_compat, made and checked by src/shims/wifip2p/wifip2p) defines them and re-exports the
 # wrapper, renamed WiFiPeerToPeerOCLP.dylib, in the same way.
 WIFIP2P = 'System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/'
 

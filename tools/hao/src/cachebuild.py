@@ -95,6 +95,15 @@ def preflight(spec, system, os_root, work_parent, *, machine=None, euid=None, fr
                       (available // 10**9, spec['space_bytes'] // 10**9), code=3)
 
 
+def builder_entry(source):
+    """The cache builder's command in an extracted bundle: src/cache/shared-cache/make, or tools/shared-cache/make in a
+    bundle made before the source tree moved (the row's builder is the one the release pins)."""
+    for rel in ('src/cache/shared-cache/make', 'tools/shared-cache/make'):
+        if (Path(source) / rel).is_file():
+            return Path(source) / rel
+    raise Stopped('the cache builder archive holds no shared-cache/make', code=4)
+
+
 def extract(archive, destination):
     """Only regular files/directories from our pinned producer archive; no links or devices."""
     destination.mkdir(mode=0o700)
@@ -169,7 +178,7 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
         raise Stopped('Swift catalog belongs to another source cache', code=4)
     del value
     family = workspace / 'family'
-    command = [sys.executable, '-I', '-B', str(source / 'tools/shared-cache/make'),
+    command = [sys.executable, '-I', '-B', str(builder_entry(source)),
                '--system', str(system), '--os', str(os_root), '--app', str(app), '--data', str(data),
                '--features', spec['features'], '--swift-catalog', str(catalog_path),
                '--work', str(workspace / 'build'), '--output', str(family)]

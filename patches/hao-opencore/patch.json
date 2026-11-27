@@ -49,6 +49,6 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": ["tools/kc-binder", "tools/kernel-foundation/commpage_build.py"],
+ "make_reads": ["src/kernel/kc-binder", "src/kernel/foundation/commpage_build.py"],
  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "3cfe0ac77ffada55617ecc3a94dcc3f9fd4ff84c4ad6290658a1819cfbb8b169", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r87)"}]
 }

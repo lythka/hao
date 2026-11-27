@@ -34,7 +34,7 @@ stand-in and refuses a root-side function that writes.
 | `metal/<bundle>/` | `DARWIN_USER_CACHE_DIR/<bundle>/`, never over a tree the app already made, without any `com.apple.metalfe` (path-bound module caches) | golden-gate-shader-caches |
 | `fonts/fontregistry.user` | `DARWIN_USER_CACHE_DIR/com.apple.FontRegistry/`, with `<home>/Library/Fonts` written into it | golden-gate-font-registry |
 | `wallpaper/{Metadata.plist,Wallpaper.png}` | root's `/private/var/db/Wallpapers/<GeneratedUID>/` (root:wheel, metadata first), never over a folder WallpaperAgent made | golden-gate-wallpaper-export |
-| `ls/com.apple.LaunchServices-<n>-v2.csstore` (and its `SystemDataOnly-` twin) | `DARWIN_USER_DIR/com.apple.LaunchServices.dv/` | none yet: `cache/seeds/make launchservices` cuts it from a clean harvest |
+| `ls/com.apple.LaunchServices-<n>-v2.csstore` (and its `SystemDataOnly-` twin) | `DARWIN_USER_DIR/com.apple.LaunchServices.dv/` | none yet: `src/cache/seeds/seeds launchservices` cuts it from a clean harvest |
 The account's own Library (containers, chronod, Reminders) is not seeded here: macOS copies it from the User
 Template at account creation (`golden-gate-user-template`), the other half of the same method.
 The LaunchServices store (`ls/`), the wallpaper, the passd kick and the efilogin re-enable are seed.zsh steps that
@@ -42,7 +42,7 @@ are skipped when their payload or flag is absent; this patch ships none of them.
 payload: the one `ls/com.apple.LaunchServices-<n>-v2.csstore` (lsd's store number differs per OS: Tahoe 20971545,
 26B131 35651614); with none or more than one, the step is skipped. No store ships yet: the one harvested from a test
 account names the dev pack's launchd plists, so a clean one has to come from the first login of an image without the
-dev pack (`cache/seeds/README.md`). The passd kick needs a reason on this OS first, and the efilogin deferral is a
+dev pack (`src/cache/seeds/README.md`). The passd kick needs a reason on this OS first, and the efilogin deferral is a
 separate decision.
 
 ## History

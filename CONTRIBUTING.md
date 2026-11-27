@@ -22,7 +22,7 @@ python3.14 -I pipeline/patches.py check
 
 Each tool and patch with a `tests/` folder (or a `test.sh`) documents its own
 command in its README; run the suites for the code you change. Then build an image
-and boot it in [QEMU](tools/qemu-vm/README.md) before you test it on hardware.
+and boot it in [QEMU](src/vm/qemu-vm/README.md) before you test it on hardware.
 
 ## Changing a fix
 

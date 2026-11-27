@@ -28,7 +28,7 @@ flowchart TD
 | Graphics and compiler framework bases | Tahoe, then OCLP overlays |
 | Legacy graphics, wireless and audio drivers | OCLP PatcherSupportPkg |
 | Boot files and Recovery | Tahoe boot and Recovery files, OpenCore |
-| Compatibility fixes | `patches/`, built by `tools/` and `cache/` |
+| Compatibility fixes | `patches/` (what is installed), built from `src/` (`src/build`) |
 | ARM-only programs | hao-runtime payload |
 
 Tahoe's kernel and kernel collections are not installed. The builder rebuilds the

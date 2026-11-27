@@ -16,7 +16,7 @@ under macOS 27 (Golden Gate; 26A428 and 26B131).
 
 | File on System | Change | Source |
 |---|---|---|
-| `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib` | the build's own library rewritten by [cache/metallib](../../cache/metallib/README.md) (`profiles/hello-golden-gate.txt`) so `textFragment` compiles; Apple's own shader, not a substitute. Installed only when the System's copy has the sha256 the row's `SOURCES` names, otherwise the hook stops with `MISSING/unsupported` | row `hello_metallib_golden_gate` (System-rooted folder) |
+| `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib` | the build's own library rewritten by [src/cache/metallib](../../src/cache/metallib/README.md) (`profiles/hello-golden-gate.txt`) so `textFragment` compiles; Apple's own shader, not a substitute. Installed only when the System's copy has the sha256 the row's `SOURCES` names, otherwise the hook stops with `MISSING/unsupported` | row `hello_metallib_golden_gate` (System-rooted folder) |
 | `System/Library/Frameworks/Metal.framework/Versions/A/Metal` (OCLP's wrapper) | `src/edit-metal.py`: `shouldSkipHello` returns NO, Setup Assistant is not swizzled, `LC_LOAD_WEAK_DYLIB /usr/lib/libhelloblur.dylib`; re-signed ad hoc | made in the hook |
 | `usr/lib/libhelloblur.dylib` (new) | blur cache and Continue-button warm-up | row `libhelloblur` |
 
@@ -26,15 +26,15 @@ wrapper's symbols; `tests/test_edits.py` proves the engine writes the same bytes
 (`amfi_get_out_of_my_way=1`, set by [hao-opencore](../hao-opencore/README.md)).
 
 ## Source
-The `libhelloblur` row is built by [`build/`](build/README.md) from `build/src/hello_blurcache.m` (`build/make.sh`:
+The `libhelloblur` row is built by [`src/shims/helloblur`](../../src/shims/helloblur/README.md) from `hello_blurcache.m` (`src/build helloblur`:
 x86_64, macOS 13, `MacOSX26.sdk`, install name `/usr/lib/libhelloblur.dylib`, ad hoc signed as `local.libhelloblur`).
 A rebuild with today's linker differs from the row's file only in the linker version, the UUID and the ad hoc
-signature; `build/compare.py` checks that, and `pipeline/reproductions.json` records it.
+signature; `src/shims/helloblur/compare.py` checks that, and `pipeline/reproductions.json` records it.
 
 ## Verify
 ```sh
 python3.14 -I -B -m unittest discover -s patches/golden-gate-hello/tests   # HELLO_OCLP_METAL=PATH adds OCLP's wrapper
-python3.14 -I -B -m unittest discover -s patches/golden-gate-hello/build/tests   # HELLOBLUR_REFERENCE=PATH adds the row's file
+python3.14 -I -B -m unittest discover -s src/shims/helloblur/tests   # HELLOBLUR_REFERENCE=PATH adds the row's file
 ```
 Boot with NVRAM `prev-lang:kbd` cleared so the Mac starts at the Language Chooser: hello draws there, then Welcome in
 Setup Assistant, with no MTLCompilerService crash report. The hook log lists the SHA-256 of the three files.

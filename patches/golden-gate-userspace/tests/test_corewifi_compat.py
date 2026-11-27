@@ -1,4 +1,4 @@
-"""Host tests for the CoreWiFi compat library (src/corewifi) and its install in front of Tahoe's CoreWiFi.
+"""Host tests for the CoreWiFi compat library (src/shims/corewifi) and its install in front of Tahoe's CoreWiFi.
 
 Always: the library is CoreWiFi re-exporting CoreWiFiTahoe.dylib; install.py renames a stand-in for the Tahoe donor
 to CoreWiFiTahoe.dylib (install name and file) and installs the library as CoreWiFi, and skips (and says so) when the
@@ -27,7 +27,8 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent/'src'
-MAKE = runpy.run_path(str(SRC/'corewifi/make'), run_name='corewifi_make')
+SHIMS = HERE.parents[2]/'src'/'shims'
+MAKE = runpy.run_path(str(SHIMS/'corewifi/corewifi'), run_name='corewifi_make')
 FRAMEWORK = '/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A'
 DONOR = 'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A'
 
@@ -40,7 +41,7 @@ def load(name, path):
 
 
 install = load('corewifi_install', SRC/'install.py')
-methods = load('corewifi_methods', SRC/'io80211/methods.py')
+methods = load('corewifi_methods', SHIMS/'io80211/methods.py')
 
 STAND_IN = r'''
 #import <Foundation/Foundation.h>

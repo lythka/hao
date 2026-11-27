@@ -361,7 +361,7 @@ def installer_recovery(c, host, source):
         c.build_task.total = None
         c.build_task.update(tail='preparing automatic installer startup')
         runner = progress.Runner(c, 'create-installer')
-        command = prefix + [sys.executable, '-I', str(TOP / 'tools/installer-boot/prepare'),
+        command = prefix + [sys.executable, '-I', str(TOP / 'src/installer/installer-boot/prepare'),
                             str(source), str(assets), str(output), '--control-stdin']
         if runner(command, cancel_stdin=True) or not output.is_file():
             raise Stopped('installer startup could not be prepared',

@@ -8,7 +8,7 @@
    "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
   {"path": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
    "origin": {"kind": "hao", "row": "hello_metallib_golden_gate",
-              "note": "the build's own library rewritten by cache/metallib (profiles/hello-golden-gate.txt)"},
+              "note": "the build's own library rewritten by src/cache/metallib (profiles/hello-golden-gate.txt)"},
    "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}},
   {"path": "usr/lib/libhelloblur.dylib",
    "origin": {"kind": "hao", "row": "libhelloblur", "note": "new file: blur cache and Continue-button warm-up"},

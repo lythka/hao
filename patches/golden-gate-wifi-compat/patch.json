@@ -12,7 +12,7 @@
    "origin": {
     "kind": "hao",
     "row": "io80211_compat",
-    "note": "the IO80211 compatibility library (golden-gate-userspace src/io80211), installed under the framework's own name over OCLP's Modern Wireless wrapper; it re-exports the wrapper, kept as IO80211OCLP.dylib"
+    "note": "the IO80211 compatibility library (src/shims/io80211), installed under the framework's own name over OCLP's Modern Wireless wrapper; it re-exports the wrapper, kept as IO80211OCLP.dylib"
    },
    "install": {
     "mode": "0755",
@@ -27,7 +27,7 @@
    "origin": {
     "kind": "hao",
     "row": "wifip2p_compat",
-    "note": "the WiFiPeerToPeer compatibility library (golden-gate-userspace src/wifip2p), installed under the framework's own name over OCLP's wrapper; it re-exports the wrapper, kept as WiFiPeerToPeerOCLP.dylib"
+    "note": "the WiFiPeerToPeer compatibility library (src/shims/wifip2p), installed under the framework's own name over OCLP's wrapper; it re-exports the wrapper, kept as WiFiPeerToPeerOCLP.dylib"
    },
    "install": {
     "mode": "0755",

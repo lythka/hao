@@ -1,0 +1,979 @@
+{
+ "targets": {
+  "ssdvm": {
+   "group": "vm",
+   "dir": "src/vm/ssdvm",
+   "arch": "arm64",
+   "note": "the builder-VM launcher; built for the build Mac (no -arch)",
+   "sources": [
+    "ssdvm.m",
+    "ssdvm.entitlements"
+   ],
+   "outputs": [
+    "ssdvm"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-fobjc-arc",
+     "-fblocks",
+     "-O2",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "Virtualization",
+     "{dir}/ssdvm.m",
+     "-o",
+     "{out}/ssdvm"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "ssdvm.entitlements",
+    "files": [
+     "ssdvm"
+    ]
+   }
+  },
+  "windowserver-filter": {
+   "group": "shims",
+   "dir": "src/shims/windowserver-filter",
+   "arch": "x86_64",
+   "note": "the Siri-filter inversion and backdrop-clip adapters for WindowServer (recipe golden-gate-windowserver-filter)",
+   "sources": [
+    "filter_shim.c",
+    "adapter.h",
+    "profiles.h"
+   ],
+   "outputs": [
+    "windowserver_filter.dylib"
+   ],
+   "rows": [
+    "windowserver_filter_shim"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-dynamiclib",
+     "-framework",
+     "QuartzCore",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-install_name",
+     "/usr/lib/windowserver_filter.dylib",
+     "{dir}/filter_shim.c",
+     "-o",
+     "{out}/windowserver_filter.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "windowserver_filter.dylib"
+    ]
+   }
+  },
+  "corespotlight": {
+   "group": "shims",
+   "dir": "src/shims/corespotlight",
+   "arch": "x86_64",
+   "note": "CoreSpotlight compatibility for corespotlightd (recipe golden-gate-corespotlight-compat)",
+   "sources": [
+    "corespotlight_compat.m"
+   ],
+   "outputs": [
+    "corespotlight_compat.dylib"
+   ],
+   "rows": [
+    "corespotlight_compat_shim"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-dynamiclib",
+     "-fobjc-arc",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "CoreSpotlight",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-install_name",
+     "/usr/lib/corespotlight_compat.dylib",
+     "{dir}/corespotlight_compat.m",
+     "-o",
+     "{out}/corespotlight_compat.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "corespotlight_compat.dylib"
+    ]
+   }
+  },
+  "slice-guard": {
+   "group": "shims",
+   "dir": "src/shims/slice-guard",
+   "arch": "x86_64",
+   "note": "hao-slice-guard: keeps App Store installs to their x86_64 slices (recipe golden-gate-appstore-slices)",
+   "sources": [
+    "slice_guard.c"
+   ],
+   "outputs": [
+    "hao-slice-guard"
+   ],
+   "rows": [
+    "appstore_slice_guard"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-Os",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/hao-slice-guard",
+     "{dir}/slice_guard.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "org.hao.slice-guard",
+    "files": [
+     "hao-slice-guard"
+    ]
+   }
+  },
+  "hd4000-planes": {
+   "group": "shims",
+   "dir": "src/shims/hd4000-planes",
+   "arch": "x86_64",
+   "note": "per-plane IOSurface textures for the HD 4000 Metal driver (recipe golden-gate-hd4000-planes)",
+   "sources": [
+    "hd4000_planes.m"
+   ],
+   "outputs": [
+    "libhd4000-planes.dylib"
+   ],
+   "rows": [
+    "hd4000_planes"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "Metal",
+     "-framework",
+     "IOSurface",
+     "-dynamiclib",
+     "-install_name",
+     "/usr/lib/libhd4000-planes.dylib",
+     "-o",
+     "{out}/libhd4000-planes.dylib",
+     "{dir}/hd4000_planes.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "libhd4000-planes.dylib"
+    ]
+   }
+  },
+  "metalold-selectors": {
+   "group": "shims",
+   "dir": "src/shims/metalold-selectors",
+   "arch": "x86_64",
+   "note": "selectors MetalOld lacks, for the legacy Metal stack (recipe metalold-selectors); survey/survey checks it",
+   "sources": [
+    "metalold_selectors.m"
+   ],
+   "outputs": [
+    "libmetalold-selectors.dylib"
+   ],
+   "rows": [
+    "metalold_selectors"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-Wno-unused-command-line-argument",
+     "-dynamiclib",
+     "-install_name",
+     "/usr/lib/libmetalold-selectors.dylib",
+     "-framework",
+     "Foundation",
+     "-Wl,-no_warn_inits",
+     "-o",
+     "{out}/libmetalold-selectors.dylib",
+     "{dir}/metalold_selectors.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "libmetalold-selectors",
+    "files": [
+     "libmetalold-selectors.dylib"
+    ]
+   }
+  },
+  "helloblur": {
+   "group": "shims",
+   "dir": "src/shims/helloblur",
+   "arch": "x86_64",
+   "note": "libhelloblur: Setup's blur cache for the HD 4000 (recipe golden-gate-hello); compare.py tells a toolchain difference from a real one",
+   "sources": [
+    "hello_blurcache.m"
+   ],
+   "outputs": [
+    "libhelloblur.dylib"
+   ],
+   "rows": [
+    "libhelloblur"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-isysroot",
+     "{sdk}",
+     "-dynamiclib",
+     "-fno-objc-arc",
+     "-O2",
+     "-Wall",
+     "-Werror",
+     "-Wl,-no_warn_inits",
+     "-install_name",
+     "/usr/lib/libhelloblur.dylib",
+     "-framework",
+     "Foundation",
+     "-lobjc",
+     "-o",
+     "{out}/libhelloblur.dylib",
+     "{dir}/hello_blurcache.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "local.libhelloblur",
+    "files": [
+     "libhelloblur.dylib"
+    ]
+   }
+  },
+  "corewifi": {
+   "group": "shims",
+   "dir": "src/shims/corewifi",
+   "arch": "x86_64",
+   "note": "CoreWiFi compatibility in front of Tahoe's CoreWiFi (recipe golden-gate-userspace); the script's own CLI also checks it against a build's clients",
+   "sources": [
+    "corewifi_compat.m",
+    "CoreWiFiTahoe.tbd"
+   ],
+   "outputs": [
+    "corewifi_compat.dylib"
+   ],
+   "rows": [
+    "corewifi_compat"
+   ],
+   "function": "src/shims/corewifi/corewifi:build"
+  },
+  "io80211": {
+   "group": "shims",
+   "dir": "src/shims/io80211",
+   "arch": "x86_64",
+   "note": "IO80211 compatibility over OCLP's IO80211 (recipe golden-gate-wifi-compat); the script's CLI runs coverage.py and methods.py",
+   "sources": [
+    "io80211_compat.c",
+    "IO80211OCLP.tbd"
+   ],
+   "outputs": [
+    "io80211_compat.dylib"
+   ],
+   "rows": [
+    "io80211_compat"
+   ],
+   "function": "src/shims/io80211/io80211:build"
+  },
+  "wifip2p": {
+   "group": "shims",
+   "dir": "src/shims/wifip2p",
+   "arch": "x86_64",
+   "note": "WiFiPeerToPeer compatibility over OCLP's (recipe golden-gate-wifi-compat)",
+   "sources": [
+    "wifip2p_compat.m",
+    "WiFiPeerToPeerOCLP.tbd"
+   ],
+   "outputs": [
+    "wifip2p_compat.dylib"
+   ],
+   "rows": [
+    "wifip2p_compat"
+   ],
+   "function": "src/shims/wifip2p/wifip2p:build"
+  },
+  "codeid": {
+   "group": "shims",
+   "dir": "src/shims/codeid",
+   "arch": "x86_64",
+   "note": "the code identity carrier objects golden-gate-userspace links into the shared cache; libhao_codeid.a is hao-runtime's",
+   "sources": [
+    "carrier.c"
+   ],
+   "outputs": [
+    "carrier.o",
+    "libhao_codeid.a"
+   ],
+   "rows": [
+    "codeid_carrier"
+   ],
+   "needs": {
+    "hao-runtime": "a clean hao-runtime checkout (asset-build names the commit)"
+   },
+   "function": "src/shims/codeid/codeid:build"
+  },
+  "display-state": {
+   "group": "shims",
+   "dir": "src/shims/display-state",
+   "arch": "x86_64",
+   "note": "dss_shim.dylib: the display-state adapter WindowServer loads (recipe golden-gate-userspace)",
+   "sources": [
+    "src/dss_shim.c",
+    "src/dss_convert.c",
+    "src/dss_convert.h",
+    "src/dss_builds.h",
+    "stubs/CoreDisplay.tbd"
+   ],
+   "outputs": [
+    "dss_shim.dylib"
+   ],
+   "rows": [
+    "display_state_shim"
+   ],
+   "cwd": "{dir}",
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-dynamiclib",
+     "-o",
+     "{out}/dss_shim.dylib",
+     "-install_name",
+     "/usr/local/lib/dss_shim.dylib",
+     "src/dss_shim.c",
+     "src/dss_convert.c",
+     "stubs/CoreDisplay.tbd"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "dss_shim.dylib"
+    ]
+   }
+  },
+  "store-policy": {
+   "group": "shims",
+   "dir": "src/shims/store-policy",
+   "arch": "x86_64",
+   "note": "libhao-appstore-policy.dylib (recipe golden-gate-store); prepare.py also edits Apple's App Store programs for row store_service",
+   "sources": [
+    "src/store_policy.m"
+   ],
+   "outputs": [
+    "libhao-appstore-policy.dylib"
+   ],
+   "rows": [
+    "store_service"
+   ],
+   "function": "src/shims/store-policy/prepare.py:build"
+  },
+  "metal-framebuffer": {
+   "group": "shims",
+   "dir": "src/shims/metal-framebuffer",
+   "arch": "x86_64",
+   "note": "libmetal-framebuffer.dylib, the framebuffer-read adapter (recipe golden-gate-metal-framebuffer), with its regression probe and lowerer",
+   "sources": [
+    "src",
+    "lib/lower.py"
+   ],
+   "rows": [
+    "metal_framebuffer"
+   ],
+   "outputs": [
+    "libmetal-framebuffer.dylib",
+    "encoder.dylib",
+    "lower",
+    "probe",
+    "probe.metallib",
+    "constants.metallib",
+    "lowered-single.metallib",
+    "lowered-ms.metallib",
+    "lowered-single.bindings.json",
+    "lowered-ms.bindings.json"
+   ],
+   "function": "src/shims/metal-framebuffer/metal-framebuffer:build"
+  },
+  "ssdpush-agent": {
+   "group": "installer",
+   "dir": "src/installer/ssdpush",
+   "arch": "x86_64 and the build Mac's",
+   "note": "the image writer's agent: x86_64 (SSSE3 BLAKE2b) for the target's Recovery, and one for this Mac (tests, ssdimg push)",
+   "sources": [
+    "agent.c",
+    "blake2b.c",
+    "blake2b.h",
+    "blake2b_ssse3.c"
+   ],
+   "outputs": [
+    "ssdpush-agent-macos-x86_64",
+    "ssdpush-agent-macos"
+   ],
+   "steps": [
+    [
+     "zsh",
+     "{dir}/ssdpush-agent",
+     "{third_party:zstd}",
+     "{out}"
+    ]
+   ]
+  },
+  "ssdinstall": {
+   "group": "installer",
+   "dir": "src/installer/ssdpush",
+   "arch": "x86_64",
+   "note": "installs an image bundle from a USB disk or a NetBoot server in the Recovery (recipe rec-reinstall)",
+   "sources": [
+    "ssdinstall.c"
+   ],
+   "outputs": [
+    "ssdinstall"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "CoreFoundation",
+     "-framework",
+     "IOKit",
+     "-o",
+     "{out}/ssdinstall",
+     "{dir}/ssdinstall.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "ssdinstall"
+    ]
+   }
+  },
+  "installer-boot": {
+   "group": "installer",
+   "dir": "src/installer/installer-boot",
+   "arch": "x86_64 (EFI, macOS)",
+   "note": "the installer's startup: HaoLoading.efi (EDK II headers, clang + lld-link for x86_64 EFI), the foreground helper, scripts and plists",
+   "sources": [
+    "src",
+    "NOTICE.md"
+   ],
+   "outputs": [
+    "installer-boot.tar"
+   ],
+   "rows": [
+    "installer_boot"
+   ],
+   "needs": {
+    "clang": "a clang that targets x86_64-pc-windows-msvc (LLVM 22.1.8 made the row)",
+    "lld-link": "LLVM's lld-link (22.1.8)"
+   },
+   "function": "src/installer/installer-boot/installer-boot:build"
+  },
+  "btpower": {
+   "group": "recovery",
+   "dir": "src/recovery/btpower",
+   "arch": "x86_64",
+   "note": "btpower: powers the Bluetooth controller for keyboards and mice in the Recovery (recipe rec-bluetooth-input, made by its make.sh)",
+   "sources": [
+    "btpower.c",
+    "bt.entitlements"
+   ],
+   "outputs": [
+    "btpower"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "IOBluetooth",
+     "-o",
+     "{out}/btpower",
+     "{dir}/btpower.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "bt.entitlements",
+    "files": [
+     "btpower"
+    ]
+   }
+  },
+  "brightkeys": {
+   "group": "recovery",
+   "dir": "src/recovery/brightkeys",
+   "arch": "x86_64",
+   "note": "brightkeys: brightness and volume keys in the Recovery (recipe rec-brightness-keys, made by its make.sh)",
+   "sources": [
+    "brightkeys.m",
+    "brightkeys.entitlements"
+   ],
+   "outputs": [
+    "brightkeys"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-fobjc-arc",
+     "-O2",
+     "-Wall",
+     "-F/System/Library/PrivateFrameworks",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "DisplayServices",
+     "-framework",
+     "IOKit",
+     "-framework",
+     "CoreAudio",
+     "-framework",
+     "QuartzCore",
+     "-o",
+     "{out}/brightkeys",
+     "{dir}/brightkeys.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "brightkeys.entitlements",
+    "files": [
+     "brightkeys"
+    ]
+   }
+  },
+  "language-list": {
+   "group": "recovery",
+   "dir": "src/recovery/language-list",
+   "arch": "x86_64",
+   "note": "lcwrap and lcfast.dylib: a fast language list in the Recovery's Language Chooser (recipe rec-language-list, made by its make.sh)",
+   "sources": [
+    "lcwrap.c",
+    "lcfast.m"
+   ],
+   "outputs": [
+    "lcwrap",
+    "lcfast.dylib"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-o",
+     "{out}/lcwrap",
+     "{dir}/lcwrap.c"
+    ],
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-dynamiclib",
+     "-install_name",
+     "@rpath/lcfast.dylib",
+     "-framework",
+     "AppKit",
+     "-o",
+     "{out}/lcfast.dylib",
+     "{dir}/lcfast.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "lcwrap",
+     "lcfast.dylib"
+    ]
+   }
+  },
+  "bootguard": {
+   "group": "recovery",
+   "dir": "src/recovery/bootguard",
+   "arch": "x86_64",
+   "note": "bootguard: the Recovery's start-up disk guard (recipe rec-startup-guard, made by its make.sh)",
+   "sources": [
+    "bootguard.c"
+   ],
+   "outputs": [
+    "bootguard"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "IOKit",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/bootguard",
+     "{dir}/bootguard.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "bootguard"
+    ]
+   }
+  },
+  "wifijoin": {
+   "group": "recovery",
+   "dir": "src/recovery/wifijoin",
+   "arch": "x86_64",
+   "note": "wifijoin.dylib: the Recovery joins known Wi-Fi at boot (recipe rec-wifi-autojoin, made by its make.sh)",
+   "sources": [
+    "wifijoin.m"
+   ],
+   "outputs": [
+    "wifijoin.dylib"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-dynamiclib",
+     "-install_name",
+     "@rpath/wifijoin.dylib",
+     "-framework",
+     "Foundation",
+     "-o",
+     "{out}/wifijoin.dylib",
+     "{dir}/wifijoin.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "wifijoin.dylib"
+    ]
+   }
+  },
+  "install-assistant": {
+   "group": "recovery",
+   "dir": "src/recovery/install-assistant",
+   "arch": "x86_64",
+   "note": "the Recovery's Reinstall macOS (InstallAssistant): installs the image from a drive or the build Mac (recipe rec-reinstall, made by its make.sh)",
+   "sources": [
+    "Reinstall.m"
+   ],
+   "outputs": [
+    "InstallAssistant"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "IOKit",
+     "-o",
+     "{out}/InstallAssistant",
+     "{dir}/Reinstall.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "InstallAssistant"
+    ]
+   }
+  },
+  "ripatch": {
+   "group": "host-tools",
+   "dir": "src/host-tools/ripatch",
+   "arch": "arm64 and x86_64",
+   "note": "the RIDIFF10 image patcher the user's Mac runs to make donor rows (donor-inputs --ripatch); pipeline/unpack compiles it for this Mac when no prebuilt is given",
+   "sources": [
+    "ripatch.c"
+   ],
+   "outputs": [
+    "ripatch"
+   ],
+   "rows": [
+    "ripatch"
+   ],
+   "steps": [
+    [
+     "/usr/bin/cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "arm64",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=12.0",
+     "-o",
+     "{out}/ripatch",
+     "{dir}/ripatch.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "ripatch"
+    ]
+   }
+  },
+  "fl": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's firmlink tool, signed with ent.plist's com.apple.private.apfs.set-firmlink; compiled from the checkout by relative path",
+   "sources": [
+    "fl.c",
+    "ent.plist"
+   ],
+   "outputs": [
+    "fl"
+   ],
+   "rows": [
+    "fl"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/fl",
+     "src/host-tools/pristine-tools/fl.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "ent.plist",
+    "files": [
+     "fl"
+    ]
+   }
+  },
+  "oclp-source": {
+   "group": "host-tools",
+   "dir": "src/host-tools/oclp-source",
+   "arch": "none (an archive)",
+   "note": "OCLP's support code for the builder: third_party/OpenCore-Legacy-Patcher plus its target.patch, archived as fd83bda09",
+   "sources": [
+    "oclp-source",
+    "/third_party/patches/OpenCore-Legacy-Patcher/target.patch"
+   ],
+   "outputs": [
+    "oclp-source.tar",
+    "LICENSE.txt"
+   ],
+   "rows": [
+    "oclp_source"
+   ],
+   "function": "src/host-tools/oclp-source/oclp-source:build"
+  },
+  "metal-llvm": {
+   "group": "metal",
+   "dir": "src/metal/llvm",
+   "arch": "arm64 and x86_64",
+   "note": "LLVM 15.0.7 llvm-as, llvm-dis and opt (third_party/llvm-project-15, CMake) and the legacy runtime assembler; the lock lines are the metal_llvm row's payload, which the third_party handoff's rebuild matched",
+   "sources": [
+    "metal-llvm",
+    "/third_party/llvm-project-15.sparse",
+    "/src/cache/metallib/shader-runtime-helpers/assemble.c"
+   ],
+   "outputs": [
+    "payload/llvm-as",
+    "payload/llvm-dis",
+    "payload/opt",
+    "payload/assemble",
+    "payload/LICENSE.TXT",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "metal_llvm"
+   ],
+   "function": "src/metal/llvm/metal-llvm:build"
+  },
+  "llvm-disasm": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/llvm-disasm",
+   "arch": "arm64 and x86_64",
+   "note": "libhao-x86-disasm.dylib, the LLVM 21 X86 decoder the cache builder uses (third_party/llvm-project-21, CMake); the lock lines are the llvm_disasm row's files, which the third-party handoff's rebuild matched",
+   "sources": [
+    "CMakeLists.txt",
+    "initialize.cpp",
+    "exports.txt",
+    "LICENSE.TXT"
+   ],
+   "outputs": [
+    "libhao-x86-disasm.dylib",
+    "LICENSE.TXT"
+   ],
+   "rows": [
+    "llvm_disasm"
+   ],
+   "function": "src/cache/shared-cache/llvm-disasm/llvm-disasm:build"
+  },
+  "argbuf": {
+   "group": "shims",
+   "dir": "src/shims/argbuf",
+   "arch": "x86_64 (igil_tool: the build Mac's)",
+   "note": "argument buffers and ASTC for the HD 4000: iCBE.dylib (the iCBE wrapper) and libargbuf.dylib (recipe golden-gate-metal-argbuf), with the GPU probes, the host kernels and igil_tool; built against an empty stub with Apple's iCBE install name",
+   "sources": [
+    "src",
+    "probes",
+    "kernels"
+   ],
+   "rows": [
+    "metal_argbuf"
+   ],
+   "outputs": [
+    "iCBE.dylib",
+    "libargbuf.dylib",
+    "iCBE-real.dylib",
+    "igil_tool",
+    "probes/probe",
+    "probes/probe10",
+    "probes/probe11",
+    "probes/probe12",
+    "probes/probe14",
+    "probes/probe15",
+    "probes/probe16",
+    "probes/probe17",
+    "probes/probe18",
+    "probes/probe2",
+    "probes/probe3",
+    "probes/probe4",
+    "probes/probe5",
+    "probes/probe6",
+    "probes/probe7",
+    "probes/probe8",
+    "probes/probe9",
+    "kernels/k.metallib",
+    "kernels/k10.metallib",
+    "kernels/k11.metallib",
+    "kernels/k12.metallib",
+    "kernels/k13.metallib",
+    "kernels/k14.metallib",
+    "kernels/k15.metallib",
+    "kernels/k17.metallib",
+    "kernels/k3.metallib",
+    "kernels/k5.metallib",
+    "kernels/k6.metallib",
+    "kernels/k8.metallib",
+    "kernels/k9.metallib",
+    "kernels/k9ab.metallib"
+   ],
+   "steps": [
+    [
+     "{dir}/argbuf",
+     "{out}",
+     "--icbe-stub"
+    ]
+   ]
+  }
+ }
+}

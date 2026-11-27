@@ -3,7 +3,7 @@
 hao-runtime's libhao_codeid.a decides, after Security's own validity check, whether a requirement failure of a listed
 code (an image-built hao stub or a native program the image re-signed ad hoc) is answered by the Apple-signed reference
 the lists in /usr/lib/hao name (hao-runtime include/hao/codeid.h, include/hao/idlist.h). This module links that archive
-and the hooks of `codeid/carrier.c` into unused, zero-filled space of the cache file that holds Security, and points the
+and the hooks of `src/shims/codeid/carrier.c` into unused, zero-filled space of the cache file that holds Security, and points the
 two validity bodies at the hooks:
 
 - `SecCodeCheckValidityWithErrors` and `SecStaticCodeCheckValidityWithErrors` begin with a jump to

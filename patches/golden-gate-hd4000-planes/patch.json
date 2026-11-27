@@ -11,7 +11,7 @@
    "origin": {
     "kind": "hao",
     "row": "hd4000_planes",
-    "note": "x86_64 dylib built by build/make from build/hd4000_planes.m, ad hoc signed: plane textures of planar IOSurfaces with their own row pitch"
+    "note": "x86_64 dylib built by src/build hd4000-planes from src/shims/hd4000-planes/hd4000_planes.m, ad hoc signed: plane textures of planar IOSurfaces with their own row pitch"
    },
    "source": "libhd4000-planes.dylib",
    "install": {

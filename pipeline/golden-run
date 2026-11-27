@@ -217,7 +217,7 @@ def target_json(recipe):
 
 def hardware_overlay(recipe, inputs=True):
     """Whether the image gets OCLP's legacy hardware overlay (golden-image.py's step hardware, from the assembly's
-    "hardware" input): when the target's OCLP hardware profile (tools/oclp-hardware/profiles/TARGET.json) selects
+    "hardware" input): when the target's OCLP hardware profile (src/host-tools/oclp-hardware/profiles/TARGET.json) selects
     patch sets. A target whose profile selects none (the generic one: software graphics, no GPU, Wi-Fi or audio
     patches) gets no overlay, and its assembly names no "hardware" input. Either mismatch stops: an overlay is never
     taken from another target's input, and a selected patch set is never dropped silently (INPUTS false: the target
@@ -651,7 +651,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             shutil.copy2(pipeline/'kit.py',source/'kit.py')
             shutil.copy2(share/'oclp/opencore_legacy_patcher/sys_patch/utilities/kdk_intel_payload.py',source/'kdk_intel_payload.py')
             shutil.copy2(share/'pristine/fl',source/'fl')
-            shutil.copytree(TOP/'tools/tahoe-donors',source/'tahoe-donors',ignore=shutil.ignore_patterns('__pycache__'))
+            shutil.copytree(TOP/'src/host-tools/tahoe-donors',source/'tahoe-donors',ignore=shutil.ignore_patterns('__pycache__'))
             if hardware:shutil.copytree(extras/'hardware/install-tools',source/'hardware')
             else:print('golden-run: target %s selects no OCLP patch sets: no hardware overlay'%recipe['target'],flush=True)
             work.mkdir(parents=True,exist_ok=True)
@@ -785,7 +785,7 @@ def readonly_workspace(state, command):
 
 # The exported EFI redistributes OpenCore and OCLP-generated files: their license texts go with it.
 EFI_LICENSES={'LICENSES/OpenCorePkg-LICENSE.txt':TOP/'pipeline/licenses/OpenCorePkg-LICENSE.txt',
-              'LICENSES/OpenCore-Legacy-Patcher-LICENSE.txt':TOP/'tools/oclp-integration/LICENSE.txt'}
+              'LICENSES/OpenCore-Legacy-Patcher-LICENSE.txt':TOP/'src/host-tools/oclp-integration/LICENSE.txt'}
 
 
 def boot_efi_archive(prepared,repository):

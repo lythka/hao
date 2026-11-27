@@ -17,9 +17,9 @@ Gate's ARM-only programs on the Intel CPU.
 ### Accelerated Metal on the Intel HD 4000
 
 Maps draws its satellite view and 3D buildings with Apple's shader libraries, repaired so the HD 4000's legacy Metal
-compiler accepts them ([cache/metallib](cache/metallib)). Weather's maps need argument buffers and ASTC textures,
+compiler accepts them ([src/cache/metallib](src/cache/metallib)). Weather's maps need argument buffers and ASTC textures,
 which that legacy stack lacks; hao-patcher adds both to the shader compiler and the driver
-([tools/metal-argbuf](tools/metal-argbuf)):
+([src/shims/argbuf](src/shims/argbuf)):
 
 <p>
 <img src="docs/images/gallery/maps-3d-buildings.jpg" alt="Maps satellite view with 3D buildings on the HD 4000" width="49%">
@@ -96,8 +96,8 @@ and conventions. To change a fix, follow its
 |---|---|
 | `pipeline/` | Image assembly, input rows, targets and patch sets |
 | `patches/` | Installation recipes, one folder per fix ([format](patches/README.md)) |
-| `tools/` | Fix builders, input preparation, image and QEMU tools |
-| `cache/` | Metal library and shader generators |
+| `src/` | Everything we compile, grouped by what it is (shims, metal, kernel, cache, recovery, installer, host-tools, vm), and its one build driver `src/build` ([src/README.md](src/README.md)) |
+| `tools/` | The commands people run (`hao`, `hao-contract`, `acquire`, `asset-build`, the `ssdimg` launcher) and Python helpers that are not compiled |
 | `docs/` | Status, architecture, inputs and build guide |
 
 ## Credits

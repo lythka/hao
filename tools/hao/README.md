@@ -57,7 +57,7 @@ hao report [--output FILE]                      # one text file for a GitHub iss
 ```
 
 - **detect** (`src/detect.py`, read-only) reads `sysctl`, `ioreg` (board id, PCI devices). Patch sets come from the
-  model's recorded OCLP profile (`tools/oclp-hardware/profiles`), else from `data/detect-rules.json` (PCI ids of the
+  model's recorded OCLP profile (`src/host-tools/oclp-hardware/profiles`), else from `data/detect-rules.json` (PCI ids of the
   proven laptop's devices only; an unknown GPU, Wi-Fi or audio device is named in a note). Packs follow from
   `packs/*.json` (`pipeline/patches.py select_packs`); `any_intel` packs only on an Intel Mac. The profile file is what
   `--profile` takes; `--model` builds the same profile from the recorded one without the Mac. `--profile NAME` (no
@@ -107,7 +107,7 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   `hao/` (the tracked files), `kit/` (identical files of 64 MB or more hard-linked: the userspace payload is in two
   hooks), `install` and `report` (run hao with the kit's CPython), `release.json`, `stick.json` (what was written,
   with sha256s) and `reports/`. `--image FILE [--image-size BYTES]` (development) writes a sparse raw USB installer image
-  instead, with no disk question or confirmation (startup preparation still needs administrator access); `tools/qemu-vm start --usb-disk FILE` boots it as a USB
+  instead, with no disk question or confirmation (startup preparation still needs administrator access); `src/vm/qemu-vm start --usb-disk FILE` boots it as a USB
   drive. Not built yet: the kit made from the downloads on the user's Mac (plan steps 12/13). Its console events
   are kept as a log (below). `sudo python3 tools/hao/src/stick.py rewrite-boot diskN [--opencore-log]` writes only
   the EFI partition and `HAOBOOT` of a USB installer again (OpenCore from the kit on its `HAO`); `HAO` is not

@@ -42,7 +42,11 @@ git clone --branch v0.0.1-beta.2 https://github.com/lythka/hao-patcher && cd hao
 python3.14 -I third_party/fetch                           # the pinned third-party source, shallow and sparse
 python3.14 -I tools/asset-build/asset-build list          # the files you can rebuild
 python3.14 -I tools/asset-build/asset-build ROW OUT       # rebuild one into the new folder OUT
+python3.14 -I src/build all --check                       # or: build everything we compile and compare with src/outputs.lock
 ```
+
+`asset-build` builds each row's files with `src/build` (the one build driver: `src/targets.json` declares every target,
+`src/outputs.lock` lists the sha256 and size of everything it makes) and compares them with the row.
 
 `third_party/fetch NAME ...` fetches only the submodules a file needs (each `third_party/NAME.sparse` says which
 producer uses it); a producer whose submodule is missing stops and names the fetch command. `asset-build` prints the
