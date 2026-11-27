@@ -33,9 +33,10 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | metal_compiler_compat, live_text_framework | tools/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
 
 The compiled rows were made with Xcode 27.2 (27B52: Apple clang 21.0.0 clang-2100.4.1.1, ld-27106.1, SDK 27.2);
-another Xcode can change their bytes. `oclp_source` clones upstream OCLP from GitHub (about 850 MB; `--oclp-upstream`
-takes a local clone), applies tools/oclp-integration/target.patch to 3.0.0-rc.5 (e2107e05), checks the tree is the
-pinned fd83bda09's, and archives it at fd83bda09's committer time with fd83bda09 named in the pax header; made with
+another Xcode can change their bytes. `oclp_source` clones upstream OCLP from the `third_party/OpenCore-Legacy-Patcher`
+submodule (`third_party/fetch OpenCore-Legacy-Patcher`, about 250 MB; `--oclp-upstream` takes another clone or a
+URL), applies `third_party/patches/OpenCore-Legacy-Patcher/target.patch` to 3.0.0-rc.5 (e2107e05), checks the tree is
+the pinned fd83bda09's, and archives it at fd83bda09's committer time with fd83bda09 named in the pax header; made with
 git 2.54.0 (Apple Git-157), with no user or system git configuration.
 
 The Wi-Fi libraries' coverage checks need the build's Apple files and are a maintainer gate, not part of the asset.

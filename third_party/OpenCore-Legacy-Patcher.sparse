@@ -1,0 +1,3 @@
+# OpenCore Legacy Patcher 3.0.0-rc.5: pipeline/unpack/build-tools oclp-source-rebuild applies
+# patches/OpenCore-Legacy-Patcher/target.patch and archives the whole tree as the oclp_source row.
+/*

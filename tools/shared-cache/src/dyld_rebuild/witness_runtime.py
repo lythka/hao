@@ -78,7 +78,8 @@ def produce(devkit,output):
     # unchanged upstream relocator header references their standalone names.
     for name in ('gumx86writer.h','capstone.h'):
         (gum/name).write_text('#include "frida-gum.h"\n')
-    vendor=ROOT/'vendor/frida-gum'
+    from .third_party import frida_gum, frida_gum_license
+    vendor=frida_gum()
     relocate=ROOT/'tools/swift-witness-relocate.c'
     runtime=ROOT/'tools/swift-witness-runtime.c'
     flags=['xcrun','clang','-arch','x86_64','-mmacosx-version-min=14.0','-O2','-Wall','-Wextra','-Werror']
@@ -89,7 +90,7 @@ def produce(devkit,output):
     with (output/'compile.log').open('w') as log:
         for command in commands:subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True)
     write_json(output/'build.json',provenance([devkit,relocate,runtime,ROOT/'tools/swift-witness-runtime.h',
-        vendor/'gumx86relocator.h',vendor/'COPYING',Path(__file__),Path(__file__).with_name('witness_consumer.py')],
+        vendor/'gumx86relocator.h',frida_gum_license(),Path(__file__),Path(__file__).with_name('witness_consumer.py')],
         operation='swift-witness-runtime-toolchain',architecture='x86_64',frida_gum=GUM_VERSION,commands=commands))
     return output
 

@@ -1,0 +1,4 @@
+# TianoCore EDK II (edk2-stable202508): tools/installer-boot/build compiles HaoLoading.efi against MdePkg's UEFI
+# headers.
+/MdePkg/Include/
+/License.txt

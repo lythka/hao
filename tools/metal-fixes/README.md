@@ -105,7 +105,9 @@ other than the one an artifact's `SOURCES` names. Rebuilt artifacts
 reproduce the selected runtime and framebuffer bytes, but acceptance on hardware
 is per patch; see each patch's Validation section.
 
-Licensing: see [NOTICE.md](NOTICE.md).
+Licensing: original to hao-patcher under the repository's MIT license; see the repository's [NOTICE.md](../../NOTICE.md). The optional AIR lowering
+step uses a separate checkout of [MetallibSupportPkg](https://github.com/dortania/MetallibSupportPkg), which keeps
+its own license and is not included here.
 
 ## Revisions
 

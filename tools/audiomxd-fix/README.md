@@ -60,7 +60,7 @@ if the same code shape and selector are present. Not yet confirmed on a freshly
 built 26B131 image.
 
 The cache mapping resolver and the 4 KiB signature writer are adapted from
-`patches/golden-gate-userspace/src`. Licensing: see [NOTICE.md](NOTICE.md).
+`patches/golden-gate-userspace/src`. Licensing: original to hao-patcher under the repository's MIT license; see the repository's [NOTICE.md](../../NOTICE.md).
 
 ## Revisions
 

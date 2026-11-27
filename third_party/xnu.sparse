@@ -1,0 +1,4 @@
+# Apple's XNU (xnu-12377.121.6): tools/kernel-foundation/commpage_build.py records vm_shared_region.c as the
+# source the IntelCommpage kext adapts and ships APPLE_LICENSE with the kext.
+/osfmk/vm/vm_shared_region.c
+/APPLE_LICENSE

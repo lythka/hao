@@ -1,0 +1,7 @@
+# LLVM 21.1.8 (llvmorg-21.1.8): tools/shared-cache/llvm-disasm/make builds the X86 MC decoder from llvm/ (its
+# LICENSE.TXT goes beside it); swift-demangle/make links that build's LLVMSupport and LLVMDemangle.
+/cmake/
+/third-party/siphash/
+/llvm/
+!/llvm/test/
+!/llvm/unittests/

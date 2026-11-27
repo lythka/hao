@@ -1,0 +1,147 @@
+#!/usr/bin/env python3.14
+"""fetch: check out third-party source at the commit this tree pins, shallow and sparse.
+
+  third_party/fetch [NAME ...]      every submodule in .gitmodules, or only the NAMEs given
+  third_party/fetch --list          NAME, pinned commit and state (fetched, at another commit, not fetched)
+  third_party/fetch --path NAME     the folder of NAME if it is fetched at its pin and unmodified (for shell producers)
+
+Only a rebuild from source runs it, before the producers; nothing a user runs needs it. The pin is the gitlink in
+the index (git ls-files -s third_party/NAME); NAME.sparse beside the submodule lists the paths checked out (git's
+non-cone sparse-checkout patterns, after its # comment lines). One commit is fetched (--depth 1), and only the blobs
+the sparse paths need. A submodule already at its pin with the same paths is left alone; one at another commit is
+moved to the pin. Other submodules are not touched. Changes we carry against upstream are in third_party/patches/NAME
+and are applied by the producer that needs them, never by this command.
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parents[1]
+HERE = TOP / 'third_party'
+
+
+def git(*args, cwd=TOP, capture=True):
+    p = subprocess.run(['git', *args], cwd=cwd, text=True, capture_output=capture)
+    if p.returncode:
+        raise SystemExit('fetch: git %s: %s' % (' '.join(args), (p.stderr or '').strip()))
+    return (p.stdout or '').strip()
+
+
+def modules():
+    """{name: (path, url, pinned commit)} for every submodule .gitmodules declares under third_party/."""
+    found = {}
+    lines = git('config', '-f', '.gitmodules', '--get-regexp', r'^submodule\..*\.(path|url)$').splitlines()
+    conf = {}
+    for line in lines:
+        key, value = line.split(' ', 1)
+        name, field = key[len('submodule.'):].rsplit('.', 1)
+        conf.setdefault(name, {})[field] = value
+    for name, c in sorted(conf.items()):
+        entry = git('ls-files', '-s', '--', c['path']).split()
+        if len(entry) < 2 or entry[0] != '160000':
+            raise SystemExit('fetch: %s: no gitlink at %s' % (name, c['path']))
+        found[name] = (c['path'], c['url'], entry[1])
+    return found
+
+
+def patterns(name):
+    sparse = HERE / (name + '.sparse')
+    lines = [l.strip() for l in sparse.read_text().splitlines()]
+    paths = [l for l in lines if l and not l.startswith('#')]
+    if not paths:
+        raise SystemExit('fetch: %s lists no paths' % sparse.relative_to(TOP))
+    return paths
+
+
+def state(path, pin, paths):
+    repo = TOP / path
+    if not (repo / '.git').exists():
+        return 'not fetched'
+    head = subprocess.run(['git', 'rev-parse', '-q', '--verify', 'HEAD'], cwd=repo, capture_output=True, text=True)
+    if head.stdout.strip() != pin:
+        return 'at %s' % (head.stdout.strip()[:12] or 'no commit')
+    info = Path(git('rev-parse', '--git-path', 'info/sparse-checkout', cwd=repo))
+    info = info if info.is_absolute() else repo / info
+    if not info.is_file() or info.read_text().split() != paths:
+        return 'other paths'
+    return 'fetched'
+
+
+def fetch(name, path, url, pin):
+    paths = patterns(name)
+    now = state(path, pin, paths)
+    if now == 'fetched':
+        print('ok    %-26s %s (already fetched)' % (name, pin[:12]))
+        return
+    repo = TOP / path
+    repo.mkdir(parents=True, exist_ok=True)
+    if not (repo / '.git').exists():
+        git('init', '-q', cwd=repo)
+    remotes = git('remote', cwd=repo).split()
+    git('remote', 'set-url' if 'origin' in remotes else 'add', 'origin', url, cwd=repo)
+    git('config', 'core.sparseCheckout', 'true', cwd=repo)
+    git('config', 'core.sparseCheckoutCone', 'false', cwd=repo)
+    info = Path(git('rev-parse', '--git-path', 'info/sparse-checkout', cwd=repo))
+    info = info if info.is_absolute() else repo / info
+    info.parent.mkdir(parents=True, exist_ok=True)
+    info.write_text(''.join(p + '\n' for p in paths))
+    whole = paths == ['/*']
+    if not whole:            # only the blobs the sparse paths need; a whole tree is fetched complete
+        git('config', 'remote.origin.promisor', 'true', cwd=repo)
+        git('config', 'remote.origin.partialclonefilter', 'blob:none', cwd=repo)
+    print('fetch %-26s %s %s' % (name, pin[:12], url), flush=True)
+    git('fetch', '-q', '--depth', '1', '--no-tags', *([] if whole else ['--filter=blob:none']), 'origin', pin,
+        cwd=repo, capture=False)
+    git('-c', 'advice.detachedHead=false', 'checkout', '-q', '--force', '--detach', pin, cwd=repo, capture=False)
+    git('sparse-checkout', 'reapply', cwd=repo)
+    if state(path, pin, paths) != 'fetched':
+        raise SystemExit('fetch: %s is not at %s after fetching' % (name, pin))
+    print('ok    %-26s %s' % (name, pin[:12]))
+
+
+def checkout(name):
+    """The folder of submodule NAME for a producer: fetched at its pin with its sparse paths and unmodified, or exit
+    naming the command that fetches it. (Producers load this file with runpy.run_path.)"""
+    known = modules()
+    if name not in known:
+        raise SystemExit('third_party: no submodule %s' % name)
+    path, _, pin = known[name]
+    now = state(path, pin, patterns(name))
+    if now != 'fetched':
+        raise SystemExit('third_party/%s is %s, not %s: run third_party/fetch %s' % (name, now, pin[:12], name))
+    if git('status', '--porcelain', '--untracked-files=all', cwd=TOP / path):
+        raise SystemExit('third_party/%s has local changes: changes to upstream belong in third_party/patches' % name)
+    return TOP / path
+
+
+def pin(name):
+    """The commit submodule NAME is pinned at (the gitlink), fetched or not."""
+    return modules()[name][2]
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('names', nargs='*', metavar='NAME')
+    ap.add_argument('--list', action='store_true')
+    ap.add_argument('--path', metavar='NAME')
+    a = ap.parse_args(argv)
+    if a.path:
+        print(checkout(a.path))
+        return 0
+    known = modules()
+    unknown = [n for n in a.names if n not in known]
+    if unknown:
+        print('fetch: no submodule %s (known: %s)' % (', '.join(unknown), ', '.join(known)), file=sys.stderr)
+        return 2
+    for name in a.names or known:
+        path, url, pin = known[name]
+        if a.list:
+            print('%-26s %s  %s' % (name, pin, state(path, pin, patterns(name))))
+        else:
+            fetch(name, path, url, pin)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

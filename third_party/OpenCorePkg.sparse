@@ -1,0 +1,4 @@
+# Acidanthera OpenCorePkg 1.0.5: the boot-entry protocol tools/installer-boot/src/OcEntryAbi.h adapts (read, not
+# compiled). The image's OpenCore comes from the release download, not from here.
+/Include/Acidanthera/Protocol/OcBootEntry.h
+/LICENSE.txt

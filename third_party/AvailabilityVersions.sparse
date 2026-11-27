@@ -1,0 +1,5 @@
+# Apple's AvailabilityVersions (AvailabilityVersions-157.2): tools/shared-cache/toolchain/make generates dyld's
+# VersionMap.h with its availability script and template.
+/availability
+/availability.dsl
+/templates/

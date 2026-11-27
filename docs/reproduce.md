@@ -26,8 +26,8 @@ source commit `a2e29a4` is the same source tree (`5dd9b17f`). hao-patcher IDs fr
 The release's files of ours are the members of `hao-vX.Y.Z.tar`; unpack it with `tar -xf` to compare them.
 The small `hao-kit-vX.Y.Z.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
 sources, so compiling our binaries needs the full source archives. Keep the signed release manifest and checksums
-with them. Rebuilding also needs the Apple inputs named in that manifest and the pinned upstream sources for any
-third-party tools you choose to compile, including LLVM 15.0.7.
+with them. Rebuilding also needs the Apple inputs named in that manifest and the third-party source the clone pins in
+`third_party/` (LLVM 15.0.7 among it), which `third_party/fetch` checks out.
 
 libhao compiles from the committed `.inc` tables. The shared-cache builder uses the release's Swift metadata
 catalog with the pinned Apple cache inputs. Those are separate inputs: the catalog alone is not a substitute for
@@ -39,11 +39,14 @@ Each of this project's files is rebuilt on its own from a fresh clone of the tag
 
 ```sh
 git clone --branch v0.0.1-beta.2 https://github.com/lythka/hao-patcher && cd hao-patcher
+python3.14 -I third_party/fetch                           # the pinned third-party source, shallow and sparse
 python3.14 -I tools/asset-build/asset-build list          # the files you can rebuild
 python3.14 -I tools/asset-build/asset-build ROW OUT       # rebuild one into the new folder OUT
 ```
 
-`asset-build` prints the rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
+`third_party/fetch NAME ...` fetches only the submodules a file needs (each `third_party/NAME.sparse` says which
+producer uses it); a producer whose submodule is missing stops and names the fetch command. `asset-build` prints the
+rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
 also needs a clean hao-runtime checkout: add `--hao-runtime CHECKOUT`.
 
 hao-runtime's archive is rebuilt in hao-runtime, on macOS 27 with Xcode 27.2, with `tools/hao-runtime-from-source`.

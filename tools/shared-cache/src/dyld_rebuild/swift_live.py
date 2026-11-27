@@ -15,6 +15,7 @@ import subprocess
 import uuid
 
 from .exports import Refusal, require
+from .third_party import swift_remote_mirror
 from .swift_metadata import References, provenance, write_json
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,7 +29,7 @@ KINDS = ('unknown', 'builtin', 'raw_pointer', 'tuple', 'struct', 'no_payload_enu
 
 def sources():
     return [Path(__file__), ROOT/'tools/swift-reflection-reader.c',
-            *sorted((ROOT/'vendor/swift-remote-mirror').iterdir())]
+            *sorted(p for p in swift_remote_mirror().iterdir() if p.is_file()), swift_remote_mirror().parents[2]/'LICENSE.txt']
 
 
 def prepare(output, arch='x86_64'):

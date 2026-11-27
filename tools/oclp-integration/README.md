@@ -1,7 +1,8 @@
 # oclp-integration
 
 Reconstructs the OpenCore Legacy Patcher source tree that the image builder runs.
-`target.patch` extends upstream OCLP with offline target-volume patching from an
+[`target.patch`](../../third_party/patches/OpenCore-Legacy-Patcher/target.patch) (in `third_party/patches`, beside
+the pinned upstream submodule `third_party/OpenCore-Legacy-Patcher`) extends upstream OCLP with offline target-volume patching from an
 Apple silicon host, recorded hardware profiles and Intel KDK thinning. Builds name
 the resulting commit as their OCLP revision (`oclp` in the
 [assembly recipe](../../pipeline/assemblies/mbp92-golden-first.json)).
@@ -9,10 +10,11 @@ the resulting commit as their OCLP revision (`oclp` in the
 ## Usage
 
 ```sh
+python3.14 -I third_party/fetch OpenCore-Legacy-Patcher
 python3 tools/oclp-integration/make NEW_ARTIFACT [--upstream EXISTING_OCLP_CLONE]
 ```
 
-The tool checks out upstream commit `e2107e05d9ce574e9ac3fd8b223e20a2edb7ba53`,
+The tool clones the submodule (or `--upstream`), checks out upstream commit `e2107e05d9ce574e9ac3fd8b223e20a2edb7ba53`,
 applies `target.patch`, and requires the resulting Git tree to equal
 `77b788410c4d5d73029d1c3845305eecd8d169eb` (content, executable modes and
 symlinks). It then commits the tree and prints `OCLP_REPO=` and `OCLP_COMMIT=` for

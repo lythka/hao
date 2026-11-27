@@ -1,0 +1,3 @@
+# Apple's dyld (dyld-1378): tools/shared-cache/toolchain/make builds the cache builder and serializers from the
+# whole tree, with toolchain/source.patch and toolchain/added-source.
+/*

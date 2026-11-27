@@ -68,12 +68,7 @@ class Standalone(unittest.TestCase):
                                         cwd=scratch, capture_output=True, text=True)
                 self.assertEqual(0, result.returncode, result.stderr)
 
-    def test_vendored_source_and_profiles_match_recorded_hashes(self):
-        for name in ['Lilu', 'MacKernelSDK']:
-            folder = ROOT/'vendor'/name
-            metadata = json.loads((folder/'source.json').read_text())
-            for relative, expected in metadata['files'].items():
-                self.assertEqual(expected, hashlib.sha256((folder/relative).read_bytes()).hexdigest(), relative)
+    def test_profiles_match_recorded_hashes(self):
         profile = json.loads((ROOT/'profiles/26A428/profile.json').read_text())
         for name, metadata in profile['definitions'].items():
             self.assertEqual(metadata['sha256'], hashlib.sha256((ROOT/'profiles/26A428'/name).read_bytes()).hexdigest())

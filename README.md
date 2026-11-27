@@ -108,7 +108,7 @@ Built on [OpenCore Legacy Patcher](https://github.com/dortania/OpenCore-Legacy-P
 [MacKernelSDK](https://github.com/acidanthera/MacKernelSDK),
 [MetallibSupportPkg](https://github.com/dortania/MetallibSupportPkg),
 [Apple's XNU sources](https://github.com/apple-oss-distributions/xnu) and
-[QEMU](https://www.qemu.org/). Each tool's NOTICE.md lists the third-party source it carries.
+[QEMU](https://www.qemu.org/). [NOTICE.md](NOTICE.md) lists the third-party source and its licences.
 
 This product includes software developed by Dortania and the OpenCore Legacy
 Patcher contributors.

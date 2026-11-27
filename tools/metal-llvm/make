@@ -1,7 +1,10 @@
 #!/usr/bin/env python3.14
-"""Build universal LLVM 15.0.7 AIR tools: make OUTPUT --archive SOURCE.tar.xz.
+"""Build universal LLVM 15.0.7 AIR tools: make OUTPUT.
 
-The producer needs CMake and Xcode. Published tools need neither. The x86_64
+The source is third_party/llvm-project-15 (third_party/fetch llvm-project-15),
+copied to OUTPUT/work/llvm-project-15.0.7.src, where the release archive used
+to be unpacked, so the binaries do not depend on where the checkout is. The
+producer needs CMake and Xcode. Published tools need neither. The x86_64
 legacy assembler loads the release's pinned Apple LLVM on the user's Mac.
 """
 import argparse
@@ -9,13 +12,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
-import tarfile
 
 TOP = Path(__file__).resolve().parents[2]
-SOURCE_URL = 'https://github.com/llvm/llvm-project/releases/download/llvmorg-15.0.7/llvm-project-15.0.7.src.tar.xz'
-SOURCE_SHA256 = '8b5fcb24b4128cf04df1b0b9410ce8b1a729cb3c544e6da885d234280dedeac6'
+THIRD_PARTY = runpy.run_path(str(TOP / 'third_party/fetch'))
+SUBMODULE = 'llvm-project-15'
 
 
 def digest(path):
@@ -27,18 +30,16 @@ def capture(*args):
     return subprocess.check_output(args, cwd=TOP, text=True).strip()
 
 
-def build(out, archive, jobs):
+def build(out, jobs):
     commit = capture('git', 'rev-parse', 'HEAD')
     if capture('git', 'status', '--porcelain', '--untracked-files=no'):
         raise SystemExit('producer requires a clean committed tree')
-    if digest(archive) != SOURCE_SHA256:
-        raise SystemExit('LLVM source hash mismatch')
+    checkout = THIRD_PARTY['checkout'](SUBMODULE)
     out.mkdir(parents=True, exist_ok=False)
     work = out / 'work'
     work.mkdir()
-    with tarfile.open(archive) as source:
-        source.extractall(work, filter='data')
     source = work / 'llvm-project-15.0.7.src'
+    shutil.copytree(checkout, source, ignore=shutil.ignore_patterns('.git'), symlinks=True)
     sdk = capture('xcrun', '--sdk', 'macosx', '--show-sdk-path')
     flags = f'-Os -g0 -ffile-prefix-map={work}=/llvm-build'
     options = ['-DCMAKE_POLICY_VERSION_MINIMUM=3.5', '-DCMAKE_BUILD_TYPE=MinSizeRel',
@@ -71,7 +72,8 @@ def build(out, archive, jobs):
     run('codesign', '--force', '--sign', '-', '--timestamp=none', '--identifier', 'org.hao.assemble', payload/'assemble')
     shutil.copyfile(source/'llvm/LICENSE.TXT', payload/'LICENSE.TXT')
     files = {p.name: digest(p) for p in sorted(payload.iterdir())}
-    record = dict(commit=commit, dirty=False, source_url=SOURCE_URL, source_sha256=SOURCE_SHA256,
+    record = dict(commit=commit, dirty=False, source='third_party/' + SUBMODULE,
+                  source_commit=THIRD_PARTY['pin'](SUBMODULE),
                   producer='tools/metal-llvm/make', assembler_source_sha256=digest(assembler),
                   compiler=capture('xcrun', 'clang', '--version'), options=options, files=files)
     (out/'build.json').write_text(json.dumps(record, indent=2)+'\n')
@@ -81,7 +83,6 @@ def build(out, archive, jobs):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--archive', required=True, type=Path)
     parser.add_argument('--jobs', type=int, default=8)
     args = parser.parse_args()
-    build(args.output.resolve(), args.archive.resolve(), args.jobs)
+    build(args.output.resolve(), args.jobs)

@@ -7,7 +7,7 @@
 Writes the asset to OUT (a new folder; a file asset is OUT/NAME), then prints `SHA256 ROW` with the sha256 the row
 defines (pipeline/lock.py, so a `# hash:` line applies) and exits 1 when it is not the row's. Needs Xcode
 (xcrun clang, codesign). codeid_carrier also needs a clean hao-runtime checkout at the commit below; oclp_source
-clones upstream OCLP from GitHub unless --oclp-upstream names a clone.
+clones upstream OCLP from the third_party/OpenCore-Legacy-Patcher submodule unless --oclp-upstream names a clone.
 """
 import argparse
 import glob
@@ -187,7 +187,7 @@ def main(argv=None):
     p.add_argument('row')
     p.add_argument('out', type=Path, nargs='?')
     p.add_argument('--hao-runtime', type=Path)
-    p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of GitHub')
+    p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of the submodule')
     p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `tools/live-text/live-text inputs` made')
     args = p.parse_args(argv)
     if args.row == 'list':
