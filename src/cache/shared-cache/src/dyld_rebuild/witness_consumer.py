@@ -30,8 +30,7 @@ def gum_devkit(devkit, output):
 
 def native_flags(toolchain, devkit, output, llvm):
     gum = gum_devkit(devkit, output)
-    manifest = json.loads((toolchain / 'build.json').read_text())
-    source = toolchain / ('swift-' + manifest['swift_commit'])
+    source, = toolchain.glob('swift-*/')     # the static toolchain's patched Swift source
     flags = ['xcrun', 'clang++', '-arch', 'x86_64', '-std=c++17', '-O2',
              '-mmacosx-version-min=14.0', '-Wl,-reproducible', '-g0',
              '-ffile-prefix-map=' + str(output) + '=/build', '-Wall', '-Wextra', '-Werror',
@@ -40,6 +39,14 @@ def native_flags(toolchain, devkit, output, llvm):
                     toolchain / 'build/include', llvm / 'include', gum):
         flags += ['-isystem', str(include.resolve())]
     return flags
+
+
+def llvm_version(llvm):
+    """The version of the LLVM prefix LLVM, from its CMake package (its llvm-config may not run where it is
+    unpacked)."""
+    import re
+    text = (llvm / 'lib/cmake/llvm/LLVMConfigVersion.cmake').read_text()
+    return re.search(r'set\(PACKAGE_VERSION "([^"]+)"\)', text).group(1)
 
 
 def prepare(toolchain, devkit, output, llvm):
@@ -84,7 +91,7 @@ def produce(toolchain, devkit, output, llvm):
     inputs = [devkit, toolchain / 'build.json', values, cpp, header, hook, runner, Path(__file__)]
     write_json(output / 'build.json', provenance(inputs, operation='witness-consumer-fixture',
                architecture='x86_64', frida_gum=GUM_VERSION, commands=commands,
-               llvm=subprocess.check_output([str(llvm / 'bin/llvm-config'), '--version'], text=True).strip(),
+               llvm=llvm_version(llvm),
                swift_compiler=subprocess.check_output(['xcrun', 'swiftc', '--version'], text=True),
                cxx_compiler=subprocess.check_output(['xcrun', 'clang++', '--version'], text=True)))
     return output

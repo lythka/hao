@@ -1,1 +1,4 @@
-9eeffcbeb591b8bb4931d5c4954cfe7766c924c4cd665af6ff278ddc482ef18d store/artifacts/shared-cache-helpers-universal-20261120-v2/swift-conformance-writer
+# src/build helpers at d7335027, against the dyld-toolchain-arm64 and dyld-toolchain-x86 builds. Was 9eeffcbe: the same
+# code (identical __text in both slices); the UUIDs, which the old toolchains' build folders set, and so the
+# signature differ.
+6ecdf7221766c6c2a31c575800cbad1cb09b1191840416fc4b3fcf6d1a4a7471 store/artifacts/helpers-20261127-4224285cb059/swift-conformance-writer

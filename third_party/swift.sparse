@@ -1,6 +1,13 @@
-# Swift (caab90f): the remote-mirror headers tools/shared-cache compiles its Swift reflection reader against.
-/include/swift/SwiftRemoteMirror/SwiftRemoteMirror.h
-/include/swift/SwiftRemoteMirror/SwiftRemoteMirrorTypes.h
-/include/swift/SwiftRemoteMirror/MemoryReaderInterface.h
-/include/swift/SwiftRemoteMirror/Platform.h
+# Swift (caab90f): the remote-mirror headers src/cache/shared-cache compiles its Swift reflection reader against,
+# and the parts of the tree the static toolchain (src/cache/swift-analysis/swift-toolchain) builds: the demangler,
+# Remote Inspection, Static Mirror and the headers they include.
+/include/
+/lib/Demangling/
+/lib/StaticMirror/
+/lib/Basic/
+/stdlib/public/RemoteInspection/
+/stdlib/public/SwiftShims/
+/stdlib/public/runtime/
+/tools/swift-reflection-dump/
+/tools/libStaticMirror/
 /LICENSE.txt

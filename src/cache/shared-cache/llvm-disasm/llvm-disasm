@@ -74,6 +74,9 @@ def build(output, jobs=8):
     library = output / 'libhao-x86-disasm.dylib'
     shutil.copyfile(build_dir / library.name, library)
     subprocess.run(['strip', '-x', str(library)], check=True)
+    # strip leaves the linker's signature space; codesign --force writes a shorter signature over it and keeps the
+    # old tail, whose bytes depend on the build folder. Removing it first leaves zeros there.
+    subprocess.run(['codesign', '--remove-signature', str(library)], check=True)
     subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none',
                     '--identifier', 'org.hao.x86-disasm', str(library)], check=True)
     subprocess.run(['codesign', '--verify', '--strict', str(library)], check=True)

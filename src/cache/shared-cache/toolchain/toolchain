@@ -2,6 +2,7 @@
 """Build the host serializers from published dyld source and the local adaptations.
 
     toolchain/toolchain OUTPUT [--arch arm64|x86_64] [--dyld DYLD_SOURCE] [--availability AVAILABILITY_SOURCE]
+    src/build dyld-toolchain-arm64 | dyld-toolchain-x86      (third_party's dyld and AvailabilityVersions)
 
 The dyld source is Apple's dyld at tag dyld-1378, third_party/dyld unless --dyld names a copy. dyld includes
 <dyld/VersionMap.h>, which Apple generates from its AvailabilityVersions project; it is generated here from that
@@ -11,9 +12,11 @@ three files used are checked against their sha256 below. third_party/fetch dyld 
 import argparse
 import hashlib
 import json
+import os
 import platform
 from pathlib import Path
 import plistlib
+import re
 import runpy
 import shutil
 import subprocess
@@ -64,12 +67,55 @@ def build(source, output, arch, availability=None):
         node[change['path'][-1]] = change['after']
     project.write_bytes(plistlib.dumps(data, sort_keys=False))
     sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+    # Reproducible wherever OUTPUT is: the compiler maps OUTPUT (source, objects, modules) to /dyld-toolchain in the
+    # debug information (which also carries the unwind tables helpers link) and file names, module debugging is off,
+    # archives carry no dates and the linker writes reproducible output without a debug map or the mergeable-library
+    # metadata (SharedCacheLinker is never merged into a program). Xcode names a folder under /private/tmp or
+    # /private/var without /private, so that spelling is mapped too.
+    prefix = f'-ffile-prefix-map={output}=/dyld-toolchain'
+    if str(output).startswith('/private/'):
+        prefix += f' -ffile-prefix-map={str(output)[len("/private"):]}=/dyld-toolchain'
     subprocess.run(['xcodebuild', '-project', 'dyld.xcodeproj', '-target', 'libslc_builder.dylib',
                     '-configuration', 'Release', '-sdk', 'macosx', f'ARCHS={arch}',
                     'MACOSX_DEPLOYMENT_TARGET=13.0', 'CODE_SIGNING_ALLOWED=NO',
                     'ENABLE_MODULE_VERIFIER=NO', f'ARM_SDK={sdk}',
                     f'SYMROOT={output}/products', f'OBJROOT={output}/objects',
-                    f'CLANG_MODULE_CACHE_PATH={output}/modules'], cwd=tree, check=True)
+                    f'CLANG_MODULE_CACHE_PATH={output}/modules',
+                    f'OTHER_CFLAGS=$(inherited) {prefix}', f'OTHER_CPLUSPLUSFLAGS=$(inherited) {prefix}',
+                    'OTHER_LDFLAGS=$(inherited) -Wl,-reproducible -Wl,-S', 'CLANG_ENABLE_MODULE_DEBUGGING=NO',
+                    'MERGEABLE_LIBRARY=NO',
+                    'DEBUG_INFORMATION_FORMAT=dwarf', 'COMPILER_INDEX_STORE_ENABLE=NO'],
+                   cwd=tree, check=True, env=dict(os.environ, ZERO_AR_DATE='1'), stdout=subprocess.DEVNULL)
+
+
+MANIFEST = 'objects.sha256'
+
+
+def manifest(output):
+    """OUTPUT/objects.sha256: the sha256 of every object and header a helper compiles or links against (the
+    builder's objects, its derived sources, the products' headers and libraries), one `SHA256  PATH` line each."""
+    lines = []
+    for top in ('objects/dyld.build/Release/libslc_builder.dylib.build', 'products/Release'):
+        for p in sorted((output / top).rglob('*')):
+            if p.is_file() and not p.is_symlink() and (p.suffix in ('.o', '.a', '.h', '.hpp', '.modulemap')
+                                                      or 'DerivedSources' in p.parts):
+                # Xcode names an object whose source name another target shares NAME-HASH.o, HASH of the build
+                # folder's path: the line names it NAME-HASH.o
+                name = re.sub(r'-[0-9a-f]{32}\.o$', '-HASH.o', str(p.relative_to(output)))
+                lines.append('%s  %s\n' % (hashlib.sha256(p.read_bytes()).hexdigest(), name))
+    (output / MANIFEST).write_text(''.join(lines))
+
+
+def build_arm64(out):
+    """src/build dyld-toolchain-arm64"""
+    build(None, out, 'arm64')
+    manifest(out.resolve())
+
+
+def build_x86_64(out):
+    """src/build dyld-toolchain-x86"""
+    build(None, out, 'x86_64')
+    manifest(out.resolve())
 
 
 if __name__ == '__main__':

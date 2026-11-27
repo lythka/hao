@@ -42,6 +42,15 @@ def build(a):
     print(json.dumps(record['outputs'],indent=2))
 
 
+def target(out):
+    """src/build runtime-helpers: the Frida Gum devkits are the rows shared_cache_frida_x86_devkit and
+    shared_cache_frida_arm64_devkit."""
+    from dyld_rebuild.built import row
+    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    build(argparse.Namespace(output=out, x86_devkit=row('shared_cache_frida_x86_devkit'),
+                             arm_devkit=row('shared_cache_frida_arm64_devkit')))
+
+
 if __name__ == '__main__':
     ap=argparse.ArgumentParser(description=__doc__)
     for name in ('output','x86-devkit','arm-devkit'):

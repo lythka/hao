@@ -55,6 +55,16 @@ def build(args):
     print(json.dumps(records, indent=2))
 
 
+def target(out, arm_toolchain, x86_toolchain, runtime_toolchain):
+    """src/build helpers --with arm-toolchain=OUT/dyld-toolchain-arm64 --with x86-toolchain=OUT/dyld-toolchain-x86
+    --with runtime-toolchain=OUT/runtime-helpers: each folder is refused unless its outputs are their lock lines."""
+    from dyld_rebuild.built import checked
+    arm, x86 = checked('dyld-toolchain-arm64', arm_toolchain), checked('dyld-toolchain-x86', x86_toolchain)
+    runtime = checked('runtime-helpers', runtime_toolchain)
+    out.rmdir()                                   # src/build makes it; the producer wants a new folder
+    build(argparse.Namespace(output=out, arm_toolchain=arm, x86_toolchain=x86, runtime_toolchain=runtime))
+
+
 if __name__ == '__main__':
     ap = argparse.ArgumentParser(description=__doc__)
     for name in ('output', 'arm-toolchain', 'x86-toolchain'):

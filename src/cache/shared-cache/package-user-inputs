@@ -1,12 +1,19 @@
 #!/usr/bin/env python3.14
-"""Package the pinned offline producer and a Swift catalog; never package a cache or programs."""
+"""Package the pinned offline producer and a Swift catalog; never package a cache or programs.
+
+    package-user-inputs --output NEW --catalog CATALOG --dyld-license APPLE_LICENSE
+    src/build cache-builder     (the catalog made from its pinned inputs by make swift-filter; dyld's licence from
+                                 third_party/dyld)
+"""
 import argparse
 import gzip
 import hashlib
 import io
 import json
 from pathlib import Path
+import runpy
 import subprocess
+import sys
 import tarfile
 
 REPO = Path(__file__).resolve().parents[3]
@@ -61,6 +68,25 @@ def package(output, catalog, dyld_license):
     (output / 'build.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps(result, indent=2))
     return result
+
+
+def target(out):
+    """src/build cache-builder: OUT/catalog is make swift-filter's catalog of the rows swift_catalog_expanded,
+    swift_catalog_allocation and swift_catalog_replay (a metadata-expand catalog, its verification layout and that
+    layout's replay on a 26B131 Mac); it is gzipped beside cache-builder.tar.gz."""
+    row = runpy.run_path(str(REPO / 'src/build'))['row']
+    sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
+    from dyld_rebuild.swift_filter import main as swift_filter
+    swift_filter([row('swift_catalog_expanded'), row('swift_catalog_allocation'), row('swift_catalog_replay'),
+                  str(out / 'catalog')])
+    work = out / 'package'
+    package(work, out / 'catalog/catalog.json', checkout_dyld() / 'APPLE_LICENSE')
+    for name in ('cache-builder.tar.gz', 'swift-catalog.json.gz'):
+        (work / name).replace(out / name)
+
+
+def checkout_dyld():
+    return runpy.run_path(str(REPO / 'third_party/fetch'))['checkout']('dyld')
 
 
 if __name__ == '__main__':

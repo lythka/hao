@@ -91,8 +91,8 @@ tool.
 ## Other commands
 
 `make` takes a subcommand instead of an image as its first argument for the Swift metadata work: `swift-capture`
-(prepare a capture bundle for the target, or normalize a capture into a catalog), `inventory` and `swift-select`
-(list and subset a catalog), `prespecialization-overrides` (edit libswiftCore and dyld so prespecialization stays on
+(prepare a capture bundle for the target, or normalize a capture into a catalog), `inventory`, `swift-select` and `swift-filter`
+(list, subset and filter a catalog: `swift-filter` drops what a native replay found changed), `prespecialization-overrides` (edit libswiftCore and dyld so prespecialization stays on
 with overridden images, the alternative to folding them in), `fastpaths`, `metadata-expand`, `swift-coverage` and
 the probes listed in `make`. Each prints its usage with `--help`.
 
@@ -108,8 +108,7 @@ Tests that need a real cache, a built toolchain or a target runtime skip unless 
 `SWIFT_WITNESS_RUNTIME_TOOLCHAIN`, `SWIFT_WITNESS_CONSUMER_BUNDLE`.
 
 The fold-in build is reproducible: built from a fresh clone, with toolchains for arm64 and for x86_64, it gives the
-same family byte for byte apart from `build.json` (date, commit, revision, paths, and the toolchain's compiled
-objects, which embed their build folder).
+same family byte for byte apart from `build.json` (date, commit, revision and paths).
 
 ## Validation
 

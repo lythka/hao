@@ -37,6 +37,7 @@ def _compile_adapter(directory, name, sources, replacements=()):
     arch = toolchain_arch(base)
     flags = ['xcrun', 'clang++', '-arch', arch, '-std=c++20', '-fblocks', '-fno-exceptions', '-fno-rtti',
              '-Wl,-reproducible', '-g0', '-ffile-prefix-map=' + str(directory) + '=/build',
+             '-ffile-prefix-map=' + str(base) + '=/dyld-toolchain', '-ffile-prefix-map=' + str(ROOT) + '=/source',
              '-DINTERNAL_BUILD=1', '-DBUILDING_CACHE_BUILDER=1', '-DBUILDING_MRM_CACHE_BUILDER=1',
              '-DBUILDING_MACHO_WRITER=1', '-DBOM_SUPPORT=1', '-DOBJC_OLD_DISPATCH_PROTOTYPES=0']
     flags += ['-I' + str(tree / p) for p in ('include', 'include/mach-o', 'dyld', 'common',
@@ -52,7 +53,9 @@ def _compile_adapter(directory, name, sources, replacements=()):
     linked += [str(base / 'products/Release' / n) for n in ('libmach_o.a', 'libmach_o_writer.a')]
     sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
     binary = directory / name
-    subprocess.run(['xcrun', 'clang++', '-arch', arch, '-Wl,-dead_strip', '-Wl,-reproducible', *compiled, *linked,
+    # -S: no debug map, whose entries name the toolchain's objects by path (and so set the UUID)
+    subprocess.run(['xcrun', 'clang++', '-arch', arch, '-Wl,-dead_strip', '-Wl,-reproducible', '-Wl,-S',
+                    *compiled, *linked,
                     '-framework', 'Foundation', '-framework', 'Bom',
                     '-F' + sdk + '/System/Library/PrivateFrameworks', '-o', str(binary)], check=True)
     subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none', str(binary)], check=True)

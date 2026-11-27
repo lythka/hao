@@ -1,1 +1,5 @@
-b459c7cfa0c4c71573a1e6871f895e66cd0a7b259137a0b2b2c91a8d6d5c1cc6 store/artifacts/patcher-20261121-user-cache-inputs-v2/cache-builder.tar.gz
+# src/build cache-builder at 68c38341. Was b459c7cf (package-user-inputs at 3953ac8e): the bundle carries the tracked
+# files of src/cache/shared-cache, and since then they moved from tools/shared-cache, its vendored headers became
+# third_party submodules, the producers became src/build targets with make swift-filter added, and the bundled
+# llvm_disasm and four serializer rows were re-pinned (same code, path-independent bytes).
+d57be3dc6e8ff1714ff98dcfc1725d521071b25a715cf958345d7df16277b080 store/artifacts/cache-builder-20261127-98f20e2dcf35/cache-builder.tar.gz

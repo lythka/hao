@@ -30,6 +30,8 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | metalold_selectors | src/build metalold-selectors | libmetalold-selectors.dylib (row: `# hash: release-files`) |
 | metal_framebuffer | src/build metal-framebuffer | libmetal-framebuffer.dylib (row: `# hash: release-files`) |
 | metal_argbuf | src/build argbuf (argbuf --icbe-stub: linked against an empty stub with Apple's iCBE install name) | iCBE.dylib, libargbuf.dylib (with the store, each against the row's copy; iCBE-real.dylib is made on the Mac) |
+| llvm_disasm | src/build llvm-disasm (third_party/llvm-project-21) | the dylib |
+| shared_cache_builder, swift_metadata_catalog | src/build cache-builder (third_party/dyld; the catalog from the store rows swift_catalog_expanded, swift_catalog_allocation, swift_catalog_replay) | cache-builder.tar.gz, swift-catalog.json.gz |
 | metal_compiler_compat, live_text_framework | src/metal/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
 
 The compiled rows were made with Xcode 27.2 (27B52: Apple clang 21.0.0 clang-2100.4.1.1, ld-27106.1, SDK 27.2);

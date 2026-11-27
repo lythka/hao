@@ -1,0 +1,3 @@
+# That layout's native replay on a 26B131 Mac, run to the end (replay-diag/verification.jsonl of the same record):
+# 18 identity failures, which make swift-filter drops with every entry that refers to them.
+bcc4ea9d388eee862f036e5e419ab9495389b5dee2bd43997aa1374407dc01bc store/artifacts/swift-catalog-inputs-26B131-20261120/replay.jsonl

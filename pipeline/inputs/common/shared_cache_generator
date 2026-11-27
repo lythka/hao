@@ -1,1 +1,4 @@
-273ca03734e60d270548d33c665ec84c1fe1fe09e422ef579f19e7adab54ea21 store/artifacts/shared-cache-helpers-universal-20261120-v2/generator
+# src/build helpers at d7335027, against the dyld-toolchain-arm64 and dyld-toolchain-x86 builds. Was 273ca037: the same
+# code (identical __text in both slices); the UUIDs, which the old toolchains' build folders set, and so the
+# signature differ.
+cc62cb41358609326a636782d4dfb06cf88b6e10874dc76a3c3ce78b36fac51e store/artifacts/helpers-20261127-4224285cb059/generator
