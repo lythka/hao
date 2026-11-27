@@ -70,13 +70,13 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-brightness-keys | 01402304d6e7 | product | recovery | yes | recovery | - |
 | rec-display-ethernet | 15a30ae4233c | product | recovery | yes | recovery | - |
 | rec-install-volume | 36c44c92a137 | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
-| rec-language-list | 87468898a93f | product | recovery | yes | recovery | - |
+| rec-language-list | 5d7e1f96d484 | product | recovery | yes | recovery | - |
 | rec-power | 320cea515f2d | product | recovery | yes | recovery | - |
 | rec-progress-phase | 0fe8669ffd84 | product | recovery | yes | recovery | - |
 | rec-reinstall | affdd43f9205 | product | recovery | yes | recovery | - |
 | rec-startup-guard | 9f27f6c5f8b2 | product | recovery | yes | recovery | - |
 | rec-wifi | d5dd57d98546 | product | recovery | yes | recovery | - |
-| rec-wifi-autojoin | d47f8f8b5c3e | product | recovery | yes | recovery | - |
+| rec-wifi-autojoin | fa0b3cddde5b | product | recovery | yes | recovery | - |
 
 ### Files each patch installs
 
@@ -364,7 +364,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-install-volume** 36c44c92a137
   - `<volume group UUID>/BaseSystem.dmg`: from hao · BaseSystem.dmg (row enduser_recovery)
   - `<volume group UUID>/BaseSystem.chunklist`: from hao · BaseSystem.chunklist (row enduser_recovery)
-- **rec-language-list** 87468898a93f
+- **rec-language-list** 5d7e1f96d484
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser.real`: from Tahoe donor · Language Chooser
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao
@@ -386,7 +386,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Library/LaunchDaemons/local.bootguard.plist`: from hao
 - **rec-wifi** d5dd57d98546
   - `System/Library/PrivateFrameworks/IO80211.framework`: from OCLP · Modern Wireless IO80211.framework
-- **rec-wifi-autojoin** d47f8f8b5c3e
+- **rec-wifi-autojoin** fa0b3cddde5b
   - `usr/local/ssdtools/wifijoin.dylib`: from hao
   - `usr/local/ssdtools/wifijoin.sh`: from hao
   - `System/Library/LaunchDaemons/local.wifijoin.plist`: from hao
