@@ -95,6 +95,19 @@ class InstallScreen(unittest.TestCase):
             self.assertNotIn('h left', view.task.tail)
         view.end(0)
 
+    def test_in_the_installer_window_a_failure_points_at_its_report_choice(self):
+        # the Recovery has no Terminal to type /Volumes/HAO/report in; the window offers R instead
+        import subprocess
+        code = ('import sys; sys.path.insert(0, %r); import installer; print(installer.REPORT)'
+                % str(HERE.parent / 'src'))
+        for env, want, never in (({'HAO_STICK': '/Volumes/HAO', 'HAO_INSTALLER_SESSION': '1'}, 'choose R', '/report'),
+                                 ({'HAO_STICK': '/Volumes/HAO'}, '/Volumes/HAO/report', 'choose R')):
+            out = subprocess.run([sys.executable, '-I', '-B', '-c', code], capture_output=True, text=True, check=True,
+                                 env=dict({k: v for k, v in os.environ.items()
+                                           if k not in ('HAO_STICK', 'HAO_INSTALLER_SESSION')}, **env)).stdout
+            self.assertIn(want, out)
+            self.assertNotIn(never, out)
+
     def test_validated_recipe_log_messages_drive_progress(self):
         import cachebuild_ui as cachebuild
         c = CON.Console('steps', out=Pipe(), env={})

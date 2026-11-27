@@ -175,6 +175,42 @@ class StartupTests(unittest.TestCase):
                         (work/'output.dmg').write_bytes(b'completed output is not cleanup proof')
                 self.assertTrue(work.is_dir())
 
+    def session(self, folder, answers, install_rc=1, locked=False):
+        """Run src/session.sh with its fixed paths moved into FOLDER: a USB drive whose install exits INSTALL_RC and
+        whose report records that it ran. Returns (output, ran: the drive's commands in order)."""
+        folder = Path(folder)
+        drive = folder/'HAO'
+        drive.mkdir()
+        log = folder/'ran'
+        (drive/'install').write_text('echo install >> %s\nexit %d\n' % (log, install_rc))
+        (drive/'report').write_text('echo report >> %s\necho report written\n' % log)
+        text = (ROOT/'src/session.sh').read_text()
+        for old, new in (('/Volumes/HAO', str(drive)), ('/private/var/run/hao-installer-session', str(folder/'lock')),
+                         ('/System/Library/CoreServices/hao-installer/foreground', 'true'), ('"$(id -u)"', '0')):
+            self.assertIn(old, text)
+            text = text.replace(old, new)
+        if locked:
+            (folder/'lock').mkdir()
+        script = folder/'session.sh'
+        script.write_text(text)
+        result = subprocess.run(['/bin/sh', str(script)], input=answers, capture_output=True, text=True, timeout=30)
+        return result.stdout, log.read_text().split() if log.exists() else []
+
+    def test_a_stopped_install_offers_the_report_in_the_window(self):
+        # Recovery has no plain Terminal (Utilities > Terminal reopens this window): the session saves the report
+        with tempfile.TemporaryDirectory() as folder:
+            out, ran = self.session(folder, 'R\n')
+        self.assertEqual(ran, ['install', 'report'])
+        self.assertIn('save a report for developers onto the USB installer', out)
+        self.assertIn('report written', out)
+        with tempfile.TemporaryDirectory() as folder:
+            out, ran = self.session(folder, '\n')                    # Return: try again
+        self.assertEqual(ran, ['install', 'install'])
+        with tempfile.TemporaryDirectory() as folder:
+            out, ran = self.session(folder, 'r\n', locked=True)       # a second window also offers it
+        self.assertEqual(ran, ['report'])
+        self.assertIn('already open in another window', out)
+
     def test_prepare_refuses_unprivileged_and_device_inputs(self):
         with patch.object(PREPARE.os, 'geteuid', return_value=501):
             with self.assertRaisesRegex(RuntimeError, 'administrator'):

@@ -70,7 +70,8 @@ A completed step stays on screen with its elapsed time. At the end, a ten-second
 press any key to remain in Recovery. After restarting, follow Setup Assistant.
 
 If installation stops or you cancel it, the internal disk may be incomplete. Start from the USB installer again.
-The failure panel names the log. For failures that allow continuing, use the saved work folder recorded in that log:
+The failure panel names the log. For failures that allow continuing, choose C in the window and use the saved work
+folder recorded in that log:
 
 ```sh
 /Volumes/HAO/install --resume WORK
@@ -81,11 +82,13 @@ Without `--resume`, another attempt starts from an empty disk. Never erase the U
 
 ## Report a problem
 
-On the build Mac, run the install line again with `sh -s -- report` in place of `sh`. In Recovery, run `/Volumes/HAO/report`;
-on the installed Mac, run `hao report`. Attach the report to a
+On the build Mac, run the install line again with `sh -s -- report` in place of `sh`. In the installer's
+Recovery, when installation stops, press R and Return in the hao installer window: the report is saved in the USB
+installer's `reports` folder. On the installed Mac, run `hao report`. Attach the report to a
 [GitHub issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
 To inspect the build Mac's readiness, end the line with `sh -s -- doctor`.
 
-For troubleshooting only, Recovery's Utilities > Terminal remains available. The
-manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.
+Recovery has no separate Terminal: Utilities > Terminal brings back the hao installer window. For
+troubleshooting only, press C and Return there after a stop to open a command line (type `exit` to come back).
+The manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.

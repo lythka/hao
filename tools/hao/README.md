@@ -17,8 +17,8 @@
 | An internet connection | for Apple's and the project's files, each checked by size and sha256 |
 | A Mac to make the USB installer on | any Mac with macOS 13 or newer; the command brings its own Python and tools |
 
-On the Intel Mac, in the USB installer's Recovery, open Terminal (Utilities menu) and run `/Volumes/HAO/install`; if
-something fails, `/Volumes/HAO/report` writes the report onto the USB installer (`HAO/reports`).
+On the Intel Mac, the USB installer's Recovery opens the **hao installer** window, which runs `/Volumes/HAO/install`;
+if something fails, the window's R choice writes the report onto the USB installer (`HAO/reports`).
 
 ## For developers
 
