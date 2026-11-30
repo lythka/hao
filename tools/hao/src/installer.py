@@ -51,13 +51,27 @@ STICK_GB = 64                      # what the README asks for: a stick sold as 6
 MINIMUM_BYTES = 60 * 10 ** 9       # sticks sold as 64 GB hold 60 to 64 * 10^9 bytes
 DOCTOR_CHECKS = DOCTOR.checks    # hao doctor's survey; tests put a fake here
 STEPS = ('Download', 'Prepare', 'Build')
-# the stick's launchers export HAO_STICK (the HAO volume): there the report command is the stick's own; in the
-# Recovery's installer window (HAO_INSTALLER_SESSION) there is no other Terminal to type it in: the window offers it
-REPORT = ('save a report for developers: choose R when this window asks (it writes the file into the USB installer\'s '
-          'reports folder; attach it to a GitHub issue)' if os.environ.get('HAO_INSTALLER_SESSION') else
-          'save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; attach it to '
-          'a GitHub issue)' % os.environ['HAO_STICK'] if os.environ.get('HAO_STICK') else
-          'save a report for developers: ./hao report (attach the file it writes to a GitHub issue)')
+
+
+def report_option(env=None, where=None):
+    """How to save a report, in the words of where hao runs. The stick's launchers export HAO_STICK (the HAO volume):
+    there the report command is the stick's own; in the Recovery's installer window (HAO_INSTALLER_SESSION) there is no
+    other Terminal to type it in: the window offers it. On the installed Mac `hao report` is on PATH; on the build Mac
+    hao runs through the install command, so the report is that command again with `sh -s -- report`."""
+    env = os.environ if env is None else env
+    if env.get('HAO_INSTALLER_SESSION'):
+        return ('save a report for developers: choose R when this window asks (it writes the file into the USB '
+                'installer\'s reports folder; attach it to a GitHub issue)')
+    if env.get('HAO_STICK'):
+        return ('save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; '
+                'attach it to a GitHub issue)' % env['HAO_STICK'])
+    if (where or FD.where(env)) == 'installed':
+        return 'save a report for developers: hao report (attach the file it writes to a GitHub issue)'
+    return ('save a report for developers: run the install command again with "sh -s -- report" in place of "sh" at '
+            'its end (attach the file it writes to a GitHub issue)')
+
+
+REPORT = report_option()
 
 
 # -- questions
@@ -387,8 +401,8 @@ def installer_recovery(c, host, source):
 def no_release(path):
     return Stopped('there is no release.json beside hao (%s)' % path,
                    why='it lists every file to download, each with its size and sha256; hao downloads nothing else',
-                   options=['download the release archive from the project\'s GitHub releases page, unpack it and '
-                            'run ./hao create-installer in its folder'],
+                   options=['run the install command from the install guide again: it downloads the release with '
+                            'its release.json'],
                    untouched='nothing was downloaded or written')
 
 
@@ -412,7 +426,8 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None):
         rows = acquire['load'](release_path, **({'assets_from': assets_from} if assets_from else {}))
     except acquire['AcquireError'] as x:
         raise Stopped('release.json is damaged: %s' % x, why='every file must be pinned by URL, size and sha256',
-                      options=['download the release archive again'], untouched='nothing was downloaded or written')
+                      options=['run the install command again: it downloads the release again'],
+                      untouched='nothing was downloaded or written')
     total = sum(r['size'] for r in rows if not r.get('stream'))   # a streamed one is read by range, not downloaded
     have = [r for r in rows if acquire['final_path'](cache, r).is_file() and
             acquire['final_path'](cache, r).stat().st_size == r['size']] if dry_run else []
@@ -481,7 +496,8 @@ def check_space(c, release, cache, drive_bytes):
             problems=bad)
     if bad:
         raise Stopped(bad[0], why='hao checks the space every stage needs before it writes anything',
-                      options=['see each stage: ./hao create-installer --plan'] + (
+                      options=['see what each stage needs: the install command with "sh -s -- create-installer '
+                               '--plan" in place of "sh" at its end'] + (
                           ['free space on this Mac and run it again'] if 'this Mac' in bad[0] else
                           ['use a USB drive of at least %d GB' % SPACE.drive_size_gb(p)]),
                       untouched='nothing was downloaded or written')
@@ -503,7 +519,8 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None):
     for where in (cache, TOP / 'store', release_path):   # what root unpacks and runs from: no one else's to change
         why = SAFE.others_can_change(where)
         if why:
-            raise Stopped('the inputs were not made: %s' % why, untouched='the USB drive is erased and holds no installer yet',
+            raise Stopped('the macOS files were not prepared: %s' % why,
+                          untouched='the USB drive is erased and holds no installer yet',
                           options=['make that folder yours and not writable by others (chmod go-w), or use another'])
     place = [sys.executable, '-I', str(TOP / 'pipeline' / 'place'), str(release_path), str(cache)]
     # place again after the producers: it completes the rows that are plain copies out of rows made here
@@ -511,8 +528,8 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None):
                         '--userspace-on', str(userspace_on), '--cache', str(cache)], place):
         c.event('command', argv=cmd)
         if run(cmd, env=env):
-            raise Stopped('making the inputs failed (%s)' % Path(cmd[2]).name,
-                          options=['run the same command again: rows already made are kept', REPORT],
+            raise Stopped('preparing the macOS files failed',
+                          options=['Run the same command again: the files already prepared are kept.', REPORT],
                           untouched='the USB drive is erased and holds no installer yet')
     c.event('inputs.checked', ok=True)
 
@@ -526,9 +543,11 @@ def preflight(c, release, cache):
     if failed:
         raise Stopped('%d check%s failed: %s' % (len(failed), '' if len(failed) == 1 else 's',
                                                  '; '.join(r['detail'] for r in failed)),
-                      why='hao create-installer would stop or make different bytes on this Mac',
+                      why='hao cannot make the USB installer on this Mac until this is fixed',
                       untouched='nothing was downloaded or written',
-                      options=[r['fix'] for r in failed if r['fix']] + ['see every check: ./hao doctor'], code=5)
+                      options=[r['fix'] for r in failed if r['fix']] + [
+                          'see every check: the install command with "sh -s -- doctor" in place of "sh" at its end'],
+                      code=5)
 
 
 def create_installer(a, c, host, acquire=None):
@@ -776,7 +795,7 @@ def lock_path(*argv):
     r = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline' / 'lock.py'), 'path'] + [str(x) for x in argv],
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
-        raise Stopped('an input is missing or has the wrong sha256', cause=r.stderr.decode(errors='replace').strip()[:300],
+        raise Stopped('a file the installer needs is missing or damaged', cause=r.stderr.decode(errors='replace').strip()[:300],
                       untouched='the USB drive was not touched')
     return Path(r.stdout.decode().strip())
 
@@ -825,7 +844,7 @@ def stick_inputs(a, asm):
     if opencore is None and getattr(a, 'kit_dir', None):
         opencore = kit_esp_tar(a.kit_dir, Path(a.kit_dir).parent)
     if opencore is None:
-        raise Stopped('no OpenCore ESP: neither the target\'s esp row nor the kit\'s own ESP is there',
+        raise Stopped('the startup files (OpenCore) for this Mac are missing from the release',
                       untouched='the USB drive is erased and holds no installer yet')
     return basesystem, opencore
 
@@ -860,7 +879,8 @@ def prepare_kit(a, c, path, run=subprocess.call):
         env = dict(os.environ, KIT_ON_DRIVE=str(Path(drive).resolve()),
                    HAO_DISK_FLOOR_GB=os.environ.get('HAO_DISK_FLOOR_GB', '1')) if drive else None
         if (run(cmd, env=env) if env else run(cmd)):
-            raise Stopped('preparing the kit failed', options=['the record is in %s' % (work / 'record'), REPORT],
+            raise Stopped('preparing the installation files failed',
+                          options=['the details are in %s' % (work / 'record'), REPORT],
                           untouched='the USB drive was not touched')
         kit = work / 'stage' / 'share'
     if not (kit / 'kit.json').is_file():

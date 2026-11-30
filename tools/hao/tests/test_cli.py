@@ -350,7 +350,7 @@ class VerifyTest(unittest.TestCase):
                            env=dict(os.environ, HAO_LOGS=self.tmp.name, HAO_ANYWHERE='1'))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('changed as expected: Metal compiles append to it on first GPU use', ' '.join((r.stdout + r.stderr).split()))
-        self.assertIn('1 seed changed as expected', r.stdout + r.stderr)
+        self.assertIn('1 changed after installation, as expected', r.stdout + r.stderr)
 
     def test_installed_manifests_default(self):
         inst = self.root / VERIFY.INSTALLED
@@ -868,7 +868,7 @@ class BuilderTest(unittest.TestCase):
             (failed / 'build.json').write_text(json.dumps(dict(status='failed', steps=steps + [dict(name='recipes')])))
             with self.assertRaises(CON.Stopped) as x:
                 BUILD.install(ns(disk='disk0', dry_run=False, confirm='RESUME', kit=str(kit), resume=str(failed)), c, host, run=run)
-            self.assertIn('stopped in recipes', x.exception.what)
+            self.assertIn('stopped at "Applying fixes"', x.exception.what)
 
     def test_failed_install_names_its_step_and_the_resume(self):
         host = FakeMac(root_device='disk9s1', **self.RELAXED)

@@ -772,7 +772,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stderr)
             self.assertIn('Which Mac is the installer for?', r.stdout)
             self.assertIn('STOPPED', r.stderr)
-            self.assertIn('./hao report', r.stderr)
+            self.assertIn('sh -s -- report', r.stderr)
             (log,) = Path(d).glob('create-installer-*.json')
             evs = [e for e in json.loads(log.read_text())['events'] if e['ev'] != 'doctor.check']
             self.assertEqual(evs[0]['ev'], 'question')

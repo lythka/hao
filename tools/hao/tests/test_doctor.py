@@ -38,7 +38,7 @@ class Python(unittest.TestCase):
     def test_wrong_python_on_a_build_mac_fails(self):
         r = D.check_python('build', P, version=(3, 12, 14), which=lambda n: '/x/' + n)
         self.assertEqual(state(r, 'python'), ['fail', 'ok'])       # the interpreter, then what the pipeline runs
-        self.assertIn('pipeline/ runs /x/python3.14', r[1]['detail'])
+        self.assertIn('the build tools run /x/python3.14', r[1]['detail'])
         self.assertIn('needs 3.14', r[0]['detail'])
 
     def test_kit_python_is_right_on_the_usb_installer(self):
@@ -174,7 +174,7 @@ class AppleMirror(unittest.TestCase):
 
     def test_not_set(self):
         r = self.run_({})
-        self.assertEqual((r[0]['state'], r[0]['detail']), ('skip', 'mirror: not set (downloads go to the origin)'))
+        self.assertEqual((r[0]['state'], r[0]['detail']), ('skip', 'mirror: not set (files download from their publishers)'))
 
     def test_all_held(self):
         r = self.run_({'HAO_MIRROR': 'http://m:8080/'}, opener=self.opener(index={

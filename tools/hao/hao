@@ -52,7 +52,18 @@ done
 echo "hao: no python3 on PATH (install Python 3.14 from python.org)" >&2
 exit 127
 ":"""
-HAO_DOC = """hao: user commands of the hao builder (workflow plan step 9a and on).
+# What `hao --help` shows: the commands are listed by `hao` alone, for where it runs.
+USER_DOC = """hao makes and installs macOS 27 for Intel Macs.
+
+  hao                     the commands for where hao runs
+  hao help --all          also the developer commands
+  hao COMMAND --help      a command's options
+
+Exit codes: 0 done, 1 stopped safely, 2 the command line is wrong, 3 not enough space or the wrong drive, 4 a file
+did not match its checksum, 5 refused.
+"""
+# The developer reference (tools/hao/README.md has more); not shown to users.
+HAO_DOC = """hao: the commands of the hao builder.
 
   hao patch OVERLAY... --root ROOT [--state DIR] [--installer] [--dry-run] [--quiet | --show | --log json]
         apply pack overlays to ROOT: only files whose sha256 differs are written, each checked before and
@@ -778,7 +789,7 @@ def cmd_verify(a, c):
             c.item('%-10s %-22s %s%s' % (row['problem'], row['pack'], row['path'],
                                           '  (%s)' % ', '.join(row['keys']) if row.get('keys') else ''), 'steps')
         elif row.get('changed'):
-            c.item('%-10s %-22s %s  (changed as expected: %s)' % ('seed', row['pack'], row['path'],
+            c.item('%-10s %-22s %s  (changed as expected: %s)' % ('changed', row['pack'], row['path'],
                                                                   SAFE.text(row.get('reason'))), 'steps', ok=True)
         else:
             c.item('%-10s %-22s %s' % ('ok', row['pack'], row['path']), 'files')
@@ -788,12 +799,12 @@ def cmd_verify(a, c):
     if r['problems']:
         raise CON.Stopped('%d of %d files differ from their manifests' % (len(r['problems']),
                                                                           len(r['problems']) + r['ok']),
-                          why='these files are not the ones the packs installed',
-                          options=['see which: hao verify --show', 'put them back: hao patch OVERLAY... (or the '
-                                   'installer for installer-phase packs)'], code=4)
+                          why='these files are not the ones hao installed',
+                          options=['see which: hao verify --show',
+                                   'to put them back, install macOS 27 again from the USB installer'], code=4)
     seeds = len(r.get('changed', []))
-    c.done('%d files match their manifests%s' % (r['ok'], ' (%d seed%s changed as expected)' % (
-        seeds, '' if seeds == 1 else 's') if seeds else ''), seeds_changed=seeds)
+    c.done('%d files match their manifests%s' % (r['ok'], ' (%d changed after installation, as expected)' % seeds
+                                                 if seeds else ''), seeds_changed=seeds)
     return 0
 
 
@@ -866,8 +877,7 @@ def cmd_verify_release(a, c, opener=None):
         raise CON.Stopped('%d of %d checks failed: this is not the release that was published, or it was changed'
                           % (n['FAIL'], len(checks)), why='a signature, a file or the tag does not match',
                           untouched='nothing was changed', options=[
-                              'download the release again from its GitHub release page',
-                              'report it: hao report'], code=4)
+                              'download the release again from its GitHub release page'], code=4)
     c.done('%s%d checks passed%s' % ('CANDIDATE, not a release: ' if candidate else '', n['PASS'],
                                      ', %d not made (SKIP: see why above)' % n['SKIP'] if n['SKIP'] else ''),
            passed=n['PASS'], skipped=n['SKIP'], candidate=candidate)
@@ -881,10 +891,10 @@ def builder_args(q, disk=True):
     g = q.add_mutually_exclusive_group()
     g.add_argument('--model', help='the Mac model to build for, e.g. MacBookPro9,2 (a proven model)')
     g.add_argument('--profile', help='a profile file from hao detect, for a Mac that is not a proven model; or an '
-                   'image profile by name (pipeline/profiles), e.g. generic: software graphics, a test baseline')
+                   'image by name, e.g. generic: software graphics, a test baseline')
     q.add_argument('--assembly', help='(developers) an assembly in pipeline/assemblies instead of the release\'s')
     q.add_argument('--unproven', action='store_true',
-                   help='go on with a Mac hao has not proven (an unknown GPU, unproven packs or model); without it '
+                   help='go on with a Mac hao has not proven (an unknown GPU, fixes not proven on it, or the model); without it '
                         'install, build-disk and create-installer stop (exit 5). Kept in the install record')
     q.add_argument('--dry-run', action='store_true', help='ask the questions and show the plan; write nothing')
     CON.add_level_flags(q)
@@ -974,22 +984,23 @@ def stick_release(a, c):
         recorded = None
     if not rel.exists():
         if recorded:
-            raise CON.Stopped('the USB installer\'s release.json is gone (stick.json records one)',
+            raise CON.Stopped('the USB installer\'s release file is missing',
                               why='the drive was changed after it was written', code=4,
-                              options=['write the USB installer again: ./hao create-installer'])
+                              options=['Make the USB installer again on your other Mac, then retry.'])
         c.item('this USB installer was written from a checkout: no release to check', 'files')
         return
     copy = signed_release(a, c, rel)
     if recorded and copy != rel and hashlib.sha256(Path(copy).read_bytes()).hexdigest() != recorded:
-        raise CON.Stopped('the USB installer\'s release.json is not the one it was written with',
+        raise CON.Stopped('the USB installer\'s release file is not the one it was made with',
                           why='the drive was changed after it was written', code=4,
-                          options=['write the USB installer again: ./hao create-installer'])
+                          options=['Make the USB installer again on your other Mac, then retry.'])
 
 
 def kit_args(q):
-    q.add_argument('--kit', help='a staged kit folder (on the USB installer: /Volumes/HAO/kit)')
-    q.add_argument('--work', help='build folder (default ~/Library/Caches/hao/builds/DATE)')
-    q.add_argument('--local', help='the assembly\'s writable folder (default WORK/local), not on the erased disk')
+    q.add_argument('--kit', help='the installation files (on the USB installer: /Volumes/HAO/kit)')
+    q.add_argument('--work', help='the working folder (default ~/Library/Caches/hao/builds/DATE)')
+    q.add_argument('--local', help='(developers) the installation\'s own folder (default WORK/local), not on the erased '
+                   'disk')
 
 
 def cmd_help(a):
@@ -1004,7 +1015,7 @@ def cmd_help(a):
 def main():
     import signal
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)     # `hao ... | head` ends quietly, as other commands do
-    p = argparse.ArgumentParser(prog='hao', description=HAO_DOC, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p = argparse.ArgumentParser(prog='hao', description=USER_DOC, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='action')
     q = sub.add_parser('help', help='the commands for where hao runs')
     q.add_argument('--all', action='store_true', help='also the developer commands')
@@ -1023,7 +1034,7 @@ def main():
     q.add_argument('--installer', action='store_true'); q.add_argument('--dry-run', action='store_true')
     q.add_argument('--revert', action='store_true'); q.add_argument('--list', action='store_true')
     q.add_argument('--live', action='store_true', help='the running Mac (sudo)')
-    q.add_argument('--i-have-a-backup', action='store_true', help='run the live backend before step 9a proves it')
+    q.add_argument('--i-have-a-backup', action='store_true', help='write to the running Mac although live patching is not proven yet')
     q.add_argument('--probe', action='store_true', help='read-only report of the running Mac')
     q.add_argument('--bless', choices=sorted(MAC.BLESS_FORMS), default='oclp')
     q.add_argument('--mount-point', default=MAC.MOUNT_POINT)
@@ -1075,10 +1086,13 @@ def main():
                    'drive) and stop; the same check runs before anything is written')
     q.add_argument('--release', help='the release.json to download from (default: beside hao)')
     q.add_argument('--cache', type=Path, default=CACHE, help='where downloads are kept (default %s)' % CACHE)
-    q.add_argument('--kit', help='(developers) a staged kit to put on the USB drive (default: staged now)')
-    q.add_argument('--work', help='where the kit is staged (default ~/Library/Caches/hao/builds/DATE)')
-    q.add_argument('--basesystem', help='the Recovery BaseSystem.dmg (default: the donor build\'s stock Tahoe one)')
-    q.add_argument('--opencore', help='the target\'s OpenCore ESP tar (default: the target\'s esp row)')
+    q.add_argument('--kit', help='(developers) prepared installation files to put on the USB drive (default: '
+                   'prepared now)')
+    q.add_argument('--work', help='where the installation files are prepared (default ~/Library/Caches/hao/builds/DATE)')
+    q.add_argument('--basesystem', help='(developers) the Recovery BaseSystem.dmg (default: the release\'s macOS 26 '
+                   'Recovery)')
+    q.add_argument('--opencore', help='(developers) the EFI partition\'s OpenCore files as a tar (default: the '
+                   'release\'s, for this Mac)')
     q.add_argument('--folder', help='(developers) write only the USB installer\'s HAO contents (hao, the kit, install, '
                    'report, manifest) into a new folder, for a volume made elsewhere; no root, no drive')
     q.add_argument('--image', help='(developers) write a raw USB installer image FILE instead of a drive; no root needed')
@@ -1087,7 +1101,8 @@ def main():
                         'hao install links them as root on the target Mac')
     q.add_argument('--link-on-target', action='store_true', help=argparse.SUPPRESS)   # the default since v0.0.2
     q.add_argument('--keep-kit', action='store_true',
-                   help='keep the kit staged on this Mac (default: removed once the USB installer is written and checked)')
+                   help='keep the prepared installation files on this Mac (default: removed once the USB installer is '
+                        'written and checked)')
     q.add_argument('--image-size', type=int, default=INST.STICK_GB * 10 ** 9, help='--image: its size in bytes (sparse)')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
@@ -1110,7 +1125,7 @@ def main():
     q.set_defaults(fn=guarded(lambda a, c: RUN.run(a, c)))
     q = sub.add_parser('aot', help='the runtime\'s ahead-of-time caches: build, --status, --background, --clear')
     g = q.add_mutually_exclusive_group()
-    g.add_argument('--status', action='store_true', help='valid, missing and stale caches, and the hao.aot job')
+    g.add_argument('--status', action='store_true', help='valid, missing and stale caches, and the start-up job that builds them')
     g.add_argument('--background', action='store_true', help='build detached, at background priority (sudo)')
     g.add_argument('--clear', action='store_true', help='remove the caches in /private/var/db/hao (sudo)')
     CON.add_level_flags(q)
@@ -1125,12 +1140,12 @@ def main():
                    'of hao\'s signing key (data/release-keys.pub), e.g. a test key')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_verify_release, log='verify-release'))
-    q = sub.add_parser('doctor', help='is this Mac ready: Python, Xcode, macOS, disk, download URLs, mirrors')
+    q = sub.add_parser('doctor', help='is this Mac ready to make the USB installer: Python, macOS, disk space, downloads')
     q.add_argument('--for', dest='purpose', choices=DOCTOR.PURPOSES, default='create-installer',
                    help='what to check for (default create-installer)')
     q.add_argument('--release', help='the release.json to check against (default: beside hao)')
     q.add_argument('--cache', type=Path, help='where downloads go (default ~/Library/Caches/hao)')
-    q.add_argument('--offline', action='store_true', help='skip the HEAD requests')
+    q.add_argument('--offline', action='store_true', help='skip the network checks')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: DOCTOR.doctor(a, c)))
     q = sub.add_parser('status', help='hao on this Mac: release, macOS, SIP, install, caches, last stop')

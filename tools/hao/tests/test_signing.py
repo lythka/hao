@@ -324,7 +324,7 @@ class Commands(unittest.TestCase):
             (Path(d) / 'release.json').unlink()
             r = self.hao('install', '--dry-run', env={'HAO_STICK': d, 'HAO_LOGS': d, 'HAO_ANYWHERE': '1'})
             self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-            self.assertIn('is gone', r.stdout + r.stderr)
+            self.assertIn('release file is missing', r.stdout + r.stderr)
 
     def test_signed_release_accepts_the_owners_key_in_process(self):
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')

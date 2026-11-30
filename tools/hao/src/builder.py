@@ -176,6 +176,16 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
 RESUMABLE = ('boot-and-esp', 'hardware', 'cache-build', 'posts')
 
 
+def step_title(step):
+    """The install screen's name for an assembly step (progress.INSTALL), e.g. 'hardware' -> 'Adding support for this
+    Mac'; the step itself when no phase lists it."""
+    for name in (step, (step or '').split(' ')[0], (step or '').rstrip('s')):   # 'recipe NAME', 'recipes'
+        for phase in INSTALL:
+            if name in phase.steps:
+                return phase.title
+    return step
+
+
 def failed_step(work):
     """The step a failed assembly (its work folder) stopped in, or None."""
     try:
@@ -200,7 +210,8 @@ def resumed_work(a):
     for folder in (Path(a.resume) / 'local' / 'work', Path(a.resume)):
         if (folder / 'build.json').is_file():
             return folder.resolve()
-    raise Stopped('%s holds no failed install (no local/work/build.json)' % a.resume, untouched='nothing was written')
+    raise Stopped('%s is not the folder of a stopped install' % a.resume, untouched='nothing was written',
+                  options=['name the folder the failure panel or its log gives, or start without --resume'])
 
 
 def _quiet(fn, *args, **kw):
@@ -437,8 +448,8 @@ def resolve(a, c, command):
     for pack, names in groups.items():
         c.print('  %s %s' % (c.paint('bold', '%-22s' % pack), ', '.join(names) or '-'), 'edits')
     if asm.get('cache_rebuild_hook'):
-        c.print('Shared cache: rebuilt on the target before first boot; allow 55 GB of free scratch space and '
-                'roughly 25–60 extra minutes on Ivy Bridge (estimate, not a hardware measurement).')
+        c.print('The shared cache is built for this Mac during installation: its disk needs 55 GB free for it, and '
+                'this step can take hours.')
     return profile, path, asm, groups
 
 
@@ -702,8 +713,8 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
     except OSError as x:
         c.event('kit.ownership.error', path=str(place), error=str(x))
         raise Stopped('the USB drive could not save a test file',
-                      why='the install checks who owns its working copies there and would refuse them hours in',
-                      options=['make that folder writable, or name another work folder'],
+                      why='the installation keeps its working files on the USB installer',
+                      options=['Make the USB installer again, then retry.'],
                       untouched='nothing was written to any disk') from None
     if got == want:
         return False
@@ -731,7 +742,7 @@ def check_drive(a, c):
     if os.environ.get('HAO_STICK'):             # run by the USB installer's launcher: the check is not optional
         top = Path(os.environ['HAO_STICK']).resolve()
         if kit != top / 'kit':                  # only the kit the manifest covers
-            raise Stopped('the kit %s is not on the USB installer %s' % (kit, top), code=4,
+            raise Stopped('the installation files %s are not on the USB installer %s' % (kit, top), code=4,
                           untouched='nothing was erased')
     else:
         top = kit.parent
@@ -798,8 +809,8 @@ def install(a, c, host, run=subprocess.call):
         name, _ = DETECT.target_for_model(profile['model'])
         profile['target'] = name
         if not name:
-            raise Stopped('this Mac (%s) has no target in this release' % profile['model'],
-                          why='its OpenCore configuration and kernel collections are not described yet',
+            raise Stopped('this release does not support this Mac (%s)' % profile['model'],
+                          why='hao has no startup files or drivers for this model yet', code=5,
                           untouched='nothing was written')
         a.profile_data = profile
     profile, path, asm, groups = resolve(a, c, 'install')
@@ -813,10 +824,11 @@ def install(a, c, host, run=subprocess.call):
     if prior:
         step = failed_step(prior)
         if step not in RESUMABLE:
-            raise Stopped('the install in %s cannot be continued (it stopped in %s)' % (a.resume, step or 'no step'),
-                          why='only %s can run again over what a failed attempt left' % ' and '.join(RESUMABLE),
+            raise Stopped('the install in %s cannot be continued: it stopped at %s' % (
+                              a.resume, '"%s"' % step_title(step) if step else 'no step'),
+                          why='only some steps can run again over what a stopped install left',
                           options=['run it without --resume: it starts from an empty disk'], untouched='nothing was written')
-        c.print('Disk   %s  continues the install in %s at %s' % (DISKS.label(info), a.resume, step))
+        c.print('Disk   %s  continues the install in %s at "%s"' % (DISKS.label(info), a.resume, step_title(step)))
     else:
         c.print('Disk   %s  will be erased' % DISKS.label(info))
     show_steps(c, 'install', groups)
