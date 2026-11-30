@@ -20,6 +20,7 @@ from .image_indexes import swift_roots
 from .loader_generation import LoaderFamily
 from .objc_emit import FamilyReader
 from .run_inputs import pin
+from .swift_kinds import constructor_keyed
 from .swift_refs import PRESPECIALIZATION_ABIS, read_table
 
 
@@ -340,7 +341,7 @@ def table_reservations(catalog, entries, directory):
                   witness=[0, 0, 0], metatype=[0, 0, 0])
     for kind, rows in (('metadata', catalog['records']), ('witness', catalog.get('witnesses', []))):
         for row in rows:
-            table = 'metatype' if row.get('record_kind') == 'metatype' else kind
+            table = 'metatype' if constructor_keyed(row) else kind
             counts[table][0] += 1
             counts[table][1] += len(row['key']) if 'key' in row else 2
             counts[table][2] += 1
@@ -382,11 +383,11 @@ def emit_table(entries, directory):
 def prepare(catalog, family, layout, output, runtime_toolchain=None):
     from .witness_initializers import normalize
     catalog,initializers=normalize(catalog,family)
-    if any(r.get('record_kind')=='metatype' for r in catalog['records']):
+    if any(constructor_keyed(r) for r in catalog['records']):
         require(catalog.get('kind')=='swift-dependency-catalog' and runtime_toolchain is not None,
-                'metatype catalog requires the dependency installer and source-built runtime toolchain')
+                'metatype or Objective-C class wrapper catalog requires the dependency installer and source-built runtime toolchain')
     if catalog.get('kind') == 'swift-dependency-catalog' and not catalog['witnesses'] and not any(
-            r.get('record_kind')=='metatype' for r in catalog['records']):
+            constructor_keyed(r) for r in catalog['records']):
         catalog=dict(catalog,schema=3,kind='swift-value-catalog')
     if catalog.get('kind') == 'swift-dependency-catalog' and runtime_toolchain:
         from .swift_dependency_install import prepare as prepare_dependencies

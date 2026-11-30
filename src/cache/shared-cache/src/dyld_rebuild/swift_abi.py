@@ -8,6 +8,7 @@ Unknown layouts fail explicitly. No pointer-shaped-word inference is permitted.
 import struct
 
 from .exports import require
+from .swift_kinds import objc_class_wrapper
 from .swift_layout import references as layout_references
 
 
@@ -147,7 +148,8 @@ def metatype(row, address, reference, refs, slide):
                 data=struct.pack('<4Q', 0, 0, words[2], 0).hex(), pointers=pointers)
 
 
-EXPORTERS = {'generic-value': generic_value, 'protocol-witness': protocol_witness, 'metatype': metatype}
+EXPORTERS = {'generic-value': generic_value, 'protocol-witness': protocol_witness, 'metatype': metatype,
+             'objc-class-wrapper': objc_class_wrapper}
 
 
 def export(family, row, address, reference, refs, slide):

@@ -35,6 +35,26 @@ const void *hao_metatype_lookup(const void *instance) {
   return runtime->original(instance);
 }
 
+// Objective-C class wrappers are uniqued only by swift_getObjCClassMetadata
+// (26B131: the only code that touches its ObjCClassWrappers map), keyed by the
+// class alone. Serving the prebuilt wrapper at that entry, before the map, makes
+// it the only wrapper for its class in the process. Upstream Swift's v1.9
+// prespecialization data does the same at the same place, gated only on state
+// fixed at launch; here the lookup is not gated at all, because 26B131 can turn
+// its policy mode off after launch (an overriding image) and a wrapper must not
+// change identity then. A key is an image-backed pure Objective-C class, so a
+// Swift class or a class the process made always misses.
+struct ObjCWrapperRuntime hao_objc_wrapper_runtime;
+const void *hao_objc_wrapper_lookup(const void *theClass) {
+  const struct ObjCWrapperRuntime *runtime=&hao_objc_wrapper_runtime;
+  if (theClass) {
+    const void *rest[1]={theClass};
+    const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
+    if (found) return found;
+  }
+  return runtime->original(theClass);
+}
+
 // MetadataCacheKey compares witness arguments by conformance descriptor, not
 // allocation address (Swift MetadataCache.h, areWitnessTablesEqual). Preserve
 // the original exact-pointer fast path and policy; only its misses consult this

@@ -3,6 +3,7 @@ import struct
 from .exports import require
 from .image_indexes import swift_roots
 from .swift_graph import materialize_dependencies
+from .swift_kinds import constructor_keyed, kind_of
 from .swift_metadata import emit_table
 from .witness_runtime import recipe as runtime_recipe
 
@@ -28,12 +29,15 @@ def prepare(catalog,family,layout,output,toolchain):
         blobs.append(dict(reservation=reservation,address=address,data=table.hex()))
         reports[kind]=dict(lookup=lookup,registration=registration)
         edits.append(dict(address=registration,before=bytes(8).hex(),after=struct.pack('<Q',address-base).hex()))
-    runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in reports,
-                           metadata_shapes=result['metadata_shapes'])
+    # The constructor-keyed table (registered as 'metatype') holds every constructor-keyed kind; each kind present
+    # gets the redirect at its own constructor.
+    present={kind_of(r) for r in result['records']}
+    runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,
+                           objc_wrappers='objc-class-wrapper' in present,metadata_shapes=result['metadata_shapes'])
     for row in blobs:
         require(len(bytes.fromhex(row['data']))<=layout[row['reservation']]['reserve'],'Swift dependency allocation too small')
     metadata_address=layout['swift_table']['address']
-    records=[r for r in result['records'] if r['kind']=='metadata' and r.get('abi_family')!='metatype']
+    records=[r for r in result['records'] if r['kind']=='metadata' and not constructor_keyed(r)]
     witnesses=[r for r in result['records'] if r['kind']=='protocol-witness']
     report=dict(schema=1,blobs=blobs+runtime['blobs'],records=records,witnesses=witnesses,
         new_pointer_fields=result['pointers']+runtime['new_pointer_fields'],
@@ -45,8 +49,11 @@ def prepare(catalog,family,layout,output,toolchain):
         byte_edits=[dict(address=roots['dyld_offset'],before=struct.pack('<Q',roots['table']-base).hex(),
                          after=struct.pack('<Q',metadata_address-base).hex())]+edits+runtime['byte_edits'])
     if 'metatype' in reports:
-        report.update(metatypes=[r for r in result['records'] if r.get('abi_family')=='metatype'],
+        # 'metatypes' lists every row of the constructor-keyed table, so the final readback counts it whole.
+        report.update(metatypes=[r for r in result['records'] if constructor_keyed(r)],
                       metatype_registration=reports['metatype']['registration'],metatype_lookup=reports['metatype']['lookup'])
+        wrappers=[r for r in result['records'] if kind_of(r)=='objc-class-wrapper']
+        if wrappers:report['objc_class_wrappers']=wrappers
     if 'normalized' in reports:
         report.update(normalized=[dict(key=list(k),address=base+v[0]) for k,v in sorted(result['normalized_entries'].items())],
                       normalized_registration=reports['normalized']['registration'],normalized_lookup=reports['normalized']['lookup'])
