@@ -97,6 +97,20 @@ def reachable_returns(dis, read, address, end):
     return sorted(returns)
 
 
+def override_read(dis, data, address):
+    """The field dyld's override query reads from its API object: (offset, width).
+
+    25G dyld reads a byte (movzbl disp32(%rdi), %ebx); 26B131 dyld reads a 32-bit word
+    (movl disp32(%rdi), %ebx) and tests it against zero.
+    """
+    reads = [(i, width) for i in dis.interval(data, address)[0]
+             for prefix, width in ((b'\x0f\xb6\x9f', 1), (b'\x8b\x9f', 4)) if i.data.startswith(prefix)]
+    if len(reads) != 1:
+        raise ValueError('cannot locate dyld override field read')
+    ins, width = reads[0]
+    return struct.unpack_from('<i', ins.data, len(ins.data) - 4)[0], width
+
+
 def table_calls(dis, read, pointer, address, size, target):
     """Find calls to libdyld, including cache stubs with slide-encoded GOT slots.
 
@@ -190,10 +204,7 @@ def profile(cache, dyld, catalog=None, runtime_recipe=None):
         loads = [i for i in dis.interval(family.read(wrapper, 20), wrapper)[0] if i.data[:3] == b'\x48\x8b\x3d']
         gapis = loads[0].rip_target
         override, data = function('override', ds, 'APIs39dyld_shared_cache_some_image_overridden', disk_read, 'dyld')
-        reads = [i for i in dis.interval(data, override)[0] if i.data[:3] == b'\x0f\xb6\x9f']
-        if len(reads) != 1:
-            raise ValueError('cannot locate dyld override byte read')
-        field = struct.unpack_from('<i', reads[0].data, 3)[0]
+        field, width = override_read(dis, data, override)
         function('objc_map', objc, '_map_images_nolock', family.read, 'libobjc.A.dylib', False)
         function('objc_read_class', objc, '9readClassP10objc_classbb', family.read, 'libobjc.A.dylib', False)
         function('objc_categories', objc, '__ZL22load_categories_nolockP11header_info', family.read, 'libobjc.A.dylib', False)
@@ -234,7 +245,7 @@ def profile(cache, dyld, catalog=None, runtime_recipe=None):
                                          **({'abi_family':row['abi_family']} if 'abi_family' in row else {})))
         return dict(schema=1, cache_uuid=str(uuid.UUID(bytes=bytes(family.main.data[88:104]))),
                     cache_base=family.main.mappings[0].address, mode=mode, gapis=gapis,
-                    override_field=field, functions=rows, table_calls=calls, objc=globals_,
+                    override_field=field, override_width=width, functions=rows, table_calls=calls, objc=globals_,
                     generic_address=generic, catalog=catalog_rows, witnesses=witness_rows,
                     lookup_scope=('Installed wrapper result including exact and conformance-normalized tables.' if recipe
                                   else 'Original exact-pointer lookup.'),
@@ -257,7 +268,8 @@ def generate(p):
     def read(address, width=8):
         return f'*(uint{width * 8}_t*)copyin(cr_slide+{address}, {width})'
     mode = read(p['mode'], 4)
-    override = f'*(uint8_t*)copyin({read(p["gapis"])}+{p["override_field"]},1)'
+    width = p.get('override_width', 1)
+    override = f'*(uint{width * 8}_t*)copyin({read(p["gapis"])}+{p["override_field"]},{width})'
     rows = ['/* Generated cache-runtime probes. SQ/SA/SR/ST/SU/SI/OS/OC are separate from bench records. */']
     # Catalog matching is offline. Embedding hundreds of rows in DTrace made
     # the loaded DOF exceed its kernel size limit, even with small DIF actions.

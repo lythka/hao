@@ -205,6 +205,10 @@ generic metadata built before the trace started (INFERRED); the rest come from t
 entry points traced (M2) names each one. KINDS.md ranks those kinds by what they block in the 11-20 generation
 and assesses each for a prebuilt, canonical form.
 
+`make census` reproduces this table from the 11-30 trace (every count above, and the 784). `make capture-plan` and
+`tools/swiftmeta-capture.sh` make the capture from launch with every entry point and its result (README, "Census
+and capture from launch"); it has not run on the target yet.
+
 ## Appendix: specific in-cache repairs (not metadata; kept so nothing is lost)
 
 All present in 31DA2287 (FACT, every site): trackpad V3 (6), CoreRoutine console uid (2), audio console notification

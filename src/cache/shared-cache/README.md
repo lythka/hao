@@ -96,6 +96,67 @@ tool.
 with overridden images, the alternative to folding them in), `fastpaths`, `metadata-expand`, `swift-coverage` and
 the probes listed in `make`. Each prints its usage with `--help`.
 
+## Census and capture from launch
+
+What one process asks the Swift runtime for, and what the cache serves of it. Host steps are Python; the target
+needs only `/bin/sh`, `sed`, `dtrace` and `vmmap` (SIP allowing dtrace, 0x20, and task_for_pid, 0x4).
+
+- `make capture-plan CACHE BUNDLE [--runtime-recipe RECIPE] [--seconds N]` (host) reads the installed family and
+  writes a bundle: `capture.d.template` (dtrace), `profile.json`, `bundle.env` and `capture.sh`. It traces every
+  metadata-producing entry point the family's libswiftCore exports, with its result: generic and prespecialized
+  metadata, tuples, function types, existentials (plain and extended), metatypes and existential metatypes,
+  foreign types, ObjC class wrappers, singletons, fixed arrays, opaque types and their conformances, witness tables
+  and conformance queries, associated types and conformances, mangled-name lookups, and class and value metadata
+  initialization. Addresses come from the family's symbols; a pure jump thunk moves the probe to its target, so
+  calls from inside the runtime are seen too. Return sites are the returns at the entry's stack depth, reached by
+  following direct branches, tail jumps and jump tables, never into data-in-code. The injected witness runtime's
+  wrappers are entered only with its recipe (default: `swift-runtime-recipe.json` beside CACHE). `profile.json`
+  names every entry point whose results cannot be read (`untraced_entries`) and every dynamic tail jump.
+- `capture.sh` (target, root) binds the template to this boot's cache slide (from its own `vmmap`), starts tracing
+  before the process's first request (`--mode wait`: `dtrace -W NAME`; `--mode stop`: stopped at exec, then
+  grabbed; `--mode attach --pid PID` for a warm process), restarts the launchd service (`--relaunch`), and writes
+  `trace.txt`, `vmmap.txt`, `images.txt` and `meta.json` (process, pid, scenario, mode, image revision, cache UUID,
+  slide, OS build, SIP). `--hao-env HAO_BRIDGE_STATS` (or `HAO_SWIFT_KEYS`) sets that switch in the user's launchd
+  domain for the launch and keeps hao's log lines from the capture window (`hao-process.log`). The trace checks the
+  mapped cache's UUID at the bound address (`I` line). `--bind-only --template FILE` binds another template of the
+  same cache, such as `runtime-probes`' `runtime.d`.
+- `make census --capture DIR --family CACHE [--stock STOCK] --output OUT.json` (host) summarizes the trace and
+  classes every generic result: served by the prespecialized table (Apple's entries or the catalog's) or by static
+  metadata, or built: whole closure in the cache (struct or enum, or class), made from other entry points' results,
+  an argument of unknown origin, or a guest type (an arm64 image hao maps, from `vmmap`). Each built key lists its
+  blockers, and each heap argument the entry point that made it; `heap-unknown` is a value no traced constructor
+  made (made before the trace began, or seen only through a lookup). `--trace JSON --vmmap FILE [--images FILE]`
+  takes an already summarized trace (schema 1, `swift_getGenericMetadata` only, is accepted). The text report is
+  written beside the JSON.
+
+On the target (hold its lock first; `TARGET` is its address):
+
+```sh
+python3.14 -I src/cache/shared-cache/make capture-plan FAMILY/dyld_shared_cache_x86_64 BUNDLE
+scp -r BUNDLE root@TARGET:/private/var/root/swiftmeta-bundle
+ssh root@TARGET /private/var/root/swiftmeta-bundle/capture.sh --process ControlCenter \
+    --relaunch gui/501/com.apple.controlcenter --user 501 --hao-env HAO_BRIDGE_STATS \
+    --scenario "cold launch" --image-rev REV --seconds 120 --out /private/var/root/swiftmeta-runs/cc-cold-1
+scp -r root@TARGET:/private/var/root/swiftmeta-runs/cc-cold-1 RUNS/
+python3.14 -I src/cache/shared-cache/make census --capture RUNS/cc-cold-1 \
+    --family FAMILY/dyld_shared_cache_x86_64 --stock STOCK/dyld_shared_cache_x86_64 --output RUNS/cc-cold-1/census.json
+```
+
+A trace with `B` and `P` lines but no `I` line or records means `-W` enabled no probes: use `--mode stop`. If dtrace
+refuses the program's size, raise `kern.dtrace.dof_maxsize`.
+
+`runtime-probes` (catalog hit and miss per request) on the same target, with the family's runtime recipe:
+
+```sh
+python3.14 -I src/cache/shared-cache/make runtime-probes FAMILY/dyld_shared_cache_x86_64 DYLD PROBES \
+    --swift-catalog CATALOG --runtime-recipe FAMILY/swift-runtime-recipe.json
+# target: bind with capture.sh (or PROBES/bind-runtime-probes PROBES/runtime.d UUID PID), then trace a running process
+BUNDLE/capture.sh --bind-only --template PROBES/runtime.d --out BOUND
+dtrace -q -p PID -s BOUND/runtime.d -n 'tick-60s { exit(0); }' -o probes.txt 2> probes.err
+# host
+python3.14 -I src/cache/shared-cache/make summarize-runtime PROBES/profile.json probes.txt probes.json --stderr probes.err
+```
+
 ## Verify
 
 ```sh
@@ -181,6 +242,9 @@ It retains commands, logs, hashes and elapsed times, then removes the generated 
 identity; installed-image acceptance is separate. Metallib build and test tools are unchanged.
 
 ## Revisions
+- r97 2026-11-30 `make capture-plan` and `tools/swiftmeta-capture.sh`: a from-launch capture of every
+  metadata-producing Swift runtime entry point, bound on the target with /bin/sh. `make census` classes a trace
+  against the installed family. `runtime-probes` reads 26B131 dyld's 32-bit override field.
 - r96 2026-11-20 Use a universal decoder and pinned serializers, probes and Swift helpers; place the witness runtime
   in Python and verify cross-host cache identity with an Xcode-denying gate. Rosetta Python is a build host.
 - r95 2026-11-20 The decoder follows the process architecture: x86_64 Python (Intel or Rosetta) uses the
