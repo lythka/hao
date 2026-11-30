@@ -116,3 +116,22 @@ class MetatypeGraphTests(unittest.TestCase):
             self.assertEqual(result['metatypes']['requests'],2)
             self.assertEqual(result['metatypes']['resolved'],2)
             self.assertEqual(result['metatypes']['value_operations'],2)
+
+class MetatypeReplayPolicyTests(unittest.TestCase):
+    """Metatypes are a top-level cache: a runtime replay must serve them with the policy mode disabled."""
+    layout = dict(records=[dict(kind='metadata', abi_family='metatype', key=[1, 2], address=3)])
+    footer = dict(complete=True, metadata_requests=1, metadata_names=1, witness_requests=0, ordinary_requests=0,
+                  ordinary_adopted=0, failures=0, installed=False)
+
+    def events(self, served, **footer):
+        return [dict(begin=0, kind=2), dict(record=0, direct=True, ordinary=None),
+                dict(metatype_summary=True, requests=1, resolved=1, value_operations=1, policy_served=served),
+                dict(self.footer, **footer)]
+
+    def test_runtime_replay_requires_metatypes_served_with_policy_disabled(self):
+        from dyld_rebuild.witness_graph import replay_summary
+        runtime = dict(runtime_policy=True, policy_disabled_fallback=True)
+        self.assertTrue(replay_summary(self.layout, self.events(True, **runtime))['complete'])
+        self.assertFalse(replay_summary(self.layout, self.events(False, **runtime))['complete'])
+        self.assertFalse(replay_summary(self.layout, self.events(None, **runtime))['complete'])
+        self.assertTrue(replay_summary(self.layout, self.events(None))['complete'])

@@ -17,6 +17,7 @@ from .exports import require
 CONSTRUCTOR_KINDS = {
     'metatype': dict(metadata_kind=0x304, constructor='_swift_getMetatypeMetadata'),
     'objc-class-wrapper': dict(metadata_kind=0x305, constructor='_swift_getObjCClassMetadata'),
+    'existential': dict(metadata_kind=0x303, constructor='_swift_getExistentialTypeMetadata'),
 }
 
 
@@ -55,11 +56,54 @@ def objc_class_wrapper(row, address, reference, refs, slide):
                 pointers=[dict(offset=8, ref=witnesses), dict(offset=24, ref=cls)])
 
 
+def existential(row, address, reference, refs, slide):
+    """Upstream ExistentialTypeMetadata (Metadata.cpp, ExistentialCacheEntry): kind 0x303, flags and protocol count,
+    the superclass constraint when flagged, then the protocol references in the compiler's order. The key is the
+    constructor entry plus (Any ? 1 : 0) | (superclass ? 2 : 0), then the superclass, then the protocols: every
+    word a cache address, as dyld's pointer table requires. A heap value-witness table is copied after the
+    metadata; nothing compares a value-witness table's identity."""
+    words, key = row['full_metadata'], row['key']
+    require(row.get('canonical') is True and row.get('metadata_kind') == 0x303,
+            'incomplete or noncanonical existential')
+    require(len(words) >= 4 and words[0] == 0 and words[2] == 0x303, 'existential ABI header differs')
+    flags, count = words[3] & 0xffffffff, words[3] >> 32
+    superclass = bool(flags & 0x40000000)
+    require(len(words) == 4 + superclass + count and 1 <= superclass + count <= 63 and
+            len(key) == len(words) - 3 and words[4:] == key[1:],
+            'existential ABI extent or key differs')
+    constructor = reference(key[0], True)   # entry + constraint bits, still inside the constructor's text
+    trailing = []
+    if superclass:
+        trailing.append(reference(key[1]))  # an image class or another record (a wrapper)
+    # A protocol reference is image-backed; an Objective-C one keeps its tag bit as offset + 1.
+    trailing += [refs.encode(p - slide) for p in key[1 + superclass:]]
+    data = bytearray(struct.pack(f'<{len(words)}Q', 0, 0, 0x303, words[3], *[0] * (len(words) - 4)))
+    pointers = [dict(offset=32 + 8 * i, ref=ref) for i, ref in enumerate(trailing)]
+    witnesses = row.get('value_witnesses')
+    if witnesses is None:
+        pointers.insert(0, dict(offset=8, ref=refs.encode(words[1] - slide)))
+    else:
+        require(len(witnesses) in (11, 14), 'existential value-witness extent differs')
+        start = len(data)
+        data += struct.pack(f'<{len(witnesses)}Q', *[0 if i < 8 or i > 10 else w for i, w in enumerate(witnesses)])
+        pointers.insert(0, dict(offset=8, ref=dict(local=start)))
+        pointers += [dict(offset=start + 8 * i, ref=refs.encode(w - slide, executable=True))
+                     for i, w in enumerate(witnesses) if i < 8 or i > 10]
+    return dict(name=row['name'], owner=row['owner'], record_kind='existential',
+                key=[constructor] + trailing, metadata_offset=16, data=bytes(data).hex(), pointers=pointers)
+
+
 def check_installed(row, family, reader, address, base, key):
-    """An installed constructor-keyed record: its kind word, and the key's object (metatype instance or
-    Objective-C class) in the word after it."""
+    """An installed constructor-keyed record: its kind word, and the key's objects after it (a metatype's instance
+    or a wrapper's class at +8; an existential's superclass and protocols from +16)."""
     kind = kind_of(row)
     word = struct.unpack('<Q', family.read(address, 8))[0]
+    if kind == 'existential':
+        count = struct.unpack('<Q', family.read(address + 8, 8))[0] >> 32
+        require(word == 0x303 and count + 1 <= len(key) and
+                [reader.ptr(address + 16 + 8 * i) for i in range(len(key) - 1)] == [base + k for k in key[1:]],
+                'installed existential differs from its key')
+        return
     message = ('installed metatype instance differs from its key' if kind == 'metatype' else
                'installed Objective-C class wrapper class differs from its key')
     require(word == CONSTRUCTOR_KINDS[kind]['metadata_kind'] and reader.ptr(address + 8) == base + key[1], message)

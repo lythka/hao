@@ -53,6 +53,7 @@ def profile(family):
             cache_uuid=str(uuid.UUID(bytes=bytes(family.main.data[88:104]))),
             entry=entry,metatype_entry=symbols['_swift_getMetatypeMetadata'],
             objc_wrapper_entry=symbols['_swift_getObjCClassMetadata'],
+            existential_entry=symbols['_swift_getExistentialTypeMetadata'],
             lookup=dyld['__dyld_find_pointer_hash_table_entry'],**result)
     finally:dis.close()
 
@@ -131,7 +132,7 @@ def developer_link(toolchain,code_address,data_address,output):
     return raw[file_offset:file_offset+file_size].ljust(text_size,b'\0'),symbols,command
 
 
-def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,metadata_shapes=None):
+def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,metadata_shapes=None):
     output.mkdir(parents=True,exist_ok=False)
     p=profile(family)
     code_address=layout['swift_runtime_code']['address']
@@ -147,6 +148,8 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
     if objc_wrappers:
         # Objective-C class wrappers share the constructor-keyed table with metatypes (KINDS.md).
         families.append(('objc_wrapper',p['objc_wrapper_entry'],layout['swift_metatype_table']['address']))
+    if existentials:
+        families.append(('existential',p['existential_entry'],layout['swift_metatype_table']['address']))
     if metadata_shapes:
         families.append(('metadata',p['metadata_lookup'],layout['swift_normalized_table']['address']))
     shape_address=data_address+4096
@@ -171,7 +174,7 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         fields=[p['once'],p['initialize'],p['mode'],table,p['lookup']]
         if name=='metatype':fields.append(entry)
         fields.append(trampoline)
-        if name=='objc_wrapper':
+        if name in ('objc_wrapper','existential'):
             # struct ObjCWrapperRuntime: no policy fields. The table is a top-level cache for this kind, so it is
             # consulted in every mode (KINDS.md: a mode change after launch must not change a wrapper's identity).
             fields=[table,p['lookup'],entry,trampoline]

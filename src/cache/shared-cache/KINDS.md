@@ -4,7 +4,7 @@ Swift makes some metadata through entry points other than `swift_getGenericMetad
 existentials, metatypes, existential metatypes and Objective-C class wrappers. The catalog held none of these
 before this work, so it refused every generic type that has one as an argument. This file ranks these kinds by
 how many catalog keys they block. It then says, kind by kind, whether a prebuilt object can be made canonical on
-26B131. The last part describes the kind built first, Objective-C class wrappers.
+26B131. Sections 3 and 4 describe the two kinds built: Objective-C class wrappers and existentials.
 
 FACT means read from the 11-20 generation record, from the 26B131 x86_64 libswiftCore bytes (in the installed
 family 31DA2287 and in stock 262FA161), or from upstream Swift at the pinned commit (`third_party/swift`
@@ -65,17 +65,21 @@ cache address. Upstream's `ObjCClassCacheEntry` fixes the wrapper's contents: va
 and the class. `swift_checkMetadataState` treats the kind as always complete (`forOtherMetadata`), so the
 prebuilt object needs no cache entry around it.
 
-**Existential: next.** The compiler sorts the protocol list ("a globally stable ordering"), and the key compares
-the protocols by pointer. Objective-C protocols come from `objc_getProtocol` or from fixed-up protocol
-references, so they are canonical protocol objects. The redirect needs an encoding of its key:
-`(classConstraint, superclass?, protocols…)` holds a scalar and a pointer that may be null. Use the constructor
-entry plus `classConstraint | hasSuperclass << 1` as the first word (it is still a cache address and still
-disjoint from other constructors), then the superclass if present, then the protocol references. A reference
-tagged with its low bit stays inside the cache. Static value witnesses cover Error, `AnyObject`, opaque
-existentials with 0 or 1 witness tables and class existentials with up to 2. For more witness tables the runtime
-builds the table on the heap. The record then carries its own copy, which is safe because nothing compares a
-value-witness table's identity (INFERRED). A superclass constraint is often an Objective-C class wrapper, so
-wrappers come first.
+**Existential: built (section 4).** The compiler sorts the protocol list ("a globally stable ordering"), and
+the key compares the protocols by pointer; 26B131's constructor does not sort (FACT: no sort call in its body).
+Objective-C protocols come from `objc_getProtocol` or from fixed-up protocol references, so they are canonical
+protocol objects. The key `(classConstraint, superclass?, protocols…)` holds a scalar and a pointer that may be
+null, so it is encoded: the constructor entry plus `(Any ? 1 : 0) | (superclass ? 2 : 0)` as the first word (still
+a cache address, still disjoint from other constructors), then the superclass if present, then the protocol
+references. A reference tagged with its low bit stays inside the cache. Static value witnesses cover Error,
+`AnyObject`, opaque existentials with 0 or 1 witness tables and class existentials with up to 2. For more witness
+tables the runtime builds the table on the heap; the record then carries its own copy, which is safe because
+nothing compares a value-witness table's identity (INFERRED). A superclass constraint is often an Objective-C
+class wrapper, which becomes another record.
+
+**Extended existential: not built.** 64 roots. `swift_getExtendedExistentialTypeMetadata` first uniques a
+non-unique shape in a second map (`ExtendedExistentialTypeShapes`), and the metadata's value witnesses come from the
+shape, so a prebuilt object needs two redirects and prebuilt shapes. Not worth it at this count.
 
 **Function: feasible, medium risk.** All 8 entries converge on one internal `getOrInsert(Key&)`. Redirecting 8
 entries with different signatures is more work and more risk than redirecting the insertion with a profiled
@@ -89,13 +93,15 @@ complete entry in 26B131's private layout (lock, state, witnesses), which no ABI
 layout guarantee that starts at minor version 7. Labels are compared as strings, not as pointers. The kind is
 feasible only with that layout pinned per build from the binary.
 
-**Metatypes (shipped): a hazard to fix.** On 26B131, `libPrespecializedImageLoaded` writes Disabled (4) into the
-policy mode when a newly loaded image overrides a cache image. The metatype redirect serves its table only while
-the mode is 2. After such a load, `swift_getMetatypeMetadata(T)` would therefore build a heap metatype while
-earlier callers still hold the prebuilt one: two identities for the same type. Upstream's own rule is that
-"metadata where the prespecialized table is used as a top-level cache must not be gated on imageOverridden". On
-hao images the two override reads return false (`prespecialization_overrides`), so this cannot happen there
-(INFERRED). Dropping the mode check from the metatype redirect would remove the dependency.
+**Metatypes: the policy check is dropped.** On 26B131, `libPrespecializedImageLoaded` writes Disabled (4) into
+the policy mode when a newly loaded image overrides a cache image. The shipped metatype redirect (31DA2287) serves
+its table only while the mode is 2. After such a load, `swift_getMetatypeMetadata(T)` would therefore build a heap
+metatype while earlier callers still hold the prebuilt one: two identities for the same type. Upstream's own rule
+is that "metadata where the prespecialized table is used as a top-level cache must not be gated on
+imageOverridden". On hao images the two override reads return false (`prespecialization_overrides`), so this
+cannot happen there (INFERRED). `hao_metatype_lookup` now consults its table in every mode, like the wrapper and
+existential redirects; the configuration keeps its policy fields, unread. This takes effect only in a family built
+from this source; 31DA2287 keeps the gated redirect.
 
 ## 3. Objective-C class wrappers
 
@@ -122,14 +128,33 @@ hao images the two override reads return false (`prespecialization_overrides`), 
   compiles the redirect, and with `SWIFT_RUNTIME_TEST_CACHE` set it relocates the entry of a real 26B131 family.
   `tests/swift-exact-dependencies.c` checks the replay identity.
 
-### What a family needs before it carries wrappers
+## 4. Existentials
 
-The pinned runtime object, witness template, witness-graph worker and replay helpers predate this redirect.
-`witness_runtime.recipe` refuses an object that has no `objc_wrapper` redirect. Rebuild `runtime-helpers` and
+- **Capture.** `swift_graph_capture_existential` (`tools/swift-witness-graph.cpp`) requires image-backed
+  protocol references (pointer part), the constructor to return the same object for the same arguments, and a
+  captured superclass when it is not image-backed. A heap value-witness table is exported for copying when every
+  witness function is image-backed. `prepare_argument` re-checks the identity.
+- **Records.** `swift_kinds.existential` writes the metadata (kind, flags and count word, superclass, protocols)
+  with an optional value-witness copy after it, in the constructor-keyed table under the encoded key.
+- **Lookup redirect.** `hao_existential_lookup` at `swift_getExistentialTypeMetadata` builds the same key from its
+  arguments (at most 63 words after the first, dyld's limit) and otherwise calls the relocated original. No
+  policy fields. Any and `AnyObject` never reach the table.
+- **Readback and replay.** The installed readback requires kind 0x303 and the trailing words equal to the key.
+  Replay record kind 4 checks constructor identity, the name round trip and the flags, superclass and protocols
+  read back from the metadata; a runtime replay also serves it with the mode disabled.
+- **Limit seen in the rehearsal.** Under Rosetta, roots whose existential names an Objective-C protocol were
+  refused because the protocol object `objc_getProtocol` returned was not inside an image (45 of 320 resolved
+  roots). Whether the target process uses the cache's preoptimized protocols decides this there; it is the open
+  ObjC preoptimization check of OPTIMIZATIONS.md section 3.
+
+## 5. What a family needs before it carries these kinds
+
+The pinned runtime object, witness template, witness-graph worker and replay helpers predate these redirects.
+`witness_runtime.recipe` refuses an object that has no `objc_wrapper` or `existential` redirect. Rebuild `runtime-helpers` and
 `consumer-helpers` from this source and pin them. Then capture on the target and generate a catalog. The new
 family has a new UUID, so it goes in by agreement with the runtime lane (OPTIMIZATIONS.md section 4).
 
-### Native verification (Intel target running 26B131)
+## 6. Native verification (Intel target running 26B131)
 
 Prepare both bundles on any host. Run each on the target with the explicit local adapter
 `tools/metadata-local-runner`:
@@ -140,17 +165,21 @@ python3.14 -I -B src/cache/shared-cache/make swift-capture FAMILY RECIPE.json CA
 cp WITNESS_GRAPH_WORKER CAPTURE/swift-capture
 #    on the target:
 tools/metadata-local-runner capture CAPTURE > capture.jsonl 2> capture.stderr
-# 2. normalize (wrappers become records), allocate, and build the isolated replay
+# 2. normalize (wrappers and existentials become records), allocate, and build the isolated replay
 python3.14 -I -B src/cache/shared-cache/make swift-capture FAMILY RECIPE.json OUT --captured capture.jsonl --base-catalog CATALOG
 python3.14 -I -B src/cache/shared-cache/make swift-witness graph-materialize FAMILY OUT/catalog.json ALLOC --address ADDRESS
 python3.14 -I -B src/cache/shared-cache/make swift-witness graph-replay-prepare ALLOC OUT/catalog.json TOOLCHAIN DEVKIT VERIFY --llvm LLVM
 #    on the target:
 tools/metadata-local-runner verify VERIFY > verification.jsonl
-# 3. verdict: every wrapper resolved, named and read back
+# 3. verdict: every wrapper and existential resolved, named and read back
 python3.14 -I -B src/cache/shared-cache/make swift-witness graph-replay-summarize ALLOC/allocation.json verification.jsonl summary.json
 ```
 
 On the development host the same chain ran under Rosetta against stock 262FA161, with 150 roots that the 11-20
 generation had refused because of a wrapper. 82 roots were included and 60 wrappers were exported. The replay
 completed with 0 failures, and all 60 wrappers resolved and read back. The runtime replay served the wrappers
-with the mode disabled. That run is a development rehearsal; the target run is the proof.
+with the mode disabled. A second rehearsal took 400 roots the 11-20 generation had refused because of an
+existential: 320 resolved, 246 were included, with 117 existential, 13 metatype and 380 generic records; replay
+0 failures, all 117 existentials resolved by name with their layout read back, and the runtime replay served
+existentials and metatypes with the mode disabled. These runs are development rehearsals; the target run is the
+proof.

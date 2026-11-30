@@ -33,7 +33,8 @@ def prepare(catalog,family,layout,output,toolchain):
     # gets the redirect at its own constructor.
     present={kind_of(r) for r in result['records']}
     runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,
-                           objc_wrappers='objc-class-wrapper' in present,metadata_shapes=result['metadata_shapes'])
+                           objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
+                           metadata_shapes=result['metadata_shapes'])
     for row in blobs:
         require(len(bytes.fromhex(row['data']))<=layout[row['reservation']]['reserve'],'Swift dependency allocation too small')
     metadata_address=layout['swift_table']['address']
@@ -54,6 +55,8 @@ def prepare(catalog,family,layout,output,toolchain):
                       metatype_registration=reports['metatype']['registration'],metatype_lookup=reports['metatype']['lookup'])
         wrappers=[r for r in result['records'] if kind_of(r)=='objc-class-wrapper']
         if wrappers:report['objc_class_wrappers']=wrappers
+        existentials=[r for r in result['records'] if kind_of(r)=='existential']
+        if existentials:report['existentials']=existentials
     if 'normalized' in reports:
         report.update(normalized=[dict(key=list(k),address=base+v[0]) for k,v in sorted(result['normalized_entries'].items())],
                       normalized_registration=reports['normalized']['registration'],normalized_lookup=reports['normalized']['lookup'])
