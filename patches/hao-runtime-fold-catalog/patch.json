@@ -61,6 +61,18 @@
    }
   },
   {
+   "path": "usr/lib/hao/libhao_swift_compat.dylib",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold_catalog",
+    "note": "hao Swift compatibility library (payload root)"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  },
+  {
    "path": "usr/lib/hao/libhao_async_contract.dylib",
    "origin": {
     "kind": "hao",
