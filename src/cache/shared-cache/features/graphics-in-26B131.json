@@ -1,0 +1,23 @@
+{
+  "providers": {
+    "MTLCompiler3802": "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler",
+    "libMTLCompilerHelper3802": "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libMTLCompilerHelper.dylib",
+    "libLLVM3802": "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib",
+    "libGPUCompiler3802": "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompiler.dylib",
+    "libGPUCompilerImpl3802": "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompilerImpl.dylib",
+    "libMTLIntelCompilerPlugin": "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libMTLIntelCompilerPlugin.dylib",
+    "AppleIntelHD4000GraphicsMTLDriver": "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+    "libigdmd-MTL": "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libigdmd.dylib",
+    "libargbuf.dylib": "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib",
+    "libmetalold-selectors.dylib": "/usr/lib/libmetalold-selectors.dylib",
+    "libmetal-framebuffer.dylib": "/usr/lib/libmetal-framebuffer.dylib",
+    "libhd4000-planes.dylib": "/usr/lib/libhd4000-planes.dylib"
+  },
+  "applies": {
+    "architecture": "x86_64",
+    "build": "26B131",
+    "gpu": "Intel Ivy Bridge"
+  },
+  "state": "candidate: built on a host from a reconstructed pre-install view; not booted",
+  "why": "Load and bind time, not the override flag: these are not stock cache images. With fold-in-26B131. The 3802 compiler stack MTLCompilerService loads for every compile job (Tahoe's six, features/metal-compiler.json), and the HD 4000 Metal driver every process loads with its first Metal device, with the four hao shims it links (argbuf, framebuffer, planes, MetalOld selectors), which the driver needs in the cache. All are MH_DYLIB with no __interpose section. Left out: the VA drivers (MH_BUNDLE, which a cache cannot hold, and opened and closed per decode session); the GL driver and iCBE; libIGIL-Metal (compat.dylib's sampler-query option rewrites its import slots from its own symbol tables and fixed offsets, which a cache image does not keep); libGPUCompilerImplLazy; libhaoMetalCompilerCompat (its dlsym interposer must stay a disk image of MTLCompilerService)."
+}

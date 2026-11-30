@@ -34,8 +34,8 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 
 | Code | Who loads it | In 31DA2287 | Decision |
 |---|---|---|---|
-| HD 4000 Metal, GL and video drivers (`AppleIntelHD4000Graphics{MTL,GL,VA}Driver`, `AppleIntelIVBVA`, IntelGraphicsShared: libigc, IGIL) | INFERRED: every process that opens a Metal or GL device: WindowServer and every app that draws through Core Animation | no | candidate (see 6.1) |
-| OCLP's 3802 Metal compiler (MTLCompiler, libMTLCompilerHelper, GPUCompiler 3802 libLLVM/libGPUCompiler/Impl, libMTLIntelCompilerPlugin) | `MTLCompilerService`, one process per compile job | no (Tahoe's shipped 19-provider family had these six) | candidate (see 6.1) |
+| HD 4000 Metal, GL and video drivers (`AppleIntelHD4000Graphics{MTL,GL,VA}Driver`, `AppleIntelIVBVA`, IntelGraphicsShared: libigc, IGIL) | INFERRED: every process that opens a Metal or GL device: WindowServer and every app that draws through Core Animation | no | candidate: the Metal driver and its four shims built, not booted (6.1); GL, VA, IGIL stay out |
+| OCLP's 3802 Metal compiler (MTLCompiler, libMTLCompilerHelper, GPUCompiler 3802 libLLVM/libGPUCompiler/Impl, libMTLIntelCompilerPlugin) | `MTLCompilerService`, one process per compile job | no (Tahoe's shipped 19-provider family had these six) | candidate: built, not booted (6.1) |
 | hao's runtime (`/usr/lib/hao/libhao.dylib` and its companions) | every translated process | no | candidate: a cache image cannot be replaced on its own, and each runtime release would need a new cache UUID |
 
 ## 3. Objective-C runtime (every ObjC process)
@@ -138,6 +138,18 @@ Tahoe's shipped family had the six compiler libraries (`features/metal-compiler.
 as cache images stayed open, and the feature file still says WIP. What folding them gains is load and bind time in
 every graphics process, not the override flag. Measure dyld's time for those images in WindowServer and one app
 (M1) before deciding.
+
+Candidate (2026-11-30): `features/graphics-in-26B131.json`, with fold-in-26B131: Tahoe's six compiler libraries,
+the HD 4000 Metal driver, its `libigdmd`, and the four shims it links (argbuf, framebuffer, planes, MetalOld
+selectors). All are MH_DYLIB with no `__interpose`. Out: the VA drivers (MH_BUNDLE, which the builder refuses; a
+video session opens and closes them), the GL driver and iCBE, `libIGIL-Metal` (compat's sampler-query option and
+argbuf's pass wrapper read its symbol tables and local symbols), `libGPUCompilerImplLazy`, and
+`libhaoMetalCompilerCompat` (its `dlsym` interposer must stay a disk image of `MTLCompilerService`). Built on a host
+by the install-time command from a pre-install view of the image of record. The same views and command reproduced
+31DA2287 and its 36 hashes. Result: UUID 7F58B8E6, 3,973 images and cached loaders (12 more), 48 files, Swift and
+ObjC readback as 31DA2287 apart from 8 more header-infos. Read back from the family: argbuf's AIR hook finds its one
+`PassManager::run` slot in the plugin's own `__DATA`, and the patch table reaches MTLCompiler 3802's `dlsym` slot for
+compat's interposer. Not booted: the image recipe, measurements and checks are pending (M1).
 
 **6.2 IMP caches.** No macOS process reads them, on either architecture (validated 2026-11-30):
 
