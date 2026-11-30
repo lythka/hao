@@ -369,3 +369,77 @@ extern "C" int swift_graph_capture_objc_wrapper(const void *pointer, int (*cache
   std::puts("}");
   return 1;
 }
+
+// Existentials (upstream Metadata.cpp, ExistentialCacheEntry): kind, flags,
+// protocol count, an optional superclass constraint and the protocol references
+// the compiler sorted. swift_getExistentialTypeMetadata is the only writer of
+// their map; its arguments are the whole key. The catalog key is the
+// constructor entry plus (Any ? 1 : 0) | (superclass ? 2 : 0), then the
+// superclass, then the protocol references (an Objective-C one keeps its tag
+// bit). A value-witness table the runtime built on the heap (more than one
+// opaque or two class witness tables) is exported for copying.
+extern "C" int swift_graph_capture_existential(
+    const void *pointer, unsigned depth, int (*capture)(const Word *, unsigned), int (*cached)(Word)) {
+  auto metadata = (const swift::Metadata *)pointer;
+  if (!swift::ExistentialTypeMetadata::classof(metadata)) return -1;
+  auto value = (const swift::ExistentialTypeMetadata *)metadata;
+  using Constructor = const swift::Metadata *(bool, const swift::Metadata *, size_t, const Word *);
+  auto constructor = (Constructor *)dlsym(RTLD_DEFAULT, "swift_getExistentialTypeMetadata");
+  bool any = value->Flags.getClassConstraint() == swift::ProtocolClassConstraint::Any;
+  auto superclass = value->Flags.hasSuperclassConstraint() ? (const void *)value->getSuperclassConstraint() : nullptr;
+  auto count = (unsigned)value->NumProtocols;
+  auto protocols = (const Word *)value->getProtocols().data();
+  auto witnesses = (const Word *)metadata->getValueWitnesses();
+  const char *error = nullptr;
+  if (!constructor || !cached((Word)constructor)) error = "existential constructor is not image-backed";
+  else if (count + (superclass ? 1 : 0) > 63) error = "existential key exceeds the pointer-table limit";
+  for (unsigned i = 0; !error && i < count; i++)
+    if (!cached(protocols[i] & ~(Word)1)) error = "existential protocol is not image-backed";
+  unsigned witnessWords = 0;
+  if (!error && !cached((Word)witnesses)) {
+    // Heap tables hold image-backed witness functions and scalar layout.
+    witnessWords = (witnesses[10] & 0x200000) ? 14 : 11;
+    for (unsigned i = 0; !error && i < witnessWords; i++)
+      if ((i < 8 || i > 10) && !cached(witnesses[i])) error = "existential value witness is not image-backed";
+  }
+  if (!error && constructor(any, (const swift::Metadata *)superclass, count, protocols) != metadata)
+    error = "noncanonical existential metadata";
+  if (!error && superclass && !cached((Word)superclass) && !capture((const Word *)superclass, depth+1)) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"unsupported existential superclass dependency\",\"dependency\":%llu}\n",
+                (unsigned long long)pointer, (unsigned long long)superclass);
+    return 0;
+  }
+  struct Name { const char *data; size_t length; };
+  using GetName = Name __attribute__((swiftcall)) (const void *);
+  auto getName = (GetName *)dlsym(RTLD_DEFAULT, "swift_getMangledTypeName");
+  Name name = error || !getName ? Name{nullptr,0} : getName(metadata);
+  if (!error && (!name.data || !name.length)) error = "existential name unavailable";
+  Dl_info image = {};
+  if (!error && (!dladdr((const void *)constructor, &image) || !image.dli_fname)) error = "existential constructor owner unavailable";
+  if (error) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"%s\",\"metadata_kind\":%u}\n",
+                (unsigned long long)pointer,error,unsigned(metadata->getKind()));
+    return 0;
+  }
+  std::printf("{\"node\":%llu,\"status\":\"captured\",\"abi_family\":\"existential\",\"canonical\":true,\"metadata_kind\":%u,\"name\":",
+              (unsigned long long)pointer,unsigned(metadata->getKind()));
+  std::putchar('"');
+  for (size_t i=0;i<name.length;i++) {
+    auto c=(unsigned char)name.data[i];
+    if (c=='"' || c=='\\') std::printf("\\%c",c);
+    else if (c<32) std::printf("\\u%04x",c);
+    else std::putchar(c);
+  }
+  std::printf("\",\"owner\":\"%s\"", image.dli_fname);
+  static_assert(sizeof(swift::ExistentialTypeMetadata) == 2*sizeof(Word), "unsupported existential ABI extent");
+  std::vector<Word> key{(Word)constructor + (any ? 1 : 0) + (superclass ? 2 : 0)};
+  std::vector<Word> payload{0,(Word)witnesses,(Word)metadata->getKind(),
+                            (Word)value->Flags.getIntValue() | ((Word)count << 32)};
+  if (superclass) { key.push_back((Word)superclass); payload.push_back((Word)superclass); }
+  for (unsigned i = 0; i < count; i++) { key.push_back(protocols[i]); payload.push_back(protocols[i]); }
+  std::printf(",\"key\":"); words(key.data(),key.size());
+  std::printf(",\"full_metadata\":"); words(payload.data(),payload.size());
+  if (witnessWords) { std::printf(",\"value_witnesses\":"); words(witnesses,witnessWords); }
+  std::puts("}");
+  return 1;
+}

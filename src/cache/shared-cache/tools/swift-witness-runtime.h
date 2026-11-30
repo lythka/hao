@@ -2,6 +2,7 @@
 #define SSD_SWIFT_WITNESS_RUNTIME_H
 #include <stdint.h>
 #include <stddef.h>
+#include <stdbool.h>
 typedef const void *WitnessOriginal(const void *, const void *, const void *const *);
 typedef const void *WitnessLookup(const void *, const void *, size_t, const void **);
 struct WitnessRuntime {
@@ -37,6 +38,18 @@ struct ObjCWrapperRuntime {
 };
 extern struct ObjCWrapperRuntime hao_objc_wrapper_runtime;
 const void *hao_objc_wrapper_lookup(const void *);
+// Existentials (KINDS.md): the key is the constructor entry plus
+// (Any ? 1 : 0) | (superclass ? 2 : 0), then the superclass and the protocol
+// references. No policy fields, as for wrappers.
+typedef const void *ExistentialOriginal(bool, const void *, size_t, const void *const *);
+struct ExistentialRuntime {
+  const void *table;
+  WitnessLookup *lookup;
+  const char *key;
+  ExistentialOriginal *original;
+};
+extern struct ExistentialRuntime hao_existential_runtime;
+const void *hao_existential_lookup(bool, const void *, size_t, const void *const *);
 struct MetadataShape {
   const void *descriptor;
   uint32_t types, count;

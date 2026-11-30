@@ -53,6 +53,30 @@ const void *hao_objc_wrapper_lookup(const void *theClass) {
   return runtime->original(theClass);
 }
 
+// Existentials are uniqued only by swift_getExistentialTypeMetadata (26B131:
+// the only code that touches ExistentialTypes), keyed by exactly its arguments:
+// the class constraint, the superclass constraint and the protocol references
+// in the compiler's order. Any and AnyObject (no protocols, no superclass) are
+// static and never in the table. Consulted in every policy mode, as wrappers.
+// dyld's pointer table takes at most 63 words after the first.
+struct ExistentialRuntime hao_existential_runtime;
+__attribute__((no_builtin("memcpy")))
+const void *hao_existential_lookup(bool classConstraint,const void *superclass,size_t count,
+                                   const void *const *protocols) {
+  const struct ExistentialRuntime *runtime=&hao_existential_runtime;
+  size_t words=count+(superclass?1:0);
+  if (words && words<=63) {
+    const void *rest[63];
+    size_t n=0;
+    if (superclass) rest[n++]=superclass;
+    for (size_t i=0;i<count;i++) rest[n++]=protocols[i];
+    const void *key=runtime->key+(classConstraint?1:0)+(superclass?2:0);
+    const void *found=runtime->lookup(runtime->table,key,n,rest);
+    if (found) return found;
+  }
+  return runtime->original(classConstraint,superclass,count,protocols);
+}
+
 // MetadataCacheKey compares witness arguments by conformance descriptor, not
 // allocation address (Swift MetadataCache.h, areWitnessTablesEqual). Preserve
 // the original exact-pointer fast path and policy; only its misses consult this

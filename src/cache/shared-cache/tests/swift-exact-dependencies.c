@@ -27,7 +27,17 @@ int swift_graph_capture_metatype(const void *m,unsigned depth,int (*callback)(co
 int swift_graph_capture_objc_wrapper(const void *m,int (*contains)(uintptr_t)) {
     (void)m; (void)contains; return -1;
 }
+int swift_graph_capture_existential(const void *m,unsigned depth,int (*callback)(const uintptr_t *,unsigned),int (*contains)(uintptr_t)) {
+    (void)m; (void)depth; (void)callback; (void)contains; return -1;
+}
 static uintptr_t objc_class[4], wrapper_metadata[2]={0x305,(uintptr_t)objc_class};
+static uintptr_t protocol_a[2], protocol_b[2];
+static uintptr_t existential_metadata[5]={0x303,0x80000002ull|(2ull<<32),(uintptr_t)protocol_a,(uintptr_t)protocol_b+1};
+static int existential_wrong;
+static const void *existential(_Bool any,const void *super,size_t count,const uintptr_t *protocols) {
+    assert(any && !super && count==2 && protocols==existential_metadata+2);
+    return existential_wrong?(const void*)class_metadata:(const void*)existential_metadata;
+}
 static int wrapper_wrong;
 static const void *objc_wrapper(const void *cls) {
     assert(cls==objc_class);
@@ -101,5 +111,9 @@ int main(void) {
     assert(strstr(prepare_argument(wrapper_metadata,0),"wrapper canonical identity"));
     getobjcwrapper=NULL;
     assert(strstr(prepare_argument(wrapper_metadata,0),"wrapper canonical identity"));
-    puts("lazy value/class initialization, dependency order, canonical identity, installed metadata and Objective-C class wrappers: PASS");
+    getexistential=existential;
+    assert(!prepare_argument(existential_metadata,0));
+    existential_wrong=1;
+    assert(strstr(prepare_argument(existential_metadata,0),"existential canonical identity"));
+    puts("lazy value/class initialization, dependency order, canonical identity, installed metadata, Objective-C class wrappers and existentials: PASS");
 }

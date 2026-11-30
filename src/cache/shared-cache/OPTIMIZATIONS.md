@@ -64,7 +64,8 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 | Associated witness slots initialized (fixed Tahoe's Photos crash) | n/a | readback requires zero stale slots | keep |
 | The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. The build now keeps its recipe beside the family (`swift-runtime-recipe.json`, `swift-recipe.json.gz`, hashed in `build.json`); `make swiftmeta use` passes it to `runtime-probes` |
 | Objective-C class wrappers (`swift_getObjCClassMetadata`) | n/a | none: 13,220 of the 11-20 refusals stop first at one | built on the host: capture, records in the constructor-keyed table, redirect at the constructor, readback (KINDS.md). Native verification and a family with it OPEN |
-| Generic classes; types whose arguments are tuples, functions or existentials | n/a | not generated (only structs, enums, metatypes and their witnesses) | candidate (M5): ranked and assessed in KINDS.md; see section 9 |
+| Existentials (`swift_getExistentialTypeMetadata`) | n/a | none: 16,060 of the 11-20 refusals stop first at one | built on the host as wrappers are, key encoded as KINDS.md says. Native verification and a family with it OPEN |
+| Generic classes; types whose arguments are tuples or functions | n/a | not generated (only structs, enums, metatypes and their witnesses) | candidate (M5): ranked and assessed in KINDS.md; see section 9 |
 
 ## 5. Guest code
 

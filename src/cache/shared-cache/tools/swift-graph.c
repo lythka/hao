@@ -20,6 +20,7 @@ extern int swift_graph_compiler_static(const void *metadata);
 extern unsigned swift_graph_metadata_kind(const void *metadata);
 extern int swift_graph_capture_metatype(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
 extern int swift_graph_capture_objc_wrapper(const void *, int (*)(uintptr_t));
+extern int swift_graph_capture_existential(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
 extern const char *swift_graph_generic_arguments(const void *, const void **, size_t, size_t);
 #endif
 
@@ -34,6 +35,7 @@ typedef Response __attribute__((swiftcall)) CheckState(uintptr_t, const void *);
 static CheckState *checkstate;
 static const void *(*getmetatype)(const void *);
 static const void *(*getobjcwrapper)(const void *);
+static const void *(*getexistential)(_Bool, const void *, size_t, const uintptr_t *);
 static GetName *getname;
 typedef const uint32_t * __attribute__((swiftcall)) GetContext(const void *);
 static GetContext *getcontext;
@@ -176,6 +178,8 @@ static int capture(const uintptr_t *m, unsigned depth) {
     if(metatype>=0) { visited[slot].supported=metatype; return metatype; }
     int wrapper=swift_graph_capture_objc_wrapper(m,cached);
     if(wrapper>=0) { visited[slot].supported=wrapper; return wrapper; }
+    int existential=swift_graph_capture_existential(m,depth,capture,cached);
+    if(existential>=0) { visited[slot].supported=existential; return existential; }
     if(cached((uintptr_t)m)) {
         const uint32_t *context=getcontext(m);
         if(context && cached((uintptr_t)context) && swift_graph_compiler_static(m)) {
@@ -315,6 +319,18 @@ static const char *prepare_argument(const uintptr_t *m, unsigned depth) {
     // return this exact object (an installed record is served by the redirect).
     if(m[0]==0x305)
         return getobjcwrapper && getobjcwrapper((const void*)m[1])==m ? NULL : "Objective-C class wrapper canonical identity differs";
+    // An existential: flags and protocol count at +8, then the superclass (when
+    // flagged) and the protocol references. The constructor must return it.
+    if(m[0]==0x303) {
+        uint32_t flags=(uint32_t)m[1], count=(uint32_t)(m[1]>>32);
+        int any=(flags>>31)&1, super=(flags>>30)&1;
+        if(super) {
+            const char *error=prepare_argument((const void*)m[2],depth+1);
+            if(error) return error;
+        }
+        return getexistential && getexistential(any,super?(const void*)m[2]:NULL,count,m+2+super)==m ?
+            NULL : "existential canonical identity differs";
+    }
     const uint32_t *d=getcontext(m);
     if(!d) return NULL; // Non-nominal and imported ObjC metadata have no Swift accessor.
     if(!cached((uintptr_t)d)) return "exact-key dependency descriptor is not cached";
@@ -487,6 +503,7 @@ int main(void) {
     resolve=dlsym(lib,"swift_getTypeByMangledNameInContext");
     getmetatype=dlsym(lib,"swift_getMetatypeMetadata");
     getobjcwrapper=dlsym(lib,"swift_getObjCClassMetadata");
+    getexistential=dlsym(lib,"swift_getExistentialTypeMetadata");
     generic=dlsym(lib,"swift_getGenericMetadata"); getname=dlsym(lib,"swift_getMangledTypeName");
     checkstate=dlsym(lib,"swift_checkMetadataState");
     getcontext=dlsym(lib,"swift_getTypeContextDescriptor");

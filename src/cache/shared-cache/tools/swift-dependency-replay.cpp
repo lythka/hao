@@ -57,6 +57,8 @@ static Witness *originalWitness;
 using Metatype = const void *(const void *);
 static Metatype *originalMetatype;
 static Metatype *originalObjCWrapper;
+using Existential = const void *(bool, const void *, size_t, const void *const *);
+static Existential *originalExistential;
 #endif
 static std::atomic<unsigned> metadataHits, witnessHits, metadataMisses, witnessMisses;
 static Generic *generic;
@@ -64,6 +66,18 @@ static const void *(*metatype)(const void *);
 // Objective-C class wrappers (record kind 3): constructor and its inverse.
 static const void *(*objcWrapper)(const void *);
 static const void *(*objcClass)(const void *);
+// Existentials (record kind 4): constructor; its key is entry + bits, superclass, protocols.
+static const void *(*existential)(bool, const void *, size_t, const void *const *);
+static bool existentialArguments(const std::vector<Word> &key, bool &any, const void *&superclass,
+                                 std::vector<const void *> &protocols) {
+  Word bits=key[0]-(Word)existential;
+  if (bits>3) return false;
+  any=bits&1; size_t first=1+((bits>>1)&1);
+  if (key.size()<first) return false;
+  superclass=(bits&2) ? (const void *)key[1] : nullptr;
+  protocols.assign((const void *const *)key.data()+first,(const void *const *)key.data()+key.size());
+  return true;
+}
 static GetContext *getContext;
 static CheckState *checkState;
 // REPLAY_CONTINUE=1 (diagnostic): log a record whose initialization changes identity and go on, so one run lists them
@@ -91,6 +105,12 @@ static bool initialize(const void *type) {
     auto instance=((const swift::MetatypeMetadata *)metadata)->InstanceType;
     if (!initialize(instance)) return false;
     response.value=metatype(instance);
+  } else if (swift::ExistentialTypeMetadata::classof(metadata)) {
+    auto value=(const swift::ExistentialTypeMetadata *)metadata;
+    auto superclass=value->Flags.hasSuperclassConstraint() ? (const void *)value->getSuperclassConstraint() : nullptr;
+    if (superclass && !initialize(superclass)) return false;
+    response.value=existential(value->Flags.getClassConstraint()==swift::ProtocolClassConstraint::Any,superclass,
+                               value->NumProtocols,(const void *const *)value->getProtocols().data());
   } else if (swift::ObjCClassWrapperMetadata::classof(metadata)) {
     // The class is image-backed; the constructor must return this exact wrapper.
     response.value=objcWrapper(((const swift::ObjCClassWrapperMetadata *)metadata)->Class);
@@ -156,6 +176,19 @@ static const void *replaceObjCWrapper(const void *cls) {
   return originalObjCWrapper(cls);
 #endif
 }
+static const void *replaceExistential(bool any, const void *superclass, size_t count, const void *const *protocols) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_existential_lookup(any,superclass,count,protocols);
+#else
+  std::vector<Word> key{(Word)existential+(any?1:0)+(superclass?2:0)};
+  if (superclass) key.push_back((Word)superclass);
+  for (size_t i=0;i<count;i++) key.push_back((Word)protocols[i]);
+  auto found=metadata.find(key);
+  if (found!=metadata.end()) { metadataHits++; return (void *)found->second; }
+  metadataMisses++;
+  return originalExistential(any,superclass,count,protocols);
+#endif
+}
 static const Word *replaceWitness(const void *descriptor, const void *type, const void *const *arguments) {
 #ifdef SWIFT_WITNESS_RUNTIME
   return (const Word *)hao_witness_lookup(descriptor,type,arguments);
@@ -179,6 +212,17 @@ static const void *runtimeMetatypeFallback(const void *instance) {
 }
 static const void *runtimeObjCWrapperFallback(const void *cls) {
   metadataMisses++; return originalObjCWrapper(cls);
+}
+static const void *runtimeExistentialFallback(bool any, const void *superclass, size_t count, const void *const *protocols) {
+  metadataMisses++; return originalExistential(any,superclass,count,protocols);
+}
+static const void *runtimeLookupWide(const void *table,const void *key,size_t count,const void **rest) {
+  std::vector<Word> words{(Word)key};
+  for (size_t i=0;i<count;i++) words.push_back((Word)rest[i]);
+  auto found=metadata.find(words);
+  (void)table;
+  if (found!=metadata.end()) { metadataHits++; return (const void *)found->second; }
+  return nullptr;
 }
 static const void *runtimeFallback(const void *descriptor,const void *type,const void *const *arguments) {
   witnessMisses++; return originalWitness(descriptor,type,arguments);
@@ -275,15 +319,16 @@ int main(int argc,char **argv) {
   metatype=(decltype(metatype))dlsym(core,"swift_getMetatypeMetadata");
   objcWrapper=(decltype(objcWrapper))dlsym(core,"swift_getObjCClassMetadata");
   objcClass=(decltype(objcClass))dlsym(core,"swift_getObjCClassFromMetadata");
+  existential=(decltype(existential))dlsym(core,"swift_getExistentialTypeMetadata");
   auto witness=(Witness *)dlsym(core,"swift_getWitnessTable");
   auto conforms=(Conforms *)dlsym(core,"swift_conformsToProtocol");
   auto name=(GetName *)dlsym(core,"swift_getMangledTypeName");
   auto resolve=(Resolve *)dlsym(core,"swift_getTypeByMangledNameInContext");
-  if (!resolve || !metatype || !objcWrapper || !objcClass || !generic || !getContext || !checkState || !witness ||
+  if (!resolve || !metatype || !objcWrapper || !objcClass || !existential || !generic || !getContext || !checkState || !witness ||
       !conforms || !name) return 10;
   gum_init_embedded();
 #ifndef SWIFT_DEPENDENCY_INSTALLED
-  static InlineHook metatypeHook,wrapperHook,witnessHook,metadataHook;  // inline-hook.h: no GumInterceptor on 27
+  static InlineHook metatypeHook,wrapperHook,existentialHook,witnessHook,metadataHook;  // inline-hook.h: no GumInterceptor on 27
   bool internalWitness=false;
   auto witnessImpl=witness_implementation((gpointer)witness,&internalWitness);
 #endif
@@ -299,6 +344,7 @@ int main(int argc,char **argv) {
   hao_metatype_runtime={(const intptr_t *)(base+WITNESS_ONCE_OFFSET),(void (*)(void))(base+WITNESS_INITIALIZE_OFFSET),
       (const uint32_t *)(base+WITNESS_MODE_OFFSET),&metadata,runtimeLookup,(void *)metatype,runtimeMetatypeFallback};
   hao_objc_wrapper_runtime={&metadata,runtimeLookup,(void *)objcWrapper,runtimeObjCWrapperFallback};
+  hao_existential_runtime={&metadata,runtimeLookupWide,(const char *)(void *)existential,runtimeExistentialFallback};
 #endif
   bool hasMetatypes=false;
   for (auto &row:records) if(row.kind==2) hasMetatypes=true;
@@ -308,6 +354,10 @@ int main(int argc,char **argv) {
   for (auto &row:records) if(row.kind==3) hasWrappers=true;
   if (hasWrappers && !inline_replace(wrapperHook,(gpointer)objcWrapper,(gpointer)replaceObjCWrapper,
       (gpointer *)&originalObjCWrapper)) return 19;
+  bool hasExistentials=false;
+  for (auto &row:records) if(row.kind==4) hasExistentials=true;
+  if (hasExistentials && !inline_replace(existentialHook,(gpointer)existential,(gpointer)replaceExistential,
+      (gpointer *)&originalExistential)) return 20;
   if (!inline_replace(witnessHook,witnessImpl,(gpointer)replaceWitness,(gpointer *)&originalWitness)) return 12;
   if (!inline_replace(metadataHook,metadataImpl.address,(gpointer)replaceMetadata,
       (gpointer *)&originalMetadata)) return 13;
@@ -325,6 +375,7 @@ int main(int argc,char **argv) {
     if (records[index].kind==1) expectedWitnesses.emplace(records[index].key,index);
   unsigned metatypes=0,metatypeResolved=0,metatypeValues=0;
   unsigned wrappers=0,wrapperResolved=0,wrapperClasses=0;
+  unsigned existentials=0,existentialResolved=0,existentialLayouts=0;
   auto associatedType=(AssociatedType *)dlsym(core,"swift_getAssociatedTypeWitness");
   if (!associatedType) return 18;
   unsigned associatedRequests=0,associatedValidated=0;
@@ -377,6 +428,10 @@ int main(int argc,char **argv) {
       } else if (row.kind==3) {
         if(row.key.size()!=2 || row.key[0]!=(Word)objcWrapper) return 14;
         direct=objcWrapper((const void *)row.key[1])==(const void *)row.value;
+      } else if (row.kind==4) {
+        bool any; const void *superclass; std::vector<const void *> protocols;
+        if (!existentialArguments(row.key,any,superclass,protocols)) return 14;
+        direct=existential(any,superclass,protocols.size(),protocols.data())==(const void *)row.value;
       } else {
         auto descriptor=(const swift::TypeContextDescriptor *)row.key[0];
         if (!descriptor->isGeneric() || descriptor->getGenericContextHeader().NumKeyArguments+1!=row.key.size()) return 14;
@@ -410,6 +465,25 @@ int main(int argc,char **argv) {
         bool classRead=objcClass((const void *)row.value)==(const void *)row.key[1];
         wrapperClasses+=classRead;
         if(!resolved || !classRead) failures++;
+      }
+      if(row.kind==4) {
+        // The demangler builds the composition and calls the constructor; the
+        // metadata's own flags, superclass and protocols read back as the key.
+        existentials++;
+        bool resolved=typeName.data && resolve(typeName.data,typeName.length,nullptr,nullptr)==(void *)row.value;
+        existentialResolved+=resolved;
+        bool any; const void *superclass; std::vector<const void *> protocols;
+        existentialArguments(row.key,any,superclass,protocols);
+        auto value=(const swift::ExistentialTypeMetadata *)row.value;
+        bool layout=value->getKind()==swift::MetadataKind::Existential &&
+          (value->Flags.getClassConstraint()==swift::ProtocolClassConstraint::Any)==any &&
+          value->Flags.hasSuperclassConstraint()==(superclass!=nullptr) &&
+          (!superclass || (const void *)value->getSuperclassConstraint()==superclass) &&
+          value->NumProtocols==protocols.size();
+        for (size_t p=0;layout && p<protocols.size();p++)
+          layout=*(const Word *)&value->getProtocols()[p]==(Word)protocols[p];
+        existentialLayouts+=layout;
+        if(!resolved || !layout) failures++;
       }
     } else {
       if (!initialize((void *)row.key[1])) {
@@ -463,7 +537,7 @@ int main(int argc,char **argv) {
     puts("}");
   }
   bool policyDisabled=false, runtimePolicy=false;
-  int wrapperPolicy=-1,metatypePolicy=-1;
+  int wrapperPolicy=-1,metatypePolicy=-1,existentialPolicy=-1;
 #ifdef SWIFT_WITNESS_RUNTIME
   runtimePolicy=true;
   bool witnessPolicyPassed=true,policyTested=false;
@@ -508,11 +582,25 @@ int main(int argc,char **argv) {
     if (!wrapperPolicy) failures++;
     break;
   }
+  for (auto &row:records) if (row.kind==4) {
+    bool any; const void *superclass; std::vector<const void *> protocols;
+    existentialArguments(row.key,any,superclass,protocols);
+    auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
+    auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
+    __atomic_store_n(mode,4,__ATOMIC_RELAXED);
+    auto found=existential(any,superclass,protocols.size(),protocols.data());
+    __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
+    existentialPolicy=found==(const void *)row.value ? 1 : 0;
+    if (!existentialPolicy) failures++;
+    break;
+  }
 #endif
   printf("{\"metatype_summary\":true,\"requests\":%u,\"resolved\":%u,\"value_operations\":%u,\"policy_served\":%s}\n",
          metatypes,metatypeResolved,metatypeValues,metatypePolicy<0?"null":metatypePolicy?"true":"false");
   printf("{\"objc_wrapper_summary\":true,\"requests\":%u,\"resolved\":%u,\"classes\":%u,\"policy_served\":%s}\n",
          wrappers,wrapperResolved,wrapperClasses,wrapperPolicy<0?"null":wrapperPolicy?"true":"false");
+  printf("{\"existential_summary\":true,\"requests\":%u,\"resolved\":%u,\"layouts\":%u,\"policy_served\":%s}\n",
+         existentials,existentialResolved,existentialLayouts,existentialPolicy<0?"null":existentialPolicy?"true":"false");
   printf("{\"complete\":true,\"metadata_requests\":%u,\"metadata_names\":%u,\"witness_requests\":%u,"
          "\"ordinary_requests\":%u,\"ordinary_adopted\":%u,\"ordinary_validated\":%u,\"ordinary_fallbacks\":%u,\"ordinary_variants\":%u,\"metadata_hits\":%u,\"witness_hits\":%u,"
          "\"installed\":%s,\"metadata_fallbacks\":%u,\"witness_fallbacks\":%u,\"runtime_policy\":%s,\"policy_disabled_fallback\":%s,\"failures\":%u}\n",

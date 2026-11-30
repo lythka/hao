@@ -177,9 +177,9 @@ def replay_prepare(allocation_path, catalog_path, toolchain, devkit, output, llv
 
 def replay_kind(row):
     """The record kind word swift-dependency-replay.cpp reads: 0 generic value, 1 witness, 2 metatype,
-    3 Objective-C class wrapper."""
+    3 Objective-C class wrapper, 4 existential."""
     from .swift_kinds import kind_of
-    return {'metatype': 2, 'objc-class-wrapper': 3}.get(kind_of(row), int(row['kind'] == 'protocol-witness'))
+    return {'metatype': 2, 'objc-class-wrapper': 3, 'existential': 4}.get(kind_of(row), int(row['kind'] == 'protocol-witness'))
 
 
 def compile_replay(toolchain, devkit, output, llvm, name, runtime_object=None):
@@ -250,6 +250,14 @@ def replay_summary(layout, events):
         complete=complete and len(wrapper_events)==1 and all(
             wrapper_events[0].get(field)==wrappers for field in ('requests','resolved','classes')) and (
             not footer.get('runtime_policy') or wrapper_events[0].get('policy_served') is True)
+    existentials=sum(r.get('abi_family')=='existential' for r in layout['records'])
+    existential_events=[r for r in events if r.get('existential_summary')]
+    if existentials:
+        # Each existential: constructor identity, name round trip, flags and trailing words read back, and (runtime
+        # replay) served with the policy mode disabled.
+        complete=complete and len(existential_events)==1 and all(
+            existential_events[0].get(field)==existentials for field in ('requests','resolved','layouts')) and (
+            not footer.get('runtime_policy') or existential_events[0].get('policy_served') is True)
     associated=[r for r in events if r.get('associated_summary')]
     if associated:
         complete=complete and len(associated)==1 and associated[0].get('before_metadata_replay') is True and (
@@ -260,6 +268,7 @@ def replay_summary(layout, events):
             complete=bool(complete and not uncovered)),
         metatypes=metatype_events[0] if metatype_events else None,
         objc_class_wrappers=wrapper_events[0] if wrapper_events else None,
+        existentials=existential_events[0] if existential_events else None,
         associated_coverage=associated[0] if associated else None,
         scope=('Installed cache identity verification without replacements. ' if layout.get('installed') else
                'Own-process native identity verification; installed dyld table lookup is untested. ')+
