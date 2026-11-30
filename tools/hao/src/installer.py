@@ -225,15 +225,17 @@ def profile_release(a, path, release, cache):
     return out, view
 
 
-def plain_refusal(why):
-    """disks.refusal's reason in a user's words."""
+def plain_refusal(why, minimum_gb=None):
+    """disks.refusal's reason in a user's words (MINIMUM_GB: the drive --with-image needs)."""
+    small = ('it is too small: an SSD of at least %d GB is needed' % minimum_gb if minimum_gb else
+             'it is too small: a USB drive of at least %d GB is needed' % STICK_GB)
     for start, words in (('not a whole disk name', 'it is not a whole disk; name the whole disk, like disk4'),
                          ('the disk could not be read', 'there is no such disk'),
                          ('not a whole disk', 'it is part of a disk; name the whole disk, like disk4'),
                          ('virtual', 'it is a disk image, not a USB drive'),
                          ('internal', 'it is this Mac\'s internal disk'),
                          ('holds the running system', 'it holds the macOS you are running'),
-                         ('too small', 'it is too small: a USB drive of at least %d GB is needed' % STICK_GB),
+                         ('too small', small),
                          ('this is the drive the installer', 'it holds this hao folder or its downloads')):
         if why.startswith(start):
             return words
@@ -264,7 +266,7 @@ def ask_disk(a, c, host, minimum, sources):
     if a.disk:
         why = DISKS.refusal(host, a.disk, 'external', minimum, sources=sources)
         if why:
-            raise Stopped('hao will not erase %s: %s' % (DISKS.normalize(a.disk), plain_refusal(why)),
+            raise Stopped('hao will not erase %s: %s' % (DISKS.normalize(a.disk), plain_refusal(why, drive_gb(a))),
                           why='hao erases only an external disk it can tell is the USB drive you mean',
                           untouched='nothing was downloaded or written',
                           options=['run it again and choose the USB drive from the list'])
@@ -275,17 +277,59 @@ def ask_disk(a, c, host, minimum, sources):
         if usable:
             break
         for d, info, why in found:
-            c.print('  %s: %s' % (DISKS.label(info), plain_refusal(why)), 'quiet')
+            c.print('  %s: %s' % (DISKS.label(info), plain_refusal(why, drive_gb(a))), 'quiet')
         c.event('question', key='plug-in')
         c.print('', 'quiet')
         c.print('No USB drive found. Plug in a USB drive of at least %d GB.' % STICK_GB, 'quiet')
         if _answer(c, 'Press Return to look again, or type q to quit: ').lower().startswith('q'):
             raise Stopped('no USB drive chosen', untouched='nothing was downloaded or written',
                           options=['plug in a USB drive of at least %d GB and run it again' % STICK_GB])
-    choices = [(DISKS.label(info) + ('  ' + plain_refusal(why) if why else ''), None if why else disk)
+    choices = [(DISKS.label(info) + ('  ' + plain_refusal(why, drive_gb(a)) if why else ''), None if why else disk)
                for disk, info, why in found]
     a.disk = choose(c, 'disk', 'Which disk is the USB drive?', choices, default=None)
     return dict(usable)[a.disk]
+
+
+def drive_gb(a):
+    """The SSD size --with-image needs (space.build_drive's minimum, GB), or None for a USB installer."""
+    return getattr(a, 'drive_minimum_gb', None)
+
+
+def build_drive_space(a, release):
+    """space.build_drive for the release's assembly (its image size), kept in a.drive_minimum_gb."""
+    size = None
+    if getattr(a, 'assembly', None):
+        p = BUILD.ASSEMBLIES / (a.assembly + '.json')
+        if p.is_file():
+            size = json.loads(p.read_text()).get('size_bytes')
+    room = SPACE.build_drive(release, image_bytes=size)
+    a.drive_minimum_gb = room['minimum']
+    return room
+
+
+def ssdtools(a):
+    """{name: file} of the disk writer a --with-image drive carries (HAO/ssdtools): --ssdtools DIR, else this
+    checkout's src/build outputs (src/installer/ssdpush). Each file must have the sha256 src/outputs.lock pins."""
+    lock = {}
+    for line in (TOP / 'src' / 'outputs.lock').read_text().splitlines():
+        parts = line.split()
+        if len(parts) == 3 and not line.startswith('#'):
+            lock[parts[2]] = parts[0]
+    want = {'ssdinstall': 'ssdinstall/ssdinstall', 'ssdpush-agent-macos-x86_64': 'ssdpush-agent/ssdpush-agent-macos-x86_64'}
+    folder = Path(a.ssdtools).expanduser().resolve() if getattr(a, 'ssdtools', None) else TOP / 'src' / 'installer' / 'ssdpush'
+    out = {}
+    for name, key in want.items():
+        f = folder / name
+        if not f.is_file():
+            raise Stopped('the disk writer is not here (%s)' % f, untouched='nothing was downloaded or written',
+                          why='an SSD that builds macOS on itself writes the internal disk with ssdinstall',
+                          options=['build it: python3.14 -I src/build ssdinstall --into src/installer/ssdpush, and '
+                                   'ssdpush-agent the same way', 'or name the folder: --ssdtools DIR'])
+        if STICK.sha256(f) != lock.get(key):
+            raise Stopped('%s is not the pinned build (src/outputs.lock %s)' % (f, key), code=4,
+                          untouched='nothing was downloaded or written')
+        out[name] = f
+    return out
 
 
 def ask_internal_disk(a, c, host, minimum, sources):
@@ -550,6 +594,13 @@ def _create_installer(a, c, host, acquire=None):
         if release is None:
             raise no_release(release_path)
         show_plan(c, release, cache)
+        if getattr(a, 'build_on_drive', False):
+            if not getattr(a, 'assembly', None):
+                a.assembly = release_assembly(release, None)
+            room = build_drive_space(a, release)
+            for line in SPACE.build_drive_lines(room):
+                c.print(line, 'quiet')
+            c.event('space.build_drive', need_gb=round(room['need'], 1), minimum_gb=room['minimum'], size_gb=room['size'])
         return 0
     preflight(c, release, cache)
     c.print('hao makes a USB installer for macOS 27 on an Intel Mac. It asks which Mac and which USB drive, then works on '
@@ -569,6 +620,15 @@ def _create_installer(a, c, host, acquire=None):
         a.assembly = release_assembly(release, BUILD.image_profile(a))
     if getattr(a, 'kit', None) and not getattr(a, 'assembly', None):
         a.assembly = kit_assembly(a.kit)
+    tools = None
+    if getattr(a, 'build_on_drive', False):
+        # an external SSD the Intel Mac builds macOS 27 on, then installs from: the same drive as the USB installer
+        # (EFI, HAOBOOT, HAO filling the rest), large enough for the build (space.build_drive), with the disk writer
+        room = build_drive_space(a, release)
+        minimum = max(minimum, room['minimum'] * 10 ** 9)
+        tools = ssdtools(a)
+        c.item('drive  an SSD of at least %d GB: macOS 27 is built on it, then installed from it' % room['minimum'],
+               'steps', ev='space.build_drive', minimum_gb=room['minimum'])
     if release:
         a.signed_release_path = release_path   # the signed release (and its .sig) is what the USB installer carries
         release_path, release = profile_release(a, release_path, release, cache)
@@ -671,12 +731,14 @@ def _create_installer(a, c, host, acquire=None):
                   target=asm['target'], assembly=path.stem, golden_build=asm['golden_build'],
                   donor_build=asm['donor_build'], basesystem=Path(basesystem).name,
                   hao_commit=BUILD.release_of()[1],      # the install record names it (a dev drive has no git)
-                  unproven=list(getattr(a, 'unproven_reasons', None) or []))   # its install launcher passes --unproven
+                  unproven=list(getattr(a, 'unproven_reasons', None) or []),   # its install launcher passes --unproven
+                  build_on_drive=bool(tools))                                 # and --build-on-drive
     if getattr(a, 'image_profile', None):
         record['profile'] = a.image_profile
     if folder is not None:
         try:
-            rec = STICK.write_kit(folder, kit, TOP, signed_release(a, release_path) if release else None, record)
+            rec = STICK.write_kit(folder, kit, TOP, signed_release(a, release_path) if release else None, record,
+                                  ssdtools=tools)
         except (STICK.StickError, OSError, LP.PatchError) as x:
             raise Stopped('writing the folder failed', cause=str(x).splitlines()[0], options=[REPORT])
         c.item('%s  hao, the kit (%.1f GB), install and report; checked file by file' % (folder, rec['kit_bytes'] / 1e9),
@@ -704,7 +766,7 @@ def _create_installer(a, c, host, acquire=None):
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
                               record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),
-                              parts=parts, boot_assets=boot_assets)
+                              parts=parts, boot_assets=boot_assets, ssdtools=tools)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
                       why='the USB drive is erased and incomplete; it will not start',

@@ -121,6 +121,26 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   `COMMAND-DATE.json` in `/Library/Logs/hao` (as root) or `~/Library/Logs/hao` (`HAO_LOGS` overrides; the newest 30
   are kept); a stop of theirs points to `./hao report`.
 
+### The way down and the SSD that builds on itself
+
+`src/waydown.py` is the one way down every install ends with: a bundle (`ssdimg bundle`, one format) onto the disk the
+user picks and confirms on the target (pull), written and verified chunk by chunk by `ssdinstall` + `ssdpush-agent`,
+then the one finish, driven by the bundle's `FINISH.json` (schema in the module: start-up disk, install record,
+restart; hashed in `IMAGE`). The direct `hao install` runs the same finish after its assembly. For the installer's
+screens it is also a program run with the kit's CPython: `waydown.py sources [DIR...]`, `disks BUNDLE`,
+`install BUNDLE /dev/diskN --confirm ERASE [--restart]` and `finish BUNDLE /dev/diskN`, printing JSON events
+(`write.step`, `write.progress` with `bytes`, `total`, `rate` and, while checking, `chunks`, then `write.done`,
+`startup-disk`, `install-record`, `done` or `stopped`).
+
+`create-installer --with-image` writes the same drive as the USB installer (EFI, `HAOBOOT`, `HAO` filling the rest),
+refuses one smaller than `space.build_drive()` (the installer's content, the image the size of the assembly, never less
+than `install_disk()`'s minimum, the build's measured copies, the measured bundle, a margin: 200 GB for 26B131), and
+puts `ssdinstall` and the x86_64 agent, checked against `src/outputs.lock`, in `HAO/ssdtools`. Its `install` launcher
+passes `--build-on-drive`: `builder.build_bundle` assembles into golden-image.py's `ImageTarget`
+(`HAO/hao-install-DATE/local/target.img`, the shared cache rebuilt inside it), runs `ssdimg bundle --image` (no
+repository, no git; under the kit's Python 3.12 the chunks are stored zstd frames of raw blocks) and `bundle-check`,
+removes the image file, then calls the way down. `--from-bundle FOLDER` runs the way down alone.
+
 ### hao patch
 
 Applies pack overlays (one pack's final files + `manifest.json` with each file's sha256, mode, owner and flags) to
