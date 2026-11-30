@@ -12,6 +12,11 @@
         release's proof is its recorded hardware walkthrough (docs/releases/VERSION.md), not a recipe flag.
         "hao_runtime" is the hao-runtime commit and "hao_runtime_archives" its payload archives (file, size, sha256,
         commit), carried in the bundle: hao-runtime has no release of its own.
+        "installer" is the USB installer's Recovery, part of the release (no release of its own): an assembly's
+        "installer" {"patch_set", "build", "base"} names the Recovery set (pipeline/sets/PATCH_SET.txt) that
+        pipeline/recovery applies to the user's own Tahoe BaseSystem of BUILD; release.json lists each recipe with
+        its digest, the rows it reads and its unvalidated recipes, which are also in "unvalidated". Its recipes are
+        gated as the image's are; an owner waiver for one names "installer": PATCH_SET instead of a profile.
         With --stage, the release's files are written into DIR (new or empty): `hao` (the bootstrap), release.json
         (when OUT.json is in DIR), SHA256SUMS and hao-VERSION.tar (every file of ours); checked against
         release.json after; the patch tracker and catalog (patches.py tracker, catalog) go to DIR.docs beside it.
@@ -251,6 +256,56 @@ def cache_rebuild_config(assembly):
     return config
 
 
+def installer_plan(assembly):
+    """[(stage, recipe, inputs)] of the assembly's USB installer Recovery ("installer": {"patch_set", "build",
+    "base"}: pipeline/sets/PATCH_SET.txt planned for its target and the Tahoe build whose Recovery it patches, as
+    pipeline/recovery plans it), or [] when the assembly names no installer."""
+    a = json.loads(Path(assembly).read_text())
+    inst = a.get('installer')
+    if not inst:
+        return []
+    patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+    import contextlib, io
+    with contextlib.redirect_stderr(io.StringIO()):
+        return patches['plan'](str(TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')),
+                               TOP / 'pipeline/targets' / (a['target'] + '.json'), inst['build'], locks=None)
+
+
+def installer_rows(assembly):
+    """The rows the installer's Recovery is built from: its base (the user's own Tahoe BaseSystem) and its recipes'
+    inputs."""
+    inst = json.loads(Path(assembly).read_text()).get('installer') or {}
+    rows = [inst['base']] if inst.get('base') else []
+    for _, _, inputs in installer_plan(assembly):
+        rows += [r for r in inputs if r not in rows]
+    return rows
+
+
+def installer_entry(assembly, patches, packs, dev=False):
+    """(release.json "installer", problems, unvalidated): the USB installer's Recovery is part of the release. Its
+    patch set, the Tahoe build it patches, each recipe's digest and the rows it reads; its recipes are gated as the
+    image's are (patches.py installer_problems: refused statuses and dev layers are problems, unproven recipes
+    without a waiver are listed unvalidated). None when the assembly names no installer."""
+    a = json.loads(Path(assembly).read_text())
+    inst = a.get('installer')
+    if not inst:
+        return None, [], []
+    devkw = {'dev': True} if dev else {}
+    problems = list(patches['installer_problems'](inst['patch_set'], packs=packs, gate=False, **devkw))
+    unvalidated = [x for x in patches['installer_problems'](inst['patch_set'], packs=packs, gate=True, **devkw)
+                   if x not in problems]
+    plan = installer_plan(assembly)
+    planned = [n for _, n, _ in plan]
+    listed = patches['names'](str(TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')))
+    problems += ['installer %s: %s does not apply to %s on %s' % (inst['patch_set'], n, a['target'], inst['build'])
+                 for n in listed if n not in planned]
+    entry = {'patch_set': inst['patch_set'], 'build': inst['build'], 'target': a['target'],
+             'producer': 'pipeline/recovery', 'base': inst.get('base'),
+             'recipes': {n: patches['recipe_digest'](n) for n in planned},
+             'inputs': installer_rows(assembly), 'unvalidated': unvalidated}
+    return entry, problems, unvalidated
+
+
 def release_rows(assembly):
     """[(row, hit)] for everything a release of ASSEMBLY involves: the rows release-cut always classified (the set
     and the donors), the rows golden-run reads besides the set (tools/hao/src/assets.py: KDK, both CPythons, site
@@ -264,6 +319,7 @@ def release_rows(assembly):
     tables = [(f, lock['rows'](str(f))) for f in folders if f.is_dir()]
     out = list(rows_for(assembly))
     names = list(assets['FIXED']) + ['opencore_' + a.get('opencore', 'release')]
+    names += installer_rows(assembly)
     cache_rebuild = cache_rebuild_config(assembly)
     if cache_rebuild:
         names += list(cache_rebuild['rows'].values())
@@ -503,6 +559,10 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
     # (docs/releases/VERSION.md) is its proof
     unvalidated = [p for p in patches['release_problems'](a['patch_set'], packs=packs, gate=True, **devkw)
                    if p not in problems]
+    # the USB installer's Recovery: part of the release, its recipes gated like the image's
+    installer, installer_bad, installer_unvalidated = installer_entry(assembly, patches, packs, dev)
+    problems += installer_bad
+    unvalidated += installer_unvalidated
     downloads, assets, made, harvested, in_checkout, pending, dev_local = [], [], [], [], [], [], []
     runtime_commit = None
     runtime_rows = {'hao-runtime':'hao_runtime', 'hao-runtime-fold':'hao_runtime_fold',
@@ -622,6 +682,8 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
     cache_rebuild = cache_rebuild_config(assembly)
     if cache_rebuild:
         rel['cache_rebuild'] = cache_rebuild
+    if installer:
+        rel['installer'] = installer
     if a.get('cache_rebuild_hook'):
         rel['install_cache_rebuild'] = True
     rel['profiles'] = {a['patch_set']: profile_entry(rel, patches, packs)}
@@ -662,6 +724,10 @@ def merge_releases(cuts):
         for k in ('release', 'version', 'channel', 'golden_build', 'donor_build', 'oclp', 'hao_patcher', 'dev'):
             if other.get(k) != rel.get(k):
                 raise ValueError('the profiles of one release must share %s (%r, %r)' % (k, rel.get(k), other.get(k)))
+        if other.get('installer'):
+            if rel.get('installer') not in (None, other['installer']):
+                raise ValueError('release profiles name different installers')
+            rel['installer'] = other['installer']
         if other.get('cache_rebuild'):
             if rel.get('cache_rebuild') not in (None, other['cache_rebuild']):
                 raise ValueError('release profiles have different cache rebuild configurations')

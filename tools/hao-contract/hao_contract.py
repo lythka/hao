@@ -32,7 +32,9 @@ check is one of
         name is its version); hao-runtime is named by commit and archive sha256 ("hao_runtime_archives", each one of
         the release's own assets), never by a release of its own; no row is both an asset and made on the
         user's Mac, and no harvested row ships, except as an asset marked "harvested": true for a target in
-        HARVESTED_ASSET_TARGETS (mbp92); every made-on-Mac row names its producer. With dir, every asset
+        HARVESTED_ASSET_TARGETS (mbp92); every made-on-Mac row names its producer; the USB installer's Recovery
+        ("installer", optional) names its patch set, build, each recipe's digest and the rows it reads, each placed
+        by the release. With dir, every asset
         file is there with its size and sha256, and nothing else is
 Standard library only, so each repo can vendor a pinned copy.
 """
@@ -278,6 +280,40 @@ def check_profiles(r):
     return bad
 
 
+def check_installer(r, rows):
+    """Problems with release.json "installer" (optional): the USB installer's Recovery, part of the release. It names
+    its patch set and the Tahoe build it patches, every recipe by its 64-hex digest, the rows it is built from (each
+    one placed by the release: a download, an asset or made on the user's Mac) and its unvalidated recipes (each also
+    in the release's "unvalidated")."""
+    inst = r.get('installer')
+    if inst is None:
+        return []
+    if not isinstance(inst, dict):
+        return ['release: installer is not an object']
+    bad = ['release: installer lacks %s' % k for k in ('patch_set', 'build', 'recipes', 'inputs')
+           if not inst.get(k) and inst.get(k) != []]
+    if bad:
+        return bad
+    if not isinstance(inst['patch_set'], str) or not isinstance(inst['build'], str):
+        bad.append('release: installer patch_set and build must be names')
+    recipes = inst['recipes']
+    if not isinstance(recipes, dict) or not recipes:
+        bad.append('release: installer recipes must map each recipe to its digest')
+    else:
+        bad += ['release: installer recipe %s digest is not 64 lowercase hex digits' % n
+                for n, d in sorted(recipes.items()) if not HEX64.match(str(d))]
+    inputs = inst['inputs'] if isinstance(inst['inputs'], list) else None
+    if inputs is None:
+        bad.append('release: installer inputs is not a list')
+    else:
+        bad += ['release: installer input %s is not placed by the release (downloads, assets, made_on_mac)' % row
+                for row in inputs if row not in rows or 'harvested' in rows[row]]
+    listed = r.get('unvalidated') if isinstance(r.get('unvalidated'), list) else []
+    bad += ['release: installer unvalidated %r is not in the release\'s unvalidated' % u
+            for u in inst.get('unvalidated') or [] if u not in listed]
+    return bad
+
+
 def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
     """Problems with a release.json and, given stage (a folder), with the asset files staged in it."""
     path = Path(path)
@@ -436,6 +472,7 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
         elif len(where) > 1:
             bad.append('release: row %s is in %s' % (row, ' and '.join(where)))
     bad += check_profiles(r)
+    bad += check_installer(r, rows)
     if not isinstance(r['expected'], dict) or not all(HEX64.match(str(v)) for v in r['expected'].values()):
         bad.append('release: expected must map each step to a sha256')
     if stage is not None:

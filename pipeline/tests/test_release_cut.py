@@ -749,3 +749,33 @@ class CutDocs(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Installer(unittest.TestCase):
+    """The USB installer's Recovery is part of the release: the beta assembly names its set, release.json lists each
+    recipe by digest and the rows it reads, and an unproven recipe is listed (not refused) unless an installer
+    waiver covers it."""
+    BETA = TOP / 'pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json'
+
+    def test_entry(self):
+        P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+        entry, problems, unvalidated = R['installer_entry'](self.BETA, P, P['load_packs']())
+        listed = P['names'](str(TOP / 'pipeline/sets/recovery.txt'))
+        self.assertEqual(problems, [])
+        self.assertEqual(sorted(entry['recipes']), sorted(listed))
+        self.assertEqual(entry['recipes']['rec-reinstall'], P['recipe_digest']('rec-reinstall'))
+        self.assertIn('tahoe_basesystem', entry['inputs'])
+        self.assertEqual(entry['unvalidated'], unvalidated)
+        self.assertIn('tahoe_basesystem', R['installer_rows'](self.BETA))
+        self.assertEqual(R['installer_entry'](ASSEMBLY, P, P['load_packs']())[0], None)
+
+    def test_waiver_scope(self):
+        P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+        digest = P['recipe_digest']('rec-power')
+        waived = [{'installer': 'recovery', 'recipe': 'rec-power', 'digest': digest}]
+        left = lambda w: [x for x in P['installer_problems']('recovery', waivers=w) if 'rec-power' in x]
+        if not left([]):
+            self.skipTest('rec-power is proven')
+        self.assertEqual(left(waived), [])
+        self.assertTrue(left([dict(waived[0], installer='other')]))
+        self.assertTrue(left([{'profile': 'recovery', 'recipe': 'rec-power', 'digest': digest}]))

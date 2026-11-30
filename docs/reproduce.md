@@ -72,6 +72,23 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
 Before each release is published, we run the same rebuild in a clean macOS virtual machine and refuse to publish unless
 every file is identical.
 
+### The USB installer's Recovery
+
+The installer is part of the release, not a release of its own. No Apple file of it is published: it is Tahoe's
+Recovery (the BaseSystem of the Tahoe installer that `release.json` names) with the release's installer patch set
+applied. `release.json` `"installer"` names that set (`pipeline/sets/PATCH_SET.txt`), the Tahoe build, every recipe
+with the digest of what it installs, and the rows it is built from. To check the recipes of a clone of the tag
+against the release:
+
+```sh
+plutil -extract installer json -o - release.json
+python3.14 -I pipeline/patches.py digest RECIPE            # each recipe the installer lists: the same digest
+```
+
+`pipeline/recovery TARGET BUILD PATCH_SET` builds the Recovery from those recipes (each recipe's own build compiles
+its binaries from the tag) and writes the digests it used to `digests.txt` in its run folder. It runs its file
+installation in a macOS virtual machine, as the image build does ([Building](building.md)).
+
 ## What must match
 
 Every file in each release's `SHA256SUMS`, every file `release.json` lists under `assets` (the members of

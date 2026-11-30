@@ -18,5 +18,10 @@
   "workspace_size_bytes": 220000000000,
   "repo": "store/images/mbp92-26B131-beta-v0.0.1",
   "cache_rebuild": "pipeline/cache-rebuild/26B131.json",
-  "cache_rebuild_hook": "golden-gate-shared-cache-install"
+  "cache_rebuild_hook": "golden-gate-shared-cache-install",
+  "installer": {
+    "patch_set": "recovery",
+    "build": "25G342",
+    "base": "tahoe_basesystem"
+  }
 }
