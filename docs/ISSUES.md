@@ -388,6 +388,23 @@ relocates each block's literals inside the existing batched write window.
 A data slot that src/fnslots.c keeps raw for pointer
 identity no longer equals the code-made value of the same function.
 
+## Large error enums with layout-string witnesses
+
+An authored 77-case error enum with native layout-string copy/destroy witnesses
+(size 73, stride 80, flags 0x2230007, 179 extra inhabitants) reports
+"native result has unresolved active representation" after `swift_dynamicCast`.
+Its 76 payload cases exceed the walk's 64-payload bound. Ordinary guest-compiled
+copy/destroy witnesses avoid this audit because the walk treats their values as
+owned by guest code. The audit alone does not establish an incorrect cast.
+
+All 154 typed catches and conditional casts in `guest/errorcastcvw` match native
+arm64 under JIT, interpreter and AOT, including collections, Int32, Optional
+Int32, and a 72-byte payload containing String, Int64, Data, Optional String and
+another String. The largest payload's complete 73-byte enum value matches before
+throwing and after either cast. Instrumented JIT and interpreter runs found no
+changes to destination bytes or saved guest CPU state across result inspection
+for any of the 154 casts. No runtime behavior changed for this test.
+
 ## Signatureless callback arguments
 
 A plain callback has no arity, so hao can't tell how many argument registers

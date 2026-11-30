@@ -340,6 +340,8 @@ tests/guest/defs.sh
 tests/guest/dyncast-late.c
 tests/guest/dyncast.sh
 tests/guest/dyncast.swift
+tests/guest/errorcastcvw.sh
+tests/guest/errorcastcvw.swift
 tests/guest/framework-xpc/build.py
 tests/guest/framework-xpc/capability.c
 tests/guest/framework-xpc/client.c

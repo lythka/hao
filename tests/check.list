@@ -105,6 +105,7 @@ guest/swiftcallres	300	par	tests/guest/swiftcallres.sh
 guest/swiftcallcb	300	par	tests/guest/swiftcallcb.sh
 guest/gencall-self	400	par	tests/guest/gencall_self.sh
 guest/gencall	400	par	tests/guest/gencall.sh
+guest/errorcastcvw	300	par	tests/guest/errorcastcvw.sh
 guest/dyncast	300	par	tests/guest/dyncast.sh
 guest/dyncast-late	300	par	env LATE_LOAD=1 tests/guest/dyncast.sh
 guest/dyncast-late-miss	300	par	env LATE_LOAD=2 tests/guest/dyncast.sh
