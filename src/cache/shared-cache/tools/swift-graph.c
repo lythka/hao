@@ -93,6 +93,9 @@ static uintptr_t *metadata_copy(const uintptr_t *m,const uint32_t *d,unsigned en
     return copy;
 }
 static int capture(const uintptr_t *m, unsigned depth);
+#ifdef SWIFT_CLASS_GRAPH
+#include "swift-class-graph.h"
+#endif
 struct LayoutReader {
     const unsigned char *bytes;
     const uintptr_t *metadata;
@@ -184,6 +187,9 @@ static int capture(const uintptr_t *m, unsigned depth) {
             return 1;
         }
     }
+#endif
+#ifdef SWIFT_CLASS_GRAPH
+    if(m[0]>0x7ff) return visited[slot].supported=capture_class(m,depth);
 #endif
     if(m[0]!=0x200 && m[0]!=0x201 && m[0]!=0x202) REJECT("metadata kind is not struct or enum");
     const uint32_t *d=(const void*)m[1];
@@ -319,7 +325,11 @@ static const char *prepare_argument(const uintptr_t *m, unsigned depth) {
 #endif
     Response response;
     if(d[0]&128) {
+#ifdef SWIFT_CLASS_GRAPH
+        if(kind==16) return prepare_class_argument(m,d,depth);
+#else
         if(kind==16) return "unsupported cached generic class dependency";
+#endif
         const uint16_t *g=(const void*)(d+9);
         if(g[0]>g[2] || g[2]>63 || (g[3]&~2u)) return "unsupported exact-key dependency context";
         for(unsigned i=0;i<g[0];i++) {
@@ -434,8 +444,13 @@ static void construct(int is_generic,char *text,int bound_cache) {
         char *end=NULL; unsigned long long offset=strtoull(value,&end,16);
         if(!*value || *end || offset>=cache_end-cache_start) fail("constructor descriptor outside shared cache");
         const uint32_t *d=(const void*)(cache_start+offset);
+#ifdef SWIFT_CLASS_GRAPH
+        if(!cached((uintptr_t)d) || !(d[0]&128) || ((d[0]&31)!=16 && (d[0]&31)!=17 && (d[0]&31)!=18))
+            row.error="constructor is not cached generic metadata";
+#else
         if(!cached((uintptr_t)d) || !(d[0]&128) || ((d[0]&31)!=17 && (d[0]&31)!=18))
             row.error="constructor is not cached generic value metadata";
+#endif
         else if(!constructor_image_loaded((uintptr_t)d))
             row.error="constructor descriptor image is unavailable in this process";
         const void *arguments[64]; size_t count=0;char *save=NULL;
@@ -448,7 +463,11 @@ static void construct(int is_generic,char *text,int bound_cache) {
 #ifdef SWIFT_WITNESS_GRAPH
         if(!row.error) row.error=swift_graph_generic_arguments(d,arguments,count,64);
 #else
+#ifdef SWIFT_CLASS_GRAPH
+        const uint16_t *context=(d[0]&31)==16 ? class_generic_header(d) : (const void*)(d+9);
+#else
         const uint16_t *context=(const void*)(d+9);
+#endif
         if(!row.error && (!count || context[0]!=count || context[2]!=count || (context[3]&~2u)))
             row.error="constructor key differs from type arguments";
 #endif
@@ -550,8 +569,13 @@ int main(void) {
             } else {
                 const uint32_t *descriptor=key[0];
                 unsigned kind=descriptor[0]&31;
+#ifdef SWIFT_CLASS_GRAPH
+                if(!(descriptor[0]&128) || (kind!=16 && kind!=17 && kind!=18)) error="exact-key root is not generic metadata";
+                const uint16_t *context=kind==16 ? class_generic_header(descriptor) : (const void*)(descriptor+9);
+#else
                 if(!(descriptor[0]&128) || (kind!=17 && kind!=18)) error="exact-key root is not generic value metadata";
                 const uint16_t *context=(const void*)(descriptor+9);
+#endif
                 if(!error && (context[0]>context[2] || context[2]!=count-1 || (context[3]&~2u)))
                     error="unsupported exact-key root context";
                 for(unsigned i=0;!error && i<context[0];i++)
@@ -569,6 +593,9 @@ int main(void) {
         if(error) { printf(",\"error\":"); string(error,strlen(error)); }
         puts("}");
         if(m && !error) capture(m,0);
+#ifdef SWIFT_CLASS_GRAPH
+        if(m && !error) realize_class_root(index,m);
+#endif
     }
 #ifdef SWIFT_WITNESS_GRAPH
     swift_witness_graph_finish(capture);

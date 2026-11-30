@@ -49,6 +49,7 @@ class References:
     """Only file-backed Mach-O sections can supply reusable pointer identities."""
     def __init__(self, family):
         self.ranges, self.sections = [], {}
+        self.read = family.read
         for path, header in family.images:
             cmds = commands(family, header)
             image_uuid = next(bytes(raw[8:24]).hex() for _, cmd, raw in cmds if cmd == 0x1b)

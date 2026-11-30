@@ -427,7 +427,7 @@ def _materialize_records(metadata, witnesses, family, address):
             canonical.setdefault(semantic, base+values[0])
     def decode(ref, start=0):
         if 'owned' in ref:
-            return resolved[ref['owned']]
+            return resolved[ref['owned']] + ref.get('addend', 0)
         if 'local' in ref:
             return address+start+ref['local']
         return refs.decode(ref)
@@ -465,6 +465,8 @@ def _materialize_records(metadata, witnesses, family, address):
                 descriptor_fields = [p for p in row['pointers'] if p['offset']==point]
                 require(len(descriptor_fields)==1 and decode(descriptor_fields[0]['ref'])==base+key[0],
                         'Swift witness descriptor differs from lookup key')
+            elif row.get('record_kind')=='generic-class':
+                require(len(blob)%8==0 and point%8==0 and 16<=point<len(blob), 'invalid Swift class allocation')
             else:
                 require(len(blob)%8==0 and point==16 and len(blob)>24, 'invalid Swift value allocation')
             # v2 slide chains support four-byte alignment but no pointer may
