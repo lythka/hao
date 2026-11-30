@@ -50,6 +50,51 @@ struct ExistentialRuntime {
 };
 extern struct ExistentialRuntime hao_existential_runtime;
 const void *hao_existential_lookup(bool, const void *, size_t, const void *const *);
+// Function types (KINDS.md): eight entries reach one insertion, so each has a
+// redirect and all build the same key: the swift_getFunctionTypeMetadata entry,
+// then base + flags, result, parameters, base + each parameter flag word,
+// base + differentiability kind, global actor, base + extended flags (each
+// only when the flags say it is present). Scalars are encoded as cache offsets
+// (base + value), which dyld's table accepts. never and error are $ss5NeverOMn
+// and $ss5ErrorMp, for the thrown-error normalization the extended entry does.
+struct FunctionRuntime {
+  const void *table;
+  WitnessLookup *lookup;
+  const char *key;
+  const char *base;
+  const void *original;
+  const void *never;
+  const void *error;
+};
+#define HAO_FUNCTION_ENTRIES(X) X(function) X(function0) X(function1) X(function2) X(function3) \
+  X(function_differentiable) X(function_global_actor) X(function_extended)
+#define HAO_FUNCTION_DECLARE(name) extern struct FunctionRuntime hao_##name##_runtime;
+HAO_FUNCTION_ENTRIES(HAO_FUNCTION_DECLARE)
+const void *hao_function_lookup(uintptr_t, const void *const *, const uint32_t *, const void *);
+const void *hao_function0_lookup(uintptr_t, const void *);
+const void *hao_function1_lookup(uintptr_t, const void *, const void *);
+const void *hao_function2_lookup(uintptr_t, const void *, const void *, const void *);
+const void *hao_function3_lookup(uintptr_t, const void *, const void *, const void *, const void *);
+const void *hao_function_differentiable_lookup(uintptr_t, uintptr_t, const void *const *, const uint32_t *, const void *);
+const void *hao_function_global_actor_lookup(uintptr_t, uintptr_t, const void *const *, const uint32_t *, const void *,
+                                             const void *);
+const void *hao_function_extended_lookup(uintptr_t, uintptr_t, const void *const *, const uint32_t *, const void *,
+                                         const void *, uint32_t, const void *);
+// Tuples (KINDS.md): the second argument is TupleTypeFlags (count in the low 16
+// bits). Key is the swift_getTupleTypeMetadata entry, the element
+// types, then base + label length and base + the labels' 32-bit FNV-1a hash.
+// A hit is served only when its label text equals the request's.
+struct TupleResponse { const void *value; uintptr_t state; };
+struct TupleRuntime {
+  const void *table;
+  WitnessLookup *lookup;
+  const char *key;
+  const char *base;
+  const void *original;
+};
+extern struct TupleRuntime hao_tuple_runtime;
+__attribute__((swiftcall)) struct TupleResponse hao_tuple_lookup(uintptr_t, size_t, const void *const *, const char *,
+                                                                  const void *);
 struct MetadataShape {
   const void *descriptor;
   uint32_t types, count;

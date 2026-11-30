@@ -170,8 +170,10 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                 from .witness_runtime import profile as runtime_profile
                 require(swift_runtime_toolchain is not None,'dependency catalogs require --swift-runtime-toolchain')
                 swift_code_anchor=runtime_profile(candidate)['entry']
+                # The linked runtime (two pages with the function-type redirects) plus one relocated entry
+                # per redirect; the data page holds every redirect's configuration.
                 swift_sizes.update(swift_witness_table=tables.get('witness', 0),
-                                   swift_runtime_code=8192,swift_runtime_data=4096)
+                                   swift_runtime_code=16384,swift_runtime_data=4096)
                 metatypes=sum(constructor_keyed(r) for r in catalog['records'])
                 if metatypes:swift_sizes['swift_metatype_table']=tables['metatype']
                 if 'normalized' in tables:

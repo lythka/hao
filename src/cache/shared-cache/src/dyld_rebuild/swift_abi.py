@@ -8,7 +8,7 @@ Unknown layouts fail explicitly. No pointer-shaped-word inference is permitted.
 import struct
 
 from .exports import require
-from .swift_kinds import existential, objc_class_wrapper
+from .swift_kinds import existential, function_type, objc_class_wrapper, tuple_type
 from .swift_layout import references as layout_references
 
 
@@ -154,7 +154,8 @@ def generic_class(row, address, reference, refs, slide):
 
 
 EXPORTERS = {'generic-value': generic_value, 'protocol-witness': protocol_witness, 'metatype': metatype,
-             'objc-class-wrapper': objc_class_wrapper, 'existential': existential, 'generic-class': generic_class}
+             'objc-class-wrapper': objc_class_wrapper, 'existential': existential, 'generic-class': generic_class,
+             'function': function_type, 'tuple': tuple_type}
 
 
 def export(family, row, address, reference, refs, slide):

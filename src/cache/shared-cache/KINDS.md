@@ -4,7 +4,8 @@ Swift makes some metadata through entry points other than `swift_getGenericMetad
 existentials, metatypes, existential metatypes and Objective-C class wrappers. The catalog held none of these
 before this work, so it refused every generic type that has one as an argument. This file ranks these kinds by
 how many catalog keys they block. It then says, kind by kind, whether a prebuilt object can be made canonical on
-26B131. Sections 3 and 4 describe the two kinds built: Objective-C class wrappers and existentials.
+26B131. Sections 3 to 6 describe the kinds built: Objective-C class wrappers, existentials, function types and
+tuples.
 
 FACT means read from the 11-20 generation record, from the 26B131 x86_64 libswiftCore bytes (in the installed
 family 31DA2287 and in stock 262FA161), or from upstream Swift at the pinned commit (`third_party/swift`
@@ -81,17 +82,21 @@ class wrapper, which becomes another record.
 non-unique shape in a second map (`ExtendedExistentialTypeShapes`), and the metadata's value witnesses come from the
 shape, so a prebuilt object needs two redirects and prebuilt shapes. Not worth it at this count.
 
-**Function: feasible, medium risk.** All 8 entries converge on one internal `getOrInsert(Key&)`. Redirecting 8
-entries with different signatures is more work and more risk than redirecting the insertion with a profiled
-`FunctionCacheEntry::Key` layout (flags, parameters, parameter flags, result, global actor, extended flags,
-thrown error). Upstream keys its map by result and parameters and checks candidates for the rest. The same
-design fits a pointer table, with the flags filtered in the redirect.
+**Function: built (section 5).** 26B131 inlines the FunctionTypes insertion into all eight entries, so each entry
+gets a redirect (redirecting the private insertion would depend on a private key layout). The key carries every
+field the runtime's `FunctionCacheEntry::Key` compares, so a hit is exact. The flags, parameter flag words,
+differentiability kind and extended flags are scalars: dyld's table accepts any key word inside the cache, so a
+scalar is the cache offset `base + value`. The extended entry first normalizes `throws(Never)` and
+`throws(any Error)` as the runtime does; other typed throws are never prebuilt.
 
-**Tuple: last.** A tuple's metadata sits inside its `TupleCacheEntry`, and `swift_checkMetadataState` and
-`blockOnMetadataDependency` find the entry from the metadata pointer. A prebuilt tuple must therefore be a
-complete entry in 26B131's private layout (lock, state, witnesses), which no ABI promises. Upstream relies on a
-layout guarantee that starts at minor version 7. Labels are compared as strings, not as pointers. The kind is
-feasible only with that layout pinned per build from the binary.
+**Tuple: built (section 6).** A tuple's metadata sits inside its `TupleCacheEntry`; `swift_checkMetadataState`
+and `blockOnMetadataDependency` find the entry by subtracting 112 from the metadata (FACT, read from the binary by
+`witness_runtime.tuple_entry_prefix`). A prebuilt tuple is therefore that whole entry: the state word (Complete,
+4), one word, the embedded value-witness table and the header word pointing at it. The rehearsal checks that the
+runtime's own state check reads it as complete. The second argument of `swift_getTupleTypeMetadata` is
+`TupleTypeFlags` (count in the low 16 bits, NonConstantLabels above). Labels are compared as strings and name
+resolution makes them on the heap, so the record carries its own copy, and the key holds the labels' length and
+32-bit FNV-1a hash; the redirect compares the text before serving.
 
 **Metatypes: the policy check is dropped.** On 26B131, `libPrespecializedImageLoaded` writes Disabled (4) into
 the policy mode when a newly loaded image overrides a cache image. The shipped metatype redirect (31DA2287) serves
@@ -147,14 +152,42 @@ from this source; 31DA2287 keeps the gated redirect.
   roots). Whether the target process uses the cache's preoptimized protocols decides this there; it is the open
   ObjC preoptimization check of OPTIMIZATIONS.md section 3.
 
-## 5. What a family needs before it carries these kinds
+## 5. Function types
+
+- **Capture.** `swift_graph_capture_function` checks identity through `swift_getExtendedFunctionTypeMetadata`
+  (it takes every field), refuses typed throws and heap value witnesses, captures result, parameters and global
+  actor as edges, and exports the metadata's whole extent.
+- **Records.** `swift_kinds.function_type` reads the trailing objects (`function_layout`), builds the key
+  (`{'scalar': value}` words decode to `base + value`) and relocates result, parameters and global actor.
+- **Redirects.** `hao_function{,0,1,2,3,_differentiable,_global_actor,_extended}_lookup`, one per entry, all keyed
+  on the `swift_getFunctionTypeMetadata` entry. The runtime code reservation is now 16 KiB: the linked runtime
+  is two pages and every redirect adds a relocated entry.
+- **Replay (kind 5).** Identity, the name round trip, and every other entry that can express the type returns the
+  same object.
+
+## 6. Tuples
+
+- **Capture.** `swift_graph_capture_tuple` requires the entry state Complete with no other bits, the value
+  witnesses embedded at entry + 16, image-backed witness functions, and the constructor and
+  `swift_checkMetadataState` both returning the object; it exports the entry from metadata − 112 and the label text.
+- **Records.** `swift_kinds.tuple_type`: the entry, the metadata and the label copy; address point 112.
+  `witness_runtime.recipe(tuples=True)` refuses a runtime whose profiled entry prefix differs.
+- **Redirect.** `hao_tuple_lookup` (swiftcall, returns a metadata response, Complete) at `swift_getTupleTypeMetadata`.
+- **Replay (kind 6).** Identity, the runtime's state check on the prebuilt entry, the name round trip.
+
+**Imported types in replays.** An imported (foreign) type has one canonical metadata per process, chosen among
+duplicate image templates by load order. When the replaying process chose another template, building a function
+type or tuple by name gives a different, equally valid key. The replays accept exactly that difference (both
+native APIs agree the recorded argument stands for the resolved one) and count it as `argument_aliases`.
+
+## 7. What a family needs before it carries these kinds
 
 The pinned runtime object, witness template, witness-graph worker and replay helpers predate these redirects.
-`witness_runtime.recipe` refuses an object that has no `objc_wrapper` or `existential` redirect. Rebuild `runtime-helpers` and
+`witness_runtime.recipe` refuses an object without the redirect a kind needs. Rebuild `runtime-helpers` and
 `consumer-helpers` from this source and pin them. Then capture on the target and generate a catalog. The new
 family has a new UUID, so it goes in by agreement with the runtime lane (OPTIMIZATIONS.md section 4).
 
-## 6. Native verification (Intel target running 26B131)
+## 8. Native verification (Intel target running 26B131)
 
 Prepare both bundles on any host. Run each on the target with the explicit local adapter
 `tools/metadata-local-runner`:
@@ -165,13 +198,13 @@ python3.14 -I -B src/cache/shared-cache/make swift-capture FAMILY RECIPE.json CA
 cp WITNESS_GRAPH_WORKER CAPTURE/swift-capture
 #    on the target:
 tools/metadata-local-runner capture CAPTURE > capture.jsonl 2> capture.stderr
-# 2. normalize (wrappers and existentials become records), allocate, and build the isolated replay
+# 2. normalize (wrappers, existentials, function types and tuples become records), allocate, build the replay
 python3.14 -I -B src/cache/shared-cache/make swift-capture FAMILY RECIPE.json OUT --captured capture.jsonl --base-catalog CATALOG
 python3.14 -I -B src/cache/shared-cache/make swift-witness graph-materialize FAMILY OUT/catalog.json ALLOC --address ADDRESS
 python3.14 -I -B src/cache/shared-cache/make swift-witness graph-replay-prepare ALLOC OUT/catalog.json TOOLCHAIN DEVKIT VERIFY --llvm LLVM
 #    on the target:
 tools/metadata-local-runner verify VERIFY > verification.jsonl
-# 3. verdict: every wrapper and existential resolved, named and read back
+# 3. verdict: every record resolved, named and read back
 python3.14 -I -B src/cache/shared-cache/make swift-witness graph-replay-summarize ALLOC/allocation.json verification.jsonl summary.json
 ```
 
@@ -181,5 +214,7 @@ completed with 0 failures, and all 60 wrappers resolved and read back. The runti
 with the mode disabled. A second rehearsal took 400 roots the 11-20 generation had refused because of an
 existential: 320 resolved, 246 were included, with 117 existential, 13 metatype and 380 generic records; replay
 0 failures, all 117 existentials resolved by name with their layout read back, and the runtime replay served
-existentials and metatypes with the mode disabled. These runs are development rehearsals; the target run is the
-proof.
+existentials and metatypes with the mode disabled. With the merged worker, 400 roots refused at a function type
+gave 73 function records (all eight entries agree; one imported-type alias) and 400 refused at a tuple gave 239
+tuple records whose entries the runtime's own state check reads as complete; both replays had 0 failures and
+served every kind with the mode disabled. These runs are development rehearsals; the target run is the proof.

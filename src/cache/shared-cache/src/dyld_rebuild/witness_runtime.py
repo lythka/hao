@@ -41,6 +41,37 @@ def policy_profile(read, symbols, dis):
                 metadata_lookup=metadata,override_callback=changed)
 
 
+# The eight function-type entries (KINDS.md): each gets a redirect; all key on the first one's address.
+FUNCTION_ENTRIES = (('function', '_swift_getFunctionTypeMetadata'), ('function0', '_swift_getFunctionTypeMetadata0'),
+                    ('function1', '_swift_getFunctionTypeMetadata1'), ('function2', '_swift_getFunctionTypeMetadata2'),
+                    ('function3', '_swift_getFunctionTypeMetadata3'),
+                    ('function_differentiable', '_swift_getFunctionTypeMetadataDifferentiable'),
+                    ('function_global_actor', '_swift_getFunctionTypeMetadataGlobalActor'),
+                    ('function_extended', '_swift_getExtendedFunctionTypeMetadata'))
+
+
+def tuple_entry_prefix(read, symbols, dis):
+    """Bytes between a tuple's TupleCacheEntry and its metadata, as swift_checkMetadataState computes it: after
+    the tuple-kind compare (769), the one negative constant added to the metadata pointer before the entry's
+    awaitSatisfyingState call."""
+    name = next(n for n in symbols if n.startswith('__ZL22performOnMetadataCache') and 'swift_checkMetadataState' in n
+                and '.cold.' not in n)
+    start = symbols[name]
+    end = min(value for value in symbols.values() if value > start)
+    body = dis.interval(read(start, end - start), start)[0]
+    import re
+    compare = next(i for i, ins in enumerate(body) if re.search(r'cmpq\s+\$769,', ins.text))
+    adds = []
+    for ins in body[compare:compare + 16]:
+        m = re.search(r'addq\s+\$(-\d+), %r', ins.text)
+        if m:
+            adds.append(-int(m.group(1)))
+        if ins.direct_target is not None and ins.data[0] == 0xe8:
+            break
+    require(len(adds) == 1, 'unsupported tuple cache entry lookup in swift_checkMetadataState')
+    return adds[0]
+
+
 def profile(family):
     _,roots=pointer_entries(family)  # This backport's policy ABI is the v1.4 runtime.
     symbols=cached_symbols(family,'/usr/lib/swift/libswiftCore.dylib')
@@ -54,6 +85,10 @@ def profile(family):
             entry=entry,metatype_entry=symbols['_swift_getMetatypeMetadata'],
             objc_wrapper_entry=symbols['_swift_getObjCClassMetadata'],
             existential_entry=symbols['_swift_getExistentialTypeMetadata'],
+            function_entries={name: symbols[symbol] for name, symbol in FUNCTION_ENTRIES},
+            never_descriptor=symbols['_$ss5NeverOMn'],error_protocol=symbols['_$ss5ErrorMp'],
+            tuple_entry=symbols['_swift_getTupleTypeMetadata'],
+            tuple_entry_prefix=tuple_entry_prefix(family.read,symbols,dis),
             lookup=dyld['__dyld_find_pointer_hash_table_entry'],**result)
     finally:dis.close()
 
@@ -132,7 +167,8 @@ def developer_link(toolchain,code_address,data_address,output):
     return raw[file_offset:file_offset+file_size].ljust(text_size,b'\0'),symbols,command
 
 
-def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,metadata_shapes=None):
+def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
+           tuples=False,metadata_shapes=None):
     output.mkdir(parents=True,exist_ok=False)
     p=profile(family)
     code_address=layout['swift_runtime_code']['address']
@@ -150,6 +186,14 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         families.append(('objc_wrapper',p['objc_wrapper_entry'],layout['swift_metatype_table']['address']))
     if existentials:
         families.append(('existential',p['existential_entry'],layout['swift_metatype_table']['address']))
+    if tuples:
+        from .swift_kinds import TUPLE_ENTRY_PREFIX
+        require(p['tuple_entry_prefix']==TUPLE_ENTRY_PREFIX,
+                'this runtime places tuple cache entries differently from the captured records')
+        families.append(('tuple',p['tuple_entry'],layout['swift_metatype_table']['address']))
+    if functions:
+        families += [(name,p['function_entries'][name],layout['swift_metatype_table']['address'])
+                     for name,_ in FUNCTION_ENTRIES]
     if metadata_shapes:
         families.append(('metadata',p['metadata_lookup'],layout['swift_normalized_table']['address']))
     shape_address=data_address+4096
@@ -174,6 +218,13 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         fields=[p['once'],p['initialize'],p['mode'],table,p['lookup']]
         if name=='metatype':fields.append(entry)
         fields.append(trampoline)
+        if name in dict(FUNCTION_ENTRIES):
+            # struct FunctionRuntime: table, lookup, key (the first entry), cache base for scalar key words,
+            # the relocated original, and the two descriptors the extended entry's normalization compares.
+            fields=[table,p['lookup'],p['function_entries']['function'],p['base'],trampoline,
+                    p['never_descriptor'],p['error_protocol']]
+        if name=='tuple':
+            fields=[table,p['lookup'],entry,p['base'],trampoline]
         if name in ('objc_wrapper','existential'):
             # struct ObjCWrapperRuntime: no policy fields. The table is a top-level cache for this kind, so it is
             # consulted in every mode (KINDS.md: a mode change after launch must not change a wrapper's identity).

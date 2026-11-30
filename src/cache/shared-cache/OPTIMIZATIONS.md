@@ -66,7 +66,8 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 | Objective-C class wrappers (`swift_getObjCClassMetadata`) | n/a | none: 13,220 of the 11-20 refusals stop first at one | built on the host: capture, records in the constructor-keyed table, redirect at the constructor, readback (KINDS.md). Native verification and a family with it OPEN |
 | Existentials (`swift_getExistentialTypeMetadata`) | n/a | none: 16,060 of the 11-20 refusals stop first at one | built on the host as wrappers are, key encoded as KINDS.md says. Native verification and a family with it OPEN |
 | Generic classes | 1,188 of Apple's 2,762 entries are generic classes, in an unrealized ObjC form | none of ours | built on the host: records in Apple's own form, realized by ObjC on first message (CLASSES.md). Refused for now: resilient superclasses, run-time-initialized chains, descriptors with compiler prespecializations, constructed witness arguments. Native verification and a family with it OPEN |
-| Tuples, function types | n/a | not generated | candidate: next in KINDS.md's ranking (7,488 function and 6,267 tuple roots in the 11-20 refusals) |
+| Function types (8 entries) | n/a | none: 7,488 of the 11-20 refusals stop first at one | built on the host: a redirect per entry, scalar key words as cache offsets (KINDS.md). Native verification and a family with it OPEN |
+| Tuples (`swift_getTupleTypeMetadata`) | n/a | none: 6,267 of the 11-20 refusals stop first at one | built on the host: each record is the whole 26B131 cache entry (112 bytes before the metadata, read from the binary) with its own label text (KINDS.md). Native verification and a family with it OPEN |
 
 ## 5. Guest code
 

@@ -21,6 +21,8 @@ extern unsigned swift_graph_metadata_kind(const void *metadata);
 extern int swift_graph_capture_metatype(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
 extern int swift_graph_capture_objc_wrapper(const void *, int (*)(uintptr_t));
 extern int swift_graph_capture_existential(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
+extern int swift_graph_capture_function(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
+extern int swift_graph_capture_tuple(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
 extern const char *swift_graph_generic_arguments(const void *, const void **, size_t, size_t);
 #endif
 
@@ -36,6 +38,10 @@ static CheckState *checkstate;
 static const void *(*getmetatype)(const void *);
 static const void *(*getobjcwrapper)(const void *);
 static const void *(*getexistential)(_Bool, const void *, size_t, const uintptr_t *);
+typedef Response __attribute__((swiftcall)) GetTuple(uintptr_t, uintptr_t, const void *const *, const char *, const void *);
+static GetTuple *gettuple;
+static const void *(*getfunction)(uintptr_t, uintptr_t, const uintptr_t *, const uint32_t *, const void *,
+                                  const void *, uint32_t, const void *);
 static GetName *getname;
 typedef const uint32_t * __attribute__((swiftcall)) GetContext(const void *);
 static GetContext *getcontext;
@@ -183,6 +189,10 @@ static int capture(const uintptr_t *m, unsigned depth) {
     if(wrapper>=0) { visited[slot].supported=wrapper; return wrapper; }
     int existential=swift_graph_capture_existential(m,depth,capture,cached);
     if(existential>=0) { visited[slot].supported=existential; return existential; }
+    int function=swift_graph_capture_function(m,depth,capture,cached);
+    if(function>=0) { visited[slot].supported=function; return function; }
+    int tuple=swift_graph_capture_tuple(m,depth,capture,cached);
+    if(tuple>=0) { visited[slot].supported=tuple; return tuple; }
     if(cached((uintptr_t)m)) {
         const uint32_t *context=getcontext(m);
         if(context && cached((uintptr_t)context) && swift_graph_compiler_static(m)) {
@@ -336,6 +346,41 @@ static const char *prepare_argument(const uintptr_t *m, unsigned depth) {
         }
         return getexistential && getexistential(any,super?(const void*)m[2]:NULL,count,m+2+super)==m ?
             NULL : "existential canonical identity differs";
+    }
+    // A tuple: count, labels, then (type, offset) per element; the empty tuple is static.
+    if(m[0]==0x301 && m[1]) {
+        if(m[1]>60) return "unsupported exact-key tuple width";
+        const void *elements[60];
+        for(unsigned i=0;i<m[1];i++) {
+            elements[i]=(const void*)m[3+2*i];
+            const char *error=prepare_argument(elements[i],depth+1);
+            if(error) return error;
+        }
+        if(!gettuple) return "tuple canonical identity differs";
+        Response response=gettuple(0,m[1],elements,(const char*)m[2],NULL);
+        return response.value==m && !response.state ? NULL : "tuple canonical identity differs";
+    }
+    // A function type: flags, result, parameters, then the optional parameter
+    // flags, differentiability kind, global actor and extended flags (KINDS.md).
+    if(m[0]==0x302) {
+        uintptr_t flags=m[1]; unsigned count=flags&0xffff;
+        const char *p=(const char*)(m+3+count);
+        const uint32_t *pflags=NULL; uintptr_t diff=0; const void *actor=NULL; uint32_t ext=0;
+        if(flags&0x02000000) { pflags=(const void*)p; p+=4*count; }
+        p=(const char*)(((uintptr_t)p+7)&~(uintptr_t)7);
+        if(flags&0x08000000) { diff=*(const uintptr_t*)p; p+=8; }
+        if(flags&0x10000000) { actor=*(const void*const*)p; p+=8; }
+        if(flags&0x80000000) { ext=*(const uint32_t*)p; if(ext&1) return "typed-throws function type"; }
+        const void *edges[66]; unsigned n=0;
+        edges[n++]=(const void*)m[2];
+        for(unsigned i=0;i<count && n<65;i++) edges[n++]=(const void*)m[3+i];
+        if(actor) edges[n++]=actor;
+        for(unsigned i=0;i<n;i++) {
+            const char *error=prepare_argument(edges[i],depth+1);
+            if(error) return error;
+        }
+        return getfunction && getfunction(flags,diff,m+3,pflags,(const void*)m[2],actor,ext,NULL)==m ?
+            NULL : "function type canonical identity differs";
     }
     const uint32_t *d=getcontext(m);
     if(!d) return NULL; // Non-nominal and imported ObjC metadata have no Swift accessor.
@@ -523,6 +568,8 @@ int main(void) {
     getmetatype=dlsym(lib,"swift_getMetatypeMetadata");
     getobjcwrapper=dlsym(lib,"swift_getObjCClassMetadata");
     getexistential=dlsym(lib,"swift_getExistentialTypeMetadata");
+    getfunction=dlsym(lib,"swift_getExtendedFunctionTypeMetadata");
+    gettuple=dlsym(lib,"swift_getTupleTypeMetadata");
     generic=dlsym(lib,"swift_getGenericMetadata"); getname=dlsym(lib,"swift_getMangledTypeName");
     checkstate=dlsym(lib,"swift_checkMetadataState");
     getcontext=dlsym(lib,"swift_getTypeContextDescriptor");

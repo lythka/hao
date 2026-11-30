@@ -13,7 +13,7 @@ import struct
 import uuid
 
 from .exports import Refusal, require
-from .swift_kinds import abi_tag, constructor_keyed
+from .swift_kinds import TUPLE_ENTRY_PREFIX, abi_tag, constructor_keyed
 
 
 def framework_owners(family):
@@ -471,7 +471,9 @@ def _materialize_records(metadata, witnesses, family, address):
             elif row.get('record_kind')=='generic-class':
                 require(len(blob)%8==0 and point%8==0 and 16<=point<len(blob), 'invalid Swift class allocation')
             else:
-                require(len(blob)%8==0 and point==16 and len(blob)>24, 'invalid Swift value allocation')
+                # A tuple record is its whole runtime cache entry, so its address point is past that prefix.
+                prefix = TUPLE_ENTRY_PREFIX if row.get('record_kind') == 'tuple' else 16
+                require(len(blob)%8==0 and point==prefix and len(blob)>point+8, 'invalid Swift value allocation')
             # v2 slide chains support four-byte alignment but no pointer may
             # straddle a page. Packed enum programs can contain such fields.
             for padding in range(0,4096,8):
