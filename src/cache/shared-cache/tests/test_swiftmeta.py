@@ -104,9 +104,7 @@ class SwiftmetaTests(unittest.TestCase):
                  (['generate', '--output', self.base / 'g', '--expanded', 'e', '--allocation', 'a', '--replay', 'r',
                    '--kinds', 'struct,class'], 'classes workstream'),
                  (['generate', '--output', self.base / 'g', '--expanded', 'e', '--allocation', 'a', '--replay', 'r',
-                   '--kinds', 'tuple'], 'kinds workstream'),
-                 (['use', '--output', self.base / 'u', '--family', self.base, '--dyld', 'd', '--census'],
-                  'census subcommand')]
+                   '--kinds', 'tuple'], 'kinds workstream')]
         for argv, words in cases:
             code, err = run(argv)
             self.assertEqual(code, 5, argv)
@@ -141,7 +139,7 @@ class SwiftmetaTests(unittest.TestCase):
         profile = write_json(self.base / 'profile.json', dict(cache_uuid='cafe'))
         code, err = run(['normalize', '--output', self.base / 'norm', '--capture', out, '--graph-profile', profile])
         self.assertEqual(code, 5)
-        self.assertIn('census subcommand', err)
+        self.assertIn('needs --family', err)
         code, err = run(['normalize', '--output', self.base / 'norm', '--capture', out, '--graph-profile', profile,
                          '--no-classify'])
         self.assertEqual(code, 0, err)
@@ -151,6 +149,7 @@ class SwiftmetaTests(unittest.TestCase):
         manifest = json.loads((self.base / 'norm' / swiftmeta.MANIFEST).read_text())
         self.assertEqual(manifest['tags']['process'], 'ControlCenter')
         self.assertIn('classify', manifest['omitted'][0])
+        self.assertFalse(manifest['classified'])
         code, err = run(['check', self.base / 'norm' / swiftmeta.MANIFEST, '--output', self.base / 'norm2'])
         self.assertEqual(code, 0, err)
 
@@ -237,6 +236,117 @@ class SwiftmetaTests(unittest.TestCase):
         manifest = json.loads((self.base / 'use' / swiftmeta.MANIFEST).read_text())
         self.assertIn('on the target', manifest['pending'])
         self.assertIn('runtime-recipe', {r['role'] for r in manifest['inputs']})
+
+    def capture_run(self):
+        folder = self.base / 'cc-cold-1'
+        folder.mkdir()
+        for name, text in (('trace.txt', 'B\tx\n'), ('dtrace.err', ''), ('vmmap.txt', 'v\n'), ('images.txt', 'i\n'),
+                           ('profile.json', '{}'), ('hao-process.log', 'hao: bridge ControlCenter[77]\n'),
+                           ('capture.d', 'not a record\n')):
+            (folder / name).write_text(text)
+        write_json(folder / 'meta.json', dict(process='ControlCenter', image_revision='f555a7e', cache_uuid=UUID,
+                                              scenario='cold launch'))
+        return folder
+
+    def test_capture_takes_a_target_run_folder_with_its_tags(self):
+        folder = self.capture_run()
+        code, err = run(['capture', '--output', self.base / 'cap', '--run', folder, '--script', 'open each module'])
+        self.assertEqual(code, 0, err)
+        record = json.loads((self.base / 'cap/capture.json').read_text())
+        self.assertEqual(record['tags'], dict(image_revision='f555a7e', cache_uuid=UUID, process='ControlCenter',
+                                              script='open each module'))
+        self.assertEqual(sorted(r['kind'] for r in record['records']),
+                         ['graph-profile', 'hao-log', 'images', 'meta', 'trace', 'trace-stderr', 'vmmap'])
+        code, err = run(['capture', '--output', self.base / 'cap2', '--run', self.base])
+        self.assertEqual(code, 5)
+        self.assertIn('not a capture.sh output', err)
+
+    def test_capture_plan_makes_the_bundle_and_check_replays_it(self):
+        folder = self.base / 'fam'
+        family(folder)
+        (folder / 'swift-runtime-recipe.json').write_text('{}')
+        calls = []
+
+        def make(stage, label, *arguments, run=None):
+            calls.append([str(a) for a in arguments])
+            bundle = Path(calls[-1][2])
+            bundle.mkdir()
+            (bundle / 'capture.d.template').write_text('t\n')
+        with mock.patch.object(swiftmeta.Stage, 'make', make):
+            code, err = run(['capture', '--output', self.base / 'plan', '--plan', folder / swiftmeta.BASE,
+                             '--seconds', '90'])
+            self.assertEqual(code, 0, err)
+            self.assertEqual(calls[0][:3], ['capture-plan', str(folder / swiftmeta.BASE), str(self.base / 'plan/bundle')])
+            self.assertEqual(calls[0][3:], ['--runtime-recipe', str(folder / 'swift-runtime-recipe.json'),
+                                            '--seconds', '90'])
+            manifest = json.loads((self.base / 'plan' / swiftmeta.MANIFEST).read_text())
+            self.assertTrue(manifest['deterministic'])
+            self.assertEqual(manifest['cache_uuid'], UUID)
+            self.assertIn('runtime-recipe', {r['role'] for r in manifest['inputs']})
+            code, err = run(['check', self.base / 'plan' / swiftmeta.MANIFEST, '--output', self.base / 'plan2'])
+            self.assertEqual(code, 0, err)
+
+    def test_normalize_classifies_each_trace_with_the_census(self):
+        folder = self.capture_run()
+        (folder / 'trace.txt').write_text('B\tcafe\nR\t1\t1\t1000\t0\t0\t2000\t0\t0\nE\t1\t1\n')
+        write_json(folder / 'profile.json', dict(cache_uuid='cafe'))
+        code, err = run(['capture', '--output', self.base / 'cap', '--run', folder])
+        self.assertEqual(code, 0, err)
+        main_file = self.base / 'fam' / swiftmeta.BASE
+        family(main_file.parent)
+        calls, original = [], swiftmeta.Stage.make
+
+        def make(stage, label, *arguments, run=None):
+            calls.append([str(a) for a in arguments])
+            if arguments[0] != 'census':
+                return original(stage, label, *arguments)
+            out = Path(calls[-1][calls[-1].index('--output') + 1])
+            out.parent.mkdir()
+            out.write_text('{}')
+        with mock.patch.object(swiftmeta.Stage, 'make', make):
+            code, err = run(['normalize', '--output', self.base / 'norm', '--capture', self.base / 'cap',
+                             '--family', main_file, '--stock', main_file])
+        self.assertEqual(code, 0, err)
+        census = next(c for c in calls if c[0] == 'census')
+        raw = self.base / 'cap/raw'
+        self.assertEqual(census[census.index('--vmmap') + 1], str(raw / 'vmmap-vmmap.txt'))
+        self.assertEqual(census[census.index('--images') + 1], str(raw / 'images-images.txt'))
+        self.assertEqual(census[census.index('--trace') + 1], str(self.base / 'norm/graph-0.json'))
+        self.assertIn('--stock', census)
+        manifest = json.loads((self.base / 'norm' / swiftmeta.MANIFEST).read_text())
+        self.assertTrue(manifest['classified'])
+        self.assertEqual(manifest['omitted'], [])
+        self.assertTrue(next(r for r in manifest['outputs'] if r['path'] == 'census-0/census.json')['record'])
+
+    def test_use_runs_the_census_on_a_capture_or_a_trace(self):
+        folder = self.base / 'fam'
+        family(folder)
+        (folder / 'swift-runtime-recipe.json').write_text('{}')
+        dyld = self.base / 'dyld'
+        dyld.write_bytes(b'dyld')
+        run_dir = self.capture_run()
+        calls = []
+
+        def make(stage, label, *arguments, run=None):
+            calls.append([str(a) for a in arguments])
+        with mock.patch.object(swiftmeta.Stage, 'make', make):
+            code, err = run(['use', '--output', self.base / 'use', '--family', folder, '--dyld', dyld,
+                             '--census', run_dir])
+            self.assertEqual(code, 0, err)
+            self.assertEqual(calls[-1], ['census', '--family', str(folder / swiftmeta.BASE), '--output',
+                                         str(self.base / 'use/census/census.json'), '--capture', str(run_dir)])
+            code, err = run(['use', '--output', self.base / 'use2', '--family', folder, '--dyld', dyld,
+                             '--census-trace', run_dir / 'trace.txt', '--census-vmmap', run_dir / 'vmmap.txt',
+                             '--census-images', run_dir / 'images.txt'])
+            self.assertEqual(code, 0, err)
+            self.assertIn('--images', calls[-1])
+            code, err = run(['use', '--output', self.base / 'use3', '--family', folder, '--dyld', dyld,
+                             '--census-trace', run_dir / 'trace.txt'])
+            self.assertEqual(code, 5)
+            self.assertIn('go together', err)
+        manifest = json.loads((self.base / 'use' / swiftmeta.MANIFEST).read_text())
+        self.assertTrue(manifest['census'])
+        self.assertIn('census-capture', {r['role'] for r in manifest['inputs']})
 
     def test_arguments_become_absolute_for_replay(self):
         self.assertEqual(swiftmeta.absolute_argument('out', '--output'), str(Path('out').resolve()))
