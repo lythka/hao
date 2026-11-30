@@ -21,7 +21,7 @@
    "reason": "every Metal client already loads libhelloblur, so it now also loads the Live Text runtime: Vision text recognition works on the HD 4000 in mediaanalysisd, Photos and any other Metal client, and no Apple binary changes"
   }
  ],
- "sign": {
+ "sign": {"layout": "host", 
   "mode": "adhoc",
   "identifier": "local.libhelloblur"
  },

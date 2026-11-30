@@ -122,6 +122,21 @@ class Signatures(unittest.TestCase):
         ref2[start + 0x1000] ^= 0xff
         self.assertIn('code differs', signing.compare(bytes(ref), bytes(ref2))['problems'][0])
 
+    def test_sign_writes_the_builder_vm_layout(self):
+        before = self.signed('before', '-i', 'local.a', '--entitlements', str(self.ents))
+        tight = self.signed('tight', '-i', 'local.a')
+        spec = {'mode': 'adhoc', 'identifier': 'local.a'}
+        out = signing.sign(before, spec, before, None, S.codesign_args)
+        for cpu, sig in signing.read(out).items():
+            self.assertEqual(sig['size'] - signing.read(tight)[cpu]['size'], signing.BUILDER_RESERVE)
+            start, end = sig['offset'] + sig['blob_bytes'], sig['offset'] + sig['size']
+            self.assertEqual(out[start:end], before[start:end].ljust(end - start, b'\0'))   # the old bytes stay
+        self.assertEqual(signing.compare(out, tight)['problems'], [])
+        self.assertEqual(signing.sign(before, spec, before, None, S.codesign_args), out)  # the same bytes every time
+        plain = signing.sign(before, dict(spec, layout='host'), before, None, S.codesign_args)
+        for cpu, sig in signing.read(plain).items():                                     # no layout: the host's
+            self.assertEqual(sig['size'], signing.read(tight)[cpu]['size'])
+
     def test_sign_takes_another_files_entitlements(self):
         source = self.signed('source', '-i', 'local.src', '--entitlements', str(self.ents))
         target = self.signed('target', '-i', 'local.t')

@@ -30,7 +30,7 @@ EXTERNAL_OPS = {
 # Installed paths an external op reads on the target, by argument name: the file can only be made after those exist
 # there, so the materialiser lists them as what the deferred step comes after.
 EXTERNAL_INPUTS = {'hao.stamp': ('kernel_collection',), 'kc.bind': ('kernel_collection',)}
-SIGN_KEYS = {'mode', 'identifier', 'preserve', 'entitlements_from', 'slice'}
+SIGN_KEYS = {'mode', 'identifier', 'preserve', 'entitlements_from', 'slice', 'layout'}
 TOP_KEYS = {'format', 'path', 'arch', 'origin', 'applied_by', 'when_target', 'edits', 'sign', 'expect'}
 COMMON_KEYS = {'id', 'kind', 'reason', 'evidence', 'asm'}
 KIND_KEYS = {
@@ -110,10 +110,13 @@ def validate(spec):
                              or not isinstance(sign.get('preserve', []), list)
                              or set(sign.get('preserve', [])) - PRESERVE
                              or ('identifier' in sign and 'identifier' in sign.get('preserve', []))
-                             or ('slice' in sign and (sign['slice'] != 'x86_64' or spec.get('arch') != 'x86_64'))):
+                             or ('slice' in sign and (sign['slice'] != 'x86_64' or spec.get('arch') != 'x86_64'))
+                             or sign.get('layout', 'builder') not in ('builder', 'host')):
         bad.append('sign must be null or {"mode": "adhoc", "identifier": NAME | "preserve": [%s], '
-                   '"entitlements_from": SOURCE, "slice": "x86_64"} (not both an identifier and preserving it; '
-                   '"slice" signs that one slice of a universal file, for an "arch": "x86_64" spec)'
+                   '"entitlements_from": SOURCE, "slice": "x86_64", "layout": "host"} (not both an identifier and '
+                   'preserving it; "slice" signs that one slice of a universal file, for an "arch": "x86_64" spec; '
+                   '"layout": "host" keeps the host codesign\'s tight signature, for a file whose pinned bytes a host '
+                   'producer made; the default is the builder VM\'s layout)'
                    % ', '.join(sorted(PRESERVE)))
     elif sign is not None and 'entitlements_from' in sign:
         bad += entitlements_problems(sign)
@@ -424,6 +427,8 @@ def sign_text(sign):
         out += ', identifier %s' % sign['identifier']
     if sign.get('preserve'):
         out += ', keeping the file\'s %s' % ', '.join(sign['preserve'])
+    if sign.get('layout') == 'host':
+        out += ', in the host\'s tight signature layout'
     src = sign.get('entitlements_from')
     if src:
         out += ', with the entitlements of %s' % (

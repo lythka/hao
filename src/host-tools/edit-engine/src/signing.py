@@ -2,14 +2,16 @@
 
 sign() runs macOS codesign once on a temporary copy, as the spec's "sign" says: an identifier or the input's own
 (preserve), and, for "entitlements_from", the entitlements of another file, read with
-`codesign -d --entitlements - --xml` exactly as the recipes' hooks do. Everything else here is pure Python.
+`codesign -d --entitlements - --xml` exactly as the recipes' hooks do, and writes the builder VM's signature layout
+(builder_layout) unless the spec's sign says "layout": "host". Everything else here is pure Python.
 
 read() parses each slice's embedded signature (LC_CODE_SIGNATURE superblob): the CodeDirectory's identifier, flags,
 slot counts and CDHash, and the requirements, entitlements (XML) and DER entitlements blobs. compare() puts two
 files side by side the way the acceptance check needs: code (every byte outside the signature, with the signature's
 own size fields masked) and the signature's identifier, flags and entitlements. Padding the signer reserves after
-the blobs (the builder VM's codesign adds about 18 KB of zeros per slice where the host's adds none) changes the
-CDHash and the file size but nothing compare() reports as a difference: it is listed under "notes".
+the blobs (the builder VM's codesign adds 18,000 bytes per slice, holding the file's old bytes there, where the host's
+adds none) changes the CDHash and the file size but nothing compare() reports as a difference: it is listed under
+"notes".
 """
 import hashlib
 import plistlib
@@ -238,11 +240,35 @@ def sign(data, sign_spec, original, entitlements_source=None, codesign_args=None
             ents = Path(tmp, 'entitlements.plist')
             ents.write_bytes(entitlements_xml(Path(tmp, 'entitlements-source')))
         Path(tmp, 'file').write_bytes(data)
-        r = subprocess.run(codesign_args(sign_spec, existing, ents) + [str(Path(tmp, 'file'))], capture_output=True,
-                           text=True)
+        builder = sign_spec.get('layout', 'builder') == 'builder'
+        reserve = ['--signature-size', str(BUILDER_RESERVE)] if builder else []
+        r = subprocess.run(codesign_args(sign_spec, existing, ents) + reserve + [str(Path(tmp, 'file'))],
+                           capture_output=True, text=True)
         if r.returncode:
             raise SignatureError('codesign failed: %s' % r.stderr.strip()[:200])
-        return Path(tmp, 'file').read_bytes()
+        signed = Path(tmp, 'file').read_bytes()
+        return builder_layout(signed, data) if builder else signed
+
+
+# The layout the builder VM's codesign writes (the default; "layout": "host" keeps the host's tight one, for a file
+# whose pinned bytes a host producer made). The pinned rebuilt cache (pipeline/cache-rebuild) was made from files
+# signed both ways:
+# it reserves BUILDER_RESERVE bytes more than the blobs need in each slice, and leaves the reserve holding what the
+# file had there before (the old signature's bytes; zeros past the old end). The shared-cache builder lays out each
+# image by its __LINKEDIT size, so a tighter signature moves every image of the cache and changes its UUID.
+BUILDER_RESERVE = 18000
+
+
+def builder_layout(signed, before):
+    """SIGNED (codesign --signature-size BUILDER_RESERVE output) with each slice's reserve after the blobs refilled
+    from BEFORE, the bytes codesign was given, at the same offsets (zeros past BEFORE's end)."""
+    out = bytearray(signed)
+    for sig in read(signed).values():
+        if sig is None:
+            continue
+        start, end = sig['offset'] + sig['blob_bytes'], sig['offset'] + sig['size']
+        out[start:end] = before[start:end].ljust(end - start, b'\0')
+    return bytes(out)
 
 
 if __name__ == '__main__':

@@ -15,7 +15,7 @@ import os
 from pathlib import Path
 import tempfile
 
-ENGINE_VERSION = 1
+ENGINE_VERSION = 2   # 2: signatures in the builder VM's layout unless a spec says host (signing.builder_layout)
 
 
 def sha256(data):
