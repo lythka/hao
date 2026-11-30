@@ -146,8 +146,9 @@ def ask_mac(a, c, host, release):
     intel = host.run(['uname', '-m'], check=False).stdout.decode(errors='replace').strip() == 'x86_64'
     if intel:
         choices.append(('This Mac (you are running hao on the Mac you will install on)', ('detect', None)))
-    choices.append(('Another Mac, described by a profile file (`hao detect --out mac.json` run on that Mac)',
-                    ('profile', None)))
+    if FD.checkout(TOP):                # hao detect is a developer command: its profile file is offered in a checkout
+        choices.append(('Another Mac, described by a profile file (`hao detect --out mac.json` run on that Mac)',
+                        ('profile', None)))
     if a.generic_offer:
         choices.append(('A virtual machine or a non-Apple PC (not a Mac): ' + GENERIC_LABEL, ('generic', a.generic_offer)))
     kind, model = choose(c, 'mac', 'Which Mac is the installer for?  (its Model Identifier: Apple menu > About This '
@@ -884,7 +885,7 @@ def prepare_kit(a, c, path, run=subprocess.call):
                           untouched='the USB drive was not touched')
         kit = work / 'stage' / 'share'
     if not (kit / 'kit.json').is_file():
-        raise Stopped('%s is no kit (no kit.json)' % kit, untouched='the USB drive was not touched')
+        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched='the USB drive was not touched')
     prelinked = prelinked_kc(kit)
     if prelinked is None and link_on_target(a):
         c.item('kit  %s  (kernel collections linked by the install, as root)' % c.paint('dim', str(kit)), 'files',

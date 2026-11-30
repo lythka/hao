@@ -210,7 +210,18 @@ class TwoProfiles(Release):
         super().__exit__(*exc)
 
 
-class GenericImageTest(unittest.TestCase):
+class AsCheckout(unittest.TestCase):
+    """The questions as a checkout asks them (the profile-file choice is a developer's): the same in a release copy of
+    these tests, which has no .git (tools/recovery-spikes runs them so)."""
+    def setUp(self):
+        from unittest import mock
+        import frontdoor as FD
+        patcher = mock.patch.object(FD, 'checkout', return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class GenericImageTest(AsCheckout):
     """create-installer and the generic image: offered when the release carries it, made only when chosen."""
 
     def test_offered_last_and_chosen(self):
@@ -392,7 +403,7 @@ class InstallQuestionTest(unittest.TestCase):
         self.assertIn('holds the running system', out.getvalue())
 
 
-class CreateInstallerTest(unittest.TestCase):
+class CreateInstallerTest(AsCheckout):
     def test_every_input_place_protects_its_drive(self):
         with tempfile.TemporaryDirectory() as d:
             kit = Path(d) / 'Volumes/Ext/kit'; kit.mkdir(parents=True)
@@ -673,6 +684,16 @@ class CreateInstallerTest(unittest.TestCase):
         with self.assertRaises(CON.Stopped) as x:
             INST.create_installer(ns(), c, FakeMac(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0'))
         self.assertIn('not one this release can install on', x.exception.what)
+
+    def test_a_release_offers_no_profile_file(self):
+        # hao detect is a developer command: in a release (no .git) its profile file is not a choice
+        import frontdoor as FD
+        from unittest import mock
+        c, out, _ = console(['1', '1'])
+        with mock.patch.object(FD, 'checkout', return_value=False):
+            self.assertEqual(INST.create_installer(ns(), c, FakeMac(machine='arm64')), 0)
+        self.assertNotIn('profile file', out.getvalue())
+        self.assertIn('Which Mac', out.getvalue())
 
 
 class ReportTest(unittest.TestCase):

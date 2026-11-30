@@ -199,8 +199,9 @@ def check_signature(release, purpose, keys_path=None):
     except SIGN.SignatureError as x:
         return [check('signature', 'fail', 'release.json: %s' % x, 'download the release again from its GitHub page')]
     if SIGN.is_unsigned(kid):
-        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.', reason=SIGN.unsigned_reason(release))]
-    return [check('signature', 'ok', 'release.json signed (key %s, %s)' % (kid, hashed))]
+        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.',
+                      reason=SIGN.unsigned_reason(release), verified=True)]
+    return [check('signature', 'ok', 'release.json signed (key %s, %s)' % (kid, hashed), verified=True)]
 
 
 def check_disk(release, cache):
@@ -374,8 +375,13 @@ def checks(purpose='create-installer', where='build', release=None, cache=None, 
     if purpose != 'ci':
         out += signature if signature is not None else ([] if purpose == 'create-installer' else check_signature(None, purpose))
         out += check_disk(release, cache or Path.home() / 'Library' / 'Caches' / 'hao')
-        out += check_urls(release, p, offline, opener) + check_mirror(release, purpose)
-        out += check_hao_mirror(release, p, offline, opener=opener, release_path=release_path)
+        out += check_urls(release, p, offline, opener)
+        # the mirror rows are for developers and release proofs; in a release a user sees a mirror only when they set one
+        import frontdoor as FD
+        if FD.checkout(TOP) or purpose == 'release':
+            out += check_mirror(release, purpose)
+        if FD.checkout(TOP) or purpose == 'release' or os.environ.get('HAO_MIRROR'):
+            out += check_hao_mirror(release, p, offline, opener=opener, release_path=release_path)
     return out
 
 
@@ -416,7 +422,7 @@ def doctor(a, c, release_path=None):
     release = None
     path = Path(getattr(a, 'release', None) or release_path or HERE / 'release.json')
     signature = check_signature(path if os.path.lexists(path) else None, a.purpose)
-    if signature and signature[0]['state'] == 'ok':
+    if signature and signature[0].get('verified'):          # signed, or unsigned under an owner waiver
         import signing as SIGN
         release = json.loads(SIGN.verified(path).read_bytes())  # the copy check_signature verified, not the path
     verified = None

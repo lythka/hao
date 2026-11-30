@@ -44,6 +44,13 @@ DEVELOPER = (
 INSTEAD = {'build': 'hao create-installer', 'installer': '/Volumes/HAO/install', 'installed': 'hao verify'}
 
 
+def checkout(top=None):
+    """True when hao runs from a git checkout (developers); False in a release: the downloaded kit, the USB installer
+    and the installed Mac carry no .git. Developer options and rows are shown only in a checkout."""
+    top = Path(top) if top else Path(__file__).resolve().parents[3]
+    return (top / '.git').exists()
+
+
 def translated():
     """Rosetta describes this process as Intel, but the machine is a build host."""
     try:

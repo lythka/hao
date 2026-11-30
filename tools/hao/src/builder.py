@@ -83,6 +83,12 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
     """Stage the kit (unless --kit names one), assemble it onto the confirmed disk with golden-assemble.sh, keep the
     sealed cryptex images it made. Returns the build folder."""
     why = environment_refusal(host)
+    if why and policy == 'internal':          # hao install: the user's words
+        raise Stopped('macOS 27 can be installed only from the USB installer', cause=why, code=5,
+                      why='the USB installer starts this Mac in the way installing needs',
+                      options=['Start this Mac from the USB installer: hold Option while it starts and choose EFI Boot. '
+                               'The installer opens on its own.'],
+                      untouched='nothing was written to any disk')
     if why:
         raise Stopped('this Mac cannot build onto a disk: %s' % why,
                       why='the build formats APFS and makes firmlinks, which macOS allows only with System Integrity '
@@ -119,7 +125,7 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
                           options=['the record is in %s' % record])
         kit = work / 'stage' / 'share'
     if not (kit / 'kit.json').is_file():
-        raise Stopped('%s is no kit (no kit.json)' % kit, untouched='nothing was written to the disk')
+        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched='nothing was written to the disk')
     local = assembly_local(a, work)
     prior = resumed_work(a)
     # A kit staged here is collected afterwards (golden-run --collect-kit keeps its sealed cryptex images); a kit

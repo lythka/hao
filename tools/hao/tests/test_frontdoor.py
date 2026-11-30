@@ -76,5 +76,40 @@ class Codes(unittest.TestCase):
         self.assertEqual(FD.code_of(S('writing the USB stick failed')), 1)
 
 
+class Checkout(unittest.TestCase):
+    def test_a_release_has_no_git(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(FD.checkout(d))
+            (Path(d) / '.git').write_text('gitdir: elsewhere\n')            # a worktree's .git is a file
+            self.assertTrue(FD.checkout(d))
+
+    def test_a_release_hides_the_developer_options(self):
+        import contextlib
+        import runpy
+        hao = runpy.run_path(str(HERE.parent / 'hao'), run_name='hao_module')
+
+        def shown(command, release):
+            out = io.StringIO()
+            with patch.object(FD, 'checkout', return_value=not release), patch.object(sys, 'argv', ['hao', command, '--help']), \
+                    contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                hao['main']()
+            return out.getvalue()
+        for command, hidden, kept in (
+                ('create-installer', ('--assembly', '--kit', '--work', '--basesystem', '--opencore', '--folder', '--image',
+                                      '--prelinked', '--image-size', '--unsigned'),
+                 ('--model', '--profile', '--unproven', '--dry-run', '--confirm', '--release', '--cache', '--keep-kit',
+                  '--plan', '--minimum-bytes')),
+                ('install', ('--assembly', '--kit', '--work', '--local', '--unsigned'),
+                 ('--resume', '--no-restart', '--dry-run', '--model')),
+                ('verify-release', ('--keys',), ('--offline', '--cache'))):
+            with self.subTest(command=command):
+                release, checkout = shown(command, True), shown(command, False)
+                for flag in hidden:
+                    self.assertNotIn(flag + ' ', release)
+                    self.assertIn(flag + ' ', checkout)
+                for flag in kept:
+                    self.assertIn(flag, release)
+
+
 if __name__ == '__main__':
     unittest.main()

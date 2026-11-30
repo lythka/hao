@@ -130,8 +130,8 @@ hao report [--output FILE]
 ```
 
 Writes one text file for a GitHub issue: hao's version, this Mac, its `hao detect` profile, the last command's log and
-the install record. Serial numbers, hardware UUIDs, computer, user and Wi-Fi names, e-mail and hardware addresses are
-removed before it is written. From the USB installer, choose R in the hao installer window after a stop (it runs
+the install record. Serial numbers, hardware UUIDs, computer, user, Wi-Fi and disk volume names, e-mail, IP and
+hardware addresses are removed before it is written. From the USB installer, choose R in the hao installer window after a stop (it runs
 `/Volumes/HAO/report`), which writes into the drive's `reports` folder.
 
 ## hao verify
