@@ -124,6 +124,8 @@ host provides:
   target.
 - Compiled helpers build for x86_64 on an Intel Mac from pinned source (`src/build`), as well as on Apple silicon.
 
+Where each stage runs today, what it needs and the open gaps: [BOOTSTRAP.md](BOOTSTRAP.md).
+
 ## 6. Why two candidates were not built
 
 **6.1 Graphics drivers and the Metal compiler.** On 2026-11-14 the fold-in was chosen as option B: fold the images
