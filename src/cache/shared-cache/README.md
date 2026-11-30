@@ -129,6 +129,11 @@ needs only `/bin/sh`, `sed`, `dtrace` and `vmmap` (SIP allowing dtrace, 0x20, an
   takes an already summarized trace (schema 1, `swift_getGenericMetadata` only, is accepted). The text report is
   written beside the JSON.
 
+In the pipeline driver: `make swiftmeta capture --plan CACHE --output OUT` makes the bundle (OUT/bundle),
+`make swiftmeta capture --run RUN --output OUT` stores a `capture.sh` output folder with its tags from `meta.json`,
+`make swiftmeta normalize --family CACHE` classes each trace with the census, and `make swiftmeta use --census RUN`
+adds the census to the runtime probes.
+
 On the target (hold its lock first; `TARGET` is its address):
 
 ```sh

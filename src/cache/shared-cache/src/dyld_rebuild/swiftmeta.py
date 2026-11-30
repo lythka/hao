@@ -1,12 +1,14 @@
 """make swiftmeta STAGE: the Swift metadata pipeline, one stage at a time, each with a manifest.
 
-    capture    store raw target records once, tagged (image revision, cache UUID, process, script)
-    normalize  raw records -> normalized keys (swift-runtime-graph summarize, swift-capture --captured)
+    capture    store raw target records once, tagged (image revision, cache UUID, process, script); --run takes a
+               capture.sh output folder whole. capture --plan makes the target bundle (capture-plan)
+    normalize  raw records -> normalized keys (swift-runtime-graph summarize, swift-capture --captured), each
+               trace classed against the family (census)
     library    merge into the grow-only metadata library                       (refused: not in this repository)
     generate   expanded catalog -> filtered, gzipped catalog (swift-filter)
     rebuild    catalog + System views -> cache family (make), checked against an expected UUID and file hashes
     use        family -> runtime probes for the target (runtime-probes with the family's witness runtime recipe),
-               and the summary of their trace (summarize-runtime)
+               the summary of their trace (summarize-runtime), and with --census the process's census (census)
     check      run a manifest's stage again into a new folder and compare every output byte for byte
 
 Every stage writes NEW_OUTPUT/swiftmeta.json: the stage, its command, the date, the tool (this folder's source
@@ -34,25 +36,27 @@ MAKE = Path(__file__).resolve().parents[2] / 'make'
 MANIFEST = 'swiftmeta.json'
 BASE = 'dyld_shared_cache_x86_64'
 STAGES = ('capture', 'normalize', 'library', 'generate', 'rebuild', 'use')
-CAPTURE_KINDS = ('trace', 'trace-stderr', 'constructions', 'reflection', 'swift-keys', 'inventory', 'vmmap')
+CAPTURE_KINDS = ('trace', 'trace-stderr', 'constructions', 'reflection', 'swift-keys', 'inventory', 'vmmap',
+                 'images', 'meta', 'graph-profile', 'hao-log')
+# What capture --run takes from a capture.sh output folder: file -> record kind.
+RUN_FILES = {'trace.txt': 'trace', 'dtrace.err': 'trace-stderr', 'vmmap.txt': 'vmmap', 'images.txt': 'images',
+             'meta.json': 'meta', 'profile.json': 'graph-profile', 'hao-console.log': 'hao-log',
+             'hao-user-console.log': 'hao-log', 'hao-process.log': 'hao-log'}
 # Files a step writes that name host paths or times; they are kept and hashed, but `check` does not compare them.
 RECORD_NAMES = {'build.json', 'provider-provenance.json', 'swift-recipe.json.gz', 'swift-runtime-recipe.json',
-                'profile.json'}
+                'profile.json', 'census.json'}
 
 MISSING = {
     'library': 'the grow-only metadata library and its merge are not in this repository (the research library\'s '
                'metadata_library.py and FORMAT.md); pin the library as an input row and port the merge to a make '
                'subcommand first',
-    'classify': 'classifying keys by origin (all-cache, guest closure, other entry-point kinds) needs the census '
-                'subcommand, which the capture workstream is adding; pass --no-classify to normalize without it',
-    'census': 'the per-process census of a booted image (served by the catalog, by static metadata, built at run '
-              'time, guest closure) needs the census subcommand, which the capture workstream is adding',
+    'classify': 'classifying a trace (make census) needs --family and the process\'s vmmap record (capture '
+                'vmmap=PATH, or capture --run); pass --no-classify to normalize without it',
     'swift-keys': 'hao\'s swift-key records are normalized by hao-runtime (tools/hao_swift_keys.py), not by this '
                   'repository',
-    'inventory': 'the inventory daemon\'s records need its classifier, which the capture workstream folds in',
+    'inventory': 'the inventory daemon\'s records need its classifier, which is not in this repository yet',
     'reflection': 'Remote Mirror captures are not wired into the driver yet: normalize them with make '
                   'swift-live-capture CACHE INVENTORY OUTPUT --captured REFLECTION',
-    'vmmap': 'vmmap captures feed the census classifier (capture workstream); nothing normalizes them alone',
     'class': 'generic class metadata is not generated yet (the classes workstream adds it)',
     'other-kinds': 'tuple, function, existential, metatype and pack metadata are not generated yet (the kinds '
                    'workstream adds them)',
@@ -167,16 +171,52 @@ def compare_family(folder, expected):
 
 # Stages -------------------------------------------------------------------------------------------------------------
 
+def plan(a, argv):
+    """The target bundle for a family: deterministic, so check can make it again."""
+    require(not a.raw and not a.run, 'swiftmeta capture: --plan takes no records')
+    cache = Path(a.plan)
+    stage = Stage('capture', a.output, argv)
+    for path in sorted(cache.parent.glob(BASE + '*')):
+        stage.input('family', path)
+    command = ['capture-plan', cache, stage.output / 'bundle']
+    recipe = Path(a.runtime_recipe) if a.runtime_recipe else cache.parent / 'swift-runtime-recipe.json'
+    if recipe.is_file():
+        stage.input('runtime-recipe', recipe)
+        command += ['--runtime-recipe', recipe]
+    if a.seconds:
+        command += ['--seconds', a.seconds]
+    stage.make('capture-plan', *command)
+    stage.write(cache_uuid=family_identity(cache.parent), plan=True,
+                pending='copy bundle/ to the target and run its capture.sh as root; then capture --run its output')
+    return stage.output
+
+
 def capture(a, argv):
     """Raw records are not reproducible (ASLR, timing): they are stored once, tagged and hashed. The target runs
-    the bundles that swift-runtime-graph prepare, swift-capture --prepare-only and swift-live-capture prepare make."""
+    the bundles that capture --plan (capture-plan), swift-capture --prepare-only and swift-live-capture prepare
+    make. --run takes a capture.sh output folder; its meta.json supplies tags not given."""
+    if a.plan:
+        return plan(a, argv)
+    items = list(a.raw)
+    meta = {}
+    if a.run:
+        run_dir = Path(a.run)
+        require((run_dir / 'trace.txt').is_file(), f'swiftmeta capture: {run_dir} is not a capture.sh output')
+        items += [f'{kind}={run_dir / name}' for name, kind in RUN_FILES.items() if (run_dir / name).is_file()]
+        if (run_dir / 'meta.json').is_file():
+            meta = json.loads((run_dir / 'meta.json').read_text())
+    tags = dict(image_revision=a.image_revision or meta.get('image_revision'),
+                cache_uuid=a.cache_uuid or meta.get('cache_uuid'), process=a.process or meta.get('process'),
+                script=a.script or meta.get('scenario'))
+    missing = [k for k, v in tags.items() if not v]
+    require(not missing, f'swiftmeta capture: give --{", --".join(k.replace("_", "-") for k in missing)}')
+    require(items, 'swiftmeta capture: give KIND=PATH records, --run DIR or --plan CACHE')
+    tags['cache_uuid'] = str(uuid.UUID(tags['cache_uuid']))
     stage = Stage('capture', a.output, argv, deterministic=False)
-    tags = dict(image_revision=a.image_revision, cache_uuid=str(uuid.UUID(a.cache_uuid)), process=a.process,
-                script=a.script)
     raw = stage.output / 'raw'
     raw.mkdir()
     rows = []
-    for item in a.raw:
+    for item in items:
         kind, _, path = item.partition('=')
         require(kind in CAPTURE_KINDS and path, f'swiftmeta capture: give KIND=PATH, KIND one of {CAPTURE_KINDS}')
         source = stage.input(kind, path)
@@ -195,13 +235,18 @@ def normalize(a, argv):
     capture_dir = Path(a.capture)
     record = json.loads((capture_dir / 'capture.json').read_text())
     kinds = {row['kind'] for row in record['records']}
-    for kind in sorted(kinds & {'swift-keys', 'inventory', 'reflection', 'vmmap'}):
+    for kind in sorted(kinds & {'swift-keys', 'inventory', 'reflection'}):
         refuse(kind)
-    if not a.no_classify:
+    by_kind = {}
+    for row in record['records']:
+        by_kind.setdefault(row['kind'], []).append(capture_dir / row['file'])
+    profile = Path(a.graph_profile) if a.graph_profile else (by_kind.get('graph-profile') or [None])[0]
+    classify = not a.no_classify and 'trace' in kinds
+    if classify and not (a.family and len(by_kind.get('vmmap', [])) == 1 and len(by_kind.get('images', [])) <= 1):
         refuse('classify')
     if kinds & {'trace', 'trace-stderr'}:
-        require(a.graph_profile, 'swiftmeta normalize: a trace needs --graph-profile (swift-runtime-graph prepare\'s '
-                                 'profile.json)')
+        require(profile, 'swiftmeta normalize: a trace needs --graph-profile (the profile.json of swift-runtime-graph '
+                         'prepare or capture-plan), or a graph-profile record')
     if 'constructions' in kinds:
         require(a.cache and a.recipe, 'swiftmeta normalize: native constructions need --cache and --recipe')
     stage = Stage('normalize', a.output, argv)
@@ -209,16 +254,27 @@ def normalize(a, argv):
     traces = [row for row in record['records'] if row['kind'] == 'trace']
     errors = [row for row in record['records'] if row['kind'] == 'trace-stderr']
     require(len(errors) == len(traces), 'swiftmeta normalize: each trace needs its trace-stderr record')
+    if classify:
+        stage.input('family', a.family)
+        if a.stock:
+            stage.input('stock', a.stock)
     for index, (trace, error) in enumerate(zip(traces, errors)):
-        stage.input('graph-profile', a.graph_profile)
-        stage.make(f'graph-{index}', 'swift-runtime-graph', 'summarize', a.graph_profile,
+        stage.input('graph-profile', profile)
+        stage.make(f'graph-{index}', 'swift-runtime-graph', 'summarize', profile,
                    capture_dir / trace['file'], capture_dir / error['file'], stage.output / f'graph-{index}.json')
+        if classify:
+            census = ['census', '--trace', stage.output / f'graph-{index}.json', '--vmmap', by_kind['vmmap'][0],
+                      '--family', a.family, '--output', stage.output / f'census-{index}/census.json']
+            census += ['--images', by_kind['images'][0]] if by_kind.get('images') else []
+            census += ['--stock', a.stock] if a.stock else []
+            stage.make(f'census-{index}', *census)
     for index, row in enumerate(r for r in record['records'] if r['kind'] == 'constructions'):
         stage.input('cache', a.cache)
         stage.input('recipe', a.recipe)
         stage.make(f'constructions-{index}', 'swift-capture', a.cache, a.recipe,
                    stage.output / f'constructions-{index}', '--captured', capture_dir / row['file'])
-    stage.write(tags=record['tags'], omitted=['classify (census subcommand not in this tree)'])
+    omitted = [] if classify or 'trace' not in kinds else ['classify (--no-classify)']
+    stage.write(tags=record['tags'], omitted=omitted, classified=classify)
     return stage.output
 
 
@@ -298,8 +354,11 @@ def rebuild(a, argv):
 
 
 def use(a, argv):
-    if a.census:
-        refuse('census')
+    require(not (a.census and (a.census_trace or a.census_vmmap or a.census_images)),
+            'swiftmeta use: give --census DIR or --census-trace/--census-vmmap, not both')
+    require(bool(a.census_trace) == bool(a.census_vmmap),
+            'swiftmeta use: --census-trace and --census-vmmap go together')
+    require(not a.census_images or a.census_trace, 'swiftmeta use: --census-images needs --census-trace')
     family = Path(a.family)
     recipe = Path(a.runtime_recipe) if a.runtime_recipe else family / 'swift-runtime-recipe.json'
     require(recipe.is_file(), f'swiftmeta use: {family} has no swift-runtime-recipe.json (a family built before the '
@@ -322,7 +381,24 @@ def use(a, argv):
             stage.input('stderr', a.stderr)
             summary += ['--stderr', a.stderr]
         stage.make('summarize-runtime', *summary)
-    stage.write(cache_uuid=family_identity(family),
+    census = None
+    if a.census or a.census_trace:
+        census = ['census', '--family', family / BASE, '--output', stage.output / 'census/census.json']
+        if a.census:
+            stage.input('census-capture', a.census)
+            census += ['--capture', a.census]
+        else:
+            stage.input('census-trace', a.census_trace)
+            stage.input('census-vmmap', a.census_vmmap)
+            census += ['--trace', a.census_trace, '--vmmap', a.census_vmmap]
+            if a.census_images:
+                stage.input('census-images', a.census_images)
+                census += ['--images', a.census_images]
+        if a.stock:
+            stage.input('stock', a.stock)
+            census += ['--stock', a.stock]
+        stage.make('census', *census)
+    stage.write(cache_uuid=family_identity(family), census=census is not None,
                 pending=None if a.trace else 'run probes/runtime.d on the target, then use --trace')
     return stage.output
 
@@ -351,11 +427,17 @@ def parser():
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='stage', required=True)
 
-    s = sub.add_parser('capture', help='store raw target records, tagged')
+    s = sub.add_parser('capture', help='store raw target records, tagged; or --plan the target bundle')
     s.add_argument('--output', type=Path, required=True)
     for name in ('image-revision', 'cache-uuid', 'process', 'script'):
-        s.add_argument('--' + name, required=True)
-    s.add_argument('raw', nargs='+', help='KIND=PATH; KIND: ' + ', '.join(CAPTURE_KINDS))
+        s.add_argument('--' + name, help='tag (with --run, meta.json supplies it when not given)')
+    s.add_argument('raw', nargs='*', help='KIND=PATH; KIND: ' + ', '.join(CAPTURE_KINDS))
+    s.add_argument('--run', type=Path, help='a capture.sh output folder: its trace, vmmap, images, meta, profile, '
+                                           'hao logs')
+    s.add_argument('--plan', type=Path, metavar='CACHE',
+                   help='make the target bundle for this installed family (capture-plan) into OUTPUT/bundle')
+    s.add_argument('--runtime-recipe', type=Path, help='with --plan; default swift-runtime-recipe.json beside CACHE')
+    s.add_argument('--seconds', help='with --plan: trace length')
 
     s = sub.add_parser('normalize', help='raw records -> normalized keys')
     s.add_argument('--output', type=Path, required=True)
@@ -363,6 +445,8 @@ def parser():
     s.add_argument('--graph-profile', type=Path, help='swift-runtime-graph prepare profile.json for traces')
     s.add_argument('--cache', type=Path, help='main cache file the native constructions ran against')
     s.add_argument('--recipe', type=Path, help='the swift-capture recipe of those constructions')
+    s.add_argument('--family', type=Path, help='installed family\'s main file: classifies each trace (census)')
+    s.add_argument('--stock', type=Path, help="Apple's family of the same build: splits table hits Apple/catalog")
     s.add_argument('--no-classify', action='store_true', help='normalize without classifying keys by origin')
 
     s = sub.add_parser('library', help='merge into the metadata library (not in this repository yet)')
@@ -395,7 +479,11 @@ def parser():
                    help='the witness runtime recipe; default FAMILY/swift-runtime-recipe.json')
     s.add_argument('--trace', type=Path, help='the probes\' trace from the target')
     s.add_argument('--stderr', type=Path)
-    s.add_argument('--census', action='store_true', help='classify every key the trace met')
+    s.add_argument('--census', type=Path, metavar='DIR', help='census of a capture.sh output folder')
+    s.add_argument('--census-trace', type=Path, help='census of a summarized swift-runtime-graph trace (JSON)')
+    s.add_argument('--census-vmmap', type=Path, help='vmmap -w of that process')
+    s.add_argument('--census-images', type=Path, help='its image list (default: the vmmap)')
+    s.add_argument('--stock', type=Path, help="Apple's family of the same build, for the census")
 
     s = sub.add_parser('check', help='run a manifest\'s stage again and compare its products')
     s.add_argument('manifest', type=Path)
