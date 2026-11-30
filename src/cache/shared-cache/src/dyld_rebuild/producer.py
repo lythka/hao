@@ -22,6 +22,11 @@ from .optimization_report import inspect as inspect_optimizations
 from .swift_metadata import provenance
 
 BASE = 'dyld_shared_cache_x86_64'
+# Sidecars beside optimizations.json (names outside BASE*, so the family's file list is unchanged): the Swift recipe
+# the readback used and the witness runtime's recipe, which `make runtime-probes --runtime-recipe` needs to probe the
+# redirected lookups. Both were written only under WORK/build, which the build deletes.
+SWIFT_RECIPE = 'swift-recipe.json.gz'
+SWIFT_RUNTIME_RECIPE = 'swift-runtime-recipe.json'
 
 
 def read(record):
@@ -31,6 +36,21 @@ def read(record):
 def write(path, value):
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + '\n')
     return pin(path)
+
+
+def keep_swift_recipes(recipe, output):
+    """Copy the Swift recipe (gzip without a name or time, so equal recipes give equal bytes) and, when the catalog
+    made one, the witness runtime's recipe (runtime/recipe.json beside it) into OUTPUT; returns {name: sha256}."""
+    import gzip
+    recipe, output = Path(recipe), Path(output)
+    with recipe.open('rb') as source, (output / SWIFT_RECIPE).open('xb') as raw:
+        with gzip.GzipFile(fileobj=raw, mode='wb', filename='', mtime=0, compresslevel=6) as stream:
+            shutil.copyfileobj(source, stream, 1 << 20)
+    runtime = recipe.parent / 'runtime/recipe.json'
+    if runtime.is_file():
+        shutil.copyfile(runtime, output / SWIFT_RUNTIME_RECIPE)
+    return {name: pin(output / name)['sha256'] for name in (SWIFT_RECIPE, SWIFT_RUNTIME_RECIPE)
+            if (output / name).is_file()}
 
 
 def x86_64_uuid(path):
@@ -247,6 +267,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     (output / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
     optimizations['swift']['conformance'] = read(assembly)['conformance']
     write(output / 'optimizations.json', optimizations)
+    kept = keep_swift_recipes(md['outputs']['swift/recipe.json']['path'], output) if swift_catalog else {}
     run = read(intake['run-provenance.json'])
     write(output / 'provider-provenance.json', dict(schema=1, build=build_id, provider_sources=run['provider_sources']))
     # Include the inputs actually used for the family and executable loaders,
@@ -274,6 +295,6 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     record = provenance(sorted(inputs), build=build_id, architecture='x86_64', providers=selected,
           images=images, cache_files=files, system=str(system), os=str(os_root),
           program_files=str(program_files) if program_files else None, native_acceptance='OPEN', optimizations=optimizations,
-          prebuilt_loaders=prebuilt_loaders)
+          prebuilt_loaders=prebuilt_loaders, sidecars=kept)
     write(output / 'build.json', record)
     return output
