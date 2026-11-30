@@ -260,9 +260,9 @@ int main(void) {
         try:
             p = profile(family)
             address = (p['entry']+0x100000+4095) & ~4095
-            layout = {name: dict(address=address+offset, reserve=8192 if name.startswith('swift_runtime') else 4096)
-                      for name, offset in (('swift_runtime_code', 0), ('swift_runtime_data', 0x2000),
-                                           ('swift_witness_table', 0x4000), ('swift_metatype_table', 0x5000))}
+            layout = {name: dict(address=address+offset, reserve=16384 if name == 'swift_runtime_code' else 4096)
+                      for name, offset in (('swift_runtime_code', 0), ('swift_runtime_data', 0x4000),
+                                           ('swift_witness_table', 0x5000), ('swift_metatype_table', 0x6000))}
             # The pinned template and relocator predate this redirect: link the toolchain's own object
             # (the platform linker) and use its relocator until the runtime-helpers rows are rebuilt.
             with tempfile.TemporaryDirectory() as temp, patch('dyld_rebuild.artifacts.helper', return_value=None):

@@ -49,6 +49,8 @@ def provenance(inputs, **fields):
 class References:
     """Only file-backed Mach-O sections can supply reusable pointer identities."""
     def __init__(self, family):
+        # A scalar key word (function flags; KINDS.md) is a cache offset: base + value.
+        self.base = family.main.mappings[0].address
         self.ranges, self.sections = [], {}
         self.read = family.read
         for path, header in family.images:
@@ -86,6 +88,9 @@ class References:
                     image_uuid=image_uuid, offset=address - lo, executable=executable)
 
     def decode(self, ref):
+        if 'scalar' in ref:
+            require(type(ref['scalar']) is int and 0 <= ref['scalar'] < 1 << 32, 'invalid Swift scalar key word')
+            return self.base + ref['scalar']
         lo, hi, _, image_uuid, protection = self.sections[(ref['image'], ref['segment'], ref['section'])]
         require(ref['image_uuid'] == image_uuid, 'Swift runtime capture belongs to a different Mach-O build: ' + ref['image'])
         offset = ref['offset']

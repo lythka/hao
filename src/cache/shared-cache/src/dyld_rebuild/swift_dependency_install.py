@@ -34,6 +34,7 @@ def prepare(catalog,family,layout,output,toolchain):
     present={kind_of(r) for r in result['records']}
     runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,
                            objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
+                           functions='function' in present,tuples='tuple' in present,
                            metadata_shapes=result['metadata_shapes'])
     for row in blobs:
         require(len(bytes.fromhex(row['data']))<=layout[row['reservation']]['reserve'],'Swift dependency allocation too small')
@@ -57,6 +58,10 @@ def prepare(catalog,family,layout,output,toolchain):
         if wrappers:report['objc_class_wrappers']=wrappers
         existentials=[r for r in result['records'] if kind_of(r)=='existential']
         if existentials:report['existentials']=existentials
+        functions=[r for r in result['records'] if kind_of(r)=='function']
+        if functions:report['functions']=functions
+        tuples=[r for r in result['records'] if kind_of(r)=='tuple']
+        if tuples:report['tuples']=tuples
     if 'normalized' in reports:
         report.update(normalized=[dict(key=list(k),address=base+v[0]) for k,v in sorted(result['normalized_entries'].items())],
                       normalized_registration=reports['normalized']['registration'],normalized_lookup=reports['normalized']['lookup'])
