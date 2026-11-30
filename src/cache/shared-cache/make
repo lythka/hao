@@ -65,6 +65,12 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='swift-runtime-graph':
         from dyld_rebuild.swift_runtime_graph import main as runtime_graph_main
         return runtime_graph_main(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='capture-plan':
+        from dyld_rebuild.swift_runtime_graph import plan_main
+        return plan_main(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='census':
+        from dyld_rebuild.swift_census import main as census_main
+        return census_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='swift-reflection-plan':
         from dyld_rebuild.swift_generation import main as generation_main
         return generation_main(sys.argv[2:])
