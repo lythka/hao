@@ -109,6 +109,30 @@
    }
   },
   {
+   "path": "usr/lib/hao/aot-list",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold",
+    "note": "the programs `hao --aot` with no FILE caches, one absolute path per line (payload root)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/LaunchDaemons/hao.aot.plist",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold",
+    "note": "the automatic AOT job: `hao --aot --auto` at load, background priority, log /private/var/log/hao/aot-auto.log (payload root)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
    "path": "usr/lib/hao/if",
    "origin": {
     "kind": "hao",
