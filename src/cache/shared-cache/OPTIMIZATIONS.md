@@ -75,7 +75,30 @@ cannot be in the x86_64 cache. These levers belong to hao-runtime, listed here s
 | Guest-closure metadata (1,638 of Control Center's 2,914 run-time builds; section 9) | candidate B2: per-app prewarm from recorded keys; B1: cheaper native-to-guest callbacks | candidate (M5); the pipeline's captures are its input |
 | AOT translation caches (`aot-list`, `hao.aot.plist`) | hao-runtime; installed on f555a7e | keep |
 | Swift value walk tables (`swiftwalk_gen.inc`, `swiftguest_gen.inc`) | hao-runtime; generated against x86_64 cache 954AA5DE, neither stock nor 31DA2287 | keep; hao-runtime rechecks against 31DA2287 |
-| Guest `objc_msgSend` to a native method (about 380 ns, mostly a `class_getInstanceMethod` per message) | hao-runtime (PERFORMANCE.md) | candidate: the dispatch lever x86_64 IMP caches cannot be (6.2) |
+| Guest `objc_msgSend` | hao-runtime | candidate: section 5a |
+
+### 5a. Guest Objective-C dispatch (validated 2026-11-30 against hao-runtime origin/main f35218a)
+
+Every `objc_msgSend` from translated code leaves translated code (`trap_msgsend`, `src/objc.c`):
+
+- **To a guest method:** `object_getClass` and `class_getMethodImplementation`, then translated code resumes at
+  the method. No call-site cache. Dock hover sweep: 907k such exits in 19.6 s.
+- **To a native method:** the same lookup, then `class_getInstanceMethod` (a method-list search) for the type
+  encoding on every message, enum-argument conversion, the variadic and forwarding checks, then the bridge. Only
+  the parsed signature is cached (`hao_sig`). Host figure about 380 ns a message, two thirds the encoding lookup
+  (development host under Rosetta; not measured on the Intel laptop).
+
+The arm-side equivalent of an IMP cache, two parts, both hao-runtime's:
+1. **Inline dispatch in translated code.** The JIT/AOT emits, at each `objc_msgSend` call site, native libobjc's
+   own cache probe (the x86_64 layout above: buckets at `cls+16`, mask at `cls+24`, `imp ^ cls`), then a small
+   map from IMP to translated entry. libobjc keeps its cache coherent (swizzling, categories, `class_addMethod`
+   flush it), so the probe needs no invalidation scheme of its own. A hit to a guest method never leaves
+   translated code; a miss takes today's trap.
+2. **A per-(class, selector, IMP) record for native targets:** encoding, parsed signature, variadic and
+   forwarding results and enum-argument rule, keyed by the IMP the probe returns. An IMP change is a new key.
+
+Measure first: messages by kind (guest to guest, guest to native) and time per message on the laptop, in the
+from-launch capture (M2), for Control Center and the Dock.
 
 ## 6. Why two candidates were not built
 
@@ -88,11 +111,21 @@ as cache images stayed open, and the feature file still says WIP. What folding t
 every graphics process, not the override flag. Measure dyld's time for those images in WindowServer and one app
 (M1) before deciding.
 
-**6.2 IMP caches.** Apple's builder skips them for every architecture but arm64 (`NewSharedCacheBuilder.cpp`,
-`estimateIMPCaches`: "Only arm64* are supported by the runtime"), and it needs Apple's internal
-`objcOptimizations` profile. x86_64 libobjc's `objc_msgSend` does not read them (INFERRED from that comment). So
-this is not a cache feature we left out: it would mean changing libobjc. The dispatch cost that shows on this
-machine is the guest-to-native crossing (section 5).
+**6.2 IMP caches.** No macOS process reads them, on either architecture (validated 2026-11-30):
+
+- Apple's builder makes them for arm64 only (`NewSharedCacheBuilder.cpp` `estimateIMPCaches`: "Only arm64* are
+  supported by the runtime"), from Apple's internal `objcOptimizations` profile.
+- objc4 (tags 950 and 951.7, and main) sets `CONFIG_USE_PREOPT_CACHES 0` for every macOS target and only
+  `CONFIG_USE_PREOPT_CACHES_BUILD_ONLY 1`.
+- x86_64 `objc_msgSend` in the 26B131 cache loads buckets from `cls+16` and the mask from `cls+24` and compares
+  `{selector, imp ^ cls}` pairs: no branch to a preoptimized lookup (FACT, disassembly).
+- macOS 27's arm64e `objc_msgSend` (now in `libobjcMsgSend.dylib`) has no such branch either, although Apple's
+  arm64e cache fills about 2,180 of 3,161 classes' IMP caches (FACT). They are built, not used.
+- In the stock x86_64 cache and in 31DA2287, 7,239 of 7,240 classes and metaclasses of libobjc, Foundation,
+  AppKit, CoreFoundation and SwiftUI point their method cache at `_objc_empty_cache` (FACT).
+
+So filling them would gain nothing without a new libobjc. Native processes fill their method caches on first use
+like every Intel Mac. The dispatch costs particular to this machine are in translated code (section 5a).
 
 ## 7. Tools: one copy per stage
 
@@ -118,6 +151,7 @@ harvest should take its lines.
 - Prebuilt loaders and program sets taken at launch; the program pool's size (section 1).
 - ObjC preoptimization valid in a process (3); conformance tables used (4); the normalized map read back (4).
 - dyld time spent on the drivers and compiler libraries outside the cache (2, 6.1).
+- Guest `objc_msgSend` counts by kind and time per message, Control Center and Dock (5a).
 - `runtime-probes --runtime-recipe` with the kept witness-runtime recipe, then the Control Center census from launch.
 
 ## 9. Control Center coverage (first reading)
