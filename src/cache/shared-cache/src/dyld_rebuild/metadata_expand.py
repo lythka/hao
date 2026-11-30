@@ -9,7 +9,7 @@ import sys
 import time
 from types import SimpleNamespace
 
-from .exports import require
+from .exports import Refusal, require
 from .loader_generation import LoaderFamily
 from .metadata_graph import MetadataGraph
 from .swift_graph import framework_owners
@@ -53,11 +53,36 @@ def analyze(cache, binaries, catalog, toolchain, output):
     return graph
 
 
+PENDING = 75   # the runner prepared the phase for the target and has no result yet (metadata-target-runner)
+
+
 def execute(runner, phase, bundle, output, *, check=True):
     """The adapter owns transport; no implicit host execution, SSH, or reboot."""
     with output.open('wb') as stream, output.with_suffix('.stderr').open('wb') as errors:
         return subprocess.run([str(runner), phase, str(bundle.resolve())],
                               stdout=stream, stderr=errors, check=check)
+
+
+def pending(phase, log):
+    """Stop with the runner's instructions when the target has not run PHASE yet."""
+    detail = log.read_text(errors='replace').strip() if log.is_file() else ''
+    raise Refusal(f'native {phase} pending on the target; run metadata-expand again into a new --output '
+                  f'once its result is back. {detail}')
+
+
+def native_host(bundle, allow_rosetta=False):
+    """The identity the runner wrote for BUNDLE (runner.json), or None. Native construction and verification run on
+    the x86_64 target; a result from Apple-silicon hardware or a translated process is refused unless allowed."""
+    path = bundle/'runner.json'
+    if not path.is_file():
+        return None
+    identity = json.loads(path.read_text())
+    rosetta = (identity.get('arm64_hardware') == '1' or identity.get('translated') == '1'
+               or identity.get('machine') != 'x86_64')
+    require(allow_rosetta or not rosetta,
+            f'{bundle.name} ran under Rosetta or not on x86_64 ({identity}); the native phases run on the x86_64 '
+            'target (--allow-rosetta is for development only)')
+    return dict(identity, rosetta=rosetta)
 
 
 def binary_inputs(binaries, architecture='x86_64'):
@@ -143,9 +168,17 @@ def expand(args):
         witness_graph.prepare(args.cache, output/'requests.json', args.catalog, args.toolchain,
                               args.devkit, output/'worker', args.llvm)
         raw = output/'capture.jsonl'
-        failures = capture_runtime(args.runner, output/'worker', raw, execute)
+        try:
+            failures = capture_runtime(args.runner, output/'worker', raw, execute)
+        except subprocess.CalledProcessError as error:
+            if error.returncode == PENDING:
+                attempts = sorted((output/'capture-attempts').iterdir(), key=lambda p: int(p.name))
+                pending('capture', attempts[-1]/'capture.stderr')
+            raise
+        final = json.loads((output/'capture-attempts.json').read_text())[-1]['directory']
         execution = dict(adapter='external-runner', native_run=True, runner=str(args.runner),
-                         constructor_failures=failures)
+                         constructor_failures=failures,
+                         native_host=native_host(Path(final), args.allow_rosetta))
     capture_seconds = time.monotonic()-capture_start
     with raw.open() as stream:
         events = list(map(json.loads, stream))
@@ -164,7 +197,8 @@ def expand(args):
     if components is not None:
         from .component_metadata import generation_results
         write_json(output/'components.json', generation_results(components, graph))
-    os.environ['CACHE_TOOLCHAIN'] = str(args.dyld_toolchain.resolve())
+    if args.dyld_toolchain:
+        os.environ['CACHE_TOOLCHAIN'] = str(args.dyld_toolchain.resolve())
     witness_graph.materialize(args.cache, output/'catalog.json', output/'allocation', address)
     witness_graph.replay_prepare(output/'allocation', output/'catalog.json', args.toolchain,
                                  args.devkit, output/'verification', args.llvm)
@@ -172,6 +206,9 @@ def expand(args):
     if args.runner:
         replay = output/'verification.jsonl'
         execution_result=execute(args.runner, 'verify', output/'verification', replay, check=False)
+        if execution_result.returncode == PENDING:
+            pending('verify', replay.with_suffix('.stderr'))
+        execution['verification_host'] = native_host(output/'verification', args.allow_rosetta)
         layout = json.loads((output/'allocation/allocation.json').read_text())
         with replay.open() as stream:
             verified = witness_graph.replay_summary(layout, list(map(json.loads, stream)))
@@ -183,7 +220,8 @@ def expand(args):
         write_json(output/'coverage.json', coverage)
         require(verified['complete'], 'isolated native verification failed; see coverage.json')
     write_json(output/'coverage.json', coverage)
-    inputs = [args.catalog, args.toolchain/'build.json', args.devkit, raw, *args.binary,
+    inputs = [args.catalog, *([args.toolchain/'build.json'] if args.toolchain else []),
+              *([args.devkit] if args.devkit else []), raw, *args.binary,
               output/'allocation/build.json', output/'verification/build.json', *cache_inputs,
               *[Path(__file__).with_name(name) for name in
                 ('metadata_expand.py', 'metadata_graph.py', 'swift_abi.py', 'swift_graph.py',
@@ -225,8 +263,13 @@ def expand(args):
 
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ('cache', 'catalog', 'toolchain', 'dyld-toolchain', 'devkit', 'llvm', 'output'):
+    for name in ('cache', 'catalog', 'output'):
         parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--toolchain', type=Path,
+                        help='src/build swift-static-toolchain output; analysis needs it, --request-graph does not')
+    for name in ('dyld-toolchain', 'devkit', 'llvm'):
+        parser.add_argument('--'+name, type=Path,
+                            help='developer compilation only (--developer-build): pinned helper rows replace it')
     parser.add_argument('--binary', type=Path, action='append', default=[],
                         help='target binary; repeat for multiple static frontends')
     parser.add_argument('--inventory', type=Path, action='append', default=[],
@@ -251,6 +294,8 @@ def main(argv):
                         help='reuse unchanged component frontends and analyze additional or changed components')
     parser.add_argument('--runner', type=Path, help='adapter invoked as RUNNER capture|verify BUNDLE; with --saved-capture, verify only')
     parser.add_argument('--saved-capture', type=Path, help='reuse matching-runtime construction evidence; add --runner for native verification')
+    parser.add_argument('--allow-rosetta', action='store_true',
+                        help='development only: accept native phases a runner ran under Rosetta')
     args = parser.parse_args(argv)
     if not (args.binary or args.cache_image or args.inventory or args.reflection_graph):
         parser.error('provide a binary, cache image, inventory, or reflection graph')
@@ -260,6 +305,13 @@ def main(argv):
         parser.error('--root, --root-map and --runtime-connections require --dependencies')
     if args.reuse_expansion and not (args.dependencies or args.cache_image):
         parser.error('--reuse-expansion requires component discovery')
+    if not args.request_graph and not args.toolchain:
+        parser.error('--toolchain is required unless --request-graph supplies the requests')
+    if os.environ.get('SHARED_CACHE_DEVELOPER_BUILD') == '1':
+        missing = [n for n in ('toolchain', 'dyld_toolchain', 'devkit', 'llvm') if getattr(args, n) is None]
+        if missing:
+            parser.error('--developer-build compiles helpers and needs ' +
+                         ', '.join('--'+n.replace('_', '-') for n in missing))
     for field in ('cache', 'catalog', 'toolchain', 'dyld_toolchain', 'devkit', 'llvm', 'runner'):
         value = getattr(args, field)
         if value is not None:

@@ -1,0 +1,174 @@
+#!/usr/bin/env python3.14
+"""metadata-expand execution adapter that runs the native phases on the Intel target, never under Rosetta.
+
+    metadata-target-runner capture|verify BUNDLE
+
+The contract of `make metadata-expand --runner`: worker JSONL on stdout, diagnostics on stderr, the worker's exit
+status returned. The runner copies the phase's files from BUNDLE into a packet (the files, `packet.json` and a POSIX
+`run.sh`), named PHASE-ID where ID is the SHA256 of `packet.json`. The packet runs on an x86_64 Mac with the target
+OS (or the x86_64 QEMU guest): `sh PHASE-ID/run.sh` writes PHASE-ID.result/ (stdout.jsonl, stderr, status,
+identity.json) beside it. Two transports:
+
+- METADATA_TARGET_SSH="ssh -i KEY root@ADDR" (any command prefix that runs its last argument on the target): the
+  packet is sent with tar over that command, run, and its result fetched, in one call.
+- METADATA_TARGET_EXCHANGE=FOLDER, without METADATA_TARGET_SSH: deferred. The first call writes FOLDER/PHASE-ID and
+  exits 75 (pending), and metadata-expand stops. Carry the packet to the target, run it there, bring PHASE-ID.result
+  back into FOLDER and run metadata-expand again into a new --output: the same inputs make the same packet, whose
+  result is then replayed. A capture that faults restarts with a new packet, so it can take more than one round.
+
+The result is refused when identity.json shows Apple-silicon hardware or a translated process (Rosetta), unless
+METADATA_TARGET_ALLOW_ROSETTA=1 (development only). The identity is written to BUNDLE/runner.json, which
+metadata-expand records. METADATA_TARGET_TIMEOUT (seconds; capture 3600, verify 1800) bounds the worker, and
+METADATA_TARGET_ENV ("NAME=VALUE ...", e.g. REPLAY_CONTINUE=1 for a diagnostic replay) is part of the packet;
+METADATA_TARGET_REMOTE names the target folder over SSH (/var/tmp/hao-metadata).
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+PENDING = 75
+REFUSED = 77
+PHASES = {
+    'capture': (('swift-capture', 'names.tsv'), '"$here/swift-capture" < "$here/names.tsv"', 3600),
+    'verify': (('dependency-replay', 'candidate.bin', 'loads.txt'),
+               '"$here/dependency-replay" "$here/candidate.bin" "$here/loads.txt"', 1800),
+}
+REMOTE = os.environ.get('METADATA_TARGET_REMOTE', '/var/tmp/hao-metadata')   # the packet folder on the target
+RUN = '''#!/bin/sh
+# Runs one metadata-expand {phase} packet on the x86_64 target: sh run.sh [RESULT_FOLDER]
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+result=${{1:-$here.result}}
+rm -rf "$result" && mkdir -p "$result" || exit 70
+value() {{ v=$("$@" 2>/dev/null) || v=; printf '%s' "${{v:-0}}"; }}
+printf '{{"os_build":"%s","machine":"%s","arm64_hardware":"%s","translated":"%s"}}\\n' \\
+  "$(value sw_vers -buildVersion)" "$(value uname -m)" "$(value sysctl -n hw.optional.arm64)" \\
+  "$(value sysctl -n sysctl.proc_translated)" > "$result/identity.json"
+limit=
+[ -x /usr/bin/timeout ] && limit="/usr/bin/timeout {seconds}"
+export here
+status=0
+env {environment} $limit sh -c '{command}' > "$result/stdout.jsonl" 2> "$result/stderr" || status=$?
+echo "$status" > "$result/status"
+exit 0
+'''
+
+
+def fail(message, code):
+    print('metadata-target-runner: ' + message, file=sys.stderr)
+    return code
+
+
+def environment():
+    text = os.environ.get('METADATA_TARGET_ENV', '').strip()
+    pairs = shlex.split(text)
+    for pair in pairs:
+        if not re.fullmatch(r'[A-Z_][A-Z0-9_]*=[A-Za-z0-9_.:/-]*', pair):
+            raise ValueError('METADATA_TARGET_ENV takes NAME=VALUE words: ' + pair)
+    return pairs
+
+
+def packet(phase, bundle, folder):
+    """Write the packet for PHASE from BUNDLE under FOLDER; return its name. Same inputs, same name."""
+    names, command, seconds = PHASES[phase]
+    seconds = int(os.environ.get('METADATA_TARGET_TIMEOUT', seconds))
+    files = {}
+    for name in names:
+        with (bundle / name).open('rb') as stream:
+            files[name] = hashlib.file_digest(stream, 'sha256').hexdigest()
+    env = environment()
+    record = dict(schema=1, phase=phase, files=files, environment=env, timeout=seconds)
+    text = json.dumps(record, indent=2, sort_keys=True) + '\n'
+    name = '%s-%s' % (phase, hashlib.sha256(text.encode()).hexdigest()[:16])
+    target = folder / name
+    if not target.is_dir():
+        staging = Path(tempfile.mkdtemp(prefix='.' + name + '-', dir=folder))
+        staging.chmod(0o755)
+        for item in names:
+            shutil.copy2(bundle / item, staging / item)
+        (staging / 'packet.json').write_text(text)
+        run = staging / 'run.sh'
+        run.write_text(RUN.format(phase=phase, seconds=seconds, command=command.replace("'", "'\\''"),
+                                  environment=' '.join(shlex.quote(e) for e in env)))
+        run.chmod(0o755)
+        staging.rename(target)
+    return name
+
+
+def over_ssh(prefix, folder, name):
+    """Send FOLDER/NAME to the target, run it and fetch NAME.result into FOLDER."""
+    remote = shlex.quote(REMOTE)
+    quoted = shlex.quote(name)
+    send = subprocess.Popen(['tar', '-C', str(folder), '-cf', '-', name], stdout=subprocess.PIPE,
+                            env=dict(os.environ, COPYFILE_DISABLE='1'))
+    run = subprocess.run(prefix + [f'mkdir -p {remote} && rm -rf {remote}/{quoted} {remote}/{quoted}.result && '
+                                   f'tar -C {remote} -xf - && sh {remote}/{quoted}/run.sh'],
+                         stdin=send.stdout, stdout=sys.stderr)
+    send.stdout.close()
+    if send.wait() or run.returncode:
+        return False
+    fetch = subprocess.Popen(prefix + [f'tar -C {remote} -cf - {quoted}.result'], stdout=subprocess.PIPE)
+    unpack = subprocess.run(['tar', '-C', str(folder), '-xf', '-'], stdin=fetch.stdout)
+    fetch.stdout.close()
+    ok = fetch.wait() == 0 and unpack.returncode == 0
+    subprocess.run(prefix + [f'rm -rf {remote}/{quoted} {remote}/{quoted}.result'], stdout=sys.stderr)
+    return ok
+
+
+def translated(identity):
+    return identity.get('arm64_hardware') == '1' or identity.get('translated') == '1' or \
+        identity.get('machine') != 'x86_64'
+
+
+def main(argv):
+    if len(argv) != 2 or argv[0] not in PHASES:
+        return fail('usage: metadata-target-runner capture|verify BUNDLE', 2)
+    phase, bundle = argv[0], Path(argv[1]).resolve()
+    ssh = shlex.split(os.environ.get('METADATA_TARGET_SSH', ''))
+    exchange = os.environ.get('METADATA_TARGET_EXCHANGE')
+    if not ssh and not exchange:
+        return fail('set METADATA_TARGET_SSH (run now) or METADATA_TARGET_EXCHANGE (deferred)', 2)
+    keep = Path(exchange).resolve() if exchange else None
+    folder = keep or Path(tempfile.mkdtemp(prefix='metadata-target-'))
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            name = packet(phase, bundle, folder)
+        except ValueError as error:
+            return fail(str(error), 2)
+        result = folder / (name + '.result')
+        if ssh and not (result / 'status').is_file():
+            if not over_ssh(ssh, folder, name):
+                return fail('transport to the target failed', 255)
+        if not (result / 'status').is_file():
+            print(f'metadata-target-runner: {phase} pending. On the x86_64 target run: sh {name}/run.sh '
+                  f'(packet in {folder}); put {name}.result back in {folder} and run metadata-expand again '
+                  'into a new --output.', file=sys.stderr)
+            return PENDING
+        identity = json.loads((result / 'identity.json').read_text())
+        (bundle / 'runner.json').write_text(json.dumps(dict(identity, adapter='target', packet=name),
+                                                       indent=2, sort_keys=True) + '\n')
+        if translated(identity) and os.environ.get('METADATA_TARGET_ALLOW_ROSETTA') != '1':
+            return fail(f'{name} ran on {identity}: not the x86_64 target (Rosetta is development only; '
+                        'METADATA_TARGET_ALLOW_ROSETTA=1 accepts it)', REFUSED)
+        with (result / 'stdout.jsonl').open('rb') as stream:
+            shutil.copyfileobj(stream, sys.stdout.buffer)
+        sys.stdout.buffer.flush()
+        sys.stderr.buffer.write((result / 'stderr').read_bytes())
+        status = int((result / 'status').read_text().strip() or 1)
+        # sh reports a signal as 128+N; metadata-expand reads both forms as the worker's fault.
+        return status
+    finally:
+        if keep is None:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
