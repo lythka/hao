@@ -63,7 +63,8 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 | Conformance-normalized metadata lookups (Tahoe r73: 18,340 keys) | none | INFERRED present: 22,477 catalog records carry witness arguments; registration not read back yet | merge; read back in M1 |
 | Associated witness slots initialized (fixed Tahoe's Photos crash) | n/a | readback requires zero stale slots | keep |
 | The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. Its `recipe.json` is deleted with the build's work folder: the rebuild stage must keep it (M1 needs it) |
-| Generic classes; types whose arguments are tuples, functions, existentials or other run-time-made metadata | n/a | not generated (only structs, enums and their witnesses) | candidate (M5): see section 9 |
+| Objective-C class wrappers (`swift_getObjCClassMetadata`) | n/a | none: 13,220 of the 11-20 refusals stop first at one | built on the host: capture, records in the constructor-keyed table, redirect at the constructor, readback (KINDS.md). Native verification and a family with it OPEN |
+| Generic classes; types whose arguments are tuples, functions or existentials | n/a | not generated (only structs, enums, metatypes and their witnesses) | candidate (M5): ranked and assessed in KINDS.md; see section 9 |
 
 ## 5. Guest code
 
@@ -196,7 +197,8 @@ themselves traced results. Guest metadata is anything in the arm64 images hao ma
 "Unknown origin" covers 784 distinct heap arguments that no traced call made. On a warm process most are likely
 generic metadata built before the trace started (INFERRED); the rest come from the runtime's other entry points
 (tuples, functions, existentials, metatypes, foreign and ObjC class wrappers). A capture from launch with those
-entry points traced (M2) names each one.
+entry points traced (M2) names each one. KINDS.md ranks those kinds by what they block in the 11-20 generation
+and assesses each for a prebuilt, canonical form.
 
 ## Appendix: specific in-cache repairs (not metadata; kept so nothing is lost)
 
