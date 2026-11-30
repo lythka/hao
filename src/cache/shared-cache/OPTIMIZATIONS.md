@@ -1,85 +1,129 @@
 # Shared-cache and Swift metadata optimizations: inventory (M0)
 
-Every optimization the Tahoe (25G) and Golden Gate (26B131) images made in or around the x86_64 dyld shared cache,
-with where it lives, whether the shipped cache has it, and what becomes of it in the one metadata pipeline
-(capture, normalize, library, generate, rebuild, use). Each row ends as **keep** (one owner, one copy), **merge**
-(becomes a pipeline stage), **retire** (with the reason), or **candidate** (not built for 27 yet).
+What makes every process faster through the x86_64 dyld shared cache, mechanism by mechanism: what Apple's cache
+does, what the rebuilt family (31DA2287) does, and where coverage stops. Each row ends as **keep**, **merge** (becomes a
+stage of the metadata pipeline: capture, normalize, library, generate, rebuild, use), **retire**, **candidate** (not
+built for 27) or **n/a** (does not apply to an x86_64 macOS cache).
 
-Verified 2026-11-30 against the dev beta image built from 88625d23 (image revision f555a7e), whose install-time
-build produced the release family: cache UUID 31DA2287, all 36 file hashes equal to `pipeline/cache-rebuild/26B131.json`.
-Checks read the installed family, the image's System and Data volumes (read-only) and the build record. FACT means
-read or measured that way; INFERRED means reasoned from code or documents. A host check is not proof of runtime use:
-"used at run time" is M1's census, and most rows say OPEN there.
+Verified 2026-11-30 against the dev beta image built from 88625d23 (image revision f555a7e): its install-time build
+produced 31DA2287 with all 36 file hashes equal to `pipeline/cache-rebuild/26B131.json`. Stock means Apple's 26B131
+x86_64 cache (262FA161). FACT means read from those caches, the image or Apple's published dyld source
+(`third_party/dyld`); INFERRED means reasoned. A cache that holds an optimization does not prove a process uses it:
+"used" is M1's census, and most rows are OPEN there.
 
-## 1. In the cache
+The rebuild runs Apple's own cache builder (dyld-1378, `toolchain/`), so every pass that builder makes for x86_64 is
+made for the rebuilt family too. The work in this folder is what the builder cannot do alone: fold providers in,
+keep Apple's tables valid for the new image set, and add Swift metadata.
 
-| # | Optimization | Where it is made | 31DA2287 (FACT unless marked) | Decision |
-|---|---|---|---|---|
-| 1 | **Provider fold-in**: OCLP's and hao's replacements of cache images become cache images (Metal, MetalOld, 9 Wi-Fi images, AppleGVA/Core, MultitouchHID, libsystem_kernel/platform/pthread, 2 GPUCompiler libraries, 6 Live Text libraries, libhelloblur) | `features/fold-in-26B131.json`; built by `golden-gate-shared-cache-install`, installed by `golden-gate-shared-cache`'s fold | 26 providers in the installed record; none of them left on System | keep |
-| 2 | **Graphics expanded fold** (Tahoe's 42-provider family): HD 4000 GL/Metal/VA drivers, IntelGraphicsShared (libigc, IGIL), GPUCompiler 3802 and 31001, MTLCompiler | `features/graphics-expanded.json`, `metal-compiler.json` (state: WIP, not ported) | not in the family: these load from disk with just-in-time loaders | candidate: no override cost (not stock cache images), only dyld load and bind time for Metal processes |
-| 3 | **Interposers as cache patches** (dyld ignores `__interpose` in cache images) | producer step 2 | in (Live Text); `src/metal/live-text/interpose-check` checks it | keep |
-| 4 | **Patch table** regenerated for the new image set | producer | 107 MB, as stock | keep |
-| 5 | **ObjC tables**: selector, class and protocol perfect hashes; header-infos; image indexes; provider method lists in the stock in-cache form (r90); canonical protocols; category transfer and preattached categories; dyld and libobjc roots | producer (`objc_*`, `image_indexes`) | rebuilt and read back on every build (the build refuses otherwise) | keep. Runtime use (libobjc's preoptimization valid in a process) is OPEN: M1 adds a probe |
-| 6 | **ObjC IMP caches** (prebuilt method dispatch caches) | none | stock x86_64 cache: 1,009 classes, every cache empty; family: 1,340, every cache empty | candidate (new path): Apple does not fill them for this cache, so nothing is lost; filling them is new work |
-| 7 | **Prebuilt loaders**: dylib loader set and program loader pool | `loader_generation`, `program_pool` (r88/r89) | **on**: 3,961 cached loaders (3.08 MB), loader set 7 MB, program pool 17 MB (stock: 8 MB and 83 MB) | keep. OPEN: why the program pool is a fifth of stock's (r88 matched 2,375 of 2,376 program sets) and whether dyld takes them at launch |
-| 8 | **Swift conformance lookups** (type, metadata and foreign-name tables) regenerated from the final sections (r87) | producer, `swift_conformance` | ran in the build ("Rebuild Swift conformance lookups") | keep. Use at run time OPEN (`fastpaths` probe) |
-| 9 | **Swift conformance references** repaired for the 26B131 cache | `golden-gate-userspace` edit specs `cache-03`, `cache-06` (`swift-conformance-types`) | 17 + 30 sites present | keep |
-| 10 | **Prespecialization switch**: the two reads of `_dyld_shared_cache_some_image_overridden()` become `xor eax,eax`; 113 descriptor-map slots nulled (111 CoreWiFi, 2 WiFiPeerToPeer) | `golden-gate-userspace` (`src/prespecialization-26B131.json`); the rebuild carries the edited source cache | 2 + 113 sites present | keep for now. With the fold-in the flag should read false anyway, and CoreWiFi and WiFiPeerToPeer are now cache images, so the 113 nulled slots send valid entries to the slow path. Retire the slot edits once M1 reads the flag false live |
-| 11 | **Conformance-scan patch** (Tahoe): `je` to `jmp` after the override check in `addImageProtocolConformanceBlockCallbackUnsafe` (Tahoe: first Control Center open 2.655 to 1.158 s, one trial) | Tahoe recipe `swift-conformance`; not ported | stock `je` at 0x7ff80376b82d | retire: with the flag false the stock `je` already takes the precomputed-table path. Unsafe if a root returns to a cache path (dyld's table has 452 rows naming CoreWiFi). Confirm the flag in M1 |
-| 12 | **Prespecialized metadata catalog**: 99,062 records (11 metatypes), 25,671 protocol witnesses | rows `swift_catalog_expanded` (from `metadata-expand`), `swift_catalog_allocation`, `swift_catalog_replay`; `make swift-filter` makes `swift_metadata_catalog` | the table holds 101,225 keys (stock 2,762, every Apple entry kept). `src/build cache-builder --check` makes 054f97cf and the builder bundle d57be3dc again, byte for byte | merge: generate stage. OPEN: reproducing the expanded catalog (722085c0) from its inputs (M3 gate); native adoption |
-| 13 | **Injected witness runtime**: `_getWitnessTable` redirect, `getLibPrespecializedMetadata` entry replaced by a jump to `hao_metadata_lookup` | `tools/swift-witness-runtime.c`, `witness_runtime.py` | entry bytes `e9 7b 00 c3 5e` (stock `55 48 89 e5`); code blob in `.33` | keep. Its `recipe.json` is written under the build's work folder and deleted with it: the pipeline must keep it (M1 needs it for `runtime-probes`) |
-| 14 | **Metatype map** (Tahoe r42) | `witness_runtime` metatype family | 11 metatype records in the catalog | merge |
-| 15 | **Conformance-normalized metadata map** (Tahoe r73; Tahoe shipped 18,340 keys) | `witness_runtime` metadata family | 22,477 catalog records carry witness arguments; the map's registration is not read back yet (INFERRED present) | merge; read back in M1 |
-| 16 | **Witness initializers** (associated witness slots restored to their initializers; fixed Tahoe's Photos crash) | `witness-initializers`; readback audit | the readback requires zero stale slots | keep |
-| 17 | **Other in-cache repairs** (not metadata, listed so nothing is lost): trackpad V3 (6 sites), CoreRoutine console uid (2), audio console notification (1; Tahoe's `audiomxd-quiet`), MPSMatrix initializer (1), EndpointSecurity selectors (31), code identity carrier (4), model gates (3) | `golden-gate-userspace` `cache-*.json`; `golden-gate-model-gates-mbp92` | every site present | keep |
-| 18 | **Integrity, not speed**: TPRO regions, function variants, slide chains, code signatures, `.map`/`.atlas` | producer and readback | preserved and checked | keep |
+## 1. dyld: loading and binding (every process)
 
-## 2. Around the cache
-
-| # | Optimization | Where | f555a7e | Decision |
-|---|---|---|---|---|
-| 19 | Swift value fast paths, Optional witness repair | hao-runtime `src/swiftvalue.c`; `make catalog-gate` | runtime 497f126 | keep in hao-runtime; catalog entries must keep libswiftCore's Optional witnesses |
-| 20 | Walk facts and guest tables (`swiftwalk_gen.inc`, `swiftguest_gen.inc`) | hao-runtime, `generated.lock` | generated against x86_64 cache **954AA5DE**, which is neither stock 262FA161 nor 31DA2287 | keep; hao-runtime checks them against 31DA2287 |
-| 21 | AOT caches (`aot-list`, `hao.aot.plist`) | hao-runtime, `hao-runtime-fold-catalog` | installed | keep (guest code speed, orthogonal) |
-| 22 | First-boot caches: launchd warm, font registry, icon, shader, user seed, user template | recipes `golden-gate-*` | all six ran | keep |
-| 23 | MobileAssets, wallpaper export (status product); root LaunchServices (experiment) | `golden-gate-mobile-assets`, `-wallpaper-export`, `-root-launchservices` (opt-in pack `os-extras`) | not in the beta sets | keep; decide whether the beta takes the two product recipes |
-
-## 3. Tahoe tuning not yet ported
-
-| Tahoe recipe | Measured reason (25G) | On 26B131 | Decision |
+| Mechanism | Stock | 31DA2287 | Decision |
 |---|---|---|---|
-| kernelmanager-helper-warm | 5.31 s queue wait | in `golden-gate-launchd-warm` | keep (ported) |
-| audiomxd-quiet | | row 17 | keep (ported) |
-| passd-warmup | Terms pane waited 33.4 s on passd's AppleSSE retries; 1.6 s with the poke | passd present; `golden-gate-user-seed` has no poke | measure on 27, then port into user-seed |
-| launchd-tuning | icon renders 1631 to 209; about 60 CPU-s of Setup-account agents; KDC 9 to 12 s | only 3 labels disabled by `golden-gate-unsupported-daemons`; no per-user lists, no `krb5kdc` | port selectively after measuring |
-| audioaccessoryd-backoff | 12,540 retries per daemon in 60 s; coreaudiod 21 CPU-s | binary has both log strings | measure first |
-| appplaceholdersyncd-off | 6 icon-cache purges in one boot | agent present, enabled | port (`plist.set`, LaunchAgent) |
-| hide-iphone-mirroring | app that cannot work shown in Dock and search | app, 3 Dock plists, 40 searchTerms files | port |
-| smc-notification-lock | one Tahoe deadlock; its r2 hung the kernel | AppleSMC unmodified | not now; no report on 27 |
-| swift-conformance | row 11 | | retire |
+| Libraries in the cache instead of on disk (no file open, no per-process load or bind) | 3,945 images | 3,961: the 26 OCLP and hao replacements are folded in and gone from disk | keep |
+| Override flag (`_dyld_shared_cache_some_image_overridden`) false, so Swift prespecialization and conformance tables stay valid | true on a hao image without the fold | INFERRED false: no folded image's disk copy remains (only Apple-silicon AGX drivers and dyld itself sit at cache paths) | keep; read it live (M1) |
+| Prebuilt loaders for cache libraries | 8 MB set | 7 MB set, 3,961 loaders | keep; use OPEN |
+| Prebuilt loader sets for programs (launch closures) | 83 MB pool | 17 MB pool | keep. OPEN: why a fifth of stock, which programs have a set, and whether dyld takes them |
+| Patch table, exports trie, function variants, TLV keys, symbol tables | present | present (patch table 107 MB, as stock) | keep |
+| Interposers turned into cache patches | n/a | Live Text interposers | keep |
+| Stub elimination, loads-from-constants | off: Apple's builder runs them for arm64 only (`ARM64_BR26`, `adrp`) | off | n/a |
+| Prewarming ranges | none (none in Apple's macOS 27 arm64e cache either) | none | n/a |
 
-## 4. Tools: one copy per job
+## 2. Code every process loads that is not in the cache
 
-The copies in the Tahoe image builder are older parents of `src/cache/shared-cache` (many byte-identical; the rest
-predate the prespecialization ABI of macOS 27) and retire. The survivors:
+dyld opens, maps and binds each of these in every process that loads it, with no prebuilt loader.
 
-| Stage | Survivor | Also folded in |
+| Code | Who loads it | In 31DA2287 | Decision |
+|---|---|---|---|
+| HD 4000 Metal, GL and video drivers (`AppleIntelHD4000Graphics{MTL,GL,VA}Driver`, `AppleIntelIVBVA`, IntelGraphicsShared: libigc, IGIL) | INFERRED: every process that opens a Metal or GL device: WindowServer and every app that draws through Core Animation | no | candidate (see 6.1) |
+| OCLP's 3802 Metal compiler (MTLCompiler, libMTLCompilerHelper, GPUCompiler 3802 libLLVM/libGPUCompiler/Impl, libMTLIntelCompilerPlugin) | `MTLCompilerService`, one process per compile job | no (Tahoe's shipped 19-provider family had these six) | candidate (see 6.1) |
+| hao's runtime (`/usr/lib/hao/libhao.dylib` and its companions) | every translated process | no | candidate: a cache image cannot be replaced on its own, and each runtime release would need a new cache UUID |
+
+## 3. Objective-C runtime (every ObjC process)
+
+| Mechanism | Stock | 31DA2287 | Decision |
+|---|---|---|---|
+| Selector uniquing and table | present | rebuilt for the new image set, read back in dyld's and libobjc's views | keep |
+| Class and protocol tables, canonical protocols | present | rebuilt, read back | keep |
+| Header-infos, image indexes, loader links | present | rebuilt, read back | keep |
+| Method lists: sorted, relative, in the stock in-cache form | present | providers' lists converted (r90: 13,676 methods once had wrong types) | keep |
+| Preattached categories, category transfer to providers | present | rebuilt | keep |
+| Preoptimization valid in a process (libobjc trusts the tables instead of fixing classes up at load) | INFERRED off in any process with an overridden image | OPEN: not measured | keep; probe in M1 (roadmap OA8) |
+| IMP caches (prebuilt per-class dispatch caches) | none: 1,009 classes, all empty | none: 1,340, all empty | n/a (see 6.2) |
+
+## 4. Swift runtime (every Swift process)
+
+| Mechanism | Stock | 31DA2287 | Decision |
+|---|---|---|---|
+| Conformance lookup tables (type, metadata and foreign-name hash tables, the `swiftOpts` root) | present | regenerated from the final image sections and checked with Apple's reader (r87) | keep; use OPEN (`fastpaths` probe) |
+| Conformance scan at image load (`addImageProtocolConformanceBlockCallbackUnsafe`) | scans every image's `__swift5_proto` when the override flag is true | stock code; with the flag false it takes the precomputed-table path | keep stock. Retire Tahoe's `je`-to-`jmp` patch (unsafe if a root returns to a cache path) |
+| Prespecialized generic metadata (`libswiftPrespecialized.dylib`, pointer-keyed table) | 2,762 Apple entries | 101,225 keys: Apple's kept plus 99,062 catalog records | merge: generate stage. Native adoption OPEN |
+| Prespecialization switch | off when the flag is true | both reads forced on, and 113 descriptor slots nulled for CoreWiFi and WiFiPeerToPeer (`golden-gate-userspace`) | keep the switch edits as insurance; restore the 113 slots once M1 reads the flag false (both libraries are cache images now) |
+| Protocol witness tables | none | 25,671 in a hao witness map; `_getWitnessTable` consults it first | merge |
+| Metatypes | none | 11 in a hao metatype map (Tahoe r42) | merge |
+| Conformance-normalized metadata lookups (Tahoe r73: 18,340 keys) | none | INFERRED present: 22,477 catalog records carry witness arguments; registration not read back yet | merge; read back in M1 |
+| Associated witness slots initialized (fixed Tahoe's Photos crash) | n/a | readback requires zero stale slots | keep |
+| The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. Its `recipe.json` is deleted with the build's work folder: the rebuild stage must keep it (M1 needs it) |
+| Classes, tuples, functions, existentials, packs | n/a | not generated (only structs, enums and their witnesses) | candidate (M5): in Control Center 1,949 of 2,914 run-time builds are these kinds |
+
+## 5. Translated (guest) code
+
+ControlCenter, Dock, Apps and SystemUIServer run as arm64e code under hao; their own types live in a guest image and
+cannot be in the x86_64 cache. These levers belong to hao-runtime, listed here so the pipeline feeds them:
+
+| Mechanism | Where | Decision |
 |---|---|---|
-| capture | `swift-runtime-graph` (dtrace, complete keys and results), `swift-capture` (native constructions), `swift-live-capture` (Remote Mirror); on the target the inventory daemon shipped by `dev-capture` | the research dtrace profiler's guest-vs-native classification and libhao callback probes |
-| normalize | `swift-capture` normalize | the inventory classifier and key harvester (the library's intake) |
-| library | the research metadata library, pinned as an input | the 25G332 to 26B131 keymap, already merged as a seed |
-| generate | `metadata-expand`, `metadata-dependencies`, `metadata-reconcile`, `witness-initializers`, `swift-select`, `swift-filter`, `swift-conformance`, `prespecialization-overrides` | `catalog_graph.py` (a store-only script) becomes a subcommand, with its argument-count filter |
-| rebuild | `make` (producer), `src/build cache-builder` | |
-| use | `runtime-probes`, `verify-capture`, `swift-witness` replay, `fastpaths`, `swift-coverage`, `tools/prespecialization-adoption.py`; hao-runtime `make catalog-gate` stays in hao-runtime | `catalog-counts --readback` (per-table counts against `optimizations.json`) becomes part of the readback |
+| Guest-closure metadata (578 of Control Center's run-time builds) | candidate B2: per-app prewarm from recorded keys; B1: cheaper native-to-guest callbacks | candidate (M5); the pipeline's captures are its input |
+| AOT translation caches (`aot-list`, `hao.aot.plist`) | hao-runtime; installed on f555a7e | keep |
+| Swift value walk tables (`swiftwalk_gen.inc`, `swiftguest_gen.inc`) | hao-runtime; generated against x86_64 cache 954AA5DE, neither stock nor 31DA2287 | keep; hao-runtime rechecks against 31DA2287 |
+| Guest `objc_msgSend` to a native method (about 380 ns, mostly a `class_getInstanceMethod` per message) | hao-runtime (PERFORMANCE.md) | candidate: the dispatch lever x86_64 IMP caches cannot be (6.2) |
 
-hao-runtime's `HAO_SWIFT_KEYS` recorder stays in hao-runtime: it sees only the types the value walk looks up, in
-translated processes, with their walk verdict; the daemon sees every process. Nothing collects its records yet:
-the dev pack should set `hao_swift_keys=1` and the harvest should take its lines.
+## 6. Why two candidates were not built
 
-## 5. Open checks this inventory hands to M1
+**6.1 Graphics drivers and the Metal compiler.** On 2026-11-14 the fold-in was chosen as option B: fold the images
+dyld found *overridden* on disk, and the libraries they load, to turn the override flag off. The drivers and the 3802
+compiler stack are not stock cache images, so they never set the flag and fell outside B. Nothing rejected them.
+Tahoe's shipped family had the six compiler libraries (`features/metal-compiler.json`). Its 42-provider
+`graphics-expanded` family was built but never validated: the video drivers' open, close and lifetime behaviour
+as cache images stayed open, and the feature file still says WIP. What folding them gains is load and bind time in
+every graphics process, not the override flag. Measure dyld's time for those images in WindowServer and one app
+(M1) before deciding.
 
-- Override flag false in Control Center, Dock and SystemUIServer (decides rows 10 and 11).
-- Prebuilt loaders taken at launch; the program pool's size against stock (row 7).
-- ObjC preoptimization valid in a process (row 5); conformance tables used (row 8).
-- The normalized map's registration read back (row 15).
-- `runtime-probes --runtime-recipe` with the kept witness-runtime recipe (row 13); then the Control Center census.
+**6.2 IMP caches.** Apple's builder skips them for every architecture but arm64 (`NewSharedCacheBuilder.cpp`,
+`estimateIMPCaches`: "Only arm64* are supported by the runtime"), and it needs Apple's internal
+`objcOptimizations` profile. x86_64 libobjc's `objc_msgSend` does not read them (INFERRED from that comment). So
+this is not a cache feature we left out: it would mean changing libobjc. The dispatch cost that shows on this
+machine is the guest-to-native crossing (section 5).
+
+## 7. Tools: one copy per stage
+
+The copies in the Tahoe image builder are older parents of this folder (many files byte-identical, the rest from
+before macOS 27's prespecialization ABI) and retire.
+
+| Stage | Survivor | Folded in |
+|---|---|---|
+| capture | `swift-runtime-graph` (dtrace: complete keys and results), `swift-capture` (native constructions), `swift-live-capture` (Remote Mirror); on the target, the inventory daemon the `dev-capture` recipe ships | the research dtrace profiler's guest/native classification and libhao callback probes |
+| normalize | `swift-capture` normalize | the inventory classifier and key harvester |
+| library | the research metadata library, pinned as an input | the 25G332-to-26B131 keymap (already a seed) |
+| generate | `metadata-expand`, `metadata-dependencies`, `metadata-reconcile`, `witness-initializers`, `swift-select`, `swift-filter`, `swift-conformance`, `prespecialization-overrides` | `catalog_graph.py` (store-only) as a subcommand, with its argument-count filter |
+| rebuild | `make`, `src/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte) | |
+| use | `runtime-probes`, `verify-capture`, `swift-witness` replay, `fastpaths`, `swift-coverage`, `tools/prespecialization-adoption.py`; hao-runtime keeps `make catalog-gate` | `catalog-counts --readback` (per-table counts) into the readback |
+
+hao-runtime's `HAO_SWIFT_KEYS` stays in hao-runtime (walk lookups in translated processes, with verdicts); the
+daemon sees every process. Nothing collects its records yet: dev images should set `hao_swift_keys=1` and the
+harvest should take its lines.
+
+## 8. Open checks for M1
+
+- The override flag in Control Center, Dock, SystemUIServer and WindowServer (section 1, the 113 slots in 4).
+- Prebuilt loaders and program sets taken at launch; the program pool's size (section 1).
+- ObjC preoptimization valid in a process (3); conformance tables used (4); the normalized map read back (4).
+- dyld time spent on the drivers and compiler libraries outside the cache (2, 6.1).
+- `runtime-probes --runtime-recipe` with the kept witness-runtime recipe, then the Control Center census.
+
+## Appendix: specific in-cache repairs (not metadata; kept so nothing is lost)
+
+All present in 31DA2287 (FACT, every site): trackpad V3 (6), CoreRoutine console uid (2), audio console notification
+(1), MPSMatrix initializer (1), Swift conformance references (17 + 30), EndpointSecurity selectors (31), code identity
+carrier (4) from `golden-gate-userspace`; model gates (3) from `golden-gate-model-gates-mbp92`. Tahoe's launchd and
+daemon tuning (passd, launchd disabled lists, audioaccessoryd, appplaceholdersyncd, iPhone Mirroring, SMC) is not
+cache work and is tracked with the first-boot seeds.
