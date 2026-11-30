@@ -54,6 +54,9 @@ repo=$(cd "$here/../.." && pwd)
 LIB=$(cd "${LIB:-${B:-$repo/build}}" && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-swiftlayout)}
 mkdir -p "$OUT"
+clang -arch x86_64 -O2 -I"$repo/include" -I"$repo/src" -o "$OUT/swift-table-rows" "$here/swift_table_rows.c"
+codesign -s - -f "$OUT/swift-table-rows" 2>/dev/null
+timeout -s KILL 60 "$OUT/swift-table-rows" "$LIB/libhao.dylib"
 for a in arm64 x86_64; do
     xcrun swiftc -O -target $a-apple-macos27.0 -o "$OUT/swiftlayout.$a" "$here/swiftlayout.swift" 2>"$OUT/build.$a.err" ||
         { cat "$OUT/build.$a.err"; exit 2; }

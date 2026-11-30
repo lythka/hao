@@ -597,10 +597,21 @@ static uint64_t resolve_target(uint64_t target)
     return v + off;
 }
 
+/* Adjacent cache regions can share low address bits. Mixing the full address
+ * avoids long linear-probe clusters while retaining exact-key equality. */
+static size_t fixed_hash(uint64_t a)
+{
+    uint64_t x = a * 0x9E3779B97F4A7C15ull;
+    x ^= x >> 29;
+    x *= 0xBF58476D1CE4E5B9ull;
+    x ^= x >> 32;
+    return (size_t)x & (D.capfixed - 1);
+}
+
 static bool fixed_has(uint64_t a)
 {
     if (!D.capfixed) return false;
-    for (size_t k = (a >> 3) & (D.capfixed - 1);; k = (k + 1) & (D.capfixed - 1)) {
+    for (size_t k = fixed_hash(a);; k = (k + 1) & (D.capfixed - 1)) {
         if (D.fixed[k] == a) return true;
         if (!D.fixed[k]) return false;
     }
@@ -617,7 +628,7 @@ static void fixed_add(uint64_t a)
         for (size_t k = 0; k < oc; k++) if (old[k]) fixed_add(old[k]);
         free(old);
     }
-    size_t k = (a >> 3) & (D.capfixed - 1);
+    size_t k = fixed_hash(a);
     while (D.fixed[k] && D.fixed[k] != a) k = (k + 1) & (D.capfixed - 1);
     if (!D.fixed[k]) { D.fixed[k] = a; D.nfixed++; }
 }

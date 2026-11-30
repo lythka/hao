@@ -33,6 +33,7 @@
 #include <crt_externs.h>
 #include <dlfcn.h>
 #include "../include/hao/identity.h"
+#include "../include/hao/execfd.h"
 #include <errno.h>
 #include <libkern/OSByteOrder.h>
 #include <fcntl.h>
@@ -275,6 +276,7 @@ static pthread_once_t carried_once = PTHREAD_ONCE_INIT;
 static void carried_init(void)
 {
     int fd = open(guest_path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) fd = hao_exec_fd_find(guest_path);   /* a sandbox that denies the read: hao's own descriptor */
     struct stat st;
     if (fd < 0) return;
     if (fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) load_carried(fd, (uint64_t)st.st_size);
@@ -471,12 +473,94 @@ static intptr_t hao_dyld_get_image_slide(const struct mach_header *header)
     hao_identity_info info;
     return guest_address(header, &info) && info.header == header ? info.slide : _dyld_get_image_slide(header);
 }
+static _Atomic(hao_identity_symbol_fn) symbol_lookup;
+void hao_identity_set_symbol_lookup(hao_identity_symbol_fn lookup)
+{
+    atomic_store_explicit(&symbol_lookup, lookup, memory_order_release);
+}
 static int hao_dladdr(const void *address, Dl_info *result)
 {
     hao_identity_info info;
     if (!guest_address(address, &info)) return dladdr(address, result);
     *result = (Dl_info){info.path, (void *)info.header, NULL, NULL};
+    hao_identity_symbol_fn sym = atomic_load_explicit(&symbol_lookup, memory_order_acquire);
+    const char *name;
+    const void *at;
+    if (sym && sym(address, &name, &at)) { result->dli_sname = name; result->dli_saddr = (void *)at; }
     return 1;
+}
+
+/* dyld's image list by index, as native code that is neither the OS's nor hao's sees it. Natively the
+ * process's images include the guest's; libdyld lists only native ones. Native code that is not in the
+ * shared cache and not hao's (an inserted tool runtime such as a sanitizer, which enumerates the images
+ * to symbolize a report) sees the guest images after the native ones, as translated code does
+ * (interpose.c trap_dyld_index). Shared-cache code and hao keep libdyld's list: hao answers the OS's
+ * queries about guest code itself. */
+static _Atomic(hao_identity_list_fn) image_list;
+/* __TEXT of libhao, this library and the main executable (hao's front end or a stub; with libraries
+ * inserted it is not dyld's image 0), taken when libhao publishes the list */
+static uintptr_t own_text[3][2];
+extern const void *_dyld_get_shared_cache_range(size_t *length);
+extern const struct mach_header *_dyld_get_prog_image_header(void);
+static void text_of(const void *mh, uintptr_t range[2])
+{
+    const struct mach_header_64 *h = mh;
+    if (!h || h->magic != MH_MAGIC_64) return;
+    const struct load_command *lc = (const void *)(h + 1);
+    for (uint32_t k = 0; k < h->ncmds; k++, lc = (const void *)((const char *)lc + lc->cmdsize))
+        if (lc->cmd == LC_SEGMENT_64 && !strcmp(((const struct segment_command_64 *)lc)->segname, "__TEXT")) {
+            range[0] = (uintptr_t)h;
+            range[1] = (uintptr_t)h + ((const struct segment_command_64 *)lc)->vmsize;
+            return;
+        }
+}
+void hao_identity_set_image_list(hao_identity_list_fn list)
+{
+    Dl_info d;   /* this image's own calls are not interposed: libdyld's dladdr */
+    if (dladdr((const void *)list, &d)) text_of(d.dli_fbase, own_text[0]);
+    if (dladdr((const void *)hao_identity_set_image_list, &d)) text_of(d.dli_fbase, own_text[1]);
+    text_of(_dyld_get_prog_image_header(), own_text[2]);
+    atomic_store_explicit(&image_list, list, memory_order_release);
+}
+static hao_identity_list_fn foreign_caller(const void *pc)
+{
+    hao_identity_list_fn list = atomic_load_explicit(&image_list, memory_order_acquire);
+    if (!list) return NULL;
+    size_t len = 0;
+    const char *cache = _dyld_get_shared_cache_range(&len);
+    if (cache && (const char *)pc >= cache && (size_t)((const char *)pc - cache) < len) return NULL;
+    for (int k = 0; k < 3; k++)
+        if ((uintptr_t)pc >= own_text[k][0] && (uintptr_t)pc < own_text[k][1]) return NULL;
+    return list;
+}
+#define CALLER __builtin_extract_return_addr(__builtin_return_address(0))
+static uint32_t hao_dyld_image_count(void)
+{
+    uint32_t n = _dyld_image_count();
+    hao_identity_list_fn list = foreign_caller(CALLER);
+    return list ? n + list(0, NULL) : n;
+}
+/* image `index` past libdyld's, for a foreign caller */
+static bool listed_guest(const void *pc, uint32_t index, hao_identity_info *info)
+{
+    uint32_t n = _dyld_image_count();
+    hao_identity_list_fn list;
+    return index >= n && (list = foreign_caller(pc)) && list(index - n, info);
+}
+static const struct mach_header *hao_dyld_get_image_header(uint32_t index)
+{
+    hao_identity_info info;
+    return listed_guest(CALLER, index, &info) ? info.header : _dyld_get_image_header(index);
+}
+static const char *hao_dyld_get_image_name(uint32_t index)
+{
+    hao_identity_info info;
+    return listed_guest(CALLER, index, &info) ? info.path : _dyld_get_image_name(index);
+}
+static intptr_t hao_dyld_get_image_vmaddr_slide(uint32_t index)
+{
+    hao_identity_info info;
+    return listed_guest(CALLER, index, &info) ? info.slide : _dyld_get_image_vmaddr_slide(index);
 }
 
 /* ---- the tagged-pointer switch in the exec environment of hao children
@@ -920,6 +1004,10 @@ static const struct { const void *replacement, *original; } hao_interposers[] = 
     {(const void *)hao_dyld_image_header_containing_address, (const void *)dyld_image_header_containing_address},
     {(const void *)hao_dyld_get_image_slide, (const void *)_dyld_get_image_slide},
     {(const void *)hao_dladdr, (const void *)dladdr},
+    {(const void *)hao_dyld_image_count, (const void *)_dyld_image_count},
+    {(const void *)hao_dyld_get_image_header, (const void *)_dyld_get_image_header},
+    {(const void *)hao_dyld_get_image_name, (const void *)_dyld_get_image_name},
+    {(const void *)hao_dyld_get_image_vmaddr_slide, (const void *)_dyld_get_image_vmaddr_slide},
     {(const void *)hao_execve, (const void *)execve},
     {(const void *)hao_mac_execve, (const void *)__mac_execve},
     {(const void *)hao_posix_spawn, (const void *)posix_spawn},

@@ -299,6 +299,7 @@ bool hao_codesig_parse(const uint8_t *sb, size_t len, hao_codesig *s, char *why,
         uint8_t got[CS_HASH_MAX];
         md(h.hashType, b, bl, got);
         if (memcmp(got, slot, hs)) BAD("signature blob for slot %u does not match its hash", sealed[k].slot);
+        if (sealed[k].slot >= CSSLOT_LAUNCH_CONSTRAINT_SELF) s->constrained = true;
         if (sealed[k].slot == CSSLOT_ENTITLEMENTS) { s->ents = b; s->ents_len = bl; }
         if (sealed[k].slot == CSSLOT_DER_ENTITLEMENTS) { s->der_ents = b; s->der_ents_len = bl; }
     }

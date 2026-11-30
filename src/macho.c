@@ -17,6 +17,7 @@
 #include <mach-o/fat.h>
 #include <mach-o/fixup-chains.h>
 #include <mach-o/loader.h>
+#include <mach-o/nlist.h>
 #include <stdio.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -332,12 +333,92 @@ bool hao_guest_range_maybe(uint64_t a)
     return ranges_envelope_maybe(ranges, a) && ranges_maybe(ranges, a);
 }
 
+/* Positive lookups must not walk every loaded framework either. Keep an
+ * immutable interval index, including overlapping extents in list order.
+ * Readers allocate nothing and take no locks (including in signal handlers).
+ * A snapshot belongs to one list head: during publication or after removal
+ * of that head, use the ordinary list until a matching index is available.
+ * Interior removals are covered by released. Published snapshots, like image
+ * descriptors, remain alive for readers that raced a loader operation. */
+typedef struct {
+    uint64_t lo, hi, max_hi;
+    hao_image *image;
+    size_t order;
+    bool code;
+} image_interval;
+typedef struct {
+    hao_image *head;
+    size_t n;
+    image_interval r[];
+} image_index;
+static image_index *image_index_snap;
+
+static int image_interval_cmp(const void *a, const void *b)
+{
+    const image_interval *x = a, *y = b;
+    return x->lo < y->lo ? -1 : x->lo > y->lo;
+}
+
+static void image_index_publish(hao_image *head)
+{
+    size_t count = 0;
+    for (hao_image *im = head; im; im = hao_images_next(im)) {
+        size_t add = 1 + (size_t)im->nseg + (size_t)im->ncode;
+        if (add > (SIZE_MAX - sizeof(image_index)) / sizeof(image_interval) - count) return;
+        count += add;
+    }
+    image_index *s = malloc(sizeof *s + count * sizeof s->r[0]);
+    if (!s) return;   /* the old head will not match: fall back to the list */
+    s->head = head;
+    s->n = 0;
+    size_t order = 0;
+    for (hao_image *im = head; im; im = hao_images_next(im), order++) {
+        if (im->vmsize)
+            s->r[s->n++] = (image_interval){im->base, im->base + im->vmsize, 0, im, order, false};
+        for (int k = 0; k < im->nseg; k++)
+            if (im->seg_hi[k] > im->seg_lo[k])
+                s->r[s->n++] = (image_interval){im->seg_lo[k], im->seg_hi[k], 0, im, order, false};
+        for (int k = 0; k < im->ncode; k++)
+            if (im->code_hi[k] > im->code_lo[k])
+                s->r[s->n++] = (image_interval){im->code_lo[k], im->code_hi[k], 0, im, order, true};
+    }
+    qsort(s->r, s->n, sizeof s->r[0], image_interval_cmp);
+    uint64_t max_hi = 0;
+    for (size_t k = 0; k < s->n; k++) {
+        if (s->r[k].hi > max_hi) max_hi = s->r[k].hi;
+        s->r[k].max_hi = max_hi;
+    }
+    __atomic_store_n(&image_index_snap, s, __ATOMIC_RELEASE);
+}
+
+static bool image_index_lookup(hao_image *head, uint64_t a, bool code, hao_image **result)
+{
+    const image_index *s = __atomic_load_n(&image_index_snap, __ATOMIC_ACQUIRE);
+    if (!s || s->head != head) return false;
+    size_t lo = 0, hi = s->n, order = SIZE_MAX;
+    *result = NULL;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2;
+        if (s->r[mid].lo <= a) lo = mid + 1; else hi = mid;
+    }
+    while (lo && s->r[lo - 1].max_hi > a) {
+        const image_interval *r = &s->r[--lo];
+        if (r->code != code || r->hi <= a || r->order >= order ||
+            __atomic_load_n(&r->image->released, __ATOMIC_ACQUIRE)) continue;
+        *result = r->image;
+        order = r->order;
+    }
+    return true;
+}
+
 /* Any address inside a guest image's mapped range (header, data, code). */
 hao_image *hao_image_for_addr(uint64_t a)
 {
     hao_image *first = hao_images_first();
     const range_snap *ranges = __atomic_load_n(&ranges_snap, __ATOMIC_ACQUIRE);
     if (!ranges_envelope_maybe(ranges, a) || !ranges_maybe(ranges, a)) return NULL;
+    hao_image *indexed;
+    if (image_index_lookup(first, a, false, &indexed)) return indexed;
     for (hao_image *im = first; im; im = hao_images_next(im))
         if (hao_image_extent(im, a) && !__atomic_load_n(&im->released, __ATOMIC_ACQUIRE)) return im;
     return NULL;
@@ -362,6 +443,59 @@ bool hao_identity_guest_image(const void *address, hao_identity_info *info)
     return false;
 }
 
+/* dladdr's dli_sname and dli_saddr for a guest address, as dyld answers for
+ * a native image: the closest defined (N_SECT, non-stab) symbol at or below
+ * the address in the image's LC_SYMTAB, read from its mapped __LINKEDIT, the
+ * leading underscore dropped. Shared-cache images keep their local symbols
+ * apart and have none here. */
+bool hao_image_closest_symbol(const hao_image *im, uint64_t a, const char **name, uint64_t *addr)
+{
+    const struct mach_header_64 *mh = im && !im->dsc ? (const void *)(uintptr_t)im->base : NULL;
+    if (!mh || mh->magic != MH_MAGIC_64 || mh->sizeofcmds >= (1u << 20)) return false;
+    const struct symtab_command *st = NULL;
+    const struct segment_command_64 *le = NULL;
+    const uint8_t *p = (const uint8_t *)(mh + 1), *end = p + mh->sizeofcmds;
+    for (uint32_t k = 0; k < mh->ncmds && p + sizeof(struct load_command) <= end; k++) {
+        const struct load_command *lc = (const void *)p;
+        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) break;
+        if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof *st) st = (const void *)lc;
+        if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof *le && !strncmp(((const struct segment_command_64 *)lc)->segname, "__LINKEDIT", 16))
+            le = (const void *)lc;
+        p += lc->cmdsize;
+    }
+    if (!st || !le || st->symoff < le->fileoff || st->stroff < le->fileoff) return false;
+    uint64_t lo = le->vmaddr + im->slide, n = le->filesize, so = st->symoff - le->fileoff, to = st->stroff - le->fileoff;
+    if (so > n || (uint64_t)st->nsyms * sizeof(struct nlist_64) > n - so || to > n || st->strsize > n - to) return false;
+    const struct nlist_64 *sym = (const void *)(uintptr_t)(lo + so);
+    const char *str = (const char *)(uintptr_t)(lo + to);
+    uint64_t target = a - im->slide;
+    const struct nlist_64 *best = NULL;
+    for (uint32_t k = 0; k < st->nsyms; k++) {
+        if ((sym[k].n_type & (N_STAB | N_TYPE)) != N_SECT || sym[k].n_value > target) continue;
+        if (sym[k].n_un.n_strx >= st->strsize || !str[sym[k].n_un.n_strx]) continue;
+        if (!best || sym[k].n_value > best->n_value) best = &sym[k];
+    }
+    if (!best || !memchr(str + best->n_un.n_strx, 0, st->strsize - best->n_un.n_strx)) return false;
+    *name = str + best->n_un.n_strx + (str[best->n_un.n_strx] == '_');
+    *addr = best->n_value + im->slide;
+    return true;
+}
+
+/* hao_identity_set_symbol_lookup's resolver (process_identity.c hao_dladdr) */
+bool hao_identity_guest_symbol(const void *address, const char **name, const void **addr)
+{
+    hao_identity_info info;
+    uint64_t a = (uint64_t)(uintptr_t)address, sa;
+    if (!hao_identity_guest_image(address, &info)) return false;
+    for (hao_image *im = hao_images_first(); im; im = hao_images_next(im))
+        if ((uint64_t)(uintptr_t)info.header == im->base && !__atomic_load_n(&im->released, __ATOMIC_ACQUIRE)) {
+            if (!hao_image_closest_symbol(im, a, name, &sa)) return false;
+            *addr = (const void *)(uintptr_t)sa;
+            return true;
+        }
+    return false;
+}
+
 /* The image the last lookup found: one process-wide hint, never a
  * thread-local variable. This runs in signal handlers on native threads
  * (signals.c), and dyld allocates a thread's TLV block on its first access,
@@ -380,6 +514,11 @@ static hao_image *image_for_code(uint64_t a, bool hint)
     hao_image *first = hao_images_first();
     const range_snap *ranges = __atomic_load_n(&ranges_snap, __ATOMIC_ACQUIRE);
     if (!ranges_envelope_maybe(ranges, a) || !ranges_maybe(ranges, a)) return NULL;
+    hao_image *indexed;
+    if (image_index_lookup(first, a, true, &indexed)) {
+        if (hint && indexed) __atomic_store_n(&last_code_img, indexed, __ATOMIC_RELEASE);
+        return indexed;
+    }
     for (hao_image *im = first; im; im = hao_images_next(im)) {
         int n = __atomic_load_n(&im->ncode, __ATOMIC_ACQUIRE);
         for (int k = 0; k < n; k++)
@@ -896,6 +1035,7 @@ void hao_image_register(hao_image *img)
     img->load_seq = load_seq++;
     ranges_add(img);   /* before the image is listed (ranges_snap) */
     img->next = hao_images;
+    image_index_publish(img);
     __atomic_store_n(&hao_images, img, __ATOMIC_RELEASE);
     hao_ncache_invalidate();   /* its code is guest code now, not a native target */
 }
@@ -914,6 +1054,7 @@ static void release_image(hao_image *img, bool keep_range)
     __atomic_store_n(&img->ncode, 0, __ATOMIC_RELEASE);
     for (hao_image **pp = &hao_images; *pp; pp = &(*pp)->next)
         if (*pp == img) { __atomic_store_n(pp, img->next, __ATOMIC_RELEASE); listed = true; break; }
+    if (listed) image_index_publish(hao_images_first());
     for (hao_image *im = hao_images; im; im = im->next) {
         if (im->loader == img) im->loader = img->loader;
         for (int k = 0; k < im->ndeps; k++) if (im->dep_image[k] == img) im->dep_image[k] = NULL;

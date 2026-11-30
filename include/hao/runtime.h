@@ -31,6 +31,8 @@ typedef struct hao_seg {
     int depth;                 /* t->depth while this segment runs */
     int fault_at_entry;        /* t->in_fault_handler when the segment was entered */
     int nest_at_entry;         /* t->sig_nest when the segment was entered */
+    bool tsan_at_entry;        /* t->tsan_ignoring when the segment was entered */
+    unsigned tsan_frames_at_entry;   /* t->tsan_frames when the segment was entered */
     struct hao_swift_value_scope *swift_values_at_entry;
     unsigned cpu_saves_at_entry;   /* t->cpu_saves_n while this segment runs guest code */
     jmp_buf jb;                /* re-entry point: a guest longjmp from an inner segment
@@ -130,6 +132,15 @@ typedef struct hao_thread {
      * x0), a ring the abort report prints (how guest code reached the failing call) */
     struct { uint64_t pc, lr, x0; } step_ring[HAO_STEP_RING];
     uint32_t step_n;
+    bool tsan_ignoring;        /* hao_tsan_ignore: this thread's AnnotateIgnoreSync state */
+    unsigned tsan_frames;      /* hao_tsan_native_call: guest call sites pushed with __tsan_func_entry */
+    bool guest_bundle_lookup;  /* runtime.c: CFBundle looks up a function for translated code (bundle_sym) */
+    /* runtime.c native_step: the native function the guest is calling (0: none), for the Swift value
+     * audit's records (swiftvalue.c); a nested call's is restored when it returns */
+    uint64_t native_target;
+    /* runtime.c callback_plain / callback_swift_run: the guest function native code is calling (0: none),
+     * for the same records; a nested callback's is restored when it returns */
+    uint64_t callback_guest;
 } hao_thread;
 
 /* Frames at segment depth `depth` and deeper were abandoned (a nonlocal jump or an exception): a cache
@@ -160,11 +171,32 @@ typedef struct {
 /* r10 of an island entry (swiftmeta.c), whose guest function is a Swift function: swiftcc passes an indirect
  * result's buffer in rax, which hao_callback hands the guest as x8 (a plain C entry's rax is no buffer) */
 #define HAO_CB_SWIFTCC 4
+/* r10 of a guest witness's signature thunk whose requirement has a Swift call map row (swiftcall.c): the row | 5 */
+#define HAO_CB_SWIFTCALL_TAG 5ull
 
 typedef void (*hao_trap_fn)(hao_thread *t, uint64_t arg);
 
 /* bridge_x86_64.S */
 void hao_native_call(uint64_t fn, hao_cpu *cpu, uint64_t nstack);
+/* The guest's native calls go through hao_native_invoke (below); hao_native_call's own address marks
+ * return addresses in it (guest_caller_image, the fault report). */
+/* ThreadSanitizer (runtime.c hao_tsan_init): with its runtime loaded, hao's own code runs with
+ * synchronization ignored (AnnotateIgnoreSyncBegin), so hao's internal locks give the guest's threads
+ * no happens-before edges they would not have natively; every native call the guest makes runs with it
+ * observed again. hao_tsan_sync_end is set last. */
+extern void (*hao_tsan_sync_begin)(const char *, int), (*hao_tsan_sync_end)(const char *, int);
+void hao_tsan_init(void);   /* before any guest code runs */
+bool hao_tsan_ignore(struct hao_thread *t, bool on);   /* returns the previous state */
+void hao_tsan_native_call(uint64_t fn, hao_cpu *cpu, uint64_t nstack);
+void hao_tsan_frames_to(struct hao_thread *t, unsigned n);   /* pop pushed call sites an unwind skipped */
+/* unwind.c: the return address of the first native frame, not hao's, that entered t's innermost
+ * segment (what a guest frame's lr is natively when hao's is HAO_RETURN_MAGIC), or 0 */
+uint64_t hao_seg_native_caller(struct hao_thread *t);
+static inline __attribute__((always_inline)) void hao_native_invoke(uint64_t fn, hao_cpu *cpu, uint64_t nstack)
+{
+    if (__builtin_expect(__atomic_load_n(&hao_tsan_sync_end, __ATOMIC_RELAXED) != NULL, 0)) hao_tsan_native_call(fn, cpu, nstack);
+    else hao_native_call(fn, cpu, nstack);
+}
 void hao_callback_entry(void);
 /* Call fn(seg) in a frame whose personality is hao_eh_personality; returns
  * 1 when an exception stopped unwinding there, else 0. */
@@ -209,12 +241,18 @@ void hao_opts_init_cli(const char *flags, const char *argv_flags);
  * descriptor the loader then maps (hao_load_main_image); path names the file
  * in diagnostics. 0 = run it; -1 = refused, diagnostic printed. */
 int hao_guest_sig_enforce(int fd, const char *path);
+/* Explicit untouched-app developer route: no identity or entitlement emulation. */
+int hao_guest_sig_enforce_app(int fd, const char *path);
 /* A main executable whose verified signature s requires library validation:
  * the switches that add code or trust (HAO_CACHE, HAO_GUEST_ROOT,
  * HAO_IF_DIR, HAO_ASYNC_CONTRACT_LIBRARY, HAO_TRUST_LIST) are cleared, each
  * named on the diagnostics channel. Both front ends call it before the
  * runtime starts (guest_sig.c). */
 void hao_guest_switches_for(const hao_codesig *s);
+/* hostcpu.c: a program whose signing identifier the user lists in native-cpu is told the machine's
+ * real CPU by the hardware queries (hw.*, host_info, uname, NXGetLocalArchInfo); the process's own
+ * architecture stays the guest's. Called with the main executable's verified signature. */
+void hao_hostcpu_choose(const hao_codesig *s);
 const char *hao_env_tier_name(int tier);
 /* Fatal diagnostics: stderr, or the console with boot argument hao_crash=1
  * (daemons' stderr usually goes nowhere and AMFI denies their core dumps),
@@ -241,10 +279,11 @@ void hao_diag_block_end(hao_diag_blk *b);
 void hao_diag_prefix(FILE *f);            /* "hao[prog:pid]: " */
 /* A refusal's public record (runtime.c): "hao-refusal v1 kind=KIND process=\"P\" key=\"K\" reason=\"R\"", once per
  * (KIND, KEY) in a process, as a public unified-log error (subsystem com.hao, category refusal) and a line
- * of hao's diagnostics. Async-signal-safe (fixed buffers, atomics; os_log on a handle made at start-up).
+ * of hao's diagnostics. Async-signal-safe (fixed buffers, atomics); the unified-log record is written by
+ * a background thread, so the caller never waits for the logging system.
  * KEY and REASON are names and policy text, never addresses or guest data. */
 void hao_refusal_record(const char *kind, const char *key, const char *reason);
-void hao_refusal_log_init(void);          /* the record's log handle: not in a signal handler */
+void hao_refusal_log_init(void);          /* the process ends next: its records wait (2 s at most) to be logged */
 /* hao's diagnostic line: HAO_LOG(level, fmt, ...) writes "hao[prog:pid]: "
  * and the message to HAO_DIAG (stderr, or the console and hao_crash's log)
  * in one write, when level <= hao_verbose: 0 always, 1 under -v, 2 under
@@ -401,6 +440,9 @@ void hao_eh_landed(hao_thread *t);
 void hao_eh_resume_native(hao_thread *t);
 void hao_eh_trap_resume(hao_thread *t, uint64_t arg);
 void hao_eh_forget(hao_thread *t, int above_depth);
+/* backtrace(3) for this thread: native frames and each segment's guest frames, innermost first,
+ * without hao's own frames; from_fp: start the innermost guest walk at that guest frame record */
+int hao_guest_backtrace(hao_thread *t, uint64_t *out, int max, uint64_t from_fp);
 void hao_longjmp_segment(hao_thread *t, int depth);   /* noreturn: re-enter segment `depth` */
 /* on_fault: a libunwind personality call to a non-canonical address (the x86_64 libdispatch callout CIE)
  * returns _URC_FATAL_PHASE1_ERROR, as the arm64e noexcept personality does; init before on_fault is installed */
@@ -427,6 +469,8 @@ void hao_signal_giveup(int sig, const siginfo_t *info, ucontext_t *uc);
 /* the kernel's sigaction, past libhao_identity's interposers (hao's own dispositions) */
 int hao_sys_sigaction(int sig, const struct sigaction *act, struct sigaction *oact);
 void hao_signals_hook(void);           /* native sigaction of SIGSEGV/SIGBUS -> the shadow; after on_fault is installed */
+/* after on_fault is installed: a kernel disposition that wraps it (a sanitizer runtime) makes resumes return through the kernel */
+void hao_signals_check_delivery(void (*entry)(int, siginfo_t *, void *));
 extern uint64_t hao_sig_native_installs;   /* native installs of SIGSEGV/SIGBUS kept in the shadow */
 /* bridge_x86_64.S: fn(sig, info, uctx); bit mask of callee-saved registers it changed (1 rbx, 4 r12, ...) */
 int hao_sig_call_native(uint64_t fn, int sig, siginfo_t *info, void *uctx);
@@ -558,26 +602,86 @@ void hao_swiftcc_fork_child(void);
  * converted when its callee resumes the guest); result: that conversion. */
 bool hao_swift_genres_bind(uint64_t native, const char *sym, bool is_async);
 bool hao_swift_genres_demangled(const char *d, char *context, size_t n, int *param, bool *throwing);
-uint64_t hao_swift_genres_call(const hao_cpu *c, uint64_t native, const void **type);
-void hao_swift_genres_result(const void *type, uint64_t result);
+/* a protocol requirement's dispatch thunk whose result is A.Assoc? (Self's associated type): its protocol, Assoc */
+bool hao_swift_genres_thunk_demangled(const char *d, char *proto, size_t n, char *assoc, size_t an, bool *throwing);
+/* One synchronous call's conversions (swiftcc.c genres): the result's type and address; a tuple's element
+ * addresses and the formal arguments lent as converted copies in MORE (heap, NULL none: kept off the
+ * native stack, which every guest->native->guest level repeats). */
+typedef struct { const void *type; uint64_t result; void *more; } hao_genres_call;
+bool hao_swift_genres_free_demangled(const char *d, unsigned *ngen, unsigned *nformal, unsigned *nres, uint8_t *params);
+/* A native generic function's call shape from its demangled entity (swiftcc.c gencall): the argument
+ * registers its formal parameters take (x0.. after NRES indirect tuple results), the formal arguments to lend
+ * as native-encoded copies (register, generic parameter, how: GENRES_* order, 0 plain, 2 Optional, 3 inout),
+ * the generic result's element(s), and whether self may take registers between the formal arguments and the
+ * generic parameters' metadata (an instance method). False when any part's registers are not certain. */
+typedef struct {
+    uint8_t ngen, nres, ngpr, nlend, has_self, throwing;
+    uint8_t result;                                       /* 0 none, 1 one in x8 (res[0]), 2 NRES in x0..,
+                                                             3 an associated type of the context's first parameter
+                                                             (assoc, assoc_opt) in x8 */
+    /* generic parameters: GC_OWN | index for the function's own, else the context's index (a method of a generic
+     * type or a protocol extension, ctx_generic); flattened at binding to the call's metadata order */
+    struct { uint8_t reg, letter, how; } lend[8];
+    uint8_t res[8], res_how[8];                           /* each result element: generic parameter, how */
+    uint8_t nmeta;                                        /* formal metatype parameters A.Type: */
+    struct { uint8_t reg, letter; } meta[4];              /* each must hold A's metadata */
+    uint8_t ctx_generic, nown, fnvalue, assoc_opt;
+    char assoc[32];
+} hao_gencall_shape;
+#define HAO_GC_OWN 0x80
+bool hao_swift_gencall_demangled(const char *d, hao_gencall_shape *s);
+/* Whether constraints preserve the opaque generic metadata/witness model. */
+bool hao_swift_gencall_opaque_requirements(const char *d);
+/* A guest call of swift_dynamicCast(dest, src, srcType, targetType, flags) (swiftvalue.c): before, the source is
+ * lent native-encoded (a copy in x1); after, a successful cast's destination gets the guest's encoding. NATIVE
+ * the call's address: false when it is not swift_dynamicCast. */
+typedef struct { void *copy; uint64_t dest; const void *target; } hao_dyncast_call;
+bool hao_swift_dyncast_before(hao_cpu *c, uint64_t native, hao_dyncast_call *k);
+void hao_swift_dyncast_after(hao_cpu *c, hao_dyncast_call *k);
+bool hao_swift_genres_call(hao_cpu *c, uint64_t native, hao_genres_call *call);
+void hao_swift_genres_result(hao_cpu *c, hao_genres_call *call);
 /* Native View modifiers (swiftcc.c): a native protocol extension method of
  * SwiftUI.View lends self (x20) to native witnesses with Self's nils in the
  * native encoding. bind: at binding (true: the plan gets HAO_PLAN_VIEWSELF);
  * call: at each guest call, NULL or a converted copy of self to pass in x20
  * for the call (then freed). */
 bool hao_swift_viewself_bind(uint64_t native, const char *sym);
+/* The Swift call map (swiftcall.c): bind, at binding, the row of the native
+ * function at NATIVE (its symbol, or the implementation of a dispatch thunk's
+ * or method descriptor's row), NULL none; before and after, around each
+ * guest call of it, its arguments to the native encoding and its results to
+ * the guest's. symbol_at: the row's symbol for NATIVE (audit records). */
+struct hao_swiftcall;
+const struct hao_swiftcall *hao_swiftcall_bind(uint64_t native);
+void hao_swiftcall_before(hao_cpu *c, const struct hao_swiftcall *s, uint64_t native);
+void hao_swiftcall_after(hao_cpu *c, const struct hao_swiftcall *s, uint64_t native);
+const char *hao_swiftcall_symbol_at(uint64_t native);
+/* The callback direction: the row of a protocol requirement (its descriptor
+ * at REQ) for native calls of a guest witness, and around such a call its
+ * arguments to the guest's encoding (RESULTS false) and its results to the
+ * native one. */
+const struct hao_swiftcall *hao_swiftcall_requirement(uint64_t req);
+/* For the Swift value audit: the native descriptor the guest function at GUEST implements (swiftmeta.c: a
+ * requirement's, or with *OVERRIDE the overridden method's), 0 none; the guest image's own symbol at
+ * exactly PC (runtime.c), NULL none. */
+uint64_t hao_swiftmeta_callee_descriptor(uint64_t guest, bool *override);
+const char *hao_guest_symbol_at(uint64_t pc);
+void hao_swiftcall_callback(hao_cpu *c, hao_cb_frame *f, const struct hao_swiftcall *s, bool results);
+void hao_swiftcall_fork_child(void);
 void *hao_swift_viewself_call(const hao_cpu *c, uint64_t native);
 /* Packed stack arguments of a native Swift function without a layout record
  * (swiftcc.c; plan kind HAO_KIND_SITEPACK): the layout the guest call site
  * returning to c->x[30] stored for its call of native, as hao_ifunit_stackpack
- * gives one (at most HAO_IF_MAX_PACK entries), or 0 when the word copy is
- * right or unproven. */
-int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint8_t *off, uint8_t *width);
+ * gives one (at most HAO_SITEPACK_MAX entries, offsets past 255), or 0 when the
+ * word copy is right or unproven. */
+#define HAO_SITEPACK_MAX 64
+int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint16_t *off, uint8_t *width);
 uint64_t hao_swift_float16_description(const char *name, void *constructor);
+void *hao_swift_float16_array(void);
 void hao_swift_note_dispatch_thunk(const char *gname, uint64_t native);
 int hao_swift_callee_stack_slots(uint64_t native);   /* SysV stack arguments past x6, x7 its code reads; -1 not shown */
-/* interpose.c: a page the guest mapped or made executable itself (mmap,
- * mprotect): arm64 code generated at run time, which hao does not run */
+/* interpose.c: a page the guest mapped or made executable itself (POSIX
+ * or Mach VM calls): arm64 code generated at run time, which hao does not run */
 bool hao_guest_exec_mapped(uint64_t a);
 void hao_guest_vm_note(uint64_t a, uint64_t n, bool exec);   /* the guest mapped [a, a+n): executable or not */
 void hao_interpose_fork_child(void);

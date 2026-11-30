@@ -192,6 +192,27 @@ func optionalSpareCases() {
     run2("G2BE?", [(G2BE?.none, nil), (.some(.none), .some(nil)), (.a(C(1), 2, true), nil), (nil, .some(.some(C(3)))),
                    (.b(C(4), 5, false), .some(nil))], s2)
 }
+// A guest struct laid out at run time (a Date? field: Date is resilient), so swift_initStructMetadata puts
+// the runtime's POD initializeWithTake in its table; its other witnesses are guest code and read its
+// `String??` and `C??` fields inline. The Optional witnesses hand it to them whole: Xcode's
+// PreviewsPipeline.DestinationPreferences shape, whose copy took a converted nil (2) for a live string.
+struct Laid { var name: String? = nil; var variant: String?? = nil; var object: C?? = nil; var date: Date? = nil }
+
+func laidOut() {
+    let shown = { (v: Laid?) -> String in
+        guard let l = v else { return "nil" }
+        let variant = l.variant.map { $0.map { "some(\($0))" } ?? "some(nil)" } ?? "nil"
+        let object = l.object.map { $0.map { "some(\($0.n))" } ?? "some(nil)" } ?? "nil"
+        return "some(\(l.name ?? "nil") \(variant) \(object) \(l.date != nil))"
+    }
+    let values: [Laid?] = [nil, Laid(), Laid(name: "n", variant: .some(nil), object: .some(nil)),
+                           Laid(name: "m", variant: "v", object: C(9), date: Date(timeIntervalSince1970: 0))]
+    for (k, v) in values.enumerated() {
+        print("Laid", k, "copy", shown(copied(v)), "some", isSome(v), "drop", dropped(v))
+        print("Laid", k, "assign", shown(assigned(values[(k + 1) % values.count], v)))
+    }
+    print("Laid generic nil", shown(copied(noneOf(Laid.self))), isSome(noneOf(Laid.self)))
+}
 
 final class Holder {
     lazy var store: (any P)? = nil
@@ -218,6 +239,7 @@ final class Holder {
             print("holder kept", copied(h) === h)
         }
         intervals()
+        laidOut()
         texts()
         emptyCases()
         spareCases()

@@ -119,6 +119,33 @@ python3 tools/hao-embed --in-place $(cat programs.txt)
 - Laptop test 2026-11-14, image f112087 (26B131): Xcode 27.2 embedded this
   way starts and stays up for about 3.5 minutes, until a plug-in load fails.
 
+## Telling a program the machine's real CPU
+
+hao tells ARM programs that the Mac has an arm64 CPU, as an Apple silicon Mac
+would. Programs that pick the architecture of code they build and run
+from that answer then build arm64 code. Xcode's SwiftUI previews are one
+such case: Xcode builds the preview for the CPU it is told of and runs it in
+its own Intel preview agent, which cannot load arm64 code.
+
+To tell a program the real CPU instead, add its signing identifier to
+`~/Library/Application Support/hao/native-cpu` (for one user) or
+`/Library/Application Support/hao/native-cpu` (for all users, owned by root):
+
+```sh
+mkdir -p ~/Library/Application\ Support/hao
+echo com.apple.dt.Xcode >> ~/Library/Application\ Support/hao/native-cpu
+```
+
+- One identifier per line; a Team ID after it must also match; `#` starts a
+  comment. The file must not be writable by group or others.
+- The program is told the machine's CPU by `sysctl` `hw.*`, `host_info`,
+  `uname` and `NXGetLocalArchInfo`. Its own architecture, as the process
+  reports it, stays arm64.
+- It takes effect when the program next starts. Other programs, including
+  ones the listed program starts, are not affected.
+- Xcode listed this way builds its SwiftUI previews for Intel. Its iOS
+  simulators would see an Intel host, which they do not support.
+
 ## Results on the target system
 
 The target is a MacBookPro9,2 running macOS 27.2.1 (26B131) built with
@@ -175,4 +202,45 @@ not establish that every application works.
 
 Run `tools/hao-watch-apps ~/Applications --output ~/PreparedApps --stub /path/to/hao-stub --interval 30` as the user who owns the applications. On each scan a signed ARM-only app with a supported main executable gets a prepared copy at `~/PreparedApps/Name.app`. LaunchServices activation of this prepared copy on Intel remains unverified. Updates switch the link after validation. Removal, quarantine, and integrity failures withdraw the link on the next scan. Previously published generations are retained because running processes may still use their resources.
 
-This mode prepares the main program and preserves the original bundle. Nested tools, universal-app selection, enrollment at login and routing a launch from the original path require separate integration. Large directories incur a full signature and content scan.
+Add `--set-arm Name.app` to persist Translated ARM, `--set-native Name.app`
+for Native Intel, or `--set-automatic Name.app` to clear the choice. ARM mode
+prepares the bundle's macOS executables, including nested helpers, for the
+existing selected-app loader. That loader selects ARM for bundled libraries;
+system libraries retain the runtime's native boundaries. Native mode requires an Intel slice and copies the
+original bundle unchanged. Automatic prepares ARM-only main executables and
+leaves universal apps at their original paths. Launch the prepared copy when
+using an explicit choice; the original installation remains unchanged.
+
+`--status Name.app` reports the saved choice and published generation without
+preparing or launching anything; it does not require `--stub`. If publication
+fails after a choice was saved, the command fails and a later scan retries it.
+A handled publication failure withdraws the launch copy. Abrupt termination can
+leave the previous generation published; status reports both modes until the
+next scan reconciles them. Legacy generations without a mode record report
+`unknown` until the first scan replaces them.
+It describes the launch copy, not the architecture of an already-running app.
+
+Finder Get Info integration, enrollment at login and routing a launch from the
+original path remain unimplemented. Early injected libraries and generated ARM
+code are not supported by this selection mechanism. Large directories incur a
+full signature and content scan.
+
+### Explicit untouched-application developer launch
+
+The internal runtime command `hao --arm-app /absolute/App.app/Contents/MacOS/App`
+selects ARM code for that executable and bundled libraries without preparing a
+copy or editing the application. This is an experimental per-process developer
+route, separate from the persistent prepared-copy choices above. It requires an
+ordinary unprivileged caller and signed executable. Entitlements, platform
+policy, restricted/hardened signatures, launch/library constraints, set-ID
+programs and DYLD environment overrides are refused. The same verified ARM
+snapshot is handed to the loader; selection grants no identity or privilege.
+A DYLD refusal cannot undo native constructors that ran before CLI main.
+
+The process still has the launcher's kernel identity. Ordinary helper spawns
+keep their native architecture selection; helpers can be launched explicitly
+with the option for separate tests. Persistent original-path routing,
+LaunchServices/Finder, XPC, kernel identity and entitlement preservation, early
+injection and generated callbacks remain separate implementation work. This
+command is not an Xcode or Preview launch solution. Automatic and the existing
+mixed-architecture execution path retain their current behavior.

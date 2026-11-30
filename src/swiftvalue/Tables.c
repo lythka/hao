@@ -18,13 +18,18 @@
  * architectures' extra tag bits, and for rows without flag 4 the common
  * spare-bit masks of both, mask_bytes bytes from mask_offset. */
 #define HAO_MPENUM_ROWS 2
+/* Inline strings keep these immutable rows free of dyld pointer fixups.
+ * A larger future generated mask must fail the build, never truncate. */
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wexcess-initializers"
 static const struct {
-    const char *uuid; uint64_t offset;
+    char uuid[33]; uint64_t offset;
     uint32_t payload, empty, xi, flags, arm_xi, x86_extra_bits, arm_extra_bits, mask_offset, mask_bytes;
-    const char *x86_mask, *arm_mask;
+    char x86_mask[512], arm_mask[512];
 } mpenums[] = {
 #include "mpenum_gen.inc"
 };
+#pragma clang diagnostic pop
 static mpenum_row row_at(long at)
 {
     return (mpenum_row){mpenums[at].payload, mpenums[at].empty, mpenums[at].xi, mpenums[at].flags,

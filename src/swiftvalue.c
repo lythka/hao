@@ -12,6 +12,7 @@
 #include "hao/gmap.h"
 #include "hao/gen_stamp.h"
 #include "hao/dlsym_once.h"
+#include "hao/bridge.h"
 #define HAO_SWIFT_VALUE_RUNTIME 1
 #include "swiftvalue/Aggregate.h"
 #include "swiftvalue/Common.h"
@@ -104,11 +105,13 @@ static void refuse(const void *type, const char *why, const char *kind)
 }
 
 /* The boundary policy. A value crossing to native code is converted (its
- * nils given the receiving encoding) or passed as found only where the walk
- * certifies every part of it: each part then is a patched nil or in one of
+ * nils given the receiving encoding) where the walk certifies every part of
+ * it: each part then is a patched nil or in one of
  * the pass classes of Recipe.h (HAO_SV_PASS_IDENTICAL, _INACTIVE, _OWNED),
- * which pass_note names under HAO_BRIDGE_CHECK. Everything else is refused
- * (decline): an active representation the walk has no rule for, a layout,
+ * which pass_note names under HAO_BRIDGE_CHECK. The default policy also
+ * reports uncertified and selected known-wrong values and passes them as
+ * found. Strict mode refuses them. The reasons for decline include
+ * an active representation the walk has no rule for, a layout,
  * spare-bit or extra-inhabitant rule that differs by architecture, an
  * ambiguous witness ABI or ownership, an unresolved assignment destination,
  * invalid or overlapping storage, and a failed allocation a required
@@ -166,8 +169,14 @@ static bool reported(const void *type, const char *why)
  * walked (the refused value's type), root (the activation's type),
  * caller_image and caller_offset (the guest image's LC_UUID and the call's
  * offset in it), witness_image and witness_offset (the same for the native
- * code called), x86_cache (this process's x86_64 shared cache UUID). No
- * address and no path. The records go where hao's diagnostics go: with
+ * code called), x86_cache (this process's x86_64 shared cache UUID); in a
+ * native call of guest code (a callback: a closure, a witness, an override)
+ * also callback_image and callback_offset (the guest function entered: a
+ * closure's invoke function), callback_symbol (its own mangled name when the
+ * image keeps it: a closure's spells its function type), callback_kind
+ * (witness, override or "") and callback_descriptor (the native requirement's
+ * or overridden method's descriptor, ...Tq: an override's vtable slot by
+ * name). No address and no path. The records go where hao's diagnostics go: with
  * hao_crash=1 the owner-only console.log under /private/var/log/hao (a
  * user's processes: their directory under it), else stderr; from a
  * sandboxed process the unified log (subsystem com.hao, category diag), as
@@ -229,20 +238,72 @@ static bool native_image_of(uint64_t pc, uint8_t uuid[16], uint64_t *offset)
     }
     return false;
 }
-/* One audit record (see above). Types by their table keys, code by image
- * UUID and offset: no address, no path. */
-static void audit_record(const void *type, const char *why, uint64_t offset, unsigned depth, const void *const *chain,
-                         const void *walked, const void *root, uint64_t lr, uint64_t pc, bool once)
+/* The native function the guest is calling (hao_thread native_target), by
+ * name for an audit record: the call map's symbol for it (swiftcall.c), else
+ * its exported name, else the method descriptor ("...Tq") whose
+ * implementation it is (a vtable call reaches an implementation the library
+ * need not export). "" when none is found. */
+typedef struct { uint64_t impl; char name[1024]; } callee_search;
+static void callee_visit(void *context, const char *name, const void *address)
 {
-    if (once && !first_report(type,why)) return;
+    callee_search *s = context;
+    size_t n = strlen(name);
+    int32_t rel;
+    if (s->name[0] || n < 4 || n >= sizeof s->name || strcmp(name + n - 2,"Tq") || strncmp(name,"_$s",3)) return;
+    memcpy(&rel,(const char *)address + 4,4);   /* MethodDescriptor {Flags, Impl (relative direct)} */
+    if (rel && (uint64_t)(uintptr_t)address + 4 + (uint64_t)(int64_t)rel == s->impl) memcpy(s->name,name + 1,n);
+}
+static void json_callee(FILE *f, uint64_t callee)
+{
+    const char *name = callee ? hao_swiftcall_symbol_at(callee) : NULL;
+    Dl_info info;
+    callee_search search = {callee, ""};
+    if (!name && callee && dladdr((const void *)(uintptr_t)callee,&info) && info.dli_sname &&
+        (uint64_t)(uintptr_t)info.dli_saddr == callee) name = info.dli_sname;
+    if (!name && callee && hao_bridge_native_exports((const void *)(uintptr_t)callee,callee_visit,&search) && search.name[0])
+        name = search.name;
+    if (name && name[0] == '_') ++name;
+    json_text(f,name ? name : "",name ? strlen(name) : 0);
+}
+/* The callback fields of an audit record (see above) for the guest function at GUEST. */
+static void json_callback(FILE *f, uint64_t guest)
+{
+    hao_image *img = hao_image_for_addr(guest);
+    bool override = false;
+    uint64_t d = hao_swiftmeta_callee_descriptor(guest,&override);
+    const char *own = hao_guest_symbol_at(guest);
+    if (own && own[0] == '_') ++own;
+    fprintf(f,",\"callback_image\":");
+    json_uuid(f,img && img->has_uuid ? img->uuid : NULL);
+    fprintf(f,",\"callback_offset\":%llu,\"callback_symbol\":",(unsigned long long)(img ? guest - img->base : 0));
+    json_text(f,own ? own : "",own ? strlen(own) : 0);
+    fprintf(f,",\"callback_kind\":\"%s\",\"callback_descriptor\":",d ? (override ? "override" : "witness") : "");
+    Dl_info info;
+    const char *name = d && dladdr((const void *)(uintptr_t)d,&info) && info.dli_sname &&
+                       (uint64_t)(uintptr_t)info.dli_saddr == d ? info.dli_sname : NULL;
+    if (name && name[0] == '_') ++name;
+    json_text(f,name ? name : "",name ? strlen(name) : 0);
+}
+/* One audit record (see above). Types by their table keys, code by image
+ * UUID and offset: no address, no path. TYPE NULL: a value the call map
+ * (swiftcall.c) names by KEY, or a whole call (KEY NULL). */
+static void audit_record(const void *type, const char *key, const char *why, uint64_t offset, unsigned depth,
+                         const void *const *chain, const void *walked, const void *root, uint64_t lr, uint64_t pc,
+                         bool once)
+{
+    if (once && !first_report(type ? type : key ? (const void *)key : (const void *)(uintptr_t)pc,why)) return;
     FILE *f = HAO_DIAG;
-    const witnesses *v = vwt(type);
+    static const witnesses none;
+    const witnesses *v = type ? vwt(type) : &none;
     typedef uintptr_t SWIFT kind_fn(const void *);
     kind_fn *kind = HAO_DLSYM("swift_getMetadataKind");
     hao_image *img = lr ? hao_image_for_addr(lr) : NULL;
-    uint8_t witness[16];
-    uint64_t witness_offset = 0;
+    uint8_t witness[16], callee_uuid[16];
+    uint64_t witness_offset = 0, callee_offset = 0;
     bool native = native_image_of(pc,witness,&witness_offset);
+    hao_thread *t = hao_current_peek();
+    uint64_t callee = t && t->native_target ? t->native_target : pc;
+    bool callee_native = native_image_of(callee,callee_uuid,&callee_offset);
     extern bool _dyld_get_shared_cache_uuid(unsigned char uuid[16]);
     unsigned char cache[16] = {0};
     (void)_dyld_get_shared_cache_uuid(cache);
@@ -252,24 +313,32 @@ static void audit_record(const void *type, const char *why, uint64_t offset, uns
     fprintf(f,",\"reason\":");
     json_text(f,why,strlen(why));
     fprintf(f,",\"class\":\"%s\",\"type\":",refusal_class(why));
-    json_mangled(f,type);
+    if (type) json_mangled(f,type);
+    else json_text(f,key ? key : "",key ? strlen(key) : 0);
     fprintf(f,",\"kind\":%lu,\"size\":%llu,\"stride\":%llu,\"flags\":%u,\"xi\":%u,\"offset\":%llu,\"depth\":%u,\"chain\":[",
-        kind ? (unsigned long)kind(type) : 0ul,(unsigned long long)v->size,(unsigned long long)v->stride,v->flags,v->extra,
+        kind && type ? (unsigned long)kind(type) : 0ul,(unsigned long long)v->size,(unsigned long long)v->stride,v->flags,v->extra,
         (unsigned long long)offset,depth);
     for (unsigned k = 0; chain && k < depth && k < HAO_SV_AUDIT_CHAIN; ++k) {
         if (k) fputc(',',f);
         json_mangled(f,chain[k]);
     }
     fprintf(f,"],\"walked\":");
-    json_mangled(f,walked ? walked : type);
+    if (walked || type) json_mangled(f,walked ? walked : type);
+    else json_text(f,key ? key : "",key ? strlen(key) : 0);
     fprintf(f,",\"root\":");
-    json_mangled(f,root ? root : type);
+    if (root || type) json_mangled(f,root ? root : type);
+    else json_text(f,key ? key : "",key ? strlen(key) : 0);
     fprintf(f,",\"caller_image\":");
     json_uuid(f,img && img->has_uuid ? img->uuid : NULL);
     fprintf(f,",\"caller_offset\":%llu,\"witness_image\":",(unsigned long long)(img ? lr - img->base : 0));
     json_uuid(f,native ? witness : NULL);
-    fprintf(f,",\"witness_offset\":%llu,\"x86_cache\":",(unsigned long long)witness_offset);
+    fprintf(f,",\"witness_offset\":%llu,\"callee_symbol\":",(unsigned long long)witness_offset);
+    json_callee(f,callee_native ? callee : 0);
+    fprintf(f,",\"callee_image\":");
+    json_uuid(f,callee_native ? callee_uuid : NULL);
+    fprintf(f,",\"callee_offset\":%llu,\"x86_cache\":",(unsigned long long)callee_offset);
     json_uuid(f,cache);
+    if (t && t->callback_guest) json_callback(f,t->callback_guest);
     fprintf(f,"}\n");
     funlockfile(f);
 }
@@ -283,18 +352,16 @@ static void audit(const void *type, const char *why, const void *walked, const v
         (void)collect_audit_patches(walked,value,scratch,64,existentials,entries,8,&found);
     }
     for (unsigned i = 0; i < found; ++i)
-        audit_record(entries[i].type,why,entries[i].offset,entries[i].depth,entries[i].chain,walked,root,lr,pc,once);
-    if (!found) audit_record(type,why,0,0,NULL,walked,root,lr,pc,once);
+        audit_record(entries[i].type,NULL,why,entries[i].offset,entries[i].depth,entries[i].chain,walked,root,lr,pc,once);
+    if (!found) audit_record(type,NULL,why,0,0,NULL,walked,root,lr,pc,once);
 }
 
 /* Whether WHY means only that no row or rule proves the value either way
  * (v0.0.1 policy, docs/ISSUES.md): the walk's bounds, an active
  * representation it has no rule for, a type not settled at a destruction
  * hao cannot hook. Such a value is reported and passed as found, as before
- * the refusal policy, unless HAO_SWIFT_VALUE_STRICT (tests). Every other
- * reason is a value hao knows native code would misread (a nil it must
- * convert and cannot), malformed storage, or a failed allocation a
- * conversion needs: those stay refused. */
+ * the refusal policy, unless HAO_SWIFT_VALUE_STRICT (tests). decline_walk
+ * also applies report-only to the known-wrong reasons listed there. */
 static bool uncertified(const char *why)
 {
     static const char *const reasons[] = {
@@ -418,18 +485,32 @@ static bool report_listed(const void *type, const void *walked, const void *valu
     return true;
 }
 
+/* Name the whole value, even if the failed node has no printable type name.
+ * Use the diagnostic writer directly so repeated verbose lines bypass stdio. */
+static void report_skipped_patches(const void *type, const char *why, unsigned count)
+{
+    char line[1024] = "hao: Swift value report-only: skipped_patches=";
+    size_t len = strlen(line);
+    len += hao_diag_fmt_u64(line + len,count,10);
+    line[len] = 0;
+    strlcat(line," reason=",sizeof line);
+    strlcat(line,why,sizeof line);
+    strlcat(line," type=",sizeof line);
+    len = strlen(line);
+    type_name n = name_of(type);
+    size_t take = n.length < sizeof line - len - 1 ? n.length : sizeof line - len - 1;
+    memcpy(line + len,n.text,take);
+    line[len + take] = '\n';
+    hao_diag_write(line,len + take + 1);
+}
+
 /* TYPE and WHY name the refusal; WALKED/VALUE, when given, the value whose
  * walk refused it, ROOT the type of the activation, LR and PC the guest call.
- * An uncertified value (uncertified above) is reported once per (type,
- * reason) and passed as found when its types are on the report-only list or
- * under hao_swift_value_report=1, and refused otherwise; HAO_SWIFT_VALUE_STRICT
- * (tests) refuses it either way. */
-/* Returns only under HAO_SWIFT_VALUE_PASSTHROUGH, the audit, or for an
- * uncertified reason the list or hao_swift_value_report admits. */
-static void decline_walk(const void *type, const char *why, const void *walked, const void *value, int existentials,
-                         const void *root, uint64_t lr, uint64_t pc)
+ * Only experimental pass-through and survey mode allow partial patches. */
+static bool decline_walk(const void *type, const char *why, const void *walked, const void *value, int existentials,
+                         const void *root, uint64_t lr, uint64_t pc, unsigned partial)
 {
-    if (hao_opt.swift_value_audit) { audit(type,why,walked,value,existentials,root,lr,pc,true); return; }
+    if (hao_opt.swift_value_audit) { audit(type,why,walked,value,existentials,root,lr,pc,true); return true; }
     if (hao_opt.swift_value_audit_ignored && first_report(NULL,"audit ignored")) {
         hao_diag_prefix(HAO_DIAG);
         fprintf(HAO_DIAG,"hao_swift_value_audit ignored: this libhao is not a survey build (make SURVEY=1)\n");
@@ -443,15 +524,19 @@ static void decline_walk(const void *type, const char *why, const void *walked, 
                        !strcmp(why,"guest-encoded nil in a shared box cannot be converted") ||
                        !strcmp(why,"child task result has a nil native code would copy in the guest's encoding");
     if (!pass && !hao_opt.swift_value_strict && (uncertified(why) || known_wrong)) {
+        if (hao_verbose) {
+            hao_crit_enter();
+            report_skipped_patches(walked ? walked : type,why,partial);
+            hao_crit_leave();
+        }
         /* reported before: admitted then (a refusal is never recorded) */
-        if (reported(type,why)) return;
+        if (reported(type,why)) return false;
         hao_crit_enter();   /* no guest signal handler runs inside the check or the report */
         /* Every uncertified value is reported and passed as found (the
-         * v0.0.1 policy); the list only says whether a boot logged its types
-         * before. Known-wrong values (certified_patches) and strict mode
-         * refuse. */
-        bool on_list = hao_opt.swift_value_report || report_listed(type,walked,value,existentials), listed = true;
-        if (!first_report(type,why)) { hao_crit_leave(); return; }
+         * v0.0.1 policy), with none of its patches; the list only says
+         * whether a boot logged its types before. Strict mode refuses. */
+        bool on_list = hao_opt.swift_value_report || report_listed(type,walked,value,existentials);
+        if (!first_report(type,why)) { hao_crit_leave(); return false; }
         /* the record names the keys a list needs (tools/hao_sv_reportlist.py) */
         audit(type,why,walked,value,existentials,root,lr,pc,false);
         type_name n = name_of(type), r = name_of(root);
@@ -461,10 +546,9 @@ static void decline_walk(const void *type, const char *why, const void *walked, 
                 vwt(type)->flags,vwt(type)->extra,(int)n.length,n.text,(int)r.length,r.text,(unsigned long long)lr,
                 (unsigned long long)pc);
         hao_crit_leave();
-        if (listed) return;
-        kind = "swift-uncertified";
+        return false;
     }
-    if (pass && !first_report(type,why)) return;
+    if (pass && !first_report(type,why)) return true;
     if (walked && value) {
         empty_patch scratch[64];
         const void *unresolved;
@@ -474,15 +558,73 @@ static void decline_walk(const void *type, const char *why, const void *walked, 
     if (!pass) refuse(type,why,kind);
     type_name n = name_of(type), r = name_of(root);
     hao_diag_prefix(HAO_DIAG);
-    fprintf(HAO_DIAG,"Swift value survey: passed through unpatched (HAO_SWIFT_VALUE_PASSTHROUGH): %s (metadata=%p size=%llu "
+    fprintf(HAO_DIAG,"Swift value survey: partial conversion allowed (HAO_SWIFT_VALUE_PASSTHROUGH): %s (metadata=%p size=%llu "
         "flags=%#x xi=%#x type=%.*s) root=%.*s guest lr=%#llx pc=%#llx\n",why,type,(unsigned long long)vwt(type)->size,
         vwt(type)->flags,vwt(type)->extra,(int)n.length,n.text,(int)r.length,r.text,(unsigned long long)lr,(unsigned long long)pc);
+    return true;
 }
 static void decline(const void *type, const char *why, const void *walked, const void *value,
                     const void *root, uint64_t lr, uint64_t pc)
 {
-    decline_walk(type,why,walked,value,0,root,lr,pc);
+    decline_walk(type,why,walked,value,0,root,lr,pc,0);
 }
+/* A mapped Swift call (swiftcall.c) the policy refuses: the value of TYPE, or
+ * of KEY that does not resolve (TYPE NULL), or the whole call (both NULL),
+ * WHY, SYMBOL the call map's function. Refused as decline does, or recorded
+ * by the audit; returns only under the audit or HAO_SWIFT_VALUE_PASSTHROUGH. */
+void hao_swift_call_refused(const void *type, const char *key, const char *why, const char *symbol, uint64_t lr, uint64_t pc)
+{
+    if (type) { decline(type,why,NULL,NULL,type,lr,pc); return; }
+    if (hao_opt.swift_value_audit) { audit_record(NULL,key,why,0,0,NULL,NULL,NULL,lr,pc,true); return; }
+    if (hao_opt.swift_value_audit_ignored && first_report(NULL,"audit ignored")) {
+        hao_diag_prefix(HAO_DIAG);
+        fprintf(HAO_DIAG,"hao_swift_value_audit ignored: this libhao is not a survey build (make SURVEY=1); refusing\n");
+    }
+    bool pass = hao_opt.swift_value_passthrough;
+    /* Only a row's REFUSE verdict refuses: a row this runtime cannot apply
+     * leaves the call as without a row, reported once (v0.0.1 report-only
+     * policy), unless HAO_SWIFT_VALUE_STRICT (tests). */
+    bool report_only = !pass && !hao_opt.swift_value_strict && strcmp(why,"a value the call map refuses") &&
+                       strcmp(why,"a call the call map refuses");
+    if ((pass || report_only) && !first_report(key ? (const void *)key : (const void *)symbol,why)) return;
+    hao_diag_prefix(HAO_DIAG);
+    fprintf(HAO_DIAG,"Swift value boundary %s: %s (call=%s%s%s guest lr=%#llx)\n",
+        pass ? "passed through unconverted (HAO_SWIFT_VALUE_PASSTHROUGH)" :
+        report_only ? "not converted, passed as found (report-only)" : "refused",why,symbol ? symbol : "?",
+        key ? " type=" : "",key ? key : "",(unsigned long long)lr);
+    if (!pass && !report_only) abort();
+}
+
+static int certified_patches(const void *type, const void *value, empty_patch *p, unsigned cap, int existentials,
+                             int (*known_layout)(const void *), const char *why, const void *root, uint64_t lr, uint64_t pc);
+/* A value of TYPE a mapped Swift call (swiftcall.c) passes in registers:
+ * VALUE, its words (BYTES) as the sending side's registers held them, in that
+ * side's encoding, rewritten to the receiving side's (TO_GUEST: native code
+ * made it). Only the walk's certified patches are written; a value it cannot
+ * certify, or whose size the words do not hold, is refused (decline). */
+void hao_swift_call_value(const void *type, void *value, uint64_t bytes, bool to_guest, const char *symbol,
+                          uint64_t lr, uint64_t pc)
+{
+    if (hao_opt.no_swift_values || !type || !value) return;
+    const witnesses *v = vwt(type);
+    if (v->size > bytes || v->size + 8 <= bytes) {
+        hao_swift_call_refused(type,NULL,"Swift call value's size is not its register words",symbol,lr,pc);
+        return;
+    }
+    empty_patch p[64];
+    int n = certified_patches(type,value,p,64,to_guest ? HAO_SV_SOURCE_NATIVE : HAO_SV_SOURCE_GUEST,NULL,
+                              to_guest ? "Swift call result has unresolved active representation" :
+                                         "Swift call argument has unresolved active representation",type,lr,pc);
+    for (int i = 0; i < n; ++i)
+        if (p[i].offset + 8 <= bytes) memcpy((char *)value + p[i].offset,to_guest ? &p[i].arm_bits : &p[i].receiver_bits,8);
+    if (hao_opt.bridge_check)
+    {
+        type_name tn = name_of(type);
+        fprintf(HAO_DIAG,"hao: Swift call %s %s %.*s: %d patches\n",symbol ? symbol : "?",to_guest ? "result" : "argument",
+            (int)tn.length,tn.text,n);
+    }
+}
+
 /* Under HAO_BRIDGE_CHECK, the pass classes by which a certified value of
  * TYPE goes on with parts as found, once per (type, class) in a process. */
 static void pass_note(const void *type, unsigned passes)
@@ -498,8 +640,8 @@ static void pass_note(const void *type, unsigned passes)
 /* The patches of VALUE of TYPE for a conversion; with EXISTENTIALS the walk
  * of a value a guest hands to a native witness. Where the walk cannot
  * certify the value it is refused for WHY; under the experimental pass-
- * through the patches of the parts it could certify are returned instead,
- * so that a refusing field does not drop its siblings' patches. */
+ * through or survey, return partial patches. A report-only decline returns
+ * zero, including when the same type has already been reported. */
 static int certified_patches(const void *type, const void *value, empty_patch *p, unsigned cap, int existentials,
                              int (*known_layout)(const void *), const char *why, const void *root, uint64_t lr, uint64_t pc)
 {
@@ -515,17 +657,9 @@ static int certified_patches(const void *type, const void *value, empty_patch *p
     passes |= rest;
     if (passes & HAO_SV_UNCONVERTIBLE) why = "guest-encoded nil in a shared box cannot be converted";   /* known wrong */
     else if (passes & HAO_SV_KNOWN_WRONG) why = "value native code would misread";   /* Recipe.h HAO_SV_KNOWN_WRONG */
-    decline_walk(unresolved ? unresolved : type,why,type,value,existentials,root,lr,pc);
-    /* The patches come from a walk after the report: reporting names the
-     * types it walked, which completes metadata the first walk found
-     * incomplete, and the walk after it then finds the nils to convert. A
-     * value passed as found with them unconverted is misread by native code
-     * (a guest nil where native code reads a count or a pointer). */
-    int after = collect_partial_patches(type,value,p,cap,existentials,known_layout,NULL);
-    if (after != n && hao_verbose && first_report(type,"partial walk after the report"))
-        HAO_LOG(1, "Swift value: %d nils to convert after the report, %d before it (metadata=%p)\n", after, n, type);
-    n = after;
-    return n < 0 ? 0 : n;
+    if (n < 0) n = 0;
+    bool allow_partial = decline_walk(unresolved ? unresolved : type,why,type,value,existentials,root,lr,pc,(unsigned)n);
+    return allow_partial ? n : 0;
 }
 /* Whether a value of TYPE needs certification at a boundary: some node of
  * its type graph is not settled (Recipe.h settled_node), its representation
@@ -802,14 +936,22 @@ bool hao_swift_value_native(hao_thread *t, uint64_t pc)
     if (done) { t->native_calls++; t->cpu.pc = saved.x[30]; }
     return done;
 }
+typedef struct { int count; empty_patch p[64]; } witness_patches;
+static void witness_walk(const void *type, const void *value, witness_patches *w, const char *why, uint64_t lr, uint64_t pc);
+
 void hao_swift_value_end(hao_thread *t, hao_swift_value_scope *scope)
 {
     if (!scope->plan) return;
     if (t->swift_values != scope) refuse(scope->plan->type,"activation lifetime mismatch","swift-value");
     hao_cpu saved = t->cpu;
-    empty_patch patches[64];
-    int count = certified_patches(scope->plan->type,scope->output,patches,64,HAO_SV_SOURCE_GUEST,NULL,
-                                  "result publication has unresolved active representation",scope->plan->type,saved.x[30],0);
+    /* The native consumer uses the result's value witnesses. Fields owned
+     * by guest witnesses keep their guest encoding, including those nested
+     * inside a tuple or native aggregate; only native-owned fields change. */
+    witness_patches publication;
+    witness_walk(scope->plan->type,scope->output,&publication,
+                 "result publication has unresolved active representation",saved.x[30],0);
+    empty_patch *patches = publication.p;
+    int count = publication.count;
     t->cpu = saved;
     unsigned changed = 0;
     for (int i = 0; i < count; ++i) {
@@ -860,6 +1002,23 @@ static hao_gmap witness_types = HAO_GMAP_INIT(2, 1, 6, 14);       /* metadata ->
 typedef struct { const void *metadata; uintptr_t state; } SWIFT_RESPONSE;
 typedef SWIFT_RESPONSE SWIFT optional_accessor(uintptr_t, const void *);
 static optional_accessor *optional_metadata;
+/* The runtime's POD value witnesses (Metadata.cpp: pod_direct_ and
+ * pod_indirect_initializeBufferWithCopyOfBuffer, pod_destroy, pod_copy),
+ * which only move bytes. The runtime installs them when it lays out a type
+ * (installCommonValueWitnesses): every slot 0-5 of a POD type's table, and
+ * initializeWithTake of a bitwise-takable one, a guest struct's or enum's
+ * among them (a resilient field: swift_initStructMetadata,
+ * swift_initEnumMetadataMultiPayload). They are libswiftCore's local
+ * functions, so they are read from tables the runtime makes for POD
+ * Optionals at setup (witness_setup_locked). Tables.h runtime_common_witness. */
+static uint64_t pod_witnesses[8];
+static unsigned pod_witness_n;
+int runtime_common_witness(uint64_t pc)
+{
+    unsigned n = __atomic_load_n(&pod_witness_n,__ATOMIC_ACQUIRE);
+    for (unsigned i = 0; i < n; ++i) if (pod_witnesses[i] == pc) return 1;
+    return 0;
+}
 
 /* Array operations get pseudo-slots: (begin, count, T) to destroy,
  * (dest, src, count, T) for the others. */
@@ -993,6 +1152,23 @@ static void witness_setup_locked(void)
         tuple2(0,int_type,string_type,NULL,NULL).metadata, tuple2(0,string_type,string_type,NULL,NULL).metadata,
         any, one_table};
     for (unsigned k = 0; k < sizeof types / sizeof *types; ++k) if (!types[k]) return;
+    /* POD Optionals of 17 and 33 bytes (no common builtin size): the
+     * runtime's direct and indirect POD witnesses (pod_witnesses). A
+     * function Int?'s table also has is Optional's own (`$sSqw*`), which
+     * reads the tag, and is never taken. (Int?? has POD witnesses.) */
+    const void *pair = tuple2(0,int_type,int_type,NULL,NULL).metadata;
+    const void *quad = pair ? tuple2(0,pair,pair,NULL,NULL).metadata : NULL;
+    const void *pods[] = {pair ? opt(0,pair).metadata : NULL, quad ? opt(0,quad).metadata : NULL};
+    unsigned npod = 0;
+    for (unsigned k = 0; k < 2; ++k)
+        for (unsigned slot = 0; pods[k] && slot <= 5; ++slot) {
+            uint64_t pc = (uint64_t)(uintptr_t)((void *const *)vwt(pods[k]))[slot];
+            bool known = false;
+            for (unsigned i = 0; i < npod; ++i) known |= pod_witnesses[i] == pc;
+            for (unsigned i = 0; i <= 7; ++i) known |= (uint64_t)(uintptr_t)((void *const *)vwt(one))[i] == pc;
+            if (!known && npod < sizeof pod_witnesses / sizeof *pod_witnesses && native_function(pc)) pod_witnesses[npod++] = pc;
+        }
+    __atomic_store_n(&pod_witness_n,npod,__ATOMIC_RELEASE);
     static const unsigned slots[] = {0,1,2,3,4,5,6,7,11,12,13};
     uint64_t lo, hi;
     unsigned before = witness_entries;
@@ -1109,7 +1285,6 @@ static int guest_ranges(const void *type, uint64_t base, byte_range *out, int n,
     return n;
 }
 
-typedef struct { int count; empty_patch p[64]; } witness_patches;
 /* The outer nils of a value native witnesses read. A value the walk cannot
  * prove is refused (certified_patches; LR and PC name the guest call). A nil
  * inside a field of a guest-defined struct or enum is left out: native
@@ -1745,6 +1920,39 @@ void *hao_swift_borrow_to_native(const void *type, const void *value)
     return copy;
 }
 
+/* swift_dynamicCast from guest code (an unspecialized `x as? T`): the native
+ * runtime reads the source with its own witnesses and writes the destination
+ * in the native encoding. The source (an Any's contents too: the walk enters
+ * existentials) is lent as a native-encoded copy; on success the destination
+ * gets the guest's encoding, the rule of a native result. The copy only
+ * borrows the guest's references: a cast that takes the source on success
+ * or destroys it on failure consumes them as it would the original's, and
+ * its storage is freed after. */
+bool hao_swift_dyncast_before(hao_cpu *c, uint64_t native, hao_dyncast_call *k)
+{
+    /* Some interposed plans have no native target. A missing lookup is not
+     * a function, and Swift may be loaded by a later dlopen: cache only a
+     * successful resolution, as HAO_DLSYM does. */
+    if (!native || hao_opt.no_swift_values) return false;
+    hao_crit_enter();
+    uint64_t f = (uint64_t)(uintptr_t)HAO_DLSYM("swift_dynamicCast");
+    hao_crit_leave();
+    if (!f || native != f) return false;
+    k->copy = NULL;
+    k->dest = c->x[0];
+    k->target = (const void *)(uintptr_t)c->x[3];
+    hao_crit_enter();   /* the walk and its copy allocate */
+    void *copy = hao_swift_borrow_to_native((const void *)(uintptr_t)c->x[2],(const void *)(uintptr_t)c->x[1]);
+    hao_crit_leave();
+    if (copy) { k->copy = copy; c->x[1] = (uint64_t)(uintptr_t)copy; }
+    return true;
+}
+void hao_swift_dyncast_after(hao_cpu *c, hao_dyncast_call *k)
+{
+    if ((c->x[0] & 0xff) && k->dest) (void)hao_swift_native_result_to_guest(k->target,(void *)(uintptr_t)k->dest);
+    if (k->copy) { hao_crit_enter(); free(k->copy); hao_crit_leave(); }
+}
+
 /* Guest code that made such a nil may hand the value to native code, which
  * reads it with its witnesses: a closure native code calls (View.overlay's
  * content: () -> V with V an Optional) builds its indirect result in place
@@ -1999,8 +2207,13 @@ bool hao_swift_witness_native(hao_thread *t, uint64_t pc)
         default: return false;
         }
         if (scratch && scratch != local) free(scratch);
-        if (hao_opt.bridge_check)
-            fprintf(HAO_DIAG,"hao: Swift Optional witness slot=%u metadata=%p patches=%d\n",slot,type,in.count);
+        if (hao_opt.bridge_check) {
+            if (in.count) {   /* what was patched, and from where */
+                type_name n = name_of(type);
+                fprintf(HAO_DIAG,"hao: Swift Optional witness slot=%u metadata=%p patches=%d type=%.*s lr=%#llx\n",slot,type,in.count,
+                        (int)n.length,n.text,(unsigned long long)c->x[30]);
+            } else fprintf(HAO_DIAG,"hao: Swift Optional witness slot=%u metadata=%p patches=%d\n",slot,type,in.count);
+        }
         c->x[0] = result;
         t->native_calls++;
         c->pc = c->x[30];

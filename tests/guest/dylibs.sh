@@ -47,6 +47,12 @@ for a in arm64 arm64e; do
     $cc -o "$D/bin/main" "$src/main.c" -Wl,-rpath,@executable_path/../lib "$D/lib/liba.dylib" "$D/lib/libc1.dylib" \
         "$D/lib/libdown.dylib" "$D/link/libre.dylib" -Wl,-weak_library,"$D/link/libgone.dylib" \
         -Wl,-lazy_library,"$D/lib/liblz.dylib"
+    alias=/nonexistent/hao-dylibs-alias.dylib
+    lib "$D/lib/alias.dylib" "$alias" alias.c -DALIAS_VALUE=42
+    lib "$D/lib/other.dylib" "$alias" alias.c -DALIAS_VALUE=73
+    lib "$D/lib/alias-user.dylib" @rpath/alias-user.dylib alias.c -DALIAS_USER "$D/lib/alias.dylib"
+    $cc -o "$D/bin/alias" "$src/alias.c"
+    codesign -s - -f "$D/bin/alias" 2>/dev/null
     codesign -s - -f "$D"/lib/*.dylib "$D"/dlib/*.dylib "$D/bin/main" 2>/dev/null
 done
 set +e
@@ -65,4 +71,25 @@ for mode in jit interp root; do
     echo "dylibs $mode rc=$rc $r"
     [ $r = SAME ] || diff native.out $mode.out | head -20
 done
+timeout -s KILL "$T" arm64/bin/alias arm64/lib/alias.dylib arm64/lib/alias-user.dylib arm64/lib/other.dylib >alias-native.out 2>alias-native.err
+[ $? = 0 ] || fail=1
+for mode in jit interp; do
+    flag=; [ "$mode" = interp ] && flag=--interp
+    timeout -s KILL "$T" "$HAO" $flag arm64e/bin/alias arm64e/lib/alias.dylib arm64e/lib/alias-user.dylib arm64e/lib/other.dylib >alias-$mode.out 2>alias-$mode.err
+    if [ $? = 0 ] && cmp -s alias-native.out alias-$mode.out; then
+        echo "dylibs absolute alias $mode SAME"
+    else
+        echo "dylibs absolute alias $mode FAIL"; fail=1
+    fi
+done
+mkdir -p alias-cache
+chmod 700 alias-cache
+timeout -s KILL "$T" "$HAO" --aot --cache "$OUT/alias-cache" arm64e/bin/alias arm64e/lib/alias.dylib arm64e/lib/alias-user.dylib arm64e/lib/other.dylib >alias-aot-build.out 2>alias-aot-build.err
+[ $? = 0 ] || fail=1
+HAO_CACHE="$OUT/alias-cache" timeout -s KILL "$T" "$HAO" --stats arm64e/bin/alias arm64e/lib/alias.dylib arm64e/lib/alias-user.dylib arm64e/lib/other.dylib >alias-aot.out 2>alias-aot.err
+if [ $? = 0 ] && cmp -s alias-native.out alias-aot.out && grep -Eq 'aot_blocks=[1-9][0-9]* .*jit_blocks=0 ' alias-aot.err; then
+    echo "dylibs absolute alias aot SAME"
+else
+    echo "dylibs absolute alias aot FAIL"; fail=1
+fi
 exit $fail

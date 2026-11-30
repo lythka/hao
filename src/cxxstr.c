@@ -231,7 +231,7 @@ void hao_cxxstr_call(hao_cpu *c, uint64_t pc, const char *enc)
         c->x[k] = (uint64_t)(uintptr_t)&f.s[k];
     }
     uint64_t self = c->x[0];
-    hao_native_call(pc, c, 16);
+    hao_native_invoke(pc, c, 16);
     if (enc[0] == 'P') c->x[0] = self;
     for (int k = 0; k < nr && k < 6; k++) {
         if (roles[k] != 'w') continue;

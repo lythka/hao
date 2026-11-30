@@ -634,8 +634,13 @@ static void bind_guest_imps(Class c)
              * class was realized. Its method encoding now supplies the ABI. */
             uint64_t guest = hao_thunk_target(imp);
             if (!guest) guest = imp;
-            if (hao_image_for_code(guest))
-                method_setImplementation(ms[j], (IMP)(uintptr_t)hao_guest_entry_for_sig(guest, method_getTypeEncoding(ms[j])));
+            if (hao_image_for_code(guest)) {
+                uint64_t entry = hao_guest_entry_for_sig(guest, method_getTypeEncoding(ms[j]));
+                /* fnslots or pre-registration preparation may already have
+                 * installed this exact entry. Even setting an identical IMP
+                 * makes libobjc search for owners and invalidate caches. */
+                if (entry != imp) method_setImplementation(ms[j], (IMP)(uintptr_t)entry);
+            }
         }
         free(ms);
     }
@@ -868,7 +873,7 @@ static void trap_swift_class_init(hao_thread *t, uint64_t k)
     hao_thunk_native_args(t);
     if (k == 4) cls = 0;   /* the result names it */
     t->native_calls++;
-    hao_native_call((uint64_t)(uintptr_t)swift_cls_fn[k], c, 16);
+    hao_native_invoke((uint64_t)(uintptr_t)swift_cls_fn[k], c, 16);
     if (k == 4) class_realized(c->x[1] == 0 ? c->x[0] : 0, true);
     else class_realized(cls, false);
 }
@@ -977,7 +982,7 @@ static void copy_typed_method(SEL name, const char *types, uint64_t imp, void *c
  * entries cannot express the distance to an x86 thunk. */
 static void prepare_typed_methods(class_ro_t *ro)
 {
-    if (!ro || !ro->baseMethods) return;
+    if (!ro || (ro->flags & RO_REALIZED) || !ro->baseMethods || (ro->baseMethods & 1)) return;
     const method_list_t *original = (const void *)(uintptr_t)ro->baseMethods;
     absolute_methods *typed = hao_alloc_check(malloc(sizeof *typed + (size_t)original->count * sizeof(absolute_method)),
                                                "Objective-C typed methods");
@@ -1022,13 +1027,17 @@ static void read_image(hao_image *img, bool early)
     a = hao_image_section(img, NULL, "__objc_classlist", &n);
     pending_list pl = {NULL, 0, 0};
     for (uint64_t k = 0; k < n / 8; k++) prepare_class(img, *(class_t **)(uintptr_t)(a + 8 * k), &pl, 0);
+    /* Prepare every still-unrealized class before registration can publish it
+     * or run a Swift metadata initializer. Installing these entries afterwards
+     * invokes libobjc's global owner search/cache flush once per method. Classes
+     * already realized retain bind_guest_imps' public-API repair below. */
+    for (size_t k = 0; k < pl.n; k++) {
+        if (!pl.v[k].ro) continue;
+        prepare_typed_methods(pl.v[k].ro);
+        class_t *meta = (void *)(uintptr_t)pl.v[k].cls->isa;
+        if (meta) prepare_typed_methods((void *)(uintptr_t)(meta->data & FAST_DATA_MASK));
+    }
     if (early) {
-        for (size_t k = 0; k < pl.n; k++) {
-            if (!pl.v[k].ro) continue;
-            prepare_typed_methods(pl.v[k].ro);
-            class_t *meta = (void *)(uintptr_t)pl.v[k].cls->isa;
-            prepare_typed_methods((void *)(uintptr_t)(meta->data & FAST_DATA_MASK));
-        }
         hao_fnslots_image(img);
         if (!hao_image_seal(img)) {
             HAO_LOG(0, "%s: constant data cannot be made read-only before class registration\n", img->path);
@@ -1648,7 +1657,7 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
             const hao_fmtattr *fa = hao_fmtattr_sel(sel_getName(sel));
             hao_fmtfix fx = {0};
             if (fa && fa->first == -1 && fa->fmt + 2 < argi) c->x[fa->fmt + 2] = hao_fmt_fix(fa->kind, c->x[fa->fmt + 2], &fx);
-            hao_native_call((uint64_t)(uintptr_t)imp, c, 16);
+            hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
             hao_fmt_done(&fx);
             msgsend_result(c, enc);
             return;
@@ -1661,7 +1670,7 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
         return;
     }
     uint64_t arg = c->x[2];
-    hao_native_call((uint64_t)(uintptr_t)imp, c, 16);
+    hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
     msgsend_result(c, enc);
     hao_objc_enum_result(c, enum_result);
     if (fnret) msgsend_fnret(c);
@@ -2105,7 +2114,7 @@ static void trap_bare_variadic(hao_thread *t, uint64_t imp)
     Class cls = recv ? object_getClass(recv) : Nil;
     hao_thunk_native_blocks(t);
     if (msgsend_varsniff(t, cls, sel, (IMP)(uintptr_t)imp, enc)) return;
-    hao_native_call(imp, c, 16);
+    hao_native_invoke(imp, c, 16);
     msgsend_result(c, enc);
 }
 

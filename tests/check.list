@@ -7,10 +7,17 @@ guest/atoken	300	par	tests/guest/atoken.sh
 guest/bitfields	300	par	tests/guest/bitfields.sh
 guest/blocks2	300	par	tests/guest/blocks2.sh
 guest/bridgefix	300	par	tests/guest/bridgefix.sh
+guest/backtrace	120	par	tests/guest/backtrace.sh
 guest/bridgeunit	300	par	tests/guest/bridgeunit.sh
+guest/hostcpu	120	par	tests/guest/hostcpu.sh
+guest/cfbundlefn	120	par	tests/guest/cfbundlefn.sh
 guest/callback-routes	300	par	tests/guest/callback-routes.sh
 guest/callbacks	300	par	tests/guest/callbacks.sh
 guest/cfnull	300	par	tests/guest/cfnull.sh
+guest/dlsym-default	120	par	tests/guest/dlsym_default.sh
+guest/tsansync	120	par	tests/guest/tsansync.sh
+guest/tsanpc	120	par	tests/guest/tsanpc.sh
+guest/asanpc	120	par	tests/guest/asanpc.sh
 guest/diagtime	120	par	tests/guest/diagtime.sh
 guest/logclient	120	par	tests/guest/logclient.sh
 guest/ffi	120	par	tests/guest/ffi.sh
@@ -60,15 +67,27 @@ guest/overlaynil	300	par	tests/guest/overlaynil.sh
 guest/viewselfnil	300	par	tests/guest/viewselfnil.sh
 guest/stripview	300	par	tests/guest/stripview.sh
 guest/viewbuffer	300	par	tests/guest/viewbuffer.sh
+guest/svreport	300	par	tests/guest/svreport.sh
 guest/svpolicy	300	par	tests/guest/svpolicy.sh
 guest/svcarriers	300	par	tests/guest/svcarriers.sh
 guest/poddestroy	300	par	tests/guest/poddestroy.sh
 guest/carrierdestroy	300	par	tests/guest/carrierdestroy.sh
 guest/sealedstorage	300	par	tests/guest/sealedstorage.sh
+guest/settledresult	300	par	tests/guest/settledresult.sh
+guest/associatedvalue	400	par	tests/guest/associatedvalue.sh
 guest/svfacts	300	par	tests/guest/svfacts.sh
 guest/svguest	300	par	tests/guest/svguest.sh
 guest/svmpenum	300	par	tests/guest/svmpenum.sh
+guest/svtuplexi	300	par	tests/guest/svtuplexi.sh
 guest/svnoncopy	300	par	tests/guest/svnoncopy.sh
+guest/swiftcallres	300	par	tests/guest/swiftcallres.sh
+guest/swiftcallcb	300	par	tests/guest/swiftcallcb.sh
+guest/gencall-self	400	par	tests/guest/gencall_self.sh
+guest/gencall	400	par	tests/guest/gencall.sh
+guest/dyncast	300	par	tests/guest/dyncast.sh
+guest/dyncast-late	300	par	env LATE_LOAD=1 tests/guest/dyncast.sh
+guest/dyncast-late-miss	300	par	env LATE_LOAD=2 tests/guest/dyncast.sh
+guest/genpair	300	par	tests/guest/genpair.sh
 guest/layoutxi	300	par	tests/guest/layoutxi.sh
 guest/sitepack	300	par	tests/guest/sitepack.sh
 guest/xpcrect	300	par	tests/guest/xpcrect.sh
@@ -168,3 +187,4 @@ guest/fwbundle-late	120	par	tests/guest/fwbundle_late.sh
 host/labels-race	300	par	tests/host/labels_race.sh
 guest/reserved-simd	300	par	tests/guest/reserved_simd.sh
 guest/valist	300	par	tests/guest/valist.sh
+guest/generated-vm	120	par	tests/guest/generated-vm.sh

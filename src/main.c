@@ -9,6 +9,7 @@
 #include "hao/native_bundle.h"
 #include "hao/bridge.h"
 #include "hao/cpufeat.h"
+#include "hao/execfd.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <cpuid.h>
 #include <crt_externs.h>
@@ -32,7 +33,7 @@
 
 static void usage(void)
 {
-    fprintf(stderr, "usage: hao [-v|-vv] [--interp] [--stats] [--allow-unsigned] [--] PROGRAM [ARGS...]\n"
+    fprintf(stderr, "usage: hao [-v|-vv] [--interp] [--stats] [--allow-unsigned] [--arm-app] [--] PROGRAM [ARGS...]\n"
                     "       hao --aot [--check] [--cache DIR] [--cpu=baseline|host|HEX] [--] [FILE...] | hao --aot --auto\n"
                     "(internal: use `hao run` / `hao aot`)\n");
     exit(64);
@@ -605,6 +606,37 @@ static int aot_main(int argc, char **argv)
     return bad ? 1 : 0;
 }
 
+/* Explicit developer mode only: this root selects library representation,
+ * never kernel identity. Canonical paths keep aliases outside the domain. */
+static const char *cli_app_domain(int fd, const char *path, char root[1024])
+{
+    struct stat st;
+    char canonical[PATH_MAX];
+    if (fstat(fd, &st) || !realpath(path, canonical) || !names_vnode(canonical, st.st_dev, st.st_ino))
+        return "cannot identify untouched app executable";
+    if (!(st.st_mode & 0111) || access(canonical, X_OK)) return "untouched app file is not executable";
+    const char *end = strstr(canonical, ".app/Contents/");
+    if (!end) return "--arm-app requires an executable inside an application bundle";
+    size_t len = (size_t)(end - canonical) + strlen(".app");
+    if (len >= 1024) return "application path is too long";
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *name = _dyld_get_image_name(i);
+        char real[PATH_MAX];
+        if (name && realpath(name, real) && !strncmp(real, canonical, len) && real[len] == '/')
+            return "untouched ARM app already contains a native mapped library";
+    }
+    memcpy(root, canonical, len);
+    root[len] = 0;
+    return NULL;
+}
+
+static bool cli_app_injected(char **envp)
+{
+    for (char **e = envp; e && *e; e++)
+        if (!strncmp(*e, "DYLD_", 5)) return true;
+    return false;
+}
+
 /*
  * CLI / kext-launcher form: hao [opts] PROGRAM ARGS...
  * The process is hao, so it re-execs itself with the guest's argv and the
@@ -643,7 +675,7 @@ int hao_cli_main(int argc, char **argv, char **envp)
          * (trust.c). HaoExec's "#! /usr/libexec/hao --" line makes the
          * routed file argv[i] after "--", so a file named like an option is
          * still the program. */
-        static const char letters[] = "vVisu";
+        static const char letters[] = "vVisua";
         bool on[sizeof letters - 1] = {false};
         int i = 1;
         for (; i < argc && argv[i][0] == '-'; i++) {
@@ -652,10 +684,13 @@ int hao_cli_main(int argc, char **argv, char **envp)
             else if (!strcmp(argv[i], "--interp")) on[2] = true;
             else if (!strcmp(argv[i], "--stats")) on[3] = true;
             else if (!strcmp(argv[i], "--allow-unsigned")) on[4] = true;
+            else if (!strcmp(argv[i], "--arm-app")) on[5] = true;
             else if (!strcmp(argv[i], "--")) { i++; break; }
             else usage();
         }
         if (i >= argc) usage();
+        if (on[5] && cli_app_injected(*_NSGetEnviron()))
+            return refuse(argv[i], "--arm-app does not support DYLD environment overrides");
         char flags[sizeof letters] = "";
         for (size_t k = 0, n = 0; k < sizeof on; k++) if (on[k]) flags[n++] = letters[k];
         char self[1100];
@@ -672,6 +707,10 @@ int hao_cli_main(int argc, char **argv, char **envp)
     }
     char guest_path[1100];
     snprintf(guest_path, sizeof guest_path, "%s", path);
+    /* The extra handoff letter requests representation only. Eligibility
+     * is checked below on the snapshot, regardless of the caller of stage 2. */
+    const char *cli_flags = getenv("HAO_EXEC_FLAGS");
+    bool arm_app = cli_flags && strchr(cli_flags, 'a');
     hao_opts_init_cli(getenv("HAO_FLAGS"), getenv("HAO_EXEC_FLAGS"));
     unsetenv("HAO_EXEC");
     unsetenv("HAO_EXEC_FLAGS");
@@ -687,9 +726,22 @@ int hao_cli_main(int argc, char **argv, char **envp)
      * before this point is evidence about the file: check the guest's own
      * signature here (guest_sig.c), on the descriptor run_guest hands to
      * the loader. */
-    int fd = open(guest_path, O_RDONLY | O_CLOEXEC);
+    /* A routed exec: the kernel's own descriptor of the file it ran (HaoExec, include/hao/execfd.h), which a
+     * sandbox that allows the exec but not reading the file does not stop; else the path. */
+    int fd = hao_exec_fd_take(guest_path);
+    if (fd < 0) fd = open(guest_path, O_RDONLY | O_CLOEXEC);
     if (fd < 0) return refuse(guest_path, "open %s: %s", guest_path, strerror(errno));
-    if (hao_guest_sig_enforce(fd, guest_path) != 0) return 126;
+    char app_root[1024] = "";
+    if (arm_app) {
+        const char *why = cli_app_injected(*_NSGetEnviron()) ? "--arm-app does not support DYLD environment overrides" :
+                          cli_app_domain(fd, guest_path, app_root);
+        if (why) { close(fd); return refuse(guest_path, "%s", why); }
+    }
+    if ((arm_app ? hao_guest_sig_enforce_app(fd, guest_path) : hao_guest_sig_enforce(fd, guest_path)) != 0) {
+        close(fd);
+        return 126;
+    }
+    if (arm_app) memcpy(hao_app_domain_root, app_root, strlen(app_root) + 1);
     /* The kernel named this process after hao's file. Its long name (p_name:
      * proc_name, proc_pidinfo's pbi_name) is settable, as setprogname does:
      * give it the program file's own name, as an exec of the program would.
@@ -987,6 +1039,13 @@ static int run_guest(const char *path, int fd, hao_slice *mapped, const char *ma
     void (*identity_lookup)(hao_identity_lookup_fn) =
         (void (*)(hao_identity_lookup_fn))dlsym(RTLD_DEFAULT, "hao_identity_set_image_lookup");
     if (identity_lookup) identity_lookup(hao_identity_guest_image);
+    void (*identity_symbols)(hao_identity_symbol_fn) =
+        (void (*)(hao_identity_symbol_fn))dlsym(RTLD_DEFAULT, "hao_identity_set_symbol_lookup");
+    if (identity_symbols) identity_symbols(hao_identity_guest_symbol);
+    void (*identity_list)(hao_identity_list_fn) =
+        (void (*)(hao_identity_list_fn))dlsym(RTLD_DEFAULT, "hao_identity_set_image_list");
+    if (identity_list) identity_list(hao_identity_guest_list);
+    hao_tsan_init();
     /* the real path of the file being loaded: the kernel's path for this
      * descriptor, not a second resolution of PATH (the loader closes fd) */
     char err[512], real[MAXPATHLEN];

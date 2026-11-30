@@ -42,6 +42,10 @@ int native_frozen_type(const void *type);
  * covers this build of its defining image and lists it neither by
  * descriptor nor by name (swiftvalue.c). An uncovered image or an enum: 0. */
 int native_resilient_type(const void *type);
+/* One of the runtime's POD value witnesses (swiftvalue.c pod_witnesses),
+ * which move bytes and read no nil: the runtime puts them in the table of a
+ * guest type it lays out, in place of the compiler's. */
+int runtime_common_witness(uint64_t pc);
 /* A native struct or enum's defining image (LC_UUID as 32 hex digits) and
  * descriptor offset; 0 for a guest type or another kind. */
 int native_type_place(const void *type, char uuid[33], uint64_t *offset);

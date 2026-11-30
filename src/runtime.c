@@ -263,6 +263,7 @@ static void fork_child(void)
     hao_swiftcc_fork_child();
     hao_interpose_fork_child();
     hao_swift_value_fork_child();
+    hao_swiftcall_fork_child();
     hao_async_contract_fork_child();
     hao_varsniff_fork_child();
     hao_signals_fork_child();
@@ -412,7 +413,7 @@ bool hao_no_guest_code;
 
 /* Guest -> native call of `pc` with the guest's registers and stack, as its
  * plan says (hao/bridge.h; NULL: UNKNOWN). */
-/* noinline: its 320 bytes of arrays would otherwise be in every native call's frame, also across the
+/* noinline: its 736 bytes of arrays would otherwise be in every native call's frame, also across the
  * native callee's callbacks into guest code */
 __attribute__((noinline)) static bool native_call_stackpack(hao_cpu *c, uint64_t pc, const hao_plan *p)
 {
@@ -423,10 +424,14 @@ __attribute__((noinline)) static bool native_call_stackpack(hao_cpu *c, uint64_t
      * arguments zero-extended, the rest 0) and let it copy them from there. Native code
      * calling back into guest code runs below them (hao_callback's red-zone margin); the
      * guest sp is restored after the call. false: no layout, nothing called. */
-    uint8_t off[HAO_IF_MAX_PACK], w[HAO_IF_MAX_PACK];
-    int n = p->kind == HAO_KIND_SITEPACK ? hao_swift_sitepack(c, pc, off, w) : hao_ifunit_stackpack(p->enc, off, w);
+    uint16_t off[HAO_SITEPACK_MAX];
+    uint8_t w[HAO_SITEPACK_MAX], uo[HAO_IF_MAX_PACK];
+    _Static_assert(HAO_IF_MAX_PACK <= HAO_SITEPACK_MAX, "a unit's layout fits");
+    int n;
+    if (p->kind == HAO_KIND_SITEPACK) n = hao_swift_sitepack(c, pc, off, w);
+    else if ((n = hao_ifunit_stackpack(p->enc, uo, w)) > 0) for (int i = 0; i < n; i++) off[i] = uo[i];
     if (n <= 0) return false;
-    uint64_t sp = c->x[31], words[HAO_IF_MAX_PACK] = {0};
+    uint64_t sp = c->x[31], words[HAO_SITEPACK_MAX] = {0};
     for (int i = 0; i < n; i++) {
         const uint8_t *a = (const uint8_t *)(uintptr_t)(sp + off[i]);
         words[i] = w[i] == 1 ? *a : w[i] == 2 ? *(const uint16_t *)a : w[i] == 4 ? *(const uint32_t *)a : *(const uint64_t *)a;
@@ -434,7 +439,7 @@ __attribute__((noinline)) static bool native_call_stackpack(hao_cpu *c, uint64_t
     uint64_t nsp = (sp - 256 - sizeof words) & ~15ull;
     memcpy((void *)(uintptr_t)nsp, words, sizeof words);
     c->x[31] = nsp;
-    hao_native_call(pc, c, (uint64_t)n);
+    hao_native_invoke(pc, c, (uint64_t)n);
     c->x[31] = sp;
     return true;
 }
@@ -529,6 +534,37 @@ static bool native_swift_image(uint64_t pc)
     return sw;
 }
 
+
+/* The guest image's own symbol at exactly PC (its symbol table as mapped), NULL none. Cold: audit records. */
+const char *hao_guest_symbol_at(uint64_t pc)
+{
+    hao_image *im = hao_image_for_code(pc);
+    const struct mach_header_64 *mh = im && !im->dsc ? (const void *)(uintptr_t)im->base : NULL;
+    const struct symtab_command *st = NULL;
+    const struct segment_command_64 *le = NULL;
+    if (!mh || mh->magic != MH_MAGIC_64 || mh->sizeofcmds >= (1u << 20)) return NULL;
+    const uint8_t *p = (const uint8_t *)(mh + 1), *end = p + mh->sizeofcmds;
+    for (uint32_t k = 0; k < mh->ncmds && p + sizeof(struct load_command) <= end; k++) {
+        const struct load_command *lc = (const void *)p;
+        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) break;
+        if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof *st) st = (const void *)lc;
+        if (lc->cmd == LC_SEGMENT_64 && lc->cmdsize >= sizeof *le && !strncmp(((const struct segment_command_64 *)lc)->segname, "__LINKEDIT", 16))
+            le = (const void *)lc;
+        p += lc->cmdsize;
+    }
+    if (!st || !le || st->symoff < le->fileoff || st->stroff < le->fileoff) return NULL;
+    uint64_t lo = le->vmaddr + im->slide, n = le->filesize, so = st->symoff - le->fileoff, to = st->stroff - le->fileoff;
+    if (so > n || (uint64_t)st->nsyms * sizeof(struct nlist_64) > n - so || to > n || st->strsize > n - to) return NULL;
+    const struct nlist_64 *sym = (const void *)(uintptr_t)(lo + so);
+    const char *str = (const char *)(uintptr_t)(lo + to);
+    for (uint32_t k = 0; k < st->nsyms; k++) {
+        if ((sym[k].n_type & (N_STAB | N_TYPE)) != N_SECT || sym[k].n_value + im->slide != pc) continue;
+        uint32_t x = sym[k].n_un.n_strx;
+        if (x < st->strsize && memchr(str + x, 0, st->strsize - x)) return str + x;
+    }
+    return NULL;
+}
+
 /* Is the native function at pc a Swift function by its own symbol (an exported Swift mangled name at
  * exactly pc)? Guest functions passed to it are Swift function values: their entries are marked
  * (hao_swift_thunk_for). Also asked when the plan's names are not Swift ones (hao_plan swiftfn, which
@@ -551,15 +587,19 @@ static bool native_swift_symbol(uint64_t pc)
  * (hao_thunk_native_stack_swift): the 8-byte ones of a packed layout (an interface unit's or the call
  * site's, as native_call_stackpack places them), else the words the word copy passes, as many as the
  * callee's code reads. A callee whose code does not show its stack arguments has none rewritten. */
-static void swift_stack_args(hao_thread *t, uint64_t pc, const hao_plan *p, unsigned mask)
+__attribute__((noinline)) static void swift_stack_args(hao_thread *t, uint64_t pc, const hao_plan *p, unsigned mask)
 {
     hao_cpu *c = &t->cpu;
-    uint8_t o[HAO_IF_MAX_PACK], w[HAO_IF_MAX_PACK];
-    uint16_t off[HAO_IF_MAX_PACK];
+    uint8_t o[HAO_IF_MAX_PACK], w[HAO_SITEPACK_MAX];
+    uint16_t off[HAO_SITEPACK_MAX];
+    _Static_assert(HAO_IF_MAX_PACK <= HAO_SITEPACK_MAX, "a unit's layout fits");
     char kind = p ? p->kind : 0;
-    int n = kind == HAO_IF_KIND_STACKPACK ? hao_ifunit_stackpack(p->enc, o, w) : kind == HAO_KIND_SITEPACK ? hao_swift_sitepack(c, pc, o, w) : 0;
+    int n = 0;
+    if (kind == HAO_KIND_SITEPACK) n = hao_swift_sitepack(c, pc, off, w);
+    else if (kind == HAO_IF_KIND_STACKPACK && (n = hao_ifunit_stackpack(p->enc, o, w)) > 0)
+        for (int k = 0; k < n; k++) off[k] = o[k];
     if (n > 0) {
-        for (int k = 0; k < n; k++) off[k] = w[k] == 8 ? o[k] : 1;   /* 1: not a word, skipped */
+        for (int k = 0; k < n; k++) if (w[k] != 8) off[k] = 1;   /* 1: not a word, skipped */
     } else {
         n = hao_swift_callee_stack_slots(pc);
         if (n > HAO_IF_MAX_PACK) n = HAO_IF_MAX_PACK;
@@ -583,7 +623,7 @@ static inline void native_call(hao_cpu *c, uint64_t pc, const hao_plan *p)
     if (kind == 'Z') { hao_cxxstr_call(c, pc, p->enc); return; }   /* std::string arguments (cxxstr.c) */
     if (kind == 'P') {   /* a C++ constructor or destructor: arm64 returns this, x86_64 nothing */
         uint64_t self = c->x[0];
-        hao_native_call(pc, c, 16);
+        hao_native_invoke(pc, c, 16);
         c->x[0] = self;
         return;
     }
@@ -596,18 +636,31 @@ static inline void native_call(hao_cpu *c, uint64_t pc, const hao_plan *p)
         hao_async_contract_prepare(c,pc,p->name);
     }
     /* a native generic result G? (swiftcc.c): async ones are converted at their resume */
-    const void *genres_type = NULL;
-    uint64_t genres_at = p && (p->flags & HAO_PLAN_GENRESULT) ? hao_swift_genres_call(c, p->native, &genres_type) : 0;
+    hao_genres_call genres;
+    bool genres_on = p && (p->flags & HAO_PLAN_GENRESULT) && hao_swift_genres_call(c, p->native, &genres);
+    /* swift_dynamicCast: the source lent native-encoded, the destination to the guest's (swiftvalue.c) */
+    hao_dyncast_call dyncast;
+    bool dyncast_on = p && p->swiftfn == 0 && hao_swift_dyncast_before(c, p->native, &dyncast);
     /* async function values for a native Swift function's async parameters (swiftmeta.c) */
     if (p && (p->flags & HAO_PLAN_ASYNCARG)) hao_swiftmeta_async_args(c);
-    if (kind == HAO_IF_KIND_STACKPACK) { native_call_stackpack(c, pc, p); return; }
+    /* the Swift call map's row (swiftcall.c): arguments to the native encoding, results after the call
+     * to the guest's */
+    const hao_swiftcall *mapped = p ? p->swiftcall : NULL;
+    if (mapped) hao_swiftcall_before(c, mapped, pc);
+    if (kind == HAO_IF_KIND_STACKPACK) {
+        native_call_stackpack(c, pc, p);
+        if (mapped) hao_swiftcall_after(c, mapped, pc);
+        return;
+    }
     /* a native View modifier borrows self (x20): a copy with native nils (swiftcc.c) */
     void *lent = p && (p->flags & HAO_PLAN_VIEWSELF) ? hao_swift_viewself_call(c, p->native) : NULL;
     uint64_t self = c->x[20];
     if (lent) c->x[20] = (uint64_t)(uintptr_t)lent;
-    if (kind != HAO_KIND_SITEPACK || !native_call_stackpack(c, pc, p)) hao_native_call(pc, c, 16);
+    if (kind != HAO_KIND_SITEPACK || !native_call_stackpack(c, pc, p)) hao_native_invoke(pc, c, 16);
     if (lent) { c->x[20] = self; free(lent); }
-    if (genres_at) hao_swift_genres_result(genres_type, genres_at);
+    if (mapped) hao_swiftcall_after(c, mapped, pc);
+    if (genres_on) hao_swift_genres_result(c, &genres);
+    if (dyncast_on) hao_swift_dyncast_after(c, &dyncast);
     if (optdata && optdata[0] == 'R' && c->x[0] == 0 && c->x[1] == HAO_OPTDATA_NIL_X86) c->x[1] = HAO_OPTDATA_NIL_ARM;
     if (kind && kind != 'A' && kind != HAO_KIND_SITEPACK) c->x[0] = hao_narrowret_extend(c->x[0], kind);   /* bool/char/short result */
 }
@@ -770,10 +823,16 @@ static void native_step(void *arg)
         hao_bridge_count(t, p, pc);
         if (hao_opt.bridge_check && p && (p->flags & HAO_PLAN_MASKED)) hao_bridge_check_mask(t, p);
     }
-    if (t->swift_values && hao_swift_value_native(t,pc)) return;
-    if (pc >= __atomic_load_n(&hao_swift_witness_lo,__ATOMIC_ACQUIRE) && pc <= __atomic_load_n(&hao_swift_witness_hi,__ATOMIC_RELAXED) &&
-        hao_swift_witness_native(t,pc)) return;
+    uint64_t outer_target = t->native_target;   /* a callback's own native calls nest inside this one */
+    t->native_target = pc;
+    if ((t->swift_values && hao_swift_value_native(t,pc)) ||
+        (pc >= __atomic_load_n(&hao_swift_witness_lo,__ATOMIC_ACQUIRE) && pc <= __atomic_load_n(&hao_swift_witness_hi,__ATOMIC_RELAXED) &&
+         hao_swift_witness_native(t,pc))) {
+        t->native_target = outer_target;
+        return;
+    }
     if (p && p->thunk_guest) {
+        t->native_target = outer_target;
         hao_swift_objects_args(t);   /* swiftself need not appear in the pair's code-argument mask */
         /* a generated thunk pair (hao/bridge.h): the guest half runs with
          * the guest's own registers, stack and lr; x18 = &p->tp */
@@ -810,6 +869,7 @@ static void native_step(void *arg)
         fprintf(stderr, "hao: <- %s = %#llx [isa %#llx]\n", sn, (unsigned long long)r0, (unsigned long long)w0);
     } else
     native_call(c, pc, p);
+    t->native_target = outer_target;
     seg->async_target = 0;
     if (seg->async_resume) { seg->async_resume = false; return; }
     if (objc_enum_result) hao_objc_enum_result(c, objc_enum_result);
@@ -869,7 +929,10 @@ static void run_loop(void *arg)
         } else native = false;
         chain_from = 0;
         if (native) {
-            if (hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE)) hao_eh_landed(t);
+            if (hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE)) {
+                hao_eh_landed(t);
+                hao_tsan_frames_to(t, seg->tsan_frames_at_entry);   /* the call's pushed site is unwound */
+            }
             t->cpu_saves_n = seg->cpu_saves_at_entry;   /* also when an exception skipped a callback's pop */
             if (t->eh_resume) hao_eh_resume_native(t);
             if (t->seg != seg) {
@@ -905,6 +968,19 @@ static void run_loop(void *arg)
  * is the enclosing segment's state, which the caller saved and restores
  * afterwards; the unwinder restores it when an exception or a longjmp
  * leaves this segment early. */
+/* ThreadSanitizer state at segment entry and exit (hao_tsan_init), out of line so that hao_run, whose
+ * frame is repeated at every callback level, holds nothing more across the segment */
+__attribute__((noinline)) static void tsan_seg_enter(hao_seg *s)
+{
+    s->tsan_at_entry = s->t->tsan_ignoring;
+    s->tsan_frames_at_entry = s->t->tsan_frames;
+    if (__builtin_expect(__atomic_load_n(&hao_tsan_sync_end, __ATOMIC_RELAXED) != NULL, 0)) hao_tsan_ignore(s->t, true);
+}
+__attribute__((noinline)) static void tsan_seg_exit(const hao_seg *s, bool on)
+{
+    if (__builtin_expect(__atomic_load_n(&hao_tsan_sync_end, __ATOMIC_RELAXED) != NULL, 0)) hao_tsan_ignore(s->t, on);
+}
+
 void hao_run(hao_thread *t, const hao_cpu *outer)
 {
     if (hao_no_guest_code) {
@@ -921,6 +997,7 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
     seg.async_resume = false;
     seg.fault_at_entry = t->in_fault_handler;
     seg.nest_at_entry = t->sig_nest;
+    tsan_seg_enter(&seg);
     seg.swift_values_at_entry = t->swift_values;
     seg.cpu_saves_at_entry = t->cpu_saves_n;
     t->seg = &seg;
@@ -934,10 +1011,126 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
         t->cpu_saves_n = seg.cpu_saves_at_entry;   /* saves of the skipped native-to-guest calls */
         /* frames above this hao_run are gone, among them an interrupted cache store at this depth or deeper */
         hao_ncache_abandon(t, seg.depth);
+        tsan_seg_exit(&seg, true);   /* a longjmp past native calls of inner segments: guest code again */
+        hao_tsan_frames_to(t, seg.tsan_frames_at_entry);
     }
     hao_eh_guard(run_loop, &seg, HAO_GUARD_ENTRY);
     t->seg = seg.prev;
     t->depth = seg.depth - 1;
+    tsan_seg_exit(&seg, seg.tsan_at_entry);
+}
+
+/* ThreadSanitizer's annotations, when its runtime is in the process (a sanitized guest: Xcode inserts
+ * libclang_rt.tsan with DYLD_INSERT_LIBRARIES). Its interceptors see hao's own pthread locks too, and a
+ * lock one guest thread's hao code releases and another's acquires (JIT translation, image tables)
+ * orders their guest accesses as nothing does natively, hiding real races.
+ *
+ * Its reports name code by return address: an instrumented access (__tsan_write4) and an interceptor
+ * (malloc, pthread_create) take their caller's, which for a guest call is hao_native_call's, and
+ * __tsan_func_entry records the one the guest passes, HAO_RETURN_MAGIC in a function native code called.
+ * So (hao_tsan_native_call): an access goes to the runtime's _pc variant with the guest call site; any
+ * other call into the runtime's image (interceptors, annotations) runs with that site pushed
+ * (__tsan_func_entry), so its stack shows the guest frame below hao_native_call's, the one frame it adds;
+ * and a guest's HAO_RETURN_MAGIC becomes the native frame that called it. Calls to other native code
+ * record nothing, as natively. */
+void (*hao_tsan_sync_begin)(const char *, int);
+void (*hao_tsan_sync_end)(const char *, int);
+static void (*tsan_func_entry)(uint64_t), (*tsan_func_exit)(void);
+enum { TSAN_ACCESS = 12 };
+static struct { uint64_t fn, pc_fn; int pc_arg; } tsan_access[TSAN_ACCESS];
+static uint64_t tsan_lo, tsan_hi;   /* the runtime image's __TEXT */
+
+static void tsan_image(const void *sym)
+{
+    Dl_info d;
+    if (!dladdr(sym, &d) || !d.dli_fbase) return;
+    const struct mach_header_64 *h = d.dli_fbase;
+    if (h->magic != MH_MAGIC_64) return;
+    const struct load_command *lc = (const void *)(h + 1);
+    for (uint32_t k = 0; k < h->ncmds; k++, lc = (const void *)((const char *)lc + lc->cmdsize))
+        if (lc->cmd == LC_SEGMENT_64 && !strcmp(((const struct segment_command_64 *)lc)->segname, "__TEXT")) {
+            tsan_lo = (uint64_t)(uintptr_t)h;
+            tsan_hi = tsan_lo + ((const struct segment_command_64 *)lc)->vmsize;
+            return;
+        }
+}
+
+void hao_tsan_init(void)
+{
+    void *b = dlsym(RTLD_DEFAULT, "AnnotateIgnoreSyncBegin"), *e = dlsym(RTLD_DEFAULT, "AnnotateIgnoreSyncEnd");
+    if (!b || !e || !dlsym(RTLD_DEFAULT, "__tsan_init")) return;
+    void *fe = dlsym(RTLD_DEFAULT, "__tsan_func_entry"), *fx = dlsym(RTLD_DEFAULT, "__tsan_func_exit");
+    if (fe && fx) {
+        tsan_image(fe);
+        tsan_func_entry = (void (*)(uint64_t))fe;
+        tsan_func_exit = (void (*)(void))fx;
+        int n = 0;
+        static const char *const kinds[] = {"read", "write"};
+        static const char *const sizes[] = {"1", "2", "4", "8", "16", "_range"};
+        for (int k = 0; k < 2; k++)
+            for (int z = 0; z < 6; z++) {
+                char name[32], pc_name[40];
+                snprintf(name, sizeof name, "__tsan_%s%s", kinds[k], sizes[z]);
+                snprintf(pc_name, sizeof pc_name, "%s_pc", name);
+                void *f = dlsym(RTLD_DEFAULT, name), *p = dlsym(RTLD_DEFAULT, pc_name);
+                if (f && p) tsan_access[n++] = (__typeof__(tsan_access[0])){(uint64_t)(uintptr_t)f, (uint64_t)(uintptr_t)p, z == 5 ? 2 : 1};
+            }
+    }
+    hao_tsan_sync_begin = (void (*)(const char *, int))b;
+    __atomic_store_n(&hao_tsan_sync_end, (void (*)(const char *, int))e, __ATOMIC_RELEASE);
+    HAO_LOG(1, "ThreadSanitizer runtime present: hao's own synchronization is ignored%s\n",
+            tsan_func_entry ? ", guest call sites reported" : "");
+}
+
+bool hao_tsan_ignore(hao_thread *t, bool on)
+{
+    bool was = t->tsan_ignoring;
+    void (*end)(const char *, int) = __atomic_load_n(&hao_tsan_sync_end, __ATOMIC_ACQUIRE);
+    if (!end || was == on) return was;
+    t->tsan_ignoring = on;
+    if (on) hao_tsan_sync_begin(__FILE__, __LINE__);
+    else end(__FILE__, __LINE__);
+    return was;
+}
+
+void hao_tsan_frames_to(hao_thread *t, unsigned n)
+{
+    for (; t->tsan_frames > n; t->tsan_frames--) tsan_func_exit();
+}
+
+/* a guest return address as the runtime records it: stripped, and native code's for HAO_RETURN_MAGIC */
+static uint64_t tsan_site(hao_thread *t, uint64_t ra)
+{
+    ra &= 0x0000ffffffffffffull;   /* arm64e signs it; hao's PAC is identity */
+    return ra == HAO_RETURN_MAGIC && t ? hao_seg_native_caller(t) : ra;
+}
+
+void hao_tsan_native_call(uint64_t fn, hao_cpu *cpu, uint64_t nstack)
+{
+    hao_thread *t = hao_current_peek();
+    if (tsan_func_entry) {
+        /* the instrumentation's own calls synchronize nothing: no change of the ignore state */
+        if (fn == (uint64_t)(uintptr_t)tsan_func_entry || fn == (uint64_t)(uintptr_t)tsan_func_exit) {
+            if (fn == (uint64_t)(uintptr_t)tsan_func_entry) cpu->x[0] = tsan_site(t, cpu->x[0]);
+            hao_native_call(fn, cpu, nstack);
+            return;
+        }
+        for (int k = 0; k < TSAN_ACCESS && tsan_access[k].fn; k++)
+            if (fn == tsan_access[k].fn) {
+                cpu->x[tsan_access[k].pc_arg] = tsan_site(t, cpu->x[30]);   /* a caller-saved argument register */
+                hao_native_call(tsan_access[k].pc_fn, cpu, nstack);
+                return;
+            }
+    }
+    bool was = t ? hao_tsan_ignore(t, false) : false;
+    bool push = t && tsan_func_entry && fn >= tsan_lo && fn < tsan_hi;
+    if (push) {
+        tsan_func_entry(tsan_site(t, cpu->x[30]));
+        t->tsan_frames++;
+    }
+    hao_native_call(fn, cpu, nstack);
+    if (push) hao_tsan_frames_to(t, t->tsan_frames - 1);
+    if (t) hao_tsan_ignore(t, was);
 }
 
 /* bridge_x86_64.S: a native callee returned with an rsp/rbp that differs
@@ -1208,7 +1401,10 @@ static void callback_swift_run(hao_cb_frame *f, const hao_swift_reverse *s, cons
     c->pc = f->target;
     c->native_pop = 0;
     t->callbacks++;
+    uint64_t outer_guest = t->callback_guest;
+    t->callback_guest = f->target;
     hao_run(t, saved);
+    t->callback_guest = outer_guest;
     hao_swift_objects_result(t, f->target, indirect);
     hao_swift_witness_result(t, made, indirect);
     hao_swift_value_end(t, &values);
@@ -1237,8 +1433,8 @@ static void callback_swift(hao_cb_frame *f, const hao_swift_reverse *s, const ha
     t->cpu_saves_n = mark;
 }
 
-static uint64_t callback_plain(hao_cb_frame *f, hao_thread *t, hao_cpu *saved, bool swiftcc);
-static uint64_t callback_plain_local(hao_cb_frame *f, hao_thread *t, bool swiftcc);
+static uint64_t callback_plain(hao_cb_frame *f, hao_thread *t, hao_cpu *saved, bool swiftcc, const struct hao_swiftcall *row);
+static uint64_t callback_plain_local(hao_cb_frame *f, hao_thread *t, bool swiftcc, const struct hao_swiftcall *row);
 
 static bool resume_async_tail(hao_cb_frame *f, hao_thread *t, uint64_t *pop);
 
@@ -1265,6 +1461,9 @@ uint64_t hao_callback(hao_cb_frame *f)
         callback_swift(f, contract, NULL);
         return 0;
     }
+    /* a guest witness of a requirement with a Swift call map row (swiftcall.c): a Swift function */
+    const struct hao_swiftcall *row = NULL;
+    if ((in & 7) == HAO_CB_SWIFTCALL_TAG) { row = (const void *)(uintptr_t)(in & ~7ull); in = HAO_CB_SWIFTCC; }
     /* arrived by an NX fault: a block whose helper this is gets thunks for next time */
     if (in == HAO_CB_FAULT) hao_blocks_heal(f->gpr[0], f->target);
     bool marked = in == HAO_CB_SWIFTCC;
@@ -1276,18 +1475,20 @@ uint64_t hao_callback(hao_cb_frame *f)
     /* rax is an indirect result's buffer only for a Swift callee: its entry says so (an island entry, or
      * the entry hao gave it where guest code handed it to native Swift code), its own symbol does, a
      * native function the guest called jumped on to it (a dispatch thunk's tail call returns to
-     * hao_native_call, which put the guest's own x8 in rax), or its own code takes x8 as an input and
-     * its caller is in an image with Swift metadata (a closure no hand-off site marked) */
+     * hao_native_call, which put the guest's own x8 in rax), or its own code takes x8 as an input (it
+     * reads x8 before writing it, or passes it unwritten to a direct callee that does: a64_x8_live_in)
+     * and its caller is in an image with Swift metadata (a closure no hand-off site marked) */
     bool swiftcc = marked || f->ret == hao_native_call_ret || guest_swift_symbol(f->target) ||
                    (guest_reads_x8(f->target) && native_swift_image(f->ret));
     hao_thread *t = hao_current();
     uint64_t tail_pop;
-    if (f->ret == hao_native_call_ret && resume_async_tail(f, t, &tail_pop)) return tail_pop;
+    /* a call map row converts the witness's values around a run of its own */
+    if (!row && f->ret == hao_native_call_ret && resume_async_tail(f, t, &tail_pop)) return tail_pop;
     unsigned mark;
     hao_cpu *saved = cpu_save_push(t, &mark);
-    if (!saved) return callback_plain_local(f, t, swiftcc);
+    if (!saved) return callback_plain_local(f, t, swiftcc, row);
     *saved = t->cpu;
-    uint64_t pop = callback_plain(f, t, saved, swiftcc);
+    uint64_t pop = callback_plain(f, t, saved, swiftcc, row);
     t->cpu_saves_n = mark;
     return pop;
 }
@@ -1337,6 +1538,13 @@ static uint64_t noret_area(hao_thread *t)
     return (uint64_t)(uintptr_t)(m + (size_t)(NORET_LEVEL + NORET_GUARD) * level);
 }
 
+/* A plain callback has no arity: an argument slot the caller did not fill
+ * holds whatever was there. Words that are hao's own are passed as 0. */
+static uint64_t plain_arg(const hao_thread *t, uint64_t word)
+{
+    return word - (uintptr_t)t < sizeof(*t) ? 0 : word;
+}
+
 static uint64_t plain_callback_sp(const hao_cpu *outer)
 {
     /* Leave a gap below suspended guest frames, including a signal handler's. */
@@ -1346,10 +1554,10 @@ static uint64_t plain_callback_sp(const hao_cpu *outer)
 static bool plain_callback_args(const hao_cb_frame *f, hao_thread *t, bool swiftcc, uint64_t sp)
 {
     hao_cpu *c = &t->cpu;
-    for (int k = 0; k < 6; k++) c->x[k] = f->gpr[k];
+    for (int k = 0; k < 6; k++) c->x[k] = plain_arg(t, f->gpr[k]);
     /* SysV stack args 0,1 -> x6,x7; the rest are copied to the guest stack */
-    c->x[6] = f->stack_args[0];
-    c->x[7] = f->stack_args[1];
+    c->x[6] = plain_arg(t, f->stack_args[0]);
+    c->x[7] = plain_arg(t, f->stack_args[1]);
     for (int k = 0; k < 8; k++) memcpy(&c->v[k], f->xmm[k], 16);
     c->x[21] = f->swift[0];
     c->x[20] = f->swift[1];
@@ -1363,14 +1571,14 @@ static bool plain_callback_args(const hao_cb_frame *f, hao_thread *t, bool swift
      * passed through only to a Swift function (its entry or its own symbol
      * says so: hao_callback), and then only a value that can be a data
      * pointer; otherwise x8 is noret_area's. */
-    uint64_t r = f->swift[3];
+    uint64_t r = plain_arg(t, f->swift[3]);
     bool data = swiftcc && r >= 0x10000 && r < 0x800000000000ull && r != f->target && !hao_in_code_cache(r) &&
                 !hao_swiftmeta_is_island(r) && !hao_image_for_code(r) && !hao_is_trap(r);
     c->x[8] = data ? r : noret_area(t);
     c->x[31] = sp;
     c->x[30] = HAO_RETURN_MAGIC;
     c->pc = f->target;
-    c->native_pop = 0;
+    c->native_pop = 0;       /* per activation; nested callbacks restore it */
     return data;
 }
 
@@ -1394,15 +1602,19 @@ static bool resume_async_tail(hao_cb_frame *f, hao_thread *t, uint64_t *pop)
     return true;
 }
 
-/* A native-to-guest call without a signature (NX fault, plain thunk, a Swift function's entry). */
-static uint64_t callback_plain(hao_cb_frame *f, hao_thread *t, hao_cpu *saved, bool swiftcc)
+/* A native-to-guest call without a signature (NX fault, plain thunk, a Swift function's entry), or a guest
+ * witness whose requirement has a Swift call map row (ROW: its values converted around the guest's run). */
+static uint64_t callback_plain(hao_cb_frame *f, hao_thread *t, hao_cpu *saved, bool swiftcc, const struct hao_swiftcall *row)
 {
     hao_cpu *c = &t->cpu;
     c->host_scratch[HAO_SCRATCH_IN_GUEST] = c->host_scratch[HAO_SCRATCH_HELPER] = 0;
     t->callbacks++;
     if (hao_verbose > 1) { callback_trace_entry(f, t); if (swiftcc) fprintf(stderr, "hao:   (a Swift entry: rax %#llx)\n", (unsigned long long)f->swift[3]); }
-    uint64_t r = f->swift[3];
+    uint64_t r = plain_arg(t, f->swift[3]);
     bool data = plain_callback_args(f, t, swiftcc, plain_callback_sp(saved));
+    uint64_t outer_guest = t->callback_guest;
+    t->callback_guest = f->target;
+    if (row) hao_swiftcall_callback(c, f, row, false);
     unsigned objc_enum_result = hao_objc_enum_args(c, f->target, true);
     unsigned made = t->swift_made_n;
     uint64_t a[6];
@@ -1413,7 +1625,9 @@ static uint64_t callback_plain(hao_cb_frame *f, hao_thread *t, hao_cpu *saved, b
     hao_swift_witness_result(t, made, data ? r : 0);
     for (int k = 0; k < 4; k++) { f->gpr[k] = c->x[k]; memcpy(f->xmm[k], &c->v[k], 16); }
     f->swift[0] = c->x[21];
+    if (row) hao_swiftcall_callback(c, f, row, true);
     if (data) hao_swift_body_result(f->target, a, r);   /* may run guest code: after the results are taken */
+    t->callback_guest = outer_guest;
     const char *why;
     uint64_t pop = callee_pop(f, saved, (int64_t)c->native_pop, &why);
     if (pop && hao_verbose > 1) callback_trace_pop(f, pop, why, c->native_pop);
@@ -1421,10 +1635,11 @@ static uint64_t callback_plain(hao_cb_frame *f, hao_thread *t, hao_cpu *saved, b
     return pop;
 }
 
-__attribute__((noinline)) static uint64_t callback_plain_local(hao_cb_frame *f, hao_thread *t, bool swiftcc)
+__attribute__((noinline)) static uint64_t callback_plain_local(hao_cb_frame *f, hao_thread *t, bool swiftcc,
+                                                               const struct hao_swiftcall *row)
 {
     hao_cpu saved = t->cpu;
-    return callback_plain(f, t, &saved, swiftcc);
+    return callback_plain(f, t, &saved, swiftcc, row);
 }
 
 /* ---------------------------------------------------- fault handler */
@@ -1738,6 +1953,11 @@ static int uni_wedged;            /* a writer timed out waiting for the drain */
 static semaphore_t uni_sem;       /* 0: none (a fork child has none of its parent's) */
 static os_log_t uni_log;
 static uint64_t uni_dropped;      /* bytes not logged: nested, lock timeout, ring full with no drain */
+static int uni_for_refusals;      /* a refusal record asked for the drain (no diagnostics handle needed) */
+/* refusal records (below): a line starting with UNI_REFUSAL is one, logged as a public error */
+#define UNI_REFUSAL '\x1e'
+static os_log_t refusal_log;
+static int refusal_forked;
 
 static void uni_nap(void) { nanosleep(&(struct timespec){0, 100000}, NULL); }
 
@@ -1758,8 +1978,17 @@ static void *uni_drain(void *arg)
             }
             if (!end && t < h && uni_ring[t % UNI_RING] == '\n') { end = true; t++; }   /* UNI_PIECE bytes, then the newline */
             l[n] = 0;
-            /* every piece private, a Swift value audit record's (swiftvalue.c audit_record) too */
-            if (end || t >= h) {
+            if (n && l[0] == UNI_REFUSAL) {
+                /* a refusal record: public, on a handle made here, off the refusing thread (the logging
+                 * system may not answer yet in a process started before its daemons) */
+                if (!refusal_log && !__atomic_load_n(&refusal_forked, __ATOMIC_RELAXED))
+                    refusal_log = os_log_create("com.hao", "refusal");
+                os_log_t rl = __atomic_load_n(&refusal_forked, __ATOMIC_RELAXED) || !refusal_log ? OS_LOG_DEFAULT : refusal_log;
+                os_log_with_type(rl, OS_LOG_TYPE_ERROR, "%{public}s", l + 1);
+            } else if (!uni_log) {
+                /* refusal records only: hao's diagnostics do not go to the unified log here */
+            } else if (end || t >= h) {
+                /* every piece private, a Swift value audit record's (swiftvalue.c audit_record) too */
                 if (n) os_log_with_type(uni_log, OS_LOG_TYPE_DEFAULT, "%{private}s", l);
             } else
                 os_log_with_type(uni_log, OS_LOG_TYPE_DEFAULT, "%{private}s\x1f", l);
@@ -1778,8 +2007,12 @@ static void uni_start(void)
     if (__atomic_load_n(&uni_thr, __ATOMIC_ACQUIRE) ||
         !__atomic_compare_exchange_n(&uni_starting, &no, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
         return;
-    if (!uni_log) uni_log = os_log_create("com.hao", "diag");
-    (void)os_log_type_enabled(uni_log, OS_LOG_TYPE_DEFAULT);   /* its preferences, read now */
+    /* The log object is made at start-up (hao_diag_init), never here: this can run at exit or in a fork
+     * child, where libtrace's table of log objects names memory the child does not have, and making one
+     * walks that table (os_log_create faulted in _os_log_find in a forked daemon's exit). Without one the
+     * ring's bytes are dropped, counted in uni_dropped. */
+    if (!uni_log && !__atomic_load_n(&uni_for_refusals, __ATOMIC_ACQUIRE)) { __atomic_store_n(&uni_starting, 0, __ATOMIC_RELEASE); return; }
+    if (uni_log) (void)os_log_type_enabled(uni_log, OS_LOG_TYPE_DEFAULT);   /* its preferences, read now */
     semaphore_t s = uni_sem;
     if (!s && semaphore_create(mach_task_self(), &s, SYNC_POLICY_FIFO, 0) != KERN_SUCCESS) s = 0;
     uni_sem = s;
@@ -1788,7 +2021,7 @@ static void uni_start(void)
     pthread_attr_init(&a);
     pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
     pthread_attr_setstacksize(&a, 256 << 10);
-    if (s && uni_log && pthread_create(&th, &a, uni_drain, NULL) != 0) th = NULL;
+    if (s && pthread_create(&th, &a, uni_drain, NULL) != 0) th = NULL;
     pthread_attr_destroy(&a);
     if (th) {
         __atomic_store_n(&uni_thr, th, __ATOMIC_RELEASE);
@@ -1808,15 +2041,19 @@ static void uni_start(void)
  * value are escaped, control bytes become '?', and each value is cut at a fixed length.
  * Once per (KIND, KEY) in a process: a fixed table of 64-bit hashes claimed by compare-and-swap; when it
  * is full, later keys are not recorded.
- * Async-signal-safe as hao_fatal_safe: stack buffers, atomics, hao_diag_write, and os_log on a handle made
- * and whose preferences were read outside any handler (hao_refusal_log_init); libtrace formats a %s
- * argument into a stack buffer and writes the shared buffer without allocating. A fork child does not use
- * its parent's handle (see uni_fork_child) and records to OS_LOG_DEFAULT; its table starts empty. Inside a hao critical section,
- * so no guest signal handler runs during the write. */
+ * The diagnostics line is written at once; the unified-log record goes through the drain above (a line
+ * starting with UNI_REFUSAL), which makes the record's handle and writes it on its own thread. The refusing
+ * thread never waits for the logging system: a process launchd starts before the logging daemons (as
+ * xpcproxy is for every daemon at boot) must not block on them, or no daemon starts. A process that ends
+ * next (a start-up or fatal refusal) waits up to the drain's 2 s for its record (hao_refusal_log_init).
+ * Nothing about the record is done at process start (no handle, no preference read).
+ * Async-signal-safe as hao_fatal_safe: stack buffers, atomics, hao_diag_write and uni_put_how, which starts
+ * no drain from a signal handler (sig_nest) and only waits by nanosleep. A fork child does not use its
+ * parent's handle (see uni_fork_child) and records to OS_LOG_DEFAULT; its table starts empty. */
 #define REFUSAL_KEYS 1024
 static uint64_t refusal_seen[REFUSAL_KEYS];
-static os_log_t refusal_log;
-static int refusal_forked;
+static int refusal_wait;   /* hao_refusal_log_init: this process ends soon; wait for its records */
+static void uni_put_how(const char *b, size_t n, bool may_start, bool wait);
 
 static void refusal_fork_child(void)
 {
@@ -1828,11 +2065,12 @@ static void refusal_register(void) { pthread_atfork(NULL, NULL, refusal_fork_chi
 
 void hao_refusal_log_init(void)
 {
-    if (refusal_log || refusal_forked) return;
+    __atomic_store_n(&refusal_wait, 1, __ATOMIC_RELAXED);   /* async-signal-safe: a fatal path may call it */
+}
+
+static void hao_refusal_fork_init(void)
+{
     pthread_once(&refusal_once, refusal_register);
-    os_log_t l = os_log_create("com.hao", "refusal");
-    (void)os_log_type_enabled(l, OS_LOG_TYPE_ERROR);   /* its preferences, read now */
-    refusal_log = l;
 }
 
 static bool refusal_first(const char *kind, const char *key)
@@ -1880,11 +2118,7 @@ void hao_refusal_record(const char *kind, const char *key, const char *reason)
     at = refusal_put(b, at, sizeof b, reason ? reason : "", 320, true);
     at = refusal_put(b, at, sizeof b, "\"", 1, false);
     b[at] = 0;
-    hao_crit_enter();
-    os_log_t l = __atomic_load_n(&refusal_forked, __ATOMIC_RELAXED) || !refusal_log ? OS_LOG_DEFAULT : refusal_log;
-    os_log_with_type(l, OS_LOG_TYPE_ERROR, "%{public}s", b);
-    hao_crit_leave();
-    /* the same line among hao's diagnostics */
+    /* the same line among hao's diagnostics, then the unified-log record off this thread */
     char d[1200];
     size_t k = refusal_put(d, 0, sizeof d, "hao[", 4, false);
     k = refusal_put(d, k, sizeof d, getprogname(), 64, false);
@@ -1895,6 +2129,15 @@ void hao_refusal_record(const char *kind, const char *key, const char *reason)
     k += at;
     d[k++] = '\n';
     hao_diag_write(d, k);
+    char r[sizeof b + 2];
+    r[0] = UNI_REFUSAL;
+    memcpy(r + 1, b, at);
+    r[at + 1] = '\n';
+    hao_thread *t = hao_current_peek();
+    __atomic_store_n(&uni_for_refusals, 1, __ATOMIC_RELEASE);
+    hao_crit_enter();
+    uni_put_how(r, at + 2, t && !t->sig_nest, __atomic_load_n(&refusal_wait, __ATOMIC_RELAXED));
+    hao_crit_leave();
     errno = e;
 }
 
@@ -1910,7 +2153,8 @@ static void uni_fork_child(void)
 }
 
 /* Async-signal-safe without may_start: memcpy, nanosleep and semaphore_signal. */
-static void uni_put(const char *b, size_t n, bool may_start)
+/* wait: return only once the drain has logged the bytes (or 2 s, or it is wedged) */
+static void uni_put_how(const char *b, size_t n, bool may_start, bool wait)
 {
     if (may_start && !__atomic_load_n(&uni_thr, __ATOMIC_ACQUIRE)) uni_start();
     pthread_t self = pthread_self(), none = NULL, drain = __atomic_load_n(&uni_thr, __ATOMIC_ACQUIRE);
@@ -1951,7 +2195,7 @@ static void uni_put(const char *b, size_t n, bool may_start)
     __atomic_store_n(&uni_owner, NULL, __ATOMIC_RELEASE);
     if (!drain || !sem) return;
     semaphore_signal(sem);
-    if (pthread_equal(self, drain)) return;   /* a fault inside os_log: nobody else drains */
+    if (pthread_equal(self, drain) || !wait) return;   /* a fault inside os_log: nobody else drains */
     /* logged before the writer goes on (a crash report: before the process dies) */
     for (int k = 0; __atomic_load_n(&uni_tail, __ATOMIC_ACQUIRE) < h; k++) {
         if (__atomic_load_n(&uni_wedged, __ATOMIC_RELAXED)) return;
@@ -1959,6 +2203,8 @@ static void uni_put(const char *b, size_t n, bool may_start)
         uni_nap();
     }
 }
+
+static void uni_put(const char *b, size_t n, bool may_start) { uni_put_how(b, n, may_start, true); }
 
 static int diag_high_fd(int fd)
 {
@@ -2416,7 +2662,7 @@ void hao_diag_init(void)
 {
     static int done;
     if (done++) return;
-    hao_refusal_log_init();
+    hao_refusal_fork_init();   /* nothing else of the refusal records at start-up (see hao_refusal_record) */
     bool crash = hao_opt.crash, mk = false;
     diag_stamp = hao_opt.diag_time;
     if (diag_stamp) diag_now_ns();   /* the timebase, read outside any signal handler */
@@ -2427,6 +2673,8 @@ void hao_diag_init(void)
     if (hao_opt.diag_dir[0] == '/') { snprintf(diag_dir, sizeof diag_dir, "%s", hao_opt.diag_dir); mk = true; }
     else if (crash) { snprintf(diag_dir, sizeof diag_dir, "/private/var/log/hao"); mk = geteuid() == 0; }
     diag_con_notice = crash && diag_dir[0];
+    /* the unified log's object now, for whatever the file does not take later (uni_start) */
+    if (diag_dir[0] || diag_stamp) uni_log = os_log_create("com.hao", "diag");
     if (diag_dir[0]) {
         int lfd = -1, fd = diag_log_open(diag_dir, mk, &lfd), e = errno;
         char ud[sizeof diag_dir];
@@ -3316,6 +3564,7 @@ void hao_install_fault_handler(void)
         fprintf(stderr, "hao: cannot install the fault handler (errno %d)\n", errno);
         abort();
     }
+    hao_signals_check_delivery(hao_fault_entry);   /* an interposer's handler around on_fault: return through the kernel */
     hao_signals_hook();   /* native installs of SIGSEGV/SIGBUS go to the shadow from now on */
 }
 
@@ -3497,6 +3746,46 @@ uint32_t hao_dyld_guest_images(uint32_t wanted, hao_image **match)
     }
     unlock_loads();
     return count;
+}
+
+/* The main image's header as native code sees it in dyld's list: a copy whose __PAGEZERO (a segment with
+ * no access, natively the reserved space below the program) is empty. hao reserves no such space below
+ * the guest, and native images live there; a reader that maps every segment to its image (a sanitizer's
+ * module map) would otherwise take them for the guest's. Made once; the guest's own header is unchanged. */
+static const void *native_view_header(const hao_image *im)
+{
+    static const void *copy;   /* published once (compare-exchange); never freed */
+    const struct mach_header_64 *h = (const void *)(uintptr_t)im->base;
+    const void *c = __atomic_load_n(&copy, __ATOMIC_ACQUIRE);
+    if (c || h->magic != MH_MAGIC_64 || h->filetype != MH_EXECUTE) return c ? c : h;
+    size_t n = sizeof *h + h->sizeofcmds;
+    struct mach_header_64 *d = malloc(n);
+    if (!d) return h;
+    memcpy(d, h, n);
+    struct load_command *lc = (void *)(d + 1);
+    for (uint32_t k = 0; k < d->ncmds; k++, lc = (void *)((char *)lc + lc->cmdsize))
+        if (lc->cmd == LC_SEGMENT_64 && !((struct segment_command_64 *)lc)->initprot && !((struct segment_command_64 *)lc)->maxprot)
+            ((struct segment_command_64 *)lc)->vmsize = ((struct segment_command_64 *)lc)->filesize = 0;
+    const void *expected = NULL;
+    if (!__atomic_compare_exchange_n(&copy, &expected, d, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) { free(d); return expected; }
+    return d;
+}
+
+/* hao_identity_set_image_list's list (process_identity.c, the dyld index functions): the main image, then
+ * the committed guest libraries in load order (hao_dyld_guest_images) */
+uint32_t hao_identity_guest_list(uint32_t index, hao_identity_info *info)
+{
+    extern char hao_guest_image_path[1024];  /* kernel path of the opened main executable */
+    hao_image *m = hao_main_image;
+    uint32_t libs = hao_dyld_guest_images(0, NULL), n = libs + (m ? 1 : 0);
+    if (!info) return n;
+    hao_image *im = NULL;
+    if (m && index == 0) im = m;
+    else if (index < n) hao_dyld_guest_images(index - (m ? 1 : 0), &im);
+    if (!im) return 0;
+    *info = im == m ? (hao_identity_info){hao_guest_image_path[0] ? hao_guest_image_path : im->path, native_view_header(im), (intptr_t)im->slide}
+                    : (hao_identity_info){im->path, (void *)(uintptr_t)im->base, (intptr_t)im->slide};
+    return 1;
 }
 
 /* Both rollback and initialization follow the edges actually bound by guest
@@ -3797,6 +4086,32 @@ static hao_image *load_cache_image(hao_image *loader, const char *path)
  * (path .../NAME.framework/[Versions/V/]NAME) and keep it: CF's tables then
  * answer the identifier. CF returns the existing bundle for a URL it already
  * knows (a framework native code opened as a bundle). */
+/* libxpc registers the XPC services inside any bundle whose executable dyld loads (a plug-in's
+ * Contents/XPCServices as much as a framework's), from dyld's image-load notification, which guest
+ * mappings do not generate. A loaded guest image that is a bundle's own executable,
+ * .../NAME.EXT/Contents/MacOS/EXE, has its bundle submitted to xpc_add_bundle when the bundle holds
+ * services: launchd validates and launches them under the caller's authority; none is started here.
+ * The main executable is not loaded this way. (CoreSimulatorService's .simdeviceio plug-ins look up
+ * their own services right after loading.) */
+static void register_bundle_services(hao_image *image, const char *rp)
+{
+    if (image == hao_main_image) return;
+    const char *c = NULL;
+    for (const char *at = strstr(rp, "/Contents/MacOS/"); at; at = strstr(at + 1, "/Contents/MacOS/")) c = at;
+    if (!c || c == rp || strchr(c + strlen("/Contents/MacOS/"), '/')) return;   /* not a bundle's executable */
+    size_t dlen = (size_t)(c - rp);
+    char path[PATH_MAX];
+    if (dlen + sizeof("/Contents/XPCServices") > sizeof path) return;
+    memcpy(path, rp, dlen);
+    memcpy(path + dlen, "/Contents/XPCServices", sizeof("/Contents/XPCServices"));
+    struct stat st;
+    if (stat(path, &st) || !S_ISDIR(st.st_mode)) return;
+    void (*add_bundle)(const char *, unsigned long) = dlsym(RTLD_DEFAULT, "xpc_add_bundle");
+    path[dlen] = 0;
+    if (add_bundle) add_bundle(path, 0);
+    if (hao_verbose > 1) fprintf(stderr, "hao: bundle services %s submitted\n", path);
+}
+
 static void register_framework_bundle(hao_image *image, const char *rp)
 {
     static void *(*url_create)(void *, const uint8_t *, long, unsigned char);
@@ -3804,13 +4119,16 @@ static void register_framework_bundle(hao_image *image, const char *rp)
     static void (*release)(const void *);
     if (image->framework_bundle_path_length) return;
     const char *fw = strstr(rp, ".framework/");
-    if (!fw) return;
+    if (!fw) { register_bundle_services(image, rp); return; }
     for (const char *next; (next = strstr(fw + 1, ".framework/")); ) fw = next;
     const char *slash = fw;
     while (slash > rp && slash[-1] != '/') slash--;
     size_t nlen = (size_t)(fw - slash), dlen = (size_t)(fw - rp) + strlen(".framework");
     const char *exe = strrchr(rp, '/') + 1;
-    if (strlen(exe) != nlen || strncmp(exe, slash, nlen)) return;     /* not the framework's own executable */
+    if (strlen(exe) != nlen || strncmp(exe, slash, nlen)) {   /* not the framework's own executable: a bundle inside it? */
+        register_bundle_services(image, rp);
+        return;
+    }
     if (!url_create) {
         url_create = dlsym(RTLD_DEFAULT, "CFURLCreateFromFileSystemRepresentation");
         bundle_create = dlsym(RTLD_DEFAULT, "CFBundleCreate");
@@ -3822,6 +4140,22 @@ static void register_framework_bundle(hao_image *image, const char *rp)
     void *bundle = bundle_create(NULL, url);   /* kept: guest images stay resident */
     if (bundle) image->framework_bundle_path_length = dlen;
     release(url);
+    /* libxpc normally discovers a framework's services from dyld's image-load
+     * notification. Guest mappings do not generate that notification. Submit
+     * the loaded framework through libxpc's normal bundle registration path;
+     * launchd still validates and launches its services under the caller's
+     * existing authority. No service is started here. */
+    if (bundle && dlen + sizeof("/XPCServices") <= PATH_MAX) {
+        char path[PATH_MAX];
+        memcpy(path, rp, dlen);
+        memcpy(path + dlen, "/XPCServices", sizeof("/XPCServices"));
+        struct stat st;
+        if (!stat(path, &st) && S_ISDIR(st.st_mode)) {
+            void (*add_bundle)(const char *, unsigned long) = dlsym(RTLD_DEFAULT, "xpc_add_bundle");
+            path[dlen] = 0;
+            if (add_bundle) add_bundle(path, 0);
+        }
+    }
     if (hao_verbose > 1) fprintf(stderr, "hao: framework bundle %.*s %s\n", (int)dlen, rp, bundle ? "registered" : "not created");
 }
 
@@ -4406,10 +4740,10 @@ static void *open_library(hao_image *img, const char *name, bool cxx, hao_image 
     if (tried && tn) tried[0] = 0;
     const char *original = hao_companion_original(name);
     if (original) return open_companion(img, name, original, guest, tried, tn);
-    /* dyld satisfies an @rpath load command from the first resident dylib
+    /* dyld satisfies an absolute or @rpath load command from the first resident dylib
      * with that install name before expanding the caller's run paths. An
      * explicit pathname passed to dlopen remains a distinct request. */
-    if (!strncmp(name, "@rpath/", 7)) {
+    if (name[0] == '/' || !strncmp(name, "@rpath/", 7)) {
         for (int k = 0; k < nglibs; k++) {
             hao_image *loaded = glibs[k].img;
             if (loaded && header_has_install_name((const void *)(uintptr_t)loaded->base, name)) {
@@ -4720,10 +5054,19 @@ static bool native_sym(void *h, const char *name, bool flat, uint64_t *addr)
     return true;
 }
 
-/* An arm64-only Swift standard library getter, after ordinary symbol lookup
- * on the import's actual native dependency has failed. */
-static bool missing_swift_getter(hao_image *im, int ordinal, void *handle, const char *name, uint64_t *addr)
+/* ARM-only Swift entry points, after ordinary symbol lookup on the import
+ *'s actual native dependency has failed. */
+static bool missing_swift_symbol(hao_image *im, int ordinal, void *handle, const char *name, uint64_t *addr)
 {
+    if (handle && !missing_dependency(handle) && handle != RTLD_DEFAULT &&
+        !strcmp(im->deps[ordinal - 1], "/usr/lib/swift/libswiftAccelerate.dylib") &&
+        !strcmp(name, "_$s10Accelerate4vDSPO14float16ToFloatySaySfGxAA0A6BufferRzs7Float16V7ElementRtzlFZ")) {
+        void *p = hao_swift_float16_array();
+        if (!p) return false;
+        hao_bridge_bind(name, name, (uint64_t)(uintptr_t)p);
+        *addr = (uint64_t)(uintptr_t)p;
+        return true;
+    }
     const char *core = "/usr/lib/swift/libswiftCore.dylib";
     if (!handle || missing_dependency(handle) || handle == RTLD_DEFAULT ||
         strcmp(name, "_$ss7Float16V11descriptionSSvg") || strcmp(im->deps[ordinal - 1], core)) return false;
@@ -4744,7 +5087,7 @@ static bool dep_lookup(hao_image *im, int ord, const char *name, uint64_t *addr,
     if (missing_dependency(h) || h == RTLD_DEFAULT) return false;
     /* a guest image's re-export of a native symbol binds natively: its ABI repair applies */
     if (hao_interpose_abi_repair(name) && interposed(name, addr, true)) return true;
-    return native_sym(h, name, false, addr) || missing_swift_getter(im, ord, h, name, addr);
+    return native_sym(h, name, false, addr) || missing_swift_symbol(im, ord, h, name, addr);
 }
 
 /* `name` as exported by a guest image: its own definitions, trie re-exports,
@@ -4799,7 +5142,7 @@ uint64_t hao_resolve_import(hao_image *img, int ordinal, const char *name, bool 
             a = 0;  /* a missing weak library: every symbol from it is NULL */
             goto out;
         } else if (interposed(name, &a, true) || native_sym(h == MISSING_DEP ? RTLD_DEFAULT : h, name, true, &a) ||
-                   missing_swift_getter(img, ordinal, h, name, &a)) goto out;
+                   missing_swift_symbol(img, ordinal, h, name, &a)) goto out;
     }
 unresolved:
     *found = false;
@@ -5125,6 +5468,17 @@ static int native_bundle_sym2(void *handle, const char *name, const void *ra, vo
 {
     return bundle_sym(handle, name, guest_caller_image(ra) != NULL, result);
 }
+/* Opened by guest dlopen only with RTLD_LOCAL (no global handle for it). */
+static bool local_only_image(const hao_image *im)
+{
+    bool local = false;
+    for (struct bundle_handle *h = bundle_handles; h; h = h->next) {
+        if (h->image != im) continue;
+        if (h->global) return false;
+        local = true;
+    }
+    return local;
+}
 static int bundle_sym(void *handle, const char *name, bool guest_caller, void **result)
 {
     lock_loads();
@@ -5140,11 +5494,25 @@ static int bundle_sym(void *handle, const char *name, bool guest_caller, void **
         } else {
             for (h = bundle_handles; h && !found; h = h->next)
                 if (h->global && !h->image->companion_rollback && !h->image->companion_init_pending) found = guest_lookup(h->image, symbol, &address, 0);
+            /* A guest caller's RTLD_DEFAULT also covers, as under dyld, the main executable and every image loaded
+             * with it, in load order (a library that links libIndexStore finds indexstore_* so). An image only ever
+             * opened RTLD_LOCAL stays out of that scope. */
+            if (!found && guest_caller && hao_main_image) found = guest_lookup(hao_main_image, symbol, &address, 0);
+            for (int k = 0; k < nglibs && !found && guest_caller; k++) {
+                hao_image *im = glibs[k].img;
+                if (!im || im == hao_main_image || im->binding || im->checking_dependencies || !im->dependencies_checked ||
+                    im->companion_rollback || im->companion_init_pending || im->released || local_only_image(im))
+                    continue;
+                found = guest_lookup(im, symbol, &address, 0);
+            }
         }
     }
     /* ObjC principal classes use registered method encodings. Untyped C function exports have no
      * aggregate/result contract for a native caller and are refused there; guest code calls the guest
-     * function itself, so a guest caller gets its address. */
+     * function itself, so a guest caller gets its address. CFBundle's function lookups made for guest code
+     * (trap_cfbundle_fn) return to it: a guest caller too. */
+    hao_thread *self = hao_current_peek();
+    if (self && self->guest_bundle_lookup) guest_caller = true;
     if (found && !guest_caller && hao_image_for_code(address)) found = false;
     *result = found ? (void *)(uintptr_t)address : NULL;
     unlock_loads();
@@ -5287,9 +5655,52 @@ static void trap_dyld_lazy_load(hao_thread *t, uint64_t arg)
     abort();
 }
 
+/* CFBundleGetFunctionPointerForName and CFBundleGetFunctionPointersForNames from translated code. CF looks
+ * the name up with dlsym on the bundle's handle, so for a guest bundle bundle_sym sees CF as the caller and
+ * refuses a C function (no ABI contract for native code). The pointers go back to the guest, which calls
+ * the guest function itself, as natively: the lookup made here counts as a guest caller's. */
+static void cfbundle_fn(hao_thread *t, bool many)
+{
+    static void *(*_Atomic one)(void *, void *);
+    static void (*_Atomic list)(void *, void *, void **);
+    if (!one) one = (void *(*)(void *, void *))dlsym(RTLD_DEFAULT, "CFBundleGetFunctionPointerForName");
+    if (!list) list = (void (*)(void *, void *, void **))dlsym(RTLD_DEFAULT, "CFBundleGetFunctionPointersForNames");
+    uint64_t *x = t->cpu.x;
+    bool was = t->guest_bundle_lookup, tsan = hao_tsan_ignore(t, false);
+    t->guest_bundle_lookup = true;
+    if (!many) x[0] = one ? (uint64_t)(uintptr_t)one((void *)(uintptr_t)x[0], (void *)(uintptr_t)x[1]) : 0;
+    else if (list) list((void *)(uintptr_t)x[0], (void *)(uintptr_t)x[1], (void **)(uintptr_t)hao_tbi(x[2]));
+    t->guest_bundle_lookup = was;
+    hao_tsan_ignore(t, tsan);
+}
+static void trap_cfbundle_fn(hao_thread *t, uint64_t arg) { (void)arg; cfbundle_fn(t, false); }
+static void trap_cfbundle_fns(hao_thread *t, uint64_t arg) { (void)arg; cfbundle_fn(t, true); }
+
+/* A guest's flat lookup starts in its execution domain. Native callers keep
+ * dyld's native-first policy in the identity shim. The fallback still enters
+ * through the register bridge, preserving caller identity for guest handles
+ * and the existing dlerror behavior. */
+static void trap_dlsym(hao_thread *t, uint64_t unused)
+{
+    void *handle = (void *)(uintptr_t)t->cpu.x[0];
+    const char *name = (const char *)(uintptr_t)t->cpu.x[1];
+    void *address = NULL;
+    if (handle == RTLD_DEFAULT && bundle_sym(handle, name, true, &address) > 0) {
+        (void)dlerror();
+        t->cpu.x[0] = (uint64_t)(uintptr_t)address;
+        return;
+    }
+    void *target = HAO_DLSYM("dlsym");
+    if (!target) { HAO_LOG(0, "native dlsym not found\n"); abort(); }
+    hao_native_invoke((uint64_t)(uintptr_t)target, &t->cpu, 16);
+}
+
 /* The runtime's own traps, first in hao_interpose_lookup's order. */
 static const struct { const char *name; hao_trap_fn trap; } runtime_traps[] = {
+    {"_dlsym", trap_dlsym},
     {"__dyld_lazy_load", trap_dyld_lazy_load},
+    {"_CFBundleGetFunctionPointerForName", trap_cfbundle_fn},
+    {"_CFBundleGetFunctionPointersForNames", trap_cfbundle_fns},
 };
 static hao_name_index runtime_ix = HAO_NAME_INDEX(runtime_traps, NULL);
 

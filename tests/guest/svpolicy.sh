@@ -13,10 +13,10 @@
 # box of Any holding guest-written C?? nils, destroyed by the runtime (dropped, after a copy of the array value,
 # assigned over): equal native arm64, converted at destruction. "frozen": a native frozen enum the guest built is
 # examined (its case read, named under HAO_BRIDGE_CHECK), equal native arm64. The refusals run under the test
-# switch HAO_SWIFT_VALUE_STRICT=1. By default "refuse" is refused too, its types on no report-only list; listed, or
-# under HAO_SWIFT_VALUE_REPORT=1, it is reported and goes on, equal native; "boxed", "task", "boxmix" and "objcbad"
-# (known wrong: native code would misread them) are refused either way. Each refusal leaves one public record
-# "hao-refusal v1 kind=swift-value" ("swift-uncertified" for one refused only for want of a list entry).
+# switch HAO_SWIFT_VALUE_STRICT=1. By default a decline is reported once with its audit record (the keys a
+# report-only list needs) and the value goes on as found, none of its parts converted: "gate" then equals native;
+# an outer nil that needed conversion ("refuse") can be misread by native witnesses. The list (HAO_SWIFT_VALUE_LIST,
+# HAO_SWIFT_VALUE_REPORT=1) only marks the report line.
 #   OUT=dir HAO=/abs/build-ts/hao [T=60] tests/guest/svpolicy.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -107,42 +107,50 @@ echo "frozen jit rc=$rc $r"
 timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_SWIFT_VALUE_PASSTHROUGH=1 "$HAO" "$OUT/svpolicy.arm64e" refuse \
     >"$OUT/passthrough.out" 2>"$OUT/passthrough.err"; rc=$?
 if [ $rc = 0 ] && cmp -s "$OUT/native.refuse.out" "$OUT/passthrough.out" &&
-   grep -q 'passed through unpatched (HAO_SWIFT_VALUE_PASSTHROUGH)' "$OUT/passthrough.err"; then r=SAME; else r=DIFF; fail=1; fi
+   grep -q 'partial conversion allowed (HAO_SWIFT_VALUE_PASSTHROUGH)' "$OUT/passthrough.err"; then r=SAME; else r=DIFF; fail=1; fi
 echo "passthrough rc=$rc $r"
 [ $r = SAME ] || { diff "$OUT/native.refuse.out" "$OUT/passthrough.out" | sed 's/^/    /' | head -8; tail -3 "$OUT/passthrough.err" | sed 's/^/    /'; }
-# The default (v0.0.1, report-only): every uncertified value is reported once with its audit record (the keys
-# a list needs) and goes on, equal native. Known-wrong ones (a guest-encoded nil in a shared box, also beside
-# a part with no rule; a child task's C?? result; an ObjC reference word that is no object) are reported and
-# passed as found too: nothing refuses them outside strict mode, and native code may then misread them
-# (these constructed values can fault after the report; the parts above refuse them under strict mode).
-reported() {   # part reason [same]
-    part=$1 why=$2 same=${3:-}
-    timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_SWIFT_VALUE_STRICT=0 "$HAO" "$OUT/svpolicy.arm64e" $part \
-        >"$OUT/default.$part.out" 2>"$OUT/default.$part.err"; rc=$?
-    if ! grep -q 'boundary refused' "$OUT/default.$part.err" && ! grep -q 'hao-refusal v1' "$OUT/default.$part.err" &&
-       grep -q "not certified, passed as found (report-only[^)]*): $why" "$OUT/default.$part.err" &&
-       { [ -z "$same" ] || { [ $rc = 0 ] && cmp -s "$OUT/native.$part.out" "$OUT/default.$part.out"; }; }
-    then r=REPORTED; else r=NOT-REPORTED; fail=1; fi
-    printf '%-6s default   rc=%s %s\n' $part "$rc" "$r"
-    [ $r = REPORTED ] || grep -v hao-schema "$OUT/default.$part.err" | tail -3 | sed 's/^/    /'
-}
-reported refuse "unresolved active representation" same
-cp "$OUT/default.refuse.err" "$OUT/default.refuse.list-src"
-python3 -I "$repo/tools/hao_sv_reportlist.py" -o "$OUT/report.inc" "$OUT/default.refuse.err" 2>/dev/null &&
+# The default (v0.0.1, report-only): an uncertified value is reported once with its audit record and goes on
+# as found. An InlineArray beside a live reference ("gate") is then equal native. The outer nil in "refuse"
+# needs conversion for native ownership and is exercised above under strict and pass-through.
+timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_SWIFT_VALUE_STRICT=0 "$HAO" "$OUT/svpolicy.arm64e" gate \
+    >"$OUT/report.out" 2>"$OUT/report.err"; rc=$?
+if [ $rc = 0 ] && cmp -s "$OUT/native.gate.out" "$OUT/report.out" && ! grep -q 'boundary refused' "$OUT/report.err" &&
+   ! grep -q 'hao-refusal v1' "$OUT/report.err" &&
+   [ "$(grep -c 'not certified, passed as found (report-only[^)]*): unresolved active representation' "$OUT/report.err")" = 1 ] &&
+   grep -q '^hao-swift-audit .*"reason":"unresolved active representation' "$OUT/report.err"; then r=SAME; else r=DIFF; fail=1; fi
+echo "report-only rc=$rc $r"
+[ $r = SAME ] || tail -3 "$OUT/report.err" | sed 's/^/    /'
+# Listed (a list made from that report), or under HAO_SWIFT_VALUE_REPORT=1, the line drops "not listed".
+python3 -I "$repo/tools/hao_sv_reportlist.py" -o "$OUT/report.inc" "$OUT/report.err" 2>/dev/null &&
     sed -n -e 's/^KEY("\(.*\)")$/\1/p' -e 's/^NOMINAL("\(.*\)")$/nominal \1/p' "$OUT/report.inc" >"$OUT/report.list"
 for how in list report; do
     case $how in
     list) set -- env HAO_NO_AOT=1 HAO_SWIFT_VALUE_STRICT=0 HAO_SWIFT_VALUE_LIST="$OUT/report.list" "$HAO" ;;
     report) set -- env HAO_NO_AOT=1 HAO_SWIFT_VALUE_STRICT=0 HAO_SWIFT_VALUE_REPORT=1 "$HAO" ;;
     esac
-    timeout -s KILL "$T" "$@" "$OUT/svpolicy.arm64e" refuse >"$OUT/$how.out" 2>"$OUT/$how.err"; rc=$?
-    if [ $rc = 0 ] && [ -s "$OUT/report.list" ] && cmp -s "$OUT/native.refuse.out" "$OUT/$how.out" &&
+    timeout -s KILL "$T" "$@" "$OUT/svpolicy.arm64e" gate >"$OUT/$how.out" 2>"$OUT/$how.err"; rc=$?
+    if [ $rc = 0 ] && [ -s "$OUT/report.list" ] && cmp -s "$OUT/native.gate.out" "$OUT/$how.out" &&
        ! grep -q 'boundary refused' "$OUT/$how.err" &&
        [ "$(grep -c 'not certified, passed as found (report-only): unresolved active representation' "$OUT/$how.err")" = 1 ] &&
        grep -q '^hao-swift-audit .*"reason":"unresolved active representation' "$OUT/$how.err"; then r=SAME; else r=DIFF; fail=1; fi
     echo "report-only $how rc=$rc $r"
     [ $r = SAME ] || tail -3 "$OUT/$how.err" | sed 's/^/    /'
 done
+# Known-wrong values (a guest-encoded nil in a shared box, also beside a part with no rule; a child task's C??
+# result; an ObjC reference word that is no object) are reported and passed as found too outside strict mode;
+# native code may then misread them (these constructed values can fault after the report; strict mode refuses
+# them above).
+reported() {   # part reason
+    part=$1 why=$2
+    timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_SWIFT_VALUE_STRICT=0 "$HAO" "$OUT/svpolicy.arm64e" $part \
+        >"$OUT/default.$part.out" 2>"$OUT/default.$part.err"; rc=$?
+    if ! grep -q 'boundary refused' "$OUT/default.$part.err" && ! grep -q 'hao-refusal v1' "$OUT/default.$part.err" &&
+       grep -q "not certified, passed as found (report-only[^)]*): $why" "$OUT/default.$part.err"
+    then r=REPORTED; else r=NOT-REPORTED; fail=1; fi
+    printf '%-6s default   rc=%s %s\n' $part "$rc" "$r"
+    [ $r = REPORTED ] || grep -v hao-schema "$OUT/default.$part.err" | tail -3 | sed 's/^/    /'
+}
 reported boxed "guest-encoded nil in a shared box cannot be converted"
 reported task "child task result has a nil native code would copy"
 reported boxmix "guest-encoded nil in a shared box cannot be converted"

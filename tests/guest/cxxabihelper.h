@@ -67,3 +67,6 @@ const std::type_info &h_tid_der();
 const std::type_info &h_tid_string();               // libc++-owned typeinfos
 const std::type_info &h_tid_oor();
 int h_same(const std::type_info &a, const std::type_info &b);
+
+// 20: native function-pointer result, to exercise the bare-address bridge.
+void *h_getloc_address();

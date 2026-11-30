@@ -4,6 +4,7 @@
 #include <system_error>
 #include <cctype>
 #include <cstdio>
+#include <dlfcn.h>
 
 size_t h_len(const std::string &s) { return s.size(); }
 std::string h_join(const std::string &a, const std::string &b) { return a + "+" + b; }
@@ -91,3 +92,6 @@ const std::type_info &h_tid_der() { return typeid(HDer); }
 const std::type_info &h_tid_string() { return typeid(std::string); }
 const std::type_info &h_tid_oor() { return typeid(std::out_of_range); }
 int h_same(const std::type_info &a, const std::type_info &b) { return (a == b) | (a.hash_code() == b.hash_code()) << 1; }
+
+// A raw native address in the native-helper control, bypassing guest dlsym.
+void *h_getloc_address() { return dlsym(RTLD_DEFAULT, "_ZNKSt3__18ios_base6getlocEv"); }

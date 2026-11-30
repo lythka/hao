@@ -151,6 +151,17 @@ void hao_guest_svc(hao_thread *t)
         if (bsd == SYS_mmap) hao_guest_vm_note((uint64_t)r, args[1], (args[2] & PROT_EXEC) || (args[3] & MAP_JIT));
         else if (bsd == SYS_munmap) hao_guest_vm_note(args[0], args[1], false);
         else if (bsd == SYS_mprotect && (args[2] & PROT_EXEC)) hao_guest_vm_note(args[0], args[1], true);
+    } else if (r == KERN_SUCCESS && (xnum >> 24) == 1 && (mach_port_t)args[0] == mach_task_self()) {
+        /* The raw traps have the same ownership effects as the MIG wrappers.
+         * Mach reports kern_return_t, not the BSD carry-flag error convention.
+         * map_trap is the six-argument anonymous form: current protection is
+         * arg5, not the full mach_vm_map routine's stack argument. Only use
+         * the address snapshot the kernel actually received. */
+        if ((bsd == 10 || bsd == 15) && vm_addr)
+            hao_guest_vm_note(vm_snap, args[2], bsd == 15 && (args[5] & VM_PROT_EXECUTE));
+        else if (bsd == 12) hao_guest_vm_note(args[1], args[2], false);
+        else if (bsd == 14 && !args[3] && (args[4] & VM_PROT_EXECUTE))
+            hao_guest_vm_note(args[1], args[2], true);
     }
     c->x[0] = (uint64_t)r;
     c->x[1] = rdx;

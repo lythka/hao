@@ -1,5 +1,42 @@
 # Runtime issues and measured scope
 
+## Signatureless callback arguments
+
+A plain callback has no arity, so hao can't tell how many argument registers
+the caller filled. Callback register handling is tighter in this release, and
+x8 stays on hao's own result area when no indirect result is passed. The host
+bridge test checks ordinary argument and result values. The callback's arity is
+still unknown.
+
+An unsymbolized guest closure may forward x8 without reading it before a call.
+On an untyped entry from an image with Swift metadata, the bridge passes rax as
+x8 only when the guest's own code takes x8 as an input: it reads x8 before
+writing it, or reaches a direct BL with x8 unwritten whose callee reads it first
+(a64_x8_live_in, four calls deep). A native Swift host test receives all five
+words written by such a forwarded callee; a direct-return call that leaves a
+caller-stack address in rax, incidentally or assigned right before the call, is
+not forwarded (host tests that fail on the earlier stack-range and call-site
+rules). A closure that reaches its result's writer only through an indirect call
+(BLR) is still not recognized. The caller's evidence is only that its image has Swift metadata:
+a guest C function returning a struct through x8, called by C code in such an
+image, would get rax rather than the C caller's sret pointer (rdi). Requiring
+a Swift-calling-convention caller is open.
+
+## Single-payload enums over a tuple: empty cases in the native encoding
+
+A guest single-payload enum whose payload is a tuple holding a resilient
+native field is laid out by the runtime, and its empty cases are stored by
+the tuple's tag witnesses, which are native: on x86_64 a class reference's
+extra inhabitant k is the word 2k, on arm64 it is k. The walk compared the
+word with arm64's numbering, so an empty case past the first read as an
+outer Optional's nil and the value was reported as one native code would
+misread (Weather's WeatherData at each refresh; refused under strict mode).
+When the payload's tag witnesses are native, the walk now makes each empty
+case and outer nil with the payload's own store witness in scratch storage
+and compares the word with those. Test: `guest/svtuplexi`. Limits: up to 64
+empty cases; a payload whose store witness is guest code keeps the previous
+comparison.
+
 ## Report-only for every uncertified and known-wrong Swift value
 
 Since 75d8039 an uncertified value was refused unless its types were on a
@@ -38,22 +75,38 @@ before, equal to native under JIT, `--interp`, AOT and strict after);
 extra tag byte only (fewer than 256 tags); a compiler-laid enum is still
 rule C's; the laptop run of Weather is not yet recorded here.
 
-## Report-only Swift values: patches from the walk after the report
+## Report-only Swift values preserve the sender's bytes
 
-63c872d moved the partial walk in certified_patches ahead of the report so
-that its flags could choose the refusal reason; the same walk's result also
-became the patches applied to a value passed as found. With that order a
-Catalyst SwiftUI app (Maps, 26B131) faulted on open in a native preference
-lookup during layout, right after the report-only survey of
-UIKit._Glass._GlassVariant values from a guest call of a native witness.
-The patches again come from a partial walk run after the report; the walk
-before it only supplies the flags. Measured on the laptop with the JIT-arena
-runtime: without the change Maps segfaulted at every start, with it Maps
-stayed up at every start (45 s each). Why the walk before the report finds
-other patches is not established: the trace line (HAO_VERBOSE, "nils to
-convert after the report") did not reach the unified log from the
-sandboxed app, whose post-start lines the fallback channel dropped. No host
-test reproduces the SwiftUI path.
+At e4e6213, a failed Swift value walk reported that the value would pass as
+found, then returned the partial walk's patches. Both the argument and the
+result paths could rewrite a nil in a value whose layout the walk had
+declined. Commit 495f03f collected the patches again after reporting.
+Report-only now uses the partial walk to classify the failure and returns
+zero patches. With `-v`, each decline names the walked type, reason and
+number of skipped patches. Strict mode still refuses. Experimental
+pass-through and survey mode use the partial patches collected before the
+report.
+
+In `guest/svreport`, a native generic function compares its argument bytes
+with a guest snapshot, including a live buffer pointer and count. On the
+base, an unresolved InlineArray tuple changed at offset 16 and a tuple with
+an unreflected value inside Any changed at offset 32. Each outer metatype
+nil arrived as 2 instead of 1. In the other direction, the guest received
+different bytes from those stored by the native function. After the fix all
+three comparisons match native arm64 under JIT, interpreter and AOT.
+
+Passing bytes through can still leave a native witness reading a guest nil
+as a live reference. The default-mode controls in `guest/svpolicy` and
+`guest/svfacts` now use values the native witness can copy as found. The
+outer reference nil still exercises strict refusal and experimental partial
+conversion in `svpolicy`, and certified conversion with facts in `svfacts`.
+
+Maps #87 remains open. After the initial successful starts with 495f03f,
+Maps on 26B131 faulted in the native SwiftUICore preference lookup in two
+of four launches on e4e6213. The crashing value and its connection to a
+declined walk are unknown. On the device (26B131, family A) this change does
+not fix #87: with it Maps still faulted at the same SwiftUICore site when
+opened from a `maps://?ll=` link.
 
 ## Copy-on-write defeatured processes run interpreted
 
@@ -633,6 +686,36 @@ setting refused: library validation on) and `tests/tools/run.sh` (library
 flag only on such a stub). Limits: stubs from older payloads keep refusing
 until embedded again; with the JIT also denied (`dynamic-code-generation`),
 the program runs in the interpreter.
+
+## An exit-time unified-log object crashed a forked daemon
+
+A daemon whose child closed every descriptor (sshd) lost hao's log file; at
+exit the child's statistics then went to the unified log, and hao made its
+log object there. `os_log_create` walks libtrace's table of log objects, and
+in that child the table named memory the child did not have (as hao's own
+object faults in a fork child: `uni_fork_child`): SIGSEGV in `_os_log_find`.
+The object is now made at start-up, when diagnostics may need the unified
+log, and never later: a fork child, or a process that made none, drops what
+its file does not take (counted). Test: `tests/guest/routes.sh` (a fork child
+that closes hao's log exits 0; it did on the host before too: the fault was
+seen on the 27.2 Intel image only). Limits: which mapping the table names
+is not established; a fork child keeps no unified-log diagnostics.
+
+## Required thunk pairs were refused without JIT memory
+
+When the code-cache mapping (MAP_JIT) failed, hao ran interpreted as
+designed but also skipped the generated thunk libraries. Every
+interface-unit record that requires its pair and has no encoding to fall
+back on was then REFUSED, and the first such call aborted the process. On
+a 27.2 Intel image code-cache setup failed for some daemon starts during a
+loaded boot (see the JIT arena entry), and a Swift dispatch thunk refused
+this way made a daemon exit at each start until a start got the cache. The
+pairs are compiled code and do not need the code cache: guest code among a
+native half's arguments keeps its guest address and native code reaches it
+through the NX-fault path. Thunk libraries now load in that mode. Test:
+`tests/guest/nojit.sh` (a thunk library loads with `HAO_NO_JIT_MEMORY`).
+Limits: without the code cache Swift requirement witnesses get no signature
+entry and the guest runs interpreted.
 
 ## hao-embed -o wrote through a fixed temporary name
 
@@ -1246,6 +1329,102 @@ placeholder (POINTER at word 16) equals native by default. Not measured: the
 generated rows themselves (their cache is 26B131's), the native-source path
 through a real native generic result, and a whole image under the audit.
 
+## Swift call map: values in registers converted per native function
+
+A native Swift function returning or taking a value whose nil differs by
+architecture directly in registers crossed unconverted: a getter returning
+`(String?, String?)?` in x0-x3 / rax rdx rcx r8 gave the guest x86_64's outer
+nil (word 1 = 2), which arm64 code reads as a present value (its nil is 1)
+and retains. `src/swiftcall_gen.inc` (generated for one OS build) lists such
+functions by mangled symbol and the x86_64 library's LC_UUID, with each
+value's arm64 and x86_64 register per 8-byte word and its type's key in the
+walk's facts table. `src/swiftcall.c` attaches a function's row to its plan
+at binding (by the symbol's address, or by the implementation a dispatch
+thunk's or method descriptor's row names, the address a vtable call
+reaches). Around the call, arguments' words are gathered from the guest's
+registers, walked to the native encoding (source guest: the facts table's
+case images and the pointer rule) and placed where `hao_native_call` loads
+the row's x86_64 registers from; results the other way (source native),
+only the error when the error register is nonzero (a function that threw
+defines no other result). Types resolve at binding; the walk runs in a hao
+critical section. A
+REFUSE verdict, a type that does not resolve or whose size is not the
+words', a location `hao_native_call` does not pass, a converted indirect
+result, coroutine or async function is refused at the call. A function
+without a row keeps the policy for uncertified values. Audit records now
+name the native function being called (`callee_symbol`, `callee_image`,
+`callee_offset`: the row's symbol, the exported name, or the method
+descriptor whose implementation it is).
+
+Measured on the host (27.2, whose caches are not the table's):
+`guest/swiftcallres` with fixture rows for a universal library loaded
+natively (getter, setter, function; by method descriptor and by dispatch
+thunk; a throwing function) equals native arm64 under JIT, `--interp` and
+AOT; a fixture permuting argument and result registers moves each word
+where its row says; it crashes
+without the rows; a REFUSE row is refused and audited. Not measured: the
+generated rows themselves (26B131's cache). Not covered: indirect results,
+stack arguments, coroutines and async functions.
+
+Callback direction: a method descriptor row naming a protocol requirement
+(...Tq) also drives native calls of a guest witness of it. Its guest
+conformance's island entry gets a signature thunk tagged with the row
+(`swiftmeta.c` requirement_bridge, ahead of an interface unit's recipe);
+`callback_plain` then walks the arguments from the native caller's
+registers to the guest's encoding before the guest runs and the results to
+the native one after (`hao_swiftcall_callback`; only the error when the
+guest threw). `guest/swiftcallcb` (fixture rows, a guest class's witnesses
+of a native protocol, a `(String?, String?)?` result and argument) equals
+native arm64 under JIT, `--interp` and AOT, crashes without the rows, and
+a REFUSE row is refused at the first call. A guest subclass's override of a
+native class method whose method descriptor has a row gets the same thunk
+(`override_bridge`); `guest/swiftcallcb` covers it through the vtable. Not
+covered: closures native code calls (a closure has no descriptor to key a
+row; audit records now name the invoke function, below).
+
+Audit records of a refusal inside a native call of guest code add
+`callback_image`, `callback_offset` (the guest function entered, a
+closure's invoke function), `callback_symbol` (its own mangled name when
+the image keeps it; a closure's spells its function type), `callback_kind`
+(witness, override) and `callback_descriptor` (the requirement's or the
+overridden method's `...Tq`: the vtable slot by name, stable across
+builds, where a numeric slot is not). Stripped images give an empty
+symbol: a closure is then known by image and offset only.
+
+## Native generic module-level functions: results made in guest storage
+
+A native generic function the guest calls makes its result in the guest's
+storage with native witnesses: `emptyPair<T, U>(_: U, _: T.Type) -> (T?, U)`
+with T = `C?` writes `C??`'s outer nil as 2 (x86_64), which guest code
+specialized for the types reads inline as an object (arm64's nil is 1) and
+retains: the class of the crash in issue #77 (its exact native
+writer is not identified). The native generic result rule (`swiftcc.c`
+genres, before only methods of generic types returning `G?`) now also binds
+module-level generic functions without a where clause whose formal
+parameters each take one register (a generic parameter, its metatype,
+Optional or inout) and whose result is a generic parameter, its Optional,
+or a tuple of them. Measured: a tuple result comes back as one indirect
+result per element in x0.. ahead of the formal arguments, and a metatype
+argument does not replace the parameter's metadata, which follows the
+formal arguments. The result type's mangling is the longest prefix of the
+symbol's function type the native runtime resolves in a generic environment
+of the call's metadata; each tuple element is converted at its own address
+by its own type (the walk's facts and pointer rule). So that a native-encoded
+result is all native code ever made, each argument it borrows by address is
+lent as a copy with its nils in the native encoding (a value it forwards into
+its result then comes back converted, never a guest word read as native),
+and an inout one always works on a copy converted back after the call.
+Resolution runs in a hao critical section; the lookup function is found at
+binding. `guest/genpair` (C and CGImage, with the walk table's 26B131
+`CGImage??` rows as a fixture; forwarded and inout nested nils; a one-byte
+result written at an odd address) equals native arm64 under JIT,
+`--interp` and AOT and crashes without the rule.
+Not covered: async and throwing functions, where clauses (witness tables),
+concrete parameters (their register count), results with loadable elements
+(they return in registers) and associated types (where clauses and some
+concrete parameters since: "Guest values lent to native generic functions"). A type the walk cannot
+certify is refused there, as for the methods.
+
 ## Swift values hao cannot certify are refused again
 
 Partly superseded by report-only (Open (high) entry above) for values no
@@ -1351,7 +1530,10 @@ release address 1): its nils are converted at a final destruction, and
 guest calls of its witnesses convert like a frozen native struct's. One
 whose layout string guest code compiled has guest functions read its enum
 fields' cases (both encodings of a `C??` nil destroy cleanly): it keeps the
-guest's encoding, as one with guest witnesses does.
+guest's encoding, as one with guest witnesses does. A guest
+witness's Copyable associated-type result of a type settled as a whole
+(`UInt32`, `Int`, `Double`) is admitted; before, it was refused as past
+the walk's bounds (`guest/settledresult`).
 
 Closed gaps: guest calls of native Optional, tuple and array witnesses
 handed an uncertified value over unchanged without any decision; a lent
@@ -1586,6 +1768,26 @@ Limits:
   generator leaves this initializer UNKNOWN, because its arm64e code reads
   the four `Int32` with one `ldr q0`.
 
+
+## Packed stack arguments of a long call
+
+The call-site layout (swiftcc.c `hao_swift_sitepack`) had four bounds that a
+call with many arguments passes: a window of 64 instructions before the call,
+32 stack arguments, 40 x86_64 callee slots (`hao_x86_stackargs`) and 8-bit
+offsets. A private framework's struct initializer of 35 arguments (Strings,
+eleven Bools packed at `[sp+136]`..`[sp+146]`, indirect `URL?`/`Date?`
+addresses, `Decimal?`, `Float?`) takes 42 stack arguments up to `[sp+256]`,
+stored over 104 instructions; its callee reads 44 slots. The site was refused
+and got the word copy, so every argument after the Bools came from the wrong
+word, and the callee copied an indirect `Date?` from address 0 (SIGSEGV in
+`memmove` under a collection view's cell creation). Now the window is 128
+instructions, a site layout has up to 64 arguments (`HAO_SITEPACK_MAX`) with
+16-bit offsets, and the callee scan counts up to 72 slots. Interface-unit
+records (kind K) keep their 32-argument bound. `guest/sitepack` has a new
+case `wide` of that shape: before, JIT, `--interp` and AOT faulted (rc 139)
+in `memmove`; now all three print what native arm64 prints. Limits: a call
+sequence over 128 instructions, or more than 64 stack arguments, still gets
+the word copy.
 ## Guest calls of a frozen native struct's own value witnesses
 
 An optimized guest build that inlines `View.overlay(alignment:content:)`
@@ -1993,10 +2195,231 @@ Limits:
   bound of two consumed inhabitants and still faults.
 - Guest code that reaches these functions through a protocol witness
   (`AsyncIteratorProtocol.next()` from generic code) handles the result with
-  the Optional witnesses (entry below), not here.
+  the Optional witnesses (entry below), not here. Code specialized for the
+  element that still calls through the protocol's dispatch thunk: "Nils from
+  protocol dispatch thunks of native conformances".
 - Native code that later reads the converted value itself, not through a
   witness the guest calls, sees the guest's encoding, as for the entries
   below.
+
+## Runtime test helper isolation
+
+The dynamic replacement fixture signs its x86_64 UUID helper ad hoc and bounds
+its execution with a timeout. The CLI descriptor fixture closes inherited
+runner descriptors before opening its simulated executable descriptor; the
+inherited-pipe control still verifies descriptor ownership and closed stdin.
+These are fixture corrections, not changes to production descriptor handling.
+
+## Footprint measurement and remaining headroom
+
+The footprint fixture reads kernel `phys_footprint` and `page_table` ledgers and
+charged regions through `proc_pidinfo`, without a target task port. Per-inspector
+reporting uses 4,096-byte units. Only exclusive, nonshared Rosetta regions are
+deducted, with object identities counted once; shared aliases, unknown charges
+and page tables remain charged. Failed inspections fail the measurement.
+
+Native and x86_64 controls check ordinary allocation charges, reporting units
+and alias accounting. Forced compression is untested. The metric is stricter
+than the historical system-tool category sum: results from those two metrics
+must not be compared as if they measured the same quantity. Workloads, allocator
+settings, budgets and the existing maximum of three measurements are unchanged.
+
+The previous passing Objective-C measurements had only 26–42 KiB of headroom
+against the 2,048 KiB budget, and later complete runs measured 2,050-2,162 KiB.
+Of that overhead, about 1.1 MB was Rosetta's page tables, which the Intel target
+does not charge; "Footprint gate judges memory without page tables" records the
+metric and budgets that replaced it.
+
+## Constant-table relocation overhead
+
+Dyld pointer fixups made approximately 180 KiB of enum-layout constant rows
+private even when the process never queried them. Inline UUIDs and mask bytes
+move those rows into read-only, file-backed storage. Generated facts and lookup
+ABI are unchanged; the all-row check covers 2,525 rows and every declared mask
+byte. Current masks need at most 392 bytes; excess initializers beyond the
+512-byte storage are fatal at compilation.
+
+The tradeoff is approximately 2.5 MiB of additional file-backed binary data
+(the library grew from 1.86 MB to 4.48 MB). Mapping it does not by itself charge
+all of that data privately, but cold-start I/O and lookup performance remain
+unmeasured. A packed offset/blob format could remove the padding and relocations;
+that requires a coordinated generator-format change and is not implemented.
+
+JIT and bridge tables again start at 4,096 slots. Smaller initial generations
+saved memory for small guests but remained allocated after growth, adding about
+60 and 62 KiB respectively to larger workloads before mapping-rounding costs.
+An authored 4,096-entry native-call workload confirms the cost: restoring the
+starts reduces JIT table storage from 1,020 to 960 KiB and retained bridge
+tables from 260,320 bytes in seven generations to 196,672 bytes in two. All
+versions produce the native ARM result. These are requested table bytes, not
+whole-process physical-footprint measurements. Existing retention, locking,
+publication, growth and maximum-capacity rules are unchanged; the enum-table
+saving does not depend on those smaller starts.
+
+## SwiftUI preview support remains incomplete
+
+An authored SwiftUI package builds, but the original preview agent's executor
+rejects ARM64 objects for an x86_64 target. Native injected libraries initialize
+before the guest image and observe the native launcher architecture. Correct
+startup ordering must preserve interposition, image identity and failure policy.
+Changing the reported CPU type alone is insufficient: generated ARM execution
+also requires permission, ownership, callback and concurrent-lifetime handling.
+The runtime still refuses unsupported generated ARM code. "Programs told the
+machine's real CPU" describes the supported route, which runs the preview agent
+natively.
+
+## Generic conversion metadata positions: conservative correction
+
+The former first-metadata-register heuristic confused a metadata-valued self
+field with the generic argument's metadata. A field containing `String??.self`
+could change an unrelated `(0, 1)` argument to `(0, 2)`. Conversion now requires
+agreement across the complete supported register-layout candidate set on every
+call, without selecting or caching the first plausible register. Possible stack
+spills or conflicting candidates decline conversion.
+
+This is narrower than the original instance-call coverage. In particular,
+indirect self on one-parameter generic value types supplies Self metadata where
+a separate-argument candidate expects A; the candidate using Self's descriptor
+finds the real A. These disagree systematically, including the reviewed
+`Optional.unsafelyUnwrapped` and `IndexingIterator.next()` shapes. They remain
+unsupported by the agreement model until authoritative lowering information
+can distinguish the layouts. The reviewed probes did not show a new visible
+output regression, but a decline is not a proof that the ordinary native call
+is representation-safe.
+
+Standard Swift protocol requirements now resolve their ABI substitutions,
+including Sequence, Collection, Comparable, Encodable and Decodable. Binding
+still requires an ordinary non-class-bound descriptor. Marker constraints such
+as Sendable, class constraints, same-type/eliminated parameters, packs and
+unresolved or nested requirement spellings remain outside this model. The
+protocol gate checks actual descriptors; equal register carriers alone do not
+establish value, ownership or witness correctness.
+
+`gencall` and `gencall-self` compare native ARM with JIT, interpreter and AOT at
+`-O` and `-Onone`, including metadata-valued self fields, mutating and spilled
+calls, a 65-element tuple and constrained nested-Optional calls. These fixtures
+establish their tested cases, not universal generic-call support. Context-only
+Optional-result calls retain the older binder's precedence, preserving the
+`asyncnil` correction. Context classification is cached at binding rather than
+reparsing the symbol on every call.
+
+Known pre-existing limits include diagnostic-enabled generic fixtures that
+crash with `HAO_BRIDGE_CHECK` or `--stats`, and nested-Optional elements in
+`CollectionOfOne.Iterator` or final-nil `ArraySlice` iteration. Independent
+comparisons reproduced these on the earlier runtime too; they are not repaired
+by this change. Diagnostic-free fixture success must not be described as coverage
+of those cases.
+
+## Guest values lent to native generic functions
+
+The coverage below describes the original implementation. The conservative
+metadata-position limits above qualify its current supported cases.
+
+A guest call of a native generic function's unspecialized entry passes a
+value of a generic parameter's type by address, and the native code reads it
+with that type's native witnesses. Only the module-level functions above
+(no where clause, generic result) had their arguments lent as native-encoded
+copies. Any other call read the guest's nils as other values: with T =
+`String??` (outer nil word 1 on arm64, 2 on x86_64), `String(describing:)`
+printed `Optional(Optional(""))` for nil and `Hasher.combine` hashed a String
+whose object word is 1 and crashed (`swift_retain(1)`); the same at `-O` for
+a resilient library's generic functions, which are never specialized into
+their callers.
+
+Now (`src/swiftcc.c` gencall) a native generic function bound by symbol
+whose generic parameters are all its own (a module-level function with a
+where clause or concrete parameters; a method, static method or
+initializer of a non-generic type or its extension) is bound with its call
+shape, read from the demangled entity. Measured on arm64 with library
+evolution, as the system's libraries are built: the formal arguments take
+x0.. in order (after one indirect result per element of a tuple of generic
+results), then self's words when an instance method takes self by value (a
+frozen struct's: String's two), then each generic parameter's metadata,
+then the where clause's witness tables; self is in x20 for a class, a
+mutating method or a resilient struct, and a struct's static method or
+initializer passes none. Self's words are found at the first calls: the
+first offset whose registers hold metadata (kind and a value witness table
+consistent with it, a struct's or enum's descriptor of that kind), where
+each `A.Type` argument equals A's metadata, preferring the offset whose next
+word is a witness table of the where clause's first protocol (registers
+after the arguments often hold copies of the metadata at `-Onone`). Each
+argument spelled `A`, `A?` or `inout A` is lent as a native-encoded copy
+(an inout one converted back), and a result spelled `A`, `A?` or a tuple of
+them is converted when the call returns without an error (x21 zero).
+`guest/gencall` covers each shape with `String??`, `C??` and `Int??` built
+`-Onone` and `-O`: equal to native arm64 under JIT, `--interp` and AOT,
+crashing before the change; `tests/host/bridge.c` checks the shapes read
+from demangled entities, bound and refused.
+
+Not covered:
+- A parameter whose registers are not certain: a concrete type outside the
+  known ones (Int and the fixed-width integers, Bool, String, Character,
+  Double, Float, CGFloat, raw and typed pointers, AnyObject, arrays, sets
+  and dictionaries), a tuple, a generic struct that may be loadable, more
+  than eight argument registers, parameter packs. Such a function is not
+  bound, as before.
+- A function taking a function value: the native code may pass the lent
+  copy's address back to guest code (`withUnsafePointer(to:)`), which reads
+  its own encoding.
+- Async functions; results that wrap a generic parameter further (`[A]`).
+  Methods of generic types and protocol extensions: since bound, below.
+- Native generic code reading storage guest code wrote, rather than a
+  call's argument: at `-Onone` `Array.subscript.getter` copies an element of
+  a guest-built `[C??]` with the native witnesses (`swift_retain(1)`). No
+  call-boundary conversion reaches it.
+- A lent copy that native code stores (an initializer keeping its argument)
+  holds the native encoding; guest code reads it back through native
+  getters, whose results are converted only in the shapes above.
+
+### Methods of generic types, protocol extensions and casts
+
+Measured on arm64 the same way: a method of a generic struct or enum, or
+of a protocol extension, passes every generic parameter's metadata after
+the formal arguments (and self's words when self is passed by value:
+Dictionary's and Array's one): the context's parameters first (Dictionary's
+K and V, Optional's Wrapped, a protocol extension's Self), then the
+method's own, then the witness tables. A class passes none of its own
+(they come from self), and so does a method whose self is passed by address
+(x20) and a static method or initializer of a generic struct or enum, whose
+metatype is in x20: they pass Self's metadata instead (measured:
+`Dictionary.Values.Iterator.next()` gets `Dictionary<K, V>.Values.Iterator`'s
+in x0), recognized at the call by its descriptor being the context's; the
+context's parameters and witness tables are then its generic arguments. gencall now binds these too: the demangled entity
+names the context's parameters A, B and the method's own A1, B1; how many
+the context passes comes from its type descriptor, found from the symbol's
+context mangling (`$s` CONTEXT `Mn`: a generic struct's or enum's key
+parameters and key arguments) or is Self and its witness table for a
+protocol. Getters and subscript getters bind (`Dictionary.subscript.getter
+: (A) -> Swift.Optional<B>`), a function with a function-valued parameter
+binds for its result only (nothing is lent), a method of a generic type or
+a protocol extension lends nothing either (`Array.append`, AsyncStream's
+`yield`: it may store the argument in storage guest code reads inline, which
+keeps the guest's encoding; `guest/asyncnil` crashed when it did), and a
+result that is the
+context's first parameter's associated type (`Collection.first : A.Element?`)
+is found through the witness table: a protocol extension's with
+swift_getAssociatedTypeWitness, through the base protocol's witness table
+when the associated type is inherited (Collection's Element is Sequence's:
+the entry of Self's table at its BaseProtocol requirement, matched to the
+requirement signature's conformances of Self), a generic type's by its
+mangling in the type's context with the call's key arguments.
+
+`swift_dynamicCast` from guest code (an unspecialized `x as? T`) wrote its
+destination in the native encoding and read its source in the guest's:
+casting a boxed `String??` printed wrongly or crashed. The source is now
+lent as a native-encoded copy (the walk enters an Any's contents) and a
+successful cast's destination gets the guest's encoding.
+
+`guest/gencall` adds Dictionary lookups (`String?`, `C?` values),
+`Collection.first`, a library generic struct's context-typed, own-typed and
+static results and a protocol extension's `Self.Item?`, read inline at
+`-Onone` and `-O`; equal to native arm64 under JIT, `--interp` and AOT;
+the lookups and `first` crashed before. Still not covered: a class's
+context parameters, an associated type of another parameter than the
+first, results nested further, self lent to a method of a generic value
+type (native code reads a guest-made self as it is), and Xcode's preview
+crash (`ExecutionPointPack.hash` reading a `String??` 2), whose writer is
+not one of these.
 
 ## Swift callees that dladdr cannot name
 
@@ -4521,6 +4944,115 @@ Remaining limitations:
 - Two consumed inhabitants are the bound, as for published values: a third
   nesting level is handed over unchanged.
 
+## Guest types that the runtime lays out
+
+A guest struct or enum with a field or payload of a resilient type (`Date?`,
+`PersonNameComponents`, or a type from another library-evolution module) is
+laid out at run time (`swift_initStructMetadata`,
+`swift_initEnumMetadataMultiPayload`). The runtime then replaces some of the
+compiler's value witnesses in the type's writable table with its own POD
+ones (Metadata.cpp `installCommonValueWitnesses`). A bitwise-takable type
+gets `swift_pod_copy` as initializeWithTake, and a POD type gets POD
+witnesses in every slot from 0 to 5. The walk at guest calls of native
+witnesses leaves a guest type whole only when all of slots 0-5 are guest code
+(`src/swiftvalue/Recipe.c` `guest_witnessed`). The one native slot made it
+walk into such a type's fields as if native code read them.
+
+Xcode on 26B131 crashed whenever it opened a Swift file in a package. Guest
+code copied a `PreviewsPipeline.DestinationPreferences?` with the native
+Optional witness. hao converted the struct's `sdkVariant: String??` nil from
+arm64's 1 to x86_64's 2 in the copy it lent. The native witness then called
+the struct's own guest initializeWithCopy, which took the 2 for a live
+string and called `swift_retain(2)`.
+
+The runtime's POD witnesses only move bytes and read no nil, but they are
+local symbols of libswiftCore. hao therefore now reads them at setup from
+the tables the runtime makes for native POD Optionals of 17 and 33 bytes
+(`src/swiftvalue.c` `pod_witnesses`, in `witness_setup_locked`), and
+`guest_witnessed` counts them with the guest's own witnesses. Learning them
+at setup keeps the rule the same however the program first meets such a
+type.
+
+`tests/guest/optwitness`'s `Laid` cases are a struct with a `Date?` field
+whose `String??` and `C??` fields hold nil, some(nil) and values, passed
+through generic copy, destroy, assign and nil code. On 12159d1 JIT,
+`--interp` and AOT fault in `swift_retain` at 0x8, like Xcode. After the
+change all 236 lines equal native arm64.
+
+Limits:
+- A guest struct laid out from a layout string keeps its own rule
+  (`runtime_laid` in `src/swiftvalue.c`): its runtime witnesses read native
+  fields.
+- `guest/svguest`'s types are all runtime-laid with this POD take, so the
+  walk at native witness calls no longer reads their guest rows
+  (`HAO_SWIFT_GUEST_FACTS`). Its bad-row cases (another field, other static
+  metadata, static metadata in writable `__DATA`) now must leave the output
+  equal to native, where they were refused before. No test now shows a bad
+  guest row being refused.
+
+## Programs a sandbox lets a process run but not read
+
+Swift's compiler runs macro plug-in servers under `sandbox-exec` with a profile
+that allows `process-exec*` and file reads only of `*.dylib`. In Xcode 27.2
+on 26B131, `#Preview` failed with "external macro implementation type
+'PreviewsMacros.SwiftUIView' could not be found ... swift-plugin-server
+produced malformed response". The plug-in server ran under hao, and hao's
+`open()` of the server's own executable was refused (Sandbox: deny
+file-read-data). A native exec needs no read permission, because the kernel
+loads the file. A routed process is `/usr/libexec/hao`, which reads the
+program itself. With `-disable-sandbox` the same typecheck passed in 14 s,
+and the plug-in loaded and expanded the macro.
+
+HaoExec now gives a routed process a read-only descriptor of the program the
+kernel ran, as XNU gives Rosetta the main binary's. Stage 2 of hao takes it
+over and loads the program from it (docs/security-model.md, "The program's
+descriptor"; `kext/HaoExec/HaoExec.c` `give_exec_fd`,
+`kext/stamp_identity.py` `exec_fd`, `include/hao/execfd.h`).
+
+- **Stamping.** 26B131's kernel exports `falloc_withinit` and `vnops` but
+  not `procfdtbl_releasefd` or `fp_drop`, and no KDK for it has symbols for
+  them. The stamper reads their addresses and the `image_params`,
+  `fileproc`, `fileglob` and fd-lock offsets from the kernel's own
+  setuid-script descriptor block in `exec_shell_imgact`. That block is
+  matched byte for byte. Its calls to exported symbols must reach those
+  symbols, and the private callees must be frame entries.
+- **Linking.** `VNOP_OPEN` and `VNOP_CLOSE` are exported but in no KPI
+  symbol set a kext may link, so they are stamped too.
+- **Measured on 26B131's BootKC.** The block matches once. `fd_lock` is at
+  proc+0xe0, `fp_glob` at fileproc+0x10, and `fg_flag`, `fg_ops` and
+  `fg_data` at fileglob+0x10, +0x28 and +0x38. These agree with the xnu 26.5
+  sources and with `fdrelse`, `falloc_withinit` and `fg_get_vnode`.
+- **Tests.** `tests/guest/cli` runs a program under the same profile with
+  the descriptor held as the kernel would hold it: the program runs, the
+  guest does not inherit the descriptor, and a closed standard input stays
+  closed. Without the descriptor, or with one that lacks the mark, the
+  program is refused. Without the stage-2 change three of these cases fail.
+  `tests/tools/run.sh` (with `KC=`) checks the v3 stamp, and checks that an
+  altered block stamps the descriptor off.
+
+Laptop test 2026-11-25, image 26B131 (kext installed from the Recovery):
+- HaoExec 0.3.0 loaded with `kern.hao.exec_fd` 1, and every routed exec got
+  its descriptor (`kern.hao.exec_fds` counted them, `exec_fd_errors` 0).
+- Apple's ARM-only `swift-plugin-server` was put back in place of an embedded
+  copy. `swiftc -typecheck` of a file with `#Preview`, with the compiler's
+  own sandbox, then returned 0, where before it failed as above.
+- Xcode opened the file without the external-macro error.
+
+Limits:
+- Mounting the ESP from the running image hung (the FSKit msdos module), so
+  installing the kext needs the Recovery.
+- hao components that try the program's path before the descriptor (the
+  identity library's section reader) still log Sandbox denials. These are
+  harmless.
+- An embedded program (`tools/hao-embed`) is not routed: its x86_64 stub
+  opens its own path the same way, and the kext is not involved. An embedded
+  program made with `--self-contained` carries the ARM program in a segment
+  the kernel maps (`__HAO_MAIN`) and needs no read. The tested Xcode
+  toolchain was embedded without it, so its `swift-plugin-server` still
+  fails under this profile.
+- A sandbox that also denies `stat()` of the program leaves stage 2 unable
+  to match the descriptor.
+
 ## Cost of the Swift value walk at guest calls of native witnesses
 
 A guest call of a native value witness on a type that is not settled walks
@@ -5168,3 +5700,887 @@ The complete translator object is byte-identical before/after.
 | sshr_d | 0.65 | 0.59 |
 | zip1_16b | 0.41 | 0.38 |
 | sqdmulh_h | 32.82 | 30.43 |
+
+## Image lookup cost with many loaded frameworks
+
+Applications loading many frameworks spent substantial CPU time scanning the
+image list to resolve guest code and data addresses. A short IDE startup sample
+put 197 of 426 main-thread samples in these lookups; a documentation-workflow
+sample also showed them dominating active work.
+
+An immutable interval index now resolves addresses while preserving the list's
+precedence for overlapping ranges and keeping code and data queries distinct.
+It is published on image registration and removal. Readers take no locks and
+allocate no memory, including in signal handlers. A mismatched snapshot or an
+allocation failure uses the existing list walk; released images are excluded.
+
+Validation: `make test` passed, including 1,500 successful and 1,500 failed
+concurrent loader operations with no missing or wrong image results. An Intel
+VM passed the same loader check (150 iterations) and translated system-version
+and plist-validation commands. On physical Intel, Xcode opened its project and
+Foundation documentation. Startup and documentation samples then no longer
+showed image lookup among the dominant active functions. This is a scoped
+lookup improvement: startup remains slow, documentation search is unresolved,
+and the samples do not establish a controlled end-to-end speedup. Published
+snapshots remain allocated for concurrent readers, so loading many images trades
+additional metadata memory for faster lookups.
+
+## Accelerate Swift binary16 conversion on Intel
+
+Documentation semantic search called the ARM-only Swift overlay entry point
+`vDSP.float16ToFloat` and aborted at an unresolved import. Its underlying
+`vImageConvert_Planar16FtoPlanarF` operation exists on Intel. A lazily loaded
+Swift helper now supplies that missing entry point after ordinary lookup in
+`libswiftAccelerate` fails. It uses native vImage conversion while Swift handles
+the generic `AccelerateBuffer` callback and returned array ownership. Processes
+that do not import this entry point do not load the helper. Payload, public
+archive and release validation include the helper beside the runtime.
+
+An array and an authored custom buffer produced native-ARM-identical Float32
+bits on the host and physical Intel, covering normals, subnormals, signed zero,
+infinities and NaNs. The installed runtime produced the same results as an
+ordinary user. Runtime and packaging tests passed. The documentation retest
+reached a different failure in a value-witness copy during vector-database
+configuration; documentation search and Quick Help remain unproven.
+This does not implement other missing Float16 standard-library entry points;
+`Float16.init(bitPattern:)` remains absent on Intel. Empty inputs and additional
+buffer conformances are not covered by the focused comparison.
+
+## Guest framework XPC service discovery
+
+Native libxpc discovers framework services through dyld image-load notifications.
+Guest framework mappings do not produce those notifications, so Xcode's process
+domain lacked the SourceKit service and lookups failed with `No such process`.
+When publishing a guest framework with an `XPCServices` directory, hao now calls
+the native bundle-registration entry point. Launchd retains its normal service
+validation and authority checks; registration does not start a service.
+
+Validation: `make test` passed. On physical Intel, the native registration probe
+and the installed runtime both published the SourceKit service stub. Xcode then
+launched SKAgent and SourceKitService, whereas the previous runtime failed its
+lookup. The same registration-only CLI control on native ARM published the
+same service stub. An isolated SourceKit completion request returned identical
+results on native ARM, translated host and physical Intel. After a successful
+GUI build and restart, local and cross-file member completion passed in Xcode.
+Project symbol search and live diagnostics remain unproven. Syntax-only editor
+requests contain empty compiler arguments, but the new completion API also
+omits them while returning correct cross-file members; this observation alone
+does not establish corruption. The remaining cause has not been identified.
+This scoped registration fix does not establish complete indexing, simulator
+authority, debugging, or documentation-search acceptance.
+
+## Instruments recording helper handshake
+
+On physical Intel, `xctrace` lists templates and describes recording options,
+but a Time Profiler recording of the existing macOS control application did
+not launch its target or produce trace data within a 180-second bound. The
+main thread waited in dispatch synchronization and the helper-handshake queue
+waited in a Mach message. DTServiceHub repeatedly reported kernel failures
+from `DTArbiterCopySendRightToBlessedDomainService`; the arbiter service
+repeatedly became inactive. The underlying cause is not established.
+Recording, trace inspection and export remain unproven; successful template
+listing is not profiling acceptance. No service authorization policy was
+changed for this check.
+
+## Unsigned iOS archive scope
+
+An unsigned Release archive of the existing iOS control project succeeded on
+physical Intel with code signing disabled. Its application is ARM64 and its
+dSYM UUID matches the executable. The archive has no signing identity or team,
+and the ordinary user's keychain has no valid code-signing identities. This
+proves unsigned archive construction only; signed archive, export, entitlement
+validation and device execution remain unproven.
+
+## Xcode Python launcher deployment
+
+The translated Python launcher requests ARM-only child selection. The runtime's
+managed-spawn support requires an authenticated immutable generation; a mutable
+framework under the installed application does not meet that contract. Merely
+installing the runtime fix therefore leaves the ordinary launcher ineffective.
+
+On physical Intel, activating an existing verified managed Python framework
+through a symlink at the installed framework path repaired the normal Xcode
+launcher aliases. The original framework was retained separately for rollback;
+the published generation was not modified. The developer-bin alias, versioned
+framework launcher and `xcrun python3` all ran the same control successfully.
+Native ARM and Intel produced identical results for a ctypes function call,
+a native qsort callback, SHA-256, BLAKE2b and BLAKE2s. No architecture preference
+or authority checks were relaxed. Release packaging must reproduce this managed
+deployment; this does not establish the outer vendor-bundle
+seal or release-image installation.
+
+## Unused arguments in Swift packed-stack calls
+
+An optimized native Swift callee can leave a stack-argument slot unread. The
+call-site layout scanner previously rejected that slot and copied ARM stack
+words unchanged. With adjacent packed Boolean arguments, later values then
+arrived in the wrong native slots. A VectorDatabaseConfig constructor returned
+an empty client-version string under translation instead of native ARM's
+`0.0.1`; the documentation-search crash followed that constructor's value copy.
+
+The scanner now preserves an unread whole-word slot only when a separate,
+adjacent eight-byte store matches the next observed eight-byte native slot.
+This boundary prevents that live argument from sharing the ignored word.
+Ambiguous narrow or merged stores still use the existing refusal path.
+
+The constructor, version getter, value copy and destruction now match native
+ARM on the translated host and installed Intel runtime. The existing sitepack
+suite, including an ignored-word regression, passes in JIT, interpreter and
+AOT modes; `make test` also passed. Full documentation search and Quick Help require an application
+retest; the constructor proof alone does not close that acceptance row.
+
+## Guest dlsym(RTLD_DEFAULT) scope and the Xcode index database
+
+Xcode's SourceKit agent opens its index database through IndexStoreDB, which
+finds libIndexStore with `dlsym(RTLD_DEFAULT, "indexstore_...")`. That library
+is an ARM-only load-time dependency of the agent's indexing framework. Guest
+`dlsym(RTLD_DEFAULT)` searched only images the guest had opened with
+`dlopen(RTLD_GLOBAL)`, so every lookup failed and the database never opened
+("could not determine indexstore library"). Indexing jobs then waited for it
+indefinitely, no file was matched to its target, and Xcode sent editor requests
+without compiler arguments: Quick Help, live issues, project symbol search and
+jump to definition failed, and each editor compilation reported "no input files".
+This was the remaining cause recorded under guest framework XPC service discovery.
+
+For a guest caller, RTLD_DEFAULT now also covers the main executable and every
+committed guest image in load order, as under dyld. Images only ever opened with
+RTLD_LOCAL stay out of that scope. Native callers are unchanged.
+
+Validation: `make test` passed. The new `guest/dlsym-default` test (functions
+and data of a dependency and of the main executable, looked up from a library,
+and an RTLD_LOCAL image's symbol kept out) matches native ARM in JIT,
+interpreter and AOT modes, and fails without the change. On physical Intel the
+index database filled from the existing unit store. Quick Help for project and
+SDK symbols, documentation search, jump to definition into the Swift interface,
+project symbol search and a live type-mismatch issue without a build all passed
+in Xcode. The Quick Help inspector sometimes keeps the previous symbol until the
+selection changes; the explicit Show Quick Help command always updates.
+
+The SDK stat-cache file name produced by the translated build service keeps only
+the last 32 hex digits of the 64-digit name native ARM produces. It is consistent
+on the translated machine and no functional failure has been observed; the cause
+is not yet established.
+
+## Probe faults under a sanitizer runtime's signal handler
+
+ThreadSanitizer and AddressSanitizer are inserted with `DYLD_INSERT_LIBRARIES`
+and interpose `sigaction` for every image, hao's own call included. The kernel
+then runs the sanitizer's handler, with every signal in its `sa_mask`, and that
+handler calls hao's fault handler. hao resumed probe faults (the guarded reads
+of native call arguments) in user space without `__sigreturn`, which is correct
+only when its own handler is delivered directly with an empty mask. The thread
+kept SIGSEGV blocked, and the next probe fault was re-executed forever: a
+translated TSan program spun at 100% CPU before reaching `main`'s threads.
+
+After installing its handler, hao now reads the kernel's disposition past every
+interposer (libsystem_kernel's `__sigaction`). If the handler is not hao's own,
+every resume returns through the kernel, whose `__sigreturn` restores the
+interrupted mask, as already happens under Rosetta.
+
+Validation: `make test` passed. `guest/heapprobe` has a new "wrapped" mode in
+which an inserted library wraps the handler with a full mask; on a test-switch
+build that requests user-space resumes it hangs without the change and matches
+native ARM with it, all eight probe faults returning through the kernel. On
+physical Intel, the translated TSan control now completes in both protected and
+unprotected modes, and the ASan control still detects its overflow.
+
+Not fixed: sanitizer reports attribute guest frames to hao's bridge
+(`hao_native_call`), because the native runtime unwinds only native frames.
+hao's own internal locking is visible to ThreadSanitizer's interceptors and adds
+happens-before edges between guest threads, so the unprotected race was reported
+in 2 of 8 runs; native x86_64 reports it every time.
+
+## Guest backtraces and dladdr symbol names
+
+A guest `backtrace()` bound to the native libsystem_c function, which walks the
+frame-pointer chain of the thread's native stack. Guest frames run on the guest
+stack, so every guest backtrace listed only hao's run loop (`hao_native_call`,
+`native_step`, `run_loop`, `hao_run`, ...), none of the program's own frames.
+Guest `dladdr` and the process-wide `dladdr` interposer answered guest
+addresses with the image only, without `dli_sname` or `dli_saddr`, so
+`backtrace_symbols` and any symbolizer printed bare addresses.
+
+`backtrace`, `backtrace_from_fp` and `backtrace_async` are now guest traps.
+They report, innermost first, each segment's guest frames (`x30`, then the
+`x29` chain up to the segment's return sentinel, return addresses stripped and
+bounded by the guest stack, as `_thread_stack_pcs` bounds native ones). Each
+segment's frames are followed by the native frames that entered it, which lie
+between that segment's record and the enclosing one's on the native stack.
+hao's own frames are left out: libhao, libhao_identity, the front end and
+generated code. `backtrace_async` reports task id 0, as natively outside a
+Swift task. For guest images other than shared-cache ones, `dladdr` returns the
+closest defined LC_SYMTAB symbol at or below the address, without its leading
+underscore, as dyld does. That covers both the guest trap and native callers
+through the identity library (a separate hook, so an older identity library
+keeps answering without names).
+
+Validation: the new `guest/backtrace` test matches native ARM in JIT,
+interpreter and AOT modes, and fails without the change. It covers plain,
+recursive, guest-thread and native-to-guest callback traces, from-fp and async
+variants, short buffers, `backtrace_symbols` and `dladdr` of a mid-function
+address. A native caller's frames inside a callback are those of the x86_64
+library (x86_64 `qsort` adds `_qsort` above `_isort`).
+
+Limitation: native callers in the shared cache, for example
+`+[NSThread callStackSymbols]`, `-[NSException callStackReturnAddresses]` and
+the Swift runtime's fatal-error trace, still walk the native stack only and show
+hao's frames. Their `backtrace` binds inside the shared cache, where an
+`__interpose` entry does not reach (checked with a plain x86_64 program). Native
+sanitizer runtimes use their own unwinder and are likewise unchanged.
+
+## ThreadSanitizer happens-before from hao's own locks
+
+A ThreadSanitizer runtime in the process (Xcode inserts libclang_rt.tsan with
+`DYLD_INSERT_LIBRARIES`) intercepts every pthread lock, hao's own included.
+When one guest thread's hao code released a lock that another's then acquired
+(JIT block translation and lookup, image and plan tables), TSan ordered all of
+the first thread's earlier guest accesses before the second's, which nothing
+does natively. A plain unprotected two-thread race was then reported in 2 to 6
+of 8 runs instead of every run. The steady-state native-call path takes no lock
+(14 lock acquisitions over 400,000 bridged calls); the edges come from the
+threads' first blocks and calls.
+
+When the TSan annotations are in the process at startup, hao now runs its own
+code with synchronization ignored (`AnnotateIgnoreSyncBegin`), from segment
+entry (`hao_run`) on. Every native call the guest makes runs with it observed
+again (`hao_native_invoke` around `hao_native_call`). The guest's locks,
+atomics (`__tsan_atomic*`), thread creation and joins, semaphores and dispatch
+calls are all native calls, so their edges are kept. The per-thread state is a
+flag that only switches on a change. A segment left by an exception or a
+longjmp restores the state it was entered with, so the runtime's ignore count
+never goes negative and no thread ends with it raised. Without the runtime the
+cost is one predicted branch per native call.
+
+Validation: the new `guest/tsansync` test (a stand-in runtime linked into a
+test front end) checks that the mode is on, that no native call from the main
+thread, guest threads, a native callback or dispatch blocks runs ignoring, and
+that the annotations balance. It fails without the change, and fails when the
+native-call switch is removed. On physical Intel, with Xcode's TSan runtime,
+the unprotected race fixture reported the race in 48 of 48 runs across three
+candidate builds, the final one included (before: 6 of 8). The protected
+control reported nothing in 24 of 24 runs. A fixture of correctly synchronized
+patterns (mutex, join, release/acquire atomic, dispatch semaphore, condition
+variable, once, serial queue, group, apply) reported nothing in 20 of 20 runs,
+with the same output as native ARM TSan.
+
+`hao_run`'s frame grew by 16 bytes per callback level (one more saved
+register). `guest/faultstack` then reached, under Rosetta, a depth where the
+nested overflow lands in `hao_on_fault`'s prologue, which Rosetta cannot
+deliver ("unexpectedly need to EmulateForward"). The test now counts that run
+as the tight case it is on an Intel Mac, where the nested fault is reported.
+On physical Intel every depth that reaches the fault reports it, with or
+without the change. The scan's edge moved from depth 29 to 28: a run that
+overflows before the fault ends with SIGILL and no report on both builds,
+because the kernel has no room for the signal frame.
+
+Remaining sanitizer limitation: reports still attribute the access to
+`hao_native_call` with no guest frames, because the runtime takes the
+caller's return address and walks only the native stack (see guest
+backtraces above). Addressed later: "Sanitizer reports name translated code".
+
+## The host CPU arm64 programs see
+
+Guest `sysctl`, `host_info` and `uname` went to the native functions, so arm64
+programs were told they ran on an x86_64 host (`hw.cputype` 7, `hw.machine`
+"x86_64", `HOST_BASIC_INFO.cpu_type` CPU_TYPE_X86_64, no `hw.optional.arm64`).
+Programs that choose an architecture from the host then chose against their
+own. CoreSimulator's `sim_host_arch` (from `host_info`) found no architecture
+an "x86_64 host" could run in the arm64-only iOS 27.2 simulator runtime, and
+`-[SimDevice createLaunchdJobWithBinpref:...]` indexed the empty list, so every
+simulator boot killed CoreSimulatorService with an NSRangeException.
+
+These guest imports now describe an arm64e host, as natively on an arm64 Mac:
+- `sysctlbyname`, `sysctl` and `sysctlnametomib` answer `hw.cputype`
+  (CPU_TYPE_ARM64), `hw.cpusubtype` (CPU_SUBTYPE_ARM64E), `hw.machine`
+  ("arm64"), and `hw.optional.arm64`, `hw.optional.floatingpoint` and
+  `hw.optional.neon` (1). A name with no native node gets a MIB under an unused
+  top-level number, so `sysctlnametomib` followed by `sysctl` works.
+- `host_info` HOST_BASIC_INFO and HOST_PREFERRED_USER_ARCH carry the arm64e
+  type.
+- `uname` reports machine "arm64", and `NXGetLocalArchInfo` returns arm64e.
+The model, brand string and CPU family stay this machine's. Native callers,
+hao included, still see the Intel CPU. Optional ARM feature names
+(`hw.optional.arm.FEAT_*`) stay absent, matching the commpage's empty
+capability bits, so programs take generic paths.
+
+The process's own architecture was still hao's x86_64:
+`sysctl.proc_cputype` CPU_TYPE_X86_64, `sysctl.proc_translated` absent on
+Intel (1 under Rosetta), `macho_arch_name_for_mach_header(NULL)` "x86_64"
+and `proc_pidinfo(PROC_PIDARCHINFO)` x86_64. Xcode's SwiftPM names the
+architecture of a package manifest from the last of these. It built every
+`Package.swift` for x86_64 and linked it against its arm64-only
+`libPackageDescription`, so no package resolved ("link command failed",
+undefined `PackageDescription` symbols for x86_64). Now:
+- `sysctl.proc_cputype` answers CPU_TYPE_ARM64 and `sysctl.proc_translated`
+  0, as for a native arm64 process;
+- `macho_arch_name_for_mach_header(NULL)` names the guest main executable's
+  architecture;
+- `proc_pidinfo(PROC_PIDARCHINFO)` for the process itself carries the guest
+  main executable's cputype and cpusubtype.
+
+Measured on physical Intel: Xcode 27.2 resolves a package and offers its
+scheme. Limitation: `PROC_PIDARCHINFO` about another process still reports
+what the kernel ran, x86_64 for a translated one.
+
+## CFBundle function lookups in guest plug-ins
+
+`CFBundleGetFunctionPointerForName` and `CFBundleGetFunctionPointersForNames`
+returned NULL when ARM code asked an ARM-only plug-in bundle for a function.
+Data lookups worked. CoreFoundation looks the name up with `dlsym` on the
+bundle's handle, so hao's guest-bundle lookup saw native CF as the caller. It
+refuses a C function to native callers, because a name alone carries no ABI
+contract for native code. CoreSimulatorService loaded none of its five
+`.simdeviceio` plug-ins this way ("Failed to get pointer for
+simdeviceio_get_interface"), which left a simulator with no display, audio or
+input ports. Any ARM program with C-function plug-ins was affected the same way.
+
+These two calls are now guest traps. They call CoreFoundation with the
+thread marked, and the lookup made inside counts as a guest caller's. The
+pointer returns to guest code, which calls the guest function itself, as
+natively. Native callers (CFPlugIn factories called from native code, for
+example) are still refused.
+
+Validation: the new `guest/cfbundlefn` test matches native ARM in JIT,
+interpreter and AOT modes, and fails without the change. `guest/native-bundle`
+(native callers refused) still passes.
+
+## Sanitizer reports name translated code
+
+ThreadSanitizer and AddressSanitizer reports from a translated program named
+hao's frames only: every access and every interceptor stack began at
+`hao_native_call`, guest functions called from native code showed hao's
+return sentinel (`0x7ffffffff000`), and no guest address was symbolized. Three
+causes, all in how the runtimes find their caller:
+
+- The runtimes take their caller's return address and frame pointer
+  (`__tsan_write4`, `__asan_report_store1`, the interceptors). For a guest call
+  that is hao's native call, and the guest frames are on the guest stack,
+  which the runtimes' unwinders do not walk.
+- `__tsan_func_entry` records the return address the guest passes, which is
+  `HAO_RETURN_MAGIC` in a function native code called.
+- A symbolizer looks a PC up only in a module from dyld's image list, and guest
+  images are not in it. hao's identity library already answered native
+  `dladdr` for guest addresses, but its new dyld index answers, and the
+  identity checks it makes, took dyld's image 0 to be hao's front end. With
+  `DYLD_INSERT_LIBRARIES` dyld4 lists the inserted libraries first.
+
+Changes:
+
+- With TSan present (`hao_tsan_init`), a guest access call goes to the
+  runtime's `_pc` variant (`__tsan_write4_pc`, `__tsan_read_range_pc`) with the
+  guest call site. A guest `__tsan_func_entry` of `HAO_RETURN_MAGIC` records
+  the native frame that called the guest function
+  (`hao_seg_native_caller`). Any other call into the runtime's image
+  (interceptors, annotations) runs with the guest call site pushed, so its
+  stack shows the guest caller under `hao_native_call`. Calls to other native
+  code push nothing, as natively. A segment left by an exception or a longjmp
+  pops what its native calls pushed.
+- AddressSanitizer's report entries (`__asan_report_{load,store}*`, `_n`,
+  `_noabort`, `exp`) are guest traps. They call `__asan_report_error` with the
+  guest call site and a frame pointer into a chain of frame records, on the
+  native stack, that holds the guest backtrace (`hao_guest_backtrace`). The
+  aborting entries abort if the runtime returns.
+- The identity library answers the dyld index functions (`_dyld_image_count`,
+  `_dyld_get_image_header`, `_name`, `_vmaddr_slide`) for native callers
+  outside the shared cache and outside hao (an inserted runtime) with the
+  guest images after the native ones, as translated code already sees them.
+  hao's own code and the OS keep libdyld's list. The main executable is
+  recognised as `_dyld_get_prog_image_header()`, not image 0.
+- In that list the main image's header is a copy whose `__PAGEZERO` is empty.
+  hao reserves no space below the guest, and a module map built from every
+  segment otherwise assigned the native libraries mapped there to the guest
+  program ("Invalid dyld module map detected").
+
+Validation: new `guest/tsanpc` and `guest/asanpc` tests with stand-in runtimes
+match native arm64 in JIT and `--interp`, and fail on the previous runtime.
+asanpc runs the stand-in dlopened and inserted; its inserted case fails when
+image 0 is taken for the main program, and when `__PAGEZERO` keeps its size.
+On physical Intel with Xcode 27.2's runtimes: the unprotected race was reported in 8 of 8 runs, as `work` in
+`race-arm64e` with the global named; the protected control and the
+synchronized-patterns fixture reported nothing (4 of 4 each); the heap
+overflow was reported in `probe` called from `main` called from `start`, as
+natively, and the in-bounds run was clean.
+
+Limitations:
+- No file and line. atos cannot read guest images, and Xcode 27.2 ships no
+  `llvm-symbolizer`. Names come from `dladdr`, and module offsets are from the
+  guest's `__TEXT`.
+- An interceptor's stack has one extra frame, `hao_native_call`, between the
+  interceptor and its guest caller.
+- AddressSanitizer's allocation and free stacks (from its malloc interceptor's
+  own unwind) still show hao's frames, not the guest's.
+
+## Apple identity for developer tools installed after the image
+
+Needs further security review before release (docs/security-model.md, "Apple
+identity for installed developer tools").
+
+Apple's developer tools that arrive after the image run routed, so launchd and
+their peers see `/usr/libexec/hao`. CoreSimulatorService lacked its launchd
+job-manager entitlement (launchd error 144), xpcroleaccountd refused
+Instruments' dtarbiter (`anchor apple` and the role-account entitlement), and
+CoreSimulator's clients refused a routed simdiskimaged ("non-authentic"). The
+image's identity lists cover only the System volume, so these programs were
+embedded and listed by hand on the test machine.
+
+`tools/hao-prepare-installed` (root) now embeds Apple-anchored arm64-only
+programs under `/Applications/Xcode*.app` and `/Library/Developer` in place and
+lists them in `/Library/Application Support/hao/installed-identities`.
+`src/idlist.c` reads that list beside the image's. Its rows count only under
+those roots, and an image row for the same stub always keeps its answer.
+
+Validation: `tests/tools/codeid.sh` (installed rows: both roots answer, other
+paths and dot components are ignored, image rows win either way) and the new
+`tests/tools/prepare_installed.sh` (Apple's `true` and `sleep` prepared, run
+and listed, `anchor apple` through `code_identity.c`; ad hoc, hard-linked and
+out-of-root files refused; an update re-prepared; `--revert`). On physical
+Intel (laptop test 2026-11-25), as root with Xcode 27.2's Python: CoreSimulatorService,
+simdiskimaged, dtarbiter and xctrace were verified, embedded and listed in 93 s.
+Their stub cdhashes equal the rows that had been placed by hand. The shipped
+reader finds them in the installed list; `simctl` works; `xctrace record` now
+completes (dtarbiter starts and is accepted) where it was refused before.
+
+Limitations:
+- Security.framework reads the list only from an image whose
+  `libhao_codeid.a` carries this `idlist.c`. Until then an installed image needs
+  the same rows in `/usr/lib/hao/stub-identities`.
+- The image does not ship the preparer or its inputs (`hao-embed`, `hao-stub`,
+  `front/stub.o`); that is a payload change.
+- Universal programs are left alone. DTServiceHub is one: its x86_64 slice runs
+  natively and publishes Instruments' services. An embedded (translated) copy
+  accepts xctrace's handshake but offers no services, so traces were empty; why the translated hub fails is not known.
+- Where Python runs translated, Xcode's `python3` launcher
+  fails in hao's spawn path (`posix_spawn: ... Undefined error: 0`). The tool ran
+  with `Python.app` directly.
+- Time Profiler also needs Instruments' dtsecurity (a root role-account XPC
+  service holding `ktrace-allow`) prepared and listed; without it recording
+  fails with "Could not set the recording priority". See "Nils from protocol
+  dispatch thunks of native conformances" for the export that followed.
+
+## Nils from protocol dispatch thunks of native conformances
+
+Guest code specialized for a conforming type can still call a requirement
+through the protocol's dispatch thunk. Instruments' `AsyncSequence.toSet()`,
+specialized for `TaskGroup<SymbolOwner?>`, calls
+`AsyncIteratorProtocol.next()` that way and compares the `Element?` result
+with arm64's nil (1) inline. The witness is libswift_Concurrency's, which
+writes the group's end in the x86_64 encoding (2). `xctrace export` of every
+trace with data then faulted in `Set.insert` hashing object 0x2
+(InstrumentsPlugIn+0x167a08). The rule for native generic results (above)
+bound only methods of generic types.
+
+`src/swiftcc.c` (`genres_bind_thunk`) now also binds a dispatch thunk
+(`...Tj`, also an async function pointer's) whose result is
+`A.Assoc?`. It resolves the protocol's descriptor, its requirements base and
+the associated type's descriptor from the thunk's mangling. At a call, Self's
+metadata and its witness table are adjacent argument registers; their
+position is found at the first call by a witness table whose conformance
+names that protocol. The result type is `Optional<Self.Assoc>`
+(`swift_getAssociatedTypeWitness`), and it is converted as a method's is,
+after a synchronous call or at an async callee's resume. Only a native
+conformance qualifies, because a guest conformance's witness makes the guest's
+encoding.
+
+Validation: `tests/guest/asyncnil.swift` gains `toSet()` over
+`TaskGroup<Node?>` and `AsyncStream<Node?>`. Before the change the `-O` build
+faults at the group's end (address 0x2). After it, both builds equal native
+arm64 under JIT, `--interp` and AOT. The host bridge test checks the thunk
+spellings. On physical Intel (laptop test 2026-11-25, 26B131, Xcode 27.2):
+`xctrace export --toc` and the time-profile table of a Time Profiler trace
+complete. A translated ARM busy loop gives 2593 samples in 6 s, against 2477
+for the same loop built x86_64.
+
+Limitations:
+- Synchronous requirements (`IteratorProtocol.next()`) take the same path,
+  but no measured guest calls one through its thunk with a native
+  conformance, so that path is untested.
+- A class method's vtable dispatch thunk returning `G?`
+  (`_AnyIteratorBoxBase.next()`, under `AnySequence<C?>` iteration) is not
+  bound, and `AnySequence(Array<Node?>)` iterated in specialized code still
+  faults on 0x2.
+- Time Profiler shows translated code as hao's own frames (`run_loop`,
+  `hao_jit_run_block`) and JIT addresses, not the guest's functions.
+
+## Swift casts after a library is loaded at runtime
+
+The cast hook no longer equates an unresolved zero target with an interposed
+plan whose native target is zero. Successful-only atomic symbol caching retries
+misses after Swift loads. Direct, late-load and prior-miss nested-Optional cast
+controls match native ARM in all three engines at both optimization levels.
+The supported value representations and ownership rules are unchanged.
+
+## Guest-owned fields in associated-type results
+
+Associated-result publication previously walked every field as native-owned,
+changing a guest Hashable key's `String??` nil encoding before its guest hash
+witness read it. Publication now uses the ownership-aware witness walk:
+guest-owned fields retain their representation, including inside mixed native
+aggregates; native-owned fields still convert. `associatedvalue`, scalar-result
+and headless value-buffer controls compare against native ARM, including
+JIT/interpreter/AOT and both optimization levels where applicable. These do
+not certify previously unsupported layouts or establish preview rendering.
+
+## Mach VM generated-code ownership
+
+Successful current-protection changes, mappings and remaps record generated
+ARM ownership; maximum-protection changes alone do not. Deallocation and
+replacement remove old ranges, non-executable aliases retain ownership, and
+failed operations leave the registry unchanged. Existing guards for runtime
+code and sealed image data remain intact.
+
+`generated-vm` checks both remap APIs, partial removal, failure and address
+reuse. Native ARM executes its authored buffer; the translated controls
+explicitly refuse execution instead of attempting ARM bytes as Intel code.
+This is ownership tracking, not support for executing generated ARM code.
+
+## Resident dylibs with absolute install names
+
+Dependency lookup can reuse a committed resident image whose absolute install
+name matches a requested run-path candidate before requiring an on-disk file.
+Identity, library-validation and provisional-load checks remain in force.
+Authored alias and existing dylib controls cover the lookup; this does not
+implement injected-library startup or replace path-resolution policy.
+
+## Native frame lookup and debugging limits
+
+Guest backtrace ownership lookup first rejects addresses known to belong to
+native images, avoiding repeated guest shared-cache searches for native frames.
+This changes lookup cost, not guest frame identity or execution semantics.
+Debugger register snapshots and boundary controls have authored host tests.
+A supported debugger distribution, JIT interruption, late attach and concurrent
+lifetimes are not established.
+
+## Shared-cache fixed-slot lookup clustering
+
+Hashing the complete address instead of its low bits avoids severe linear-probe
+clusters while preserving equality, growth, rehash and locking. A measured
+framework-loading workload changed from 62,545,107,961 slot checks for
+27,806,652 lookups (maximum probe 84,168) to 44,622,604 checks for 27,801,682
+lookups (maximum 37), with the same 244,749 entries and 524,288-slot capacity.
+Shared-cache C/Objective-C and Swift metadata controls compare against native
+ARM, including malformed-cache refusals. This resolves a lookup bottleneck;
+it does not establish whole-application startup performance or preview support.
+
+### Native locale results preserve the hidden return buffer
+
+The native-only C++ result adapter now covers the SDK-declared
+`ios_base::getloc`, `ios_base::imbue` and `locale::global` signatures. ARM64
+passes their non-trivial locale result address in x8; x86_64 requires it before
+self and the explicit arguments. Normal guest libc++ definitions keep their
+own ABI. Imports and raw native function addresses use the same repair.
+Native symbol publication in this adapter is atomic.
+
+The extended `cxxabi` section 20 compares native ARM with JIT, interpreter and
+AOT, both with normal guest libc++ and with native libc++ plus a native helper.
+It checks direct calls, dlsym and a raw helper-returned function pointer,
+1,000 copy/assignment/destruction cycles, a locale surviving its source stream,
+custom-facet values and exactly one destruction, and global-locale restoration.
+A getloc-only repair still faults in native `ios_base::imbue`; the complete
+locale repair passes these controls. Classic-locale-only copies did not expose
+that second missing conversion.
+
+Scope remains these declared signatures and the tested ownership paths, not
+arbitrary C++ class results, cross-domain facet interchange or concurrent global
+locale mutation. Deferred injection, generated ARM code permission/lifetime
+and callback handling, and the source of Preview's native symbol resolution
+remain unresolved. Rendering and refresh with the original agent are not
+established by this host regression fix.
+
+### Guest flat symbol lookup prefers the guest definition
+
+Guest `dlsym(RTLD_DEFAULT)` previously reached the identity shim's native-first
+lookup before the guest image search. When both domains exported a name, the
+native definition won even if the caller linked the guest definition directly.
+This also explains the native getloc pointer in the authored locale lookup
+control; it does not yet establish the exact lookup used by the live Preview
+executor.
+
+A guest-only runtime trap now searches the existing guest default scope first.
+Native callers retain the identity shim's native-first order. Misses and explicit
+handles retain the existing bridged dlsym path, including guest-caller identity
+and error handling. No identity-library hook or interface change is required.
+The existing RTLD_LOCAL exclusions and provisional-image checks still apply.
+
+The extended `dlsym-default` fixture places matching function and data names in
+an ARM-only dependency and a native helper. Baseline chooses the wrong provider
+in JIT, interpreter and AOT; the fix matches native ARM. A helper-side lookup
+also verifies that native callers still receive a native code address. Existing
+main/dependency lookup, missing-symbol errors, local handles and bundle function
+lookup remain covered. This repair does not implement injected-library startup
+ordering or generated-code execution, and is not a rendering or refresh result.
+
+### Raw Mach VM traps preserve generated-code ownership
+
+Raw `svc` calls previously bypassed the ownership updates performed by the
+Mach VM library wrappers. A successful executable protection change could
+therefore leave generated ARM bytes classified as a native target. Successful
+self-task allocate, anonymous map, protect and deallocate traps now apply the
+same ownership updates. The anonymous map trap takes its current protection
+in the sixth argument; failed operations and maximum-only protection changes
+do not create executable ownership. Mach success is decided by `kern_return_t`,
+not the BSD carry-flag convention: a successful trap can retain carry set.
+
+The expanded `generated-vm` fixture compares library and raw-trap paths against
+native ARM, including partial removal, address reuse, failed calls and remaps.
+JIT and interpreter checks pass on both development and Intel hosts. Native ARM
+runs the authored return-42 code; translated execution still refuses it
+explicitly. This fixes ownership accounting, not generated-code execution,
+logical execute-permission tracking or concurrent lifetime synchronization.
+
+### Prepare Objective-C method adapters before class registration
+
+Ordinary image registration previously published classes before installing
+typed method adapters. Each subsequent `method_setImplementation` could search
+for method owners and invalidate runtime caches, even when its IMP was unchanged.
+Registration now prepares absolute typed method lists for still-unrealized
+classes and metaclasses before publication, as the early-registration path
+already did. Realized classes retain public-API repair; identical IMPs skip the
+replacement. Late signature upgrades and category attachment remain supported.
+
+Native ARM, JIT, interpreter and AOT comparisons pass the Objective-C ABI,
+method replacement, late-signature and class-order fixtures. An authored
+600-class, 24-method-per-class startup control produces identical output;
+three interleaved warm runs reduce median translated runtime from 257 ms to
+48 ms. This is a registration workload, not a general application speedup.
+Absolute method lists remain allocated for class lifetime; the whole-process
+memory cost of preparing more lists has not been isolated. The full runtime
+gate still fails its existing 2,048 KiB Objective-C footprint budget, so this
+change does not establish memory acceptance or preview rendering.
+
+### Persistent application architecture choices
+
+The application preparer now exposes saved ARM and native choices and an
+Automatic reset. Selected ARM generations prepare nested macOS executables
+with individually bound application-domain markers; original installation
+bytes remain unchanged. ARM-only and universal applications can select ARM;
+Native Intel requires an Intel slice. Saved signing identity is checked on
+rescans, including nested helpers before a cached ARM generation is reused.
+
+Signed packaging fixtures cover selection, nested markers, unchanged ARM
+payloads, reset, relocation, identity changes and interrupted publication.
+After publication fails, the saved choice remains pending and the next scan
+retries; status distinguishes the saved choice from the published generation.
+The existing selected-app loader still suppresses early injection and refuses
+generated ARM execution. Preview rendering and refresh remain unproved.
+
+The preparer also runs with the developer tools' Python 3.9. File hashing uses
+bounded reads, inventory checks use `lstat`, and Darwin's protected-file flag
+values remain enforced when Python does not expose their names. Signed
+preference fixtures pass with Python 3.9 and 3.14; component staging and
+protected-flag rejection are covered on Python 3.9.
+
+Execution testing of commit `192aaf2` uses an authored universal application
+with a linked bundled library, a late-loaded bundled library and a spawned
+nested helper. The native → ARM → native → Automatic cycle passes first in
+an Intel QEMU guest and then through LaunchServices on Intel hardware. All
+four components report ARM in selected ARM mode, matching the standalone
+native ARM reference; native and Automatic report Intel. The original main
+executable hash remains unchanged after both cycles. LaunchServices emits
+`Unable to block on application` for this short-lived background fixture;
+acceptance uses the completed output from all four components.
+
+This does not establish Finder integration, XPC routing, injected constructors,
+generated callbacks or Xcode Preview acceptance. A read-only Xcode entitlement
+preflight refuses preparation because its original entitlements require
+publisher-aware preparation. The generic preparer's entitlement policy has
+not been relaxed.
+
+Fresh preparation on Intel hardware is **not accepted**. Native preparation
+passes, but ARM preparation fails strict bundle verification with "nested code
+is modified or invalid" at the authored nested helper. The host-prepared ARM
+copy has the same rejection on Intel for both top-level architecture checks;
+the unchanged original and native copy pass. Thus successful execution above
+does not establish package signature acceptance. The exact nested-signature
+cause remains unresolved; do not bypass verification or alter original ARM
+signatures to publish the failed generation. A per-user signing temporary
+directory is also required when the target session defaults to shared `/tmp`.
+
+### Untouched application developer launch
+
+The nested-signature failure above is reproducible with the parent's explicit
+requirement: the prepared helper's ARM slice satisfies it, but its replacement
+Intel slice does not, even though the helper itself verifies. Re-signing an
+authored copy from the inside out passes both architectures; doing that to
+publisher code would discard the identity the original design intends to keep.
+
+The internal `hao --arm-app ORIGINAL_EXECUTABLE` entry now selects the existing
+ARM application-library domain without modifying the bundle. Eligibility is
+checked against the same verified slice handed to the loader. It refuses
+unsigned code even with `--allow-unsigned`, any entitlements or launch/library
+constraints, platform or hardened/restricted signing policy, set-ID files,
+privileged callers, DYLD overrides and native libraries already mapped from the
+selected application. This is a developer per-process route; selection never
+grants the original program's kernel identity or entitlements.
+
+An authored universal fixture passes on Intel hardware in JIT and interpreter
+modes: main, linked and late-loaded libraries report ARM; an explicitly launched
+helper reports ARM too. Its ordinary helper spawn still reports Intel, as
+expected for this limited entry. A standalone native ARM control agrees with
+the ARM results. Every original bundle file hash remains unchanged and deep
+signature verification passes for both ARM and Intel. Signed policy negatives,
+out-of-bundle and escaping-alias paths, absent files, a stale handoff and DYLD
+configuration refusal pass. Policy tests validate signed inputs as data on the
+build host without launching bundles there.
+
+Persistent original-path selection, inherited helper/XPC routing and a kernel
+activation path preserving original audit/signing identity remain open. Existing
+HaoExec's interpreter route provides an original-file descriptor but attributes
+the process to hao; broadening its fat-binary classifier would not fix identity.
+No Xcode launch or Preview rendering is established by this fixture. Original
+applications and the existing Automatic/mixed-architecture path are preserved.
+
+### Programs told the machine's real CPU
+
+hao answers guest hardware queries as an arm64e Mac (`src/hostcpu.c`).
+Xcode 27.2's SwiftUI previews choose their build architecture from
+`hw.cputype`/`hw.cpusubtype` (PreviewsPipeline's native architecture),
+not from the scheme's destination, so they built arm64 objects. The preview
+agent is a universal Apple program and runs natively as x86_64; its JIT
+linker refused the arm64 objects (`CouldNotLoadInputObjectFile`). Running the
+agent as ARM instead loaded both the guest's and the native PreviewsInjection,
+and the preview shell rejected the second JIT bootstrap connection.
+
+A program whose signing identifier (and Team ID, when given) is listed in
+`native-cpu` (`/Library/Application Support/hao`, root-owned, and, for a user
+account's process (uid 501 or above) that is not set-ID, `~/Library/Application
+Support/hao`, the user's, which entitled programs read too; neither writable by
+group or others) now gets
+the machine's own answers from `sysctl` `hw.*`, `host_info`, `uname` and
+`NXGetLocalArchInfo`. The process's own architecture (`sysctl.proc_*`,
+`macho_arch_name_for_mach_header(NULL)`, `PROC_PIDARCHINFO`) stays the guest's. The choice is made once from the main
+executable's verified signature, for every entry route.
+
+`guest/hostcpu` compares a listed guest's hardware answers with an x86_64
+build of the same program and its process answers with native arm64, in JIT,
+interpreter and AOT; an entry with another Team ID and a group-writable list
+leave every answer unchanged.
+
+Limits: a listed program's iOS simulators see an Intel host (CoreSimulator
+needs arm64, the reason for the arm64 answer). Children are not covered;
+each program is decided by its own identifier.
+
+### Identity lists held in memory sized for their rows
+
+Every hao process reads `/usr/lib/hao/stub-identities` (and the other identity
+lists) once, for its switch tier (`src/trust.c`). Each row held a fixed 1 KB
+path and the table grew by doubling, so an image's 969-row list (165 KB)
+became a 1.1 MB table, and the freed 165 KB copy of the file stayed charged: about 1.25 MB for
+every process, on top of what the program itself uses. On a MacBookPro9,2
+(27.2) this was more than a third of hao's charged memory for a minimal
+guest.
+
+`src/idlist.c` now reads each list twice through a 4 KB buffer, once to count
+its rows and their path bytes and once into a table and one path pool of
+exactly that size; a row points into the pool. On the same machine, the
+footprint test's guests are about 1.08 MB smaller in every engine (objc under
+the JIT 4024 → 2944 KB, a native x86_64 build of it 900 KB).
+
+`tests/tools/codeid.sh` adds a list of thousands of rows of varying length,
+a line longer than the buffer, a CRLF row and a last row without a newline.
+
+Limits: the development host has no identity lists, so `guest/footprint`
+there does not include this memory before or after. A directory on a union
+mount (a file overlaid onto `/usr/lib/hao`) is read whole by `opendir`; the
+interface-unit and thunk-library scans of `/usr/lib/hao/if` then keep about
+0.5 MB of directory buffers, which a stock image does not have.
+
+### Footprint gate judges memory without page tables
+
+`guest/footprint` judged the kernel ledger including page tables. On the
+development host those are Rosetta's arm64 tables, about 1.1 MB of hao's
+overhead, and the objc case failed its 2048 KB budget by about 180 KB. The
+Intel target's ledger charges a process no page tables (`page_table_bytes` 0
+on a MacBookPro9,2, 27.2), so that share does not reach a jetsam limit there.
+
+The gate now subtracts page tables from both the native and the hao number and
+prints their difference (`pt_delta`) unjudged. The budgets drop to the new
+metric's size, c and objc 1536 KB, spread and limited 2048 KB; this host
+measures c 700-770 KB, objc 810-950 KB, spread 920-1130 KB, limited 1550 KB.
+
+Limits: the host still does not see what only the Intel image has (identity
+lists, a union-mounted `/usr/lib/hao`), where objc under the JIT measures
+about 2040 KB over native x86_64. Of that, process-wide interposition by
+`libhao_identity.dylib` copies about 400 KB of shared-cache pages, and about
+200 KB of libhao's `__bss` is touched.
+
+### Daemons started at boot waited for daemons not yet started
+
+On an image whose runtime included the refusal records (1f48f77) or the
+real-CPU list, boot stopped after launchd's last early boot task: launchd
+spawned its daemons through xpcproxy, which runs translated, and none of them
+reached the daemon's own program. At start-up every translated process made
+the refusal records' unified-log handle and read its preferences, and looked up
+its user's home directory (`getpwuid`) for the real-CPU list. In xpcproxy at
+boot those requests wait for the logging daemons and opendirectoryd, which are
+themselves started through xpcproxy, so no daemon started.
+
+A process now does nothing for the refusal records at start-up. A refusal's
+diagnostics line is written at once and its unified-log record is handed to
+the background writer, which makes the record's handle and writes it on its
+own thread; a process that ends next (a start-up or fatal refusal) waits up to
+2 s for its record. The real-CPU list reads a user's own list only for a user
+account's process (uid 501 or above); system and role accounts use the
+root-owned list alone, which needs no lookup.
+
+Validation: `guest/refuse`, `guest/svpolicy` and `guest/hostcpu` pass, and the
+records still reach the unified log (`com.hao`, `refusal`). An image built with
+this runtime and the change below boots to its login window in the x86_64 QEMU
+first-boot check (485 s to sshd, 31 daemons started), where the runtime without
+them stops after the `cache-tag` boot task.
+
+Limits: a refusal record from a process that exits at once without being a
+start-up or fatal refusal may be lost. A system account's process does not read
+a per-user list.
+
+### The arm64e host answers only for selected ARM apps
+
+With the boot deadlock above fixed, the same image's boot ended in a kernel
+panic: kernelmanagerd, which runs translated, chooses this Mac's kernel
+collections from `hw.cputype`. Told an arm64e host ("The host CPU arm64
+programs see"), it expected an Apple silicon auxiliary kernel collection,
+stopped on its own check, and its exit is fatal to the kernel.
+
+The arm64e host description is now given only to a universal program that was
+deliberately run as ARM (a selected ARM app, on either entry route), whose own
+code chooses an architecture from the host. Every other translated program,
+macOS's own ARM-only programs included, sees the machine it runs on, as before
+that description existed; its process-architecture queries still give its own
+architecture. A selected app listed in `native-cpu` sees the machine as well.
+
+Validation: `guest/hostcpu` checks the three cases (a plain translated
+program, a selected ARM app through the test switch `HAO_ARM_APP_HOST`, and a
+listed one) against an x86_64 build and native arm64 in JIT, `--interp` and AOT.
+With it, the QEMU first boot above reaches its login window and kernelmanagerd
+keeps running.
+
+A `native-cpu` line can now also end in `arm64e`: that program gets the arm64e
+host though it is not a selected app, which an ARM-only program choosing an
+architecture from the host needs (CoreSimulatorService picks the iOS simulator
+runtime's architecture from `host_info`). `real`, the default, keeps the
+machine's answers. `guest/hostcpu` covers both keywords.
+
+Limits: such a program is told x86_64 unless it is listed `arm64e`; no list
+ships with the image.
+
+### XPC services of loaded guest plug-ins
+
+hao registered the XPC services of a guest framework it loaded (libxpc does
+this from dyld's image-load notification, which guest mappings do not
+generate), but not those of other loaded bundles. CoreSimulatorService loads
+`.simdeviceio` plug-ins (arm64e bundles inside CoreSimulator.framework) and
+asks for each one's own service at once; launchd answered "No such process",
+the plug-in raised "Failed to create remote proxy for bundle instance", and
+CoreSimulatorService ended on the uncaught exception.
+
+A loaded guest image that is a bundle's own executable
+(`NAME.EXT/Contents/MacOS/EXE`, also when the bundle sits inside a framework)
+now has its bundle submitted to `xpc_add_bundle` when it holds
+`Contents/XPCServices`, as for frameworks. The main executable is not loaded
+this way.
+
+Validation: on a MacBookPro9,2 (26B131, Xcode 27.2, iOS 27.2 simulator
+runtime), the plug-ins' services start and CoreSimulatorService keeps running
+through `simctl boot`. Limits: the boot then stops in the plug-ins' device-IO
+setup, where SimStreamProcessorService traps in its own code; no simulator
+boots yet.
+

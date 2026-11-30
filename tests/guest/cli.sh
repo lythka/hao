@@ -1,7 +1,8 @@
 #!/bin/bash
 # The CLI front end and the guest-signature policy (src/main.c, src/guest_sig.c):
 # which guests hao refuses (also with trustd unreachable, and when hao is started
-# as its own second stage), option parsing, HAO_FLAGS, argc 0.
+# as its own second stage), option parsing, HAO_FLAGS, argc 0, and the program's
+# descriptor from HaoExec under a sandbox that denies reading it.
 #   OUT=dir [HAO=build/hao] [B=build] [T=60] tests/guest/cli.sh
 # Prints PASS/FAIL per case; exit 1 if any failed.
 set -u
@@ -246,6 +247,24 @@ for mode in jit interp; do
     [ "$got" = "$nat" ] && pass "HAO_VERBOSE=3 with an unmapped pointer-like x0, same as native arm64 ($mode)" ||
         bad "HAO_VERBOSE=3 with an unmapped pointer-like x0 ($mode): native '$nat', hao '$got'"
 done
+
+# --- the program's descriptor from HaoExec (include/hao/execfd.h): under Swift's macro sandbox profile
+# (exec allowed, reads only of *.dylib) hao cannot open the program by path, and loads it from the kernel's
+# read-only, non-blocking descriptor instead, which the guest then does not inherit. tests/guest/withfd.c
+# holds that descriptor as the kernel would; one without the mark (blocking) is not taken.
+clang -arch arm64e -O1 -o "$OUT/execfd" "$here/execfd.c" && codesign -s - -f "$OUT/execfd" 2>/dev/null || exit 2
+clang -arch x86_64 -O1 -o "$OUT/withfd" "$here/withfd.c" && codesign -s - -f "$OUT/withfd" 2>/dev/null || exit 2
+SB='(version 1)(deny default)(import "system.sb")(allow file-read-metadata)(allow file-read* (regex #"\.dylib$"))(allow process-exec*)'
+run "macro sandbox, no descriptor: open refused" 126 "open .*execfd: Operation not permitted" \
+    "$OUT/withfd" -n "$OUT/execfd" /usr/bin/sandbox-exec -p "$SB" "$HAO" -- "$OUT/execfd" a b
+run "macro sandbox, HaoExec's descriptor: the program runs from it" 0 "^execfd argc=3 last=b descriptors-from-3=1 " \
+    "$OUT/withfd" "$OUT/execfd" /usr/bin/sandbox-exec -p "$SB" "$HAO" -- "$OUT/execfd" a b
+run "macro sandbox, a blocking descriptor: not HaoExec's, not taken" 126 "open .*execfd: Operation not permitted" \
+    "$OUT/withfd" -b "$OUT/execfd" /usr/bin/sandbox-exec -p "$SB" "$HAO" -- "$OUT/execfd" a b
+run "HaoExec's descriptor, no sandbox: taken, not inherited" 0 "^execfd argc=2 last=x descriptors-from-3=0 stdin=open" \
+    "$OUT/withfd" "$OUT/execfd" "$HAO" -- "$OUT/execfd" x
+run "HaoExec's descriptor as 0 (standard input closed): stays closed" 0 "descriptors-from-3=0 stdin=closed" \
+    "$OUT/withfd" -0 "$OUT/execfd" "$HAO" -- "$OUT/execfd" x
 
 # --- argc 0
 r=$("$OUT/spawn0" "$HAO" 2>&1 | tail -1)

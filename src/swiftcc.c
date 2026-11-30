@@ -42,6 +42,7 @@
 #include "hao/runtime.h"
 #include "hao/bridge.h"
 #include "hao/gmap.h"
+#include "hao/dlsym_once.h"
 #include <stddef.h>
 #include "hao/x86args.h"
 #include <dlfcn.h>
@@ -965,6 +966,23 @@ uint64_t hao_swift_async_extend_result(uint64_t target, uint64_t x0)
  * function, when the native callee resumes the guest's continuation without an
  * error: its ResumeParent is replaced for that invocation by
  * genres_resume[_throwing], which restores it, converts, and tail-calls it.
+ *
+ * A module-level generic function ("Module.name<A, B>(B, A.Type) -> (A?, B)",
+ * synchronous, no where clause) qualifies when each formal parameter takes
+ * one register (a generic parameter, its metatype, Optional or inout: by
+ * address or a metadata pointer) and its result is a generic parameter or
+ * its Optional, in x8, or a tuple of them, which Swift returns as one
+ * indirect result per element passed ahead of the formal arguments (x0..).
+ * The generic parameters' metadata follows the formal arguments, in order
+ * (measured: a metatype argument does not stand in for it). The result
+ * type is the first type of the function type in the symbol, after the
+ * name and its argument labels; its end is found once, as the longest
+ * prefix the native runtime resolves in a generic environment of those
+ * parameters with the call's metadata (the parameters' type follows, and
+ * a type with another after it does not resolve). The values native code
+ * made in the guest's storage are then walked like a nil a witness makes
+ * (swiftvalue.c hao_swift_native_result_to_guest), a tuple's element by
+ * element at its own address, each by its own type.
  */
 #include "hao/swiftvalue.h"
 #include <mach/mach.h>
@@ -976,6 +994,25 @@ typedef struct genres {
     char result[8];         /* G? mangled: "xSg", "q_Sg", "q0_Sg", ... */
     uint8_t is_async, throwing;
     int8_t self_reg;        /* -2 not found yet, -1 none, 0-7 x0-x7, 20 x20 */
+    /* a module-level generic function: its formal parameters' registers and generic parameters (ngen 0: a method) */
+    uint8_t nformal, ngen;
+    uint8_t nres;           /* indirect results ahead of the formal arguments (a tuple's elements), 0: one in x8 */
+    uint8_t params[8];      /* each formal parameter: its generic parameter | GENRES_* << 4 */
+    char *sym;              /* its symbol (a module-level function's) */
+    const char *type_start; /* the function type in it */
+    int16_t result_len;     /* the result's mangling there: 0 not found yet, -1 none */
+    /* a protocol requirement's dispatch thunk (result A.Assoc?): the protocol's descriptor, its requirements'
+     * base and Assoc's descriptor; self_reg is then the register of Self's metadata, its witness table after */
+    const void *proto, *req_base, *assoc;
+    /* A generic call (gencall): its shape; no register-content inference of self. */
+    bool gc;
+    hao_gencall_shape shape;
+    /* its generic context (a method of a generic type, a protocol extension): the context's descriptor, its
+     * parameters' and witness tables' counts in the call (a class passes neither), and for a protocol extension
+     * the associated type's descriptor and the protocol's requirements' base (shape.assoc) */
+    const void *ctx_desc, *ctx_assoc, *ctx_reqbase;
+    uint8_t ctx_n, ctx_nwt, ctx_proto, ctx_class;
+    int8_t ctx_base;   /* the associated type is a base protocol's: its witness table's slot in Self's, else -1 */
     struct genres *next;
 } genres;
 typedef struct genres_type { const struct genres *fn; uint64_t self; const void *result; struct genres_type *next; } genres_type;
@@ -1043,6 +1080,657 @@ bool hao_swift_genres_demangled(const char *d, char *context, size_t n, int *par
     return true;
 }
 
+/* "dispatch thunk of Module.Proto.name(params) [async] [throws[(E)]] -> A.Assoc?": the protocol, Assoc and
+ * whether it throws (tests/host/bridge.c checks the spellings) */
+bool hao_swift_genres_thunk_demangled(const char *d, char *proto, size_t n, char *assoc, size_t an, bool *throwing)
+{
+    static const char lead[] = "dispatch thunk of ";
+    *throwing = false;
+    if (strncmp(d, lead, sizeof lead - 1)) return false;
+    d += sizeof lead - 1;
+    const char *open = strchr(d, '('), *t, *dot = NULL;
+    if (!open || !(t = genres_function_result(open, throwing))) return false;
+    for (const char *p = d; p < open; p++) if (*p == '.') dot = p;
+    if (!dot || dot == d || (size_t)(dot - d) >= n) return false;
+    for (const char *p = d; p < dot; p++) if (*p == '<' || *p == ' ' || *p == '(') return false;
+    size_t len = strlen(t);
+    const char *a, *e;
+    if (len > 3 && !strncmp(t, "A.", 2) && t[len - 1] == '?') a = t + 2, e = t + len - 1;
+    else if (len > 18 && !strncmp(t, "Swift.Optional<A.", 17) && t[len - 1] == '>') a = t + 17, e = t + len - 1;
+    else return false;
+    if (a == e || (size_t)(e - a) >= an) return false;
+    for (const char *p = a; p < e; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '_')) return false;
+    memcpy(proto, d, (size_t)(dot - d));
+    proto[dot - d] = 0;
+    memcpy(assoc, a, (size_t)(e - a));
+    assoc[e - a] = 0;
+    return true;
+}
+
+/* A formal parameter of a module-level function (params[]: generic parameter | how << 4) */
+enum { GENRES_PLAIN, GENRES_METATYPE, GENRES_OPTIONAL, GENRES_INOUT };
+/* "Module.name<A, B>(p, ...) -> R": the counts of generic parameters, of
+ * formal parameters (each one register: a generic parameter, its metatype,
+ * Optional or inout) and of indirect results passed ahead of them (R a
+ * tuple of generic parameters or their Optionals: one per element; R one
+ * such type: 0, its buffer in x8). False for any other signature. */
+static bool genres_generic_spelled(const char *p, const char *end, unsigned n)
+{
+    if (end - p >= 17 && !strncmp(p, "Swift.Optional<", 15) && p[16] == '>' && end == p + 17) p += 15, end--;
+    else if (end - p == 2 && p[1] == '?') end--;
+    return end == p + 1 && *p >= 'A' && *p < 'A' + (int)n;
+}
+bool hao_swift_genres_free_demangled(const char *d, unsigned *ngen, unsigned *nformal, unsigned *nres, uint8_t *params)
+{
+    const char *lt = strchr(d, '<'), *open = strchr(d, '(');
+    if (!lt || !open || open < lt || strstr(d, " in ") || *d == '(' || strstr(d, "(extension in ")) return false;
+    const char *dot = strchr(d, '.');
+    const char *next = dot ? strchr(dot + 1, '.') : NULL;
+    if (!dot || dot > lt || (next && next < lt)) return false;   /* Module.name: one dot before '<' */
+    const char *gt = strchr(lt, '>');
+    if (!gt || gt + 1 != open) return false;   /* no where clause: its witness tables would follow the metadata */
+    unsigned n = 0;
+    for (const char *p = lt + 1; p < gt; p++) {
+        if (*p < 'A' || *p > 'L' || (p[1] != ',' && p + 1 != gt)) return false;
+        n++;
+        p++;
+        if (*p == ',') p++;   /* ", " */
+    }
+    bool throwing = false;
+    const char *r = n && n <= 8 ? genres_function_result(open, &throwing) : NULL;
+    if (!r || throwing || strstr(open, ") async")) return false;
+    unsigned k = 0;
+    const char *p = open + 1;
+    while (*p && *p != ')') {
+        uint8_t how = GENRES_PLAIN;
+        if (!strncmp(p, "inout ", 6)) { p += 6; how = GENRES_INOUT; }
+        if (*p < 'A' || *p >= 'A' + (int)n || k >= 8) return false;
+        int letter = *p++ - 'A';
+        if (!strncmp(p, ".Type", 5)) { p += 5; if (how == GENRES_INOUT) return false; how = GENRES_METATYPE; }
+        else if (*p == '?') { p++; if (how == GENRES_INOUT) return false; how = GENRES_OPTIONAL; }
+        if (params) params[k] = (uint8_t)(letter | how << 4);
+        k++;
+        if (*p == ',') { p++; if (*p == ' ') p++; }
+        else if (*p != ')') return false;
+    }
+    if (*p != ')') return false;
+    unsigned m = 0;
+    size_t rl = strlen(r);
+    if (*r == '(' && rl > 2 && r[rl - 1] == ')') {
+        for (const char *e = r + 1; e < r + rl - 1; m++) {
+            int depth = 0;
+            const char *q = e;
+            for (; q < r + rl - 1; q++) { if (*q == '<') depth++; else if (*q == '>') depth--; else if (*q == ',' && !depth) break; }
+            if (!genres_generic_spelled(e, q, n)) return false;
+            e = q < r + rl - 1 ? q + 2 : q;
+        }
+        if (m < 2) return false;
+    } else if (!genres_generic_spelled(r, r + rl, n)) return false;
+    if (m + k + n > 8) return false;
+    *ngen = n; *nformal = k; *nres = m;
+    return true;
+}
+
+/* The function type in SYM ("$s" module name labels type...): after the
+ * module's and the name's identifiers and the labels (y, or one '_' or
+ * identifier per parameter); NULL for any other spelling. */
+static const char *genres_free_type(const char *sym, unsigned nformal)
+{
+    const char *p = sym + 3;   /* "_$s" */
+    for (int id = 0; id < 2; id++) {
+        if (*p < '1' || *p > '9') return NULL;   /* no word substitutions, no standard module */
+        char *end;
+        unsigned long n = strtoul(p, &end, 10);
+        if (n > 200 || strnlen(end, n) < n) return NULL;
+        p = end + n;
+    }
+    if (*p == 'y') return p + 1;
+    for (unsigned k = 0; k < nformal; k++) {
+        if (*p == '_') { p++; continue; }
+        if (*p < '1' || *p > '9') return NULL;
+        char *end;
+        unsigned long n = strtoul(p, &end, 10);
+        if (n > 200 || strnlen(end, n) < n) return NULL;
+        p = end + n;
+    }
+    return p;
+}
+
+/*
+ * Generic calls (gencall): another native generic function bound by symbol
+ * whose generic parameters are all its own (depth 0): a module-level function
+ * with a where clause or concrete parameters, or a method, static method or
+ * initializer of a non-generic type or its extension (String.init(describing:),
+ * Hasher.combine). Measured on arm64 with library evolution, as the system's
+ * libraries are built (tests/guest/gencall_lib.swift): the formal arguments
+ * take x0.. in order, after one indirect result per element when the result is
+ * a tuple of generic parameters; then self's words when an instance method
+ * takes self by value (a frozen struct's: String's two); then each generic
+ * parameter's metadata, in order; then the where clause's witness tables.
+ * self is in x20 for a class, a mutating method or a resilient struct (a
+ * class's static method or allocating initializer passes its metatype there),
+ * and a struct's static method or initializer passes none. A value whose type
+ * depends on an unconstrained generic parameter is passed by address. For
+ * instance methods the demangled entity does not prove self's lowered layout;
+ * all possible layouts must agree on the types used for conversion. A formal argument
+ * spelled A, A? or inout A is lent as a native-encoded copy (genres_lend), and
+ * a result spelled A or A? (in x8) or a tuple of them (x0..) is converted when
+ * the call returns without an error. Not bound: a parameter whose registers
+ * are not certain (a concrete type outside gc_words, a tuple, a variadic
+ * pack), async functions, and functions taking a function value (native code
+ * may pass the lent copy's address back to guest code, which reads its own
+ * encoding).
+ */
+static bool gc_ident(char ch) { return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_'; }
+
+/* [P, E) a depth-0 generic parameter's name, A..L: its index, else -1 */
+static int gc_letter(const char *p, const char *e)
+{
+    return e == p + 1 && *p >= 'A' && *p <= 'L' ? *p - 'A' : -1;
+}
+
+/* Does [P, E) name a generic parameter (A..L with an optional depth, as a whole word)? */
+static bool gc_depends(const char *p, const char *e)
+{
+    for (const char *q = p; q < e; q++) {
+        if (*q < 'A' || *q > 'L' || (q > p && (gc_ident(q[-1]) || q[-1] == '.'))) continue;
+        const char *r = q + 1;
+        while (r < e && *r >= '0' && *r <= '9') r++;
+        if (r == e || !gc_ident(*r)) return true;
+    }
+    return false;
+}
+
+static bool gc_prefix(const char *p, const char *e, const char *s)
+{
+    size_t n = strlen(s);
+    return (size_t)(e - p) >= n && !memcmp(p, s, n);
+}
+
+/* The general-purpose registers a concrete parameter of type [P, E) takes, -1 when not certain */
+static int gc_words(const char *p, const char *e)
+{
+    static const struct { const char *t; int8_t n; } exact[] = {
+        {"Swift.Int", 1}, {"Swift.UInt", 1}, {"Swift.Int64", 1}, {"Swift.UInt64", 1}, {"Swift.Int32", 1},
+        {"Swift.UInt32", 1}, {"Swift.Int16", 1}, {"Swift.UInt16", 1}, {"Swift.Int8", 1}, {"Swift.UInt8", 1},
+        {"Swift.Bool", 1}, {"Swift.String", 2}, {"Swift.Character", 2}, {"Swift.Double", 0}, {"Swift.Float", 0},
+        {"CoreFoundation.CGFloat", 0}, {"Swift.UnsafeRawPointer", 1}, {"Swift.UnsafeMutableRawPointer", 1},
+        {"Swift.OpaquePointer", 1}, {"Swift.AnyObject", 1},
+    };
+    for (size_t k = 0; k < sizeof exact / sizeof *exact; k++)
+        if ((size_t)(e - p) == strlen(exact[k].t) && !memcmp(p, exact[k].t, (size_t)(e - p))) return exact[k].n;
+    /* one reference whatever the element: an array, set or dictionary, a typed pointer */
+    static const char *const one[] = {"Swift.Array<", "Swift.ContiguousArray<", "Swift.Set<", "Swift.Dictionary<",
+                                      "Swift.UnsafePointer<", "Swift.UnsafeMutablePointer<"};
+    if (e > p && *p == '[' && e[-1] == ']') return 1;
+    for (size_t k = 0; k < sizeof one / sizeof *one; k++)
+        if (gc_prefix(p, e, one[k]) && e[-1] == '>') return 1;
+    return -1;
+}
+
+/* A generic parameter's name [P, E): A..L at depth 0 (its index) or at depth 1 (HAO_GC_OWN | index), else -1 */
+static int gc_token(const char *p, const char *e)
+{
+    if (e <= p || *p < 'A' || *p > 'L') return -1;
+    if (e == p + 1) return *p - 'A';
+    if (e == p + 2 && p[1] == '1') return HAO_GC_OWN | (*p - 'A');
+    return -1;
+}
+
+/* [P, E) spelled T, T? or Swift.Optional<T> for a generic parameter T: its token and how */
+static bool gc_spelled(const char *p, const char *e, int *tok, int *how)
+{
+    *how = GENRES_PLAIN;
+    if ((*tok = gc_token(p, e)) >= 0) return true;
+    *how = GENRES_OPTIONAL;
+    if (e - p >= 2 && e[-1] == '?' && (*tok = gc_token(p, e - 1)) >= 0) return true;
+    if (gc_prefix(p, e, "Swift.Optional<") && e[-1] == '>' && (*tok = gc_token(p + 15, e - 1)) >= 0) return true;
+    return false;
+}
+
+/* One formal parameter [P, E): its registers, and TOK/HOW when it is lent (T, T?, inout T) or a metatype T.Type
+ * (TOK, HOW GENRES_METATYPE); a function value takes two (FN set: then nothing is lent). False when its registers
+ * are not certain. */
+static bool gc_param(const char *p, const char *e, int *words, int *tok, int *how, bool *fn)
+{
+    *tok = -1;
+    *how = GENRES_PLAIN;
+    const char *colon = NULL;   /* "label: " */
+    for (const char *q = p; q < e && gc_ident(*q); q++) colon = q + 1;
+    if (colon && colon + 1 < e && colon[0] == ':' && colon[1] == ' ') p = colon + 2;
+    static const char *const conv[] = {"__owned ", "__shared ", "__consuming "};
+    for (size_t k = 0; k < sizeof conv / sizeof *conv; k++) if (gc_prefix(p, e, conv[k])) p += strlen(conv[k]);
+    if (gc_prefix(p, e, "each ") || gc_prefix(p, e, "repeat ") || gc_prefix(p, e, "@convention")) return false;
+    if (gc_prefix(p, e, "@escaping ")) p += 10;
+    if (gc_prefix(p, e, "@autoclosure ")) p += 13;
+    int depth = 0;
+    for (const char *q = p; q + 3 < e; q++) {
+        if (*q == '(' || *q == '<' || *q == '[') depth++;
+        else if (*q == ')' || *q == '>' || *q == ']') depth--;
+        else if (!depth && !memcmp(q, " -> ", 4)) { *words = 2; *fn = true; return true; }   /* a function value */
+    }
+    if (gc_prefix(p, e, "inout ")) {
+        p += 6;
+        *words = 1;
+        if ((*tok = gc_token(p, e)) >= 0) *how = GENRES_INOUT;
+        return true;
+    }
+    if (gc_spelled(p, e, tok, how)) { *words = 1; return true; }
+    *tok = -1;
+    *how = GENRES_PLAIN;
+    if (!gc_depends(p, e)) return (*words = gc_words(p, e)) >= 0;
+    /* depends on a generic parameter: its metatype, a reference type above, or a dependent member type (A.Element,
+     * A.Element?), which is opaque and passed by address; anything else (a generic struct whose layout may not
+     * depend on it, a tuple) is not certain */
+    const char *dot = memchr(p, '.', (size_t)(e - p));
+    if (dot && !strncmp(dot, ".Type", 5) && dot + 5 == e && (*tok = gc_token(p, dot)) >= 0) {
+        *words = 1;
+        *how = GENRES_METATYPE;   /* T's metadata: a check of the metadata the call passes */
+        return true;
+    }
+    *tok = -1;
+    if ((*words = gc_words(p, e)) >= 0) return true;
+    if (gc_prefix(p, e, "Swift.Optional<") && e[-1] == '>') {   /* Optional<A.Name>: opaque too */
+        p += 15;
+        e--;
+        dot = memchr(p, '.', (size_t)(e - p));
+    }
+    if (dot && gc_token(p, dot) >= 0) {
+        const char *q = dot + 1;
+        while (q < e && gc_ident(*q)) q++;
+        if (q > dot + 1 && (q == e || (q + 1 == e && *q == '?'))) { *words = 1; return true; }
+    }
+    return false;
+}
+
+/* The entity's own generic list "<A, B where ...>" at LT: its parameter count
+ * (names A, B, ... in order), or -1 for another form. GT: its end. */
+static int gc_generic_list(const char *lt, const char **gt_out)
+{
+    int depth = 0;
+    const char *gt = lt;
+    for (; *gt; gt++) { if (*gt == '<') depth++; else if (*gt == '>' && !--depth) break; }
+    if (!*gt) return -1;
+    *gt_out = gt;
+    const char *where = strstr(lt, " where ");
+    if (where && where > gt) where = NULL;
+    const char *gend = where ? where : gt;
+    int n = 0;
+    for (const char *p = lt + 1; p < gend; ) {
+        if (gc_letter(p, p + 1) != n || (p + 1 < gend && p[1] != ',')) return -1;
+        n++;
+        p += p + 1 < gend ? 3 : 1;   /* "A, " */
+    }
+    return n;
+}
+
+/* A result [R, R+RL) of generic parameters: T or T? in x8, a tuple of them (one indirect result per element in
+ * x0..), or the context's first parameter's associated type A.Name / A.Name? in x8. True when it is none of these
+ * and still certain (no result conversion; a tuple of other elements may return some in registers: false). */
+static bool gc_result(const char *r, size_t rl, hao_gencall_shape *s)
+{
+    int tok, how;
+    if (*r == '(' && strcmp(r, "()")) {
+        unsigned m = 0;
+        for (const char *e = r + 1; e < r + rl - 1; m++) {
+            int dd = 0;
+            const char *q = e;
+            for (; q < r + rl - 1; q++) { if (*q == '<' || *q == '(') dd++; else if (*q == '>' || *q == ')') dd--; else if (*q == ',' && !dd) break; }
+            if (m >= 8 || !gc_spelled(e, q, &tok, &how)) return false;
+            s->res[m] = (uint8_t)tok;
+            s->res_how[m] = (uint8_t)how;
+            e = q < r + rl - 1 ? q + 2 : q;
+        }
+        if (m < 2) return false;
+        s->nres = (uint8_t)m;
+        s->result = 2;
+        return true;
+    }
+    if (gc_spelled(r, r + rl, &tok, &how)) {
+        s->res[0] = (uint8_t)tok;
+        s->res_how[0] = (uint8_t)how;
+        s->result = 1;
+        return true;
+    }
+    /* A.Name, A.Name? or Swift.Optional<A.Name>: the context's first generic parameter's associated type */
+    size_t n = rl;
+    bool opt = n > 3 && r[n - 1] == '?';
+    if (opt) n--;
+    else if (rl > 17 && !strncmp(r, "Swift.Optional<", 15) && r[rl - 1] == '>') { r += 15; n = rl - 16; opt = true; }
+    if (n > 2 && r[0] == 'A' && r[1] == '.' && n - 2 < sizeof s->assoc) {
+        bool ident = true;
+        for (size_t k = 2; k < n; k++) if (!gc_ident(r[k])) ident = false;
+        if (ident) {
+            memcpy(s->assoc, r + 2, n - 2);
+            s->assoc[n - 2] = 0;
+            s->assoc_opt = opt;
+            s->result = 3;
+        }
+    }
+    return true;
+}
+
+bool hao_swift_gencall_demangled(const char *d, hao_gencall_shape *s)
+{
+    memset(s, 0, sizeof *s);
+    bool is_static = false;
+    if (!strncmp(d, "static ", 7)) { d += 7; is_static = true; }
+    if (!strncmp(d, "(extension in ", 14)) {
+        const char *x = strstr(d, "):");
+        if (!x) return false;
+        d = x + 2;
+    }
+    if (*d == '(' || strstr(d, " in ") || strstr(d, "(extension in ")) return false;   /* local entities, closures */
+    /* the entity: "Ctx.name<...>(params) -> R", "Ctx.name(params) -> R", or a getter "Ctx.name.getter : R" /
+     * "Ctx.subscript.getter : (params) -> R" */
+    const char *getter = strstr(d, ".getter : ");
+    const char *lt = strchr(d, '<'), *open = strchr(d, '('), *gt = NULL, *end, *r;
+    bool throwing = false, init = false;
+    int nown = 0;
+    if (getter && (!open || getter < open) && (!lt || getter < lt)) {
+        end = getter;
+        const char *t = getter + 10;
+        if (*t == '(') {   /* a subscript: its parameters' type, then its result */
+            open = t;
+            if (!(r = genres_function_result(open, &throwing))) return false;
+        } else { open = NULL; r = t; }
+    } else {
+        if (!open) return false;
+        if (lt && lt < open) {   /* the entity's own generic list; the context itself has no '<' */
+            if ((nown = gc_generic_list(lt, &gt)) <= 0 || gt[1] != '(') return false;
+            open = gt + 1;
+            end = lt;
+        } else end = open;
+        if (!(r = genres_function_result(open, &throwing)) || strstr(open, ") async")) return false;
+    }
+    const char *dot = NULL;
+    for (const char *p = d; p < end; p++) { if (*p == '.') dot = p; else if (*p == '<' || *p == ' ') return false; }
+    if (!dot || dot == d) return false;
+    const char *name = dot + 1;
+    init = ((size_t)(end - name) == 4 && !strncmp(name, "init", 4)) ||
+           ((size_t)(end - name) == 17 && !strncmp(name, "__allocating_init", 17));
+    bool type_context = memchr(d, '.', (size_t)(dot - d)) != NULL;   /* Module.Type.name, not Module.name */
+    /* which names are whose: a method of a generic type or a protocol extension names its context's parameters
+     * A, B... and its own A1, B1...; any other function names its own A, B... */
+    bool depth1 = false, depth0 = false;
+    for (const char *q = d; *q; q++) {
+        if (*q < 'A' || *q > 'L' || (q > d && (gc_ident(q[-1]) || q[-1] == '.'))) continue;
+        if (q[1] == '1' && !gc_ident(q[2])) depth1 = true;
+        else if (!gc_ident(q[1])) depth0 = true;
+    }
+    if (gt) for (const char *q = lt; q <= gt; q++) if (*q >= 'A' && *q <= 'L' && q[1] == '1') depth1 = true;
+    s->ctx_generic = type_context && (depth1 || (!nown && depth0));
+    s->nown = (uint8_t)nown;
+    if (!s->ctx_generic && !nown) return false;   /* not generic */
+    if (!gc_result(r, strlen(r), s)) return false;
+    /* the formal parameters */
+    unsigned words = 0;
+    const char *p = open ? open + 1 : NULL;
+    while (p && *p && *p != ')') {
+        const char *q = p;
+        int depth = 0;
+        for (; *q; q++) {
+            if (*q == '(' || *q == '<' || *q == '[') depth++;
+            else if ((*q == ')' || *q == '>' || *q == ']') && depth) depth--;
+            else if (!depth && (*q == ',' || *q == ')')) break;
+        }
+        int w, tok, how;
+        bool fn = false;
+        if (!*q || !gc_param(p, q, &w, &tok, &how, &fn)) return false;
+        if (fn) s->fnvalue = 1;
+        if (tok >= 0 && how == GENRES_METATYPE) {
+            if (s->nmeta < 4) { s->meta[s->nmeta].reg = (uint8_t)words; s->meta[s->nmeta].letter = (uint8_t)tok; s->nmeta++; }
+        } else if (tok >= 0) {
+            if (s->nlend >= 8) return false;
+            s->lend[s->nlend].reg = (uint8_t)words;
+            s->lend[s->nlend].letter = (uint8_t)tok;
+            s->lend[s->nlend].how = (uint8_t)how;
+            s->nlend++;
+        }
+        words += (unsigned)w;
+        p = *q == ',' ? q + 2 : q;
+    }
+    if (p && *p != ')') return false;
+    /* a function value's lent copy may reach guest code through it, and a method of a generic type or a protocol
+     * extension may store its argument where guest code reads it inline (Array.append, AsyncStream's yield: storage
+     * guest code made keeps the guest's encoding): nothing is lent then, results still convert */
+    if (s->fnvalue || s->ctx_generic) s->nlend = 0;
+    /* without a generic context every name is the function's own */
+    if (!s->ctx_generic) {
+        for (unsigned k = 0; k < s->nlend; k++) s->lend[k].letter |= HAO_GC_OWN;
+        for (unsigned k = 0; k < s->nmeta; k++) s->meta[k].letter |= HAO_GC_OWN;
+        for (unsigned k = 0; k < 8; k++) s->res[k] |= HAO_GC_OWN;
+        if (s->result == 3) s->result = 0;
+    }
+    /* each own name within the list */
+    for (unsigned k = 0; k < s->nlend; k++) if ((s->lend[k].letter & HAO_GC_OWN) && (s->lend[k].letter & 15) >= nown) return false;
+    for (unsigned k = 0; k < s->nmeta; k++) if ((s->meta[k].letter & HAO_GC_OWN) && (s->meta[k].letter & 15) >= nown) return false;
+    unsigned nr = s->result == 2 ? s->nres : s->result == 1 ? 1 : 0;
+    for (unsigned k = 0; k < nr; k++) if ((s->res[k] & HAO_GC_OWN) && (s->res[k] & 15) >= nown) return false;
+    s->ngpr = (uint8_t)words;
+    s->throwing = throwing;
+    s->has_self = type_context && !is_static && !init;
+    s->ngen = (uint8_t)nown;   /* the context's count is added at binding */
+    if (s->nres + words + nown > 8) return false;   /* arguments on the stack: not certain */
+    return s->nlend || s->result;
+}
+
+static bool gc_ident_skip(const char **pp)
+{
+    const char *p = *pp;
+    if (*p < '1' || *p > '9') return false;   /* no word substitutions */
+    char *end;
+    unsigned long n = strtoul(p, &end, 10);
+    if (n > 200 || strnlen(end, n) < n) return false;
+    *pp = end + n;
+    return true;
+}
+
+/* The generic context of a Swift symbol's mangling M (after "$s"): the type or protocol the entity belongs to, a
+ * standard substitution ("SD", "Sl", "Sc" and a letter) or a module and identifiers each with its kind (V, O, C,
+ * P), nested types after it; an extension's module ("<ident>E") follows it. Its length and KIND ('S' for a
+ * substitution), 0 for any other form (word substitutions, bound generic arguments, local contexts). */
+static size_t gc_context(const char *m, char *kind)
+{
+    const char *p = m;
+    *kind = 0;
+    if (p[0] == 'S' && ((p[1] >= 'a' && p[1] <= 'z') || (p[1] >= 'A' && p[1] <= 'Z'))) {
+        p += p[1] == 'c' && ((p[2] >= 'a' && p[2] <= 'z') || (p[2] >= 'A' && p[2] <= 'Z')) ? 3 : 2;
+        *kind = 'S';
+    } else {
+        if (*p == 's') p++;   /* the Swift module */
+        else if (!gc_ident_skip(&p)) return 0;
+        if (!gc_ident_skip(&p) || !*p || !strchr("VOCP", *p)) return 0;
+        *kind = *p++;
+    }
+    for (;;) {   /* nested types */
+        const char *q = p;
+        if (!gc_ident_skip(&q) || !*q || !strchr("VOC", *q)) break;
+        *kind = *q;
+        p = q + 1;
+    }
+    return (size_t)(p - m);
+}
+
+/* Swift ABI standard substitutions for protocol descriptors, verified against
+ * the SDK's libswiftCore exports. Inline names avoid pointer relocations.
+ * Marker protocols (for example Sendable) have no ordinary descriptor here. */
+static char gc_protocol_substitution(const char *name, size_t n)
+{
+    static const struct { char name[32]; char code; } protocols[] = {
+        {"BinaryFloatingPoint", 'B'}, {"Encodable", 'E'}, {"FloatingPoint", 'F'},
+        {"RandomNumberGenerator", 'G'}, {"Hashable", 'H'}, {"BidirectionalCollection", 'K'},
+        {"Comparable", 'L'}, {"MutableCollection", 'M'}, {"Equatable", 'Q'},
+        {"Sequence", 'T'}, {"UnsignedInteger", 'U'}, {"RangeExpression", 'X'},
+        {"RawRepresentable", 'Y'}, {"SignedInteger", 'Z'}, {"Decodable", 'e'},
+        {"Numeric", 'j'}, {"RandomAccessCollection", 'k'}, {"Collection", 'l'},
+        {"RangeReplaceableCollection", 'm'}, {"IteratorProtocol", 't'}, {"Strideable", 'x'},
+        {"StringProtocol", 'y'}, {"BinaryInteger", 'z'}
+    };
+    for (size_t k = 0; k < sizeof protocols / sizeof *protocols; k++)
+        if (n < sizeof protocols[k].name && !protocols[k].name[n] && !memcmp(protocols[k].name, name, n)) return protocols[k].code;
+    return 0;
+}
+
+/* The metadata-count/indirect-value model requires opaque type parameters.
+ * Same-type requirements can eliminate metadata, and class constraints can
+ * make parameters direct references. Accept only ordinary, non-class-bound
+ * protocol requirements, checked against their actual native descriptors.
+ * Unknown/nested protocol spellings decline rather than change this model. */
+bool hao_swift_gencall_opaque_requirements(const char *d)
+{
+    const char *where = strstr(d, " where ");
+    if (!where) return true;
+    const char *end = strchr(where, '>');
+    if (!end) return false;
+    for (const char *p = where + 7; p < end;) {
+        const char *e = memchr(p, ',', (size_t)(end - p));
+        if (!e) e = end;
+        const char *colon = memchr(p, ':', (size_t)(e - p));
+        if (!colon || gc_token(p, colon) < 0 || colon + 2 >= e || colon[1] != ' ') return false;
+        const char *t = colon + 2, *dot = memchr(t, '.', (size_t)(e - t));
+        if (!dot || dot == t || dot + 1 == e) return false;
+        for (const char *q = t; q < e; q++) if (q != dot && !gc_ident(*q)) return false;
+        char name[256];
+        if (e - t > 200) return false;
+        if (dot - t == 5 && !memcmp(t, "Swift", 5)) {
+            char code = gc_protocol_substitution(dot + 1, (size_t)(e - dot - 1));
+            if (code) snprintf(name, sizeof name, "$sS%cMp", code);
+            else snprintf(name, sizeof name, "$ss%zu%.*sMp", (size_t)(e - dot - 1), (int)(e - dot - 1), dot + 1);
+        } else snprintf(name, sizeof name, "$s%zu%.*s%zu%.*sMp", (size_t)(dot - t), (int)(dot - t), t,
+                      (size_t)(e - dot - 1), (int)(e - dot - 1), dot + 1);
+        const void *desc = dlsym(RTLD_DEFAULT, name);
+        uint32_t flags;
+        /* ProtocolContextDescriptorFlags.ClassConstraint: Any = 1. */
+        if (!desc || !genres_read((uint64_t)(uintptr_t)desc, &flags, 4) ||
+            (flags & 0x1f) != 3 || !(flags & 0x10000)) return false;
+        p = e == end ? e : e + 2;
+    }
+    return true;
+}
+
+/* A protocol extension's result Self.Name (shape.assoc): the associated type's descriptor and its protocol's
+ * requirements' base ("$s" LEN NAME PROTO "Tl", "$s" PROTO "TL"), PROTO the extended protocol (mangling M, LEN
+ * CL, descriptor DESC) or, when Name is inherited, one of its base protocols. A base protocol's witness table is
+ * the entry of Self's at its BaseProtocol requirement (ctx_base: slot 1 + the requirement's index); the base
+ * protocols are the requirement signature's conformances of Self ("x"), in the order of those requirements
+ * (TargetProtocolDescriptor: flags, parent, name, NumRequirementsInSignature, NumRequirements, associated type
+ * names; then 12-byte generic requirements and 8-byte protocol requirements, kind 0 a base protocol). */
+static bool gc_proto_assoc(genres *g, const char *m, size_t cl, const uint32_t *desc)
+{
+    const hao_gencall_shape *s = &g->shape;
+    char a[300];
+    snprintf(a, sizeof a, "$s%zu%s%.*sTl", strlen(s->assoc), s->assoc, (int)cl, m);
+    if ((g->ctx_assoc = dlsym(RTLD_DEFAULT, a))) {
+        snprintf(a, sizeof a, "$s%.*sTL", (int)cl, m);
+        return (g->ctx_reqbase = dlsym(RTLD_DEFAULT, a)) != NULL;
+    }
+    uint32_t h[5];
+    if (!genres_read((uint64_t)(uintptr_t)desc, h, sizeof h) || h[3] > 64 || h[4] > 512) return false;
+    const char *reqsig = (const char *)desc + 24, *reqs = reqsig + 12 * h[3];
+    unsigned base = 0;   /* the n-th BaseProtocol requirement is the n-th conformance of Self in the signature */
+    for (unsigned i = 0; i < h[3]; i++) {
+        uint32_t f;
+        int32_t prel, qrel;
+        const char *r = reqsig + 12 * i;
+        if (!genres_read((uint64_t)(uintptr_t)r, &f, 4) || !genres_read((uint64_t)(uintptr_t)(r + 4), &prel, 4) ||
+            !genres_read((uint64_t)(uintptr_t)(r + 8), &qrel, 4)) return false;
+        if ((f & 0x1f) != 0) continue;   /* a protocol conformance */
+        char subject[2] = {0};
+        if (!genres_read((uint64_t)(uintptr_t)(r + 4 + prel), subject, 1) || subject[0] != 'x') continue;
+        uint64_t q = (uint64_t)(uintptr_t)(r + 8) + (uint64_t)(int64_t)(qrel & ~3);
+        if ((qrel & 1) && !genres_read(q, &q, 8)) return false;   /* indirect */
+        Dl_info info;
+        const char *qs = q && dladdr((const void *)(uintptr_t)q, &info) && info.dli_sname &&
+                         info.dli_saddr == (void *)(uintptr_t)q ? info.dli_sname : NULL;
+        size_t ql = qs ? strlen(qs) : 0;
+        if (qs && *qs == '_') { qs++; ql--; }
+        unsigned n = 0, at = 0;   /* the BaseProtocol requirement for it */
+        for (unsigned k = 0; k < h[4]; k++) {
+            uint32_t rf;
+            if (!genres_read((uint64_t)(uintptr_t)(reqs + 8 * k), &rf, 4)) return false;
+            if ((rf & 0xf) == 0 && n++ == base) { at = k + 1; break; }
+        }
+        base++;
+        if (!qs || ql < 5 || strncmp(qs, "$s", 2) || strcmp(qs + ql - 2, "Mp") || !at) continue;
+        snprintf(a, sizeof a, "$s%zu%s%.*sTl", strlen(s->assoc), s->assoc, (int)(ql - 4), qs + 2);
+        if (!(g->ctx_assoc = dlsym(RTLD_DEFAULT, a))) continue;
+        snprintf(a, sizeof a, "$s%.*sTL", (int)(ql - 4), qs + 2);
+        if (!(g->ctx_reqbase = dlsym(RTLD_DEFAULT, a)) || at > 127) return false;
+        g->ctx_base = (int8_t)at;
+        return true;
+    }
+    return false;
+}
+
+/* Bind a gencall shape's generic context (SYM's): its descriptor, how many of its generic parameters' metadata
+ * and witness tables the call passes (TargetGenericContextDescriptorHeader after a struct's or enum's seven
+ * fields: key parameters and key arguments; a protocol extension: Self and its witness table; a class: none,
+ * they come from self), then each name flattened to its place among the call's metadata (the context's first,
+ * then the function's own). False when the context is not certain. */
+static bool gc_bind_context(genres *g, const char *sym)
+{
+    hao_gencall_shape *s = &g->shape;
+    unsigned n0 = 0, nwt = 0;
+    char kind;
+    size_t cl = gc_context(sym + 3, &kind);
+    g->ctx_class = cl && kind == 'C';
+    if (s->ctx_generic) {
+        char name[300];
+        if (!cl || cl + 8 > sizeof name) return false;
+        const uint32_t *desc = NULL;
+        snprintf(name, sizeof name, "$s%.*sMn", (int)cl, sym + 3);
+        if (kind != 'P') desc = dlsym(RTLD_DEFAULT, name + 0);
+        if (!desc) { snprintf(name, sizeof name, "$s%.*sMp", (int)cl, sym + 3); desc = dlsym(RTLD_DEFAULT, name); }
+        if (!desc) return false;
+        uint32_t flags;
+        if (!genres_read((uint64_t)(uintptr_t)desc, &flags, 4)) return false;
+        unsigned k = flags & 0x1f;
+        if (k == 3) {   /* a protocol: Self, and its witness table */
+            n0 = 1; nwt = 1;
+            g->ctx_proto = 1;
+            g->ctx_base = -1;
+            if (s->result == 3 && !gc_proto_assoc(g, sym + 3, cl, desc)) s->result = 0;   /* not found: not converted */
+        } else if (k == 16) {   /* a class: its parameters come from self */
+            g->ctx_class = 1;
+            for (unsigned i = 0; i < s->nlend; i++) if (!(s->lend[i].letter & HAO_GC_OWN)) return false;
+            for (unsigned i = 0; i < s->nmeta; i++) if (!(s->meta[i].letter & HAO_GC_OWN)) return false;
+            unsigned nr = s->result == 2 ? s->nres : s->result == 1 ? 1 : 0;
+            for (unsigned i = 0; i < nr; i++) if (!(s->res[i] & HAO_GC_OWN)) return false;
+            if (s->result == 3) s->result = 0;
+        } else if (k == 17 || k == 18) {
+            if (flags & 0x80) {
+                uint16_t h[4];   /* NumParams, NumRequirements, NumKeyArguments, Flags */
+                uint8_t params[16];
+                const char *b = (const char *)desc + 28 + 8;
+                if (!genres_read((uint64_t)(uintptr_t)b, h, sizeof h) || !h[0] || h[0] > 16 ||
+                    !genres_read((uint64_t)(uintptr_t)(b + 8), params, h[0])) return false;
+                for (unsigned i = 0; i < h[0]; i++) {
+                    if (params[i] != 0x80) return false;   /* no packs or eliminated type parameters */
+                    n0++;
+                }
+                if (h[2] < n0) return false;
+                nwt = h[2] - n0;
+            }
+            g->ctx_desc = desc;
+        } else return false;
+        if (n0 > 8 || nwt > 8) return false;
+    }
+    /* flatten: the context's names first, then the function's own */
+    unsigned nr = s->result == 2 ? s->nres : s->result == 1 ? 1 : 0;
+#define GC_FLAT(t) ((t) & HAO_GC_OWN ? n0 + ((t) & 15) : (t))
+    for (unsigned i = 0; i < s->nlend; i++) { if (!(s->lend[i].letter & HAO_GC_OWN) && s->lend[i].letter >= n0) return false; s->lend[i].letter = (uint8_t)GC_FLAT(s->lend[i].letter); }
+    for (unsigned i = 0; i < s->nmeta; i++) { if (!(s->meta[i].letter & HAO_GC_OWN) && s->meta[i].letter >= n0) return false; s->meta[i].letter = (uint8_t)GC_FLAT(s->meta[i].letter); }
+    for (unsigned i = 0; i < nr; i++) { if (!(s->res[i] & HAO_GC_OWN) && s->res[i] >= n0) return false; s->res[i] = (uint8_t)GC_FLAT(s->res[i]); }
+#undef GC_FLAT
+    g->ctx_n = (uint8_t)n0;
+    g->ctx_nwt = (uint8_t)nwt;
+    s->ngen = (uint8_t)(n0 + s->nown);
+    if (!s->ngen || s->nres + s->ngpr + s->ngen > 8) return false;
+    return s->nlend || s->result;
+}
+
 static void genres_mangle(char out[8], int index)
 {
     /* Mangling.rst: 'x' is depth 0 index 0, 'q' INDEX for index N+1 (INDEX: '_' for 0, NATURAL '_' for N+1) */
@@ -1051,28 +1739,50 @@ static void genres_mangle(char out[8], int index)
     else snprintf(out, 8, "q%d_Sg", index - 2);
 }
 
-bool hao_swift_genres_bind(uint64_t native, const char *sym, bool is_async)
+typedef const void *__attribute__((swiftcall)) genres_env_fn(const char *, size_t, const void *, const void *const *);
+static genres_env_fn *genres_by_name;   /* swift_getTypeByMangledNameInEnvironment, found at binding */
+
+/* A protocol requirement's dispatch thunk ("_$s" PROTO NAME ... "Tj") whose result is A.Assoc?: guest code
+ * specialized for a conforming type whose conformance is native's calls the witness through it (Instruments'
+ * AsyncSequence.toSet() over a TaskGroup<SymbolOwner?> on 26B131; tests/guest/asyncnil.swift), and the native
+ * witness makes the result. Its type is Optional<Self.Assoc>, found per conforming type with
+ * swift_getAssociatedTypeWitness: the descriptors it needs are the protocol's ("$s" PROTO "Mp", "TL") and
+ * Assoc's ("$s" LEN ASSOC PROTO "Tl"), PROTO the thunk's mangling ahead of the requirement's name. */
+static bool genres_bind_thunk(uint64_t native, const char *sym, bool is_async)
 {
-    if (!sym || strncmp(sym, "_$s", 3) || hao_opt.no_swift_values) return false;
-    /* the result, mangled first in the function type, is an Optional of a generic parameter */
-    if (!strstr(sym, "xSg") && !strstr(sym, "_Sg")) return false;
-    size_t len = strlen(sym);   /* a function (F), static (FZ), a getter (vg, vgZ) */
-    if (len < 6 || (strcmp(sym + len - 1, "F") && strcmp(sym + len - 2, "FZ") && strcmp(sym + len - 2, "vg") &&
-                    strcmp(sym + len - 3, "vgZ"))) return false;
-    if (hao_gmap_get1(&genres_fns, native)) return true;
+    size_t len = strlen(sym);
+    if (len < 8 || strcmp(sym + len - 2, "Tj") || !strstr(sym, "QzSg")) return false;
     demangle_fn dm = demangler();
     if (!dm) return false;
-    char buf[2048], context[512], *d = demangle_full(dm, sym + 1, len - 1, buf, sizeof buf);
+    char buf[2048], proto[256], assoc[64], *d = demangle_full(dm, sym + 1, len - 1, buf, sizeof buf);
     if (!d) return false;
-    int param;
-    bool throwing;
-    bool parsed = hao_swift_genres_demangled(d, context, sizeof context, &param, &throwing);
+    bool throwing, ok = hao_swift_genres_thunk_demangled(d, proto, sizeof proto, assoc, sizeof assoc, &throwing);
+    char name[64] = "";
+    if (ok) {   /* the requirement's name: after the protocol's last '.' up to '(' */
+        const char *s = d + strlen("dispatch thunk of ") + strlen(proto) + 1, *open = strchr(s, '(');
+        if (open && open > s && (size_t)(open - s) < sizeof name) memcpy(name, s, (size_t)(open - s)), name[open - s] = 0;
+    }
     demangled_free(d, buf);
-    if (!parsed) return false;
+    if (!ok || !name[0]) return false;
+    char ident[80], mangled[400];
+    snprintf(ident, sizeof ident, "%zu%s", strlen(name), name);
+    const char *at = strstr(sym + 3, ident);
+    if (!at || at == sym + 3 || (size_t)(at - (sym + 3)) > 200) return false;
+    int plen = (int)(at - (sym + 3));
+    const void *pd, *base, *ad;
+    snprintf(mangled, sizeof mangled, "$s%.*sMp", plen, sym + 3);
+    pd = dlsym(RTLD_DEFAULT, mangled);
+    snprintf(mangled, sizeof mangled, "$s%.*sTL", plen, sym + 3);
+    base = dlsym(RTLD_DEFAULT, mangled);
+    snprintf(mangled, sizeof mangled, "$s%zu%s%.*sTl", strlen(assoc), assoc, plen, sym + 3);
+    ad = dlsym(RTLD_DEFAULT, mangled);
+    if (!pd || !base || !ad || hao_image_for_addr((uint64_t)(uintptr_t)pd)) return false;
+    if (!genres_by_name) genres_by_name = (genres_env_fn *)dlsym(RTLD_DEFAULT, "swift_getTypeByMangledNameInEnvironment");
+    if (!genres_by_name) return false;
     genres *g = calloc(1, sizeof *g);
-    if (!g || !(g->context = strdup(context))) { free(g); return false; }
+    if (!g || !(g->context = strdup(proto))) { free(g); return false; }
     g->native = native;
-    genres_mangle(g->result, param);
+    g->proto = pd; g->req_base = base; g->assoc = ad;
     g->is_async = is_async;
     g->throwing = throwing;
     g->self_reg = -2;
@@ -1084,6 +1794,101 @@ bool hao_swift_genres_bind(uint64_t native, const char *sym, bool is_async)
     pthread_mutex_unlock(&genres_lock);
     hao_crit_leave();
     if (g) { free(g->context); free(g); return s != NULL; }
+    if (hao_opt.bridge_check)
+        fprintf(HAO_DIAG, "hao: native generic result %s: %s.%s, Optional<Self.%s> (%s%s)\n", sym, proto, name, assoc,
+                is_async ? "async" : "sync", throwing ? ", throws" : "");
+    return true;
+}
+
+bool hao_swift_genres_bind(uint64_t native, const char *sym, bool is_async)
+{
+    if (!sym || strncmp(sym, "_$s", 3) || hao_opt.no_swift_values) return false;
+    if (hao_gmap_get1(&genres_fns, native)) return true;
+    if (genres_bind_thunk(native, sym, is_async)) return true;
+    /* the result, mangled first in the function type, is an Optional of a generic parameter; or a
+     * generic function (its generic signature, ...lF), which may return a generic parameter or a tuple */
+    size_t len = strlen(sym);
+    /* a function with a generic signature of its own (l): a function or method, static, an initializer */
+    bool generic_fn = len > 8 && (!strcmp(sym + len - 2, "lF") || !strcmp(sym + len - 3, "lFZ") ||
+                                  !strcmp(sym + len - 4, "lufC") || !strcmp(sym + len - 4, "lufc"));
+    /* or any function, initializer, getter or subscript getter: one of a generic type or a protocol extension
+     * names its context's generic parameters (gencall reads which from the demangled entity) */
+    if (len > 8 && (!strcmp(sym + len - 1, "F") || !strcmp(sym + len - 2, "FZ") || !strcmp(sym + len - 2, "fC") ||
+                    !strcmp(sym + len - 2, "vg") || !strcmp(sym + len - 3, "vgZ") || !strcmp(sym + len - 2, "ig")))
+        generic_fn = true;
+    if (!strstr(sym, "xSg") && !strstr(sym, "_Sg") && !generic_fn) return false;
+    /* a function (F), static (FZ), a getter (vg, vgZ), an initializer (fC, fc) */
+    if (len < 6 || (strcmp(sym + len - 1, "F") && strcmp(sym + len - 2, "FZ") && strcmp(sym + len - 2, "vg") &&
+                    strcmp(sym + len - 3, "vgZ") && !generic_fn)) return false;
+    if (hao_gmap_get1(&genres_fns, native)) return true;
+    demangle_fn dm = demangler();
+    if (!dm) return false;
+    char buf[2048], context[512], *d = demangle_full(dm, sym + 1, len - 1, buf, sizeof buf);
+    if (!d) return false;
+    int param = -1;
+    bool throwing;
+    unsigned ngen = 0, nformal = 0;
+    const char *ftype = NULL;
+    unsigned nres = 0;
+    bool parsed = false;
+    /* a module-level generic function first: its "Module.name<A>" would read as a method of a type Module */
+    uint8_t params[8] = {0};
+    hao_gencall_shape shape;
+    genres gtmp;
+    bool gc = false;
+    if (!genres_by_name) genres_by_name = (genres_env_fn *)dlsym(RTLD_DEFAULT, "swift_getTypeByMangledNameInEnvironment");   /* binding */
+    if (!is_async && genres_by_name && strcmp(sym + len - 1, "F") == 0 && hao_swift_genres_free_demangled(d, &ngen, &nformal, &nres, params) &&
+        (ftype = genres_free_type(sym, nformal))) {
+        parsed = true;
+        throwing = false;
+        context[0] = 0;
+    /* Preserve the existing Optional-result path for context-only instance
+     * methods. Argument conversion must not shadow iterator result handling. */
+    } else if (!is_async && genres_by_name && generic_fn && hao_swift_gencall_demangled(d, &shape) && hao_swift_gencall_opaque_requirements(d) &&
+               !(shape.has_self && !shape.nown && hao_swift_genres_demangled(d, context, sizeof context, &param, &throwing)) &&
+               (memset(&gtmp, 0, sizeof gtmp), gtmp.shape = shape, gc_bind_context(&gtmp, sym) ||
+                (hao_opt.bridge_check && fprintf(HAO_DIAG, "hao: native generic call %s: context not bound\n", sym) < 0))) {
+        /* any other generic function, of its own generic parameters or its context's (gencall, above) */
+        shape = gtmp.shape;
+        parsed = gc = true;
+        throwing = shape.throwing;
+        ngen = 0;
+        context[0] = 0;
+    } else {
+        ngen = 0;
+        parsed = hao_swift_genres_demangled(d, context, sizeof context, &param, &throwing);
+    }
+    demangled_free(d, buf);
+    if (!parsed) return false;
+    genres *g = calloc(1, sizeof *g);
+    if (!g || !(g->context = strdup(context))) { free(g); return false; }
+    g->native = native;
+    if (gc) {
+        if (!(g->sym = strdup(sym))) { free(g->context); free(g); return false; }
+        g->gc = true;
+        g->shape = shape;
+        g->ctx_desc = gtmp.ctx_desc; g->ctx_assoc = gtmp.ctx_assoc; g->ctx_reqbase = gtmp.ctx_reqbase;
+        g->ctx_n = gtmp.ctx_n; g->ctx_nwt = gtmp.ctx_nwt; g->ctx_proto = gtmp.ctx_proto; g->ctx_class = gtmp.ctx_class; g->ctx_base = gtmp.ctx_base;
+    } else if (ngen) {
+        char *own = strdup(sym);
+        if (!own) { free(g->context); free(g); return false; }
+        g->ngen = (uint8_t)ngen; g->nformal = (uint8_t)nformal;
+        g->nres = (uint8_t)nres;
+        memcpy(g->params, params, sizeof params);
+        g->sym = own;
+        g->type_start = own + (ftype - sym);
+    } else genres_mangle(g->result, param);
+    g->is_async = is_async;
+    g->throwing = throwing;
+    g->self_reg = -2;
+    bool fresh;
+    hao_crit_enter();
+    pthread_mutex_lock(&genres_lock);
+    uint64_t *s = hao_gmap_claim1(&genres_fns, native, &fresh);
+    if (s && fresh) { s[1] = (uint64_t)(uintptr_t)g; hao_gmap_publish1(&genres_fns, s, native); g = NULL; }
+    pthread_mutex_unlock(&genres_lock);
+    hao_crit_leave();
+    if (g) { free(g->context); free(g->sym); free(g); return s != NULL; }
     if (hao_opt.bridge_check)
         fprintf(HAO_DIAG, "hao: native generic result %s: %s (%s%s, Self %s)\n", sym, buf, is_async ? "async" : "sync",
                 throwing ? ", throws" : "", context);
@@ -1197,16 +2002,399 @@ static void __attribute__((swiftasynccall)) genres_resume_throwing(context_hdr *
     __attribute__((musttail)) return r(ctx, error);
 }
 
-/* A guest call of NATIVE with the guest's registers: 0, or the result address
- * to convert with *TYPE when the call returns (synchronous). An async call's
+/* A generic environment of N depth-0 parameters without requirements
+ * (TargetGenericEnvironment, swift/ABI/Metadata.h): flags (levels, and
+ * requirements << 12), the parameter count of each level, a descriptor per
+ * parameter (0x80: it has a key argument). */
+typedef struct { uint32_t flags; uint16_t counts[1]; uint8_t params[8]; } genres_env;
+
+/* Is M readable metadata (a kind or a class's isa) of a native type? */
+static bool genres_metadata(uint64_t m)
+{
+    uint64_t kind, vwt;
+    return m && !(m & 7) && genres_read(m, &kind, 8) && genres_read(m - 8, &vwt, 8) && vwt && !(vwt & 7);
+}
+
+/* A module-level function's result type for the call's generic arguments
+ * (ARGS, after its indirect results and formal arguments); its mangling's
+ * end found at the first call (above). Under hao_crit: the native runtime
+ * allocates and takes its locks (no guest signal on top). */
+static const void *genres_free_type_of(genres *g, const char *mangled, size_t n, const void *const *args)
+{
+    unsigned ngen = g->gc ? g->shape.ngen : g->ngen;
+    genres_env env = {1, {(uint16_t)ngen}, {0}};
+    for (unsigned k = 0; k < ngen; k++) env.params[k] = 0x80;
+    hao_crit_enter();
+    const void *t = genres_by_name(mangled, n, &env, args);
+    hao_crit_leave();
+    return t;
+}
+static const void *genres_free_result(genres *g, const void *const *args)
+{
+    int len = __atomic_load_n(&g->result_len, __ATOMIC_ACQUIRE);
+    if (len < 0) return NULL;
+    if (!len) {
+        size_t avail = strlen(g->type_start);
+        for (size_t n = avail > 256 ? 256 : avail; n > 0 && !len; n--)
+            if (!memchr(g->type_start, 'Q', n) && genres_free_type_of(g, g->type_start, n, args)) len = (int)n;
+        if (!len) len = -1;
+        __atomic_store_n(&g->result_len, (int16_t)len, __ATOMIC_RELEASE);
+        if (hao_opt.bridge_check)
+            fprintf(HAO_DIAG, "hao: native generic result %s: result mangling %.*s\n", g->sym, len > 0 ? len : 4,
+                    len > 0 ? g->type_start : "none");
+        if (len < 0) return NULL;
+    }
+    return genres_free_type_of(g, g->type_start, (size_t)len, args);
+}
+
+/* hao_genres_call.more: allocated (and freed) under hao_crit */
+typedef struct {
+    unsigned nres, ncopies;
+    uint64_t at[8];
+    const void *types[8];   /* a generic call's tuple elements' types (NULL: the tuple's metadata in call->type) */
+    bool throwing;          /* convert the result only when no error was thrown (x21 zero) */
+    struct { void *orig, *copy; const void *type; uint64_t size; bool inout; } copies[8];
+} genres_more;
+static genres_more *genres_more_of(hao_genres_call *call)
+{
+    if (!call->more) {
+        hao_crit_enter();
+        call->more = calloc(1, sizeof(genres_more));
+        hao_crit_leave();
+    }
+    return call->more;
+}
+
+/* The formal arguments a module-level function borrows (or takes inout) by
+ * address: each value whose nils differ is passed as a copy in the native
+ * encoding, so native code only ever sees its own (a value it forwards into
+ * its result comes back native, and is converted with the result). */
+/* Generic parameter LETTER's type, or its Optional (HOW), with the call's generic arguments */
+static const void *genres_param_type(genres *g, unsigned letter, unsigned how, const void *const *args)
+{
+    if (how != GENRES_OPTIONAL) return args[letter];
+    char m[8];
+    genres_mangle(m, (int)letter);   /* the parameter's Optional */
+    return genres_free_type_of(g, m, strlen(m), args);
+}
+
+/* One formal argument the native function borrows (or takes inout) by address, in REG: when its nils differ it is
+ * passed as a copy in the native encoding (K: its position, for the report) */
+static void genres_lend(genres *g, hao_cpu *c, const void *const *args, hao_genres_call *call, unsigned reg,
+                        unsigned letter, unsigned how, unsigned k)
+{
+    const void *type = genres_param_type(g, letter, how, args);
+    uint64_t *slot = &c->x[reg];
+    if (!type || !*slot) return;
+    hao_crit_enter();   /* the walk and its copy allocate: no guest signal on top */
+    void *copy = hao_swift_borrow_to_native(type, (const void *)(uintptr_t)*slot);   /* NULL: lent as it is */
+    hao_crit_leave();
+    const uint64_t *vw = (const uint64_t *)(uintptr_t)*((const uint64_t *)type - 1);
+    uint64_t size = vw[8];   /* the value witnesses' size, flags */
+    uint32_t flags = (uint32_t)vw[10];
+    /* inout: native code may store a native-made value there, so it always works on a copy that is
+     * converted back (a bitwise-takable value; another is lent as it is) */
+    if (!copy && how == GENRES_INOUT && size && size <= (1u << 20) && !(flags & 0x00100000)) {
+        hao_crit_enter();
+        copy = malloc((size_t)size);
+        hao_crit_leave();
+        if (copy) memcpy(copy, (const void *)(uintptr_t)*slot, (size_t)size);
+    }
+    if (!copy) return;
+    genres_more *m = genres_more_of(call);
+    if (!m || m->ncopies >= 8) { hao_crit_enter(); free(copy); hao_crit_leave(); return; }   /* lent as it is */
+    unsigned i = m->ncopies++;
+    m->copies[i].orig = (void *)(uintptr_t)*slot;
+    m->copies[i].copy = copy;
+    m->copies[i].type = type;
+    m->copies[i].size = size;
+    m->copies[i].inout = how == GENRES_INOUT;
+    *slot = (uint64_t)(uintptr_t)copy;
+    if (hao_opt.bridge_check) fprintf(HAO_DIAG, "hao: native generic argument %u of %s: a native-encoded copy\n", k, g->sym);
+}
+
+static void genres_free_args(genres *g, hao_cpu *c, const void *const *args, hao_genres_call *call)
+{
+    for (unsigned k = 0; k < g->nformal; k++) {
+        unsigned letter = g->params[k] & 15, how = g->params[k] >> 4;
+        if (how != GENRES_METATYPE) genres_lend(g, c, args, call, g->nres + k, letter, how, k);
+    }
+}
+
+/* Is M metadata (not a witness table or another word next to it)? Its kind is a known metadata kind or a class's
+ * isa, and the word before it is a value witness table with a consistent size, stride and alignment (a class
+ * reference's: 8, 8) */
+static bool gc_metadata(uint64_t m)
+{
+    uint64_t kind, vwt, w[3];
+    if (!m || (m & 7) || !genres_read(m, &kind, 8) || !genres_read(m - 8, &vwt, 8) || !vwt || (vwt & 7) ||
+        !genres_read(vwt + 64, w, sizeof w)) return false;
+    uint64_t size = w[0], stride = w[1], align = (w[2] & 0xff) + 1;
+    /* Do not impose convenience size/tuple-count limits here: excluding a
+     * valid but large argument type could leave only a false self candidate. */
+    if (size > stride || (align & (align - 1)) || stride % align || (size && stride < align)) return false;
+    if (kind > 0x7ff) return size == 8 && stride == 8;   /* a class */
+    uint64_t desc;
+    uint32_t dflags;
+    switch (kind) {
+    case 0x200: case 0x201: case 0x202:   /* a struct's or enum's descriptor of that kind (Optional is an enum) */
+        return genres_read(m + 8, &desc, 8) && desc && !(desc & 3) && genres_read(desc, &dflags, 4) &&
+               (dflags & 0x1f) == (kind == 0x200 ? 17u : 18u);
+    case 0x301: return genres_read(m + 8, &desc, 8);   /* tuple metadata, including large tuples */
+    case 0x203: case 0x300: case 0x302: case 0x303: case 0x304: case 0x305: case 0x306: case 0x307: case 0x308: return true;
+    default: return false;
+    }
+}
+
+/* Validate one candidate, not select a layout. A formal A.Type must agree
+ * with A's metadata. gc_arguments requires agreement across all candidates. */
+static bool gc_offset_holds(const hao_gencall_shape *s, const hao_cpu *c, unsigned at)
+{
+    if (at + s->ngen > 8) return false;
+    for (unsigned k = 0; k < s->ngen; k++) if (!gc_metadata(c->x[at + k])) return false;
+    for (unsigned k = 0; k < s->nmeta; k++)
+        if (c->x[s->nres + s->meta[k].reg] != c->x[at + s->meta[k].letter]) return false;
+    return true;
+}
+
+typedef struct { const void *type; uintptr_t state; } gc_response;
+typedef gc_response __attribute__((swiftcall)) gc_assoc_fn(uintptr_t, const void *, const void *, const void *, const void *);
+typedef const void *__attribute__((swiftcall)) gc_resolve_fn(const char *, size_t, const void *, const void *const *);
+/* The result type A.Name or A.Name? (shape.assoc), using agreed metadata and
+ * context witnesses: under hao_crit (the native runtime allocates and locks). */
+static const void *gc_assoc_type(genres *g, const void *const *args, const void *const *witnesses)
+{
+    const hao_gencall_shape *s = &g->shape;
+    const void *t = NULL;
+    if (g->ctx_proto) {
+        gc_assoc_fn *assoc = (gc_assoc_fn *)HAO_DLSYM("swift_getAssociatedTypeWitness");
+        uint64_t wt = (uint64_t)(uintptr_t)witnesses[0];   /* Self's witness table, the first after the metadata */
+        if (wt && g->ctx_base > 0 && !genres_read(wt + 8 * (uint64_t)g->ctx_base, &wt, 8)) wt = 0;   /* a base protocol's */
+        if (!assoc || !wt || (wt & 7) || !genres_by_name) return NULL;
+        hao_crit_enter();
+        gc_response r = assoc(0, (const void *)(uintptr_t)wt, args[0], g->ctx_reqbase, g->ctx_assoc);
+        t = r.type;
+        if (t && s->assoc_opt) {
+            genres_env env = {1, {1}, {0x80}};
+            const void *a1[1] = {t};
+            t = genres_by_name("xSg", 3, &env, a1);
+        }
+        hao_crit_leave();
+        return t;
+    }
+    if (!g->ctx_desc || g->ctx_n + g->ctx_nwt > 16) return NULL;
+    gc_resolve_fn *resolve = (gc_resolve_fn *)HAO_DLSYM("swift_getTypeByMangledNameInContext2");
+    if (!resolve) return NULL;
+    const void *key[16];   /* the context's key arguments: its parameters' metadata, then its witness tables */
+    for (unsigned k = 0; k < g->ctx_n; k++) key[k] = args[k];
+    for (unsigned k = 0; k < g->ctx_nwt; k++) {
+        uint64_t w = (uint64_t)(uintptr_t)witnesses[k];
+        key[g->ctx_n + k] = (const void *)(uintptr_t)w;
+    }
+    char m[48];
+    int n = snprintf(m, sizeof m, "x%zu%sQz%s", strlen(s->assoc), s->assoc, s->assoc_opt ? "Sg" : "");
+    if (n <= 0 || (size_t)n >= sizeof m) return NULL;
+    hao_crit_enter();
+    t = resolve(m, (size_t)n, g->ctx_desc, key);
+    hao_crit_leave();
+    return t;
+}
+
+/* The complete candidate set for supported, register-only Swift signatures.
+ * Direct aggregate self occupies at most four GP words (Clang SwiftABIInfo's
+ * shouldPassIndirectly limit); formal-indirect/class self uses x20, while
+ * large loadable aggregates lower to one ordinary pointer. Do not pick an
+ * offset: require agreement across every viable
+ * layout, on every call. A metadata-valued self field can add an alternative
+ * but cannot displace the actual generic arguments. */
+static bool gc_arguments(const genres *g, const hao_cpu *c, const void **args, const void **witnesses)
+{
+    const hao_gencall_shape *s = &g->shape;
+    unsigned base = s->nres + s->ngpr, max = s->has_self ? 4 : 0;
+    if (s->has_self && (g->ctx_proto || g->ctx_class)) max = 0;
+    unsigned nw = s->result == 3 ? g->ctx_nwt : 0;
+    /* A possible layout on the stack cannot be excluded by inspecting GP
+     * registers. Decline the entire call rather than omit that candidate. */
+    if (base + max + s->ngen + nw > 8) return false;
+    bool found = false;
+    for (unsigned off = 0; off <= max; off++) {
+        unsigned at = base + off;
+        for (unsigned form = 0; form < 2; form++) {
+            const void *a[8] = {0}, *w[8] = {0};
+            if (!form) {
+                if (!gc_offset_holds(s, c, at)) continue;
+                for (unsigned k = 0; k < s->ngen; k++) a[k] = (const void *)(uintptr_t)c->x[at + k];
+                for (unsigned k = 0; k < nw; k++) w[k] = (const void *)(uintptr_t)c->x[at + s->ngen + k];
+            } else {
+                /* Opaque generic value self carries its own metadata instead
+                 * of separate context arguments. Its descriptor must match. */
+                uint64_t m = c->x[at], desc, knd;
+                if (!s->has_self || !g->ctx_desc || !g->ctx_n || at + 1 + s->nown > 8 ||
+                    !gc_metadata(m) || !genres_read(m, &knd, 8) || (knd != 0x200 && knd != 0x201 && knd != 0x202) ||
+                    !genres_read(m + 8, &desc, 8) || desc != (uint64_t)(uintptr_t)g->ctx_desc) continue;
+                bool valid = true;
+                for (unsigned k = 0; k < g->ctx_n; k++) {
+                    uint64_t v;
+                    if (!genres_read(m + 16 + 8 * k, &v, 8) || !gc_metadata(v)) { valid = false; break; }
+                    a[k] = (const void *)(uintptr_t)v;
+                }
+                for (unsigned k = 0; k < s->nown; k++) {
+                    uint64_t v = c->x[at + 1 + k];
+                    if (!gc_metadata(v)) { valid = false; break; }
+                    a[g->ctx_n + k] = (const void *)(uintptr_t)v;
+                }
+                for (unsigned k = 0; k < nw; k++) {
+                    uint64_t v;
+                    if (!genres_read(m + 16 + 8 * (g->ctx_n + k), &v, 8)) { valid = false; break; }
+                    w[k] = (const void *)(uintptr_t)v;
+                }
+                for (unsigned k = 0; k < s->nmeta; k++)
+                    if (c->x[s->nres + s->meta[k].reg] != (uint64_t)(uintptr_t)a[s->meta[k].letter]) valid = false;
+                if (!valid) continue;
+            }
+            if (found && (memcmp(args, a, s->ngen * sizeof *a) || memcmp(witnesses, w, nw * sizeof *w))) {
+                if (hao_opt.bridge_check) fprintf(HAO_DIAG, "hao: native generic call %s: ambiguous metadata, conversion declined\n", g->sym);
+                return false;
+            }
+            memcpy(args, a, s->ngen * sizeof *a);
+            memcpy(witnesses, w, nw * sizeof *w);
+            found = true;
+        }
+    }
+    return found;
+}
+
+static bool gencall_call(genres *g, hao_cpu *c, hao_genres_call *call)
+{
+    const hao_gencall_shape *s = &g->shape;
+    const void *args[8], *witnesses[8] = {0};
+    if (!gc_arguments(g, c, args, witnesses)) return false;
+    call->type = NULL;
+    if (s->result == 1) {
+        call->type = genres_param_type(g, s->res[0], s->res_how[0], args);
+        if (call->type) call->result = c->x[8];
+    } else if (s->result == 2) {
+        genres_more *m = genres_more_of(call);
+        if (!m) return false;
+        m->nres = s->nres;
+        for (unsigned k = 0; k < s->nres; k++) {
+            m->at[k] = c->x[k];
+            m->types[k] = genres_param_type(g, s->res[k], s->res_how[k], args);
+        }
+    } else if (s->result == 3 && g->ctx_n) {
+        /* the context's first parameter's associated type: a protocol extension's through Self's witness table,
+         * a generic type's in its context with the call's metadata and witness tables (its key arguments) */
+        call->type = gc_assoc_type(g, args, witnesses);
+        if (call->type) call->result = c->x[8];
+    }
+    if ((call->result || call->more) && g->throwing) {
+        genres_more *m = genres_more_of(call);
+        if (!m) { call->result = 0; return false; }
+        m->throwing = true;
+    }
+    for (unsigned k = 0; k < s->nlend; k++) genres_lend(g, c, args, call, s->nres + s->lend[k].reg, s->lend[k].letter, s->lend[k].how, k);
+    return call->result || call->more;
+}
+
+/* Does WT witness G's protocol by a native conformance? (a witness table's first word is its conformance
+ * descriptor, whose first field is a relative, possibly indirect, pointer to the protocol's descriptor) */
+static bool genres_native_witness(const genres *g, uint64_t wt)
+{
+    uint64_t cd, pd;
+    int32_t rel;
+    if (!wt || (wt & 7) || !genres_read(wt, &cd, 8) || !cd || (cd & 3) || hao_image_for_addr(cd) ||
+        !genres_read(cd, &rel, 4)) return false;
+    pd = cd + (uint64_t)(int64_t)(rel & ~1);
+    if ((rel & 1) && !genres_read(pd, &pd, 8)) return false;
+    return pd == (uint64_t)(uintptr_t)g->proto;
+}
+
+/* A dispatch thunk's result Optional<Self.Assoc>: Self's metadata and witness table are adjacent argument
+ * registers after the formal arguments (their place fixed by the signature, found at the first call), and only
+ * a native conformance's witness makes the result natively. Cached per (thunk, Self) like a method's. */
+typedef struct { const void *type; uintptr_t state; } genres_response;
+typedef genres_response __attribute__((swiftcall)) genres_assoc_fn(uintptr_t, const void *, const void *, const void *,
+                                                                    const void *);
+static const void *genres_thunk_type(genres *g, hao_cpu *c)
+{
+    int reg = __atomic_load_n(&g->self_reg, __ATOMIC_ACQUIRE);
+    if (reg == -1) return NULL;
+    if (reg == -2) {
+        int found = -1;
+        for (int k = g->is_async ? 1 : 0; k < 7 && found < 0; k++)
+            if (genres_metadata(c->x[k]) && genres_native_witness(g, c->x[k + 1])) found = k;
+        if (found < 0) return NULL;   /* a guest conformance (or not seen yet): looked for again next call */
+        __atomic_store_n(&g->self_reg, (int8_t)found, __ATOMIC_RELEASE);
+        if (hao_opt.bridge_check) fprintf(HAO_DIAG, "hao: native generic result %s: Self metadata x%d\n", g->context, found);
+        reg = found;
+    }
+    uint64_t self = c->x[reg], wt = c->x[reg + 1];
+    if (!genres_native_witness(g, wt)) return NULL;
+    hao_crit_enter();
+    pthread_mutex_lock(&genres_lock);
+    const void *r = NULL;
+    bool known = false;
+    unsigned n = 0;
+    for (genres_type *e = genres_types; e; e = e->next, n++)
+        if (e->fn == g && e->self == self) { r = e->result; known = true; break; }
+    pthread_mutex_unlock(&genres_lock);
+    hao_crit_leave();
+    if (known) return r;
+    static genres_assoc_fn *assoc;
+    if (!assoc) assoc = (genres_assoc_fn *)dlsym(RTLD_DEFAULT, "swift_getAssociatedTypeWitness");
+    if (!assoc || !genres_by_name) return NULL;
+    hao_crit_enter();   /* the native runtime allocates and takes its locks */
+    genres_response el = assoc(0, (const void *)(uintptr_t)wt, (const void *)(uintptr_t)self, g->req_base, g->assoc);
+    genres_env env = {1, {1}, {0x80}};
+    const void *args[1] = {el.type};
+    r = el.type ? genres_by_name("xSg", 3, &env, args) : NULL;
+    hao_crit_leave();
+    if (n >= 4096) return r;
+    genres_type *e = malloc(sizeof *e);
+    if (!e) return r;
+    e->fn = g; e->self = self; e->result = r;
+    hao_crit_enter();
+    pthread_mutex_lock(&genres_lock);
+    e->next = genres_types; genres_types = e;
+    pthread_mutex_unlock(&genres_lock);
+    hao_crit_leave();
+    return r;
+}
+
+/* A guest call of NATIVE with the guest's registers: true when the call has
+ * conversions to make when it returns (synchronous; CALL). An async call's
  * conversion is set up here and happens at its resume. */
-uint64_t hao_swift_genres_call(const hao_cpu *c, uint64_t native, const void **type)
+bool hao_swift_genres_call(hao_cpu *c, uint64_t native, hao_genres_call *call)
 {
     const uint64_t *e = hao_gmap_get1(&genres_fns, native);
-    if (!e) return 0;
+    if (!e) return false;
     genres *g = (genres *)(uintptr_t)e[1];
+    call->result = 0;
+    call->more = NULL;
+    if (g->gc) return gencall_call(g, c, call);
+    if (g->ngen) {
+        const void *args[8];
+        for (unsigned k = 0; k < g->ngen; k++) {
+            args[k] = (const void *)(uintptr_t)c->x[g->nres + g->nformal + k];
+            if (!genres_metadata((uint64_t)(uintptr_t)args[k])) return false;
+        }
+        const void *t = genres_free_result(g, args);
+        if (!t) return false;
+        call->type = t;
+        if (!g->nres) call->result = c->x[8];
+        else {   /* a tuple: its elements' buffers, x0.. before the call */
+            genres_more *m = genres_more_of(call);
+            if (!m) return false;
+            m->nres = g->nres;
+            for (unsigned k = 0; k < g->nres; k++) m->at[k] = c->x[k];
+        }
+        genres_free_args(g, c, args, call);
+        return true;
+    }
+    const void *t;
+    if (g->proto) { if (!(t = genres_thunk_type(g, c))) return false; goto typed; }
     int reg = __atomic_load_n(&g->self_reg, __ATOMIC_ACQUIRE);
-    if (reg == -1) return 0;
+    if (reg == -1) return false;
     if (reg == -2) {
         static const int8_t regs[] = {0, 1, 2, 3, 4, 5, 6, 7, 20};
         int found = -1;
@@ -1215,16 +2403,17 @@ uint64_t hao_swift_genres_call(const hao_cpu *c, uint64_t native, const void **t
         __atomic_store_n(&g->self_reg, (int8_t)found, __ATOMIC_RELEASE);
         if (hao_opt.bridge_check)
             fprintf(HAO_DIAG, "hao: native generic result %s: Self metadata %s%d\n", g->context, found < 0 ? "not found, x" : "x", found);
-        if (found < 0) return 0;
+        if (found < 0) return false;
         reg = found;
     }
-    const void *t = genres_result_type(g, c->x[reg]);
-    if (!t) return 0;
-    if (!g->is_async) { *type = t; return c->x[8]; }
+    t = genres_result_type(g, c->x[reg]);
+    if (!t) return false;
+typed:
+    if (!g->is_async) { call->type = t; call->result = c->x[8]; return true; }
     context_hdr *ctx = (context_hdr *)(uintptr_t)c->x[22];
-    if (!ctx || ((uintptr_t)ctx & 7) || !c->x[0]) return 0;
+    if (!ctx || ((uintptr_t)ctx & 7) || !c->x[0]) return false;
     genres_wait *w = malloc(sizeof *w);
-    if (!w) return 0;
+    if (!w) return false;
     w->ctx = ctx; w->type = t; w->result = c->x[0];
     hao_crit_enter();
     pthread_mutex_lock(&genres_lock);
@@ -1241,10 +2430,36 @@ uint64_t hao_swift_genres_call(const hao_cpu *c, uint64_t native, const void **t
     w->next = genres_waiting; genres_waiting = w;
     pthread_mutex_unlock(&genres_lock);
     hao_crit_leave();
-    return 0;
+    return false;
 }
 
-void hao_swift_genres_result(const void *type, uint64_t result) { genres_convert(type, result, "sync"); }
+void hao_swift_genres_result(hao_cpu *c, hao_genres_call *call)
+{
+    genres_more *m = call->more;
+    /* the arguments' copies: an inout one's value back in the guest's encoding */
+    for (unsigned i = 0; m && i < m->ncopies; i++)
+        if (m->copies[i].inout) {
+            (void)hao_swift_native_result_to_guest(m->copies[i].type, m->copies[i].copy);
+            memcpy(m->copies[i].orig, m->copies[i].copy, (size_t)m->copies[i].size);
+        }
+    if (m && m->throwing && c->x[21]) { /* an error was thrown: the result was not initialized */ }
+    else if (!m || !m->nres) { if (call->result) genres_convert(call->type, call->result, "sync"); }
+    else if (m->types[0]) {
+        for (unsigned k = 0; k < m->nres; k++)
+            if (m->types[k]) genres_convert(m->types[k], m->at[k], "sync, tuple element");
+    } else {
+        /* a tuple returned as one indirect result per element: each element by its own type
+         * (TupleTypeMetadata: kind, NumElements, Labels, then {Type, Offset} per element) */
+        const uint64_t *t = call->type;
+        if (t[0] == 0x301 && t[1] == m->nres)
+            for (unsigned k = 0; k < m->nres; k++) genres_convert((const void *)(uintptr_t)t[3 + 2 * k], m->at[k], "sync, tuple element");
+    }
+    if (!m) return;
+    hao_crit_enter();
+    for (unsigned i = 0; i < m->ncopies; i++) free(m->copies[i].copy);
+    free(m);
+    hao_crit_leave();
+}
 
 /*
  * Native View modifiers (hao_swift_viewself_*).
@@ -1582,12 +2797,19 @@ void *hao_swift_viewself_call(const hao_cpu *c, uint64_t native)
  * the guest function's arguments). The answer is kept per (call site, native
  * function), in one word: nearly every call site has none, and a daemon's
  * memory limit counts the table; the layouts are few and kept apart. An
- * indirect call's register is checked on every call. */
-#define SITEPACK_WINDOW 64
+ * indirect call's register is checked on every call.
+ *
+ * A call with many arguments has a long call sequence and a wide area: a
+ * native initializer of 42 stack arguments (Strings, eleven Bools, indirect
+ * Date? addresses, the last at [sp+256]) is stored over 104 instructions, and
+ * its x86_64 callee reads 44 slots. A 64-instruction window, 32 arguments,
+ * 40 callee slots and 8-bit offsets each left the word copy, so the callee
+ * took a stale word for an indirect Date?'s address and copied from 0. */
+#define SITEPACK_WINDOW 128
 #define SITEPACK_DIRECT 0xff
 #define SITEPACK_LAYOUTS 256
 static hao_gmap sitepacks = HAO_GMAP_INIT(3, 2, 6, 20);   /* (lr, native) -> n | register << 8 | (layout + 1) << 16 */
-static uint8_t sitepack_layouts[SITEPACK_LAYOUTS][2 * HAO_IF_MAX_PACK];   /* (offset, width) pairs; under sitepack_lock */
+static struct { uint16_t off[HAO_SITEPACK_MAX]; uint8_t w[HAO_SITEPACK_MAX]; } sitepack_layouts[SITEPACK_LAYOUTS];   /* under sitepack_lock */
 static unsigned sitepack_nlayouts;
 static inline uint64_t untag(uint64_t a) { return a & 0x00007fffffffffffull; }
 
@@ -1823,7 +3045,7 @@ static bool sitepack_address(const uint32_t *win, int nwin, int k, unsigned r)
 
 /* The layout the stores of the call sequence ending at CALL give its stack arguments, as described
  * above, or 0 (word copy); *why says why a packed-looking site was refused. */
-static int sitepack_scan(uint64_t call, uint64_t native, uint8_t off[HAO_IF_MAX_PACK], uint8_t width[HAO_IF_MAX_PACK],
+static int sitepack_scan(uint64_t call, uint64_t native, uint16_t off[HAO_SITEPACK_MAX], uint8_t width[HAO_SITEPACK_MAX],
                          const char **why)
 {
     *why = NULL;
@@ -1852,7 +3074,7 @@ static int sitepack_scan(uint64_t call, uint64_t native, uint8_t off[HAO_IF_MAX_
             if (fp && w == 16) w = 8;
             for (int p = 0; p < pieces; p++) {
                 int64_t at = o.imm - (alloc ? o.wb : 0) + p * w;   /* from the sp at the call */
-                if (at < 0 || at >= 8 * HAO_IF_MAX_PACK) continue;     /* below sp, or no argument we place */
+                if (at < 0 || at >= 8 * HAO_SITEPACK_MAX) continue;     /* below sp, or no argument we place */
                 bool seen = false;
                 for (int j = 0; j < ns && !seen; j++) {
                     if (st[j].off == at && st[j].w == w) seen = true;  /* the later store is the argument */
@@ -1881,7 +3103,7 @@ static int sitepack_scan(uint64_t call, uint64_t native, uint8_t off[HAO_IF_MAX_
 #define REFUSE(m) do { if (!quiet) *why = (m); return 0; } while (0)
     if (!odd && !shown) return 0;
     if (shown && n <= 0) REFUSE("the callee reads no stack argument past x7");
-    if (n > HAO_IF_MAX_PACK) REFUSE("too many stack arguments");
+    if (n > HAO_SITEPACK_MAX) REFUSE("too many stack arguments");
     bool packed = false;
     unsigned end = 0;
     int j = 0;
@@ -1892,7 +3114,17 @@ static int sitepack_scan(uint64_t call, uint64_t native, uint8_t off[HAO_IF_MAX_
         uint8_t r = shown ? u.width[j + 2] : 0;
         /* FP/SIMD data: an 8-byte word the callee reads as one 8-byte slot is placed like any other */
         if (st[s].fp && (w != 8 || r != 8)) REFUSE("an FP/SIMD store among the arguments");
-        if (shown && !r) REFUSE("the callee does not read an argument's slot");
+        if (shown && !r) {
+            /* An optimized callee can ignore a whole argument. Keep its slot
+             * when the next observed 8-byte argument has a separate, adjacent
+             * 8-byte store: it cannot share this word with the ignored value.
+             * Without that boundary, a store might merge ignored and live
+             * narrow arguments, whose positions we cannot recover here. */
+            if (w != 8 || st[s].fp || j + 1 >= n || u.width[j + 3] != 8 ||
+                s + 1 >= ns || (unsigned)st[s + 1].off != at + 8 || st[s + 1].w != 8 || st[s + 1].fp)
+                REFUSE("the callee does not read an argument's slot");
+            r = 8;
+        }
         if (shown && r != HAO_X86_WIDTH_UNKNOWN && r < w) {
             /* one store of several arguments: the callee's read widths at natural alignment fill it */
             unsigned p = at;
@@ -1904,7 +3136,7 @@ static int sitepack_scan(uint64_t call, uint64_t native, uint8_t off[HAO_IF_MAX_
                 if (r != 1 && r != 2 && r != 4 && r != 8) REFUSE("a merged store with a slot of unknown width");
                 p = (p + r - 1) & ~(r - 1u);
                 if (p + r > at + w) break;
-                off[j] = (uint8_t)p;
+                off[j] = (uint16_t)p;
                 width[j] = (uint8_t)r;
                 packed |= p != 8u * (unsigned)j;
                 p += r;
@@ -1917,7 +3149,7 @@ static int sitepack_scan(uint64_t call, uint64_t native, uint8_t off[HAO_IF_MAX_
         if (at != ((end + w - 1) & ~(w - 1))) REFUSE("a hole among the stores");
         if (!shown && w > 1 && !sitepack_address(win, nwin, st[s].k, st[s].src))
             REFUSE("callee not readable, and a store wider than a byte may be merged arguments");
-        off[j] = (uint8_t)at;
+        off[j] = (uint16_t)at;
         width[j] = (uint8_t)w;
         packed |= at != 8u * (unsigned)j;
         end = at + w;
@@ -1935,20 +3167,21 @@ int hao_swift_callee_stack_slots(uint64_t native)
     return u.nslots > 2 ? u.nslots - 2 : 0;
 }
 
-int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint8_t *off, uint8_t *width)
+int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint16_t *off, uint8_t *width)
 {
     uint64_t lr = c->x[30], key[2] = {lr, native};
     if (!lr || (lr & 3) || !native) return 0;
     const uint64_t *e = hao_gmap_get(&sitepacks, key);
     int n, reg;
-    uint8_t o[HAO_IF_MAX_PACK], w[HAO_IF_MAX_PACK];
+    uint16_t o[HAO_SITEPACK_MAX];
+    uint8_t w[HAO_SITEPACK_MAX];
     const char *why = NULL;
     if (e) {
         uint64_t v = e[2];
         unsigned li = (unsigned)(v >> 16);
         n = (int)(v & 0xff);
         reg = (int)((v >> 8) & 0xff);
-        if (n && li) for (int j = 0; j < n; j++) { o[j] = sitepack_layouts[li - 1][2 * j]; w[j] = sitepack_layouts[li - 1][2 * j + 1]; }
+        if (n && li) for (int j = 0; j < n; j++) { o[j] = sitepack_layouts[li - 1].off[j]; w[j] = sitepack_layouts[li - 1].w[j]; }
         else if (n) n = sitepack_scan(lr - 4, native, o, w, &why);   /* the layout table was full: read the site again */
     } else {
         reg = sitepack_call(lr - 4, native);
@@ -1960,7 +3193,7 @@ int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint8_t *off, uint8_t 
             hao_x86_stackuse u;
             bool shown = callee_stackuse(native, &u);
             uint64_t impl = dispatch_impl(untag(native));
-            char t[8 * HAO_IF_MAX_PACK], cw[4 * HAO_X86_MAX_SLOTS];
+            char t[8 * HAO_SITEPACK_MAX], cw[4 * HAO_X86_MAX_SLOTS];
             size_t l = 0, m = 0;
             for (int j = 0; j < n && l + 9 < sizeof t; j++) l += (size_t)snprintf(t + l, sizeof t - l, "%s%u.%u", j ? "," : "", o[j], w[j]);
             t[l] = 0;
@@ -1982,7 +3215,7 @@ int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint8_t *off, uint8_t 
             unsigned li = 0;
             if (n && sitepack_nlayouts < SITEPACK_LAYOUTS) {
                 li = ++sitepack_nlayouts;
-                for (int j = 0; j < n; j++) { sitepack_layouts[li - 1][2 * j] = o[j]; sitepack_layouts[li - 1][2 * j + 1] = w[j]; }
+                for (int j = 0; j < n; j++) { sitepack_layouts[li - 1].off[j] = o[j]; sitepack_layouts[li - 1].w[j] = w[j]; }
             }
             s[2] = (uint64_t)n | (uint64_t)reg << 8 | (uint64_t)li << 16;
             hao_gmap_publish(&sitepacks, s, key);
@@ -1990,7 +3223,7 @@ int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint8_t *off, uint8_t 
         pthread_mutex_unlock(&sitepack_lock);
         hao_crit_leave();
         if (n && hao_opt.bridge_check) {
-            char t[8 * HAO_IF_MAX_PACK];
+            char t[8 * HAO_SITEPACK_MAX];
             size_t l = 0;
             for (int j = 0; j < n && l + 9 < sizeof t; j++) l += (size_t)snprintf(t + l, sizeof t - l, "%s%u.%u", j ? "," : "", o[j], w[j]);
             fprintf(HAO_DIAG, "hao: packed stack arguments from the call site at %#llx: %s\n", (unsigned long long)(lr - 4), t);
@@ -1998,7 +3231,7 @@ int hao_swift_sitepack(const hao_cpu *c, uint64_t native, uint8_t *off, uint8_t 
             fprintf(HAO_DIAG, "hao: packed stack arguments at %#llx refused (%s): word copy\n", (unsigned long long)(lr - 4), why);
     }
     if (n <= 0 || (reg != SITEPACK_DIRECT && untag(c->x[reg]) != untag(native))) return 0;
-    memcpy(off, o, (size_t)n);
+    memcpy(off, o, (size_t)n * sizeof *o);
     memcpy(width, w, (size_t)n);
     return n;
 }

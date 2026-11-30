@@ -40,7 +40,7 @@ def main_name(path):
     return name
 
 
-def inspect(bundle):
+def inspect(bundle, include_native=False):
     contents = bundle / "Contents"
     macos = contents / "MacOS"
     if any(path.is_symlink() for path in (bundle, contents, macos)):
@@ -52,7 +52,7 @@ def inspect(bundle):
         if not before.st_mode & 0o111:
             raise ValueError("main program has no executable permission")
         slices = header_slices(stream.read(4096))
-        if not any(cpu == CPU_ARM64 for cpu, _, _ in slices):
+        if not any(cpu == CPU_ARM64 or (include_native and cpu == CPU_X86_64) for cpu, _, _ in slices):
             return None
         architectures = []
         for cpu, subtype, _ in slices:
@@ -66,7 +66,7 @@ def inspect(bundle):
         digest = hashlib.sha256()
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
-        after = executable.stat(follow_symlinks=False)
+        after = executable.lstat()
         if (before.st_dev, before.st_ino, before.st_ctime_ns) != (after.st_dev, after.st_ino, after.st_ctime_ns):
             raise ValueError("main executable changed during discovery")
     return {"bundle": str(bundle), "architectures": architectures, "executable_sha256": digest.hexdigest()}

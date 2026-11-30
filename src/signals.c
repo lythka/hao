@@ -298,8 +298,8 @@ _Static_assert(__builtin_offsetof(_STRUCT_X86_AVX_STATE64, __fpu_ymmh0) - __buil
                "mcontext float state: an FXSAVE image at __fpu_fcw");
 __attribute__((noreturn)) void hao_sig_resume_ctx(const hao_resume_blk *b);
 
-enum { RES_OFF_SWITCH = 1, RES_OFF_ROSETTA, RES_ONSTACK, RES_STATE, RES_RIP, RES_STACK, RES_NESTED, RES_NREASONS };
-static int res_mode;                       /* 0 user space, else RES_OFF_SWITCH / RES_OFF_ROSETTA */
+enum { RES_OFF_SWITCH = 1, RES_OFF_ROSETTA, RES_ONSTACK, RES_STATE, RES_RIP, RES_STACK, RES_NESTED, RES_OFF_WRAPPED, RES_NREASONS };
+static int res_mode;                       /* 0 user space, else RES_OFF_SWITCH / RES_OFF_ROSETTA / RES_OFF_WRAPPED */
 static bool res_rosetta;                   /* user space under Rosetta (HAO_SIGRETURN_USER) */
 static uint64_t res_sigtramp;              /* _sigtramp: a stale fault's rip */
 static uint64_t res_text_lo, res_text_hi;  /* libhao's __TEXT */
@@ -367,7 +367,7 @@ static int resume_refused(const ucontext_t *uc, uint64_t here, int path)
     return 0;
 }
 
-static const char *const res_why_name[RES_NREASONS] = {"", "switch", "rosetta", "onstack", "state", "rip", "stack", "nested"};
+static const char *const res_why_name[RES_NREASONS] = {"", "switch", "rosetta", "onstack", "state", "rip", "stack", "nested", "wrapped"};
 
 /* The give-up's line (one write): how the default action of sig is taken */
 static void giveup_line(int sig, const siginfo_t *si, int why)
@@ -442,6 +442,30 @@ static __attribute__((noinline)) void sig_resume(ucontext_t *uc, int path, int g
  * go back through the kernel (the caller returns to _sigtramp). */
 void hao_sig_resume(void *ctx, int path) { sig_resume(ctx, path, 0, NULL); }
 
+/* Resuming in user space keeps the mask the kernel set for the handler, which
+ * is the interrupted code's only while on_fault is what the kernel delivers
+ * (SA_NODEFER, empty sa_mask). A runtime inserted with DYLD_INSERT_LIBRARIES
+ * that interposes sigaction for every image (ThreadSanitizer, say) installs
+ * its own handler instead, with every signal in sa_mask, and calls on_fault
+ * from it. A user-space resume then leaves SIGSEGV blocked in the thread, and
+ * the next fault there (a probed argument) is re-executed forever. The
+ * kernel's disposition is read past every interposer (libsystem_kernel's
+ * __sigaction); unless it is entry's own, every resume returns through the
+ * kernel, whose __sigreturn restores the interrupted mask. */
+extern int __sigaction(int, void *, struct sigaction *);
+void hao_signals_check_delivery(void (*entry)(int, siginfo_t *, void *))
+{
+    static const int sigs[] = {SIGSEGV, SIGBUS};
+    for (int i = 0; i < 2; i++) {
+        struct sigaction k;
+        if (__sigaction(sigs[i], NULL, &k) != 0) continue;
+        if (k.sa_sigaction != entry || !(k.sa_flags & SA_NODEFER) || k.sa_mask) {
+            if (!res_mode) res_mode = RES_OFF_WRAPPED;
+            return;
+        }
+    }
+}
+
 /* on_fault: a fetch fault at addr (error code I/D bit, fault address addr)
  * whose context stands at _sigtramp's entry: another signal's frame was set
  * up between the fault and this delivery */
@@ -488,11 +512,11 @@ size_t hao_sig_resume_line(char *b, size_t cap)
     ADD("hao: signal returns: %llu user space, %llu kernel (", (unsigned long long)u, (unsigned long long)k);
     for (int i = 0; i < HAO_RESUME_NPATHS; i++)
         ADD("%s%s %llu/%llu", i ? ", " : "", path[i], (unsigned long long)st_res_user[i], (unsigned long long)st_res_kernel[i]);
-    ADD("; kernel: switch=%llu rosetta=%llu onstack=%llu state=%llu rip=%llu stack=%llu nested=%llu)\n",
+    ADD("; kernel: switch=%llu rosetta=%llu onstack=%llu state=%llu rip=%llu stack=%llu nested=%llu wrapped=%llu)\n",
         (unsigned long long)st_res_why[RES_OFF_SWITCH], (unsigned long long)st_res_why[RES_OFF_ROSETTA],
         (unsigned long long)st_res_why[RES_ONSTACK], (unsigned long long)st_res_why[RES_STATE],
         (unsigned long long)st_res_why[RES_RIP], (unsigned long long)st_res_why[RES_STACK],
-        (unsigned long long)st_res_why[RES_NESTED]);
+        (unsigned long long)st_res_why[RES_NESTED], (unsigned long long)st_res_why[RES_OFF_WRAPPED]);
 #undef ADD
     if (n && b[n - 1] != '\n') b[n - 1] = '\n';
     return n;

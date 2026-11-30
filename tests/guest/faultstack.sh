@@ -16,7 +16,8 @@
 # function prologue: "rosetta error: unexpectedly need to EmulateForward") and aborts instead; since hao's
 # frames per callback level shrank below a page there is no ___chkstk_darwin probe left to take the
 # overflow, so a run that did not reach the fault may end that way. It ends the scan too; an Intel Mac
-# delivers that fault as SIGBUS.
+# delivers that fault as SIGBUS. A run that reached the fault can also end that way when the overflow is the
+# nested one in hao_on_fault's prologue (the tight case); it counts as tight, as on an Intel Mac it reports.
 #   OUT=dir HAO=build/hao [T=30] [MAXD=60] tests/guest/faultstack.sh     exit 1 on any failure
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,7 +31,7 @@ clang -arch arm64e -O1 -o "$OUT/faultstack" "$here/faultstack.c" && codesign -s 
 fail=0
 for m in jit interp; do
     case $m in jit) set -- "$HAO" ;; interp) set -- "$HAO" --interp ;; esac
-    d=0 faulted=0 tight=0 bad=0 edge= how="overflows and reports"
+    d=0 faulted=0 tight=0 rosetta=0 bad=0 edge= how="overflows and reports"
     while [ $d -le "$MAXD" ]; do
         e=$OUT/$m.$d.err
         ( timeout -s KILL "$T" "$@" "$OUT/faultstack" 64 $d >/dev/null 2>"$e"; exit $? ) 2>/dev/null
@@ -39,6 +40,11 @@ for m in jit interp; do
         if ! grep -q "^faulting at depth" "$e" && [ -z "$first" ] &&
            grep -q "rosetta error: unexpectedly need to EmulateForward" "$e"; then
             edge=$d how="overflows (Rosetta aborted on it, no report)"; break   # an instruction Rosetta cannot fault (above)
+        elif [ -z "$first" ] && grep -q "^faulting at depth" "$e" &&
+             grep -q "rosetta error: unexpectedly need to EmulateForward.*instruction bytes: 0x[0-9a-f]*e5894855 " "$e"; then
+            # reached the fault, then a nested overflow at a function prologue (push %rbp; mov %rsp,%rbp): the
+            # tight case below, in hao_on_fault's prologue, which Rosetta cannot deliver (an Intel Mac reports it)
+            faulted=$((faulted + 1)) tight=$((tight + 1)) rosetta=$((rosetta + 1))
         elif [ $rc -lt 128 ] || [ -z "$first" ]; then
             echo "FAIL $m depth $d: rc $rc, no report"; bad=1
         elif grep -q "^faulting at depth" "$e"; then
@@ -54,6 +60,6 @@ for m in jit interp; do
         d=$((d + 1))
     done
     if [ -z "$edge" ]; then echo "FAIL $m: no overflow by depth $MAXD (the scan never reached a full stack)"; bad=1; fi
-    if [ $bad = 0 ]; then echo "PASS $m: depths 0-$((edge - 1)) report ($faulted reached the fault, $tight of them with no room for its signal frame), depth $edge $how"; else fail=1; fi
+    if [ $bad = 0 ]; then echo "PASS $m: depths 0-$((edge - 1)) report ($faulted reached the fault, $tight of them with no room for its signal frame or handler frame, $rosetta of those aborted by Rosetta), depth $edge $how"; else fail=1; fi
 done
 exit $fail

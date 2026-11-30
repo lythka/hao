@@ -183,6 +183,7 @@ typedef struct {
     uint32_t ents_len;
     const uint8_t *der_ents;    /* DER entitlements blob, likewise */
     uint32_t der_ents_len;
+    bool constrained;           /* verified launch or library constraint blob present */
     bool dlv;                   /* com.apple.security.cs.disable-library-validation */
 } hao_codesig;
 
@@ -410,6 +411,8 @@ hao_image *hao_image_for_code(uint64_t addr);
 /* The same without updating the lookup hint: writes nothing (hao_jit_locate) */
 hao_image *hao_image_for_code_peek(uint64_t addr);
 hao_image *hao_image_for_addr(uint64_t addr);
+/* the closest LC_SYMTAB symbol at or below addr (dladdr's dli_sname, without its underscore) */
+bool hao_image_closest_symbol(const hao_image *im, uint64_t addr, const char **name, uint64_t *sym_addr);
 /* false: addr lies in no range a guest image was ever registered with, so both lookups above
  * return NULL for it (one search of the immutable range snapshot; any thread, signal handlers) */
 bool hao_guest_range_maybe(uint64_t addr);

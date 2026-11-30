@@ -2,9 +2,16 @@
 # hao's per-process memory overhead (against jetsam per-process limits):
 # tests/guest/footprint.m's footprint under
 # hao (JIT, --interp, AOT) minus the same program's natively on arm64, as
-# footprint(1) counts it (dirty + swapped: what jetsam compares with a
-# process's limit). Rosetta's own categories ("Rosetta *": translating hao
-# itself, native code on x86_64 hardware) are left out.
+# the kernel's phys_footprint ledger counts it (what jetsam compares with a
+# process's limit). Charged pages in exclusive Rosetta-tagged regions and
+# page tables are left out of the judged number; shared/aliased/unknown
+# charges stay in. Page tables are printed (pt_delta), not judged: the Intel
+# target's ledger charges none to a process (page_table_bytes 0 on the
+# MacBookPro9,2, 27.2), while on this host Rosetta's arm64 tables are
+# charged and made up about 1 MB of hao's overhead.
+# footprint_measure.c uses ledger/proc_pidinfo without acquiring a task port;
+# it fails closed if the per-inspector charged-page reporting API is absent.
+# This is stricter than footprint(1)'s category sum on translated processes.
 #   c        printf only (the minimal guest)
 #   objc     Foundation, a dispatch queue, a run-loop turn
 #   spread   N guest functions, one per page (as functions of many images
@@ -21,7 +28,10 @@
 #            load the cache (lazily: it fits) and stay in BUDGET_SPREAD
 #            (its 6000 function pointers get thunks at load).
 # Each judged case fails when its overhead exceeds its budget (KB):
-#   BUDGET_C (2048), BUDGET_OBJC (2048), BUDGET_SPREAD (3072)
+#   BUDGET_C (1536), BUDGET_OBJC (1536), BUDGET_SPREAD (2048)
+# Without page tables this host measured (11-28) c 700-770, objc 810-950,
+# spread 920-1130, limited 1550; the MacBookPro9,2 objc under the JIT 2040
+# (it also reads identity lists and the union-mounted /usr/lib/hao there).
 # Every measured process, native and hao alike, runs with MallocMaxMagazines=
 # MAGAZINES (4). libmalloc keeps one tiny/small magazine per CPU a thread has
 # allocated on, so on this 16-CPU host under load hao's threads touched more
@@ -42,7 +52,8 @@
 # on 27.0) minus such a daemon's native footprint (findmylocateagent: 13.7 MB
 # natively on this 27.2 host, KernelEventAgent 2.8 MB) leaves 1 to 12 MB;
 # hao's code-independent share must stay a small part of that. Measured on
-# the 27.2 development Mac under Rosetta: objc about 1.8 MB under the JIT,
+# the old footprint(1) category metric on the 27.2 development Mac under
+# Rosetta (historical, not the ledger metric below): objc about 1.8 MB under the JIT,
 # about 1.1 MB of it page tables; spread 1.4 MB (6.5 MB before the growable tables).
 # Prints one line per case and PASS/FAIL; exit 0 if all pass, 1 otherwise.
 #   OUT=dir HAO=/abs/build/hao [FP_TIMEOUT=60] [N=1024] [BIG_FNS=6000] [LIMIT_KB=16384] [TRIES=3] [MAGAZINES=4] [MODES="jit interp aot"] tests/guest/footprint.sh
@@ -54,15 +65,25 @@ N=${N:-1024}
 BIG_FNS=${BIG_FNS:-6000}
 LIMIT_KB=${LIMIT_KB:-16384}
 MODES=${MODES:-jit interp aot}
-BUDGET_C=${BUDGET_C:-2048}
-BUDGET_OBJC=${BUDGET_OBJC:-2048}
-BUDGET_SPREAD=${BUDGET_SPREAD:-3072}
+BUDGET_C=${BUDGET_C:-1536}
+BUDGET_OBJC=${BUDGET_OBJC:-1536}
+BUDGET_SPREAD=${BUDGET_SPREAD:-2048}
 TRIES=${TRIES:-3}
 MAGAZINES=${MAGAZINES:-4}
 T=${T:-90}
 mkdir -p "$OUT"
 case $HAO in /*) ;; *) echo "HAO must be an absolute path"; exit 2 ;; esac
 B=${B:-$(dirname "$HAO")}
+MEASURE=$OUT/footprint-measure
+# The inspector runs natively; the same allocation controls also run under
+# Rosetta to verify explicit 4 KB reporting units against a touched allocation.
+clang -O2 -o "$MEASURE" "$here/footprint_measure.c" &&
+    codesign -s - -f "$MEASURE" 2>/dev/null &&
+    clang -arch x86_64 -O2 -o "$MEASURE.x86_64" "$here/footprint_measure.c" &&
+    codesign -s - -f "$MEASURE.x86_64" 2>/dev/null || exit 2
+for inspector in "$MEASURE" "$MEASURE.x86_64"; do
+    timeout -s KILL "$T" "$inspector" --self-test || exit 1
+done
 MAPPED=$OUT/hao-mapped
 clang -arch x86_64 -O2 -o "$MAPPED" "$here/footprint_front.c" -L"$B" -lhao -lhao_identity -Wl,-rpath,"$B" &&
     codesign -s - -f --entitlements "$here/../../tools/hao.entitlements" "$MAPPED" 2>/dev/null ||
@@ -105,8 +126,9 @@ case " $MODES " in *" aot "*)
     done ;;
 esac
 
-# measure NAME CMD...: the process's footprint in KB without Rosetta's categories,
-# read once it has done its work ("footprint_kb=" printed): "KB PAGETABLE_KB TOTAL_KB"
+# measure NAME CMD...: the process's footprint in KB without Rosetta's categories
+# and page tables, read once it has done its work ("footprint_kb=" printed):
+# "KB PAGETABLE_KB TOTAL_KB"
 measure() {
     name=$1; shift
     rm -f "$OUT/$name.json"
@@ -119,23 +141,24 @@ measure() {
         sleep 0.1
     done
     pid=$(pgrep -P $tpid | head -1); [ -n "$pid" ] || pid=$tpid
-    # footprint(1) can hang (the 27.2 development Mac: on any process, /bin/sleep too):
-    # bounded, a hang is a missing measurement, which fails the case
-    grep -q '^footprint_kb=' "$OUT/$name.out" &&
-        timeout -s KILL "${FP_TIMEOUT:-60}" footprint -j "$OUT/$name.json" "$pid" >/dev/null 2>&1
+    # A missing or failed kernel report remains a failing measurement.
+    if ! { grep -q '^footprint_kb=' "$OUT/$name.out" &&
+        timeout -s KILL "${FP_TIMEOUT:-60}" "$MEASURE" -j "$OUT/$name.json" "$pid" \
+            >"$OUT/$name.measure.out" 2>"$OUT/$name.measure.err"; }; then
+        rm -f "$OUT/$name.json"
+    fi
     kill -9 "$pid" $tpid 2>/dev/null
     wait $tpid 2>/dev/null
     python3 - "$OUT/$name.json" <<'EOF'
 import json, sys
 try:
-    p = json.load(open(sys.argv[1]))["processes"][0]
+    p = json.load(open(sys.argv[1]))
+    assert p["reporter"] == "kernel-ledger-exclusive-rosetta-v1"
+    own, pt, total = (p[k] for k in ("charged_bytes", "page_table_bytes", "total_bytes"))
+    assert 0 <= pt <= own <= total
 except Exception:
     print("- - -"); sys.exit(0)
-c = p["categories"]
-kb = lambda v: (v["dirty"] + v["swapped"]) // 1024
-own = sum(kb(v) for k, v in c.items() if not k.startswith("Rosetta"))
-pt = kb(c["page table"]) if "page table" in c else 0
-print(own, pt, p["footprint"] // 1024)
+print((own - pt) // 1024, pt // 1024, total // 1024)
 EOF
 }
 

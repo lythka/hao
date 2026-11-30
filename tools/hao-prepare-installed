@@ -1,0 +1,446 @@
+#!/usr/bin/env python3
+"""hao-prepare-installed: Apple identity for Apple's developer tools installed after the image.
+
+  hao-prepare-installed --stub BUILD/hao-stub [--all] [--only PATH]... [--dry-run]   prepare (as root)
+  hao-prepare-installed --list | --check
+  hao-prepare-installed --revert (PATH... | --every)
+
+NEEDS SECURITY REVIEW before release: it widens the image's Apple-identity mechanism (docs/security-model.md,
+"Apple identity for installed developer tools") to files on the Data volume.
+
+An Apple program that arrives after the image (Xcode.app, the CoreSimulator and CoreDevice packages) runs routed:
+launchd and its peers see /usr/libexec/hao, so its Apple-only entitlements and `anchor apple` checks fail. This
+tool gives such programs what tools/hao-embed and hao-trust-list --stubs give the image's: an x86_64 stub slice in
+the file itself, so the kernel runs the program under its own path with its own entitlements, and a row in
+/Library/Application Support/hao/installed-identities (src/idlist.c) that maps the stub's cdhash to the program's
+Apple arm64 slice.
+
+Candidates: arm64-only executables (LC_MAIN) for macOS (or Mac Catalyst) under ROOT/Applications/Xcode*.app and
+ROOT/Library/Developer, whose signature carries entitlements other than hao's own (allow-jit,
+disable-library-validation, get-task-allow): a routed program loses those. --all takes every such executable,
+--only exactly the PATHs named. For each:
+  1. read once through a descriptor opened without following links in a directory opened the same way; refused if
+     set-ID or hard-linked;
+  2. the slice hao runs (arm64e, else arm64) must satisfy `codesign --verify --strict --ignore-resources
+     -R='anchor apple'` on a private copy of those bytes (hao-trust-list: verdict);
+  3. tools/hao-embed builds the embedded file; its arm64 slices must equal the bytes checked in 2 and its stub's
+     __hao_slice record must name that slice (a file replaced meanwhile is refused);
+  4. the original bytes are kept in STATE/originals/SHA256, the result is written beside the file (same owner,
+     group and mode) and renamed over it, after checking the name still holds the file read in 1;
+  5. STATE/installed-identities and STATE/installed.json are rewritten whole.
+A file whose bytes are no longer the result recorded (an update) loses its row and is prepared again.
+--revert puts the recorded original back where the file is still the result, and drops the row.
+
+STATE is /Library/Application Support/hao (root-owned, as hao reads it). --root and --state are for tests, which
+run unprivileged; hao reads no list a non-root user wrote.
+"""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import runpy
+import stat
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import hao_codesig  # noqa: E402
+import hao_fat  # noqa: E402
+
+EMBED_PATH = os.path.join(HERE, "hao-embed")
+EMBED = runpy.run_path(EMBED_PATH)
+TRUST = runpy.run_path(os.path.join(HERE, "hao-trust-list"))
+STATE = "/Library/Application Support/hao"
+LIST, MANIFEST = "installed-identities", "installed.json"
+HAO_OWN = {"com.apple.security.cs.allow-jit", "com.apple.security.cs.disable-library-validation",
+           "com.apple.security.get-task-allow"}
+MACOS_PLATFORMS = (1, 6)
+
+
+def under_roots(root, rel):
+    """REL (relative to ROOT, no leading slash) is in a developer root: Applications/Xcode*.app/... or Library/Developer/..."""
+    parts = rel.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        return False
+    if parts[:2] == ["Library", "Developer"] and len(parts) > 2:
+        return True
+    return (len(parts) > 2 and parts[0] == "Applications" and parts[1].startswith("Xcode") and parts[1].endswith(".app")
+            and len(parts[1]) >= 9)
+
+
+def walk(root):
+    """Every regular executable file under the developer roots, without following links (relative paths)."""
+    tops = [os.path.join(root, "Library", "Developer")]
+    apps = os.path.join(root, "Applications")
+    try:
+        tops += sorted(os.path.join(apps, n) for n in os.listdir(apps) if n.startswith("Xcode") and n.endswith(".app"))
+    except OSError:
+        pass
+    for top in tops:
+        if os.path.islink(top) or not os.path.isdir(top):
+            continue
+        for d, dirs, files in os.walk(top, followlinks=False):
+            dirs.sort()
+            for f in sorted(files):
+                p = os.path.join(d, f)
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                if stat.S_ISREG(st.st_mode) and st.st_mode & 0o111 and st.st_size >= 4096:
+                    yield os.path.relpath(p, root)
+
+
+def open_dir(root, rel_dir):
+    """A descriptor for ROOT/REL_DIR, each component opened without following a link."""
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+    for part in [p for p in rel_dir.split("/") if p]:
+        try:
+            nfd = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+        finally:
+            os.close(fd)
+        fd = nfd
+    return fd
+
+
+def sha256(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def entitlements(mo):
+    """The entitlement keys in the slice's signature (XML or DER blob), as a set; empty without them."""
+    sig = hao_codesig.check(mo)
+    keys = set()
+    xml = sig.get("ents") or b""
+    if xml:
+        import plistlib
+        try:
+            v = plistlib.loads(xml[8:])
+            if isinstance(v, dict):
+                keys |= set(v)
+        except Exception:
+            keys.add("?")
+    elif sig.get("der_ents"):
+        keys.add("?")   # DER only: it has entitlements; which does not change the choice
+    return sig, keys
+
+
+def arm_slices(data):
+    return [(sub, payload) for cpu, sub, payload in hao_fat.slices(data) or [] if cpu == hao_fat.CPU_ARM64]
+
+
+def stub_slice(data):
+    return next((payload for cpu, _, payload in hao_fat.slices(data) or [] if cpu == hao_fat.CPU_X86_64), None)
+
+
+class Refused(Exception):
+    pass
+
+
+def examine(root, rel, select_all):
+    """(None, why) to skip REL, else ((dirfd, name, st, data, mo, arch, slice cdhash), None). Raises Refused."""
+    d, name = os.path.split(rel)
+    dirfd = open_dir(root, d)
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
+    except OSError as e:
+        os.close(dirfd)
+        raise Refused(str(e))
+    with os.fdopen(fd, "rb") as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            os.close(dirfd)
+            return None, "not a regular file"
+        head = f.read(4096)
+        if head[:4] not in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"):
+            os.close(dirfd)
+            return None, "not a Mach-O"
+        data = head + f.read()
+    why = EMBED["eligible"](data, False)
+    if why:
+        os.close(dirfd)
+        return None, why
+    if st.st_mode & (stat.S_ISUID | stat.S_ISGID):
+        os.close(dirfd)
+        raise Refused("set-ID")
+    if st.st_nlink != 1:
+        os.close(dirfd)
+        raise Refused("hard-linked (%d names)" % st.st_nlink)
+    mo, arch = TRUST["slice_and_arch"](data)
+    if EMBED["build_version"](mo)[0] not in MACOS_PLATFORMS:
+        os.close(dirfd)
+        return None, "not a macOS program"
+    sig, keys = entitlements(mo)
+    if sig.get("verdict") != "valid":
+        os.close(dirfd)
+        raise Refused("arm64 signature: " + sig.get("why", sig.get("verdict", "?")))
+    if not select_all and not (keys - HAO_OWN):
+        os.close(dirfd)
+        return None, "no entitlements a routed program loses"
+    return (dirfd, name, st, data, mo, arch, TRUST["cdhash"](mo)), None
+
+
+def apple_verified(path, data, arch):
+    """codesign's anchor apple verdict on a private copy of DATA (PATH's bytes, read once): None, or why not."""
+    with hao_codesig.PrivateDir("hao-prepare-installed.") as work:
+        copy = TRUST["staged_copy"](path, data, work)
+        work.check(*work.files)
+        r = subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--ignore-resources", "-R=anchor apple",
+                            "--arch", arch, copy], capture_output=True, text=True)
+    return None if r.returncode == 0 else (r.stderr.strip().splitlines() or ["codesign exit %d" % r.returncode])[-1]
+
+
+def embed(path, data, mo, stub_path, host_test=False):
+    """The embedded file for PATH, checked against DATA (the bytes verified): (bytes, stub cdhash)."""
+    with tempfile.TemporaryDirectory(prefix="hao-prepare-installed.") as work:
+        out = os.path.join(work, "out")
+        r = subprocess.run([sys.executable, EMBED_PATH, "--stub", stub_path] + (["--host-test"] if host_test else []) +
+                           ["-o", out, path],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not os.path.exists(out):
+            raise Refused("hao-embed: " + (r.stdout + r.stderr).strip().replace("\n", "; ")[-400:])
+        with open(out, "rb") as f:
+            merged = f.read()
+    if arm_slices(merged) != arm_slices(data):
+        raise Refused("file changed while it was prepared (arm64 slices differ)")
+    stub = stub_slice(merged)
+    record = TRUST["section"](stub, *TRUST["SLICE_SECTION"]) if stub else None
+    if record != EMBED["slice_record"](mo):
+        raise Refused("stub does not name the verified arm64 slice")
+    if hao_codesig.check(stub).get("verdict") != "valid":
+        raise Refused("generated stub signature invalid")
+    return merged, TRUST["cdhash"](stub)
+
+
+def write_beside(dirfd, name, data, st, expect_ino):
+    """Replace NAME in DIRFD by DATA with ST's owner, group and mode, if NAME is still inode EXPECT_INO."""
+    tmp = ".hao-prepare-%s" % os.urandom(8).hex()
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dirfd)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+            if os.geteuid() == 0:
+                os.fchown(f.fileno(), st.st_uid, st.st_gid)
+            os.fchmod(f.fileno(), stat.S_IMODE(st.st_mode))
+        now = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+        if now.st_ino != expect_ino or not stat.S_ISREG(now.st_mode):
+            raise Refused("file replaced while it was prepared")
+        os.rename(tmp, name, src_dir_fd=dirfd, dst_dir_fd=dirfd)
+        tmp = None
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp, dir_fd=dirfd)
+            except OSError:
+                pass
+
+
+class State:
+    """STATE: the list, the manifest and the originals, written only by this tool, under a lock."""
+
+    def __init__(self, path, create, root="/"):
+        self.path, self.root = path, root
+        if create:
+            os.makedirs(os.path.join(path, "originals"), mode=0o755, exist_ok=True)
+            os.chmod(path, 0o755)
+            os.chmod(os.path.join(path, "originals"), 0o700)
+        self.lock = open(os.path.join(path, ".lock"), "a+") if create or os.path.isdir(path) else None
+        if self.lock:
+            fcntl.flock(self.lock, fcntl.LOCK_EX)
+        try:
+            with open(os.path.join(path, MANIFEST)) as f:
+                self.files = json.load(f)["files"]
+        except (OSError, ValueError, KeyError):
+            self.files = {}
+
+    def keep_original(self, data):
+        p = os.path.join(self.path, "originals", sha256(data))
+        if not os.path.exists(p):
+            fd = os.open(p + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+                os.fsync(f.fileno())
+            os.rename(p + ".tmp", p)
+
+    def original(self, digest):
+        with open(os.path.join(self.path, "originals", digest), "rb") as f:
+            data = f.read()
+        if sha256(data) != digest:
+            raise Refused("kept original %s is damaged" % digest)
+        return data
+
+    def publish(self):
+        rows = ["# hao installed identities v1: %d stubs (stub cdhash, Apple arm64 slice cdhash, arch, path)\n"
+                % len(self.files)]
+        for rel in sorted(self.files):
+            e = self.files[rel]
+            # the path hao opens: from /, as src/idlist.c reads it
+            rows.append("%s  %s  %s  %s\n" % (e["stub_cdhash"], e["slice_cdhash"], e["arch"],
+                                              os.path.join(self.root, rel).lstrip("/")))
+        for name, text in ((LIST, "".join(rows)), (MANIFEST, json.dumps({"files": self.files}, indent=1, sort_keys=True) + "\n")):
+            tmp = os.path.join(self.path, "." + name + ".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, "w") as f:
+                f.write(text)
+                os.fsync(f.fileno())
+            os.chmod(tmp, 0o644)
+            os.rename(tmp, os.path.join(self.path, name))
+
+
+def current_sha(root, rel):
+    try:
+        d, name = os.path.split(rel)
+        dirfd = open_dir(root, d)
+        try:
+            fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
+        finally:
+            os.close(dirfd)
+        with os.fdopen(fd, "rb") as f:
+            return sha256(f.read())
+    except OSError:
+        return None
+
+
+def prepare(a, state):
+    stub_path = os.path.abspath(a.stub)
+    EMBED["build_inputs"](stub_path)
+    for rel in list(state.files):
+        if current_sha(a.root, rel) != state.files[rel]["result_sha256"]:
+            print("changed\t%s\trow dropped" % rel)
+            del state.files[rel]
+    rels = [os.path.relpath(os.path.abspath(p), a.root) for p in a.only] if a.only else walk(a.root)
+    done = refused = 0
+    for rel in rels:
+        if not under_roots(a.root, rel):
+            print("refused\t%s\tnot under Applications/Xcode*.app or Library/Developer" % rel)
+            refused += 1
+            continue
+        if rel in state.files:
+            continue
+        path = os.path.join(a.root, rel)
+        dirfd = None
+        try:
+            found, why = examine(a.root, rel, a.all or bool(a.only))
+            if not found:
+                if a.only:
+                    print("skip\t%s\t%s" % (rel, why))
+                continue
+            dirfd, name, st, data, mo, arch, slice_cd = found
+            why = apple_verified(path, data, arch)
+            if why:
+                raise Refused("not Apple's: " + why)
+            if a.dry_run:
+                print("would\t%s\t%s %s" % (rel, arch, slice_cd))
+                continue
+            merged, stub_cd = embed(path, data, mo, stub_path, a.host_test)
+            state.keep_original(data)
+            write_beside(dirfd, name, merged, st, st.st_ino)
+            state.files[rel] = {"stub_cdhash": stub_cd, "slice_cdhash": slice_cd, "arch": arch,
+                                "original_sha256": sha256(data), "result_sha256": sha256(merged)}
+            state.publish()
+            print("ok\t%s\t%s -> %s" % (rel, stub_cd, slice_cd))
+            done += 1
+        except (Refused, OSError, ValueError, RuntimeError, SystemExit) as e:
+            print("refused\t%s\t%s" % (rel, e))
+            refused += 1
+        finally:
+            if dirfd is not None:
+                os.close(dirfd)
+    if not a.dry_run:
+        state.publish()
+    print("hao-prepare-installed: %d prepared, %d refused, %d listed" % (done, refused, len(state.files)), file=sys.stderr)
+    return 1 if refused else 0
+
+
+def check(a, state):
+    bad = 0
+    for rel, e in sorted(state.files.items()):
+        try:
+            with open(os.path.join(a.root, rel), "rb") as f:
+                data = f.read()
+            mo, _ = TRUST["slice_and_arch"](data)
+            stub = stub_slice(data)
+            ok = (stub is not None and TRUST["cdhash"](stub) == e["stub_cdhash"] and TRUST["cdhash"](mo) == e["slice_cdhash"])
+        except (OSError, ValueError):
+            ok = False
+        print("%s\t%s" % ("ok" if ok else "stale", rel))
+        bad += not ok
+    return 1 if bad else 0
+
+
+def revert(a, state):
+    rels = sorted(state.files) if a.every else [os.path.relpath(os.path.abspath(p), a.root) for p in a.paths]
+    bad = 0
+    for rel in rels:
+        e = state.files.get(rel)
+        if not e:
+            print("unknown\t%s" % rel)
+            bad += 1
+            continue
+        d, name = os.path.split(rel)
+        try:
+            if current_sha(a.root, rel) == e["result_sha256"]:
+                dirfd = open_dir(a.root, d)
+                try:
+                    st = os.stat(name, dir_fd=dirfd, follow_symlinks=False)
+                    write_beside(dirfd, name, state.original(e["original_sha256"]), st, st.st_ino)
+                finally:
+                    os.close(dirfd)
+                print("reverted\t%s" % rel)
+            else:
+                print("changed\t%s\tleft as it is; row dropped" % rel)
+            del state.files[rel]
+        except (Refused, OSError) as ex:
+            print("failed\t%s\t%s" % (rel, ex))
+            bad += 1
+    state.publish()
+    return 1 if bad else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--stub", help="hao-stub of a complete build directory (tools/hao-embed --stub)")
+    ap.add_argument("--all", action="store_true", help="every arm64-only macOS executable, with entitlements or not")
+    ap.add_argument("--only", action="append", default=[], metavar="PATH", help="exactly these programs")
+    ap.add_argument("--dry-run", action="store_true", help="verify and report, change nothing")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--list", action="store_true")
+    g.add_argument("--check", action="store_true")
+    g.add_argument("--revert", action="store_true")
+    ap.add_argument("--every", action="store_true", help="with --revert: every listed program")
+    ap.add_argument("--root", default="/", help=argparse.SUPPRESS)
+    ap.add_argument("--state", help=argparse.SUPPRESS)
+    ap.add_argument("--host-test", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("paths", nargs="*")
+    a = ap.parse_args()
+    a.root = os.path.abspath(a.root)
+    if a.state is None:
+        if os.geteuid() != 0 and not a.list:
+            sys.exit("hao-prepare-installed: run as root (hao reads only a root-owned list)")
+        a.state = STATE
+    writes = not (a.list or a.check or a.dry_run)
+    state = State(a.state, create=writes, root=a.root)
+    if a.list:
+        for rel, e in sorted(state.files.items()):
+            print("%s  %s  %s  %s" % (e["stub_cdhash"], e["slice_cdhash"], e["arch"], rel))
+        return 0
+    if a.check:
+        return check(a, state)
+    if a.revert:
+        if bool(a.paths) == a.every:
+            sys.exit("hao-prepare-installed: --revert takes PATH... or --every")
+        return revert(a, state)
+    if a.paths or a.every:
+        sys.exit("hao-prepare-installed: PATH arguments go with --revert; use --only to prepare named programs")
+    if not a.stub:
+        sys.exit("hao-prepare-installed: --stub is required to prepare")
+    return prepare(a, state)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -20,7 +20,7 @@ import hao_ifunit
 
 ROLES = ('runtime', 'compatibility', 'image', 'aot', 'record')
 RUNTIME_FILES = {'root/usr/libexec/hao', 'root/usr/lib/hao/libhao.dylib',
-                 'root/usr/lib/hao/libhao_identity.dylib'}
+                 'root/usr/lib/hao/libhao_identity.dylib', 'root/usr/lib/hao/libhao_swift_compat.dylib'}
 ASYNC_LIBRARY = 'root/usr/lib/hao/libhao_async_contract.dylib'
 ASYNC_DESCRIPTOR = 'root/usr/lib/hao/async-contract.json'
 HELPERS = {'hao-install.py', 'hao_fat.py', 'hao_codesig.py', 'stamp_identity.py'}
@@ -418,6 +418,7 @@ def generate(bundle, system, native_cache, build, out, only=()):
     require(selected <= expected, 'selection contains no generation recipe')
     # Reproduction uses the frozen runtime and its own stub object, not a rebuilt ABI.
     for source, installed in [('hao', 'root/usr/libexec/hao'), ('libhao.dylib', 'root/usr/lib/hao/libhao.dylib'),
+                              ('libhao_swift_compat.dylib', 'root/usr/lib/hao/libhao_swift_compat.dylib'),
                               ('libhao_identity.dylib', 'root/usr/lib/hao/libhao_identity.dylib')]:
         require(sha(safe(build, source)) == files[installed]['sha256'], 'generator runtime differs: ' + source)
     embed = read_json(files['embed/manifest.json']['object'])

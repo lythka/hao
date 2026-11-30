@@ -94,6 +94,22 @@ func drain<S: AsyncSequence>(_ s: S) async throws -> Int { var n = 0; for try aw
     return "drained \((try? await drain(s)) ?? -1)"
 }
 
+// Instruments' shape (26B131 InstrumentsPlugIn+0x5259a0): an AsyncSequence extension specialized for a native
+// conforming type still calls next(isolation:) through the protocol's dispatch thunk, and reads the native
+// witness's Element? inline (the group's end, and AsyncStream's).
+extension AsyncSequence where Element: Hashable {
+    func toSet() async rethrows -> Set<Element> { var s = Set<Element>(); for try await e in self { s.insert(e) }; return s }
+}
+@inline(never) func thunks() async -> String {
+    let set = await withTaskGroup(of: Node?.self) { g in
+        for i in 0..<4 { g.addTask { i % 2 == 0 ? Node(i) : nil } }
+        return await g.toSet()
+    }
+    let s = AsyncStream<Node?> { c in c.yield(Node(5)); c.yield(nil); c.finish() }
+    let set2 = await s.toSet()
+    return [set, set2].map { $0.map(show).sorted().joined(separator: ",") }.joined(separator: " ")
+}
+
 @inline(never) func taskValue() async -> String {
     let t = Task { () -> Node?? in .some(nil) }
     let u = Task { () -> Node?? in .none }
@@ -120,6 +136,7 @@ func drain<S: AsyncSequence>(_ s: S) async throws -> Int { var n = 0; for try aw
         print("child " + (await childThrows()))
         print("controls " + (await controls()))
         print("generic " + (await generic()))
+        print("thunks " + (await thunks()))
         // A child task's Node?? result is copied by the runtime before hao sees it: refused by default
         // (tests/guest/asyncnil.sh runs it on its own).
         if CommandLine.arguments.dropFirst().first == "value" { print("value " + (await taskValue())); return }

@@ -58,7 +58,7 @@ static inline int64_t sext(uint64_t v, int bits) { return (int64_t)(v << (64 - b
 #define SIG_SLOT 64
 #define SIG_AREA (4u << 20)           /* 64-byte signature thunks: 65536 */
 #define SCRATCH_SIZE MAX_BLOCK_BYTES /* hao_jit_exec_code (oracle) */
-#define TABLE_MIN_BITS 12              /* first translation table: 4096 slots, 64 KB */
+#define TABLE_MIN_BITS 12              /* 4096 slots; avoid retained small generations in large processes */
 #define TABLE_BITS 22                  /* largest: large per-image AOT maps retain all entries */
 #define TABLE_SIZE (1u << TABLE_BITS)
 #define TABLE_MAX (TABLE_SIZE / 8 * 7) /* load factor limit of the largest table */

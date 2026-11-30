@@ -1,6 +1,6 @@
 #!/bin/sh
 # Native generic functions whose result is G? (ThrowingTaskGroup, TaskGroup and AsyncStream iterators and next(),
-# Dictionary and Set iterators) leave G?'s nil in their own encoding in the guest's storage, 2 where arm64 has 1
+# Dictionary and Set iterators, AsyncIteratorProtocol.next() through its dispatch thunk) leave G?'s nil in their own encoding in the guest's storage, 2 where arm64 has 1
 # when G's nil sits in a pointer word; hao converts it before guest code reads it (tests/guest/asyncnil.swift).
 # The program is built -O and -Onone, arm64 natively and arm64e under hao (JIT, --interp, AOT); every line must
 # equal native arm64. Run with "value", a child task returning Node?? is refused when it is created (the runtime

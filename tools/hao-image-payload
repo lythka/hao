@@ -188,6 +188,7 @@ mkdir -p "$OUT/root/System/Library/LaunchDaemons"
 install -m 644 "$H/releases/launchd/hao.aot.plist" "$OUT/root/System/Library/LaunchDaemons/hao.aot.plist"
 install -m 755 "$B/libhao.dylib" "$OUT/root/usr/lib/hao/libhao.dylib"
 install -m 755 "$B/libhao_identity.dylib" "$OUT/root/usr/lib/hao/libhao_identity.dylib"
+install -m 755 "$B/libhao_swift_compat.dylib" "$OUT/root/usr/lib/hao/libhao_swift_compat.dylib"
 if [ -n "$ASYNC_PROVIDER" ]; then
     python3.14 -I - "$H/tools" "$ASYNC_PROVIDER" "$ROOT" "$OUT/root/usr/lib/hao" <<'EOF'
 import json, pathlib, plistlib, sys
@@ -592,6 +593,7 @@ ver = plistlib.load(open(os.path.join(root, 'System/Library/CoreServices/SystemV
 commit = subprocess.run(['git', '-C', h, 'rev-parse', '--short', 'HEAD'], capture_output=True, text=True).stdout.strip()
 dirty = bool(subprocess.run(['git', '-C', h, 'status', '--porcelain', '--', '.'], capture_output=True, text=True).stdout.strip())
 built = {'hao': 'hao', 'libhao.dylib': 'libhao.dylib', 'libhao_identity.dylib': 'libhao_identity.dylib',
+         'libhao_swift_compat.dylib': 'libhao_swift_compat.dylib',
          'hao-stub': 'hao-stub', 'front/stub.o': 'front/stub.o'}
 json.dump({'unit': 'hao-image-payload', 'revision': 11,
            'date': subprocess.run(['git', '-C', h, 'log', '-1', '--format=%cs'], capture_output=True, text=True).stdout.strip(),

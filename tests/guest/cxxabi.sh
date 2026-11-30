@@ -24,7 +24,7 @@ repo=$(cd "$here/../.." && pwd)
 OUT=${OUT:-$(mktemp -d -t hao-cxxabi)}
 HAO=${HAO:-$repo/build/hao}
 T=${T:-30}
-SECTIONS=${SECTIONS:-"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19"}
+SECTIONS=${SECTIONS:-"1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20"}
 EXPECT=${EXPECT-""}
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)   # the helper's install name is absolute
@@ -40,20 +40,32 @@ rm -rf "$OUT/aot"; mkdir -m 700 "$OUT/aot"
 timeout -s KILL 120 "$HAO" --aot --cache "$OUT/aot" "$OUT/cxxabi.arm64e" >/dev/null 2>&1
 set +e
 bad=0
-for s in $SECTIONS; do
+# Section 20 exercises native locale ownership separately from guest libc++.
+# Other sections include layout-divergent strings and are not native controls.
+cases="$SECTIONS"
+case " $SECTIONS " in *" 20 "*) cases="$cases native20" ;; esac
+for item in $cases; do
+    s=$item
+    item=s$s
+    native_locale=0
+    if [ "$s" = native20 ]; then s=20; item=native20; native_locale=1; fi
     ( timeout -s KILL "$T" "$OUT/cxxabi.arm64" $s >"$OUT/s$s.native.out" 2>"$OUT/s$s.native.err"; exit $? ) 2>/dev/null
     nrc=$?
-    line="s$s native rc=$nrc"
+    line="$item native rc=$nrc"
     nfail=0
+    if [ "$s" = 20 ] && [ "$nrc" != 0 ]; then nfail=1; fi
     for mode in jit interp aot; do
         case $mode in
         jit) set -- "$HAO" ;;
         interp) set -- "$HAO" --interp ;;
         aot) set -- env HAO_CACHE="$OUT/aot" "$HAO" ;;
         esac
-        ( timeout -s KILL "$T" "$@" "$OUT/cxxabi.arm64e" $s >"$OUT/s$s.$mode.out" 2>"$OUT/s$s.$mode.err"; exit $? ) 2>/dev/null
+        if [ "$native_locale" = 1 ]; then
+            set -- env HAO_NATIVE_LIBCXX=1 HAO_NATIVE_APP_LIBS=1 "$@"
+        fi
+        ( timeout -s KILL "$T" "$@" "$OUT/cxxabi.arm64e" $s >"$OUT/$item.$mode.out" 2>"$OUT/$item.$mode.err"; exit $? ) 2>/dev/null
         rc=$?
-        if [ $rc = $nrc ] && cmp -s "$OUT/s$s.native.out" "$OUT/s$s.$mode.out"; then r=SAME; else r=DIFF; nfail=$((nfail + 1)); fi
+        if [ $rc = $nrc ] && cmp -s "$OUT/s$s.native.out" "$OUT/$item.$mode.out"; then r=SAME; else r=DIFF; nfail=$((nfail + 1)); fi
         line="$line | $mode rc=$rc $r"
     done
     case " $EXPECT " in *" $s "*) exp=1 ;; *) exp=0 ;; esac
@@ -61,7 +73,7 @@ for s in $SECTIONS; do
     if [ $nfail = 0 ] && [ $exp = 1 ]; then line="$line  NOW PASSES (remove from EXPECT)"; bad=$((bad + 1)); fi
     [ $nfail != 0 ] && line="$line
     native: $(head -c 160 "$OUT/s$s.native.out" | LC_ALL=C tr '\n' ' ')
-    hao:    $(head -c 160 "$OUT/s$s.jit.out" | LC_ALL=C tr '\n' ' ')$(grep -m1 -i 'signal\|abort\|hao:' "$OUT/s$s.jit.err" | head -c 120)"
+    hao:    $(head -c 160 "$OUT/$item.jit.out" | LC_ALL=C tr '\n' ' ')$(grep -m1 -i 'signal\|abort\|hao:' "$OUT/$item.jit.err" | head -c 120)"
     echo "$line"
 done
 [ $bad = 0 ] && echo "cxxabi: PASS (expected failures: ${EXPECT:-none})" || echo "cxxabi: FAIL ($bad unexpected)"

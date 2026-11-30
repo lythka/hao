@@ -40,7 +40,9 @@ for opt in O Onone; do
     done
 done
 printf '#include <dlfcn.h>\n#include <mach-o/dyld.h>\n#include <mach-o/loader.h>\n#include <stdio.h>\n#include <string.h>\nint main(void){dlopen("/usr/lib/swift/libswiftCore.dylib",RTLD_NOW);for(unsigned i=0;i<_dyld_image_count();i++){const char*n=_dyld_get_image_name(i);if(!n||!strstr(n,"/libswiftCore.dylib"))continue;const struct mach_header_64*h=(const void*)_dyld_get_image_header(i);const struct load_command*c=(const void*)(h+1);for(unsigned k=0;k<h->ncmds;k++){if(c->cmd==LC_UUID){const unsigned char*u=((const struct uuid_command*)c)->uuid;for(int j=0;j<16;j++)printf("%%02x",u[j]);printf("\\n");return 0;}c=(const void*)((const char*)c+c->cmdsize);}}return 1;}\n' >"$OUT/swiftcore_uuid.c"
-clang -arch x86_64 -o "$OUT/swiftcore_uuid" "$OUT/swiftcore_uuid.c" && U=$("$OUT/swiftcore_uuid") || { echo "dynfunc: no libswiftCore UUID"; exit 2; }
+clang -arch x86_64 -o "$OUT/swiftcore_uuid" "$OUT/swiftcore_uuid.c" &&
+    codesign -s - -f "$OUT/swiftcore_uuid" 2>/dev/null &&
+    U=$(timeout -s KILL "$T" "$OUT/swiftcore_uuid") || { echo "dynfunc: no libswiftCore UUID"; exit 2; }
 mkdir -p "$OUT/if"
 printf '_swift_getFunctionReplacement\tEXACT\t-\t0x3\t-\t-\tC_CC\n_swift_getOrigOfReplaceable\tEXACT\t-\t0x1\t-\t-\tC_CC\n' >"$OUT/unit.tsv"
 python3 -I "$repo/tools/hao_ifunit.py" write "$OUT/if/$U" --uuid "$U" "$OUT/unit.tsv" || exit 2

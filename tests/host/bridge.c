@@ -31,6 +31,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 static volatile uint32_t published;    /* entry points [0, published) are in the table */
 static volatile int stop;
@@ -57,12 +58,115 @@ static void *reader(void *arg)
     return NULL;
 }
 
+/* Exercise the frame assembled by the signatureless callback entry. A guest
+ * trap observes its register file before any guest instruction changes it. */
+extern uint64_t hao_callback(hao_cb_frame *frame);
+
+static void capture_args(hao_thread *t, uint64_t output)
+{
+    memcpy((void *)(uintptr_t)output, t->cpu.x, 9 * sizeof(uint64_t));
+}
+
+static bool plain_callback_args(void)
+{
+    hao_thread *t = hao_current();
+    uint64_t seen[9] = {0}, slots[16] = {0};
+    uint64_t target = hao_trap_address("capture_args", capture_args, (uintptr_t)seen);
+    /* The native caller supplied six arguments. Its next two stack words
+     * hold hao's own values where a longer call would have arguments. */
+    hao_cb_frame plain = {.target = target, .stack_args = slots};
+    slots[0] = (uintptr_t)t;
+    slots[1] = (uintptr_t)&t->cpu.host_scratch;
+    hao_callback(&plain);
+    if (seen[6] || seen[7]) {
+        puts("plain callback passed a non-argument word in x6 or x7");
+        return false;
+    }
+
+    for (unsigned pass = 0; pass < 2; pass++) {
+        hao_cb_frame f = {.target = target, .sig = HAO_CB_SWIFTCC, .stack_args = slots};
+        for (unsigned k = 0; k < 9; k++) {
+            uint64_t word = pass ? (uintptr_t)&seen[k] : (uintptr_t)&t->cpu.x[k];
+            if (k < 6) f.gpr[k] = word;
+            else if (k < 8) slots[k - 6] = word;
+            else f.swift[3] = word;
+        }
+        hao_callback(&f);
+        for (unsigned k = 0; k < 8; k++)
+            if (seen[k] != (pass ? (uintptr_t)&seen[k] : 0)) return false;
+        if (pass && seen[8] != (uintptr_t)&seen[8]) return false;
+        if (!seen[8] || seen[8] - (uintptr_t)t < sizeof(*t)) return false;
+    }
+    return true;
+}
+
+extern bool bridge_result(const void *entry);
+
+static bool nx_forwarded_result(void)
+{
+    /* BL without an explicit use of x8 in the entry. The callee initializes
+     * all five words of the native Swift caller's indirect result. */
+    static uint32_t guest[] = {
+        0xa9bf7bfd, 0x94000003, 0xa8c17bfd, 0xd65f03c0, /* save fp/lr; bl; restore; ret */
+        0xd2800229, 0xa9002509, 0xa9012509, 0xf9001109, 0xd65f03c0
+    };
+    static hao_image image;
+    image.base = image.code_lo[0] = (uintptr_t)guest;
+    image.vmsize = sizeof guest;
+    image.code_hi[0] = image.base + image.vmsize;
+    image.ncode = 1;
+    hao_image_register(&image);
+    hao_jit_init();
+    hao_install_fault_handler();
+    return bridge_result(guest);
+}
+
+extern uint64_t bridge_stack_rax(const void *entry);
+extern uint64_t bridge_stack_rax_adjacent(const void *entry);
+
+static bool nx_incidental_rax(void)
+{
+    /* Sol's negative control. The guest returns directly; it reaches a helper
+     * returning x8 only through BLR, so its own code shows no use of x8. The
+     * Swift-image caller leaves a stack address in rax that it did not set for
+     * the call: x8 must not be that address. */
+    static uint32_t guest[] = {
+        0xa9bf7bfd, 0x10000089, 0xd63f0120, 0xa8c17bfd, 0xd65f03c0,   /* save fp/lr; adr x9, helper; blr x9; restore; ret */
+        0xaa0803e0, 0xd65f03c0                                        /* helper: mov x0, x8; ret */
+    };
+    static hao_image image;
+    image.base = image.code_lo[0] = (uintptr_t)guest;
+    image.vmsize = sizeof guest;
+    image.code_hi[0] = image.base + image.vmsize;
+    image.ncode = 1;
+    hao_image_register(&image);
+    hao_jit_init();
+    hao_install_fault_handler();
+    pthread_t self = pthread_self();
+    uint64_t hi = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(self), lo = hi - pthread_get_stacksize_np(self);
+    bool ok = true;
+    uint64_t x8 = bridge_stack_rax(guest);
+    if (x8 >= lo && x8 < hi) { printf("  incidental: x8 was the caller's stack address %#llx\n", (unsigned long long)x8); ok = false; }
+    x8 = bridge_stack_rax_adjacent(guest);
+    if (x8 >= lo && x8 < hi) { printf("  adjacent: x8 was the caller's stack address %#llx\n", (unsigned long long)x8); ok = false; }
+    return ok;
+}
+
 int main(int argc, char **argv)
 {
     uint32_t n = argc > 1 ? (uint32_t)atoi(argv[1]) : 40000;
     hao_opts_init(NULL);
     hao_bridge_init();
-    int fail = 0;
+    int fail = !plain_callback_args();
+    printf("plain callback arguments %s\n", fail ? "FAIL" : "PASS");
+
+    bool forwarded = nx_forwarded_result();
+    printf("NX Swift indirect result %s\n", forwarded ? "PASS" : "FAIL");
+    fail |= !forwarded;
+
+    bool kept = nx_incidental_rax();
+    printf("NX stack rax of a direct-return call not forwarded (incidental, adjacent) %s\n", kept ? "PASS" : "FAIL");
+    fail |= !kept;
 
     pthread_t th[4];
     for (int k = 0; k < 4; k++) pthread_create(&th[k], NULL, reader, NULL);
@@ -210,6 +314,124 @@ int main(int argc, char **argv)
     }
     printf("genres     %s  native generic results G? from demangled entities%s\n", gmis ? "FAIL" : "PASS", gfirst);
     if (gmis) fail = 1;
+    /* protocol requirements' dispatch thunks whose result is A.Assoc? (libswiftCore, libswift_Concurrency) */
+    static const struct { const char *d, *proto, *assoc; bool throwing; } thunks[] = {
+        {"dispatch thunk of Swift.AsyncIteratorProtocol.next(isolation: isolated Swift.Optional<Swift.Actor>) async "
+         "throws(A.Failure) -> Swift.Optional<A.Element>", "Swift.AsyncIteratorProtocol", "Element", true},
+        {"dispatch thunk of Swift.AsyncIteratorProtocol.next() async throws -> Swift.Optional<A.Element>",
+         "Swift.AsyncIteratorProtocol", "Element", true},
+        {"dispatch thunk of Swift.IteratorProtocol.next() -> A.Element?", "Swift.IteratorProtocol", "Element", false},
+        {"dispatch thunk of Swift.IteratorProtocol.next() -> Swift.Optional<A.Element.Index>", NULL, NULL, false},
+        {"dispatch thunk of Swift.Sequence.underestimatedCount.getter : Swift.Int", NULL, NULL, false},
+        {"dispatch thunk of Swift.Foo.bar() -> Swift.Optional<A>", NULL, NULL, false},
+        {"Swift.IteratorProtocol.next() -> Swift.Optional<A.Element>", NULL, NULL, false},
+        {"dispatch thunk of Swift.Foo<A>.bar() -> Swift.Optional<A.Element>", NULL, NULL, false},
+    };
+    int tmis = 0;
+    char tfirst[200] = "";
+    for (size_t k = 0; k < sizeof thunks / sizeof *thunks; k++) {
+        char proto[256], assoc[64];
+        bool thr = false, ok = hao_swift_genres_thunk_demangled(thunks[k].d, proto, sizeof proto, assoc, sizeof assoc, &thr);
+        bool want = thunks[k].proto != NULL;
+        if (ok != want || (ok && (strcmp(proto, thunks[k].proto) || strcmp(assoc, thunks[k].assoc) || thr != thunks[k].throwing)))
+            if (!tmis++) snprintf(tfirst, sizeof tfirst, ": %s", thunks[k].d);
+    }
+    printf("genthunk   %s  dispatch thunks with an associated type's Optional result%s\n", tmis ? "FAIL" : "PASS", tfirst);
+    if (tmis) fail = 1;
+    /* module-level generic functions: (generic parameters, formal parameters, indirect results ahead of them), or
+     * not bound (-1) */
+    static const struct { const char *d; int ngen, nformal, nres; } freefn[] = {
+        {"GPLib.emptyPair<A, B>(B, A.Type) -> (Swift.Optional<A>, B)", 2, 2, 2},
+        {"GPLib.fullPair<A, B>(A, B) -> (Swift.Optional<A>, B)", 2, 2, 2},
+        {"GPLib.emptyOne<A>(A.Type) -> Swift.Optional<A>", 1, 1, 0},
+        {"M.f<A>(inout A, A?) -> A", 1, 2, 0},
+        {"M.f<A where A: Swift.Equatable>(A) -> A?", -1, 0, 0},     /* witness tables after the metadata */
+        {"M.f<A>(Swift.Int) -> A?", -1, 0, 0},                      /* a concrete parameter's registers */
+        {"M.f<A>(A) -> (A, Swift.Int)", -1, 0, 0},                  /* a loadable element comes back in registers */
+        {"M.f<A>(A) throws -> A?", -1, 0, 0},
+        {"M.T.f<A>(A) -> A?", -1, 0, 0},                            /* a method */
+        {"closure #1 <A>(A) -> A? in M.f() -> ()", -1, 0, 0},
+    };
+    int fmis = 0;
+    char ffirst[200] = "";
+    for (size_t k = 0; k < sizeof freefn / sizeof *freefn; k++) {
+        unsigned g = 0, f = 0, r = 0;
+        bool ok = hao_swift_genres_free_demangled(freefn[k].d, &g, &f, &r, NULL);
+        if (ok != (freefn[k].ngen >= 0) || (ok && ((int)g != freefn[k].ngen || (int)f != freefn[k].nformal || (int)r != freefn[k].nres)))
+            if (!fmis++) snprintf(ffirst, sizeof ffirst, ": %s", freefn[k].d);
+    }
+    printf("genfree    %s  native generic module-level functions' registers from demangled entities%s\n", fmis ? "FAIL" : "PASS", ffirst);
+    if (fmis) fail = 1;
+    /* other native generic functions of their own generic parameters (gencall): (bound, generic parameters, formal
+     * argument registers, lent arguments, self possibly in registers, result 0 none / 1 x8 / 2 tuple) */
+    static const struct { const char *d; int ok, ngen, ngpr, nlend, has_self, result; } gencall[] = {
+        {"Swift.String.init<A>(describing: A) -> Swift.String", 1, 1, 1, 1, 0, 0},
+        {"Swift.Hasher.combine<A where A: Swift.Hashable>(A) -> ()", 1, 1, 1, 1, 1, 0},
+        {"Swift.swap<A>(inout A, inout A) -> ()", 1, 1, 2, 2, 0, 0},
+        {"(extension in GCLib):Swift.String.describeWith<A>(A, Swift.Int) -> Swift.String", 1, 1, 2, 1, 1, 0},
+        {"GCLib.echo<A, B where B: Swift.Equatable>(A, B, Swift.Int) -> A", 1, 2, 3, 2, 0, 1},
+        {"static GCLib.Holder.describeStatic<A>(A) -> Swift.String", 1, 1, 1, 1, 0, 0},
+        {"GCLib.Box.init<A>(_: A, tag: Swift.Int) -> GCLib.Box", 1, 1, 2, 1, 0, 0},
+        {"Swift.UnsafeRawPointer.load<A>(fromByteOffset: Swift.Int, as: A.Type) -> A", 1, 1, 2, 0, 1, 1},
+        {"M.pair<A, B>(A?, Swift.String, [B]) throws -> (A, B?)", 1, 2, 4, 1, 0, 2},
+        /* methods of generic types and protocol extensions: the context's parameters (A, B) are counted at binding */
+        {"Swift.Dictionary.subscript.getter : (A) -> B?", 1, 0, 1, 0, 1, 1},
+        {"Swift.Array.subscript.getter : (Swift.Int) -> A", 1, 0, 1, 0, 1, 1},
+        {"Swift.Optional.map<A, B where A1: Swift.Error, B1: ~Swift.Copyable>((A) throws(A1) -> B1) throws(A1) -> B1?", 1, 2, 2, 0, 1, 1},
+        {"(extension in Swift):Swift.Collection.first.getter : A.Element?", 1, 0, 0, 0, 1, 3},
+        {"Swift.IndexingIterator.next() -> A.Element?", 1, 0, 0, 0, 1, 3},
+        {"(extension in Swift):Swift.Collection.first.getter : Swift.Optional<A.Element>", 1, 0, 0, 0, 1, 3},
+        {"Swift.Dictionary.subscript.getter : (A) -> Swift.Optional<B>", 1, 0, 1, 0, 1, 1},
+        {"static GCLib.G.s<A>(A1, Swift.Int) -> A1?", 1, 1, 2, 0, 0, 1},
+        {"M.f<A>(A, (A) -> ()) -> ()", 0, 0, 0, 0, 0, 0},             /* a function value: its lent copy may reach guest code */
+        {"M.f<A>(A, M.S) -> ()", 0, 0, 0, 0, 0, 0},                    /* a concrete type's registers are not certain */
+        {"M.f<A>(A, (A, Swift.Int)) -> ()", 0, 0, 0, 0, 0, 0},         /* a tuple parameter */
+        {"M.f<A>(A, M.Box<A>) -> ()", 0, 0, 0, 0, 0, 0},               /* a generic struct may be loadable */
+        {"M.f<A>(A) async -> A", 0, 0, 0, 0, 0, 0},
+        {"M.f<each A>(repeat each A) -> ()", 0, 0, 0, 0, 0, 0},
+        {"M.f<A>(A) -> (A, Swift.Int)", 0, 0, 0, 0, 0, 0},            /* a loadable element comes back in registers */
+        {"M.f<A>(Swift.Int) -> Swift.Int", 0, 0, 0, 0, 0, 0},         /* nothing to convert */
+        {"Swift.Array.append<A1 where A1: Swift.Sequence, A.Element == A1.Element>(contentsOf: __owned A1) -> ()", 0, 0, 0, 0, 0, 0},
+        {"(extension in Swift):Swift.Sequence.reduce<A1>(into: __owned A1, _: (inout A1, A.Element) throws -> ()) throws -> A1", 0, 0, 0, 0, 0, 0},
+        {"closure #1 <A>(A) -> A? in M.f() -> ()", 0, 0, 0, 0, 0, 0},
+    };
+    int cmis = 0;
+    char cfirst[200] = "";
+    for (size_t k = 0; k < sizeof gencall / sizeof *gencall; k++) {
+        hao_gencall_shape sh;
+        bool ok = hao_swift_gencall_demangled(gencall[k].d, &sh);
+        if (ok != (gencall[k].ok != 0) ||
+            (ok && (sh.ngen != gencall[k].ngen || sh.ngpr != gencall[k].ngpr || sh.nlend != gencall[k].nlend ||
+                    sh.has_self != gencall[k].has_self || sh.result != gencall[k].result)))
+            if (!cmis++) snprintf(cfirst, sizeof cfirst, ": %s", gencall[k].d);
+    }
+    printf("gencall    %s  native generic calls' registers from demangled entities%s\n", cmis ? "FAIL" : "PASS", cfirst);
+    if (cmis) fail = 1;
+    static const char *const ordinary_protocols[] = {
+        "BinaryFloatingPoint", "Encodable", "FloatingPoint", "RandomNumberGenerator", "Hashable",
+        "BidirectionalCollection", "Comparable", "MutableCollection", "Equatable", "Sequence",
+        "UnsignedInteger", "RangeExpression", "RawRepresentable", "SignedInteger", "Decodable",
+        "Numeric", "RandomAccessCollection", "Collection", "RangeReplaceableCollection", "IteratorProtocol",
+        "Strideable", "StringProtocol", "BinaryInteger", "Error"
+    };
+    int pmis = 0;
+    for (size_t k = 0; k < sizeof ordinary_protocols / sizeof *ordinary_protocols; k++) {
+        char signature[200];
+        snprintf(signature, sizeof signature, "M.f<A where A: Swift.%s>(A) -> A", ordinary_protocols[k]);
+        if (!hao_swift_gencall_opaque_requirements(signature)) pmis++;
+    }
+    static const char *const unsupported_requirements[] = {
+        "M.f<A where A: Swift.Sendable>(A) -> A",
+        "M.f<A where A: Swift.AnyObject>(A) -> A",
+        "M.f<A where A == Swift.String>(A) -> A",
+        "M.f<A where A: Missing.Protocol>(A) -> A",
+        "M.f<A where A: Swift.Collection, A.Element == Swift.Int>(A) -> A"
+    };
+    for (size_t k = 0; k < sizeof unsupported_requirements / sizeof *unsupported_requirements; k++)
+        if (hao_swift_gencall_opaque_requirements(unsupported_requirements[k])) pmis++;
+    if (!hao_swift_gencall_opaque_requirements("M.f<A where A: Swift.Decodable, A: Swift.Encodable>(A) -> A")) pmis++;
+    printf("gcprotos   %s  stdlib descriptors resolve; marker/class/same-type/unknown constraints decline\n", pmis ? "FAIL" : "PASS");
+    if (pmis) fail = 1;
     char sw[512], cx[512];
     int s = hao_swift_demangle_selfcheck(sw, sizeof sw), x = hao_cxx_demangle_selfcheck(cx, sizeof cx);
     printf("demangle   %s  Swift %s%s, C++ %s%s\n", s == 0 && x == 0 ? "PASS" : "FAIL", s < 0 ? "no demangler" : s ? "differs: " : "as expected",

@@ -62,6 +62,8 @@ typedef struct {
     char cache[1024];           /* HAO_CACHE ("" = unset) */
     char guest_root[1024];      /* HAO_GUEST_ROOT ("" = unset) */
     char aot_list_dir[1024];    /* HAO_AOT_LIST_DIR: where hao --aot with no FILE reads its lists (tests; "" = /usr/lib/hao) */
+    char native_cpu_dir[1024];  /* HAO_NATIVE_CPU_DIR: the native-cpu list's directory, owned by the user (tests; hostcpu.c) */
+    bool arm_app_host;          /* HAO_ARM_APP_HOST: hardware queries answered as for a selected ARM app (tests; hostcpu.c) */
     char aot_free_mb[128];      /* HAO_AOT_FREE_MB=N[,N...]: free megabytes hao --aot --auto measures, one value per
                                    measurement, the last repeated (tests; "" = statfs; main.c aot_space) */
     char if_dir[1024];          /* HAO_IF_DIR: interface units (hao/bridge.h) instead of /usr/lib/hao/if ("" = unset) */
@@ -97,7 +99,7 @@ extern hao_opts_t hao_opt;
  * flags and the environment are filtered by hao_env_switch_allowed(). The
  * test switches (HAO_LIBVAL_USER, HAO_SIGRETURN_USER, HAO_AOT_LIMIT_KB,
  * HAO_BRIDGE_ABORT, HAO_NO_JIT_MEMORY, HAO_CODE_ALIAS, HAO_CPU_FEATURES,
- * HAO_AOT_LIST_DIR, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT) are read only by a
+ * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT) are read only by a
  * HAO_TEST_SWITCHES build, from an open-tier environment. */
 void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *bootargs, bool pid1, int tier);
 /* Runtime (src/trust.c): once per process, from environ and kern.bootargs. */

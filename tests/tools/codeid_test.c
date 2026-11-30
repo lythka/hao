@@ -37,6 +37,7 @@ int main(int argc, char **argv)
 {
     if (argc < 5) return 2;
     hao_idlist_use_dir_for_test(argv[1]);
+    if (getenv("CODEID_INSTALLED_ROOT")) hao_idlist_installed_root_for_test(getenv("CODEID_INSTALLED_ROOT"));
     OSStatus st;
     SecStaticCodeRef code;
     SecRequirementRef r;

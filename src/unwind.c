@@ -40,6 +40,8 @@
 #include <dlfcn.h>
 #include <mach-o/compact_unwind_encoding.h>
 #include <mach-o/loader.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -759,6 +761,117 @@ static const hao_cpu *seg_state(hao_thread *t, hao_seg *s)
     return NULL;
 }
 
+/* backtrace(3) as translated code sees it. Natively it follows the frame
+ * pointer chain of the thread's one stack. Under hao guest frames run on the
+ * guest stack and native frames on the native one, so a native walk from a
+ * guest call sees only hao's run loop. Here, innermost first: the native
+ * frames below the innermost segment (a native caller of the interposer),
+ * then each segment's guest frames (x30, then the x29 chain, to the segment's
+ * HAO_RETURN_MAGIC) followed by the native frames that entered it, which lie
+ * between its record and the enclosing one's on the native stack. hao's own
+ * frames are left out: libhao, libhao_identity, the front end (dyld image 0)
+ * and generated code (JIT, traps, thunks: in no image). Return addresses
+ * are stripped, as _thread_stack_pcs strips them. from_fp, when nonzero, is
+ * a guest frame record of the innermost segment to start from
+ * (backtrace_from_fp). */
+extern uint32_t _dyld_image_count(void);
+extern const struct mach_header *_dyld_get_image_header(uint32_t image_index);
+extern const char *_dyld_get_image_name(uint32_t image_index);
+extern const struct mach_header *dyld_image_header_containing_address(const void *address);
+
+static const struct mach_header *_Atomic bt_own[3];
+
+static bool bt_hao_owned(uint64_t pc)
+{
+    /* Only ownership is needed here. dladdr also searches the symbol table,
+     * which is expensive for every native frame in a guest backtrace. */
+    const struct mach_header *h = dyld_image_header_containing_address((const void *)(uintptr_t)pc);
+    if (!h) {
+        /* dyld's own startup frame is outside its image list but dladdr can
+         * name it. Preserve that frame, as in a native backtrace. */
+        Dl_info d;
+        if (!dladdr((const void *)(uintptr_t)pc, &d) || !d.dli_fbase) return true;
+        h = d.dli_fbase;
+    }
+    if (!bt_own[0]) {   /* idempotent: every thread that races here stores the same headers */
+        bt_own[1] = dyld_image_header_containing_address((const void *)(uintptr_t)hao_guest_backtrace);
+        for (uint32_t k = 1, n = _dyld_image_count(); k < n; k++) {
+            const char *nm = _dyld_get_image_name(k), *b = nm ? strrchr(nm, '/') : NULL;
+            if (b && !strcmp(b, "/libhao_identity.dylib")) { bt_own[2] = _dyld_get_image_header(k); break; }
+        }
+        bt_own[0] = _dyld_get_image_header(0);
+    }
+    return h == bt_own[0] || h == bt_own[1] || h == bt_own[2];
+}
+
+/* guest frames from state c (or from the frame record at fp) */
+static int bt_guest(const hao_thread *t, const hao_cpu *c, uint64_t fp, uint64_t *out, int n, int max)
+{
+    uint64_t lo = (uint64_t)(uintptr_t)t->stack, hi = lo + t->stack_size;
+    if (!fp) {
+        uint64_t lr = c->x[30] & RA_MASK;
+        if (!lr || lr == HAO_RETURN_MAGIC || n >= max) return n;
+        out[n++] = lr;
+        fp = c->x[29];
+    }
+    while (n < max && fp >= lo && fp + 16 <= hi && !(fp & 1)) {
+        uint64_t next = ((const uint64_t *)(uintptr_t)fp)[0], ra = ((const uint64_t *)(uintptr_t)fp)[1] & RA_MASK;
+        if (!ra || ra == HAO_RETURN_MAGIC) break;
+        out[n++] = ra;
+        if (next <= fp) break;
+        fp = next;
+    }
+    return n;
+}
+
+int hao_guest_backtrace(hao_thread *t, uint64_t *out, int max, uint64_t from_fp)
+{
+    enum { NMAX = 256 };
+    uint64_t own[NMAX], pc[NMAX];   /* native return addresses and the frame each returns into */
+    int nn = 0, n = 0;
+    pthread_t self = pthread_self();
+    uint64_t hi = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(self), lo = hi - pthread_get_stacksize_np(self);
+    uint64_t fp = (uint64_t)(uintptr_t)__builtin_frame_address(0);
+    while (nn < NMAX && fp >= lo && fp + 16 <= hi && !(fp & 7)) {
+        uint64_t next = ((const uint64_t *)(uintptr_t)fp)[0], ra = ((const uint64_t *)(uintptr_t)fp)[1];
+        if (!ra) break;
+        own[nn] = next ? next : UINT64_MAX;
+        pc[nn++] = ra;
+        if (next <= fp) break;
+        fp = next;
+    }
+    int k = 0;
+    const hao_cpu *c = &t->cpu;
+    uint64_t below = 0;
+    for (hao_seg *s = t->seg; s && n < max; c = s->outer, s = s->prev) {
+        for (; k < nn && own[k] < (uint64_t)(uintptr_t)s && n < max; k++)
+            if (own[k] > below && !bt_hao_owned(pc[k])) out[n++] = pc[k];
+        below = (uint64_t)(uintptr_t)s;
+        if (c) n = bt_guest(t, c, s == t->seg ? from_fp : 0, out, n, max);
+    }
+    for (; k < nn && n < max; k++)
+        if (own[k] > below && !bt_hao_owned(pc[k])) out[n++] = pc[k];
+    return n;
+}
+
+uint64_t hao_seg_native_caller(hao_thread *t)
+{
+    const hao_seg *s = t->seg;
+    if (!s) return 0;
+    pthread_t self = pthread_self();
+    uint64_t hi = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(self), lo = hi - pthread_get_stacksize_np(self);
+    uint64_t fp = (uint64_t)(uintptr_t)__builtin_frame_address(0);
+    for (int k = 0; k < 256 && fp >= lo && fp + 16 <= hi && !(fp & 7); k++) {
+        uint64_t next = ((const uint64_t *)(uintptr_t)fp)[0], ra = ((const uint64_t *)(uintptr_t)fp)[1];
+        if (!ra) break;
+        /* ra returns into the frame whose record is at next: above the segment's record, it entered it */
+        if ((!next || next > (uint64_t)(uintptr_t)s) && !bt_hao_owned(ra)) return ra;
+        if (next <= fp) break;
+        fp = next;
+    }
+    return 0;
+}
+
 /* search phase: does a guest frame of this segment catch ue? */
 static bool seg_search(hao_thread *t, hao_seg *s, const hao_cpu *c, struct _Unwind_Exception *ue)
 {
@@ -895,6 +1008,8 @@ _Unwind_Reason_Code hao_eh_personality(int version, _Unwind_Action actions, uint
             t->seg = s->prev;
             t->depth = s->depth - 1;
             hao_ncache_abandon(t, s->depth);
+            hao_tsan_ignore(t, s->tsan_at_entry);
+            hao_tsan_frames_to(t, s->tsan_frames_at_entry);
             if (hao_verbose > 1) fprintf(stderr, "hao: unwind: left segment depth %d\n", s->depth);
         }
         return _URC_CONTINUE_UNWIND;

@@ -47,9 +47,9 @@ CORE := src/a64_interp.c src/a64_simd.c src/a64_fp.c src/sysreg.c src/x86_emit.c
 CORE_O := $(patsubst src/%.c,$(B)/%.o,$(CORE))
 
 RT := src/ffi_bridge.c src/spawn_pref.c src/companions.c src/bridge.c src/macho.c src/code.c src/libval.c src/dsc.c src/commpage.c src/runtime.c src/interpose.c src/varsniff.c src/vafmt.c src/syscall.c src/signals.c src/objc.c src/regvar.c src/abi.c src/blocks.c src/fnslots.c src/swiftmeta.c src/swiftobjects.c src/callbacks.c src/gss.c src/cxxstr.c src/thunks.c src/libm.c src/swift.c src/swiftcc.c src/jit.c src/trust.c src/idlist.c src/guest_sig.c src/main.c src/unwind.c
-RT += src/swiftresult.c src/swiftvalue.c src/swiftschema.c
+RT += src/swiftresult.c src/swiftvalue.c src/swiftschema.c src/swiftcall.c
 RT += src/async_contract.c src/valist_builder.c
-RT += src/ioreg.c src/ids.c src/aot_use.c
+RT += src/ioreg.c src/ids.c src/aot_use.c src/hostcpu.c
 RT += src/swiftvalue/Recipe.c src/swiftvalue/Enum.c src/swiftvalue/Common.c src/swiftvalue/Aggregate.c
 RT += src/swiftvalue/NativeLeaf.c src/swiftvalue/Tables.c src/swiftvalue/Facts.c
 RT_O := $(patsubst src/%.c,$(B)/%.o,$(RT)) $(B)/bridge_x86_64.o
@@ -64,7 +64,7 @@ FRONT_LD := -Wl,-rpath,@executable_path -Wl,-rpath,$(HAO_LIBDIR)
 FRONT_CFLAGS := $(ARCH) -O2 $(WARN)
 
 .PHONY: image-scan all test check test-guest oracle unit aot forktest jitlocktest bridgetest async-contract-test fuzz fuzz-smoke catalog-gate
-all: $(B)/libhaocore.a $(B)/libhao.dylib $(B)/hao $(B)/hao-stub $(B)/front/stub.o $(B)/libhao_codeid.a
+all: $(B)/libhaocore.a $(B)/libhao.dylib $(B)/hao $(B)/hao-stub $(B)/front/stub.o $(B)/libhao_codeid.a $(B)/libhao_swift_compat.dylib
 
 $(MIN_STAMP):
 	@mkdir -p $(B)
@@ -79,6 +79,12 @@ $(B)/bridge_x86_64.o: src/bridge_x86_64.S $(MIN_STAMP)
 # src/oslog.c: guest os_log/os_signpost records composed in process (it says why).
 $(B)/libhao_identity.dylib: src/process_identity.c src/oslog.c src/native_bundle_identity.c include/hao/native_bundle.h include/hao/identity.h $(MIN_STAMP)
 	$(CC) $(FRONT_CFLAGS) -Iinclude -dynamiclib -install_name @rpath/libhao_identity.dylib -o $@ src/process_identity.c src/oslog.c src/native_bundle_identity.c -lobjc
+	codesign -s - -f $@
+
+# Swift overlays are optional at runtime: do not link this into libhao or the
+# front ends, which also run processes that never use Swift.
+$(B)/libhao_swift_compat.dylib: src/swift_compat.swift $(MIN_STAMP)
+	xcrun swiftc -target x86_64-apple-macos$(MACOS_MIN) -O -emit-library -module-name HaoSwiftCompat -Xlinker -install_name -Xlinker @rpath/libhao_swift_compat.dylib -o $@ $<
 	codesign -s - -f $@
 
 # hao code runs in signal handlers on native threads that may hold the malloc
@@ -201,8 +207,14 @@ forktest: $(B)/test_fork
 
 # The bridge plan table: capacity, lock-free reads while it grows, upgrades
 # (tests/host/bridge.c).
-$(B)/test_bridge: tests/host/bridge.c $(B)/libhao.dylib
-	$(CC) $(ARCH) -O1 -Iinclude -o $@ $< -L$(B) -lhao -Wl,-rpath,$(abspath $(B)) && codesign -s - -f $@
+$(B)/bridge-result-stack.o: tests/host/bridge-result-stack.s | $(B)
+	$(CC) $(ARCH) -c -o $@ $<
+
+$(B)/libbridge_result.dylib: tests/host/bridge-result.swift $(B)/bridge-result-stack.o | $(B)
+	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache swiftc -target x86_64-apple-macosx$(MACOS_MIN) -emit-library -Xlinker -install_name -Xlinker @rpath/libbridge_result.dylib -o $@ $< $(B)/bridge-result-stack.o
+
+$(B)/test_bridge: tests/host/bridge.c $(B)/libhao.dylib $(B)/libbridge_result.dylib
+	$(CC) $(ARCH) -O1 -Iinclude -o $@ $< -L$(B) -lbridge_result -lhao -Wl,-rpath,$(abspath $(B)) && codesign -s - -f $@
 
 bridgetest: $(B)/test_bridge
 	timeout -s KILL 120 $(B)/test_bridge
@@ -322,6 +334,7 @@ ioregtest: all $(B)/test_ioreg_guest
 
 $(B)/test_spawn_shape: tests/spawn-pref/attr-shape.c src/spawn_pref.h $(B)/libhao.dylib $(B)/libhao_identity.dylib
 	$(CC) $(CFLAGS) -o $@ $< -L$(B) -lhao -lhao_identity -Wl,-rpath,@executable_path
+	codesign -s - -f $@
 
 .PHONY: spawn-pref-test
 spawn-pref-test: all $(B)/test_spawn_shape

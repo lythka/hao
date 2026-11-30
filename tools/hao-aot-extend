@@ -71,6 +71,7 @@ commit = subprocess.check_output(['git', '-C', str(src), 'rev-parse', 'HEAD'], t
 assert commit.startswith(original['hao_commit'])
 for built, installed in [('hao', 'root/usr/libexec/hao'),
                          ('libhao.dylib', 'root/usr/lib/hao/libhao.dylib'),
+                         ('libhao_swift_compat.dylib', 'root/usr/lib/hao/libhao_swift_compat.dylib'),
                          ('libhao_identity.dylib', 'root/usr/lib/hao/libhao_identity.dylib')]:
     assert sha(src / 'build' / built) == sha(base / installed), built
 for rel, digest in original['files'].items():

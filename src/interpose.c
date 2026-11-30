@@ -435,7 +435,7 @@ static void trap_vfork(hao_thread *t, uint64_t a)
 /* ---- memory the guest maps executable holds arm64 code (a JIT's output).
  * hao translates only registered images, so a call there must not run as
  * x86 code: bind_bare (bridge.c) refuses targets in these ranges. Sorted,
- * disjoint [lo, hi); written by the guest's mmap/mprotect/munmap, read on a
+ * disjoint [lo, hi); written by the guest's POSIX and Mach VM calls, read on a
  * first call of a bare address. Neither path runs in a signal handler. */
 typedef struct { uint64_t lo, hi; } xrange;
 static xrange *xr;
@@ -492,6 +492,22 @@ bool hao_guest_exec_mapped(uint64_t a)
         else if (xr[mid].lo > a) hi = mid;
         else { r = true; break; }
     }
+    pthread_mutex_unlock(&xr_lock);
+    hao_crit_leave();
+    return r;
+}
+
+/* A remap can cover several regions, including a generated-code range whose
+ * execute permission was temporarily removed. Preserve that ownership in the
+ * new view even when its current protection is not executable. */
+static bool guest_exec_overlap(uint64_t a, uint64_t n)
+{
+    if (!n || a + n < a) return false;
+    bool r = false;
+    hao_crit_enter();
+    pthread_mutex_lock(&xr_lock);
+    for (size_t k = 0; k < nxr && xr[k].lo < a + n; k++)
+        if (xr[k].hi > a) { r = true; break; }
     pthread_mutex_unlock(&xr_lock);
     hao_crit_leave();
     return r;
@@ -569,10 +585,15 @@ static void trap_mvm(hao_thread *t, uint64_t which)
     case MVM_PROTECT:
         if (self && hao_guest_vm_guarded(x[1], x[2], (int)x[4], false)) { kr = KERN_PROTECTION_FAILURE; break; }
         kr = mach_vm_protect(task, x[1], x[2], (boolean_t)x[3], (vm_prot_t)x[4]);
+        /* Raising the maximum alone does not make a page executable. As with
+         * mprotect, removing execute permission retains generated-code ownership. */
+        if (self && kr == KERN_SUCCESS && !(boolean_t)x[3] && (x[4] & VM_PROT_EXECUTE))
+            hao_guest_vm_note(x[1], x[2], true);
         break;
     case MVM_DEALLOCATE:
         if (self && hao_guest_vm_guarded(x[1], x[2], 0, true)) { kr = KERN_PROTECTION_FAILURE; break; }
         kr = mach_vm_deallocate(task, x[1], x[2]);
+        if (self && kr == KERN_SUCCESS) hao_guest_vm_note(x[1], x[2], false);
         break;
     case MVM_ALLOCATE: case MVM_MAP: default: {
         /* the address is read once, into hao's own storage: the value checked is the value used (another
@@ -581,6 +602,7 @@ static void trap_mvm(hao_thread *t, uint64_t which)
         if (!ga) { kr = KERN_INVALID_ARGUMENT; break; }
         memcpy(&addr, ga, sizeof addr);
         int flags = (int)(which == MVM_ALLOCATE ? x[3] : x[4]);
+        bool exec = false;
         if (self && (flags & VM_FLAGS_OVERWRITE) && hao_guest_vm_guarded(addr, x[2], 0, true)) { kr = KERN_PROTECTION_FAILURE; break; }
         if (which == MVM_ALLOCATE) kr = mach_vm_allocate(task, &addr, x[2], flags);
         else if (which == MVM_MAP) {
@@ -588,6 +610,7 @@ static void trap_mvm(hao_thread *t, uint64_t which)
             uint32_t inh;
             memcpy(&cur, sp, 4); memcpy(&max, sp + 4, 4); memcpy(&inh, sp + 8, 4);
             kr = mach_vm_map(task, &addr, x[2], x[3], flags, (mem_entry_name_port_t)x[5], x[6], (boolean_t)x[7], cur, max, inh);
+            exec = (cur & VM_PROT_EXECUTE) != 0;
         } else {   /* remap, remap_new */
             uint64_t curp, maxp;
             uint32_t inh;
@@ -599,10 +622,15 @@ static void trap_mvm(hao_thread *t, uint64_t which)
                 break;
             }
             vm_prot_t *cp = (vm_prot_t *)(uintptr_t)curp, *mp = (vm_prot_t *)(uintptr_t)maxp;
+            bool owned = (mach_port_t)x[5] == mach_task_self() && guest_exec_overlap(x[6], x[2]);
             kr = which == MVM_REMAP ? mach_vm_remap(task, &addr, x[2], x[3], flags, (vm_map_t)x[5], x[6], (boolean_t)x[7], cp, mp, inh)
                                     : mach_vm_remap_new(task, &addr, x[2], x[3], flags, (vm_map_read_t)x[5], x[6], (boolean_t)x[7], cp, mp, inh);
+            if (kr == KERN_SUCCESS) exec = owned || (cp && (*cp & VM_PROT_EXECUTE));
         }
-        if (kr == KERN_SUCCESS) memcpy(ga, &addr, sizeof addr);
+        if (kr == KERN_SUCCESS) {
+            if (self) hao_guest_vm_note(addr, x[2], exec);
+            memcpy(ga, &addr, sizeof addr);
+        }
         break;
     }
     }
@@ -678,17 +706,28 @@ static void trap_longjmp(hao_thread *t, uint64_t restore_mask)
 }
 
 /* ---- C++ functions returning a non-trivially-copyable class by value
- * (std::exception_ptr): arm64 passes the result address in x8, x86_64 as a
- * hidden first argument in rdi. arg: 0 = current_exception(),
- * 1 = exception_ptr::__from_native_exception_pointer(void *). */
+ * (std::exception_ptr and std::locale): arm64 passes the result address in
+ * x8, x86_64 as a hidden first argument in rdi. arg: 0 = current_exception(),
+ * 1 = exception_ptr::__from_native_exception_pointer(void *),
+ * 2 = ios_base::getloc() const, 3 = ios_base::imbue(const locale &),
+ * 4 = locale::global(const locale &). These are native-only repairs: a guest
+ * definition retains its own return convention and object ownership. */
 static void trap_cxx_sret(hao_thread *t, uint64_t which)
 {
-    static void *fn[2];
-    static const char *const names[2] = {"_ZSt17current_exceptionv", "_ZNSt13exception_ptr31__from_native_exception_pointerEPv"};
-    if (!fn[which]) fn[which] = dlsym(RTLD_DEFAULT, names[which]);
+    static void *fn[5];
+    static const char *const names[5] = {
+        "_ZSt17current_exceptionv", "_ZNSt13exception_ptr31__from_native_exception_pointerEPv",
+        "_ZNKSt3__18ios_base6getlocEv", "_ZNSt3__18ios_base5imbueERKNS_6localeE", "_ZNSt3__16locale6globalERKS0_"
+    };
+    void *target = __atomic_load_n(&fn[which], __ATOMIC_ACQUIRE);
+    if (!target) {
+        target = dlsym(RTLD_DEFAULT, names[which]);
+        if (target) __atomic_store_n(&fn[which], target, __ATOMIC_RELEASE);
+    }
     hao_cpu *c = &t->cpu;
-    if (!fn[which]) { HAO_LOG(0, "%s: not found\n", names[which]); abort(); }
-    ((void (*)(uint64_t, uint64_t))fn[which])(c->x[8], c->x[0]);
+    if (!target) { HAO_LOG(0, "%s: not found\n", names[which]); abort(); }
+    if (which == 3) ((void (*)(uint64_t, uint64_t, uint64_t))target)(c->x[8], c->x[0], c->x[1]);
+    else ((void (*)(uint64_t, uint64_t))target)(c->x[8], c->x[0]);
 }
 
 /* ---- audit_token_t (32 bytes) by value: arm64 passes a pointer to a copy
@@ -758,9 +797,59 @@ static void trap_dladdr(hao_thread *t, uint64_t a)
     if (!im) { c->x[0] = (uint64_t)dladdr((const void *)(uintptr_t)c->x[0], info); return; }
     info->dli_fname = im == hao_main_image && hao_guest_image_path[0] ? hao_guest_image_path : im->path;
     info->dli_fbase = (void *)(uintptr_t)im->base;
-    info->dli_sname = NULL;
-    info->dli_saddr = NULL;
+    const char *name;
+    uint64_t at;
+    bool sym = hao_image_closest_symbol(im, c->x[0], &name, &at);
+    info->dli_sname = sym ? name : NULL;
+    info->dli_saddr = sym ? (void *)(uintptr_t)at : NULL;
     c->x[0] = 1;
+}
+
+/* backtrace, backtrace_from_fp and backtrace_async from translated code: a
+ * native walk would see only hao's run loop (unwind.c hao_guest_backtrace).
+ * backtrace_async reports no Swift task (task_id 0), as it does natively
+ * outside a task: the frames are then those backtrace returns. */
+enum { BT_PLAIN, BT_FROM_FP, BT_ASYNC };
+static void trap_backtrace(hao_thread *t, uint64_t kind)
+{
+    hao_cpu *c = &t->cpu;
+    uint64_t fp = kind == BT_FROM_FP ? c->x[0] : 0;
+    uint64_t *buf = (uint64_t *)(uintptr_t)(kind == BT_FROM_FP ? c->x[1] : c->x[0]);
+    int64_t size = kind == BT_FROM_FP ? (int64_t)(int32_t)c->x[2] : kind == BT_ASYNC ? (int64_t)c->x[1] : (int64_t)(int32_t)c->x[1];
+    if (kind == BT_ASYNC && c->x[2]) *(uint32_t *)(uintptr_t)c->x[2] = 0;
+    if (size > 0x7fffffff) size = 0x7fffffff;
+    int n = size > 0 && buf ? hao_guest_backtrace(t, buf, (int)size, fp) : 0;
+    c->x[0] = kind == BT_ASYNC ? (uint64_t)n : (uint64_t)(uint32_t)n;
+}
+
+/* AddressSanitizer's report entries (__asan_report_load4 & co.), called by instrumented code on a bad
+ * access, take their caller's return address and frame pointer: for a guest call, hao_native_call's, so
+ * a report named hao's frames only. They go to __asan_report_error with the guest's call site, and a
+ * frame pointer into a chain of frame records, on this native stack where the runtime's unwinder looks,
+ * that holds the guest backtrace (hao_guest_backtrace: each segment's guest frames and the native frames
+ * that entered it). The entries that abort still abort when the runtime returns (halt_on_error=0). */
+enum { AR_WRITE = 1 << 5, AR_N = 1 << 6, AR_EXP = 1 << 7, AR_NOABORT = 1 << 8 };   /* | access size */
+static void trap_asan_report(hao_thread *t, uint64_t kind)
+{
+    static void (*report)(uint64_t, uint64_t, uint64_t, uint64_t, int, uint64_t, uint32_t);
+    if (!report) report = (__typeof__(report))dlsym(RTLD_DEFAULT, "__asan_report_error");
+    hao_cpu *c = &t->cpu;
+    uint64_t addr = c->x[0], size = kind & AR_N ? c->x[1] : kind & 31;
+    uint32_t exp = kind & AR_EXP ? (uint32_t)c->x[kind & AR_N ? 2 : 1] : 0;
+    enum { NMAX = 64 };
+    uint64_t pcs[NMAX], rec[NMAX + 1][2];
+    int n = hao_guest_backtrace(t, pcs, NMAX, 0);
+    for (int k = 0; k < n; k++) {
+        rec[k][0] = k + 1 < n ? (uint64_t)(uintptr_t)rec[k + 1] : 0;
+        rec[k][1] = pcs[k];
+    }
+    uint64_t pc = c->x[30] & 0x0000ffffffffffffull;   /* arm64e signs it; hao's PAC is identity */
+    if (!report) {
+        HAO_LOG(0, "AddressSanitizer report from guest pc %#llx without __asan_report_error\n", (unsigned long long)pc);
+        abort();
+    }
+    report(pc, n ? (uint64_t)(uintptr_t)rec[0] : 0, c->x[31], addr, !!(kind & AR_WRITE), size, exp);
+    if (!(kind & AR_NOABORT)) abort();
 }
 
 /* dyld's main image as translated code sees it: image 0 and the program's
@@ -934,7 +1023,10 @@ static bool table_agrees(const char *name, int nfixed)
  * nothing needs repairing. Every other interposer is a runtime service
  * (setjmp, unwinding, dyld and Mach-O queries, variadics, signals, ObjC) and
  * applies to every bind of a native symbol, guest libc++'s own included. */
-static const char *const abi_repair[] = {"__ZSt17current_exceptionv", "__ZNSt13exception_ptr31__from_native_exception_pointerEPv", "_task_info"};
+static const char *const abi_repair[] = {
+    "__ZSt17current_exceptionv", "__ZNSt13exception_ptr31__from_native_exception_pointerEPv",
+    "__ZNKSt3__18ios_base6getlocEv", "__ZNSt3__18ios_base5imbueERKNS_6localeE", "__ZNSt3__16locale6globalERKS0_", "_task_info"
+};
 
 bool hao_interpose_abi_repair(const char *name)
 {
@@ -947,6 +1039,9 @@ static const struct { const char *name; hao_trap_fn fn; uint64_t arg; } fixed[] 
     {"_setjmp", trap_setjmp, 1}, {"__setjmp", trap_setjmp, 0}, {"_sigsetjmp", trap_setjmp, 2},
     {"_longjmp", trap_longjmp, 1}, {"__longjmp", trap_longjmp, 0}, {"_siglongjmp", trap_longjmp, 1},
     {"__Unwind_Resume", hao_eh_trap_resume, 0},
+    {"__ZNKSt3__18ios_base6getlocEv", trap_cxx_sret, 2},
+    {"__ZNSt3__18ios_base5imbueERKNS_6localeE", trap_cxx_sret, 3},
+    {"__ZNSt3__16locale6globalERKS0_", trap_cxx_sret, 4},
     {"__ZSt17current_exceptionv", trap_cxx_sret, 0},
     {"__ZNSt13exception_ptr31__from_native_exception_pointerEPv", trap_cxx_sret, 1},
     /* the stack probe, as programs import it (libcompiler_rt's re-export of libsystem_pthread's
@@ -957,6 +1052,8 @@ static const struct { const char *name; hao_trap_fn fn; uint64_t arg; } fixed[] 
     {"__NSGetMachExecuteHeader", trap_exec_header, 0},
     {"__dyld_image_count", trap_dyld_index, DY_COUNT}, {"__dyld_get_image_header", trap_dyld_index, DY_HEADER}, {"_dladdr", trap_dladdr, 0},
     {"__dyld_get_image_name", trap_dyld_index, DY_NAME}, {"__dyld_get_image_vmaddr_slide", trap_dyld_index, DY_VMSLIDE},
+    {"_backtrace", trap_backtrace, BT_PLAIN}, {"_backtrace_from_fp", trap_backtrace, BT_FROM_FP},
+    {"_backtrace_async", trap_backtrace, BT_ASYNC},
     {"__dyld_get_prog_image_header", trap_dyld_main, DY_PROG_HEADER}, {"__dyld_get_image_slide", trap_dyld_main, DY_SLIDE},
     {"_dyld_image_path_containing_address", trap_dyld_main, DY_PATH_AT},
     {"_dyld_image_header_containing_address", trap_dyld_main, DY_HEADER_AT},
@@ -978,6 +1075,19 @@ static const struct { const char *name; hao_trap_fn fn; uint64_t arg; } fixed[] 
     {"_mach_vm_map", trap_mvm, MVM_MAP}, {"_vm_map", trap_mvm, MVM_MAP},
     {"_mach_vm_remap", trap_mvm, MVM_REMAP}, {"_vm_remap", trap_mvm, MVM_REMAP},
     {"_mach_vm_remap_new", trap_mvm, MVM_REMAP_NEW}, {"_vm_remap_new", trap_mvm, MVM_REMAP_NEW},
+    /* AddressSanitizer's report entries (trap_asan_report) */
+    {"___asan_report_load1", trap_asan_report, 1}, {"___asan_report_load1_noabort", trap_asan_report, 1 | AR_NOABORT}, {"___asan_report_exp_load1", trap_asan_report, 1 | AR_EXP},
+    {"___asan_report_load2", trap_asan_report, 2}, {"___asan_report_load2_noabort", trap_asan_report, 2 | AR_NOABORT}, {"___asan_report_exp_load2", trap_asan_report, 2 | AR_EXP},
+    {"___asan_report_load4", trap_asan_report, 4}, {"___asan_report_load4_noabort", trap_asan_report, 4 | AR_NOABORT}, {"___asan_report_exp_load4", trap_asan_report, 4 | AR_EXP},
+    {"___asan_report_load8", trap_asan_report, 8}, {"___asan_report_load8_noabort", trap_asan_report, 8 | AR_NOABORT}, {"___asan_report_exp_load8", trap_asan_report, 8 | AR_EXP},
+    {"___asan_report_load16", trap_asan_report, 16}, {"___asan_report_load16_noabort", trap_asan_report, 16 | AR_NOABORT}, {"___asan_report_exp_load16", trap_asan_report, 16 | AR_EXP},
+    {"___asan_report_load_n", trap_asan_report, AR_N}, {"___asan_report_load_n_noabort", trap_asan_report, AR_N | AR_NOABORT}, {"___asan_report_exp_load_n", trap_asan_report, AR_N | AR_EXP},
+    {"___asan_report_store1", trap_asan_report, AR_WRITE | 1}, {"___asan_report_store1_noabort", trap_asan_report, AR_WRITE | 1 | AR_NOABORT}, {"___asan_report_exp_store1", trap_asan_report, AR_WRITE | 1 | AR_EXP},
+    {"___asan_report_store2", trap_asan_report, AR_WRITE | 2}, {"___asan_report_store2_noabort", trap_asan_report, AR_WRITE | 2 | AR_NOABORT}, {"___asan_report_exp_store2", trap_asan_report, AR_WRITE | 2 | AR_EXP},
+    {"___asan_report_store4", trap_asan_report, AR_WRITE | 4}, {"___asan_report_store4_noabort", trap_asan_report, AR_WRITE | 4 | AR_NOABORT}, {"___asan_report_exp_store4", trap_asan_report, AR_WRITE | 4 | AR_EXP},
+    {"___asan_report_store8", trap_asan_report, AR_WRITE | 8}, {"___asan_report_store8_noabort", trap_asan_report, AR_WRITE | 8 | AR_NOABORT}, {"___asan_report_exp_store8", trap_asan_report, AR_WRITE | 8 | AR_EXP},
+    {"___asan_report_store16", trap_asan_report, AR_WRITE | 16}, {"___asan_report_store16_noabort", trap_asan_report, AR_WRITE | 16 | AR_NOABORT}, {"___asan_report_exp_store16", trap_asan_report, AR_WRITE | 16 | AR_EXP},
+    {"___asan_report_store_n", trap_asan_report, AR_WRITE | AR_N}, {"___asan_report_store_n_noabort", trap_asan_report, AR_WRITE | AR_N | AR_NOABORT}, {"___asan_report_exp_store_n", trap_asan_report, AR_WRITE | AR_N | AR_EXP},
     {"_CFLog", trap_cflog, 0},
     {"__os_log_internal", trap_os_log_internal, 0},
     {"_os_log_set_client_type", trap_os_log_client_type, 0},
@@ -1096,6 +1206,7 @@ static const struct {
     {hao_gss_interpose, hao_gss_interpose_names},
     {hao_libm_interpose, hao_libm_interpose_names},
     {hao_ioreg_interpose, hao_ioreg_interpose_names},
+    {hao_hostcpu_interpose, hao_hostcpu_interpose_names},
     {hao_swiftmeta_interpose, hao_swiftmeta_interpose_names},
     {objc_lookup, hao_objc_interpose_names},
     {hao_regvar_interpose, hao_regvar_interpose_names},

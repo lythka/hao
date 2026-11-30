@@ -10,13 +10,25 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools"))
 STAGE = runpy.run_path(str(REPO / "tools/hao-prepare-components"))["stage"]
+from hao_package_metadata import check_file_flags
 
 
 class ComponentPreparation(unittest.TestCase):
+    def test_protected_flags_with_older_python_stat(self):
+        # Python 3.9 omits names that Darwin still returns in st_flags.
+        older = SimpleNamespace(**{name: getattr(stat, name) for name in (
+            "SF_IMMUTABLE", "SF_APPEND", "SF_NOUNLINK", "UF_IMMUTABLE", "UF_APPEND", "UF_NOUNLINK")})
+        with patch.dict(check_file_flags.__globals__, {"stat": older}):
+            check_file_flags(SimpleNamespace(st_flags=0))
+            for flags in (0x00000080, 0x00080000):
+                with self.assertRaises(ValueError):
+                    check_file_flags(SimpleNamespace(st_flags=flags))
+
     def test_install_replacement_and_refusal(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()

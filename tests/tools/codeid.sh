@@ -10,7 +10,12 @@
 #    the original as its reference;
 #  - fail closed: unlisted code, a wrong reference cdhash, a list directory writable by group,
 #    a chained row; any status other than errSecCSReqFailed (-67050) and no requirement pass
-#    through unchanged.
+#    through unchanged;
+#  - a long list (thousands of rows of varying length, a line longer than the reader's buffer, a
+#    CRLF row and a last row without a newline): the listed stub and copy still answer;
+#  - installed-identities (DIR/installed in tests): a stub under Library/Developer or an
+#    Applications/Xcode*.app answers as in stub-identities; a row for any other path, or with a
+#    dot component, is not read; an image row for the same stub keeps its answer, right or wrong.
 #   OUT=dir [B=build] tests/tools/codeid.sh
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
@@ -57,6 +62,41 @@ chmod 775 Lgrp
 lists Lchain "$S_TRUE  $R_TRUE  arm64e  $rel/true.emb
 $R_TRUE  $X_TRUE  x86_64  usr/bin/true
 " ""
+# many rows: they cross the reader's buffer at every offset; one line is longer than the buffer
+filler() { awk -v n="$1" -v b="$2" 'BEGIN { for (i = 0; i < n; i++) { h = sprintf("%08x", b + i); r = sprintf("%08x", b + i + 1000000)
+    printf "%s%s%s%s%s  %s%s%s%s%s  arm64e  System/Library/Filler/%0*d\n", h, h, h, h, h, r, r, r, r, r, 1 + i % 200, i } }'; }
+long=$(printf '%06000d' 0)
+cr=$'\r'
+lists Lbig "$(filler 1500 0)
+$long
+$S_TRUE  $R_TRUE  arm64e  $rel/true.emb$cr
+$(filler 1500 5000)
+" "$(filler 700 20000)
+$O_TRUE  $X_TRUE  x86_64  usr/bin/true"
+# installed-identities: reference copies under the test root's developer paths
+mkdir -p dev/Library/Developer/bin "dev/Applications/Xcode-t.app/Contents" dev/Applications/Other.app dev/usr/bin
+for d in dev/Library/Developer/bin "dev/Applications/Xcode-t.app/Contents" dev/Applications/Other.app dev/usr/bin; do cp true.emb "$d/true.emb"; done
+inst() {  # DIR IMAGE_STUB_ROWS INSTALLED_ROWS
+    lists "$1" "$2" ""
+    mkdir -p "$1/installed" && chmod 755 "$1/installed"
+    printf '# test\n%s' "$3" >"$1/installed/installed-identities"; chmod 644 "$1/installed/installed-identities"
+}
+inst Idev "" "$S_TRUE  $R_TRUE  arm64e  $rel/dev/Library/Developer/bin/true.emb
+"
+inst Ixc "" "$S_TRUE  $R_TRUE  arm64e  $rel/dev/Applications/Xcode-t.app/Contents/true.emb
+"
+inst Iother "" "$S_TRUE  $R_TRUE  arm64e  $rel/dev/Applications/Other.app/true.emb
+"
+inst Iusr "" "$S_TRUE  $R_TRUE  arm64e  $rel/dev/usr/bin/true.emb
+"
+inst Idot "" "$S_TRUE  $R_TRUE  arm64e  $rel/dev/Library/Developer/./bin/true.emb
+"
+inst Ishadow "$S_TRUE  0000000000000000000000000000000000000000  arm64e  $rel/true.emb
+" "$S_TRUE  $R_TRUE  arm64e  $rel/dev/Library/Developer/bin/true.emb
+"
+inst Ikeep "$S_TRUE  $R_TRUE  arm64e  $rel/true.emb
+" "$S_TRUE  0000000000000000000000000000000000000000  arm64e  $rel/dev/Library/Developer/bin/true.emb
+"
 
 AA='anchor apple'
 expect() {  # WHAT WANT(original/decided/errors) ARGS...
@@ -70,11 +110,22 @@ expect "stub file: its Apple program's identifier and anchor apple" "$ok" "$OUT/
 expect "stub file: a requirement the Apple slice fails still fails" "$no" "$OUT/L" static true.emb x86_64 "identifier \"com.example.x\" and $AA"
 expect "native copy re-signed ad hoc: anchor apple from its listed original" "$ok" "$OUT/L" static true.x86 - "$AA"
 expect "unlisted ad hoc code: unchanged" "$no" "$OUT/L" static other.x86 - "$AA"
+expect "a long list: its stub row answers" "$ok" "$OUT/Lbig" static true.emb x86_64 "$AA"
+expect "a long list: its last row, without a newline, answers" "$ok" "$OUT/Lbig" static true.x86 - "$AA"
 expect "a wrong reference cdhash: unchanged" "$no" "$OUT/Lbad" static true.emb x86_64 "$AA"
 expect "a list directory writable by group is not read" "$no" "$OUT/Lgrp" static true.emb x86_64 "$AA"
 expect "a chained row (its reference is listed) is dropped" "$no" "$OUT/Lchain" static true.emb x86_64 "$AA"
 expect "another status passes through" "original=-67061 decided=-67061 errors=kept" "$OUT/L" status true.emb x86_64 "$AA" -67061
 expect "no requirement: unchanged" "$no" "$OUT/L" status true.emb x86_64 - -67050
+export CODEID_INSTALLED_ROOT="/$rel/dev"
+expect "installed: a stub under Library/Developer" "$ok" "$OUT/Idev" static true.emb x86_64 "$AA"
+expect "installed: a stub in an Xcode application" "$ok" "$OUT/Ixc" static true.emb x86_64 "$AA"
+expect "installed: another application's path is not read" "$no" "$OUT/Iother" static true.emb x86_64 "$AA"
+expect "installed: a system path is not read" "$no" "$OUT/Iusr" static true.emb x86_64 "$AA"
+expect "installed: a dot component is not read" "$no" "$OUT/Idot" static true.emb x86_64 "$AA"
+expect "installed: an image row for the stub keeps its (wrong) answer" "$no" "$OUT/Ishadow" static true.emb x86_64 "$AA"
+expect "installed: a wrong installed row leaves the image row's answer" "$ok" "$OUT/Ikeep" static true.emb x86_64 "$AA"
+unset CODEID_INSTALLED_ROOT
 
 # a running stub (hao runs /bin/sleep's arm64e slice)
 arch -x86_64 ./sleep.emb 30 & pid=$!

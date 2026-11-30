@@ -315,7 +315,7 @@ static void trap_cbstruct(hao_thread *t, uint64_t idx)
     t->native_calls++;
     uint64_t fn = (uint64_t)(uintptr_t)native_fn[idx];
     if (sig_enc[idx] && hao_call_native_sig(&t->cpu, fn, sig_enc[idx])) return;
-    hao_native_call(fn, &t->cpu, 16);
+    hao_native_invoke(fn, &t->cpu, 16);
 }
 
 /* --------------------------------------- Swift generic class metadata
@@ -341,7 +341,7 @@ static void trap_swift_class_metadata(hao_thread *t, uint64_t arg)
     hao_cpu *c = &t->cpu;
     hao_thunk_native_args(t);
     t->native_calls++;
-    hao_native_call((uint64_t)(uintptr_t)swift_alloc_class_fn[arg], c, 16);
+    hao_native_invoke((uint64_t)(uintptr_t)swift_alloc_class_fn[arg], c, 16);
     uint64_t m = c->x[0];
     if (!m || (m & 7)) return;
     /* full metadata: ..., destroy at -16, value witnesses at -8; class

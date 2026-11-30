@@ -8,7 +8,7 @@ import gzip, hashlib, io, json, os, struct, sys, tarfile
 TOOLS = ('hao-embed', 'dyld-ignition-fix.py', 'hao-trust-list', 'hao_fat.py', 'hao_codesig.py', 'hao_macho.py',
          'stub_identity_gate.py', 'hao_ifunit.py', 'hao_root.py', 'hao.entitlements', 'hao-public-archive', 'hao-runtime-from-source',
          'hao-runtime-on-mac')
-BUILT = ('hao-stub', 'front/stub.o', 'libhao.dylib', 'libhao_identity.dylib')
+BUILT = ('hao-stub', 'front/stub.o', 'libhao.dylib', 'libhao_identity.dylib', 'libhao_swift_compat.dylib')
 
 GENERATE = """# hao runtime {version}: what is published and what you make yourself
 
@@ -141,7 +141,7 @@ def main():
         files['build/' + rel] = os.path.join(top, 'build', rel)
     for rel in TOOLS:
         files['tools/' + rel] = os.path.join(top, 'tools', rel)
-    for lib in ('libhao.dylib', 'libhao_identity.dylib'):
+    for lib in ('libhao.dylib', 'libhao_identity.dylib', 'libhao_swift_compat.dylib'):
         if sha(files['build/' + lib]) != sha(files['payload/root/usr/lib/hao/' + lib]):
             sys.exit('hao-public-archive: build/%s is not the payload\'s' % lib)
     emb = json.load(open(os.path.join(pay, 'embed/manifest.json')))

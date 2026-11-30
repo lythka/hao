@@ -36,6 +36,47 @@ stays inactive on a kernel that has CR4.CET set.
 Anyone can run `/usr/libexec/hao FILE` directly, so routing adds no privilege
 and every check lives in hao.
 
+### The program's descriptor
+
+A routed process is `/usr/libexec/hao`, which must read the program to load
+it. A sandbox may allow a process to run a file but not read it. Swift's
+macro plug-in server runs under a profile that allows `process-exec*` and
+reads only of `*.dylib`. Natively such an exec works, because the kernel
+loads the program without a file-read check. Under hao, the open was refused.
+HaoExec therefore gives the routed process a read-only descriptor of the file
+the kernel ran, as XNU gives Rosetta the main binary's
+(`kern_exec.c`, `CONFIG_ROSETTA`).
+
+- **When it is made.** The routing pass records the program's vnode against
+  that exec's `image_params`. The descriptor is made only in the
+  interpreter pass, after the Mach-O activator accepted hao's image. That is
+  past the exec's point of no return, so a failed exec never keeps the
+  descriptor.
+- **Which file.** HaoExec acts only if `ip_scriptvp`, where XNU holds an
+  iocount on the script, is the vnode it recorded. A different
+  `image_params` layout therefore gives no descriptor.
+- **How it is made.** The steps are those of the kernel's own setuid-script
+  descriptor in `exec_shell_imgact`, plus Rosetta's `VNOP_OPEN` so that the
+  close balances. The private callees (`procfdtbl_releasefd`, `fp_drop`)
+  and the structure offsets are stamped from that block of this kernel's
+  code. Every exported call in the block must land on the symbol it names.
+  If the stamper does not find the block, it stamps zeros, and HaoExec routes
+  without descriptors (`kern.hao.exec_fd` is 0).
+- **How hao takes it.** The descriptor is read-only and non-blocking, and has
+  no close-on-exec flag, so it reaches hao's second stage. Stage 2 takes a
+  descriptor with exactly those flags and the program's device and inode
+  (`include/hao/execfd.h`). It duplicates it close-on-exec at 3 or above
+  and closes the original, so the guest does not inherit it, and a closed
+  standard descriptor stays closed. Stage 2 loads the program from that
+  descriptor, the file the kernel ran, and checks its signature there as
+  before.
+
+The descriptor gives a process no file it could not already run. A sandboxed
+process can read the program through it, as a native process can read its own
+mapped code and as a Rosetta process holds its binary's descriptor.
+`kern.hao.exec_fds` and `kern.hao.exec_fd_errors` count descriptors given and
+failed.
+
 ## Installation
 
 `tools/hao-install.py` runs as root on a System volume and takes file names
@@ -365,7 +406,7 @@ never for a release image. It also reads the test switches
 (`HAO_LIBVAL_USER`, which also keeps `HAO_TRUST_LIST` for a program that
 requires library validation, `HAO_SIGRETURN_USER`, `HAO_AOT_LIMIT_KB`,
 `HAO_BRIDGE_ABORT`, `HAO_NO_JIT_MEMORY`, `HAO_CODE_ALIAS`, `HAO_AOT_LIST_DIR`,
-`HAO_AOT_FREE_MB`, `HAO_CRASH`, `HAO_CPU_FEATURES`, `HAO_SWIFT_WALK_FACTS`,
+`HAO_AOT_FREE_MB`, `HAO_CRASH`, `HAO_CPU_FEATURES`, `HAO_ARM_APP_HOST`, `HAO_SWIFT_WALK_FACTS`,
 `HAO_SWIFT_GUEST_FACTS`) from an open
 process's environment, and the bridging and signal bring-up knobs as boot
 arguments. `HAO_DISTRUST_ENV=1|2` is read by every build: it can only lower a
@@ -614,6 +655,63 @@ never be given privileges**: no TCC grants, configuration profiles, extra
 entitlements, platform or trust-cache status, or set-ID bits. Its own
 entitlements (`tools/hao.entitlements`: `allow-jit`,
 `disable-library-validation`) take no effect without the hardened runtime.
+
+### Apple identity for installed developer tools
+
+**Needs further security review before release.** This extends the listed-program
+mechanism above from the sealed System volume to Apple's developer tools that are
+installed after the image (Xcode.app, the CoreSimulator and CoreDevice packages in
+`/Library/Developer`). Routed, such a program is `/usr/libexec/hao` to launchd and
+its peers: its Apple-only entitlements and `anchor apple` checks fail
+(CoreSimulatorService's launchd job-manager entitlement, xpcroleaccountd's check
+of Instruments' dtarbiter, CoreSimulator clients' check of simdiskimaged).
+
+`tools/hao-prepare-installed`, run as root, embeds such a program in place, as
+`hao-embed` embeds the image's, and lists it in
+`/Library/Application Support/hao/installed-identities` (the `idlist.h`
+format). By default it takes arm64-only macOS (or Mac Catalyst) executables
+under `/Applications/Xcode*.app` and `/Library/Developer` whose signature
+carries entitlements other than hao's own (`--all`: every one; `--only PATH`:
+exactly those). For each it reads the file once, through descriptors opened
+without following links, and refuses set-ID and hard-linked files. It requires
+`anchor apple` (`codesign --verify --strict --ignore-resources`) of a private
+copy of those bytes, then builds the embedded file with `hao-embed`. The result's
+arm64 slices must equal the bytes verified and its stub's `__hao_slice` must
+name that slice, so a file replaced in the meantime is refused. It keeps the
+original in `originals/`, writes the result beside the file with the file's
+owner, group and mode, and renames it over the file after checking the name
+still holds the file it read. `--revert` puts originals back; a file that
+changed since (an update) loses its row and is prepared again.
+
+hao (`src/idlist.c`, also built into the image's Security.framework as
+`libhao_codeid.a`) reads the list under the same ownership rules as
+`/usr/lib/hao`. Its rows count only for paths in an `/Applications/Xcode*.app`
+or under `/Library/Developer/`, without `.`, `..` or empty components, and they
+never change or remove an image row: an observed cdhash an image list answers
+for keeps that answer. Security.framework reads the list only from the image
+build that carries this `idlist.c`.
+
+What it trusts beyond the image's lists, and what stops an attacker:
+- **The Data volume.** The list and its directories must be root's and not
+  writable by others; the listed files need not be. A file in a user-owned
+  Xcode.app that is changed after preparation has another stub cdhash, so its row
+  no longer applies. hao runs only the arm64 slice the stub's signed
+  `__hao_slice` names, and checks it first.
+- **What a row can claim.** `hao_codeid_decide` evaluates the caller's
+  requirement against the listed reference's own Apple signature, with exactly
+  the listed cdhash. A row can therefore only map a stub to a real Apple slice,
+  which is why only the root preparer may write rows.
+- **Entitlements.** The stub carries the program's own entitlements, signed ad
+  hoc. On the MacBookPro9,2 image (AMFI checks off) the kernel honours ad-hoc
+  entitlements from any program already, so the list adds code-requirement
+  identity and the guarded tier, not entitlements.
+- **Root parses untrusted input.** The preparer reads Mach-O files, plists and
+  signatures that an admin user can place under the developer roots, and runs
+  `codesign`, `hao-embed` and the linker on them as root. Splitting that work
+  off to an unprivileged user is open, along with: launch constraints (the stub
+  carries what codesign can carry, as for the image's stubs), older Apple-signed
+  components (no downgrade check), and whether a user-owned Xcode.app should be
+  refused.
 
 ## Executable memory
 

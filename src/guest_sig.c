@@ -496,6 +496,7 @@ static double now_us(void)
  * library validation, and cannot write the system's. */
 void hao_guest_switches_for(const hao_codesig *s)
 {
+    hao_hostcpu_choose(s);   /* the user's native-cpu list (hostcpu.c) */
     if (!s->cd || !hao_codesig_library_validated(s)) return;
     /* nor AOT caches the user can write: the user's own directory is not searched either */
     hao_aot_system_only = true;
@@ -543,13 +544,18 @@ static void sig_refuse(FILE *f, const char *path, const char *fmt, ...)
  * runs, whatever happens to the file meanwhile. path names the file in
  * diagnostics and is what Security.framework opens (sec_verdict).
  * 0: run it; -1: refused (diagnostic printed). */
-int hao_guest_sig_enforce(int fd, const char *path)
+static int guest_sig_enforce(int fd, const char *path, bool app)
 {
     FILE *f = HAO_DIAG;
     double t0 = now_us();
     struct stat st;
     if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
         sig_refuse(f, path, "%s: not a regular file", path);
+        return -1;
+    }
+    if (app && (getuid() == 0 || geteuid() == 0 || issetugid() ||
+                getuid() != geteuid() || getgid() != getegid() || (st.st_mode & (S_ISUID | S_ISGID)))) {
+        sig_refuse(f, path, "untouched ARM app requires an unprivileged process and a non-set-ID executable");
         return -1;
     }
     /* setuid/setgid cannot be honoured here: the kernel exec'd hao (and
@@ -571,8 +577,9 @@ int hao_guest_sig_enforce(int fd, const char *path)
         goto out;
     }
     if (!sl->sig_size) {
-        if (!hao_opt.allow_unsigned) {
-            snprintf(why, sizeof why, "not code signed (arm64 code must be signed; `hao --allow-unsigned` runs it anyway)");
+        if (app || !hao_opt.allow_unsigned) {
+            snprintf(why, sizeof why, "%s", app ? "untouched ARM app must be code signed, even with --allow-unsigned" :
+                     "not code signed (arm64 code must be signed; `hao --allow-unsigned` runs it anyway)");
             rc = -1;
         } else if (hao_opt.verbose) {
             hao_diag_prefix(f);
@@ -587,6 +594,25 @@ int hao_guest_sig_enforce(int fd, const char *path)
         goto out;
     }
     const hao_codesig s = sl->sig;
+    if (app) {
+        /* Only ordinary signed code. A valid signature is not permission to
+         * impersonate its publisher, apply entitlements or drop constraints. */
+        if (s.platform || s.ents || s.der_ents || s.constrained || (s.flags & ~(CS_ADHOC_ | 0x20000u))) {
+            snprintf(why, sizeof why, "untouched ARM app cannot preserve entitlements, constraints or signing policy");
+            rc = -1;
+            goto out;
+        }
+        for (const uint8_t *p = sl->cmds; p < sl->cmds + sl->sizeofcmds;) {
+            const struct load_command *lc = (const void *)p;
+            if (lc->cmd == LC_DYLD_ENVIRONMENT ||
+                (lc->cmd == LC_SEGMENT_64 && !strncmp(((const struct segment_command_64 *)lc)->segname, "__RESTRICT", 16))) {
+                snprintf(why, sizeof why, "untouched ARM app cannot preserve restricted or injected startup");
+                rc = -1;
+                goto out;
+            }
+            p += lc->cmdsize;
+        }
+    }
     hao_guest_switches_for(&s);   /* before the trust list below is read */
     /* who vouches for this CodeDirectory */
     if (s.flags & CS_ADHOC_) {
@@ -652,6 +678,16 @@ out:
         hao_slice_hand(sl);                        /* the loader builds the image from the bytes checked here */
     }
     return rc;
+}
+
+int hao_guest_sig_enforce(int fd, const char *path)
+{
+    return guest_sig_enforce(fd, path, false);
+}
+
+int hao_guest_sig_enforce_app(int fd, const char *path)
+{
+    return guest_sig_enforce(fd, path, true);
 }
 
 /* ----------------------------------------- guest libraries (libval.c) */

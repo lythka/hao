@@ -28,6 +28,7 @@
 //  18 guest-thrown exceptions caught by the helper, by exact type and by base
 //  19 RTTI: typeid equality and dynamic_cast across the boundary, for types
 //     defined in the guest and in the helper, and libc++-owned typeinfos
+//  20 native and guest locale result ownership through direct and bare calls
 // Each line is semantic (sizes, contents), never an address. Section N runs
 // alone with argument N; no argument runs every section.
 #include <stdexcept>
@@ -46,6 +47,7 @@
 #include <exception>
 #include <cstring>
 #include <cwchar>
+#include <dlfcn.h>
 #include "cxxabihelper.h"
 
 __attribute__((noinline)) static void thrower(int k) {
@@ -68,6 +70,18 @@ struct GBuf : std::streambuf {
         return c == EOF ? 0 : c;
     }
 };
+// A destructible facet makes locale-result ownership observable even when the
+// host's classic locale is immortal. No layout-divergent strings are involved.
+struct LifetimeFacet : std::locale::facet {
+    static std::locale::id id;
+    static int alive;
+    int value;
+    explicit LifetimeFacet(int v) : value(v) { ++alive; }
+    ~LifetimeFacet() override { --alive; }
+};
+std::locale::id LifetimeFacet::id;
+int LifetimeFacet::alive;
+
 // A guest facet: decimal point ',' and grouping by 3 with '.'
 struct GPunct : std::numpunct<char> {
     char do_decimal_point() const override { return ','; }
@@ -320,6 +334,40 @@ int main(int argc, char **argv) {
                h_same(h_tid_string(), typeid(std::string)), (int)(h_tid_oor() == typeid(std::out_of_range)),
                h_same(h_tid_oor(), typeid(std::out_of_range)));
         delete d; delete b; delete gdb; delete gsb;
+    }
+    if (!sec || sec == 20) {
+        // No strings cross this boundary. Retain, copy, assign and destroy
+        // independent results, including a result outliving its source stream.
+        using Getloc = std::locale (*)(const std::ios_base *);
+        auto getloc = reinterpret_cast<Getloc>(dlsym(RTLD_DEFAULT, "_ZNKSt3__18ios_base6getlocEv"));
+        auto bare_getloc = reinterpret_cast<Getloc>(h_getloc_address());
+        if (!getloc || !bare_getloc) return 20;
+        for (int i = 0; i < 1000; ++i) {
+            std::locale saved;
+            {
+                GBuf buffer;
+                std::ostream stream(&buffer);
+                std::locale decorated(std::locale::classic(), new LifetimeFacet(i));
+                std::locale old_global = std::locale::global(decorated);
+                if (std::locale() != decorated) return 26;
+                std::locale replaced_global = std::locale::global(old_global);
+                if (replaced_global != decorated || std::locale() != old_global) return 27;
+                std::locale previous = stream.imbue(decorated);
+                if (previous != std::locale::classic() || LifetimeFacet::alive != 1) return 24;
+                std::locale direct = stream.getloc();
+                std::locale indirect = getloc(&stream);
+                std::locale bare = bare_getloc(&stream);
+                std::locale copied(indirect);
+                if (direct != indirect || bare != direct || copied != direct || direct != decorated) return 21;
+                saved = copied;
+            }
+            if (LifetimeFacet::alive != 1 || std::use_facet<LifetimeFacet>(saved).value != i) return 22;
+            saved = std::locale::classic();
+            if (LifetimeFacet::alive != 0) return 25;
+            std::locale standard = std::cout.getloc();
+            if (standard != saved) return 23;
+        }
+        puts("20 locale direct/indirect lifetime 1000 OK");
     }
     return 0;
 }

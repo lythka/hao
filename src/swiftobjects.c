@@ -307,7 +307,7 @@ static void trap_observe(hao_thread *t, uint64_t unused)
     note_factory(t->cpu.x[2]);
     hao_thunk_native_args(t);
     t->native_calls++;
-    hao_native_call((uint64_t)(uintptr_t)native_observe, &t->cpu, 16);
+    hao_native_invoke((uint64_t)(uintptr_t)native_observe, &t->cpu, 16);
 }
 
 static void trap_alloc(hao_thread *t, uint64_t unused)
@@ -316,7 +316,7 @@ static void trap_alloc(hao_thread *t, uint64_t unused)
     uint64_t metadata = t->cpu.x[0], size = t->cpu.x[1];
     hao_swift_storage_alloc((const void *)(uintptr_t)metadata, t->cpu.x[30]);   /* array storage (swiftvalue.c) */
     t->native_calls++;
-    hao_native_call((uint64_t)(uintptr_t)native_alloc, &t->cpu, 16);
+    hao_native_invoke((uint64_t)(uintptr_t)native_alloc, &t->cpu, 16);
     hao_swift_storage_made((void *)(uintptr_t)t->cpu.x[0]);
     if (!t->sig_nest) note_object(t->cpu.x[0], metadata, size);
 }

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Image tools: hao-embed --in-place with hard links and symlinks, hao-install.py
 # run twice (idempotent) and its path rules (tests/tools/test_install.py),
-# kext/stamp_identity.py's layout checks, and
+# kext/stamp_identity.py's layout checks (with the exec fd from exec_shell_imgact's code), and
 # tests/tools/bundle.sh (bundle main executables: Info.plist and resource seal bound) and
 # tests/tools/stubdeps.sh (the stub links the program's native dependencies; per-stub LC_UUIDs),
 # tests/tools/platform.sh (the stub's LC_BUILD_VERSION is the program's: Mac Catalyst, macOS),
@@ -10,6 +10,7 @@
 # tools/hao-runtime-on-mac (the archive's on-Mac files; tests/tools/onmac_pin_check.py; --install-live,
 # tests/tools/test_install_live.py; hao-install.py --overlay and --installed, tests/tools/test_install_overlay.py),
 # tests/tools/codeid.sh (the code identity Security.framework gives listed stubs, src/code_identity.c) and
+# tests/tools/prepare_installed.sh (tools/hao-prepare-installed: installed developer tools embedded and listed) and
 # tests/tools/test_codesig.py (tools/hao_codesig.py and src/libval.c read a signature alike) and
 # tests/tools/test_trustlist.py (hao-trust-list hashes and verifies one copy of a file) and
 # tests/tools/test_root.py (--cryptex: a cryptex beside ROOT, the same outputs as in place) and
@@ -284,11 +285,11 @@ if [ -f "$KC" ]; then
     d=$OUT/stamp; mkdir -p "$d"
     "$repo/kext/build.sh" "$d" >/dev/null 2>&1 || bad "kext build"
     if python3 -I "$repo/kext/stamp_identity.py" "$KC" "$d/HaoExec.kext" >"$d/log" 2>&1; then
-        python3 - "$d/HaoExec.kext/Contents/MacOS/HaoExec" <<'PY' && pass "stamp v2: layout [mach, fat, shell, NULL] and three slide checks stamped" || bad "stamp contents"
+        python3 - "$d/HaoExec.kext/Contents/MacOS/HaoExec" <<'PY' && pass "stamp v3: layout [mach, fat, shell, NULL], three slide checks and the exec fd stamped" || bad "stamp contents"
 import struct, sys
 d = open(sys.argv[1], "rb").read()
-i = d.find(struct.pack("<II", 0x494F4148, 2))
-v = struct.unpack_from("<II16sQQQQQQQQQ", d, i)
+i = d.find(struct.pack("<II", 0x494F4148, 3))
+v = struct.unpack_from("<II16sQQQQQQQQQQQQQQQIIIIIIII", d, i)
 assert i >= 0 and all(v[3:]), v
 PY
     else bad "stamp: $(cat "$d/log")"; fi
@@ -298,7 +299,7 @@ sys.path.insert(0, sys.argv[1])
 import stamp_identity as s
 import struct
 kc = bytearray(open(sys.argv[2], "rb").read())
-uuid, hdr, pf, table, acts, checks = s.kernel_identity(bytes(kc))
+uuid, hdr, pf, table, acts, checks, _fd = s.kernel_identity(bytes(kc))
 # the table's bytes in the file (three activators, then NULL): make it a fourth entry
 pat = struct.pack("<4Q", *acts, 0)
 i = kc.find(pat)
@@ -309,6 +310,22 @@ try:
 except SystemExit as e:
     sys.exit(0 if "NULL" in str(e) else 1)
 sys.exit(1)
+PY
+    python3 -I - "$repo/kext" "$KC" <<'PY' && pass "stamp: the exec fd is off (zeros) when exec_shell_imgact's descriptor code differs" || bad "stamp used an altered descriptor block"
+import sys
+sys.path.insert(0, sys.argv[1])
+import stamp_identity as s
+kc = bytearray(open(sys.argv[2], "rb").read())
+uuid, hdr, pf, table, acts, checks, fd = s.kernel_identity(bytes(kc))
+assert any(fd), fd
+# the template's "add r15, fd_lock" (49 81 c7 imm32) becomes "add r14": no match, so no exec fd
+pat = bytes.fromhex("4981c7") + fd[-2].to_bytes(4, "little") + bytes.fromhex("4c89ff")
+i = kc.find(pat)
+assert i >= 0
+while i >= 0:
+    kc[i + 2] = 0xc6
+    i = kc.find(pat, i + 1)
+assert not any(s.kernel_identity(bytes(kc))[6])
 PY
 elif [ -z "$KC" ]; then echo "SKIP stamp cases (KC not set: a BootKernelExtensions.kc of the target kernel)"
 else echo "SKIP stamp cases (KC=$KC is not a file)"; fi
@@ -324,6 +341,7 @@ OUT=$OUT/identity B=$B X86_CACHE=$X86 "$here/identity.sh" || bad "tests/tools/id
 OUT=$OUT/aotpayload X86_CACHE=$X86 "$here/aotpayload.sh" || bad "tests/tools/aotpayload.sh"
 # --- the code identity of listed stubs and re-signed native programs (stub-identities, native-identities)
 OUT=$OUT/codeid B=$B "$here/codeid.sh" || bad "tests/tools/codeid.sh"
+OUT=$OUT/prepare-installed B=$B "$here/prepare_installed.sh" || bad "tests/tools/prepare_installed.sh"
 # --- the packaging tools' signature reader and the runtime's give one answer (the fuzz corpus and mutations of it)
 if make -s -C "$repo" B="$B" "$B/test_macho" >"$OUT/codesig.build.log" 2>&1 &&
    r=$(python3 -I "$here/test_codesig.py" "$B/test_macho" "$OUT" 2>&1); then pass "code signature readers: $r"
