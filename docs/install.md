@@ -12,7 +12,7 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a hao release.
 - A USB drive of at least 64 GB; it will be erased.
 - On the MacBook Pro, an internal disk of at least 110 GB (a 120 GB SSD is enough); it will be erased.
 - About 26 GB free on the build Mac, plus the tools the release brings. hao checks the exact requirement before writing.
-- Allow roughly 30–60 minutes to prepare the drive and several hours to install and rebuild the shared cache. Download speed and the target Mac affect the time.
+- Making the USB installer takes about 25 minutes after the downloads (more than 20 GB); installing and rebuilding the shared cache on the MacBook Pro takes several hours. Download speed and the target Mac affect the time.
 
 The release supplies its own Python and builder tools. A release is the GitHub release `vX.Y.Z` of hao-patcher; it
 holds `hao`, `hao-vX.Y.Z.tar`, `release.json`, `SHA256SUMS` and, when signed, both signatures
