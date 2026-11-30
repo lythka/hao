@@ -207,7 +207,7 @@ themselves traced results. Guest metadata is anything in the arm64 images hao ma
 |---|---|---|
 | Served from the cache | 470 | 421 by the prespecialized table (61 Apple entries, **360 catalog entries**), 49 static |
 | Built; whole closure in the cache, struct or enum | 270 | the catalog, today: these keys were never captured. No built key was in the table, so nothing missed a lookup |
-| Built; whole closure in the cache, generic class | 117 | the catalog, once the generator makes class metadata |
+| Built; whole closure in the cache, generic class | 117 | the catalog: class records in Apple's form ([CLASSES.md](CLASSES.md)); the target capture recipe covers 68 distinct roots; the rest need constructed witness arguments or arguments made outside the trace |
 | Built; an argument is heap metadata of unknown origin, no guest type | 646 | resolve first (below); then the catalog with more kinds |
 | Built; generic class and unknown heap argument | 243 | as above, plus classes |
 | Built; depends on a ControlCenter type, by descriptor or argument (alone 315, with a class 127, with unknown heap 1,082, all three 114) | 1,638 | not the x86_64 cache, by construction: a hao-side per-app answer (B2 prewarm or snapshot) |

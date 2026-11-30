@@ -148,8 +148,13 @@ def metatype(row, address, reference, refs, slide):
                 data=struct.pack('<4Q', 0, 0, words[2], 0).hex(), pointers=pointers)
 
 
+def generic_class(row, address, reference, refs, slide):
+    from .swift_class import generic_class as export_class
+    return export_class(row, address, reference, refs, slide)
+
+
 EXPORTERS = {'generic-value': generic_value, 'protocol-witness': protocol_witness, 'metatype': metatype,
-             'objc-class-wrapper': objc_class_wrapper, 'existential': existential}
+             'objc-class-wrapper': objc_class_wrapper, 'existential': existential, 'generic-class': generic_class}
 
 
 def export(family, row, address, reference, refs, slide):
