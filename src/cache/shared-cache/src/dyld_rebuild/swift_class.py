@@ -168,11 +168,11 @@ def generic_class(row, address, reference, refs, slide):
     # Nothing initializes an ancestor when the table serves the subclass: like Apple's entries, every Swift
     # ancestor must be complete without its accessor (no singleton or foreign metadata initialization).
     require(not any(c['initialization'] for c in chain), 'class ancestor needs run-time metadata initialization')
-    # A descriptor with compiler canonical prespecializations can give some keys a second, static identity
-    # (swift_getCanonicalPrespecializedGenericMetadata inserts it on first use). Until its list is compared
-    # with the key, such descriptors are left to the runtime.
-    require(not (layout['flags'] >> 16) & _CANONICAL_PRESPECIALIZATIONS,
-            'class descriptor has compiler canonical prespecializations')
+    # A descriptor with compiler canonical prespecializations gives the keys in its list a static identity
+    # (swift_getCanonicalPrespecializedGenericMetadata inserts them on first use). The capture compares the
+    # key with that list in the process and marks the node; an unmarked node is left to the runtime.
+    require(not (layout['flags'] >> 16) & _CANONICAL_PRESPECIALIZATIONS or row.get('canonical_list') == 'checked',
+            'class key was not compared with its compiler canonical prespecializations')
     require(len(key) == layout['keys'] + 1 and row.get('type_arguments') == layout['type_arguments'],
             'class key differs from its descriptor')
     point_bytes = row['address_point']
@@ -377,19 +377,17 @@ def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
 
 
 def compile_capture(destination):
-    """Developer producer: tools/swift-graph.c with SWIFT_CLASS_GRAPH for x86_64, flags as helper_build's probes.
+    """The class capture probe (helper_build SOURCES 'swift-class-graph', a src/build helpers output)."""
+    from .helper_build import compile_probe
+    return compile_probe('swift-class-graph', destination)
 
-    Runs on an Intel Mac with the command-line tools as well as on Apple silicon. The pinned swift-graph
-    helper is built without the macro and is unchanged by it (same section bytes).
-    """
+
+def compile_witness_capture(toolchain, devkit, output, llvm):
+    """The constructor collector with class capture: swift-graph.c with SWIFT_WITNESS_GRAPH and
+    SWIFT_CLASS_GRAPH, linked with swift-witness-graph.cpp (witness_graph.compile_fixture). Class roots whose
+    witness arguments are constructed need it. Writes OUTPUT/swift-capture."""
     from pathlib import Path
-    import subprocess
-    from .helper_build import ROOT
-    destination = Path(destination)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=15.0', '-O2', '-g0', '-Wall',
-                    '-Wextra', '-Werror', '-Wl,-reproducible', '-ffile-prefix-map=' + str(ROOT) + '=/source',
-                    '-DSWIFT_CLASS_GRAPH', str(ROOT / 'tools/swift-graph.c'), '-o', str(destination)], check=True)
-    subprocess.run(['codesign', '--force', '--sign', '-', '--timestamp=none',
-                    '--identifier', 'org.hao.swift-class-graph', str(destination)], check=True)
-    return destination
+    from .witness_graph import compile_fixture
+    output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+    return compile_fixture(Path(toolchain), Path(devkit), output, Path(llvm), classes=True)

@@ -61,6 +61,14 @@ rows need no Xcode on an Intel Mac. Only the producers of the rows do.
 - Every native phase needs the target to run Apple's stock cache 262FA161: the workers refuse another cache UUID.
   A hao image with a rebuilt family is not a capture target.
 
+- **G8 (open).** `src/build helpers --check` cannot pass with this host's Xcode (clang-2100.4.1.1, ld-27106.1), even
+  for unchanged sources: rebuilt `swift-graph`, `swift-capture` and `swift-conformance-probe` have every section
+  byte-identical to the 11-20 lock lines but another LC_UUID, so another SHA256 (FACT, 2026-11-30). A rebuild is
+  deterministic on one host (same bytes twice, independent of the source path), and a source edit that changes no
+  section (macro-guarded code) leaves the UUID as well; the linker build enters the UUID. A compiler pinned as an
+  input row (G4) closes it; until then compare sections, not file hashes. `helpers/swift-class-graph`'s lock line
+  was made with this host's Xcode and has no input row yet: the next helpers artifact cut adds one.
+
 ## Reproducing the expanded catalog (M3)
 
 Chain: request graph -> `names.tsv` -> native capture -> catalog (`swift_catalog_expanded`) -> allocation and
