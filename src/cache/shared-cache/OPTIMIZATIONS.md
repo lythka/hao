@@ -65,17 +65,30 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 | The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. Its `recipe.json` is deleted with the build's work folder: the rebuild stage must keep it (M1 needs it) |
 | Generic classes; types whose arguments are tuples, functions, existentials or other run-time-made metadata | n/a | not generated (only structs, enums and their witnesses) | candidate (M5): see section 9 |
 
-## 5. Translated (guest) code
+## 5. Guest code
 
-ControlCenter, Dock, Apps and SystemUIServer run as arm64e code under hao; their own types live in a guest image and
-cannot be in the x86_64 cache. These levers belong to hao-runtime, listed here so the pipeline feeds them:
+On 26B131 many of Apple's programs are arm64e only and run under hao: the runtime's AOT list names 969 of them
+(ControlCenter, Dock, Apps, SystemUIServer, Calendar, Books and their extensions). Their own types and classes live
+in arm64 images that hao maps itself, so the x86_64 cache cannot hold them. Every guest binary is Apple's fixed code
+for the OS build, identified by its code hash, so whatever the x86_64 cache computes once for all processes can be
+computed once per guest binary. Key it by code hash, the x86_64 cache UUID and the runtime version, and build it at
+install time, the way AOT caches already are. The pipeline's captures and generator feed these; the load hooks and
+formats are hao-runtime's.
 
-| Mechanism | Where | Decision |
+| Work done in every launch today | Precomputed form | Status |
 |---|---|---|
-| Guest-closure metadata (1,638 of Control Center's 2,914 run-time builds; section 9) | candidate B2: per-app prewarm from recorded keys; B1: cheaper native-to-guest callbacks | candidate (M5); the pipeline's captures are its input |
-| AOT translation caches (`aot-list`, `hao.aot.plist`) | hao-runtime; installed on f555a7e | keep |
-| Swift value walk tables (`swiftwalk_gen.inc`, `swiftguest_gen.inc`) | hao-runtime; generated against x86_64 cache 954AA5DE, neither stock nor 31DA2287 | keep; hao-runtime rechecks against 31DA2287 |
-| Guest `objc_msgSend` | hao-runtime | candidate: section 5a |
+| Translating arm64 code (JIT) | AOT caches per code hash (`aot-list`, `hao.aot.plist`) | exists: built by a job after the first boot; each process copies its code (a mapped, shared mode is present but off) |
+| Mapping guest images, applying fixups and binds (`macho.c`) | a load plan per image, as dyld's prebuilt loaders | candidate; cost not measured |
+| Binding guest calls to native functions | interface units (`/usr/lib/hao/if`) and a bind table per image | partly: interface units exist; the first-call check cost 4.1 s of a Control Center first open before e2b7ad9 |
+| Registering guest ObjC classes with native libobjc (no preoptimization) | selector, class and category data per image | candidate |
+| Guest `objc_msgSend` (5a) | inline dispatch; a record per class, selector and IMP | candidate; hao-runtime takes it after v0.0.1 |
+| Walking each guest Swift descriptor and writing callback thunks (`swiftmeta.c`) | thunk tables per image | candidate |
+| Instantiating guest generic metadata (1,638 of Control Center's 2,914 run-time builds; section 9) | a metadata snapshot per image, relocated at load and served through the same lookup hook as the catalog (B2); cheaper callbacks (B1) | candidate (M5) |
+| Conformance lookups over registered guest records | a conformance table per image | candidate; cost not measured |
+| Swift value walks across the boundary | walk tables (`swiftwalk_gen.inc`, `swiftguest_gen.inc`) | exists; generated against x86_64 cache 954AA5DE, neither stock nor 31DA2287: hao-runtime rechecks |
+
+Measure each from launch (M2, hao's `--stats`, `hao_bridge_stats`, `hao_perf`) before building it, and build the
+costly ones first.
 
 ### 5a. Guest Objective-C dispatch (validated 2026-11-30 against hao-runtime origin/main f35218a)
 
@@ -88,17 +101,28 @@ Every `objc_msgSend` from translated code leaves translated code (`trap_msgsend`
   the parsed signature is cached (`hao_sig`). Host figure about 380 ns a message, two thirds the encoding lookup
   (development host under Rosetta; not measured on the Intel laptop).
 
-The arm-side equivalent of an IMP cache, two parts, both hao-runtime's:
-1. **Inline dispatch in translated code.** The JIT/AOT emits, at each `objc_msgSend` call site, native libobjc's
-   own cache probe (the x86_64 layout above: buckets at `cls+16`, mask at `cls+24`, `imp ^ cls`), then a small
-   map from IMP to translated entry. libobjc keeps its cache coherent (swizzling, categories, `class_addMethod`
-   flush it), so the probe needs no invalidation scheme of its own. A hit to a guest method never leaves
-   translated code; a miss takes today's trap.
-2. **A per-(class, selector, IMP) record for native targets:** encoding, parsed signature, variadic and
-   forwarding results and enum-argument rule, keyed by the IMP the probe returns. An IMP change is a new key.
+Two parts, in this order:
+1. **A per-(class, selector, IMP) record for native targets:** encoding, parsed signature, variadic and
+   forwarding results and enum-argument rule. An IMP change is a new key. It needs no knowledge of libobjc's
+   internals; build and measure it first.
+2. **Inline dispatch in translated code:** at each `objc_msgSend` call site, native libobjc's own cache probe (on
+   26B131 x86_64: buckets at `cls+16`, mask at `cls+24`, `imp ^ cls`), then a map from IMP to translated entry.
+   libobjc keeps its cache coherent through swizzles, categories and `class_addMethod`. The layout is objc4's
+   private one, so the probe is enabled only by a layout check at startup and falls back to today's trap
+   otherwise, never by build number alone.
 
-Measure first: messages by kind (guest to guest, guest to native) and time per message on the laptop, in the
-from-launch capture (M2), for Control Center and the Dock.
+## 5b. Bootstrap: no Apple-silicon builder
+
+The rebuild must be reproducible from an Intel Mac running the target OS, with nothing that only an Apple-silicon
+host provides:
+
+- Host stages (normalize, library, generate, rebuild, readback) are Python and pinned universal helpers; arm64
+  and x86_64 Python give the same bytes (`arch-gate`), with no Xcode.
+- Every stage that runs x86_64 code against the target's Swift or ObjC runtime (capture, native construction,
+  replay, verification) runs on an Intel Mac with the target OS, or the x86_64 QEMU guest. It never depends on
+  Rosetta. Runs made on an Apple-silicon host under Rosetta are accepted only when the same step also runs on the
+  target.
+- Compiled helpers build for x86_64 on an Intel Mac from pinned source (`src/build`), as well as on Apple silicon.
 
 ## 6. Why two candidates were not built
 
