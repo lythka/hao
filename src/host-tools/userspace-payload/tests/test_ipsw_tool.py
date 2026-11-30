@@ -17,7 +17,7 @@ def program(path, text):
 
 
 class IpswToolTest(unittest.TestCase):
-    """The pinned ipsw tool is the only one run unless --ipsw-tool names another (SEC4 M8)."""
+    """The pinned ipsw tool is the only one run unless --ipsw-tool names another."""
 
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
