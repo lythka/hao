@@ -28,6 +28,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import runpy
 import shlex
@@ -102,6 +103,17 @@ def builder_lock(path, owner):
     finally:
         (path/'owner').unlink()
         path.rmdir()
+
+
+def lane_lock(store, lane=None):
+    """The builder lock for LANE: store/tmp/builder.lock (the one shared with pipeline/run and qemu-first-boot) when
+    LANE is None, else store/tmp/builder-LANE.lock, so two lanes build side by side (each clone has its own VM and MAC,
+    and the shared caches are written by rename)."""
+    if lane is None:
+        return Path(store)/'tmp/builder.lock'
+    if not re.fullmatch('[a-z0-9][a-z0-9-]{0,31}',lane):
+        raise ValueError('lane names are lowercase letters, digits and dashes: '+repr(lane))
+    return Path(store)/'tmp'/('builder-'+lane+'.lock')
 
 
 def create_workspace_image(path, size_bytes):
@@ -606,7 +618,7 @@ def incremental_record(state, share, input_records, recipe, local, store, previo
 
 
 def run(recipe_path, repository, work=None, record=None, base=None, timeout=14400, skip_optional=(), overlays=None,
-        cryptex_cache=True, kit_only=False, recovery_commands=False, link_on_target=False, previous=None):
+        cryptex_cache=True, kit_only=False, recovery_commands=False, link_on_target=False, previous=None, lane=None):
     """Stage the kit (WORK/share) and assemble it in a builder VM clone; KIT_ONLY stops after staging (no VM, no
     builder lock, no repository): the kit is then assembled by pipeline/stages/golden-assemble.sh elsewhere. PREVIOUS:
     (record folder, build.json) of the build to plan incrementally from (golden-run --from)."""
@@ -652,7 +664,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
         nonlocal started
         if started:
             command(['zsh',pipeline/'vm/stop.sh',vm]);started=False
-    lock=store/'tmp/builder.lock'
+    lock=lane_lock(store,lane)
     with (nullcontext() if kit_only else builder_lock(lock,job+' pid='+str(os.getpid()))):
         try:
             lockrows=runpy.run_path(str(pipeline/'lock.py'))
@@ -945,6 +957,8 @@ def main():
     parser.add_argument('--capture-record',type=Path,help='capture a successfully assembled image from its stopped builder workspace')
     parser.add_argument('--work',type=Path);parser.add_argument('--record',type=Path);parser.add_argument('--base',type=Path)
     parser.add_argument('--timeout',type=int,default=14400)
+    parser.add_argument('--lane',metavar='NAME',help='build in lane NAME: its own builder lock (store/tmp/builder-NAME.lock), '
+                        'so a second build runs beside one in the shared lane')
     parser.add_argument('--skip-optional',action='append',default=[],metavar='GROUP',
                         help='leave out the optional patches of GROUP (e.g. caches) even when their inputs are there')
     # every build installs from the overlays; the old opt-in is accepted and changes nothing
@@ -1003,7 +1017,7 @@ def main():
             print('golden-run: refused: '+'\n'.join(refusal),file=sys.stderr);sys.exit(3)
         run(args.recipe,args.repo,args.work,args.record,args.base,args.timeout,args.skip_optional,overlays,
             cryptex_cache=not args.no_cryptex_cache,kit_only=args.stage_kit,recovery_commands=args.recovery_commands,
-            link_on_target=args.link_on_target,previous=previous)
+            link_on_target=args.link_on_target,previous=previous,lane=args.lane)
 
 
 if __name__=='__main__':main()

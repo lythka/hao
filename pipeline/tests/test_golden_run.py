@@ -488,6 +488,16 @@ raise SystemExit(c['rc'])
                 (output/'guest/build.json').write_text(json.dumps(dict(status=status,attached_device=device)))
                 with self.assertRaises(RuntimeError):RUN['assembled'](output)
 
+    def test_lanes_have_their_own_lock(self):
+        store=Path('/store')
+        self.assertEqual(store/'tmp/builder.lock',RUN['lane_lock'](store))
+        self.assertEqual(store/'tmp/builder-patcher.lock',RUN['lane_lock'](store,'patcher'))
+        for bad in ('','Patcher','../x','a/b','x'*33):
+            with self.assertRaises(ValueError):RUN['lane_lock'](store,bad)
+        with tempfile.TemporaryDirectory() as folder:
+            with RUN['builder_lock'](RUN['lane_lock'](folder),'shared'):
+                with RUN['builder_lock'](RUN['lane_lock'](folder,'patcher'),'lane'):pass
+
     def test_lock_is_exclusive_and_removed_after_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             lock=Path(folder)/'builder.lock'
