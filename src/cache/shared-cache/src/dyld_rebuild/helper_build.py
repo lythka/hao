@@ -12,6 +12,7 @@ SOURCES = {
     'swift-conformance-probe': ('swift-conformance-probe.c', []),
     'swift-capture': ('swift-capture.c', []),
     'swift-graph': ('swift-graph.c', []),
+    'swift-class-graph': ('swift-graph.c', ['-DSWIFT_CLASS_GRAPH']),
     'swift-reflection-reader': ('swift-reflection-reader.c', ['-lswiftRemoteMirror']),
 }
 

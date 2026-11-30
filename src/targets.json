@@ -1746,6 +1746,7 @@
     "swift-conformance-probe",
     "swift-capture",
     "swift-graph",
+    "swift-class-graph",
     "swift-reflection-reader",
     "witness-template.json"
    ],

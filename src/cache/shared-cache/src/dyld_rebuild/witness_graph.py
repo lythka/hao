@@ -42,14 +42,16 @@ def produce(cache, recipe, catalog, toolchain, devkit, output, llvm):
     return output
 
 
-def compile_fixture(toolchain, devkit, output, llvm):
+def compile_fixture(toolchain, devkit, output, llvm, classes=False):
+    """classes: also capture generic class instantiations (SWIFT_CLASS_GRAPH, CLASSES.md)."""
     flags = native_flags(toolchain, devkit, output, llvm)
     c_source = ROOT/'tools/swift-graph.c'
     cpp_source = ROOT/'tools/swift-witness-graph.cpp'
     object_file = output/'collector.o'
     commands = [
         ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=14.0', '-O2',
-         '-Wall', '-Wextra', '-Werror', '-DSWIFT_WITNESS_GRAPH', '-c', str(c_source), '-o', str(object_file)],
+         '-Wall', '-Wextra', '-Werror', '-DSWIFT_WITNESS_GRAPH', *(['-DSWIFT_CLASS_GRAPH'] if classes else []),
+         '-c', str(c_source), '-o', str(object_file)],
         flags + [str(cpp_source), str(object_file), '-L', str(output/'gum'), '-lfrida-gum',
                  '-lresolv', '-o', str(output/'swift-capture')],
         ['codesign', '-s', '-', str(output/'swift-capture')],

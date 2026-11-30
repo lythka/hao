@@ -17,6 +17,21 @@ static const uint16_t *class_generic_header(const uint32_t *d) {
     return (const void*)((const char*)d+52);
 }
 
+// TargetClassDescriptor trailing objects after the generic requirements, in ABI order: vtable header and
+// method descriptors, override table, then (HasCanonicalMetadataPrespecializations) the count and the
+// canonical metadata list. Resilient superclasses and singleton/foreign initialization are refused first.
+static const int32_t *class_canonical_list(const uint32_t *d, uint32_t *count) {
+    uint32_t kind_flags=d[0]>>16;
+    *count=0;
+    if(!(kind_flags&(1u<<3))) return NULL;
+    const uint16_t *g=class_generic_header(d);
+    const char *c=(const char*)d+60+((g[0]+3)&~3u)+12*(size_t)g[1];
+    if(kind_flags&(1u<<15)) c+=8+8*(size_t)((const uint32_t*)c)[1];
+    if(kind_flags&(1u<<14)) c+=4+12*(size_t)((const uint32_t*)c)[0];
+    *count=*(const uint32_t*)c;
+    return (const int32_t*)(c+4);
+}
+
 static int class_swift_metadata(const uintptr_t *c) {
     // SWIFT_CLASS_IS_SWIFT_MASK stays set in the data word after Objective-C realizes the class.
     return c && (c[CLASS_DATA]&2) && c[CLASS_DESCRIPTION];
@@ -75,6 +90,16 @@ static int capture_class(const uintptr_t *m, unsigned depth) {
         string(name.data,name.length); puts("}");
         return 1;
     }
+    // A key with a compiler canonical prespecialization has that static object as its identity once the
+    // descriptor's list is registered; generating another would give the key two identities.
+    uint32_t canonical_count=0;
+    const int32_t *canonical=class_canonical_list(d,&canonical_count);
+    for(uint32_t i=0;i<canonical_count;i++) {
+        const uintptr_t *s=(const void*)((const char*)&canonical[i]+canonical[i]);
+        unsigned same=1;
+        for(unsigned j=0;j<count;j++) if(s[positive-immediate+j]!=arguments[j]) same=0;
+        if(same) REJECT("key has a compiler canonical prespecialization");
+    }
     const uintptr_t *ro=m+positive+offsets[0];
     const uint32_t *ivars=(const void*)ro[6];
     if(ivars && (ivars[0]!=32 || ivars[1]>4096)) REJECT("unsupported class ivar list");
@@ -85,9 +110,18 @@ static int capture_class(const uintptr_t *m, unsigned depth) {
         ancestors[depth_count++]=s;
     }
     for(unsigned i=params;i<count;i++) if(!cached(arguments[i])) {
-        printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"protocol witness dependency is outside shared cache\",\"descriptor\":%llu,\"type_arguments\":%u}\n",
-               (unsigned long long)m,(unsigned long long)d,params);
+        // As for values: keep the exact witness inputs so the constructor recorder can join the root to
+        // its witness graph. Without the recorder the class cannot be exported; with it, the witness
+        // tables become protocol-witness records and the class body is captured below.
+        printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"protocol witness dependency is outside shared cache\",\"descriptor\":%llu,\"type_arguments\":%u,\"key\":[%llu",
+               (unsigned long long)m,(unsigned long long)d,params,(unsigned long long)d);
+        for(unsigned j=0;j<count;j++) printf(",%llu",(unsigned long long)arguments[j]);
+        puts("]}");
+#ifndef SWIFT_WITNESS_GRAPH
         return 0;
+#else
+        break;
+#endif
     }
     for(unsigned i=0;i<params;i++) if(!cached(arguments[i]) && !capture((const void*)arguments[i],depth+1)) {
         printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"unsupported type argument dependency\",\"dependency\":%llu}\n",
@@ -107,7 +141,8 @@ static int capture_class(const uintptr_t *m, unsigned depth) {
     string(name.data,name.length); printf(",\"owner\":"); string(image.dli_fname,strlen(image.dli_fname));
     printf(",\"key\":[%llu",(unsigned long long)d);
     for(unsigned i=0;i<count;i++) printf(",%llu",(unsigned long long)arguments[i]);
-    printf("],\"type_arguments\":%u,\"canonical\":true,\"address_point\":%u,\"superclass\":%llu,\"empty_cache\":%llu,\"words\":",
+    printf("],\"canonical_list\":%s",canonical?"\"checked\"":"\"none\"");
+    printf(",\"type_arguments\":%u,\"canonical\":true,\"address_point\":%u,\"superclass\":%llu,\"empty_cache\":%llu,\"words\":",
            params,point,(unsigned long long)super,(unsigned long long)empty_cache);
     words((const uintptr_t*)((const char*)m-point),total);
     printf(",\"ancestors\":[");

@@ -188,12 +188,16 @@ class SwiftClassTests(unittest.TestCase):
         _, report = self.normalize()
         self.assertEqual(report['entries'][0]['status'], 'unsupported')
 
-    def test_descriptor_with_canonical_prespecializations_is_left_to_the_runtime(self):
+    def test_canonical_prespecializations_need_the_in_process_comparison(self):
         struct.pack_into('<I', self.memory, SUB_DESC - BASE,
                          struct.unpack_from('<I', self.memory, SUB_DESC - BASE)[0] | 1 << 19)
         catalog, report = self.normalize()
         self.assertIn('canonical prespecializations', report['entries'][0]['reason'])
         self.assertEqual(catalog['records'], [])
+        raw = copy.deepcopy(self.capture)
+        raw[3]['canonical_list'] = 'checked'                             # the capture compared the key in-process
+        catalog, report = self.normalize(raw)
+        self.assertEqual(report['entries'][0]['status'], 'included')
 
     def test_resilient_superclass_bounds_are_refused(self):
         struct.pack_into('<I', self.memory, SUB_DESC - BASE,
