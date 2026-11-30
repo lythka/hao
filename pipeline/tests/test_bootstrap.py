@@ -126,7 +126,7 @@ class BootstrapTests(unittest.TestCase):
         (self.mirror / 'kit.tar.gz').write_bytes(b'damaged')
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('SHA256 mismatch', result.stderr)
+        self.assertIn('did not match the release', result.stderr)
 
     def test_interrupted_download(self):
         self.shim('curl', '#!/bin/sh\nexit 18\n')
@@ -208,7 +208,7 @@ class BootstrapTests(unittest.TestCase):
         (self.mirror / 'hao-fixture.tar').write_bytes(b'damaged')
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('SHA256 mismatch: bundle', result.stderr)
+        self.assertIn('did not match the release: the release archive', result.stderr)
 
     def test_changed_member_refused(self):
         # the archive is the pinned one, but the kit in it is not the kit release.json pins
@@ -217,7 +217,7 @@ class BootstrapTests(unittest.TestCase):
         self.sign()
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('SHA256 mismatch: kit', result.stderr)
+        self.assertIn('did not match the release: the installer files', result.stderr)
 
     def test_member_missing_from_the_archive_refused(self):
         self.bundled(members={'other': b'x'})
