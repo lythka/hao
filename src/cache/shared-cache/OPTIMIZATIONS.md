@@ -63,7 +63,7 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 | Conformance-normalized metadata lookups (Tahoe r73: 18,340 keys) | none | INFERRED present: 22,477 catalog records carry witness arguments; registration not read back yet | merge; read back in M1 |
 | Associated witness slots initialized (fixed Tahoe's Photos crash) | n/a | readback requires zero stale slots | keep |
 | The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. Its `recipe.json` is deleted with the build's work folder: the rebuild stage must keep it (M1 needs it) |
-| Classes, tuples, functions, existentials, packs | n/a | not generated (only structs, enums and their witnesses) | candidate (M5): in Control Center 1,949 of 2,914 run-time builds are these kinds |
+| Generic classes; types whose arguments are tuples, functions, existentials or other run-time-made metadata | n/a | not generated (only structs, enums and their witnesses) | candidate (M5): see section 9 |
 
 ## 5. Translated (guest) code
 
@@ -72,7 +72,7 @@ cannot be in the x86_64 cache. These levers belong to hao-runtime, listed here s
 
 | Mechanism | Where | Decision |
 |---|---|---|
-| Guest-closure metadata (578 of Control Center's run-time builds) | candidate B2: per-app prewarm from recorded keys; B1: cheaper native-to-guest callbacks | candidate (M5); the pipeline's captures are its input |
+| Guest-closure metadata (1,638 of Control Center's 2,914 run-time builds; section 9) | candidate B2: per-app prewarm from recorded keys; B1: cheaper native-to-guest callbacks | candidate (M5); the pipeline's captures are its input |
 | AOT translation caches (`aot-list`, `hao.aot.plist`) | hao-runtime; installed on f555a7e | keep |
 | Swift value walk tables (`swiftwalk_gen.inc`, `swiftguest_gen.inc`) | hao-runtime; generated against x86_64 cache 954AA5DE, neither stock nor 31DA2287 | keep; hao-runtime rechecks against 31DA2287 |
 | Guest `objc_msgSend` to a native method (about 380 ns, mostly a `class_getInstanceMethod` per message) | hao-runtime (PERFORMANCE.md) | candidate: the dispatch lever x86_64 IMP caches cannot be (6.2) |
@@ -118,7 +118,27 @@ harvest should take its lines.
 - Prebuilt loaders and program sets taken at launch; the program pool's size (section 1).
 - ObjC preoptimization valid in a process (3); conformance tables used (4); the normalized map read back (4).
 - dyld time spent on the drivers and compiler libraries outside the cache (2, 6.1).
-- `runtime-probes --runtime-recipe` with the kept witness-runtime recipe, then the Control Center census.
+- `runtime-probes --runtime-recipe` with the kept witness-runtime recipe, then the Control Center census from launch.
+
+## 9. Control Center coverage (first reading)
+
+Warm ControlCenter, 30 s, three opens, every `swift_getGenericMetadata` call traced (39,954 calls, 3,384 distinct
+results). Each result is classed by where its descriptor and every argument live, following arguments that are
+themselves traced results. Guest metadata is anything in the arm64 images hao maps (vmmap), not only dyld's list.
+
+| Class | Results | What covers it |
+|---|---|---|
+| Served from the cache | 470 | 421 by the prespecialized table (61 Apple entries, **360 catalog entries**), 49 static |
+| Built; whole closure in the cache, struct or enum | 270 | the catalog, today: these keys were never captured. No built key was in the table, so nothing missed a lookup |
+| Built; whole closure in the cache, generic class | 117 | the catalog, once the generator makes class metadata |
+| Built; an argument is heap metadata of unknown origin, no guest type | 646 | resolve first (below); then the catalog with more kinds |
+| Built; generic class and unknown heap argument | 243 | as above, plus classes |
+| Built; depends on a ControlCenter type, by descriptor or argument (alone 315, with a class 127, with unknown heap 1,082, all three 114) | 1,638 | not the x86_64 cache, by construction: a hao-side per-app answer (B2 prewarm or snapshot) |
+
+"Unknown origin" covers 784 distinct heap arguments that no traced call made. On a warm process most are likely
+generic metadata built before the trace started (INFERRED); the rest come from the runtime's other entry points
+(tuples, functions, existentials, metatypes, foreign and ObjC class wrappers). A capture from launch with those
+entry points traced (M2) names each one.
 
 ## Appendix: specific in-cache repairs (not metadata; kept so nothing is lost)
 
