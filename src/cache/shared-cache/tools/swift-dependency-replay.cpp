@@ -56,10 +56,14 @@ static LookupMetadata *originalMetadata;
 static Witness *originalWitness;
 using Metatype = const void *(const void *);
 static Metatype *originalMetatype;
+static Metatype *originalObjCWrapper;
 #endif
 static std::atomic<unsigned> metadataHits, witnessHits, metadataMisses, witnessMisses;
 static Generic *generic;
 static const void *(*metatype)(const void *);
+// Objective-C class wrappers (record kind 3): constructor and its inverse.
+static const void *(*objcWrapper)(const void *);
+static const void *(*objcClass)(const void *);
 static GetContext *getContext;
 static CheckState *checkState;
 // REPLAY_CONTINUE=1 (diagnostic): log a record whose initialization changes identity and go on, so one run lists them
@@ -87,6 +91,9 @@ static bool initialize(const void *type) {
     auto instance=((const swift::MetatypeMetadata *)metadata)->InstanceType;
     if (!initialize(instance)) return false;
     response.value=metatype(instance);
+  } else if (swift::ObjCClassWrapperMetadata::classof(metadata)) {
+    // The class is image-backed; the constructor must return this exact wrapper.
+    response.value=objcWrapper(((const swift::ObjCClassWrapperMetadata *)metadata)->Class);
   } else if (descriptor && descriptor->isGeneric()) {
     auto arguments=(const void *const *)type+genericOffset(descriptor);
     unsigned index=0;
@@ -139,6 +146,16 @@ static const void *replaceMetatype(const void *instance) {
   return originalMetatype(instance);
 #endif
 }
+static const void *replaceObjCWrapper(const void *cls) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_objc_wrapper_lookup(cls);
+#else
+  auto found=metadata.find({(Word)objcWrapper,(Word)cls});
+  if (found!=metadata.end()) { metadataHits++; return (void *)found->second; }
+  metadataMisses++;
+  return originalObjCWrapper(cls);
+#endif
+}
 static const Word *replaceWitness(const void *descriptor, const void *type, const void *const *arguments) {
 #ifdef SWIFT_WITNESS_RUNTIME
   return (const Word *)hao_witness_lookup(descriptor,type,arguments);
@@ -159,6 +176,9 @@ static const void *runtimeLookup(const void *table,const void *key,size_t count,
 }
 static const void *runtimeMetatypeFallback(const void *instance) {
   metadataMisses++; return originalMetatype(instance);
+}
+static const void *runtimeObjCWrapperFallback(const void *cls) {
+  metadataMisses++; return originalObjCWrapper(cls);
 }
 static const void *runtimeFallback(const void *descriptor,const void *type,const void *const *arguments) {
   witnessMisses++; return originalWitness(descriptor,type,arguments);
@@ -253,14 +273,17 @@ int main(int argc,char **argv) {
   getContext=(GetContext *)dlsym(core,"swift_getTypeContextDescriptor");
   checkState=(CheckState *)dlsym(core,"swift_checkMetadataState");
   metatype=(decltype(metatype))dlsym(core,"swift_getMetatypeMetadata");
+  objcWrapper=(decltype(objcWrapper))dlsym(core,"swift_getObjCClassMetadata");
+  objcClass=(decltype(objcClass))dlsym(core,"swift_getObjCClassFromMetadata");
   auto witness=(Witness *)dlsym(core,"swift_getWitnessTable");
   auto conforms=(Conforms *)dlsym(core,"swift_conformsToProtocol");
   auto name=(GetName *)dlsym(core,"swift_getMangledTypeName");
   auto resolve=(Resolve *)dlsym(core,"swift_getTypeByMangledNameInContext");
-  if (!resolve || !metatype || !generic || !getContext || !checkState || !witness || !conforms || !name) return 10;
+  if (!resolve || !metatype || !objcWrapper || !objcClass || !generic || !getContext || !checkState || !witness ||
+      !conforms || !name) return 10;
   gum_init_embedded();
 #ifndef SWIFT_DEPENDENCY_INSTALLED
-  static InlineHook metatypeHook,witnessHook,metadataHook;  // inline-hook.h: no GumInterceptor on 27
+  static InlineHook metatypeHook,wrapperHook,witnessHook,metadataHook;  // inline-hook.h: no GumInterceptor on 27
   bool internalWitness=false;
   auto witnessImpl=witness_implementation((gpointer)witness,&internalWitness);
 #endif
@@ -275,11 +298,16 @@ int main(int argc,char **argv) {
       (const uint32_t *)(base+WITNESS_MODE_OFFSET),&witnesses,runtimeLookup,runtimeFallback};
   hao_metatype_runtime={(const intptr_t *)(base+WITNESS_ONCE_OFFSET),(void (*)(void))(base+WITNESS_INITIALIZE_OFFSET),
       (const uint32_t *)(base+WITNESS_MODE_OFFSET),&metadata,runtimeLookup,(void *)metatype,runtimeMetatypeFallback};
+  hao_objc_wrapper_runtime={&metadata,runtimeLookup,(void *)objcWrapper,runtimeObjCWrapperFallback};
 #endif
   bool hasMetatypes=false;
   for (auto &row:records) if(row.kind==2) hasMetatypes=true;
   if (hasMetatypes && !inline_replace(metatypeHook,(gpointer)metatype,(gpointer)replaceMetatype,
       (gpointer *)&originalMetatype)) return 16;
+  bool hasWrappers=false;
+  for (auto &row:records) if(row.kind==3) hasWrappers=true;
+  if (hasWrappers && !inline_replace(wrapperHook,(gpointer)objcWrapper,(gpointer)replaceObjCWrapper,
+      (gpointer *)&originalObjCWrapper)) return 19;
   if (!inline_replace(witnessHook,witnessImpl,(gpointer)replaceWitness,(gpointer *)&originalWitness)) return 12;
   if (!inline_replace(metadataHook,metadataImpl.address,(gpointer)replaceMetadata,
       (gpointer *)&originalMetadata)) return 13;
@@ -296,6 +324,7 @@ int main(int argc,char **argv) {
   for (size_t index=0;index<records.size();index++)
     if (records[index].kind==1) expectedWitnesses.emplace(records[index].key,index);
   unsigned metatypes=0,metatypeResolved=0,metatypeValues=0;
+  unsigned wrappers=0,wrapperResolved=0,wrapperClasses=0;
   auto associatedType=(AssociatedType *)dlsym(core,"swift_getAssociatedTypeWitness");
   if (!associatedType) return 18;
   unsigned associatedRequests=0,associatedValidated=0;
@@ -345,6 +374,9 @@ int main(int argc,char **argv) {
       if (row.kind==2) {
         if(row.key.size()!=2 || row.key[0]!=(Word)metatype) return 14;
         direct=metatype((const void *)row.key[1])==(const void *)row.value;
+      } else if (row.kind==3) {
+        if(row.key.size()!=2 || row.key[0]!=(Word)objcWrapper) return 14;
+        direct=objcWrapper((const void *)row.key[1])==(const void *)row.value;
       } else {
         auto descriptor=(const swift::TypeContextDescriptor *)row.key[0];
         if (!descriptor->isGeneric() || descriptor->getGenericContextHeader().NumKeyArguments+1!=row.key.size()) return 14;
@@ -368,6 +400,16 @@ int main(int argc,char **argv) {
         values->destroy((swift::OpaqueValue *)&copy,type);
         metatypeValues+=copied;
         if(!resolved || !copied) failures++;
+      }
+      if(row.kind==3) {
+        // The demangler reaches the wrapper through objc_getClass and the
+        // constructor; the inverse reads the class field back.
+        wrappers++;
+        bool resolved=typeName.data && resolve(typeName.data,typeName.length,nullptr,nullptr)==(void *)row.value;
+        wrapperResolved+=resolved;
+        bool classRead=objcClass((const void *)row.value)==(const void *)row.key[1];
+        wrapperClasses+=classRead;
+        if(!resolved || !classRead) failures++;
       }
     } else {
       if (!initialize((void *)row.key[1])) {
@@ -421,6 +463,7 @@ int main(int argc,char **argv) {
     puts("}");
   }
   bool policyDisabled=false, runtimePolicy=false;
+  int wrapperPolicy=-1;
 #ifdef SWIFT_WITNESS_RUNTIME
   runtimePolicy=true;
   bool witnessPolicyPassed=true,metatypePolicyPassed=true,policyTested=false;
@@ -456,8 +499,21 @@ int main(int argc,char **argv) {
     break;
   }
   policyDisabled=policyTested && witnessPolicyPassed && metatypePolicyPassed;
+  // Wrappers are a top-level cache: with the mode disabled they must still be served.
+  for (auto &row:records) if (row.kind==3) {
+    auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
+    auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
+    __atomic_store_n(mode,4,__ATOMIC_RELAXED);
+    auto found=objcWrapper((const void *)row.key[1]);
+    __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
+    wrapperPolicy=found==(const void *)row.value ? 1 : 0;
+    if (!wrapperPolicy) failures++;
+    break;
+  }
 #endif
   printf("{\"metatype_summary\":true,\"requests\":%u,\"resolved\":%u,\"value_operations\":%u}\n",metatypes,metatypeResolved,metatypeValues);
+  printf("{\"objc_wrapper_summary\":true,\"requests\":%u,\"resolved\":%u,\"classes\":%u,\"policy_served\":%s}\n",
+         wrappers,wrapperResolved,wrapperClasses,wrapperPolicy<0?"null":wrapperPolicy?"true":"false");
   printf("{\"complete\":true,\"metadata_requests\":%u,\"metadata_names\":%u,\"witness_requests\":%u,"
          "\"ordinary_requests\":%u,\"ordinary_adopted\":%u,\"ordinary_validated\":%u,\"ordinary_fallbacks\":%u,\"ordinary_variants\":%u,\"metadata_hits\":%u,\"witness_hits\":%u,"
          "\"installed\":%s,\"metadata_fallbacks\":%u,\"witness_fallbacks\":%u,\"runtime_policy\":%s,\"policy_disabled_fallback\":%s,\"failures\":%u}\n",

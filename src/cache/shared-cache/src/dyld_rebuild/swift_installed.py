@@ -1,6 +1,7 @@
 """Resolve catalog identities from the installed cache's registered Swift maps."""
 from .exports import require
 from .swift_graph import optional_records, record_id
+from .swift_kinds import abi_tag, check_installed, constructor_keyed
 from .swift_metadata import References, pointer_entries
 from .image_indexes import swift_roots
 from .objc_emit import FamilyReader
@@ -28,7 +29,7 @@ def records(catalog, family):
     base = roots['base']
     witnesses = catalog.get('witnesses', [])
     witness_map = auxiliary_entries(family, roots) if witnesses or any(
-        r.get('record_kind')=='metatype' for r in catalog['records']) else {}
+        constructor_keyed(r) for r in catalog['records']) else {}
     values = (catalog['records'] if catalog.get('kind') == 'swift-dependency-catalog'
               else optional_records(catalog))
     pending = {record_id(row): row for row in values + witnesses}
@@ -45,20 +46,18 @@ def records(catalog, family):
             key = tuple((resolved[ref['owned']] if 'owned' in ref else refs.decode(ref)) - base
                         for ref in row['key'])
             kind = 'protocol-witness' if identity in witness_ids else 'metadata'
-            table = witness_map if identity in witness_ids or row.get('record_kind')=='metatype' else metadata
+            table = witness_map if identity in witness_ids or constructor_keyed(row) else metadata
             addresses = set(table.get(key, []))
             require(len(addresses) == 1, f'missing or ambiguous installed Swift {kind} key: {identity}')
             address = base + addresses.pop()
             if identity in witness_ids:
                 require(reader.ptr(address) == base + key[0], 'installed witness descriptor differs from its key')
-            if row.get('record_kind')=='metatype':
-                import struct
-                require(struct.unpack('<Q',family.read(address,8))[0]==0x304 and
-                        reader.ptr(address+8)==base+key[1], 'installed metatype instance differs from its key')
+            if constructor_keyed(row):
+                check_installed(row, family, reader, address, base, key)
             resolved[identity] = address
             result.append(dict(id=identity, name=row['name'], kind=kind, key=list(key),
                                address=address, existing=True,
-                               **({'abi_family':'metatype'} if row.get('record_kind')=='metatype' else {})))
+                               **abi_tag(row)))
     return result, roots
 
 

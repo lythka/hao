@@ -24,6 +24,15 @@ unsigned swift_graph_metadata_kind(const void *m) { return (unsigned)*(const uin
 int swift_graph_capture_metatype(const void *m,unsigned depth,int (*callback)(const uintptr_t *,unsigned),int (*contains)(uintptr_t)) {
     (void)m; (void)depth; (void)callback; (void)contains; return -1;
 }
+int swift_graph_capture_objc_wrapper(const void *m,int (*contains)(uintptr_t)) {
+    (void)m; (void)contains; return -1;
+}
+static uintptr_t objc_class[4], wrapper_metadata[2]={0x305,(uintptr_t)objc_class};
+static int wrapper_wrong;
+static const void *objc_wrapper(const void *cls) {
+    assert(cls==objc_class);
+    return wrapper_wrong?(const void*)class_metadata:(const void*)wrapper_metadata;
+}
 static Response __attribute__((swiftcall)) metadata_state(uintptr_t request,const void *m) {
     assert(request==0 && m==value_metadata);
     return (Response){state_disagrees?parent_metadata:class_metadata,state_incomplete};
@@ -86,5 +95,11 @@ int main(void) {
     class_descriptor[0]|=128;
     assert(strstr(prepare_argument(class_metadata,0),"generic class"));
     assert(strstr(prepare_argument(value_metadata,129),"recursive"));
-    puts("lazy value/class initialization, dependency order, canonical identity and installed metadata: PASS");
+    getobjcwrapper=objc_wrapper;
+    assert(!prepare_argument(wrapper_metadata,0));
+    wrapper_wrong=1;
+    assert(strstr(prepare_argument(wrapper_metadata,0),"wrapper canonical identity"));
+    getobjcwrapper=NULL;
+    assert(strstr(prepare_argument(wrapper_metadata,0),"wrapper canonical identity"));
+    puts("lazy value/class initialization, dependency order, canonical identity, installed metadata and Objective-C class wrappers: PASS");
 }

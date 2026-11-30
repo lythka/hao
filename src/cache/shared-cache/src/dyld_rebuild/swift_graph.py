@@ -13,6 +13,7 @@ import struct
 import uuid
 
 from .exports import Refusal, require
+from .swift_kinds import abi_tag, constructor_keyed
 
 
 def framework_owners(family):
@@ -97,7 +98,7 @@ def installed_identities(records, family, refs, *, by_id=False):
     table, roots = pointer_entries(family)
     from .swift_installed import auxiliary_entries
     witnesses = auxiliary_entries(family, roots) if any(
-        r.get('record_kind') in ('protocol-witness','metatype') for r in records) else {}
+        r.get('record_kind')=='protocol-witness' or constructor_keyed(r) for r in records) else {}
     pending = {record_id(r): r for r in records}
     resolved = {}
     while pending:
@@ -109,7 +110,7 @@ def installed_identities(records, family, refs, *, by_id=False):
             row = pending.pop(identity)
             key = tuple((resolved[ref['owned']] if 'owned' in ref else refs.decode(ref)) - roots['base']
                         for ref in row['key'])
-            lookup = witnesses if row.get('record_kind') in ('protocol-witness','metatype') else table
+            lookup = witnesses if row.get('record_kind')=='protocol-witness' or constructor_keyed(row) else table
             values = list(lookup.get(key, []))
             if len(values) == 1:
                 resolved[identity] = roots['base'] + values[0]
@@ -439,11 +440,13 @@ def _materialize_records(metadata, witnesses, family, address):
             row = pending.pop(name)
             is_witness = name in witness_ids
             kind = 'protocol-witness' if is_witness else 'metadata'
-            table = witness_entries if is_witness else metatype_entries if row.get('record_kind')=='metatype' else entries
+            # Constructor-keyed kinds (metatypes, Objective-C class wrappers) share one table; the first key
+            # word is the constructor, so their keys are disjoint.
+            table = witness_entries if is_witness else metatype_entries if constructor_keyed(row) else entries
             key = tuple(decode(ref)-base for ref in row['key'])
             if is_witness:
                 require(len(key)==2 and row.get('record_kind')=='protocol-witness', 'invalid Swift witness identity')
-            semantic = runtime_key(key) if not is_witness and row.get('record_kind')!='metatype' else None
+            semantic = runtime_key(key) if not is_witness and not constructor_keyed(row) else None
             alias = key not in table and semantic is not None and semantic in canonical
             if alias:
                 table[key] = [canonical[semantic]-base]
@@ -456,7 +459,7 @@ def _materialize_records(metadata, witnesses, family, address):
                     canonical.setdefault(semantic, resolved[name])
                 records.append(dict(id=name,name=row['name'],kind=kind,key=list(key),address=resolved[name],existing=True,
                                     **({'canonical_alias':True} if alias else {}),
-                                    **({'abi_family':'metatype'} if row.get('record_kind')=='metatype' else {})))
+                                    **abi_tag(row)))
                 continue
             blob = bytes.fromhex(row['data'])
             point = row['metadata_offset']
@@ -490,7 +493,7 @@ def _materialize_records(metadata, witnesses, family, address):
                 canonical.setdefault(semantic, resolved[name])
             records.append(dict(id=name,name=row['name'],kind=kind,key=list(key),address=resolved[name],existing=False,
                                 offset=start,size=len(blob),address_point=point,
-                                **({'abi_family':'metatype'} if row.get('record_kind')=='metatype' else {})))
+                                **abi_tag(row)))
     normalized, shapes = {}, {}
     for key, values in entries.items():
         types = layouts.get(key[0])

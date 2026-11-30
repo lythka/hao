@@ -26,6 +26,17 @@ struct MetatypeRuntime {
 };
 extern struct MetatypeRuntime hao_metatype_runtime;
 const void *hao_metatype_lookup(const void *);
+// Objective-C class wrappers (KINDS.md): the constructor-keyed table is a
+// top-level cache for this kind, so it has no policy fields. The class is the
+// whole key; original is the relocated swift_getObjCClassMetadata entry.
+struct ObjCWrapperRuntime {
+  const void *table;
+  WitnessLookup *lookup;
+  const void *key;
+  MetatypeOriginal *original;
+};
+extern struct ObjCWrapperRuntime hao_objc_wrapper_runtime;
+const void *hao_objc_wrapper_lookup(const void *);
 struct MetadataShape {
   const void *descriptor;
   uint32_t types, count;

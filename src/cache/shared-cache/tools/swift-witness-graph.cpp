@@ -316,3 +316,56 @@ extern "C" int swift_graph_capture_metatype(
   std::puts("}");
   return 1;
 }
+
+// Objective-C class wrappers (upstream Metadata.cpp, ObjCClassCacheEntry): the
+// unknown-object value witnesses, the kind and an image-backed Objective-C class.
+// The class is the whole key; swift_getObjCClassMetadata is the constructor and
+// the only writer of their map. Export the same zero padding word as a metatype.
+extern "C" int swift_graph_capture_objc_wrapper(const void *pointer, int (*cached)(Word)) {
+  auto metadata = (const swift::Metadata *)pointer;
+  if (!swift::ObjCClassWrapperMetadata::classof(metadata)) return -1;
+  auto wrapper = (const swift::ObjCClassWrapperMetadata *)metadata;
+  using Constructor = const swift::Metadata *(const void *);
+  auto constructor = (Constructor *)dlsym(RTLD_DEFAULT, "swift_getObjCClassMetadata");
+  auto cls = (const void *)wrapper->Class;
+  auto witnesses = metadata->getValueWitnesses();
+  const char *error = nullptr;
+  if (!constructor || !cached((Word)constructor)) error = "Objective-C class wrapper constructor is not image-backed";
+  else if (!cached((Word)witnesses)) error = "Objective-C class wrapper value witnesses are not image-backed";
+  else if (!cls || !cached((Word)cls)) error = "Objective-C class is not image-backed";
+  else if (constructor(cls) != metadata) error = "noncanonical Objective-C class wrapper";
+  struct Name { const char *data; size_t length; };
+  using GetName = Name __attribute__((swiftcall)) (const void *);
+  auto getName = (GetName *)dlsym(RTLD_DEFAULT, "swift_getMangledTypeName");
+  Name name = error || !getName ? Name{nullptr,0} : getName(metadata);
+  if (!error && (!name.data || !name.length)) error = "Objective-C class wrapper name unavailable";
+  // The owner is the class's image: replay and verification load it first.
+  Dl_info image = {};
+  if (!error && (!dladdr(cls, &image) || !image.dli_fname)) error = "Objective-C class owner unavailable";
+  if (error) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"%s\",\"metadata_kind\":%u}\n",
+                (unsigned long long)pointer,error,unsigned(metadata->getKind()));
+    return 0;
+  }
+  std::printf("{\"node\":%llu,\"status\":\"captured\",\"abi_family\":\"objc-class-wrapper\",\"canonical\":true,\"metadata_kind\":%u,\"name\":",
+              (unsigned long long)pointer,unsigned(metadata->getKind()));
+  auto string = [](const char *bytes, size_t size) {
+    std::putchar('"');
+    for (size_t i=0;i<size;i++) {
+      auto c=(unsigned char)bytes[i];
+      if (c=='"' || c=='\\') std::printf("\\%c",c);
+      else if (c<32) std::printf("\\u%04x",c);
+      else std::putchar(c);
+    }
+    std::putchar('"');
+  };
+  string(name.data,name.length); std::printf(",\"owner\":");
+  string(image.dli_fname,std::strlen(image.dli_fname));
+  static_assert(sizeof(swift::ObjCClassWrapperMetadata) == 2*sizeof(Word), "unsupported Objective-C class wrapper ABI extent");
+  Word payload[] = {0,(Word)witnesses,(Word)metadata->getKind(),(Word)cls};
+  Word key[] = {(Word)constructor,(Word)cls};
+  std::printf(",\"key\":"); words(key,2);
+  std::printf(",\"full_metadata\":"); words(payload,4);
+  std::puts("}");
+  return 1;
+}

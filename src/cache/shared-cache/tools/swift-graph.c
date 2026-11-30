@@ -19,6 +19,7 @@ extern void swift_witness_graph_finish(int (*capture)(const uintptr_t *, unsigne
 extern int swift_graph_compiler_static(const void *metadata);
 extern unsigned swift_graph_metadata_kind(const void *metadata);
 extern int swift_graph_capture_metatype(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
+extern int swift_graph_capture_objc_wrapper(const void *, int (*)(uintptr_t));
 extern const char *swift_graph_generic_arguments(const void *, const void **, size_t, size_t);
 #endif
 
@@ -32,6 +33,7 @@ static Generic *generic;
 typedef Response __attribute__((swiftcall)) CheckState(uintptr_t, const void *);
 static CheckState *checkstate;
 static const void *(*getmetatype)(const void *);
+static const void *(*getobjcwrapper)(const void *);
 static GetName *getname;
 typedef const uint32_t * __attribute__((swiftcall)) GetContext(const void *);
 static GetContext *getcontext;
@@ -172,6 +174,8 @@ static int capture(const uintptr_t *m, unsigned depth) {
 #ifdef SWIFT_WITNESS_GRAPH
     int metatype=swift_graph_capture_metatype(m,depth,capture,cached);
     if(metatype>=0) { visited[slot].supported=metatype; return metatype; }
+    int wrapper=swift_graph_capture_objc_wrapper(m,cached);
+    if(wrapper>=0) { visited[slot].supported=wrapper; return wrapper; }
     if(cached((uintptr_t)m)) {
         const uint32_t *context=getcontext(m);
         if(context && cached((uintptr_t)context) && swift_graph_compiler_static(m)) {
@@ -307,6 +311,10 @@ static const char *prepare_argument(const uintptr_t *m, unsigned depth) {
         if(error) return error;
         return getmetatype && getmetatype((const void*)m[1])==m ? NULL : "metatype canonical identity differs";
     }
+    // An Objective-C class wrapper's class is image-backed; its constructor must
+    // return this exact object (an installed record is served by the redirect).
+    if(m[0]==0x305)
+        return getobjcwrapper && getobjcwrapper((const void*)m[1])==m ? NULL : "Objective-C class wrapper canonical identity differs";
     const uint32_t *d=getcontext(m);
     if(!d) return NULL; // Non-nominal and imported ObjC metadata have no Swift accessor.
     if(!cached((uintptr_t)d)) return "exact-key dependency descriptor is not cached";
@@ -478,6 +486,7 @@ int main(void) {
     if(!lib) fail(dlerror());
     resolve=dlsym(lib,"swift_getTypeByMangledNameInContext");
     getmetatype=dlsym(lib,"swift_getMetatypeMetadata");
+    getobjcwrapper=dlsym(lib,"swift_getObjCClassMetadata");
     generic=dlsym(lib,"swift_getGenericMetadata"); getname=dlsym(lib,"swift_getMangledTypeName");
     checkstate=dlsym(lib,"swift_checkMetadataState");
     getcontext=dlsym(lib,"swift_getTypeContextDescriptor");
