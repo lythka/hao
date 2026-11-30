@@ -19,10 +19,10 @@
     {
       "profile": "beta-v0.0.1",
       "recipe": "golden-gate-hello",
-      "digest": "2fbfd51bfbb77c5415c9f2b95a60b46e0972d67f7a00f0bd22326302cc41c85c",
-      "output": "09036a784da4ae998fc6dcb96ec5c907a5db4777d6749f33203d9d9baa693041",
-      "reason": "owner 2026-11-22: waived for beta.1. Its one metallib (Setup Assistant hello animation) is built by the same pinned LLVM 15 tools as the eleven metal-libraries ones, which render on the HD 4000 (r25 validation); the hello animation itself runs only during first Setup and was not rerun with it. Known issue: the hello animation with the LLVM-built library is not yet seen on hardware.",
-      "decided": "2026-11-22"
+      "digest": "145a41665aed6d9e65c5de6da5f6da81e2e9dbd5951de806a5c71ff64feaa7f1",
+      "output": "f762fab900504b414e187e9e2fb480b8102e2c723dbb253e0101a115d496d7eb",
+      "reason": "owner 2026-11-30: renewed for v0.0.1 after Metal, which this recipe edits, moved to the builder VM's signature layout (88625d23); its edits and files are unchanged. Waived 2026-11-22 for beta.1: its one metallib (Setup Assistant hello animation) is built by the same pinned LLVM 15 tools as the eleven metal-libraries ones, which render on the HD 4000 (r25 validation); the hello animation itself runs only during first Setup and was not rerun with it. Known issue: the hello animation with the LLVM-built library is not yet seen on hardware.",
+      "decided": "2026-11-30"
     }
   ]
 }
