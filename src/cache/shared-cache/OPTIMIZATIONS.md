@@ -62,7 +62,7 @@ dyld opens, maps and binds each of these in every process that loads it, with no
 | Metatypes | none | 11 in a hao metatype map (Tahoe r42) | merge |
 | Conformance-normalized metadata lookups (Tahoe r73: 18,340 keys) | none | INFERRED present: 22,477 catalog records carry witness arguments; registration not read back yet | merge; read back in M1 |
 | Associated witness slots initialized (fixed Tahoe's Photos crash) | n/a | readback requires zero stale slots | keep |
-| The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. Its `recipe.json` is deleted with the build's work folder: the rebuild stage must keep it (M1 needs it) |
+| The lookup itself (`hao_metadata_lookup`, entered from `getLibPrespecializedMetadata`) | n/a | entry is `jmp` into it; code in `.33` | keep. The build now keeps its recipe beside the family (`swift-runtime-recipe.json`, `swift-recipe.json.gz`, hashed in `build.json`); `make swiftmeta use` passes it to `runtime-probes` |
 | Generic classes; types whose arguments are tuples, functions, existentials or other run-time-made metadata | n/a | not generated (only structs, enums and their witnesses) | candidate (M5): see section 9 |
 
 ## 5. Guest code
@@ -155,6 +155,9 @@ like every Intel Mac. The dispatch costs particular to this machine are in trans
 
 ## 7. Tools: one copy per stage
 
+`make swiftmeta STAGE` drives the stages below and writes a manifest per stage (inputs, outputs and tool source by
+sha256); a stage whose tool does not exist yet refuses by name.
+
 The copies in the Tahoe image builder are older parents of this folder (many files byte-identical, the rest from
 before macOS 27's prespecialization ABI) and retire.
 
@@ -164,7 +167,7 @@ before macOS 27's prespecialization ABI) and retire.
 | normalize | `swift-capture` normalize | the inventory classifier and key harvester |
 | library | the research metadata library, pinned as an input | the 25G332-to-26B131 keymap (already a seed) |
 | generate | `metadata-expand`, `metadata-dependencies`, `metadata-reconcile`, `witness-initializers`, `swift-select`, `swift-filter`, `swift-conformance`, `prespecialization-overrides` | `catalog_graph.py` (store-only) as a subcommand, with its argument-count filter |
-| rebuild | `make`, `src/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte) | |
+| rebuild | `make`, `src/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte); `make swiftmeta rebuild` reproduced 31DA2287, 36 of 36 files, on this host | |
 | use | `runtime-probes`, `verify-capture`, `swift-witness` replay, `fastpaths`, `swift-coverage`, `tools/prespecialization-adoption.py`; hao-runtime keeps `make catalog-gate` | `catalog-counts --readback` (per-table counts) into the readback |
 
 hao-runtime's `HAO_SWIFT_KEYS` stays in hao-runtime (walk lookups in translated processes, with verdicts); the
