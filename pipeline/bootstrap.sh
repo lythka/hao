@@ -98,7 +98,7 @@ pinned() {
         case "$1" in
             bundle|kit) label='the release';;
             python_*) label='Python';;
-            *) label='builder tools';;
+            *) label='tools';;
         esac
         printf 'Downloading %s (%s MB)\n' "$label" "$(( ($3 + 1048575) / 1048576 ))" >&2
         fetch "$2" "$scratch/download" "${5:-}" archive
@@ -143,10 +143,10 @@ get_asset "python_$arch"
 python_asset=$asset
 # Re-extract verified archives; an interrupted or locally edited tree is never reused.
 mkdir "$scratch/kit" "$scratch/runtime" "$scratch/metal"
-tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack builder kit'
-tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack pinned Python'
+tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack the release files; run the same command again'
+tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack Python; run the same command again'
 if [ -n "$metal_asset" ]; then
-    tar -xf "$metal_asset" -C "$scratch/metal" || fail 'cannot unpack pinned LLVM'
+    tar -xf "$metal_asset" -C "$scratch/metal" || fail 'cannot unpack the Metal shader tools; run the same command again'
 fi
 py="$scratch/runtime/python/bin/python3.12"
 [ -x "$py" ] || fail 'pinned Python archive has no interpreter'
