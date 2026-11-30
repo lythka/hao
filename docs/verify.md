@@ -1,6 +1,6 @@
 # Verify a release
 
-For checking a signed hao builder kit before making an installer.
+For checking a hao release before making an installer.
 
 The release's `hao` bootstrap carries the owner's SSH public key, fingerprint
 `SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. Verify that fingerprint
@@ -60,6 +60,5 @@ tar -xOf hao-vX.Y.Z.tar hao-kit-vX.Y.Z.tar.gz | shasum -a 256
 plutil -extract assets json -o - release.json | grep -B4 -A4 hao-kit
 ```
 
-v0.0.1-beta.2, this preview, is not signed: its page has no `.sig` files, `hao` says so when it
-runs, and the checksums are the only check (skip the two `ssh-keygen -Y verify` lines). Later releases are signed. Four
-harvested caches remain covered by the existing [reproduction exception](reproduce.md#what-must-match).
+A release that is not signed has no `.sig` files on its page, `hao` says so when it runs, and the checksums are the
+only check (skip the two `ssh-keygen -Y verify` lines). Four harvested caches remain covered by the existing [reproduction exception](reproduce.md#what-must-match).

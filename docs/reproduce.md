@@ -12,17 +12,15 @@ For anyone checking a release's source: rebuild its files from the public tag an
 
 Use the hao-patcher tag of the release and the hao-runtime commit its `release.json` names: hao-runtime has no
 release of its own, it is pinned by commit (`"hao_runtime"`) and by the sha256 of its payload archives
-(`"hao_runtime_archives"`, members of the release's `hao-vX.Y.Z.tar`).
-For v0.0.1-beta.2 that is hao-runtime commit `497f12609b7652733d46bbc6699772342c6f167f` and two archives:
+(`"hao_runtime_archives"`, members of the release's `hao-vX.Y.Z.tar`). To list them:
 
-| Archive | sha256 |
-|---|---|
-| `hao-runtime-26B131-497f12609b76-public.tar.gz` | `d5b3f8dddb30cb289810624240411ae6d6a28448ed3597404fb92edfaacfbdc2` |
-| `hao-runtime-26B131-497f12609b76-fold-witness-public.tar.gz` | `bbf6d6674ec20895a9fa7253973e9fd327b558d39ff16320f3b9a7f0fdd69070` |
+```sh
+plutil -extract hao_runtime raw -o - release.json
+plutil -extract hao_runtime_archives json -o - release.json
+```
 
-`497f126` is the runtime's ID before the 2026-11-22 history rewrite, which changed commit messages only; the runtime
-source commit `a2e29a4` is the same source tree (`5dd9b17f`). hao-patcher IDs from before that rewrite resolve through
-`pipeline/rewritten-commits.tsv`.
+Some files name the commit that built them by its ID from before the 2026-11-22 history rewrite, which changed commit
+messages only; `pipeline/rewritten-commits.tsv` maps each such ID to the public commit with the same source tree.
 The release's files of ours are the members of `hao-vX.Y.Z.tar`; unpack it with `tar -xf` to compare them.
 The small `hao-kit-vX.Y.Z.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
 sources, so compiling our binaries needs the full source archives. Keep the signed release manifest and checksums
@@ -38,7 +36,7 @@ libhao's `.inc` tables. Patch recipes and their build sources are in the full ha
 Each of this project's files is rebuilt on its own from a fresh clone of the tag, with nothing else from us:
 
 ```sh
-git clone --branch v0.0.1-beta.2 https://github.com/lythka/hao-patcher && cd hao-patcher
+git clone --branch vX.Y.Z https://github.com/lythka/hao-patcher && cd hao-patcher
 python3.14 -I third_party/fetch                           # the pinned third-party source, shallow and sparse
 python3.14 -I tools/asset-build/asset-build list          # the files you can rebuild
 python3.14 -I tools/asset-build/asset-build ROW OUT       # rebuild one into the new folder OUT

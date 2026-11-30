@@ -37,8 +37,8 @@ any other command below with the same tools (`sh hao COMMAND` with the file save
 its work folder directly is not supported: it lacks those tools and stops.
 
 A signed release carries `release.json.sig` and `SHA256SUMS.sig`, checked against the release key
-`SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. v0.0.1-beta.2, this preview, is not signed: `hao` says so,
-and the checksums are the only check.
+`SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. For a release that is not signed, `hao` says so, and the
+checksums are the only check.
 
 Asks which Mac the installer is for (a proven model, or a profile file from `hao detect`) and which USB drive to use,
 and needs its name typed before erasing it. Then it downloads what the release pins (each file checked against its
@@ -65,7 +65,7 @@ hao verify-release [vX.Y.Z | FOLDER]
 ```
 
 Checks that the release files are the ones the project published: the signatures on `SHA256SUMS` and `release.json`
-against the keys hao carries (for the unsigned v0.0.1-beta.2, `release.json` against the published `SHA256SUMS`),
+against the keys hao carries (for an unsigned release, `release.json` against the published `SHA256SUMS`),
 every file present against its sha256 (with the downloads in `~/Library/Caches/hao`), and that the public tag is the
 commit `release.json` names. With `vX.Y.Z` it downloads that release's `release.json`, `SHA256SUMS` and their
 signatures from hao-patcher's GitHub release first, and checks that `SHA256SUMS` lists `hao` and `hao-vX.Y.Z.tar`; with a folder it checks
