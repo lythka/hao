@@ -20,19 +20,17 @@ const void *hao_witness_lookup(const void *conformance,const void *type,
 
 // Ordinary metatypes are immutable after construction and have no generic
 // completion-state entry. The constructor symbol is a disjoint pointer-map key
-// prefix; the instance metadata is its sole dependency. Reuse the runtime's
-// existing image-override policy, exactly as for the witness map.
+// prefix; the instance metadata is its sole dependency. The table is a
+// top-level cache for metatypes, so it is consulted in every policy mode:
+// 26B131 can turn the mode off after launch (an overriding image), and a
+// metatype must not change identity then. once, initialize and mode stay in
+// the configuration (the recipe fills them) but are not read.
 struct MetatypeRuntime hao_metatype_runtime;
 const void *hao_metatype_lookup(const void *instance) {
   const struct MetatypeRuntime *runtime=&hao_metatype_runtime;
-  if (__atomic_load_n(runtime->once,__ATOMIC_ACQUIRE)!=-1)
-    runtime->initialize();
-  if (__atomic_load_n(runtime->mode,__ATOMIC_RELAXED)==2) {
-    const void *rest[1]={instance};
-    const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
-    if (found) return found;
-  }
-  return runtime->original(instance);
+  const void *rest[1]={instance};
+  const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
+  return found ? found : runtime->original(instance);
 }
 
 // Objective-C class wrappers are uniqued only by swift_getObjCClassMetadata

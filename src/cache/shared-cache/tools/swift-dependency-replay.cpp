@@ -463,10 +463,10 @@ int main(int argc,char **argv) {
     puts("}");
   }
   bool policyDisabled=false, runtimePolicy=false;
-  int wrapperPolicy=-1;
+  int wrapperPolicy=-1,metatypePolicy=-1;
 #ifdef SWIFT_WITNESS_RUNTIME
   runtimePolicy=true;
-  bool witnessPolicyPassed=true,metatypePolicyPassed=true,policyTested=false;
+  bool witnessPolicyPassed=true,policyTested=false;
   // Only this helper's COW runtime state is changed. A disabled native mode
   // must skip the generated map while preserving constructor arguments.
   for (auto &row:records) if (row.kind==1) {
@@ -485,20 +485,18 @@ int main(int argc,char **argv) {
     if (!witnessPolicyPassed) failures++;
     break;
   }
+  // Metatypes are a top-level cache: with the mode disabled they must still be served.
   for (auto &row:records) if (row.kind==2) {
     auto mode=const_cast<uint32_t *>(hao_metatype_runtime.mode);
     auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
-    auto hits=metadataHits.load(),misses=metadataMisses.load();
     __atomic_store_n(mode,4,__ATOMIC_RELAXED);
-    auto found=(const Word *)metatype((const void *)row.key[1]);
+    auto found=metatype((const void *)row.key[1]);
     __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
-    metatypePolicyPassed=found && found[0]==0x304 && found[1]==row.key[1] &&
-                        metadataHits.load()==hits && metadataMisses.load()>misses;
-    policyTested=true;
-    if (!metatypePolicyPassed) failures++;
+    metatypePolicy=found==(const void *)row.value ? 1 : 0;
+    if (!metatypePolicy) failures++;
     break;
   }
-  policyDisabled=policyTested && witnessPolicyPassed && metatypePolicyPassed;
+  policyDisabled=policyTested && witnessPolicyPassed;
   // Wrappers are a top-level cache: with the mode disabled they must still be served.
   for (auto &row:records) if (row.kind==3) {
     auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
@@ -511,7 +509,8 @@ int main(int argc,char **argv) {
     break;
   }
 #endif
-  printf("{\"metatype_summary\":true,\"requests\":%u,\"resolved\":%u,\"value_operations\":%u}\n",metatypes,metatypeResolved,metatypeValues);
+  printf("{\"metatype_summary\":true,\"requests\":%u,\"resolved\":%u,\"value_operations\":%u,\"policy_served\":%s}\n",
+         metatypes,metatypeResolved,metatypeValues,metatypePolicy<0?"null":metatypePolicy?"true":"false");
   printf("{\"objc_wrapper_summary\":true,\"requests\":%u,\"resolved\":%u,\"classes\":%u,\"policy_served\":%s}\n",
          wrappers,wrapperResolved,wrapperClasses,wrapperPolicy<0?"null":wrapperPolicy?"true":"false");
   printf("{\"complete\":true,\"metadata_requests\":%u,\"metadata_names\":%u,\"witness_requests\":%u,"

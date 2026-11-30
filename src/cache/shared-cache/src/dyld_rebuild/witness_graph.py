@@ -238,8 +238,10 @@ def replay_summary(layout, events):
     metatypes=sum(r.get('abi_family')=='metatype' for r in layout['records'])
     metatype_events=[r for r in events if r.get('metatype_summary')]
     if metatypes:
+        # Metatypes are a top-level cache: a runtime replay must still serve them with the mode disabled.
         complete=complete and len(metatype_events)==1 and all(
-            metatype_events[0].get(field)==metatypes for field in ('requests','resolved','value_operations'))
+            metatype_events[0].get(field)==metatypes for field in ('requests','resolved','value_operations')) and (
+            not footer.get('runtime_policy') or metatype_events[0].get('policy_served') is True)
     wrappers=sum(r.get('abi_family')=='objc-class-wrapper' for r in layout['records'])
     wrapper_events=[r for r in events if r.get('objc_wrapper_summary')]
     if wrappers:

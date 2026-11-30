@@ -89,13 +89,15 @@ complete entry in 26B131's private layout (lock, state, witnesses), which no ABI
 layout guarantee that starts at minor version 7. Labels are compared as strings, not as pointers. The kind is
 feasible only with that layout pinned per build from the binary.
 
-**Metatypes (shipped): a hazard to fix.** On 26B131, `libPrespecializedImageLoaded` writes Disabled (4) into the
-policy mode when a newly loaded image overrides a cache image. The metatype redirect serves its table only while
-the mode is 2. After such a load, `swift_getMetatypeMetadata(T)` would therefore build a heap metatype while
-earlier callers still hold the prebuilt one: two identities for the same type. Upstream's own rule is that
-"metadata where the prespecialized table is used as a top-level cache must not be gated on imageOverridden". On
-hao images the two override reads return false (`prespecialization_overrides`), so this cannot happen there
-(INFERRED). Dropping the mode check from the metatype redirect would remove the dependency.
+**Metatypes: the policy check is dropped.** On 26B131, `libPrespecializedImageLoaded` writes Disabled (4) into
+the policy mode when a newly loaded image overrides a cache image. The shipped metatype redirect (31DA2287) serves
+its table only while the mode is 2. After such a load, `swift_getMetatypeMetadata(T)` would therefore build a heap
+metatype while earlier callers still hold the prebuilt one: two identities for the same type. Upstream's own rule
+is that "metadata where the prespecialized table is used as a top-level cache must not be gated on
+imageOverridden". On hao images the two override reads return false (`prespecialization_overrides`), so this
+cannot happen there (INFERRED). `hao_metatype_lookup` now consults its table in every mode, like the wrapper and
+existential redirects; the configuration keeps its policy fields, unread. This takes effect only in a family built
+from this source; 31DA2287 keeps the gated redirect.
 
 ## 3. Objective-C class wrappers
 
