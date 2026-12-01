@@ -1,7 +1,8 @@
 """Place the freestanding witness runtime using its checked relocation template.
 
 The producer links once. Runtime placement adjusts only segment/section addresses
-and the object's supported signed PC-relative data references; unknown relocations
+and the object's supported signed PC-relative data references; references to
+constants inside __TEXT move with the code and stay as linked. Unknown relocations
 are refused during production instead of guessed.
 """
 import hashlib
@@ -53,12 +54,16 @@ def produce(toolchain, output):
                 require(obj[section:section+16].rstrip(b'\0') == b'__text', 'non-text relocations')
             for j in range(count):
                 address, bits = struct.unpack_from('<II', obj, rel+8*j)
-                # X86_64_RELOC_SIGNED, external, 32-bit, PC-relative.
-                require(bits >> 24 == 0x1d and address + 4 <= len(blob)-text_offset,
+                # X86_64_RELOC_SIGNED, 32-bit, PC-relative: external (a data symbol) or section-local (0x15).
+                require(bits >> 24 in (0x1d, 0x15) and address + 4 <= len(blob)-text_offset,
                         'unsupported witness object relocation')
                 offset = text_offset+address
                 displacement = struct.unpack_from('<i', blob, offset)[0]
                 target = code+offset+4+displacement
+                if bits >> 24 == 0x15:
+                    # A constant in __TEXT (a string literal): placed with the code, so nothing to adjust.
+                    require(code <= target < code+len(blob), 'local relocation leaves the linked text')
+                    continue
                 require(data <= target < data+4096, 'relocation is not a data reference')
                 relocations.append(offset)
     record = dict(schema=1, object_sha256=hashlib.sha256(obj).hexdigest(), code=code, data=data,

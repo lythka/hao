@@ -133,7 +133,20 @@ needs only `/bin/sh`, `sed`, `dtrace` and `vmmap` (SIP allowing dtrace, 0x20, an
   blockers, and each heap argument the entry point that made it; `heap-unknown` is a value no traced constructor
   made (made before the trace began, or seen only through a lookup). `--trace JSON --vmmap FILE [--images FILE]`
   takes an already summarized trace (schema 1, `swift_getGenericMetadata` only, is accepted). The text report is
-  written beside the JSON.
+  written beside the JSON. Beside the Swift classes it reports the cache features the process used
+  (`census_features.py`): a launch loader set in the cache for its program, images mapped from disk and any
+  overridden cache image, the capture's counters of calls into dyld's selector, class, protocol, conformance and
+  prespecialized tables, selector, class and protocol results inside the cache (preoptimized) or made at run time,
+  Swift conformance queries, and hao's refusals for the process.
+
+- `make census-requests --family CACHE --stock STOCK --output OUT CAPTURE...` (host) turns the built struct and enum
+  keys whose whole closure is in the cache into a request graph of Apple's stock cache for `make metadata-expand
+  --request-graph` (each argument a static metadata reference, or the constructor of the traced request or table
+  key that made it; keys naming a folded provider are dropped with their reason). `tools/coverage-run` drives the
+  whole growth from a folder of captures: census, requests, metadata-expand with the target runner (the native
+  construction and replay run on the x86_64 target against the stock cache), swift-filter, a gate (the pinned
+  catalog unchanged, every added record constructed and replayed natively), the builder bundle and the rebuild.
+  `capture.sh --open APP --user UID` opens an app as that user once dtrace waits (process names may hold spaces).
 
 In the pipeline driver: `make swiftmeta capture --plan CACHE --output OUT` makes the bundle (OUT/bundle),
 `make swiftmeta capture --run RUN --output OUT` stores a `capture.sh` output folder with its tags from `meta.json`,

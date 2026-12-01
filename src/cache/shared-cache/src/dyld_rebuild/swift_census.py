@@ -304,7 +304,8 @@ def sha(path):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog='make census', description=__doc__.split('\n\n')[0])
+    ap = argparse.ArgumentParser(prog='make census', description=__doc__.split('\n\n')[0] + ' With the cache '
+                                 'features beside it (census_features.py).')
     ap.add_argument('--family', type=Path, required=True, help='installed family (dyld_shared_cache_x86_64)')
     ap.add_argument('--stock', type=Path, help="Apple's family of the same build: splits table hits Apple/catalog")
     ap.add_argument('--capture', type=Path, help='a capture.sh output folder (trace.txt, vmmap.txt, profile.json)')
@@ -336,6 +337,15 @@ def main(argv):
     try:
         stock = table_keys(a.stock) if a.stock else None
         result = run(view, trace, vmmap.read_text(), images.read_text() if images else None, stock)
+        from .census_features import features as cache_features
+        regions = vmmap_regions(vmmap.read_text())
+        listed = images or (a.capture / 'images.txt' if a.capture and (a.capture / 'images.txt').is_file() else None)
+        segments = image_segments(listed.read_text()) if listed else \
+            [(kind.split()[0], start, end, path) for start, end, path, kind in regions]
+        process = (meta or {}).get('process') or ''
+        result['features'] = cache_features(a.capture or a.trace.parent, trace, view, family,
+                                            Census(view, normalize(trace), regions, int(result['slide'], 16)),
+                                            segments, process)
     finally:
         family.close()
     problems = []
@@ -351,7 +361,8 @@ def main(argv):
     result['inputs'] = [dict(path=str(p), sha256=sha(p)) for p in inputs]
     a.output.parent.mkdir(parents=True, exist_ok=True)
     a.output.write_text(json.dumps(result, indent=1, sort_keys=True) + '\n')
-    text = report(result) + ''.join(f'PROBLEM: {p}\n' for p in result['problems'])
+    from .census_features import report as features_report
+    text = report(result) + features_report(result['features']) + ''.join(f'PROBLEM: {p}\n' for p in result['problems'])
     a.output.with_suffix('.txt').write_text(text)
     print(text, end='')
     return 1 if problems else 0

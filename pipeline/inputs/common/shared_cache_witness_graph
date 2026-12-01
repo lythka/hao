@@ -1,1 +1,2 @@
-548c41cd9761837bd532ca6bccdc88e2b37573a70578656737fe12c569285a11 store/artifacts/shared-cache-consumers-20261120-v3/witness-graph
+# shared_cache_witness_graph: the toolchain build with the metadata kinds (KINDS.md), which ran coverage B's native construction and replay
+b0fbd1024732bbb576064a7922a18d60ea588d0f43ed990e51306ca63cfd4709 store/artifacts/consumer-helpers-20261130-7850b95ac1c8/witness-graph

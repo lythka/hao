@@ -1,6 +1,5 @@
-# hao runtime payload for the unfolded 26B131 x86_64 cache (A family, 262FA161), from hao-runtime 4f4e212 (the v0.0.1
-# stock payload, with the Swift-walk gate): libhao 80a68e6a, libhao_identity e1ba1b18 (unchanged); adds
-# usr/lib/hao/libhao_swift_compat.dylib.
+# hao runtime payload for the unfolded 26B131 x86_64 cache (A family, 262FA161), from hao-runtime 5277488 (the v0.0.1
+# release-candidate stock payload): libhao 4a05c081, libhao_identity e1ba1b18 (unchanged).
 # hash: without root/usr/lib/hao/aot  # made on the user's Mac after the first boot (made_on_mac_files)
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=739ab0ea675e87df2d7a5440ff8c63b237fc7a870e9b773d5a31a3b73c97b93b
-d8a4b349ad216728ed8edd15ff79e3d7f66a5d1b57071c96e3c4ec188b182b9a store/artifacts/hao-runtime-26B131-20261201-4f4e212-stock/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=2bc00ea1312097e85a945cd61a4b0af2f8992b324ed83dced7a66ec3c97447aa
+cbf441178b8755002a6d557b1448e2b9bdfb2ad17a07898f385a61ca821136d0 store/artifacts/hao-runtime-26B131-20261201-5277488-stock/payload
