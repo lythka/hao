@@ -149,3 +149,4 @@ dbe014245dd927d0ec281e23c83e811ae773be714fa1010b0b8302cb0adbf6c7	/usr/lib/libHao
 9abc99024bd3937402c00628d082d44547fd1571ce3b50e2488d2181e1cb8e19	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	row metal27_installed
 310875bb2ff09ec4d9854537866fd6c24568d0fe5596549459b9dce69a2a65fe	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
 b0f0675069842567226a9e364d51fdbb04d02803a808c5ac261cf46c0e23e4dd	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
+2c321e4bbfa73523b35b3da3b58180744823a16f1e4fbdffefb6cc2e61e15a2c	/usr/lib/libHaoMetalShim.dylib	row metal27_installed
