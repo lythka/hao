@@ -138,7 +138,12 @@ needs only `/bin/sh`, `sed`, `dtrace` and `vmmap` (SIP allowing dtrace, 0x20, an
 In the pipeline driver: `make swiftmeta capture --plan CACHE --output OUT` makes the bundle (OUT/bundle),
 `make swiftmeta capture --run RUN --output OUT` stores a `capture.sh` output folder with its tags from `meta.json`,
 `make swiftmeta normalize --family CACHE` classes each trace with the census, and `make swiftmeta use --census RUN`
-adds the census to the runtime probes.
+adds the census to the runtime probes. `make swiftmeta pack --rebuild REBUILD --output BUNDLE` packs a rebuilt family
+for a dev image (tools/hao/src/cacheloop.py: the family as clones, the fold code, `cache-loop.json`, the `cache-loop`
+launcher) with this capture bundle for it in `BUNDLE/capture`. `BUNDLE/cache-loop install`, as root from the dev
+image's Recovery, puts the family into its OS cryptex with golden-gate-shared-cache's `fold_cryptex` (no image
+build), and `cache-loop revert` puts the image's own back; `pipeline/swaps.py record-cache` records each in the swap
+ledger. It refuses an image without the dev pack and a family made from another source cache.
 
 On the target (hold its lock first; `TARGET` is its address):
 
@@ -254,6 +259,8 @@ It retains commands, logs, hashes and elapsed times, then removes the generated 
 identity; installed-image acceptance is separate. Metallib build and test tools are unchanged.
 
 ## Revisions
+- r98 2026-11-30 `make swiftmeta pack`: a rebuilt family as a cache-loop bundle for a dev image (cache, fold code,
+  launcher) with its census capture bundle; the family is installed from the image's Recovery, no image build.
 - r97 2026-11-30 `make capture-plan` and `tools/swiftmeta-capture.sh`: a from-launch capture of every
   metadata-producing Swift runtime entry point, bound on the target with /bin/sh. `make census` classes a trace
   against the installed family. `runtime-probes` reads 26B131 dyld's 32-bit override field.

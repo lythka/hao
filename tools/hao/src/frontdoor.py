@@ -85,6 +85,14 @@ def dev_label(described):
     return 'dev %s%s' % (m.group(1)[:8], '+' if m.group(2) else '') if m else 'dev ' + described
 
 
+def line(command):
+    """COMMAND's one line, as `hao` lists it (also `hao --help`'s, and docs/commands.md's tables)."""
+    for row in COMMANDS + DEVELOPER:
+        if row[0] == command:
+            return row[-1]
+    raise KeyError(command)
+
+
 def runs_in(command):
     """The places COMMAND runs, or None for a developer command (anywhere)."""
     for name, places, _ in COMMANDS:

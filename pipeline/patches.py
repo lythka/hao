@@ -739,6 +739,7 @@ def check(root=os.path.join(TOP, 'patches'), sets_dir=os.path.join(TOP, 'pipelin
         bad += requires_tree_problems(root)
         bad += release_profile_problems(root)
         bad += waiver_problems(root)
+        bad += step_reads_problems(root=root)
     return bad
 
 
@@ -1355,6 +1356,144 @@ def target_step_problems(d, p):
                            'that lists the paths' % w)
     if not (isinstance(step['why'], str) and step['why'].strip()):
         bad.append('target_step why: a sentence saying what only the target can do')
+    return bad
+
+
+STEP_READS = os.path.join(TOP, 'pipeline', 'step-reads.json')
+STEP_ORDER = {'oclp-hook': 0, 'post': 1}       # layer 7 (recipes) before layer 9 (posts), each in set order
+BEFORE_RECIPES_LAYERS = ('golden-system', 'golden-finalize', 'boot-and-esp', 'hardware')
+
+
+def step_reads_allow_problems(allow):
+    """pipeline/step-reads.json's shape: before_recipes [{path, layer, why[, pack]}], accepts [{recipe, path, why}],
+    retires [{recipe, keeps: [path prefixes], why}]."""
+    bad = []
+    if not isinstance(allow, dict) or allow.get('format') != 1 or \
+            set(allow) - {'format', 'note', 'before_recipes', 'accepts', 'retires'}:
+        return ['step-reads.json: {"format": 1, "before_recipes", "accepts", "retires"}']
+    why = lambda e: isinstance(e.get('why'), str) and e['why'].strip()
+    for e in allow.get('before_recipes', []):
+        if not (isinstance(e, dict) and set(e) - {'pack'} == {'path', 'layer', 'why'} and relative_path(e['path'])
+                and e['layer'] in BEFORE_RECIPES_LAYERS and why(e)):
+            bad.append('step-reads.json before_recipes: each is {"path", "layer" (one of %s), "why"[, "pack"]}: %r'
+                       % (', '.join(BEFORE_RECIPES_LAYERS), e))
+    for e in allow.get('accepts', []):
+        if not (isinstance(e, dict) and set(e) == {'recipe', 'path', 'why'} and relative_path(e['path']) and why(e)):
+            bad.append('step-reads.json accepts: each is {"recipe", "path", "why"}: %r' % (e,))
+    for e in allow.get('retires', []):
+        if not (isinstance(e, dict) and set(e) == {'recipe', 'keeps', 'why'} and isinstance(e['keeps'], list)
+                and why(e)):
+            bad.append('step-reads.json retires: each is {"recipe", "keeps": [path prefixes it makes], "why"}: %r'
+                       % (e,))
+    return bad
+
+
+def step_reads_problems(sets=None, root=os.path.join(TOP, 'patches'), allow=STEP_READS):
+    """Every installed path a recipe's target_step reads, and every path a precondition wants present, is there at
+    that recipe's turn in each generated set (sets: {name: [recipe, ...]}, default one per pipeline/profiles file):
+    a declared file or folder of an earlier recipe (or the recipe's own declared files, for its step), a path under a
+    declared tree or a parent folder of either, an earlier step's writes, or a path pipeline/step-reads.json lists
+    for the layers before the recipes. A step in its "retires" removes what it writes (except its "keeps"): a later
+    read of such a path is refused unless "accepts" names the recipe and path (the step takes the folded or absent
+    form). A precondition that wants a path absent is refused when an earlier recipe declares it. Every allow entry
+    must be used by some set."""
+    if isinstance(allow, (str, os.PathLike)):
+        allow = read_json(allow) if os.path.isfile(allow) else {'format': 1}
+    bad = step_reads_allow_problems(allow)
+    if bad:
+        return bad
+    if sets is None:
+        sets = {os.path.basename(f)[:-5]: generate(f, root=root)
+                for f in sorted(glob.glob(os.path.join(PROFILES, '*.json')))}
+    accepts = {(e['recipe'], e['path']): e for e in allow.get('accepts', [])}
+    retires = {e['recipe']: tuple(e['keeps']) for e in allow.get('retires', [])}
+    used = set()
+    found = {}   # (recipe, what, path, why) -> [set names]
+    loaded = {}
+
+    def patch(n):
+        if n not in loaded:
+            f = os.path.join(directory(n, root), 'patch.json')
+            loaded[n] = read_json(f) if os.path.isfile(f) else {}
+        return loaded[n]
+
+    for sname, members in sets.items():
+        order = sorted((n for n in members if patch(n).get('stage') in STEP_ORDER),
+                       key=lambda n: STEP_ORDER[patch(n)['stage']])   # sorted() is stable: set order within a stage
+        packs = {patch(n).get('pack') for n in members}
+        have = {}       # path -> (provider, is a tree); a tuple provider is a step-reads.json entry
+        for e in allow.get('before_recipes', []):
+            if 'pack' not in e or e['pack'] in packs:
+                have[e['path']] = (('before', e['path']), False)
+        retired = {}    # path -> the recipe whose step removed it
+
+        def provider(path):
+            if path in have:
+                return have[path][0]
+            for p, (who, tree) in have.items():
+                if tree and path.startswith(p + '/'):
+                    return who
+            for p, (who, _) in have.items():
+                if p.startswith(path + '/'):
+                    return who
+            return None
+
+        def need(n, what, path):
+            who = provider(path)
+            if who is not None:
+                if isinstance(who, tuple):
+                    used.add(who)
+                return
+            if (n, path) in accepts:
+                used.add(('accepts', n, path))
+                return
+            if path in retired:
+                why = '%s removes it before (an "accepts" entry in pipeline/step-reads.json if the step takes the ' \
+                      'folded form)' % retired[path]
+            else:
+                why = 'nothing before it in the set provides it (a recipe\'s files or step writes, or ' \
+                      'pipeline/step-reads.json before_recipes)'
+            found.setdefault((n, what, path, why), []).append(sname)
+
+        for n in order:
+            p = patch(n)
+            for x in p.get('preconditions') or []:
+                if not isinstance(x, dict) or not relative_path(x.get('path')):
+                    continue
+                if x.get('present') is True:
+                    need(n, 'precondition wants present', x['path'])
+                elif x.get('present') is False and x['path'] in have and not isinstance(have[x['path']][0], tuple):
+                    found.setdefault((n, 'precondition wants absent', x['path'],
+                                      '%s declares it before' % have[x['path']][0]), []).append(sname)
+            for f in p.get('files') or []:
+                if isinstance(f, dict) and relative_path(f.get('path')):
+                    have[f['path']] = (n, bool(f.get('tree')))
+                    retired.pop(f['path'], None)
+            step = p.get('target_step') if isinstance(p.get('target_step'), dict) else {}
+            for r in step.get('reads') or []:
+                if relative_path(r) and not r.startswith('row:'):
+                    need(n, 'target_step reads', r)
+            for w in step.get('writes') or []:
+                if not relative_path(w) or w.startswith('row:'):
+                    continue
+                if n in retires and not w.startswith(retires[n]):
+                    have.pop(w, None)
+                    retired[w] = n
+                else:
+                    have[w] = (n, False)
+                    retired.pop(w, None)
+    bad = ['%s: %s %s, but %s (sets: %s)' % (n, what, path, why, ', '.join(sorted(s)))
+           for (n, what, path, why), s in sorted(found.items())]
+    for e in allow.get('before_recipes', []):
+        if ('before', e['path']) not in used:
+            bad.append('step-reads.json before_recipes %s: no read or precondition in any set needs it' % e['path'])
+    for (n, path) in accepts:
+        if ('accepts', n, path) not in used:
+            bad.append('step-reads.json accepts %s %s: in every set something provides it (or %s no longer reads it)'
+                       % (n, path, n))
+    for n in retires:
+        if not any(n in members for members in sets.values()):
+            bad.append('step-reads.json retires %s: no set has it' % n)
     return bad
 
 

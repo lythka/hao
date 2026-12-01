@@ -96,6 +96,9 @@ WindowServer up. The fold sets take row `hao_runtime_fold` (recipe hao-runtime-f
 family's cache UUID.
 
 ## Revisions
+- r13 2026-11-30 Steps 3 and 4 (the input match, the new sealed OS cryptex) are `fold_cryptex(current, artifact, art,
+  workspace, record, check_input)`, which `install` calls with `match_input`; tools/hao/src/cacheloop.py (`hao cache
+  install`, dev images) runs the same function on an installed image from its Recovery. Nothing it installs changes.
 - r12 2026-11-27 The cache files are declared as made on the target (the fold writes them into the OS cryptex it seals there) and the target step does only that (no "whole"); the overlays no longer copy the row's family. Nothing it installs changes.
 - r11 2026-11-19 The folded OS cryptex is copied into an image sized to what it holds before it is sealed
   (golden-gate-userspace's compact_image, r95): it was made at logical size + 2 GiB, about 26 GB on 26B131, and the

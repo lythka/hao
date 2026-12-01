@@ -1,0 +1,473 @@
+"""cacheloop (hao cache install|revert|status, make swiftmeta pack): the bundle, the target's checks, the cryptex and
+manifest bookkeeping and revert, on fixture folders. fold.fold_cryptex (APFS images, sealing) is replaced by a stand-in
+that writes os.dmg; everything else is the code the laptop runs. No APFS tool runs here.
+python3.14 -I -B -m unittest discover -s tools/hao/tests -k cacheloop"""
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+import unittest.mock
+import uuid
+
+HERE = Path(__file__).resolve().parents[1]
+TOP = HERE.parents[1]
+sys.path.insert(0, str(HERE / 'src'))
+import cacheloop as L  # noqa: E402
+
+fold, _ = L.modules()
+REQUIRED, COMPANIONS = fold.reviewed()
+UUID_IMAGE = uuid.UUID('262fa161-f25b-34f2-b18b-c7ed4369d620')
+UUID_NEW = uuid.UUID('3bf5765f-88ea-38c1-8fcf-e1dad300fc7f')
+GROUP = '0F0F0F0F-0000-4000-8000-000000000001'
+OLD_NAMES = ['/usr/lib/libA.dylib', '/usr/lib/libGone.dylib']
+NEW_NAMES = ['/usr/lib/libA.dylib', '/usr/lib/libNew.dylib']
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def cache_file(identity, tag):
+    return b'dyld_v1  x86_64\0' + bytes(72) + identity.bytes + tag
+
+
+def python312():
+    return shutil.which('python3.12') or sys.executable
+
+
+class Fixture(unittest.TestCase):
+    """A family folder as a rebuild leaves it, its source inventory, and an unbooted dev image's volumes."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.system, self.data, self.preboot = self.root / 'system', self.root / 'data', self.root / 'preboot'
+        self.roots = sorted(REQUIRED) + sorted(COMPANIONS)[:2]
+        self.providers = {r: sha(b'provider ' + r.encode()) for r in self.roots}
+        self.source = {L.BASE: sha(b'source main'), L.BASE + '.01': sha(b'source 01'), L.BASE + '.map': sha(b'map')}
+        (self.root / 'source.json').write_text(json.dumps(self.source))
+        self.family = self.make_family(self.root / 'family')
+        self.make_target()
+
+    def make_family(self, folder, providers=None, inputs=None, tag=b'one'):
+        folder.mkdir()
+        (folder / L.BASE).write_bytes(cache_file(UUID_NEW, tag))
+        (folder / (L.BASE + '.01')).write_bytes(b'sub ' + tag)
+        (folder / (L.BASE + '.map')).write_bytes(b'map ' + tag)
+        (folder / 'swift-runtime-recipe.json').write_text('{}')
+        (folder / 'retired-roots.txt').write_text(''.join(r + '\n' for r in self.roots))
+        sources = {r: dict(install_path='/' + r, origin='system', path='/views/system/' + r, sha256=h)
+                   for r, h in (providers or self.providers).items()}
+        (folder / 'provider-provenance.json').write_text(json.dumps(dict(schema=1, provider_sources=sources)))
+        rows = [dict(path='/views/os/System/Library/dyld/' + n, sha256=h, size=1)
+                for n, h in (inputs or self.source).items()]
+        (folder / 'build.json').write_text(json.dumps(dict(system='/views/system', build='TEST', inputs=rows,
+                                                           revision=97, git_commit='abc', git_dirty=False)))
+        return folder
+
+    def make_target(self):
+        s = self.system
+        (s / 'System/Library/CoreServices').mkdir(parents=True)
+        (s / 'System/Library/CoreServices/SystemVersion.plist').write_bytes(
+            plistlib.dumps(dict(ProductBuildVersion='TEST')))
+        (s / L.SYSTEM_RECORD).write_text(json.dumps(dict(input='as-built', providers=self.providers)))
+        (s / 'usr/lib/hao').mkdir(parents=True)
+        (s / L.INSTALL_JSON).write_text(json.dumps(dict(payload=dict(cache_uuid=str(UUID_IMAGE).upper()))))
+        self.current = self.preboot / GROUP / 'cryptex1/current'
+        self.current.mkdir(parents=True)
+        (self.current / 'os.dmg').write_bytes(b'image os')
+        (self.current / 'os.clone.dmg').write_bytes(b'image os')
+        self.image_files = {L.BASE: sha(b'image main'), L.BASE + '.01': sha(b'image 01')}
+        m = self.data / L.MANIFESTS
+        m.mkdir(parents=True)
+        self.manifests = {
+            'dev-access.json': dict(format=1, recipe='dev-access', pack='dev',
+                                    files={'private/var/root/.ssh/authorized_keys': dict(sha256='a' * 64)}, dirs={}),
+            'golden-gate-shared-cache-install.json': dict(format=1, recipe='golden-gate-shared-cache-install',
+                                                          pack='base', dirs={}, files=dict(
+                {L.CRYPTEX_DYLD + n: dict(sha256=h, mode='0755', owner='0:0', flags=[])
+                 for n, h in self.image_files.items()},
+                **{L.SYSTEM_RECORD: dict(sha256='b' * 64)})),
+            'golden-gate-hello.json': dict(format=1, recipe='golden-gate-hello', pack='base', dirs={},
+                                           files={'usr/lib/libhelloblur.dylib': dict(sha256='c' * 64)})}
+        for name, value in self.manifests.items():
+            (m / name).write_text(json.dumps(value, indent=1))
+        self.original = {p.name: p.read_bytes() for p in m.iterdir()}
+        self.target = L.Target(self.system, self.data, self.preboot, GROUP)
+
+    def bundle(self, family=None, name='bundle'):
+        out = self.root / name
+        with contextlib.redirect_stdout(io.StringIO()):
+            L.pack(family or self.family, out, self.root / 'source.json')
+        return out
+
+    def ops(self, **extra):
+        image_dyld = self.root / 'image-dyld'
+        if not image_dyld.is_dir():
+            image_dyld.mkdir()
+            (image_dyld / L.BASE).write_bytes(cache_file(UUID_IMAGE, b'image'))
+        self.calls = []
+
+        def fold_cryptex(current, artifact, art, workspace, record, check_input):
+            self.calls.append(('fold', Path(current), Path(artifact)))
+            record['input'] = check_input(image_dyld)
+            record.update(removed=[L.BASE], installed=list(art['files']))
+            (Path(current) / 'os.dmg').write_bytes(b'new os ' + Path(artifact).parent.name.encode())
+            (Path(current) / 'os.clone.dmg').write_bytes((Path(current) / 'os.dmg').read_bytes())
+            return list(NEW_NAMES)
+
+        @contextlib.contextmanager
+        def image_mount(image, folder):
+            dyld = Path(folder) / L.DYLD
+            dyld.mkdir(parents=True)
+            for n in self.last_family_files:
+                shutil.copyfile(self.last_bundle / 'family' / n, dyld / n)
+            yield Path(folder)
+
+        def run(command):
+            self.calls.append(tuple(command))
+            assert command[:2] == ['/bin/cp', '-c'], command
+            shutil.copyfile(command[2], command[3])
+
+        fake = types.SimpleNamespace(**{k: getattr(fold, k) for k in dir(fold) if not k.startswith('__')})
+        fake.fold_cryptex = fold_cryptex
+        ops = dict(fold=fake, image=dict(allocate_cryptex_images=lambda current: {}), run=run,
+                   image_mount=image_mount, free=10 ** 12, names=list(NEW_NAMES), names_of=lambda d: list(OLD_NAMES))
+        ops.update(extra)
+        return ops
+
+    def install(self, bundle, **kwargs):
+        record = L.load_bundle(bundle)
+        self.last_bundle = bundle
+        self.last_family_files = [n for n in record['files'] if n.startswith(L.BASE)]
+        ops = kwargs.pop('ops', None) or self.ops()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            result = L.install(self.target, bundle, record, ops=ops, **kwargs)
+        self.output = out.getvalue()
+        return result
+
+
+class Pack(Fixture):
+    def test_the_bundle_holds_the_family_the_code_and_the_record(self):
+        out = self.bundle()
+        record = json.loads((out / L.BUNDLE_RECORD).read_text())
+        self.assertEqual(sorted(record['files']), sorted(p.name for p in self.family.iterdir()))
+        for name, digest in record['files'].items():
+            self.assertEqual(digest, L.sha256(out / 'family' / name))
+        self.assertEqual(record['cache_uuid'], str(UUID_NEW).upper())
+        self.assertEqual(record['family_digest'], L.family_digest(record['files']))
+        self.assertEqual(record['source_inputs'], self.source)
+        self.assertEqual(record['build'], 'TEST')
+        for rel in ('tools/hao/src/cacheloop.py', 'patches/golden-gate-shared-cache/src/fold.py',
+                    'patches/golden-gate-shared-cache/src/providers.txt', 'patches/golden-gate-userspace/src/cryptex.py',
+                    'patches/golden-gate-userspace/src/install.py', 'pipeline/stages/golden-image.py'):
+            self.assertTrue((out / 'code' / rel).is_file(), rel)
+        self.assertFalse(list((out / 'code').rglob('__pycache__')) + list((out / 'code').rglob('tests')))
+        self.assertTrue(os.access(out / 'cache-loop', os.X_OK))
+        self.assertIn('code/tools/hao/src/cacheloop.py" "$op" --bundle "$D"', (out / 'cache-loop').read_text())
+        L.load_bundle(out)
+
+    def test_the_family_digest_is_its_sha256sums(self):
+        files = {L.BASE: 'a' * 64, L.BASE + '.01': 'b' * 64, 'build.json': 'c' * 64}
+        sums = 'a' * 64 + '  ' + L.BASE + '\n' + 'b' * 64 + '  ' + L.BASE + '.01\n'
+        self.assertEqual(L.family_digest(files), sha(sums.encode()))
+
+    def test_a_family_from_another_source_cache_is_refused_on_the_host(self):
+        other = self.make_family(self.root / 'other', inputs=dict(self.source, **{L.BASE: 'f' * 64}))
+        with self.assertRaises(L.Refused) as caught:
+            self.bundle(other, 'other-bundle')
+        self.assertEqual(caught.exception.code, 4)
+        self.assertFalse((self.root / 'other-bundle').exists())
+
+    def test_the_source_inventory_formats(self):
+        inventory = dict(format=1, files=[dict(view='os', path='/System/Library/dyld/' + n, sha256=h)
+                                          for n, h in self.source.items()]
+                         + [dict(view='os', path='/System/DriverKit/System/Library/dyld/' + L.BASE, sha256='d' * 64),
+                            dict(view='system', path='/usr/lib/dyld', sha256='e' * 64)])
+        (self.root / 'inventory.json').write_text(json.dumps(inventory))
+        self.assertEqual(L.source_inputs(self.root / 'inventory.json'), self.source)
+        self.assertEqual(L.source_inputs(self.family / 'build.json'), self.source)
+        pinned = L.source_inputs(None, '26B131')         # the pinned inventory of the shipped install-time cache
+        self.assertIn(L.BASE, pinned)
+
+    def test_a_changed_file_after_the_copy_is_refused(self):
+        out = self.bundle()
+        (out / 'family' / (L.BASE + '.01')).write_bytes(b'damaged')
+        with self.assertRaises(L.Refused) as caught:
+            L.load_bundle(out)
+        self.assertEqual(caught.exception.code, 4)
+
+    def test_the_bundle_code_imports_with_the_recoverys_python(self):
+        out = self.bundle()
+        probe = ('import sys; sys.path.insert(0, sys.argv[1]); import cacheloop as L; fold, image = L.modules(); '
+                 'import cryptex, install, cache_pages; print(fold.__file__); print(callable(fold.fold_cryptex), '
+                 'callable(image["allocate_cryptex_images"]), callable(install.volume_mount))')
+        result = subprocess.run([python312(), '-I', '-B', '-c', probe, str(out / 'code/tools/hao/src')],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        where, flags = result.stdout.splitlines()
+        self.assertTrue(where.startswith(str((out / 'code').resolve())), where)
+        self.assertEqual(flags, 'True True True')
+
+    def test_the_launcher_runs_the_bundles_x86_64_python(self):
+        tar = next(TOP.glob('store/artifacts/python-x86_64-3.12.14-*/cpython-3.12.14+*-x86_64-apple-darwin-install_only'
+                            '.tar.gz'), None)
+        if tar is None or os.geteuid() == 0:
+            self.skipTest('the python_x86_64 row is not in this store')
+        out = self.root / 'bundle'
+        with contextlib.redirect_stdout(io.StringIO()):
+            L.pack(self.family, out, self.root / 'source.json', python=tar)
+        result = subprocess.run([str(out / 'cache-loop'), 'status'], capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 5, result.stderr)          # not root: refused before anything is read
+        self.assertIn('run it as root', result.stderr)
+        self.assertTrue((out / 'python/bin/python3').is_file())
+
+    def test_the_runtime_binding(self):
+        self.assertEqual(L.runtime_binding(OLD_NAMES[:1], NEW_NAMES)['decision'], 'none')
+        b = L.runtime_binding(OLD_NAMES, NEW_NAMES)
+        self.assertEqual((b['decision'], b['dropped'], b['added']), ('fold-payload', ['/usr/lib/libGone.dylib'],
+                                                                     ['/usr/lib/libNew.dylib']))
+
+
+class Discover(unittest.TestCase):
+    def runner(self, internal=True):
+        listing = dict(Containers=[dict(ContainerReference='disk3', PhysicalStores=[dict(DeviceIdentifier='disk0s2')],
+                                        Volumes=[dict(DeviceIdentifier='disk3s1', Name='macOS', Roles=['System']),
+                                                 dict(DeviceIdentifier='disk3s5', Name='macOS - Data', Roles=['Data']),
+                                                 dict(DeviceIdentifier='disk3s2', Name='Preboot', Roles=['Preboot']),
+                                                 dict(DeviceIdentifier='disk3s3', Name='Recovery', Roles=['Recovery'])]),
+                                   dict(ContainerReference='disk5', PhysicalStores=[dict(DeviceIdentifier='disk4s1')],
+                                        Volumes=[dict(DeviceIdentifier='disk5s1', Name='Base', Roles=[])])])
+        info = {'disk0s2': dict(Internal=internal), 'disk4s1': dict(Internal=False),
+                'disk3s1': dict(APFSVolumeGroupID=GROUP), 'disk3s5': dict(APFSVolumeGroupID=GROUP)}
+
+        def run(command):
+            if command[1:3] == ['apfs', 'list']:
+                return plistlib.dumps(listing)
+            return plistlib.dumps(info[command[-1]])
+        return run
+
+    def test_the_one_volume_group_on_the_internal_disk(self):
+        found = L.discover(run=self.runner())
+        self.assertEqual((found['system'], found['data'], found['preboot'], found['group']),
+                         ('disk3s1', 'disk3s5', 'disk3s2', GROUP))
+        self.assertEqual(L.discover('disk0', run=self.runner(internal=False))['system'], 'disk3s1')
+
+    def test_no_internal_install_is_refused(self):
+        with self.assertRaises(L.Refused):
+            L.discover(run=self.runner(internal=False))
+        with self.assertRaises(L.Refused):
+            L.discover('disk9', run=self.runner())
+
+
+class Install(Fixture):
+    def test_install_keeps_the_image_folds_records_and_rewrites_the_manifests(self):
+        bundle = self.bundle()
+        out = self.install(bundle)
+        self.assertEqual(self.calls[0], ('/bin/cp', '-c', str(self.current / 'os.dmg'),
+                                         str(self.preboot / GROUP / L.KEPT / '.os.dmg.new')))
+        self.assertEqual((self.preboot / GROUP / L.KEPT / 'os.dmg').read_bytes(), b'image os')
+        self.assertEqual(self.calls[1], ('fold', self.current, bundle / 'family'))
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'new os bundle')
+        m = json.loads((self.data / L.MANIFESTS / 'golden-gate-shared-cache-install.json').read_text())
+        record = L.load_bundle(bundle)
+        want = {L.CRYPTEX_DYLD + n: record['files'][n] for n in record['files'] if n.startswith(L.BASE)}
+        self.assertEqual({p: e['sha256'] for p, e in m['files'].items() if p.startswith(L.CRYPTEX_DYLD)}, want)
+        self.assertEqual(m['files'][L.SYSTEM_RECORD], dict(sha256='b' * 64))
+        for name in ('dev-access.json', 'golden-gate-hello.json'):
+            self.assertEqual((self.data / L.MANIFESTS / name).read_bytes(), self.original[name])
+        kept = self.data / L.STATE / 'image-manifests'
+        self.assertEqual({p.name: p.read_bytes() for p in kept.iterdir()}, self.original)
+        current = json.loads((self.data / L.STATE / 'current.json').read_text())
+        self.assertEqual(current, out)
+        self.assertEqual(out['ledger'], dict(path=L.LEDGER_PATH, sha256=record['family_digest'],
+                                             source='cache-loop install bundle'))
+        self.assertEqual(out['installed_digest'], L.family_digest({p[len(L.CRYPTEX_DYLD):]: h for p, h in want.items()}))
+        self.assertEqual(out['image_cache_uuid'], str(UUID_IMAGE).upper())
+        self.assertEqual(out['image_family_digest'], L.family_digest(self.image_files))
+        self.assertEqual(out['runtime']['decision'], 'fold-payload')
+        self.assertEqual(out['runtime']['dropped'], ['/usr/lib/libGone.dylib'])
+        self.assertTrue(out['hao_install']['refuses'])
+        self.assertEqual(out['fold']['input'], 'as-built')
+        self.assertIn('hao-install.py', self.output)
+        self.assertIn('fold runtime payload', self.output)
+        state = L.load_state(self.target)
+        self.assertEqual((state['phase'], state['current_cache_uuid']), ('loop', record['cache_uuid']))
+
+    def test_the_ledger_names_the_installed_bytes_after_a_resign(self):
+        bundle = self.bundle()
+
+        @contextlib.contextmanager
+        def resigned(image, folder):
+            dyld = Path(folder) / L.DYLD
+            dyld.mkdir(parents=True)
+            for n in self.last_family_files:
+                data = (bundle / 'family' / n).read_bytes()
+                (dyld / n).write_bytes(data + b' 4k' if n.endswith('.01') else data)
+            yield Path(folder)
+        out = self.install(bundle, ops=self.ops(image_mount=resigned))
+        record = L.load_bundle(bundle)
+        self.assertNotEqual(out['ledger']['sha256'], record['family_digest'])
+        self.assertEqual(out['ledger']['sha256'], L.family_digest(out['installed']))
+        m = json.loads((self.data / L.MANIFESTS / 'shared-cache-family.json').read_text()) if \
+            (self.data / L.MANIFESTS / 'shared-cache-family.json').exists() else \
+            json.loads((self.data / L.MANIFESTS / 'golden-gate-shared-cache-install.json').read_text())
+        self.assertEqual(m['files'][L.CRYPTEX_DYLD + L.BASE + '.01']['sha256'], out['installed'][L.BASE + '.01'])
+
+    def test_a_second_install_keeps_the_first_kept_image(self):
+        self.install(self.bundle())
+        second = self.make_family(self.root / 'family2', tag=b'two')
+        out = self.install(self.bundle(second, 'bundle2'))
+        self.assertEqual((self.preboot / GROUP / L.KEPT / 'os.dmg').read_bytes(), b'image os')
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'new os bundle2')
+        self.assertEqual(out['previous_cache_uuid'], str(UUID_NEW).upper())
+        self.assertEqual({p.name: p.read_bytes() for p in (self.data / L.STATE / 'image-manifests').iterdir()},
+                         self.original)
+        self.assertEqual(len(L.load_state(self.target)['installs']), 2)
+        self.assertEqual(out['runtime']['dropped'], ['/usr/lib/libGone.dylib'])    # against the image's names
+        third = self.install(self.bundle(self.make_family(self.root / 'family3', tag=b'3'), 'bundle3'), dry_run=True)
+        self.assertEqual(third['runtime']['decision'], 'fold-payload')
+
+    def test_revert_restores_the_image_cryptex_and_manifests(self):
+        self.install(self.bundle())
+        self.install(self.bundle(self.make_family(self.root / 'family2', tag=b'two'), 'bundle2'))
+        ops = self.ops()
+        with contextlib.redirect_stdout(io.StringIO()):
+            out = L.revert(self.target, ops=ops)
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'image os')
+        self.assertEqual((self.current / 'os.clone.dmg').read_bytes(), b'image os')
+        self.assertEqual({p.name: p.read_bytes() for p in (self.data / L.MANIFESTS).iterdir()}, self.original)
+        self.assertFalse((self.preboot / GROUP / L.KEPT / 'os.dmg').exists())
+        self.assertEqual(out['ledger']['sha256'], L.family_digest(self.image_files))
+        self.assertEqual(out['cache_uuid'], str(UUID_IMAGE).upper())
+        self.assertEqual(L.load_state(self.target), {})
+        with self.assertRaises(L.Refused):
+            L.revert(self.target, ops=ops)
+
+    def test_a_dry_run_writes_nothing(self):
+        out = self.install(self.bundle(), dry_run=True)
+        self.assertTrue(out['dry_run'])
+        self.assertFalse((self.data / L.STATE).exists() or (self.preboot / GROUP / L.KEPT).exists())
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'image os')
+
+    def refused(self, code=5, **kwargs):
+        before = (self.current / 'os.dmg').read_bytes()
+        with self.assertRaises((L.Refused, SystemExit)) as caught:
+            self.install(kwargs.pop('bundle', None) or self.bundle(), **kwargs)
+        if isinstance(caught.exception, L.Refused):
+            self.assertEqual(caught.exception.code, code)
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), before)
+        self.assertFalse((self.preboot / GROUP / L.KEPT).exists())
+        return caught.exception
+
+    def test_an_image_without_the_dev_pack_is_refused(self):
+        (self.data / L.MANIFESTS / 'dev-access.json').unlink()
+        self.assertIn('dev', str(self.refused()))
+
+    def test_an_image_without_a_folded_cache_is_refused(self):
+        (self.system / L.SYSTEM_RECORD).unlink()
+        self.refused()
+
+    def test_changed_provider_bytes_are_refused_unless_allowed(self):
+        changed = dict(self.providers, **{self.roots[0]: 'e' * 64})
+        bundle = self.bundle(self.make_family(self.root / 'family2', providers=changed), 'bundle2')
+        self.refused(4, bundle=bundle)
+        out = self.install(bundle, allow_provider_change=True)
+        self.assertEqual(out['providers_changed'], [self.roots[0]])
+        self.assertIn('re-keying', self.output)
+
+    def test_a_family_from_another_source_than_the_first_install_is_refused(self):
+        self.install(self.bundle())
+        state = L.load_state(self.target)
+        state['source_inputs'] = dict(state['source_inputs'], **{L.BASE: '0' * 64})
+        L.save_state(self.target, state)
+        with self.assertRaises(L.Refused) as caught:
+            self.install(self.bundle(self.make_family(self.root / 'family2', tag=b'two'), 'bundle2'))
+        self.assertEqual(caught.exception.code, 4)
+
+    def test_another_macos_build_is_refused(self):
+        (self.system / 'System/Library/CoreServices/SystemVersion.plist').write_bytes(
+            plistlib.dumps(dict(ProductBuildVersion='OTHER')))
+        self.refused()
+
+    def test_too_little_space_is_refused(self):
+        self.refused(3, ops=self.ops(free=10 ** 9))
+
+    def test_a_family_image_still_on_system_is_refused(self):
+        path = self.system / 'usr/lib/libNew.dylib'
+        path.write_bytes(b'on disk')
+        self.refused()
+
+    def test_an_interrupted_install_must_be_reverted_first(self):
+        self.install(self.bundle())
+        L.save_state(self.target, dict(L.load_state(self.target), phase='installing'))
+        with self.assertRaises(L.Refused):
+            self.install(self.bundle(self.make_family(self.root / 'family2', tag=b'two'), 'bundle2'))
+
+    def test_the_image_family_is_hashed_once_when_no_manifest_lists_it(self):
+        path = self.data / L.MANIFESTS / 'golden-gate-shared-cache-install.json'
+        value = json.loads(path.read_text())
+        value['files'] = {p: e for p, e in value['files'].items() if not p.startswith(L.CRYPTEX_DYLD)}
+        path.write_text(json.dumps(value))
+        out = self.install(self.bundle())
+        dyld = self.root / 'image-dyld'
+        self.assertEqual(out['image_family_digest'], L.family_digest({L.BASE: L.sha256(dyld / L.BASE)}))
+
+
+class Tidy(unittest.TestCase):
+    def test_a_folder_with_a_mount_below_is_left(self):
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d) / 'work'
+            (work / 'mounted/inside').mkdir(parents=True)
+            real = os.path.ismount
+            with unittest.mock.patch('os.path.ismount', lambda p: p.endswith('/mounted') or real(p)), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                L.tidy(work)
+            self.assertTrue((work / 'mounted/inside').is_dir())
+            self.assertIn('still mounted', out.getvalue())
+            L.tidy(work)
+            self.assertFalse(work.exists())
+
+
+class Command(unittest.TestCase):
+    def test_a_release_has_only_cache_build(self):
+        with tempfile.TemporaryDirectory() as d:
+            release = Path(d) / 'hao'
+            shutil.copytree(HERE, release / 'tools/hao', ignore=shutil.ignore_patterns('tests', '__pycache__'))
+            result = subprocess.run([sys.executable, '-I', '-B', str(release / 'tools/hao/hao'), 'cache', 'install',
+                                     '--family', d], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("invalid choice: 'install'", result.stderr)
+
+    def test_in_a_checkout_install_needs_a_bundle(self):
+        if not (TOP / '.git').exists():
+            self.skipTest('not a checkout (a copy of the code, as the Recovery spike runs it)')
+        result = subprocess.run([sys.executable, '-I', '-B', str(HERE / 'hao'), 'cache', 'install'],
+                                capture_output=True, text=True)
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn('--family', result.stderr)
+
+    def test_the_ledger_key_is_the_one_swaps_py_records(self):
+        import runpy
+        self.assertEqual(L.LEDGER_PATH, runpy.run_path(str(TOP / 'pipeline/swaps.py'))['LEDGER_CACHE'])
+
+    def test_the_fold_code_is_the_image_builds(self):
+        text = (TOP / 'patches/golden-gate-shared-cache/src/fold.py').read_text()
+        body = text[text.index('def install('):text.index('def fold_cryptex(')]
+        self.assertIn('fold_cryptex(preboot/group/\'cryptex1/current\'', body)
+        self.assertIn("fold.fold_cryptex(target.current, family, art, workspace, fold_record, check_input)",
+                      (HERE / 'src/cacheloop.py').read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()
