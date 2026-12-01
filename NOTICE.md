@@ -44,8 +44,8 @@ LLVM 15.0.7 tools use Apache-2.0 WITH LLVM-exception (`llvm-project-15` above). 
 accompanies the binaries.
 The helper producers compile with clang and lld 21.1.8 built from `llvm-project-21` above (`src/host-tools/llvm-toolchain`,
 Apache-2.0 WITH LLVM-exception, the licence beside the binary), and link the Swift static toolchain
-(`src/cache/swift-analysis`) against that LLVM's static libraries. They compile against a macOS SDK (Apple's), a
-build input pinned by SHA256 in the row `macos_sdk` and not redistributed.
+(`src/cache/swift-analysis`) against that LLVM's static libraries. They compile against the build Mac's own macOS
+SDK (Apple's), packed there and checked against the SHA256 in the row `macos_sdk`; it is never stored or redistributed.
 
 ## Downloaded on your Mac
 

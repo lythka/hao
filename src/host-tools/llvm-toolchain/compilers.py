@@ -5,9 +5,13 @@ A producer asks this module for its commands instead of calling xcrun. What it g
   HAO_LLVM_TOOLCHAIN=DIR   a src/build llvm-toolchain folder (or its row's): clang, clang++, ld64.lld and the llvm-*
                            binary tools, from the one multicall binary DIR/bin/llvm (made into a prefix, below)
   CC, CXX, LD              a C compiler, a C++ compiler and a linker given one by one (override the above)
-  SDKROOT                  the SDK root: system headers and link stubs, a folder or a tar the sdk tool packed (an
-                           SDK row; unpacked once per process). Its path is written /SDK in what the compiler
-                           writes, so the bytes do not depend on where it is. (HAO_BUILD_SDK is the older name.)
+  SDKROOT                  the SDK root: system headers and link stubs, a folder or a tar the sdk tool packed
+                           (unpacked once per process). (HAO_BUILD_SDK is the older name.)
+  with HAO_LLVM_TOOLCHAIN and no SDKROOT: the pinned SDK. The row macos_sdk holds only the SHA256 of the subset
+                           the producers read, for one SDK version; it is packed on demand from this Mac's SDK
+                           (HAO_SDK_SOURCE, else Xcode's or the Command Line Tools' of that version) into a
+                           temporary folder and checked, so nothing Apple's is stored or shared.
+  An SDK other than Xcode's is written /SDK in what the compiler writes, so the bytes do not depend on where it is.
   otherwise                Xcode's: xcrun --find clang, clang++ and the macOS SDK
 
 The binary tools (lipo, strip, nm, libtool, install_name_tool) are the llvm-* ones beside CC when CC is an LLVM
@@ -15,7 +19,11 @@ prefix's clang, else xcrun's. Nothing here depends on the build Mac's architectu
 and clang's output does not depend on the host it runs on.
 """
 import atexit
+import glob
+import hashlib
+import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -23,6 +31,8 @@ import tarfile
 import tempfile
 
 LLVM_VERSION = '21.1.8'
+HERE = Path(__file__).resolve().parent
+SDK_ROW = HERE.parents[2] / 'pipeline/inputs/common/macos_sdk'
 RESOURCE = 'lib/clang/21'
 # the names the multicall binary answers to (llvm-driver dispatches on argv[0])
 ALIASES = {'clang': 'llvm', 'clang++': 'llvm', 'ld64.lld': 'llvm', 'lipo': 'llvm', 'llvm-ar': 'llvm', 'llvm-ranlib': 'llvm',
@@ -99,10 +109,73 @@ def uses_lld():
     return bool(ld()) and 'lld' in Path(ld()).name
 
 
+def _sdk_version(folder):
+    try:
+        return json.loads((Path(folder) / 'SDKSettings.json').read_text()).get('Version')
+    except (OSError, ValueError):
+        return None
+
+
+def local_sdks():
+    """{folder: version} of the macOS SDKs on this Mac: HAO_SDK_SOURCE, Xcode's and the Command Line Tools'."""
+    found = {}
+    for p in [os.environ.get('HAO_SDK_SOURCE'),
+              *sorted(glob.glob('/Applications/Xcode*.app/Contents/Developer/Platforms/MacOSX.platform/Developer/'
+                                'SDKs/MacOSX*.sdk')),
+              *sorted(glob.glob('/Library/Developer/CommandLineTools/SDKs/MacOSX*.sdk'))]:
+        if p and os.path.isdir(p):
+            found.setdefault(os.path.realpath(p), _sdk_version(p))
+    return found
+
+
+def pinned_sdk(keep=True):
+    """The SDK the row macos_sdk pins, packed from this Mac's SDK into a temporary folder (removed at exit) and
+    checked against the row's sha256; with keep=False, only checked (returns a line saying so). Stops with what is
+    expected and how to get it when no SDK here packs to those bytes."""
+    lines = [l.split() for l in SDK_ROW.read_text().splitlines() if l.strip() and not l.startswith('#')]
+    want, name = lines[0]
+    version = re.search(r'MacOSX([0-9.]+)-min\.tar$', name).group(1)
+    files = HERE / ('sdk-files-%s.txt' % version)
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader('hao_sdk', str(HERE / 'sdk'))
+    spec = importlib.util.spec_from_loader('hao_sdk', loader)
+    tool = importlib.util.module_from_spec(spec)
+    loader.exec_module(tool)
+    seen = []
+    for folder, v in local_sdks().items():
+        if v != version:
+            seen.append('%s (macOS %s SDK)' % (folder, v))
+            continue
+        scratch = tempfile.mkdtemp(prefix='hao-sdk-')
+        atexit.register(shutil.rmtree, scratch, True)
+        tool.pack_tree(folder, scratch, files)
+        got = hashlib.sha256(tool.tar_bytes(scratch)).hexdigest()
+        if got == want:
+            if not keep:
+                return 'macos_sdk: %s packs to %s, as pinned' % (folder, want[:12])
+            return str(Path(scratch) / 'SDK')
+        seen.append('%s (macOS %s SDK, packs to %s)' % (folder, v, got[:12]))
+    raise SystemExit(
+        'The producers compile against the macOS %s SDK: the row macos_sdk expects its subset to pack to %s.\n'
+        'Found: %s.\nInstall Xcode %s or the Command Line Tools for Xcode %s (developer.apple.com/download), or set '
+        'HAO_SDK_SOURCE to a MacOSX%s.sdk folder. Another SDK version gives other bytes; to build with it anyway '
+        '(the helpers will not match their rows) set SDKROOT to it.'
+        % (version, want[:12], '; '.join(seen) or 'no macOS SDK', version, version, version))
+
+
+def _given():
+    return bool(os.environ.get('SDKROOT') or os.environ.get('HAO_BUILD_SDK') or os.environ.get('HAO_LLVM_TOOLCHAIN'))
+
+
 def sdk():
     """The SDK root (a folder)."""
     global _sdk
     given = os.environ.get('SDKROOT') or os.environ.get('HAO_BUILD_SDK')
+    if not given and os.environ.get('HAO_LLVM_TOOLCHAIN'):
+        if _sdk is None or _sdk[0] != 'pinned':
+            _sdk = ('pinned', pinned_sdk())
+        return _sdk[1]
     if not given:
         return subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
     if not given.endswith('.tar'):
@@ -122,7 +195,7 @@ def portable_flags():
     none for Xcode's."""
     def both(path, to):          # the path as given and as clang resolves it (/var is /private/var)
         return ['-ffile-prefix-map=%s=%s' % (q, to) for q in dict.fromkeys((str(path), os.path.realpath(path)))]
-    flags = both(sdk(), '/SDK') if (os.environ.get('SDKROOT') or os.environ.get('HAO_BUILD_SDK')) else []
+    flags = both(sdk(), '/SDK') if _given() else []
     p = prefix()
     return flags + (both(p, '/llvm') if p else [])
 

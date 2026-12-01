@@ -1,5 +1,12 @@
 #!/usr/bin/env python3.14
-"""The macOS SDK subset the producers compile and link against, as one pinned file (an Apple input: never in git).
+"""The macOS SDK subset the producers compile and link against, packed on each build Mac from its own SDK.
+
+The row macos_sdk pins only the SHA256 of the packed subset (sdk-files-VERSION.txt beside this file) for one SDK
+version; nothing Apple's is stored or shared. compilers.py packs it on demand into a temporary folder and stops with
+a plain message when this Mac's SDK packs to other bytes.
+
+  sdk check                            pack this Mac's SDK (HAO_SDK_SOURCE, Xcode's or the Command Line Tools') and
+                                       compare it with the row
 
   sdk pack SOURCE OUT [--files LIST]   copy the SDK folder SOURCE (Xcode's or the Command Line Tools') into the new
                                        folder OUT/SDK: every file, or the paths LIST names (sdk-files.txt), with the
@@ -102,13 +109,15 @@ def files(args):
     print(''.join(p + '\n' for p in sorted(found)), end='')
 
 
-def pack(args):
-    source, out = Path(args.source).resolve(), Path(args.out) / 'SDK'
+def pack_tree(source, out, files=None):
+    """Copy the SDK folder SOURCE into the new folder OUT/SDK: every file, or the paths the file FILES lists, with
+    the stubs rewritten (known_targets). Returns the number of files."""
+    source, out = Path(source).resolve(), Path(out) / 'SDK'
     if out.exists():
         raise SystemExit('%s exists' % out)
     wanted = None
-    if args.files:
-        wanted = {l.strip() for l in Path(args.files).read_text().splitlines() if l.strip() and not l.startswith('#')}
+    if files:
+        wanted = {l.strip() for l in Path(files).read_text().splitlines() if l.strip() and not l.startswith('#')}
         # a listed path may name a file through symlinked folders (Headers -> Versions/Current/Headers): keep each
         # folder link on the way, and the file it resolves to
         for rel in list(wanted):
@@ -141,11 +150,17 @@ def pack(args):
             else:
                 shutil.copyfile(p, target)
             count += 1
-    print('%d files in %s' % (count, out))
+    return count
 
 
-def tar(args):
-    folder = Path(args.folder).resolve()
+def pack(args):
+    out = Path(args.out) / 'SDK'
+    print('%d files in %s' % (pack_tree(args.source, args.out, args.files), out))
+
+
+def tar_bytes(folder):
+    """FOLDER/SDK as a tar with no dates or owners, sorted: the same bytes for the same files (the row's sha256)."""
+    folder = Path(folder).resolve()
     buffer = io.BytesIO()
     with tarfile.open(fileobj=buffer, mode='w', format=tarfile.PAX_FORMAT) as archive:
         top = folder / 'SDK'
@@ -162,7 +177,18 @@ def tar(args):
                 data = p.read_bytes()
                 info.size, info.mode = len(data), 0o644
                 archive.addfile(info, io.BytesIO(data))
-    Path(args.out).write_bytes(buffer.getvalue())
+    return buffer.getvalue()
+
+
+def tar(args):
+    Path(args.out).write_bytes(tar_bytes(args.folder))
+
+
+def check(args):
+    """Pack this Mac's SDK as the producers do and compare it with the row macos_sdk."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import compilers
+    print(compilers.pinned_sdk(keep=False))
 
 
 def main():
@@ -177,6 +203,8 @@ def main():
     p.add_argument('folder')
     p.add_argument('out')
     p.set_defaults(run=tar)
+    p = sub.add_parser('check', help='pack this Mac\'s SDK and compare it with the row macos_sdk')
+    p.set_defaults(run=check)
     p = sub.add_parser('files')
     p.add_argument('logs', nargs='+')
     p.add_argument('--sdk', required=True)

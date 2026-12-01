@@ -163,7 +163,7 @@ def direct(source, output, arch, availability=None, jobs=None):
                    check=True, env=dict(env, DERIVED_FILE_DIR=str(derived), HAO_CXX=compilers.cxx(), HAO_SDK=sdk))
     # the layout dump names SDK headers by path (a lambda's location): an SDK given by SDKROOT is /SDK there too, as
     # in what the compiler writes, so the derived sources do not depend on where it was unpacked
-    if os.environ.get('SDKROOT') or os.environ.get('HAO_BUILD_SDK'):
+    if compilers._given():
         for f in sorted(derived.glob('*')):
             if f.suffix in ('.out', '.ast'):
                 text = f.read_text()
