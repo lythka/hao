@@ -210,6 +210,17 @@ class GoldenImageTests(unittest.TestCase):
             self.assertEqual(row['environment']['HAO_TARGET_MODEL'],'MacBookPro9,2',script)
             self.assertEqual(row['environment']['HAO_TARGET_DATA'],'/kit/target-data.json',script)
 
+    def test_runner_facts_never_come_from_the_environment(self):
+        # a cryptex or cache-family store, or a target, in the starting environment reaches no hook
+        from unittest import mock
+        with mock.patch.dict(os.environ,GOLDEN_CRYPTEX_CACHE='/elsewhere/cryptex',HAO_CACHE_FAMILY_STORE='/elsewhere/family',
+                             HAO_TARGET_DATA='/elsewhere/target.json'):
+            golden.assemble(self.config,self.fake)
+        for row in self.fake.entries:
+            env=row.get('environment') or {}
+            for key in ('GOLDEN_CRYPTEX_CACHE','HAO_CACHE_FAMILY_STORE','HAO_TARGET_DATA'):
+                self.assertFalse(str(env.get(key,'')).startswith('/elsewhere'),(key,row['command']))
+
     def test_overlay_plan_replaces_those_hooks_at_their_turn(self):
         # golden-run --from-overlays: selectors and the esp post install from the overlays, every other recipe runs
         plan=self.root/'overlay-plan.json'

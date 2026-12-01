@@ -106,6 +106,14 @@ class Manifest(unittest.TestCase):
             self.assertEqual(x.exception.code, 5)
 
 
+class DeveloperTools(unittest.TestCase):
+    def test_a_tool_path_from_the_environment_never_as_root(self):
+        env = {'HAO_SSDINSTALL': '/tmp/x', 'HAO_FL': '/tmp/y'}
+        self.assertEqual(WD.developer('HAO_SSDINSTALL', env, euid=501), '/tmp/x')
+        self.assertIsNone(WD.developer('HAO_SSDINSTALL', env, euid=0))
+        self.assertIsNone(WD.developer('HAO_FL', env, euid=0))
+
+
 class Writer(unittest.TestCase):
     def test_progress_events(self):
         t = iter([0.0, 0.0, 2.0, 10.0, 10.0, 12.0])
