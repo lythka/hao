@@ -59,7 +59,9 @@ commit), the disk writer `ssdinstall` and its agent `ssdpush_agent_x86_64` (`src
 and the Recovery's tools `rec_btpower`, `rec_wifijoin`, `rec_brightkeys`, `rec_lcwrap`, `rec_lcfast`, `rec_bootguard`
 and `rec_install_assistant` (`src/build btpower`, `wifijoin`, `brightkeys`, `language-list`, `bootguard`,
 `install-assistant`). `metal_llvm`, LLVM 15.0.7's AIR tools (`src/build metal-llvm`, from `third_party/llvm-project-15`),
-also needs CMake and takes about an hour.
+also needs CMake and takes about an hour. The kernel repairs' binding profile `kernel_repair_binding` rebuilds with
+no other input; `intel_commpage_abi` (`src/build intel-commpage`) also needs `--rosetta-cache` as below and
+`--with kdk=DIR`, the Kernel Debug Kit that `release.json` names, unpacked (its `System/Library/Extensions`).
 
 `metal27_installed` (the experimental Metal27 path, which no v0.0.1 image installs: our shim, the two MTLCompiler
 stand-ins and the record of the Metal cut's check) is built from the 26B131 Rosetta cache: add

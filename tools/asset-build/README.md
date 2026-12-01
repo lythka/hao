@@ -39,6 +39,8 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | ssdinstall, ssdpush_agent_x86_64 | src/build ssdinstall, ssdpush-agent (third_party/zstd) | ssdinstall, ssdpush-agent-macos-x86_64 |
 | rec_btpower, rec_wifijoin, rec_brightkeys, rec_bootguard, rec_install_assistant | src/build btpower, wifijoin, brightkeys, bootguard, install-assistant | the binary or dylib |
 | rec_lcwrap, rec_lcfast | src/build language-list | lcwrap, lcfast.dylib |
+| kernel_repair_binding | src/build kernel-repair-binding | metadata-review.json, profile.json (row: `# hash: release-files`) |
+| intel_commpage_abi | src/build intel-commpage (needs `--rosetta-cache` and `--with kdk=DIR`, the row kdk's Kernel Debug Kit unpacked; third_party/Lilu, MacKernelSDK, xnu) | build/commpage_abi.hpp |
 | metal_llvm | src/build metal-llvm (third_party/llvm-project-15; CMake; about an hour; a clean committed tree) | the payload folder (llvm-as, llvm-dis, opt, assemble, LICENSE.TXT, SHA256SUMS) |
 | metal27_installed | src/build metal27-installed (needs `--rosetta-cache`, System/Library/dyld of the 26B131 Rosetta cryptex, and the store row oclp_hardware for MetalOld) | the shim, both stand-ins, the cut's check.json (with the store, each against the row's copy; Metal27 and the report are made on the Mac) |
 
@@ -50,9 +52,8 @@ the pinned fd83bda09's, and archives it at fd83bda09's committer time with fd83b
 git 2.54.0 (Apple Git-157), with no user or system git configuration.
 
 The Wi-Fi libraries' coverage checks need the build's Apple files and are a maintainer gate, not part of the asset.
-The kernel repairs (`kernel_repair_efi`, `kernel_repair_binding`, `intel_commpage_abi`) are not here yet: their
-rows were made by an earlier version of src/kernel/foundation and src/kernel/fixes, and the current targets
-(src/build intel-commpage, kernel-repairs, kernel-repair-binding) make the 26B131 versions, which are not yet the rows.
+`kernel_repair_efi` is not here yet: src/build kernel-repairs makes its EFI files, but the row's hash and the
+published tar also cover the build record, which names the build's date and commit.
 `metal27_replies` is a harvested row: `src/build metal27-replies --check` remakes its keys.json from the row
 metal27_capture_set; the replies themselves carry the compile time and heap addresses.
 

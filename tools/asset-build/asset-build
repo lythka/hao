@@ -129,6 +129,26 @@ def metal_llvm(tmp, out, args):
     return out
 
 
+def kernel_binding(tmp, out, args):
+    """src/build kernel-repair-binding: the binding profile of the kernel repairs for the pinned Boot KC (the row's
+    published files; its build.json names the build's date)."""
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('kernel-repair-binding', tmp)
+    out.mkdir()
+    for f in ('metadata-review.json', 'profile.json'):
+        shutil.copy(made/'binding'/f, out/f)
+    return out
+
+
+def intel_commpage(tmp, out, args):
+    """src/build intel-commpage: needs the 26B131 Rosetta cache (--rosetta-cache) and the row kdk's Kernel Debug Kit,
+    unpacked (--with kdk=DIR, its System/Library/Extensions); the row is the generated commpage_abi.hpp."""
+    w = given(args)
+    if not args.rosetta_cache or 'kdk' not in w:
+        sys.exit('asset-build: intel_commpage_abi needs --rosetta-cache DIR and --with kdk=DIR (src/build --list)')
+    w['rosetta-cache'] = str(args.rosetta_cache)
+    return runpy.run_path(str(TOP/'src'/'build'))['make']('intel-commpage', tmp, w)/'build'/'commpage_abi.hpp'
+
+
 def oclp_source(tmp, out, args):
     """src/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
     if args.oclp_upstream:
@@ -173,6 +193,8 @@ ASSETS = {
     'rec_bootguard': target('bootguard', 'bootguard'),
     'rec_install_assistant': target('install-assistant', 'InstallAssistant'),
     'metal_llvm': metal_llvm,
+    'kernel_repair_binding': kernel_binding,
+    'intel_commpage_abi': intel_commpage,
 }
 
 
@@ -190,9 +212,9 @@ def main(argv=None):
     p.add_argument('--hao-runtime', type=Path)
     p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of the submodule')
     p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `src/metal/live-text/live-text inputs` made')
-    p.add_argument('--rosetta-cache', type=Path, help='metal27_installed: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
+    p.add_argument('--rosetta-cache', type=Path, help='metal27_installed, intel_commpage_abi: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
     p.add_argument('--with', dest='with_', action='append', metavar='KEY=PATH',
-                   help="a src/build target's need (src/build --list): installer_boot's clang and lld-link")
+                   help="a src/build target's need (src/build --list): installer_boot's clang and lld-link, intel_commpage_abi's kdk")
     args = p.parse_args(argv)
     if args.row == 'list':
         print('\n'.join(ASSETS))
