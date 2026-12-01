@@ -1,0 +1,86 @@
+{
+ "pack": "metal-3802",
+ "stage": "oclp-hook",
+ "inputs": [
+  "metal27_replies"
+ ],
+ "status": "product",
+ "optional": "caches",
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies/manifest.json",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+   "System/Library/CoreServices/SystemVersion.plist",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libMTLCompilerHelper.dylib",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/Libraries/libMTLCompilerHelper.dylib",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/Libraries/LibSystemShim.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompiler.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompilerImpl.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompilerImplLazy.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libComposeFilters.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_real.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompiler.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerImpl.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerImplLazy.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerUtils.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libllvm-flatbuffers.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libllvm-lmdb.dylib",
+   "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libComposeFilters.dylib",
+   "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+   "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libMTLIntelCompilerPlugin.dylib",
+   "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib",
+   "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib",
+   "System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib",
+   "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+   "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.bc",
+   "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime-reduced.igil64.bc"
+  ],
+  "writes": [],
+  "why": "Refuses the image (the build stops) unless the seed was made for it: every compiler-stack file the stand-in keys replies by has the identity manifest.json records, the stand-ins carry the seed's source stamp and template, and the System is the seed's OS build. Only the installed System has the final files (edits signed in the builder VM, later recipes)."
+ },
+ "files": [
+  {
+   "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies",
+   "tree": true,
+   "unpack": true,
+   "origin": {
+    "kind": "hao",
+    "row": "metal27_replies",
+    "note": "the compile-reply seed: one checked entry per key (HAOREPL1), manifest.json and stack.txt, made on the build host by src/build metal27-replies (src/metal/adapter/replyseed.py) from captured first-boot requests and this set's compiler stack; read-only to every process"
+   },
+   "source": "metal27-replies.tar!System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies",
+   "install": {
+    "flags": [
+     "restricted"
+    ]
+   }
+  }
+ ],
+ "requires": {
+  "os": [
+   "26B131"
+  ],
+  "donor": [
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": [
+   "intel-ivb"
+  ],
+  "firmware": "any"
+ },
+ "preconditions": [
+  {
+   "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+   "present": true,
+   "why": "the seed answers golden-gate-metal27's stand-in, which reads it"
+  }
+ ]
+}

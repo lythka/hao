@@ -58,14 +58,17 @@
 #ifdef HAO_STANDIN_INSTALLED
 #include <os/log.h>
 #endif
+#include "replycache.h"
 
 // Logging. The test bundle (default build) logs every step to stderr. The installed build (-DHAO_STANDIN_INSTALLED,
 // make.py installed: every Metal client on the system compiles through it, WindowServer included) is silent unless
-// HAO_STANDIN_LOG=1, and sends a fatal error to the unified log too (subsystem org.hao.metal27).
+// HAO_STANDIN_LOG=1 or the switch file /private/var/db/hao/metal27-log is there (root-owned: a compiler service gets
+// none of its client's environment), and sends a fatal error to the unified log too (subsystem org.hao.metal27).
 static int verbose(void) {
 #ifdef HAO_STANDIN_INSTALLED
   static int v = -1;  // racing first calls compute and store the same value
-  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG"); __atomic_store_n(&v, e && !strcmp(e, "1"), __ATOMIC_RELAXED); }
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG");
+    __atomic_store_n(&v, (e && !strcmp(e, "1")) || hao_rc_flag("log"), __ATOMIC_RELAXED); }
   return __atomic_load_n(&v, __ATOMIC_RELAXED);
 #else
   return 1;
@@ -130,6 +133,7 @@ static void *open_31001(const char *path) {
   if (h) helper_binds(hh ? hh : dlopen(hp, RTLD_NOW | RTLD_NOLOAD));
   return h;
 }
+static void service_plugin(void *s, const char *path, const void *td, size_t tds);
 static void *open_or_die(const char *what, const char *path) {
   void *h;
   if (!strcmp(what, "31001")) h = open_31001(path);
@@ -399,8 +403,16 @@ static int attach_compat(void *h3802) {
 }
 
 static void *g3802, *g31001, *gsvc31001;
+// Loading a compiler, and the service calls other than BuildRequest (Create, Destroy, SetPluginPath, the service
+// table), take gLoad, not the compile lock: in 27's MTLCompilerService a long compile otherwise held every new
+// connection's MTLCodeGenServiceCreate (laptop, Setup after hello). Compiles stay serialized by the compile lock.
+static pthread_mutex_t gLoad = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 static void *sym(void **h, const char *what, const char *path, const char *s) {
-  if (!*h) { *h = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(*h); }
+  if (!__atomic_load_n(h, __ATOMIC_ACQUIRE)) {
+    pthread_mutex_lock(&gLoad);
+    if (!*h) { void *o = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(o); __atomic_store_n(h, o, __ATOMIC_RELEASE); }
+    pthread_mutex_unlock(&gLoad);
+  }
   void *f = dlsym(*h, s);
   if (!f) fatal("%s lacks %s", what, s);
   return f;
@@ -509,17 +521,17 @@ static void unlock(void) { pthread_mutex_unlock(&gLock); }
 
 __attribute__((visibility("default"))) void *MTLCodeGenServiceCreate(void *processName) {
   say("[standin] MTLCodeGenServiceCreate(%p) from:\n", processName); bt();
-  lock();
+  pthread_mutex_lock(&gLoad);
   void *r = ((create_t)S3802("MTLCodeGenServiceCreate"))();  // 3802's Create takes no argument
-  unlock();
+  pthread_mutex_unlock(&gLoad);
   say("[standin] -> 3802 service %p\n", r);
   return r;
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   say("[standin] MTLCodeGenServiceDestroy(%p)\n", s);
-  lock();
+  pthread_mutex_lock(&gLoad);
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
-  unlock();
+  pthread_mutex_unlock(&gLoad);
 }
 // One line to stderr (test bundle), the dump log and the unified log (installed build, error level: kept).
 __attribute__((format(printf, 1, 2))) static void note(const char *fmt, ...) {
@@ -651,12 +663,13 @@ static void igil_check(const char *plugin) {
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
-  lock();
+  pthread_mutex_lock(&gLoad);
 #ifdef HAO_STANDIN_IGIL_DIAG
   igil_check(p);
 #endif
   int r = ((setpath_t)S3802("MTLCodeGenServiceSetPluginPath"))(s, p, td, tds);
-  unlock();
+  service_plugin(s, p, td, tds);  // the reply key of its plugin-bound requests (reply cache)
+  pthread_mutex_unlock(&gLoad);
   say("[standin] SetPluginPath -> %d\n", r);
   return r;
 }
@@ -721,13 +734,20 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
   *mod = m; *ms = mn; return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
 }
 
-// Test harness only (run.sh sets HAO_FE_MODULE_CACHE): 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
+// The test harness sets HAO_FE_MODULE_CACHE; the installed build uses hao_rc_root()'s metalfe/. 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
 // into a source (type 13) request, and OCLP's 31001 frontend writes its monolithic_metal .pcm there. run.sh's sandbox
 // denies that write ("unable to open output file ... monolithic_metal-*.pcm", host replay of the laptop's own req13),
 // so the path is moved into the run's own folder. Type-13 framing (27, accepted by 31001 as is): u64 source size,
 // u64 options size, source, pad to 8, options (NUL-terminated). Only a request with exactly that layout is rewritten.
+static void mkdirs(const char *dir, mode_t mode);
 static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
-  const char *dir = getenv("HAO_FE_MODULE_CACHE"); if (!dir || !*dir || rsz < 16) return NULL;
+  const char *dir = getenv("HAO_FE_MODULE_CACHE");
+#ifdef HAO_STANDIN_INSTALLED
+  // installed: the writable root's metalfe/ (a compiler service may not write its client's own cache folder)
+  static char fe[1024];
+  if (!dir || !*dir) { const char *root = hao_rc_root(); if (root) { snprintf(fe, sizeof fe, "%smetalfe", root); mkdirs(fe, 0700); dir = fe; } }
+#endif
+  if (!dir || !*dir || rsz < 16) return NULL;
   uint64_t sl, ol; memcpy(&sl, r, 8); memcpy(&ol, r + 8, 8);
   size_t oo = (16 + sl + 7) & ~(size_t)7;
   if (sl > rsz || ol > rsz || oo + ol != rsz || !ol || r[rsz - 1]) {
@@ -926,10 +946,239 @@ static uint8_t *reflection27(int i, const uint8_t *r, size_t rs, size_t *os) {
 static int reflection_fix(void) { const char *v = getenv("HAO_STANDIN_REFLECTION"); return !v || strcmp(v, "0"); }
 
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb);
+// Reply cache (replycache.c: key, seed, the process's own cache, checks) and the capture build. Every request is
+// keyed by the stand-in's own identity (HAO_STANDIN_SOURCE_SHA256: SHA-256 of standin.c, replycache.c and
+// replycache.h, stamped by make.py), its template, its switches, then replycache's parts (OS build, compiler stack,
+// plugin path and target data, 27's request). A hit goes to 27 without loading a compiler; a status-0 reply is kept.
+// The installed build turns the cache off when an environment variable moves a compiler input (HAO_MTLCOMPILER_*,
+// HAO_LLVM_HELPER_31001, HAO_GPUCOMPILER_32023, HAO_DOWNGRADE_TEMPLATE, HAO_METAL_COMPAT other than 0,
+// HAO_STANDIN_ROUTE): replycache measures the stack at its System paths. Switches: replycache.c (HAO_REPLY_*).
+// Capture build (-DHAO_STANDIN_CAPTURE, make.py capture; or HAO_STANDIN_CAPTURE_DIR in the test build): the cache is
+//   off and every request of every process is written, with its key, before it compiles: PROG-PID-NNNNN.cap
+//   ("HAOCAP01", u32 type, plugin, sequence, pid, the key, the stack digest, u64 request and target-data sizes, u32
+//   plugin-path and program lengths, then program, plugin path, target data, 27's request), one line per request in
+//   PROG-PID.caplog (key, status, reply size, ms) and the key's parts in PROG-PID.stack. Folder:
+//   /private/var/db/hao/metal27-capture (make it 1777, root-owned), else hao_rc_root()'s capture/
+//   (DARWIN_USER_CACHE_DIR/org.hao.metal27/capture: WindowServer, app sandboxes, a compiler service instance). In a
+//   compiler service PROG-PID is the service instance's, not the client's (the request does not name it).
+#ifdef HAO_STANDIN_INSTALLED
+#define HAO_RC_SYSTEM 1
+#endif
+#include "replycache.c"
+#ifndef HAO_STANDIN_SOURCE_SHA256
+#define HAO_STANDIN_SOURCE_SHA256 "unstamped"
+#endif
+#ifndef CAPTURE_DIR
+#define CAPTURE_DIR "/private/var/db/hao/metal27-capture"
+#endif
+
+static int moved_inputs(void) {
+#ifdef HAO_STANDIN_INSTALLED
+  static const char *const moved[] = {"HAO_MTLCOMPILER_3802", "HAO_MTLCOMPILER_31001", "HAO_LLVM_HELPER_31001",
+                                      "HAO_GPUCOMPILER_32023", "HAO_DOWNGRADE_TEMPLATE", "HAO_STANDIN_ROUTE"};
+  for (size_t k = 0; k < sizeof moved / sizeof moved[0]; k++) if (set_env(moved[k])) return 1;
+  const char *c = getenv("HAO_METAL_COMPAT"); if (c && *c && strcmp(c, "0")) return 1;
+#endif
+  return 0;
+}
+static int template_sha(uint8_t out[32]) {
+  const char *tp = getenv("HAO_DOWNGRADE_TEMPLATE");
+  if (tp && *tp) { size_t tn; uint8_t *t = readfile(tp, &tn); if (!t) return -1; CC_SHA256(t, (CC_LONG)tn, out); free(t); return 0; }
+#ifdef HAO_TEMPLATE_INC
+  CC_SHA256(kTemplate, (CC_LONG)sizeof kTemplate, out); return 0;
+#else
+  return -1;
+#endif
+}
+static int env_is(const char *k, const char *v) { const char *e = getenv(k); return e && !strcmp(e, v); }
+// The stand-in's part of the key, once per process (under the lock): 1 when the cache can key requests.
+static int rc_ready(void) {
+  static int tried, on;
+  if (tried) return on;
+  tried = 1;
+  hao_rc_log = say;
+  uint8_t t[32];
+  if (moved_inputs()) { say("[standin] reply cache: a compiler input is moved by the environment; cache off\n"); return 0; }
+  if (template_sha(t)) { say("[standin] reply cache: no downgrade template; cache off\n"); return 0; }
+  char sw[96];
+  snprintf(sw, sizeof sw, "reflection=%d stitch=%d binds=%d compat=%d", !env_is("HAO_STANDIN_REFLECTION", "0"),
+           !env_is("HAO_STANDIN_STITCH", "1"), !env_is("HAO_STANDIN_HELPER_BINDS", "0"), !env_is("HAO_METAL_COMPAT", "0"));
+  on = !hao_rc_init(HAO_STANDIN_SOURCE_SHA256, t, sw);
+  return on;
+}
+
+// SetPluginPath per service: its plugin path and target data are part of the key of its plugin-bound requests.
+static struct svcplug { void *svc; char *path; uint8_t *td; size_t tds; } gSvc[16];
+static void service_plugin(void *s, const char *path, const void *td, size_t tds) {
+  int k, free_at = -1;
+  for (k = 0; k < 16 && gSvc[k].svc != s; k++) if (!gSvc[k].svc && free_at < 0) free_at = k;
+  if (k == 16) k = free_at >= 0 ? free_at : 0;
+  free(gSvc[k].path); free(gSvc[k].td);
+  gSvc[k].svc = s; gSvc[k].path = strdup(path ? path : ""); gSvc[k].tds = td ? tds : 0;
+  gSvc[k].td = malloc(gSvc[k].tds ? gSvc[k].tds : 1); if (gSvc[k].tds) memcpy(gSvc[k].td, td, gSvc[k].tds);
+}
+static const struct svcplug *service_of(void *s) {
+  for (int k = 0; k < 16; k++) if (gSvc[k].svc == s) return &gSvc[k];
+  return NULL;
+}
+// 0 and KEY, or -1 (not keyed: the cache is not used for it)
+static int reply_key(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, uint8_t key[32]) {
+  if (!rc_ready()) return -1;
+  int bound = plugin != 0xffffffffu;
+  pthread_mutex_lock(&gLoad);  // the service table
+  const struct svcplug *sp = bound ? service_of(s) : NULL;
+  int r = bound && !sp ? -1  // a plugin-bound request without SetPluginPath
+        : hao_rc_key(bound, type, sp ? sp->path : NULL, sp ? sp->td : NULL, sp ? sp->tds : 0, d, sz, key);
+  pthread_mutex_unlock(&gLoad);
+  return r;
+}
+
+// The capture build always captures (its cache off); the installed product build captures while it serves when the
+// root-owned switch file /private/var/db/hao/metal27-capture is there (hits and misses alike); the test build with
+// HAO_STANDIN_CAPTURE_DIR.
+static int capture_on(void) {
+#if defined(HAO_STANDIN_CAPTURE)
+  return 1;
+#elif defined(HAO_STANDIN_INSTALLED)
+  static int on = -1;
+  if (on < 0) on = hao_rc_flag("capture");
+  return on;
+#else
+  return set_env("HAO_STANDIN_CAPTURE_DIR");
+#endif
+}
+static int cache_mode(void) {
+#ifdef HAO_STANDIN_CAPTURE
+  return 0;
+#else
+  return hao_rc_mode();
+#endif
+}
+static char gCapDir[PATH_MAX]; static int gCapTried;
+static int cap_open(const char *name, int flags) {
+  char p[PATH_MAX];
+  if (gCapDir[0]) { snprintf(p, sizeof p, "%s/%s", gCapDir, name); int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644); if (fd >= 0 || gCapTried > 1) return fd; }
+  char cands[2][PATH_MAX]; int nc = 0;
+#ifdef HAO_STANDIN_INSTALLED
+  const char *e = NULL;
+#else
+  const char *e = getenv("HAO_STANDIN_CAPTURE_DIR");
+#endif
+  if (e && *e) snprintf(cands[nc++], PATH_MAX, "%s", e);
+  else {
+    snprintf(cands[nc++], PATH_MAX, "%s", CAPTURE_DIR);
+    const char *root = hao_rc_root();
+    if (root) snprintf(cands[nc++], PATH_MAX, "%scapture", root);
+  }
+  for (int k = gCapTried; k < nc; k++) {
+    if (k > 0) mkdirs(cands[k], 0700);
+    else if (e && *e && !mkdir(cands[k], 01777)) chmod(cands[k], 01777);
+    snprintf(p, sizeof p, "%s/%s", cands[k], name);
+    int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644);
+    if (fd >= 0) { snprintf(gCapDir, sizeof gCapDir, "%s", cands[k]); gCapTried = k; return fd; }
+  }
+  gCapTried = 2;
+  return -1;
+}
+static void cap_write(const char *name, const void *const *parts, const size_t *lens, int n) {
+  char tmp[400]; snprintf(tmp, sizeof tmp, ".%s.part", name);
+  int fd = cap_open(tmp, O_WRONLY | O_CREAT | O_TRUNC);
+  if (fd < 0) return;
+  int ok = 1;
+  for (int k = 0; k < n && ok; k++)
+    for (size_t at = 0; at < lens[k]; ) { ssize_t w = write(fd, (const uint8_t *)parts[k] + at, lens[k] - at); if (w <= 0) { ok = 0; break; } at += (size_t)w; }
+  close(fd);
+  char a[PATH_MAX], b[PATH_MAX]; snprintf(a, sizeof a, "%s/%s", gCapDir, tmp); snprintf(b, sizeof b, "%s/%s", gCapDir, name);
+  if (!ok || rename(a, b)) unlink(a);
+}
+__attribute__((format(printf, 1, 2))) static void cap_line(const char *fmt, ...) {
+  char nm[300], line[600]; snprintf(nm, sizeof nm, "%s-%d.caplog", getprogname(), getpid());
+  va_list a; va_start(a, fmt); int n1 = vsnprintf(line, sizeof line, fmt, a); va_end(a);
+  int fd = cap_open(nm, O_WRONLY | O_CREAT | O_APPEND); if (fd < 0 || n1 < 0) { if (fd >= 0) close(fd); return; }
+  (void)!write(fd, line, (size_t)n1 < sizeof line ? (size_t)n1 : sizeof line - 1); close(fd);
+}
+static unsigned gCapSeq;
+static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned type, const void *d, size_t sz, const uint8_t *key) {
+  static int stack_written;
+  char nm[300];
+  if (!stack_written) {
+    stack_written = 1;
+    rc_ready();
+    snprintf(nm, sizeof nm, "%s-%d.stack", getprogname(), getpid());
+    const char *t = hao_rc_describe(); if (!t) t = "no key parts\n";
+    const void *p1[] = {t}; size_t l1[] = {strlen(t)}; cap_write(nm, p1, l1, 1);
+  }
+  pthread_mutex_lock(&gLoad);  // the service table
+  const struct svcplug *sp = plugin != 0xffffffffu ? service_of(s) : NULL;
+  const char *prog = getprogname(), *pp = sp ? sp->path : "";
+  uint8_t h[112] = {0}; uint32_t u[4] = {type, plugin, seq, (uint32_t)getpid()};
+  uint64_t rq = sz, tl = sp ? sp->tds : 0; uint32_t pl = (uint32_t)strlen(pp), gl = (uint32_t)strlen(prog);
+  memcpy(h, "HAOCAP01", 8); memcpy(h + 8, u, 16);
+  if (key) memcpy(h + 24, key, 32);
+  hao_rc_stack(h + 56);
+  memcpy(h + 88, &rq, 8); memcpy(h + 96, &tl, 8); memcpy(h + 104, &pl, 4); memcpy(h + 108, &gl, 4);
+  const void *parts[] = {h, prog, pp, sp ? sp->td : (const void *)"", d};
+  size_t lens[] = {sizeof h, gl, pl, (size_t)tl, sz};
+  snprintf(nm, sizeof nm, "%s-%d-%05u.cap", prog, getpid(), seq);
+  cap_write(nm, parts, lens, 5);
+  pthread_mutex_unlock(&gLoad);
+}
+
+// One info line per request in the unified log (installed build: org.hao.metal27 "replies"): this process's pid (in a
+// compiler service, the instance's: the request does not name its client), the type, the key, where the reply came
+// from and how long it took.
+static void request_log(unsigned type, const char *key, const char *from, double ms) {
+#ifdef HAO_STANDIN_INSTALLED
+  static os_log_t log; if (!log) log = os_log_create("org.hao.metal27", "replies");
+  os_log_info(log, "pid %d type %u key %{public}s %{public}s %.1f ms", getpid(), type, key, from, ms);
+#else
+  (void)type; (void)key; (void)from; (void)ms;
+#endif
+}
+// 27's reply handler is called after the stand-in's lock is released, never under it. In 27's MTLCompilerService
+// the handler takes the service's own lock, which another of its threads holds while it calls into the stand-in
+// (MTLCodeGenServiceCreate): a handler called under the stand-in's lock deadlocked the service, and WindowServer
+// waiting on it (laptop, out-of-process boot, the capture build). Only the compilers' calls are serialized.
+struct held { unsigned st; uint8_t *r; size_t rs; char *err; int seen; };
+static void deliver(struct held *h, reply_t cb) {
+  if (h->seen) cb(h->st, h->r, h->rs, h->err);
+  else cb(1, NULL, 0, "no reply from the legacy compiler adapter");
+  free(h->r); free(h->err);
+}
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  __block struct held h = {0};
+  reply_t keep_reply = ^(unsigned st, const void *rp, size_t rs, const char *e) {
+    if (h.seen++) return;  // the first reply (build delivers one)
+    h.st = st; h.rs = rs; h.r = malloc(rs ? rs : 1); if (rs) memcpy(h.r, rp, rs); h.err = e ? strdup(e) : NULL; };
   lock();
-  build(s, plugin, type, d, sz, cb);
+  int mode = cache_mode(), cap = capture_on();
+  if ((!mode && !cap) || passthrough()) { build(s, plugin, type, d, sz, keep_reply); unlock(); deliver(&h, cb); return; }
+  uint8_t key[32]; char hx[65] = "-";
+  int keyed = !reply_key(s, plugin, type, d, sz, key);
+  if (keyed) hao_rc_hex(key, 32, hx);
+  unsigned seq = ++gCapSeq;
+  if (cap) capture_request(seq, s, plugin, type, d, sz, keyed ? key : NULL);
+  uint64_t t0 = now_ns();
+  int from = 0;
+  h.r = keyed && mode ? hao_rc_lookup(key, &h.rs, &h.err, &from) : NULL;
+  if (h.r) {
+    const char *fw = from == 1 ? "seed" : "cache";
+    h.seen = 1; h.st = 0;
+    say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, h.rs);
+    dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, h.rs);
+    request_log(type, hx, fw, (now_ns() - t0) / 1e6);
+    unlock(); deliver(&h, cb); return;
+  }
+  build(s, plugin, type, d, sz, keep_reply);
+  double ms = (now_ns() - t0) / 1e6;
+  if (h.seen && h.st == 0 && keyed && (mode & 2)) {
+    int w = hao_rc_store(key, h.r, h.rs, h.err);
+    say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", h.rs, ms);
+  }
+  request_log(type, hx, !h.seen || h.st ? "compiled, failed" : "compiled", ms);
+  if (cap) cap_line("%05u %s type=%u status=%u reply=%zu ms=%.3f\n", seq, hx, type, h.seen ? h.st : 1, h.rs, ms);
   unlock();
+  deliver(&h, cb);
 }
 // A compiler's reply, copied. OCLP's 3802 and 31001 run each request on a stack of their own (split_stack_call: an 8 MB
 // mmap, unmapped on return) and call the reply block there, before their BuildRequest returns. MetalOld got its
