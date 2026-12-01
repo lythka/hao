@@ -23,7 +23,10 @@ The assembly's cache rebuild hook (golden-gate-shared-cache-install) keeps the s
 in store/cache/shared-cache, keyed on the spec, the source inventory and the builder and catalog pins (its
 src/family_store.py); a later builder build with the same key gets it, and its build phase uses it only after the
 target's source audit and the same UUID and hash checks as a family it built. --no-cache-family always builds it. A
-kit (--stage-kit: a user's install) carries no store and builds.
+kit (--stage-kit: a user's install) carries no store and builds. When none is stored, this Mac builds it while the
+guest assembles (pipeline/cache_host.py: the staged recipe's pinned producer, on views from an earlier build's image,
+--cache-base or --repo, completed from this build's sources by sha256) and stages it; the guest's build phase waits for
+it. --no-host-cache leaves it to the guest.
 
 Every hook and post (in the VM, and wherever the kit is assembled) gets the assembly's target in its environment:
 HAO_TARGET_MODEL (pipeline/targets/TARGET.json "model") and HAO_TARGET_DATA (the kit's target-data.json, the
@@ -53,6 +56,8 @@ KIT = runpy.run_path(str(TOP/'pipeline/kit.py'))
 PRELINKED = runpy.run_path(str(TOP/'pipeline/prelinked_kc.py'))
 DISK = runpy.run_path(str(TOP/'pipeline/diskguard.py'))
 INCREMENTAL = runpy.run_path(str(TOP/'pipeline/incremental.py'))
+HOST_CACHE = runpy.run_path(str(TOP/'pipeline/cache_host.py'))
+DISK_HOST_CACHE_GB = 80   # the host family build: the System view copy (~20 GB) and the producer's scratch (~50 GB)
 DISK_BUILD_GB, DISK_KIT_GB = 175, 90
 DISK_KIT_ON_DRIVE_GB = 15     # create-installer: the userspace images are on the USB drive, the kit is mostly clones
 
@@ -270,6 +275,45 @@ def prepare_cache_family(recipe, share, store):
     print('golden-run: shared-cache family %s: %s'%(key,'staged from the store' if staged else 'not stored: the build '
           'phase builds it'),flush=True)
     return dict(key=key,staged=staged,store=str(store))
+
+
+def start_host_family(recipe, share, store, record, base, work, command, run_job=None):
+    """When no stored family matches (RECORD from prepare_cache_family), build it on this Mac while the guest
+    assembles (pipeline/cache_host.py, from BASE: an image repository or raw image of an earlier build, and the
+    build's own sources), keep it in STORE and stage it into SHARE/cache-family/in/KEY; the guest's build phase waits
+    for it (in/HOST-PENDING) and checks it as it checks any stored family. Returns the thread, or None (then the guest
+    builds it). Every outcome goes to RECORD["host"]."""
+    if record is None or record['staged']:
+        return None
+    if base is None:
+        record['host']=dict(outcome='skipped',reason='no base image (--cache-base, or a --repo with a working image)')
+        return None
+    try:DISK['check'](DISK_HOST_CACHE_GB,'golden-run host cache',record['key'],str(store))
+    except DISK['Refused'] as x:
+        record['host']=dict(outcome='skipped',reason=str(x));return None
+    import threading
+    folder,_=cache_family_tool(recipe,share)
+    pending=share/'cache-family/in'/HOST_CACHE['PENDING'];pending.write_text('host build started\n')
+    record['host']=dict(outcome='running',base=str(base))
+    def body():
+        try:
+            result=(run_job or HOST_CACHE['job'])(folder,share,store,base,Path(work)/'host-cache',command,
+                                                   golden_system=staged_system_image(share))
+            if result['key']!=record['key']:
+                raise RuntimeError('host family key %s, the build\'s %s'%(result['key'],record['key']))
+            partial=share/'cache-family/in'/('.host-'+record['key'])
+            subprocess.run(['cp','-cR',str(Path(store)/record['key']),str(partial)],check=True)
+            os.rename(partial,share/'cache-family/in'/record['key'])
+            record['host']=dict(result,outcome='stored',base=str(base))
+        except HOST_CACHE['Skip'] as x:
+            record['host']=dict(outcome='skipped',reason=str(x),base=str(base))
+        except BaseException as x:   # the guest builds it; the build goes on
+            record['host']=dict(outcome='failed',error='%s: %s'%(type(x).__name__,x),base=str(base))
+        finally:
+            pending.unlink(missing_ok=True)
+            print('golden-run: host shared-cache family: %s'%json.dumps(record['host']),flush=True)
+    thread=threading.Thread(target=body,name='host-cache-family');thread.start()
+    return thread
 
 
 def collect_cache_family(recipe, share, store, record, keep=CACHE_FAMILY_KEEP):
@@ -688,7 +732,7 @@ def incremental_record(state, share, input_records, recipe, local, store, previo
 
 def run(recipe_path, repository, work=None, record=None, base=None, timeout=14400, skip_optional=(), overlays=None,
         cryptex_cache=True, kit_only=False, recovery_commands=False, link_on_target=False, previous=None, lane=None,
-        cache_family=True):
+        cache_family=True, cache_base=None, host_cache=True):
     """Stage the kit (WORK/share) and assemble it in a builder VM clone; KIT_ONLY stops after staging (no VM, no
     builder lock, no repository): the kit is then assembled by pipeline/stages/golden-assemble.sh elsewhere. PREVIOUS:
     (record folder, build.json) of the build to plan incrementally from (golden-run --from)."""
@@ -726,7 +770,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                status='staging',validation='BUILD ONLY; QEMU/native/fresh-install acceptance remains separate')
     shutil.copy2(recipe_path,record/'assembly.json')
     write(record/'build.json',state)
-    vm=None;started=False
+    vm=None;started=False;host_thread=None
     def command(args, **kwargs):
         print('+ '+shlex.join(map(str,args)),flush=True)
         return subprocess.run(list(map(str,args)),env=env,check=True,**kwargs)
@@ -808,6 +852,10 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             if cache_family and not kit_only:
                 found=prepare_cache_family(recipe,share,store/'cache/shared-cache')
                 if found:state['cache_family']=found;write(record/'build.json',state)
+                if found and host_cache:
+                    # an earlier build of this repository is the base of the host's System and Data views
+                    base=cache_base or (repository if repository and (repository/'work/disk.img').is_file() else None)
+                    host_thread=start_host_family(recipe,share,store/'cache/shared-cache',found,base,work,command)
             family=bool(state.get('cache_family'))
             stage_target(recipe,share)   # HAO_TARGET_DATA of every hook and post
             config=guest_config(recipe,share,local,overlays=bool(overlays),cryptex_cache=cryptex_cache,cache_family=family)
@@ -865,6 +913,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             output=share/'out-golden';rc=wait_job(output,timeout)
             if rc:raise RuntimeError('Golden guest failed with status '+str(rc)+'; inspect '+str(output))
             assembled(output);stop()
+            if host_thread:host_thread.join()
             if (output/'guest/kc').is_dir():
                 PRELINKED['store_entry'](store/'cache/kc',state['prelinked_kc']['key'],kc_lines,output/'guest/kc',
                                          PRELINKED['sha256'](share/'hooks'/kc_folder/'inputs/darwin27_kernel'),record)
@@ -881,6 +930,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
         finally:
             try:stop()
             except Exception as error:state['stop_error']=str(error)
+            if host_thread:host_thread.join()   # it detaches what it attached
             result=share/'cryptex-cache/result.json'
             if cryptex_cache and 'cryptex_cache' in state and 'result' not in state['cryptex_cache'] and result.is_file():
                 state['cryptex_cache']['result']=json.loads(result.read_text())   # failed build: nothing is stored
@@ -1065,6 +1115,11 @@ def main():
     parser.add_argument('--no-cache-family',action='store_true',
                         help='build the shared-cache family in the builder even when store/cache/shared-cache has a '
                              'verified one for the same spec, inventory and pins (and store nothing)')
+    parser.add_argument('--cache-base',type=Path,metavar='BASE',
+                        help='the image repository (or raw image) of an earlier build whose System and Data are the '
+                             'base of the host\'s shared-cache views (default: --repo when it has a working image)')
+    parser.add_argument('--no-host-cache',action='store_true',
+                        help='never build the shared-cache family on this Mac; the builder builds it when none is stored')
     parser.add_argument('--from',dest='previous',type=Path,metavar='PREVIOUS',
                         help='plan the build incrementally from PREVIOUS (an image repository, or a build record): '
                              'what changed since it and the saved point to start from (pipeline/incremental.py)')
@@ -1099,7 +1154,8 @@ def main():
             print('golden-run: refused: '+'\n'.join(refusal),file=sys.stderr);sys.exit(3)
         run(args.recipe,args.repo,args.work,args.record,args.base,args.timeout,args.skip_optional,overlays,
             cryptex_cache=not args.no_cryptex_cache,kit_only=args.stage_kit,recovery_commands=args.recovery_commands,
-            link_on_target=args.link_on_target,previous=previous,lane=args.lane,cache_family=not args.no_cache_family)
+            link_on_target=args.link_on_target,previous=previous,lane=args.lane,cache_family=not args.no_cache_family,
+            cache_base=args.cache_base,host_cache=not args.no_host_cache)
 
 
 if __name__=='__main__':main()

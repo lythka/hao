@@ -32,6 +32,8 @@ BASE = 'dyld_shared_cache_x86_64'
 # The producer's records beside the cache files: the fold recipe reads them (rebuild.py prepare pins their hashes).
 METADATA = ('build.json', 'provider-provenance.json', 'retired-roots.txt')
 CHUNK = 1 << 22
+PENDING = 'HOST-PENDING'   # in/: golden-run is building this family on the host (pipeline/cache_host.py)
+WAIT_LIMIT = 3600          # seconds the build phase waits for it before building the family itself
 
 
 class Refused(Exception):
@@ -151,12 +153,31 @@ class Store:
         self.say('shared-cache family store: %s %s %s' % (outcome, self.key, json.dumps(details) if details else ''))
         return record
 
+    def wait_for_host(self, poll=15, limit=WAIT_LIMIT, sleep=time.sleep, clock=time.monotonic):
+        """While golden-run builds this family on the host (in/HOST-PENDING), wait for it: up to LIMIT seconds, then
+        go on (the guest builds it)."""
+        pending = self.folder/'in'/PENDING
+        if not pending.exists():
+            return None
+        started = last = clock()
+        self.say('shared-cache family store: the host is building this family; waiting')
+        while pending.exists() and clock() - started < limit:
+            sleep(poll)
+            if clock() - last >= 300:
+                last = clock()
+                self.say('shared-cache family store: still waiting for the host (%d s)' % (clock() - started))
+        waited = round(clock() - started, 1)
+        if pending.exists():
+            self.say('shared-cache family store: the host did not finish in %d s; building here' % limit)
+        return waited
+
     def restore(self, family, verify):
         """Copy the staged entry for this key into FAMILY (a new folder) and VERIFY(FAMILY) it as a built family. True
         on success; False (FAMILY removed, the reason in result.json and the log) when there is none or it differs."""
+        waited = self.wait_for_host()
         entry_dir = self.folder/'in'/self.key
         if not (entry_dir/'entry.json').is_file():
-            self.result('miss')
+            self.result('miss', **({'host_wait_seconds': waited} if waited is not None else {}))
             return False
         started = time.monotonic()
         try:
@@ -176,7 +197,8 @@ class Store:
                 shutil.rmtree(family)
             self.result('corrupt', reason=str(error), action='building the family')
             return False
-        self.result('hit', seconds=round(time.monotonic() - started, 1), origin=entry.get('origin'))
+        self.result('hit', seconds=round(time.monotonic() - started, 1), origin=entry.get('origin'),
+                    **({'host_wait_seconds': waited} if waited is not None else {}))
         return True
 
     def offer(self, family):
