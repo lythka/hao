@@ -8,5 +8,7 @@
 # with the v4 stand-ins capturing while they serve (126 requests from two MTLCompilerService instances, 73 not seen
 # before: other QuartzCore fragment-shader variants, 20.1 s and 41.4 s on the laptop), then 11 more from Setup
 # Assistant after the Language pane (137 in all); then 216 from the next boot, Setup Assistant's own screens.
-# Extend with the rest of Setup and the desktop.
-ec812a3f078891dc3d729a49671e83a418795dd16184e04d881a124740d4c1a1 store/artifacts/metal27-captures-26B131-20261201-ec812a3f0788
+# Then 615 from the first boot that reached the desktop with the v5 stand-ins (every Setup screen, then Dock,
+# Finder, Control Center), with the v5 device keys, and that boot's 329 kept replies (entries/), which the seed
+# takes where the host cannot compile a request (44 vertex shaders, 8 frontend requests).
+917bb9cf5c3f0507d7a804f438bff7f509e3ed79c876a6afedc9b2602d6187d3 store/artifacts/metal27-captures-26B131-20261201-917bb9cf5c3f
