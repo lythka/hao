@@ -4,5 +4,7 @@
 # 20261130: the shim is /usr/lib/libHaoMetalShim.dylib (absolute: the shared-cache fold takes it in), Metal27
 # re-exports it by that path, the shim weakly loads the Live Text runtime, and the stand-ins bind 3802's dlsym
 # import to metal-compiler-compat's library (one compile path, in process).
+# A release publishes the shim, the stand-ins and the cut's check (release-classes.json include); the user's Mac makes
+# Metal27 and the cut's report from its own 26B131 Rosetta cache (src/metal/adapter/on-mac, Python and codesign).
 # hash: without build.json  # the build record: a remake of the same outputs matches
 c28c0e3a7be4b03b3a79641c537b4eeca65a61397312507047513748ec057a63 store/artifacts/metal27-installed-20261130-3a3ceebc38a5

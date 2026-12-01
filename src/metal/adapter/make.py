@@ -24,18 +24,22 @@ Inputs (all read-only, each checked against inputs.json before use; nothing Appl
   CACHE_DYLIB       another copy of src/host-tools/cache-dylib (default: this checkout's)
   --template FILE   optional: the captured MetalOld type-7 request r2 shipped; without it the bundle gets the
                     template built from the framing in inputs.json (same requests on the wire, see README)
-Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib, codesign, dwarfdump). Every x86_64 binary built here
-is signed ad hoc. Nothing is run.
+Toolchain: Xcode with the macOS 27 SDK (clang, metal, metallib; check.py's otool, dyld_info, llvm-objdump). Every x86_64
+binary built here is signed ad hoc. Nothing is run. The Metal27 cut alone needs no developer tools: on-mac makes it
+on the user's Mac (Python and codesign).
 """
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
+import uuid as uuid_module
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE / 'src'
@@ -112,9 +116,33 @@ SHIM_BUNDLE = '@loader_path/libHaoMetalShim.dylib'
 SHIM_INSTALLED = '/usr/lib/libHaoMetalShim.dylib'
 
 
-def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE):
+def macho_uuid(path):
+    """LC_UUID of a thin 64-bit Mach-O, as dwarfdump --uuid prints it (upper case, dashed)."""
+    data = Path(path).read_bytes()
+    if data[:4] != b'\xcf\xfa\xed\xfe':
+        raise SystemExit(f'{path}: not a thin 64-bit Mach-O')
+    ncmds, at = struct.unpack_from('<I', data, 16)[0], 32
+    for _ in range(ncmds):
+        cmd, size = struct.unpack_from('<II', data, at)
+        if cmd == 0x1b:
+            return str(uuid_module.UUID(bytes=data[at + 8:at + 24])).upper()
+        at += size
+    raise SystemExit(f'{path}: no LC_UUID')
+
+
+def adhoc_sign(path):
+    """codesign -f -s - PATH, with the signature's reserved space made macOS 27 codesign's on any macOS
+    (src/cache/metallib/lib/adhoc_sign.py), so the bytes do not depend on the Mac. codesign is part of macOS."""
+    spec = importlib.util.spec_from_file_location('adhoc_sign', REPO / 'src/cache/metallib/lib/adhoc_sign.py')
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    tool.sign(path, lambda cmd: run(*cmd))
+
+
+def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE, check=True):
     """27.2.1's own x86_64 Metal, cut from the cache under its own install name, + LC_REEXPORT_DYLIB of the shim
-    (SHIM), signed ad hoc, at DEST. Refuses a cut other than the pinned one or any check.py error.
+    (SHIM), signed ad hoc, at DEST. Refuses a cut other than the pinned one or (CHECK) any check.py error. Python and
+    codesign only, except CHECK (check.py reads the result with Xcode's otool, dyld_info and llvm-objdump).
     Returns its UUID."""
     run(sys.executable, '-I', cd / 'cache_dylib.py', 'extract', cache, 'x86_64', f'{METAL}/Metal', w / 'Metal27.cut',
         '--report', w / 'Metal27.report.json')
@@ -124,9 +152,11 @@ def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE):
     if sha(w / 'Metal27.cut') != INPUTS['metal27']['cut_sha256']:
         raise SystemExit(f'Metal cut {sha(w / "Metal27.cut")} differs from the pinned cut; cache-dylib changed?')
     run(sys.executable, '-I', SRC / 'add_reexport.py', w / 'Metal27.cut', dest, shim)
-    run('codesign', '-f', '-s', '-', dest)
-    uuid = run('xcrun', 'dwarfdump', '--uuid', dest, capture_output=True, text=True).stdout.split()[1]
+    adhoc_sign(dest)
+    uuid = macho_uuid(dest)
     print('Metal27 uuid', uuid, file=sys.stderr)
+    if not check:
+        return uuid
     with open(w / 'Metal27.check.json', 'w') as f:
         run(sys.executable, '-I', cd / 'check.py', dest, w / 'Metal27.report.json', stdout=f)
     errors = json.loads((w / 'Metal27.check.json').read_text())['errors']

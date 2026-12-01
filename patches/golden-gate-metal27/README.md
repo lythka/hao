@@ -28,7 +28,9 @@ Metal has the methods they replaced, the 22 `addImp` selectors natively.
 | `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler`, `…/32024/MTLCompiler` | the stand-in, installed build: 27's in-process compiles routed to OCLP's 31001 (AIR downgrade, frontend) and 3802 + the Intel plugin with compat's repairs bound in, 3802's reflection in 27's layout | new (cache images only) |
 
 All four come from row `metal27_installed`, a `src/metal/adapter/make.py installed` result whose `build.json`
-names every file's hash, the commit and the inputs. All are root:wheel 0755 `restricted`, as Apple's.
+names every file's hash, the commit and the inputs. All are root:wheel 0755 `restricted`, as Apple's. A release
+publishes the shim and the stand-ins (and the cut's check record); Metal27 is Apple's, so the user's Mac makes it from
+its own 26B131 download with `src/metal/adapter/on-mac` (Python and codesign; `pipeline/make-on-mac`).
 
 **How a cache image gets replaced.** Metal and both MTLCompiler paths are images of the x86_64 dyld cache.
 dyld loads the file at such a path instead of the cache's copy because it counts as an internal install

@@ -24,6 +24,7 @@ installs them. Not booted yet.
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
 | runner | [run.sh](run.sh) | the target run: manifest check, one sandboxed process per case, summary |
 | builder | [make.py](make.py), [inputs.json](inputs.json), [abi.py](abi.py) | the bundle; the host replay runtime; the descriptor layout table |
+| user's Mac | [on-mac](on-mac) | Metal27 of the installed build, made from the user's own 26B131 cache (Python and codesign) |
 | host replay | [host-replay.sh](host-replay.sh), [host-control.sh](host-control.sh) | the bundle against the fake HD 4000; the same under MetalOld, with its requests captured |
 | installed trial | `make.py installed` | Metal27 (the bundle's file), and the installed builds of the shim and the stand-in, as System files |
 
@@ -217,6 +218,18 @@ python3.14 -I src/metal/adapter/make.py installed OUT --cache ROSETTA_CRYPTEX/Sy
 `src/build metal27-installed --with rosetta-cache=ROSETTA_CRYPTEX/System/Library/dyld` runs the same build with
 OCLP's MetalOld taken from the row `oclp_hardware`; its outputs are locked in `src/outputs.lock` (row
 `metal27_installed`).
+
+**On the user's Mac.** A release publishes the row's compiled files (the shim, the stand-ins) and the cut's
+`check.json`; Metal27 and the cut's report are Apple-derived and are made by `pipeline/make-on-mac` with
+
+```sh
+python3 -I src/metal/adapter/on-mac metal ROW --cache ROSETTA/System/Library/dyld   # ROW: the placed asset folder
+```
+
+the same cut, re-export and ad hoc signature as `make.py installed` (`cut_metal`), with Python and macOS's
+`codesign` only (the UUID is read in Python; `adhoc_sign.py` makes the signature's size the same on any macOS). It
+skips `check.py` (developer tools), checks the cut against `metal27.cut_sha256` and each file against
+`metal27.installed` in `inputs.json`, and writes nothing on a mismatch.
 
 | System file | What |
 |---|---|
