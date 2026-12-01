@@ -382,5 +382,68 @@ class OthersCanChange(unittest.TestCase):
 
 
 
+class OwnershipRule(unittest.TestCase):
+    """A folder root runs from: another user must not be able to change it. On a drive that ignores ownership (a new
+    external volume's default) no mode keeps anyone out, so it is refused whatever its mode; group-writable counts only
+    for a group other than admin, whose members can already run anything as root."""
+
+    def folder(self, d, mode, gid=None):
+        f = Path(d) / 'f'
+        f.mkdir()
+        if gid is not None:
+            try:
+                os.chown(f, -1, gid)
+            except PermissionError:
+                self.skipTest('this user cannot give a folder group %d' % gid)
+        os.chmod(f, mode)
+        return f
+
+    def test_a_drive_that_ignores_ownership_is_refused_even_at_0755(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.folder(d, 0o755)
+            self.assertIsNone(SAFE.others_can_change(f, ignores=lambda p: None))
+            why = SAFE.others_can_change(f, ignores=lambda p: '/Volumes/Drive')
+            self.assertEqual(why, '/Volumes/Drive lets any user of this Mac change its files')
+
+    def test_on_the_usb_installer_only_root_runs_so_ownership_does_not_count(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.folder(d, 0o755)
+            self.assertIsNone(SAFE.others_can_change(f, owners=False, ignores=lambda p: '/Volumes/HAO'))
+
+    def test_group_writable_by_admin_is_accepted(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.folder(d, 0o775, gid=SAFE.ADMIN_GID)
+            self.assertIsNone(SAFE.others_can_change(f, ignores=lambda p: None))
+
+    def test_group_writable_by_staff_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.folder(d, 0o775, gid=20)
+            self.assertIn('can be written by others', SAFE.others_can_change(f, ignores=lambda p: None))
+
+    def test_writable_by_others_is_refused_whatever_the_group(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.folder(d, 0o757, gid=SAFE.ADMIN_GID)
+            self.assertIn('can be written by others', SAFE.others_can_change(f, ignores=lambda p: None))
+
+    def test_a_file_in_a_tree_follows_the_same_rule(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.folder(d, 0o755)
+            (f / 'run.sh').write_text('x')
+            os.chmod(f / 'run.sh', 0o664)
+            try:
+                os.chown(f / 'run.sh', -1, SAFE.ADMIN_GID)
+            except PermissionError:
+                self.skipTest('this user cannot give a file group admin')
+            self.assertIsNone(SAFE.others_can_change_tree(f))
+            os.chown(f / 'run.sh', -1, 20)
+            self.assertIn('run.sh can be written by others', SAFE.others_can_change_tree(f))
+
+    def test_this_macs_own_disk_keeps_ownership(self):
+        """statfs's flag read through the struct: the startup volume and a temporary folder keep ownership."""
+        self.assertIsNone(SAFE.volume_ignores_ownership('/'))
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(SAFE.volume_ignores_ownership(Path(d) / 'not' / 'made' / 'yet'))
+
+
 if __name__ == '__main__':
     unittest.main()

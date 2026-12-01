@@ -235,10 +235,44 @@ def acl_allows_write(path):
     return False
 
 
-def others_can_change(path, env=None, euid=None, owners=True):
+ADMIN_GID = 80                      # macOS's admin group: its members can already become root with sudo
+MNT_IGNORE_OWNERSHIP = 0x00200000   # <sys/mount.h>: the volume treats every file as owned by whoever reads it
+
+
+def volume_ignores_ownership(path):
+    """The mount point of PATH's volume when that volume ignores ownership (an external drive's default on macOS:
+    "Ignore ownership on this volume" in Finder's Get Info), else None. On such a volume every user of the Mac counts as
+    each file's owner, so no mode bit keeps another user out: a 0755 folder there is writable by anyone (measured on
+    macOS 26: `sudo -u nobody` appended to a 0755 kit file on a drive erased with diskutil's defaults)."""
+    import ctypes
+    import platform
+
+    class Statfs(ctypes.Structure):     # struct statfs, 64-bit inodes (the only layout on arm64; $INODE64 on x86_64)
+        _fields_ = [('f_bsize', ctypes.c_uint32), ('f_iosize', ctypes.c_int32), ('f_blocks', ctypes.c_uint64),
+                    ('f_bfree', ctypes.c_uint64), ('f_bavail', ctypes.c_uint64), ('f_files', ctypes.c_uint64),
+                    ('f_ffree', ctypes.c_uint64), ('f_fsid', ctypes.c_int32 * 2), ('f_owner', ctypes.c_uint32),
+                    ('f_type', ctypes.c_uint32), ('f_flags', ctypes.c_uint32), ('f_fssubtype', ctypes.c_uint32),
+                    ('f_fstypename', ctypes.c_char * 16), ('f_mntonname', ctypes.c_char * 1024),
+                    ('f_mntfromname', ctypes.c_char * 1024), ('f_flags_ext', ctypes.c_uint32),
+                    ('f_reserved', ctypes.c_uint32 * 7)]
+    libc = ctypes.CDLL(None, use_errno=True)
+    fn = libc['statfs$INODE64'] if platform.machine() == 'x86_64' else libc['statfs']
+    fn.argtypes = [ctypes.c_char_p, ctypes.POINTER(Statfs)]
+    p = Path(os.path.abspath(path))
+    while not p.exists() and p != p.parent:
+        p = p.parent
+    s = Statfs()
+    if fn(os.fsencode(str(p)), ctypes.byref(s)) != 0:
+        return None
+    return os.fsdecode(s.f_mntonname) if s.f_flags & MNT_IGNORE_OWNERSHIP else None
+
+
+def others_can_change(path, env=None, euid=None, owners=True, ignores=None):
     """The first existing folder at or above PATH (links resolved) that a user other than root, this one or the one who
-    ran sudo could change: writable by group or others without the sticky bit, or (OWNERS) owned by someone else.
-    None when there is none. On the USB installer (OWNERS False) only root runs, so only the mode bits count."""
+    ran sudo could change: on a volume that ignores ownership (IGNORES, default volume_ignores_ownership), any folder;
+    else one writable by others, or by a group other than admin, without the sticky bit, or (OWNERS) owned by someone
+    else. None when there is none. On the USB installer (OWNERS False) only root runs, so only the mode bits count and
+    an unowned volume is no risk."""
     env = os.environ if env is None else env
     euid = os.geteuid() if euid is None else euid
     allowed = {0, euid, UNKNOWN_UID}
@@ -248,6 +282,10 @@ def others_can_change(path, env=None, euid=None, owners=True):
     p = Path(os.path.realpath(raw)) if not os.path.lexists(raw) else raw
     while not os.path.lexists(p) and Path(p) != Path(p).parent:
         p = Path(p).parent
+    if owners:
+        mount = (ignores or volume_ignores_ownership)(os.path.realpath(p))
+        if mount:
+            return '%s lets any user of this Mac change its files' % mount
     # every name on the way, links followed hop by hop, and the folders holding them
     names = names_on_the_way(p)
     chain = list(dict.fromkeys([os.path.realpath(p)] + [os.path.dirname(n) for n in names] +
@@ -265,7 +303,9 @@ def others_can_change(path, env=None, euid=None, owners=True):
         except OSError:
             continue
         sticky = stat.S_ISDIR(st.st_mode) and st.st_mode & stat.S_ISVTX
-        if st.st_mode & 0o022 and not sticky:
+        # group-writable is safe only for the admin group: who can change it can already run anything as root (sudo)
+        group_risk = st.st_mode & 0o020 and st.st_gid != ADMIN_GID
+        if (st.st_mode & 0o002 or group_risk) and not sticky:
             return '%s can be written by others' % folder
         if owners and st.st_uid not in allowed:
             return '%s belongs to another user (uid %d)' % (folder, st.st_uid)
@@ -330,7 +370,7 @@ def others_can_change_tree(path, env=None, euid=None, owners=True, _seen=None):
                 if why:
                     return '%s (through %s)' % (why, p)
                 continue
-            if st.st_mode & 0o022:
+            if st.st_mode & 0o002 or (st.st_mode & 0o020 and st.st_gid != ADMIN_GID):    # as others_can_change
                 return '%s can be written by others' % p
             if owners and st.st_uid not in allowed:
                 return '%s belongs to another user (uid %d)' % (p, st.st_uid)

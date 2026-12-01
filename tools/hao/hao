@@ -575,7 +575,10 @@ def header_panel(c, command, profile, asm):
             mem = ''
         grid.add_row('Mac', Text.from_ansi(' · '.join(x for x in (profile['model'], gpu, mem) if x) + '   ' + check))
     else:
-        grid.add_row('For', Text.from_ansi(' · '.join(x for x in (profile['model'], gpu) if x) + '   ' + check))
+        if BUILD.generic_stand_in(profile):
+            check = c.paint('warn', 'a test baseline')
+        grid.add_row('For', Text.from_ansi(' · '.join(x for x in (BUILD.shown_model(profile), gpu) if x) + '   ' +
+                                           check))
         grid.add_row('Host', Text.from_ansi(host_line(c)))
     if c.at('files'):
         grid.add_row('Packs', ' · '.join(profile.get('packs', [])))
@@ -598,7 +601,8 @@ def header_lines(c, command, profile, asm):
     if command not in ('install', 'build-disk'):
         # the mockups' builder header: "hao 27.2.1-26B131.4   proven on MacBookPro9,2", then the host
         c.print(CON.at_column('%s %s' % (title, c.paint('bold', c.release or '')), 30) +
-                ('proven on %s' % profile['model'] if proven else c.paint('warn', 'for %s, not proven' % profile['model'])))
+                ('proven on %s' % profile['model'] if proven else c.paint('warn', 'for %s, a test baseline' % BUILD.GENERIC_FOR)
+                 if BUILD.generic_stand_in(profile) else c.paint('warn', 'for %s, not proven' % profile['model'])))
         c.print('%-6s%s' % ('host', host_line(c)))
         c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))), 'files')
         c.event('header', command=command, model=profile.get('model'), packs=profile.get('packs'))
@@ -613,7 +617,10 @@ def header_lines(c, command, profile, asm):
             mem = ''
         c.print(CON.at_column('%-7s%s' % ('Mac', ' · '.join(x for x in (profile['model'], gpu, mem) if x)), 67) + check)
     else:
-        c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (profile['model'], gpu) if x)), 67) + check)
+        if BUILD.generic_stand_in(profile):
+            check = c.paint('warn', 'a test baseline')
+        c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (BUILD.shown_model(profile), gpu) if x)), 67) +
+                check)
         c.print('%-7s%s' % ('host', host_line(c)))
     c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))), 'files')
     detection(c, profile)

@@ -197,5 +197,47 @@ class NetbootTest(unittest.TestCase):
         self.assertIn('dry run', self.out())
 
 
+class FreshFolder(unittest.TestCase):
+    """create-installer --netboot from a fresh release download: the Recovery's files are made first, by
+    create-installer's own steps, instead of stopping on a missing BaseSystem."""
+
+    def run_it(self, have, dry_run=False):
+        from unittest import mock
+        calls, made = [], {'done': have}
+
+        def inputs_of(a):
+            if not made['done']:
+                raise Stopped('a file the installer needs is missing or damaged')
+            return ('BaseSystem.dmg', 'esp.tar', 'snponly.efi')
+
+        def download(c, release_path, cache, acquire, dry_run, **kw):
+            calls.append(('download', dry_run))
+
+        def make_rows(a, c, release_path, cache, userspace_on, **kw):
+            calls.append(('make', userspace_on))
+            made['done'] = True
+        a = argparse.Namespace(release='release.json', cache=None, assembly='mbp92-26B131-beta-v0.0.1',
+                               dry_run=dry_run, model='MacBookPro9,2')
+        c = mock.Mock()
+        with mock.patch.object(NB.INST, 'load_release', lambda p: {'version': 'v0'}), \
+                mock.patch.object(NB.INST, 'profile_release', lambda a, p, r, cache: (p, r)), \
+                mock.patch.object(NB.runpy, 'run_path', lambda p: {}):
+            got = NB.make_inputs(a, c, inputs_of=inputs_of, download=download, make_rows=make_rows)
+        return got, calls
+
+    def test_a_folder_that_has_them_makes_nothing(self):
+        self.assertEqual(self.run_it(True), (('BaseSystem.dmg', 'esp.tar', 'snponly.efi'), []))
+
+    def test_a_fresh_folder_downloads_and_makes_them_first(self):
+        got, calls = self.run_it(False)
+        self.assertEqual(got[0], 'BaseSystem.dmg')
+        self.assertEqual(calls, [('download', False), ('make', None)])
+
+    def test_a_dry_run_shows_the_downloads_and_makes_nothing(self):
+        got, calls = self.run_it(False, dry_run=True)
+        self.assertIsNone(got)
+        self.assertEqual(calls, [('download', True)])
+
+
 if __name__ == '__main__':
     unittest.main()

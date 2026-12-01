@@ -149,6 +149,18 @@ def describe(source, destination, role, path, overrides=None):
     return row
 
 
+def verified_record(path, table=None):
+    """check.py's record for PATH when these exact bytes (sha256) were verified when the row was pinned
+    (cache-dylib-verified.json, beside the pinned copy, not in it), else None. check.py needs developer tools (otool,
+    dyld_info, llvm-objdump) that a user's Mac does not have; the cut is deterministic and the made row is checked
+    against its pinned sha256 anyway."""
+    table = Path(table or UNIT/'cache-dylib-verified.json')
+    if not table.is_file() or not Path(path).is_file():
+        return None
+    entry = json.loads(table.read_text()).get('images', {}).get(sha(path))
+    return entry['verification'] if entry else None
+
+
 def extract_cache_image(cache, family, image, destination):
     """Cut IMAGE (an install name) out of the donor's CACHE/FAMILY into DESTINATION with src/host-tools/cache-dylib, keeping
     its install name, sign it ad hoc and verify it with cache-dylib's check.py. Apple's own extractor
@@ -162,7 +174,7 @@ def extract_cache_image(cache, family, image, destination):
     record = cache_dylib.extract(cache, family.removeprefix('dyld_shared_cache_'), image, destination)
     subprocess.run(['codesign', '-f', '-s', '-', str(destination)], check=True, capture_output=True)
     adhoc_signature.pin(destination)   # the same bytes whichever macOS's codesign signed it
-    verified = check.check(str(destination), record)
+    verified = verified_record(destination) or check.check(str(destination), record)
     if verified['errors']:
         raise ValueError('extracted cache image fails verification: '+image+'\n'+'\n'.join(verified['errors']))
     return record, verified

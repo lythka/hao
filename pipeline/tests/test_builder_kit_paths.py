@@ -177,6 +177,25 @@ class KitPathsTests(unittest.TestCase):
                      'src/host-tools/llvm-toolchain/compilers.py'):          # src/build's toolchain record
             self.assertIn(need, kit)
 
+    def test_a_readme_the_kit_reads_is_in_the_kit(self):
+        """A kit file that names 'README.md' (a unit's Revisions list, a copy into a row) finds one in the kit in its
+        own folder or above: metallib's revision() stopped make-on-mac when the kit left every document out.
+        pipeline/patches.py (recipe READMEs, checked by developers) and src/targets.json (src/build sources) are
+        the known others."""
+        kit = {t for t in tracked() if KIT['selected'](t)}
+        missing = []
+        for name in sorted(kit - {'pipeline/patches.py', 'src/targets.json'}):
+            try:
+                text = (TOP / name).read_text()
+            except (UnicodeDecodeError, OSError):
+                continue
+            if re.search(r'''['"]README\.md['"]''', text):
+                if not any(str(p / 'README.md') in kit for p in Path(name).parents if str(p) != '.'):
+                    missing.append(name)
+        self.assertEqual(missing, [])
+        for doc in KIT['READ_DOCS']:
+            self.assertIn(doc, kit)
+
 
 if __name__ == '__main__':
     unittest.main()

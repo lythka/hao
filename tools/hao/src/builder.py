@@ -260,6 +260,20 @@ def is_generic_target(target):
     return bool(target_data(target).get('generic'))
 
 
+GENERIC_FOR = 'virtual machines and non-Apple PCs'
+
+
+def generic_stand_in(profile):
+    """Whether PROFILE's model is only the generic target's SMBIOS (the generic image chosen by name, no Mac): then it
+    names no machine the user has, and hao says who the image is for instead (GENERIC_FOR)."""
+    return profile.get('from') == 'model' and is_generic_target(profile.get('target'))
+
+
+def shown_model(profile):
+    """The model as the user reads it: GENERIC_FOR for the generic image's stand-in, else the model."""
+    return GENERIC_FOR if generic_stand_in(profile) else profile.get('model')
+
+
 def image_profiles():
     """{name: profile} of pipeline/profiles."""
     return {p.stem: json.loads(p.read_text()) for p in sorted(PROFILES.glob('*.json'))}
@@ -472,6 +486,8 @@ def unproven(profile):
         out.append('this is a Mac (Apple firmware): the generic image is for virtual machines and non-Apple PCs')
     out += ['unknown GPU %s%s: no rule picks its packs' % (d['device'], ' (%s)' % d['name'] if d.get('name') else '')
            for d in profile.get('unknown') or [] if d.get('role') == 'gpu']
+    if generic_stand_in(profile):
+        return out          # no Mac to prove packs or a model on: the baseline reason says it all
     packs = [n for n, ok in (profile.get('proven') or {}).items() if not ok]
     if packs:
         out.append('packs not proven on %s: %s' % (profile.get('model'), ', '.join(packs)))
@@ -495,8 +511,8 @@ def proof_gate(a, c, profile, command):
                               why=GENERIC_LINE, code=5, untouched='nothing was downloaded or written',
                               options=['choose your Mac model instead', 'or add --unproven to make it anyway (kept in '
                                        'the install record)'])
-        reasons = ['the generic image %s (software graphics) for %s, not a proven Mac'
-                   % (image, profile.get('model') or 'a virtual machine or non-Apple PC')] + reasons
+        reasons = ['the generic image (software graphics) for %s, not a proven Mac'
+                   % ((None if generic_stand_in(profile) else profile.get('model')) or GENERIC_FOR)] + reasons
         a.unproven_reasons = reasons
         c.event('unproven', reasons=reasons, allowed=True, image_profile=image)
         c.warning('making the generic image (software graphics, a test baseline): %s' % '; '.join(reasons))
@@ -549,10 +565,15 @@ def resolve(a, c, command):
         # unless --shared-cache says
         path, asm = cache_choice(a, c, path, asm, running_release(), ask=asked)
     groups = recipes_by_pack(asm, profile)
-    proven = 'proven model %s' % c.ok if profile.get('proven_model') else 'not proven on this model'
-    c.banner('hao %s  macOS 27 %s for %s  (%s)' % (command, asm['golden_build'], profile['model'], proven),
+    proven = 'proven model %s' % c.ok if profile.get('proven_model') else (
+        'a test baseline' if generic_stand_in(profile) else 'not proven on this model')
+    c.banner('hao %s  macOS 27 %s for %s  (%s)' % (command, asm['golden_build'], shown_model(profile), proven),
              command=command, assembly=path.stem, model=profile['model'], packs=profile['packs'])
-    DETECT.show(c, profile)
+    if generic_stand_in(profile):       # its SMBIOS model, board and pack proofs name no machine the user has
+        DETECT.show(c, dict(profile, notes=[n for n in profile.get('notes', []) if not n.startswith('packs not proven')]),
+                    who=GENERIC_FOR)
+    else:
+        DETECT.show(c, profile)
     c.print('Recipes  %d in %d packs, set %s, donors %s' % (sum(len(v) for v in groups.values()), len(groups),
                                                             asm['patch_set'], c.paint('tahoe', 'Tahoe ' + asm['donor_build'])),
             'files')
@@ -684,6 +705,14 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call, profile=None
     steps = STEPS['build-image-bundle'] if bundle else HERE_STEPS
     c.steps(len(steps))
     work = Path(getattr(a, 'work', None) or BUILDS / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')).resolve()
+    # root runs the scripts staged in WORK and reads this kit's store: no one else's to change (on the USB installer
+    # only root runs, so there only the mode bits count)
+    for where in (work, TOP / 'store'):
+        why = SAFE.others_can_change(where, owners=not os.environ.get('HAO_STICK'))
+        if why:
+            from installer import private_folder_advice
+            raise Stopped('the image was not built: %s' % why, options=private_folder_advice(why),
+                          untouched='nothing was built')
     # the build's scripts call python3: this Python (the bundled CPython on a Mac without developer tools)
     os.environ['PATH'] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get('PATH', '')
     record = work / 'record'
@@ -910,6 +939,12 @@ def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=Non
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     if not a.dry_run:
         ask_admin(c, host)
+        # the build's work folder goes on the destination, and root runs its staged scripts: a drive that ignores
+        # ownership is turned into one that keeps it, or the build stops (asked once, before the hours of work)
+        offer_ownership(c, host, a.to)
+    elif SAFE.volume_ignores_ownership(a.to):
+        c.item('%s lets any user of this Mac change its files: hao will offer to turn on ownership for it'
+               % SAFE.volume_ignores_ownership(a.to), 'steps')
     if release:
         release_inputs(a, c, release_path, release, acquire, make_run)
     if a.dry_run:
@@ -1134,6 +1169,43 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
     return True
 
 
+OWNERSHIP_QUESTION = ('This drive lets any user of this Mac change its files. hao can turn on ownership for it '
+                      '(other files keep working). Turn it on? [Y/n] ')
+
+
+def offer_ownership(c, host, place, run=subprocess.run, ignores=None):
+    """A drive the user chose for the build (--to) that ignores ownership: any user of this Mac could change the
+    scripts hao later runs as root there (safety.volume_ignores_ownership). Asked once; yes turns ownership on with the
+    password the command already holds (sudo -n) and takes write access to the drive's top folder from other users
+    (its own files keep their permissions); no stops with the plain advice. Returns True when it turned ownership on."""
+    ignores = ignores or SAFE.volume_ignores_ownership
+    mount = ignores(place)
+    if not mount:
+        return False
+    from installer import _answer, private_folder_advice
+    c.event('question', key='ownership', question=OWNERSHIP_QUESTION.strip(), mount=mount)
+    answer = _answer(c, OWNERSHIP_QUESTION).strip().lower()
+    c.event('answer', key='ownership', answer=answer)
+    why = '%s lets any user of this Mac change its files' % mount
+    if answer not in ('', 'y', 'yes'):
+        raise Stopped('the image was not built: %s' % why, options=private_folder_advice(why),
+                      untouched='nothing was built')
+    prefix = []
+    if host.euid() != 0:
+        c.authorization.authorize(ADMIN_PROMPT)
+        c.authorization.check()
+        prefix = ['sudo', '-n']
+    r = run(prefix + ['/usr/sbin/diskutil', 'enableOwnership', mount], capture_output=True, text=True)
+    if r.returncode == 0 and os.stat(mount).st_mode & 0o022:
+        r = run(prefix + ['/bin/chmod', 'go-w', mount], capture_output=True, text=True)
+    c.event('ownership.enabled', mount=mount, rc=r.returncode)
+    if r.returncode != 0 or ignores(place):
+        raise Stopped('ownership could not be turned on for %s' % mount, options=private_folder_advice(why),
+                      untouched='nothing was built')
+    c.item('ownership turned on for %s' % mount, 'steps', ok=True)
+    return True
+
+
 def check_drive(a, c):
     """Before the install erases anything: the USB installer the kit is on must match the manifest create-installer
     wrote (owner O-1: custody plus an integrity check). A kit not on a USB installer (build-disk, --kit elsewhere) has
@@ -1338,7 +1410,7 @@ def build_bundle(a, c, host, profile, path, asm, groups, run=subprocess.call, st
     m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, None, a.kit), left)
     finish.write_bytes(WD.encode(m))
     cmd = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle', str(bundle), '--image', str(image),
-           '--finish', str(finish), '--name', 'macOS 27 %s for %s' % (asm['golden_build'], profile['model']),
+           '--finish', str(finish), '--name', 'macOS 27 %s for %s' % (asm['golden_build'], shown_model(profile)),
            '--model', profile['model'], '--macos-build', asm['golden_build']]
     c.event('command', argv=cmd)
     with c.task('Packaging macOS 27 for installing', 'quiet'):

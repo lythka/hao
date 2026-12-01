@@ -71,14 +71,19 @@ ERASED = re.compile(r'([Ee]verything on (?:it|\S+(?: [^.?]*?)?) will be erased|w
 _THEME = []
 
 
+# Terminals that answer the OSC 11 background query (TERM_PROGRAM). Anything else is not asked: a terminal that does
+# not answer shows the query as text ("]11;?"), and an answer arriving after the 0.2 s wait lands in the input.
+ANSWERS_OSC11 = ('Apple_Terminal', 'iTerm.app', 'WezTerm', 'ghostty', 'vscode')
+
+
 def theme(env=None, ask=None):
-    """'dark' or 'light': HAO_THEME, else the terminal's background (an OSC 11 query, answered within 0.2 s by
-    Terminal, iTerm2 and xterm; asked once), else 'dark' (the Recovery's Terminal is dark)."""
+    """'dark' or 'light': HAO_THEME, else the terminal's background (an OSC 11 query, asked once and only of a terminal
+    in ANSWERS_OSC11, which answers within 0.2 s), else 'dark' (the Recovery's Terminal is dark)."""
     env = os.environ if env is None else env
     if env.get('HAO_THEME') in ('dark', 'light'):
         return env['HAO_THEME']
     if not _THEME:
-        rgb = (ask or ask_background)()
+        rgb = (ask or ask_background)() if env.get('TERM_PROGRAM') in ANSWERS_OSC11 else None
         _THEME.append('dark' if rgb is None else ('light' if 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 0.5
                                                   else 'dark'))
     return _THEME[0]

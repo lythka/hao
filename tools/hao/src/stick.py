@@ -933,12 +933,29 @@ def partition(host, disk, boot_size_mb, expect=None):
     host.run(admin + ['diskutil', 'partitionDisk', '/dev/' + disk, 'GPT',
                       'MS-DOS', BOOT_NAME, '%dM' % boot_size_mb, 'JHFS+', KIT_NAME, 'R'], timeout=1200)
     parts = mounted_parts(host, disk, 'after partitioning %s' % disk, admin)
+    kit = parts.get(KIT_NAME)
+    if not own_device(disk):
+        keep_ownership(host, kit, admin)
     if admin:
         # made by root: HAO is handed to the user running hao, who writes everything else on the drive
         for name, part in parts.items():
             if part[1] and not os.access(part[1], os.W_OK):
                 host.run(admin + ['chown', str(os.getuid()), part[1]])
+    if kit and kit[1] and os.path.isdir(kit[1]) and os.access(kit[1], os.W_OK):
+        os.chmod(kit[1], 0o755)                  # its top folder: no other user adds to it (close_tree again at the end)
     return parts
+
+
+def keep_ownership(host, part, admin):
+    """Turn ownership on for the HAO volume PART (device, mount point, ...) of a drive just erased. A new external
+    volume ignores ownership by default, and then every user of this Mac can change every file on it, whatever its
+    mode (safety.volume_ignores_ownership); hao later runs from it as root on this Mac (create-installer --with-image
+    builds there). diskutil needs root for it (ADMIN: the erase's own sudo -n, none as root). A failure leaves the
+    volume as macOS made it, and the check of the work folder before a build there (safety.others_can_change) still
+    stops it. A disk image this user attached is left alone: nothing runs from it as root before it is written to a
+    drive, and a drive's ownership setting belongs to the Mac it is attached to."""
+    if part and part[1]:
+        host.run(admin + ['diskutil', 'enableOwnership', str(part[1])], check=False)
 
 
 def as_admin(host, disk):
@@ -984,7 +1001,10 @@ def mounted_parts(host, disk, when=None, admin=None):
         if name in ('EFI', BOOT_NAME, KIT_NAME):
             info = _plist(host, 'diskutil', 'info', '-plist', part['DeviceIdentifier'])
             if not info.get('MountPoint'):
-                host.run(admin + ['diskutil', 'mount', part['DeviceIdentifier']])
+                # an EFI partition this user mounts (an image of its own) comes up owned by no one, mode 700, unless
+                # mounted noowners (FAT keeps no owners anyway): then the user can write OpenCore onto it
+                owners = ['-mountOptions', 'noowners'] if name == 'EFI' and not admin else []
+                host.run(admin + ['diskutil', 'mount'] + owners + [part['DeviceIdentifier']])
                 info = _plist(host, 'diskutil', 'info', '-plist', part['DeviceIdentifier'])
             found[name] = (part['DeviceIdentifier'], info.get('MountPoint'), info.get('VolumeUUID') or info.get('DiskUUID'))
     missing = [n for n in ('EFI', BOOT_NAME, KIT_NAME) if not (found.get(n) or (None, None))[1]]
@@ -1001,13 +1021,17 @@ def attach_image(host, image, size_bytes):
     image.parent.mkdir(parents=True, exist_ok=True)
     with open(image, 'xb') as f:          # exclusive: never truncates a file or follows a link put there meanwhile
         f.truncate(size_bytes)
-    r = host.run(['hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage', '-nomount', '-plist', str(image)],
-                 timeout=300)
-    for e in plistlib.loads(r.stdout).get('system-entities', []):
-        dev = e.get('dev-entry', '')
-        if dev.startswith('/dev/disk') and 's' not in dev[len('/dev/disk'):]:
-            return dev[len('/dev/'):]
-    raise StickError('hdiutil attached %s as no whole disk' % image)
+    try:
+        r = host.run(['hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage', '-nomount', '-plist',
+                      str(image)], timeout=300)
+        for e in plistlib.loads(r.stdout).get('system-entities', []):
+            dev = e.get('dev-entry', '')
+            if dev.startswith('/dev/disk') and 's' not in dev[len('/dev/disk'):]:
+                return dev[len('/dev/'):]
+        raise StickError('hdiutil attached %s as no whole disk' % image)
+    except BaseException:
+        image.unlink()                    # the file made just above: nothing is left behind
+        raise
 
 
 OPENCORE_MAX_BYTES = 64 * MB        # OpenCore's ESP (about 20 MB): before the kit has built it

@@ -199,9 +199,10 @@ PROFILE_FIELDS = ('assembly', 'target', 'patch_set', 'recipes', 'dev_only_recipe
 
 def release_view(release, name):
     """RELEASE as one image profile NAME sees it: the profile's assembly, target, set and recipes at the top, only the
-    downloads, assets and made-on-Mac rows it uses ("profiles"[NAME]["rows"]) and its own harvested rows."""
+    downloads, assets and made-on-Mac rows it uses ("profiles"[NAME]["rows"]) and its own harvested rows. The rows of
+    the release's one installer Recovery ("installer" "inputs") are every profile's: each USB installer carries it."""
     entry = release['profiles'][name]
-    rows = set(entry['rows'])
+    rows = set(entry['rows']) | set((release.get('installer') or {}).get('inputs') or [])
     out = {k: v for k, v in release.items() if k != 'profiles'}
     out.update({k: entry[k] for k in PROFILE_FIELDS if k in entry}, profile=name,
                harvested=list(entry.get('harvested', release.get('harvested', []))))
@@ -430,7 +431,7 @@ def administrator(c, host, disk, run=subprocess.run):
 
 
 RECOVERY_SET = 'recovery'          # pipeline/sets/recovery.txt: the installer's own patch set (the rec-* recipes)
-RECOVERY_PACKS = 'recovery,recovery-mbp92'
+RECOVERY_PACKS = 'recovery,recovery-mbp92'   # opt-in packs; each is used for a target its detect rule selects
 RECOVERY_GROW = '3200m'            # the BaseSystem grown to hold the overlay (the Python)
 
 
@@ -444,7 +445,7 @@ def expand_kdk(asm, dest):
     mount.mkdir(parents=True)
     if subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noverify', '-mountpoint', str(mount), str(dmg)],
                       capture_output=True).returncode:
-        raise Stopped('the Kernel Debug Kit could not be read', untouched='the USB drive was not touched')
+        raise Stopped('the Kernel Debug Kit could not be read', untouched=NOT_TOUCHED)
     try:
         r = subprocess.run(['pkgutil', '--expand-full', str(mount / 'KernelDebugKit.pkg'), str(expanded)],
                            capture_output=True)
@@ -452,11 +453,33 @@ def expand_kdk(asm, dest):
         subprocess.run(['hdiutil', 'detach', str(mount)], capture_output=True)
     ext = expanded / 'KDK.pkg' / 'Payload' / 'System' / 'Library' / 'Extensions'
     if r.returncode or not ext.is_dir():
-        raise Stopped('the Kernel Debug Kit could not be expanded', untouched='the USB drive was not touched')
+        raise Stopped('the Kernel Debug Kit could not be expanded', untouched=NOT_TOUCHED)
     (Path(dest) / 'System' / 'Library').mkdir(parents=True)
     ext.rename(Path(dest) / 'System' / 'Library' / 'Extensions')
     shutil.rmtree(expanded, ignore_errors=True)
     return Path(dest)
+
+
+def recovery_packs(target):
+    """The RECOVERY_PACKS TARGET (pipeline/targets/NAME.json) takes, by each pack's detect rule (any Intel Mac, its
+    board id): the generic target gets the common Recovery recipes, not the MacBookPro9,2's drivers."""
+    board = json.loads(Path(target).read_text()).get('board_id')
+    out = []
+    for name in RECOVERY_PACKS.split(','):
+        d = json.loads((TOP / 'packs' / (name + '.json')).read_text()).get('detect', {})
+        if d.get('any_intel') or board in d.get('board_ids', []):
+            out.append(name)
+    return ','.join(out)
+
+
+def recovery_set(packs, out):
+    """The recovery set's recipes in its order, only those of PACKS (recovery_packs), written to OUT: the recipes of
+    a pack the target does not take are left out before their requirements (an Ivy Bridge GPU) are checked."""
+    patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+    keep = [n for n in patches['names'](str(TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')))
+            if json.loads((TOP / 'patches' / n / 'patch.json').read_text()).get('pack') in packs.split(',')]
+    Path(out).write_text(''.join(n + '\n' for n in keep))
+    return out
 
 
 def recovery_overlay(c, asm, source, work, host=None):
@@ -473,7 +496,7 @@ def recovery_overlay(c, asm, source, work, host=None):
                               capture_output=True)
     if attached.returncode:
         raise Stopped('the Recovery could not be read', cause=attached.stderr.decode(errors='replace')[:300],
-                      untouched='the USB drive was not touched')
+                      untouched=NOT_TOUCHED)
     entities = plistlib.loads(attached.stdout).get('system-entities', [])
     whole = next((e['dev-entry'] for e in entities if e.get('dev-entry', '')[9:].isdigit()), None)
     try:
@@ -486,12 +509,14 @@ def recovery_overlay(c, asm, source, work, host=None):
         if not volume or subprocess.run(['diskutil', 'mount', 'readOnly', '-mountPoint', str(base), volume],
                                         capture_output=True).returncode:
             raise Stopped('the Recovery could not be read (no macOS Base System volume)',
-                          untouched='the USB drive was not touched')
+                          untouched=NOT_TOUCHED)
         kdk = expand_kdk(asm, Path(work) / 'kdk')
         with contextlib.redirect_stdout(__import__('io').StringIO()):
-            report, _ = mat['run'](str(TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')),
-                                   str(TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')), asm['donor_build'],
-                                   str(out), packs=RECOVERY_PACKS, base_root=str(base), expanded={'kdk': str(kdk)})
+            target = TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')
+            packs = recovery_packs(target)
+            report, _ = mat['run'](str(recovery_set(packs, Path(work) / 'recovery-set.txt')), str(target),
+                                   asm['donor_build'], str(out), packs=packs, base_root=str(base),
+                                   expanded={'kdk': str(kdk)})
     finally:
         subprocess.run(['diskutil', 'unmount', str(base)], capture_output=True)
         if whole:
@@ -502,7 +527,7 @@ def recovery_overlay(c, asm, source, work, host=None):
     bad = [r for r in report if r['outcome'] not in ('made', 'deferred')]
     if bad:
         raise Stopped('the installer\'s Recovery files could not be made', cause='%s: %s' % (bad[0]['path'],
-                      bad[0].get('reason')), options=[REPORT], untouched='the USB drive was not touched')
+                      bad[0].get('reason')), options=[REPORT], untouched=NOT_TOUCHED)
     return split_efi(out)
 
 
@@ -611,7 +636,8 @@ def origin_of(row):
     return ''
 
 
-UNTOUCHED = 'the USB drive is erased and holds no installer yet'    # create-installer's state when these steps fail
+UNTOUCHED = 'the USB drive is erased and holds no installer yet'
+NOT_TOUCHED = 'the USB drive was not touched'   # steps shared with --netboot; after create-installer's erase: UNTOUCHED    # create-installer's state when these steps fail
 
 
 def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='[1/3] Download', untouched=UNTOUCHED):
@@ -701,6 +727,29 @@ def check_space(c, release, cache, drive_bytes):
     return p
 
 
+def private_folder_advice(why):
+    """What the user can do about a folder safety.others_can_change refused, in its words (WHY)."""
+    if 'lets any user of this Mac change its files' in why:
+        return ['run the command from a folder on this Mac\'s own disk',
+                'or turn on ownership for that drive: select it in the Finder, choose File > Get Info, and turn off '
+                '"Ignore ownership on this volume"']
+    return ['make that folder yours and not writable by others (chmod go-w), or use another']
+
+
+def check_private(release_path, untouched=UNTOUCHED):
+    """Stop unless what root unpacks and runs from (the store, the release) is no one else's to change. The download
+    cache is not among them: nothing is used from it in place. pipeline/place clones each file into a private folder in
+    the store and checks that copy's sha256 before moving it in, and make-on-mac's archive_tool hashes the very bytes it
+    extracts into a private folder; so the cache may sit on a drive any user can change (an external drive that ignores
+    ownership). create-installer runs it before it erases the drive too, so a refusal leaves the drive as it was."""
+    import safety as SAFE
+    for where in (TOP / 'store', release_path):
+        why = SAFE.others_can_change(where)
+        if why:
+            raise Stopped('the macOS files were not prepared: %s' % why,
+                          untouched=untouched, options=private_folder_advice(why))
+
+
 def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOUCHED):
     """place + make-on-mac: the rows the release does not ship, made here from Apple's files (the IPSW and the
     installer read by range), the userspace images straight onto the drive (USERSPACE_ON; None: in the store). The
@@ -711,13 +760,7 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOU
         run = getattr(c, 'run', None) or progress.Runner(c, 'create-installer')
     env = dict(os.environ, HAO_DISK_FLOOR_GB=os.environ.get('HAO_DISK_FLOOR_GB', '1'))
     (TOP / 'store').mkdir(exist_ok=True)
-    import safety as SAFE
-    for where in (cache, TOP / 'store', release_path):   # what root unpacks and runs from: no one else's to change
-        why = SAFE.others_can_change(where)
-        if why:
-            raise Stopped('the macOS files were not prepared: %s' % why,
-                          untouched=untouched,
-                          options=['make that folder yours and not writable by others (chmod go-w), or use another'])
+    check_private(release_path, untouched)
     place = [sys.executable, '-I', str(TOP / 'pipeline' / 'place'), str(release_path), str(cache)]
     # place again after the producers: it completes the rows that are plain copies out of rows made here
     make = [sys.executable, '-I', str(TOP / 'pipeline' / 'make-on-mac'), str(release_path)] + (
@@ -753,8 +796,34 @@ def create_installer(a, c, host, acquire=None):
         c.authorization = authorization
         try:
             return _create_installer(a, c, host, acquire)
+        except Stopped as x:
+            if getattr(a, 'drive_erased', False) and x.untouched == NOT_TOUCHED:
+                # the shared steps (kit, Recovery) say so for --netboot, where no drive is erased; here it was
+                x.untouched = ('the USB installer image was removed: it held no installer' if getattr(a, 'image', None)
+                               else UNTOUCHED)
+            drop_image(a, host)
+            raise
+        except BaseException:
+            drop_image(a, host)
+            raise
         finally:
             del c.authorization
+
+
+def drop_image(a, host):
+    """A stopped --image run: detach the image it attached and remove the file it made, which holds no installer, so
+    the same command can run again and no "HAO 1" is left mounted beside the next run's drive."""
+    made = getattr(a, 'image_made', None)
+    if not made:
+        return
+    image, disk = made
+    a.image_made = None
+    if disk:
+        host.run(['hdiutil', 'detach', '-force', '/dev/' + disk], check=False, timeout=300)
+    try:
+        Path(image).unlink()
+    except OSError:
+        pass
 
 
 def _create_installer(a, c, host, acquire=None):
@@ -787,6 +856,9 @@ def _create_installer(a, c, host, acquire=None):
     c.print('hao makes a USB installer for macOS 27 on an Intel Mac. It asks which Mac and which USB drive, then works on '
             'its own.', 'quiet')
     image = getattr(a, 'image', None)
+    if image and not a.dry_run and os.path.lexists(Path(image).expanduser()):
+        raise Stopped('%s exists: choose a new name' % image, untouched='nothing was downloaded or written',
+                      options=['name a new file: --image FILE', 'or move that file away first'])
     bundle = getattr(a, 'bundle', None)
     if isinstance(bundle, list):        # --bundle is repeatable for --netboot; a drive carries one image
         if len(bundle) > 1:
@@ -866,6 +938,7 @@ def _create_installer(a, c, host, acquire=None):
     make_here = bool(release and release.get('made_on_mac') and not getattr(a, 'kit', None) and bundle is None)
     if make_here and not a.dry_run:
         check_space(c, release, cache, info.get('TotalSize') or info.get('Size'))
+        check_private(release_path, 'nothing was downloaded or written')    # before the erase, not after it
     parts = None
     if not a.dry_run and folder is not None:
         (folder / STICK.BUILD_DIR).mkdir(parents=True, exist_ok=True)
@@ -874,7 +947,13 @@ def _create_installer(a, c, host, acquire=None):
         # erase the drive first: the userspace images are made straight onto it
         opencore = opencore_input(a, asm)
         if image:
-            disk = STICK.attach_image(host, Path(image).expanduser().resolve(), a.image_size)
+            made = Path(image).expanduser().resolve()
+            try:
+                disk = STICK.attach_image(host, made, a.image_size)
+            except STICK.StickError as x:
+                raise Stopped(str(x).splitlines()[0], untouched='nothing was downloaded or written',
+                              options=['name a new file: --image FILE'])
+            a.image_made = (made, disk)
             c.item('USB installer image %s attached as /dev/%s' % (image, disk), 'files')
         if image or not STICK.own_device(disk):
             administrator(c, host, disk)
@@ -888,6 +967,7 @@ def _create_installer(a, c, host, acquire=None):
             raise Stopped('erasing the USB drive failed', cause=str(x).splitlines()[0], options=[REPORT],
                           untouched='nothing was downloaded')
         erase_task.drop()
+        a.drive_erased = True
         a.drive_build = Path(parts[STICK.KIT_NAME][1]) / STICK.BUILD_DIR
     c.steps(len(STEPS))
     if a.dry_run:
@@ -904,7 +984,7 @@ def _create_installer(a, c, host, acquire=None):
         c.step(STEPS[1], plan=True)
     else:
         c.event('step.start', step=STEPS[1], index=2, of=3)
-    prepared = '%d fixes for %s' % (sum(len(v) for v in groups.values()), profile['model'])
+    prepared = '%d fixes for %s' % (sum(len(v) for v in groups.values()), BUILD.shown_model(profile))
     c.event('packs', text=prepared, ok=not a.dry_run, packs=profile['packs'])
     if a.dry_run:
         c.item(prepared)
@@ -981,6 +1061,7 @@ def _create_installer(a, c, host, acquire=None):
     finally:
         if image:
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
+    a.image_made = None          # written: the image is the user's now
     c.event('stick.written', stick=rec)
     left = (finish_kit(a, c, kit) if kit is not None else []) + [STICK.CUSTODY]
     c.build_task.on_tick = None
@@ -1053,7 +1134,7 @@ def lock_path(*argv):
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
         raise Stopped('a file the installer needs is missing or damaged', cause=r.stderr.decode(errors='replace').strip()[:300],
-                      untouched='the USB drive was not touched')
+                      untouched=NOT_TOUCHED)
     return Path(r.stdout.decode().strip())
 
 
@@ -1091,11 +1172,11 @@ def stick_inputs(a, asm):
     else:
         basesystem = lock_path(TOP / 'pipeline' / 'inputs' / asm['donor_build'], 'tahoe_basesystem')
     if not basesystem.is_file():
-        raise Stopped('no BaseSystem.dmg at %s' % basesystem, untouched='the USB drive was not touched')
+        raise Stopped('no BaseSystem.dmg at %s' % basesystem, untouched=NOT_TOUCHED)
     if getattr(a, 'opencore', None):
         opencore = Path(a.opencore).expanduser().resolve()
         if not opencore.is_file():
-            raise Stopped('no OpenCore ESP file at %s' % opencore, untouched='the USB drive was not touched')
+            raise Stopped('no OpenCore ESP file at %s' % opencore, untouched=NOT_TOUCHED)
         return basesystem, opencore
     opencore = opencore_input(a, asm)
     if opencore is None and getattr(a, 'kit_dir', None):
@@ -1138,10 +1219,10 @@ def prepare_kit(a, c, path, run=subprocess.call):
         if (run(cmd, env=env) if env else run(cmd)):
             raise Stopped('preparing the installation files failed',
                           options=['the details are in %s' % (work / 'record'), REPORT],
-                          untouched='the USB drive was not touched')
+                          untouched=NOT_TOUCHED)
         kit = work / 'stage' / 'share'
     if not (kit / 'kit.json').is_file():
-        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched='the USB drive was not touched')
+        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched=NOT_TOUCHED)
     prelinked = prelinked_kc(kit)
     if prelinked is None and link_on_target(a):
         c.item('kit  %s  (kernel collections linked by the install, as root)' % c.paint('dim', str(kit)), 'files',
@@ -1154,7 +1235,7 @@ def prepare_kit(a, c, path, run=subprocess.call):
                                'or build this image once in the builder VM (hao build-image, or golden-run ASSEMBLY '
                                '--repo REPO): it stores them, and a kit staged afterwards carries them',
                                'the kit record names the key it looked for: %s' % (kit.parent.parent / 'record')],
-                      untouched='the USB drive was not touched')
+                      untouched=NOT_TOUCHED)
     c.item('kit  %s  (kernel collections prelinked, key %s)' % (c.paint('dim', str(kit)), prelinked['key']),
            'files', ok=True)
     return kit

@@ -69,9 +69,22 @@ import tarfile
 TOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
 import engine as ENGINE     # noqa: E402
-import signing as SIGNING   # noqa: E402
 import spec as SPEC         # noqa: E402
 import store as STORE       # noqa: E402
+
+
+def _edit_engine_signing():
+    """The edit engine's signing.py by its path: tools/hao has a signing module of its own (release signatures), and
+    in hao's process `import signing` gives that one (create-installer runs this module in process)."""
+    import importlib.util
+    path = TOP / 'src' / 'host-tools' / 'edit-engine' / 'src' / 'signing.py'
+    spec = importlib.util.spec_from_file_location('edit_engine_signing', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SIGNING = _edit_engine_signing()
 
 MACHO = (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf')
 OVERLAYS = 'overlays'      # an "after" entry: every overlay file of the build installed first
@@ -239,21 +252,29 @@ class Sources:
         if not src or not Path(src).is_dir():
             raise Unresolved('row %s is not a folder' % row)
         # never the whole row: a tree is the folder named by source, by its install path, or by its own name
-        for cand in ([Path(src) / source] if source else
-                     [Path(src) / path, Path(src) / 'root' / path, Path(src) / os.path.basename(path)]):
+        names = [source] if source else [path, 'root/' + path, os.path.basename(path)]
+        for name in names:
+            cand = Path(src) / name
             if cand.is_dir() and any(cand.rglob('*')):
                 return cand
+        # a tree the row's sha256 leaves out (`# hash: without`) is made later on the user's Mac (hao_runtime's AOT
+        # caches after the first boot): a row made on this Mac has none yet, and the overlay installs it empty
+        without = getattr(self.rows, 'without', lambda row: ())(row)
+        if any(n == w.rstrip('/') or n.startswith(w.rstrip('/') + '/') for n in names[:2] for w in without):
+            return None
         raise Unresolved('row %s has no folder for %s' % (row, path))
 
     def row_tree(self, row, path, source=None):
         cand = self._tree_root(row, path, source)
-        return {str(Path(path, f.relative_to(cand))): f.read_bytes()
-                for f in sorted(cand.rglob('*')) if f.is_file() and not f.is_symlink()}
+        return {} if cand is None else {str(Path(path, f.relative_to(cand))): f.read_bytes()
+                                        for f in sorted(cand.rglob('*')) if f.is_file() and not f.is_symlink()}
 
     def row_tree_links(self, row, path, source=None):
         """{path: link attributes} of the symbolic links in the tree row_tree reads (a framework's Versions/Current
         and its top-level links), as the overlay installs them (manifest "links")."""
         cand = self._tree_root(row, path, source)
+        if cand is None:
+            return {}
         return {str(Path(path, f.relative_to(cand))): {'target': os.readlink(f), 'mode': '0755', 'owner': 'root:wheel'}
                 for f in sorted(cand.rglob('*')) if f.is_symlink()}
 
@@ -858,6 +879,10 @@ class CheckedRows(Mapping):
             self.copies[row] = LOCK['stage'](lock, row, str(out / where.name))
         return self.copies[row]
 
+    def without(self, row):
+        """The paths ROW's sha256 leaves out (its `# hash: without` line): made later, so they may be absent."""
+        return LOCK['without'](str(self.locks[row]), row) if row in self.locks else ()
+
     def __iter__(self):
         return iter(self.locks)
 
@@ -895,6 +920,9 @@ class Expanded(Mapping):
 
     def __getitem__(self, key):
         return self.expanded[key] if key in self.expanded else self.rows[key]
+
+    def without(self, key):
+        return () if key in self.expanded else getattr(self.rows, 'without', lambda row: ())(key)
 
     def __iter__(self):
         return iter(set(self.rows) | set(self.expanded))

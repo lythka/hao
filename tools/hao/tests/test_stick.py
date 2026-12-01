@@ -75,9 +75,9 @@ class FakeHost:
                           {'DeviceIdentifier': 'disk4s3', 'VolumeName': 'HAO'}]
             out = plistlib.dumps({'AllDisksAndPartitions': [{'DeviceIdentifier': 'disk4', 'Partitions': parts}]})
         elif argv[:2] == ['diskutil', 'mount']:
-            if self.calls[-1][:2] != ['sudo', '-n'] and self.efi_needs_root and argv[2] == 'disk4s1':
+            if self.calls[-1][:2] != ['sudo', '-n'] and self.efi_needs_root and argv[-1] == 'disk4s1':
                 return subprocess.CompletedProcess(argv, 1, b'', b'Volume on disk4s1 failed to mount')
-            self.unmounted.discard(argv[2])
+            self.unmounted.discard(argv[-1])
         elif argv[:3] == ['diskutil', 'info', '-plist']:
             devs = {'disk4s1': 'EFI', 'disk4s2': 'HAOBOOT', 'disk4s3': 'HAO'}
             if argv[3] in self.unmounted:
@@ -191,6 +191,8 @@ class StickTest(unittest.TestCase):
             self.assertEqual(erase[0][:2], ['sudo', '-n'])
             self.assertTrue(all(x[:2] != ['sudo', '-n'] or x[2] in ('diskutil', 'chown') for x in host.calls))
             self.assertEqual(set(parts), {'EFI', 'HAOBOOT', 'HAO'})
+            # a drive hao erases keeps ownership: no other user of this Mac can change the kit on it
+            self.assertIn(['sudo', '-n', 'diskutil', 'enableOwnership', str(parts['HAO'][1])], host.calls)
             host = FakeHost(d + '/root'); Path(d + '/root').mkdir()
             host.euid = lambda: 0
             STICK.partition(host, 'disk4', 1900)
@@ -201,6 +203,7 @@ class StickTest(unittest.TestCase):
             with mock.patch.object(STICK, 'own_device', lambda disk: True):   # an image this user attached
                 STICK.partition(host, 'disk4', 1900)
             self.assertFalse([x for x in host.calls if x[0] == 'sudo'])      # its own device: no sudo
+            self.assertFalse([x for x in host.calls if 'enableOwnership' in x])   # nor ownership: an image of its own
 
     def test_a_user_mounts_the_erased_drives_efi_through_sudo(self):
         # issue 97: on a real drive the erase leaves EFI unmounted, and macOS mounts it only for root
@@ -217,7 +220,8 @@ class StickTest(unittest.TestCase):
             host.unmounted = {'disk4s1'}
             with mock.patch.object(STICK, 'own_device', lambda disk: True):   # an image this user attached
                 STICK.partition(host, 'disk4', 1900)
-            self.assertIn(['diskutil', 'mount', 'disk4s1'], host.calls)       # its own device: no sudo
+            # its own device: no sudo, and noowners, or the EFI comes up owned by no one, mode 700 (Tahoe's fskit msdos)
+            self.assertIn(['diskutil', 'mount', '-mountOptions', 'noowners', 'disk4s1'], host.calls)
             self.assertFalse([x for x in host.calls if x[0] == 'sudo'])
 
     def test_writes_both_partitions(self):
@@ -601,6 +605,15 @@ class StickTest(unittest.TestCase):
         self.assertIn('diskimage-class=CRawDiskImage', host.calls[0])
         with self.assertRaises(STICK.StickError):
             STICK.attach_image(host, img, 10)
+
+    def test_attach_image_that_fails_leaves_no_file(self):
+        class Refuses(FakeHost):
+            def run(self, argv, check=True, timeout=120):
+                raise subprocess.CalledProcessError(1, argv)
+        img = self.d / 'stick.img'
+        with self.assertRaises(subprocess.CalledProcessError):
+            STICK.attach_image(Refuses(self.mnt), img, 10 ** 6)
+        self.assertFalse(img.exists())
 
     def test_write_netrec_layout(self):
         """One FAT32 Basic Data partition (hdiutil's EFI partition removed) with EFI/BOOT = OpenCore as BOOTX64.EFI and

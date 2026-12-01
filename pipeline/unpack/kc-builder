@@ -54,7 +54,10 @@ def build(output, inputs):
     record = cache_dylib.extract(main.parent, 'x86_64h', IMAGE, dylib)
     run('codesign', '-f', '-s', '-', dylib)
     runpy.run_path(str(REPO/'src'/'host-tools'/'tahoe-donors'/'adhoc_signature.py'))['pin'](dylib)   # any macOS's codesign
-    verified = check.check(str(dylib), record)
+    # the record verified when the row was pinned, for these exact bytes (check.py needs developer tools a user's Mac
+    # does not have); any other output is checked
+    verified = runpy.run_path(str(REPO/'src'/'host-tools'/'tahoe-donors'/'make'))['verified_record'](dylib) or \
+        check.check(str(dylib), record)
     if verified['errors']:
         sys.exit('the extracted builder fails verification:\n' + '\n'.join(verified['errors']))
     git = lambda d, *a: run('git', '-C', d, *a).stdout.strip()

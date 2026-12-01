@@ -86,6 +86,19 @@ class Colour(unittest.TestCase):
         self.assertIn(ESC + '32m✓', out)
         self.assertNotIn('38;5;', out)
 
+    def test_only_a_terminal_that_answers_is_asked_its_background(self):
+        asked = []
+
+        def ask():
+            asked.append(1)
+            return (1.0, 1.0, 1.0)
+        for env, want, n in (({'TERM': 'xterm-256color'}, 'dark', 0),      # expect, ssh, an unknown terminal
+                             ({'TERM_PROGRAM': 'Apple_Terminal'}, 'light', 1)):
+            CON._THEME.clear()
+            self.assertEqual(CON.theme(env, ask=ask), want)
+            self.assertEqual(len(asked), n)
+        CON._THEME.clear()
+
     def test_light_background_palette(self):
         # the Recovery's Terminal is white: no plain yellow 226/11 or white, every colour is a darker 256 value
         for kind, sgr in CON.SGR_256.items():
