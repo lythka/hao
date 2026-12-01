@@ -19,7 +19,7 @@ FILES = P['files']
 ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
 # what the former apply.sh did, as rec-files.py lines (action, destination, source, mode)
 EXPECTED = [
-    ('install', 'usr/local/ssdtools/bootguard', 'build/bootguard', '0755'),
+    ('install', 'usr/local/ssdtools/bootguard', 'inputs/rec_bootguard', '0755'),
     ('install', 'usr/local/ssdtools/bootguard.sh', 'src/bootguard.sh', '0755'),
     ('install', 'usr/local/ssdtools/internal-esp', 'src/internal-esp', '0755'),
     ('install', 'System/Library/LaunchDaemons/local.bootguard.plist', 'src/local.bootguard.plist', '0644'),

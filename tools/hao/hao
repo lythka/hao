@@ -1089,6 +1089,11 @@ def main():
     q.add_argument('--keep-kit', action='store_true',
                    help='keep the kit staged on this Mac (default: removed once the USB installer is written and checked)')
     q.add_argument('--image-size', type=int, default=INST.STICK_GB * 10 ** 9, help='--image: its size in bytes (sparse)')
+    q.add_argument('--with-image', dest='build_on_drive', action='store_true',
+                   help='the installer and the macOS 27 image on the same drive: an SSD the Intel Mac builds the image '
+                        'on before installing it; needs a larger drive (hao create-installer --plan --with-image)')
+    q.add_argument('--ssdtools', help='(developers) the folder with ssdinstall and ssdpush-agent-macos-x86_64 for '
+                   '--with-image (default: this checkout\'s src/build outputs)')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
                                                                  acquire=runpy.run_path(str(INST.ACQUIRE))), log='create-installer'))
@@ -1097,6 +1102,9 @@ def main():
                    'continue at its failed step instead of erasing the disk again')
     q.add_argument('--no-restart', action='store_true',
                    help='stay in the Recovery when the install is done (default: restart after a 10 s countdown)')
+    q.add_argument('--build-on-drive', action='store_true', help=argparse.SUPPRESS)   # the --with-image launcher's
+    q.add_argument('--from-bundle', metavar='DIR', help='install a macOS 27 image built before (WORK/bundle) without '
+                   'building: ask the disk, write and verify it, finish')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: (stick_release(a, c), BUILD.install(a, c, MAC.SystemHost(), run=c.run))[1],
                               log='install'))

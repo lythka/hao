@@ -522,7 +522,14 @@ def cmd_bundle(a):
     """A commit as an image bundle for the Recovery's Reinstall macOS (streamfile.py)."""
     from . import streamfile
     keys = {"model": a.model, "macos_version": a.macos_version, "macos_build": a.macos_build}
-    streamfile.export(Repo.find(a.repo), a.rev, a.path, a.name, streamfile.parse_size(a.segment_size), keys)
+    finish = open(a.finish, "rb").read() if a.finish else None
+    if a.image:
+        if a.rev:
+            die("--image and --rev: a raw image has no revisions")
+        streamfile.export_image(a.image, a.path, a.name or os.path.basename(a.image),
+                                streamfile.parse_size(a.segment_size), keys, finish)
+    else:
+        streamfile.export(Repo.find(a.repo), a.rev, a.path, a.name, streamfile.parse_size(a.segment_size), keys, finish)
 
 
 def cmd_bundle_check(a):
@@ -1379,6 +1386,8 @@ def main(argv=None):
     s.add_argument("--macos-version", help="IMAGE macos_version=, e.g. 26.7")
     s.add_argument("--macos-build", help="IMAGE macos_build=, e.g. 25G332")
     s.add_argument("--segment-size", default="2G", help="stream file size limit (default 2G: FAT32-safe)")
+    s.add_argument("--image", help="a raw disk image FILE (detached) instead of a commit: no repository needed")
+    s.add_argument("--finish", help="the installer's finish manifest to carry as FINISH.json (tools/hao/src/waydown.py)")
     s.set_defaults(fn=cmd_bundle)
 
     s = sub.add_parser("bundle-check", help="read-only: re-read an image bundle and re-hash every chunk")

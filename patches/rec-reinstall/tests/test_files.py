@@ -17,11 +17,19 @@ P = json.loads((PATCH / 'patch.json').read_text())
 FILES = P['files']
 ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
 # what the recipe installs, as rec-files.py lines (action, destination, source, mode); the edit is the edit engine's
+ART = 'inputs/golden_gate_installer_art!Resources/'
+RES = 'Install macOS Tahoe.app/Contents/Resources/'
+LANGS = ['ar', 'bg', 'ca', 'cs', 'da', 'de', 'el', 'en', 'en_AU', 'en_GB', 'es', 'es_419', 'fi', 'fr', 'fr_CA', 'he', 'hi',
+         'hr', 'hu', 'id', 'it', 'ja', 'kk', 'ko', 'lt', 'ms', 'nl', 'no', 'pl', 'pt', 'pt_PT', 'ro', 'ru', 'sk', 'sl', 'sv',
+         'th', 'tr', 'uk', 'vi', 'zh_CN', 'zh_HK', 'zh_TW']   # the licences both Tahoe's and Golden Gate's installer have
 EXPECTED = [
-    ('contents', 'Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', 'build/InstallAssistant', ''),
-    ('install', 'usr/local/ssdtools/ssdinstall', 'build/ssdinstall', '0755'),
+    ('contents', 'Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', 'inputs/rec_install_assistant', ''),
+    ('contents', RES + 'Assets.car', ART + 'Assets.car', ''),
+    ('contents', RES + 'InstallAssistant.icns', ART + 'InstallAssistant.icns', ''),
+] + [('contents', RES + l + '.lproj/License.rtf', ART + l + '.lproj/License.rtf', '') for l in LANGS] + [
+    ('install', 'usr/local/ssdtools/ssdinstall', 'inputs/ssdinstall', '0755'),
     ('install', 'usr/local/ssdtools/startup-internal', 'src/startup-internal', '0755'),
-    ('install', 'usr/local/ssdtools/bin/ssdpush-agent', 'build/ssdpush-agent', '0755'),
+    ('install', 'usr/local/ssdtools/bin/ssdpush-agent', 'inputs/ssdpush_agent_x86_64', '0755'),
 ]
 
 

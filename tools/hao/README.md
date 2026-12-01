@@ -102,8 +102,10 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   OpenCore as OCLP installs it (the target's ESP row, else the kit's own ESP; its Bootstrap also as
   `EFI/BOOT/BOOTX64.EFI`), its config changed as `pipeline/stages/netrec.sh` changes it (a test keeps the two equal),
   with the Recovery selected automatically and no log file; `HAOBOOT`
-  (FAT32) with `com.apple.recovery.boot/BaseSystem.dmg` (the donor build's stock Tahoe BaseSystem, row `unpack`, or
-  `--basesystem FILE`); `HAO` (Mac OS Extended) with
+  (FAT32) with `com.apple.recovery.boot/BaseSystem.dmg` (the donor build's Tahoe BaseSystem, row `unpack`, or
+  `--basesystem FILE`, with installer-boot's startup files and the recovery set's file-only recipes installed by
+  `src/installer/installer-boot/prepare --recipes`; the recipes that need the root-patched System or a rebuilt
+  Recovery kernel collection are left out); `HAO` (Mac OS Extended) with
   `hao/` (the tracked files), `kit/` (identical files of 64 MB or more hard-linked: the userspace payload is in two
   hooks), `install` and `report` (run hao with the kit's CPython), `release.json`, `stick.json` (what was written,
   with sha256s) and `reports/`. `--image FILE [--image-size BYTES]` (development) writes a sparse raw USB installer image
@@ -120,6 +122,26 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   and hardware addresses. create-installer, build-disk and install keep their console events, and any crash, as
   `COMMAND-DATE.json` in `/Library/Logs/hao` (as root) or `~/Library/Logs/hao` (`HAO_LOGS` overrides; the newest 30
   are kept); a stop of theirs points to `./hao report`.
+
+### The way down and the SSD that builds on itself
+
+`src/waydown.py` is the one way down every install ends with: a bundle (`ssdimg bundle`, one format) onto the disk the
+user picks and confirms on the target (pull), written and verified chunk by chunk by `ssdinstall` + `ssdpush-agent`,
+then the one finish, driven by the bundle's `FINISH.json` (schema in the module: start-up disk, install record,
+restart; hashed in `IMAGE`). The direct `hao install` runs the same finish after its assembly. For the installer's
+screens it is also a program run with the kit's CPython: `waydown.py sources [DIR...]`, `disks BUNDLE`,
+`install BUNDLE /dev/diskN --confirm ERASE [--restart]` and `finish BUNDLE /dev/diskN`, printing JSON events
+(`write.step`, `write.progress` with `bytes`, `total`, `rate` and, while checking, `chunks`, then `write.done`,
+`startup-disk`, `install-record`, `done` or `stopped`).
+
+`create-installer --with-image` writes the same drive as the USB installer (EFI, `HAOBOOT`, `HAO` filling the rest),
+refuses one smaller than `space.build_drive()` (the installer's content, the image the size of the assembly, never less
+than `install_disk()`'s minimum, the build's measured copies, the measured bundle, a margin: 200 GB for 26B131), and
+puts `ssdinstall` and the x86_64 agent, checked against `src/outputs.lock`, in `HAO/ssdtools`. Its `install` launcher
+passes the internal `--build-on-drive` (hidden; `hao build-image` takes it over): `builder.build_bundle` assembles into golden-image.py's `ImageTarget`
+(`HAO/hao-install-DATE/local/target.img`, the shared cache rebuilt inside it), runs `ssdimg bundle --image` (no
+repository, no git; under the kit's Python 3.12 the chunks are stored zstd frames of raw blocks) and `bundle-check`,
+removes the image file, then calls the way down. `--from-bundle FOLDER` runs the way down alone.
 
 ### hao patch
 

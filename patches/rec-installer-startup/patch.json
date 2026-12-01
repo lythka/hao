@@ -1,0 +1,85 @@
+{
+ "pack": "recovery",
+ "stage": "recovery",
+ "status": "product",
+ "inputs": [
+  "installer_boot"
+ ],
+ "files": [
+  {
+   "path": "System/Library/CoreServices/hao-installer/session.sh",
+   "origin": {
+    "kind": "hao",
+    "row": "installer_boot",
+    "note": "member session.sh of the installer startup tar (src/build installer-boot): the installer window's session: waits for the drive, runs install, offers report"
+   },
+   "source": "!session.sh",
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/CoreServices/hao-installer/start-terminal.sh",
+   "origin": {
+    "kind": "hao",
+    "row": "installer_boot",
+    "note": "member start-terminal.sh of the installer startup tar (src/build installer-boot): imports the Terminal profile and starts Terminal with the session"
+   },
+   "source": "!start-terminal.sh",
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/CoreServices/hao-installer/foreground",
+   "origin": {
+    "kind": "hao",
+    "row": "installer_boot",
+    "note": "member foreground of the installer startup tar (src/build installer-boot): brings Terminal above the Recovery's utilities window (x86_64, ad hoc signed)"
+   },
+   "source": "!foreground",
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/CoreServices/hao-installer/Terminal.plist",
+   "origin": {
+    "kind": "hao",
+    "row": "installer_boot",
+    "note": "member Terminal.plist of the installer startup tar (src/build installer-boot): the installer window's Terminal profile"
+   },
+   "source": "!Terminal.plist",
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/LaunchAgents/org.hao.installer.plist",
+   "origin": {
+    "kind": "hao",
+    "row": "installer_boot",
+    "note": "member org.hao.installer.plist of the installer startup tar (src/build installer-boot): the Aqua launch agent that opens the installer window"
+   },
+   "source": "!org.hao.installer.plist",
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  }
+ ],
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
+}

@@ -1,0 +1,3 @@
+# The disk writer's front end for the installer's Recovery (src/build ssdinstall, x86_64, ad hoc signed; src/outputs.lock),
+# with --external. create-installer puts it on a drive made --with-image; hao's way down (tools/hao/src/waydown.py) runs it.
+70710386ee2f35a0e00124ed17e5e18db0ba14970a6ef836d3bc0afcb85f2894 store/artifacts/ssdinstall-20261130-70710386ee2f/ssdinstall

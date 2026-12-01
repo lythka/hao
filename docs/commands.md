@@ -57,6 +57,12 @@ kit on `HAO`. It ends with what to do on the Intel Mac.
 | `--cache DIR` | where downloads are kept |
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the staged kit on this Mac (default: removed once the USB installer is written and checked) |
+| `--with-image` | an SSD that holds the installer and, after the Intel Mac builds it there, the macOS 27 image: for installing without a second Mac. Needs a larger drive; `--plan --with-image` shows how large |
+
+With `--with-image` the Intel Mac, started from the SSD, builds macOS 27 on the SSD itself (the shared cache rebuilt
+and checked there; nothing on the Mac's own disks changes), packages it, then asks which disk to install it on, writes
+and checks every part of it, and restarts. The SSD needs room for the installer, the image and its package: at least
+200 GB for this release (a 256 GB SSD); `--plan --with-image` prints each part.
 
 ## hao verify-release
 
@@ -112,6 +118,7 @@ brought, the kernel repairs, and the log.
 | `--dry-run` | check the Mac and the disk and show the steps; write nothing |
 | `--resume FOLDER` | continue a failed install at the step it stopped in (`/Volumes/HAO/hao-install-DATE`), when that step can run again |
 | `--no-restart` | stay in the Recovery when the install is done (default: restart after a 10 s countdown) |
+| `--from-bundle FOLDER` | install a macOS 27 image built before (on an SSD made with `--with-image`, `hao-install-DATE/bundle`) without building it again |
 | `--model MODEL`, `--profile FILE`, `--unproven` | as for `create-installer` |
 | `--confirm WORD` | the typed confirmation, given ahead (scripts) |
 

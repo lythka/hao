@@ -42,7 +42,7 @@ class StartupTests(unittest.TestCase):
         root), not SIGABRT from Python 3.14 finalizing while the watcher thread holds stdin's buffered-reader lock.
         That abort turned a finished Recovery preparation into "installer startup could not be prepared"."""
         child = subprocess.Popen([sys.executable, '-I', str(ROOT/'prepare'), '--control-stdin',
-                                  '/nonexistent', '/nonexistent', '/nonexistent-out'],
+                                  '/nonexistent', '/nonexistent-out'],
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             deadline = time.monotonic() + 20
@@ -211,35 +211,52 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(ran, ['report'])
         self.assertIn('already open in another window', out)
 
-    def test_recovery_does_not_offer_reinstall_macos(self):
-        # beta.2's Recovery listed "Reinstall macOS Tahoe", which downloads a stock macOS these Macs cannot start
-        buttons = [dict(TitleKey='Restore from Time Machine', Path='/tm'),
-                   dict(BundlePath='/Install macOS Tahoe.app', IsInstallAssistant=True,
-                        Path='/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', Arguments=['-RunInOSIEnv']),
-                   dict(TitleKey='Disk Utility', Path='/du')]
-        menu = [dict(TitleKey='Terminal', Path='/t')]
-        for fmt in (plistlib.FMT_BINARY, plistlib.FMT_XML):
-            with tempfile.TemporaryDirectory() as folder:
-                path = Path(folder)/PREPARE.UTILITIES
-                path.parent.mkdir(parents=True)
-                path.write_bytes(plistlib.dumps(dict(Buttons=buttons, Menu=menu), fmt=fmt))
-                os.chmod(path, 0o640)
-                self.assertEqual(PREPARE.hide_reinstall(path), 1)
-                data = plistlib.loads(path.read_bytes())
-                self.assertEqual([b.get('TitleKey') for b in data['Buttons']], ['Restore from Time Machine', 'Disk Utility'])
-                self.assertEqual(data['Menu'], menu)
-                self.assertEqual(path.read_bytes().startswith(b'bplist'), fmt == plistlib.FMT_BINARY)
-                self.assertEqual(path.stat().st_mode & 0o777, 0o640)
-                self.assertEqual(PREPARE.hide_reinstall(path), 0)
-        self.assertEqual(PREPARE.hide_reinstall('/nonexistent/Utilities.plist'), 0)
-
     def test_prepare_refuses_unprivileged_and_device_inputs(self):
         with patch.object(PREPARE.os, 'geteuid', return_value=501):
             with self.assertRaisesRegex(RuntimeError, 'administrator'):
-                PREPARE.prepare('/dev/disk0', 'assets', 'output')
+                PREPARE.prepare('/dev/disk0', [], 'output')
         with patch.object(PREPARE.os, 'geteuid', return_value=0):
             with self.assertRaisesRegex(ValueError, 'regular disk image'):
-                PREPARE.prepare('/dev/null', 'assets', 'output')
+                PREPARE.prepare('/dev/null', [], 'output')
+
+
+
+
+class RecoveryOverlay(unittest.TestCase):
+    """prepare installs the Recovery's overlays with the one overlay installer (tools/hao livepatch) and does no file
+    work of its own."""
+
+    def overlay(self, root):
+        import hashlib, json
+        folder = Path(root)/'recovery'
+        files = {'usr/local/ssdtools/tool': b'tool', 'System/Library/LaunchDaemons/x.plist': b'<plist/>'}
+        meta = {}
+        for rel, data in files.items():
+            (folder/'files'/rel).parent.mkdir(parents=True, exist_ok=True)
+            (folder/'files'/rel).write_bytes(data)
+            meta[rel] = dict(sha256=hashlib.sha256(data).hexdigest(), mode='0755' if 'tool' in rel else '0644',
+                             owner='root:wheel', flags=[])
+        (folder/'manifest.json').write_text(json.dumps(dict(format=1, pack='recovery', phase='installer', files=meta)))
+        return folder
+
+    def test_installs_through_livepatch(self):
+        with tempfile.TemporaryDirectory() as d:
+            mount = Path(d)/'mount'
+            mount.mkdir()
+            overlay = self.overlay(d)
+            if os.geteuid() == 0:
+                PREPARE.install_overlays(mount, [overlay], Path(d)/'state')
+            else:       # owners cannot be set without root: the files are written, then prepare stops
+                with self.assertRaisesRegex(RuntimeError, 'not root'):
+                    PREPARE.install_overlays(mount, [overlay], Path(d)/'state')
+            tool = mount/'usr/local/ssdtools/tool'
+            self.assertEqual((tool.read_bytes(), oct(tool.stat().st_mode & 0o777)), (b'tool', '0o755'))
+            self.assertFalse((mount/'private/var/db/hao').exists())       # the record stays outside the image
+
+    def test_prepare_has_no_file_work_of_its_own(self):
+        text = (ROOT/'prepare').read_text()
+        for gone in ('hide_reinstall', 'install_recipes', 'tarfile', 'copyfileobj'):
+            self.assertNotIn(gone, text)
 
 
 if __name__ == '__main__':

@@ -57,7 +57,7 @@ export PYTHONDONTWRITEBYTECODE=1
 exit $?
 '''
 LAUNCHERS = {
-    'install': dict(what='Install macOS 27', cmd='install', args='--kit "$D/kit" %(assembly)s%(unproven)s'),
+    'install': dict(what='Install macOS 27', cmd='install', args='--kit "$D/kit" %(assembly)s%(unproven)s%(build)s'),
     'report': dict(what='A report for a GitHub issue', cmd='report', args='--output "$D/reports/hao-report-$(date +%Y%m%d-%H%M%S).txt" '),
 }
 SKIP = {'store', '.git', '__pycache__', '.DS_Store', '.claude'}
@@ -639,9 +639,13 @@ def adopt_drive_links(kit, mount, moved=None):
     return done
 
 
-def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None):
+SSDTOOLS = 'ssdtools'     # on HAO, --with-image: ssdinstall and its agent (hao's way down writes the disk with them)
+
+
+def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None, ssdtools=None):
     """HAO's files: hao, the kit, the launchers, release.json and stick.json. Payloads already made on the drive
-    (BUILD_DIR, linked from the kit) are moved into the kit, then BUILD_DIR is removed."""
+    (BUILD_DIR, linked from the kit) are moved into the kit, then BUILD_DIR is removed. SSDTOOLS ({name: file}): the
+    disk writer for a drive that builds macOS on itself, into HAO/ssdtools, 0755, covered by the manifest."""
     mount, kit = Path(mount), Path(kit)
     if not (kit / 'kit.json').is_file():
         raise StickError('%s is no kit (no kit.json)' % kit)
@@ -655,11 +659,17 @@ def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None):
     for name, fill in LAUNCHERS.items():
         p = mount / name
         fill = dict(fill, args=fill['args'] % {'assembly': '--assembly %s ' % shlex.quote(assembly) if assembly else '',
-                                               'unproven': '--unproven ' if (record or {}).get('unproven') else ''}
+                                               'unproven': '--unproven ' if (record or {}).get('unproven') else '',
+                                               'build': '--build-on-drive ' if (record or {}).get('build_on_drive')
+                                               else ''}
                     if '%(assembly)s' in fill['args'] else fill['args'])
         p.write_text(LAUNCHER % fill)
         p.chmod(0o755)
     (mount / 'reports').mkdir(exist_ok=True)
+    for name, src in sorted((ssdtools or {}).items()):
+        (mount / SSDTOOLS).mkdir(exist_ok=True)
+        shutil.copyfile(src, mount / SSDTOOLS / name)
+        (mount / SSDTOOLS / name).chmod(0o755)
     if release:
         shutil.copyfile(release, mount / 'release.json')
         sig = Path(str(release) + '.sig')          # its signature, checked again by hao install
@@ -813,7 +823,7 @@ def prepare(host, disk, opencore_tar, basesystem=None, on_step=None, expect=None
 
 
 def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, record=None, on_step=None, parts=None,
-          boot_assets=None):
+          boot_assets=None, ssdtools=None):
     """The whole stick on DISK (PARTS: already erased by prepare()). ON_STEP(text) is told each part once it is done
     and checked. Returns stick.json's content."""
     step = on_step or (lambda text: None)
@@ -829,7 +839,7 @@ def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, reco
     step('EFI      OpenCore, as OCLP installs it (Bootstrap + EFI/OC)')
     step('%s  the Recovery (BaseSystem.dmg), sha256 checked' % BOOT_NAME)
     check_mounts(host, disk, parts)
-    rec = write_kit(parts[KIT_NAME][1], kit, hao_top, release, rec, boot_assets=boot_assets)
+    rec = write_kit(parts[KIT_NAME][1], kit, hao_top, release, rec, boot_assets=boot_assets, ssdtools=ssdtools)
     step('%s      hao, the kit (%.1f GB), install and report' % (KIT_NAME, rec['kit_bytes'] / 1e9))
     host.run(['diskutil', 'unmountDisk', '/dev/' + disk], check=False, timeout=300)
     return rec

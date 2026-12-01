@@ -20,8 +20,11 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   where it has none (every language today).
 - [edits/Utilities.plist.json](edits/Utilities.plist.json) (the edit engine's `plist.set`) gives that button
   `TitleKey` "Install macOS Golden Gate", a `DescriptionKey`, and `--name "macOS Golden Gate"` after its
-  `-RunInOSIEnv`. The recipe replaces only the button's program (`InstallAssistant`, owner and mode kept); Apple's
-  bundle around it (Info.plist, icon, license, localized strings) stays.
+  `-RunInOSIEnv`. The recipe replaces the button's program (`InstallAssistant`) and, in Apple's bundle around it,
+  the icon (`Assets.car`, `InstallAssistant.icns`) and the licence (`LANG.lproj/License.rtf`, 43 languages) with
+  macOS 27 Golden Gate's own, from row `golden_gate_installer_art` (made from the user's 27.2.1 BaseSystem by
+  [pipeline/unpack/installer-art](../../pipeline/unpack/installer-art); no Apple bytes in git); owners and modes kept.
+  Info.plist and the localized strings stay Tahoe's.
 - `InstallAssistant` (`src/recovery/install-assistant/Reinstall.m`, AppKit) reads Apple's localized strings, license
   and icon from that bundle at run time, so the stock words appear in the user's language with the name from
   `--name`. Ours, in English: the image source on the choose step, the transfer line and errors. The source list is
@@ -49,21 +52,23 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   `efi-boot-device` back.
 
 ## Build
-`make.sh OUT` (run by [pipeline/recovery](../../pipeline/recovery)) builds `InstallAssistant` and `ssdinstall` for
-x86_64 and signs them ad hoc, and builds `ssdpush-agent` with `src/build ssdpush-agent` (zstd source from
-`third_party/zstd`, fetched by `third_party/fetch zstd`, or `$ZSTD`). Installed files and edits:
+The installed files are release rows: `rec_install_assistant` (`src/build install-assistant`, x86_64, ad hoc signed;
+after a change `src/build install-assistant --update-lock --artifact store/artifacts` and the row line), `ssdinstall`
+and `ssdpush_agent_x86_64` (`src/build ssdinstall`, `src/build ssdpush-agent`, zstd 1.5.7 from `third_party/zstd`),
+and `golden_gate_installer_art`:
 
 | Path in the BaseSystem | Source |
 |---|---|
-| the installer button's `Path` | `src/recovery/install-assistant/Reinstall.m` |
+| the installer button's `Path` | row `rec_install_assistant` (`src/recovery/install-assistant/Reinstall.m`) |
+| that bundle's `Resources/Assets.car`, `InstallAssistant.icns`, `LANG.lproj/License.rtf` | row `golden_gate_installer_art` |
 | Springboard's `Resources/Utilities.plist` | edited: [edits/Utilities.plist.json](edits/Utilities.plist.json) |
-| `usr/local/ssdtools/ssdinstall` | `src/installer/ssdpush/ssdinstall.c` |
+| `usr/local/ssdtools/ssdinstall` | row `ssdinstall` (`src/installer/ssdpush/ssdinstall.c`) |
 | `usr/local/ssdtools/startup-internal` | `src/startup-internal` |
-| `usr/local/ssdtools/bin/ssdpush-agent` | `src/installer/ssdpush/agent.c` with zstd 1.5.7 (BSD/GPLv2 dual license) |
+| `usr/local/ssdtools/bin/ssdpush-agent` | row `ssdpush_agent_x86_64` (`agent.c` with zstd 1.5.7, BSD/GPLv2 dual license) |
 
-They are declared in `patch.json` `files`, with paths in the Recovery BaseSystem root. The edit is applied by the
-edit engine with the other declared files when the Recovery is built on the patch engine; `stages/rec-files.py`
-(the builder-VM path) lists the files only and leaves edits to it.
+They are declared in `patch.json` `files`, with paths in the Recovery BaseSystem root, and installed from the
+recovery pack's overlay (`pipeline/materialize.py` with the stock BaseSystem as `--base-root`, which is also the
+edit's input). `tests/test_files.py` checks the lines `stages/rec-files.py` gives; `tests/test_edit.py` the edit.
 
 ## The USB disk
 Any FAT32, exFAT, APFS or HFS+ volume with a bundle folder at its top level (`/Volumes/<USB>/<bundle>/IMAGE`).

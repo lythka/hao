@@ -28,6 +28,8 @@ AppleDouble entries become extended attributes), each member with its mode, nume
 attributes and links (manifest "links"), each folder entry made or given its attributes when it is there ("set");
 "exclude" and install "owner", "flags" (added), "mode_clear" and "drop_xattrs" are what a script changed after
 unpacking. Origin "build" is a file or folder of the recipe's make.sh output (make_outputs), with the staged modes.
+An origin "moved_from" (a recovery recipe moving the Recovery's own file aside) is that file's bytes on --base-root
+(the BaseSystem the overlay goes onto, read only), installed under its new path.
 An edits entry with "after" is applied by its recipe's target step (deferred), as is any path under a "<...>" folder
 the target names. A spec's sign "slice": "x86_64" signs that slice alone (signing.sign_slice).
 
@@ -92,7 +94,9 @@ class Deferred(Exception):
 class Sources:
     """Where base files and input rows come from. Built from the repository's rows, or given directly in tests."""
 
-    def __init__(self, rows=None, oclp_payload=None, oclp_map=None, system=None, tahoe_roots=(), builds=None):
+    def __init__(self, rows=None, oclp_payload=None, oclp_map=None, system=None, tahoe_roots=(), builds=None,
+                 base_root=None):
+        self.base_root = base_root                 # the volume the overlay goes onto (a Recovery's BaseSystem): moves
         self.builds = builds                       # recipe -> its make.sh output folder (origin "build"), or None
         self.rows = rows or {}                     # row -> path (file or folder)
         self.oclp_payload = oclp_payload           # OCLP hardware artifact's payload folder
@@ -102,8 +106,18 @@ class Sources:
         self._tars = {}                            # archive path -> {member name: TarInfo}
         self._open = {}                            # archive path -> open TarFile, read through once
 
+    def moved(self, rel):
+        """The bytes of REL on the volume the overlay is installed onto (an origin "moved_from": the file keeps its
+        bytes under its new path, and its old path gets what the recipe declares there)."""
+        if not self.base_root:
+            raise Unresolved('no --base-root for a file moved from %s' % rel)
+        p = Path(self.base_root, rel)
+        if p.is_file() and not p.is_symlink():
+            return p.read_bytes()
+        raise Unresolved('%s is not in %s' % (rel, self.base_root))
+
     @classmethod
-    def from_repo(cls, assembly_rows, system=None, builds=None):
+    def from_repo(cls, assembly_rows, system=None, builds=None, base_root=None):
         art = assembly_rows.get('oclp_hardware')
         oclp_map = []
         if art and (Path(art) / 'install-map.json').is_file():
@@ -115,9 +129,15 @@ class Sources:
             path = assembly_rows.get(row) if row.startswith('tahoe_') and row.endswith('_donors') else None
             if path and Path(path, 'payload').is_dir():
                 tahoe += [str(p) for p in sorted(Path(path, 'payload').iterdir()) if p.is_dir()]
-        return cls(assembly_rows, str(Path(art) / 'payload') if art else None, oclp_map, system, tahoe, builds)
+        return cls(assembly_rows, str(Path(art) / 'payload') if art else None, oclp_map, system, tahoe, builds,
+                   base_root)
 
     def base(self, path, kind):
+        if self.base_root:                         # a Recovery overlay: an edited file's bytes are the BaseSystem's own
+            p = Path(self.base_root, path)
+            if p.is_file() and not p.is_symlink():
+                return p.read_bytes()
+            raise Unresolved('%s is not in %s' % (path, self.base_root))
         if kind == 'oclp':
             if path.startswith('EFI/'):
                 raise Deferred('the EFI partition is built on the target (OpenCore config from build-efi)')
@@ -570,6 +590,11 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
                 files, meta = sources.build_tree(w['recipe'], o['build'], entry['path'], w.get('install'))
                 facts['archive'] = {'files': meta, 'dirs': {}, 'links': {}}
                 return files
+            if o.get('moved_from'):                # the target volume's own file, under its new path
+                data = sources.moved(o['moved_from'])
+                original, signing = None, None
+                facts['base'] = {'path': o['moved_from'], 'sha256': hashlib.sha256(data).hexdigest()}
+                continue
             if not o.get('row'):
                 raise Deferred('%s generates %s on the target' % (w['recipe'], entry['path']), after)
             if w.get('unpack'):                    # as `tar -xp` / `ditto -x` unpacks SOURCE (ARCHIVE!MEMBER)
@@ -844,7 +869,8 @@ def make_outputs(folder, given=None):
     return lookup
 
 
-def run(setfile, target, build, out, store=None, system=None, packs='auto', only=None, golden=None, builds=None):
+def run(setfile, target, build, out, store=None, system=None, packs='auto', only=None, golden=None, builds=None,
+        base_root=None):
     """(report, ledger) of materialising SET for TARGET and BUILD into OUT, as the command line does. BUILDS:
     {recipe: its staged make.sh output} (make_outputs)."""
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
@@ -859,7 +885,8 @@ def run(setfile, target, build, out, store=None, system=None, packs='auto', only
         member = {r: n for n, d in defs.items() for r in d.get('recipes', [])}
         pack_of = lambda recipe: member.get(recipe) if member.get(recipe) in selected else None
         phase_of = lambda pack: defs[pack]['phase']
-        report = materialize(ledger, TOP / 'patches', Sources.from_repo(rows, system, make_outputs(private, builds)),
+        report = materialize(ledger, TOP / 'patches', Sources.from_repo(rows, system, make_outputs(private, builds),
+                                                                        base_root),
                              out,
                              store or str(Path(out) / 'store'), pack_of, phase_of, only=set(only) if only else None,
                              platform_data=SPEC.load_platform_data(target=target))
@@ -874,10 +901,13 @@ def main(argv):
     p.add_argument('set'); p.add_argument('target'); p.add_argument('build')
     p.add_argument('--out', required=True); p.add_argument('--store'); p.add_argument('--system')
     p.add_argument('--packs', default='auto'); p.add_argument('--json', action='store_true')
+    p.add_argument('--base-root', help='the volume the overlay goes onto (a Recovery\'s BaseSystem, read only): '
+                   'the bytes of a file a recipe moves (origin "moved_from")')
     p.add_argument('--golden', metavar='BUILD', help='read Golden Gate rows from pipeline/inputs/golden/BUILD only')
     p.add_argument('--only', action='append', metavar='PATH', help='make only this declared path (repeatable)')
     a = p.parse_args(argv)
-    report, _ = run(a.set, a.target, a.build, a.out, a.store, a.system, a.packs, a.only, a.golden)
+    report, _ = run(a.set, a.target, a.build, a.out, a.store, a.system, a.packs, a.only, a.golden,
+                    base_root=a.base_root)
     counts = {}
     for r in report:
         counts[r['outcome']] = counts.get(r['outcome'], 0) + 1

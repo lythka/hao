@@ -95,6 +95,47 @@ def install_disk(cache_rebuild=CACHE_REBUILD, data=None):
     return dict(installed=installed, peak=peak, margin=d['margin_gb'], minimum=int(minimum))
 
 
+def build_drive(release=None, image_bytes=None, cache_rebuild=CACHE_REBUILD, data=None):
+    """The external SSD the installer builds macOS 27 on (create-installer --with-image; the single-laptop way in),
+    in GB. The drive holds the USB installer (EFI, the Recovery, hao and the kit: plan()'s drive need, or with no
+    release the same measured parts), then during the build, on its HAO volume: the image file the assembly writes
+    (golden-image.py's ImageTarget: the assembly's size_bytes, never less than install_disk's minimum, because the
+    shared cache is rebuilt and checked inside it; Mac OS Extended allocates the whole file), the assembler's own
+    copies (measured: local_work_gb) and the bundle made from the image (measured: the beta image's data chunks,
+    uncompressed in the Recovery, whose Python has no zstd). Returns {parts: [(name, GB, what)], on_drive (free space
+    the build needs on HAO when it starts), need, minimum (rounded up to 10 GB), size (the drive size to buy)}."""
+    d = data or load()
+    b = d['build_drive']
+    disk = install_disk(cache_rebuild, d)
+    image = max((image_bytes or 0) / GB, disk['minimum'])
+    if release is not None:
+        installer = plan(release, data=d)['drive_need']
+    else:
+        m = d['measured']
+        installer = 23.7 + m['kit_rest_drive_gb'] + m['hao_folder_gb'] + d['boot_partition_gb']
+    parts = [('installer', installer, 'OpenCore, the Recovery, hao and the kit, as on the USB installer'),
+             ('efi', b['efi_gb'], 'the EFI partition every GPT disk has'),
+             ('image', image, 'the macOS 27 image built on the drive, with room to rebuild the shared cache in it'),
+             ('work', b['local_work_gb'], 'the build\'s own copies of its tools'),
+             ('bundle', b['bundle_gb'], 'the image packaged for installing, made before the image file is removed')]
+    on_drive = image + b['local_work_gb'] + b['bundle_gb'] + b['margin_gb']
+    need = sum(x[1] for x in parts) + b['margin_gb']
+    minimum = int(-(-need // 10) * 10)
+    size = MINIMUM_DRIVE_GB
+    while size * d['drive_free_fraction'] < minimum:
+        size *= 2
+    return dict(parts=parts, on_drive=on_drive, need=need, margin=b['margin_gb'], minimum=minimum, size=size)
+
+
+def build_drive_lines(p):
+    out = ['%-10s %8s  %s' % ('part', 'drive', 'what')]
+    for name, gb, what in p['parts']:
+        out.append('%-10s %5.1f GB  %s' % (name, gb, what))
+    out.append('the drive needs %.1f GB with a %.0f GB margin: at least %d GB (a %d GB SSD or larger)'
+               % (p['need'], p['margin'], p['minimum'], p['size']))
+    return out
+
+
 MINIMUM_DRIVE_GB = 64      # what create-installer accepts (installer.STICK_GB; disks refuses under 60 * 10^9 bytes):
                            # up to 41 GB is written when the userspace images are copied from this Mac's store
 

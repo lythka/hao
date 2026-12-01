@@ -44,7 +44,7 @@ class Declaration(unittest.TestCase):
             ('system', 'System/Library/Extensions/AppleHIDMouse.kext', '', ''),
             ('system', 'System/Library/Extensions/IOBluetoothHIDDriver.kext', '', ''),
             ('system', 'System/Library/Extensions/AppleBluetoothMultitouch.kext', '', ''),
-            ('install', 'usr/local/ssdtools/btpower', 'build/btpower', '0755'),
+            ('install', 'usr/local/ssdtools/btpower', 'inputs/rec_btpower', '0755'),
             ('install', 'System/Library/LaunchDaemons/local.btpower.plist', 'src/local.btpower.plist', '0644'),
         ])
 

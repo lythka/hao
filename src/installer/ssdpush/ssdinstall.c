@@ -11,12 +11,17 @@
  *   ssdinstall list-images --find | --server URL [--model M] [--find-port P] [--to ADDR]...
  *                                              bundles a NetBoot server offers (src/installer/netboot): --find searches for
  *                                              servers first; each line's path is the URL install takes
+ *   ssdinstall list-images --all [--model M] [--find-port P]
+ *                                              one list for the installer: the bundles on attached volumes
+ *                                              (source=volume), then those of every server the search finds
+ *                                              (source=network server=NAME); dhcp=1 marks the server that gave this
+ *                                              Mac its address, which on a direct cable is the one it started from
  *   ssdinstall find-servers [--model M] [--find-port P] [--wait S] [--to ADDR]...
  *                                              SERVER<TAB>URL<TAB>name=<TAB>from= for each server that answers
  *   ssdinstall pull URL [--model M]           the handshake, then every frame read from the server and checked
  *                                              against the index, nothing written: the network's rate
  *   ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]
- *                                   [--model M] [--confirm-timeout S]
+ *                                   [--model M] [--confirm-timeout S] [--external]
  *       BUNDLE  a bundle folder, or a server's http://HOST:PORT/v1/images/ID (list-images --find prints them): the
  *               handshake first (CODE line; the build Mac's user confirms), then the same install from HTTP. A
  *               dropped connection resumes at the frame it stopped on. No SSH and no key on this Mac.
@@ -25,6 +30,8 @@
  *               disk's name, or the file's path) from stdin before anything is written.
  *       --startup  afterwards make the installed disk's OpenCore the firmware default (startup-internal; a NetBoot
  *                  default is kept and the new disk starts once)
+ *       --external TARGET is an external disk (USB, Thunderbolt), never the Mac's own internal fixed disk: the rule
+ *                  of tools/hao/src/disks.py's "external" policy; without it only internal fixed disks are accepted
  *   A disk target: refused when it holds the bundle itself; afterwards the APFS container is grown to the disk
  *   (the image is smaller than most disks), as `ssdimg push` does.
  *
@@ -460,12 +467,14 @@ static void r_handshake(const char *model, int timeout) {
  * and --to address), HAOHERE1 NONCE URL NAME back */
 #define MAXSRV 16
 static char srv_url[MAXSRV][256], srv_name[MAXSRV][128], srv_from[MAXSRV][64];
+static int srv_dhcp[MAXSRV];                  /* the answer came from this Mac's DHCP server (the server on a cable) */
 
 static int find_servers(const char *model, int port, double wait, char **to, int nto) {
     int socks[64], ns = 0, nsrv = 0;
     uint8_t nb[16]; char nonce[33]; arc4random_buf(nb, sizeof nb); hex(nb, 16, nonce);
     char msg[256]; int ml = snprintf(msg, sizeof msg, "HAOFIND1 %s %s", model, nonce);
     struct sockaddr_in dst[128]; int dsock[128], nd = 0;
+    struct in_addr dhcp[64]; int ndhcp = 0;
     int one = 1;
     int uni = socket(AF_INET, SOCK_DGRAM, 0);         /* unicast: --to addresses and DHCP servers */
     setsockopt(uni, SOL_SOCKET, SO_BROADCAST, &one, sizeof one);
@@ -492,7 +501,7 @@ static int find_servers(const char *model, int port, double wait, char **to, int
                 snprintf(cmd, sizeof cmd, "/usr/sbin/ipconfig getoption %.32s server_identifier 2>/dev/null", x->ifa_name);
                 FILE *p = popen(cmd, "r");
                 if (p) { if (fgets(l, sizeof l, p)) l[strcspn(l, "\n")] = 0; pclose(p); }
-                if (l[0] && inet_aton(l, &sid)) ADD(uni, sid);
+                if (l[0] && inet_aton(l, &sid)) { ADD(uni, sid); if (ndhcp < 64) dhcp[ndhcp++] = sid; }
             }
             freeifaddrs(ifs);
         }
@@ -521,6 +530,8 @@ static int find_servers(const char *model, int port, double wait, char **to, int
             snprintf(srv_name[nsrv], sizeof srv_name[nsrv], "%s", off ? r + off : "");
             for (char *q = srv_name[nsrv]; *q; q++) if (*q == '\t') *q = ' ';
             snprintf(srv_from[nsrv], sizeof srv_from[nsrv], "%s", inet_ntoa(from.sin_addr));
+            srv_dhcp[nsrv] = 0;
+            for (int j = 0; j < ndhcp; j++) srv_dhcp[nsrv] |= dhcp[j].s_addr == from.sin_addr.s_addr;
             nsrv++;
         }
     }
@@ -529,7 +540,7 @@ static int find_servers(const char *model, int port, double wait, char **to, int
 }
 
 /* a server's bundles for MODEL as list-images lines (path = the URL install takes); the number printed */
-static int list_server(const char *url, const char *model, const char *sname) {
+static int list_server(const char *url, const char *model, const char *sname, int is_dhcp) {
     char path[512], mod[128];
     if (parse_url(url, path, sizeof path)) { fprintf(stderr, "%s: not an http:// URL\n", url); return 0; }
     urlenc(model, mod, sizeof mod);
@@ -542,7 +553,8 @@ static int list_server(const char *url, const char *model, const char *sname) {
         if (strncmp(l, "id=", 3)) continue;
         char id[128]; size_t il = strcspn(l + 3, "\t"); if (il >= sizeof id) continue;
         memcpy(id, l + 3, il); id[il] = 0;
-        printf("http://%s:%s/v1/images/%s%s\tsource=network\tserver=%s\n", r_host, r_port, id, l + 3 + il, sname ? sname : r_host);
+        printf("http://%s:%s/v1/images/%s%s\tsource=network\tserver=%s%s\n", r_host, r_port, id, l + 3 + il,
+               sname ? sname : r_host, is_dhcp ? "\tdhcp=1" : "");
         count++;
     }
     free(b);
@@ -825,7 +837,9 @@ static int containers_of(const char *disk, char out[][32], int max) {
     return n;
 }
 
-/* 0 = eligible; else why not. desc gets "size<TAB>model<TAB>volume names" */
+/* 0 = eligible; else why not. desc gets "size<TAB>model<TAB>volume names". external: tools/hao disks.py's
+ * "external" policy (any physical whole disk but an internal fixed one), else its "internal" policy. */
+static int external_target;
 static const char *disk_check(const char *disk, char *desc, size_t dn) {
     if (!valid_disk_name(disk)) return "not a whole disk name (diskN)";
     char cmd[128]; snprintf(cmd, sizeof cmd, "/usr/sbin/diskutil info -plist %s", disk);
@@ -835,10 +849,12 @@ static const char *disk_check(const char *disk, char *desc, size_t dn) {
     dstr(i, "MediaName", model, sizeof model); dstr(i, "VirtualOrPhysical", vp, sizeof vp); dstr(i, "BusProtocol", bus, sizeof bus);
     uint64_t size = dnum(i, "TotalSize") ? dnum(i, "TotalSize") : dnum(i, "Size");
     const char *why = NULL;
+    int removable = dbool(i, "Removable") || dbool(i, "RemovableMedia") || dbool(i, "Ejectable");
     if (!dbool(i, "WholeDisk")) why = "not a whole disk";
-    else if (!dbool(i, "Internal")) why = "not internal";
     else if (!strcmp(vp, "Virtual")) why = "virtual (disk image / RAM disk)";
-    else if (dbool(i, "Removable") || dbool(i, "RemovableMedia") || dbool(i, "Ejectable")) why = "removable";
+    else if (external_target) { if (dbool(i, "Internal") && !removable) why = "internal: --external writes only to an external disk"; }
+    else if (!dbool(i, "Internal")) why = "not internal";
+    else if (removable) why = "removable";
     else if (!strcmp(bus, "USB")) why = "USB";
     CFRelease(i);
     /* volume names, for the user: what is on it now */
@@ -891,21 +907,22 @@ static int cmd_list_disks(void) {
     return n ? 0 : 1;
 }
 
-static void print_image(const char *dir) {
+static void print_image(const char *dir, const char *tail) {
     char real[PATH_MAX];
     if (!realpath(dir, real) || read_kv(real)) return;
     printf("%s", real);
     const char *keys[] = { "name", "model", "macos_version", "macos_build", "size", "data_bytes", "stream_bytes", "created", "commit" };
     for (size_t k = 0; k < sizeof keys / sizeof *keys; k++) printf("\t%s=%s", keys[k], kv(keys[k]) ? kv(keys[k]) : "");
-    printf("\n");
+    printf("%s\n", tail);
 }
 
-/* the options find-servers and list-images share: --model --find-port --wait --to --server --find */
-typedef struct { char model[128]; int port; double wait; char *to[16]; int nto; const char *server; int find; } netopts_t;
+/* the options find-servers and list-images share: --model --find-port --wait --to --server --find --all */
+typedef struct { char model[128]; int port; double wait; char *to[16]; int nto; const char *server; int find, all; } netopts_t;
 
 static int net_option(netopts_t *o, int argc, char **argv, int *i) {
     const char *a = argv[*i], *v = *i + 1 < argc ? argv[*i + 1] : NULL;
     if (!strcmp(a, "--find")) { o->find = 1; return 1; }
+    if (!strcmp(a, "--all")) { o->all = 1; return 1; }
     if (!v) return 0;
     if (!strcmp(a, "--model")) snprintf(o->model, sizeof o->model, "%s", v);
     else if (!strcmp(a, "--find-port")) o->port = atoi(v);
@@ -915,6 +932,14 @@ static int net_option(netopts_t *o, int argc, char **argv, int *i) {
     else return 0;
     ++*i;
     return 1;
+}
+
+static void volume_images(const char *tail) {
+    glob_t g;
+    if (glob("/Volumes/*/*/IMAGE", 0, NULL, &g) == 0) {
+        for (size_t i = 0; i < g.gl_pathc; i++) { char *s = strdup(g.gl_pathv[i]); *strrchr(s, '/') = 0; print_image(s, tail); free(s); }
+        globfree(&g);
+    }
 }
 
 static void net_defaults(netopts_t *o) {
@@ -933,18 +958,19 @@ static int cmd_list_images(int argc, char **argv) {
     netopts_t o; net_defaults(&o);
     int nd = 0; char **dirs = calloc(argc + 1, sizeof *dirs);
     for (int i = 0; i < argc; i++) if (!net_option(&o, argc, argv, &i)) dirs[nd++] = argv[i];
-    if (o.server) { list_server(o.server, o.model, NULL); return 0; }
-    if (o.find) {
+    if (o.server) { list_server(o.server, o.model, NULL, 0); return 0; }
+    if (o.all) {
+        for (int i = 0; i < nd; i++) print_image(dirs[i], "\tsource=volume");
+        if (!nd) volume_images("\tsource=volume");
+        fflush(stdout);
+    }
+    if (o.find || o.all) {
         int n = find_servers(o.model, o.port, o.wait, o.to, o.nto);
-        for (int k = 0; k < n; k++) list_server(srv_url[k], o.model, srv_name[k][0] ? srv_name[k] : srv_from[k]);
+        for (int k = 0; k < n; k++) list_server(srv_url[k], o.model, srv_name[k][0] ? srv_name[k] : srv_from[k], srv_dhcp[k]);
         return 0;
     }
-    if (nd) { for (int i = 0; i < nd; i++) print_image(dirs[i]); return 0; }
-    glob_t g;
-    if (glob("/Volumes/*/*/IMAGE", 0, NULL, &g) == 0) {
-        for (size_t i = 0; i < g.gl_pathc; i++) { char *s = strdup(g.gl_pathv[i]); *strrchr(s, '/') = 0; print_image(s); free(s); }
-        globfree(&g);
-    }
+    if (nd) { for (int i = 0; i < nd; i++) print_image(dirs[i], ""); return 0; }
+    volume_images("");
     return 0;
 }
 
@@ -1044,12 +1070,14 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
         else if (!strcmp(argv[i], "--no-verify")) noverify = 1;
         else if (!strcmp(argv[i], "--file")) file = 1;
         else if (!strcmp(argv[i], "--startup")) startup = 1;
+        else if (!strcmp(argv[i], "--external")) external_target = 1;
         else if (!strcmp(argv[i], "--agent") && i + 1 < argc) agent = argv[++i];
         else if (!dir) dir = argv[i];
         else if (!target) target = argv[i];
         else fail("unexpected argument %s", argv[i]);
     }
-    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S]");
+    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S] [--external]");
+    if (external_target && startup) fail("--startup makes an internal disk the startup default; not with --external");
     double t0 = t_start = now();
     if (!strncmp(dir, "http://", 7)) {
         char path[512];

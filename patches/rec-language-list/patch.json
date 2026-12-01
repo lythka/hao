@@ -7,8 +7,8 @@
    "path": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser",
    "origin": {
     "kind": "hao",
-    "note": "lcwrap, built from src/recovery/language-list/lcwrap.c by make.sh through src/build (x86_64, ad hoc signed); takes the path of the binary it starts",
-    "build": "lcwrap"
+    "row": "rec_lcwrap",
+    "note": "lcwrap, built from src/recovery/language-list/lcwrap.c by src/build (x86_64, ad hoc signed); takes the path of the binary it starts; the release asset row rec_lcwrap pins it"
    },
    "install": {
     "mode": "0755",
@@ -28,8 +28,8 @@
    "path": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib",
    "origin": {
     "kind": "hao",
-    "note": "built from src/recovery/language-list/lcfast.m by make.sh through src/build (x86_64, ad hoc signed); ends the fake progress so the list shows at once",
-    "build": "lcfast.dylib"
+    "row": "rec_lcfast",
+    "note": "built from src/recovery/language-list/lcfast.m by src/build (x86_64, ad hoc signed); ends the fake progress so the list shows at once; the release asset row rec_lcfast pins it"
    },
    "install": {
     "mode": "0755",
@@ -47,9 +47,8 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/language-list",
-  "src/build",
-  "src/targets.json#language-list"
+ "inputs": [
+  "rec_lcwrap",
+  "rec_lcfast"
  ]
 }

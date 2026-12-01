@@ -33,7 +33,7 @@ class Declaration(unittest.TestCase):
     def test_declaration_gives_what_apply_sh_did(self):
         # the former apply.sh's operations, as rec-files.py lines (action, destination, source, mode)
         self.assertEqual(ENTRIES(json.loads((PATCH / 'patch.json').read_text())), [
-            ('install', 'usr/local/ssdtools/brightkeys', 'build/brightkeys', '0755'),
+            ('install', 'usr/local/ssdtools/brightkeys', 'inputs/rec_brightkeys', '0755'),
             ('install', 'System/Library/LaunchAgents/local.brightkeys.plist', 'src/local.brightkeys.plist', '0644'),
         ])
 
