@@ -41,6 +41,10 @@
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <dispatch/dispatch.h>
+#include <sys/mount.h>
+#include <sys/mman.h>
+#include <sys/sysctl.h>
+#include <mach/mach_vm.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <pthread.h>
@@ -517,10 +521,140 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
   unlock();
 }
+// One line to stderr (test bundle), the dump log and the unified log (installed build, error level: kept).
+__attribute__((format(printf, 1, 2))) static void note(const char *fmt, ...) {
+  char m[768]; va_list a; va_start(a, fmt); vsnprintf(m, sizeof m, fmt, a); va_end(a);
+  say("[standin] %s\n", m);
+  dumplog(0, "%s\n", m);
+#ifdef HAO_STANDIN_INSTALLED
+  os_log_error(os_log_create("org.hao.metal27", "standin"), "%{public}s", m);
+#endif
+}
+#ifdef HAO_STANDIN_IGIL_DIAG
+// OCLP's Intel plugin opens libIGIL-Metal in MTLCompilerCreate (MTLIntelCompiler::openIGILLibrary) through
+// trusted_dlopen: libsystem_sandbox's gpu_bundle_is_path_trusted(path) must return 0, then dlopen(path, RTLD_LAZY |
+// RTLD_GLOBAL); it asserts when both its paths fail. MetalOld ran the plugin in MTLCompilerService; with 27's Metal it
+// runs in every process, and Language Chooser aborted there while WindowServer did not (laptop, same files).
+// igil_check logs, once per process, what each step gives for the system path (unified log, org.hao.metal27 "igil",
+// and the dump log): the file, gpu_bundle_is_path_trusted, rootless_check_trusted_class, and the stand-in's own
+// dlopen with dlerror. Then the plugin is loaded by the stand-in first and its gpu_bundle_is_path_trusted import is
+// bound to igil_trusted: a path under /System/Library/Extensions/ (libIGIL-Metal, and iCBE the plugin opens the same
+// way) counts as trusted when it is a root-owned regular file, writable by no one else, on a read-only (sealed
+// system) volume; every other path gets libsystem_sandbox's answer.
+// HAO_STANDIN_IGIL=0 leaves the plugin's import alone (A/B). Diagnostic build only (-DHAO_STANDIN_IGIL_DIAG): the
+// cause of the failing dlopen is not known yet, and every kernel step it takes succeeds when run by hand.
+#define SLE "/System/Library/Extensions/"
+#define IGIL_SYSTEM "/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib"
+typedef int (*trusted_t)(const char *);
+static trusted_t real_trusted(void) {
+  static trusted_t f; if (!f) f = (trusted_t)dlsym(RTLD_DEFAULT, "gpu_bundle_is_path_trusted"); return f;
+}
+static int igil_protected(const char *p, char *why, size_t wn) {
+  struct stat st; struct statfs fs;
+  if (lstat(p, &st)) { snprintf(why, wn, "lstat errno %d", errno); return 0; }
+  if (statfs(p, &fs)) { snprintf(why, wn, "statfs errno %d", errno); return 0; }
+  snprintf(why, wn, "uid %u mode %o flags %#x on %s (%s)", st.st_uid, st.st_mode & 07777, st.st_flags,
+           fs.f_mntonname, fs.f_flags & MNT_RDONLY ? "read-only" : "writable");
+  return S_ISREG(st.st_mode) && st.st_uid == 0 && !(st.st_mode & 022) && (fs.f_flags & MNT_RDONLY);
+}
+static int igil_trusted(const char *p) {
+  trusted_t f = real_trusted();
+  int r = f ? f(p) : -1, t = r;
+  char why[256] = "";
+  if (r != 0 && p && !strncmp(p, SLE, sizeof SLE - 1) && !strstr(p, "/../") && igil_protected(p, why, sizeof why)) t = 0;
+  note("plugin asks gpu_bundle_is_path_trusted(%s) = %d -> %d %s", p ? p : "-", r, t, why);
+  return t;
+}
+// Diagnostic: dyld's own steps for PATH, one by one (span reservation, F_ADDFILESIGS_RETURN, F_CHECK_LV, mmap of
+// __TEXT), each logged with its result.
+static void igil_steps(const char *path) {
+  int cpu = 0, sub = 0; size_t cl = sizeof cpu, sl = sizeof sub;
+  sysctlbyname("sysctl.proc_cputype", &cpu, &cl, NULL, 0); sysctlbyname("sysctl.proc_cpusubtype", &sub, &sl, NULL, 0);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) { note("steps %s: open errno %d", path, errno); return; }
+  uint8_t hb[16384]; ssize_t got = pread(fd, hb, sizeof hb, 0);
+  const struct mach_header_64 *mh = (const void *)hb;
+  if (got < (ssize_t)sizeof *mh || mh->magic != MH_MAGIC_64 || sizeof *mh + mh->sizeofcmds > (size_t)got) {
+    note("steps %s: not a thin 64-bit Mach-O (read %zd)", path, got); close(fd); return; }
+  uint64_t lo = UINT64_MAX, hi = 0, tfo = 0, tfs = 0; uint32_t sigoff = 0, sigsz = 0;
+  const struct load_command *lc = (const void *)(mh + 1);
+  for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+    if (lc->cmd == LC_SEGMENT_64) {
+      const struct segment_command_64 *g = (const void *)lc;
+      if (!strcmp(g->segname, "__PAGEZERO")) continue;
+      if (g->vmaddr < lo) lo = g->vmaddr;
+      if (g->vmaddr + g->vmsize > hi) hi = g->vmaddr + g->vmsize;
+      if (!strcmp(g->segname, SEG_TEXT)) { tfo = g->fileoff; tfs = g->filesize; }
+    } else if (lc->cmd == LC_CODE_SIGNATURE) {
+      const struct linkedit_data_command *c = (const void *)lc; sigoff = c->dataoff; sigsz = c->datasize;
+    }
+  }
+  mach_vm_address_t a = 0;
+  kern_return_t kr = mach_vm_allocate(mach_task_self(), &a, hi - lo, VM_FLAGS_ANYWHERE);
+  if (!kr) mach_vm_deallocate(mach_task_self(), a, hi - lo);
+  fsignatures_t fs = {.fs_file_start = 0, .fs_blob_start = (void *)(uintptr_t)sigoff, .fs_blob_size = sigsz};
+  int ar = fcntl(fd, F_ADDFILESIGS_RETURN, &fs), ae = ar ? errno : 0;
+  char msg[512] = "";
+  fchecklv_t lv = {.lv_file_start = 0, .lv_error_message_size = sizeof msg, .lv_error_message = msg};
+  int vr = fcntl(fd, F_CHECK_LV, &lv), ve = vr ? errno : 0;
+  void *m = mmap(NULL, tfs, PROT_READ | PROT_EXEC, MAP_PRIVATE, fd, (off_t)tfo); int me = m == MAP_FAILED ? errno : 0;
+  if (m != MAP_FAILED) munmap(m, tfs);
+  note("steps %s: proc cputype %#x/%#x; span %#llx (%#llx-%#llx) allocate %d at %#llx; signature %#x+%#x "
+           "F_ADDFILESIGS_RETURN %d errno %d end %#llx; F_CHECK_LV %d errno %d '%s'; mmap __TEXT %#llx+%#llx %s errno %d",
+           path, cpu, sub, hi - lo, lo, hi, kr, a, sigoff, sigsz, ar, ae, (unsigned long long)fs.fs_file_start, vr, ve,
+           msg, tfo, tfs, me ? "FAILED" : "ok", me);
+  // as dyld maps an image: reserve the whole span, then every segment with file data MAP_FIXED at its slid address
+  // with its initial protection, in load-command order; each result logged
+  a = 0;
+  if (!mach_vm_allocate(mach_task_self(), &a, hi - lo, VM_FLAGS_ANYWHERE)) {
+    char line[700]; size_t at = 0;
+    lc = (const void *)(mh + 1);
+    for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+      if (lc->cmd != LC_SEGMENT_64) continue;
+      const struct segment_command_64 *g = (const void *)lc;
+      if (!strcmp(g->segname, "__PAGEZERO") || !g->filesize) continue;
+      void *want = (void *)(uintptr_t)(a + g->vmaddr - lo);
+      void *r = mmap(want, g->filesize, g->initprot & 7, MAP_PRIVATE | MAP_FIXED, fd, (off_t)g->fileoff);
+      int e = r == MAP_FAILED ? errno : 0;
+      at += (size_t)snprintf(line + at, at < sizeof line ? sizeof line - at : 0, " %s(off %#llx+%#llx prot %d)=%s%s",
+                             g->segname, g->fileoff, g->filesize, g->initprot, e ? "errno " : "ok",
+                             e ? (e == EPERM ? "EPERM" : e == EACCES ? "EACCES" : e == EINVAL ? "EINVAL" : "?") : "");
+    }
+    mach_vm_deallocate(mach_task_self(), a, hi - lo);
+    note("steps %s: dyld-style map at %#llx:%s", path, a, line);
+  }
+  close(fd);
+}
+static void igil_check(const char *plugin) {
+  static int done; if (done) return; done = 1;
+  igil_steps(IGIL_SYSTEM);
+  if (plugin) igil_steps(plugin);
+  char why[256]; int prot = igil_protected(IGIL_SYSTEM, why, sizeof why);
+  trusted_t f = real_trusted();
+  int (*rl)(const char *, const char *) = (int (*)(const char *, const char *))dlsym(RTLD_DEFAULT, "rootless_check_trusted_class");
+  void *pre = dlopen(IGIL_SYSTEM, RTLD_NOLOAD);
+  note("pid %d uid %d %s: %s protected=%d; gpu_bundle_is_path_trusted = %d; rootless_check_trusted_class = %d; "
+           "already loaded = %d", getpid(), getuid(), getprogname(), why, prot, f ? f(IGIL_SYSTEM) : -9,
+           rl ? rl(IGIL_SYSTEM, "KernelExtensionManagement") : -9, pre != NULL);
+  void *h = dlopen(IGIL_SYSTEM, RTLD_LAZY | RTLD_GLOBAL);
+  const char *e = h ? NULL : dlerror();
+  note("stand-in dlopen(%s) = %p %s", IGIL_SYSTEM, h, e ? e : "");
+  const char *v = getenv("HAO_STANDIN_IGIL");
+  if (v && !strcmp(v, "0")) return;
+  void *ph = plugin ? dlopen(plugin, RTLD_LAZY | RTLD_LOCAL) : NULL;
+  if (!ph) { const char *pe = dlerror(); note("plugin %s not loaded: %s", plugin ? plugin : "-", pe ? pe : "-"); return; }
+  void *any = dlsym(ph, "MTLCompilerCreate");
+  int n = any ? rebind_import(any, "gpu_bundle_is_path_trusted", (void *)igil_trusted) : -1;
+  note("plugin %s: gpu_bundle_is_path_trusted import bound to the stand-in's check (%d slot(s))", plugin, n);
+}
+#endif
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
   lock();
+#ifdef HAO_STANDIN_IGIL_DIAG
+  igil_check(p);
+#endif
   int r = ((setpath_t)S3802("MTLCodeGenServiceSetPluginPath"))(s, p, td, tds);
   unlock();
   say("[standin] SetPluginPath -> %d\n", r);
@@ -668,6 +802,72 @@ static uint8_t *translate15(int i, const uint8_t *d, size_t sz) {
   return c;
 }
 
+// Type 14 (function stitching: newLibraryWithStitchedDescriptor, CoreImage's filters) for OCLP's 31001. The request
+// is a stream of 4-byte tags (read as little-endian u32) and values: 'dag ' and the graph as NUL-terminated text
+// ("DAGS { NAME { NODE(...) : FUNCTION(...), ...; OUTPUT(...) : ...; } }", the grammar src/cache/shaders/lib/
+// capture_dag.py reads), then the module count, then per module records ending with its bitcode, then trailing
+// records. 31001 (MTLCompilerObject::stitchFunctionDag) reads a module's records as 'lprt' + NUL-terminated string
+// (any number) then 'bitc' + u32 size + bytes, and aborts the process on any other tag. 27 puts a 'sahb' record
+// (a 32-byte hash) before each module's 'bitc' (Language Chooser's CoreImage abort), and writes the count as 'fmun' +
+// u32 (31001 reads a non-'airv' tag as a skipped word and the next u32 as the count: the same bytes work), and after
+// the modules 'smun', 'rcsa', 'mftp', 'dira' records, which 31001 does not read (it stitches from the graph text
+// and the modules). translate14 drops each 'sahb' record and keeps every other byte. Returns NULL, and the request
+// is not sent, unless the whole module section parses: the graph text, 'fmun' or 'airv' + 3 u32 then the count,
+// each module's records, every record inside the request.
+#define TAG(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
+static uint8_t *translate14(int i, const uint8_t *d, size_t sz, size_t *osz) {
+  size_t at = 0, n = 0, dropped = 0;
+  uint32_t v;
+#define U32(x) (at + 4 <= sz ? (memcpy(&(x), d + at, 4), at += 4, 1) : 0)
+  if (!U32(v) || v != TAG(' ', 'g', 'a', 'd')) goto bad;
+  { const uint8_t *e = memchr(d + at, 0, sz - at); if (!e) goto bad; at = (size_t)(e - d) + 1; }
+  if (!U32(v)) goto bad;
+  if (v == TAG('v', 'r', 'i', 'a')) { uint32_t x; if (!U32(x) || !U32(x) || !U32(x)) goto bad; }
+  else if (v != TAG('f', 'm', 'u', 'n')) goto bad;
+  uint32_t count; if (!U32(count) || count > 4096) goto bad;
+  uint8_t *o = malloc(sz); size_t on = at; memcpy(o, d, at);
+  for (uint32_t m = 0; m < count; m++) {
+    for (;;) {
+      size_t rec = at; uint32_t tag;
+      if (!U32(tag)) { free(o); goto bad; }
+      if (tag == TAG('s', 'a', 'h', 'b')) {
+        if (sz - at < 32) { free(o); goto bad; }
+        at += 32; dropped++; continue;
+      }
+      if (tag == TAG('l', 'p', 'r', 't')) {
+        const uint8_t *e = memchr(d + at, 0, sz - at); if (!e) { free(o); goto bad; }
+        at = (size_t)(e - d) + 1;
+      } else if (tag == TAG('c', 't', 'i', 'b')) {
+        uint32_t bs; if (!U32(bs) || bs > sz - at) { free(o); goto bad; }
+        at += bs;
+      } else { free(o); goto bad; }
+      memcpy(o + on, d + rec, at - rec); on += at - rec;
+      if (tag == TAG('c', 't', 'i', 'b')) break;
+    }
+    n++;
+  }
+  memcpy(o + on, d + at, sz - at); on += sz - at;
+#undef U32
+  say("[standin] #%d type 14: %zu module(s), %zu hash record(s) dropped (%zu -> %zu B)\n", i, n, dropped, sz, on);
+  *osz = on; return o;
+bad:
+  say("[standin] #%d type 14: layout not recognised at byte %zu\n", i, at);
+  return NULL;
+}
+// A type-14 request translate14 refused, kept for the host: the dump folder when this process may write there,
+// else /private/var/tmp/hao-metal27-PROG-PID-NNN.req14 (WHERE says which, or "not written").
+static void keep14(int i, const uint8_t *d, size_t sz, char *where, size_t wn) {
+  const char *dirs[] = {"/private/var/db/hao/metal27-dump/", "/private/var/tmp/hao-metal27-"};
+  int fd = -1;
+  for (int k = 0; k < 2 && fd < 0; k++) {
+    snprintf(where, wn, "%s%s-%d-%03d.req14", dirs[k], getprogname(), getpid(), i);
+    fd = open(where, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0644);
+  }
+  if (fd < 0) { snprintf(where, wn, "not written"); return; }
+  for (size_t w = 0; w < sz; ) { ssize_t r = write(fd, d + w, sz - w); if (r <= 0) break; w += (size_t)r; }
+  close(fd);
+}
+
 // 3802's reflection, in 27's layout. A plugin-bound (type 1) reply is a list of sections: u64 count, then per
 // section u64 type, u64 size, the data, padding to 8. Type 2 is the stage's reflection, "MTLPSBIN" + u32 version,
 // which 27's Metal parses only when the pipeline asks for reflection (MTLPipelineOptionArgumentInfo; the image's
@@ -785,6 +985,22 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     return;
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
+    // Type 14 (function stitching, CoreImage's filters): 27's per-module 'sahb' records dropped for 31001
+    // (translate14). A request whose layout is not recognised is kept (keep14) and answered as a failed compile:
+    // 31001 aborts the process on an unknown record. HAO_STANDIN_STITCH=1 sends 27's request as it is (A/B).
+    int stitch_raw = getenv("HAO_STANDIN_STITCH") && !strcmp(getenv("HAO_STANDIN_STITCH"), "1");
+    if (type == 14 && !stitch_raw) {
+      size_t nsz; uint8_t *t = translate14(i, d, sz, &nsz);
+      if (!t) {
+        char where[600]; keep14(i, d, sz, where, sizeof where);
+        note("#%d type 14 (function stitching, %zu B) not recognised, answered as a failed compile; request %s",
+                 i, sz, where);
+        cb(1, NULL, 0, "function stitching request not recognised by the legacy compiler adapter");
+        dumplog(i, "#%d delivered to 27 (type 14, failed)\n", i);
+        return;
+      }
+      d = t; sz = nsz; dump("sent", i, d, sz);
+    }
     if (type == 13) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
     const char *spec = NULL;  // type 15: the specialized name, moved to 31001's slot (translate15)
     if (type == 15) { uint8_t *t = translate15(i, d, sz); if (t) { d = t; dump("sent", i, d, sz); spec = spec_name(d, sz, SPEC13); } }

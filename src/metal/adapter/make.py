@@ -60,7 +60,7 @@ MANIFEST = ['bin/metal-adapter-test', 'bin/q2log.dylib', 'fw/Metal.framework/Ver
             'fw/MTLCompiler.framework/Versions/32024/MTLCompiler', 'lib/downgrade-template.req7',
             'lib/constants-11.metallib', 'lib/constants-27.metallib',
             'lib/kernels-11.metallib', 'lib/kernels-27.metallib', 'lib/render-11.metallib', 'lib/render-27.metallib',
-            'run.sh']
+            'lib/stitch-27.metallib', 'run.sh']
 
 
 def sha(path):
@@ -244,12 +244,12 @@ def build_bundle(out, cache, metalold, template=None, tar=False):
     # 3. MTLCompiler stand-in, at the two paths 27's Metal dlopens
     build_standins(lambda v: b / f'fw/MTLCompiler.framework/Versions/{v}/MTLCompiler')
     # 4. test program (links the system Metal path; DYLD_FRAMEWORK_PATH decides which Metal) and the os_log echo
-    run(*CC, '-fobjc-arc', '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'IOKit', SRC / 'test.m',
+    run(*CC, '-fobjc-arc', '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'IOKit', '-framework', 'CoreImage', SRC / 'test.m',
         '-o', b / 'bin/metal-adapter-test')
     run(*CC, '-dynamiclib', '-install_name', '@loader_path/q2log.dylib', SRC / 'q2log.c', '-o', b / 'bin/q2log.dylib')
     #    host only, never in the bundle: the same program for the r38 replay runtime's MetalOld (host-control.sh)
     (w / 'host').mkdir()
-    run(*CC, '-fobjc-arc', '-DHOST_R38_EXPORTS', '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'IOKit',
+    run(*CC, '-fobjc-arc', '-DHOST_R38_EXPORTS', '-framework', 'Foundation', '-framework', 'Metal', '-framework', 'IOKit', '-framework', 'CoreImage',
         SRC / 'test.m', '-o', w / 'host/metal-adapter-test-r38')
     run('codesign', '-f', '-s', '-', w / 'host/metal-adapter-test-r38')
     # 5. kernels, render shaders and the function-constant cases: 27.2 default target (what 27's own metallibs look
@@ -259,6 +259,8 @@ def build_bundle(out, cache, metalold, template=None, tar=False):
         run('xcrun', 'metallib', w / f'{src}-27.air', '-o', b / f'lib/{src}-27.metallib')
         run('xcrun', 'metal', '-mmacos-version-min=11.0', '-c', SRC / f'{src}.metal', '-o', w / f'{src}-11.air')
         run('xcrun', 'metallib', w / f'{src}-11.air', '-o', b / f'lib/{src}-11.metallib')
+    run('xcrun', 'metal', '-c', SRC / 'stitch.metal', '-o', w / 'stitch-27.air')   # [[stitchable]]: no macOS 11 target
+    run('xcrun', 'metallib', w / 'stitch-27.air', '-o', b / 'lib/stitch-27.metallib')
     if template:
         shutil.copyfile(template, b / 'lib/downgrade-template.req7')
     else:

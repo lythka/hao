@@ -64,6 +64,16 @@ installs them. Not booted yet.
      name goes to 27 as a failed compile, not as a reply it would abort on. The test program's `HAO_FC_SPECIALIZED=1`
      specializes the `fc-*` cases that way (host: QuartzCore's 9 functions, CoreDisplay's GPUPass, the constants
      compute and render pipelines crash before, compile after).
+     Type 14 (function stitching: `newLibraryWithStitchedDescriptor`, CoreImage's filters) gets 27's per-module
+     `sahb` records (a 32-byte hash before each module's bitcode) dropped: OCLP's 31001 reads a module as `lprt`
+     strings then `bitc`, and aborts the process on any other record (Language Chooser at first boot). The graph text
+     is the same in both (src/cache/shaders/lib/capture_dag.py reads it), and 31001 does not read the records 27 adds
+     after the modules (`smun`, `rcsa`, `mftp`, `dira`). A request whose layout is not recognised is not sent: the
+     stand-in keeps it (dump folder, else `/private/var/tmp/hao-metal27-PROG-PID-NNN.req14`) and answers it as a
+     failed compile. `HAO_STANDIN_STITCH=1` sends 27's request as it is (A/B). Test cases `stitch` (a function
+     graph), `stitch-kernel` (CoreImage's form: a kernel graph with the thread position, a texture and an early
+     return; run and read back on the target) and `coreimage` (a CIContext render; target only: the host replay's
+     device has no command queue): on the host the first two abort before and compile after.
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's

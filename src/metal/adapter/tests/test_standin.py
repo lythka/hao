@@ -195,6 +195,53 @@ class Standin(Harness):
                 rc, _, err = self.run_h('req15', self.put('b.req15', q))
                 self.assertEqual(rc, 3, err)
 
+    DAG = (b'DAGS {\nstitchedKernel {\nKERNEL;\nNODE(node_0) : FUNCTION(stop), BUILTIN(THREAD_POSITION_IN_GRID);\n'
+           b'NODE(node_early_return) : EARLY_RETURN, NODE(node_0);\n'
+           b'NODE(node_1) : FUNCTION(writePixel), TEXTURE(0), BUILTIN(THREAD_POSITION_IN_GRID), *NODE(node_0);\n}\n}\n')
+
+    def req14(self, modules, count=None, hashes=True, airv=False, tail=b'smun\x01\x00\x00\x00mftp\x01\x00\x00\x00'):
+        """A type-14 request in 27's framing: 'dag ' + graph text, 'fmun' + count (or 'airv' + 3 u32 + count),
+        per module ['lprt' + name] ['sahb' + 32-byte hash] 'bitc' + size + bytes, then TAIL."""
+        b = b' gad' + self.DAG + b'\0'
+        n = len(modules) if count is None else count
+        b += b'vria' + struct.pack('<III', 1, 2, 0) + struct.pack('<I', n) if airv else b'fmun' + struct.pack('<I', n)
+        for k, m in enumerate(modules):
+            b += b'lprt' + b'lib%d\0' % k
+            if hashes:
+                b += b'sahb' + bytes([k]) * 32
+            b += b'ctib' + struct.pack('<I', len(m)) + m
+        return b + tail
+
+    def test_req14_hash_records_dropped(self):
+        mods = [b'BC\xc0\xde' + bytes(range(40)), b'BC\xc0\xde' + b'x' * 13]
+        for airv in (False, True):
+            with self.subTest(airv=airv):
+                q = self.req14(mods, airv=airv)
+                rc, s, err = self.run_h('req14', self.put('a.req14', q))
+                self.assertEqual(rc, 0, err)
+                self.assertNotIn(b'sahb', s)
+                self.assertEqual(s, self.req14(mods, airv=airv, hashes=False))   # everything else, byte for byte
+
+    def test_req14_without_hashes_is_unchanged(self):
+        q = self.req14([b'BC\xc0\xde' + b'm' * 9], hashes=False)
+        rc, s, err = self.run_h('req14', self.put('b.req14', q))
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(s, q)
+
+    def test_req14_unknown_layouts_refused(self):
+        m = [b'BC\xc0\xde' + b'm' * 9]
+        good = self.req14(m)
+        cases = {'not a graph request': b'xxxx' + good[4:],
+                 'graph text without NUL': b' gad' + self.DAG,
+                 'unknown module record': good.replace(b'lprt', b'zzzz', 1),
+                 'bitcode past the end': self.req14([b'm' * 9], tail=b'')[:-4],
+                 'more modules than present': self.req14(m, count=2, tail=b''),
+                 'no count word': b' gad' + self.DAG + b'\0' + b'fmun'}
+        for why, q in cases.items():
+            with self.subTest(why):
+                rc, _, err = self.run_h('req14', self.put('c.req14', q))
+                self.assertEqual(rc, 3, err)
+
 
 def section(kind, data):
     return struct.pack('<QQ', kind, len(data)) + data + bytes(-len(data) % 8)

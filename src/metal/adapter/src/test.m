@@ -5,6 +5,10 @@
 //                                                  | fc-coredisplay (METALLIB = CoreDisplay's default.metallib)
 //                                                  | fc-all (every function of METALLIB with function constants,
 //                                                    specialized with all constants 0; compile only)
+//                                                  | stitch (METALLIB = stitch-27.metallib: a stitched function,
+//                                                    mulf(addf(a, b), c); a type-14 request; compile only)
+//                                                  | stitch-kernel (stitch-27.metallib: CoreImage's form, a stitched
+//                                                    kernel with an early return, run and read back)
 //      fc-*: HAO_FC_SPECIALIZED=1 specializes with a specializedName, as QuartzCore does (new_specialized)
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
@@ -19,6 +23,7 @@
 // Crashes and timeouts are caught and reported (no crash report is written); exit 0 only on PASS / COMPILE-OK.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
+#import <CoreImage/CoreImage.h>
 #import <IOKit/IOKitLib.h>
 #include <execinfo.h>
 #include <mach-o/dyld.h>
@@ -380,6 +385,105 @@ static int run_fc_all(id<MTLDevice> dev, NSString *how, char **argv) {
   return result(tried && !fail ? "COMPILE-OK" : "NO-LIBRARY", props);
 }
 
+// stitch: one function stitching graph over stitch.metal's [[stitchable]] functions, mulf(addf(a, b), c), made into a
+// library with newLibraryWithStitchedDescriptor (27's Metal sends it as a type-14 request). Compile only.
+static int run_stitch(id<MTLDevice> dev, NSString *how, char **argv) {
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  id<MTLFunction> add = [lib newFunctionWithName:@"addf"], mul = [lib newFunctionWithName:@"mulf"];
+  if (!add || !mul) return result("NO-LIBRARY", @"no addf/mulf");
+  MTLFunctionStitchingInputNode *a = [[MTLFunctionStitchingInputNode alloc] initWithArgumentIndex:0];
+  MTLFunctionStitchingInputNode *b = [[MTLFunctionStitchingInputNode alloc] initWithArgumentIndex:1];
+  MTLFunctionStitchingInputNode *c = [[MTLFunctionStitchingInputNode alloc] initWithArgumentIndex:2];
+  MTLFunctionStitchingFunctionNode *n1 = [[MTLFunctionStitchingFunctionNode alloc] initWithName:@"addf" arguments:@[a, b]
+                                                                                controlDependencies:@[]];
+  MTLFunctionStitchingFunctionNode *n2 = [[MTLFunctionStitchingFunctionNode alloc] initWithName:@"mulf" arguments:@[n1, c]
+                                                                                controlDependencies:@[]];
+  MTLFunctionStitchingGraph *g = [[MTLFunctionStitchingGraph alloc] initWithFunctionName:@"stitched" nodes:@[n1]
+                                                                               outputNode:n2 attributes:@[]];
+  MTLStitchedLibraryDescriptor *d = [MTLStitchedLibraryDescriptor new];
+  d.functionGraphs = @[g]; d.functions = @[add, mul];
+  e = nil;
+  id<MTLLibrary> st = [dev newLibraryWithStitchedDescriptor:d error:&e];
+  if (!st) return result("NO-LIBRARY", e.localizedDescription ?: @"stitched library nil");
+  id<MTLFunction> f = [st newFunctionWithName:@"stitched"];
+  if (!f) return result("NO-LIBRARY", @"no function stitched in the stitched library");
+  return result("COMPILE-OK", [NSString stringWithFormat:@"device=\"%@\" via=%@ stitched=%@", dev.name, how, f.name]);
+}
+
+// stitch-kernel: CoreImage's form of stitching (CI::StitchableFunctionDAGDescriptor): a kernel graph
+// (MTLFunctionStitchingGraphSPI, private) over stitch.metal's stop and writePixel: the thread position in the grid, a
+// texture bind, and stop as an early return (MTLFunctionStitchingFunctionNodeSPI isEarlyReturn), so threads 0-3 write
+// x + 7 and threads 4-7 return without writing. The graph is the one the shader-cache capture work replayed
+// (replay-private-kernel). The stitched library is a type-14 request, its kernel's pipeline a type-1 request; the
+// pipeline runs on 8 threads and the texture is read back (HAO_COMPILE_ONLY=1 stops after the pipeline).
+#define SMSG(T, ...) ((T)objc_msgSend)(__VA_ARGS__)
+static int run_stitch_kernel(id<MTLDevice> dev, NSString *how, char **argv) {
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  id<MTLFunction> stopf = [lib newFunctionWithName:@"stop"], writef = [lib newFunctionWithName:@"writePixel"];
+  Class cPos = NSClassFromString(@"MTLFunctionStitchingBuiltinThreadPositionInGrid"),
+        cTex = NSClassFromString(@"MTLFunctionStitchingInputTexture"),
+        cFn = NSClassFromString(@"MTLFunctionStitchingFunctionNodeSPI"), cGraph = NSClassFromString(@"MTLFunctionStitchingGraphSPI");
+  if (!stopf || !writef || !cPos || !cTex || !cFn || !cGraph) return result("NO-LIBRARY", @"stitching functions or classes missing");
+  id pos = [cPos new];
+  id tex = SMSG(id (*)(id, SEL, NSUInteger), [cTex alloc], sel_registerName("initWithBindIndex:"), 0);
+  id stop = SMSG(id (*)(id, SEL, id, id, id, BOOL), [cFn alloc], sel_registerName("initWithName:arguments:controlDependencies:isEarlyReturn:"),
+                 @"stop", @[pos], @[], YES);
+  id write = [[MTLFunctionStitchingFunctionNode alloc] initWithName:@"writePixel" arguments:@[tex, pos] controlDependencies:@[stop]];
+  id graph = SMSG(id (*)(id, SEL, id, id, id, id), [cGraph alloc], sel_registerName("initWithFunctionName:nodes:outputNode:attributes:"),
+                  @"stitchedKernel", @[stop, write], nil, @[]);
+  MTLStitchedLibraryDescriptor *d = [MTLStitchedLibraryDescriptor new];
+  d.functionGraphs = @[graph]; d.functions = @[stopf, writef];
+  e = nil;
+  id<MTLLibrary> st = [dev newLibraryWithStitchedDescriptor:d error:&e];
+  if (!st) return result("NO-LIBRARY", e.localizedDescription ?: @"stitched library nil");
+  id<MTLFunction> f = [st newFunctionWithName:@"stitchedKernel"];
+  if (!f) return result("NO-LIBRARY", @"no stitchedKernel in the stitched library");
+  id<MTLComputePipelineState> ps = [dev newComputePipelineStateWithFunction:f error:&e];
+  if (!ps) return result("NO-PIPELINE", e.localizedDescription);
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ threadExecutionWidth=%lu", dev.name, how,
+                     (unsigned long)ps.threadExecutionWidth];
+  if (getenv("HAO_COMPILE_ONLY")) return result("COMPILE-OK", props);
+  MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint width:8 height:1 mipmapped:NO];
+  td.storageMode = MTLStorageModeManaged; td.usage = MTLTextureUsageShaderWrite | MTLTextureUsageShaderRead;
+  id<MTLTexture> t = [dev newTextureWithDescriptor:td];
+  uint32_t init[8]; for (int k = 0; k < 8; k++) init[k] = 0xabcdef12;
+  [t replaceRegion:MTLRegionMake2D(0, 0, 8, 1) mipmapLevel:0 withBytes:init bytesPerRow:sizeof init];
+  id<MTLCommandQueue> q = [dev newCommandQueue]; id<MTLCommandBuffer> cb = [q commandBuffer];
+  id<MTLComputeCommandEncoder> enc = [cb computeCommandEncoder];
+  [enc setComputePipelineState:ps]; [enc setTexture:t atIndex:0];
+  [enc dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(8, 1, 1)]; [enc endEncoding];
+  id<MTLBlitCommandEncoder> bl = [cb blitCommandEncoder]; [bl synchronizeResource:t]; [bl endEncoding];
+  [cb commit]; [cb waitUntilCompleted];
+  if (cb.status != MTLCommandBufferStatusCompleted) return result("GPU-ERROR", cb.error.localizedDescription);
+  uint32_t got[8]; [t getBytes:got bytesPerRow:sizeof got fromRegion:MTLRegionMake2D(0, 0, 8, 1) mipmapLevel:0];
+  for (unsigned k = 0; k < 8; k++)
+    if (got[k] != (k < 4 ? k + 7 : 0xabcdef12u))
+      return result("FAIL", [props stringByAppendingFormat:@" pixel %u = %#x", k, got[k]]);
+  return result("PASS", [props stringByAppendingString:@" pixels 7,8,9,10 then 4 untouched"]);
+}
+
+// coreimage: CoreImage on this device (what Language Chooser's first draw does): a small filter chain rendered to a
+// bitmap through a CIContext made on the device; CoreImage compiles it as stitched kernels (type-14 requests), then
+// their pipelines. PASS when the bitmap has the expected colour (on a real GPU); the host replay reaches the render.
+static int run_coreimage(id<MTLDevice> dev, NSString *how) {
+  CIContext *ctx = [CIContext contextWithMTLDevice:dev options:@{kCIContextWorkingColorSpace: [NSNull null],
+                                                                   kCIContextCacheIntermediates: @NO}];
+  CIImage *img = [[CIImage imageWithColor:[CIColor colorWithRed:0.2 green:0.4 blue:0.6]] imageByCroppingToRect:CGRectMake(0, 0, 8, 8)];
+  CIFilter *f = [CIFilter filterWithName:@"CIColorControls"];
+  [f setValue:img forKey:kCIInputImageKey]; [f setValue:@1.0 forKey:kCIInputSaturationKey];
+  [f setValue:@0.1 forKey:kCIInputBrightnessKey]; [f setValue:@1.0 forKey:kCIInputContrastKey];
+  CIImage *out = f.outputImage;
+  uint8_t px[8 * 8 * 4] = {0};
+  [ctx render:out toBitmap:px rowBytes:8 * 4 bounds:CGRectMake(0, 0, 8, 8) format:kCIFormatRGBA8 colorSpace:nil];
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ pixel0=%u,%u,%u,%u", dev.name, how, px[0], px[1], px[2], px[3]];
+  int ok = abs((int)px[0] - 77) <= 2 && abs((int)px[1] - 128) <= 2 && abs((int)px[2] - 179) <= 2 && px[3] == 255;
+  return result(ok ? "PASS" : (getenv("HAO_COMPILE_ONLY") ? "COMPILE-OK" : "FAIL"), props);
+}
+
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
@@ -402,6 +506,9 @@ static int run(char **argv) {
   if (!strncmp(argv[1], "render-", 7) || !strcmp(argv[1], "fc-render") || !strcmp(argv[1], "fc-coredisplay"))
     return run_render(dev, how, argv);
   if (!strcmp(argv[1], "fc-all")) return run_fc_all(dev, how, argv);
+  if (!strcmp(argv[1], "stitch")) return run_stitch(dev, how, argv);
+  if (!strcmp(argv[1], "stitch-kernel")) return run_stitch_kernel(dev, how, argv);
+  if (!strcmp(argv[1], "coreimage")) return run_coreimage(dev, how);
   int fc = !strcmp(argv[1], "fc-compute");
 
   NSError *e = nil;

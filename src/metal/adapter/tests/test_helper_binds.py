@@ -278,6 +278,32 @@ class HostReplayCoreDisplay(unittest.TestCase):
         self.assertRegex(r.stdout, r'status=COMPILE-OK .*specialized=[1-9][0-9]* failed=0')
         self.assertIn('type 15: specialized name ', log)
 
+    def replay_line(self, kernel, lib, *env):
+        out = Path(tempfile.mkdtemp())
+        try:
+            r = subprocess.run([str(HERE.parent / 'host-replay.sh'), os.environ['METAL_ADAPTER_HOSTRT'],
+                                os.environ['METAL_ADAPTER_BUNDLE'], str(out), 'case', kernel, lib, *env],
+                               capture_output=True, text=True)
+            log = (out / 'case' / 'log.txt').read_text(errors='replace')
+            req = next((out / 'case' / 'dump').glob('*.req14'), None)
+            return r.stdout, log, req.read_bytes() if req else None
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+
+    def test_stitching_through_31001(self):
+        """Function stitching (type 14): 27's per-module hash records dropped for 31001 (translate14); a stitched
+        function, and CoreImage's form (a kernel graph with an early return) through to its compute pipeline."""
+        for kernel in ('stitch', 'stitch-kernel'):
+            with self.subTest(kernel):
+                line, log, req = self.replay_line(kernel, 'stitch-27.metallib')
+                self.assertIn('status=COMPILE-OK', line)
+                self.assertRegex(log, r'type 14: [1-9] module\(s\), [1-9] hash record\(s\) dropped')
+                self.assertIn(b'sahb', req)   # 27's own request carries them
+
+    def test_stitching_aborts_without_the_translation(self):
+        line, _, _ = self.replay_line('stitch', 'stitch-27.metallib', 'HAO_STANDIN_STITCH=1')
+        self.assertIn('status=CRASH', line)
+
 
 if __name__ == '__main__':
     unittest.main()
