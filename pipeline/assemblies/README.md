@@ -5,7 +5,6 @@ Switch OS or model by building another assembly:
 
 ```sh
 python3.14 -I pipeline/build mbp92-26B131-beta-v0.0.1 --latest   # macOS 27.2.1 + hao, newest finished hao payload
-python3.14 -I pipeline/build tahoe-mbp92-25G342                  # macOS 26 Tahoe 25G342 + OCLP, no hao
 python3.14 -I pipeline/build NAME --dry-run                       # print the command only
 ```
 
@@ -17,10 +16,9 @@ python3.14 -I pipeline/build NAME --dry-run                       # print the co
 | `mbp92-26B131-dev-ssh-alpha-v0.1.0.json` | golden | the same plus `dev-access` (set `dev-ssh-alpha-v0.1.0`, the `stock_cache` form of `dev-beta-v0.0.1`); the QEMU first-boot image (`pipeline/qemu-boot.json`) |
 | `generic-26B131.json` | golden | the software-graphics image for Intel Macs without their own target (set `generic`) |
 | `dev-26B131-bootstrap.json` | golden | not bootable: the kernel collection row `darwin27_boot_kc` and the repair binding are derived from it (set `dev-golden-bootstrap`) |
-| `tahoe-mbp92-25G342.json` | tahoe | Tahoe 25G342 for MacBookPro9,2 with stock OCLP and root SSH (set `tahoe-dev`), inputs `pipeline/inputs/25G342-tahoe` (full installer unpack) |
 
-`"runner": "golden"` (the default) runs `pipeline/golden-run`; `"runner": "tahoe"` runs the Tahoe-first
-`pipeline/run TARGET OS_BUILD OCLP PATCH_SET`. `"repo"` is the image repository, relative to the checkout
+Every assembly runs `pipeline/golden-run` (the legacy Tahoe-first `pipeline/run`, kept for the `stock` image
+`pipeline/recovery` reads, is called directly). `"repo"` is the image repository, relative to the checkout
 (`--repo` overrides it). `--latest` first runs `pipeline/latest` (below) and stops if it moved the row, so the change
 is committed before the image is built.
 
