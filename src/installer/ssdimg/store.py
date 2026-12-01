@@ -27,6 +27,7 @@ except ImportError:     # Python before 3.14 (the kit's CPython in the target's 
     zstd = None
 
 DEFAULT_CHUNK = 256 * 1024
+COMPRESSION_LEVEL = 3     # zstd level of every stored chunk (put) and of a bundle made from an image file
 WORKERS = min(16, os.cpu_count() or 4)
 _HEX = frozenset("0123456789abcdef")
 F_PUNCHHOLE = 99  # macOS fcntl
@@ -139,7 +140,7 @@ class Repo:
         if os.path.exists(p):
             return 0
         os.makedirs(os.path.dirname(p), exist_ok=True)
-        comp = zstd.compress(data, level=3)
+        comp = zstd.compress(data, level=COMPRESSION_LEVEL)
         tmp = f"{p}.{threading.get_ident()}.tmp"
         with open(tmp, "wb") as f:
             f.write(comp)

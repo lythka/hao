@@ -921,6 +921,10 @@ def cmd_assets(a, c):
             c.item('%-34s %s' % (what, where), 'files')
         c.done('%d inputs and tools in %s' % (len(made), a.folder))
         return 0
+    if a.op == 'index':
+        listing = ASSETS.index(Path(a.folder).expanduser().resolve())
+        c.done('%s: %d files, %d links' % (ASSETS.INDEX, len(listing['files']), len(listing['links'])))
+        return 0
     problems = ASSETS.check(path, Path(a.folder).expanduser().resolve(), here=a.here)
     for p in problems:
         c.item(p, 'quiet', ev='asset.problem', problem=p)
@@ -1083,7 +1087,19 @@ def main():
     q.add_argument('--manifests', action='append', default=[], help='a manifest file or folder (repeatable)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_verify))
-    q = sub.add_parser('build-image'); q.add_argument('out', metavar='REPO'); builder_args(q, disk=False)
+    q = sub.add_parser('build-image'); q.add_argument('out', metavar='REPO', nargs='?',
+                                                       help='(developers) the image repository; without it, build-image '
+                                                            'asks which patch set and where the image bundle goes')
+    builder_args(q, disk=False)
+    q.add_argument('--target', choices=BUILD.PATCH_SETS, help='the patch set (pipeline/targets): asked when not given')
+    q.add_argument('--to', help='the folder the image bundle goes in: this Mac, an external drive or the installer\'s '
+                                'own drive (create-installer --with-image); asked when not given')
+    q.add_argument('--deliver', choices=['netboot', 'none'],
+                   help='MacBookPro9,2 only: serve the bundle at once (create-installer --netboot --bundle), or not; '
+                        'asked when not given')
+    q.add_argument('--inputs-from', metavar='DIR|URL',
+                   help='the build\'s inputs: an assets folder, or a server offering one (its assets.json; the build '
+                        'Mac\'s NetBoot server). Default: --assets, or this checkout\'s store')
     q.add_argument('--overlay-system'); q.add_argument('--overlay-store')
     q.add_argument('--allow-unresolved-swaps', action='store_true', help='build although live swaps are unresolved')
     q.add_argument('--assets', help='the assets folder (every input, laid out as the store); a fresh clone builds from it')
@@ -1092,9 +1108,12 @@ def main():
                    help='no builder VM: stage the kit and assemble on this Mac into the raw image file REPO (.img); '
                         'needs root, SIP filesystem protection off and AMFI relaxed (a Mac started from hao)')
     q.add_argument('--work', help='--here: build folder (default ~/Library/Caches/hao/builds/DATE)')
+    q.add_argument('--bundle', action='store_true',
+                   help='--here on an everyday macOS (root only): REPO is the new image bundle folder; the steps the '
+                        'Mac cannot run (firmlinks, the boot snapshot) go into its finish, run by the target')
     q.set_defaults(fn=guarded(lambda a, c: BUILD.build_image(a, c, host=MAC.SystemHost())))
     q = sub.add_parser('assets', help='the assets folder a fresh clone builds from')
-    q.add_argument('op', choices=['make', 'check']); q.add_argument('folder')
+    q.add_argument('op', choices=['make', 'check', 'index']); q.add_argument('folder')
     q.add_argument('--store', help='make: the store to take the inputs from (default this checkout\'s)')
     q.add_argument('--here', action='store_true', help='check: for a build on this Mac without the builder VM')
     builder_args(q, disk=False)
@@ -1134,8 +1153,9 @@ def main():
                    '--with-image (default: this checkout\'s src/build outputs)'))
     q.add_argument('--netboot', action='store_true', help='MacBookPro9,2 only: no drive; the same installer starts the '
                    'MacBook Pro over an Ethernet cable from this Mac, which offers it the images --bundle names')
-    q.add_argument('--bundle', action='append', help='--netboot: an image hao build-image made (its folder, or a folder '
-                   'of them; repeatable)')
+    q.add_argument('--bundle', action='append', help='an image hao build-image made: with --netboot, its folder or a '
+                   'folder of them (repeatable); without, one finished image to put on the drive instead of the '
+                   'installation files (the installer writes it and runs its finish)')
     q.add_argument('--lan', action='store_true', help='--netboot: both Macs on the same router instead of a cable')
     q.add_argument('--allow-mac', action='append', help='--netboot --lan: only this Ethernet address may start '
                    '(repeatable)')

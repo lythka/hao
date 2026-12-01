@@ -59,7 +59,7 @@ the installation files on `HAO`. It ends with what to do on the Intel Mac.
 | `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
 | `--with-image` | an SSD that holds the installer and, after the Intel Mac builds it there, the macOS 27 image: for installing without a second Mac. Needs a larger drive; `--plan --with-image` shows how large |
 | `--netboot` | MacBookPro9,2 only: no drive (below) |
-| `--bundle DIR` | with `--netboot`: an image `hao build-image` made, or a folder of them (repeatable); without it the MacBook Pro builds its own |
+| `--bundle DIR` | an image `hao build-image` made. With `--netboot`: its folder or a folder of them (repeatable); without it the MacBook Pro builds its own. For a drive: one image, put on it instead of the installation files |
 | `--lan` | with `--netboot`: both Macs on the same router instead of a cable between them |
 | `--allow-mac MAC` | with `--netboot --lan`: only this Ethernet address may start from this Mac (repeatable) |
 

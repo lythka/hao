@@ -422,6 +422,17 @@ class CreateInstallerTest(AsCheckout):
                 INST.create_installer(ns(folder=d, dry_run=False), c, FakeMac())
             self.assertIn('is not a new or empty folder', x.exception.what)
 
+    def test_a_bundle_that_does_not_check_stops_before_anything(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'macOS-27').mkdir()
+            (Path(d) / 'macOS-27' / 'IMAGE').write_text('format=ssdstream1\nframes=1\n')
+            host = FakeMac()
+            c, out, _ = console([])
+            with self.assertRaises(CON.Stopped) as x:
+                INST.create_installer(ns(bundle=str(Path(d) / 'macOS-27'), dry_run=False), c, host)
+            self.assertIn('macOS-27', x.exception.what)        # does not check, or cannot be read on this Python
+            self.assertIn('nothing was downloaded or written', x.exception.untouched)
+
     def test_staged_kit_is_removed_after_the_write_unless_kept(self):
         with tempfile.TemporaryDirectory() as d:
             def staged():

@@ -1,4 +1,5 @@
 """stick.py with a fake diskutil: partitioning makes two folders as the stick's mounted volumes; no real disk."""
+import contextlib
 import io
 import json
 import os
@@ -553,6 +554,35 @@ class StickTest(unittest.TestCase):
         code = 'import sys; sys.path.insert(0, %r); import installer; print(installer.REPORT)' % str(TOOL / 'src')
         out = subprocess.run([sys.executable, '-I', '-c', code], env=env, capture_output=True, text=True, check=True)
         self.assertIn('/Volumes/HAO/report', out.stdout)
+
+    @unittest.skipUnless((REPO / 'src/installer/ssdimg').is_dir() and sys.version_info >= (3, 14),
+                         'ssdimg (Python 3.14, src/installer) is not here')
+    def test_a_finished_image_goes_on_the_drive_as_its_bundle(self):
+        # the build Mac's delivery on a drive: the Recovery on HAOBOOT, the bundle (with its finish) on HAO, no kit
+        sys.path.insert(0, str(REPO / 'src/installer'))
+        sys.path.insert(0, str(REPO / 'src/installer/ssdimg/tests'))
+        from ssdimg import streamfile
+        import waydown as WD
+        from test_push_s25 import CS, IMAGE, gpt_image
+        image = gpt_image(str(self.d / 'target.img'), IMAGE, seed=5)
+        manifest = WD.manifest(dict(model='MacBookPro9,2', target='mbp92'), None, system=WD.system_of(dict(
+            kinds=['firmlinks', 'snapshot'], system_volume='0A1B2C3D-0000-4000-8000-00000000000B', label='Golden',
+            firmlinks=[['/Users', 'Users']])))
+        bundle = self.d / 'images' / 'macOS-27'
+        bundle.parent.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            streamfile.export_image(image, str(bundle), 'macOS-27', finish=WD.encode(manifest), chunk_size=CS)
+        (self.kit / 'kit.json').unlink()                      # no kit is needed or read
+        rec = STICK.write(FakeHost(self.mnt), 'disk4', self.bs, self.esp, None, self.top, bundle=bundle)
+        hao = self.mnt / 'HAO'
+        self.assertEqual(rec['bundle'], 'macOS-27')
+        self.assertTrue(rec['finish'])
+        self.assertEqual(json.loads((hao / 'macOS-27' / WD.FINISH).read_text()), manifest)
+        self.assertFalse((hao / 'kit').exists())
+        self.assertEqual(STICK.check_manifest(hao), [])
+        (bundle / 'stream.000').write_bytes(b'damaged')
+        with self.assertRaises(STICK.StickError):
+            STICK.write_bundle(self.d / 'again', bundle, self.top)
 
     def test_refuses_a_folder_that_is_no_kit(self):
         (self.kit / 'kit.json').unlink()

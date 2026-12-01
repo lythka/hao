@@ -2,6 +2,7 @@
 replaced, nothing reads the store."""
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import sys
@@ -165,6 +166,185 @@ class BuildImageHere(unittest.TestCase):
                 BUILD.build_image_here(mock.Mock(out=d + '/old.img', work=None), console()[0], FakeHost(),
                                        Path('a.json'), {}, run=ran.append)
             self.assertEqual([], ran)
+
+
+class BuildImageBundle(unittest.TestCase):
+    def test_root_only_leaves_the_finish_to_the_target_and_bundles_the_image(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / 'images' / 'macOS-27-MacBookPro9.2'
+            ran, envs = [], []
+
+            def run(cmd, env=None):
+                cmd = [str(x) for x in cmd]; ran.append(cmd); envs.append(env)
+                if '--stage-kit' in cmd:
+                    (Path(cmd[cmd.index('--work') + 1]) / 'share').mkdir(parents=True)
+                if cmd[0] == 'sh':
+                    local = Path(cmd[3]); (local / 'work').mkdir(parents=True); (local / 'target.img').write_bytes(b'img')
+                    (local / 'work/build.json').write_text(json.dumps(dict(finish=dict(   # golden-image.py's record
+                        kinds=['firmlinks', 'snapshot'], system_volume='0A1B2C3D-0000-4000-8000-00000000000B',
+                        firmlinks=[['/Users', 'Users']]))))
+                if cmd[0] == 'rm':
+                    os.unlink(cmd[-1])
+                return 0
+            c, out_text = console()
+            # an everyday macOS: SIP and AMFI on, root through sudo
+            a = mock.Mock(out=str(out), work=d + '/work', bundle=True, model='MacBookPro9,2')
+            path = os.environ.get('PATH')
+            try:
+                self.assertEqual(0, BUILD.build_image_here(a, c, FakeHost(csr=0, args='-v'), Path('a.json'), {}, run=run))
+            finally:
+                os.environ['PATH'] = path
+            stage, assemble, collect, bundle, remove = ran
+            self.assertEqual(['--finish', 'firmlinks,snapshot'], assemble[4:])
+            self.assertEqual(4 + 2, len(assemble))                        # still the image target: no --disk
+            local = Path(assemble[3])
+            self.assertEqual([BUILD.sys.executable, '-I', '-B', '-c', BUILD.SSDIMG[0], BUILD.SSDIMG[1], 'bundle',
+                              str(out.resolve()), '--image', str(local / 'target.img'), '--finish',
+                              str(local / 'finish.json'), '--name', out.name, '--model', 'MacBookPro9,2'], bundle)
+            # the one finish manifest (waydown.py): read back as the target reads it
+            m = json.loads((local / 'finish.json').read_text())
+            self.assertEqual([], BUILD.WD.problems(m))
+            self.assertEqual('MacBookPro9,2', m['model'])
+            self.assertEqual(dict(volume='0A1B2C3D-0000-4000-8000-00000000000B', firmlinks=[['/Users', 'Users']],
+                                  snapshot=True), m['system'])
+            self.assertEqual(['rm', '-f', str(local / 'target.img')], remove)
+            self.assertIn('image bundle made', out_text.getvalue())
+
+    def test_refuses_without_root_or_with_a_name_the_server_cannot_offer(self):
+        with tempfile.TemporaryDirectory() as d:
+            ran = []
+            for out, host, why in ((d + '/ok', FakeHost(uid=501), 'root'), (d + '/has space', FakeHost(), 'letters')):
+                with self.assertRaises(CON.Stopped) as x:
+                    BUILD.build_image_here(mock.Mock(out=out, work=None, bundle=True), console()[0], host,
+                                           Path('a.json'), {}, run=ran.append)
+                self.assertIn(why, x.exception.what)
+            self.assertEqual([], ran)
+
+
+class BuildImageAsks(unittest.TestCase):
+    def ask(self, answers, **kw):
+        import io
+        c, out = console()
+        replies = iter(answers)
+        c.ask = lambda prompt: next(replies)
+        a = mock.Mock(target=None, model=None, profile=None, to=None, **kw)
+        return BUILD.ask_image(a, c, FakeHost(), volumes=[('Ext  (Samsung T7)', Path('/Volumes/Ext'))]), out
+
+    def test_patch_set_first_then_where_the_bundle_goes(self):
+        a, out = self.ask(['1', '2'])
+        self.assertEqual(('MacBookPro9,2', 'mbp92'), (a.model, a.target_name))
+        self.assertEqual(Path('/Volumes/Ext').resolve(), a.to)
+        text = out.getvalue()
+        self.assertLess(text.index('Which patch set?'), text.index('Where should the image go?'))
+        a, _ = self.ask(['2', ''])
+        self.assertEqual(('generic', 'generic'), (a.profile, a.target_name))
+        self.assertEqual(BUILD.HOME_IMAGES.resolve(), a.to)
+
+    def test_the_installers_drive_is_offered_on_the_installer(self):
+        with mock.patch.dict(os.environ, HAO_STICK='/Volumes/HAO'):
+            a, out = self.ask(['1', '3'])
+        self.assertEqual(Path('/Volumes/HAO').resolve(), a.to)
+        self.assertIn("the installer's own drive", out.getvalue())
+
+    def test_given_answers_ask_nothing_and_name_the_bundle_for_the_server(self):
+        c, out = console()
+        c.ask = lambda prompt: self.fail('asked ' + prompt)
+        a = BUILD.ask_image(mock.Mock(target='mbp92', model=None, profile=None, to='/Volumes/HAO'), c, FakeHost())
+        self.assertEqual(Path('/Volumes/HAO').resolve(), a.to)
+        name = BUILD.bundle_name('mbp92', '26B131')
+        self.assertRegex(name, BUILD.BUNDLE_NAME)
+        self.assertEqual({'mbp92'}, BUILD.NETBOOT_TARGETS)          # generic never gets NetBoot
+
+    def test_the_installers_recovery_leaves_nothing_to_the_finish(self):
+        with tempfile.TemporaryDirectory() as d:
+            ran = []
+
+            def run(cmd, env=None):
+                cmd = [str(x) for x in cmd]; ran.append(cmd)
+                if '--stage-kit' in cmd:
+                    (Path(cmd[cmd.index('--work') + 1]) / 'share').mkdir(parents=True)
+                if cmd[0] == 'sh':
+                    local = Path(cmd[3]); (local / 'work').mkdir(parents=True); (local / 'target.img').write_bytes(b'i')
+                return 0
+            path = os.environ.get('PATH')
+            try:
+                a = mock.Mock(out=d + '/b', work=d + '/work', bundle=True, model='MacBookPro9,2', target_name='mbp92')
+                BUILD.build_image_here(a, console()[0], FakeHost(), Path('a.json'), {}, run=run)   # SIP and AMFI relaxed
+            finally:
+                os.environ['PATH'] = path
+            assemble = next(x for x in ran if x[0] == 'sh')
+            self.assertNotIn('--finish', assemble)
+            self.assertIn('--finish', next(x for x in ran if 'bundle' in x))   # the manifest, without a "system"
+            self.assertNotIn('system', json.loads((Path(assemble[3]) / 'finish.json').read_text()))
+
+
+class NetbootDelivery(unittest.TestCase):
+    def test_the_9_2_bundle_is_served_by_create_installer_netboot(self):
+        with tempfile.TemporaryDirectory() as d:
+            ran = []
+            c, out = console()
+            a = mock.Mock(target_name='mbp92', deliver='netboot', model='MacBookPro9,2')
+            local = Path(d) / 'local'; (local / 'work').mkdir(parents=True); (local / 'target.img').write_bytes(b'i')
+            BUILD.bundle_image(a, c, local, Path(d) / 'macOS27-26B131-mbp92', run=lambda cmd, env=None: ran.append(
+                [str(x) for x in cmd]) or 0)
+            self.assertEqual(['create-installer', '--netboot', '--bundle', str(Path(d) / 'macOS27-26B131-mbp92')],
+                             ran[-1][3:])
+            self.assertTrue(ran[-1][2].endswith('tools/hao/hao'))
+
+    def test_generic_and_the_installer_never_serve(self):
+        c, _ = console()
+        self.assertFalse(BUILD.deliver_netboot(mock.Mock(target_name='generic', deliver=None), c))
+        with self.assertRaises(CON.Stopped):
+            BUILD.deliver_netboot(mock.Mock(target_name='generic', deliver='netboot'), c)
+        with mock.patch.dict(os.environ, HAO_STICK='/Volumes/HAO'):
+            self.assertFalse(BUILD.deliver_netboot(mock.Mock(target_name='mbp92', deliver=None), c))
+        self.assertFalse(BUILD.deliver_netboot(mock.Mock(target_name='mbp92', deliver='none'), c))
+
+
+class InputsFromAServer(unittest.TestCase):
+    def test_an_indexed_folder_is_fetched_checked_and_kept(self):
+        with tempfile.TemporaryDirectory() as d:
+            src, dest = Path(d) / 'served', Path(d) / 'Ext' / 'hao-inputs'
+            (src / 'kdk/KDK.kdk').mkdir(parents=True)
+            (src / 'kdk/KDK.kdk/kernel').write_bytes(b'k' * 3000)
+            (src / 'inputs/a b.dmg').parent.mkdir()
+            (src / 'inputs/a b.dmg').write_bytes(b'dmg')
+            (src / 'inputs/latest').symlink_to('a b.dmg')
+            listing = ASSETS.index(src)
+            self.assertEqual(['inputs/a b.dmg', 'kdk/KDK.kdk/kernel'], [f['path'] for f in listing['files']])
+            url = (src.as_uri())
+            self.assertEqual(2, ASSETS.fetch(url, dest))
+            self.assertEqual(b'k' * 3000, (dest / 'kdk/KDK.kdk/kernel').read_bytes())
+            self.assertEqual('a b.dmg', os.readlink(dest / 'inputs/latest'))
+            seen = []
+            ASSETS.fetch(url, dest, on_file=seen.append)              # again: everything already there is kept
+            self.assertEqual([], seen)
+            (src / 'inputs/a b.dmg').write_bytes(b'other')             # the served file is not the indexed one
+            (dest / 'inputs/a b.dmg').unlink()
+            with self.assertRaises(ValueError):
+                ASSETS.fetch(url, dest)
+            self.assertFalse((dest / 'inputs/a b.dmg').exists())
+
+    def test_an_index_cannot_write_outside_the_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'served'; src.mkdir()
+            (src / ASSETS.INDEX).write_text(json.dumps(dict(format=1, files=[dict(path='../x', size=0, sha256='0')])))
+            with self.assertRaises(ValueError):
+                ASSETS.fetch(src.as_uri(), Path(d) / 'dest')
+
+    def test_build_image_takes_a_folder_or_a_server(self):
+        c, _ = console()
+        a = mock.Mock(inputs_from='/Volumes/Ext/assets', to=Path('/Volumes/Ext'))
+        BUILD.inputs_from(a, c, fetch=lambda *x: self.fail('a folder is not fetched'))
+        self.assertEqual('/Volumes/Ext/assets', a.assets)
+        got = []
+        a = mock.Mock(inputs_from='http://10.0.0.1:8080/assets', to=Path('/Volumes/Ext'))
+        BUILD.inputs_from(a, c, fetch=lambda src, dest: got.append((src, dest)) or 5)
+        self.assertEqual([('http://10.0.0.1:8080/assets', Path('/Volumes/Ext/hao-inputs'))], got)
+        self.assertEqual('/Volumes/Ext/hao-inputs', a.assets)
+        with self.assertRaises(CON.Stopped):
+            BUILD.inputs_from(mock.Mock(inputs_from='http://x/a', to=Path('/t')), c,
+                              fetch=lambda *x: (_ for _ in ()).throw(OSError('refused')))
 
 
 class OclpSource(unittest.TestCase):

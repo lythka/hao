@@ -10,7 +10,9 @@
 #     --fl ENTITLED_FL --kernel GOLDEN_X86_KERNEL --kdk EXPANDED_INTEL_KDK \
 #     --kdk-preparer PINNED_OCLP_KDK_INTEL_PAYLOAD_PY \
 #     --donor-cli TAHOE_DONORS_MAKE --extensions-artifact STOCK_TAHOE_SLE_ARTIFACT \
-#     --python STAGED_PYTHON [--native-artifact TAHOE_NATIVE_ARTIFACT]
+#     --python STAGED_PYTHON [--native-artifact TAHOE_NATIVE_ARTIFACT] [--firmlinks-to FILE]
+# --firmlinks-to FILE: check each firmlink and make its Data folder as always, but write "SOURCE<TAB>TARGET" lines to
+# FILE instead of setting it with fl (a build Mac, AMFI on: the target's finish sets them, tools/hao/src/waydown.py).
 # Stock SLE installation restores its manifest metadata; KDK SLE then merges into
 # it after the selected OCLP Intel-only preparer filters/thins a guest-local copy.
 # Native install excludes kmutil;
@@ -22,9 +24,9 @@ set -eu
 umask 022
 MODE=${1:---help}
 if [ "$#" -gt 0 ]; then shift; fi
-FILESYSTEM= SYSTEM= DATA= FL= KERNEL= KDK= KDK_PREPARER= DONOR_CLI= EXTENSIONS_ARTIFACT= NATIVE_ARTIFACT= PYTHON= IMAGE= LAYOUT= SET_ID_RECORD= INVENTORY= IMAGE_SHA256=
+FILESYSTEM= SYSTEM= DATA= FL= KERNEL= KDK= KDK_PREPARER= DONOR_CLI= EXTENSIONS_ARTIFACT= NATIVE_ARTIFACT= PYTHON= IMAGE= LAYOUT= SET_ID_RECORD= INVENTORY= IMAGE_SHA256= FIRMLINKS_TO=
 WORK= MOUNTED=0
-usage() { sed -n '2,18p' "$0" >&2; }
+usage() { sed -n '2,20p' "$0" >&2; }
 fail() { echo "golden-pristine: $*" >&2; exit 2; }
 finish() {
     rc=$?
@@ -46,7 +48,7 @@ while [ "$#" -gt 0 ]; do
     [ "$#" -ge 2 ] || fail "missing value for $1"
     option=$1; value=$2; shift 2
     case "$option" in
-        --inventory) INVENTORY=$value ;; --image-sha256) IMAGE_SHA256=$value ;;
+        --inventory) INVENTORY=$value ;; --image-sha256) IMAGE_SHA256=$value ;; --firmlinks-to) FIRMLINKS_TO=$value ;;
         --filesystem) FILESYSTEM=$value ;; --system) SYSTEM=$value ;; --data) DATA=$value ;;
         --fl) FL=$value ;; --kernel) KERNEL=$value ;; --kdk) KDK=$value ;;
         --kdk-preparer) KDK_PREPARER=$value ;;
@@ -89,6 +91,7 @@ else
     ditto --rsrc --extattr --acl "$SYSTEM/System/Library/Templates/Data" "$DATA"
     echo 'STEP golden-firmlinks'
     TAB=$(printf '\t')
+    if [ -n "$FIRMLINKS_TO" ]; then : > "$FIRMLINKS_TO"; fi
     while IFS="$TAB" read -r path target; do
         case "$path" in ''|\#*) continue ;; esac
         case "$path" in /*) ;; *) fail "firmlink source is not absolute: $path" ;; esac
@@ -97,7 +100,8 @@ else
         # Apple's list contains optional absent anchors (e.g. AppleInternal).
         if [ ! -e "$SYSTEM$path" ] && [ ! -L "$SYSTEM$path" ]; then continue; fi
         if [ ! -d "$DATA/$target" ]; then install -d -m 755 "$DATA/$target"; fi
-        "$FL" set "$SYSTEM$path" "$target"
+        if [ -n "$FIRMLINKS_TO" ]; then printf '%s\t%s\n' "$path" "$target" >> "$FIRMLINKS_TO"
+        else "$FL" set "$SYSTEM$path" "$target"; fi
     done < "$SYSTEM/usr/share/firmlinks"
     echo 'STEP tahoe-extensions'
     "$PYTHON" -I "$DONOR_CLI" install-extensions --artifact "$EXTENSIONS_ARTIFACT" --system "$SYSTEM"

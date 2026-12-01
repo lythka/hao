@@ -289,6 +289,33 @@ class GoldenImageTests(unittest.TestCase):
         self.assertEqual(golden.snapshot_command(system,'x86_64'),
                          ('bless','--folder',system/'System/Library/CoreServices','--bootefi','--create-snapshot'))
 
+    def test_a_build_mac_leaves_the_firmlinks_and_the_snapshot_to_the_finish(self):
+        self.config['finish']=['snapshot','firmlinks']
+        fake=self.fake;base=fake.run
+        def run(command,env=None,capture=False):
+            a=list(map(str,command))
+            if a[:3]==['sh',self.config['pristine_script'],'finalize']:
+                Path(a[a.index('--firmlinks-to')+1]).write_text('/Users\tUsers\n/usr/local\tusr/local\n')
+            return base(command,env,capture)
+        fake.run=run
+        record=golden.assemble(self.config,fake);a=self.commands()
+        self.assertFalse(any(x[:1]==['bless'] and '--create-snapshot' in x for x in a))
+        self.assertTrue(any(x[:1]==['bless'] and '--label' in x for x in a))     # the rest of the step runs here
+        self.assertTrue(any(x[:3]==['diskutil','apfs','updatePreboot'] for x in a))
+        self.assertEqual(record['finish'],dict(kinds=['firmlinks','snapshot'],system_volume='SYSTEM-UUID',label='Golden',
+                                               firmlinks=[['/Users','Users'],['/usr/local','usr/local']]))
+        self.assertEqual(json.loads((Path(self.config['work'])/'build.json').read_text())['finish'],record['finish'])
+        self.assertEqual(record['status'],'assembled')
+
+    def test_finish_kinds_are_known_and_the_snapshot_follows_the_firmlinks(self):
+        self.assertEqual(golden.finish_kinds({}),[])
+        for bad in (['firmlinks'],['seal'],['flags','snapshot']):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):golden.finish_kinds(dict(finish=bad))
+        record=golden.assemble(self.config,self.fake)
+        self.assertNotIn('finish', record)                   # the builder VM: nothing left to the target, record unchanged
+        self.assertTrue(any(x[:2]==['bless','--mount'] for x in self.commands()))
+        self.assertFalse(any('--firmlinks-to' in x for x in self.commands()))
+
     def test_existing_image_is_not_overwritten_or_attached(self):
         image=Path(self.config['image']);image.write_bytes(b'preserved')
         with self.assertRaises(FileExistsError):golden.assemble(self.config,self.fake)
