@@ -6,4 +6,7 @@
 # Remake it whenever the stand-in's sources, the capture set or any compiler-stack file changes (the recipe's step
 # refuses an image whose stack differs from manifest.json).
 # hash: without build.json
-99ad893a7bb9fe804b4f5cfa7c3ff1a77b3fd25ad475ae6124194e2ab5012305 store/artifacts/metal27-replies-20261201-2aa3014461e5
+# 20261201 (v8): remade for the v8 stand-ins from the same capture set: 647 replies and their family entries from 693
+# distinct requests; the type-10 reflection request is now kept. 46 are not kept: 44 vertex shaders the host cannot
+# compile and 2 kernels with linked functions (not linked by default).
+b53bd39c9a2ab737ee2dc5f7b1721740771adfd62838968cca84434c9074d1f6 store/artifacts/metal27-replies-20261201-ea0afb7a272c

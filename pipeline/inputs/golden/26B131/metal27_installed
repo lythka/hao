@@ -30,4 +30,7 @@
 # archive is loaded or written: RenderBox in iconservicesagent, the Dock's extra service, Siri), makes no indirect
 # command buffer, and answers the object/mesh stage setters, function tables and handles, counters, insertSplit and
 # commitWithDeadline: that 27's base classes raise for. Metal27 and the stand-ins are unchanged (v7).
-ce25d1b1b6af950b193a9657948b47c037f6d34d62b1b8b757e01ed5c9e74a6b store/artifacts/metal27-installed-20261201-68c5c3f2b04e
+# 20261201 (v8): the stand-ins answer a type-10 request that asks for a function's reflection only (returnType of a
+# stitchable function: 27 ends the client on a failed one, Photo Booth), and hand a pipeline's linked functions to the
+# downgrade when the switch file metal27-link-functions is there (off by default). Metal27 and the shim are unchanged.
+734db54db1e37d14f25388ed21abaf64fed8b65766be8a6ad3b83a9aa0262604 store/artifacts/metal27-installed-20261201-5f776259f04a

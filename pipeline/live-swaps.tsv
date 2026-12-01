@@ -154,6 +154,8 @@ b1d52c31f806c382fd8aace38ffdf4d32bd5b2d4a09aeddd3612c56a7d65c768	/System/Library
 b3123e9b30adadfa62929670c3532d2b02f96927ea0bdbd727e68814fe30ae71	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
 5a99ae23173a0b66ad5a27b45ddce89a8837f77d64071d9399bde1829fac818c	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
 a487ba10c1aa7f2e85109e855c4da8f7085e1d275d8c6d43e2823441d1122f57	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
-8de91e9548d8f2a43f3daf429fae463ba2d17c77cb568540235c59432e735742	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	row metal27_installed
-973fd281ae21bdb41a62ab910e22c34b33bf294c2e4a231aec7a71e09f38893c	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	row metal27_installed
+8de91e9548d8f2a43f3daf429fae463ba2d17c77cb568540235c59432e735742	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
+973fd281ae21bdb41a62ab910e22c34b33bf294c2e4a231aec7a71e09f38893c	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
 ceb2efdc628b359227a23bc6af5fc6277a9fa8a5d3d93bafbb6808856171610a	/usr/lib/libHaoMetalShim.dylib	row metal27_installed
+082f9c5f54b060dc8472a23f79934d1d205075b548b1f73941cb59f0f18bc8b8	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	row metal27_installed
+b321df5a822af34246841fef78ae2adc8b76fc55e93db13dfd22008af0ae55c0	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	row metal27_installed
