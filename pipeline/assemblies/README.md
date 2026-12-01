@@ -27,9 +27,6 @@ its donor source and the `golden-gate-26B131` set. `dev-26B131.json` is the same
 with `dev-bs-test` (adds root SSH and hao's diagnostic statistics). Golden Gate System/Data are installed first.
 The laptop tests so far used `dev-26B131.json`; `mbp92-26B131.json` has not been built yet.
 
-`mbp92-golden-first.json` (27.0/26A428, donor 25G332, set `golden-gate`) and the
-`exp-*.json` experiments are older and no longer maintained.
-
 ```sh
 python3.14 -I pipeline/golden-run pipeline/assemblies/mbp92-26B131.json \
   --repo /path/to/new-image-repository
@@ -49,7 +46,7 @@ It changes nothing when the row already names the newest payload; otherwise chec
 |---|---|
 | `target` | Hardware description under `pipeline/targets/` |
 | `golden_build`, `donor_build` | Installed OS and separately selected donor build |
-| `patch_set` | Ordered recipes, run in file order (`pipeline/sets/`): `golden-gate-26B131`, `dev-bs-test` (26B131 with dev recipes), `golden-gate` (26A428, older), `dev-golden-bootstrap` |
+| `patch_set` | Ordered recipes, run in file order (`pipeline/sets/`): `golden-gate-26B131`, `dev-bs-test` (26B131 with dev recipes), `dev-golden-bootstrap` |
 | `inputs` | Native, extensions, boot, DriverKit, Recovery and hardware artifacts |
 | `size_bytes` | Target raw-image capacity |
 | `workspace_size_bytes` | Separate sparse maintenance-workspace capacity |

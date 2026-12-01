@@ -1,7 +1,6 @@
 # Building an image
 
-The base is macOS 27.2.1 (26B131), with Tahoe 25G342 as the donor; the 27.0 (26A428) assembly
-`mbp92-golden-first.json` is older and no longer maintained. Tahoe supplies only the donor files
+The base is macOS 27.2.1 (26B131), with Tahoe 25G342 as the donor. Tahoe supplies only the donor files
 the inputs list.
 
 ## Requirements

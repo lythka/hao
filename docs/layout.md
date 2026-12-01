@@ -70,7 +70,7 @@ one, or with another `base`, before staging anything.
 - The set = `order.txt` filtered to the packs the target detects, the profile's named packs and recipes, and its
   variants (each replacing the recipe it names). `pipeline/patches.py set PROFILE` prints it. golden-run,
   `hao build-image`, release-cut and `patches.py plan` take a set name and read its profile when there is one; the
-  hand sets that remain (`pipeline/sets/`: the legacy runner sets, the bootstrap and 26A428 sets) are read as files.
+  hand sets that remain (`pipeline/sets/`: the legacy runner sets and the bootstrap set) are read as files.
 - Each profile generates exactly its former set file (`pipeline/tests/test_layout.py`).
 
 ## Checks

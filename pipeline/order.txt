@@ -7,7 +7,6 @@ golden-gate-wifi-compat            # IO80211/WiFiPeerToPeer compat in front of O
 golden-gate-model-gates-mbp92      # MacBookPro9,2 off the unsupported-model lists: declares the edit golden-gate-userspace's cryptex build makes from the target's platform_data; after golden-gate-userspace (and wifi-compat, which stays right after userspace)
 hao-runtime-fold                   # fold-in only, in hao-runtime's place: the same installation with the payload built for the rebuilt family (row hao_runtime_fold, its cache UUID)
 hao-runtime-fold-catalog           # B+catalog image only, in hao-runtime-fold's place: the payload built for the B+catalog family (row hao_runtime_fold_catalog, its cache UUID)
-darwin27-sandbox-disk-space        # 26A428's system.sb lacks the vfs.disk-space rule (27.2 has it): one Sandbox report per statfs without it
 hao-runtime                        # hao, plus an x86_64 launch slice in every arm64-only 27 program so it runs on Intel
 golden-gate-dyld-internal          # dyld alone counts as an internal install (internalInstall() edit), so OCLP's Metal roots load without ic_csr_internal; after hao-runtime (its dyld)
 golden-gate-launchd-warm           # launchd starts kernelmanager_helper (RunAtLoad) for the OpenCore kexts' load reports and, until Setup is done, mbsystemadministration for loginwindow, both Interactive; after golden-gate-userspace (same launchd job cache)
