@@ -54,7 +54,7 @@ change or delete the rest. The rows below are the README's current table, not ye
 |---|---|
 | Startup | Apple logo only, Setup Assistant, account creation, login window |
 | Desktop | Menu bar, Dock, Finder, Liquid Glass, Control Center, Spotlight, lock screen |
-| Graphics | Accelerated Metal on the HD 4000, WebGPU, SceneKit, 1080p hardware video |
+| Graphics | Accelerated Metal on the HD 4000 through OpenCore Legacy Patcher's Metal, WebGPU, SceneKit, 1080p hardware video |
 | Connectivity | Wi-Fi, Ethernet, Bluetooth, AirDrop, AirPlay audio |
 | Hardware | Speakers, camera, microphone, keyboard backlight, keyboard and trackpad, sleep and wake, battery, USB 3, SD card |
 | Apps | Safari, Maps (3D buildings), Weather (maps), Photos, TV, Calendar, System Settings |
@@ -92,12 +92,18 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 - Messages quits while syncing from iCloud.
 - App Store: installing an app fails.
 - Sidecar, AirPlay to Mac and Continuity Camera are not checked.
+- If WindowServer crashes (the screen goes black and the login window does not come back), restart the Mac: a
+  restarted WindowServer can wait forever for devices that never settle.
 - Some apps still crash or don't work yet: [open issues](https://github.com/lythka/hao-patcher/issues).
+
+## Coming in a later release
+
+- macOS 27's own Metal (Metal27) for every app, in place of OpenCore Legacy Patcher's Metal.
 
 ## Report a problem
 
-On the installed Mac, run `hao report`. If the installer stopped, press R and Return in its window: the report is
-saved in the USB drive's `reports` folder. On the Mac that made the installer, run the install line with
+On the installed Mac, run `hao report`. If the installer stopped, click Save Report on its failure page: the report
+is saved in the USB drive's `reports` folder. On the Mac that made the installer, run the install line with
 `sh -s -- report` in place of `sh`. Read the file, then attach it to a
 [new issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
