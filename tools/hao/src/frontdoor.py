@@ -34,7 +34,7 @@ COMMANDS = (
 DEVELOPER = (
     ('detect', 'this Mac\'s hardware, OCLP patch sets and packs, as a profile file'),
     ('fetch', 'download or check every file a release pins'),
-    ('build-image', 'assemble an image in the builder VM'),
+    ('build-image', 'build the macOS 27 image: asks the patch set, the shared cache and where it goes'),
     ('build-disk', 'build macOS 27 onto an external SSD (sudo)'),
     ('assets', 'the assets folder a fresh clone builds from'),
     ('inspect', 'original and patched files side by side'),
@@ -82,6 +82,14 @@ def dev_label(described):
     import re
     m = re.search(r'(?:^|-g)([0-9a-f]{7,})(-dirty)?$', described)
     return 'dev %s%s' % (m.group(1)[:8], '+' if m.group(2) else '') if m else 'dev ' + described
+
+
+def line(command):
+    """COMMAND's one line, as `hao` lists it (also `hao --help`'s, and docs/commands.md's tables)."""
+    for row in COMMANDS + DEVELOPER:
+        if row[0] == command:
+            return row[-1]
+    raise KeyError(command)
 
 
 def runs_in(command):

@@ -88,6 +88,9 @@ HAO_DOC = """hao: the commands of the hao builder.
         download (or with --verify only check) every file the release pins: its downloads (Apple's and third-party
         files) and its assets (ours), each by size and sha256, into the content-addressed cache
   hao verify [ROOT] [--manifests DIR|FILE]...                 every installed pack file against its manifest
+  hao build-image [--target mbp92|generic] [--shared-cache rebuilt|stock] [--to DIR] [--deliver netboot|none]
+        [--inputs-from DIR|URL] [--dry-run]   (root) asks the patch set, the shared cache and where the bundle goes,
+        then builds the image on this Mac (or in the installer) and makes its bundle (--here --bundle, below)
   hao build-image REPO (--model M | --profile F | --profile NAME) [--assembly NAME] [--overlay-system ROOT] [--dry-run]
         assemble an image in the builder VM (pipeline/golden-run), committed to the image repository REPO.
         --profile NAME picks the image by its profile (pipeline/profiles/NAME.json, e.g. generic: software graphics)
@@ -1049,7 +1052,7 @@ def main():
     q = sub.add_parser('help', help='the commands for where hao runs')
     q.add_argument('--all', action='store_true', help='also the developer commands')
     q.set_defaults(fn=cmd_help)
-    q = sub.add_parser('cache', help='rebuild the release shared cache on this Mac')
+    q = sub.add_parser('cache', help=FD.line('cache'))
     q.add_argument('operation', choices=['build'])
     q.add_argument('--release', default=str(HERE / 'release.json'))
     q.add_argument('--work', default='/private/var/db/hao/cache-build')
@@ -1057,7 +1060,7 @@ def main():
     q.add_argument('--dry-run', action='store_true')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: CACHEBUILD.command(a, c, signed_release(a, c, a.release)), log='cache'))
-    q = sub.add_parser('patch')
+    q = sub.add_parser('patch', help=FD.line('patch'))
     q.add_argument('overlays', nargs='*')
     q.add_argument('--root'); q.add_argument('--state'); q.add_argument('--id'); q.add_argument('--deferred')
     q.add_argument('--installer', action='store_true'); q.add_argument('--dry-run', action='store_true')
@@ -1071,27 +1074,27 @@ def main():
     g.add_argument('--quiet', action='store_true'); g.add_argument('--show', action='store_true')
     g.add_argument('--log', choices=['json'])
     q.set_defaults(fn=guarded(cmd_patch, log='patch'))
-    q = sub.add_parser('explain', help='where a file comes from and every edit to it')
+    q = sub.add_parser('explain', help=FD.line('explain'))
     q.add_argument('what', nargs='?', help='a file path, a file name or a recipe name (all declared files when left out)')
     q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'pipeline/patches.py'), 'explain']
                                                 + ([a.what] if a.what else [])))
-    q = sub.add_parser('inspect'); q.add_argument('store'); q.add_argument('path')
+    q = sub.add_parser('inspect', help=FD.line('inspect')); q.add_argument('store'); q.add_argument('path')
     q.set_defaults(fn=lambda a: subprocess.call([sys.executable, '-I', str(REPO / 'src/host-tools/edit-engine/edit-engine'),
                                                  'inspect', a.store, a.path]))
-    q = sub.add_parser('detect', help='this Mac\'s hardware, OCLP patch sets and packs, as a profile file')
+    q = sub.add_parser('detect', help=FD.line('detect'))
     q.add_argument('--out', help='the profile file to write (default hao-profile-MODEL-DATE.json here)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_detect))
-    q = sub.add_parser('fetch'); signed_args(q); q.add_argument('release'); q.add_argument('--cache', type=Path, default=CACHE)
+    q = sub.add_parser('fetch', help=FD.line('fetch')); signed_args(q); q.add_argument('release'); q.add_argument('--cache', type=Path, default=CACHE)
     q.add_argument('--verify', action='store_true'); q.add_argument('--host-check', action='store_true')
     q.add_argument('--assets-from', help='fetch the release assets from this folder or URL prefix first')
     CON.add_level_flags(q); q.set_defaults(fn=guarded(cmd_fetch))
-    q = sub.add_parser('verify', help='every installed pack file against its manifest')
+    q = sub.add_parser('verify', help=FD.line('verify'))
     q.add_argument('root', nargs='?', default='/', help='the system to check (default: this Mac)')
     q.add_argument('--manifests', action='append', default=[], help='a manifest file or folder (repeatable)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_verify))
-    q = sub.add_parser('build-image'); q.add_argument('out', metavar='REPO', nargs='?',
+    q = sub.add_parser('build-image', help=FD.line('build-image')); q.add_argument('out', metavar='REPO', nargs='?',
                                                        help='(developers) the image repository; without it, build-image '
                                                             'asks which patch set and where the image bundle goes')
     builder_args(q, disk=False)
@@ -1116,15 +1119,15 @@ def main():
                    help='--here on an everyday macOS (root only): REPO is the new image bundle folder; the steps the '
                         'Mac cannot run (firmlinks, the boot snapshot) go into its finish, run by the target')
     q.set_defaults(fn=guarded(lambda a, c: BUILD.build_image(a, c, host=MAC.SystemHost())))
-    q = sub.add_parser('assets', help='the assets folder a fresh clone builds from')
+    q = sub.add_parser('assets', help=FD.line('assets'))
     q.add_argument('op', choices=['make', 'check', 'index']); q.add_argument('folder')
     q.add_argument('--store', help='make: the store to take the inputs from (default this checkout\'s)')
     q.add_argument('--here', action='store_true', help='check: for a build on this Mac without the builder VM')
     builder_args(q, disk=False)
     q.set_defaults(fn=guarded(cmd_assets))
-    q = sub.add_parser('build-disk'); builder_args(q); kit_args(q)
+    q = sub.add_parser('build-disk', help=FD.line('build-disk')); builder_args(q); kit_args(q)
     q.set_defaults(fn=guarded(lambda a, c: BUILD.build_disk(a, c, MAC.SystemHost(), run=c.run), log='build-disk'))
-    q = sub.add_parser('create-installer'); builder_args(q)
+    q = sub.add_parser('create-installer', help=FD.line('create-installer')); builder_args(q)
     q.add_argument('--minimum-bytes', type=int, help='the smallest USB drive accepted, in bytes (default %d)' % INST.MINIMUM_BYTES)
     q.add_argument('--plan', action='store_true', help='print the disk space each stage needs (this Mac, the USB '
                    'drive) and stop; the same check runs before anything is written')
@@ -1167,7 +1170,7 @@ def main():
     q.set_defaults(fn=guarded(lambda a, c: NETBOOT.command(signed_netboot(a, c), c, MAC.SystemHost()) if a.netboot else
                               INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
                                                     acquire=runpy.run_path(str(INST.ACQUIRE))), log='create-installer'))
-    q = sub.add_parser('install'); builder_args(q); kit_args(q)
+    q = sub.add_parser('install', help=FD.line('install')); builder_args(q); kit_args(q)
     q.add_argument('--resume', metavar='WORK', help='the folder of a failed install on the same disk (hao-install-DATE): '
                    'continue at its failed step instead of erasing the disk again')
     q.add_argument('--no-restart', action='store_true',
@@ -1178,7 +1181,7 @@ def main():
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: (stick_release(a, c), BUILD.install(a, c, MAC.SystemHost(), run=c.run))[1],
                               log='install'))
-    q = sub.add_parser('run', help='an ARM program through the hao runtime, with its diagnostic switches')
+    q = sub.add_parser('run', help=FD.line('run'))
     q.add_argument('-v', dest='verbose', action='count', default=0, help='diagnostics (-vv for more)')
     q.add_argument('--interp', action='store_true', help='the interpreter only')
     q.add_argument('--stats', action='store_true', help='statistics at exit')
@@ -1186,15 +1189,14 @@ def main():
     q.add_argument('program', help='the ARM program to run')
     q.add_argument('args', nargs=argparse.REMAINDER, help='its arguments')
     q.set_defaults(fn=guarded(lambda a, c: RUN.run(a, c)))
-    q = sub.add_parser('aot', help='the runtime\'s ahead-of-time caches: build, --status, --background, --clear')
+    q = sub.add_parser('aot', help=FD.line('aot'))
     g = q.add_mutually_exclusive_group()
     g.add_argument('--status', action='store_true', help='valid, missing and stale caches, and the start-up job that builds them')
     g.add_argument('--background', action='store_true', help='build detached, at background priority (sudo)')
     g.add_argument('--clear', action='store_true', help='remove the caches in /private/var/db/hao (sudo)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: AOT.aot(a, c), log='aot'))
-    q = sub.add_parser('verify-release', help='check a release yourself: hao\'s signatures, every file, the '
-                       'public tag; or a USB installer against its signed release')
+    q = sub.add_parser('verify-release', help=FD.line('verify-release'))
     q.add_argument('target', nargs='?', help='vX.Y.Z (downloads its signed files), a folder of release files, or a '
                    'USB installer (e.g. /Volumes/HAO); default: the release beside hao, or this USB installer')
     q.add_argument('--cache', type=Path, default=CACHE, help='downloads to check as well (default %s)' % CACHE)
@@ -1203,7 +1205,7 @@ def main():
                                       'instead of hao\'s signing key (data/release-keys.pub), e.g. a test key'))
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_verify_release, log='verify-release'))
-    q = sub.add_parser('doctor', help='is this Mac ready to make the USB installer: Python, macOS, disk space, downloads')
+    q = sub.add_parser('doctor', help=FD.line('doctor'))
     q.add_argument('--for', dest='purpose', choices=DOCTOR.PURPOSES, default='create-installer',
                    help='what to check for (default create-installer)')
     q.add_argument('--release', help='the release.json to check against (default: beside hao)')
@@ -1211,10 +1213,10 @@ def main():
     q.add_argument('--offline', action='store_true', help='skip the network checks')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: DOCTOR.doctor(a, c)))
-    q = sub.add_parser('status', help='hao on this Mac: release, macOS, SIP, install, caches, last stop')
+    q = sub.add_parser('status', help=FD.line('status'))
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: STATUS.status(a, c, MAC.SystemHost())))
-    q = sub.add_parser('report', help='one file with what a developer needs, for a GitHub issue')
+    q = sub.add_parser('report', help=FD.line('report'))
     q.add_argument('--output', help='the file to write (default hao-report-DATE.txt in this folder)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: REP.report(a, c, MAC.SystemHost()), log='report'))
