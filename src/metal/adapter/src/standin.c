@@ -7,6 +7,8 @@
 //     captured MetalOld template with 27's name and module spliced in) -> 27's own request with the downgraded module
 //     -> OCLP 3802 + the Intel plugin;
 //   plugin-less requests (13 frontend, 15 specialization, ...): to OCLP 31001 as they are (13: options translated).
+//     31001 reads 27's AIR in every request type itself (OCLP's libLLVM_helper, fixIr), once its imports are bound
+//     to 32023's own LLVM (helper_binds).
 // Two builds (make.py): the test bundle's, and the installed one (-DHAO_STANDIN_INSTALLED -DHAO_TEMPLATE_INC=...), which
 // is silent by default and carries the template; the routing is the same code.
 // Paths (defaults are the OCLP files on a Golden Gate image; env overrides for the host test):
@@ -14,6 +16,8 @@
 //   HAO_MTLCOMPILER_31001 /System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler
 //   HAO_LLVM_HELPER_31001 /System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib
 //   HAO_31001_CWD         /  (directory for the fallback retry, see open_31001)
+//   HAO_GPUCOMPILER_32023 /System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/ (see
+//                         helper_binds; the native test's fakes)
 //   HAO_DOWNGRADE_TEMPLATE  the type-7 template (required by the test bundle; the installed build carries its own)
 //   HAO_STANDIN_LOG=1       installed build only: log to stderr (the test bundle always does)
 //   HAO_STANDIN_DUMP        optional directory: every request/reply is written there
@@ -92,6 +96,7 @@ static const char *env(const char *k, const char *d) { const char *v = getenv(k)
 // its absolute path first (its only initializer sets two trace flags, so loading it early changes nothing); dyld then
 // binds libLLVM's relative load command to that already-loaded image by install name. Fallback, only if the 31001
 // dlopen still fails: retry once with cwd = HAO_31001_CWD ("/", as in the service), then restore the cwd.
+static int helper_binds(void *hh);
 static void *open_31001(const char *path) {
   const char *hp = env("HAO_LLVM_HELPER_31001", PHELPER31001);
   void *hh = dlopen(hp, RTLD_NOW | RTLD_LOCAL);
@@ -108,6 +113,7 @@ static void *open_31001(const char *path) {
     } else say("[standin] fallback: cannot chdir to %s\n", root);
     if (fd >= 0) close(fd);
   }
+  if (h) helper_binds(hh ? hh : dlopen(hp, RTLD_NOW | RTLD_NOLOAD));
   return h;
 }
 static void *open_or_die(const char *what, const char *path) {
@@ -120,9 +126,11 @@ static void *open_or_die(const char *what, const char *path) {
   if (!h) fatal("cannot load %s", what);
   return h;
 }
-// Bind every import of symbol NAME (indirect symbol pointers: __got, __la_symbol_ptr) in the image holding ANY to TO.
-// Returns the number of slots bound, or -1 when the image's tables cannot be read or a slot cannot be written.
-static int rebind_import(const void *any, const char *name, void *to) {
+// Walk every import (indirect symbol pointers: __got, __la_symbol_ptr) of the image holding ANY: CB gets the symbol's
+// C name (no leading underscore) and the slot's current value and returns the new value, or NULL to leave it. Returns
+// the number of slots written, or -1 when the image's tables cannot be read or a slot cannot be written.
+typedef void *(*import_cb)(const char *name, void *cur, void *ctx);
+static int rebind_imports(const void *any, import_cb cb, void *ctx) {
   Dl_info di;
   if (!dladdr(any, &di) || !di.dli_fbase) return -1;
   const struct mach_header_64 *mh = di.dli_fbase;
@@ -160,7 +168,8 @@ static int rebind_import(const void *any, const char *name, void *to) {
         uint32_t si = ind[sec->reserved1 + k];
         if (si & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS) || si >= st->nsyms) continue;
         const char *sn = strs + syms[si].n_un.n_strx;
-        if (sn[0] != '_' || strcmp(sn + 1, name)) continue;
+        void *to;
+        if (sn[0] != '_' || !(to = cb(sn + 1, slot[k], ctx))) continue;
         vm_address_t a = (vm_address_t)&slot[k], base = a;
         vm_size_t size = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
         mach_port_t obj = MACH_PORT_NULL;
@@ -176,6 +185,56 @@ static int rebind_import(const void *any, const char *name, void *to) {
     }
   }
   return bound;
+}
+// Bind every import of symbol NAME in the image holding ANY to TO (the number of slots bound, or -1).
+struct one_import { const char *name; void *to; };
+static void *one_import_cb(const char *name, void *cur, void *ctx) {
+  const struct one_import *o = ctx; (void)cur;
+  return strcmp(name, o->name) ? NULL : o->to;
+}
+static int rebind_import(const void *any, const char *name, void *to) {
+  struct one_import o = {name, to};
+  return rebind_imports(any, one_import_cb, &o);
+}
+
+// OCLP's 31001 libLLVM.dylib hands every module 31001 reads (getLazyBitcodeModule) to its libLLVM_helper's fixIr,
+// which parses it with the system's own LLVM (GPUCompiler 32023: libLLVM, libGPUCompilerImpl), repairs it and writes
+// it back as 31001 bitcode (32023's llvm::air::WriteBitcode31001ToFile); that is how 31001 reads 27's AIR. The helper
+// imports some of 32023 libLLVM's weak definitions by weak-definition coalescing (bound to the first loaded image that
+// defines the name), among them llvm::SymbolTableListTraits<GlobalVariable>::addNodeToList, which fixIr calls when it
+// adds a global (air.sampler_states, for a constant sampler). OCLP's 3802 libLLVM, loaded first (the stand-in creates
+// the 3802 service before any request), defines the same names for its own, older layout, so those imports land in
+// 3802: fixIr then corrupts the 32023 module and 32023's writer faults (laptop: WindowServer's first pipeline,
+// CoreDisplay's GPUPass, a type-15 request; host replay: fc-coredisplay). Fix: once the helper is loaded, every helper
+// import that 32023 libLLVM or libGPUCompilerImpl itself defines is bound to that definition.
+#define P32023LIBS "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/"
+struct libs32023 { const char *dir; void *h[2]; };
+static void *to_32023(const char *name, void *cur, void *ctx) {
+  const struct libs32023 *l = ctx;
+  for (int k = 0; k < 2; k++) {
+    void *want = l->h[k] ? dlsym(l->h[k], name) : NULL;
+    Dl_info di;
+    if (!want || want == cur || !dladdr(want, &di) || !di.dli_fname || strncmp(di.dli_fname, l->dir, strlen(l->dir)))
+      continue;  // not defined in 32023's own libraries, or already bound there
+    Dl_info was; int w = dladdr(cur, &was);
+    say("[standin] helper import %s: %s -> %s\n", name, w && was.dli_fname ? was.dli_fname : "?", di.dli_fname);
+    return want;
+  }
+  return NULL;
+}
+static int helper_binds(void *hh) {
+  void *fix = hh ? dlsym(hh, "_Z5fixIrP6NSData") : NULL;
+  if (!fix) { say("[standin] helper binds: no fixIr in the helper, left as is\n"); return 0; }
+  struct libs32023 l = {env("HAO_GPUCOMPILER_32023", P32023LIBS), {NULL, NULL}};  // env: the native test's fakes
+  char p[1024];
+  snprintf(p, sizeof p, "%slibLLVM.dylib", l.dir); l.h[0] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
+  snprintf(p, sizeof p, "%slibGPUCompilerImpl.dylib", l.dir); l.h[1] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
+  int n = l.h[0] || l.h[1] ? rebind_imports(fix, to_32023, &l) : -1;
+  say("[standin] helper binds: %d import(s) moved to 32023's own definitions\n", n);
+#ifdef HAO_STANDIN_INSTALLED
+  if (n < 0) os_log_error(os_log_create("org.hao.metal27", "standin"), "31001 helper imports not checked");
+#endif
+  return n;
 }
 
 // Shader repairs (patches/metal-compiler-compat): src/cache/metallib's compat library repairs the AIR of every module

@@ -58,6 +58,14 @@ installs them. Not booted yet.
      `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir).
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
+   - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
+     `fixIr`, which parses it with GPUCompiler 32023's LLVM, repairs it and writes it as 31001 bitcode (32023's
+     `llvm::air::WriteBitcode31001ToFile`). The helper imports some of 32023 libLLVM's weak definitions by
+     weak-definition coalescing, and OCLP's 3802 `libLLVM.dylib`, loaded first, defines the same names:
+     `SymbolTableListTraits<GlobalVariable>::addNodeToList` landed in 3802, so `fixIr` corrupted any module it added a
+     global to (a constant sampler) and 32023's writer faulted. Once the helper is loaded, the stand-in binds each
+     of its imports that 32023's `libLLVM` or `libGPUCompilerImpl` defines to that definition (`helper_binds`; one
+     slot on 26B131).
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
 3. **Descriptor structs (render).** The driver asks a descriptor for its private struct (`-_descriptorPrivate`,
@@ -186,6 +194,9 @@ Cases (`KERNEL` argument of the test program):
 | `render-color` | `tri_vertex` (positions from `setVertexBytes`) + `solid_fragment` (colour from `setFragmentBytes`) into a 64×64 RGBA8 managed texture cleared to blue | the lower-left half (x < y) is (255, 51, 153, 255), the rest (0, 0, 255, 255), ±1 per channel; the diagonal is not checked |
 | `render-texture` | `tri_vertex` + `tex_fragment`: a 4×4 texture (`replaceRegion`), nearest sampler (`setFragmentSamplerState`) | every pixel equals texel (x/16, y/16) |
 | `render-source` | as `render-color`, shaders compiled from MSL at run time (type 13, then two type-1 requests) | as `render-color` |
+| `fc-compute` | `add_fc` from `lib/constants-*.metallib`, specialized (`newFunctionWithName:constantValues:`, a type-15 request) | a[i] = i + 3, exact |
+| `fc-render` | `fc_vertex` + `fc_fragment`, both specialized; the colour is a function constant | as `render-color` |
+| `fc-coredisplay` | the system's CoreDisplay `default.metallib` (`lib/coredisplay.metallib` links to it): `ViewportToNDC` + `GPUPass` specialized with `HAO_FC_AVAILABLE`, `HAO_FC_OPTIONAL` (default 0) | pipeline only |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
 (M4 Max), through the system Metal and through Metal27 + shim (27's XPC compiler), all three render cases PASS with
@@ -333,6 +344,16 @@ data type, texture type and data type, array length) is identical to MetalOld's 
 cases give their pipeline; `HAO_STANDIN_REFLECTION=0` aborts as on the target. Fragment replies are not changed;
 vertex replies lose 44 bytes (one table entry), compute replies 8 (an empty table).
 
+**Host replay, function constants (r5, 2026-11-30).** The laptop's WindowServer segfaulted at first boot in its
+first pipeline (`CoreDisplay::MetalDevice::GetGPUPassRenderPipelineState`): a type-15 request to 31001, in 32023's
+`WriteBitcode31001ToFile` under the helper's `fixIr`. The host replay reproduces it with the system's own CoreDisplay
+metallib (`fc-coredisplay`: `ViewportToNDC` + `GPUPass` specialized with its two uint constants): SIGSEGV on the type-15
+request for each of four constant pairs, and the same request sent alone faults only when 3802 was loaded first.
+With `helper_binds` all four give `MTLIGRenderPipelineState` (type 15, then two type-1 requests through the
+downgrade, reflection asked for), and the type-15 reply equals the reply without 3802 loaded. `fc-compute` and
+`fc-render` (27.2 and 11.0 targets) give their pipelines before and after; the other cases' requests are
+byte-identical to before the change, 3802's replies differ in the few process-specific bytes.
+
 ## Verify
 
 ```sh
@@ -348,7 +369,8 @@ Without Apple binaries (Xcode needed for the compiled parts): inputs and their r
 `add_reexport` on a dylib built here; `run.sh`'s syntax; the stand-in's type-7 build, module splice, refusal of an
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not
-a section list left alone); `abi.py`'s
+a section list left alone); `helper_binds` against native fakes (a weak name coalesced into a fake 3802 LLVM is
+bound back to the fake 32023 LLVM; `-k helper`); `abi.py`'s
 parser, layout (unions, objects, 32-bit bitfield units), field mapping and table output on encodings written in
 the test.
 
