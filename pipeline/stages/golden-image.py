@@ -18,7 +18,9 @@ model, and HAO_TARGET_DATA, the kit's JSON file of its platform_data), overlays
 has its files installed by golden-overlays.py at its turn in set order; a recipe
 with a target step the plan keeps on it runs its kc-hook.sh or apply.sh), and optionally cryptex_cache
 (the share's folder golden-gate-userspace reuses its sealed cryptex images from,
-GOLDEN_CRYPTEX_CACHE in its environment). Staged hook folders already
+GOLDEN_CRYPTEX_CACHE in its environment), and optionally finish: the steps (FINISH_KINDS) this Mac leaves to the
+target, which runs them after ssdinstall wrote the image (src/installer/ssdimg/finish.py): a build Mac's everyday
+macOS, where SIP and AMFI stay on. build.json's "finish" records what was left (finish.from_build reads it). Staged hook folders already
 contain their declared input files. The host runner owns input selection/staging,
 source identities and the set-order rules (see pipeline/golden-run).
 
@@ -66,6 +68,23 @@ RESUMABLE = {
     'posts': 'only when no post recipe started: the step remounts System read-only and runs every recipe from the first '
              '(laptop 1, 11-16: the System unmount at its start was refused by a process of the Recovery)',
 }
+# What a build may leave to the target's finish (src/installer/ssdimg/finish.py KINDS that the assembler produces): the
+# firmlinks (fl needs AMFI relaxed) and the boot snapshot, which must follow them. Each kind's why is finish.KINDS'.
+FINISH_KINDS = ('firmlinks', 'snapshot')
+
+
+def finish_kinds(config):
+    """The configuration's finish kinds, checked: known, and the snapshot deferred whenever the firmlinks are."""
+    kinds = list(config.get('finish') or ())
+    unknown = sorted(set(kinds) - set(FINISH_KINDS))
+    if unknown:
+        raise ValueError('finish: unknown kinds %s (known: %s)' % (', '.join(unknown), ', '.join(FINISH_KINDS)))
+    if 'firmlinks' in kinds and 'snapshot' not in kinds:
+        raise ValueError('finish: firmlinks left to the target need the snapshot left to it too (the boot snapshot '
+                         'must hold them)')
+    return [k for k in FINISH_KINDS if k in kinds]
+
+
 # Attempts of a volume unmount before it is forced: a Recovery's mds or fseventsd may hold a volume for a moment.
 UNMOUNT_TRIES = 4
 UNMOUNT_WAIT = 3
@@ -414,6 +433,7 @@ class Assembler:
         self.owners = {}
         self.manifests = {}
         self.plan = None
+        self.finish = finish_kinds(config)
         if config.get('overlays'):
             self.plan = {s['name']: s for s in json.loads(Path(config['overlays']['plan']).read_text())['steps']}
 
@@ -578,13 +598,18 @@ class Assembler:
             self.mount(key)
         (self.work/'uuids.env').write_text((Path(prior['work'])/'uuids.env').read_text())
         (self.work/'set-id.json').write_bytes((Path(prior['work'])/'set-id.json').read_bytes())
+        links = Path(prior['work'])/'finish-firmlinks.tsv'     # golden-finalize's record of the firmlinks it left
+        if links.is_file():
+            (self.work/'finish-firmlinks.tsv').write_bytes(links.read_bytes())
 
     def finalize(self):
         c = self.config
+        links = self.work/'finish-firmlinks.tsv'
         self.run('sh',c['pristine_script'],'finalize','--system',self.mounts['system'],
                  '--data',self.mounts['data'],'--fl',c['fl'],'--kernel',c['kernel'],'--kdk',c['kdk'],
                  '--donor-cli',c['donor_tool'],'--extensions-artifact',c['donors']['extensions'],
-                 '--native-artifact',c['donors']['native'],'--kdk-preparer',c['kdk_preparer'],'--python',c['python'])
+                 '--native-artifact',c['donors']['native'],'--kdk-preparer',c['kdk_preparer'],'--python',c['python'],
+                 *(['--firmlinks-to',links] if 'firmlinks' in self.finish else []))
 
     def bootstrap(self):
         c = self.config
@@ -728,7 +753,22 @@ class Assembler:
             path.write_text(value);path.chmod(0o644)
         self.unmount(self.mounts['preboot'])
         self.mounted.remove('preboot')
+        if 'snapshot' in self.finish:
+            # the target's finish takes it, after the System changes it makes (finish.py snapshot_command)
+            print('golden-image: the boot snapshot is left to the target\'s finish', flush=True)
+            return
         self.run(*snapshot_command(system))
+
+    def finish_record(self):
+        """build.json's "finish": what this build left to the target (finish.from_build), or None."""
+        if not self.finish:
+            return None
+        record = dict(kinds=self.finish, system_volume=self.environment.get('SYSU'), label=self.config['name'])
+        links = self.work/'finish-firmlinks.tsv'
+        if 'firmlinks' in self.finish and links.is_file():
+            # golden-pristine.sh wrote the lines it checked instead of setting them: the target's finish sets them
+            record['firmlinks'] = [line.split('\t') for line in links.read_text().splitlines() if line]
+        return record
 
     def posts(self):
         self.refresh_mount('preboot')
@@ -1062,6 +1102,8 @@ def _assemble(config, commands=None, target=None, prior=None):
         record.update(volumes=image.devices,group_uuid=image.group,steps=image.steps,commands=commands.entries,
                       owners_fixed=image.owners, manifests=image.manifests,
                       attached_device=target.attached,**target.record())
+        if image.finish:        # only a build that left steps to the target records "finish" (a VM build's is unchanged)
+            record['finish'] = image.finish_record()
         write_build_record(work, record)
     if error is not None: raise error
     return record

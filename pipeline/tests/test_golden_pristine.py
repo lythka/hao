@@ -190,6 +190,17 @@ def prepare(source,destination):
         self.assertFalse(any('install-extensions' in row for row in self.commands()))
         self.assertFalse((self.system/'System/Library/Kernels/kernel').exists())
 
+    def test_firmlinks_to_records_the_checked_links_and_never_runs_fl(self):
+        # a build Mac (AMFI on): the target's finish sets them (src/installer/ssdimg/finish.py)
+        shutil.copytree(self.source,self.system,dirs_exist_ok=True,symlinks=True)
+        record=self.root/'finish links.tsv'
+        completed=self.run_stage(['--firmlinks-to',str(record)])
+        self.assertEqual(completed.returncode,0,completed.stdout+completed.stderr)
+        self.assertFalse(any(row[0]=='fl' for row in self.commands()))
+        self.assertEqual(record.read_text(),'/Library\tLibrary\n/private\tprivate\n/pkg\tpkg\n/usr/local\tusr/local\n')
+        self.assertTrue((self.data/'pkg').is_dir())          # the Data side of each link is made as always
+        self.assertEqual((self.system/'System/Library/Kernels/kernel').read_bytes(),self.kernel.read_bytes())
+
     def test_kdk_preparation_failure_stops_before_its_copy_or_kernel(self):
         shutil.copytree(self.source,self.system,dirs_exist_ok=True,symlinks=True)
         completed=self.run_stage(environment=dict(self.env,KDK_PREPARE_FAIL='1'))

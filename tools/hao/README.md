@@ -50,6 +50,9 @@ hao detect [--out mac.json]                     # on the target: model, board id
 hao fetch RELEASE.json [--cache DIR] [--verify] [--host-check] [--assets-from DIR|URL]
 hao verify [ROOT] [--manifests OVERLAY_DIR|MANIFEST]...
 hao build-image REPO (--model MacBookPro9,2 | --profile NAME) [--overlay-system ROOT] [--dry-run]   # NAME: an image profile, e.g. generic
+sudo hao build-image [--target mbp92|generic] [--to DIR] [--inputs-from DIR|URL]   # asks what is not given: the image bundle
+sudo hao build-image BUNDLE --here --bundle --model MacBookPro9,2   # the same, every answer given (developers)
+sudo hao create-installer --bundle BUNDLE                          # the drive carries that bundle instead of the kit
 sudo hao build-disk /dev/diskN --model MacBookPro9,2 [--dry-run]     # output (b): an external SSD
 sudo hao create-installer [/dev/diskN] [--model M | --profile F] [--dry-run]  # output (a): the USB installer
 hao install /dev/diskN [--dry-run] [--resume WORK]   # on the target, from the USB installer's Recovery
@@ -74,6 +77,19 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   every pack the target detects; a profile with other packs is refused (golden-run has no pack choice yet). It stops
   while a fix proven by a live swap on the laptop is in no recipe (`pipeline/swaps.py`, below the list);
   `--allow-unresolved-swaps` builds anyway.
+- **build-image** without REPO asks which patch set (MacBookPro9,2 or generic) and where the bundle goes (this Mac's
+  the hao-images folder in the home folder, a mounted external drive, or the installer's own drive), then builds as below; `--target`, `--to`
+  answer ahead (create-installer --with-image passes its drive as `--to`). `--inputs-from` is a folder of assets or a
+  server offering one with its `assets.json` (`hao assets index`), fetched into `TO/hao-inputs`, every file checked:
+  the installer booted over NetBoot builds from the build Mac's server onto a drive attached to the target. NetBoot
+  delivery is offered for MacBookPro9,2 only.
+- **build-image --here --bundle** is the build Mac's half of an install: the same assembly (`golden-assemble.sh`,
+  golden-image.py's image target) as root on an everyday macOS, which leaves to the target what it cannot do there
+  (`--finish firmlinks,snapshot`: fl needs AMFI relaxed, and the boot snapshot must hold the firmlinks). Then
+  `ssdimg bundle --from-image --finish-from` makes the bundle (BUNDLE, a new folder whose name the NetBoot server can
+  offer) with `FINISH.json` (`src/installer/ssdimg/finish.py`, sha256 in its IMAGE) and removes the image file. The
+  target writes it with `ssdinstall` and runs the finish. Which other steps an everyday macOS refuses is the Phase 0
+  spike's question: `pipeline/buildmac-split.json` lists every step, its needs and what is measured.
 - **build-disk** and **install** (`src/builder.py`) resolve the same plan and check the disk with `src/disks.py`
   (ssdinstall's checks: whole, physical disk, not the running system's or the inputs', big enough; `external` for
   build-disk, `internal` for install), then ask for the typed confirmation (`--confirm` gives it ahead). Then they

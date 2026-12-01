@@ -10,7 +10,7 @@ local copies of the source, Python, hooks and posts, and its work folder). It na
 the raw image (LOCAL/target.img) or the whole disk to erase.
 
     kit.py render KIT LOCAL --out CONFIG [--disk diskN --confirm-disk diskN [--external] [--disk-identity FILE]]
-                  [--no-cryptex-cache]
+                  [--no-cryptex-cache] [--finish KINDS]
     kit.py python-dir [MACHINE]        # the kit folder holding the CPython for this Mac (py, py-x86_64)
 
 Python 3.9+ only (it runs under the kit's own CPython, or a host's older python3)."""
@@ -76,12 +76,14 @@ IDENTITY_KEYS = {'media', 'size', 'bus', 'path', 'partitions'}
 
 
 def render(kit_json, kit, local, disk=None, confirm_disk=None, disk_policy='internal', cryptex_cache=True,
-           disk_identity=None):
+           disk_identity=None, finish=None):
     """The assembler configuration for a kit at KIT assembling in LOCAL: the raw image LOCAL/target.img, or the
     whole DISK (CONFIRM_DISK must name it again; golden-image.py's DiskTarget runs the installer's disk checks under
     DISK_POLICY: internal for hao install, the Mac's own disk; external for hao build-disk, an external SSD).
     CRYPTEX_CACHE false drops the kit's cryptex cache: an assembly nobody collects (hao install from a stick) would
-    only write the sealed cryptex images (~26 GB) into KIT/cryptex-cache/out, onto the stick."""
+    only write the sealed cryptex images (~26 GB) into KIT/cryptex-cache/out, onto the stick. FINISH: the steps the
+    assembly leaves to the target (golden-image.py FINISH_KINDS), only for an image, which is bundled and then written
+    and finished on the target (a build Mac); a disk the assembly writes is the target itself."""
     if kit_json.get('schema') != SCHEMA:
         raise ValueError('kit.json schema %r, this kit.py reads %d' % (kit_json.get('schema'), SCHEMA))
     kit, local = str(kit).rstrip('/') or '/', str(local).rstrip('/') or '/'
@@ -111,6 +113,10 @@ def render(kit_json, kit, local, disk=None, confirm_disk=None, disk_policy='inte
         raise ValueError('--disk-identity needs --disk')
     else:
         config['image'] = local + '/target.img'
+    if finish:
+        if disk:
+            raise ValueError('--finish is for an image file: an assembly onto a disk finishes there')
+        config['finish'] = list(finish)
     return config
 
 
@@ -127,6 +133,9 @@ def main(argv=None):
     r.add_argument('--disk-identity', type=Path, help='JSON: the identity of the disk the user confirmed (hao)')
     r.add_argument('--no-cryptex-cache', action='store_true',
                    help='do not reuse or store sealed cryptex images (nothing collects them afterwards)')
+    r.add_argument('--finish', metavar='KINDS', default='',
+                   help='comma-separated steps the target finishes after writing the image (golden-image.py '
+                        'FINISH_KINDS): a build Mac, SIP and AMFI on')
     p = sub.add_parser('python-dir', help='the kit folder with the CPython for MACHINE (default: this Mac)')
     p.add_argument('machine', nargs='?')
     a = parser.parse_args(argv)
@@ -138,7 +147,8 @@ def main(argv=None):
         if a.disk_identity and not (isinstance(identity, dict) and set(identity) == IDENTITY_KEYS):
             raise ValueError('--disk-identity: not a disk identity (%s)' % ', '.join(sorted(IDENTITY_KEYS)))
         config = render(json.loads((a.kit / 'kit.json').read_text()), a.kit, a.local, a.disk, a.confirm_disk,
-                        'external' if a.external else 'internal', not a.no_cryptex_cache, identity)
+                        'external' if a.external else 'internal', not a.no_cryptex_cache, identity,
+                        [k for k in a.finish.split(',') if k])
     except ValueError as error:
         print('kit.py: ' + str(error), file=sys.stderr)
         return 2

@@ -52,6 +52,8 @@ STEPS = ('Lay out the disk', 'Copy macOS', 'Add Intel support from Tahoe', 'Appl
 STEPS = {
     'build-image': ('Prepare packs', 'Assemble in the builder VM', 'Commit the image'),
     'build-image-here': ('Prepare the kit', 'Assemble the image on this Mac', 'Keep the reusable parts'),
+    'build-image-bundle': ('Prepare the kit', 'Assemble the image on this Mac', 'Keep the reusable parts',
+                           'Make the image bundle'),
     'build-disk': HOST_STEPS + DISK_STEPS,
     'create-installer': HOST_STEPS + ('Write the USB installer',),
     'install': DISK_STEPS,
@@ -63,12 +65,23 @@ BUILDS = Path.home() / 'Library' / 'Caches' / 'hao' / 'builds'
 AMFI_RELAXED = re.compile(r'(^|\s)(amfi_get_out_of_my_way=(1|0x1)|amfi=0x80)(\s|$)')
 
 
-def environment_refusal(host):
+# What a build Mac leaves to the target's finish (golden-image.py FINISH_KINDS, src/installer/ssdimg/finish.py): the
+# firmlinks, which need AMFI relaxed, and the boot snapshot that must hold them.
+FINISH = ('firmlinks', 'snapshot')
+# A bundle folder's name as the NetBoot server offers it (src/installer/netboot: letters, digits and . _ , + -)
+BUNDLE_NAME = re.compile(r'^[A-Za-z0-9._,+-]+$')
+
+
+def environment_refusal(host, finish=False):
     """Why this Mac cannot assemble onto a disk, or None. The assembly formats APFS, makes firmlinks with an ad hoc
     entitled tool and sets restricted flags, as it does in the builder VM: root, SIP's filesystem protection off
-    (CSR_ALLOW_UNRESTRICTED_FS) and AMFI relaxed (amfi_get_out_of_my_way=1, or the NetBoot Recovery's amfi=0x80)."""
+    (CSR_ALLOW_UNRESTRICTED_FS) and AMFI relaxed (amfi_get_out_of_my_way=1, or the NetBoot Recovery's amfi=0x80).
+    FINISH: an image the target finishes (FINISH): root only. What else an everyday macOS refuses is the Phase 0
+    spike's question (pipeline/buildmac-split.json); the assembly stops at the first refusal and names its step."""
     if host.euid() != 0:
         return 'not running as root'
+    if finish:
+        return None
     csr = host.csr_config()
     if csr is None or not csr & MAC.CSR_ALLOW_UNRESTRICTED_FS:
         return 'System Integrity Protection\'s filesystem protection is on'
@@ -523,9 +536,17 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call):
     the VM gives the assembly (root, SIP's filesystem protection off, AMFI relaxed): an Intel Mac booted from the hao
     installer or a hao image, as the North Star's "same assembler against a raw image"."""
     out = Path(a.out).expanduser().resolve()
+    bundle = getattr(a, 'bundle', False) is True      # a flag (argparse store_true)
     if out.exists():
-        raise Stopped('%s exists' % out, options=['name a new image file'], untouched='nothing was built')
-    why = environment_refusal(host)
+        raise Stopped('%s exists' % out, options=['name a new %s' % ('bundle folder' if bundle else 'image file')],
+                      untouched='nothing was built')
+    if bundle and not BUNDLE_NAME.match(out.name):
+        raise Stopped('%s: a bundle folder\'s name has letters, digits and . _ , + - only' % out.name,
+                      options=['name the bundle folder without spaces'], untouched='nothing was built')
+    # the installer's Recovery (or any Mac with SIP and AMFI relaxed) makes the whole image; an everyday macOS leaves
+    # FINISH to the target (pipeline/buildmac-split.json)
+    deferred = bundle and environment_refusal(host) is not None
+    why = environment_refusal(host, finish=deferred)
     if why:
         raise Stopped('this Mac cannot assemble an image: %s' % why,
                       why='the build formats APFS and makes firmlinks, which macOS allows only with System Integrity '
@@ -533,7 +554,7 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call):
                       options=['run it as root on a Mac started from the hao installer or a hao image',
                                'or build in the builder VM on an Apple silicon Mac (without --here)'],
                       untouched='nothing was built')
-    steps = HERE_STEPS
+    steps = STEPS['build-image-bundle'] if bundle else HERE_STEPS
     c.steps(len(steps))
     work = Path(getattr(a, 'work', None) or BUILDS / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')).resolve()
     # the build's scripts call python3: this Python (the bundled CPython on a Mac without developer tools)
@@ -557,7 +578,8 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call):
         raise Stopped('not enough disk space to assemble the image: %s' % x,
                       options=['free space on this Mac, then build again'], untouched='nothing was assembled')
     c.step(steps[1])
-    cmd = ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)]
+    cmd = ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)] + (
+           ['--finish', ','.join(FINISH)] if deferred else [])
     c.event('command', argv=cmd)
     rc = run(cmd)
     if rc:
@@ -567,19 +589,180 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call):
     if run([sys.executable, '-I', golden, '--collect-kit', str(record)]):
         c.warning('the sealed cryptex images were not kept for reuse; the next build makes them again')
     out.parent.mkdir(parents=True, exist_ok=True)
+    if bundle:
+        return bundle_image(a, c, local, out, run, FINISH if deferred else ())
     if run(['mv', str(local / 'target.img'), str(out)]):
         raise Stopped('moving the image to %s failed' % out, options=['it is at %s' % (local / 'target.img')])
     c.done('image built: %s' % out, image=str(out), record=str(record))
     return 0
 
 
+def bundle_image(a, c, local, out, run=subprocess.call, finish=FINISH):
+    """The assembled LOCAL/target.img as the ssdimg bundle OUT, with the finish its build.json records (ssdimg bundle
+    --from-image --finish-from: the one bundle format the USB drive, the SSD and the NetBoot server carry), then the
+    image file removed: the bundle holds every chunk of it. Returns 0."""
+    image, build = local / 'target.img', local / 'work' / 'build.json'
+    cmd = [str(TOP / 'tools' / 'bin' / 'ssdimg'), 'bundle', str(out), '--from-image', str(image),
+           '--finish-from', str(build), '--name', out.name]
+    model = getattr(a, 'model', None)
+    if isinstance(model, str):
+        cmd += ['--model', model]
+    c.step(STEPS['build-image-bundle'][3])
+    c.event('command', argv=cmd)
+    if run(cmd, env=dict(os.environ, SSDIMG_PYTHON=sys.executable)):
+        raise Stopped('making the image bundle failed', options=['the image is at %s' % image])
+    if run(['rm', '-f', str(image)]):
+        c.warning('the image file %s was not removed; the bundle holds it' % image)
+    c.event('bundle.made', bundle=str(out), finish=list(finish))
+    if deliver_netboot(a, c):
+        # the one serve path: create-installer --netboot (install-netboot) serves this bundle folder unchanged
+        cmd = [sys.executable, '-I', str(TOP / 'tools' / 'hao' / 'hao'), 'create-installer', '--netboot',
+               '--bundle', str(out)]
+        c.event('command', argv=cmd)
+        rc = run(cmd)
+        if rc:
+            raise Stopped('serving the image over the network failed', options=[
+                'the image bundle is kept: %s' % out, 'serve it again: hao create-installer --netboot --bundle %s' % out])
+        c.done('image bundle made and served: %s' % out, bundle=str(out), finish=list(finish))
+        return 0
+    more = (['to install it over the network: hao create-installer --netboot --bundle %s' % out]
+            if getattr(a, 'target_name', None) in NETBOOT_TARGETS else [])
+    c.done('image bundle made: %s' % out, bundle=str(out), finish=list(finish), more=more)
+    return 0
+
+
+def deliver_netboot(a, c):
+    """Whether to serve the bundle over NetBoot now: --deliver netboot|none answers ahead; otherwise asked, only for a
+    patch set NetBoot delivers (MacBookPro9,2) and never inside the installer (it is the target itself)."""
+    deliver = getattr(a, 'deliver', None)
+    if getattr(a, 'target_name', None) not in NETBOOT_TARGETS or os.environ.get('HAO_STICK'):
+        if deliver == 'netboot':
+            raise Stopped('NetBoot delivery is for MacBookPro9,2 images built on another Mac',
+                          options=['write a drive instead: hao create-installer --bundle FOLDER'])
+        return False
+    if deliver in ('netboot', 'none'):
+        return deliver == 'netboot'
+    if getattr(a, 'out_given', True):        # a developer build with REPO: never asks
+        return False
+    from installer import choose
+    return choose(c, 'delivery', 'Install it on the MacBook Pro now, over an Ethernet cable?', [
+        ('Yes: serve it now; then connect the cable and restart the MacBook Pro holding N', True),
+        ('No: keep the image here', False)]) is True
+
+
+# Patch sets build-image offers (pipeline/targets), and the ones NetBoot delivers (owner 2026-11-30: MacBookPro9,2 only)
+PATCH_SETS = ('mbp92', 'generic')
+NETBOOT_TARGETS = {'mbp92'}
+HOME_IMAGES = Path.home() / 'hao-images'
+
+
+def bundle_name(target, golden_build):
+    """The bundle folder's name: the NetBoot server offers letters, digits and . _ , + - only."""
+    return 'macOS27-%s-%s' % (golden_build, target)
+
+
+def external_volumes(host):
+    """[(label, path)] of the mounted volumes on external disks (diskutil info: not Internal), for the destination."""
+    out = []
+    for path in sorted(Path('/Volumes').iterdir()) if Path('/Volumes').is_dir() else []:
+        if path.is_symlink() or not os.path.ismount(path):
+            continue
+        r = host.run(['diskutil', 'info', '-plist', str(path)], check=False)
+        try:
+            info = plistlib.loads(r.stdout) if r.returncode == 0 else {}
+        except Exception:
+            info = {}
+        if info and not info.get('Internal') and info.get('WritableVolume', True):
+            out.append(('%s  (%s)' % (path.name, info.get('MediaName') or info.get('DeviceIdentifier') or 'external'),
+                        path))
+    return out
+
+
+def ask_image(a, c, host, volumes=None):
+    """build-image without REPO, the user's way: which patch set, then where the bundle goes. The answers (or --target,
+    --to) become --model/--profile, REPO (the bundle folder), --here --bundle and the work folder, which goes on the
+    destination's volume (a drive destination keeps the build off this Mac's SSD: create-installer --with-image)."""
+    from installer import choose
+    target = getattr(a, 'target', None)
+    if target is None and not (getattr(a, 'model', None) or getattr(a, 'profile', None)):
+        target = choose(c, 'patch_set', 'Which patch set?', [
+            ('MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012)', 'mbp92'),
+            ('generic (software graphics, for other Intel Macs)', 'generic')])
+    if target is not None:
+        if target not in PATCH_SETS:
+            raise Stopped('no patch set %s' % target, options=['one of: ' + ', '.join(PATCH_SETS)],
+                          untouched='nothing was built')
+        if is_generic_target(target):
+            a.profile = generic_profiles()[0] if generic_profiles() else target
+        else:
+            a.model = target_data(target)['model']
+    a.target_name = target
+    to = getattr(a, 'to', None)
+    if to is None:
+        stick = os.environ.get('HAO_STICK')
+        choices = [('this Mac\'s disk (%s)' % HOME_IMAGES, HOME_IMAGES)]
+        choices += list(volumes if volumes is not None else external_volumes(host))
+        if stick:
+            choices.append(('the installer\'s own drive (%s)' % stick, Path(stick)))
+        to = choose(c, 'destination', 'Where should the image go?', choices)
+    a.to = Path(to).expanduser().resolve()
+    return a
+
+
+def inputs_from(a, c, fetch=None):
+    """--inputs-from SOURCE: where the build's inputs come from. A folder is an assets folder (--assets); an http(s)
+    URL is a server offering one with its assets.json (the build Mac's NetBoot server, for an installer booted over
+    the network with nothing on a local drive): fetched first, every file checked, into hao-inputs on the
+    destination's volume. Without it: --assets, or this checkout's store."""
+    source = getattr(a, 'inputs_from', None)
+    if not isinstance(source, str):
+        return
+    if '://' not in source:
+        a.assets = source
+        return
+    folder = Path(a.to) / 'hao-inputs'
+    c.item('inputs  from %s into %s' % (source, folder), 'steps')
+    try:
+        n = (fetch or ASSETS.fetch)(source, folder)
+    except (OSError, ValueError) as x:
+        raise Stopped('the inputs could not be fetched from %s' % source, cause=str(x),
+                      options=['check the connection to the server and run it again: files already fetched are kept'],
+                      untouched='nothing was built')
+    c.item('inputs  %d files, each sha256 checked' % n, 'steps', ok=True)
+    a.assets = str(folder)
+
+
+def build_image_user(a, c, host, run=subprocess.call):
+    """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle."""
+    ask_image(a, c, host)
+    a.out_given = False
+    profile, path, asm, groups = resolve(a, c, 'build-image')
+    inputs_from(a, c)
+    if isinstance(getattr(a, 'assets', None), str):
+        use_assets(a, c, path)
+    a.out = str(a.to / bundle_name(a.target_name or asm['target'], asm['golden_build']))
+    a.here, a.bundle = True, True
+    if not getattr(a, 'work', None) and a.to != HOME_IMAGES:
+        a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
+    if a.dry_run:
+        show_steps(c, 'build-image-bundle', groups)
+        c.done('dry run: nothing built; the bundle would be %s' % a.out)
+        return 0
+    a.to.mkdir(parents=True, exist_ok=True)
+    return build_image_here(a, c, host, path, groups, run)
+
+
 def build_image(a, c, run=subprocess.call, host=None):
+    if getattr(a, 'out', None) is None:
+        return build_image_user(a, c, host or MAC.SystemHost(), run)
     profile, path, asm, groups = resolve(a, c, 'build-image')
     if getattr(a, 'assets', None):
         use_assets(a, c, path)
+    if getattr(a, 'bundle', False) is True and not getattr(a, 'here', False):
+        raise Stopped('--bundle builds on this Mac: it needs --here', options=['add --here'], untouched='nothing was built')
     if getattr(a, 'here', False):
         if a.dry_run:
-            show_steps(c, 'build-image-here', groups)
+            show_steps(c, 'build-image-bundle' if getattr(a, 'bundle', False) else 'build-image-here', groups)
             c.done('dry run: nothing built')
             return 0
         return build_image_here(a, c, host or MAC.SystemHost(), path, groups, run)

@@ -173,6 +173,20 @@ class Kit(unittest.TestCase):
         self.assertIn('[ -z "$NOCACHE" ] || set -- "$@" $NOCACHE\n"$W/py/bin/python3.12" -I -B "$W/source/kit.py" render', text)
 
 
+    def test_finish_is_for_an_image_only(self):
+        # a build Mac's image: the target finishes it (golden-image.py FINISH_KINDS, src/installer/ssdimg/finish.py)
+        with tempfile.TemporaryDirectory() as folder:
+            _, _, kit = self.configs(folder)
+            config = KIT['render'](kit, '/k', '/l', finish=['firmlinks', 'snapshot'])
+            self.assertEqual((['firmlinks', 'snapshot'], '/l/target.img'), (config['finish'], config['image']))
+            self.assertNotIn('finish', KIT['render'](kit, '/k', '/l'))
+            with self.assertRaises(ValueError):
+                KIT['render'](kit, '/k', '/l', 'disk9', 'disk9', finish=['snapshot'])
+        text = (TOP / 'pipeline/stages/golden-assemble.sh').read_text()
+        self.assertIn('--finish) FINISH=$2; shift 2 ;;', text)
+        self.assertIn('[ -z "$FINISH" ] || set -- "$@" --finish "$FINISH"', text)
+
+
 class CaptureKit(unittest.TestCase):
     """golden-run --capture-kit: an image assembled outside the VM is committed as a VM build's is. A fake ssdimg
     records its calls; no disk tools run."""

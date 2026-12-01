@@ -519,10 +519,22 @@ def cmd_export(a):
 
 
 def cmd_bundle(a):
-    """A commit as an image bundle for the Recovery's Reinstall macOS (streamfile.py)."""
-    from . import streamfile
+    """A commit, or with --from-image a raw image file, as an image bundle for the Recovery's Reinstall macOS
+    (streamfile.py); --finish-from adds the finish manifest of the build that made it (finish.py)."""
+    import json
+    from . import finish, streamfile
     keys = {"model": a.model, "macos_version": a.macos_version, "macos_build": a.macos_build}
-    streamfile.export(Repo.find(a.repo), a.rev, a.path, a.name, streamfile.parse_size(a.segment_size), keys)
+    manifest = None
+    if a.finish_from:
+        with open(a.finish_from) as f:
+            manifest = finish.from_build(json.load(f))
+    if a.from_image:
+        if a.rev:
+            die("--rev names a commit; --from-image bundles a file")
+        streamfile.export_image(a.from_image, a.path, a.name or os.path.basename(os.path.normpath(a.path)),
+                                parse_size(a.chunk_size), streamfile.parse_size(a.segment_size), keys, manifest)
+        return
+    streamfile.export(Repo.find(a.repo), a.rev, a.path, a.name, streamfile.parse_size(a.segment_size), keys, manifest)
 
 
 def cmd_bundle_check(a):
@@ -1379,6 +1391,10 @@ def main(argv=None):
     s.add_argument("--macos-version", help="IMAGE macos_version=, e.g. 26.7")
     s.add_argument("--macos-build", help="IMAGE macos_build=, e.g. 25G332")
     s.add_argument("--segment-size", default="2G", help="stream file size limit (default 2G: FAT32-safe)")
+    s.add_argument("--from-image", metavar="FILE", help="bundle this raw image file instead of a commit (no repository)")
+    s.add_argument("--chunk-size", default="262144", help="with --from-image: chunk size in bytes (default 256 KiB, as init)")
+    s.add_argument("--finish-from", metavar="BUILD_JSON",
+                   help="golden-image.py's build.json: carry what it deferred to the target as FINISH.json")
     s.set_defaults(fn=cmd_bundle)
 
     s = sub.add_parser("bundle-check", help="read-only: re-read an image bundle and re-hash every chunk")

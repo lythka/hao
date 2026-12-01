@@ -555,6 +555,18 @@ def _create_installer(a, c, host, acquire=None):
     c.print('hao makes a USB installer for macOS 27 on an Intel Mac. It asks which Mac and which USB drive, then works on '
             'its own.', 'quiet')
     image = getattr(a, 'image', None)
+    bundle = getattr(a, 'bundle', None)
+    bundle = Path(bundle).expanduser().resolve() if isinstance(bundle, (str, Path)) else None
+    if bundle is not None:
+        # a finished image (hao build-image --here --bundle): the drive carries it instead of the kit
+        try:
+            STICK.bundle_check(bundle)
+        except STICK.StickError as x:
+            raise Stopped(str(x), untouched='nothing was downloaded or written',
+                          options=['make the bundle again: hao build-image --here --bundle'])
+        if getattr(a, 'folder', None) or getattr(a, 'kit', None):
+            raise Stopped('--bundle puts a finished image on the drive: no --folder or --kit with it',
+                          untouched='nothing was downloaded or written')
     folder = Path(a.folder).expanduser().resolve() if getattr(a, 'folder', None) else None
     if folder is not None:      # HAO's contents only, for a volume made elsewhere (a NetBoot Recovery fetches it)
         if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
@@ -589,6 +601,13 @@ def _create_installer(a, c, host, acquire=None):
     else:
         c.print('Drive  %s  external, big enough %s' % (DISKS.label(info), c.ok))
         c.event('disk', disk=disk, policy='external', size=info.get('TotalSize') or info.get('Size'))
+    if bundle is not None:
+        need = bundle_drive_bytes(a, asm, bundle)
+        size = info.get('TotalSize') or info.get('Size')
+        if size and size < need:
+            raise Stopped('%s is too small for this image: it needs %.1f GB' % (DISKS.label(info), need / 1e9),
+                          untouched='nothing was downloaded or written', options=['use a bigger drive'])
+        c.print('Image  %s  (%.1f GB, made on this Mac)' % (bundle.name, STICK.tree_bytes(bundle) / 1e9))
     BUILD.show_statement(c)                 # every run, before any confirmation (owner O-2)
     c.print(STICK.CUSTODY, 'quiet')
     if not a.dry_run and not image:
@@ -597,7 +616,7 @@ def _create_installer(a, c, host, acquire=None):
         if not c.confirm('Everything on %s will be erased.' % DISKS.label(info), disk, a.confirm):
             raise Stopped('not confirmed', untouched='nothing was downloaded or written')
         a.disk_expect = expect
-    make_here = bool(release and release.get('made_on_mac') and not getattr(a, 'kit', None))
+    make_here = bool(release and release.get('made_on_mac') and not getattr(a, 'kit', None) and bundle is None)
     if make_here and not a.dry_run:
         check_space(c, release, cache, info.get('TotalSize') or info.get('Size'))
     parts = None
@@ -664,7 +683,7 @@ def _create_installer(a, c, host, acquire=None):
                % (disk or 'the image'))
         c.done('dry run: nothing was downloaded or written')
         return 0
-    kit = prepare_kit(a, c, path)
+    kit = prepare_kit(a, c, path) if bundle is None else None
     a.kit_dir = kit
     basesystem, opencore = stick_inputs(a, asm)
     record = dict(created=datetime.datetime.now().isoformat(timespec='seconds'), model=profile['model'],
@@ -704,7 +723,7 @@ def _create_installer(a, c, host, acquire=None):
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
                               record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),
-                              parts=parts, boot_assets=boot_assets)
+                              parts=parts, boot_assets=boot_assets, bundle=bundle)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
                       why='the USB drive is erased and incomplete; it will not start',
@@ -714,7 +733,7 @@ def _create_installer(a, c, host, acquire=None):
         if image:
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
     c.event('stick.written', stick=rec)
-    left = finish_kit(a, c, kit) + [STICK.CUSTODY]
+    left = (finish_kit(a, c, kit) if kit is not None else []) + [STICK.CUSTODY]
     c.build_task.on_tick = None
     c.build_task.total = None
     c.build_task.tail = ''
@@ -730,6 +749,14 @@ def _create_installer(a, c, host, acquire=None):
                ' (it could not be ejected: eject it in Finder before unplugging)'), disk=disk, ejected=ejected,
            more=left)
     return 0
+
+
+def bundle_drive_bytes(a, asm, bundle):
+    """What a drive carrying BUNDLE needs: the bundle, and HAOBOOT as stick.partition makes it (stick.boot_mb of this
+    target's Recovery and OpenCore), with the slack the HAO volume's own structures take (one percent)."""
+    basesystem, opencore = stick_inputs(a, asm)
+    boot = STICK.boot_mb(Path(basesystem).stat().st_size, Path(opencore).stat().st_size) * STICK.MB
+    return int((STICK.tree_bytes(bundle) + STICK.tree_bytes(TOP / 'tools' / 'hao')) * 1.01) + boot
 
 
 def finish_kit(a, c, kit):

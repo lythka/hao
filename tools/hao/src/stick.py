@@ -685,6 +685,50 @@ def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None):
     return rec
 
 
+def bundle_check(folder):
+    """Re-read the ssdimg bundle FOLDER (every chunk re-hashed, its finish checked against IMAGE): streamfile.check, the
+    one bundle reader the build Mac and the target share. Raises StickError."""
+    import contextlib
+    import io
+    import sys
+    installer = str(Path(__file__).resolve().parents[3] / 'src' / 'installer')
+    if installer not in sys.path:
+        sys.path.insert(0, installer)
+    try:
+        from ssdimg import streamfile
+        from ssdimg.store import StoreError
+    except ImportError as x:        # ssdimg needs Python 3.14 (zstd) and src/installer beside tools/hao
+        raise StickError('the image bundle %s cannot be read here: %s' % (folder, x))
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            streamfile.check(str(folder))
+        return streamfile.read_image(str(folder))
+    except (StoreError, OSError, ValueError, KeyError) as x:
+        raise StickError('the image bundle %s does not check: %s' % (folder, x))
+
+
+def write_bundle(mount, bundle, hao_top, release=None, record=None):
+    """HAO's files for a drive that carries a finished image (the build Mac's ssdimg bundle) instead of the kit: hao,
+    the bundle folder at the top of the volume (where ssdinstall list-images finds VOLUME/NAME/IMAGE), reports/,
+    release.json and stick.json. The bundle is checked on this Mac before the copy and the copy re-read after it."""
+    mount, bundle = Path(mount), Path(bundle)
+    kv = bundle_check(bundle)
+    copy_hao(hao_top, mount / 'hao')
+    copy_tree(bundle, mount / bundle.name, skip={'.DS_Store'})
+    bundle_check(mount / bundle.name)
+    (mount / 'reports').mkdir(exist_ok=True)
+    if release:
+        shutil.copyfile(release, mount / 'release.json')
+    rec = dict(record or {})
+    rec.update(schema=1, bundle=bundle.name, bundle_image_sha256=sha256(bundle / 'IMAGE'),
+               bundle_bytes=tree_bytes(mount / bundle.name), finish=bool(kv.get('sha256.FINISH.json')),
+               release_sha256=sha256(release) if release else None)
+    write_new(mount / 'stick.json', (json.dumps(rec, indent=1, sort_keys=True) + '\n').encode())
+    close_tree(mount)
+    write_manifest(mount)
+    return rec
+
+
 def close_tree(top):
     """TOP (the HAO volume) and everything in it, links not followed: not writable by group or others. A new JHFS+
     volume's root is drwxrwxr-x, which the host shows as the user's (owners ignored) but the Recovery, with owners on,
@@ -813,9 +857,10 @@ def prepare(host, disk, opencore_tar, basesystem=None, on_step=None, expect=None
 
 
 def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, record=None, on_step=None, parts=None,
-          boot_assets=None):
+          boot_assets=None, bundle=None):
     """The whole stick on DISK (PARTS: already erased by prepare()). ON_STEP(text) is told each part once it is done
-    and checked. Returns stick.json's content."""
+    and checked. BUNDLE: a finished image's ssdimg bundle goes on HAO instead of KIT (write_bundle). Returns
+    stick.json's content."""
     step = on_step or (lambda text: None)
     if parts is None:
         mb = boot_mb(Path(basesystem).stat().st_size, Path(opencore_tar).stat().st_size)
@@ -829,8 +874,12 @@ def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, reco
     step('EFI      OpenCore, as OCLP installs it (Bootstrap + EFI/OC)')
     step('%s  the Recovery (BaseSystem.dmg), sha256 checked' % BOOT_NAME)
     check_mounts(host, disk, parts)
-    rec = write_kit(parts[KIT_NAME][1], kit, hao_top, release, rec, boot_assets=boot_assets)
-    step('%s      hao, the kit (%.1f GB), install and report' % (KIT_NAME, rec['kit_bytes'] / 1e9))
+    if bundle is not None:
+        rec = write_bundle(parts[KIT_NAME][1], bundle, hao_top, release, rec)
+        step('%s      hao and the image bundle %s (%.1f GB), checked' % (KIT_NAME, rec['bundle'], rec['bundle_bytes'] / 1e9))
+    else:
+        rec = write_kit(parts[KIT_NAME][1], kit, hao_top, release, rec, boot_assets=boot_assets)
+        step('%s      hao, the kit (%.1f GB), install and report' % (KIT_NAME, rec['kit_bytes'] / 1e9))
     host.run(['diskutil', 'unmountDisk', '/dev/' + disk], check=False, timeout=300)
     return rec
 
