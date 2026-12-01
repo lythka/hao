@@ -15,7 +15,9 @@ NSCocoaErrorDomain/NSFeatureUnsupportedError, the stride setters forwarded to th
 barriers on every encoder kind, compute useHeap(s), depth bounds, texture views from a descriptor (format, type, ranges,
 swizzle), sparse tiers none, firstMipmapInTail/tailSizeInBytes, forwardProgressUsage, the metalold-selectors device
 answers (stret tile sizes, newBufferWithDescriptor:), the IOSurface slice rule, the target architecture of zeros (and
-no recompiled-archive lookup or record); the driver's own answer and another
+no recompiled-archive lookup or record), no indirect command buffer and the execute calls ignored, counters, splits,
+object and mesh stage state and function tables ignored, function handles and binary-function pipelines nil (with
+the error), commitWithDeadline: forwarded to commit; the driver's own answer and another
 image's answer (libargbuf's hook) are kept, a subclass inherits, a class without a table entry is untouched, a second
 attach adds nothing, HAO_METAL27_SELECTORS=0 adds nothing; the shim links neither Foundation nor Metal."""
 import json
@@ -111,6 +113,21 @@ class Selectors(unittest.TestCase):
         self.assertIn('newTextureWithDescriptor:iosurface:plane: 0x1234 1', d['iosurface slice 0'])
         self.assertEqual(d['buffer descriptor'].split('\n')[1:], ['newBufferWithLength:options: 4096 32', ''])
         self.assertEqual(d['tile sizes'], [[11, 22, 33], [11, 22, 33]])
+
+    def test_features_the_device_does_not_have(self):
+        """Indirect command buffers, counters, mesh and object state, function tables and handles, splits and the
+        deadline commit: 27's answers raise (abstract stubs); the shim's do nothing, return nil (with the error where
+        the call takes one) or forward (commitWithDeadline: to the driver's commit)."""
+        b = self.on['before_calls']
+        for k in ('render execute', 'mesh buffer', 'compute function table', 'blit counters', 'insertSplit',
+                  'commitWithDeadline', 'device function handle'):
+            self.assertEqual(b[k], 'raised NSInvalidArgumentException', k)
+        c = self.on['calls']
+        self.assertEqual(c['commit with deadline'], 'ok commit\n')
+        for k in ('indirect command buffers', 'counters', 'splits', 'object and mesh state', 'function tables',
+                  'function pointers'):
+            self.assertEqual(c[k], 'ok', k)
+        self.assertEqual(self.on['no features'], {'nil handles': 15, 'nil pipelines': 1, 'errors': [NSERR] * 6, 'icb': 'nil'})
 
     def test_target_architecture(self):
         """27 answers nil for the device's target architecture and asserts on that when it loads or writes a binary

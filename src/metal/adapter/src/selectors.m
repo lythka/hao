@@ -51,6 +51,7 @@ static const long kFeatureUnsupported = 3328;                                   
 - (id)newTextureViewWithPixelFormat:(unsigned long)format textureType:(unsigned long)type levels:(HaoRange)levels slices:(HaoRange)slices;
 - (id)newTextureViewWithPixelFormat:(unsigned long)format textureType:(unsigned long)type levels:(HaoRange)levels slices:(HaoRange)slices swizzle:(HaoSwizzle)swizzle;
 - (unsigned long)mipmapLevelCount;
+- (void)commit;
 // MTLTextureViewDescriptor
 - (unsigned long)pixelFormat;
 - (unsigned long)textureType;
@@ -71,7 +72,7 @@ static os_log_t sel_log(void) {
 static void (*gSay)(const char *, ...);
 
 // A call this device cannot honour as asked: once per selector and process, to the unified log.
-enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_COUNT };
+enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_COUNT };
 static void report(int which, SEL sel, const char *what) {
   static int done[R_COUNT];
   if (__atomic_exchange_n(&done[which], 1, __ATOMIC_RELAXED)) return;
@@ -109,6 +110,19 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelDevice @end
 - (id)newTextureWithDescriptor:(id)descriptor iosurface:(void *)iosurface plane:(unsigned long)plane slice:(unsigned long)slice {
   if (slice != 0 || !answers(self, @selector(newTextureWithDescriptor:iosurface:plane:))) return nil;
   return [FWD(self) newTextureWithDescriptor:descriptor iosurface:iosurface plane:plane];
+}
+// Function pointers: the driver answers supportsFunctionPointers NO and has no function tables; 27's base raises.
+- (id)functionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)functionHandleWithFunction:(id)function resourceIndex:(unsigned long)index { (void)function; (void)index; return nil; }
+// Indirect command buffers: 27's -[MTLIOAccelDevice newIndirectCommandBufferWithDescriptor:maxCommandCount:options:]
+// makes one, but nothing can run it here: the render encoder's executeCommandsInBuffer: calls are abstract stubs in
+// 27 (and in MetalOld) and the compute ones do nothing; the device answers supportsGFXIndirectCommandBuffers and
+// supportsCMPIndirectCommandBuffers NO. No buffer is made, as the API allows (nullable), so a caller takes its
+// direct-draw path instead of encoding commands that are never drawn.
+- (id)newIndirectCommandBufferWithDescriptor:(id)descriptor maxCommandCount:(unsigned long)count options:(unsigned long)options {
+  (void)descriptor; (void)count; (void)options;
+  report(R_ICB, _cmd, "indirect command buffers cannot be executed on this device: none made");
+  return nil;
 }
 // 27's -[_MTLDevice targetDeviceArchitecture] is nil unless the driver overrides it (11.7.10 does not), and 27's
 // +[MTLLoader sliceIDForDevice:legacyDriverVersion:airntDriverVersion:] asserts on nil ("Target device architecture is
@@ -174,6 +188,8 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
 @implementation HaoMetal27SelCommandBuffer
 - (void)useResidencySet:(id)set { (void)set; }
 - (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+// SPI: a commit with a presentation deadline (mach time) for the scheduler. The driver has no deadline scheduling.
+- (void)commitWithDeadline:(uint64_t)deadline { (void)deadline; if (answers(self, @selector(commit))) [FWD(self) commit]; }
 @end
 
 // ---- every encoder (_MTLCommandEncoder: render, compute, blit) ------------------------------------------------------
@@ -185,11 +201,28 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandEncoder @end
 - (void)useResidencySet:(id)set { (void)set; }
 - (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
 - (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+// SPI: ends the current pass's command stream at this point on a tile-based GPU. Nothing to split here.
+- (void)insertSplit {}
+// Counter sampling: the device has no counter sets (counterSets is nil), so no sample buffer of it exists.
+- (void)sampleCountersInBuffer:(id)buffer atSampleIndex:(unsigned long)index withBarrier:(BOOL)barrier {
+  (void)index; (void)barrier;
+  if (buffer) report(R_COUNTERS, _cmd, "counter sampling not supported: ignored");
+}
 @end
 // _MTLParallelRenderCommandEncoder is not a _MTLCommandEncoder and answers nothing for it
 __attribute__((objc_root_class)) @interface HaoMetal27SelParallelEncoder @end
 @implementation HaoMetal27SelParallelEncoder
 - (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+- (void)insertSplit {}
+@end
+
+// ---- blit encoder (MTLIOAccelBlitCommandEncoder) ---------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelBlitEncoder @end
+@implementation HaoMetal27SelBlitEncoder
+- (void)resolveCounters:(id)buffer inRange:(HaoRange)range destinationBuffer:(id)destination destinationOffset:(unsigned long)offset {
+  (void)range; (void)destination; (void)offset;
+  if (buffer) report(R_COUNTERS, _cmd, "counter sampling not supported: ignored");
+}
 @end
 
 // ---- render encoder (MTLIOAccelRenderCommandEncoder) ----------------------------------------------------------------
@@ -220,6 +253,54 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelRenderEncoder @end
 - (void)setDepthTestMinBound:(float)minBound maxBound:(float)maxBound {
   if (minBound != 0.0f || maxBound != 1.0f) report(R_DEPTHBOUNDS, _cmd, "depth bounds test not supported: ignored");
 }
+// Indirect command buffers: the device makes none (above); 27's answers here are abstract stubs.
+- (void)executeCommandsInBuffer:(id)buffer withRange:(HaoRange)range {
+  (void)range;
+  if (buffer) report(R_ICB, _cmd, "indirect command buffers cannot be executed on this device: nothing drawn");
+}
+- (void)executeCommandsInBuffer:(id)buffer indirectBuffer:(id)rangeBuffer indirectBufferOffset:(unsigned long)offset {
+  (void)rangeBuffer; (void)offset;
+  if (buffer) report(R_ICB, _cmd, "indirect command buffers cannot be executed on this device: nothing drawn");
+}
+// Mesh shaders: the device answers supportsMeshShaders NO and no pipeline of it has an object or mesh stage, so
+// state for those stages is never read. Ignored (reported once when something is bound).
+#define MESH_BOUND(x) do { if (x) report(R_MESH, _cmd, "mesh shaders not supported: object/mesh stage state ignored"); } while (0)
+- (void)setObjectBytes:(const void *)bytes length:(unsigned long)length atIndex:(unsigned long)index { (void)length; (void)index; MESH_BOUND(bytes); }
+- (void)setObjectBuffer:(id)buffer offset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; MESH_BOUND(buffer); }
+- (void)setObjectBufferOffset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; }
+- (void)setObjectBuffers:(const id *)buffers offsets:(const unsigned long *)offsets withRange:(HaoRange)range { (void)offsets; MESH_BOUND(buffers && range.length); }
+- (void)setObjectTexture:(id)texture atIndex:(unsigned long)index { (void)index; MESH_BOUND(texture); }
+- (void)setObjectTextures:(const id *)textures withRange:(HaoRange)range { MESH_BOUND(textures && range.length); }
+- (void)setObjectSamplerState:(id)sampler atIndex:(unsigned long)index { (void)index; MESH_BOUND(sampler); }
+- (void)setObjectSamplerStates:(const id *)samplers withRange:(HaoRange)range { MESH_BOUND(samplers && range.length); }
+- (void)setObjectSamplerState:(id)sampler lodMinClamp:(float)lo lodMaxClamp:(float)hi atIndex:(unsigned long)index { (void)lo; (void)hi; (void)index; MESH_BOUND(sampler); }
+- (void)setObjectSamplerStates:(const id *)samplers lodMinClamps:(const float *)lo lodMaxClamps:(const float *)hi withRange:(HaoRange)range { (void)lo; (void)hi; MESH_BOUND(samplers && range.length); }
+- (void)setObjectThreadgroupMemoryLength:(unsigned long)length atIndex:(unsigned long)index { (void)index; MESH_BOUND(length); }
+- (void)setObjectAccelerationStructure:(id)structure atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(structure); }
+- (void)setObjectVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(table); }
+- (void)setObjectVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { MESH_BOUND(tables && range.length); }
+- (void)setMeshBytes:(const void *)bytes length:(unsigned long)length atIndex:(unsigned long)index { (void)length; (void)index; MESH_BOUND(bytes); }
+- (void)setMeshBuffer:(id)buffer offset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; MESH_BOUND(buffer); }
+- (void)setMeshBufferOffset:(unsigned long)offset atIndex:(unsigned long)index { (void)offset; (void)index; }
+- (void)setMeshBuffers:(const id *)buffers offsets:(const unsigned long *)offsets withRange:(HaoRange)range { (void)offsets; MESH_BOUND(buffers && range.length); }
+- (void)setMeshTexture:(id)texture atIndex:(unsigned long)index { (void)index; MESH_BOUND(texture); }
+- (void)setMeshTextures:(const id *)textures withRange:(HaoRange)range { MESH_BOUND(textures && range.length); }
+- (void)setMeshSamplerState:(id)sampler atIndex:(unsigned long)index { (void)index; MESH_BOUND(sampler); }
+- (void)setMeshSamplerStates:(const id *)samplers withRange:(HaoRange)range { MESH_BOUND(samplers && range.length); }
+- (void)setMeshSamplerState:(id)sampler lodMinClamp:(float)lo lodMaxClamp:(float)hi atIndex:(unsigned long)index { (void)lo; (void)hi; (void)index; MESH_BOUND(sampler); }
+- (void)setMeshSamplerStates:(const id *)samplers lodMinClamps:(const float *)lo lodMaxClamps:(const float *)hi withRange:(HaoRange)range { (void)lo; (void)hi; MESH_BOUND(samplers && range.length); }
+- (void)setMeshAccelerationStructure:(id)structure atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(structure); }
+- (void)setMeshVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; MESH_BOUND(table); }
+- (void)setMeshVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { MESH_BOUND(tables && range.length); }
+// Visible function tables: no pipeline of this device makes one (function pointers NO); a table bound here is
+// another device's or nil. Ignored.
+#define TABLE_BOUND(x) do { if (x) report(R_FUNCTIONS, _cmd, "function pointers not supported: function table ignored"); } while (0)
+- (void)setVertexVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setVertexVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+- (void)setFragmentVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setFragmentVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
+- (void)setTileVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setTileVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
 @end
 
 // ---- compute encoder (MTLIOAccelComputeCommandEncoder) ---------------------------------------------------------------
@@ -246,6 +327,9 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelComputeEncoder @end
 // (libargbuf, when it hooks these first, still turns its emulated heaps into useResources).
 - (void)useHeap:(id)heap { (void)heap; }
 - (void)useHeaps:(const id *)heaps count:(unsigned long)count { (void)heaps; (void)count; }
+// visible function tables: as on the render encoder
+- (void)setVisibleFunctionTable:(id)table atBufferIndex:(unsigned long)index { (void)index; TABLE_BOUND(table); }
+- (void)setVisibleFunctionTables:(const id *)tables withBufferRange:(HaoRange)range { TABLE_BOUND(tables && range.length); }
 @end
 
 // ---- textures (MTLIOAccelTexture) --------------------------------------------------------------------------------------
@@ -284,6 +368,33 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelBuffer @end
 __attribute__((objc_root_class)) @interface HaoMetal27SelComputePipeline @end
 @implementation HaoMetal27SelComputePipeline
 - (long)forwardProgressUsage { return 0; }                                   // MTLForwardProgressUsageAutomatic
+// Function pointers (function handles, pipelines extended with binary functions, per-function reflection): the device
+// has none, and 27's answers raise or report a failure. nil, with the error where the call takes one.
+- (id)functionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)functionHandleWithName:(id)name { (void)name; return nil; }
+- (id)functionHandleWithBinaryFunction:(id)function { (void)function; return nil; }
+- (id)functionReflectionWithFunctionDescriptor:(id)descriptor { (void)descriptor; return nil; }
+- (id)newComputePipelineStateWithAdditionalBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
+- (id)newComputePipelineStateWithAdditionalBinaryFunctions:(id)functions resourceIndices:(const unsigned long *)indices error:(id *)error { (void)functions; (void)indices; return unsupported(error, _cmd); }
+- (id)newComputePipelineStateWithBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
+@end
+
+// ---- render pipeline states (_MTLRenderPipelineState) ------------------------------------------------------------------
+__attribute__((objc_root_class)) @interface HaoMetal27SelRenderPipeline @end
+@implementation HaoMetal27SelRenderPipeline
+// 27's -functionHandleWithFunction:stage: asks the per-stage hooks below, which only report a failure in the base
+- (id)vertexFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)fragmentFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)tileFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)objectFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)meshFunctionHandleWithFunction:(id)function { (void)function; return nil; }
+- (id)functionHandleWithName:(id)name stage:(unsigned long)stage { (void)name; (void)stage; return nil; }
+- (id)functionHandleWithBinaryFunction:(id)function stage:(unsigned long)stage { (void)function; (void)stage; return nil; }
+- (id)functionReflectionWithFunctionDescriptor:(id)descriptor stage:(unsigned long)stage { (void)descriptor; (void)stage; return nil; }
+- (id)reflectionForFunctionDescriptor:(id)descriptor { (void)descriptor; return nil; }
+- (id)newRenderPipelineStateWithAdditionalBinaryFunctions:(id)functions fragmentAdditionalBinaryFunctions:(id)fragment error:(id *)error { (void)functions; (void)fragment; return unsupported(error, _cmd); }
+- (id)newTileRenderPipelineStateWithAdditionalBinaryFunctions:(id)functions error:(id *)error { (void)functions; return unsupported(error, _cmd); }
+- (id)newRenderPipelineStateWithBinaryFunctions:(id)descriptor error:(id *)error { (void)descriptor; return unsupported(error, _cmd); }
 @end
 
 // ---- attach ----------------------------------------------------------------------------------------------------------
@@ -296,9 +407,11 @@ static const struct { const char *base, *donor; } kTable[] = {
     {"_MTLParallelRenderCommandEncoder", "HaoMetal27SelParallelEncoder"},
     {"MTLIOAccelRenderCommandEncoder", "HaoMetal27SelRenderEncoder"},
     {"MTLIOAccelComputeCommandEncoder", "HaoMetal27SelComputeEncoder"},
+    {"MTLIOAccelBlitCommandEncoder", "HaoMetal27SelBlitEncoder"},
     {"MTLIOAccelTexture", "HaoMetal27SelTexture"},
     {"MTLIOAccelBuffer", "HaoMetal27SelBuffer"},
     {"_MTLComputePipelineState", "HaoMetal27SelComputePipeline"},
+    {"_MTLRenderPipelineState", "HaoMetal27SelRenderPipeline"},
 };
 
 static const void *gStub;            // 27's Metal: an answer whose code is here may be replaced

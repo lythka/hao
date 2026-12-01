@@ -67,11 +67,37 @@ int main(int argc, char **argv) {
                         @[@"FakeIGAccelParallelRenderCommandEncoder", @"barrierAfterQueueStages:beforeStages:"],
                         @[@"FakeIGAccelDevice", @"targetDeviceArchitecture"], @[@"FakeIGAccelDevice", @"lookupRecompiledBinaryArchive:"],
                         @[@"FakeIGAccelDevice", @"recordBinaryArchiveUsage:"],
+                        @[@"FakeIGAccelDevice", @"functionHandleWithFunction:"],
+                        @[@"FakeIGAccelDevice", @"newIndirectCommandBufferWithDescriptor:maxCommandCount:options:"],
+                        @[@"FakeIGAccelCommandBuffer", @"commitWithDeadline:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"executeCommandsInBuffer:withRange:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"setObjectBuffer:offset:atIndex:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"setMeshSamplerStates:lodMinClamps:lodMaxClamps:withRange:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"setFragmentVisibleFunctionTable:atBufferIndex:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"sampleCountersInBuffer:atSampleIndex:withBarrier:"],
+                        @[@"FakeIGAccelRenderCommandEncoder", @"insertSplit"],
+                        @[@"FakeIGAccelComputeCommandEncoder", @"setVisibleFunctionTable:atBufferIndex:"],
+                        @[@"FakeIGAccelComputeCommandEncoder", @"sampleCountersInBuffer:atSampleIndex:withBarrier:"],
+                        @[@"FakeIGAccelBlitCommandEncoder", @"resolveCounters:inRange:destinationBuffer:destinationOffset:"],
+                        @[@"FakeIGAccelParallelRenderCommandEncoder", @"insertSplit"],
+                        @[@"FakeIGComputePipelineState", @"functionHandleWithFunction:"],
+                        @[@"FakeIGComputePipelineState", @"newComputePipelineStateWithAdditionalBinaryFunctions:error:"],
+                        @[@"FakeIGRenderPipelineState", @"fragmentFunctionHandleWithFunction:"],
+                        @[@"FakeIGRenderPipelineState", @"newRenderPipelineStateWithBinaryFunctions:error:"],
                         @[@"FakeIGComputePipelineState", @"forwardProgressUsage"]];
     NSMutableDictionary *before = [NSMutableDictionary new];
     for (NSArray *c in checks) before[[c componentsJoinedByString:@" "]] = where(objc_getClass([c[0] UTF8String]), [c[1] UTF8String]);
     R[@"before"] = before;
     R[@"before_call"] = attempt(^{ SEND(void, OBJ(FakeIGAccelCommandQueue), "addResidencySet:", nil); });
+    R[@"before_calls"] = @{
+      @"render execute": attempt(^{ SEND(void, OBJ(FakeIGAccelRenderCommandEncoder), "executeCommandsInBuffer:withRange:", nil, NSMakeRange(0, 1)); }),
+      @"mesh buffer": attempt(^{ SEND(void, OBJ(FakeIGAccelRenderCommandEncoder), "setMeshBuffer:offset:atIndex:", nil, (NSUInteger)0, (NSUInteger)0); }),
+      @"compute function table": attempt(^{ SEND(void, OBJ(FakeIGAccelComputeCommandEncoder), "setVisibleFunctionTable:atBufferIndex:", nil, (NSUInteger)0); }),
+      @"blit counters": attempt(^{ SEND(void, OBJ(FakeIGAccelBlitCommandEncoder), "sampleCountersInBuffer:atSampleIndex:withBarrier:", nil, (NSUInteger)0, (BOOL)NO); }),
+      @"insertSplit": attempt(^{ SEND(void, OBJ(FakeIGAccelComputeCommandEncoder), "insertSplit"); }),
+      @"commitWithDeadline": attempt(^{ SEND(void, OBJ(FakeIGAccelCommandBuffer), "commitWithDeadline:", (uint64_t)1); }),
+      @"device function handle": attempt(^{ (void)SEND(id, OBJ(FakeIGAccelDevice), "functionHandleWithFunction:", nil); })};
+    flog[0] = 0;
 
     // another image's answer (libargbuf's useHeap: hook) on the second compute class, before the attach
     class_addMethod(CLS(FakeIGAccelComputeCommandEncoder2), sel_registerName("useHeap:"),
@@ -198,6 +224,69 @@ int main(int argc, char **argv) {
       found = SEND(id, d, "lookupRecompiledBinaryArchive:", au); SEND(void, d, "recordBinaryArchiveUsage:", au); });
     dv[@"architecture values"] = @[arch ? NSStringFromClass([arch class]) : @"nil", @(arch == arch2), @(cpu), @(sub), @(combined),
                                    @(driver), @(found == nil)];
+    // the selectors of features the device does not have: nothing runs, nothing raises
+    id rp = OBJ(FakeIGRenderPipelineState);
+    static NSUInteger zeros[2] = {0, 0}; static float lods[2] = {0, 1};
+    takeLog();
+    calls[@"commit with deadline"] = [NSString stringWithFormat:@"%@ %@", attempt(^{ SEND(void, cb, "commitWithDeadline:", (uint64_t)123456); }), takeLog()];
+    calls[@"indirect command buffers"] = attempt(^{
+      SEND(void, re, "executeCommandsInBuffer:withRange:", @"icb", NSMakeRange(0, 2));
+      SEND(void, re, "executeCommandsInBuffer:indirectBuffer:indirectBufferOffset:", @"icb", nil, (NSUInteger)0); });
+    calls[@"counters"] = attempt(^{
+      for (id e in @[re, ce, bl]) SEND(void, e, "sampleCountersInBuffer:atSampleIndex:withBarrier:", @"samples", (NSUInteger)1, (BOOL)YES);
+      SEND(void, bl, "resolveCounters:inRange:destinationBuffer:destinationOffset:", @"samples", NSMakeRange(0, 1), nil, (NSUInteger)0); });
+    calls[@"splits"] = attempt(^{ for (id e in @[re, ce, bl, pe]) SEND(void, e, "insertSplit"); });
+    calls[@"object and mesh state"] = attempt(^{
+      for (NSString *st in @[@"Object", @"Mesh"]) {
+        #define S(fmt) [[NSString stringWithFormat:@fmt, st] UTF8String]
+        SEND(void, re, S("set%@Bytes:length:atIndex:"), "abcd", (NSUInteger)4, (NSUInteger)0);
+        SEND(void, re, S("set%@Buffer:offset:atIndex:"), @"b", (NSUInteger)0, (NSUInteger)1);
+        SEND(void, re, S("set%@BufferOffset:atIndex:"), (NSUInteger)8, (NSUInteger)1);
+        SEND(void, re, S("set%@Buffers:offsets:withRange:"), sets, zeros, NSMakeRange(0, 2));
+        SEND(void, re, S("set%@Texture:atIndex:"), @"t", (NSUInteger)0);
+        SEND(void, re, S("set%@Textures:withRange:"), sets, NSMakeRange(0, 2));
+        SEND(void, re, S("set%@SamplerState:atIndex:"), @"s", (NSUInteger)0);
+        SEND(void, re, S("set%@SamplerStates:withRange:"), sets, NSMakeRange(0, 2));
+        ((void (*)(id, SEL, id, float, float, NSUInteger))objc_msgSend)(re, sel_registerName(S("set%@SamplerState:lodMinClamp:lodMaxClamp:atIndex:")), @"s", 0.0f, 1.0f, 0);
+        SEND(void, re, S("set%@SamplerStates:lodMinClamps:lodMaxClamps:withRange:"), sets, lods, lods, NSMakeRange(0, 2));
+        SEND(void, re, S("set%@AccelerationStructure:atBufferIndex:"), nil, (NSUInteger)0);
+        SEND(void, re, S("set%@VisibleFunctionTable:atBufferIndex:"), nil, (NSUInteger)0);
+        SEND(void, re, S("set%@VisibleFunctionTables:withBufferRange:"), sets, NSMakeRange(0, 2));
+        #undef S
+      }
+      SEND(void, re, "setObjectThreadgroupMemoryLength:atIndex:", (NSUInteger)16, (NSUInteger)0); });
+    calls[@"function tables"] = attempt(^{
+      for (NSString *st in @[@"Vertex", @"Fragment", @"Tile"]) {
+        SEND(void, re, ([[NSString stringWithFormat:@"set%@VisibleFunctionTable:atBufferIndex:", st] UTF8String]), @"table", (NSUInteger)0);
+        SEND(void, re, ([[NSString stringWithFormat:@"set%@VisibleFunctionTables:withBufferRange:", st] UTF8String]), sets, NSMakeRange(0, 2));
+      }
+      SEND(void, ce, "setVisibleFunctionTable:atBufferIndex:", @"table", (NSUInteger)0);
+      SEND(void, ce, "setVisibleFunctionTables:withBufferRange:", sets, NSMakeRange(0, 2)); });
+    __block NSUInteger handles = 0; __block NSError *f1 = nil, *f2 = nil, *f3 = nil, *f4 = nil, *f5 = nil, *f6 = nil;
+    __block id n1 = @"x", n2 = @"x", n3 = @"x", n4 = @"x", n5 = @"x", n6 = @"x", icb = @"x";
+    calls[@"function pointers"] = attempt(^{
+      handles += !SEND(id, d, "functionHandleWithFunction:", @"f");
+      handles += !SEND(id, d, "functionHandleWithFunction:resourceIndex:", @"f", (NSUInteger)1);
+      handles += !SEND(id, ps, "functionHandleWithFunction:", @"f");
+      handles += !SEND(id, ps, "functionHandleWithName:", @"f");
+      handles += !SEND(id, ps, "functionHandleWithBinaryFunction:", @"f");
+      handles += !SEND(id, ps, "functionReflectionWithFunctionDescriptor:", @"f");
+      for (NSString *st in @[@"vertex", @"fragment", @"tile", @"object", @"mesh"])
+        handles += !SEND(id, rp, [[st stringByAppendingString:@"FunctionHandleWithFunction:"] UTF8String], @"f");
+      handles += !SEND(id, rp, "functionHandleWithName:stage:", @"f", (NSUInteger)1);
+      handles += !SEND(id, rp, "functionHandleWithBinaryFunction:stage:", @"f", (NSUInteger)1);
+      handles += !SEND(id, rp, "functionReflectionWithFunctionDescriptor:stage:", @"f", (NSUInteger)1);
+      handles += !SEND(id, rp, "reflectionForFunctionDescriptor:", @"f");
+      n1 = SEND(id, ps, "newComputePipelineStateWithAdditionalBinaryFunctions:error:", @[], &f1);
+      n2 = SEND(id, ps, "newComputePipelineStateWithAdditionalBinaryFunctions:resourceIndices:error:", @[], zeros, &f2);
+      n3 = SEND(id, ps, "newComputePipelineStateWithBinaryFunctions:error:", @[], &f3);
+      n4 = SEND(id, rp, "newRenderPipelineStateWithAdditionalBinaryFunctions:fragmentAdditionalBinaryFunctions:error:", @[], @[], &f4);
+      n5 = SEND(id, rp, "newTileRenderPipelineStateWithAdditionalBinaryFunctions:error:", @[], &f5);
+      n6 = SEND(id, rp, "newRenderPipelineStateWithBinaryFunctions:error:", nil, &f6);
+      icb = SEND(id, d, "newIndirectCommandBufferWithDescriptor:maxCommandCount:options:", [MTLIndirectCommandBufferDescriptor new], (NSUInteger)4, (NSUInteger)0); });
+    R[@"no features"] = @{@"nil handles": @(handles), @"nil pipelines": @(!n1 && !n2 && !n3 && !n4 && !n5 && !n6),
+                          @"errors": @[errInfo(f1), errInfo(f2), errInfo(f3), errInfo(f4), errInfo(f5), errInfo(f6)],
+                          @"icb": icb ? @"object" : @"nil"};
     R[@"device"] = dv;
     R[@"calls"] = calls;
     printf("%s\n", [[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:R options:NSJSONWritingSortedKeys error:nil]

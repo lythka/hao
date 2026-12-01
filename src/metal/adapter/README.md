@@ -171,7 +171,7 @@ installs them. Not booted yet.
    load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
    outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
    outside 27's Metal (the driver's own method, or another fix: libargbuf's `useHeap(s):` hooks, metalold-selectors).
-   On the host replay with the real driver: 55 methods on 10 classes. `HAO_METAL27_SELECTORS=0` turns it off.
+   On the host replay with the real driver: 123 methods on 11 classes. `HAO_METAL27_SELECTORS=0` turns it off.
 
    | Class (27 base) | Selectors | Answer |
    |---|---|---|
@@ -182,6 +182,15 @@ installs them. Not booted yet.
    | render, compute encoder | the 8 dynamic-attribute-stride setters | the static call; another stride than `MTLAttributeStrideStatic` is bound with the pipeline's stride and reported once (unified log) |
    | render encoder | `setDepthTestMinBound:maxBound:` | no-op; bounds other than [0, 1] reported once |
    | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class |
+   | device | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | nil: nothing can run one here (the render encoder's execute calls are abstract stubs in 27 and in MetalOld, the compute ones do nothing; the device answers both indirect-command-buffer capabilities NO), so no buffer is made and a caller takes its direct path. This replaces a working 27 method on purpose |
+   | render encoder | `executeCommandsInBuffer:withRange:`, `…indirectBuffer:indirectBufferOffset:` | no-op, reported once |
+   | render, compute, blit encoder | `sampleCountersInBuffer:atSampleIndex:withBarrier:`; blit `resolveCounters:inRange:destinationBuffer:destinationOffset:` | no-op: the device has no counter sets, so no sample buffer of it exists |
+   | every encoder, parallel encoder | `insertSplit` | no-op |
+   | command buffer | `commitWithDeadline:` | the driver's `commit` |
+   | render encoder | the 13 object-stage and 13 mesh-stage setters (bytes, buffers, offsets, textures, samplers with and without LOD clamps, acceleration structure, visible function tables), `setObjectThreadgroupMemoryLength:atIndex:` | no-op: `supportsMeshShaders` is NO and no pipeline of the device has those stages; reported once when something is bound |
+   | render, compute encoder | `set{Vertex,Fragment,Tile}VisibleFunctionTable(s):…`, compute `setVisibleFunctionTable(s):…` | no-op: no pipeline of the device makes a function table |
+   | device, compute and render pipeline state | `functionHandleWithFunction:` (device, with and without `resourceIndex:`; compute; the render per-stage hooks), `functionHandleWithName:`, `functionHandleWithBinaryFunction:`, the function-descriptor reflection calls | nil: `supportsFunctionPointers` is NO |
+   | compute and render pipeline state | `new…PipelineStateWithAdditionalBinaryFunctions:…error:`, `new…PipelineStateWithBinaryFunctions:error:` | nil and the error |
    | texture | `newTextureViewWithDescriptor:` | the driver's `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:` with the descriptor's values |
    | texture, buffer | `sparseTextureTier`, `sparseBufferTier` | none (0) |
    | texture | `firstMipmapInTail`, `tailSizeInBytes` | `mipmapLevelCount` (no level is in a tail), 0 |

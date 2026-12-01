@@ -28,6 +28,7 @@ static void rec(const char *fmt, ...) {
 @interface MTLIOAccelTexture : NSObject @end
 @interface MTLIOAccelBuffer : NSObject @end
 @interface _MTLComputePipelineState : NSObject @end
+@interface _MTLRenderPipelineState : NSObject @end
 @interface _MTLDepthStencilState : NSObject @end
 
 @interface FakeIGAccelDevice : MTLIOAccelDevice @end
@@ -44,7 +45,9 @@ static void rec(const char *fmt, ...) {
 @interface FakeIGAccelCommandQueue : MTLIOAccelCommandQueue @end
 @implementation FakeIGAccelCommandQueue @end
 @interface FakeIGAccelCommandBuffer : MTLIOAccelCommandBuffer @end
-@implementation FakeIGAccelCommandBuffer @end
+@implementation FakeIGAccelCommandBuffer
+- (void)commit { rec("commit"); }
+@end
 
 @interface FakeIGAccelRenderCommandEncoder : MTLIOAccelRenderCommandEncoder @end
 @implementation FakeIGAccelRenderCommandEncoder
@@ -94,6 +97,8 @@ static void rec(const char *fmt, ...) {
 @implementation FakeIGAccelBuffer @end
 @interface FakeIGComputePipelineState : _MTLComputePipelineState @end
 @implementation FakeIGComputePipelineState @end
+@interface FakeIGRenderPipelineState : _MTLRenderPipelineState @end
+@implementation FakeIGRenderPipelineState @end
 // no table entry: nothing is added
 @interface FakeIGDepthStencilState : _MTLDepthStencilState @end
 @implementation FakeIGDepthStencilState @end
