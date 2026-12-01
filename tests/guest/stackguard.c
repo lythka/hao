@@ -9,11 +9,12 @@
 
 long sg_sink8(long, long, long, long, long, long, long, long);
 long sg_sink10(long, long, long, long, long, long, long, long, long, long);
+void sg_stack(unsigned long *top, unsigned long *size);
 
 int main(void)
 {
-    pthread_t m = pthread_self();   /* main runs on the main thread */
-    uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(m), size = pthread_get_stacksize_np(m);
+    unsigned long top, size;   /* the main thread's native stack (main runs on the main thread) */
+    sg_stack(&top, &size);
     uintptr_t bottom = top - size;
     /* the guard below the stack: just below it, in the middle, near the reservation's bottom */
     uintptr_t g[] = {bottom - 0x1000 + 0x300, bottom - (24u << 20) + 0x40, top - (64u << 20) + 0x2000};

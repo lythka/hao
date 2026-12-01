@@ -225,6 +225,16 @@ char hao_bridge_kind_for_enc(const char *enc);
  * block in x0 whose invoke is inv. Reads are guarded (mach_vm_read_overwrite);
  * NULL when the registers do not show one. */
 const char *hao_objc_imp_types(uint64_t self, uint64_t sel, uint64_t imp);
+/* vecsig.c: an ObjC method's encoding with the vector types clang could not spell, from
+ * src/vecmeth_gen.inc by selector and lossy encoding (cls: the receiver's class, a Class), or enc */
+const char *hao_vecmeth_enc(void *cls, uint64_t sel, const char *enc);
+int hao_vecmeth_selfcheck(char *why, size_t n);
+/* abi.c: a value of the type an ObjC type encoding begins with, when it is or holds a long double
+ * (arm64 8 bytes, x86_64 16): its guest size and alignment and native size, and conversions of its
+ * bytes between the two layouts (Foundation's by-type interfaces: NSValue, NSGetSizeAndAlignment) */
+bool hao_ld_value_sizes(const char *enc, size_t *gsize, size_t *galign, size_t *nsize);
+void hao_ld_value_to_native(const char *enc, const void *g, void *n);
+void hao_ld_value_to_guest(const char *enc, const void *n, void *g);
 /* AppKit's TARGET_ABI_USES_IOS_VALUES enums at typed method boundaries.
  * callback=true verifies a native -> guest method target; zero target is a
  * resolved objc_msgSend. The returned token describes the result conversion. */
@@ -323,6 +333,10 @@ bool hao_ioreg_interpose(const char *name, uint64_t *addr);
 void hao_ioreg_interpose_names(hao_name_fn cb, void *ctx);
 bool hao_hostcpu_interpose(const char *name, uint64_t *addr);   /* hostcpu.c: an arm64e host for guests */
 void hao_hostcpu_interpose_names(hao_name_fn cb, void *ctx);
+bool hao_machthread_interpose(const char *name, uint64_t *addr);   /* machthread.c: arm64 thread-state flavors */
+void hao_machthread_interpose_names(hao_name_fn cb, void *ctx);
+bool hao_apilayout_interpose(const char *name, uint64_t *addr);   /* apilayout.c: C API data layouts */
+void hao_apilayout_interpose_names(hao_name_fn cb, void *ctx);
 void hao_swiftmeta_interpose_names(hao_name_fn cb, void *ctx);
 void hao_objc_interpose_names(hao_name_fn cb, void *ctx);
 void hao_regvar_interpose_names(hao_name_fn cb, void *ctx);

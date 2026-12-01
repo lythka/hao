@@ -19,7 +19,8 @@
 # D. a value of fewer than 8 bytes (a single-payload or spare-bit enum, a struct of them, an Optional of
 #    one, Optional<Bool>) is walked with no patch.
 # E. a tag-byte enum with two or five empty cases is walked (its empty cases share a tag and keep their
-#    index in the payload area); a bad index, tag or xi stays refused. Spare-bit tags decided by a table
+#    index in the payload area); a bad index, tag or xi stays refused, except in an enum of integers only
+#    (FiveEmpty), whose bytes are the same on both whatever they hold. Spare-bit tags decided by a table
 #    row (mpenum_gen.inc): rows given explicitly (R lines: flags 1|2 admit empty cases and tags in a
 #    Bool's spare bits; a row without flag 1 or 2 refuses even the 16-byte enum rule B admits; a row of
 #    another XI count is ignored), the tables' lookups (T lookup), and native types of this host found in
@@ -350,9 +351,9 @@ W FiveEmpty#3 walk 0
 W FiveEmpty#4 walk 0
 W FiveEmpty#5 walk 0
 W FiveEmpty#6 walk 0
-W FiveEmpty xi-1 (stays refused) refused FiveEmpty
-W FiveEmpty empty index 5 (stays refused) refused FiveEmpty
-W FiveEmpty tag 3 (stays refused) refused FiveEmpty
+W FiveEmpty xi-1 (scalar-only: walked whole) walk 0
+W FiveEmpty empty index 5 (scalar-only: walked whole) walk 0
+W FiveEmpty tag 3 (scalar-only: walked whole) walk 0
 R Content.styled row none case 1 (AV, Style)
 R Content.styled row {2,0,0x3ffffe,0} refused
 R Content.styled row {2,0,0x3ffffe,4} refused

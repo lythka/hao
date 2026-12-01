@@ -37,6 +37,7 @@
  */
 #include "hao/runtime.h"
 #include "hao/bridge.h"
+#include "hao/gen_stamp.h"
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
@@ -117,6 +118,7 @@ typedef struct {
     const char *callback_sig; /* the callback argument's own signature (not the API's): a void C callback
                                * contract, or one whose result needs marshalling (an indirect result) */
     uint8_t callback_arg;     /* arm64 integer argument slot; floating arguments have separate slots */
+    uint8_t callback_more;    /* further integer argument slots (bit k: x[k]) holding a callback of that signature */
 } cb_api;
 
 static const cb_api apis[] = {
@@ -188,6 +190,10 @@ static const cb_api apis[] = {
     {"_lzma_stream_decoder", {ARG_DEREF(0, 48, L_LZMAALLOC)}},
     {"_lzma_alone_decoder", {ARG_DEREF(0, 48, L_LZMAALLOC)}},
     {"_lzma_easy_encoder", {ARG_DEREF(0, 48, L_LZMAALLOC)}},
+    /* functions that take a pointer to a variadic function (libxml2's error handlers), from the SDK: the
+     * callback's signature ends in "." and its format (abi.c), so its variadic arguments reach the guest's
+     * stack slots */
+#include "varcb_gen.inc"
 };
 #define NAPIS (sizeof apis / sizeof *apis)
 
@@ -302,14 +308,15 @@ static void trap_cbstruct(hao_thread *t, uint64_t idx)
     const cb_api *api = &apis[idx];
     __atomic_fetch_add(&st_calls, 1, __ATOMIC_RELAXED);
     hao_thunk_native_args(t);
-    if (api->callback_sig) {
-        uint64_t a = t->cpu.x[api->callback_arg];
+    for (unsigned m = api->callback_sig ? 1u << api->callback_arg | api->callback_more : 0; m; m &= m - 1) {
+        int x = __builtin_ctz(m);
+        uint64_t a = t->cpu.x[x];
         /* Upgrade raw guest code or its ordinary thunk only. Preserve an
          * already typed entry or explicit Swift adapter. */
         uint64_t g = hao_thunk_target(a);
         if (!g && hao_is_guest_function(a)) g = a;
-        if (g) t->cpu.x[api->callback_arg] = api->callback_sig[0] == 'v' ? hao_guest_entry_for_void_sig(g, api->callback_sig)
-                                                                          : hao_guest_entry_for_sig(g, api->callback_sig);
+        if (g) t->cpu.x[x] = api->callback_sig[0] == 'v' ? hao_guest_entry_for_void_sig(g, api->callback_sig)
+                                                         : hao_guest_entry_for_sig(g, api->callback_sig);
     }
     for (int k = 0; k < 2 && api->args[k].lay; k++) patch_struct(t, &api->args[k]);
     t->native_calls++;

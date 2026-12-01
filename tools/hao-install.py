@@ -358,7 +358,8 @@ def root_mode(admitted, rel):
 
 def install_root(admitted, staged, dst, only=None):
     """Install the staged root/ files (those in ONLY, if given) onto DST, root:wheel, 0755 or 0644 (the payload
-    file's execute bit), making their directories and usr/lib/hao (the record's, the AOT caches' parent) 0755.
+    file's execute bit), making their directories and usr/lib/hao (the record's, the AOT caches' parent) 0755,
+    and usr/lib/hao/definitions (the definitions baseline, include/hao/defs.h; what it holds is kept) where missing.
     Every path is checked before the first write (Unsafe for a symbolic link or a non-directory/non-file in the
     way); the writes then go through directory descriptors and replace each file by rename (publish)."""
     plan = []
@@ -385,6 +386,7 @@ def install_root(admitted, staged, dst, only=None):
                     n += 1
             finally:
                 os.close(dfd)
+        os.close(dir_at(top, ["usr", "lib", "hao", "definitions"], create=True))
     finally:
         os.close(top)
     return n

@@ -13,6 +13,7 @@ import hashlib
 import importlib.machinery
 import json
 import os
+import stat
 from pathlib import Path
 import struct
 import subprocess
@@ -116,8 +117,12 @@ class InstallPaths(unittest.TestCase):
         self.assertEqual((self.system / 'usr/bin/prog').read_bytes(), self.result)
         record = json.loads((self.system / 'usr/lib/hao/install.json').read_text())
         self.assertEqual((record['installed_files'], record['embedded'], record['errors']), (2, 1, []))
+        facts = self.system / 'usr/lib/hao/definitions'   # the definitions baseline directory, kept as it is
+        self.assertEqual(stat.S_IMODE(facts.stat().st_mode), 0o755)
+        (facts / 'kept').write_bytes(b'')
         rc, out = self.run_install()
         self.assertEqual(rc, 0, out)
+        self.assertTrue((facts / 'kept').exists())
 
     def test_aot_cpu_profiles(self):
         """Only caches of the installed libhao (its plain UUID) that need no CPU feature beyond the baseline survive."""

@@ -182,6 +182,14 @@
       "sdk_build": "26B118"
     },
     {
+      "path": "src/varcb_gen.inc",
+      "sha256": "0e7450a6e30f39a7c78b37764c2302d16786fd2ef38c113cc8d6f63679783b01",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "caf77df54afd2919",
+      "sdk_build": "26B118"
+    },
+    {
       "path": "src/variants_gen.inc",
       "sha256": "34dc44dc293a8a7231985be0f70fafba7a0294054fe7365164121cb6d9e228af",
       "format": 1,
@@ -193,6 +201,22 @@
         "7C4BC5CBBA52307A9BDCEF4364623EA1",
         "B3C88154F62F378883F5A49FFB1C2828"
       ]
+    },
+    {
+      "path": "src/vecfn_gen.inc",
+      "sha256": "7e14b4ae567ae1e7ed5c3a37d7c6841bd93bf5ff4268d0e3cb60f9636f2a30fc",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "7a61e563892054d6",
+      "sdk_build": "26B118"
+    },
+    {
+      "path": "src/vecmeth_gen.inc",
+      "sha256": "655665284945aa312c78a21091dfcbbf7493b643e636c87417f092c53c383ab3",
+      "format": 1,
+      "input_kind": "sdk",
+      "export_id": "884aaad1dc79d98b",
+      "sdk_build": "26B118"
     },
     {
       "path": "src/vlist_gen.inc",

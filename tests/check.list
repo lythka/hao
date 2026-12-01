@@ -78,7 +78,17 @@ guest/associatedvalue	400	par	tests/guest/associatedvalue.sh
 guest/svfacts	300	par	tests/guest/svfacts.sh
 guest/svguest	300	par	tests/guest/svguest.sh
 guest/svmpenum	300	par	tests/guest/svmpenum.sh
+guest/svdeep	600	par	tests/guest/svdeep.sh
 guest/svtuplexi	300	par	tests/guest/svtuplexi.sh
+guest/svlaidxi	300	par	tests/guest/svlaidxi.sh
+guest/svcunion	300	par	tests/guest/svcunion.sh
+guest/svnativeopt	300	par	tests/guest/svnativeopt.sh
+guest/svxizero	300	par	tests/guest/svxizero.sh
+guest/svextexist	300	par	tests/guest/svextexist.sh
+guest/svscalarenum	300	par	tests/guest/svscalarenum.sh
+guest/svindirect	300	par	tests/guest/svindirect.sh
+guest/svdeepleaf	300	par	tests/guest/svdeepleaf.sh
+guest/svrowimage	300	par	tests/guest/svrowimage.sh
 guest/svnoncopy	300	par	tests/guest/svnoncopy.sh
 guest/swiftcallres	300	par	tests/guest/swiftcallres.sh
 guest/swiftcallcb	300	par	tests/guest/swiftcallcb.sh
@@ -142,8 +152,10 @@ host/sigpolicy	300	par	tests/host/sigpolicy.sh
 host/near-map	300	par	tests/host/near-map.sh
 host/dscselhoist	300	par	tests/host/dscselhoist.sh
 host/swiftvalue	300	par	tests/host/swiftvalue.sh
+host/svdeep	300	par	tests/host/svdeep.sh
 host/swiftlayout	300	par	tests/host/swiftlayout.sh
 host/svidentity	120	par	tests/host/svidentity.sh
+host/svbigrule	120	par	tests/host/svbigrule.sh
 objc	300	par	tests/objc/run.sh
 tools	300	par	tests/tools/run.sh
 tools/release	300	par	python3.14 -B -m unittest discover -s tests/tools -p test_release.py
@@ -162,6 +174,8 @@ guest/helper-stats	180	par	tests/guest/helper_stats.sh
 guest/coverage-bench	300	par	tests/guest/coverage_bench.sh
 guest/stubcat	300	par	tests/guest/stubcat.sh
 guest/unarchbool	300	par	tests/guest/unarchbool.sh
+guest/labelalign	300	par	tests/guest/labelalign.sh
+guest/defs	600	par	tests/guest/defs.sh
 aot/integer-mutations	600	par	tests/aot/integer_mutations.sh
 aot/fp-coverage-mutations	600	par	tests/aot/fp_coverage_mutations.sh
 aot/register-shift-mutations	300	par	tests/aot/register_shift_mutations.sh
@@ -190,3 +204,15 @@ host/labels-race	300	par	tests/host/labels_race.sh
 guest/reserved-simd	300	par	tests/guest/reserved_simd.sh
 guest/valist	300	par	tests/guest/valist.sh
 guest/generated-vm	120	par	tests/guest/generated-vm.sh
+guest/gap-complexf	300	par	tests/guest/gapfixture.sh complexf
+guest/gap-encodeld	300	par	tests/guest/gapfixture.sh encodeld
+guest/gap-excport	300	par	tests/guest/gapfixture.sh excport
+guest/gap-midipacket	300	par	tests/guest/gapfixture.sh midipacket
+guest/gap-nannative	300	par	tests/guest/gapfixture.sh nannative
+guest/gap-pagealign	300	par	tests/guest/gapfixture.sh pagealign
+guest/gap-simdmatrix	300	par	tests/guest/gapfixture.sh simdmatrix
+guest/gap-simdobjc	300	par	tests/guest/gapfixture.sh simdobjc
+guest/gap-sslcipher	300	par	tests/guest/gapfixture.sh sslcipher
+guest/gap-stackbounds	300	par	tests/guest/gapfixture.sh stackbounds
+guest/gap-threadstate	300	par	tests/guest/gapfixture.sh threadstate
+guest/gap-varcb	300	par	tests/guest/gapfixture.sh varcb

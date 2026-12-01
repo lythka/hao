@@ -46,10 +46,18 @@ int native_resilient_type(const void *type);
  * which move bytes and read no nil: the runtime puts them in the table of a
  * guest type it lays out, in place of the compiler's. */
 int runtime_common_witness(uint64_t pc);
+/* A guest struct whose layout the native runtime made from its fields'
+ * metadata (swiftvalue.c hao_swift_struct_layout_done): one the guest
+ * compiler could not lay out, so its own extra-inhabitant witnesses hand
+ * each request to a field's witnesses. */
+int guest_runtime_laid(const void *type);
 /* A native struct or enum's defining image (LC_UUID as 32 hex digits) and
  * descriptor offset; 0 for a guest type or another kind. */
 int native_type_place(const void *type, char uuid[33], uint64_t *offset);
 /* A memo for Recipe.c's holds_archdiff, by metadata: -1 not memoized, else its result (0, 1, 2). */
 int holds_archdiff_memo(const void *type);
 void holds_archdiff_remember(const void *type, int listed);
+/* A memo for Recipe.c's plain_aggregate, by metadata and walk mode: -1 not memoized, else 0 or 1. */
+int plain_aggregate_memo(const void *type, uint64_t mode);
+void plain_aggregate_remember(const void *type, uint64_t mode, int plain);
 void tables_fork_child(void);

@@ -326,6 +326,9 @@ static const sigdb_ent sigdb[] = {
      * TCCAccessCheckAuditToken and launchd in sandbox_check_network. */
 #include "aggspi_gen.inc"
 #include "sigdb_gen.inc"
+    /* exported functions with vector or complex values by value (sigdb cannot spell a vector, and
+     * the register bridge splits a float complex's s0/s1 where SysV packs xmm0): abi.c's "!NT" and "jT" */
+#include "vecfn_gen.inc"
     {NULL, NULL}
 };
 /* CoreFoundation SPI: void CFLog(int32_t level, CFStringRef format, ...). No va_list variant is
@@ -785,6 +788,33 @@ static void trap_exec_path(hao_thread *t, uint64_t a)
     c->x[0] = 0;
 }
 
+/* Foundation's NSGetSizeAndAlignment(type, &size, &align) sizes a long double ('D') as x86_64's 16-byte
+ * x87 value; the guest's is arm64's 8-byte double. The native function parses the type (its end and its
+ * exceptions are Foundation's); a type that holds a long double gets the guest's size and alignment
+ * (abi.c hao_ld_value_sizes). */
+static void trap_nsgetsize(hao_thread *t, uint64_t a)
+{
+    (void)a;
+    hao_cpu *c = &t->cpu;
+    static const char *(*native)(const char *, unsigned long *, unsigned long *);
+    if (!native) native = (const char *(*)(const char *, unsigned long *, unsigned long *))dlsym(RTLD_DEFAULT, "NSGetSizeAndAlignment");
+    const char *type = (const char *)(uintptr_t)c->x[0];
+    unsigned long *sizep = (unsigned long *)(uintptr_t)c->x[1], *alignp = (unsigned long *)(uintptr_t)c->x[2];
+    unsigned long sz = 0, al = 0;
+    const char *end = native(type, &sz, &al);
+    char one[1024];
+    size_t gs, ga, ns, n = end && end > type ? (size_t)(end - type) : 0;
+    if (n && n < sizeof one) {
+        memcpy(one, type, n);
+        one[n] = 0;
+        while (n && one[n - 1] >= '0' && one[n - 1] <= '9') one[--n] = 0;   /* the frame offset it skips */
+        if (hao_ld_value_sizes(one, &gs, &ga, &ns)) { sz = gs; al = ga; }
+    }
+    if (sizep) *sizep = sz;
+    if (alignp) *alignp = al;
+    c->x[0] = (uint64_t)(uintptr_t)end;
+}
+
 /* dladdr from translated code: guest images are not registered with dyld, so
  * native dladdr fails for their addresses (launchd: dladdr(_NSGetMachExecuteHeader())
  * then getsectiondata(__TEXT,__config) -> "launchd built improperly"). */
@@ -1063,6 +1093,7 @@ static const struct { const char *name; hao_trap_fn fn; uint64_t arg; } fixed[] 
     {"_sandbox_check_by_audit_token", trap_sbx_check_token, 0},
     {"_sandbox_check_process_signal_target", trap_sbx_signal_target, 0},
     {"__NSGetExecutablePath", trap_exec_path, 0},
+    {"_NSGetSizeAndAlignment", trap_nsgetsize, 0},
     {"_xo_err", trap_xo_err, 1 | 2}, {"_xo_errx", trap_xo_err, 1}, {"_xo_errc", trap_xo_err, 1 | 2 | 4},
     {"_xo_warn", trap_xo_err, 2}, {"_xo_warnx", trap_xo_err, 0}, {"_xo_warn_c", trap_xo_err, 2 | 4},
     {"_execl", trap_execl, 0}, {"_execle", trap_execl, 1}, {"_execlp", trap_execl, 2},
@@ -1207,6 +1238,8 @@ static const struct {
     {hao_libm_interpose, hao_libm_interpose_names},
     {hao_ioreg_interpose, hao_ioreg_interpose_names},
     {hao_hostcpu_interpose, hao_hostcpu_interpose_names},
+    {hao_machthread_interpose, hao_machthread_interpose_names},
+    {hao_apilayout_interpose, hao_apilayout_interpose_names},
     {hao_swiftmeta_interpose, hao_swiftmeta_interpose_names},
     {objc_lookup, hao_objc_interpose_names},
     {hao_regvar_interpose, hao_regvar_interpose_names},

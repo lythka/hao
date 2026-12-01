@@ -2,6 +2,7 @@
  * MetadataLookup.cpp, Enum.cpp and GenEnum.cpp. Keep the outer enum's
  * representation proof separate from its payload's Optional discriminator. */
 #include "Enum.h"
+#include "Common.h"
 #include <dlfcn.h>
 #include <stddef.h>
 #include <string.h>
@@ -34,8 +35,17 @@ static const witnesses *vwt(const void *type) { return ((const witnesses *const 
  * Says nothing about the layout. */
 enum { MAX_EMPTY = 1u << 16 };
 /* The same with LEAST payload cases at the least (direct_cases: 2). */
+static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned least, const void **payloads,
+                            unsigned *empty_out, uint64_t *maximum, int boxed);
 static int enum_cases(const void *type, unsigned field_kind, unsigned least, const void **payloads, unsigned *empty_out,
                       uint64_t *maximum)
+{
+    return enum_cases_boxed(type, field_kind, least, payloads, empty_out, maximum, 0);
+}
+/* With BOXED, an indirect case's inline payload is its box: a pointer to a
+ * native heap object (Builtin.NativeObject, whose metadata it gets). */
+static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned least, const void **payloads,
+                            unsigned *empty_out, uint64_t *maximum, int boxed)
 {
     kind_fn *kind = HAO_DLSYM("swift_getMetadataKind");
     resolve_fn *resolve = HAO_DLSYM("swift_getTypeByMangledNameInContext2");
@@ -47,7 +57,7 @@ static int enum_cases(const void *type, unsigned field_kind, unsigned least, con
     unsigned count = u32(desc + 20) & 0xffffff;
     unsigned empty = u32(desc + 24);
     if ((u32(desc) & 0x1f) != 0x12 || count < least || count > HAO_SV_MAX_ENUM_PAYLOADS || empty > MAX_EMPTY ||
-        v->size < 2 || v->size > 4096) return 0;
+        v->size < 2 || v->size > HAO_SV_AGGREGATE_LIMIT) return 0;
     const char *fields = relative(desc + 16);
     /* Direct cases only, ordinary 12-byte records. */
     if (!fields || u16(fields + 8) != field_kind || u16(fields + 10) != 12 || u32(fields + 12) != count + empty) return 0;
@@ -58,7 +68,13 @@ static int enum_cases(const void *type, unsigned field_kind, unsigned least, con
     uint64_t largest = 0;
     for (unsigned i = 0; i < count; ++i) {
         const char *record = fields + 16 + 12 * i;
-        if (u32(record) & 1) return 0;       /* indirect case */
+        if (u32(record) & 1) {               /* indirect case */
+            const void *box = boxed ? resolve("Bo", 2, desc, NULL) : NULL;   /* Builtin.NativeObject */
+            if (!box || kind(box) != 0x300 || vwt(box)->size != 8) return 0;
+            payloads[i] = box;
+            if (largest < 8) largest = 8;
+            continue;
+        }
         const char *name = relative(record + 4);
         if (!name) return 0;
         size_t length = 0;
@@ -202,13 +218,16 @@ int discover_enum_case(const void *type, const void *value, enum_case_plan *out)
  * (size 33 or 17, xi 0xfd: tag byte = case index, the empty cases tag 2 with
  * their index in the payload's first bytes, the inhabitants tag bytes ff,
  * fe, ...). Layout-derived, so it also holds for a guest type whose
- * witnesses are arm64 code. */
+ * witnesses are arm64 code. An indirect case's payload is its box pointer
+ * (8 bytes, a native heap object: walked as owned), measured the same in
+ * native programs of both for an enum of an indirect (String, String), an
+ * Int and a class reference with two empty cases (size 9, xi 0xfc). */
 static int tag_byte_case(const void *type, const unsigned char *value, fixed_enum_case *out)
 {
     const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS];
     unsigned empty;
     uint64_t maximum;
-    int count = direct_cases(type, 3, payloads, &empty, &maximum);
+    int count = enum_cases_boxed(type, 3, 2, payloads, &empty, &maximum, 1);
     const witnesses *v = vwt(type);
     if (!count || !maximum || v->size != maximum + 1) return 0;
     uint64_t used = 8 * maximum;
@@ -497,6 +516,15 @@ int guest_single_payload_enum(const void *type, const void **payload, unsigned *
 {
     const char *desc = type ? ((const void *const *)type)[1] : NULL;
     if (!desc || !hao_image_for_addr((uint64_t)(uintptr_t)desc)) return 0;
+    return single_payload_enum(type, payload, empty);
+}
+
+/* The same layout for an enum of any image (a native one's metadata is the
+ * native runtime's: Enum.cpp swift_initEnumMetadataSinglePayload gives the
+ * same rule). */
+int single_payload_enum(const void *type, const void **payload, unsigned *empty)
+{
+    if (!type || !((const void *const *)type)[1]) return 0;
     const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS];
     uint64_t maximum;
     unsigned e;
@@ -521,6 +549,11 @@ int guest_spare_bit_xi(const void *type, uint32_t k, unsigned char *out)
     return 0;
 }
 int guest_single_payload_enum(const void *type, const void **payload, unsigned *empty)
+{
+    (void)type; (void)payload; (void)empty;
+    return 0;
+}
+int single_payload_enum(const void *type, const void **payload, unsigned *empty)
 {
     (void)type; (void)payload; (void)empty;
     return 0;

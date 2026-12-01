@@ -349,9 +349,11 @@ _hao_raw_syscall:
 /* void hao_sysv_call(uint64_t fn, const uint64_t gpr[6], const uint8_t xmm[8][16],
  *                    const uint64_t *stack, uint64_t nstack,
  *                    uint64_t out[6] (rax rdx xmm0lo xmm1lo, then st0 as 80-bit long double))
- * On entry out[4] != 0 asks for the x87 result: a function returning long
+ * On entry out[4] == 1 asks for the x87 result: a function returning long
  * double leaves it in st0, which is popped into out[4..5]. (Popping when
  * the callee returned nothing there would unbalance the x87 stack.)
+ * out[4] == 2 asks for the upper halves of xmm0 and xmm1 instead, in
+ * out[4] and out[5] (a 16-byte vector result, SysV class SSE then SSEUP).
  * A plain SysV call with explicit register/stack images (used for
  * signature-driven calls; caller computed the classification). */
     .globl _hao_sysv_call
@@ -412,7 +414,12 @@ _hao_sysv_call:
     movq  %xmm1, 24(%rbx)
     testq %r14, %r14
     jz    3f
+    cmpq  $2, %r14
+    je    4f
     fstpt 32(%rbx)
+    jmp   3f
+4:  movhps %xmm0, 32(%rbx)
+    movhps %xmm1, 40(%rbx)
 3:  leaq  -40(%rbp), %rsp
     popq  %r15
     popq  %r14

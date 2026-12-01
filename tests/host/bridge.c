@@ -205,6 +205,9 @@ int main(int argc, char **argv)
     char why[256];
     int bad = hao_interpose_selfcheck(why, sizeof why);
     printf("tables     %s  bisected tables sorted, name indexes agree with a scan and hold every listed name%s%s\n", bad ? "FAIL" : "PASS", bad ? ": " : "", why);
+    if (bad) fail = 1;
+    bad = hao_vecmeth_selfcheck(why, sizeof why);
+    printf("vecmeth    %s  vector method table sorted by selector, then lossy encoding%s%s\n", bad ? "FAIL" : "PASS", bad ? ": " : "", why);
     char build[32];
     bool same = hao_gen_stamp_check(build, sizeof build);
     printf("stamp      %s  tables from macOS %s (%s), format %d; this system %s%s\n", build[0] ? "PASS" : "FAIL",

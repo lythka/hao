@@ -55,6 +55,8 @@ int guest_spare_bit_xi(const void *type, uint32_t k, unsigned char *out);
  * the payload's first extra inhabitants (no extra tag bits): its payload
  * type into *PAYLOAD. Returns 0 for any other enum. */
 int guest_single_payload_enum(const void *type, const void **payload, unsigned *empty);
+/* The same single-payload layout, the enum defined in any image. */
+int single_payload_enum(const void *type, const void **payload, unsigned *empty);
 /* The same with ROW in place of the type's table row (NULL: none), for tests
  * of the row rules on types the tables do not list. */
 int discover_fixed_enum_case_row(const void *type, const void *value, fixed_enum_case *out, const mpenum_row *row);

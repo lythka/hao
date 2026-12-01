@@ -15,6 +15,7 @@
  */
 #include "hao/runtime.h"
 #include "hao/bridge.h"
+#include "hao/defs.h"
 #include "hao/swiftvalue.h"
 #include "hao/vafmt.h"
 #include "hao/gmap.h"
@@ -218,9 +219,11 @@ static hao_aot_dir if_dir;
 static void units_init(void)
 {
     if (hao_opt.no_ifunits) return;
+    /* A definitions file's units (hao/defs.h) are used for a library with no unit file. */
+    if (hao_defs_source(HAO_DEFS_IFUNIT)) units_on = true;
     char why[512];
     int nd = hao_if_dirs_for(hao_env_tier(), hao_opt.if_dir, &if_dir, why, sizeof why);
-    if (!nd) { if (why[0]) HAO_LOG(1, "%s\n", why); return; }
+    if (!nd) { if (why[0]) HAO_LOG(1, "%s\n", why); if_dir.path[0] = 0; return; }
     /* nothing to bind against without at least one unit: skip the per-import library lookup */
     DIR *d = opendir(if_dir.path);
     if (!d) return;
@@ -478,8 +481,20 @@ static void unit_load(native_lib *l)
     char name[40], why[400];
     for (int k = 0; k < 16; k++) snprintf(name + 2 * k, 3, "%02x", l->uuid[k]);
     struct stat st;
-    int fd = hao_aot_open_trusted(&if_dir, name, &st, why, sizeof why);
-    if (fd < 0) { if (why[0]) unit_reject(name, why); return; }
+    int fd = if_dir.path[0] ? hao_aot_open_trusted(&if_dir, name, &st, why, sizeof why) : (why[0] = 0, -1);
+    if (fd < 0 && !why[0]) {   /* no unit file: the definitions file's, if it has one */
+        const void *buf;
+        uint64_t size;
+        if (!hao_defs_ifunit(l->uuid, &buf, &size)) return;
+        if (hao_ifunit_check(buf, size, l->uuid, &l->v, why, sizeof why) != 0) { unit_reject(name, why); return; }
+        l->have = true;
+        units_loaded++;
+        unit_index(l);
+        HAO_LOG(1, "interface unit %s from the definitions file (%s): %u records, %u at their addresses\n", name,
+                l->path, l->v.nrecs, l->nax);
+        return;
+    }
+    if (fd < 0) { unit_reject(name, why); return; }
     if (st.st_size < (off_t)sizeof(hao_if_hdr) || (uint64_t)st.st_size > HAO_IF_MAX_FILE) {
         close(fd);
         unit_reject(name, "size out of range");

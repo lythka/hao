@@ -11,6 +11,7 @@
  */
 #include "hao/runtime.h"
 #include "hao/bridge.h"
+#include "hao/vafmt.h"
 #include <dlfcn.h>
 #include <objc/runtime.h>
 #include <pthread.h>
@@ -22,12 +23,13 @@
 #define MAXSIZE 65536   /* larger by-value aggregates are not marshalled */
 
 typedef struct htype {
-    char kind;          /* 'v' void, 'i' int-class, 'f' float, 'd' double, 'D' long double, 's' struct */
+    char kind;          /* 'v' void, 'i' int-class, 'f' float, 'd' double, 'D' long double, 's' struct,
+                         * 'x' a vector of 8 or 16 bytes (one SIMD register on both ABIs) */
     int size, align;
     int sgn;            /* sign-extend when widening (signed int < 8 bytes) */
     int hfa;            /* number of HFA members (0 = not an HFA) */
-    char hfa_kind;      /* 'f' or 'd' */
-    uint8_t ebc[2];     /* x86_64 SysV class per eightbyte: 0 none, 1 SSE, 2 INTEGER */
+    char hfa_kind;      /* 'f', 'd', or a vector member's: '8' (8 bytes), 'Q' (16 bytes) (hfa_esz) */
+    uint8_t ebc[2];     /* x86_64 SysV class per eightbyte (EB_*) */
     bool bitfield;      /* an aggregate holding bitfields */
     bool block;         /* '@?': a block pointer */
     uint64_t code;      /* 8-byte slots holding code ('^?' function pointers, '@?' blocks): bit k = offset 8k;
@@ -43,8 +45,13 @@ typedef struct htype {
     int nsize, nalign, nlv;
     const struct ldleaf *lv;
 } htype;
-enum { EB_NONE = 0, EB_SSE = 1, EB_INT = 2 };
+/* SysV classes, ordered so that merging two is their maximum: SSEUP (the upper half of a 16-byte
+ * vector, which shares the SSE register of the eightbyte before it) merged with SSE is SSE, either
+ * merged with INTEGER is INTEGER */
+enum { EB_NONE = 0, EB_SSEUP = 1, EB_SSE = 2, EB_INT = 3 };
 static void eb_merge(uint8_t *dst, uint8_t c) { if (c > *dst) *dst = c; }
+/* the bytes of one member of a homogeneous aggregate (AAPCS64 HFA or HVA) of kind k */
+static int hfa_esz(char k) { return k == 'f' ? 4 : k == 'Q' ? 16 : 8; }
 
 typedef struct hsig {
     htype ret;
@@ -54,10 +61,28 @@ typedef struct hsig {
     bool unmarshalable; /* too many arguments or too large an aggregate */
     bool fnret;         /* the result is a function pointer ('^?') */
     uint16_t codeslots; /* arm64 argument slots holding code (arm64_code_slots) */
+    bool va;            /* a variadic function's: args are its fixed arguments (".", a callback's only) */
+    char va_kind;       /* the format family typing its variadic slots ('p', 'C', 's'; 0 none) */
+    int8_t va_fmt;      /* index of that format among the fixed arguments */
     htype args[];       /* nargs (at most MAXARGS) */
 } hsig;
 
 /* ------------------------------------------------------- encoding parser
+ *
+ * Three spellings beyond clang's @encode. A function signature (result, then arguments) may end in
+ * "." for a variadic function, then optionally the family of its format argument ('p' printf, 'C'
+ * CFString, 's' scanf) and that argument's index among the fixed ones ("v^v*.p1": void (*)(void *,
+ * const char *, ...) with the printf format in argument 1). Only native-to-guest callbacks take one
+ * (callbacks.c, src/varcb_gen.inc): the variadic arguments then come from the SysV registers the
+ * format's conversions say and go to the guest's stack slots. "jT" is _Complex T (clang writes it so; it is not a
+ * qualifier): both ABIs lay it out as a two-member array of T, so a float complex is an HFA in s0/s1
+ * on arm64 and one SSE eightbyte (xmm0) on x86_64. "!NT" is a vector of N elements of scalar T (clang
+ * writes nothing for a vector type; hao's generated tables, src/vecfn_gen.inc and vecmeth_gen.inc,
+ * spell them out; T may be 'h', _Float16), N*sizeof(T) bytes, a power of two, aligned to its size up to 16: one of at most 4
+ * bytes is an integer in a general register on both ABIs (AAPCS64 coerces it to i32, SysV classes it
+ * INTEGER); one of 8 or 16 bytes is one SIMD register ('x': v on arm64; xmm on x86_64, a 16-byte one
+ * SSE then SSEUP) and the member type of a homogeneous vector aggregate (HVA: up to four in v0-v3); a
+ * larger one is passed by reference on arm64 and in memory on x86_64.
  *
  * Bitfields. An encoding gives a bitfield's width ("b8") but not its
  * declared type, and the type decides the layout. clang lays out bitfields
@@ -78,7 +103,7 @@ typedef struct hsig {
 
 static const char *skip_quals(const char *p)
 {
-    while (*p && strchr("rnNoORVAj", *p)) p++;
+    while (*p && strchr("rnNoORVA", *p)) p++;
     return p;
 }
 static const char *skip_digits(const char *p)
@@ -174,11 +199,13 @@ static void lay_ebc(const hlay *L, bool aggregate, uint8_t ebc[2])
     /* an eightbyte of padding only still occupies a register */
     ebc[0] = e[0] ? e[0] : (L->n ? EB_INT : EB_NONE);
     ebc[1] = L->n > 8 ? (e[1] ? e[1] : EB_INT) : EB_NONE;
+    if (ebc[0] == EB_SSEUP) ebc[0] = EB_SSE;                  /* SSEUP not after SSE is SSE */
+    if (ebc[1] == EB_SSEUP && ebc[0] != EB_SSE) ebc[1] = EB_SSE;
 }
-/* AAPCS64 HFA: 1-4 members of one FP kind and no padding */
+/* AAPCS64 HFA or HVA: 1-4 members of one FP kind or vector size, and no padding */
 static int lay_hfa(const hinfo *h, const hlay *L)
 {
-    int esz = h->homk == 'f' ? 4 : 8;
+    int esz = hfa_esz(h->homk);
     return h->hom >= 1 && h->hom <= 4 && L->n == h->hom * esz ? h->hom : 0;
 }
 /* How a value of this layout is passed (arg) or returned by each ABI:
@@ -207,6 +234,26 @@ static bool lay_ambiguous(const hinfo *h, const hlay *L, int size, bool arg)
     for (int j = 0; j < h->nlay; j++)
         if ((size < 0 || h->lay[j].n == size) && lay_shape(h, &h->lay[j], arg) != lay_shape(h, L, arg)) return true;
     return false;
+}
+
+/* t: an array of n elements el (its facts eh), or with n = 2 a complex value */
+static void array_layout(htype *t, hinfo *h, const htype *el, const hinfo *eh, long n)
+{
+    t->kind = 's'; t->bitfield = el->bitfield;
+    if (el->code && eh->nlay == 1 && el->size > 0 && el->size % 8 == 0)
+        for (long k = 0; k < n && k * (el->size / 8) < 64; k++) t->code |= el->code << (k * (el->size / 8));
+    h->over |= eh->over; h->bad |= eh->bad;
+    if (n) { h->hom = eh->hom < 0 ? -1 : (int)((int64_t)eh->hom * n > MAXSIZE ? MAXSIZE : (int64_t)eh->hom * n); h->homk = eh->homk; }
+    for (int j = 0; j < eh->nlay; j++) {
+        const hlay *E = &eh->lay[j];
+        hlay L;
+        memset(&L, 0, sizeof L);
+        int64_t bytes = (int64_t)E->n * n;                    /* both <= MAXSIZE: no int overflow here */
+        if (bytes > MAXSIZE) { bytes = MAXSIZE; h->bad = true; }
+        L.n = (int)bytes; L.align = E->align;
+        for (int k = 0; k < n && E->n && k * E->n < 16; k++) bc_merge_at(L.bc, k * E->n, E->bc);
+        lay_add(h->lay, &h->nlay, LAYMAX, &L);
+    }
 }
 
 static const char *parse_type(const char *p, htype *t, hinfo *h, int depth)
@@ -258,20 +305,41 @@ static const char *parse_type(const char *p, htype *t, hinfo *h, int depth)
         p = skip_digits(parse_type(p, &el, &eh, depth + 1));
         if (*p == ']') p++; else h->bad = true;
         if (n < 0 || n > MAXSIZE || el.kind == 'v') { n = 0; h->bad = true; }
-        t->kind = 's'; t->bitfield = el.bitfield;
-        if (el.code && eh.nlay == 1 && el.size > 0 && el.size % 8 == 0)
-            for (long k = 0; k < n && k * (el.size / 8) < 64; k++) t->code |= el.code << (k * (el.size / 8));
-        h->over |= eh.over; h->bad |= eh.bad;
-        if (n) { h->hom = eh.hom < 0 ? -1 : (int)((int64_t)eh.hom * n > MAXSIZE ? MAXSIZE : (int64_t)eh.hom * n); h->homk = eh.homk; }
-        for (int j = 0; j < eh.nlay; j++) {
-            const hlay *E = &eh.lay[j];
-            hlay L;
-            memset(&L, 0, sizeof L);
-            int64_t bytes = (int64_t)E->n * n;                /* both <= MAXSIZE: no int overflow here */
-            if (bytes > MAXSIZE) { bytes = MAXSIZE; h->bad = true; }
-            L.n = (int)bytes; L.align = E->align;
-            for (int k = 0; k < n && E->n && k * E->n < 16; k++) bc_merge_at(L.bc, k * E->n, E->bc);
-            lay_add(h->lay, &h->nlay, LAYMAX, &L);
+        array_layout(t, h, &el, &eh, n);
+        break;
+    }
+    case 'j': {                                               /* _Complex T: two T */
+        htype el; hinfo eh;
+        p = parse_type(p, &el, &eh, depth + 1);
+        /* a complex integer or floating type; long double's (x87 pairs on x86_64) is not marshalled */
+        if ((el.kind != 'i' && el.kind != 'f' && el.kind != 'd') || el.bitfield || el.code) h->bad = true;
+        array_layout(t, h, &el, &eh, 2);
+        break;
+    }
+    case '!': {                                               /* a vector: !NT */
+        long n = strtol(p, (char **)&p, 10);
+        htype el; hinfo eh;
+        if (*p == 'h') {                                      /* _Float16 elements (no spelling of their own) */
+            p++;
+            memset(&el, 0, sizeof el); memset(&eh, 0, sizeof eh);
+            el.kind = 'i'; el.size = el.align = 2;
+        } else p = parse_type(p, &el, &eh, depth + 1);
+        long size = n >= 1 && n <= 64 ? n * el.size : 0;      /* n bounded first: no overflow */
+        if (n < 1 || n > 64 || (el.kind != 'i' && el.kind != 'f' && el.kind != 'd') || el.bitfield || el.code ||
+            eh.bad || size < 2 || size > 256 || (size & (size - 1))) {
+            t->kind = 'i'; t->size = t->align = 8; h->bad = true;
+            break;
+        }
+        t->size = (int)size; t->align = size < 16 ? (int)size : 16;
+        if (size <= 4) t->kind = 'i';                         /* a general register on both ABIs */
+        else if (size <= 16) t->kind = 'x';
+        else {                                                /* by reference / in memory, like a large struct */
+            t->kind = 's';
+            hlay *L = &h->lay[0];
+            memset(L, 0, sizeof *L);
+            L->n = t->size; L->align = t->align;
+            bc_fill(L->bc, 0, 16, EB_SSE);
+            h->nlay = 1; h->hom = -1;
         }
         break;
     }
@@ -332,7 +400,7 @@ static const char *parse_type(const char *p, htype *t, hinfo *h, int depth)
             ns = nn;
         }
         if (*p == close) p++; else h->bad = true;
-        if (!members) h->bad = true;                          /* contents not encoded (vector types, C++) */
+        if (!members) h->bad = true;                          /* contents not encoded (vector types, C++): src/vecmeth_gen.inc */
         t->code = code_bad || ns != 1 ? 0 : code;
         for (int i = 0; i < ns; i++) {
             hlay L = st[i];
@@ -344,7 +412,7 @@ static const char *parse_type(const char *p, htype *t, hinfo *h, int depth)
     }
     case 0:                                                   /* truncated, or nested too deeply */
         t->kind = 'v'; h->bad = true; break;
-    default:                                                  /* unknown, e.g. a vector type's empty encoding */
+    default:                                                  /* unknown */
         t->kind = 'i'; t->size = t->align = 8; h->bad = true; break;
     }
     if (t->kind != 's') {
@@ -353,6 +421,11 @@ static const char *parse_type(const char *p, htype *t, hinfo *h, int depth)
         L->n = t->size; L->align = t->align ? t->align : 1;
         h->nlay = 1;
         if (t->kind == 'i') { bc_fill(L->bc, 0, t->size, EB_INT); h->hom = -1; }
+        else if (t->kind == 'x') {                            /* an HVA member; SysV SSE (then SSEUP) */
+            bc_fill(L->bc, 0, 8, EB_SSE);
+            if (t->size == 16) bc_fill(L->bc, 8, 8, EB_SSEUP);
+            h->hom = 1; h->homk = t->size == 16 ? 'Q' : '8';
+        }
         else if (t->kind != 'v') { bc_fill(L->bc, 0, t->size, EB_SSE); h->hom = 1; h->homk = t->kind == 'f' ? 'f' : 'd'; }
     }
     type_from_lay(t, h, &h->lay[0]);
@@ -502,6 +575,36 @@ static void ld_to_guest(const htype *t, const uint8_t *n, uint8_t *g)
     }
 }
 
+hsig *hao_sig(const char *enc);
+/* A value of the type an ObjC type encoding begins with, as Foundation's by-type interfaces hold it
+ * (NSValue's bytes, NSGetSizeAndAlignment): when it is or holds a long double ('D': arm64 8 bytes,
+ * x86_64 16), its guest (arm64) size and alignment and its native size; false when it holds none or
+ * cannot be converted (a union, bitfields beside it, a malformed encoding). */
+bool hao_ld_value_sizes(const char *enc, size_t *gsize, size_t *galign, size_t *nsize)
+{
+    if (!enc || !strchr(enc, 'D')) return false;
+    const hsig *s = hao_sig(enc);
+    if (!s || s->unmarshalable) return false;
+    const htype *t = &s->ret;
+    if (t->kind == 'D') { *gsize = *galign = 8; *nsize = 16; return true; }
+    if (!t->ld) return false;
+    *gsize = (size_t)t->size; *galign = (size_t)t->align; *nsize = (size_t)t->nsize;
+    return true;
+}
+/* that value's guest bytes -> native bytes (nsize), and back */
+void hao_ld_value_to_native(const char *enc, const void *g, void *n)
+{
+    const htype *t = &hao_sig(enc)->ret;
+    if (t->kind == 'D') { double d; long double ld; memcpy(&d, g, 8); ld = d; memset(n, 0, 16); memcpy(n, &ld, 10); return; }
+    ld_to_native(t, g, n);
+}
+void hao_ld_value_to_guest(const char *enc, const void *n, void *g)
+{
+    const htype *t = &hao_sig(enc)->ret;
+    if (t->kind == 'D') { long double ld = 0; double d; memcpy(&ld, n, 10); d = (double)ld; memcpy(g, &d, 8); return; }
+    ld_to_guest(t, n, g);
+}
+
 /* x86_64 SysV and arm64 agree for this signature with the register bridge? */
 static bool sig_simple(const hsig *s)
 {
@@ -511,7 +614,7 @@ static bool sig_simple(const hsig *s)
     for (int k = 0; k < s->nargs; k++) {
         const htype *a = &s->args[k];
         if (a->kind == 'i') ni++;
-        else if (a->kind == 'f' || a->kind == 'd') nf++;
+        else if (a->kind == 'f' || a->kind == 'd' || a->kind == 'x') nf++;   /* x: v <-> xmm, all 16 bytes */
         else if (a->kind == 's' && !a->hfa && a->size <= 16 && a->ebc[0] == EB_INT && (a->size <= 8 || a->ebc[1] == EB_INT)) {
             /* both ABIs: consecutive GPRs, except that SysV never splits an aggregate between
              * registers and the stack: a two-eightbyte struct after 5 integer registers goes to
@@ -523,9 +626,9 @@ static bool sig_simple(const hsig *s)
     }
     if (ni > 8 || nf > 8) return false;
     const htype *r = &s->ret;
-    if (r->kind == 'v' || r->kind == 'i' || r->kind == 'f' || r->kind == 'd') return true;
+    if (r->kind == 'v' || r->kind == 'i' || r->kind == 'f' || r->kind == 'd' || r->kind == 'x') return true;
     if (r->kind == 's') {
-        if (r->hfa == 2 && r->hfa_kind == 'd') return true;       /* v0,v1 == xmm0,xmm1 */
+        if (r->hfa == 2 && hfa_esz(r->hfa_kind) == 8) return true;   /* v0,v1 == xmm0,xmm1 (low halves) */
         if (r->hfa == 1) return true;
         if (!r->hfa && r->size <= 16 && r->ebc[0] == EB_INT && (r->size <= 8 || r->ebc[1] == EB_INT)) {
             return true;                                      /* x0,x1 == rax,rdx */
@@ -581,6 +684,19 @@ static hsig *parse_sig(const char *enc)
     if (h[0].bad) s->unmarshalable = true;
     if (!ld_layout(&s->ret, enc)) s->unmarshalable = true;
     while (*p) {
+        if (*p == '.') {                                      /* variadic: ".", or "." family index */
+            s->va = true;
+            s->va_fmt = -1;
+            p++;
+            if (*p == 'p' || *p == 'C' || *p == 's') {
+                s->va_kind = *p++;
+                long f = strtol(p, (char **)&p, 10);
+                if (f < 0 || f >= s->nargs) s->unmarshalable = true;
+                else s->va_fmt = (int8_t)f;
+            }
+            if (*p) s->unmarshalable = true;
+            break;
+        }
         if (s->nargs == MAXARGS) { s->unmarshalable = true; break; }
         htype a;
         hinfo *ha = &h[s->nargs & 1];
@@ -607,7 +723,7 @@ static hsig *parse_sig(const char *enc)
         s->ambiguous |= s->args[k].amb_arg;
         if (s->args[k].size_max > MAXSIZE) s->unmarshalable = true;
     }
-    s->simple = sig_simple(s);
+    s->simple = !s->va && sig_simple(s);
     s->codeslots = s->unmarshalable ? 0 : arm64_code_slots(s);
     s->fnret = s->ret.kind == 'i' && s->ret.code && !s->ret.block;
     hsig *fit = realloc(s, sizeof *s + (size_t)s->nargs * sizeof(htype));   /* kept for the process: no slack */
@@ -743,7 +859,7 @@ bool hao_sig_scalar_args(const char *enc, int *ngp, int *nfp)
 typedef struct { int ngrn, nsrn; uint64_t nsaa; } aapcs_state;
 
 /* bytes arm64_get_arg copies for a value of type t (0: passed by reference, not copied) */
-#define ARGBUF 32
+#define ARGBUF 64      /* an HVA of four 16-byte vectors */
 static int arg_copy_size(const htype *t)
 {
     if (t->kind == 'D') return (int)sizeof(long double);
@@ -762,15 +878,15 @@ static bool arm64_indirect_ret(const htype *r) { return r->kind == 's' && !r->hf
 static const uint8_t *arm64_get_arg(hao_cpu *c, aapcs_state *st, const htype *t, uint8_t dst[ARGBUF])
 {
     const uint8_t *sp = (const uint8_t *)(uintptr_t)c->x[31];
-    if (t->kind == 'f' || t->kind == 'd' || t->kind == 'D') {
-        int sz = t->kind == 'f' ? 4 : 8;
+    if (t->kind == 'f' || t->kind == 'd' || t->kind == 'D' || t->kind == 'x') {
+        int sz = t->kind == 'f' ? 4 : t->kind == 'x' ? t->size : 8;
         if (st->nsrn < 8) { memcpy(dst, &c->v[st->nsrn++], (size_t)sz); }
         else { st->nsaa = (st->nsaa + (uint64_t)sz - 1) & ~((uint64_t)sz - 1); memcpy(dst, sp + st->nsaa, (size_t)sz); st->nsaa += (uint64_t)sz; }
         if (t->kind == 'D') { double d; memcpy(&d, dst, 8); long double ld = d; memcpy(dst, &ld, sizeof ld); }
         return dst;
     }
     if (t->kind == 's' && t->hfa) {
-        int esz = t->hfa_kind == 'f' ? 4 : 8;
+        int esz = hfa_esz(t->hfa_kind);
         if (st->nsrn + t->hfa <= 8) {
             for (int k = 0; k < t->hfa; k++) memcpy(dst + k * esz, &c->v[st->nsrn++], (size_t)esz);
         } else {
@@ -815,8 +931,8 @@ static uint16_t arm64_code_slots(const hsig *s)
     unsigned r = 0;
     for (int k = 0; k < s->nargs; k++) {
         const htype *t = &s->args[k];
-        if (t->kind == 'f' || t->kind == 'd' || t->kind == 'D') {
-            uint64_t sz = t->kind == 'f' ? 4 : 8;
+        if (t->kind == 'f' || t->kind == 'd' || t->kind == 'D' || t->kind == 'x') {
+            uint64_t sz = t->kind == 'f' ? 4 : t->kind == 'x' ? (uint64_t)t->size : 8;
             if (st.nsrn < 8) st.nsrn++;
             else st.nsaa = ((st.nsaa + sz - 1) & ~(sz - 1)) + sz;
             continue;
@@ -861,10 +977,11 @@ static void arm64_set_ret(hao_cpu *c, const htype *r, const uint8_t *val)
     case 'f': memset(&c->v[0], 0, 16); memcpy(&c->v[0], val, 4); return;
     case 'd': memset(&c->v[0], 0, 16); memcpy(&c->v[0], val, 8); return;
     case 'D': { long double ld; memcpy(&ld, val, sizeof ld); double d = (double)ld; memset(&c->v[0], 0, 16); memcpy(&c->v[0], &d, 8); return; }
+    case 'x': memset(&c->v[0], 0, 16); memcpy(&c->v[0], val, (size_t)r->size); return;
     default: break;
     }
     if (r->hfa) {
-        int esz = r->hfa_kind == 'f' ? 4 : 8;
+        int esz = hfa_esz(r->hfa_kind);
         for (int k = 0; k < r->hfa; k++) { memset(&c->v[k], 0, 16); memcpy(&c->v[k], val + k * esz, (size_t)esz); }
     } else if (r->size <= 16) {
         uint64_t tmp[2] = {0, 0};
@@ -922,7 +1039,7 @@ static void code_slots(uint8_t *p, int size, uint64_t code)
 
 #define NSTACK 1024     /* most SysV stack argument slots of one signature-driven call (8 KB) */
 #define LDBUF 4096      /* native-layout copies of long double aggregates in one call */
-#define RETBUF 32       /* a result returned in registers: at most an HFA of four doubles */
+#define RETBUF 64       /* a result returned in registers: at most an HVA of four 16-byte vectors */
 
 /* Guest -> native call driven by an ObjC type encoding.
  * `nself`: number of leading implicit args already in the encoding
@@ -941,6 +1058,7 @@ bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char
     const hsig *s = sig;
     if (!s) return false;
     if (s->unmarshalable) sig_refused(c, fn, enc, "too many arguments, too large an aggregate or a malformed encoding");
+    if (s->va) sig_refused(c, fn, enc, "a variadic signature (it describes callbacks only)");
     uint8_t store[MAXARGS][ARGBUF] __attribute__((aligned(16)));
     uint8_t ldbuf[LDBUF] __attribute__((aligned(16)));   /* native layouts of long double aggregates */
     int ldo = 0;
@@ -980,7 +1098,7 @@ bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char
     int nstack = 0;
     for (int k = 0; k < s->nargs; k++) {
         const htype *a = &s->args[k];
-        nstack += a->ld ? (a->nsize + 7) / 8 + 1 : a->kind == 'D' ? 3 : a->kind == 's' ? (a->size + 7) / 8 + 1 : 1;
+        nstack += a->ld ? (a->nsize + 7) / 8 + 1 : a->kind == 'D' || a->kind == 'x' ? 3 : a->kind == 's' ? (a->size + 7) / 8 + 1 : 1;
     }
     if (nstack > NSTACK) sig_refused(c, fn, enc, "too many stack arguments");
     uint64_t gpr[6] = {0}, stack[nstack ? nstack : 1], out[6] = {0};
@@ -1007,8 +1125,17 @@ bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char
             if (xi < 8) memcpy(xmm[xi++], v, (size_t)a->size);
             else if (so < nstack) { stack[so] = 0; memcpy(&stack[so++], v, (size_t)a->size); }
             else goto too_many;
+        } else if (a->kind == 'x') {                    /* one xmm, or the stack at its alignment */
+            if (xi < 8) memcpy(xmm[xi++], v, (size_t)a->size);
+            else {
+                if (a->size == 16) so = (so + 1) & ~1;
+                int n = a->size / 8;
+                if (so + n > nstack) goto too_many;
+                memcpy(&stack[so], v, (size_t)a->size);
+                so += n;
+            }
         } else if (sysv_class_mem(a)) {
-            if (a->kind == 'D') so = (so + 1) & ~1;
+            if (a->kind == 'D' || a->align >= 16) so = (so + 1) & ~1;
             int n = a->kind == 'D' ? 2 : (a->size + 7) / 8;
             if (so + n > nstack) goto too_many;
             memset(&stack[so], 0, (size_t)n * 8);
@@ -1022,9 +1149,12 @@ bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char
                 for (int e = 0; e < (a->size + 7) / 8; e++) {
                     uint64_t x = 0;
                     memcpy(&x, v + 8 * e, (size_t)((a->size - 8 * e) < 8 ? (a->size - 8 * e) : 8));
-                    if (a->ebc[e] == EB_SSE) memcpy(xmm[xi++], &x, 8); else gpr[gi++] = x;
+                    if (a->ebc[e] == EB_SSE) memcpy(xmm[xi++], &x, 8);
+                    else if (a->ebc[e] == EB_SSEUP) memcpy(xmm[xi - 1] + 8, &x, 8);
+                    else gpr[gi++] = x;
                 }
             } else {
+                if (a->align >= 16) so = (so + 1) & ~1;
                 int n = (a->size + 7) / 8;
                 if (so + n > nstack) goto too_many;
                 memset(&stack[so], 0, (size_t)n * 8);
@@ -1034,6 +1164,8 @@ bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char
         }
     }
     out[4] = r->kind == 'D' || r->nst0;         /* long double comes back in x87 st0 */
+    if ((r->kind == 'x' && r->size == 16) || (r->kind == 's' && !mem_ret && r->ebc[1] == EB_SSEUP))
+        out[4] = 2;                             /* a 16-byte vector in xmm0: its upper half too (out[4]) */
     hao_sysv_call(fn, gpr, (const uint8_t (*)[16])xmm, stack, (uint64_t)so, out);
     if (in_place) return true;
     if (r->ld) {                                /* native layout -> the guest's: x8 buffer or registers */
@@ -1045,11 +1177,13 @@ bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char
     /* native return -> bytes */
     if (r->kind == 'i') memcpy(ret, &out[0], 8);
     else if (r->kind == 'f' || r->kind == 'd') memcpy(ret, &out[2], 8);
+    else if (r->kind == 'x') { memcpy(ret, &out[2], 8); if (r->size == 16) memcpy(ret + 8, &out[4], 8); }
     else if (r->kind == 'D') memcpy(ret, &out[4], sizeof(long double));
     else if (r->kind == 's' && !mem_ret) {
         int ri = 0, rx = 0;
         for (int e = 0; e < (r->size + 7) / 8 && e < 2; e++) {
             if (r->ebc[e] == EB_SSE) memcpy(ret + 8 * e, &out[2 + rx++], 8);
+            else if (r->ebc[e] == EB_SSEUP) memcpy(ret + 8 * e, &out[4], 8);   /* xmm0's upper half */
             else memcpy(ret + 8 * e, &out[ri++], 8);
         }
     }
@@ -1072,7 +1206,8 @@ static int sysv_class_mem(const htype *t)
  * result returned in registers to `ret` (RETBUF bytes). A result the guest
  * returns through x8 is written by the guest straight into the native
  * caller's buffer `sret`. */
-static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *args, uint8_t *ret, uint64_t sret)
+static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *args, uint8_t *ret, uint64_t sret,
+                                const uint64_t *va, int nva)
 {
     hao_thread *t = hao_current();
     hao_cpu saved = t->cpu;
@@ -1087,6 +1222,7 @@ static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *a
         nstack += 16 + (((uint64_t)(a->kind == 'D' ? 8 : a->size) + 7) & ~7ull);
         if (a->kind == 's' && a->size > 16 && !a->hfa) ncopy += ((uint64_t)a->size_max + 15) & ~15ull;
     }
+    nstack += 8 * (uint64_t)nva + 8;
     uint64_t sp = (saved.x[31] - 512 - nstack - ncopy) & ~15ull;
     uint8_t *stack = (uint8_t *)(uintptr_t)sp;
     uint8_t *copy = stack + ((nstack + 15) & ~15ull);
@@ -1096,12 +1232,12 @@ static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *a
         const uint8_t *v = args[k];
         double dtmp;
         if (a->kind == 'D') { long double ld; memcpy(&ld, v, sizeof ld); dtmp = (double)ld; v = (const uint8_t *)&dtmp; }
-        if (a->kind == 'f' || a->kind == 'd' || a->kind == 'D') {
-            int sz = a->kind == 'f' ? 4 : 8;
+        if (a->kind == 'f' || a->kind == 'd' || a->kind == 'D' || a->kind == 'x') {
+            int sz = a->kind == 'f' ? 4 : a->kind == 'x' ? a->size : 8;
             if (st.nsrn < 8) { memset(&c->v[st.nsrn], 0, 16); memcpy(&c->v[st.nsrn++], v, (size_t)sz); }
             else { st.nsaa = (st.nsaa + (uint64_t)sz - 1) & ~((uint64_t)sz - 1); memcpy(stack + st.nsaa, v, (size_t)sz); st.nsaa += (uint64_t)sz; }
         } else if (a->kind == 's' && a->hfa && st.nsrn + a->hfa <= 8) {
-            int esz = a->hfa_kind == 'f' ? 4 : 8;
+            int esz = hfa_esz(a->hfa_kind);
             for (int j = 0; j < a->hfa; j++) { memset(&c->v[st.nsrn], 0, 16); memcpy(&c->v[st.nsrn++], v + j * esz, (size_t)esz); }
         } else if (a->kind == 's' && a->size > 16 && !a->hfa) {
             memset(copy, 0, (size_t)a->size_max);
@@ -1135,6 +1271,10 @@ static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *a
             }
         }
     }
+    if (nva) {                                  /* Apple arm64: variadic arguments in 8-byte slots after the fixed ones */
+        st.nsaa = (st.nsaa + 7) & ~7ull;
+        memcpy(stack + st.nsaa, va, 8 * (size_t)nva);
+    }
     const htype *r = &s->ret;
     if (arm64_indirect_ret(r)) c->x[8] = sret;
     c->x[31] = sp;
@@ -1148,9 +1288,10 @@ static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *a
     if (r->kind == 'i') memcpy(ret, &c->x[0], 8);
     else if (r->kind == 'f') memcpy(ret, &c->v[0], 4);
     else if (r->kind == 'd') memcpy(ret, &c->v[0], 8);
+    else if (r->kind == 'x') memcpy(ret, &c->v[0], (size_t)r->size);
     else if (r->kind == 'D') { double d; memcpy(&d, &c->v[0], 8); long double ld = d; memcpy(ret, &ld, sizeof ld); }
     else if (r->kind == 's' && !arm64_indirect_ret(r)) {
-        if (r->hfa) { int esz = r->hfa_kind == 'f' ? 4 : 8; for (int j = 0; j < r->hfa; j++) memcpy(ret + j * esz, &c->v[j], (size_t)esz); }
+        if (r->hfa) { int esz = hfa_esz(r->hfa_kind); for (int j = 0; j < r->hfa; j++) memcpy(ret + j * esz, &c->v[j], (size_t)esz); }
         else { uint64_t tmp[2] = {c->x[0], c->x[1]}; memcpy(ret, tmp, (size_t)r->size); }
     }
     t->cpu = saved;
@@ -1159,7 +1300,7 @@ static void run_guest_with_args(uint64_t guest, hsig *s, const uint8_t *const *a
 /* x86_64 SysV: decode an incoming native call described by `s` from the
  * callback frame. A value passed in registers is copied to `store`; one
  * passed in memory is used where it lies, in the caller's frame. */
-static void sysv_decode(hsig *s, hao_cb_frame *f, uint8_t store[][16], const uint8_t **vals, uint64_t *sret)
+static void sysv_decode(hsig *s, hao_cb_frame *f, uint8_t store[][16], const uint8_t **vals, uint64_t *sret, int at[3])
 {
     int gi = 0, xi = 0, so = 0;
     *sret = 0;
@@ -1179,8 +1320,15 @@ static void sysv_decode(hsig *s, hao_cb_frame *f, uint8_t store[][16], const uin
         } else if (a->kind == 'f' || a->kind == 'd') {
             if (xi < 8) memcpy(d, f->xmm[xi++], 8);
             else memcpy(d, &f->stack_args[so++], 8);
+        } else if (a->kind == 'x') {
+            if (xi < 8) memcpy(d, f->xmm[xi++], (size_t)a->size);
+            else {
+                if (a->size == 16) so = (so + 1) & ~1;
+                vals[k] = (const uint8_t *)&f->stack_args[so];
+                so += a->size / 8;
+            }
         } else if (sysv_class_mem(a)) {
-            if (a->kind == 'D') so = (so + 1) & ~1;
+            if (a->kind == 'D' || a->align >= 16) so = (so + 1) & ~1;
             vals[k] = (const uint8_t *)&f->stack_args[so];
             so += (a->kind == 'D' ? 16 : a->size + 7) / 8;
         } else {                                              /* at most 16 bytes */
@@ -1189,14 +1337,62 @@ static void sysv_decode(hsig *s, hao_cb_frame *f, uint8_t store[][16], const uin
             if (gi + need_i <= 6 && xi + need_x <= 8) {
                 for (int e = 0; e < (a->size + 7) / 8 && e < 2; e++) {
                     if (a->ebc[e] == EB_SSE) memcpy(d + 8 * e, f->xmm[xi++], 8);
+                    else if (a->ebc[e] == EB_SSEUP) memcpy(d + 8 * e, f->xmm[xi - 1] + 8, 8);
                     else memcpy(d + 8 * e, &f->gpr[gi++], 8);
                 }
             } else {
+                if (a->align >= 16) so = (so + 1) & ~1;
                 vals[k] = (const uint8_t *)&f->stack_args[so];
                 so += (a->size + 7) / 8;
             }
         }
     }
+    at[0] = gi; at[1] = xi; at[2] = so;   /* where a variadic function's further arguments start */
+}
+
+/* A variadic callback's variadic arguments, from the SysV registers and stack after its fixed ones
+ * (at: the next GPR, XMM and stack slot), to Apple arm64's 8-byte slots in va (at most max). Their
+ * types come from the format argument when the signature names one (a long double conversion: an
+ * x87 value in two stack slots, which arm64 passes as a double); without one, or a format that
+ * cannot be typed, every slot is an integer: exact when %al (the vector registers the caller used)
+ * is 0. Returns the number of slots. */
+#define VA_SLOTS 128
+static int sysv_variadic(const hsig *s, const hao_cb_frame *f, const uint8_t *const *vals, const int at[3],
+                         uint64_t *va, int max)
+{
+    char ty[VA_SLOTS];
+    int n = -1, gi = at[0], xi = at[1], so = at[2];
+    if (s->va_kind && s->va_fmt >= 0 && s->va_fmt < s->nargs && s->args[s->va_fmt].kind == 'i') {
+        uint64_t fmt;
+        memcpy(&fmt, vals[s->va_fmt], 8);
+        if (s->va_kind == 's') {                      /* scanf: every conversion is a pointer */
+            n = hao_fmt_types('p', fmt, ty, max);
+            for (int k = 0; k < n; k++) ty[k] = 'i';
+        } else n = hao_fmt_types(s->va_kind, fmt, ty, max);
+    }
+    uint8_t nvec = (uint8_t)f->swift[3];              /* %al at the call */
+    if (n < 0) {
+        /* untyped: the integer registers left, then stack slots (a caller passes at most 16 here) */
+        if (nvec) HAO_LOG(1, "variadic callback %#llx: %u vector registers and no typed format: slots taken as integers\n",
+                          (unsigned long long)f->target, nvec);
+        n = (6 - gi) + 16;
+        if (n > max) n = max;
+        for (int k = 0; k < n; k++) ty[k] = 'i';
+    }
+    for (int k = 0; k < n; k++) {
+        if (ty[k] == 'd') {
+            if (xi < 8) memcpy(&va[k], f->xmm[xi++], 8);
+            else va[k] = f->stack_args[so++];
+        } else if (ty[k] == 'L') {                    /* x87, 16-byte aligned in memory */
+            so = (so + 1) & ~1;
+            long double ld;
+            memcpy(&ld, &f->stack_args[so], 10);
+            double d = (double)ld;
+            memcpy(&va[k], &d, 8);
+            so += 2;
+        } else va[k] = gi < 6 ? f->gpr[gi++] : f->stack_args[so++];
+    }
+    return n;
 }
 
 static void sysv_encode_ret(hsig *s, hao_cb_frame *f, const uint8_t *ret, uint64_t sret)
@@ -1210,18 +1406,19 @@ static void sysv_encode_ret(hsig *s, hao_cb_frame *f, const uint8_t *ret, uint64
         return;
     }
     if (r->kind == 'i') { memcpy(&f->gpr[0], ret, 8); return; }
-    if (r->kind == 'f' || r->kind == 'd') { memset(f->xmm[0], 0, 16); memcpy(f->xmm[0], ret, (size_t)r->size); return; }
+    if (r->kind == 'f' || r->kind == 'd' || r->kind == 'x') { memset(f->xmm[0], 0, 16); memcpy(f->xmm[0], ret, (size_t)r->size); return; }
     if (sysv_class_mem(r)) {
         if (r->kind == 'D') { memcpy(f->xmm[0], ret, 16); f->sig = 1; return; }   /* the entry loads st0 */
         /* an HFA (exactly hfa elements, no padding) returned in v0-v3;
          * any other result the guest already wrote to sret through x8 */
-        if (!arm64_indirect_ret(r)) memcpy((void *)(uintptr_t)sret, ret, (size_t)(r->hfa * (r->hfa_kind == 'f' ? 4 : 8)));
+        if (!arm64_indirect_ret(r)) memcpy((void *)(uintptr_t)sret, ret, (size_t)(r->hfa * hfa_esz(r->hfa_kind)));
         f->gpr[0] = sret;
         return;
     }
     int gi = 0, xi = 0;
     for (int e = 0; e < (r->size + 7) / 8 && e < 2; e++) {
         if (r->ebc[e] == EB_SSE) { memset(f->xmm[xi], 0, 16); memcpy(f->xmm[xi++], ret + 8 * e, 8); }
+        else if (r->ebc[e] == EB_SSEUP) memcpy(f->xmm[xi - 1] + 8, ret + 8 * e, 8);
         else memcpy(&f->gpr[gi++], ret + 8 * e, 8);
     }
 }
@@ -1243,7 +1440,10 @@ void hao_callback_with_sig(hao_cb_frame *f, void *sigp)
     uint8_t store[MAXARGS][16] __attribute__((aligned(16)));
     const uint8_t *vals[MAXARGS];
     uint64_t sret;
-    sysv_decode(s, f, store, vals, &sret);
+    int at[3];
+    sysv_decode(s, f, store, vals, &sret, at);
+    uint64_t va[VA_SLOTS];
+    int nva = s->va ? sysv_variadic(s, f, vals, at, va, VA_SLOTS) : 0;
     /* native blocks handed to the guest: learn their result types, so that
      * guest calls to them get narrow results extended (hao_run) */
     for (int k = 0; k < s->nargs; k++)
@@ -1269,7 +1469,7 @@ void hao_callback_with_sig(hao_cb_frame *f, void *sigp)
         gret = ldbuf + ldo;
         memset(gret, 0, (size_t)r->size_max);
     }
-    run_guest_with_args(f->target, s, vals, ret, r->ld ? (uint64_t)(uintptr_t)gret : sret);
+    run_guest_with_args(f->target, s, vals, ret, r->ld ? (uint64_t)(uintptr_t)gret : sret, va, nva);
     sysv_encode_ret(s, f, gret, sret);
 }
 
@@ -1337,7 +1537,7 @@ static uint64_t guest_entry_for_sig(uint64_t guest, const char *enc, bool known_
     bool precise_void = s && s->simple && !s->ambiguous && !s->unmarshalable &&
                         s->ret.kind == 'v' &&
                         (known_void || (s->nargs > 0 && s->args[0].block));
-    if (known_void && !precise_void) return hao_thunk_for(guest);
+    if (known_void && !precise_void && !(s && s->va)) return hao_thunk_for(guest);
     if (!s || (s->simple && !precise_void)) return hao_thunk_for(guest);
     /* one signature thunk per (guest function, signature), shared by
      * callers that ask again for the same method or block invoke: jit.c

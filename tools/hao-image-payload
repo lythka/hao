@@ -9,6 +9,8 @@
 #     OUT/root/usr/lib/hao/aot/                  (AOT caches for root and PID 1: hao-install.py
 #                                                 makes it and private/var/db/hao root:wheel 0755;
 #                                                 empty unless --aot or --aot-list)
+#     OUT/root/usr/lib/hao/definitions/          (the definitions baseline directory, include/hao/defs.h:
+#                                                 0755, empty; root:wheel once installed)
 #     OUT/root/usr/lib/hao/trusted-cdhashes      (tools/hao-trust-list: cdhashes of every Apple-signed
 #                                                 arm64-only program under ROOT, so hao verifies them
 #                                                 with no daemon running; OUT/trust.log lists the rest)
@@ -181,8 +183,8 @@ KEXT_MIN=13.0
 KEXT=$B/HaoExec.kext
 RELEASE=$(python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[1],"rb"))["ProductVersion"])' \
           "$ROOT/System/Library/CoreServices/SystemVersion.plist")
-mkdir -p "$OUT/root/usr/libexec" "$OUT/root/usr/lib/hao/aot" "$OUT/embed"
-chmod 755 "$OUT/root/usr/lib/hao" "$OUT/root/usr/lib/hao/aot"
+mkdir -p "$OUT/root/usr/libexec" "$OUT/root/usr/lib/hao/aot" "$OUT/root/usr/lib/hao/definitions" "$OUT/embed"
+chmod 755 "$OUT/root/usr/lib/hao" "$OUT/root/usr/lib/hao/aot" "$OUT/root/usr/lib/hao/definitions"
 install -m 755 "$B/hao" "$OUT/root/usr/libexec/hao"
 mkdir -p "$OUT/root/System/Library/LaunchDaemons"
 install -m 644 "$H/releases/launchd/hao.aot.plist" "$OUT/root/System/Library/LaunchDaemons/hao.aot.plist"

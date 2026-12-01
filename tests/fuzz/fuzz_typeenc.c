@@ -25,6 +25,7 @@ void hao_oom(const char *what) { (void)what; abort(); }
 FILE *hao_diag_file;
 void hao_crit_enter(void) {}
 void hao_crit_leave(void) {}
+int hao_fmt_types(char kind, uint64_t fmt, char *ty, int max) { (void)kind; (void)fmt; (void)ty; (void)max; abort(); }
 
 static void check(const htype *t)
 {

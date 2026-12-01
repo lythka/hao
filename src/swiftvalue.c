@@ -31,15 +31,12 @@
 #include <string.h>
 #include <unistd.h>
 #define SWIFT __attribute__((swiftcall))
-#define NODE_LIMIT 1024
-#define ENTRY_LIMIT (NODE_LIMIT * 6)
 typedef struct { void *fn[8]; uint64_t size, stride; uint32_t flags, extra; } witnesses;
 typedef struct { const char *name; void (*free_name)(const char *); bool strong, var; } field_info;
 typedef uintptr_t SWIFT kind_fn(const void *);
 typedef intptr_t SWIFT count_fn(const void *);
 typedef intptr_t SWIFT offset_fn(const void *, intptr_t);
 typedef const void *SWIFT field_fn(const void *, intptr_t, field_info *);
-typedef struct { const void *type; bool affected; } node;
 typedef struct { uint64_t pc; const void *type; unsigned slots; } entry;
 typedef struct hao_swift_value_plan {
     const void *type;
@@ -52,12 +49,7 @@ typedef struct hao_swift_value_plan {
 } plan;
 typedef struct {
     kind_fn *kind; count_fn *count; offset_fn *offset; field_fn *field;
-    node nodes[NODE_LIMIT]; entry entries[ENTRY_LIMIT];
-    unsigned nnode, nentry;
-    bool failed, existentials;
-    bool invalid;    /* with failed: metadata no valid type has (stride below size, a field outside its parent) */
-    bool converts;   /* some node has a nil whose encoding differs (a conversion the walk knows) */
-    bool unproven;   /* for one such node the facts table has no case images, or refuses it */
+    bool existentials;   /* graph() as a guest call of a native witness sees it (guest-owned types whole) */
 } builder;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t witness_setup_lock = PTHREAD_MUTEX_INITIALIZER;   /* guest calls of witnesses, below */
@@ -665,84 +657,295 @@ static int certified_patches(const void *type, const void *value, empty_patch *p
 /* Whether a value of TYPE needs certification at a boundary: some node of
  * its type graph is not settled (Recipe.h settled_node), its representation
  * not proven the same on both architectures from metadata alone. A graph
- * past the walk's bounds (depth, nodes, fields, size) sets b->failed: such a
- * type is uncertifiable, never unaffected. */
-static bool graph(builder *b, const void *type, unsigned depth)
+ * past the walk's bounds (Common.h hard caps, fields) is uncertifiable,
+ * never unaffected.
+ *
+ * Each type's node is made once per (metadata, facts epoch, mode) and kept:
+ * its own verdict and native witness entries, the flags of everything below
+ * it, and the types directly below it. A later graph that reaches the type
+ * (a larger view type wrapping it) takes the node as found, so a type is
+ * analysed once however many graphs hold it. The traversal is iterative,
+ * on a heap stack, so a graph's depth costs no native stack. Kept nodes are
+ * immutable and never freed (nor is metadata); readers take them from a
+ * lock-free map, writers publish under `lock` like the plans below. */
+enum { NODE_AFFECTED = 1,   /* this node or one below is not settled or has a nil to convert */
+       NODE_CONVERTS = 2,   /* a nil whose encoding differs, here or below (a conversion the walk knows) */
+       NODE_UNPROVEN = 4,   /* for one such nil the facts table has no case images, or refuses it */
+       NODE_FAILED = 8,     /* past the walk's bounds here or below */
+       NODE_INVALID = 16,   /* metadata no valid type has (stride below size, a field outside its parent) */
+       NODE_LOCAL = 32 };   /* past a hard cap measured from the root it was reached from: not kept */
+typedef struct {
+    const void *type;
+    uint32_t flags, nentry, nchild;
+    entry own[6];                    /* its native witness entries, when affected */
+    const void **child;              /* the types directly below it (heap; NULL when none) */
+} gnode;
+static hao_gmap graph_nodes = HAO_GMAP_INIT(3, 2, 8, 22);   /* (metadata, epoch * 2 + existentials) -> gnode */
+static const gnode *node_kept(const void *type, uint64_t mode)
 {
-    if (!type) { b->failed = b->invalid = true; return false; }
-    if (depth > 32 || b->nnode == NODE_LIMIT) { b->failed = true; return false; }
-    for (unsigned i = 0; i < b->nnode; ++i) if (b->nodes[i].type == type) return b->nodes[i].affected;
-    unsigned at = b->nnode++;
-    b->nodes[at].type = type;
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, mode};
+    const uint64_t *e = hao_gmap_get(&graph_nodes,key);
+    return e ? (const gnode *)(uintptr_t)e[2] : NULL;
+}
+static void node_free(gnode *n) { if (n) { free(n->child); free(n); } }
+/* Keep N for MODE: the node to use (another thread's, when it kept one
+ * first: N is freed), or NULL when the map is full (N stays the caller's). */
+static const gnode *node_keep(gnode *n, uint64_t mode)
+{
+    uint64_t key[2] = {(uint64_t)(uintptr_t)n->type, mode};
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh;
+    uint64_t *slot = hao_gmap_claim(&graph_nodes,key,&fresh);
+    const gnode *kept = !slot ? NULL : fresh ? n : (const gnode *)(uintptr_t)slot[2];
+    if (slot && fresh) { slot[2] = (uint64_t)(uintptr_t)n; hao_gmap_publish(&graph_nodes,slot,key); }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
+    if (kept && kept != n) node_free(n);
+    return kept;
+}
+/* TYPE's own part of its node: flags, and the types below it to analyse
+ * (N->child, N->nchild). Its entries are added once the node is complete. */
+static void node_eval(const builder *b, const void *type, gnode *n)
+{
+    n->type = type;
     const witnesses *v = vwt(type);
-    if (v->stride < v->size) { b->failed = b->invalid = true; return false; }
-    if (v->size > 4096) { b->failed = true; return false; }
+    if (v->stride < v->size) { n->flags |= NODE_FAILED | NODE_INVALID; return; }
+    if (v->size > HAO_SV_AGGREGATE_LIMIT) { n->flags |= NODE_FAILED; return; }
     if (v->flags & 0x00800000) {   /* IsNonCopyable: settled only by a SAME row */
         walk_fact f;
-        if (walk_fact_of(type,&f) && f.verdict == WALK_FACT_SAME) { b->nodes[at].affected = false; return false; }
-        b->failed = true; return false;
+        if (!walk_fact_of(type,&f) || f.verdict != WALK_FACT_SAME) n->flags |= NODE_FAILED;
+        return;
     }
     uintptr_t kind = b->kind(type);
     /* At a guest call of a native witness, a guest type its own (guest)
      * witnesses handle whole is the walk's owner-opaque class. */
-    if (b->existentials && guest_owned_type(type)) { b->nodes[at].affected = false; return false; }
+    if (b->existentials && guest_owned_type(type)) return;
     empty_plan empty;
     bool converts = (b->existentials ? discover_witness_plan(type,&empty) : discover_empty_plan(type,&empty)) &&
                     empty.consumed == 2;
     converts |= kind == 0x202 && translated_nil_type(type);   /* a spare-bit enum XI that differs (Data?) */
     converts &= !xi_native_owned(type);                        /* nils only native witnesses write */
-    b->converts |= converts;
+    if (converts) n->flags |= NODE_CONVERTS;
     walk_fact fact;
     if (converts && walk_fact_of(type,&fact) &&
         (fact.verdict == WALK_FACT_REFUSE || (fact.verdict == WALK_FACT_CONVERT && !fact.nimages && !fact.guest)))
-        b->unproven = true;
+        n->flags |= NODE_UNPROVEN;
     int whole = 0;
     bool settled = settled_node(type,&whole);
     bool affected = converts || !settled;
+    const void *below[HAO_SV_MAX_ENUM_PAYLOADS];
+    const void **kids = NULL;
+    intptr_t count = 0;
     if (whole && !converts) {
         /* nothing below needs looking at */
     } else if (kind == 0x200 || kind == 0x301) {
-        intptr_t count = b->count(type);
-        if (count < 0 || count > HAO_SV_FIELD_LIMIT) { b->failed = true; return false; }
+        count = b->count(type);
+        if (count < 0 || count > HAO_SV_FIELD_LIMIT) { n->flags |= NODE_FAILED; return; }
         if (!count && v->size) affected = true;   /* fields not reflected: only the walk can tell (it refuses) */
+        if (count && !(kids = malloc((size_t)count * sizeof *kids))) { n->flags |= NODE_FAILED | NODE_INVALID | NODE_LOCAL; return; }
         for (intptr_t i = 0; i < count; ++i) {
             field_info info = {0};
             const void *child = b->field(type,i,&info);
             intptr_t offset = b->offset(type,i);
             if (info.free_name) info.free_name(info.name);
             if (!child || offset < 0 || (uint64_t)offset > v->size || vwt(child)->size > v->size - (uint64_t)offset) {
-                b->failed = b->invalid = true; return false;
+                free(kids); n->flags |= NODE_FAILED | NODE_INVALID; return;
             }
-            affected |= graph(b,child,depth + 1);
+            kids[i] = child;
         }
     } else if (kind == 0x202) {
-        affected |= graph(b,((const void *const *)type)[2],depth + 1);
+        below[0] = ((const void *const *)type)[2];
+        count = 1;
     } else if (kind == 0x201) {
-        const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS]; uint64_t extent;
-        int count = enum_payloads(type,payloads,&extent);
-        if (count)
-            for (int i = 0; i < count; ++i) affected |= graph(b,payloads[i],depth + 1);
+        uint64_t extent;
+        count = enum_payloads(type,below,&extent);
+        if (count < 0) count = 0;
     }
-    b->nodes[at].affected = affected;
-    if (!affected) return false;
-    /* Include aliases in every functional slot, including buffer, assignment
-     * and enum witnesses. Numeric layout words8..10 are never code pointers. */
+    if (count && !kids) {
+        for (intptr_t i = 0; i < count; ++i) if (!below[i]) { n->flags |= NODE_FAILED | NODE_INVALID; return; }
+        if (!(kids = malloc((size_t)count * sizeof *kids))) { n->flags |= NODE_FAILED | NODE_INVALID | NODE_LOCAL; return; }
+        memcpy(kids,below,(size_t)count * sizeof *kids);
+    }
+    n->child = kids; n->nchild = (uint32_t)count;
+    if (affected) n->flags |= NODE_AFFECTED;
+}
+/* A complete affected node's entries: every native function in a functional
+ * slot, with the slots that alias it, including buffer, assignment and enum
+ * witnesses. Numeric layout words 8..10 are never code pointers. */
+static void node_entries(const builder *b, gnode *n)
+{
+    if (!(n->flags & NODE_AFFECTED) || (n->flags & NODE_FAILED)) return;
+    const witnesses *v = vwt(n->type);
+    uintptr_t kind = b->kind(n->type);
     for (unsigned slot = 0; slot <= 5; ++slot) {
         uint64_t pc = (uint64_t)(uintptr_t)v->fn[slot];
         if (!native_function(pc)) continue;
+        bool duplicate = false;
+        for (unsigned i = 0; i < n->nentry; ++i) duplicate |= n->own[i].pc == pc;
+        if (duplicate) continue;
         unsigned bits = 0;
         for (unsigned k = 0; k < 8; ++k) if (v->fn[k] == (void *)(uintptr_t)pc) bits |= 1u << k;
         if (kind == 0x201 || kind == 0x202)
             for (unsigned k = 11; k <= 13; ++k)
                 if (((void *const *)v)[k] == (void *)(uintptr_t)pc) bits |= 1u << k;
-        bool duplicate = false;
-        for (unsigned i = 0; i < b->nentry; ++i)
-            if (b->entries[i].pc == pc && b->entries[i].type == type) duplicate = true;
-        if (duplicate) continue;
-        if (b->nentry == ENTRY_LIMIT) { b->failed = true; return false; }
-        b->entries[b->nentry++] = (entry){pc,type,bits};
+        n->own[n->nentry++] = (entry){pc,n->type,bits};
     }
-    return affected;
+}
+static void node_absorb(gnode *parent, const gnode *child)
+{
+    parent->flags |= child->flags & (NODE_AFFECTED | NODE_CONVERTS | NODE_UNPROVEN | NODE_FAILED | NODE_INVALID | NODE_LOCAL);
+}
+/* The node of ROOT for B's mode at EPOCH, kept or made now (post-order, an
+ * explicit stack on the heap). Nodes not kept (NODE_LOCAL, or the map full)
+ * go on *TEMP (*NTEMP of them; the caller frees them with graph_done), the
+ * root among them when it is one. NULL: no memory to tell. */
+typedef struct { gnode *node; uint32_t next; } gframe;
+typedef struct { gnode **temp; size_t ntemp, cap; bool failed; } graph_run;
+static bool graph_temp(graph_run *g, gnode *n)
+{
+    if (g->ntemp == g->cap) {
+        size_t cap = g->cap ? g->cap * 2 : 16;
+        gnode **t = realloc(g->temp,cap * sizeof *t);
+        if (!t) return false;
+        g->temp = t; g->cap = cap;
+    }
+    g->temp[g->ntemp++] = n;
+    return true;
+}
+static void graph_done(graph_run *g)
+{
+    for (size_t i = 0; i < g->ntemp; ++i) node_free(g->temp[i]);
+    free(g->temp);
+}
+static const gnode *graph(const builder *b, const void *root, uint64_t epoch, graph_run *g)
+{
+    uint64_t mode = epoch * 2 + (b->existentials ? 1 : 0);
+    *g = (graph_run){0};
+    if (!root) return NULL;
+    const gnode *found = node_kept(root,mode);
+    if (found) return found;
+    gframe *stack = NULL;
+    size_t depth = 0, cap = 0;
+    unsigned made = 0;
+    const gnode *result = NULL;
+    const void *next = root;
+    for (;;) {
+        if (next) {   /* enter NEXT: a new frame */
+            gnode *n = calloc(1,sizeof *n);
+            if (depth == cap) {
+                size_t c = cap ? cap * 2 : 32;
+                gframe *s = realloc(stack,c * sizeof *s);
+                if (s) { stack = s; cap = c; }
+            }
+            if (!n || depth == cap) { free(n); goto out_of_memory; }
+            node_eval(b,next,n);
+            made++;
+            stack[depth++] = (gframe){n,0};
+            next = NULL;
+        }
+        gframe *f = &stack[depth - 1];
+        if (f->next < f->node->nchild) {
+            const void *t = f->node->child[f->next++];
+            const gnode *c = node_kept(t,mode);
+            if (c) node_absorb(f->node,c);
+            else if (depth >= HAO_SV_DEPTH_LIMIT || made >= HAO_SV_NODE_LIMIT) f->node->flags |= NODE_FAILED | NODE_LOCAL;
+            else next = t;
+            continue;
+        }
+        gnode *n = f->node;
+        node_entries(b,n);
+        depth--;
+        const gnode *use = NULL;
+        if (!(n->flags & NODE_LOCAL)) use = node_keep(n,mode);
+        if (!use) {
+            n->flags |= NODE_LOCAL;   /* the map is full: no node above it is kept either */
+            if (!graph_temp(g,n)) { node_free(n); goto out_of_memory; }
+            use = n;
+        }
+        if (!depth) { result = use; break; }
+        node_absorb(stack[depth - 1].node,use);
+    }
+    free(stack);
+    return result;
+out_of_memory:
+    for (size_t i = 0; i < depth; ++i) node_free(stack[i].node);
+    free(stack);
+    graph_done(g);
+    *g = (graph_run){0};
+    return NULL;
+}
+/* Whether the graph builder's runtime functions are there; fills B. */
+static bool builder_init(builder *b, bool existentials)
+{
+    b->kind = HAO_DLSYM("swift_getMetadataKind");
+    b->count = reflect_count_fn();
+    b->offset = reflect_offset_fn();
+    b->field = reflect_field_fn();
+    b->existentials = existentials;
+    return b->kind && b->count && b->offset && b->field;
+}
+/* A node kept or on G's list, for MODE. */
+static const gnode *node_found(const graph_run *g, const void *type, uint64_t mode)
+{
+    const gnode *n = node_kept(type,mode);
+    for (size_t i = 0; !n && i < g->ntemp; ++i) if (g->temp[i]->type == type) n = g->temp[i];
+    return n;
+}
+/* The entries of every affected node reachable from ROOT (each node once),
+ * into *OUT (heap): their number, or -1 without memory or a node. */
+static long graph_entries(const graph_run *g, const gnode *root, uint64_t mode, entry **out)
+{
+    *out = NULL;
+    size_t nset = 64, nseen = 0, n = 0, cap = 0, depth = 0, scap = 32;
+    const void **seen = calloc(nset,sizeof *seen);
+    const gnode **stack = malloc(scap * sizeof *stack);
+    entry *e = NULL;
+    long result = -1;
+    if (!seen || !stack) goto done;
+    stack[depth++] = root;
+    while (depth) {
+        const gnode *x = stack[--depth];
+        if (!(x->flags & NODE_AFFECTED)) continue;   /* nothing below it is affected either */
+        size_t h = ((uintptr_t)x->type >> 4) * 0x9E3779B97F4A7C15ull >> 20, mask = nset - 1;
+        bool dup = false;
+        for (h &= mask; seen[h]; h = (h + 1) & mask) if (seen[h] == x->type) { dup = true; break; }
+        if (dup) continue;
+        seen[h] = x->type;
+        if (++nseen * 2 > nset) {   /* grow the set */
+            size_t bigger = nset * 2;
+            const void **s = calloc(bigger,sizeof *s);
+            if (!s) goto done;
+            for (size_t i = 0; i < nset; ++i) if (seen[i]) {
+                size_t k = ((uintptr_t)seen[i] >> 4) * 0x9E3779B97F4A7C15ull >> 20;
+                for (k &= bigger - 1; s[k]; k = (k + 1) & (bigger - 1)) {}
+                s[k] = seen[i];
+            }
+            free(seen); seen = s; nset = bigger;
+        }
+        if (n + x->nentry > cap) {
+            size_t c = cap ? cap * 2 : 64;
+            while (c < n + x->nentry) c *= 2;
+            entry *t = realloc(e,c * sizeof *t);
+            if (!t) goto done;
+            e = t; cap = c;
+        }
+        memcpy(e + n,x->own,x->nentry * sizeof *e);
+        n += x->nentry;
+        for (uint32_t i = 0; i < x->nchild; ++i) {
+            const gnode *c = node_found(g,x->child[i],mode);
+            if (!c) goto done;
+            if (depth == scap) {
+                const gnode **t = realloc(stack,scap * 2 * sizeof *t);
+                if (!t) goto done;
+                stack = t; scap *= 2;
+            }
+            stack[depth++] = c;
+        }
+    }
+    *out = e; e = NULL;
+    result = (long)n;
+done:
+    free(e); free(seen); free(stack);
+    return result;
 }
 static int entry_order(const void *a, const void *b)
 {
@@ -759,28 +962,26 @@ retry:;
         pthread_mutex_unlock(&lock); hao_crit_leave(); return p;
     }
     pthread_mutex_unlock(&lock); hao_crit_leave();
-    builder *b = calloc(1,sizeof *b);
-    if (!b) return NULL;
-    b->kind = HAO_DLSYM("swift_getMetadataKind");
-    b->count = reflect_count_fn();
-    b->offset = reflect_offset_fn();
-    b->field = reflect_field_fn();
-    bool syms = b->kind && b->count && b->offset && b->field;
-    bool affected = syms && graph(b,type,0);
+    builder b;
+    graph_run g = {0};
+    bool syms = builder_init(&b,false);
+    const gnode *root = syms ? graph(&b,type,epoch,&g) : NULL;
+    if (syms && !root) return NULL;
     plan *p = calloc(1,sizeof *p);
-    if (!p) { free(b); return NULL; }
+    if (!p) { graph_done(&g); return NULL; }
     p->type = type;
     p->image_epoch = epoch;
-    p->uncertifiable = !syms || b->failed;
-    p->invalid = !syms || b->invalid;
-    if (!p->uncertifiable && affected && b->nentry) {
-        p->entries = malloc(b->nentry * sizeof(entry));
-        if (!p->entries) { free(b); free(p); return NULL; }   /* not cached: a later call tries again */
-        p->count = b->nentry;
-        memcpy(p->entries,b->entries,p->count * sizeof(entry));
-        qsort(p->entries,p->count,sizeof(entry),entry_order);
+    p->uncertifiable = !syms || (root->flags & NODE_FAILED);
+    p->invalid = !syms || (root->flags & NODE_INVALID);
+    if (!p->uncertifiable && (root->flags & NODE_AFFECTED)) {
+        entry *e;
+        long n = graph_entries(&g,root,epoch * 2,&e);
+        if (n < 0) { graph_done(&g); free(p); return NULL; }   /* not cached: a later call tries again */
+        p->entries = e;
+        p->count = (unsigned)n;
+        if (p->count) qsort(p->entries,p->count,sizeof(entry),entry_order);
     }
-    free(b);
+    graph_done(&g);
     hao_crit_enter(); pthread_mutex_lock(&lock);
     if (epoch != walk_facts_epoch()) {
         pthread_mutex_unlock(&lock); hao_crit_leave();
@@ -1220,18 +1421,16 @@ retry:;
     uint64_t key[2] = {(uint64_t)(uintptr_t)type, walk_facts_epoch()};
     const uint64_t *e = hao_gmap_get(&witness_types,key);
     if (e) return (int)e[2];
-    builder *b = calloc(1,sizeof *b);
-    if (!b) return WITNESS_INVALID;   /* not cached: a later call tries again */
-    b->existentials = true;
-    b->kind = HAO_DLSYM("swift_getMetadataKind");
-    b->count = reflect_count_fn();
-    b->offset = reflect_offset_fn();
-    b->field = reflect_field_fn();
-    bool ok = b->kind && b->count && b->offset && b->field;
-    bool affected = ok && graph(b,type,0);
-    int state = !ok || b->invalid ? WITNESS_INVALID : b->failed ? WITNESS_UNCERTIFIABLE : !affected ? WITNESS_SETTLED :
-                b->unproven ? WITNESS_UNPROVEN : b->converts ? WITNESS_CONVERTS : WITNESS_CERTIFY;
-    free(b);
+    builder b;
+    graph_run g = {0};
+    bool ok = builder_init(&b,true);
+    const gnode *root = ok ? graph(&b,type,key[1],&g) : NULL;
+    if (ok && !root) return WITNESS_INVALID;   /* not cached: a later call tries again */
+    uint32_t flags = root ? root->flags : 0;
+    graph_done(&g);
+    int state = !ok || (flags & NODE_INVALID) ? WITNESS_INVALID : (flags & NODE_FAILED) ? WITNESS_UNCERTIFIABLE :
+                !(flags & NODE_AFFECTED) ? WITNESS_SETTLED : (flags & NODE_UNPROVEN) ? WITNESS_UNPROVEN :
+                (flags & NODE_CONVERTS) ? WITNESS_CONVERTS : WITNESS_CERTIFY;
     hao_crit_enter(); pthread_mutex_lock(&lock);
     bool fresh;
     if (key[1] != walk_facts_epoch()) {
@@ -1254,8 +1453,8 @@ static bool witness_affected(const void *type, uint64_t lr, uint64_t pc)
     return state != WITNESS_SETTLED;
 }
 
-/* The byte ranges in a value of TYPE (at BASE) of the fields whose struct or
- * enum a guest image defines: their value witnesses are guest code, or the
+/* The byte ranges in a value of TYPE of the fields whose struct or enum a
+ * guest image defines: their value witnesses are guest code, or the
  * runtime's layout-string ones following a layout string guest code
  * compiled, which has guest functions read its enums' cases; either reads
  * the guest's encoding inside them, so a nil of an Optional there keeps the
@@ -1264,38 +1463,111 @@ static bool witness_affected(const void *type, uint64_t lr, uint64_t pc)
  * native witnesses read its fields. Through struct and tuple fields only: an Optional
  * (or a native enum) around a guest type is read by its own native
  * witnesses, also where its nil is a word inside the guest type's bytes
- * (`Leaf?`, Leaf a guest struct holding a class reference). -1 when there
- * are more than CAP or the type is deeper than 16. */
+ * (`Leaf?`, Leaf a guest struct holding a class reference).
+ *
+ * Made once per metadata (a guest struct is laid out before any value of a
+ * type holding it exists) and kept, sorted and merged; iterative, on a heap
+ * stack. NULL past the walk's hard caps (Common.h: depth, types visited,
+ * GUEST_RANGE_LIMIT ranges) or without memory. */
 typedef struct { uint64_t lo, hi; } byte_range;
+typedef struct { uint32_t n; byte_range r[]; } guest_set;
+enum { GUEST_RANGE_LIMIT = 1 << 14 };
 /* Guest structs whose layout string the runtime built (hao_swift_struct_layout_done). */
 static hao_gmap laid_types = HAO_GMAP_INIT(2, 1, 6, 20);         /* guest struct metadata -> 1 */
+static hao_gmap guest_sets = HAO_GMAP_INIT(2, 1, 6, 20);         /* metadata -> guest_set, or 1: past the caps */
 static bool runtime_laid(const void *type) { return hao_gmap_get1(&laid_types,(uint64_t)(uintptr_t)type) != NULL; }
-static int guest_ranges(const void *type, uint64_t base, byte_range *out, int n, int cap, int depth)
+int guest_runtime_laid(const void *type) { return type && runtime_laid(type); }   /* Tables.h */
+static int range_order(const void *a, const void *b)
 {
+    uint64_t x = ((const byte_range *)a)->lo, y = ((const byte_range *)b)->lo;
+    return (x > y) - (x < y);
+}
+static const guest_set *guest_ranges(const void *type)
+{
+    const uint64_t *e = hao_gmap_get1(&guest_sets,(uint64_t)(uintptr_t)type);
+    if (e) return e[1] == 1 ? NULL : (const guest_set *)(uintptr_t)e[1];
     kind_fn *kind = HAO_DLSYM("swift_getMetadataKind");
     count_fn *count = reflect_count_fn();
     offset_fn *offset = reflect_offset_fn();
     field_fn *field = reflect_field_fn();
-    if (!kind || !count || !offset || !field || depth > 16) return -1;
-    const void *const *m = type;
-    uintptr_t k = kind(type);
-    if ((k == 0x200 || k == 0x201) && hao_image_for_addr((uint64_t)(uintptr_t)m[1]) && !runtime_laid(type)) {
-        if (n >= cap) return -1;
-        out[n++] = (byte_range){base, base + vwt(type)->size};
-        return n;
-    }
-    if (k != 0x200 && k != 0x301) return n;   /* an Optional or a native enum: their witnesses are native */
-    intptr_t fields = count(type);
-    if (fields < 0 || fields > HAO_SV_FIELD_LIMIT) return -1;
-    for (intptr_t i = 0; i < fields; ++i) {
+    if (!kind || !count || !offset || !field) return NULL;
+    typedef struct { const void *type; uint64_t base; intptr_t next, count; } rframe;
+    rframe *stack = NULL;
+    guest_set *set = NULL;
+    size_t depth = 0, scap = 0, rcap = 0;
+    unsigned visited = 0;
+    bool past = false, memory = true;
+    const void *t = type;
+    uint64_t base = 0;
+    for (;;) {
+        if (t) {   /* visit T at BASE */
+            const void *const *m = t;
+            uintptr_t k = kind(t);
+            if (++visited > HAO_SV_NODE_LIMIT || depth >= HAO_SV_DEPTH_LIMIT) { past = true; break; }
+            if ((k == 0x200 || k == 0x201) && hao_image_for_addr((uint64_t)(uintptr_t)m[1]) && !runtime_laid(t)) {
+                uint32_t n = set ? set->n : 0;
+                if (n == rcap) {
+                    size_t c = rcap ? rcap * 2 : 16;
+                    if (c > GUEST_RANGE_LIMIT) { past = true; break; }
+                    guest_set *s = realloc(set,sizeof *s + c * sizeof(byte_range));
+                    if (!s) { memory = false; break; }
+                    if (!set) s->n = 0;
+                    set = s; rcap = c;
+                }
+                set->r[set->n++] = (byte_range){base, base + vwt(t)->size};
+            } else if (k == 0x200 || k == 0x301) {   /* an Optional or a native enum: their witnesses are native */
+                intptr_t fields = count(t);
+                if (fields < 0 || fields > HAO_SV_FIELD_LIMIT) { past = true; break; }
+                if (depth == scap) {
+                    size_t c = scap ? scap * 2 : 32;
+                    rframe *s = realloc(stack,c * sizeof *s);
+                    if (!s) { memory = false; break; }
+                    stack = s; scap = c;
+                }
+                stack[depth++] = (rframe){t,base,0,fields};
+            }
+            t = NULL;
+        }
+        if (!depth) break;
+        rframe *f = &stack[depth - 1];
+        if (f->next == f->count) { depth--; continue; }
+        intptr_t i = f->next++;
         field_info info = {0};
-        const void *child = field(type,i,&info);
+        const void *child = field(f->type,i,&info);
         if (info.free_name) info.free_name(info.name);
-        intptr_t at = offset(type,i);
-        if (!child || at < 0) return -1;
-        if ((n = guest_ranges(child,base + (uint64_t)at,out,n,cap,depth + 1)) < 0) return -1;
+        intptr_t at = offset(f->type,i);
+        if (!child || at < 0) { past = true; break; }
+        t = child; base = f->base + (uint64_t)at;
     }
-    return n;
+    free(stack);
+    if (!memory) { free(set); return NULL; }   /* not kept: a later call tries again */
+    if (!past && !set && !(set = calloc(1,sizeof *set))) return NULL;
+    if (past) { free(set); set = NULL; }
+    else if (set->n > 1) {
+        qsort(set->r,set->n,sizeof *set->r,range_order);
+        uint32_t w = 0;
+        for (uint32_t i = 1; i < set->n; ++i) {
+            if (set->r[i].lo <= set->r[w].hi) { if (set->r[i].hi > set->r[w].hi) set->r[w].hi = set->r[i].hi; }
+            else set->r[++w] = set->r[i];
+        }
+        set->n = w + 1;
+    }
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh;
+    uint64_t *slot = hao_gmap_claim1(&guest_sets,(uint64_t)(uintptr_t)type,&fresh);
+    const guest_set *kept = set;
+    if (slot && fresh) { slot[1] = set ? (uint64_t)(uintptr_t)set : 1; hao_gmap_publish1(&guest_sets,slot,(uint64_t)(uintptr_t)type); }
+    else if (slot) { kept = slot[1] == 1 ? NULL : (const guest_set *)(uintptr_t)slot[1]; free(set); }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
+    if (!slot) { free(set); return NULL; }   /* the map is full: past the bound */
+    return kept;
+}
+/* Whether a value offset lies in one of SET's ranges. */
+static bool guest_inside(const guest_set *set, uint64_t offset)
+{
+    uint32_t lo = 0, hi = set->n;
+    while (lo < hi) { uint32_t mid = lo + (hi - lo) / 2; if (set->r[mid].hi <= offset) lo = mid + 1; else hi = mid; }
+    return lo < set->n && set->r[lo].lo <= offset;
 }
 
 /* The outer nils of a value native witnesses read. A value the walk cannot
@@ -1323,15 +1595,10 @@ static void witness_walk(const void *type, const void *value, witness_patches *w
  * guest witnesses read them); false when those fields are past the bound. */
 static bool strip_guest(const void *type, empty_patch *p, int *count)
 {
-    byte_range guest[32];
-    int ng = guest_ranges(type,0,guest,0,32,0);
-    if (ng < 0) return false;
+    const guest_set *guest = guest_ranges(type);
+    if (!guest) return false;
     int kept = 0;
-    for (int i = 0; i < *count; ++i) {
-        bool inside = false;
-        for (int g = 0; g < ng && !inside; ++g) inside = p[i].offset >= guest[g].lo && p[i].offset < guest[g].hi;
-        if (!inside) p[kept++] = p[i];
-    }
+    for (int i = 0; i < *count; ++i) if (!guest_inside(guest,p[i].offset)) p[kept++] = p[i];
     *count = kept;
     return true;
 }

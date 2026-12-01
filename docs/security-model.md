@@ -546,6 +546,48 @@ differ by less than 2% either way); an unsigned copy of `zsh` (544 KB of
 code) loads 1.6 ms slower than before the identity existed.
 `tests/aot/loadtime.c` measures a load.
 
+## Definitions files
+
+A definitions file (`<build>-<version>.haodefs`, `include/hao/defs.h`) adds
+boundary definitions to libhao's compiled tables without a new libhao: Swift
+walk rows, Swift call map rows, ObjC integer-enum rows and interface units.
+These decide how values are converted at the native boundary, so a wrong or
+hostile row can corrupt memory, like a wrong interface unit.
+
+| Directory | Read by | Must be owned by |
+|---|---|---|
+| `/usr/lib/hao/definitions` (the baseline, System volume; the payload ships it, possibly empty) | every process | root |
+| `/Library/Application Support/hao/definitions` (updates, Data volume) | every process | root |
+
+Every process tier reads both, root, guarded, entitled and set-ID processes
+included, because the trust is in who could write the files and not in the
+process's environment. The rules are those of the system AOT directories
+(`hao_aot_open_trusted`): the directory and every directory above it owned
+by root, no group or other write bit, no ACL entry granting a write-type
+right, no symlink the user owns on the way and none at the file; the file a
+regular root:wheel file without group or other write. libhao checks no
+signature: `hao upgrade` verifies the release signature and sha256 (and
+runs `--defs-check`) before it installs a definitions file, and an administrator who can
+write there with sudo could already change anything root can. The header's
+build (equal to `kern.osversion`), format (1), version and the sha256 of the
+text after the header catch corruption and a definitions file for another
+system; they cannot make an untrusted file safe. A refused definitions file
+is ignored with one diagnostic line, and the compiled rows (or the other
+directory's definitions file) stay in use.
+
+An update's tables replace the baseline's only when its version is above the
+baseline's. Every line must parse, by the same code that makes the rows, or
+the whole definitions file is refused; a directory's file must be named
+`<build>-<version>.haodefs` after its header. `hao --defs-check FILE` runs
+that code and the ownership checks on one file, whatever its name. Rows can
+only add to what the compiled tables describe, or for a Swift walk row
+marked `override`, replace one; each Swift walk row is bound to one native
+image's install name and LC_UUID and to the type's live layout, each call
+map row and interface unit to its library's LC_UUID, so a definitions file
+for another library build is not applied to it. A test build's
+`HAO_DEFS_DIR` (a test switch: open tier, never in a release build) reads
+definitions files from a directory the user owns instead.
+
 ## Identity
 
 A routed process is hao's to the kernel: TCC, the sandbox and launchd see

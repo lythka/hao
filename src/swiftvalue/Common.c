@@ -2,11 +2,13 @@
 #include "Enum.h"
 #ifdef HAO_SWIFT_VALUE_RUNTIME
 #include "NativeLeaf.h"
+#include "Tables.h"
 #endif
 #include <dlfcn.h>
 #include <mach-o/getsect.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef HAO_SWIFT_VALUE_RUNTIME
 #include "hao/macho.h"
@@ -370,12 +372,13 @@ static bool fixed_byte_enum(byte_xi_reflection *r, const void *type)
 
 /* The native winner is not enough: an unrelated sibling enum could have
  * more XIs on ARM and change the selected field. Certify every sibling's XI
- * count, retaining the caller's ordinary matching field-layout contract. */
-static bool stable_byte_xi_count(byte_xi_reflection *r, const void *type, unsigned depth)
+ * count, retaining the caller's ordinary matching field-layout contract.
+ * One type's own condition (stable_byte_xi_count walks the tree). */
+static bool stable_byte_xi_node(byte_xi_reflection *r, const void *type, const void **children, intptr_t *n)
 {
-    if (!type || depth > 16) return false;
+    *n = 0;
     const witnesses *v = vwt(type);
-    if (v->size > 4096 || (v->flags & 0x01d00000)) return false;
+    if (v->size > HAO_SV_AGGREGATE_LIMIT || (v->flags & 0x01d00000)) return false;
     unsigned scalar_size = type == r->integer || type == r->real ? 8 :
                            type == r->float32 || type == r->uint32 ? 4 : 0;
     if (scalar_size)
@@ -395,13 +398,14 @@ static bool stable_byte_xi_count(byte_xi_reflection *r, const void *type, unsign
         return fixed_byte_enum(r,type) || runtime_byte_enum(type,&offset);
     }
     if (k == 0x202) {
-        if (m[1] != r->optional || !m[2] ||
-            !stable_byte_xi_count(r,m[2],depth + 1)) return false;
+        if (m[1] != r->optional || !m[2]) return false;
         const witnesses *pv = vwt(m[2]);
         uint64_t size = pv->size + !pv->extra, align_mask = pv->flags & 255;
-        return v->size == size && (v->flags & 255) == align_mask &&
-               v->stride == ((size + align_mask) & ~align_mask) &&
-               v->extra == (pv->extra ? pv->extra - 1 : 0);
+        if (v->size != size || (v->flags & 255) != align_mask ||
+            v->stride != ((size + align_mask) & ~align_mask) ||
+            v->extra != (pv->extra ? pv->extra - 1 : 0)) return false;
+        children[(*n)++] = m[2];
+        return true;
     }
     if (k != 0x200 && k != 0x301) return false;
     if (k == 0x200 && (!m[1] || (u32(m[1]) & 31) != 17)) return false;
@@ -414,65 +418,106 @@ static bool stable_byte_xi_count(byte_xi_reflection *r, const void *type, unsign
         intptr_t at = r->offset(type,i);
         if (info.free_name) info.free_name(info.name);
         if (!child || !info.strong || at < 0 || (uint64_t)at > v->size ||
-            vwt(child)->size > v->size - (uint64_t)at ||
-            !stable_byte_xi_count(r,child,depth + 1)) return false;
+            vwt(child)->size > v->size - (uint64_t)at) return false;
         if (vwt(child)->extra > extra) extra = vwt(child)->extra;
+        children[(*n)++] = child;
     }
     return extra == v->extra;
 }
+/* Every type of the tree below TYPE (its Optionals' payloads, its fields)
+ * meets its condition, searched on an explicit stack: as deep as the types
+ * go, within the walk's hard caps (Common.h). */
+static bool stable_byte_xi_count(byte_xi_reflection *r, const void *type, unsigned depth)
+{
+    typedef struct { const void *type; unsigned depth; } item;
+    item local[64], *s = local;
+    size_t n = 0, cap = 64, visited = 0;
+    const void *children[HAO_SV_FIELD_LIMIT];
+    bool ok = type != NULL;
+    if (ok) s[n++] = (item){type,depth};
+    while (ok && n) {
+        item it = s[--n];
+        intptr_t count;
+        if (it.depth > HAO_SV_DEPTH_LIMIT || ++visited > HAO_SV_NODE_LIMIT ||
+            !stable_byte_xi_node(r,it.type,children,&count)) { ok = false; break; }
+        if (n + (size_t)count > cap) {
+            size_t want = cap;
+            while (n + (size_t)count > want) want *= 2;
+            item *t = s == local ? malloc(want * sizeof *t) : realloc(s,want * sizeof *t);
+            if (!t) { ok = false; break; }
+            if (s == local) memcpy(t,local,sizeof local);
+            s = t; cap = want;
+        }
+        for (intptr_t i = count; i-- > 0;) {
+            if (!children[i]) { ok = false; break; }
+            s[n++] = (item){children[i],it.depth + 1};
+        }
+    }
+    if (s != local) free(s);
+    return ok;
+}
 
 /* Follow only the first maximum-XI field, including Optional reductions.
- * No sibling value bytes are read: an outer nil may leave them arbitrary. */
+ * No sibling value bytes are read: an outer nil may leave them arbitrary.
+ * One path, followed iteratively as deep as it goes (Common.h caps): each
+ * Optional level consumes one inhabitant of the level below, each struct or
+ * tuple level selects its first most-inhabited field. A field lies inside
+ * its parent, so the byte lies inside every level once it lies inside the
+ * innermost struct or tuple and its own type. */
 static bool selected_byte_xi(byte_xi_reflection *r, const void *type,
                              byte_xi_plan *out, unsigned depth)
 {
-    if (!type || depth > 16) return false;
-    const witnesses *v = vwt(type);
-    if (v->size < 9 || v->size > 4096 || !v->extra ||
-        (v->flags & 0x01d00000)) return false;
-    uintptr_t k = r->kind(type);
-    const void *const *m = type;
-    if (k == 0x201) {
-        uint64_t offset = 8;
-        if (!fixed_byte_enum(r,type) && !runtime_byte_enum(type,&offset)) return false;
-        *out = (byte_xi_plan){offset,0};
-        return true;
-    }
-    if (k == 0x202) {
-        if (m[1] != r->optional || !m[2]) return false;
-        const witnesses *pv = vwt(m[2]);
-        byte_xi_plan child;
-        if (!pv->extra || pv->extra - 1 != v->extra || pv->size != v->size ||
-            pv->stride != v->stride || (pv->flags & 255) != (v->flags & 255) ||
-            !selected_byte_xi(r,m[2],&child,depth + 1)) return false;
-        *out = child;
-        out->consumed++;
-        return true;
-    }
-    if (k != 0x200 && k != 0x301) return false;
-    if (k == 0x200 && (!m[1] || (u32(m[1]) & 31) != 17)) return false;
-    intptr_t count = r->count(type);
-    if (count < 1 || count > HAO_SV_FIELD_LIMIT) return false;
-    const void *best = NULL;
-    uint32_t extra = 0;
-    uint64_t offset = 0;
-    for (intptr_t i = 0; i < count; i++) {
-        field_info info = {0};
-        const void *child = r->field(type,i,&info);
-        intptr_t at = r->offset(type,i);
-        if (info.free_name) info.free_name(info.name);
-        if (!child || !info.strong || at < 0 || (uint64_t)at > v->size ||
-            vwt(child)->size > v->size - (uint64_t)at) return false;
-        if (!stable_byte_xi_count(r,child,depth + 1)) return false;
-        if (vwt(child)->extra > extra) {
-            best = child; extra = vwt(child)->extra; offset = (uint64_t)at;
+    uint64_t offset = 0, last_size = 0, last_at = 0, last_field = 0;
+    unsigned consumed = 0;
+    bool structs = false;
+    for (;; ++depth) {
+        if (!type || depth > HAO_SV_DEPTH_LIMIT) return false;
+        const witnesses *v = vwt(type);
+        if (v->size < 9 || v->size > HAO_SV_AGGREGATE_LIMIT || !v->extra ||
+            (v->flags & 0x01d00000)) return false;
+        uintptr_t k = r->kind(type);
+        const void *const *m = type;
+        if (k == 0x201) {
+            uint64_t at = 8;
+            if (!fixed_byte_enum(r,type) && !runtime_byte_enum(type,&at)) return false;
+            if (structs && (at >= last_field || at >= last_size - last_at)) return false;
+            *out = (byte_xi_plan){offset + at,consumed};
+            return true;
         }
+        if (k == 0x202) {
+            if (m[1] != r->optional || !m[2]) return false;
+            const witnesses *pv = vwt(m[2]);
+            if (!pv->extra || pv->extra - 1 != v->extra || pv->size != v->size ||
+                pv->stride != v->stride || (pv->flags & 255) != (v->flags & 255)) return false;
+            consumed++;
+            type = m[2];
+            continue;
+        }
+        if (k != 0x200 && k != 0x301) return false;
+        if (k == 0x200 && (!m[1] || (u32(m[1]) & 31) != 17)) return false;
+        intptr_t count = r->count(type);
+        if (count < 1 || count > HAO_SV_FIELD_LIMIT) return false;
+        const void *best = NULL;
+        uint32_t extra = 0;
+        uint64_t at = 0;
+        for (intptr_t i = 0; i < count; i++) {
+            field_info info = {0};
+            const void *child = r->field(type,i,&info);
+            intptr_t o = r->offset(type,i);
+            if (info.free_name) info.free_name(info.name);
+            if (!child || !info.strong || o < 0 || (uint64_t)o > v->size ||
+                vwt(child)->size > v->size - (uint64_t)o) return false;
+            if (!stable_byte_xi_count(r,child,depth + 1)) return false;
+            if (vwt(child)->extra > extra) {
+                best = child; extra = vwt(child)->extra; at = (uint64_t)o;
+            }
+        }
+        if (!best || extra != v->extra) return false;
+        /* The level below's byte must lie inside it and inside this level past the field. */
+        structs = true; last_size = v->size; last_at = at; last_field = vwt(best)->size;
+        offset += at;
+        type = best;
     }
-    byte_xi_plan child;
-    if (!best || extra != v->extra || !selected_byte_xi(r,best,&child,depth + 1) ||
-        child.offset >= vwt(best)->size || child.offset >= v->size - offset) return false;
-    *out = (byte_xi_plan){offset + child.offset,child.consumed};
-    return true;
 }
 
 int common_byte_optional_case(const void *type, const void *value)
@@ -555,6 +600,37 @@ static bool c_integer_enum(const void *type)
             v->stride == v->size && v->flags == v->size - 1 && !v->extra) return true;
     }
     return false;
+}
+
+/* A Clang-imported record whose fields reflection does not report (a C
+ * union, or a struct with a member Swift does not import): a struct
+ * descriptor with foreign metadata initialization nested in the __C module
+ * (directly or in another imported record), POD and bitwise-takable with no
+ * extra inhabitant. Its bytes are C data: no Swift reference, no nil and no
+ * enum tag lie in them (Clang-imported layouts give an enclosing enum
+ * neither spare bits nor inhabitants: it adds a tag), so they mean the same
+ * to both architectures' code wherever the C declaration is the same.
+ * Types declared differently on arm64 stay with the archdiff rows. */
+int common_c_record(const void *type)
+{
+    const void *const *m = type;
+    const char *desc = m ? m[1] : NULL;
+    const witnesses *v = m ? vwt(type) : NULL;
+    if (!desc || (uintptr_t)m[0] != 0x200 || (u32(desc) & 0x3009f) != 0x20011 || v->extra ||
+        (v->flags & 0x01910000) || v->stride < v->size || archdiff_type(type)) return 0;
+    for (unsigned depth = 0; depth < 8; ++depth) {
+        int32_t rel; memcpy(&rel,desc + 4,4);
+        if (!rel || (rel & 1)) return 0;   /* no parent, or an indirect one */
+        const char *parent = desc + 4 + rel;
+        uint32_t kind = u32(parent) & 31;
+        if (kind == 0) {                    /* a module */
+            const char *module = relative(parent + 8);
+            return module && !strcmp(module,"__C");
+        }
+        if (kind != 17 || (u32(parent) & 0x30000) != 0x20000) return 0;   /* only inside another imported record */
+        desc = parent;
+    }
+    return 0;
 }
 
 /* Canonical scalars, their Optional trailing tags and structural tuples.

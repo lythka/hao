@@ -500,7 +500,7 @@ bool hao_sig_stale_at(const ucontext_t *uc, uint64_t addr, uint64_t pc)
 /* The line into b (no stdio stream: on_abort writes it from a handler); 0 when no handler has ended */
 size_t hao_sig_resume_line(char *b, size_t cap)
 {
-    static const char *const path[HAO_RESUME_NPATHS] = {"nx", "trap", "commpage", "stale", "giveup", "ehpers", "probe"};
+    static const char *const path[HAO_RESUME_NPATHS] = {"nx", "trap", "commpage", "stale", "giveup", "ehpers", "probe", "excport"};
     uint64_t u = 0, k = 0;
     for (int i = 0; i < HAO_RESUME_NPATHS; i++) {
         u += __atomic_load_n(&st_res_user[i], __ATOMIC_RELAXED);
@@ -795,6 +795,8 @@ static bool sent_signal(const siginfo_t *si, const ucontext_t *uc)
     const uint8_t *p = (const uint8_t *)(uintptr_t)(rip - 2);
     return p[0] == 0x0f && p[1] == 0x05;
 }
+
+bool hao_sig_sent(const siginfo_t *si, const ucontext_t *uc) { return sent_signal(si, uc); }
 
 /* SIGSEGV/SIGBUS bits of a set */
 static uint32_t owned_bits(const sigset_t *m)

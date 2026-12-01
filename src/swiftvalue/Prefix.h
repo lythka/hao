@@ -18,6 +18,7 @@
 #define discover_enum_case hao_sv_discover_enum_case
 #define discover_fixed_enum_case hao_sv_discover_fixed_enum_case
 #define common_leaf_value hao_sv_common_leaf_value
+#define common_c_record hao_sv_common_c_record
 #define common_byte_optional_case hao_sv_common_byte_optional_case
 #define copy_enum_empty hao_sv_copy_enum_empty
 #define take_enum_empty hao_sv_take_enum_empty
@@ -29,6 +30,7 @@
 #define spare_bit_xi hao_sv_spare_bit_xi
 #define guest_spare_bit_xi hao_sv_guest_spare_bit_xi
 #define guest_single_payload_enum hao_sv_guest_single_payload_enum
+#define single_payload_enum hao_sv_single_payload_enum
 #define translated_nil_type hao_sv_translated_nil_type
 #define mpenum_lookup hao_sv_mpenum_lookup
 #define archdiff_lookup hao_sv_archdiff_lookup
@@ -37,9 +39,12 @@
 #define tables_fork_child hao_sv_tables_fork_child
 #define holds_archdiff_memo hao_sv_holds_archdiff_memo
 #define holds_archdiff_remember hao_sv_holds_archdiff_remember
+#define plain_aggregate_memo hao_sv_plain_aggregate_memo
+#define plain_aggregate_remember hao_sv_plain_aggregate_remember
 #define native_frozen_type hao_sv_native_frozen_type
 #define native_resilient_type hao_sv_native_resilient_type
 #define runtime_common_witness hao_sv_runtime_common_witness
+#define guest_runtime_laid hao_sv_guest_runtime_laid
 #define native_type_place hao_sv_native_type_place
 #define walk_fact_of hao_sv_walk_fact_of
 #define walk_fact_mangled hao_sv_walk_fact_mangled

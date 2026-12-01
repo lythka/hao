@@ -20,6 +20,8 @@ void hao_note_native_block(uint64_t block) { (void)block; }
 #include <mach/message.h>
 #include <mach-o/fixup-chains.h>
 #include <netinet/ip.h>
+#include <simd/simd.h>
+#include <complex.h>
 
 /* runtime entry points abi.c references; the parser needs none of them */
 int hao_verbose;
@@ -35,6 +37,7 @@ void hao_oom(const char *what) { fprintf(stderr, "%s: out of memory\n", what); a
 FILE *hao_diag_file;
 void hao_crit_enter(void) {}
 void hao_crit_leave(void) {}
+int hao_fmt_types(char kind, uint64_t fmt, char *ty, int max) { abort(); }
 
 /* classes: "I" INTEGER, "S" SSE, "II", "SI", ...; "M" memory (> 16 bytes)
  * other: declared with bitfield types hao does not assume
@@ -43,6 +46,12 @@ typedef struct { const char *name, *enc; size_t size, align; const char *cls; in
 #define T(type, cls, hfa) {#type, @encode(type), sizeof(type), _Alignof(type), cls, hfa, false, 0}
 #define TA(type, cls, hfa, amb) {#type, @encode(type), sizeof(type), _Alignof(type), cls, hfa, false, amb}
 #define TO(type, cls, hfa, amb) {#type, @encode(type), sizeof(type), _Alignof(type), cls, hfa, true, amb}
+/* vector types: @encode has no spelling for them, so the encoding is hao's own (abi.c "!NT");
+ * class "X" is one SIMD register (v on arm64, xmm on x86_64), "U" SysV SSEUP */
+#define TV(type, enc, cls, hfa) {#type, enc, sizeof(type), _Alignof(type), cls, hfa, false, 0}
+struct VF2F { simd_float2 a; float b; };                            /* SSE, SSE; mixed: no HVA */
+struct VF4F { simd_float4 a; float b; };                            /* 32 bytes */
+struct VQ2 { simd_quatf a, b; };                                    /* HVA of two 16-byte vectors */
 
 struct F1 { float a; };
 struct F2 { float a, b; };
@@ -91,13 +100,24 @@ static const tcase cases[] = {
     TO(BFC, "I", 0, 0), TO(BFM, "IS", 0, 0), TO(BNEST, "M", 0, 1), TO(BBS, "I", 0, 0),
     TO(struct __darwin_fp_control, "I", 0, 0), TO(struct dyld_chained_ptr_64_rebase, "I", 0, 3),
     TO(struct dyld_chained_ptr_arm64e_auth_rebase, "I", 0, 0),
+    T(float _Complex, "S", 2), T(double _Complex, "SS", 2), T(int _Complex, "I", 0),
+    TV(simd_float2, "!2f", "X", 0), TV(simd_float4, "!4f", "X", 0), TV(simd_float3, "!4f", "X", 0),
+    TV(simd_double2, "!2d", "X", 0), TV(simd_char4, "!4c", "I", 0), TV(simd_short2, "!2s", "I", 0),
+    TV(simd_double4, "!4d", "M", 0), TV(simd_float16, "!16f", "M", 0),
+    TV(simd_float2x2, "{?=[2!2f]}", "SS", 2), TV(simd_float4x2, "{?=[4!2f]}", "M", 4),
+    TV(simd_float3x3, "{?=[3!4f]}", "M", 3), TV(simd_float4x4, "{?=[4!4f]}", "M", 4),
+    TV(simd_double2x2, "{?=[2!2d]}", "M", 2), TV(simd_double4x4, "{?=[4!4d]}", "M", 0),
+    TV(simd_quatf, "{?=!4f}", "SU", 1), TV(simd_quatd, "{?=!4d}", "M", 0),
+    TV(struct VF2F, "{VF2F=!2ff}", "SS", 0), TV(struct VF4F, "{VF4F=!4ff}", "M", 0), TV(struct VQ2, "{VQ2={?=!4f}{?=!4f}}", "M", 2),
 };
 
 static void cls_of(const htype *t, char cls[4])
 {
     cls[0] = 0;
     if (t->size > 16) strcpy(cls, "M");
-    else for (int e = 0; e < (t->size + 7) / 8; e++) strcat(cls, t->ebc[e] == EB_SSE ? "S" : t->ebc[e] == EB_INT ? "I" : "-");
+    else if (t->kind == 'x') strcpy(cls, "X");
+    else for (int e = 0; e < (t->size + 7) / 8; e++)
+        strcat(cls, t->ebc[e] == EB_SSE ? "S" : t->ebc[e] == EB_SSEUP ? "U" : t->ebc[e] == EB_INT ? "I" : "-");
 }
 
 static int check(const tcase *k)
@@ -156,6 +176,17 @@ static const struct { const char *enc; bool simple; } sigs[] = {
     {"{_NSRange=QQ}16@0:8", true},
     {"{CGPoint=dd}16@0:8", true},                  /* HFA of 2 doubles: v0,v1 == xmm0,xmm1 */
     {"(?=f[2f])16@0:8", false},                    /* HFA of 2 floats in v0,v1; x86_64 packs them in xmm0 */
+    {"jf16@0:8", false},                           /* float complex: s0,s1 against xmm0 packed */
+    {"f24@0:8jf16", false},
+    {"jd16@0:8", true},                            /* double complex: d0,d1 == xmm0,xmm1 */
+    {"!4f@:!4f!2f", true},                         /* vectors of 16 and 8 bytes: v == xmm */
+    {"{?=!4f}@:", true},                           /* HVA of one 16-byte vector: v0 == xmm0 */
+    {"{?=[2!2f]}@:", true},                        /* HVA of two 8-byte vectors: v0,v1 == xmm0,xmm1 */
+    {"{?=[4!4f]}@:", false},                       /* v0-v3 against memory */
+    {"v@:{?=[4!4f]}", false},
+    {"v@:!4d", false},                             /* by reference against memory */
+    {"v^v*.p1", false},                            /* variadic (a callback's): slots by format, never the register bridge */
+    {"v^v*.", false},
 };
 
 /* Malformed or unsizeable encodings: parsed without reading past the
@@ -165,6 +196,10 @@ static const char *const malformed[] = {
     "v16@0:8{?=}8", "{?=b65}16@0:8", "v24@0:8{?=iv}16", "(?=b3", "{?=[2",
     /* element size x count overflowed int before it was clamped (fuzz_typeenc) */
     "v24@0:8{?=[65536[65536i]]}16", "{?=[60000[60000[60000f]]]}16@0:8",
+    /* a vector of no power-of-two size, of a non-scalar, of long double; long double complex */
+    "v@:!3f", "v@:!4{?=f}", "v@:!2D", "v@:jD", "v@:!0f", "v@:!",
+    /* a variadic signature's format index past its fixed arguments, an unknown family, text after it */
+    "v^v*.p2", "v^v*.p-1", "v^v*.x1", "v^v*.p1i",
 };
 
 static int check_malformed(const char *enc)

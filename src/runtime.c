@@ -10,6 +10,7 @@
  * non-executable page; the fault handler redirects it to
  * hao_callback_entry, which runs the guest function on this thread.
  */
+#include "hao/defs.h"
 #include "hao/runtime.h"
 #include "spawn_pref.h"
 #include <mach-o/getsect.h>
@@ -120,8 +121,10 @@ static void thread_hook(unsigned int ev, pthread_t th, void *addr, size_t size)
 {
     if (prev_hook) prev_hook(ev, th, addr, size);
     if (ev != PTHREAD_INTROSPECTION_THREAD_TERMINATE) return;
+    hao_machexc_thread_exit();
     hao_thread *t = pthread_getspecific(thread_key);
     if (!t) return;  /* the thread never ran guest code */
+    hao_thread_unregister(t);
     pthread_setspecific(thread_key, NULL);
     __atomic_fetch_sub(&hao_threads_live, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&hao_threads_freed, 1, __ATOMIC_RELAXED);
@@ -135,7 +138,12 @@ static void thread_hook(unsigned int ev, pthread_t th, void *addr, size_t size)
 
 /* A fork child keeps the other threads' guest stacks mapped, as it keeps
  * their native stacks: child code may still read data that lives on them. */
-static void threads_child(void) { hao_threads_live = pthread_getspecific(thread_key) ? 1 : 0; }
+static void threads_child(void)
+{
+    hao_thread *t = pthread_getspecific(thread_key);
+    hao_threads_live = t ? 1 : 0;
+    hao_thread_registry_fork_child(t);
+}
 
 static void thread_key_init(void)
 {
@@ -221,6 +229,7 @@ hao_thread *hao_current(void)
         t->sync_masked = sigismember(&old, SIGSEGV) == 1 || sigismember(&old, SIGBUS) == 1;   /* hao_probe_safe */
         __atomic_fetch_add(&hao_threads_live, 1, __ATOMIC_RELAXED);
         pthread_setspecific(thread_key, t);
+        hao_thread_register(t);
     }
     pthread_sigmask(SIG_SETMASK, &old, NULL);
     return t;
@@ -256,6 +265,7 @@ static void fork_child(void)
     hao_bridge_fork_child();
     hao_dsc_fork_child();
     hao_gss_fork_child();
+    hao_machexc_fork_child();
     hao_objc_fork_child();
     hao_swiftmeta_fork_child();
     hao_swift_objects_fork_child();
@@ -264,6 +274,7 @@ static void fork_child(void)
     hao_interpose_fork_child();
     hao_swift_value_fork_child();
     hao_swiftcall_fork_child();
+    hao_defs_fork_child();
     hao_async_contract_fork_child();
     hao_varsniff_fork_child();
     hao_signals_fork_child();
@@ -3202,6 +3213,12 @@ void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
     /* a guest handler on top of a hao critical section could need the lock
      * this thread holds: such a fault is fatal */
     int crit = hao_crit_depth();
+    /* the guest's EXC_BAD_ACCESS exception ports (machthread.c): natively they see the fault before any
+     * signal handler, and a handler that takes it resumes the thread */
+    if (!crit && hao_machexc_raise(sig, si, uc, fe)) {
+        fault_resume(uc, fe, HAO_RESUME_EXCPORT);
+        return;
+    }
     if (!crit) {
         hao_fault_act_note(HAO_ACT_FORWARD, sig, hao_signal_shadow_handler(sig), addr, uc, tok);
         errno = fe;   /* the handler sees the interrupted code's errno and leaves its own */

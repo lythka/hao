@@ -159,7 +159,7 @@ int mpenum_type(const void *type, mpenum_row *out)
 int archdiff_type(const void *type) { return (int)(rows_of(type) & 0xff); }
 
 /* Metadata -> holds_archdiff + 1: 1 no listed type held inline, 2 one, 3 fields not known (Recipe.c). */
-static hao_gmap holds = HAO_GMAP_INIT(2, 1, 6, 14);
+static hao_gmap holds = HAO_GMAP_INIT(2, 1, 6, 20);
 int holds_archdiff_memo(const void *type)
 {
     const uint64_t *e = hao_gmap_get1(&holds, (uint64_t)(uintptr_t)type);
@@ -172,5 +172,23 @@ void holds_archdiff_remember(const void *type, int listed)
     bool fresh;
     uint64_t *slot = hao_gmap_claim1(&holds, (uint64_t)(uintptr_t)type, &fresh);
     if (slot && fresh) { slot[1] = (uint64_t)listed + 1; hao_gmap_publish1(&holds, slot, (uint64_t)(uintptr_t)type); }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
+}
+/* (metadata, walk mode) -> Recipe.c plain_aggregate + 1. */
+static hao_gmap plains = HAO_GMAP_INIT(3, 2, 6, 20);
+int plain_aggregate_memo(const void *type, uint64_t mode)
+{
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, mode};
+    const uint64_t *e = hao_gmap_get(&plains, key);
+    return e ? (int)e[2] - 1 : -1;
+}
+void plain_aggregate_remember(const void *type, uint64_t mode, int plain)
+{
+    if (!type) return;
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, mode};
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh;
+    uint64_t *slot = hao_gmap_claim(&plains, key, &fresh);
+    if (slot && fresh) { slot[2] = (uint64_t)plain + 1; hao_gmap_publish(&plains, slot, key); }
     pthread_mutex_unlock(&lock); hao_crit_leave();
 }

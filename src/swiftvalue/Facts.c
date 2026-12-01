@@ -7,9 +7,14 @@
  *   require KEY INSTALL-NAME UUID  (optional single loaded-image requirement for a fixture row)
  *   image KEY CASE ARM64-IMAGE ARM64-MASK X86_64-IMAGE X86_64-MASK   (hex, as SWIFTWALK_IMAGES)
  * ("#" starts a comment; tests/guest/svfacts.facts). Its call and value
- * lines are the Swift call map's (swiftcall.c). */
+ * lines are the Swift call map's (swiftcall.c).
+ * A definitions file (hao/defs.h) holds rows in this grammar in every build and
+ * process, each with a require and a layout line: unlike a fixture's, a
+ * definitions file's row is used only while its native image is loaded with its UUID
+ * and the type's live layout is the row's ("definitions files" below). */
 #include "Facts.h"
 #include "hao/aot.h"
+#include "hao/defs.h"
 #include "hao/gen_stamp.h"
 #include "hao/gmap.h"
 #include "hao/opts.h"
@@ -92,20 +97,28 @@ void walk_facts_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIAL
  * Readers use copied UUID words, never pointers into unloadable images. An
  * odd sequence means an update is in progress: conservatively use no row.
  * Registration replays already loaded images before guest execution starts. */
-static struct { uint64_t sequence, uuid[2]; bool loaded; } native_images[NLIBRARIES];
+typedef struct { uint64_t sequence, uuid[2]; bool loaded; } image_slot;
+static image_slot native_images[NLIBRARIES];
+/* Images a definitions file's rows require that the generated table does not name
+ * (defs_install): fixed once published (defs_ready), their slots kept by
+ * defs_image_added/removed. */
+typedef struct { char *path; image_slot slot; } defs_lib;
+static defs_lib *plibs;
+static unsigned nplibs;
+static bool defs_ready;   /* release: the definitions file's rows and plibs are complete */
 static uint64_t image_epoch = 2;
 uint64_t walk_facts_epoch(void) { return __atomic_load_n(&image_epoch, __ATOMIC_SEQ_CST); }
-static void image_changed(const struct mach_header *header, bool loaded)
+/* An image's install name (LC_ID_DYLIB) and LC_UUID; NULL for one without both. */
+static const char *header_identity(const struct mach_header *header, uint64_t uuid[2])
 {
     const struct mach_header_64 *h = (const void *)header;
-    if (h->magic != MH_MAGIC_64 || h->sizeofcmds > (1u << 24)) return;
+    if (h->magic != MH_MAGIC_64 || h->sizeofcmds > (1u << 24)) return NULL;
     const unsigned char *p = (const void *)(h + 1), *end = p + h->sizeofcmds;
     const char *name = NULL;
-    uint64_t uuid[2] = {0};
     bool has_uuid = false;
     for (uint32_t n = 0; n < h->ncmds && (size_t)(end - p) >= sizeof(struct load_command); ++n) {
         const struct load_command *lc = (const void *)p;
-        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) return;
+        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) return NULL;
         if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof(struct uuid_command)) {
             memcpy(uuid, ((const struct uuid_command *)(const void *)lc)->uuid, 16);
             has_uuid = true;
@@ -117,16 +130,24 @@ static void image_changed(const struct mach_header *header, bool loaded)
         }
         p += lc->cmdsize;
     }
-    if (!name || !has_uuid) return;
-    for (unsigned i = 0; i < NLIBRARIES; ++i) if (!strcmp(name, libraries[i].path)) {
-        __atomic_add_fetch(&image_epoch, 1, __ATOMIC_SEQ_CST);
-        __atomic_add_fetch(&native_images[i].sequence, 1, __ATOMIC_SEQ_CST);
-        __atomic_store_n(&native_images[i].loaded, loaded, __ATOMIC_SEQ_CST);
-        __atomic_store_n(&native_images[i].uuid[0], uuid[0], __ATOMIC_SEQ_CST);
-        __atomic_store_n(&native_images[i].uuid[1], uuid[1], __ATOMIC_SEQ_CST);
-        __atomic_add_fetch(&native_images[i].sequence, 1, __ATOMIC_SEQ_CST);
-        __atomic_add_fetch(&image_epoch, 1, __ATOMIC_SEQ_CST);
-    }
+    return has_uuid ? name : NULL;
+}
+static void slot_set(image_slot *s, bool loaded, const uint64_t uuid[2])
+{
+    __atomic_add_fetch(&image_epoch, 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&s->sequence, 1, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&s->loaded, loaded, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&s->uuid[0], uuid[0], __ATOMIC_SEQ_CST);
+    __atomic_store_n(&s->uuid[1], uuid[1], __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&s->sequence, 1, __ATOMIC_SEQ_CST);
+    __atomic_add_fetch(&image_epoch, 1, __ATOMIC_SEQ_CST);
+}
+static void image_changed(const struct mach_header *header, bool loaded)
+{
+    uint64_t uuid[2] = {0};
+    const char *name = header_identity(header, uuid);
+    if (!name) return;
+    for (unsigned i = 0; i < NLIBRARIES; ++i) if (!strcmp(name, libraries[i].path)) slot_set(&native_images[i], loaded, uuid);
 }
 static void image_added(const struct mach_header *h, intptr_t slide) { image_changed(h, true); }
 static void image_removed(const struct mach_header *h, intptr_t slide) { image_changed(h, false); }
@@ -135,22 +156,47 @@ __attribute__((constructor)) static void facts_images_init(void)
     _dyld_register_func_for_remove_image(image_removed);
     _dyld_register_func_for_add_image(image_added);
 }
+/* Registered by defs_install, after plibs is published: the add callback
+ * replays the images already loaded, as the constructor's did. */
+static void defs_image_changed(const struct mach_header *header, bool loaded)
+{
+    uint64_t uuid[2] = {0};
+    const char *name = header_identity(header, uuid);
+    if (!name) return;
+    for (unsigned i = 0; i < nplibs; ++i) if (!strcmp(name, plibs[i].path)) slot_set(&plibs[i].slot, loaded, uuid);
+}
+static void defs_image_added(const struct mach_header *h, intptr_t slide) { defs_image_changed(h, true); }
+static void defs_image_removed(const struct mach_header *h, intptr_t slide) { defs_image_changed(h, false); }
+static bool uuid_is(const uint64_t words[2], const char *uuid)
+{
+    const unsigned char *u = (const void *)words;
+    char text[33];
+    static const char digits[] = "0123456789ABCDEF";
+    for (unsigned k = 0; k < 16; ++k) { text[2*k] = digits[u[k] >> 4]; text[2*k+1] = digits[u[k] & 15]; }
+    text[32] = 0;
+    return uuid && strlen(uuid) == 32 && !strcasecmp(text, uuid);
+}
+/* Image slot S in the snapshot: IMAGE_ABSENT never loaded or unloaded, IMAGE_MATCH loaded with UUID, IMAGE_OTHER
+ * loaded with another one, or the snapshot changing. */
+enum { IMAGE_ABSENT, IMAGE_MATCH, IMAGE_OTHER };
+static int slot_state(image_slot *s, const char *uuid)
+{
+    uint64_t before = __atomic_load_n(&s->sequence, __ATOMIC_SEQ_CST), words[2];
+    if (before & 1) return IMAGE_OTHER;
+    if (!before || !__atomic_load_n(&s->loaded, __ATOMIC_SEQ_CST)) return IMAGE_ABSENT;
+    words[0] = __atomic_load_n(&s->uuid[0], __ATOMIC_SEQ_CST);
+    words[1] = __atomic_load_n(&s->uuid[1], __ATOMIC_SEQ_CST);
+    if (before != __atomic_load_n(&s->sequence, __ATOMIC_SEQ_CST)) return IMAGE_OTHER;
+    return uuid_is(words, uuid) ? IMAGE_MATCH : IMAGE_OTHER;
+}
+static int image_state(unsigned i, const char *uuid) { return slot_state(&native_images[i], uuid); }
 static bool image_applies(const char *path, const char *uuid)
 {
     if (!path || !uuid || strlen(uuid) != 32) return false;
-    for (unsigned i = 0; i < NLIBRARIES; ++i) if (!strcmp(path, libraries[i].path)) {
-        uint64_t before = __atomic_load_n(&native_images[i].sequence, __ATOMIC_SEQ_CST), words[2];
-        if (!before || (before & 1) || !__atomic_load_n(&native_images[i].loaded, __ATOMIC_SEQ_CST)) return false;
-        words[0] = __atomic_load_n(&native_images[i].uuid[0], __ATOMIC_SEQ_CST);
-        words[1] = __atomic_load_n(&native_images[i].uuid[1], __ATOMIC_SEQ_CST);
-        if (before != __atomic_load_n(&native_images[i].sequence, __ATOMIC_SEQ_CST)) return false;
-        const unsigned char *u = (const void *)words;
-        char text[33];
-        static const char digits[] = "0123456789ABCDEF";
-        for (unsigned k = 0; k < 16; ++k) { text[2*k] = digits[u[k] >> 4]; text[2*k+1] = digits[u[k] & 15]; }
-        text[32] = 0;
-        return !strcasecmp(text, uuid);
-    }
+    for (unsigned i = 0; i < NLIBRARIES; ++i)
+        if (!strcmp(path, libraries[i].path)) return image_state(i, uuid) == IMAGE_MATCH;
+    if (__atomic_load_n(&defs_ready, __ATOMIC_ACQUIRE))
+        for (unsigned i = 0; i < nplibs; ++i) if (!strcmp(path, plibs[i].path)) return slot_state(&plibs[i].slot, uuid) == IMAGE_MATCH;
     return false;
 }
 static bool table_applies(uint64_t mask)
@@ -239,6 +285,222 @@ static void load_fixture_from(const char *path)
     }
     __atomic_store_n(&fixture_loaded, true, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&lock); hao_crit_leave();
+}
+
+/* ------------------------------------------------------------ definitions files
+ * A definitions file's walk rows (hao/defs.h), each bound to one native image by its
+ * install name and LC_UUID and to the live layout of the type, as the
+ * generated rows are. One "type" line per key; its require, layout,
+ * override and image lines follow it. A row applies where the generated
+ * table has no row for its key; with "override" it replaces that row, and
+ * where its image or layout is not the live one the generated row is
+ * looked up as before. Sorted by key, published once (defs_ready). */
+typedef struct {
+    char *key, *path, *uuid;
+    char verdict, xi_class;
+    int xi_offset;
+    bool override, required, laid_out;
+    uint64_t size, stride;
+    uint32_t flags, xi;
+    unsigned first_image, nimages;
+} defs_type;
+static defs_type *ptypes;
+static fixture_image *pimages;
+static unsigned nptypes, npimages;
+
+static long generated_row(const char *key)
+{
+    for (long lo = 0, hi = (long)NTYPES - 1; lo <= hi;) {   /* sorted by key */
+        long mid = (lo + hi) / 2;
+        int c = strcmp(key, types[mid].key);
+        if (!c) return mid;
+        if (c < 0) hi = mid - 1; else lo = mid + 1;
+    }
+    return -1;
+}
+static long defs_row(const char *key)
+{
+    if (!__atomic_load_n(&defs_ready, __ATOMIC_ACQUIRE)) return -1;
+    for (long lo = 0, hi = (long)nptypes - 1; lo <= hi;) {
+        long mid = (lo + hi) / 2;
+        int c = strcmp(key, ptypes[mid].key);
+        if (!c) return mid;
+        if (c < 0) hi = mid - 1; else lo = mid + 1;
+    }
+    return -1;
+}
+typedef struct { uint64_t size, stride; uint32_t flags, extra; } live_layout;
+/* 1 the row applies; 0 its image is not loaded with its UUID; -1 the live layout is not the row's. */
+static int defs_applies(long i, const live_layout *v)
+{
+    const defs_type *p = &ptypes[i];
+    if ((walk_facts_epoch() & 1) || !image_applies(p->path, p->uuid)) return 0;
+    if (v && (v->size != p->size || v->stride != p->stride || v->flags != p->flags || v->extra != p->xi)) return -1;
+    return 1;
+}
+static int key_cmp(const void *a, const void *b) { return strcmp(((const defs_type *)a)->key, ((const defs_type *)b)->key); }
+
+static bool verdict_word(const hao_defs_tok *t, char *v)
+{
+    *v = hao_defs_is(t, "SAME") ? WALK_FACT_SAME : hao_defs_is(t, "DYNAMIC") ? WALK_FACT_DYNAMIC :
+         hao_defs_is(t, "CONVERT") ? WALK_FACT_CONVERT : hao_defs_is(t, "REFUSE") ? WALK_FACT_REFUSE : 0;
+    return *v != 0;
+}
+static bool xi_word(const hao_defs_tok *t, char *c)
+{
+    *c = hao_defs_is(t, "NONE") ? WALK_XI_NONE : hao_defs_is(t, "SAME") ? WALK_XI_SAME :
+         hao_defs_is(t, "POINTER") ? WALK_XI_POINTER : hao_defs_is(t, "OTHER") ? WALK_XI_OTHER : 0;
+    return *c != 0;
+}
+static unsigned char *defs_hex(const hao_defs_tok *t, size_t *n)
+{
+    if (t->n % 2 || t->n / 2 > WALK_FACT_IMAGE_BYTES) return NULL;
+    unsigned char *out = malloc(t->n / 2 + 1);
+    for (size_t i = 0; out && i < t->n / 2; ++i) {
+        int hi = -1, lo = -1;
+        char a = t->s[2 * i], b = t->s[2 * i + 1];
+        hi = a >= '0' && a <= '9' ? a - '0' : a >= 'a' && a <= 'f' ? a - 'a' + 10 : a >= 'A' && a <= 'F' ? a - 'A' + 10 : -1;
+        lo = b >= '0' && b <= '9' ? b - '0' : b >= 'a' && b <= 'f' ? b - 'a' + 10 : b >= 'A' && b <= 'F' ? b - 'A' + 10 : -1;
+        if (hi < 0 || lo < 0) { free(out); return NULL; }
+        out[i] = (unsigned char)(hi << 4 | lo);
+    }
+    *n = t->n / 2;
+    return out;
+}
+/* The last type row is complete: required, laid out, its images of its size. */
+static bool defs_type_done(const defs_type *p, const fixture_image *im, char *why, size_t n)
+{
+    if (!p) return true;
+    if (!p->required) { snprintf(why, n, "type %s has no require line", p->key); return false; }
+    if (!p->laid_out) { snprintf(why, n, "type %s has no layout line", p->key); return false; }
+    for (unsigned k = 0; k < p->nimages; ++k)
+        if (im[p->first_image + k].n != p->size) { snprintf(why, n, "type %s: an image is not the layout's %llu bytes", p->key, (unsigned long long)p->size); return false; }
+    return true;
+}
+static void defs_free(defs_type *t, unsigned nt, fixture_image *im, unsigned ni)
+{
+    for (unsigned i = 0; i < nt; ++i) { free(t[i].key); free(t[i].path); free(t[i].uuid); }
+    for (unsigned i = 0; i < ni; ++i) { free(im[i].arm); free(im[i].arm_mask); free(im[i].x86); free(im[i].x86_mask); }
+    free(t); free(im);
+}
+static void defs_install(defs_type *t, unsigned nt, fixture_image *im, unsigned ni)
+{
+    static bool done;
+    if (done) { defs_free(t, nt, im, ni); return; }
+    done = true;
+    defs_lib *libs = calloc(nt ? nt : 1, sizeof *libs);
+    unsigned nl = 0;
+    for (unsigned i = 0; libs && i < nt; ++i) {
+        bool known = false;
+        for (unsigned k = 0; k < NLIBRARIES && !known; ++k) known = !strcmp(t[i].path, libraries[k].path);
+        for (unsigned k = 0; k < nl && !known; ++k) known = !strcmp(t[i].path, libs[k].path);
+        if (!known) libs[nl++].path = t[i].path;
+    }
+    if (!libs) { defs_free(t, nt, im, ni); hao_oom("definitions file images"); }
+    ptypes = t; nptypes = nt; pimages = im; npimages = ni; plibs = libs; nplibs = nl;
+    __atomic_store_n(&defs_ready, true, __ATOMIC_RELEASE);
+    if (nl) {
+        _dyld_register_func_for_remove_image(defs_image_removed);
+        _dyld_register_func_for_add_image(defs_image_added);
+    }
+}
+int hao_walk_defs_parse(const hao_defs_src *s, bool install, unsigned *rows, unsigned *shadowed, char *why, size_t n)
+{
+    hao_defs_lines it = hao_defs_lines_of(s);
+    hao_defs_tok tok[HAO_DEFS_MAX_TOKS];
+    int nt;
+    defs_type *t = NULL, *cur = NULL;
+    fixture_image *im = NULL;
+    unsigned ntypes = 0, nimages = 0, line = 0;
+    char w[300] = "";
+#define BAD(...) do { snprintf(w, sizeof w, __VA_ARGS__); goto bad; } while (0)
+    while (hao_defs_next(&it, tok, &nt)) {
+        line = it.line;
+        bool is_type = hao_defs_is(&tok[0], "type");
+        if (!is_type && !hao_defs_is(&tok[0], "require") && !hao_defs_is(&tok[0], "layout") &&
+            !hao_defs_is(&tok[0], "override") && !hao_defs_is(&tok[0], "image")) continue;
+        if (nt < 2) BAD("%.*s: no key", (int)tok[0].n, tok[0].s);
+        if (tok[1].n == 0 || tok[1].n >= 2048) BAD("a key of %zu bytes", tok[1].n);
+        if (is_type) {
+            if (!defs_type_done(cur, im, w, sizeof w)) goto bad;
+            if (nt != 3 && nt != 5) BAD("type: KEY VERDICT [XI-CLASS XI-OFFSET]");
+            defs_type *g = realloc(t, (ntypes + 1) * sizeof *t);
+            if (!g) BAD("no memory");
+            t = g;
+            cur = &t[ntypes++];
+            memset(cur, 0, sizeof *cur);
+            cur->xi_class = WALK_XI_NONE;
+            cur->xi_offset = -1;
+            if (!(cur->key = hao_defs_dup(&tok[1]))) BAD("no memory");
+            if (!verdict_word(&tok[2], &cur->verdict)) BAD("type %s: verdict %.*s", cur->key, (int)tok[2].n, tok[2].s);
+            if (nt == 5) {
+                uint64_t o;
+                if (!xi_word(&tok[3], &cur->xi_class)) BAD("type %s: XI class %.*s", cur->key, (int)tok[3].n, tok[3].s);
+                if (hao_defs_is(&tok[4], "-1")) cur->xi_offset = -1;
+                else if (hao_defs_u64(&tok[4], WALK_FACT_IMAGE_BYTES, &o)) cur->xi_offset = (int)o;
+                else BAD("type %s: XI offset %.*s", cur->key, (int)tok[4].n, tok[4].s);
+            }
+            continue;
+        }
+        if (!cur || tok[1].n != strlen(cur->key) || memcmp(tok[1].s, cur->key, tok[1].n))
+            BAD("%.*s does not follow its type line", (int)tok[0].n, tok[0].s);
+        if (hao_defs_is(&tok[0], "require")) {
+            uint8_t u[16];
+            if (nt != 4) BAD("require: KEY INSTALL-NAME UUID");
+            if (cur->required) BAD("type %s: a second require", cur->key);
+            if (tok[2].n < 2 || tok[2].n >= 1024 || tok[2].s[0] != '/') BAD("type %s: install name %.*s", cur->key, (int)tok[2].n, tok[2].s);
+            if (!hao_defs_uuid(&tok[3], u)) BAD("type %s: UUID %.*s", cur->key, (int)tok[3].n, tok[3].s);
+            if (!(cur->path = hao_defs_dup(&tok[2])) || !(cur->uuid = hao_defs_dup(&tok[3]))) BAD("no memory");
+            cur->required = true;
+        } else if (hao_defs_is(&tok[0], "layout")) {
+            uint64_t f, x;
+            if (nt != 6) BAD("layout: KEY SIZE STRIDE FLAGS XI");
+            if (cur->laid_out) BAD("type %s: a second layout", cur->key);
+            if (!hao_defs_u64(&tok[2], UINT32_MAX, &cur->size) || !hao_defs_u64(&tok[3], UINT32_MAX, &cur->stride) ||
+                !hao_defs_u64(&tok[4], UINT32_MAX, &f) || !hao_defs_u64(&tok[5], UINT32_MAX, &x))
+                BAD("type %s: layout fields", cur->key);
+            cur->flags = (uint32_t)f; cur->xi = (uint32_t)x;
+            cur->laid_out = true;
+        } else if (hao_defs_is(&tok[0], "override")) {
+            if (nt != 2) BAD("override: KEY");
+            cur->override = true;
+        } else {
+            uint64_t which;
+            size_t na = 0, nb = 0, nc = 0, nd = 0;
+            if (nt != 7) BAD("image: KEY CASE ARM64 ARM64-MASK X86_64 X86_64-MASK");
+            if (!hao_defs_u64(&tok[2], INT32_MAX, &which)) BAD("type %s: image case", cur->key);
+            fixture_image *g = realloc(im, (nimages + 1) * sizeof *im);
+            if (!g) BAD("no memory");
+            im = g;
+            unsigned char *arm = defs_hex(&tok[3], &na), *am = defs_hex(&tok[4], &nc), *x86 = defs_hex(&tok[5], &nb), *xm = defs_hex(&tok[6], &nd);
+            if (!arm || !x86 || !am || !xm || na != nb || nc != na || nd != na) {
+                free(arm); free(x86); free(am); free(xm);
+                BAD("type %s: an image's fields are not hex of one length of at most %d bytes", cur->key, WALK_FACT_IMAGE_BYTES);
+            }
+            if (!cur->nimages) cur->first_image = nimages;
+            cur->nimages++;
+            im[nimages++] = (fixture_image){(unsigned)which, arm, am, x86, xm, na};
+        }
+    }
+    line = 0;
+    if (!defs_type_done(cur, im, w, sizeof w)) goto bad;
+    if (ntypes) qsort(t, ntypes, sizeof *t, key_cmp);
+    unsigned shadow = 0;
+    for (unsigned i = 0; i < ntypes; ++i) {
+        if (i && !strcmp(t[i - 1].key, t[i].key)) BAD("type %s: listed twice", t[i].key);
+        if (!t[i].override && generated_row(t[i].key) >= 0) shadow++;
+    }
+    *rows = ntypes;
+    if (shadowed) *shadowed = shadow;
+    if (install && ntypes) defs_install(t, ntypes, im, nimages);
+    else defs_free(t, ntypes, im, nimages);
+    return 0;
+bad:
+    if (line) snprintf(why, n, "line %u: %s", line, w);
+    else snprintf(why, n, "%s", w);
+    defs_free(t, ntypes, im, nimages);
+    return -1;
+#undef BAD
 }
 
 const char *walk_fact_mangled(const void *type, uint64_t *length)
@@ -331,11 +593,13 @@ static bool rel32(uint64_t field, uint64_t *out)
     *out = field + (int64_t)r;
     return true;
 }
-static bool native_identity(const void *type, unsigned depth);
+static bool native_identity(const void *type, unsigned depth, uint64_t *seen);
+static void reached(uint64_t *seen, uint64_t a);
 /* A generic nominal TYPE of native descriptor DESC (generic header at
  * DESC + HEAD, key arguments at ARGS): the runtime's own metadata for its
  * arguments, each type argument native and each conformance the runtime's. */
-static bool native_generic(const void *type, uint64_t desc, uint64_t head_at, uint64_t args_at, unsigned depth)
+static bool native_generic(const void *type, uint64_t desc, uint64_t head_at, uint64_t args_at, unsigned depth,
+                           uint64_t *seen)
 {
     uint16_t head[4];   /* GenericContextDescriptorHeader */
     if (!peek(desc + head_at, head, sizeof head) || head[0] > 16 || head[1] > 16 || head[2] > 32 || (head[3] & 1))
@@ -353,7 +617,7 @@ static bool native_generic(const void *type, uint64_t desc, uint64_t head_at, ui
         slot_of[i] = (int)arg;
         unsigned k = params[i] & 0x3f;
         if (k == 2) { ++arg; continue; }                               /* a value */
-        if (k || !native_identity((const void *)(uintptr_t)args[arg++], depth + 1)) return false;
+        if (k || !native_identity((const void *)(uintptr_t)args[arg++], depth + 1, seen)) return false;
     }
     conforms_fn *conforms = HAO_DLSYM("swift_conformsToProtocol");
     uint64_t req = desc + head_at + 8 + ((head[0] + 3u) & ~3u);
@@ -370,8 +634,11 @@ static bool native_generic(const void *type, uint64_t desc, uint64_t head_at, ui
         int p = subject_param(name);
         if (p < 0 || p >= head[0] || slot_of[p] < 0 || (params[p] & 0x3f) || !native_addr(proto) || !conforms ||
             conforms((const void *)(uintptr_t)args[slot_of[p]], (const void *)(uintptr_t)proto) !=
-                (const void *)(uintptr_t)args[arg++])
+                (const void *)(uintptr_t)args[arg])
             return false;
+        reached(seen, proto);
+        if (native_addr(args[arg])) reached(seen, args[arg]);   /* a conformance's table in an image */
+        ++arg;
     }
     if (arg != head[2]) return false;
     generic_metadata_fn *get = HAO_DLSYM("swift_getGenericMetadata");
@@ -392,35 +659,45 @@ static bool native_plain(const void *type, uint64_t desc)
  * get it. A non-generic type's metadata lies in a native image; a generic
  * one's is what the native runtime returns for its native descriptor and its
  * key arguments, each generic argument native in turn and each conformance
- * the one the runtime finds. Its destroy witness is native code. */
-static bool native_identity(const void *type, unsigned depth)
+ * the one the runtime finds. Its destroy witness is native code. With SEEN, each image the proof
+ * reached (descriptors, metadata, value witness tables, protocols and
+ * conformance tables that lie in an image) is noted (row_applies). */
+static bool native_identity(const void *type, unsigned depth, uint64_t *seen)
 {
     uint64_t t = (uint64_t)(uintptr_t)type, m[2], vwt, destroy;
     if (depth > 8 || !peek(t - 8, &vwt, 8) || !peek(t, m, sizeof m) || guest_addr(t) || guest_addr(vwt) ||
         !peek(vwt + 8, &destroy, 8) || !native_code(destroy))
         return false;
+    if (native_addr(vwt)) reached(seen, vwt);
     uint64_t kind = m[0];
     if (kind > 0x7ff) {   /* a class: an ObjC class in its image, or a Swift class by its descriptor */
         uint64_t data, desc;
         uint32_t flags, bounds[3];
-        if (native_addr(t)) return true;
+        if (native_addr(t)) { reached(seen, t); return true; }
         if (!peek(t + 32, &data, 8) || !(data & 3) || !peek(t + 64, &desc, 8) || !native_addr(desc) ||
             !peek(desc, &flags, 4) || (flags & 31) != 16) return false;
+        reached(seen, desc);
         if (!(flags & 0x80)) return native_plain(type, desc);
         /* no resilient superclass, no negative members: arguments at positive size - immediate members */
         if ((flags & (3u << 28)) || !peek(desc + 24, bounds, sizeof bounds) || bounds[1] <= bounds[2] || bounds[1] > 4096)
             return false;
-        return native_generic(type, desc, 52, t + 8ull * (bounds[1] - bounds[2]), depth);
+        return native_generic(type, desc, 52, t + 8ull * (bounds[1] - bounds[2]), depth, seen);
     }
     switch (kind) {
     case 0x200: case 0x201: case 0x202: {
         uint64_t desc = m[1];
         uint32_t flags;
         if (!native_addr(desc) || !peek(desc, &flags, 4) || ((flags & 31) != 17 && (flags & 31) != 18)) return false;
+        reached(seen, desc);
         /* after the type's 28 bytes and the two rel32 of TypeGenericContextDescriptorHeader; arguments at word 2 */
-        return flags & 0x80 ? native_generic(type, desc, 36, t + 16, depth) : native_plain(type, desc);
+        return flags & 0x80 ? native_generic(type, desc, 36, t + 16, depth, seen) : native_plain(type, desc);
     }
-    case 0x300: case 0x203: case 0x204: return native_addr(t);   /* builtin and foreign: in their image */
+    case 0x300: case 0x203: case 0x204:   /* builtin and foreign: in their image */
+        if (!native_addr(t)) return false;
+        /* An imported C type's record is emitted by every image that uses it, and the runtime keeps the first
+         * one registered: its layout is the C declaration's, not its image's (its value witnesses: above). */
+        if (kind != 0x203) reached(seen, t);
+        return true;
     case 0x301: {   /* the runtime's tuple of these elements and labels */
         uint64_t labels, e[16];
         char text[512] = {0};
@@ -431,7 +708,7 @@ static bool native_identity(const void *type, unsigned depth)
             if (n == sizeof text - 1 || text[n]) return false;
         }
         for (uint64_t i = 0; i < m[1]; ++i)
-            if (!peek(t + 24 + 16 * i, &e[i], 8) || !native_identity((const void *)(uintptr_t)e[i], depth + 1)) return false;
+            if (!peek(t + 24 + 16 * i, &e[i], 8) || !native_identity((const void *)(uintptr_t)e[i], depth + 1, seen)) return false;
         tuple_fn *get = HAO_DLSYM("swift_getTupleTypeMetadata");
         return get && get(0, m[1], (const void *const *)e, labels ? text : NULL, NULL).metadata == type;
     }
@@ -441,24 +718,76 @@ static bool native_identity(const void *type, unsigned depth)
         uint64_t at = t + 16, super = 0, p[16];
         if (n > 16) return false;
         if (flags & 0x40000000) {
-            if (!peek(at, &super, 8) || !native_identity((const void *)(uintptr_t)super, depth + 1)) return false;
+            if (!peek(at, &super, 8) || !native_identity((const void *)(uintptr_t)super, depth + 1, seen)) return false;
             at += 8;
         }
         if (n && !peek(at, p, 8ull * n)) return false;
-        for (uint32_t i = 0; i < n; ++i) if (!native_addr(p[i] & ~UINT64_C(1))) return false;
+        for (uint32_t i = 0; i < n; ++i) {
+            if (!native_addr(p[i] & ~UINT64_C(1))) return false;
+            reached(seen, p[i] & ~UINT64_C(1));
+        }
         existential_fn *get = HAO_DLSYM("swift_getExistentialTypeMetadata");
         return get && get((flags & 0x80000000u) ? 1 : 0, (const void *)(uintptr_t)super, n, (const void *const *)p) == type;
     }
     case 0x304: case 0x306: {
         metatype_fn *get = kind == 0x304 ? HAO_DLSYM("swift_getMetatypeMetadata") : HAO_DLSYM("swift_getExistentialMetatypeMetadata");
-        return get && native_identity((const void *)(uintptr_t)m[1], depth + 1) && get((const void *)(uintptr_t)m[1]) == type;
+        return get && native_identity((const void *)(uintptr_t)m[1], depth + 1, seen) && get((const void *)(uintptr_t)m[1]) == type;
     }
     case 0x305: {
         metatype_fn *get = HAO_DLSYM("swift_getObjCClassMetadata");
-        return get && native_addr(m[1]) && get((const void *)(uintptr_t)m[1]) == type;
+        if (!get || !native_addr(m[1]) || get((const void *)(uintptr_t)m[1]) != type) return false;
+        reached(seen, m[1]);
+        return true;
     }
     default: return false;
     }
+}
+
+/* Note the listed library whose image holds A in *SEEN (bit I: libraries[I]
+ * at its listed LC_UUID, read from the image's own header), bit 63 when A
+ * lies in any other image or in none. */
+static void reached(uint64_t *seen, uint64_t a)
+{
+    Dl_info info = {0};
+    uint64_t uuid[2] = {0};
+    if (!seen) return;
+    const char *name = dladdr((const void *)(uintptr_t)a, &info) && info.dli_fbase ? header_identity(info.dli_fbase, uuid) : NULL;
+    for (unsigned i = 0; name && i < NLIBRARIES; ++i)
+        if (!strcmp(name, libraries[i].path) && uuid_is(uuid, libraries[i].uuid)) { *seen |= UINT64_C(1) << i; return; }
+    *seen |= UINT64_C(1) << 63;
+}
+/* Whether table row ROW applies to TYPE in this process. Its requirement
+ * mask names the listed libraries it was derived from, each loaded with its
+ * listed LC_UUID (table_applies). A row of generic or incomplete provenance
+ * requires every listed library (SWIFTWALK_REQUIREMENTS), and a process
+ * need not load them all: a Mac Catalyst process loads its own SwiftUI, not
+ * the macOS one the table lists; few processes load SwiftData. Such a row
+ * also applies when TYPE proves its own provenance: its native identity
+ * (native_identity) reaches only images of listed libraries, each at its
+ * listed LC_UUID, and no listed library is loaded with another LC_UUID. A
+ * type's layout is made by the images that hold its descriptors and value
+ * witnesses, its generic arguments' and their dependencies; a library not
+ * loaded made no part of it. The answer is kept per metadata and image
+ * generation. */
+static hao_gmap provenance = HAO_GMAP_INIT(3, 2, 6, 14);   /* (metadata, epoch) -> 1 applies, 2 does not */
+static bool row_applies(long row, const void *type)
+{
+    const uint64_t all = (UINT64_C(1) << NLIBRARIES) - 1;
+    if (table_applies(requirements[row])) return true;
+    uint64_t epoch = walk_facts_epoch(), key[2] = {(uint64_t)(uintptr_t)type, epoch};
+    if (requirements[row] != all || (epoch & 1) || !type) return false;
+    const uint64_t *e = hao_gmap_get(&provenance, key);
+    if (e) return e[2] == 1;
+    uint64_t seen = 0;
+    bool ok = native_identity(type, 0, &seen) && seen && !(seen >> 63) && table_applies(seen);
+    for (unsigned i = 0; ok && i < NLIBRARIES; ++i) ok = image_state(i, libraries[i].uuid) != IMAGE_OTHER;
+    if (epoch != walk_facts_epoch()) return false;   /* images changed meanwhile: decided again next time */
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh = false;
+    uint64_t *slot = hao_gmap_claim(&provenance, key, &fresh);
+    if (slot && fresh) { slot[2] = ok ? 1 : 2; hao_gmap_publish(&provenance, slot, key); }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
+    return ok;
 }
 
 static int fact_lookup(const void *type, walk_fact *out, bool guests);
@@ -997,11 +1326,12 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
     const uint64_t *e = hao_gmap_get1(&by_type, (uint64_t)(uintptr_t)type);
     uint64_t found = e ? e[1] : 0;
     /* The metadata cache holds facts, not permission to use unloaded images. */
-    if (e && !(found >> 32) && found && !table_applies(requirements[found - 1])) return 0;
+    if (e && !(found >> 32) && found && !row_applies((long)found - 1, type)) return 0;
     if (e && (found >> 32) == 1 && !fixture_applies((unsigned)(found & 0xffffffffu) - 1)) return 0;
+    if (e && (found >> 32) == 4 && defs_applies((long)(found & 0xffffffffu) - 1, NULL) != 1) return 0;
     if (!e) {
         uint64_t n, vwt = 0;
-        struct { uint64_t size, stride; uint32_t flags, extra; } v = {0};
+        live_layout v = {0};
         /* The value witness table's layout words first: a type whose table cannot be read has no row. */
         bool readable = peek((uint64_t)(uintptr_t)type - 8, &vwt, 8) && peek(vwt + 64, &v, sizeof v);
         const char *name = readable ? walk_fact_mangled(type, &n) : NULL;
@@ -1016,24 +1346,27 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
                 }
             for (unsigned i = 0; i < nftypes; ++i)
                 if (!strcmp(ftypes[i].key, key) && fixture_applies(i)) { found = (UINT64_C(1) << 32) + i + 1; break; }
-            for (long lo = 0, hi = (long)NTYPES - 1; found >> 63 && lo <= hi;) {   /* sorted by key */
-                long mid = (lo + hi) / 2;
-                int c = strcmp(key, types[mid].key);
-                if (!c) {
-                    /* The row describes this type only while its live layout is the row's. */
-                    if (!table_applies(requirements[mid])) { key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0; }
-                    if (v.size == types[mid].size && v.stride == types[mid].stride && v.flags == types[mid].flags &&
-                        v.extra == types[mid].x86_xi) found = (uint64_t)mid + 1;
-                    else met = WALK_KEY_LAYOUT;
-                    break;
-                }
-                if (c < 0) hi = mid - 1; else lo = mid + 1;
+            long mid = found >> 63 ? generated_row(key) : -1, pk = found >> 63 ? defs_row(key) : -1;
+            /* A definitions file's row where no generated row is, or one that overrides it while its image and layout are live. */
+            if (pk >= 0 && (mid < 0 || ptypes[pk].override)) {
+                int a = defs_applies(pk, &v);
+                if (a == 1) found = (UINT64_C(4) << 32) + (uint64_t)pk + 1;
+                else if (mid < 0 && a == 0) { key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0; }
+                else if (mid < 0) met = WALK_KEY_LAYOUT;
+            }
+            if (found >> 63 && mid >= 0) {
+                /* The row describes this type only while its live layout is the row's. */
+                if (!row_applies(mid, type)) { key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0; }
+                if (v.size == types[mid].size && v.stride == types[mid].stride && v.flags == types[mid].flags &&
+                    v.extra == types[mid].x86_xi) found = (uint64_t)mid + 1;
+                else met = WALK_KEY_LAYOUT;
             }
         }
-        bool fixture = !(found >> 63) && (found >> 32);
-        char verdict = found >> 63 ? 0 : fixture ? ftypes[(found & 0xffffffffu) - 1].verdict : types[found - 1].verdict;
+        bool fixture = !(found >> 63) && (found >> 32) == 1, from_defs = !(found >> 63) && (found >> 32) == 4;
+        char verdict = found >> 63 ? 0 : fixture ? ftypes[(found & 0xffffffffu) - 1].verdict :
+                       from_defs ? ptypes[(found & 0xffffffffu) - 1].verdict : types[found - 1].verdict;
         if (verdict) met = verdict_row(verdict);
-        if (verdict == WALK_FACT_SAME && !(fixture && ftypes[(found & 0xffffffffu) - 1].unchecked) && !native_identity(type, 0)) {
+        if (verdict == WALK_FACT_SAME && !(fixture && ftypes[(found & 0xffffffffu) - 1].unchecked) && !native_identity(type, 0, NULL)) {
             found = UINT64_C(1) << 63;
             met = WALK_KEY_IDENTITY;
         }
@@ -1052,7 +1385,7 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
         }
         key_met(type, named ? key : NULL, met);
         /* Retry missing and guest-dependent facts after a native image arrives. */
-        if ((found >> 32) <= 1) {
+        if ((found >> 32) <= 1 || (found >> 32) == 4) {
             hao_crit_enter(); pthread_mutex_lock(&lock);
             bool fresh;
             uint64_t *slot = hao_gmap_claim1(&by_type, (uint64_t)(uintptr_t)type, &fresh);
@@ -1077,6 +1410,9 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
         if (found >> 40 & 1)   /* incomplete: nothing of the row is used */
             *out = (walk_fact){WALK_FACT_REFUSE, WALK_XI_OTHER, -1, 0, 0, fixture, (int)row + 1};
         else *out = (walk_fact){g->verdict, g->xi_class, g->xi_offset, (unsigned)count, first, fixture, (int)row + 1};
+    } else if ((found >> 32) == 4) {
+        const defs_type *p = &ptypes[(found & 0xffffffffu) - 1];
+        *out = (walk_fact){p->verdict, p->xi_class, p->xi_offset, p->nimages, (int)p->first_image, 2, 0};
     } else if (found >> 32) {
         const fixture_type *f = &ftypes[(found & 0xffffffffu) - 1];
         *out = (walk_fact){f->verdict, f->xi_class, f->xi_offset, f->nimages, (int)f->first_image, 1, 0};
@@ -1108,6 +1444,15 @@ int walk_fact_image(const walk_fact *f, unsigned i, unsigned *which, unsigned ch
         memcpy(arm, gimages[at].arm, (size_t)size); memcpy(arm_mask, gimages[at].arm_mask, (size_t)size);
         memcpy(x86, gimages[at].x86, (size_t)size); memcpy(x86_mask, gimages[at].x86_mask, (size_t)size);
         *which = (unsigned)gimages[at].which;
+        return 1;
+    }
+    if (f->fixture == 2) {   /* a definitions file's row */
+        if ((unsigned)f->first_image + i >= npimages) return 0;
+        const fixture_image *g = &pimages[f->first_image + (int)i];
+        if (g->n != size) return 0;
+        *which = g->which;
+        memcpy(arm, g->arm, size); memcpy(arm_mask, g->arm_mask, size);
+        memcpy(x86, g->x86, size); memcpy(x86_mask, g->x86_mask, size);
         return 1;
     }
     if (f->fixture) {

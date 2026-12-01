@@ -209,6 +209,17 @@ long hao_raw_syscall(long num, const uint64_t args[9], uint64_t *rdx_out, int *e
 /* runtime.c */
 hao_thread *hao_current(void);       /* this thread's guest state, created on first use; async-signal-safe */
 hao_thread *hao_current_peek(void);  /* the same, or NULL; never allocates */
+/* machthread.c: guest thread states by Mach thread port (async-signal-safe) */
+void hao_thread_register(hao_thread *t);
+void hao_thread_unregister(hao_thread *t);
+void hao_thread_registry_fork_child(hao_thread *self);
+/* machthread.c: the guest's EXC_BAD_ACCESS exception ports, which the kernel never gets. raise: a fault
+ * that is not hao's own goes to them (from on_fault, outside hao's critical sections); true: a handler
+ * took it and the faulting context resumes (a handler that changed the guest registers restarts guest
+ * execution from the interrupted segment instead, and this does not return). fe: the faulting code's errno. */
+bool hao_machexc_raise(int sig, const siginfo_t *si, ucontext_t *uc, int fe);
+void hao_machexc_thread_exit(void);
+void hao_machexc_fork_child(void);
 extern uint64_t hao_threads_live, hao_threads_freed;  /* guest thread states alive / freed at thread exit */
 void hao_fork_init(void);              /* register the fork child handler; once, before guest code */
 /* hao's own critical sections: every hao mutex that guest execution can
@@ -480,7 +491,7 @@ void hao_signals_block_async(void);    /* on hao's own threads: no asynchronous 
  * and jump to its rip (never returns; the mask is already the ucontext's), or return when it must go back
  * through the kernel (switch off, Rosetta, alternate stack, a state or rip outside what it resumes).
  * path: what on_fault did, for the counts. */
-enum { HAO_RESUME_NX, HAO_RESUME_TRAP, HAO_RESUME_COMMPAGE, HAO_RESUME_STALE, HAO_RESUME_GIVEUP, HAO_RESUME_EHPERS, HAO_RESUME_PROBE, HAO_RESUME_NPATHS };
+enum { HAO_RESUME_NX, HAO_RESUME_TRAP, HAO_RESUME_COMMPAGE, HAO_RESUME_STALE, HAO_RESUME_GIVEUP, HAO_RESUME_EHPERS, HAO_RESUME_PROBE, HAO_RESUME_EXCPORT, HAO_RESUME_NPATHS };
 void hao_sig_resume(void *ctx, int path);
 /* bridge_x86_64.S: *out = the 8 bytes at a, or false when the read faults (on_fault resumes at the fail
  * label). Only where hao_probe_safe(t) holds. */
@@ -503,6 +514,8 @@ extern const uint64_t *hao_vm_gen;
 bool hao_sig_stale(const ucontext_t *uc, uint64_t addr);
 /* a data fault at addr whose context stands at _sigtramp's entry and whose interrupted context stands at pc */
 bool hao_sig_stale_at(const ucontext_t *uc, uint64_t addr, uint64_t pc);
+/* a SIGSEGV/SIGBUS that was sent (kill, pthread_kill), not raised by a fault */
+bool hao_sig_sent(const siginfo_t *si, const ucontext_t *uc);
 void hao_sig_resume_print(FILE *f);    /* the "hao: signal returns:" line (--stats, hao_nx_stats) */
 size_t hao_sig_resume_line(char *b, size_t cap);   /* the same line into b (async-signal-safe); 0: none */
 /* SIG's default action now, from inside a handler: SIG_DFL, SIG unblocked, raised; never returns */

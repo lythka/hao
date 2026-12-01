@@ -22,6 +22,171 @@ a guest C function returning a struct through x8, called by C code in such an
 image, would get rax rather than the C caller's sret pointer (rdi). Requiring
 a Swift-calling-convention caller is open.
 
+## Single-payload enums whose one empty case is a pointer's XI0
+
+A native generic single-payload enum with one empty case over a class
+reference (SwiftUI ForEach's id generator: a key path or the offset; size
+8, xi 0x7ffffffe) had no walk rule: the guest rule needs a guest-defined
+enum, and the multi-payload and fixed-layout rules do not apply. Every
+ForEach value copied, lent, published or destroyed through native
+witnesses was reported unresolved (the largest group of representation
+reports in a 24-application sweep after the walk's bounds). The empty case
+is the payload's first extra inhabitant, and the XI0 of a class reference,
+existential, metatype, String or collection buffer word is the zero word on
+both architectures, so it reads the same whoever wrote it. The walk now
+takes a single-payload enum of any image with exactly one empty case over
+such a word (selected, nothing consumed): zero is the empty case, a small
+nonzero word is an outer nil (no value of this enum), anything else the
+payload, walked. Test: `guest/svxizero`. Limits: two or more empty cases
+(XI1 is 1 on arm64 and 2 on x86_64) still need to know who writes them; a
+payload whose inhabitants are not a pointer word's (spare bits, a tag
+byte) is not taken here.
+
+## Extended existentials (`any P<A>`)
+
+An existential constrained by a primary associated type (`any P<Int>`) has
+metadata kind 0x307 (TargetExtendedExistentialTypeMetadata), which the walk
+had no rule for: every such value, its Optionals and the Arrays holding
+them were reported unresolved at native witness calls, array element
+walks and final destructions (21 reports for 40-byte `any P<A>` values in
+a 24-application sweep). Its shape's special kind selects the layout: 0 is
+the opaque container (three buffer words, the dynamic type at 24, the
+witness tables; the opaque existential's value witnesses), 1 the
+class-bound one (the object word, the tables). Measured in native programs
+of both, the nils of `(any P<Int>)??`, `???` and a class-bound
+`(any Q<Int>)??` are the plain existential's (0, then k on arm64 and 2k on
+x86_64, in the metadata or object word). The walk now takes both layouts
+as the plain existential's: the inline payload walked as its dynamic type,
+a box walked for nils it cannot convert, the object word owned, and the
+Optional nils planned and converted. In a published value every table must
+name a conformance, and a table or conformance in a guest image leaves the
+value uncertified, as for a plain existential with a guest conformance (the
+protocol list in the shape's requirement signature is not read). Test:
+`guest/svextexist`. Limits: metatype and explicit-layout shapes keep no
+rule; a boxed guest value with a guest-encoded outer nil is refused as for
+a plain existential.
+
+## Native enums of integers and floats only
+
+The walk took a type built of integers and floats only (scalar_only) as the
+same bytes on both architectures only where a guest image defines it,
+although settled_node takes any such type whole. A native single-payload
+enum over scalars with a trailing tag byte (ClosedRange<Int>.Index; in a
+24-application sweep, framework enums of a (Double, Double) or CGSize
+payload with two to four empty cases, size 17, no extra inhabitant) then
+had no rule, and a value holding one beside a nil to convert was passed as
+found: the native tuple witness copying `(C??, ClosedRange<Int>.Index)`
+retained arm64's outer nil and crashed. Scalars' inhabitants and spare bits
+are rules of bit widths, so either compiler lays out every enum of them
+alike; the walk now applies the rule to native types too. Test:
+`guest/svscalarenum` (crashed before). The rule comes before the tag-byte
+enum rule's checks, so a native enum of integers holding an empty-case
+index or a tag no case has, or under forged XI metadata, is walked whole
+too (`host/swiftlayout` FiveEmpty: refused before): its bytes mean the same
+on both whatever they hold. Limits: as for scalar_only, a type declared
+differently on arm64 must be one hao relaid; fields reflection does not
+report end it.
+
+## Tag-byte enums with an indirect case
+
+A multi-payload enum whose payloads share no spare bit has its tag in a
+byte after the payload area, a layout the walk reads (tag_byte_case), but
+only for enums without an indirect case: an indirect case's inline payload
+is its box pointer, which the walk did not model, so such an enum (a
+framework's 9-byte, 0xfc-inhabitant enum of an indirect tuple, a class
+reference and a struct, three payloads and twelve empty cases, reported in
+a 24-application sweep) was unresolved, and a nil beside it was passed as
+found (a crash in the test). Measured in native programs of both, an enum
+of an indirect (String, String), an Int and a class reference with two
+empty cases is 9 bytes, xi 0xfc, the same tag byte. The walk now takes an
+indirect case's payload as Builtin.NativeObject (8 bytes, a native heap
+box, owned) in that layout. Test: `guest/svindirect`. Limits: spare-bit
+layouts still need every case direct.
+
+## Leaves at the walk's depth bound
+
+The walk refused any type deeper than 32 levels before looking it up,
+including types that settle without descending: in a 24-application sweep
+Swift.UInt8, Int8, UInt, Builtin.Int64 and Builtin.FPIEEE64 were reported
+50 times at depth 33 (deep view-modifier chains), although each has a SAME
+row and is a scalar. A value holding such a leaf was passed as found, and
+a nil to convert beside it was not converted (a crash in the test). Past
+the bound the walk now still takes a SAME row, a POD under 8 bytes with no
+extra inhabitant, and a type of integers and floats only (scalar_only,
+itself bounded); anything that would descend is still refused. Test:
+`guest/svdeepleaf` (crashed before). Limits: the bound itself is unchanged;
+a deep Optional or enum still refuses. Listed types whose rows require
+every library the table names (100 of its 141 rows) are not applied in a
+process that has not loaded all of them: that is the table's provenance,
+for the generator to narrow.
+
+## Native-made first Optionals over uncovered native structs
+
+A value native code makes in guest storage (a native generic function's
+result, a nil a native witness stores) is walked for the nils guest code
+reads inline, and an Optional's nil is planned only through structs guest
+code lays out: guest structs and native ones the frozen-struct table lists.
+A native struct the table neither lists nor covers (its module has no
+frozen struct, so the table has no row for its image) stopped the plan, and
+`Optional<S>` was reported unresolved, for instance a path value from an
+async sequence's `next()`, and under the earlier union rule "misread". When
+the Optional is the first over a pointer word's inhabitants (XI0) the nil
+is the word 0 on both architectures, whoever reads it: the walk now plans
+it without the inline-layout bound. Test: `guest/svnativeopt`. Limits: a
+deeper Optional (XI1 and on, 1 against 2) still needs the struct's layout
+owner, which for an uncovered module only a generator row can give (a
+covered-image row for modules with no frozen struct).
+
+## Clang-imported unions: C bytes the walk could not see into
+
+Swift reflection reports no fields for an imported C union (in6_addr's
+`__u6_addr`), and the walk takes a struct with bytes and no reported
+fields as one whose fields are not known: anything holding one, an
+in6_addr, a sockaddr_in6, a native struct holding an IPv6 address
+(Network's path and endpoint values), was uncertified. A value of it
+beside a nil to convert was then reported, the partial walk flagging the
+unknown part as possibly hiding a nil ("value native code would
+misread"), and passed as found: the native tuple witness copying
+`(C??, in6_addr)` retained arm64's outer nil 1 and crashed. Such a record
+holds C data only: its descriptor is a struct with foreign metadata
+initialization nested in the `__C` module, it is POD and bitwise-takable
+with no extra inhabitant, and Clang-imported layouts give an enclosing
+enum no spare bits or inhabitants. The walk now counts it as having no
+fields to walk (Common.c common_c_record), the same bytes on both. Test:
+`guest/svcunion` (crashed before). Limits: a C type declared differently on
+arm64 stays with the archdiff rows (refused); a record with an indirect
+parent reference, or with extra inhabitants, keeps the old answer.
+
+## Single-payload enums over a runtime-laid struct: empty cases in the native encoding
+
+A guest single-payload enum whose payload is a guest struct holding a
+resilient native struct is laid out by the runtime. Built with layout-string
+value witnesses, its getEnumTag and destructiveInjectEnumTag are the
+runtime's (SinglePayloadEnumGeneric, whose xiType is the payload), which ask
+the payload's tag witnesses. Those are guest code, but the guest compiler
+could not lay the struct out either: they hand the request to the first
+field whose extra-inhabitant count is the struct's, here the native struct,
+whose native witnesses write the empty case. So an empty case is that
+field's native encoding: a class reference's extra inhabitant k is the word
+2k on x86_64. The walk compared the word with arm64's k, so the second empty
+case (word 2) read as an outer Optional's nil and the value was reported as
+one native code would misread (refused under strict mode). Nothing was
+misread: every reader of those bytes is the same native witness. The
+measured shape was a 120-byte enum with two empty cases over a struct whose
+first field is a 56-byte resilient native struct with a class reference at
+offset 8, inside a generic struct copied by the runtime's witnesses.
+
+When the enum's tag witnesses are native and the payload is a guest struct
+the runtime laid out (hao_swift_struct_layout_done), the walk now follows
+the field with the struct's count down to a type with native tag witnesses
+and compares the word with the empty cases and outer nils that type's own
+store witness makes in scratch storage. Test: `guest/svlaidxi` (reported
+before, certified after, also strict). Limits: a payload whose layout the
+compiler fixed keeps the arm64 comparison, as do enums with guest tag
+witnesses (built without layout strings) and structs the runtime laid out
+without a layout string (not recorded); a field whose arm64 count differs
+(a Data row) ends the search; up to 64 empty cases.
+
 ## Single-payload enums over a tuple: empty cases in the native encoding
 
 A guest single-payload enum whose payload is a tuple holding a resilient
@@ -1463,9 +1628,9 @@ image's build and does not list it; an uncovered image or an enum is no
 evidence). A type declared differently on arm64 is settled only where hao
 installed and read back its arm64 layout (`Swift.Float16`). So
 an enum or existential, or a kind with no rule, is examined even with no
-nil to convert. A type graph past the walk's bounds (depth 32, 1024 nodes,
-64 fields, 4096 bytes) and a failed allocation of the type walk are
-refused, never cached as unaffected. A live existential is certified by
+nil to convert. A type graph past the walk's bounds (now its hard caps:
+section "Large and deeply nested values at the Swift value walk") and a
+failed allocation of the type walk are refused, never cached as unaffected. A live existential is certified by
 walking its inline value as the dynamic type (native copies call that
 type's witnesses on it); an out-of-line value is walked in its box and must
 need no conversion (a box is shared, and its last release destroys the
@@ -6711,3 +6876,713 @@ but are not established by a dedicated stress test. Target performance,
 application acceptance and QEMU remain untested. Laptop A/B (2026-12-01, 26B131,
 24 applications, 20 s each): every application stayed up with and without the
 gate and none refused a value; report-only survey lines fell from 243 to 178.
+
+## Text alignment set on MapKit labels and PDFKit annotations
+
+`NSTextAlignment` gives Center and Right the values 1 and 2 on arm64 and 2 and
+1 on x86_64. hao converts it for the class-and-selector pairs the SDK headers
+declare (`enum_methods`, src/objc.c), and MapKit's labels are not among them:
+`_MKUILabel`, MapKit's stand-in for UILabel, hands `setTextAlignment:` to
+NSTextField's alignment, and `MKMultiPartLabel` to its text's paragraph style,
+both unchanged. A guest's center therefore reached native MapKit as right, and
+text it centered on these labels was drawn right-aligned. PDFKit's
+`PDFAnnotation` `alignment` (PDFAnnotationUtilities.h, declared NSTextAlignment)
+was missing too, so a centered free-text annotation was saved as `/Q 2`. The
+three classes' getters and setters are now in the table. Test:
+`guest/labelalign` (native output under JIT, `--interp` and AOT; without the
+entries, center and right are swapped on all three). Limits: other private
+classes that take NSTextAlignment under an integer encoding are converted only
+once they are listed; there is no generic way to tell an NSTextAlignment
+argument from another integer.
+
+## Large and deeply nested values at the Swift value walk
+
+Values of large view types (`ModifiedContent` nested 8 to 34 generic levels,
+`_ConditionalContent`, `ZStack<TupleContent<...>>`, 232 to 8051 bytes) were
+not certified, only for the walk's bounds: the type graph (`swiftvalue.c`
+`graph`, recursive, per root type: depth 32, 1024 nodes, 4096 bytes) reported
+"type graph past the walk's bounds", and the guest-defined field ranges
+(`guest_ranges`, recursive per call: depth 16, 32 ranges) "guest-defined
+fields past the walk's bound". Report-only, such a value went on as found:
+an outer nil in it reached the native witnesses in arm64's encoding
+(`guest/svdeep` big, by default: `swift_retain` fault). The value walk itself
+(`Recipe.c` `collect`) also stopped at depth 32, and its archdiff search
+(`holds_archdiff`) remembered a result its 16-level bound had cut short.
+
+Now:
+- The type graph keeps a node per (metadata, facts epoch, walk mode): its own
+  verdict and native witness entries, the flags of everything below it and
+  the types directly below. A graph that reaches a kept type takes it as
+  found, so a type is analysed once however many graphs hold it; a plan's
+  entries are gathered from the kept nodes. The traversal is post-order on a
+  heap stack. Nodes are immutable once published (lock-free map, written
+  under the plans' lock) and never freed, like metadata.
+- Guest field ranges are made once per metadata, iteratively, sorted and
+  merged, and looked up by binary search.
+- The value walk takes a struct or tuple that no rule handles other than by
+  its fields (`plain_aggregate`: no facts row, no type declared differently
+  on arm64, not String, native opaque, guest-witnessed or guest-scalar, at
+  least 8 bytes, fields known; judged once per metadata and walk mode) on an
+  explicit stack (`aggregate_walk`), ending each as `collect` ends it in
+  survey mode too. Native stack frames come only from the other rules
+  (Optionals, enums, existentials), still at most 32 of them.
+- `holds_archdiff` no longer remembers a result its bound cut short.
+- Hard caps, against malformed (cyclic) metadata rather than ordinary
+  types (`Common.h`): depth 1024 for the graph, the value walk and the guest
+  ranges; 65536 types analysed afresh for one graph or visited for one
+  type's guest ranges; structs and tuples of 1 MiB; 16384 guest ranges.
+  A graph past a cap is refused as before and its nodes are not kept. Inline
+  value types cannot hold themselves, so only invalid metadata cycles; it
+  reaches the depth cap.
+
+Measured (development host, Rosetta). `guest/svdeep` copies of a tuple
+nested N deep beside a guest struct at each level, per copy: N=1 61 -> 55 us,
+N=15 181 -> 71 us, N=40 and N=100 refused -> 96 and 165 us (about 1.1 us a
+level). `host/svdeep`, the value walk alone on native tuples, first walk and
+repeated: depth 16 0.7 ms / 64 us -> 0.7 ms / 22 us; depth 300 refused
+(1.3 ms a repeated refusal) -> 16 ms first (reflection of 300 new types) /
+75 us.
+`guest/svdeep` (bare, deep 40 and 300, wide, big, chain) equals native arm64
+under JIT, `--interp`, AOT and strict; each was refused before.
+
+Limits:
+- Enums, Optionals and existentials still recurse on the native stack and
+  keep the rules' own bounds (an enum or Optional over 4096 bytes, XI and
+  archdiff searches of 16 levels): a value past them is refused as an
+  unresolved representation, not as past the walk's bounds. Two such enums
+  over 4096 bytes were among the measured types.
+- A boundary takes at most 64 patches (`witness_patches`, `handle`): a value
+  with more nils to convert is refused as known wrong.
+- The publication path (`hao_swift_value_begin`, a view's associated result)
+  uses the same graph but is tested only through the witness path here; a
+  view value scope needs the native SwiftUI's interface units.
+- Kept nodes and range sets grow with the types a process walks (about 200
+  bytes a type) and are never freed.
+
+## Walk rows of incomplete provenance in processes that load some listed libraries
+
+The walk table's rows apply only while the libraries their requirement mask
+names are loaded with the table's LC_UUIDs. A row of generic or incomplete
+provenance requires all nine listed libraries, and 100 of the 141 rows have
+that mask (String, Optional<String>, Data, URL, AnyHashable, the SwiftUI
+types, Synchronization's Mutex). A process that does not load all nine never
+applied them: a Mac Catalyst process links the iOSSupport SwiftUI, not the
+macOS one the table lists, and few processes load SwiftData. In a 24-app
+sweep with the image gate on, SwiftUI.Material and SwiftUI.Material.ID (both
+listed SAME) were still walked and Material.ID reported in a Catalyst
+application; on the development host every such row was `other-image` in a
+program without SwiftUI, and a noncopyable Mutex only its SAME row admits
+was refused.
+
+Such a row now also applies when the type proves its own provenance
+(`Facts.c` `row_applies`): its native identity proof (`native_identity`:
+descriptors, metadata, value witness tables, protocols and conformance
+tables that lie in an image, through generic arguments, tuple elements,
+superclass constraints and metatypes) reaches only images of listed
+libraries, each image's own header naming the listed install name and
+LC_UUID, and no listed library is loaded with another LC_UUID. An
+imported C class's foreign metadata record is not counted (every image
+that uses the class emits one, and its layout is the C declaration's); its
+value witness table is. A type's layout is made by the images that hold its
+parts and their dependencies, so a listed library that is not loaded made
+no part of it. The answer is kept per metadata and image generation; rows
+with a narrower mask are unchanged.
+
+Test: `guest/svrowimage` (a program with Foundation and Synchronization
+only): the Mutex box equals native arm64 under JIT, `--interp`, AOT and
+strict, and the rows of String, [String: String], Data and AnyHashable are
+used; NSObject (libobjc, not listed) stays `other-image`. Before, all were
+`other-image` and the Mutex was refused. `guest/svnoncopy`'s Mutex of an
+AsyncStream continuation is now admitted without its fixture row on the
+table's OS build. Limits: the proof requires native identity, so a row does
+not apply to a type with a part in a guest image or in an unlisted one
+(NSObject; CGImageRef, whose canonical foreign metadata a guest image may
+register first, keeps CGImageRef?? unresolved); one listed library loaded
+with another LC_UUID disables every such row. The Catalyst case is inferred
+from the application's link map and the row masks, not measured on the
+target.
+
+## Enum and Optional rules past 4096 bytes and 16 levels
+
+The type graph and struct walk lost their 4096-byte and depth bounds
+(section "Large and deeply nested values at the Swift value walk"), but the
+rules for enums and Optionals kept theirs: a value over 4096 bytes
+(`collect_inner`, the enum case readers `enum_cases_boxed`, the POD
+Optional with a tag byte) and the XI searches of 16 levels (`selected`,
+which finds the word an Optional's nils lie in; `selected_byte_xi` and
+`stable_byte_xi_count` for byte inhabitants; `arm_xi`, arm64's inhabitant
+count through frozen structs and tuples; `scalar_only`; the single-path
+searches for function words, XI carriers, byte values, native XI writers
+and Optional chains) refused what lay past them. In a 24-app sweep two
+SwiftUI `_ConditionalContent` storage enums (8050 and 8051 bytes) were
+refused; an Optional of a view nested more than 16 levels down to its
+inhabitant word could not be planned.
+
+Now the single-path searches iterate (`selected`, `selected_byte_xi`, the
+loops) and the tree searches (`stable_byte_xi_count`, `scalar_only`,
+`arm_xi`) run on explicit stacks, all within the walk's hard caps
+(Common.h: depth 1024, 65536 types a search, 1 MiB a value). `selected`
+and `selected_byte_xi` check the selected word against the innermost
+struct or tuple only: every field lies inside its parent, so it then lies
+inside every level, as the recursive checks proved level by level.
+
+Test: `host/svbigrule` (native x86_64 values walked by libhao): Optionals of
+a 4104-byte struct and a 4105-byte runtime-laid enum holding a nil to
+convert, each with one patch; Optional nils whose class reference lies 16,
+40 and 100 tuple levels down, one patch; Optionals of a Bool as deep, no
+patch. Each was refused before. Limits: the search for a type declared
+differently on arm64 (`holds_archdiff`) keeps its 16 levels here (the
+walk-bounds change restructures that function; it no longer remembers a
+cut result). Facts rows' case images, a guest row's Optional injected in
+scratch storage, and spare-bit XI patterns stay at 4096 bytes (their
+buffers). A stack that cannot grow (no memory) refuses. Not measured on
+the target.
+
+## Definitions files: boundary definitions installed without a new libhao (2026-12-01)
+
+Cause: every boundary definition (Swift walk rows, the Swift call map, the
+ObjC integer-enum methods) was compiled into libhao, and interface units
+were only per-library files in the payload. A corrected or added definition
+therefore needed a new libhao, a new runtime payload (with its AOT caches,
+which are bound to libhao) and a new image.
+
+Design: a definitions file is one text file, `<build>-<version>.haodefs`
+(`include/hao/defs.h`). Line 1 is `hao-defs 1 build=<kern.osversion>
+version=<N>`, line 2 `sha256 <hex>` of every byte after line 2; then lines
+of four grammars ("#" starts a comment, every line must parse):
+- Swift walk rows, the test fixture's grammar (`type`, `image`) plus
+  `require KEY INSTALL-NAME UUID` and `layout KEY SIZE STRIDE FLAGS XI`,
+  both mandatory, and `override KEY`; they follow their `type` line, one
+  `type` per key, and `UNCHECKED` is not accepted;
+- Swift call map rows, `call` and `value`, the fixture's grammar checked
+  strictly;
+- `objc-enum OWNER SELECTOR SLOT KIND` (slot 0 the result or 2-7 an argument
+  register; kind 1 NSTextAlignment, 2 NSImageResizingMode, 3 a BOOL type
+  string, arguments only);
+- `ifunit UUID BASE64`: an interface unit file, checked by
+  `hao_ifunit_check` against UUID exactly as a file in `/usr/lib/hao/if` is.
+
+libhao reads `/usr/lib/hao/definitions` (the baseline:
+`tools/hao-image-payload` ships it empty and `tools/hao-install.py` makes it
+root:wheel 0755, keeping what it holds) and
+`/Library/Application Support/hao/definitions` (updates). From each it takes the highest version
+for the running build that passes every check: ownership and modes as for
+the system AOT directories (root-owned directories from `/`, no group or
+other write, no write-granting ACL, no symlink, a root:wheel regular file),
+the name agreeing with the header, format 1, the build, the sha256 and every
+line. A refused definitions file is one diagnostic line on the process's
+diagnostics channel and is otherwise ignored. Per table, the update's rows
+are used when it has any and its version is above the baseline's (one with a
+version not above is ignored, said under `-v`), else the baseline's, else
+none. Definitions files are read once per process in `run_guest`, before
+guest code, in every process tier; PID 1, which can start before the Data
+volume is mounted, then keeps the baseline for its life. The texts stay in
+private memory; the Swift walk's rows are built then and published with
+release/acquire, the other tables' when their loaders first run (under their
+existing locks, never in a signal handler). A directory's loader considers
+only names `<build>-<version>.haodefs` of the running build (never a
+dotfile, so an installer's `.NAME.part` is never loaded) and refuses one
+whose header names another build or version.
+`hao --defs-check [--no-owner-check] FILE` runs the same loader on one file's content and
+ownership, whatever its name (an installer checks its temporary file, then
+renames it), and prints the verdict and the rows per table (exit 0 accepted,
+1 refused, 2 usage); `hao --defs-formats` prints each format this runtime
+reads, one a line (today `1`). libhao verifies no signature: the installer
+does.
+
+Precedence: compiled rows win. A definitions file's walk row applies only to
+a key with no generated row, while its required image is loaded with its
+LC_UUID and the type's live size, stride, flags and extra-inhabitant count
+are its layout's; with `override` it replaces the generated row under the
+same conditions, and otherwise the generated row is used as before. A
+definitions file's row is decided by its one required image and its layout,
+not by the walk rows' provenance rule ("Walk rows of incomplete provenance"
+above); for that rule an image only a definitions file names lies outside
+the listed libraries. Call map rows and ObjC enum rows follow the compiled
+ones, so for the same symbol and library, or the same class and selector,
+the compiled row is found first. An interface unit file for a UUID wins over
+the definitions file's unit; the definitions file's is used only when no
+file exists (a rejected file is not replaced).
+
+Scope: these four table kinds are all a v0.0.1 runtime can take from a
+definitions file. The other generated tables (`src/*_gen.inc`), guest-type
+walk rows and any new kind of definition still need a runtime update; the
+header's format number leaves room for the mmap-able binary format planned
+next.
+
+Limits: every guest process reads, hashes and checks both definitions files
+at start, including decoding and checking every `ifunit` line, so start-up
+cost grows with definitions file size. A process keeps the definitions files
+it started with. A refused definitions file prints its line in every guest
+process until it is fixed. Walk case images are at most 4096 bytes. AOT
+caches do not record the definitions file: the decisions these tables feed
+are taken at bind and call time, as the test's AOT runs with and without a
+definitions file show for the ObjC enum and walk rows; the other tables were
+not separately audited.
+
+Tested: `tests/guest/defs.sh` (guest/defs). With the test switch
+`HAO_OBJC_ENUM_HIDE=_MKUILabel` the class's alignment reaches native code
+swapped; a definitions file with its two `objc-enum` rows restores native
+arm64 output under JIT, `--interp` and AOT. A definitions file's walk row
+for `InlineArray<2, Int>` with libswiftCore's LC_UUID and the live layout
+gives native output in all three; another UUID or layout is not used (the
+value is refused, recorded as `other-image` or `layout`). The call map rows
+of `tests/guest/swiftcallcb.sh` with the walk row of their value type
+(`require`, live `layout`, `override`) as a definitions file give native
+output in all three; without the definitions file the run differs. A
+definitions file's `ifunit` types a library with no unit file, and a unit
+file wins over it. Update-over-baseline per table, a stale update, a refused
+higher version falling back to the next, and refusals for wrong build, bad
+sha256, group-writable file and directory, symlink and format 2 (one line
+each, behaviour as with no definitions file), a name that disagrees with its
+header, a `.part` file not loaded. `--defs-check` exit codes, counts, the
+owner rule, a temporary name accepted; `--defs-formats`.
+
+## arm64/x86_64 interface differences (2026-12-01)
+
+### Thread state of guest threads
+
+`thread_get_state` from guest code reached the x86_64 kernel with the arm64
+flavor number. There flavor 6 (`ARM_THREAD_STATE64`) is `x86_EXCEPTION_STATE64`:
+the call succeeded with 4 words and no guest register in them, and flavor 17
+(`ARM_NEON_STATE64`, `x86_AVX_STATE64` there) failed. Even with the flavor
+translated, the kernel holds hao's registers, not the guest's. Garbage
+collectors that stop threads and scan their registers, profilers and crash
+reporters read nothing usable.
+
+Guest imports of `thread_get_state` are now answered by `src/machthread.c`.
+Guest thread states are registered by Mach thread port when they are made and
+removed when the thread ends (a lock-free table; a fork child keeps only its
+own thread). For another thread the call suspends it (nesting with the
+caller's own suspension), reads its x86_64 rip and RFLAGS, and builds the arm64
+state from its `hao_cpu`: registers from memory, the pc of the guest
+instruction at that rip (`hao_jit_locate`, as signal delivery), NZCV from
+RFLAGS where the block keeps it there. The flavors, counts and error codes are
+those an arm64 Mac gives a 64-bit process: the unified form, VFP, thread,
+exception (zero), debug (zero), NEON, page-in and the three flavor lists; a
+short capacity or any other flavor is `KERN_INVALID_ARGUMENT`; a non-thread
+port fails as `thread_suspend` fails for it. arm64e pointer fields are
+unsigned, flagged `NO_PTRAUTH`, so the SDK accessors read them raw.
+
+Limits: a thread with no guest state (hao's own, native threads that never ran
+guest code, threads of other tasks) reports its x86_64 registers spread over
+x0..x13, fp, sp and pc, so their values are there to scan but the pc is not an
+arm64 address. A guest thread in native code reports the guest state of its
+native call; values only native frames hold are not visible. Inside a
+translated instruction the in-memory register can lag the instruction by one
+store, as for signal delivery. `thread_set_state` is refused
+(`KERN_INVALID_ARGUMENT`) for every flavor instead of loading arm64 data as
+x86_64 state; changing a guest thread's registers from outside is not
+implemented, nor are raw Mach threads (`thread_create_running`).
+
+Validation: `guest/gap-threadstate` (now a passing entry) matches native arm64
+under JIT, `--interp` and AOT: pc and sp of a spinning thread, a callee-saved
+general and vector register, the unified form, the flavor list, a short
+capacity and the caller's own thread.
+
+### Stack bounds of guest threads
+
+Guest code runs on a guest stack hao maps for each thread (`runtime.c`
+`thread_new`), not on the native thread's stack. `pthread_get_stackaddr_np`
+and `pthread_get_stacksize_np` reached the native library and described the
+native stack, so a local of the calling code lay outside the reported range.
+Conservative garbage collectors scan `[sp, stackaddr)` of each thread and
+missed or overran the guest stack; code that measures the stack left before
+an alloca measured the wrong one.
+
+Guest imports of both are now answered by `src/machthread.c`: for the calling
+thread its guest stack (top and size of the mapping below its `hao_thread`),
+for another thread the guest stack recorded in the thread registry (the bounds
+are copied into the registry entry, so a reader never touches a `hao_thread`
+whose thread is exiting). A thread that has never run guest code has no guest
+stack and gets the native answer. `tests/guest/stackguard`, which needs the
+native main stack's guard, now takes the native bounds from its native helper
+library.
+
+Limits: the main thread's guest stack is at least `RLIMIT_STACK` and the
+program's `LC_MAIN` stack size, so its reported size can exceed the native
+one. `pthread_attr_getstack*` of an attribute object is unchanged (it describes
+what the attribute asks for, as natively).
+
+Validation: `guest/gap-stackbounds` (now a passing entry) matches native arm64
+under JIT, `--interp` and AOT, for the calling thread and across threads.
+
+### Guest exception ports for EXC_BAD_ACCESS
+
+hao enters guest code from native code by faulting on the non-executable
+guest pages (blocks, function pointers, a new thread's start routine). The
+x86_64 kernel raises `EXC_BAD_ACCESS` for every such fault, to the thread's
+and then the task's exception port, before it posts the signal hao handles.
+Once a guest set an `EXC_BAD_ACCESS` port (`task_set_exception_ports`, as
+Mach-exception crash reporters do at launch), each of hao's own faults became
+a message to it, and the faulting thread waited for the handler's reply. A
+handler thread started after the port was set faulted entering its own start
+routine and waited for itself; any other first native->guest call waited for
+a handler that replied `KERN_FAILURE`, then went on with the program's
+exception count wrong. Natively the port sees only the program's faults.
+
+The kernel no longer gets the guest's `EXC_BAD_ACCESS` handler
+(`src/machthread.c`). Guest calls of `task_`/`thread_set_exception_ports`,
+`_get_` and `_swap_` for its own task, or a thread of it, pass the other
+exception types to the kernel (which also checks the arguments) and keep
+`EXC_BAD_ACCESS`'s port, behavior and flavor in hao, with a send right of its
+own as the kernel holds one. Reads list both as the kernel lists handlers: one
+entry per distinct handler, `EXC_BAD_ACCESS`'s first, cut to the caller's
+capacity. Until the guest sets one, the kernel's own handler is read back. A
+fault that is not hao's own is raised by `on_fault` before any signal handler,
+outside hao's critical sections: to the thread's handler, then the task's, with
+the arm64 message (`mach_exc.defs` or `exc.defs` by `MACH_EXCEPTION_CODES`;
+`EXCEPTION_DEFAULT`, `_STATE`, `_STATE_IDENTITY`), arm64 codes
+(`KERN_INVALID_ADDRESS` for a translation fault, `KERN_PROTECTION_FAILURE` for
+a permission fault, and the address) and, for the state behaviors, the guest
+state in the registered arm64 flavor. While a handler runs,
+`thread_get_state` of the faulting thread reads that state, with the exception
+state (`far`, a data-abort `esr`), and `thread_set_state` changes it. A reply
+of `KERN_SUCCESS` resumes the thread: unchanged, at the faulting instruction;
+with registers changed by the reply's state or `thread_set_state`, guest
+execution restarts from those registers, as for a signal handler that moved
+pc. Any other reply goes on to the next handler and then to the signal, so a
+crash reporter that declines sees each fault once and the guest's signal
+handler or the default action follows.
+
+Limits: only `EXC_BAD_ACCESS` is held back; the other types reach the
+kernel's handler unchanged, so their codes and any thread state in their
+messages are x86_64's (hao takes no other fault itself). The protected
+behaviors (`EXCEPTION_IDENTITY_PROTECTED`, `_STATE_IDENTITY_PROTECTED`) are
+declined, as hao makes no identity token. Native callers of these functions,
+`host_set_exception_ports` and raw MIG messages are not intercepted. A fork
+child and an exec'ed program do not inherit the guest's `EXC_BAD_ACCESS`
+handler (natively both do). A handler that the kernel already had when the
+guest set its own (a debugger's) still sees hao's faults first. Changing the
+registers of a thread faulting in native code is ignored. `thread_set_state`
+of a thread not in such an exception is still refused.
+
+Validation: `guest/gap-excport` (now a passing entry) matches native arm64
+under JIT, `--interp` and AOT: no message for qsort, CFArray sort and thread
+start callbacks; the default behavior with the faulting thread's pc and
+exception state read from the handler; thread then task handler order;
+`task_swap`/`get` composition; a state-identity reply that skips the
+instruction and sets x0; the state behavior on a write to a read-only page;
+`thread_set_state` from the handler; clearing the port.
+
+### CoreMIDI packet lists
+
+`MIDIPacket` and the `MIDIPacketList` header have the same layout on both
+architectures, but the packets of a list do not: on arm64 each starts on a
+4-byte boundary (the SDK's inline `MIDIPacketNext` rounds the address up, and
+arm64 CoreMIDI builds and delivers lists that way), on x86_64 they are packed.
+Guest code walks every list with the arm64 rule. A list filled by native
+`MIDIPacketListAdd`, or delivered by native CoreMIDI to a read procedure or
+block, was read from the wrong places after its first packet; a list the guest
+built and passed to `MIDISend` or `MIDIReceived` was misread by native code.
+
+The calls are converted by a declared table (`src/apilayout.c`: each function's
+parameter kinds and result kind), in the scheme of `src/gss.c`. `MIDISend` and
+`MIDIReceived` get a packed copy of the guest's list. `MIDIPacketListAdd` runs
+on a packed copy of the guest's list, with the guest's current packet mapped by
+position, and the result is laid out again with the arm64 rule in the guest's
+buffer: a packet that fits only packed is refused (NULL, list unchanged), as
+arm64 refuses it, and the padding between packets is left as it was, as arm64
+CoreMIDI leaves it. The read procedure of `MIDIInputPortCreate` and
+`MIDIDestinationCreate`, and the read block of their `WithBlock` forms, are
+given to CoreMIDI as native ones that hand the guest an arm64 copy of each
+list.
+
+Limits: a current packet that is neither the list start nor one of its packets
+makes `MIDIPacketListAdd` return NULL (natively undefined). The wrappers live
+as long as the process (natively a port keeps its procedure until disposed).
+Native callers, `MIDIDriverInterface` plug-ins and lists inside other
+structures (`MIDISysexSendRequest` holds bytes, not a list) are not converted.
+The UMP API (`MIDIEventList`) has one layout and needs nothing.
+
+Validation: `guest/gap-midipacket` (now a passing entry) matches native arm64
+under JIT, `--interp` and AOT: `MIDIPacketListAdd` positions, a same-time event
+merged into its packet, a list that fits only packed, and hand-built lists sent
+through a virtual destination and source to a read procedure and a read block
+of each kind.
+
+### SSLCipherSuite width
+
+`SSLCipherSuite` is `uint16_t` on arm64 macOS and `uint32_t` on x86_64
+(`Security/CipherSuite.h`). Native Secure Transport read a guest's array of
+suites as half as many 32-bit values (`SSLSetEnabledCiphers` failed with
+`errSecParam`) and wrote 32-bit suites over a guest's 16-bit array.
+
+The same declared table (`src/apilayout.c`) now converts them by parameter
+kind: `SSLSetEnabledCiphers` gets a widened copy of the guest's array;
+`SSLGetEnabledCiphers` and `SSLGetSupportedCiphers` fill a 32-bit array of the
+guest's capacity, narrowed into the guest's array up to the count written and
+never past that capacity; `SSLGetNegotiatedCipher` writes one 16-bit suite.
+
+Limits: only these four functions take arrays or pointers of the type;
+`sec_protocol_options_add_tls_ciphersuite` and
+`sec_protocol_metadata_get_negotiated_ciphersuite` take or return one suite by
+value, which the register bridge carries (suites fit in 16 bits), and the
+`tls_ciphersuite_t` API is 16 bits on both. A count above 65536 is passed
+through unconverted.
+
+Validation: `guest/gap-sslcipher` (now a passing entry) matches native arm64
+under JIT, `--interp` and AOT: enabled suites set and read back, a capacity
+smaller than the list, the supported list and the negotiated suite's
+out-parameter, with guards after each array.
+
+### Page size
+
+arm64 macOS has 16 KB pages: fresh mappings are 16 KB aligned and an
+`mprotect` that is not 16 KB aligned fails with `EINVAL`. hao runs on the
+native 4 KB kernel and passes `mmap`, `vm_allocate` and `mprotect` through, so a
+4 KB-aligned `mprotect` succeeds under hao where it fails natively.
+
+Not changed, by decision. hao reports 4 KB pages everywhere a program can ask:
+`getpagesize`, `sysconf(_SC_PAGESIZE)`, `vm_page_size` (which `PAGE_SIZE` is on
+arm64), `hw.pagesize` and the commpage page shift. Programs size and align
+protection changes from that value, and memory from native allocators is only
+4 KB aligned. Refusing 4 KB-aligned changes, or rounding them to 16 KB, would
+fail or over-protect exactly those programs; 16 KB-aligned mappings alone would
+not make the model arm64's. What a program can rely on (every source agrees,
+results are aligned to the reported page, a protection change at that
+granularity takes effect for exactly that page and one at half of it fails) is
+the same as natively.
+
+Limits: code that assumes 16 KB without asking (`PAGE_MAX_SIZE`, a constant)
+over-aligns, which is harmless, or relies on a 4 KB-aligned `mprotect` failing,
+which no program that works natively does on purpose.
+
+Validation: `guest/gap-pagealign` (now a passing entry, rewritten to these
+properties in units of the reported page) matches native arm64 under JIT,
+`--interp` and AOT.
+
+### NaN results of native libm
+
+A libm function that makes a NaN for an invalid operation (`sqrt(-1)`,
+`log(-1)`, `acos(2)`) gives it the sign its implementation happens to give:
+x86_64 libm mostly `0xfff8000000000000`, arm64 libm mostly
+`0x7ff8000000000000`. hao passes native results through, so the sign differs.
+
+Not changed, by decision. The sign is not a property of the architecture:
+arm64's own `asin` returns a negative NaN below -1 (where x86_64's is positive),
+its `log` returns a signaling NaN argument unquieted, and the x86_64 `y0` and
+`y1` differ between -1 and -inf. Matching would need a measured per-function
+model of the arm64 libm, and no program can rely on these signs natively
+(NaN-boxing interpreters canonicalize NaNs from library calls for this
+reason). `printf` prints `nan` for both. What programs can rely on is the same
+as natively: a quiet NaN that prints as `nan`, a quiet NaN argument returned
+with its payload and sign, and arm64's default NaN from guest arithmetic
+(translated instructions, checked by the oracle).
+
+Validation: `guest/gap-nannative` (now a passing entry, rewritten to these
+properties) matches native arm64 under JIT, `--interp` and AOT.
+
+## float _Complex values of native functions (2026-12-01)
+
+AAPCS64 lays out `_Complex T` as a two-member array of T, so a `float
+_Complex` argument or result is an HFA in s0/s1; SysV classes the same eight
+bytes as one SSE eightbyte, packed in the low half of xmm0. The type encoding
+`jf` that clang writes for it was read as a qualifier (abi.c skipped `j`), and
+no table gave native libm's complex functions a signature, so they went through
+the register bridge: cexpf, csqrtf, cpowf, cabsf and cargf read only the real
+part and returned one half. `double _Complex` (d0/d1 against xmm0/xmm1) lined
+up by chance.
+
+abi.c now parses `jT` as two T. The signatures come from a generated table,
+`src/vecfn_gen.inc` (input kind sdk, SDK 26B118): every exported C function
+of the macOS SDK whose arguments or result hold a complex or vector value by
+value, encoded from the SDK's declarations (clang's arm64 AST) and checked
+against the compiler (each type's `@encode` with the vectors removed, its
+`sizeof` and `_Alignof` against abi.c's parse). The table joins the sigdb
+rows in interpose.c, so these imports take the signature path: 66 complex
+functions.
+
+Validation: guest/gap-complexf (cexpf, csqrtf, cpowf, cabsf, cargf, cexp)
+equals native arm64 under JIT, `--interp` and AOT; tests/abi/test_layout.m
+checks `jf`, `jd` and complex methods' placement.
+
+Limits:
+- `long double _Complex` is not marshalled (an x87 pair on x86_64); the `l`
+  functions stay bound to their `double` twins (libm.c), whose registers line
+  up.
+- Complex integer types parse, but no SDK function takes one.
+- Functions declared only in headers outside the macOS SDK, and complex values
+  inside ObjC type encodings of methods (none in the SDK), are not covered by
+  the table.
+
+## SIMD vector arguments and vector aggregates of native functions (2026-12-01)
+
+clang's `@encode` has no spelling for a vector type, and abi.c had no
+placement for one. AAPCS64 passes a vector of 8 or 16 bytes in one v register
+and a struct of one to four such vectors of one size (a homogeneous vector
+aggregate, HVA: `simd_float4x4`, `simd_quatf`) in v0-v3; SysV passes a 16-byte
+vector in one xmm register (SSE then SSEUP), a struct of more than 16 bytes in
+memory and returns it through a hidden pointer. `simd_inverse` on a
+`simd_float4x4` calls native `__invert_f4`, which read the guest's v0 as a
+pointer and crashed.
+
+abi.c reads hao's own spelling `!NT` (a vector of N elements of scalar T,
+N*sizeof(T) bytes, a power of two, aligned to its size up to 16): one of at
+most 4 bytes is an integer in a general register on both ABIs; one of 8 or 16
+bytes is kind `x`, one SIMD register, and the member type of an HVA (members of
+8 or 16 bytes, `hfa_kind` '8' or 'Q'); a larger one is passed by reference on
+arm64 and in memory on x86_64. The SysV classifier gained SSEUP, so a 16-byte
+vector's upper half rides in its xmm register in both directions (arguments,
+results, callbacks), and hao_sysv_call returns xmm0/xmm1's upper halves when
+asked. 16-byte-aligned aggregates on the SysV stack are aligned to 16. The
+signatures come from `src/vecfn_gen.inc` (above): 815 functions with vectors
+(simd library entry points such as `__invert_f4`, `__simd_*_f4`, Spatial,
+ModelIO, SceneKit and GameplayKit C functions).
+
+Validation: guest/gap-simdmatrix equals native arm64 under JIT, `--interp`
+and AOT; tests/abi/test_layout.m checks the size, alignment, SysV classes and
+HVA count of SIMD vectors, matrices, quaternions and mixed structs against
+clang, and the placement of vector methods.
+
+Limits:
+- Packed vectors (`simd_packed_float4`, alignment 4) encode like the aligned
+  ones; abi.c gives them alignment 16. As a bare argument both ABIs use one
+  register, but in an aggregate or on the stack the layout differs. No exported
+  function in the SDK takes one inside an aggregate.
+- A vector of more than 16 bytes as a bare SysV argument is placed in memory,
+  as clang does for a callee built without AVX; an AVX-only native export that
+  takes it in ymm registers would not match. arm64 headers declare none.
+- `_Float16` scalars and bitfields in the same declarations are not encoded;
+  those functions are left out of the table and keep their previous binding.
+
+## Objective-C methods with SIMD vector types (2026-12-01)
+
+A method's type encoding has no spelling for a vector type: clang writes
+nothing for a bare vector and `[N]` for an array of them, so
+`-[SCNNode simdTransform]` (`simd_float4x4`) is `{?=[4]}16@0:8` and
+`-simdOrientation` (`simd_quatf`) `{?=}16@0:8`. AAPCS64 returns both in
+v0-v3 or v0 (homogeneous vector aggregates); SysV returns the matrix through a
+hidden pointer and the quaternion in xmm0. abi.c refused the empty aggregates,
+so the call aborted as REFUSED; where a bare vector argument vanished from the
+encoding, the argument count was short.
+
+`src/vecmeth_gen.inc` (input kind sdk, SDK 26B118) lists 316 method
+signatures (about 300 selectors; properties' accessors included) of the macOS
+SDK's classes and protocols whose arguments or result hold a vector by value,
+from the same generator and compiler checks as `src/vecfn_gen.inc`. A row is
+keyed by selector and by the lossy encoding as the runtime holds it,
+normalized (frame offsets, method qualifiers and pointees dropped, every
+pointer-like type one `^`, `BOOL` and `char` alike, since x86_64 encodes
+`BOOL` as `c`); its value is the full encoding with vectors spelled `!NT`.
+Where SDK declarations give one selector and lossy encoding different full
+encodings (25 rows), the row names its declaring class or protocol, which the
+receiver's class must be, inherit from or conform to. `src/vecsig.c` applies
+the table where objc.c takes a method's encoding: guest messages to native
+methods (the per-method record), native-to-guest entries for guest methods
+(`bind_guest_imps`), and the encoding found for a native call to a guest IMP.
+
+Validation: guest/gap-simdobjc (simdTransform get and set, simdOrientation
+set and get) equals native arm64 under JIT, `--interp` and AOT;
+tests/host/bridge.c checks the table's order.
+
+Limits:
+- Only methods declared in the macOS SDK are known; a vector-typed method of
+  an application's own class called from native code (or of a class from
+  another SDK) keeps its lossy encoding and is refused as before.
+- Blocks with vector parameters (their signatures are equally lossy) are not
+  covered.
+- The native-to-guest direction (a guest override of a listed method called by
+  native code) uses the same table but has no dedicated test.
+
+## Native calls to guest variadic functions (2026-12-01)
+
+A native library that holds a pointer to a variadic function calls it the
+SysV way: fixed and variadic arguments alike in rdi, rsi, rdx, ... and xmm0-7,
+the rest on the stack, %al the number of vector registers used. An Apple arm64
+variadic callee reads its variadic arguments from 8-byte stack slots that
+start at its entry sp. hao's entry for guest code passed register for
+register, so libxml2's error handler (`void (*)(void *ctx, const char *msg,
+...)`, set with xmlSetGenericErrorFunc) handed garbage to vsnprintf and
+crashed.
+
+A function signature may now end in `.` (variadic), optionally followed by the
+family and index of its format argument (`v^v*.p1`). For such a callback,
+abi.c decodes the fixed arguments as before, types the variadic ones from the
+format's conversions (`%f` from the next xmm register, `%Lf` an x87 value from
+the stack as a double, every other conversion from the next general register
+or stack slot), and writes them to 8-byte slots on the guest stack after any
+fixed stack arguments. Without a format, or with one that cannot be typed
+(positional arguments), the slots are taken as integers: the remaining
+registers and 16 stack slots, exact when %al is 0 (the case is logged under
+-v otherwise). Such a signature is never the register bridge, and a guest call
+to native code with one is refused.
+
+Which arguments are variadic callbacks comes from `src/varcb_gen.inc` (input
+kind sdk, SDK 26B118): every exported SDK function with a parameter whose type
+is a typedef of a pointer to a variadic function, with that typedef's format
+attribute. Its rows join callbacks.c's API table, whose trap gives the guest
+pointer a signature entry before calling the native function; a row may name
+further argument slots with the same callback type (`callback_more`). Six
+libxml2 functions: xmlSetGenericErrorFunc, xmlThrDefSetGenericErrorFunc and the
+RELAX NG and XML Schema parser/validity error and warning setters.
+
+Validation: guest/gap-varcb (a parse error through xmlSetGenericErrorFunc and a
+schema error through xmlSchemaSetParserErrors) equals native arm64 under JIT,
+`--interp` and AOT, and fails with the trap disabled; tests/abi/test_layout.m
+checks the variadic spelling and its malformed forms.
+
+Limits:
+- Variadic callbacks stored in structures (xmlSAXHandler's warning, error and
+  fatalError fields) or obtained any other way keep the register entry.
+- A callback whose format is built at run time is typed from the string the
+  native caller passes, as printf would read it; `%n$` positional formats
+  fall back to integer slots.
+- Only libxml2 declares such parameters in the macOS SDK; libraries outside the
+  SDK are not covered.
+
+## long double in Foundation's by-type interfaces (2026-12-01)
+
+`@encode(long double)` is `D` on both architectures, but Apple arm64's long
+double is an 8-byte double and x86_64's an x87 value in 16 bytes, 16-aligned.
+Native Foundation sizes a type encoding by its own architecture, so
+NSGetSizeAndAlignment answered 16 for the guest's `D`, and an NSValue made
+from a structure holding a long double expected 32 bytes where the guest's
+structure has 16: -getValue:size: raised an exception, and the bytes the
+guest handed over were read with the wrong layout.
+
+NSGetSizeAndAlignment now binds to a trap that lets the native function parse
+the type (its end and its exceptions stay Foundation's) and answers the guest's
+size and alignment when the type holds a long double. Guest messages to
+NSValue's by-type methods (+valueWithBytes:objCType:, +value:withObjCType:,
+-initWithBytes:objCType:, -getValue:, -getValue:size:) convert the bytes
+between the guest and native layouts with abi.c's long double layouts (the
+same leaves its signature calls use), so the value Foundation holds is laid
+out as on x86_64 and the guest reads its own layout back. The type string is
+passed unchanged, so -objCType answers the guest's encoding.
+
+Validation: guest/gap-encodeld (`D` and a structure through
+NSGetSizeAndAlignment; a structure, a bare long double and an array of them
+through NSValue; -objCType) equals native arm64 under JIT, `--interp` and AOT.
+
+Limits:
+- Other interfaces that read values by a type encoding keep the native sizes:
+  NSCoder's -encodeValueOfObjCType:at: and -decodeValueOfObjCType:at:size:,
+  NSInvocation arguments and results of a guest-made NSMethodSignature, and
+  NSGetSizeAndAlignment called by native code on the guest's behalf.
+- A union holding a long double, or bitfields beside one, is not converted
+  (abi.c does not marshal those layouts); values over 4 KB in native layout
+  are passed unchanged.
+- -getValue:size: with a size other than the guest's layout size is passed
+  through, so Foundation's exception names the native size.
+
+## Native tag-witness checks searched symbol tables on every value
+
+The value walk asks whether a payload type's single-payload tag witnesses
+(getEnumTagSinglePayload, storeEnumTagSinglePayload) are native code
+(Recipe.c `native_tag_witnesses`). It answered with `dladdr` on both
+witnesses, for every value it walked at every boundary. `dladdr` searches
+the containing image's symbol table for the closest symbol, which is slow
+and faults pages in. Sampled on a MacBookPro9,2 during a window drag, a
+SwiftUI-based UI process spent 91 % of its main thread in the value walk and
+77 % in this `dladdr` alone, inside its Core Animation commit handlers, and
+window motion dropped to about one update a second. The answer depends only
+on the two witness addresses, so it is now remembered per (metadata,
+getEnumTag witness), with the store witness checked on each hit, in a
+lock-free map written under the reflection lock (as the reflected fields
+are). The first value of each type still pays one `dladdr`. Tests: the
+Swift value suite (guest/sv*, host/swift*, swiftcall*, defs), unchanged
+output. Limits: other per-value `dladdr` uses (Facts.c `native_addr`) are
+cached only where their callers cache per type; not yet measured on the
+target after the change.
+

@@ -488,11 +488,11 @@ do {
     var v = FiveEmpty.e4
     withUnsafeMutableBytes(of: &v) { p in
         let m = meta(FiveEmpty.self)
-        walkRaw("FiveEmpty xi-1 (stays refused)", forged(FiveEmpty.self, xi: xi(m) - 1), p.baseAddress!)
+        walkRaw("FiveEmpty xi-1 (scalar-only: walked whole)", forged(FiveEmpty.self, xi: xi(m) - 1), p.baseAddress!)
         p[0] = 5
-        walkRaw("FiveEmpty empty index 5 (stays refused)", m, p.baseAddress!)
+        walkRaw("FiveEmpty empty index 5 (scalar-only: walked whole)", m, p.baseAddress!)
         p[0] = 4; p[16] = 3
-        walkRaw("FiveEmpty tag 3 (stays refused)", m, p.baseAddress!)
+        walkRaw("FiveEmpty tag 3 (scalar-only: walked whole)", m, p.baseAddress!)
         p[16] = 2
     }
 }

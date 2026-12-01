@@ -3,6 +3,7 @@
  *   hao [-v] [--interp] PROGRAM [ARGS...]
  */
 #include "hao/runtime.h"
+#include "hao/defs.h"
 #include "spawn_pref.h"
 #include "hao/swiftvalue.h"
 #include "hao/identity.h"
@@ -35,6 +36,7 @@ static void usage(void)
 {
     fprintf(stderr, "usage: hao [-v|-vv] [--interp] [--stats] [--allow-unsigned] [--arm-app] [--] PROGRAM [ARGS...]\n"
                     "       hao --aot [--check] [--cache DIR] [--cpu=baseline|host|HEX] [--] [FILE|FOLDER...] | hao --aot --auto\n"
+                    "       hao --defs-check [--no-owner-check] FILE | hao --defs-formats\n"
                     "(internal: use `hao run` / `hao aot`)\n");
     exit(64);
 }
@@ -896,6 +898,8 @@ int hao_cli_main(int argc, char **argv, char **envp)
     }
     if (!path) {
         if (argc >= 2 && !strcmp(argv[1], "--aot")) return aot_main(argc, argv);
+        if (argc >= 2 && (!strcmp(argv[1], "--defs-check") || !strcmp(argv[1], "--defs-formats")))
+            return hao_defs_check_main(argc, argv);
         /* The options go to stage 2 as letters (v, V, i, s, u, as in
          * HAO_FLAGS) in HAO_EXEC_FLAGS, apart from an inherited HAO_FLAGS:
          * stage 2 honours each where its tier honours the environment
@@ -1249,6 +1253,7 @@ static int run_guest(const char *path, int fd, hao_slice *mapped, const char *ma
     extern void hao_commpage_init(void);
     hao_commpage_init();
     if (hao_opt.watchdog) { signal(SIGALRM, watchdog); alarm(hao_opt.watchdog); }
+    hao_defs_init();              /* definitions files (hao/defs.h): before the tables they add to are read */
     hao_bridge_init();            /* plan table, interface units, hao_bridge_stats */
     hao_phase("bridge");
     /* The code cache (translated code and the native-callable thunks) is

@@ -69,6 +69,10 @@ typedef struct {
     char aot_free_mb[128];      /* HAO_AOT_FREE_MB=N[,N...]: free megabytes hao --aot --auto measures, one value per
                                    measurement, the last repeated (tests; "" = statfs; main.c aot_space) */
     char if_dir[1024];          /* HAO_IF_DIR: interface units (hao/bridge.h) instead of /usr/lib/hao/if ("" = unset) */
+    char objc_enum_hide[256];   /* HAO_OBJC_ENUM_HIDE: leave the compiled ObjC enum rows of this class out (tests;
+                                   objc.c enum_init; "" = unset) */
+    char defs_dir[1024];        /* HAO_DEFS_DIR: definitions files from DIR/base and DIR/update, owned by the user, instead of
+                                   the system directories (tests; hao/defs.h; "" = unset) */
     char async_contract_library[1024]; /* explicitly selected own-code async provider; open tier only */
     char trust_list[1024];      /* HAO_TRUST_LIST: extra cdhash list for CLI guests (guest_sig.c; "" = unset) */
     char diag_dir[1024];        /* HAO_DIAG_DIR: diagnostics log directory (runtime.c; "" = unset: hao_crash=1's) */
@@ -102,7 +106,7 @@ extern hao_opts_t hao_opt;
  * flags and the environment are filtered by hao_env_switch_allowed(). The
  * test switches (HAO_LIBVAL_USER, HAO_SIGRETURN_USER, HAO_AOT_LIMIT_KB,
  * HAO_BRIDGE_ABORT, HAO_NO_JIT_MEMORY, HAO_CODE_ALIAS, HAO_CPU_FEATURES,
- * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT) are read only by a
+ * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT, HAO_DEFS_DIR, HAO_OBJC_ENUM_HIDE) are read only by a
  * HAO_TEST_SWITCHES build, from an open-tier environment. */
 void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *bootargs, bool pid1, int tier);
 /* Runtime (src/trust.c): once per process, from environ and kern.bootargs. */

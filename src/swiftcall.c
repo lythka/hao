@@ -41,9 +41,16 @@
  *   value ROLE KEY OWNERSHIP VERDICT WORD...   (the preceding call's; KEY 0 a class reference)
  * KIND GETTER, SETTER, MODIFY, FUNCTION, DISPATCH_THUNK, METHOD_DESCRIPTOR or
  * ASYNC_FUNCTION_POINTER; VERDICT SAME, DYNAMIC, CONVERT or REFUSE; WORD
- * arm64:x86_64 (tests/guest/swiftcallres.sh). */
+ * arm64:x86_64 (tests/guest/swiftcallres.sh).
+ *
+ * A definitions file (hao/defs.h) may hold rows in the same grammar, checked
+ * strictly (a malformed line refuses the definitions file). Each row applies only to
+ * the native library of its LC_UUID, as a generated row does; definitions file rows
+ * follow the table's, so a generated row of the same symbol and library
+ * is found first. */
 #include "hao/runtime.h"
 #include "hao/bridge.h"
+#include "hao/defs.h"
 #include "hao/gen_stamp.h"
 #include "hao/gmap.h"
 #include "hao/opts.h"
@@ -257,9 +264,89 @@ static void load_fixture(const char *path)
     fclose(f);
 }
 
+static bool verdict_tok(const hao_defs_tok *t, char *v)
+{
+    *v = hao_defs_is(t, "SAME") ? SWIFTWALK_SAME : hao_defs_is(t, "DYNAMIC") ? SWIFTWALK_DYNAMIC :
+         hao_defs_is(t, "CONVERT") ? SWIFTWALK_CONVERT : hao_defs_is(t, "REFUSE") ? SWIFTWALK_REFUSE : 0;
+    return *v != 0;
+}
+static bool role_tok(const hao_defs_tok *t)
+{
+    if (t->n == 1) return strchr("rseai", t->s[0]) != NULL;
+    if (t->n < 2 || t->n > 3 || t->s[0] != 'p') return false;
+    for (size_t k = 1; k < t->n; k++) if (t->s[k] < '0' || t->s[k] > '9') return false;
+    return true;
+}
+/* A definitions file's call and value lines (hao/defs.h). With install (under lock)
+ * they become rows after the table's; without, they are only checked. */
+static int defs_rows(const hao_defs_src *s, bool install, unsigned *count, char *why, size_t n)
+{
+    hao_defs_lines it = hao_defs_lines_of(s);
+    hao_defs_tok tok[HAO_DEFS_MAX_TOKS];
+    int nt;
+    hao_swiftcall scratch, *cur = NULL;
+    unsigned calls = 0;
+    char sym[2048], uuid[40], key[2048], role[4], words[1024], w[300];
+#define BAD(...) do { snprintf(w, sizeof w, __VA_ARGS__); snprintf(why, n, "line %u: %s", it.line, w); return -1; } while (0)
+    while (hao_defs_next(&it, tok, &nt)) {
+        if (hao_defs_is(&tok[0], "call")) {
+            uint8_t u[16];
+            char v;
+            int kind = 0;
+            if (nt != 5) BAD("call: SYMBOL UUID KIND VERDICT");
+            if (!hao_defs_cpy(&tok[1], sym, sizeof sym)) BAD("call: a symbol of %zu bytes", tok[1].n);
+            if (!hao_defs_uuid(&tok[2], u) || !hao_defs_cpy(&tok[2], uuid, sizeof uuid)) BAD("call %s: UUID", sym);
+            char k[32];
+            if (hao_defs_cpy(&tok[3], k, sizeof k)) kind = kind_of(k);
+            if (!kind) BAD("call %s: kind %.*s", sym, (int)tok[3].n, tok[3].s);
+            if (!verdict_tok(&tok[4], &v)) BAD("call %s: verdict %.*s", sym, (int)tok[4].n, tok[4].s);
+            if (install) {
+                char *d = strdup(sym);
+                if (!d || !(cur = new_row(d, uuid, kind, v))) hao_oom("Swift call map");
+            } else {
+                memset(&scratch, 0, sizeof scratch);
+                cur = &scratch;
+            }
+            calls++;
+        } else if (hao_defs_is(&tok[0], "value")) {
+            char v;
+            if (!cur) BAD("value before any call line");
+            if (nt < 6 || nt > HAO_DEFS_MAX_TOKS) BAD("value: ROLE KEY OWNERSHIP VERDICT WORD...");
+            if (!role_tok(&tok[1]) || !hao_defs_cpy(&tok[1], role, sizeof role)) BAD("value: role %.*s", (int)tok[1].n, tok[1].s);
+            if (!hao_defs_cpy(&tok[2], key, sizeof key) || !key[0]) BAD("value: a key of %zu bytes", tok[2].n);
+            if (!hao_defs_is(&tok[3], "o") && !hao_defs_is(&tok[3], "g")) BAD("value: ownership %.*s", (int)tok[3].n, tok[3].s);
+            if (!verdict_tok(&tok[4], &v)) BAD("value: verdict %.*s", (int)tok[4].n, tok[4].s);
+            if (cur->nvalues == MAX_VALUES) BAD("value: more than %d values of one call", MAX_VALUES);
+            size_t o = 0;
+            for (int k = 5; k < nt; k++) {
+                const char *c = memchr(tok[k].s, ':', tok[k].n);
+                if (!c || c == tok[k].s || c == tok[k].s + tok[k].n - 1 || memchr(c + 1, ':', tok[k].n - (size_t)(c + 1 - tok[k].s)) ||
+                    memchr(tok[k].s, ',', tok[k].n) || o + tok[k].n + 2 > sizeof words)
+                    BAD("value: word %.*s", (int)tok[k].n, tok[k].s);
+                memcpy(words + o, tok[k].s, tok[k].n);
+                o += tok[k].n;
+                words[o++] = ' ';
+            }
+            words[o] = 0;
+            if (nt - 5 > MAX_WORDS) BAD("value: more than %d words", MAX_WORDS);
+            const char *kd = key;
+            if (install && !(kd = strdup(key))) hao_oom("Swift call map");
+            if (!add_value(cur, role, kd, v, words)) BAD("value: %s", cur->why ? cur->why : "malformed");
+        }
+    }
+#undef BAD
+    *count = calls;
+    return 0;
+}
+int hao_swiftcall_defs_parse(const hao_defs_src *s, unsigned *rows, char *why, size_t n)
+{
+    return defs_rows(s, false, rows, why, n);
+}
+
 static void load(void)
 {
     if (__atomic_load_n(&loaded, __ATOMIC_ACQUIRE)) return;
+    const hao_defs_src *defs = hao_defs_source(HAO_DEFS_CALL);   /* before the lock: it may read the definitions files */
     hao_crit_enter(); pthread_mutex_lock(&lock);
     if (!loaded) {
         if (hao_test_switches && hao_opt.swift_walk_facts[0]) load_fixture(hao_opt.swift_walk_facts);
@@ -271,6 +358,9 @@ static void load(void)
                 if (gen_values[k].call == (int)i) { add_value(r, gen_values[k].role, gen_values[k].key, gen_values[k].verdict, gen_values[k].words); have++; }
             if (have != (unsigned)gen_funcs[i].n && !r->why) r->why = "a call whose value rows are not its own";
         }
+        unsigned from_defs = 0;
+        char why[400];
+        if (defs && defs_rows(defs, true, &from_defs, why, sizeof why) != 0) HAO_LOG(0, "definitions file %s: %s\n", defs->path, why);
         for (unsigned i = 0; i < nrows; i++) settle(rows[i]);
         __atomic_store_n(&loaded, true, __ATOMIC_RELEASE);
     }

@@ -182,6 +182,8 @@ void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *b
     if ((v = env_get(o, envp, "HAO_CACHE", tier))) snprintf(o->cache, sizeof o->cache, "%s", v);
     if ((v = env_get(o, envp, "HAO_GUEST_ROOT", tier))) snprintf(o->guest_root, sizeof o->guest_root, "%s", v);
     if ((v = env_get(o, envp, "HAO_IF_DIR", tier))) snprintf(o->if_dir, sizeof o->if_dir, "%s", v);
+    if ((v = env_get(o, envp, "HAO_DEFS_DIR", tier))) snprintf(o->defs_dir, sizeof o->defs_dir, "%s", v);
+    if ((v = env_get(o, envp, "HAO_OBJC_ENUM_HIDE", tier))) snprintf(o->objc_enum_hide, sizeof o->objc_enum_hide, "%s", v);
     if ((v = env_get(o, envp, "HAO_ASYNC_CONTRACT_LIBRARY", tier))) snprintf(o->async_contract_library, sizeof o->async_contract_library, "%s", v);
     if ((v = env_get(o, envp, "HAO_TRUST_LIST", tier))) snprintf(o->trust_list, sizeof o->trust_list, "%s", v);
     if ((v = env_get(o, envp, "HAO_DIAG_DIR", tier))) snprintf(o->diag_dir, sizeof o->diag_dir, "%s", v);

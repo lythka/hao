@@ -10,7 +10,7 @@
 #include "hao/bridge.h"
 #include "hao/runtime.h"
 #include "hao/vafmt.h"
-#include "hao/bridge.h"
+#include "hao/defs.h"
 #include "hao/opts.h"
 #include <dlfcn.h>
 #include <objc/runtime.h>
@@ -637,7 +637,8 @@ static void bind_guest_imps(Class c)
             uint64_t guest = hao_thunk_target(imp);
             if (!guest) guest = imp;
             if (hao_image_for_code(guest)) {
-                uint64_t entry = hao_guest_entry_for_sig(guest, method_getTypeEncoding(ms[j]));
+                uint64_t entry = hao_guest_entry_for_sig(guest, hao_vecmeth_enc(k, (uint64_t)(uintptr_t)method_getName(ms[j]),
+                                                                                method_getTypeEncoding(ms[j])));
                 /* fnslots or pre-registration preparation may already have
                  * installed this exact entry. Even setting an identical IMP
                  * makes libobjc search for owners and invalidate caches. */
@@ -1520,6 +1521,7 @@ static void msgsend_fnret(hao_cpu *c)
  * for an argument the invocation's signature types '^?' is stored as its native entry point, from a
  * copy in *buf, as objc_msgSend passes one (trap_msgsend). */
 static SEL sel_setarg, sel_methsig, sel_argtype, sel_nargs, sel_fts, sel_msfs, sel_rettype;
+static SEL sel_vwb, sel_vwt, sel_iwb, sel_gv, sel_gvs, sel_objctype;   /* NSValue's by-type messages (msgsend_ld_value) */
 static IMP imp_root_fts;
 static Class cls_invocation;
 static SEL bundle_is_loaded;
@@ -1536,8 +1538,48 @@ static void msgsend_init(void)   /* before the first guest objc_msgSend: its imp
     sel_argtype = sel_registerName("getArgumentTypeAtIndex:");
     sel_nargs = sel_registerName("numberOfArguments");
     cls_invocation = objc_getClass("NSInvocation");
+    sel_vwb = sel_registerName("valueWithBytes:objCType:");
+    sel_vwt = sel_registerName("value:withObjCType:");
+    sel_iwb = sel_registerName("initWithBytes:objCType:");
+    sel_gv = sel_registerName("getValue:");
+    sel_gvs = sel_registerName("getValue:size:");
+    sel_objctype = sel_registerName("objCType");
     __atomic_store_n(&sel_setarg, sel_registerName("setArgument:atIndex:"), __ATOMIC_RELEASE);
 }
+/*
+ * NSValue holds bytes by their type encoding and lays them out as Foundation's architecture does: a long
+ * double ('D', also inside a structure or array) is an x87 value in 16 bytes on x86_64, a double in 8 on
+ * arm64. The guest's bytes for +valueWithBytes:objCType:, +value:withObjCType: and -initWithBytes:objCType:
+ * are converted to the native layout before the call, and -getValue: and -getValue:size: (the guest's
+ * size) fill a native-layout buffer that is converted back (abi.c hao_ld_value_*). The type string itself
+ * is the guest's, so -objCType answers what it was given. Returns whether the message was sent here.
+ */
+static Class cls_nsvalue;
+#define LD_VALUE_MAX 4096
+static bool msgsend_ld_value(hao_thread *t, id recv, Class cls, SEL sel, IMP imp, const char *enc)
+{
+    hao_cpu *c = &t->cpu;
+    if (!cls_nsvalue) cls_nsvalue = objc_getClass("NSValue");
+    Class k = class_isMetaClass(cls) ? (Class)recv : cls;
+    while (k && k != cls_nsvalue) k = class_getSuperclass(k);
+    if (!k || !c->x[2]) return false;
+    bool put = sel == sel_vwb || sel == sel_vwt || sel == sel_iwb;
+    const char *type = put ? (const char *)(uintptr_t)c->x[3] : ((const char *(*)(id, SEL))objc_msgSend)(recv, sel_objctype);
+    size_t gs, ga, ns;
+    if (!type || !hao_ld_value_sizes(type, &gs, &ga, &ns) || ns > LD_VALUE_MAX) return false;
+    if (sel == sel_gvs && c->x[3] != gs) return false;   /* another size: Foundation's exception, as on arm64 */
+    uint8_t nb[LD_VALUE_MAX] __attribute__((aligned(16)));
+    uint64_t g = c->x[2];
+    if (put) hao_ld_value_to_native(type, (const void *)(uintptr_t)g, nb);
+    else memset(nb, 0, ns);
+    c->x[2] = (uint64_t)(uintptr_t)nb;
+    if (sel == sel_gvs) c->x[3] = ns;
+    hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
+    if (!put) hao_ld_value_to_guest(type, nb, (void *)(uintptr_t)g);
+    msgsend_result(c, enc);
+    return true;
+}
+
 static void msgsend_invocation_arg(hao_thread *t, Class cls, id inv, uint64_t *buf)
 {
     hao_cpu *c = &t->cpu;
@@ -1730,6 +1772,7 @@ static void msg_rec_make(msg_record *r, hao_thread *t, id recv, Class cls, SEL s
     Method m = class_getInstanceMethod(cls, sel);
     const char *enc = m ? method_getTypeEncoding(m) : NULL;
     if (forwarded) enc = forwarded_types(recv, sel, fwdbuf, fwdsize);
+    enc = hao_vecmeth_enc(cls, (uint64_t)(uintptr_t)sel, enc);   /* vector types the encoding lost (vecsig.c) */
     r->sig = hao_sig_interned(enc, &r->enc);
     hao_sig_msgsend_facts(r->sig, &r->simple, &r->codeslots, &r->fnret, &r->memret);
     r->va_list_arg = (uint8_t)va_list_arg(r->enc);
@@ -1839,6 +1882,11 @@ static int msgsend(hao_thread *t, uint64_t kind)
     if (r->codeslots) hao_thunk_native_code_slots(t, r->codeslots);
     uint64_t invarg;                            /* -[NSInvocation setArgument:atIndex:]'s copy (msgsend_invocation_arg) */
     if (__builtin_expect(sel == sel_setarg && sel, 0)) msgsend_invocation_arg(t, cls, recv, &invarg);
+    if (__builtin_expect((sel == sel_vwb || sel == sel_vwt || sel == sel_iwb || sel == sel_gv || sel == sel_gvs) && sel, 0) &&
+        msgsend_ld_value(t, recv, cls, sel, imp, enc)) {
+        hao_objc_enum_result(c, enum_result);
+        return MSG_NATIVE;
+    }
     if (r->varsniff && msgsend_varsniff_with(t, cls, sel, imp, enc, r->va_g, r->va_f, fresh)) return MSG_NATIVE;
     /* native methods taking a va_list ([1{__va_list_tag=...}] in the x86
      * encoding): the guest passes an arm64 va_list (pointer to its stack
@@ -2121,7 +2169,14 @@ static bool class_ptr(uint64_t k)
  * archived 'B' where "c" is asked for. Passing the guest's "B" codes as "c"
  * therefore decodes exactly the archives arm64 does (value, array, struct and
  * multiple values; both are one byte). Keyed archives and NSValue accept
- * either on both and are not listed. Guest to native only. */
+ * either on both and are not listed. Guest to native only.
+ *
+ * A definitions file (hao/defs.h) adds rows, "objc-enum OWNER SELECTOR SLOT KIND",
+ * after these: for a class and selector both list, this table's row is
+ * found first. enum_init publishes the rows of both with enum_ready. Under
+ * the test switch HAO_OBJC_ENUM_HIDE=OWNER (a TEST_SWITCHES build) this
+ * table's rows of class OWNER are left out, so a definitions file can supply them
+ * (tests/guest/defs.sh). */
 static struct enum_method {
     const char *owner, *name;
     unsigned slot, kind;       /* slot 0: result; otherwise ARM argument register */
@@ -2137,6 +2192,11 @@ static struct enum_method {
     {"NSSegmentedControl","alignmentForSegment:",0,1,0},
     {"NSTextView","setAlignment:range:",2,1,0},
     {"NSMutableAttributedString","setAlignment:range:",2,1,0},
+    /* Not in the SDK headers, measured (tests/guest/labelalign): MapKit's UILabel stand-in hands its
+     * textAlignment to NSTextField's alignment, MKMultiPartLabel to its text view's paragraph style. */
+    {"_MKUILabel","textAlignment",0,1,0}, {"_MKUILabel","setTextAlignment:",2,1,0},
+    {"MKMultiPartLabel","textAlignment",0,1,0}, {"MKMultiPartLabel","setTextAlignment:",2,1,0},
+    ALIGN("PDFAnnotation"),   /* PDFAnnotationUtilities.h; FreeText and TextWidget declare it too */
     {"NSImage","resizingMode",0,2,0}, {"NSImage","setResizingMode:",2,2,0},
     {"NSUnarchiver","decodeValueOfObjCType:at:",2,3,0},
     {"NSUnarchiver","decodeValueOfObjCType:at:size:",2,3,0},
@@ -2144,12 +2204,58 @@ static struct enum_method {
     {"NSUnarchiver","decodeArrayOfObjCType:count:at:",2,3,0},
 #undef ALIGN
 };
+#define NENUM_METHODS (sizeof enum_methods / sizeof *enum_methods)
 static pthread_once_t enum_once = PTHREAD_ONCE_INIT;
-static bool enum_ready;   /* enum_init has run: its selectors are visible (release/acquire) */
+static bool enum_ready;   /* enum_init has run: its selectors and the definitions file's rows are visible (release/acquire) */
+static struct enum_method *defs_enums;
+static unsigned ndefs_enums;
+/* A definitions file's objc-enum lines: checked, and with OUT made into rows (names copied). */
+static int enum_defs_rows(const hao_defs_src *s, struct enum_method *out, unsigned *count, char *why, size_t n)
+{
+    hao_defs_lines it = hao_defs_lines_of(s);
+    hao_defs_tok tok[HAO_DEFS_MAX_TOKS];
+    int nt;
+    unsigned k = 0;
+    while (hao_defs_next(&it, tok, &nt)) {
+        if (!hao_defs_is(&tok[0], "objc-enum")) continue;
+        uint64_t slot, kind;
+        const char *bad = NULL;
+        if (nt != 5) bad = "objc-enum: OWNER SELECTOR SLOT KIND";
+        else if (tok[1].n > 255) bad = "objc-enum: an owner of more than 255 bytes";
+        else if (!tok[2].n || tok[2].n > 255 || strspn(tok[2].s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_:") < tok[2].n)
+            bad = "objc-enum: selector";
+        else if (!hao_defs_u64(&tok[3], 7, &slot) || slot == 1) bad = "objc-enum: slot (0 the result, 2-7 an argument register)";
+        else if (!hao_defs_u64(&tok[4], 3, &kind) || !kind) bad = "objc-enum: kind (1, 2 or 3)";
+        else if (kind == 3 && !slot) bad = "objc-enum: kind 3 converts an argument, not a result";
+        if (bad) { snprintf(why, n, "line %u: %s", it.line, bad); return -1; }
+        if (out) {
+            out[k] = (struct enum_method){hao_defs_dup(&tok[1]), hao_defs_dup(&tok[2]), (unsigned)slot, (unsigned)kind, 0};
+            if (!out[k].owner || !out[k].name) hao_oom("ObjC enum methods");
+        }
+        k++;
+    }
+    *count = k;
+    return 0;
+}
+int hao_objc_enum_defs_parse(const hao_defs_src *s, unsigned *rows, char *why, size_t n)
+{
+    return enum_defs_rows(s, NULL, rows, why, n);
+}
 static void enum_init(void)
 {
-    for (unsigned i = 0; i < sizeof enum_methods / sizeof *enum_methods; i++)
-        enum_methods[i].sel = sel_registerName(enum_methods[i].name);
+    for (unsigned i = 0; i < NENUM_METHODS; i++)
+        if (!hao_test_switches || strcmp(enum_methods[i].owner, hao_opt.objc_enum_hide))
+            enum_methods[i].sel = sel_registerName(enum_methods[i].name);   /* a hidden row keeps no selector */
+    const hao_defs_src *defs = hao_defs_source(HAO_DEFS_OBJC_ENUM);
+    unsigned count = 0;
+    char why[300];
+    if (defs && enum_defs_rows(defs, NULL, &count, why, sizeof why) == 0 && count) {
+        struct enum_method *rows = hao_alloc_check(calloc(count, sizeof *rows), "ObjC enum methods");
+        enum_defs_rows(defs, rows, &count, why, sizeof why);
+        for (unsigned i = 0; i < count; i++) rows[i].sel = sel_registerName(rows[i].name);
+        defs_enums = rows;
+        ndefs_enums = count;
+    }
     __atomic_store_n(&enum_ready, true, __ATOMIC_RELEASE);
 }
 /* A guest type-encoding string with its BOOL codes ('B') as x86_64's ('c'):
@@ -2255,8 +2361,11 @@ static bool enum_candidate(SEL sel)
         pthread_once(&enum_once, enum_init);
         hao_crit_leave();
     }
-    for (unsigned i = 0; i < sizeof enum_methods / sizeof *enum_methods; i++)
+    if (!sel) return false;   /* a hidden row's selector (enum_init) */
+    for (unsigned i = 0; i < NENUM_METHODS; i++)
         if (sel == enum_methods[i].sel) return true;
+    for (unsigned i = 0; i < ndefs_enums; i++)
+        if (sel == defs_enums[i].sel) return true;
     return false;
 }
 unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
@@ -2282,8 +2391,8 @@ unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
         }
         if (!found) return 0;
     } else if (target && !hao_objc_imp_types(c->x[0], c->x[1], target)) return 0;
-    for (unsigned i = 0; i < sizeof enum_methods / sizeof *enum_methods; i++) {
-        const struct enum_method *m = &enum_methods[i];
+    for (unsigned i = 0; i < NENUM_METHODS + ndefs_enums; i++) {
+        const struct enum_method *m = i < NENUM_METHODS ? &enum_methods[i] : &defs_enums[i - NENUM_METHODS];
         if (m->sel != sel) continue;
         for (Class k = cls; k; k = class_getSuperclass(k)) {
             if (strcmp(class_getName(k), m->owner)) continue;
@@ -2319,7 +2428,7 @@ const char *hao_objc_imp_types(uint64_t self, uint64_t sel, uint64_t imp)
             for (unsigned j = 0; j < n && !enc; j++)
                 if ((pass || method_getName(ms[j]) == (SEL)(uintptr_t)sel) &&
                     (uint64_t)(uintptr_t)method_getImplementation(ms[j]) == imp)
-                    enc = method_getTypeEncoding(ms[j]);
+                    enc = hao_vecmeth_enc(cls, (uint64_t)(uintptr_t)method_getName(ms[j]), method_getTypeEncoding(ms[j]));
             free(ms);
             if (enc) return enc;
         }
