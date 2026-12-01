@@ -1,0 +1,12 @@
+--- a/llvm/lib/ObjCopy/MachO/MachOLayoutBuilder.cpp
++++ b/llvm/lib/ObjCopy/MachO/MachOLayoutBuilder.cpp
+@@ -284,6 +284,9 @@
+   uint64_t StartOfSymbols = updateOffset(NListSize * O.SymTable.Symbols.size());
+   uint64_t StartOfIndirectSymbols =
+       updateOffset(sizeof(uint32_t) * O.IndirectSymTable.Symbols.size());
++  // dyld (macOS 27) refuses a string pool that is not pointer-aligned, which an
++  // odd number of indirect symbols leaves; ld64 and lld align it.
++  Offset = alignTo(Offset, Is64Bit ? 8 : 4);
+   uint64_t StartOfSymbolStrings = updateOffset(StrTableBuilder.getSize());
+   uint64_t StartOfDylibCodeSignDRs = updateOffset(O.DylibCodeSignDRs.Data.size());
+ 

@@ -1,0 +1,162 @@
+#!/usr/bin/env python3.14
+"""Record what xcodebuild runs for the dyld toolchain as plan.json, which toolchain replays without Xcode.
+
+    toolchain/xcode-plan WORK [--write]     (needs Xcode; WORK is a new scratch folder)
+
+Builds the toolchain with xcodebuild for arm64 and for x86_64 into WORK/ARCH (toolchain's own xcodebuild command),
+keeps each log, and turns each into the steps of that build: every compile (its flags and response files), the two
+static libraries, the two links, the framework's folders, links and copied headers, and the derived files (the
+export list tapi writes, the generated version sources, the header maps). Paths are written as {out} (the output
+folder), {sdk}, {cc}, {cxx} and {libtool}; Xcode's stat cache and its Metal toolchain include folder, which no
+compile reads, are left out. Without --write it prints how the recorded plan differs; with it, writes plan.json.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import shlex
+import struct
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+XCODE_TOOLS = {'clang': '{cc}', 'clang++': '{cxx}', 'libtool': '{libtool}'}
+AUXILIARY = ('*.resp', '*.LinkFileList', '*.hmap', 'module.modulemap', '*_vers.c')
+
+
+def read_hmap(path):
+    """{key: [prefix, suffix]} of the clang header map PATH."""
+    raw = Path(path).read_bytes()
+    if raw[:4] != b'pamh':
+        raise SystemExit('%s: not a header map' % path)
+    _, _, strings, _, buckets, _ = struct.unpack_from('<HHIIII', raw, 4)
+    def text(offset):
+        start = strings + offset
+        return raw[start:raw.index(b'\0', start)].decode()
+    found = {}
+    for i in range(buckets):
+        key, prefix, suffix = struct.unpack_from('<III', raw, 24 + 12 * i)
+        if key:
+            found[text(key)] = [text(prefix), text(suffix)]
+    return dict(sorted(found.items()))
+
+
+def normalize(text, out, sdk, tools):
+    for old, new in ((str(out), '{out}'), (sdk, '{sdk}')):
+        text = text.replace(old, new)
+    if str(out).startswith('/private/'):
+        text = text.replace(str(out)[len('/private'):], '{out}')
+    for path, name in sorted(tools.items(), key=lambda t: -len(t[0])):     # clang++ before clang
+        text = text.replace(path, name)
+    return text
+
+
+def command_lines(log):
+    """[(cwd, argv)] of every command the xcodebuild log ran, in log order."""
+    found, cwd = [], None
+    for line in log.splitlines():
+        if line.startswith('    cd '):
+            cwd = line[len('    cd '):]
+        elif line.startswith('    /') or line.startswith('    builtin-'):
+            found.append((cwd, shlex.split(line.strip())))
+    return found
+
+
+def strip_xcode_only(argv):
+    out, skip = [], 0
+    for i, a in enumerate(argv):
+        if skip:
+            skip -= 1
+            continue
+        if a == '-ivfsstatcache':
+            skip = 1
+            continue
+        if a == '-isystem' and 'com.apple.security.cryptexd' in argv[i + 1]:
+            skip = 1
+            continue
+        out.append(a)
+    return out
+
+
+def plan_of(out, log):
+    """The steps of one xcodebuild run into OUT (toolchain's layout), from its log."""
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
+    tools = {subprocess.check_output(['xcrun', '--find', t], text=True).strip(): v for t, v in XCODE_TOOLS.items()}
+    def n(value):
+        return normalize(value, out, sdk, tools)
+    compiles, archives, links, layout = [], [], [], []
+    for cwd, argv in command_lines(log):
+        argv = [n(a) for a in strip_xcode_only(argv)]
+        cwd = n(cwd) if cwd else None
+        tool = argv[0]
+        if tool in ('{cc}', '{cxx}') and '-c' in argv and '-o' in argv:
+            compiles.append(dict(cwd=cwd, argv=argv))
+        elif tool == '{libtool}' and '-static' in argv:
+            archives.append(dict(cwd=cwd, argv=argv))
+        elif tool == '{cxx}' and '-o' in argv:
+            links.append(dict(cwd=cwd, argv=argv))
+        elif tool == 'builtin-copy':
+            *_, source, destination = argv
+            layout.append(dict(kind='copy', source=source, into=destination))
+        elif tool == '/bin/ln':
+            layout.append(dict(kind='symlink', target=argv[-2], path=argv[-1]))
+        elif tool == '/bin/mkdir':
+            layout.append(dict(kind='mkdir', path=argv[-1]))
+    files = {}
+    for pattern in AUXILIARY:
+        for p in sorted((out / 'objects').rglob(pattern)):
+            key = n(str(p))
+            files[key] = (dict(hmap=read_hmap(p)) if p.suffix == '.hmap' else
+                          dict(text=re.sub(r'-isystem /var/run/com\.apple\.security\.cryptexd/\S+ ', '', n(p.read_text()))))
+            if 'hmap' in files[key]:
+                files[key]['hmap'] = {k: [n(a), n(b)] for k, (a, b) in files[key]['hmap'].items()}
+    derived = out / 'objects/dyld.build/Release/libslc_builder.dylib.build/DerivedSources'
+    files[n(str(derived / 'slc_builder.exp'))] = dict(text=(derived / 'slc_builder.exp').read_text(),
+                                                      note='tapi reexport of cache_builder/mrm_shared_cache_builder.h')
+    order = {'mkdir': 0, 'symlink': 1, 'copy': 2}
+    layout.sort(key=lambda s: (order[s['kind']], json.dumps(s)))
+    # the compiles share a few long flag lists (everything up to the response file): kept once, by number
+    flags, shared = [], []
+    for c in sorted(compiles, key=lambda c: c['argv'][-1]):
+        cut = next(i for i, a in enumerate(c['argv']) if a.startswith('@')) + 1
+        if c['argv'][:cut] not in flags:
+            flags.append(c['argv'][:cut])
+        shared.append(dict(cwd=c['cwd'], flags=flags.index(c['argv'][:cut]), argv=c['argv'][cut:]))
+    return dict(files=files, scripts=[dict(derived=n(str(derived)))], flags=flags, compiles=shared,
+                archives=sorted(archives, key=lambda c: c['argv'][-1]), links=links, layout=layout)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('work', type=Path)
+    ap.add_argument('--write', action='store_true')
+    ap.add_argument('--reuse', action='store_true', help='read the builds and logs already in WORK')
+    a = ap.parse_args()
+    toolchain = runpy.run_path(str(HERE / 'toolchain'))
+    plans = {}
+    for arch in ('arm64', 'x86_64'):
+        out = (a.work / arch).resolve()
+        log = a.work / (arch + '.log')
+        if not (a.reuse and log.is_file()):
+            out.mkdir(parents=True)
+            with log.open('w') as f:
+                toolchain['xcodebuild'](None, out, arch, stdout=f)
+        plans[arch] = plan_of(out, log.read_text())
+    # links run in dependency order: the framework before the dylib that links it
+    for p in plans.values():
+        p['links'].sort(key=lambda c: 'slc_builder.dylib' in c['argv'][-1])
+    plan = dict(note='what xcodebuild ran for the dyld toolchain (toolchain/xcode-plan); toolchain replays it',
+                xcode=subprocess.check_output(['xcodebuild', '-version'], text=True).split('\n')[0], **plans)
+    text = json.dumps(plan, indent=1, sort_keys=True) + '\n'
+    path = HERE / 'plan.json'
+    if a.write:
+        path.write_text(text)
+        print('wrote', path)
+    else:
+        print('plan.json is', 'current' if path.is_file() and path.read_text() == text else 'NOT current')
+
+
+if __name__ == '__main__':
+    sys.exit(main())

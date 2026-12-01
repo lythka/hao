@@ -1,0 +1,4 @@
+# Apple's macOS 27.2 SDK (Xcode 27.2), the 2,107 files the helper producers and llvm-toolchain read, packed by
+# src/host-tools/llvm-toolchain/sdk (pack --files sdk-files.txt beside it, then tar), with the arm64e.x1 targets
+# LLVM 21's linker refuses dropped from the link stubs. Apple's bytes: a build input, never published (SDKROOT).
+dba94874ee0c81341899ccec83fa2b5fa72dd92fc3c5c34194a4ae8a59b4dfd0 store/inputs/macos-sdk-27.2-min/MacOSX27.2-min.tar

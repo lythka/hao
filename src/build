@@ -28,8 +28,8 @@ A target in the table has:
   steps     commands, run in order from the checkout (or from "cwd"); or
   function  "FILE:NAME": a Python function NAME(OUT) of FILE that builds into the folder OUT (a Path) (a target whose producer is a
             program of its own: LLVM, EDK II, the Wi-Fi libraries)
-In a step, {top} is the checkout, {dir} the target's folder, {out} OUT/NAME, {sdk} the macOS SDK (xcrun; the
-environment's HAO_BUILD_SDK overrides it), {third_party:NAME} a fetched
+In a step, {top} is the checkout, {dir} the target's folder, {out} OUT/NAME, {sdk} the macOS SDK (compilers.py's:
+SDKROOT or HAO_BUILD_SDK, else xcrun's), {third_party:NAME} a fetched
 third_party/ checkout (third_party/fetch NAME) and {row:NAME} the file an input row pins (store/).
 """
 import argparse
@@ -154,8 +154,7 @@ def expand(word, name, t, out, given):
         if k == 'out':
             return str(out)
         if k == 'sdk':
-            return os.environ.get('HAO_BUILD_SDK') or subprocess.run(['xcrun', '--sdk', 'macosx', '--show-sdk-path'],
-                                                                       capture_output=True, text=True).stdout.strip()
+            return compilers().sdk()
         if k.startswith('third_party:'):
             return third_party(k.split(':', 1)[1])
         if k.startswith('row:'):
@@ -174,9 +173,13 @@ def run(cmd, cwd):
         raise Refused('%s failed (%d):\n%s%s' % (' '.join(cmd), p.returncode, p.stdout[-4000:], p.stderr[-4000:]))
 
 
-def tool(*cmd):
-    p = subprocess.run(cmd, capture_output=True, text=True)
-    return (p.stdout or p.stderr).strip().splitlines()[0] if p.returncode == 0 else None
+def compilers():
+    """src/host-tools/llvm-toolchain/compilers.py: the compiler, linker and SDK the producers are given."""
+    folder = str(TOP / 'src/host-tools/llvm-toolchain')
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import compilers
+    return compilers
 
 
 def source_state():
@@ -226,8 +229,7 @@ def build(name, t, out, given):
                 sources[str(q.relative_to(TOP))] = sha256(q)
     record = dict(target=name, commit=commit, dirty=dirty,
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
-                  sources=sources, toolchain=dict(clang=tool('xcrun', 'clang', '--version'),
-                                                  sdk=tool('xcrun', '--show-sdk-version')),
+                  sources=sources, toolchain=compilers().describe(),
                   commands=[c if isinstance(c, str) else ' '.join(c).replace(str(TOP) + '/', '')
                             .replace(str(out), 'OUT') for c in commands],
                   outputs={o: s for o, (s, _) in made.items()})

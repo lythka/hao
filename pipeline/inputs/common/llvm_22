@@ -1,6 +1,0 @@
-# Homebrew's llvm@22 22.1.8 bottle (rebuild 2, arm64_golden_gate), 330507895 bytes, from
-# https://ghcr.io/v2/homebrew/core/llvm/22/blobs/sha256:3979809f7ab4398bbb738355bd32b186911800faef497b85a1ce8ca3bd6ee1a3
-# (Homebrew's anonymous token, `Authorization: Bearer QQ==`). Third-party (Apache-2.0 WITH LLVM-exception). The
-# swift-static-toolchain target (src/cache/swift-analysis) unpacks it and builds against its headers and libLLVM;
-# the tools it makes load /opt/homebrew/opt/llvm@22/lib/libLLVM.dylib, the same bottle poured.
-3979809f7ab4398bbb738355bd32b186911800faef497b85a1ce8ca3bd6ee1a3 store/inputs/llvm-22.1.8-bottle-2/llvm@22--22.1.8.arm64_golden_gate.bottle.2.tar.gz

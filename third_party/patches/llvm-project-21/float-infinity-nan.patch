@@ -1,0 +1,21 @@
+--- a/clang/lib/Headers/float.h
++++ b/clang/lib/Headers/float.h
+@@ -7,7 +7,17 @@
+  *===-----------------------------------------------------------------------===
+  */
+ 
+-#ifndef __CLANG_FLOAT_H
++/* Asked for INFINITY and NAN alone (__need_infinity_nan), as the macOS 27 SDK's math.h does when C++20 or modules
++ * are on (clang 22's float.h protocol): define just those. */
++#if defined(__need_infinity_nan)
++#undef __need_infinity_nan
++#ifndef INFINITY
++#define INFINITY (__builtin_inff())
++#endif
++#ifndef NAN
++#define NAN (__builtin_nanf(""))
++#endif
++#elif !defined(__CLANG_FLOAT_H)
+ #define __CLANG_FLOAT_H
+ 
+ #if defined(__MVS__) && __has_include_next(<float.h>)

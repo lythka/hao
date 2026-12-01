@@ -1,3 +1,3 @@
-# src/build llvm-disasm at b44f3537 (third_party/llvm-project-21). Was 767edd1c: the same library but for 13 bytes of
-# signature padding that codesign kept from before strip; the producer now removes the old signature first.
-90e71cc0c813dcf100c8efbe98bcdf0feba8a7108986dc020b2b95a8be7473b4 store/artifacts/llvm-disasm-20261127-88a12fa00a87/libhao-x86-disasm.dylib
+# src/build llvm-disasm with the LLVM 21 toolchain (row llvm_toolchain) and the SDK row macos_sdk, no Xcode.
+# Was 90e71cc0 (Xcode 27); the 31DA2287 rebuild gives the same family with either.
+746a99146d5b7c54f801bd72af5c32794a6ca5a7edc52ed26aec39d8511e7cba store/artifacts/llvm-disasm-20261130-a6fee5cabd82/libhao-x86-disasm.dylib

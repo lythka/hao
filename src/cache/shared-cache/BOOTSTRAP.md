@@ -9,8 +9,8 @@ runs today and what stops it on an Intel Mac. **FACT** = run or read for this au
 
 | stage | command | runs where | needs | Intel 26B131 ok? | gap |
 | --- | --- | --- | --- | --- | --- |
-| request generation (static scan, type trees, cache view) | `make metadata-expand --binary/--inventory/--dependencies`, `make swift-cache-resolve`, `swift-analysis/lib` | host | `src/build swift-static-toolchain`: arm64-only tools that load `/opt/homebrew/opt/llvm@22/lib/libLLVM.dylib` (row `llvm_22` is the `arm64_golden_gate` bottle) | **no** (FACT: `lipo -archs` arm64 on all six outputs; Homebrew prefix is Apple silicon's) | G3 |
-| request merge for 722085c0 | a one-off script over three unpinned request sources and the metadata library list | host, arm64 | the static toolchain's `swift-type-graph-json` | **no** (same tool) | G3, G6 |
+| request generation (static scan, type trees, cache view) | `make metadata-expand --binary/--inventory/--dependencies`, `make swift-cache-resolve`, `swift-analysis/lib` | host | `src/build swift-static-toolchain`: universal tools linked against static LLVM 21 libraries (the `llvm-disasm` build); they load only libSystem and libc++ | **yes** (FACT: arm64 and x86_64 slices under Rosetta give the bottle build's bytes for scan, reflection dump and type graph on a fixture; INFERRED for Intel hardware) | closed: G3 |
+| request merge for 722085c0 | a one-off script over three unpinned request sources and the metadata library list | host | the static toolchain's `swift-type-graph-json` | tool: yes (G3 closed); inputs: no | G6 |
 | expansion host part (normalize, bind, catalog, allocation, verification bundle) | `make metadata-expand --request-graph R --saved-capture C` | host | Python 3.14; pinned `swift_table_writer`, `witness_graph`, `dependency_replay`, `llvm_disasm` | **yes** (FACT: same bytes under arm64 and x86_64 Python; INFERRED for Intel hardware, whose Python is the same x86_64 build) | closed: G2 |
 | native constructor capture | `metadata-expand --runner R` phase `capture` (`swift-capture < names.tsv`) | target, x86_64, stock cache 262FA161 | pinned `shared_cache_witness_graph` (x86_64, links only libSystem, libc++, libresolv) | **yes** (FACT: 11-20 capture ran on the MBP9,2 over SSH, not Rosetta) | closed: G1 |
 | native replay verification | phase `verify` (`dependency-replay candidate.bin loads.txt`) | target, as above | pinned `shared_cache_dependency_replay` (x86_64) | **yes** (FACT: the 11-20 replay ran on the MBP9,2) | closed: G1 |
@@ -18,12 +18,13 @@ runs today and what stops it on an Intel Mac. **FACT** = run or read for this au
 | fold-in family build | `make --features ... [--swift-catalog]` | host | Python; pinned universal `generator`, `objc_writer`, `swift_table_writer`, `swift_conformance_writer`, `llvm_disasm`; `hdiutil` | **yes** (README and `arch-gate`: x86_64 Python with Xcode denied gives the same family; INFERRED for Intel hardware) | none |
 | witness runtime | `make` with a catalog (`witness_runtime.prepare`, `witness_template`) | host | pinned `relocate` (universal), `runtime_object`, `witness_template` | **yes** (INFERRED from slices) | none |
 | target probes and witness bundles | `make swift-witness`, `verify-capture`, `runtime-probes`, `swift-capture --runner` | target, x86_64 | pinned x86_64 probes; bundles carry their own `run.sh` | **yes** (INFERRED) | G7 (`--swift-runner` takes the older one-argument contract, not the target runner) |
-| dyld toolchain | `src/build dyld-toolchain-arm64`, `dyld-toolchain-x86` | build Mac | `xcodebuild`, the macOS SDK | **no** (FACT: this host's Xcode 27 `xcodebuild`, `clang`, `ld`, `lipo` are arm64-only) | G4 |
-| host serializers and probes | `src/build helpers` | build Mac | both dyld toolchains, `xcrun clang`, `lipo`, `strip` | **no** (Xcode) | G4 |
-| relocator, runtime object | `src/build runtime-helpers` | build Mac | `xcrun clang` (arm64 and x86_64 slices), Frida devkits (rows) | **no** (Xcode) | G4 |
-| witness consumer, collector, replays | `src/build consumer-helpers` | build Mac | `xcrun clang++`, `xcrun swiftc`, the static toolchain's source, generated headers and the arm64 bottle's LLVM headers | **no** | G4, G5 |
-| demangler | `src/build swift-demangle` | build Mac | `xcrun clang++`, static toolchain source, the `llvm-disasm` LLVM 21 build tree | **no** | G4, G5 |
-| LLVM X86 decoder | `src/build llvm-disasm` | build Mac | CMake, `xcrun clang`, the SDK, `third_party/llvm-project-21` | **no** (Xcode) | G4 |
+| dyld toolchain | `src/build dyld-toolchain-arm64`, `dyld-toolchain-x86` | build Mac | `toolchain/plan.json` replayed with the pinned clang/lld (row `llvm_toolchain`) and SDK (row `macos_sdk`); `xcode-plan` (Xcode) only re-records the plan | **yes** (FACT: Xcode denied on PATH; INFERRED for Intel hardware) | closed: G4 |
+| host serializers and probes | `src/build helpers` | build Mac | both dyld toolchains, the pinned clang/lld, SDK and llvm-* binary tools | **yes** (FACT: Xcode denied) | closed: G4, G8 |
+| relocator, runtime object | `src/build runtime-helpers` | build Mac | the pinned clang/lld (arm64 and x86_64 slices), Frida devkits (rows) | **yes** (FACT: runtime.o is Xcode's bytes, d7561231) | closed: G4 |
+| collector, replays | `src/build consumer-helpers` | build Mac | the pinned clang/lld; the static toolchain's patched Swift source, generated Config headers and its LLVM 21 headers (`llvm/`) | **yes** (FACT: Xcode denied) | closed: G4, G5 |
+| witness consumer fixture, witness template | `src/build witness-consumer`, `src/build witness-template` | build Mac | Xcode's `swiftc` (a Swift object) and ld64's `-segaddr` (lld has none); neither is used by the rebuild beyond the pinned rows | no | G4 (rest) |
+| demangler | `src/build swift-demangle` | build Mac | the pinned clang/lld, static toolchain source, the `llvm-disasm` LLVM 21 build | **yes** (FACT: Xcode denied) | closed: G4, G5 |
+| LLVM X86 decoder | `src/build llvm-disasm` | build Mac | CMake, make, the pinned clang/lld and SDK, `third_party/llvm-project-21` | **yes** (FACT: Xcode denied) | closed: G4 |
 
 Every pinned helper row used by the rebuild has an x86_64 slice (FACT, `lipo -archs`): the consumers of the
 rows need no Xcode on an Intel Mac. Only the producers of the rows do.
@@ -41,17 +42,29 @@ rows need no Xcode on an Intel Mac. Only the producers of the rows do.
 - **G2 (closed).** metadata-expand required `--toolchain`, `--dyld-toolchain`, `--devkit` and `--llvm` on every
   path, though with `--request-graph` and pinned helpers it only hashed them. They are now needed only for
   analysis (`--toolchain`) and `--developer-build`.
-- **G3 (open).** The static toolchain is built against Homebrew's arm64 llvm@22 bottle and runs only where that
-  bottle is poured. Fix: build `static-mirror/` against static LLVM libraries from `third_party/llvm-project-21`
-  (as `llvm-disasm` does, universal) with no runtime LLVM path. `swift-type-graph-json` needs only LLVM Support and
-  Demangle, the link `swift-demangle` already makes universal.
-- **G4 (open).** Every producer calls Xcode, and Xcode 27 has no x86_64 slice, so no helper row can be rebuilt on an
-  Intel Mac today. Fix: a compiler and SDK pinned as input rows (a toolchain with an x86_64 slice, e.g. LLVM clang
-  and lld from `third_party`, or an older universal Xcode) and producers that take `CC`, `CXX` and `SDKROOT`
-  instead of `xcrun`. `dyld-toolchain` also needs `xcodebuild` replaced by a CMake or direct build. Owner decision.
-- **G5 (open).** `consumer-helpers` and `swift-demangle` take headers from the static toolchain folder, including
-  the arm64 bottle's `llvm/Config` headers. They need only the patched Swift source, two generated Config headers
-  and LLVM headers, which `third_party` provides without the bottle.
+- **G3 (closed).** `swift-static-toolchain` is built universal against the static LLVM 21.1.8 libraries of the
+  `llvm-disasm` build (`third_party/llvm-project-21`; LLVM is built once, there), with
+  `third_party/patches/swift/llvm21-compat.patch` (two header lines that used LLVM 22 API). The tools load only
+  libSystem and libc++. FACT: on a Swift fixture and its 11 type names, `swift-static-scan`, `swift-reflection-dump`
+  and `swift-type-graph-json` give the bottle build's bytes, arm64 and x86_64 (Rosetta). The row `llvm_22` is unused.
+- **G4 (closed for the rebuild's helpers).** `src/host-tools/llvm-toolchain` builds clang, lld and the binary tools of
+  LLVM 21.1.8 as one universal binary (row `llvm_toolchain`); `compilers.py` gives every producer its compiler,
+  linker, tools and SDK (`HAO_LLVM_TOOLCHAIN`, `CC`/`CXX`/`LD`, `SDKROOT`; Xcode's when none is given, same bytes as
+  before). `dyld-toolchain` replays `toolchain/plan.json`, what xcodebuild runs (recorded by `toolchain/xcode-plan`):
+  FACT, with Xcode's clang the replay gives every lock line of both dyld toolchains, so xcodebuild is not needed.
+  The SDK is the row `macos_sdk`: the 2,106 files the producers read (headers clang logged, the link stubs and what
+  they re-export), packed from Xcode 27.2's SDK by `llvm-toolchain/sdk` with the `arm64e.x1` targets LLVM 21's
+  linker refuses dropped from the stubs; an Apple input pinned by SHA256, not in git (owner decision below). Three
+  upstream-versus-Apple-clang differences are handled: clang's default configuration in the prefix (`-fcommon`,
+  `-Wno-error=undef-prefix`, `-fuse-ld=lld`), `third_party/patches/llvm-project-21` (float.h answers the SDK's
+  `__need_infinity_nan`; strip keeps the string pool aligned, which dyld 27 requires of a library), and compiler-rt's
+  sanitizer headers in the resource tar. Still Xcode-only, and outside the rebuild: `witness-consumer` (a Swift
+  fixture needs `swiftc`) and `witness-template` (ld64's `-segaddr`; lld has none). Their rows stay as pinned;
+  `runtime.o`, the template's input, is Xcode's bytes from the pinned clang (d7561231).
+- **G5 (closed).** `consumer-helpers` and `swift-demangle` compile against the static toolchain folder, whose `llvm/`
+  now holds the LLVM 21 headers and generated Config headers of the `llvm-disasm` build; no bottle. FACT:
+  `swift-demangle` from the pinned toolchain prints the same text as the 11-20 row for 99,062 catalog type names,
+  arm64 and x86_64.
 - **G6 (open).** The request graph of 722085c0 came from unpinned inputs and a script outside the repository, and
   its `inputs` field was set afterwards to the inventory's identity. Either pin `requests.json` (a03c51e1) as a raw
   input, or pin its sources and make the merge a `make` subcommand.
@@ -61,13 +74,45 @@ rows need no Xcode on an Intel Mac. Only the producers of the rows do.
 - Every native phase needs the target to run Apple's stock cache 262FA161: the workers refuse another cache UUID.
   A hao image with a rebuilt family is not a capture target.
 
-- **G8 (open).** `src/build helpers --check` cannot pass with this host's Xcode (clang-2100.4.1.1, ld-27106.1), even
-  for unchanged sources: rebuilt `swift-graph`, `swift-capture` and `swift-conformance-probe` have every section
-  byte-identical to the 11-20 lock lines but another LC_UUID, so another SHA256 (FACT, 2026-11-30). A rebuild is
-  deterministic on one host (same bytes twice, independent of the source path), and a source edit that changes no
-  section (macro-guarded code) leaves the UUID as well; the linker build enters the UUID. A compiler pinned as an
-  input row (G4) closes it; until then compare sections, not file hashes. `helpers/swift-class-graph`'s lock line
-  was made with this host's Xcode and has no input row yet: the next helpers artifact cut adds one.
+- **G8 (closed).** With the pinned compiler (row `llvm_toolchain`) and SDK (row `macos_sdk`) the helper bytes,
+  LC_UUID included, do not depend on the build Mac: FACT, `src/build runtime-helpers dyld-toolchain-arm64
+  dyld-toolchain-x86 swift-demangle consumer-helpers helpers --check` under x86_64 Python and the x86_64 slice of
+  clang/lld (Rosetta) gives all 32 lock lines that the arm64 build wrote. lld derives the UUID from the output's
+  bytes, and every path the compiler writes (output, SDK, toolchain prefix) is mapped. Xcode-made lock lines are
+  replaced by the toolchain's (`swift-class-graph` included).
+
+## The compiler and SDK (owner decision, 2026-11-30)
+
+The helpers now build on any Mac from `third_party` source and two store rows, with Xcode denied on `PATH`
+(FACT: no tool call refused in any build or in the rebuild below). Pending on Intel hardware or the x86_64 QEMU guest,
+from a checkout with the two rows linked into `store/` (Python 3.14, CMake, make, git and patch; no Xcode):
+
+```sh
+third_party/fetch llvm-project-21 swift dyld AvailabilityVersions frida-gum
+export HAO_LLVM_TOOLCHAIN=$(python3.14 -I pipeline/lock.py path pipeline/inputs/common llvm_toolchain)
+export SDKROOT=$(python3.14 -I pipeline/lock.py path pipeline/inputs/common macos_sdk)
+python3.14 -I src/build llvm-toolchain llvm-disasm runtime-helpers dyld-toolchain-arm64 dyld-toolchain-x86 --check
+python3.14 -I src/build swift-static-toolchain --check --with llvm-disasm=build/llvm-disasm
+python3.14 -I src/build swift-demangle consumer-helpers helpers --check --with swift-toolchain=build/swift-static-toolchain \
+  --with llvm-disasm=build/llvm-disasm --with runtime-helpers=build/runtime-helpers \
+  --with arm-toolchain=build/dyld-toolchain-arm64 --with x86-toolchain=build/dyld-toolchain-x86
+```
+
+- The compiler is no Apple input: `llvm-toolchain` builds itself to the same bytes (FACT: the build made by the row's
+  build gives bin/llvm ffc2a7a1 again; the chain started from Xcode 27.2's clang, and two rebuilds reach the fixed
+  point).
+- The SDK is an Apple input. No input-free option works: the headers the producers read include Foundation,
+  CoreFoundation, CoreServices and Security headers (dyld's JSON reader, the ObjC probe) and libc++'s, which have no
+  open-source equivalent at this version. Link stubs alone could be generated from the build Mac's or the target's
+  shared cache, but the headers would still be Apple's. Implemented: the row `macos_sdk`, 40 MB, the 2,107 files the
+  builds read, packed from the build Mac's SDK (Xcode or the Command Line Tools) by `llvm-toolchain/sdk`, pinned by
+  SHA256 and never published (as the IPSW-derived rows). The owner decides whether that stays a store input or each
+  builder packs it from its own SDK (`sdk pack` then `sdk tar` give the same file for the same SDK version).
+- Rows re-pinned after the rebuild of 31DA2287 (UUID and 36 of 36 hashes equal, 508 s, no Xcode): `llvm_disasm`,
+  `shared_cache_generator`, `shared_cache_objc_writer`, `shared_cache_swift_table_writer`,
+  `shared_cache_swift_conformance_writer`, `shared_cache_relocate`; and `shared_cache_swift_demangle` (G5). The target-side rows (probes, collector,
+  replays) keep their Xcode bytes until a native run checks the toolchain's (artifacts
+  `store/artifacts/{helpers,consumer-helpers}-20261130-*`); the lock lines are the toolchain's.
 
 ## Reproducing the expanded catalog (M3)
 
