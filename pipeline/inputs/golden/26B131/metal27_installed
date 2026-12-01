@@ -10,4 +10,4 @@
 # 20261201: the stand-ins bind every LLVM pointer of the 31001 helper and of 32023's libLLVM and libGPUCompilerImpl
 # that coalesced into OCLP's images back to 32023 (WindowServer's first pipeline).
 # hash: without build.json  # the build record: a remake of the same outputs matches
-149784eb60818e69cea1197d5ff5019cba254110892e959788a66a39adc14771 store/artifacts/metal27-installed-20261201-956bc939842e
+236e0df2fe709cc27422c204a5fa292c480c9ef2c025878690ed38b25fef6a14 store/artifacts/metal27-installed-20261201-301596b2f5d6
