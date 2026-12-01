@@ -90,6 +90,36 @@ by the profile, so it never reaches another target's image. `hao build-image --p
 (`--profile generic`, or its question) and `release-cut` (one assembly per profile, `release.json` `profiles`) choose
 between them; see [building](building.md#choosing-a-profile).
 
+## Blank image
+
+**Blank** (`pipeline/profiles/blank.json`, set `blank`, assembly `blank-26B131`) is the OS layer alone: Golden Gate's
+System and Data, the Tahoe donors (every Intel kext and native root Tahoe has, the same for every machine), the Darwin
+27 kernel with the collections linked over them, and the recipes of pack `base`. It has no platform pack, no OCLP
+hardware overlay and no model OpenCore. Every image is blank plus one platform:
+
+| Platform | What it adds to blank | Where it goes | Example |
+|---|---|---|---|
+| none (a VM or PC) | pack `generic`: an identity-free OpenCore with VirtualSMC and a generated SMBIOS; the Language Chooser without Metal | ESP and Data only (posts) | `generic` |
+| a PC with its own OpenCore | its OpenCore, with only what macOS 27 needs merged in (`hao create-installer --opencore EFI`) | ESP only | composed |
+| a Mac with no OCLP patch set (Tahoe-native, 2017 and later) | OCLP's OpenCore build for the model | ESP only | composed |
+| a Mac with OCLP patch sets | OCLP's hardware overlay for them, the packs they detect, and OCLP's OpenCore for the model | System, linked into the kernel collections | `mbp92` |
+
+Why this is the line (each point is a test in `pipeline/tests/test_blank.py`):
+
+- Every image profile's OS-layer recipes are blank's, with its own variants: no target changes the OS layer.
+- Posts run after the System snapshot with System read-only (`golden-image.py` `LAYERS`), and the generic platform is
+  posts only, so the generic image's System volume is blank's.
+- A target whose OCLP profile selects no patch set gets no hardware overlay (golden-run) and no platform pack, so its
+  System is blank's too; only its ESP differs.
+- A platform with OCLP patch sets changes System before the kernel collections are linked (`hardware` comes before
+  `recipes`, and `darwin27-kernel` links every kext under System), and `hao-opencore` binds the kernel repairs to the
+  collection linked. So that platform is composed when the image is built (one assembly: blank's set plus the
+  detected packs), never onto a finished blank image.
+
+Blank does not start any machine by itself: it has no SMBIOS, SMC or board of a machine. `hao build-image --profile
+blank` makes it; `install`, `create-installer` and `build-disk` refuse it (exit 5) and ask for the machine instead.
+How a machine's platform is chosen: [Composed targets](#composed-targets).
+
 ## What a new Mac or GPU adds
 
 - **Another Intel Mac with a supported GPU**: `pipeline/targets/NAME.json`, its OCLP hardware profile

@@ -1,0 +1,5 @@
+{
+ "comment": "blank: the OS layer alone (pack base), the part of every image that no Mac or PC changes: Golden Gate's System and Data, the Tahoe donors (every Intel driver Tahoe has), the Darwin 27 kernel and the collections linked over them, and the OS recipes. No platform pack, no OCLP hardware overlay, no model OpenCore. It is what every target starts from: generic = blank + the model pack generic (posts only: the ESP and Data, so its System is blank's), a Mac with no OCLP patch sets = blank + OCLP's OpenCore for the model, a root-patched Mac = blank + its detected platform packs linked into the kernel collections (docs/layout.md, Blank image). Target generic: its OCLP profile selects no patch sets and its ESP base is identity-free. Never released alone: it has no SMBIOS or SMC of a machine, so it is composed with a platform before it boots.",
+ "target": "generic",
+ "recipes": []
+}
