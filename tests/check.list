@@ -155,6 +155,8 @@ guest/fpscalar	600	par	tests/guest/fpscalar.sh
 aot/fmla-mutations	600	par	tests/aot/fmla_mutations.sh
 guest/fmla-bench	300	par	tests/guest/fmla_bench.sh
 guest/state-bench	300	par	tests/guest/state_bench.sh
+guest/msgsend-bench	300	par	tests/guest/msgsend_bench.sh
+guest/objcrecord	300	par	tests/guest/objcrecord.sh
 aot/round16	180	par	make -s B="$B" "$B/test_round16" && timeout -s KILL 120 "$B/test_round16"
 guest/helper-stats	180	par	tests/guest/helper_stats.sh
 guest/coverage-bench	300	par	tests/guest/coverage_bench.sh

@@ -114,7 +114,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/dscswift | PASS | 10 | the host's arm64e shared cache |
 | guest/dylibs | PASS | 4 | |
 | guest/eh | PASS | 19 | |
-| guest/aotdefault | PASS | 3 | `hao --aot` with no FILE: the default set from aot-list, else stub-identities (HAO_AOT_LIST_DIR); missing files counted; lists others can write not used; [N/M] lines; valid caches skipped; `--check` valid/missing/stale; `--auto` waits for free space (HAO_AOT_FREE_MB) |
+| guest/aotdefault | PASS | 3 | `hao --aot` with no FILE: the default set from aot-list, else stub-identities (HAO_AOT_LIST_DIR); missing files counted; lists others can write not used; [N/M] lines; valid caches skipped; `--check` valid/missing/stale; `--auto` waits for free space (HAO_AOT_FREE_MB); `hao --aot FOLDER` and aot-apps cache an installed app's ARM programs and hao stubs, not universal files or symlinks; an aot-apps others can write is not used |
 | guest/dlrpath | PASS | 3 | dlopen of @rpath, @executable_path and @loader_path names from an app bundle: resolved from the calling guest image; an ARM-only dylib loads as a guest image, a universal one natively |
 | guest/fenv | PASS | 1 | |
 | guest/hostcode | PASS | 2 | calls through dlsym pointers: the host-code check answers from the image (0 kernel walks); a pointer to native data is still refused |
@@ -393,6 +393,24 @@ short arithmetic blocks surrounding an XPACI helper. It prints timing
 without counters, then collects `--stats` separately. Default N=100000;
 `N=100000000 ENGINES='jit aot'` makes longer measurement runs. The result
 checksum must match native; timings have no pass/fail threshold.
+
+`guest/msgsend-bench` times guest `objc_msgSend` to native methods (an
+integer result, an object argument, a struct result the signature path
+places, a class method, a super send) and to a guest method, under the JIT
+and an AOT cache, each with the per-(class, selector, IMP) method record
+and without it (`HAO_NO_OBJC_RECORD=1`), then once with
+`HAO_BRIDGE_STATS=1` for the message counters. Every run's results must
+match native arm64; ns per message has no pass/fail threshold. Measured
+2026-11-30 on the Apple-silicon development host under Rosetta (N=200000,
+JIT): about 155 ns a native instance message without the record and 80 ns
+with it, a class method 380 and 73 ns, a guest method 29 ns either way.
+
+`guest/objcrecord` sends a native class's variadic method once (making its
+message record), adds the method's va_list sibling with `class_addMethod`,
+then sends it a `%f` format and a double: JIT, interpreter and AOT, with
+records on and off, must print what native arm64 prints. Before the variadic
+recipe was decided per message, every records-on run returned -1 instead of
+93.
 
 `aot/round16` (also in `make unit`) compares the specialized finite
 binary64-to-binary16 rounding with the unchanged general converter: all

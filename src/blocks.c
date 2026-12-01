@@ -501,7 +501,7 @@ void hao_thunk_native_blocks(hao_thread *t)
 }
 
 /* A native method is about to receive the argument slots its encoding
- * types as code (hao_sig_msgsend: '^?' function pointers, '@?' blocks,
+ * types as code (hao_sig_msgsend_facts: '^?' function pointers, '@?' blocks,
  * those fields of an aggregate passed by value): a guest function there gets
  * its thunk, a block or byref in a stack slot its helpers (hao_thunk_native_blocks
  * did x0-x7). The typed stack slots are the callee's incoming arguments, so

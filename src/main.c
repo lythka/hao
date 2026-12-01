@@ -34,7 +34,7 @@
 static void usage(void)
 {
     fprintf(stderr, "usage: hao [-v|-vv] [--interp] [--stats] [--allow-unsigned] [--arm-app] [--] PROGRAM [ARGS...]\n"
-                    "       hao --aot [--check] [--cache DIR] [--cpu=baseline|host|HEX] [--] [FILE...] | hao --aot --auto\n"
+                    "       hao --aot [--check] [--cache DIR] [--cpu=baseline|host|HEX] [--] [FILE|FOLDER...] | hao --aot --auto\n"
                     "(internal: use `hao run` / `hao aot`)\n");
     exit(64);
 }
@@ -45,6 +45,8 @@ static void usage(void)
 #include <spawn.h>
 #include <sys/wait.h>
 #include <sys/acl.h>
+#include <fts.h>
+#include <mach-o/fat.h>
 static void watchdog(int sig)
 {
     (void)sig;
@@ -384,28 +386,228 @@ static bool aot_native_only(const char *path)
     return r;
 }
 
+
+/* Installed apps in the default set: aot-apps names, one absolute path per line ('#' starts a comment),
+ * an app bundle (or any directory) whose programs hao --aot caches with the image's lists. It is
+ * /Library/Application Support/hao/aot-apps, root's and writable only by root, in a directory that passes the
+ * system cache directory's checks; under HAO_AOT_LIST_DIR (tests) the one there, the user's. The --auto job
+ * includes them, so their caches are made again for each runtime; one added later is built by the next
+ * hao --aot run (valid caches are skipped). Caches stay bound to each file's own code identity. */
+#define AOT_APPS_DIR "/Library/Application Support/hao"
+
+typedef struct { char **v; size_t n, cap; } aot_paths;
+
+static bool aot_paths_add(aot_paths *p, const char *path)
+{
+    if (p->n == p->cap) {
+        char **q = realloc(p->v, (p->cap = p->cap ? 2 * p->cap : 1024) * sizeof *p->v);
+        if (!q) return false;
+        p->v = q;
+    }
+    return (p->v[p->n] = strdup(path)) ? (p->n++, true) : false;
+}
+
+static void aot_paths_free(aot_paths *p)
+{
+    for (size_t i = 0; i < p->n; i++) free(p->v[i]);
+    free(p->v);
+    *p = (aot_paths){0};
+}
+
+/* Does the x86_64 slice at off (size bytes) load libhao (@rpath/libhao.dylib, as hao-stub links it, or
+ * /usr/lib/hao/libhao.dylib): an embedded hao stub (tools/hao-embed), whose file's ARM program hao runs. */
+static bool aot_names_libhao(const uint8_t *name, uint32_t n)
+{
+    static const char *const libs[] = {"@rpath/libhao.dylib", "/usr/lib/hao/libhao.dylib"};
+    for (int k = 0; k < 2; k++) {
+        size_t l = strlen(libs[k]) + 1;
+        if (n >= l && !memcmp(name, libs[k], l)) return true;
+    }
+    return false;
+}
+
+static bool aot_slice_is_stub(int fd, uint64_t off, uint64_t size)
+{
+    struct mach_header_64 h;
+    if (size < sizeof h || pread(fd, &h, sizeof h, (off_t)off) != (ssize_t)sizeof h || h.magic != MH_MAGIC_64 ||
+        h.cputype != CPU_TYPE_X86_64 || h.sizeofcmds > (1u << 20) || sizeof h + (uint64_t)h.sizeofcmds > size)
+        return false;
+    uint8_t *lc = malloc(h.sizeofcmds ? h.sizeofcmds : 1);
+    bool stub = false;
+    if (lc && pread(fd, lc, h.sizeofcmds, (off_t)(off + sizeof h)) == (ssize_t)h.sizeofcmds) {
+        uint32_t at = 0;
+        for (uint32_t k = 0; k < h.ncmds && !stub; k++) {
+            struct load_command c;
+            if (h.sizeofcmds - at < sizeof c) break;
+            memcpy(&c, lc + at, sizeof c);
+            if (c.cmdsize < sizeof c || c.cmdsize > h.sizeofcmds - at) break;
+            if ((c.cmd == LC_LOAD_DYLIB || c.cmd == LC_LOAD_WEAK_DYLIB) && c.cmdsize >= sizeof(struct dylib_command)) {
+                struct dylib_command d;
+                memcpy(&d, lc + at, sizeof d);
+                uint32_t o = d.dylib.name.offset;
+                stub = o < c.cmdsize && aot_names_libhao(lc + at + o, c.cmdsize - o);
+            }
+            at += c.cmdsize;
+        }
+    }
+    free(lc);
+    return stub;
+}
+
+/* Is the arm64 slice at off (size bytes) a program, library or bundle built for macOS (or Mac Catalyst): not a
+ * static archive, an object file, or code for iOS, an iOS simulator or another device, which an app such as Xcode
+ * carries but never runs on this Mac. A slice that names no platform counts as macOS. */
+static bool aot_arm_slice_runs(int fd, uint64_t off, uint64_t size)
+{
+    struct mach_header_64 h;
+    if (size < sizeof h || pread(fd, &h, sizeof h, (off_t)off) != (ssize_t)sizeof h || h.magic != MH_MAGIC_64 ||
+        h.cputype != CPU_TYPE_ARM64 || (h.filetype != MH_EXECUTE && h.filetype != MH_DYLIB && h.filetype != MH_BUNDLE) ||
+        h.sizeofcmds > (1u << 20) || sizeof h + (uint64_t)h.sizeofcmds > size)
+        return false;
+    uint8_t *lc = malloc(h.sizeofcmds ? h.sizeofcmds : 1);
+    bool ok = lc && pread(fd, lc, h.sizeofcmds, (off_t)(off + sizeof h)) == (ssize_t)h.sizeofcmds;
+    for (uint32_t k = 0, at = 0; ok && k < h.ncmds; k++) {
+        struct load_command c;
+        if (h.sizeofcmds - at < sizeof c) break;
+        memcpy(&c, lc + at, sizeof c);
+        if (c.cmdsize < sizeof c || c.cmdsize > h.sizeofcmds - at) break;
+        if (c.cmd == LC_BUILD_VERSION && c.cmdsize >= sizeof(struct build_version_command)) {
+            struct build_version_command b;
+            memcpy(&b, lc + at, sizeof b);
+            ok = b.platform == PLATFORM_MACOS || b.platform == PLATFORM_MACCATALYST;
+            break;
+        }
+        if (c.cmd == LC_VERSION_MIN_IPHONEOS || c.cmd == LC_VERSION_MIN_TVOS || c.cmd == LC_VERSION_MIN_WATCHOS) { ok = false; break; }
+        at += c.cmdsize;
+    }
+    free(lc);
+    return ok;
+}
+
+/* Whether hao runs the Mach-O at fd: an arm64 or arm64e slice that runs on macOS (aot_arm_slice_runs), and no
+ * x86_64 slice or one that is a hao stub. A universal file's x86_64 slice runs natively, so its ARM slice needs
+ * no cache. */
+static bool aot_app_program(int fd, uint64_t fsize)
+{
+    uint32_t magic;
+    if (pread(fd, &magic, 4, 0) != 4) return false;
+    if (magic == MH_MAGIC_64) return aot_arm_slice_runs(fd, 0, fsize);
+    bool fat64 = magic == FAT_CIGAM_64;
+    if (magic != FAT_CIGAM && !fat64) return false;
+    uint32_t n;
+    if (pread(fd, &n, 4, 4) != 4 || (n = OSSwapBigToHostInt32(n)) == 0 || n > 32) return false;
+    bool arm = false, x86 = false;
+    uint64_t xoff = 0, xsize = 0, aoff = 0, asize = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        uint32_t cpu;
+        uint64_t off, size;
+        if (fat64) {
+            struct fat_arch_64 a;
+            if (pread(fd, &a, sizeof a, (off_t)(8 + (uint64_t)k * sizeof a)) != (ssize_t)sizeof a) return false;
+            cpu = OSSwapBigToHostInt32((uint32_t)a.cputype);
+            off = OSSwapBigToHostInt64(a.offset);
+            size = OSSwapBigToHostInt64(a.size);
+        } else {
+            struct fat_arch a;
+            if (pread(fd, &a, sizeof a, (off_t)(8 + (uint64_t)k * sizeof a)) != (ssize_t)sizeof a) return false;
+            cpu = OSSwapBigToHostInt32((uint32_t)a.cputype);
+            off = OSSwapBigToHostInt32(a.offset);
+            size = OSSwapBigToHostInt32(a.size);
+        }
+        if (off > fsize || size > fsize - off) return false;
+        if (cpu == CPU_TYPE_ARM64 && !arm) { arm = true; aoff = off; asize = size; }
+        else if (cpu == CPU_TYPE_X86_64) { x86 = true; xoff = off; xsize = size; }
+    }
+    return arm && aot_arm_slice_runs(fd, aoff, asize) && (!x86 || aot_slice_is_stub(fd, xoff, xsize));
+}
+
+/* Add the programs hao runs inside ROOT (an app bundle or any directory): regular files only, symbolic
+ * links not followed, one volume. Returns how many, or -1 when ROOT cannot be walked. */
+static long aot_expand(const char *root, aot_paths *out)
+{
+    char *const roots[] = {(char *)root, NULL};
+    FTS *t = fts_open(roots, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, NULL);
+    if (!t) return -1;
+    long n = 0;
+    for (FTSENT *e; (e = fts_read(t));) {
+        if (e->fts_info != FTS_F || !e->fts_statp || e->fts_statp->st_size < 4096) continue;
+        int fd = open(e->fts_path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (fd < 0) continue;
+        struct stat st;
+        bool prog = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) && aot_app_program(fd, (uint64_t)st.st_size);
+        close(fd);
+        if (prog) {
+            if (!aot_paths_add(out, e->fts_path)) { fts_close(t); return -1; }
+            n++;
+        }
+    }
+    fts_close(t);
+    return n;
+}
+
+/* The programs of the apps aot-apps names, added to out; *apps counts the apps, *missing the entries that name
+ * nothing there. Silent when there is no list. */
+static void aot_apps(aot_paths *out, unsigned *apps, int *missing, bool *unread)
+{
+    bool test = hao_opt.aot_list_dir[0] != 0;
+    const char *dir = test ? hao_opt.aot_list_dir : AOT_APPS_DIR;
+    char canon[PATH_MAX], lpath[PATH_MAX + 16], w[512];
+    if (!realpath(dir, canon)) return;
+    snprintf(lpath, sizeof lpath, "%s/aot-apps", canon);
+    struct stat st;
+    if (lstat(lpath, &st) != 0) return;
+    if (!hao_aot_dir_ok(canon, test ? HAO_AOT_EXPLICIT : HAO_AOT_SYS, geteuid(), w, sizeof w)) {
+        fprintf(stderr, "hao-aot: %s: not used (%s)\n", lpath, w);
+        return;
+    }
+    FILE *f = aot_open_list(lpath, test ? geteuid() : 0);
+    if (!f) return;
+    char *line = NULL;
+    size_t cap = 0;
+    ssize_t len;
+    while ((len = getline(&line, &cap, f)) > 0) {
+        while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || line[len - 1] == ' ')) line[--len] = 0;
+        if (!line[0] || line[0] == '#') continue;
+        long n = line[0] == '/' && lstat(line, &st) == 0 && S_ISDIR(st.st_mode) ? aot_expand(line, out) : -1;
+        if (n < 0) { missing[0]++; fprintf(stderr, "hao-aot: aot-apps: %s: not an app or directory here\n", line); continue; }
+        apps[0]++;
+        fprintf(stderr, "hao-aot: aot-apps: %s: %ld programs\n", line, n);
+    }
+    free(line);
+    if (ferror(f)) { *unread = true; fprintf(stderr, "hao-aot: %s: read error\n", lpath); }
+    fclose(f);
+}
+
 /* strict (--auto): a list that cannot be read to its end, or a listed file
  * that is not there, fails the run as a failed program does. */
-static int aot_default(const char *cache, bool check, bool strict, const char *cpu_spec, uint64_t cpu)
+static int aot_default(const char *cache, bool check, bool strict, const char *cpu_spec, uint64_t cpu, aot_paths *given)
 {
     hao_opts_init(NULL);
-    const char *given = hao_opt.aot_list_dir[0] ? hao_opt.aot_list_dir : "/usr/lib/hao";
+    char **paths = NULL;
+    size_t np = 0;
+    int missing = 0;
+    bool unread = false, stubs = false;
+    unsigned apps = 0;
+    char lpath[1100] = "", spath[1100] = "", self[1100];
+    if (self_path(self, sizeof self) != 0) { fprintf(stderr, "hao-aot: cannot find this program's path\n"); return 1; }
+    if (given) {   /* hao --aot FOLDER...: the programs found there, run as the default set is */
+        paths = given->v;
+        np = given->n;
+        *given = (aot_paths){0};
+        goto run;
+    }
+    const char *ldir = hao_opt.aot_list_dir[0] ? hao_opt.aot_list_dir : "/usr/lib/hao";
     char dir[PATH_MAX];
-    bool dir_ok = aot_dir_ok(given, dir);
+    bool dir_ok = aot_dir_ok(ldir, dir);
     uid_t owner = hao_opt.aot_list_dir[0] ? geteuid() : 0;
-    char lpath[1100], spath[1100];
-    snprintf(lpath, sizeof lpath, "%s/aot-list", dir_ok ? dir : given);
-    snprintf(spath, sizeof spath, "%s/stub-identities", dir_ok ? dir : given);
-    bool stubs = false;
+    snprintf(lpath, sizeof lpath, "%s/aot-list", dir_ok ? dir : ldir);
+    snprintf(spath, sizeof spath, "%s/stub-identities", dir_ok ? dir : ldir);
     FILE *f = dir_ok ? aot_open_list(lpath, owner) : NULL;
     if (dir_ok && !f && (f = aot_open_list(spath, owner))) stubs = true;
     if (!f) { fprintf(stderr, "hao-aot: no FILE given and neither %s nor %s is usable\n", lpath, spath); return 1; }
-    char self[1100];
-    if (self_path(self, sizeof self) != 0) { fprintf(stderr, "hao-aot: cannot find this program's path\n"); fclose(f); return 1; }
-    char **paths = NULL, *line = NULL;
-    size_t cap = 0, np = 0, pcap = 0;
+    char *line = NULL;
+    size_t cap = 0, pcap = 0;
     ssize_t len;
-    int missing = 0;
     while ((len = getline(&line, &cap, f)) > 0) {
         while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r')) line[--len] = 0;
         char *p = line;
@@ -430,15 +632,25 @@ static int aot_default(const char *cache, bool check, bool strict, const char *c
         np++;
     }
     free(line);
-    bool unread = ferror(f);
+    unread = ferror(f);
     if (unread) fprintf(stderr, "hao-aot: %s: read error\n", stubs ? spath : lpath);
     fclose(f);
+    {
+        aot_paths all = {paths, np, pcap};
+        aot_apps(&all, &apps, &missing, &unread);
+        paths = all.v;
+        np = all.n;
+    }
+run:;
     int jobs = 1;
     size_t jl = sizeof jobs;
     if (sysctlbyname("hw.activecpu", &jobs, &jl, NULL, 0) != 0 || jobs < 1) jobs = 1;
     if (jobs > 4) jobs = 4;
-    if (check) fprintf(stderr, "hao-aot: no FILE given: checking the %zu programs %s names\n", np, stubs ? spath : lpath);
-    else fprintf(stderr, "hao-aot: no FILE given: the %zu programs %s names, %d at a time\n", np, stubs ? spath : lpath, jobs);
+    char named[1200];
+    if (given) snprintf(named, sizeof named, "the folders given hold");
+    else snprintf(named, sizeof named, "%s%s names", apps ? "aot-apps and " : "", stubs ? spath : lpath);
+    if (check) fprintf(stderr, "hao-aot: %s: checking the %zu programs %s\n", given ? "folders given" : "no FILE given", np, named);
+    else fprintf(stderr, "hao-aot: %s: the %zu programs %s, %d at a time\n", given ? "folders given" : "no FILE given", np, named, jobs);
     int running = 0, ok = 0, failed = 0, valid = 0, absent = 0, stale = 0, native = 0;
     for (size_t i = 0; i <= np; i++) {
         if (i < np) {
@@ -528,7 +740,7 @@ static int aot_auto(void)
     }
     if (!aot_space_start()) return 0;
     fprintf(stderr, "hao-aot: --auto: start for %s\n", want);
-    int rc = aot_default(NULL, false, true, NULL, hao_cpu_features());
+    int rc = aot_default(NULL, false, true, NULL, hao_cpu_features(), NULL);
     if (aot_space_left) {
         fprintf(stderr, "hao-aot: --auto: %u programs not started for lack of space: tried again at the next start-up\n", aot_space_left);
         return rc;
@@ -589,7 +801,23 @@ static int aot_main(int argc, char **argv)
         if (!hao_cpu_profile_parse(cpu_spec, cpu, &cpu, why, sizeof why)) { fprintf(stderr, "hao-aot: %s\n", why); return 64; }
     }
     if (k < argc && !strcmp(argv[k], "--")) k++;
-    if (k >= argc) return aot_default(cache, check, false, cpu_spec, cpu);
+    if (k >= argc) return aot_default(cache, check, false, cpu_spec, cpu, NULL);
+    /* a folder (an app bundle) among the FILEs: every program hao runs in it, with the other FILEs, run as the
+     * default set is (several at a time, valid caches skipped) */
+    bool folders = false;
+    for (int j = k; j < argc; j++) { struct stat st; if (stat(argv[j], &st) == 0 && S_ISDIR(st.st_mode)) folders = true; }
+    if (folders) {
+        aot_paths set = {0};
+        for (; k < argc; k++) {
+            struct stat st;
+            char real[PATH_MAX];
+            if (!realpath(argv[k], real) || lstat(real, &st) != 0) { fprintf(stderr, "hao-aot: %s: not found\n", argv[k]); aot_paths_free(&set); return 1; }
+            long n = S_ISDIR(st.st_mode) ? aot_expand(real, &set) : (aot_paths_add(&set, real) ? 1 : -1);
+            if (n < 0) { fprintf(stderr, "hao-aot: %s: cannot be read\n", argv[k]); aot_paths_free(&set); return 1; }
+            if (S_ISDIR(st.st_mode)) fprintf(stderr, "hao-aot: %s: %ld programs\n", real, n);
+        }
+        return aot_default(cache, check, false, cpu_spec, cpu, &set);
+    }
     hao_opts_init(NULL);
     hao_verbose = 1;
     if (check) {

@@ -29,6 +29,7 @@
 #include <mach-o/loader.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
+#include <mach/mach_time.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -2087,6 +2088,24 @@ void hao_bridge_stats(void)
             (unsigned long long)__atomic_load_n(&hao_objcva_calls, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&hao_objcva_untyped, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&hao_objcva_declined, __ATOMIC_RELAXED));
+    /* guest messages by target (objc.c trap_msgsend), and the average of the timed ones */
+    {
+        mach_timebase_info_data_t tb;
+        if (mach_timebase_info(&tb) != KERN_SUCCESS || !tb.denom) tb.numer = tb.denom = 1;
+        uint64_t n[3], k[3], ticks[3];
+        double ns[3];
+        for (int i = 0; i < 3; i++) {
+            n[i] = __atomic_load_n(&hao_objc_msgs[i], __ATOMIC_RELAXED);
+            k[i] = __atomic_load_n(&hao_objc_msgs_timed[i], __ATOMIC_RELAXED);
+            ticks[i] = __atomic_load_n(&hao_objc_msgs_ticks[i], __ATOMIC_RELAXED);
+            ns[i] = k[i] ? (double)ticks[i] * tb.numer / tb.denom / (double)k[i] : 0;
+        }
+        fprintf(f, "objc messages guest=%llu native=%llu nil=%llu; timed guest=%llu/%.0fns native=%llu/%.0fns nil=%llu/%.0fns; ",
+                (unsigned long long)n[1], (unsigned long long)n[2], (unsigned long long)n[0], (unsigned long long)k[1], ns[1],
+                (unsigned long long)k[2], ns[2], (unsigned long long)k[0], ns[0]);
+        fprintf(f, "objc records=%llu full=%llu%s; ", (unsigned long long)__atomic_load_n(&hao_objc_records, __ATOMIC_RELAXED),
+                (unsigned long long)__atomic_load_n(&hao_objc_records_full, __ATOMIC_RELAXED), hao_opt.no_objc_record ? " (off)" : "");
+    }
     /* arm64e cache selector strings objc_msgSend mapped to native selectors (dsc.c hao_dsc_sel_map) */
     fprintf(f, "objc cache selectors mapped=%llu; ", (unsigned long long)__atomic_load_n(&hao_dsc_sels_mapped, __ATOMIC_RELAXED));
     fprintf(f, "host-code checks=%llu by image, %llu by the kernel; ", (unsigned long long)st_host_by_image,
@@ -2129,6 +2148,7 @@ static void *bridge_periodic(void *arg)
     for (unsigned wait = 8;; wait = 120) {
         sleep(wait);
         uint64_t now = st_bare;
+        for (int k = 0; k < 3; k++) now += __atomic_load_n(&hao_objc_msgs[k], __ATOMIC_RELAXED);
         for (int k = 0; k < HAO_BR_NCLASS; k++) now += st_bind_cls[k];
         const hao_plan_table *t = __atomic_load_n(&hao_plan_tab, __ATOMIC_ACQUIRE);
         for (uint32_t k = 0; t && k <= t->mask; k++)

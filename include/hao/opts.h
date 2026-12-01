@@ -27,6 +27,8 @@ typedef struct {
          no_varsniff, no_libval, bridge_stats, no_ifunits, no_swift_thunks, no_thunks, no_swift_values,
          diag_time,              /* HAO_DIAG_TIME: diagnostics lines stamped with the mach clock, and startup phase
                                     lines (runtime.c hao_phase) */
+         no_objc_record,         /* HAO_NO_OBJC_RECORD: guest messages to native methods derive their method's facts
+                                    on every message instead of from objc.c's per-(class, selector, IMP) record (A/B timing) */
          native_app_libs,        /* HAO_NATIVE_APP_LIBS: try app libraries natively first (open tier only) */
          native_libcxx,          /* HAO_NATIVE_LIBCXX: libc++ stays native (no guest libc++ from the arm64e cache) */
          sigreturn_kernel,       /* HAO_SIGRETURN_KERNEL: hao's signal handlers return through __sigreturn (signals.c) */
@@ -90,6 +92,7 @@ extern hao_opts_t hao_opt;
  * Boot arguments are set by root and apply in every tier, so only these are
  * read: in every process hao_crash=1, hao_nx_stats=1, hao_crash_trace=1,
  * hao_bridge_stats=1, hao_diag_time=1, hao_swift_keys=1, hao_aot_use=1, hao_no_aot=1, hao_no_chain=1, hao_jit_helpers_only=1,
+ * hao_no_objc_record=1,
  * hao_swift_value_audit=1 (a survey build only, make SURVEY=1: swiftvalue.c audit_record);
  * in PID 1 also hao=FLAGS (v, V, i, s) and hao_verbose=N. No boot argument
  * turns a check off (there is no hao_no_libval and no hao=u). A build with

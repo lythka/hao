@@ -5,7 +5,9 @@
 # directory others can write, is not used. A second run skips the valid caches; --check reports valid, missing and
 # stale and changes nothing. --auto (the LaunchDaemon) runs once per libhao: a marker names its generation, a run
 # where a program failed writes none, and it runs only with free space for the set (HAO_AOT_FREE_MB). A listed native
-# program (no arm64 slice) is counted apart and fails neither --check nor --auto.
+# program (no arm64 slice) is counted apart and fails neither --check nor --auto. Installed apps: hao --aot with a
+# folder caches the programs hao runs in it (ARM-only files and hao stubs; not a universal file's ARM slice, not a
+# symlink's target), and an app aot-apps names joins the default set; an aot-apps others can write is not used.
 #   OUT=dir HAO=/abs/build-ts/hao [T=120] tests/guest/aotdefault.sh
 set -u
 OUT=${OUT:-$(mktemp -d -t hao-aotdefault)}
@@ -115,4 +117,34 @@ chmod -N "$W/lists"
 chmod 666 "$W/lists/aot-list" "$W/lists/stub-identities"
 HAO_AOT_LIST_DIR=$W/lists timeout -s KILL $T "$HAO" --aot --cache "$W/c2" > "$OUT/c.log" 2>&1; rc=$?
 [ $rc = 1 ] && grep -q 'neither' "$OUT/c.log" && echo "PASS lists others can write are not used (rc 1)" || bad "writable lists rc $rc: $(tail -2 "$OUT/c.log")"
+# installed apps: an app bundle with an ARM program, an ARM framework, a hao stub (x86_64 slice loading libhao), a
+# universal native helper, a symlink to an ARM program outside it and a text file
+A="$W/apps/My App.app/Contents"; mkdir -p "$A/MacOS" "$A/Frameworks/F.framework/Versions/A" "$A/Helpers"
+clang -arch arm64e -o "$A/MacOS/My App" "$W/h.c"
+printf 'int f(void){return 1;}\n' > "$W/f.c"; clang -arch arm64e -dynamiclib -o "$A/Frameworks/F.framework/Versions/A/F" "$W/f.c"
+clang -arch arm64e -o "$W/stub.arm" "$W/h.c"; clang -arch x86_64 -o "$W/stub.x86" "$W/h.c" "$(dirname "$HAO")/libhao.dylib"
+lipo -create -output "$A/Helpers/stubbed" "$W/stub.x86" "$W/stub.arm"
+clang -arch x86_64 -arch arm64 -o "$A/Helpers/universal" "$W/h.c"
+ln -s "$W/bin dir/one" "$A/Helpers/link"; printf 'not a program\n' > "$A/Resources.txt"
+codesign -f -s - "$A/MacOS/My App" "$A/Frameworks/F.framework/Versions/A/F" "$A/Helpers/stubbed" "$A/Helpers/universal" 2>/dev/null
+mkdir -p "$W/c6"; chmod 755 "$W/c6"
+timeout -s KILL $T "$HAO" --aot --cache "$W/c6" "$W/apps/My App.app" > "$OUT/app1.log" 2>&1; rc=$?
+[ $rc = 0 ] && [ "$(ls "$W/c6" | grep -c '\.aot$')" = 3 ] && grep -q 'My App.app: 3 programs' "$OUT/app1.log" \
+    && grep -q '3 programs cached, 0 already valid, 0 failed' "$OUT/app1.log" && ! grep -q 'universal\|/link\|bin dir' "$OUT/app1.log" \
+    && echo "PASS hao --aot APP: the ARM program, framework and hao stub cached; universal file and symlink not" \
+    || bad "--aot APP rc $rc: $(tail -3 "$OUT/app1.log"; ls "$W/c6")"
+timeout -s KILL $T "$HAO" --aot --check --cache "$W/c6" "$W/apps/My App.app" > "$OUT/app2.log" 2>&1; rc=$?
+[ $rc = 0 ] && grep -q '3 valid, 0 missing, 0 stale' "$OUT/app2.log" && echo "PASS --check APP: 3 valid" || bad "--check APP rc $rc: $(tail -2 "$OUT/app2.log")"
+mkdir -p "$W/l3" "$W/c7"; chmod 755 "$W/l3" "$W/c7"
+printf '%s\n' "$W/two" > "$W/l3/aot-list"
+printf '# installed apps\n%s\n%s/apps/Gone.app\n' "$W/apps/My App.app" "$W" > "$W/l3/aot-apps"; chmod 644 "$W/l3/aot-list" "$W/l3/aot-apps"
+HAO_AOT_LIST_DIR=$W/l3 timeout -s KILL $T "$HAO" --aot --cache "$W/c7" > "$OUT/app3.log" 2>&1; rc=$?
+[ $rc = 0 ] && [ "$(ls "$W/c7" | grep -c '\.aot$')" = 4 ] && grep -q 'aot-apps and .*aot-list names' "$OUT/app3.log" \
+    && grep -q '4 programs cached, 0 already valid, 0 failed, 1 listed but not present' "$OUT/app3.log" \
+    && echo "PASS aot-apps: the app's 3 programs join the default set; an app not there is counted" \
+    || bad "aot-apps rc $rc: $(tail -3 "$OUT/app3.log")"
+chmod 666 "$W/l3/aot-apps"
+HAO_AOT_LIST_DIR=$W/l3 timeout -s KILL $T "$HAO" --aot --check --cache "$W/c7" > "$OUT/app4.log" 2>&1; rc=$?
+[ $rc = 0 ] && grep -q 'aot-apps is not a file' "$OUT/app4.log" && grep -q '1 valid, 0 missing' "$OUT/app4.log" \
+    && echo "PASS an aot-apps others can write is not used" || bad "writable aot-apps rc $rc: $(tail -3 "$OUT/app4.log")"
 [ $fail = 0 ] && echo "aotdefault: PASS" || { echo "aotdefault: FAIL"; exit 1; }

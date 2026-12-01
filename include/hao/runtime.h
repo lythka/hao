@@ -565,7 +565,7 @@ bool hao_wx_write(void *x, const void *src, size_t n);
 /* blocks.c */
 void hao_thunk_native_args(hao_thread *t);
 void hao_thunk_native_blocks(hao_thread *t);
-void hao_thunk_native_code_slots(hao_thread *t, unsigned slots);   /* typed slots (hao_sig_msgsend) */
+void hao_thunk_native_code_slots(hao_thread *t, unsigned slots);   /* typed slots (hao_sig_msgsend_facts) */
 void hao_blocks_register_image(hao_image *img);
 bool hao_blocks_heal(uint64_t a0, uint64_t target);
 void hao_blocks_stats(void);
@@ -748,11 +748,15 @@ const void *hao_sig_identity(const char *enc);
  * GPR and FP counts (self and _cmd included); false otherwise */
 bool hao_sig_scalar_args(const char *enc, int *ngp, int *nfp);
 bool hao_call_native_sig(hao_cpu *c, uint64_t fn, const char *enc);
-/* an ObjC method encoding for objc_msgSend to a native IMP: true when the register bridge is exact
- * (hao_sig_simple); *codeslots: the arm64 argument slots holding code ('^?' function pointers, '@?'
- * blocks, such fields of by-value aggregates; hao/bridge.h argmask bits), *fnret: a '^?' result */
-bool hao_sig_msgsend(const char *enc, unsigned *codeslots, bool *fnret);
-bool hao_sig_native_memret(const char *enc);
+/* enc's interned parse (opaque) and the interned copy of enc, both kept for the process; NULL for NULL */
+const void *hao_sig_interned(const char *enc, const char **copy);
+/* hao_call_native_sig with the parse in hand */
+bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char *enc);
+/* an ObjC method encoding's parse, for objc_msgSend to a native IMP: *simple when the register bridge is
+ * exact (hao_sig_simple); *codeslots: the arm64 argument slots holding code ('^?' function pointers, '@?'
+ * blocks, such fields of by-value aggregates; hao/bridge.h argmask bits), *fnret: a '^?' result,
+ * *memret: x86_64 returns the result through a hidden pointer (the _stret ABI) */
+void hao_sig_msgsend_facts(const void *sig, bool *simple, unsigned *codeslots, bool *fnret, bool *memret);
 uint64_t hao_guest_entry_for_exact_sig(uint64_t guest, const char *enc);
 uint64_t hao_guest_entry_for_sig(uint64_t guest, const char *enc);
 /* Explicit API callback contract: only supported unambiguous simple void

@@ -183,9 +183,11 @@ int hao_env_tier_for(const hao_proc_facts *f)
 /* Run the same guest code through a path every process already takes without
  * the switch: no cache file (HAO_NO_AOT), the interpreter a full code cache
  * or a process without executable memory falls back to (HAO_INTERP,
- * HAO_JIT_HELPERS_ONLY), an exit not chained yet (HAO_NO_CHAIN). They change
+ * HAO_JIT_HELPERS_ONLY), an exit not chained yet (HAO_NO_CHAIN), a message's
+ * method facts derived again as for a message no record holds
+ * (HAO_NO_OBJC_RECORD, objc.c). They change
  * speed, not what is bound or how a native call is made. */
-static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_JIT_HELPERS_ONLY", NULL};
+static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", NULL};
 /* Print to the process's own stderr, the console or the unified log. They bind
  * nothing and turn nothing off (HAO_NX_STATS and HAO_AOT_USE add a thread that only prints). */
 static const char *const diag_switches[] = {"HAO_VERBOSE", "HAO_CRASH_TRACE", "HAO_NX_STATS", "HAO_BRIDGE_STATS", "HAO_DIAG_TIME",

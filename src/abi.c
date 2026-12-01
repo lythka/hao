@@ -635,10 +635,41 @@ void hao_abi_fork_child(void)
 
 static uint32_t strhash(const char *s) { uint32_t h = 2166136261u; while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return h; }
 
-/* Every objc_msgSend to a native method asks, so a cached encoding is
- * found without the lock (enc is published last, with release); only a
- * new one takes sig_lock, inside a hao critical section. */
+static signode *sig_node(const char *enc);
 hsig *hao_sig(const char *enc)
+{
+    signode *n = sig_node(enc);
+    return n ? n->sig : NULL;
+}
+
+/* hao_sig's interned parse with the copy of enc it is filed under: both live for the process, so a
+ * caller may keep them (objc.c's message records) where the original string could be freed. */
+const void *hao_sig_interned(const char *enc, const char **copy)
+{
+    signode *n = sig_node(enc);
+    *copy = n ? n->enc : NULL;
+    return n ? n->sig : NULL;
+}
+
+/* An ObjC method encoding's facts for objc_msgSend to a native IMP (objc.c msg_record), from its
+ * interned parse: *simple whether the register bridge is exact (hao_sig_simple); *codeslots the arm64
+ * argument slots that hold code, *fnret whether the result is a function pointer; *memret whether
+ * x86_64 returns the result through a hidden pointer in rdi (the _stret message ABI), as
+ * hao_call_native_sig places it. */
+static int sysv_class_mem(const htype *t);
+void hao_sig_msgsend_facts(const void *sig, bool *simple, unsigned *codeslots, bool *fnret, bool *memret)
+{
+    const hsig *s = sig;
+    *simple = !s || s->simple;
+    *codeslots = s ? s->codeslots : 0;
+    *fnret = s && s->fnret;
+    *memret = s && s->ret.kind == 's' && (s->ret.ld ? !s->ret.nst0 : sysv_class_mem(&s->ret));
+}
+
+/* A message record's first message and every signature call ask, so a cached
+ * encoding is found without the lock (enc is published last, with release);
+ * only a new one takes sig_lock, inside a hao critical section. */
+static signode *sig_node(const char *enc)
 {
     if (!enc) return NULL;
     uint32_t h = strhash(enc) & (SIGCACHE - 1);
@@ -646,7 +677,7 @@ hsig *hao_sig(const char *enc)
      * Acquire publication permits lock-free hits during block preparation. */
     signode *n = __atomic_load_n(&sigcache[h], __ATOMIC_ACQUIRE);
     for (signode *hit = n; hit; hit = hit->next)
-        if (!strcmp(hit->enc, enc)) return hit->sig;
+        if (!strcmp(hit->enc, enc)) return hit;
     hao_crit_enter();
     pthread_mutex_lock(&sig_lock);
     n = __atomic_load_n(&sigcache[h], __ATOMIC_RELAXED);
@@ -662,7 +693,7 @@ hsig *hao_sig(const char *enc)
     }
     pthread_mutex_unlock(&sig_lock);
     hao_crit_leave();
-    return n->sig;
+    return n;
 }
 
 /* The encoding a parsed signature was interned under, for a refusal's record: a walk of the cache
@@ -705,26 +736,6 @@ bool hao_sig_scalar_args(const char *enc, int *ngp, int *nfp)
     *ngp = g;
     *nfp = f;
     return true;
-}
-
-/* An ObjC method encoding's facts for objc_msgSend to a native IMP (objc.c trap_msgsend): the result
- * is whether the register bridge is exact (hao_sig_simple); *codeslots the arm64 argument slots that
- * hold code, *fnret whether the result is a function pointer. */
-bool hao_sig_msgsend(const char *enc, unsigned *codeslots, bool *fnret)
-{
-    hsig *s = hao_sig(enc);
-    *codeslots = s ? s->codeslots : 0;
-    *fnret = s && s->fnret;
-    return !s || s->simple;
-}
-
-/* Whether x86_64 returns enc's result through a hidden pointer in rdi (the _stret message ABI), as
- * hao_call_native_sig places it. */
-static int sysv_class_mem(const htype *t);
-bool hao_sig_native_memret(const char *enc)
-{
-    hsig *s = hao_sig(enc);
-    return s && s->ret.kind == 's' && (s->ret.ld ? !s->ret.nst0 : sysv_class_mem(&s->ret));
 }
 
 /* ------------------------------------------------- arm64 argument layout */
@@ -921,7 +932,13 @@ static void code_slots(uint8_t *p, int size, uint64_t code)
  * placed stops the process (sig_refused). */
 bool hao_call_native_sig(hao_cpu *c, uint64_t fn, const char *enc)
 {
-    hsig *s = hao_sig(enc);
+    return hao_call_native_parsed(c, fn, hao_sig(enc), enc);
+}
+
+/* The same with enc's parse in hand (hao_sig_interned) */
+bool hao_call_native_parsed(hao_cpu *c, uint64_t fn, const void *sig, const char *enc)
+{
+    const hsig *s = sig;
     if (!s) return false;
     if (s->unmarshalable) sig_refused(c, fn, enc, "too many arguments, too large an aggregate or a malformed encoding");
     uint8_t store[MAXARGS][ARGBUF] __attribute__((aligned(16)));

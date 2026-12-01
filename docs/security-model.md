@@ -496,7 +496,18 @@ image with that cdhash ever loads the cache.
 
 `hao --aot` with no FILE runs itself once per program of `/usr/lib/hao/aot-list`
 (written by `tools/hao-image-payload`), else per path of
-`/usr/lib/hao/stub-identities`, each as `hao --aot FILE` above. A list that is
+`/usr/lib/hao/stub-identities`, each as `hao --aot FILE` above. Installed apps
+join that set through `/Library/Application Support/hao/aot-apps`, one app (or
+folder) path per line, under the same ownership rules as the lists. `hao --aot
+FOLDER` (an app bundle) does the same for one folder. Within a folder it takes the
+regular files it reaches without following a symbolic link or leaving the
+volume, and of those only Mach-O programs, libraries and bundles that hao runs:
+an arm64 slice built for macOS or Mac Catalyst, with no x86_64 slice or an
+x86_64 slice that loads libhao (a hao stub). A universal file's x86_64 slice runs
+natively, and an archive, an object file or code for iOS or a device never runs
+here, so none of them gets a cache. Choosing files this way grants nothing: each
+cache stays bound to its file's code identity, and the loader checks it as for
+any other. A list that is
 not a root-owned regular file writable only by root (mode and ACL), or whose
 directories from / are not, is not used. `hao --aot --auto` marks a run done
 only when every listed program is there and succeeded, and believes a marker

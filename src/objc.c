@@ -17,7 +17,9 @@
 #include <objc/message.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
+#include <mach/mach_time.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -759,6 +761,7 @@ void hao_objc_fork_child(void)
 {
     pend_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     typestr_fork_child();
+    /* the message records (msg_record) hold no lock and stay valid: nothing to reset */
 }
 static uint64_t st_deferred, st_attached_late, st_late_classes;
 /* guest classes realized by the Swift runtime after registration, seen by
@@ -1175,6 +1178,10 @@ static const struct { const char *sel; int kind; const char *vsel; const char *o
     {"initWithObjectsAndKeys:", VA_DICT, "initWithObjects:forKeys:count:", "NSDictionary", false},
     {"alertWithMessageText:defaultButton:alternateButton:otherButton:informativeTextWithFormat:", VA_FORMAT_LAST, NULL, "NSAlert", true},
 };
+/* va_sels' selectors, registered by msgsend_init before it publishes sel_setarg (release): a reader that loads
+ * sel_setarg with acquire sees the whole table. Filled once, before the first guest objc_msgSend can trap, so no
+ * thread sees it half-filled, no fork child inherits it so, and no message registers selectors (which takes the
+ * runtime's lock) from a guest signal handler. */
 static SEL va_sel_cache[sizeof va_sels / sizeof *va_sels];
 
 typedef struct { unsigned gp, fp; void *overflow, *reg; } x86_va[1];
@@ -1252,9 +1259,31 @@ static bool generic_format_args(Method m, unsigned fmt_mask)
     return fmt_obj;
 }
 
-static bool msgsend_variadic(hao_cpu *c, id recv, Class cls, SEL sel, IMP imp)
+static SEL sel_setarg;              /* msgsend_init */
+static void msgsend_init(void);
+
+/* Whether a message to (cls, sel, imp) goes to a sibling or a format recipe
+ * instead of the method itself: the recipe (VA_*, 0 none), the sibling's
+ * selector *vs and the named argument count. It depends on the class's
+ * current methods (a sibling added later, the owner's IMP), so it is decided
+ * for every message whose selector can have a recipe (va_candidate). */
+/* Whether va_plan can find a recipe for sel with some class: a selector of
+ * va_sels, or one with a format keyword and 1-6 arguments. Pure in the
+ * selector's name, so a msg_record keeps it; va_plan itself runs per message. */
+static bool va_candidate(SEL sel)
 {
-    if (!va_sel_cache[0]) for (size_t k = 0; k < sizeof va_sels / sizeof *va_sels; k++) va_sel_cache[k] = sel_registerName(va_sels[k].sel);
+    if (!__atomic_load_n(&sel_setarg, __ATOMIC_ACQUIRE)) msgsend_init();   /* bound before any trap: not reached */
+    for (size_t k = 0; k < sizeof va_sels / sizeof *va_sels; k++)
+        if (va_sel_cache[k] == sel) return true;
+    const char *name = sel_getName(sel);
+    int named = 0;
+    for (const char *p = name; *p; p++) named += *p == ':';
+    return named >= 1 && named <= 6 && format_keywords(name) && strlen(name) + 11 <= 512;
+}
+
+static int va_plan(Class cls, SEL sel, IMP imp, SEL *vs, int *nnamed)
+{
+    if (!__atomic_load_n(&sel_setarg, __ATOMIC_ACQUIRE)) msgsend_init();   /* bound before any trap: not reached */
     const char *name = sel_getName(sel);
     int kind = 0;
     const char *vsel = NULL;
@@ -1279,16 +1308,25 @@ static bool msgsend_variadic(hao_cpu *c, id recv, Class cls, SEL sel, IMP imp)
     char sibling[512];
     if (!kind) {
         unsigned fm = format_keywords(name);
-        if (!fm || strlen(name) + 11 > sizeof sibling) return false;
+        if (!fm || strlen(name) + 11 > sizeof sibling) return 0;
         snprintf(sibling, sizeof sibling, "%sarguments:", name);
-        if (!class_respondsToSelector(cls, sel_registerName(sibling))) return false;
-        if (!generic_format_args(class_getInstanceMethod(cls, sel), fm)) return false;
+        if (!class_respondsToSelector(cls, sel_registerName(sibling))) return 0;
+        if (!generic_format_args(class_getInstanceMethod(cls, sel), fm)) return 0;
         kind = VA_FORMAT_ARGS;
         vsel = sibling;
     }
     int named = 0;
     for (const char *p = name; *p; p++) named += *p == ':';
-    if (named < 1 || named > 6) return false;
+    if (named < 1 || named > 6) return 0;
+    *vs = vsel ? sel_registerName(vsel) : NULL;
+    *nnamed = named;
+    return kind;
+}
+
+/* The message by va_plan's recipe, from the guest's registers and stack */
+static void va_run(hao_cpu *c, id recv, Class cls, SEL sel, IMP imp, int kind, SEL vs, int named)
+{
+    const char *name = sel_getName(sel);
     const uint64_t *sp = (const uint64_t *)(uintptr_t)c->x[31];
     const uint64_t *a = &c->x[2];   /* named arguments */
     x86_va va;
@@ -1310,7 +1348,6 @@ static bool msgsend_variadic(hao_cpu *c, id recv, Class cls, SEL sel, IMP imp)
                 break;
             }
         }
-        SEL vs = sel_registerName(vsel);
         IMP vi = class_getMethodImplementation(cls, vs);
         if (kind == VA_ARRAY) {
             c->x[0] = ((uint64_t (*)(id, SEL, const uint64_t *, unsigned long))vi)(recv, vs, v, n);
@@ -1324,18 +1361,17 @@ static bool msgsend_variadic(hao_cpu *c, id recv, Class cls, SEL sel, IMP imp)
             free(keys);
         }
         free(v);
-        return true;
+        return;
     }
     /* every format the native method gets has the guest's long double conversions made double (vafmt.c) */
     case VA_FORMAT_ARGS: {
-        SEL vs = sel_registerName(vsel);
         unsigned fm = format_keywords(name);
         uint64_t b[6];
         hao_fmtfix fx[6];
         for (int j = 0; j < named; j++) b[j] = fm >> j & 1 ? hao_fmt_fix('C', a[j], &fx[j]) : a[j];
         c->x[0] = call_n(class_getMethodImplementation(cls, vs), recv, vs, b, named, (uint64_t)(uintptr_t)va);
         for (int j = 0; j < named; j++) if (fm >> j & 1) hao_fmt_done(&fx[j]);
-        return true;
+        return;
     }
     case VA_FORMAT_LAST: {
         hao_fmtfix fx;
@@ -1347,10 +1383,9 @@ static bool msgsend_variadic(hao_cpu *c, id recv, Class cls, SEL sel, IMP imp)
         c->x[0] = call_n_fmt(imp, recv, sel, a, named - 1, pct, str);
         msg0(str, "release");
         msg0(pct, "release");
-        return true;
+        return;
     }
     }
-    return false;
 }
 
 /*
@@ -1413,14 +1448,14 @@ bool hao_objcva_plan(int g, int f, const char *enc, const char *sel, int *ngp, i
     return true;
 }
 
-static bool msgsend_varsniff(hao_thread *t, Class cls, SEL sel, IMP imp, const char *enc)
+/* imp is variadic by its prologue, with g fixed GPR and nfp fixed FP arguments (hao_varsniff_imp; fresh:
+ * that call decoded it): the message through the varsniff bridge, false when the encoding disagrees */
+static bool msgsend_varsniff_with(hao_thread *t, Class cls, SEL sel, IMP imp, const char *enc, int g, int nfp, bool fresh)
 {
-    if (hao_opt.no_varsniff) return false;
     uint64_t fn = (uint64_t)(uintptr_t)imp;
-    bool sig = hao_bridge_in_signal_handler(t), fresh;
-    int g, nfp, ngp, fmt;
+    bool sig = hao_bridge_in_signal_handler(t);
+    int ngp, fmt;
     char fk;
-    if (!hao_varsniff_imp(fn, !sig, &g, &nfp, &fresh)) return false;
     bool report = (hao_verbose || hao_opt.bridge_check) && !sig;
     char what[200];
     if (!hao_objcva_plan(g, nfp, enc, sel_getName(sel), &ngp, &fmt, &fk)) {
@@ -1448,6 +1483,15 @@ static bool msgsend_varsniff(hao_thread *t, Class cls, SEL sel, IMP imp, const c
             objcva_note(t, cls, sel, fn, "variadic slots untyped (no format): passed as integers");
     }
     return true;
+}
+
+static bool msgsend_varsniff(hao_thread *t, Class cls, SEL sel, IMP imp, const char *enc)
+{
+    if (hao_opt.no_varsniff) return false;
+    bool fresh;
+    int g, nfp;
+    if (!hao_varsniff_imp((uint64_t)(uintptr_t)imp, !hao_bridge_in_signal_handler(t), &g, &nfp, &fresh)) return false;
+    return msgsend_varsniff_with(t, cls, sel, imp, enc, g, nfp, fresh);
 }
 
 void hao_note_native_block(uint64_t block);   /* blocks.c */
@@ -1481,6 +1525,8 @@ static Class cls_invocation;
 static SEL bundle_is_loaded;
 static void msgsend_init(void)   /* before the first guest objc_msgSend: its import's binding */
 {
+    for (size_t k = 0; k < sizeof va_sels / sizeof *va_sels; k++)   /* published by sel_setarg's release below */
+        __atomic_store_n(&va_sel_cache[k], sel_registerName(va_sels[k].sel), __ATOMIC_RELAXED);
     bundle_is_loaded = sel_registerName("isLoaded");
     sel_fts = sel_registerName("forwardingTargetForSelector:");
     imp_root_fts = class_getMethodImplementation(objc_getClass("NSObject"), sel_fts);
@@ -1554,7 +1600,152 @@ static const char *forwarded_types(id recv, SEL sel, char *buf, size_t size)
     return buf;
 }
 
-static void trap_msgsend(hao_thread *t, uint64_t kind)
+/* The argument register (1-7) of a native method's va_list parameter ([1{__va_list_tag=...}] in the
+ * x86 encoding), 0 when it has none there */
+static int va_list_arg(const char *enc)
+{
+    if (!enc || !strstr(enc, "__va_list_tag")) return 0;
+    int argi = 0;
+    const char *p = enc;
+    /* walk: return type, then args; count top-level args until the va_list */
+    int depth = 0, k = -1;
+    for (; *p; p++) {
+        if (*p == '[' || *p == '{' || *p == '(') { if (depth++ == 0) { k++; if (strncmp(p, "[1{__va_list_tag", 16) == 0) { argi = k - 1; break; } } }
+        else if (*p == ']' || *p == '}' || *p == ')') depth--;
+        else if (depth == 0 && !(*p >= '0' && *p <= '9') && !strchr("rnNoORVA^\"", *p)) {
+            if (*p == '^') continue;
+            k++;
+            if (*p == '@' && p[1] == '?') p++;
+        }
+    }
+    return argi > 0 && argi < 8 ? argi : 0;
+}
+
+static bool enum_candidate(SEL sel);
+
+/*
+ * A message to a native method: what msgsend derives from the method rather
+ * than from the message, kept per (class, selector, IMP). The IMP is the one
+ * class_getMethodImplementation gives for the message, so anything that
+ * changes what the message runs (method_setImplementation,
+ * method_exchangeImplementations, class_replaceMethod, class_addMethod in a
+ * subclass, a category) makes a new key, and an old record is simply not
+ * found again. What it relies on: a Method keeps its type encoding
+ * (class_replaceMethod on an existing method ignores the new types) and a
+ * class address names one class while records exist (objc_disposeClassPair
+ * of a class whose address a new class with the same selector and IMP
+ * reuses is the case it does not cover). Never kept: messages to
+ * _objc_msgForward (the encoding is the receiver's
+ * -methodSignatureForSelector:), and records made in a guest signal handler
+ * (varsniff cannot decode there). Facts that depend on the receiver stay per
+ * message: forwarding targets, the enum conversion (by the receiver's class
+ * and whether it is a tagged pointer: the record only says whether the
+ * selector is a candidate), blocks and code in argument slots, NSInvocation
+ * arguments and -[NSBundle isLoaded].
+ *
+ * Reads take no lock (a bucket's chain is published with release and its
+ * records never change or go away); a new record is pushed with a
+ * compare-and-swap, so a race makes at most a duplicate. Records come from
+ * chunks mapped on demand, at most MSG_REC_MAX of them; past that a message
+ * derives its facts every time, as with HAO_NO_OBJC_RECORD. Nothing to reset
+ * in a fork child: no lock is held, and a record another thread was filling
+ * is never published there (its slot is lost).
+ */
+typedef struct msg_record {
+    struct msg_record *next;
+    uintptr_t cls, sel, imp;
+    const char *enc;            /* the method's encoding, interned (abi.c); NULL: no method */
+    const void *sig;            /* its parse (abi.c hao_sig_interned) */
+    unsigned codeslots;
+    uint8_t va_list_arg, va_g, va_f;
+    bool simple, fnret, memret, varsniff, enum_candidate;
+    bool va_candidate;          /* the selector can have a variadic recipe: va_plan decides at each message */
+} msg_record;
+
+#define MSG_REC_BUCKETS 8192
+#define MSG_REC_CHUNK 1024
+#define MSG_REC_CHUNKS 64
+#define MSG_REC_MAX (MSG_REC_CHUNK * MSG_REC_CHUNKS)
+static msg_record *msg_rec_bucket[MSG_REC_BUCKETS];
+static msg_record *msg_rec_chunk[MSG_REC_CHUNKS];
+static uint32_t msg_rec_next;
+uint64_t hao_objc_records, hao_objc_records_full;
+
+static inline uint32_t msg_rec_hash(uintptr_t cls, uintptr_t sel, uintptr_t imp)
+{
+    uint64_t h = (cls >> 3) * 0x9e3779b97f4a7c15ull ^ (sel >> 3) * 0xc2b2ae3d27d4eb4full ^ (imp >> 2) * 0x165667b19e3779f9ull;
+    return (uint32_t)(h >> 40) & (MSG_REC_BUCKETS - 1);
+}
+
+static const msg_record *msg_rec_find(uintptr_t cls, uintptr_t sel, uintptr_t imp)
+{
+    for (const msg_record *r = __atomic_load_n(&msg_rec_bucket[msg_rec_hash(cls, sel, imp)], __ATOMIC_ACQUIRE); r; r = r->next)
+        if (r->imp == imp && r->sel == sel && r->cls == cls) return r;
+    return NULL;
+}
+
+/* a copy of *r in the table; NULL when it is full */
+static const msg_record *msg_rec_put(const msg_record *r)
+{
+    uint32_t i = __atomic_fetch_add(&msg_rec_next, 1, __ATOMIC_RELAXED);
+    if (i >= MSG_REC_MAX) {
+        __atomic_store_n(&msg_rec_next, MSG_REC_MAX, __ATOMIC_RELAXED);   /* no wrap */
+        __atomic_fetch_add(&hao_objc_records_full, 1, __ATOMIC_RELAXED);
+        return NULL;
+    }
+    msg_record *chunk = __atomic_load_n(&msg_rec_chunk[i / MSG_REC_CHUNK], __ATOMIC_ACQUIRE);
+    if (!chunk) {
+        void *m = mmap(NULL, MSG_REC_CHUNK * sizeof *chunk, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (m == MAP_FAILED) return NULL;
+        msg_record *none = NULL;
+        if (__atomic_compare_exchange_n(&msg_rec_chunk[i / MSG_REC_CHUNK], &none, (msg_record *)m, false, __ATOMIC_ACQ_REL,
+                                        __ATOMIC_ACQUIRE))
+            chunk = m;
+        else {
+            munmap(m, MSG_REC_CHUNK * sizeof *chunk);
+            chunk = none;
+        }
+    }
+    msg_record *n = &chunk[i % MSG_REC_CHUNK];
+    *n = *r;
+    msg_record **b = &msg_rec_bucket[msg_rec_hash(r->cls, r->sel, r->imp)];
+    n->next = __atomic_load_n(b, __ATOMIC_ACQUIRE);
+    while (!__atomic_compare_exchange_n(b, &n->next, n, true, __ATOMIC_RELEASE, __ATOMIC_ACQUIRE)) {}
+    __atomic_fetch_add(&hao_objc_records, 1, __ATOMIC_RELAXED);
+    return n;
+}
+
+/* The record's facts for a message msgsend has not found a record for, in the order msgsend used to
+ * derive them per message. forwarded: the encoding is recv's -methodSignatureForSelector:'s (in
+ * fwdbuf). *fresh: varsniff decoded imp just now (msgsend_varsniff_with reports it once). */
+static void msg_rec_make(msg_record *r, hao_thread *t, id recv, Class cls, SEL sel, IMP imp, bool forwarded,
+                         char *fwdbuf, size_t fwdsize, bool *fresh)
+{
+    memset(r, 0, sizeof *r);
+    r->cls = (uintptr_t)cls;
+    r->sel = (uintptr_t)sel;
+    r->imp = (uintptr_t)imp;
+    r->enum_candidate = enum_candidate(sel);
+    r->va_candidate = va_candidate(sel);
+    Method m = class_getInstanceMethod(cls, sel);
+    const char *enc = m ? method_getTypeEncoding(m) : NULL;
+    if (forwarded) enc = forwarded_types(recv, sel, fwdbuf, fwdsize);
+    r->sig = hao_sig_interned(enc, &r->enc);
+    hao_sig_msgsend_facts(r->sig, &r->simple, &r->codeslots, &r->fnret, &r->memret);
+    r->va_list_arg = (uint8_t)va_list_arg(r->enc);
+    if (imp == _objc_msgForward && r->memret) imp = (IMP)_objc_msgForward_stret;   /* the IMP msgsend calls */
+    *fresh = false;
+    int g = 0, f = 0;
+    r->varsniff = !hao_opt.no_varsniff &&
+                  hao_varsniff_imp((uint64_t)(uintptr_t)imp, !hao_bridge_in_signal_handler(t), &g, &f, fresh);
+    r->va_g = (uint8_t)g;
+    r->va_f = (uint8_t)f;
+}
+
+/* What a guest message reached (the counters hao_bridge_stats reports) */
+enum { MSG_NIL, MSG_GUEST, MSG_NATIVE };
+
+static int msgsend(hao_thread *t, uint64_t kind)
 {
     hao_cpu *c = &t->cpu;
     /* a selector string of the arm64e cache that a cache image built in code and hao did not patch (dsc.c) */
@@ -1567,7 +1758,7 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
         if (!recv) {   /* messages to nil return zero in x0/x1/v0-v3 */
             c->x[0] = c->x[1] = 0;
             memset(&c->v[0], 0, 4 * sizeof c->v[0]);
-            return;
+            return MSG_NIL;
         }
         cls = object_getClass(recv);
     } else {
@@ -1579,7 +1770,7 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
     HAO_LOG(3, "msgSend [%s %s]\n", class_getName(cls), sel_getName(sel));
     c->x[0] = (uint64_t)(uintptr_t)recv;
     uint64_t g = hao_guest_of_entry((uint64_t)(uintptr_t)imp);
-    if (g) { c->pc = g; return; }               /* guest method: stay in translated code */
+    if (g) { c->pc = g; return MSG_GUEST; }     /* guest method: stay in translated code */
     if (sel == bundle_is_loaded && !kind) {
         Class bundle = objc_getClass("NSBundle");
         Class current = cls;
@@ -1595,7 +1786,7 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
             id directory = msg0(recv, "bundlePath");
             if (hao_guest_framework_loaded((const char *)msg0(directory, "fileSystemRepresentation"))) {
                 c->x[0] = 1;
-                return;
+                return MSG_NATIVE;
             }
             /* Foundation retains its native answer when a bundle first reports
              * its state before an external dlopen. A later NSBundle-managed
@@ -1608,49 +1799,54 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
         id to = forwarding_target(recv, sel);
         if (to) {                               /* the message, as sent to that object */
             c->x[0] = (uint64_t)(uintptr_t)to;
-            trap_msgsend(t, 0);
-            return;
+            return msgsend(t, 0);
         }
     }
+    /* the method's facts: its record (msg_record), else derived now and kept when they may be */
+    bool keep = !hao_opt.no_objc_record && imp != _objc_msgForward && imp != (IMP)_objc_msgForward_stret;
+    const msg_record *r = keep ? msg_rec_find((uintptr_t)cls, (uintptr_t)sel, (uintptr_t)imp) : NULL;
     hao_thunk_native_blocks(t);                 /* guest blocks passed as arguments */
     /* argument conversions by class and selector, once for every native path below (a variadic
      * one too: -[NSUnarchiver decodeValuesOfObjCTypes:]) */
-    unsigned enum_result = hao_objc_enum_args(c, 0, false);
-    if (msgsend_variadic(c, recv, cls, sel, imp)) { hao_objc_enum_result(c, enum_result); return; }
-    Method m = class_getInstanceMethod(cls, sel);
-    const char *enc = m ? method_getTypeEncoding(m) : NULL;
+    unsigned enum_result = !r || r->enum_candidate ? hao_objc_enum_args(c, 0, false) : 0;
+    msg_record made;
+    bool fresh = false;
     char fwdbuf[512];
-    if (forwarded) enc = forwarded_types(recv, sel, fwdbuf, sizeof fwdbuf);
-    if (imp == _objc_msgForward && enc && hao_sig_native_memret(enc))
+    if (!r) {
+        msg_rec_make(&made, t, recv, cls, sel, imp, forwarded, fwdbuf, sizeof fwdbuf, &fresh);
+        r = &made;
+        if (keep && !hao_bridge_in_signal_handler(t)) {
+            const msg_record *kept = msg_rec_put(&made);
+            if (kept) r = kept;
+        }
+    }
+    if (r->va_candidate) {   /* whether a recipe applies depends on the class's methods now */
+        SEL vs = NULL;
+        int named = 0, kind = va_plan(cls, sel, imp, &vs, &named);
+        if (kind) {
+            va_run(c, recv, cls, sel, imp, kind, vs, named);
+            hao_objc_enum_result(c, enum_result);
+            return MSG_NATIVE;
+        }
+    }
+    const char *enc = r->enc;
+    if (imp == _objc_msgForward && r->memret)
         imp = (IMP)_objc_msgForward_stret;   /* objc_msgSend_stret's forwarding: the result's pointer in rdi */
     /* guest functions in the slots the encoding types as code ('^?': -[NSArray
      * sortedArrayUsingFunction:context:]'s comparator) get native entry points; untyped slots keep
      * their values (hao_thunk_native_blocks) */
-    unsigned codeslots = 0;
-    bool fnret = false, simple = !enc || hao_sig_msgsend(enc, &codeslots, &fnret);
-    if (codeslots) hao_thunk_native_code_slots(t, codeslots);
+    bool fnret = r->fnret;
+    if (r->codeslots) hao_thunk_native_code_slots(t, r->codeslots);
     uint64_t invarg;                            /* -[NSInvocation setArgument:atIndex:]'s copy (msgsend_invocation_arg) */
     if (__builtin_expect(sel == sel_setarg && sel, 0)) msgsend_invocation_arg(t, cls, recv, &invarg);
-    if (msgsend_varsniff(t, cls, sel, imp, enc)) return;
+    if (r->varsniff && msgsend_varsniff_with(t, cls, sel, imp, enc, r->va_g, r->va_f, fresh)) return MSG_NATIVE;
     /* native methods taking a va_list ([1{__va_list_tag=...}] in the x86
      * encoding): the guest passes an arm64 va_list (pointer to its stack
      * slots); hand the native method an equivalent x86 va_list */
-    if (enc && strstr(enc, "__va_list_tag")) {
+    if (r->va_list_arg) {
         x86_va va;
-        int argi = 0;
-        const char *p = enc;
-        /* walk: return type, then args; count top-level args until the va_list */
-        int depth = 0, k = -1;
-        for (; *p; p++) {
-            if (*p == '[' || *p == '{' || *p == '(') { if (depth++ == 0) { k++; if (strncmp(p, "[1{__va_list_tag", 16) == 0) { argi = k - 1; break; } } }
-            else if (*p == ']' || *p == '}' || *p == ')') depth--;
-            else if (depth == 0 && !(*p >= '0' && *p <= '9') && !strchr("rnNoORVA^\"", *p)) {
-                if (*p == '^') continue;
-                k++;
-                if (*p == '@' && p[1] == '?') p++;
-            }
-        }
-        if (argi > 0 && argi < 8) {
+        int argi = r->va_list_arg;
+        {
             va->gp = 48; va->fp = 176; va->overflow = (void *)(uintptr_t)c->x[argi]; va->reg = NULL;
             c->x[argi] = (uint64_t)(uintptr_t)va;
             /* the format the SDK declares for this selector (NS_FORMAT_FUNCTION(F, 0)) */
@@ -1660,14 +1856,14 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
             hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
             hao_fmt_done(&fx);
             msgsend_result(c, enc);
-            return;
+            return MSG_NATIVE;
         }
     }
     /* the signature path converts the result by its encoding, narrow types included */
-    if (!simple && hao_call_native_sig(c, (uint64_t)(uintptr_t)imp, enc)) {
+    if (!r->simple && hao_call_native_parsed(c, (uint64_t)(uintptr_t)imp, r->sig, enc)) {
         hao_objc_enum_result(c, enum_result);
         if (fnret) msgsend_fnret(c);
-        return;
+        return MSG_NATIVE;
     }
     uint64_t arg = c->x[2];
     hao_native_invoke((uint64_t)(uintptr_t)imp, c, 16);
@@ -1682,6 +1878,31 @@ static void trap_msgsend(hao_thread *t, uint64_t kind)
         Method m = k ? class_getInstanceMethod(k, (SEL)(uintptr_t)arg) : NULL;
         if (m && (uint64_t)(uintptr_t)method_getImplementation(m) == c->x[0])
             hao_bridge_note_imp(c->x[0], method_getTypeEncoding(m), arg);
+    }
+    return MSG_NATIVE;
+}
+
+/* Guest messages by what they reached (MSG_*), and about one in 256 of them
+ * timed with mach_absolute_time from the trap to its return: a native
+ * message's time includes the native method's own, a guest one's ends where
+ * translated code resumes at the method. Counted only with hao_bridge_stats;
+ * otherwise the trap costs one test of the switch. */
+uint64_t hao_objc_msgs[3], hao_objc_msgs_timed[3], hao_objc_msgs_ticks[3];
+static uint64_t msgs_seq;
+
+static void trap_msgsend(hao_thread *t, uint64_t kind)
+{
+    if (__builtin_expect(!hao_opt.bridge_stats, 1)) {
+        (void)msgsend(t, kind);
+        return;
+    }
+    bool timed = !(__atomic_fetch_add(&msgs_seq, 1, __ATOMIC_RELAXED) & 255);
+    uint64_t t0 = timed ? mach_absolute_time() : 0;
+    int to = msgsend(t, kind);
+    __atomic_fetch_add(&hao_objc_msgs[to], 1, __ATOMIC_RELAXED);
+    if (timed) {
+        __atomic_fetch_add(&hao_objc_msgs_ticks[to], mach_absolute_time() - t0, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&hao_objc_msgs_timed[to], 1, __ATOMIC_RELAXED);
     }
 }
 
@@ -2020,7 +2241,9 @@ void hao_objc_enum_result(hao_cpu *c, unsigned token)
 {
     if (token) c->x[0] = enum_convert(c->x[0], token);
 }
-unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
+/* sel is one enum_methods names: hao_objc_enum_args may convert (it then
+ * decides by the receiver's class, at every message) */
+static bool enum_candidate(SEL sel)
 {
     /* Every untyped callback visits this table, including callbacks made by
      * a guest signal handler. Defer that handler until pthread_once has
@@ -2032,11 +2255,14 @@ unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
         pthread_once(&enum_once, enum_init);
         hao_crit_leave();
     }
-    SEL sel = (SEL)(uintptr_t)c->x[1];
-    bool candidate = false;
     for (unsigned i = 0; i < sizeof enum_methods / sizeof *enum_methods; i++)
-        if (sel == enum_methods[i].sel) { candidate = true; break; }
-    if (!candidate || !c->x[0]) return 0;
+        if (sel == enum_methods[i].sel) return true;
+    return false;
+}
+unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
+{
+    SEL sel = (SEL)(uintptr_t)c->x[1];
+    if (!enum_candidate(sel) || !c->x[0]) return 0;
     uint64_t isa;
     if ((c->x[0] & 7) || !rd_guarded(c->x[0], &isa, 8) || !class_ptr(isa & X86_ISA_MASK)) return 0;
     Class cls = object_getClass((id)(uintptr_t)c->x[0]);

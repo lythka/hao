@@ -521,6 +521,9 @@ tests/guest/objcvascope.m
 tests/guest/objcvascope.md
 tests/guest/objcvascope.py
 tests/guest/objcvascopehelper.m
+tests/guest/objcrecord.m
+tests/guest/objcrecord.sh
+tests/guest/objcrecord_helper.m
 tests/guest/observation-closures.swift
 tests/guest/openfds.c
 tests/guest/optsnap.c
@@ -864,6 +867,8 @@ tests/guest/fmla_bench.c
 tests/guest/fmla_bench.sh
 tests/guest/state_bench.c
 tests/guest/state_bench.sh
+tests/guest/msgsend_bench.m
+tests/guest/msgsend_bench.sh
 tests/aot/round16.c
 tests/aot/swapclose.c
 tests/oracle/fma16_cases.h

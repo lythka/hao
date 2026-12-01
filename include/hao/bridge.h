@@ -268,6 +268,12 @@ bool hao_bridge_in_signal_handler(struct hao_thread *t);
 /* objc.c: native variadic methods sent through objc_msgSend (varsniff verdict per IMP): IMPs found,
  * calls bridged, calls whose slots no format typed, and IMPs whose encoding disagreed (not bridged) */
 extern uint64_t hao_objcva_imps, hao_objcva_calls, hao_objcva_untyped, hao_objcva_declined;
+/* guest messages (objc.c trap_msgsend) by what they reached: nil, a guest method, a native one; with
+ * hao_bridge_stats only, about one in 256 of them timed (mach ticks) */
+extern uint64_t hao_objc_msgs[3], hao_objc_msgs_timed[3], hao_objc_msgs_ticks[3];
+/* per-(class, selector, IMP) records of native methods kept (objc.c msg_record), and records not kept
+ * because the table was full */
+extern uint64_t hao_objc_records, hao_objc_records_full;
 void hao_bridge_fork_child(void);
 void hao_bridge_stats_atexit(void);
 /* Every name an interposer answers with a trap (interpose.c and the modules it

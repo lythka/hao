@@ -6584,3 +6584,88 @@ through `simctl boot`. Limits: the boot then stops in the plug-ins' device-IO
 setup, where SimStreamProcessorService traps in its own code; no simulator
 boots yet.
 
+### Variadic message recipes' selector table filled on first use
+
+The selectors of objc.c's named variadic recipes (`arrayWithObjects:`,
+`dictionaryWithObjectsAndKeys:` and the others in `va_sels`) were registered
+on the first guest message to need them, into a table whose first slot served
+as the "filled" flag, with plain stores. A thread that saw the first slot set
+while another was still filling the rest could miss a recipe, a fork child
+could inherit a half-filled table that no one completed, and the first such
+message in a guest signal handler registered selectors under the Objective-C
+runtime's lock.
+
+The table is now filled when the guest's `objc_msgSend` import is bound,
+before any message traps, and published by the same release store as the
+other message selectors; the variadic path reads it after an acquire load.
+
+Validation: make check. The interleaving was found by reading the code (an
+independent review of a message-record prototype); no test forces it.
+
+### Installed apps had no AOT caches
+
+`hao --aot` with no FILE cached only the programs of the image's own lists
+(`aot-list`, `stub-identities`), so an app installed later, such as Xcode,
+ran every block through the JIT at each launch. Caching one meant naming each
+of its files.
+
+`hao --aot FOLDER` now caches the programs hao runs inside a folder (an app
+bundle): regular files reached without following a symbolic link, that are
+Mach-O programs, libraries or bundles with an arm64 slice built for macOS or
+Mac Catalyst, and that have no x86_64 slice or one that is a hao stub. A
+universal file's ARM slice runs natively here and gets no cache; nor do static
+archives, object files or code for iOS and devices. `/Library/Application
+Support/hao/aot-apps` names apps (or folders) whose programs join the default
+set, so the start-up job caches them again for each runtime. The list follows
+the other lists' ownership rules, and each cache stays bound to its file's
+code identity.
+
+Validation: tests/guest/aotdefault.sh (bundle walk, aot-apps, a writable list
+not used). On the build host, Xcode 27.2: 1241 programs, 1161 caches in 28 s,
+13.0 GB.
+
+Limits:
+- A whole bundle can be large: Xcode's toolchains and other platforms'
+  preview runtimes are most of its 13 GB. A list entry can name sub-folders
+  instead.
+- Eight Xcode toolchain binaries get no cache: three exceed the 1 GB cache
+  limit and five overflow the generator's output buffer. They run through the
+  JIT as before.
+- An app update leaves its caches stale until the next `hao --aot`.
+- The start-up job does not run again when only the list changes.
+- The effect on launch time is not yet measured on the target.
+
+### Every guest message to a native method looked up its method again
+
+Each guest `objc_msgSend` that reached a native method fetched the method's
+type encoding (`class_getInstanceMethod`), parsed it (cached), and checked
+the variadic recipes, varsniff and the enum-argument rule, for every message.
+
+objc.c now keeps what a message derives from the method in a record per
+(class, selector, IMP), found without a lock: the interned encoding and its
+parse, the code slots, function-pointer and memory results, the varsniff
+decode and whether the selector can have an enum argument or a variadic
+recipe. The IMP is the one the message runs, so a swizzle, category or added
+override makes a new key. Whether a variadic recipe applies depends on the
+class's methods now (a `...arguments:` sibling added later, the owner's
+current IMP), so it is decided at every message whose selector can have one;
+the record keeps only that the selector can. Forwarded messages and records
+made in a guest signal handler are not kept. HAO_NO_OBJC_RECORD=1 (boot
+argument hao_no_objc_record=1) turns it off; HAO_BRIDGE_STATS counts messages
+by target and samples their time.
+
+Validation: make check; guest/objcrecord (a sibling added after the first
+message; every engine with records on and off equals native arm64);
+guest/msgsend-bench. An independent review's fork and thread stress (9,000
+selectors, four sender threads, 16 children) agreed with native arm64. On the
+development host under Rosetta: a native instance message about 155 to 80 ns,
+a class method 380 to 73 ns.
+
+Limits:
+- A different Method with the same IMP and another encoding (class_addMethod
+  of an existing IMP with new types in a subclass already messaged) keeps
+  the first encoding.
+- A disposed class whose address a new class reuses, with the same selector
+  and IMP, finds the old record.
+- Memory: 64 KB of buckets, then 72 KB per 1,024 records mapped as needed,
+  at most 4.5 MB per process; dirty memory not measured on the target.
