@@ -63,6 +63,17 @@ class Window(unittest.TestCase):
         sheet = body('- (void)agree:', '\n}\n')
         self.assertIn('a.icon = appIcon(64)', sheet)
 
+    def test_the_icon_is_read_from_the_bundle(self):
+        # NSWorkspace's icon of the bundle left a blank placeholder in the Recovery's alert sheets
+        icon = body('static NSImage *appIcon(', '\n}\n')
+        self.assertIn('info[@"CFBundleIconFile"]', icon)
+        self.assertIn('[NSImage imageNamed:name]', icon)
+        self.assertNotIn('iconForFile', SRC)
+
+    def test_a_stop_reads_as_one_sentence(self):
+        self.assertIn('[NSString stringWithFormat:@"%@: %@", what, cause]', SRC)
+        self.assertNotIn('componentsJoinedByString:@" "]', SRC)
+
     @unittest.skipUnless(art_row() and shutil.which('assetutil'), 'needs the golden_gate_installer_art row and assetutil')
     def test_the_artwork_and_icon_are_in_golden_gates_assets(self):
         with tempfile.TemporaryDirectory() as d, tarfile.open(art_row()) as t:

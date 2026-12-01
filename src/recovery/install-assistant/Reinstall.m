@@ -95,13 +95,17 @@ static NSString *count(double n) {
  * introduction), the page's text under it, its buttons centred at the bottom */
 static const CGFloat WIDTH = 800, HEIGHT = 630, ART = 152, INTRO_ART = 256;
 
-/* the bundle's icon (Apple's installer icon: CFBundleIconName in its Assets.car, else CFBundleIconFile); run as a
- * bare binary (tests) a system icon */
+/* the bundle's icon (Apple's installer icon, Golden Gate's: rec-reinstall installs it), read from the bundle itself:
+ * CFBundleIconFile (InstallAssistant.icns), else CFBundleIconName in its Assets.car. NSWorkspace's icon of the bundle
+ * is drawn later by the icon services, which in the Recovery left a blank placeholder in the alert sheets. Run as a
+ * bare binary (tests): a system icon. */
 static NSImage *appIcon(CGFloat size) {
-    NSString *bundle = NSBundle.mainBundle.bundlePath;
-    NSImage *i = [bundle.pathExtension isEqual:@"app"] ? [NSWorkspace.sharedWorkspace iconForFile:bundle]
-                                                       : [NSImage imageNamed:NSImageNameComputer];
-    i = [i copy];
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+    NSString *file = info[@"CFBundleIconFile"], *name = info[@"CFBundleIconName"];
+    NSString *icns = file ? [NSBundle.mainBundle pathForResource:file.stringByDeletingPathExtension ofType:@"icns"] : nil;
+    NSImage *i = icns ? [[NSImage alloc] initWithContentsOfFile:icns] : nil;
+    i = i ?: (name ? [NSImage imageNamed:name] : nil);
+    i = [i ?: [NSImage imageNamed:NSImageNameComputer] copy];
     i.size = NSMakeSize(size, size);
     return i;
 }
@@ -432,8 +436,8 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
     col.translatesAutoresizingMaskIntoConstraints = NO;
     for (NSView *v in views) {
         if ([v isKindOfClass:NSTextField.class]) {
-            [v.widthAnchor constraintEqualToConstant:600].active = YES;
-            ((NSTextField *)v).preferredMaxLayoutWidth = 600;
+            [v.widthAnchor constraintEqualToConstant:680].active = YES;     /* Apple's prompt lines fit on one line */
+            ((NSTextField *)v).preferredMaxLayoutWidth = 680;
         }
         if ([v isKindOfClass:NSImageView.class]) [col setCustomSpacing:22 afterView:v];
     }
@@ -531,17 +535,21 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
     else tv.string = @"";
     sv.drawsBackground = NO;
     sv.borderType = NSNoBorder;
-    sv.wantsLayer = YES;
-    sv.layer.cornerRadius = 6;
-    sv.layer.borderWidth = 1;
-    sv.layer.borderColor = NSColor.separatorColor.CGColor;
-    [sv.widthAnchor constraintEqualToConstant:580].active = YES;
-    [sv.heightAnchor constraintEqualToConstant:160].active = YES;
+    NSBox *box = [NSBox new];                           /* Apple's thin rounded frame around the licence */
+    box.boxType = NSBoxCustom;
+    box.cornerRadius = 6;
+    box.borderWidth = 1;
+    box.borderColor = NSColor.separatorColor;
+    box.fillColor = NSColor.clearColor;
+    box.contentViewMargins = NSZeroSize;
+    box.contentView = sv;
+    [box.widthAnchor constraintEqualToConstant:580].active = YES;
+    [box.heightAnchor constraintEqualToConstant:160].active = YES;
     NSButton *disagree = [self button:L(@"Disagree") action:@selector(intro:)];
     NSButton *agree = [self button:L(@"Agree") action:@selector(agree:)];
     [self showPage:@[[self iconView:ART], [self heading],
                      [self label:L(@"To continue installing the software, you must agree to the terms of the software "
-                                   "license agreement.") size:13 weight:NSFontWeightRegular], sv]
+                                   "license agreement.") size:13 weight:NSFontWeightRegular], box]
            buttons:@[disagree, agree] default:nil];
     [tv scrollToBeginningOfDocument:nil];
 }
@@ -647,7 +655,7 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
     for (NSButton *t in self.diskTiles) {
         BOOL on = t.tag == self.diskIndex;
         t.state = on ? NSControlStateValueOn : NSControlStateValueOff;
-        t.layer.backgroundColor = on ? [NSColor.selectedContentBackgroundColor colorWithAlphaComponent:0.25].CGColor : nil;
+        t.layer.backgroundColor = on ? [NSColor.labelColor colorWithAlphaComponent:0.08].CGColor : nil;   /* Apple's grey */
     }
     self.installButton.enabled = self.diskIndex >= 0;
     BOOL build = self.sourcePop.indexOfSelectedItem >= (NSInteger)self.images.count;
@@ -848,6 +856,11 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
         self.detail.stringValue = [NSString stringWithFormat:@"%@ of %@%@", human(d), human(t), per];
 }
 
+/* a stop's WHAT and CAUSE as one sentence for the failure page */
+static NSString *whatCause(NSString *what, NSString *cause) {
+    return what.length && cause.length ? [NSString stringWithFormat:@"%@: %@", what, cause] : what.length ? what : cause ?: @"";
+}
+
 /* one JSON event of waydown.py install or hao build-image --log json */
 - (void)event:(NSString *)line {
     NSDictionary *e = [NSJSONSerialization JSONObjectWithData:[line dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
@@ -865,7 +878,7 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
     else if ([ev isEqual:@"startup-disk"]) [self step:@"startup"];
     else if ([ev isEqual:@"install-record"]) [self step:@"finish"];
     else if ([ev isEqual:@"stopped"])
-        self.lastError = [@[str(@"what") ?: @"", str(@"cause") ?: @""] componentsJoinedByString:@" "];
+        self.lastError = whatCause(str(@"what"), str(@"cause"));
     else if ([ev isEqual:@"step.start"] && self.building) {
         double i = [e[@"index"] doubleValue], of = [e[@"of"] doubleValue];
         self.status.stringValue = str(@"step") ?: @"";
@@ -874,7 +887,7 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
     else if ([ev isEqual:@"task.start"] && self.building) self.detail.stringValue = str(@"text") ?: @" ";
     else if ([ev isEqual:@"run.end"]) {
         if ([e[@"ok"] boolValue]) self.built = str(@"bundle");
-        else self.lastError = [@[str(@"what") ?: @"", str(@"cause") ?: @""] componentsJoinedByString:@" "];
+        else self.lastError = whatCause(str(@"what"), str(@"cause"));
     }
 }
 
