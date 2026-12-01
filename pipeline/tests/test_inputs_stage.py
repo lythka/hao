@@ -199,12 +199,12 @@ class InputsStage(unittest.TestCase):
         sys.path.insert(0, str(TOP / 'pipeline'))
         import lock
         rows = {}
-        for name in ('hd4000_planes', 'ids_service'):
+        for name in ('hd4000_planes', 'windowserver_filter_shim'):
             t = self.d / 'rows' / name; t.mkdir(parents=True)
             (t / 'payload.bin').write_bytes(name.encode())
             (golden / name).write_text('%s %s\n' % (lock.row_sha256(str(t)), t))
             rows[name] = t
-        (self.d / 'set.txt').write_text('golden-gate-hd4000-planes\ngolden-gate-ids\n')
+        (self.d / 'set.txt').write_text('golden-gate-hd4000-planes\ngolden-gate-windowserver-filter\n')
         return golden, donor, rows
 
     def run_golden(self, golden, donor, share='share', **env):
@@ -220,15 +220,15 @@ class InputsStage(unittest.TestCase):
         golden, donor, rows = self.patch_rows()
         r, share = self.run_golden(golden, donor)
         got = sorted(share.glob('hooks/*/inputs/*/payload.bin'))
-        self.assertEqual([p.read_bytes() for p in got], [b'hd4000_planes', b'ids_service'], r.stderr)
+        self.assertEqual([p.read_bytes() for p in got], [b'hd4000_planes', b'windowserver_filter_shim'], r.stderr)
 
     def test_a_changed_patch_input_stops_and_is_not_staged(self):
         golden, donor, rows = self.patch_rows()
-        (rows['ids_service'] / 'payload.bin').write_bytes(b'evil')
+        (rows['windowserver_filter_shim'] / 'payload.bin').write_bytes(b'evil')
         r, share = self.run_golden(golden, donor)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('(ids_service)', r.stderr)
-        self.assertEqual(list(share.glob('hooks/*/inputs/ids_service')), [])
+        self.assertIn('(windowserver_filter_shim)', r.stderr)
+        self.assertEqual(list(share.glob('hooks/*/inputs/windowserver_filter_shim')), [])
 
     def test_a_patch_input_on_the_usb_drive_is_linked_to_a_checked_copy_there(self):
         import shutil

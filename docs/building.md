@@ -266,7 +266,7 @@ from checked, mode, owner and flags (and a tar member's mtime) as the manifest s
 folders get their extended attributes and mtimes too, its links are made, each of its folders gets its attributes
 even when it is already there (as `tar -xp`), and a file archived compressed is stored compressed
 ([patches/README.md](../patches/README.md#unpacked-archives)). An edit spec's `sign` may name `"slice": "x86_64"`:
-that slice of a universal file is signed alone and every other slice kept byte for byte, as stub-edit does. A file
+that slice of a universal file is signed alone and every other slice kept byte for byte. A file
 from a `make.sh` output (origin `build`) is the build's own `build/` (golden-run passes it; the command line runs
 `make.sh` itself). The build record keeps
 `overlay-plan.json`, `overlay-report.json` and the timings (`build.json` `overlays`).

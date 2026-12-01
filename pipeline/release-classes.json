@@ -48,10 +48,6 @@
    "publish": "file",
    "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed"
   },
-  "ids_service": {
-   "class": "pending",
-   "reason": "pending"
-  },
   "io80211_compat": {
    "class": "ours",
    "publish": "file",
@@ -131,10 +127,6 @@
     "profile.json"
    ],
    "reason": "profile.json (src/kernel/fixes binding profile: hashes, offsets and the repairs' find/replace byte patterns) and metadata-review.json; build.json is left out (home-folder paths; no recipe reads it)"
-  },
-  "edit_engine": {
-   "class": "in-checkout",
-   "reason": "src/host-tools/edit-engine, tracked files of hao-patcher at the release commit (stub-edit for recipe hooks)"
   },
   "display_install_helper": {
    "class": "in-checkout",
@@ -404,14 +396,6 @@
     "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
   },
-  "store_service": {
-   "class": "ours",
-   "publish": "tar",
-   "include": [
-    "libhao-appstore-policy.dylib"
-   ],
-   "reason": "built by src/shims/store-policy/prepare.py from src/store_policy.m"
-  },
   "tahoe_boot_donors": {
    "class": "made-on-mac",
    "producer": "src/host-tools/tahoe-donors from pipeline/unpack/donor-inputs",
@@ -597,14 +581,6 @@
   "icon_caches_golden_gate": {
    "class": "harvested",
    "reason": "icon caches harvested from the running laptop"
-  },
-  "mobile_assets": {
-   "class": "harvested",
-   "reason": "Apple's MobileAssets copied from the running laptop after a first login, cut by src/cache/mobile-assets/mobile-assets"
-  },
-  "wallpaper_export_golden_gate": {
-   "class": "harvested",
-   "reason": "WallpaperAgent's export of the default wallpaper, copied from the running laptop"
   },
   "shader_caches_golden_gate": {
    "class": "harvested",

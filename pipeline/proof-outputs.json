@@ -66,10 +66,6 @@
    "digest": "063de246f1a163feba8b423e6e686c2757c15ef921911fe3d6da99fc77b0a029",
    "output": "30a187a3ca72ad85096b78d9c372572399aa78b2b10b1c32da4e4b4e79451d82"
   },
-  "golden-gate-ids": {
-   "digest": "72e293ab72b6b26128f2e47acafba593aaa0a48ee20a786e5422f3337eef33a2",
-   "output": "e4a86bd5aeea0fed212e1564acbd2665e8c76d34db03091cd78dd711da192f69"
-  },
   "golden-gate-launchd-warm": {
    "digest": "d53c04265bff56edbc6549b902e6aab8b500699c3db6cef1a0db39483568f320",
    "output": "b3db61ed0d08d8337102f3dda9726cd8149aa75290b3ba4e59544a7fdccfe578"
@@ -98,10 +94,6 @@
    "digest": "e89e19d367e83672ed4f10dfcad90c7f77f72279dd5339b739b1844435c1e822",
    "output": "ade6271c6ca86689f6193b168e929e08b759e72c429a03c63cb6b80bb6244067"
   },
-  "golden-gate-mobile-assets": {
-   "digest": "89378e09f712ec45b211972dff2b203629cdf2a151463f9a2413e2f290745c91",
-   "output": "f6b6a8b86f08f367372bdcca1d65baba9c017e608a9f5692783c176362be4c29"
-  },
   "golden-gate-model-gates-mbp92": {
    "digest": "f2303334641c18c6e75c3b9c3c5ebd19987413302aab58e0bb427992b9c015b0",
    "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813"
@@ -126,10 +118,6 @@
    "digest": "905f2b2503f8e9cd81808f3ac2ef1bfb680fb3d37b24f2f3d2bd8de211d40921",
    "output": "cdf3a13327cbbc0d613c202a6739f5cb87d520ff574151a3634a5f8c5a789316"
   },
-  "golden-gate-store": {
-   "digest": "130efe258eab3ebcfe016d8b36cc051caadf261227945b585a3df8c1f68b7ce0",
-   "output": "7bb8be29543ef8b86850beb6645219e750006f82baf0781fd45fa13214e05909"
-  },
   "golden-gate-unsupported-daemons": {
    "digest": "15a125455778f6088f3dd76559899b58f1cfa655736c72770409b7dc40001479",
    "output": "645b79e53b2677b86d2ef6fff1a0cce8824e0df5a7094103d9747b9fbef354e2"
@@ -149,10 +137,6 @@
   "golden-gate-userspace": {
    "digest": "3963a80a9e4b68024a5adc53455c4ecb4d612c69de5962fd4608f6a666554c4f",
    "output": "837950d045544d5deecaec74ff8b0b81f7703960c5554099726cf0404c3e23ac"
-  },
-  "golden-gate-wallpaper-export": {
-   "digest": "3f7b18f0a3d2b4d66cd7eddd28595a18f3bd2ba2a77dae1dd8e859cd42d570d3",
-   "output": "282091a24c414d22af49470d002f2e7634f6f640df3ce796557ebea47b48ee25"
   },
   "golden-gate-wifi-compat": {
    "digest": "4af8cf5259cef4d8712f741dfa3a2bdd657b4689973acaa5a263124ff7f5ee16",

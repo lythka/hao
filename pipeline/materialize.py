@@ -470,8 +470,7 @@ def member_meta(info):
 
 
 def fat_parts(data):
-    """([(cpu, subtype, align, bytes)] in table order, wide) of a universal file (src/host-tools/edit-engine/stub-edit
-    fat_slices)."""
+    """([(cpu, subtype, align, bytes)] in table order, wide) of a universal file."""
     import struct
     magic, count = struct.unpack_from('>II', data)
     if magic not in (0xcafebabe, 0xcafebabf) or not 0 < count <= 64:
@@ -488,8 +487,7 @@ def fat_parts(data):
 
 
 def fat_join(parts, wide):
-    """A universal file of PARTS, each slice at the next offset its alignment allows, in table order: the layout
-    stub-edit's fat_join writes."""
+    """A universal file of PARTS, each slice at the next offset its alignment allows, in table order."""
     import struct
     entry = 32 if wide else 20
     at = 8 + entry * len(parts)
@@ -509,9 +507,9 @@ def fat_join(parts, wide):
 
 def sign_slice(data, sign_spec, original, ents):
     """DATA (universal, or a thin file of that architecture) with only its SIGN_SPEC["slice"] slice signed as
-    SIGN_SPEC says and every other slice kept byte for byte (checked), as stub-edit signs a native program's edited
+    SIGN_SPEC says and every other slice kept byte for byte (checked), e.g. a native program's edited
     x86_64 slice: the slice is cut out, signed on its own (ORIGINAL's same slice gives a preserved identifier) and put
-    back, the file laid out again as stub-edit lays it out."""
+    back, the file laid out again by fat_join."""
     one = {k: v for k, v in sign_spec.items() if k != 'slice'}
     if data[:4] == b'\xcf\xfa\xed\xfe':
         if SIGNING.slices(data)[0][3] != sign_spec['slice']:

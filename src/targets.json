@@ -421,22 +421,6 @@
     ]
    }
   },
-  "store-policy": {
-   "group": "shims",
-   "dir": "src/shims/store-policy",
-   "arch": "x86_64",
-   "note": "libhao-appstore-policy.dylib (recipe golden-gate-store); prepare.py also edits Apple's App Store programs for row store_service",
-   "sources": [
-    "src/store_policy.m"
-   ],
-   "outputs": [
-    "libhao-appstore-policy.dylib"
-   ],
-   "rows": [
-    "store_service"
-   ],
-   "function": "src/shims/store-policy/prepare.py:build"
-  },
   "metal-framebuffer": {
    "group": "shims",
    "dir": "src/shims/metal-framebuffer",
@@ -1650,28 +1634,6 @@
     "template-harvest": "a collect-template.sh harvest (the row: template-harvest-26B131-3b2291a-20261113-105926.cpio, sha256 fe0cb1df637d8aadaf55174bb0d524b8869dfe4e4ca735e8fe3e1046ece5b946)"
    },
    "function": "src/cache/seeds/targets.py:user_template"
-  },
-  "mobile-assets": {
-   "group": "cache",
-   "dir": "src/cache/mobile-assets",
-   "arch": "none (an archive)",
-   "note": "the MobileAssets pack cut from a raw harvest.sh harvest; the lock lines are the mobile_assets row's files (its raw harvest is gone, so they are not rebuilt here); payload/ is the row's folder",
-   "sources": [
-    "mobile-assets",
-    "exclude.txt"
-   ],
-   "outputs": [
-    "payload/mobile-assets.tar",
-    "payload/INFO",
-    "payload/SHA256SUMS"
-   ],
-   "rows": [
-    "mobile_assets"
-   ],
-   "needs": {
-    "raw": "a harvest.sh folder (mobile-assets.tar, INFO); the row was cut from mobile-assets-26B131-raw-20261118-d5fc7e8"
-   },
-   "function": "src/cache/mobile-assets/mobile-assets:build"
   },
   "swift-static-toolchain": {
    "group": "cache",

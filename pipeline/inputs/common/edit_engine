@@ -1,3 +1,0 @@
-# src/host-tools/edit-engine of this checkout (pinned by the commit): the engine and stub-edit, for a kc-hook that edits a
-# program's x86_64 stub after hao-runtime embedded it (stub-edit SYSTEM SPEC; src/host-tools/edit-engine/README.md)
-- src/host-tools/edit-engine

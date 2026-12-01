@@ -22,8 +22,6 @@ golden-gate-hd4000-planes          # HD 4000 plane textures (diag#0025 Photos zo
 metal-compiler-compat              # Live Text 1/3: src/cache/metallib's compat library (runtime-generated shaders) and the 31001 libLLVM helper path; golden-gate-metal27's stand-in binds it into 3802
 golden-gate-live-text-shared       # Live Text 2/3: Vision text recognition runtime in /usr/lib/hao-live-text, which golden-gate-metal27's shim weakly loads; 26B131 only (refuses another MPSNDArray library)
 golden-gate-metal27                # the system's Metal: 27.2.1's own (Metal27 + its shim in place of OCLP's wrapper, the MTLCompiler 32023/32024 stand-in in every process); after metal-compiler-compat (its precondition), before the shared-cache fold (its files are providers)
-golden-gate-ids                    #
-golden-gate-store                  #
 golden-gate-shared-cache           # B image only: the OS cryptex x86_64 cache becomes the rebuilt family (row rebuilt_cache) that holds the on-disk providers, which leave System; after every recipe that changes a provider, before golden-gate-native-identities
 golden-gate-shared-cache-catalog   # B+catalog image only: golden-gate-shared-cache's fold with the B+catalog family (row rebuilt_cache_catalog); after every recipe that changes a provider, before golden-gate-native-identities
 golden-gate-shared-cache-install   # build on the target, then fold the verified family before native identities and the System snapshot
@@ -37,8 +35,6 @@ golden-gate-user-template          # first-login containers, chronod widget desc
 golden-gate-font-registry          # fontd registries of this build: Setup's in place, the user seed into PerUserSeed/fonts
 golden-gate-shader-caches          # opt-in (metal-3802-extras), unfinished: MetalOld's cache records, which golden-gate-metal27's Metal never reads; remake from a harvest of a Metal27 image
 golden-gate-icon-caches            # IconServices store and root/Setup indexes harvested from this build; user index into PerUserSeed/is
-golden-gate-wallpaper-export       # WallpaperAgent's export of this build's default wallpaper into PerUserSeed/wallpaper; after golden-gate-user-seed, which places it
-golden-gate-mobile-assets          # Apple's MobileAssets harvested after a first login of this build, so the first login does not download them
 golden-gate-update-policy          # Background Security Improvements (splats) and macOS updates never install on their own: SoftwareUpdate prefs on Data, any post before hao-command
 golden-gate-deep-sleep-off         # deep sleep (standby, autopoweroff, hibernation) off by default, diag#79: a one-time pmset daemon on Data, any post before hao-command
 golden-gate-unsupported-daemons    # Apple services this hardware cannot run (Apple Intelligence: modelmanagerd, modelcatalogd) disabled by launchd override on Data, diag#19, any post before hao-command
