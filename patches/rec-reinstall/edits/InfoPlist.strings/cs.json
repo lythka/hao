@@ -1,0 +1,51 @@
+{
+ "format": 1,
+ "path": "Install macOS Tahoe.app/Contents/Resources/cs.lproj/InfoPlist.strings",
+ "origin": {
+  "kind": "tahoe",
+  "name": "25G342 BaseSystem (the installer bundle's cs names)"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "name",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "CFBundleName"
+    ],
+    "value": "Instalace macOS Golden Gate"
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in cs names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
+  },
+  {
+   "id": "display-name",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "CFBundleDisplayName"
+    ],
+    "value": "Instalace macOS Golden Gate"
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in cs names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
+  },
+  {
+   "id": "copyright",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "NSHumanReadableCopyright"
+    ],
+    "value": "Instalace macOS Golden Gate, copyright © 2007–2026 Apple Inc. Všechna práva vyhrazena."
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in cs names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
+  }
+ ],
+ "sign": null,
+ "expect": {
+  "b0f40ba5d66cab8dd9060f02c4ea94bf4b599094eec86ea9a073e8c558d2af1c": "8ec965d86de08b0de21eb2d984805039de22409034912110556e1acc60789054"
+ }
+}

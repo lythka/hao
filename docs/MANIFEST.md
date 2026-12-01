@@ -75,7 +75,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
 | rec-python | 230342a9708d | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | be59b15afb51 | product | recovery | yes | recovery | rec_install_assistant 280cfbbf InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-reinstall | d79bb95afb49 | product | recovery | yes | recovery | rec_install_assistant 280cfbbf InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
 | rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
 | rec-wifi | 953a8ab65aeb | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122 |
 | rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
@@ -458,9 +458,50 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/hao/python/bin/python3.12`: edited (3 edits) from hao · python-build-standalone CPython 3.12.14 x86_64 (install_only): bin/python3.12, unsigned as published (row python_x86_64)
   - `usr/local/hao/bin/fl`: from hao (row fl)
-- **rec-reinstall** be59b15afb51
+- **rec-reinstall** d79bb95afb49
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
   - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
+  - `Install macOS Tahoe.app/Contents/Info.plist`: edited (1 edit) from Tahoe donor · 25G342 BaseSystem (the Recovery's installer bundle)
+  - `Install macOS Tahoe.app/Contents/Resources/ar.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ar names)
+  - `Install macOS Tahoe.app/Contents/Resources/ca.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ca names)
+  - `Install macOS Tahoe.app/Contents/Resources/cs.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's cs names)
+  - `Install macOS Tahoe.app/Contents/Resources/da.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's da names)
+  - `Install macOS Tahoe.app/Contents/Resources/de.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's de names)
+  - `Install macOS Tahoe.app/Contents/Resources/el.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's el names)
+  - `Install macOS Tahoe.app/Contents/Resources/en.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's en names)
+  - `Install macOS Tahoe.app/Contents/Resources/en_AU.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's en_AU names)
+  - `Install macOS Tahoe.app/Contents/Resources/en_GB.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's en_GB names)
+  - `Install macOS Tahoe.app/Contents/Resources/es.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's es names)
+  - `Install macOS Tahoe.app/Contents/Resources/es_419.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's es_419 names)
+  - `Install macOS Tahoe.app/Contents/Resources/fi.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's fi names)
+  - `Install macOS Tahoe.app/Contents/Resources/fr.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's fr names)
+  - `Install macOS Tahoe.app/Contents/Resources/fr_CA.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's fr_CA names)
+  - `Install macOS Tahoe.app/Contents/Resources/he.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's he names)
+  - `Install macOS Tahoe.app/Contents/Resources/hi.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's hi names)
+  - `Install macOS Tahoe.app/Contents/Resources/hr.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's hr names)
+  - `Install macOS Tahoe.app/Contents/Resources/hu.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's hu names)
+  - `Install macOS Tahoe.app/Contents/Resources/id.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's id names)
+  - `Install macOS Tahoe.app/Contents/Resources/it.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's it names)
+  - `Install macOS Tahoe.app/Contents/Resources/ja.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ja names)
+  - `Install macOS Tahoe.app/Contents/Resources/ko.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ko names)
+  - `Install macOS Tahoe.app/Contents/Resources/ms.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ms names)
+  - `Install macOS Tahoe.app/Contents/Resources/nl.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's nl names)
+  - `Install macOS Tahoe.app/Contents/Resources/no.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's no names)
+  - `Install macOS Tahoe.app/Contents/Resources/pl.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's pl names)
+  - `Install macOS Tahoe.app/Contents/Resources/pt.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's pt names)
+  - `Install macOS Tahoe.app/Contents/Resources/pt_PT.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's pt_PT names)
+  - `Install macOS Tahoe.app/Contents/Resources/ro.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ro names)
+  - `Install macOS Tahoe.app/Contents/Resources/ru.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's ru names)
+  - `Install macOS Tahoe.app/Contents/Resources/sk.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's sk names)
+  - `Install macOS Tahoe.app/Contents/Resources/sl.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's sl names)
+  - `Install macOS Tahoe.app/Contents/Resources/sv.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's sv names)
+  - `Install macOS Tahoe.app/Contents/Resources/th.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's th names)
+  - `Install macOS Tahoe.app/Contents/Resources/tr.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's tr names)
+  - `Install macOS Tahoe.app/Contents/Resources/uk.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's uk names)
+  - `Install macOS Tahoe.app/Contents/Resources/vi.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's vi names)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_CN.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's zh_CN names)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_HK.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's zh_HK names)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_TW.lproj/InfoPlist.strings`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (the installer bundle's zh_TW names)
   - `Install macOS Tahoe.app/Contents/Resources/Assets.car`: from Apple (row golden_gate_installer_art)
   - `Install macOS Tahoe.app/Contents/Resources/InstallAssistant.icns`: from Apple (row golden_gate_installer_art)
   - `Install macOS Tahoe.app/Contents/Resources/ar.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
