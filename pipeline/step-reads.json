@@ -5,6 +5,7 @@
   {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler", "layer": "hardware", "pack": "metal-3802", "why": "OCLP's legacy Metal patch set (MetalOld's 3802 compiler); a Mac whose OCLP patch sets include it detects the metal-3802 pack"},
   {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler", "layer": "hardware", "pack": "metal-3802", "why": "OCLP's Tahoe 31001 compiler, installed by the same OCLP Metal patch set"},
   {"path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib", "layer": "hardware", "pack": "metal-3802", "why": "OCLP's 31001 GPUCompiler libraries, installed by the same OCLP Metal patch set"},
+  {"path": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib", "layer": "hardware", "pack": "intel-hd4000", "why": "OCLP's Intel Ivy Bridge patch set (AppleIntelGraphicsShared.bundle 11.7.10); a Mac whose OCLP patch sets include it detects the intel-hd4000 pack"},
   {"path": "Library/User Template/Non_localized/Library", "layer": "golden-system", "why": "Golden Gate's own Data volume (row user_template_golden_gate is that folder from 26B131)"}
  ],
  "accepts": [

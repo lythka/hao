@@ -311,6 +311,25 @@
    ],
    "reason": "Apple's framework metallibs rewritten AIR module by AIR module"
   },
+  "igil_payload": {
+   "class": "ours",
+   "publish": "tar",
+   "producer": "src/build igil-payload",
+   "include": [
+    "payload.dylib",
+    "payload-differential.dylib"
+   ],
+   "reason": "golden-gate-igil-filter: the root filter compiled from src/cache/igil/src (our source, no Apple bytes) at the profile's address; payload-differential.dylib is the host proof build; build.json is left out (the row's sha256 does not cover it)"
+  },
+  "igil_compiler": {
+   "class": "made-on-mac",
+   "producer": "src/build igil-compiler (src/cache/igil/igil splice: Python and codesign)",
+   "inputs": [
+    "oclp_hardware",
+    "igil_payload"
+   ],
+   "reason": "OCLP's Ivy Bridge libIGIL-Metal.dylib (Apple's, from PatcherSupportPkg) with the igil_payload row spliced in"
+  },
   "metal_quad_runtime_golden_gate": {
    "class": "made-on-mac",
    "producer": "src/build metal-quad-runtime (src/cache/metallib/metallib runtime-build)",

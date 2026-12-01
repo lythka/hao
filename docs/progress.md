@@ -96,6 +96,7 @@ folder's own tool when it starts from Apple's files); a few Python helpers that 
 | Boot time: no failing Aux KC build; kernel-manager helper and, before Setup, Setup's system service started early | `hao-opencore` (`auxKCAtBoot=false`), `golden-gate-launchd-warm` | [patches/golden-gate-launchd-warm](../patches/golden-gate-launchd-warm) |
 | Live Text (Vision text recognition) | `metal-compiler-compat`, `golden-gate-live-text-shared`, `golden-gate-live-text-service` | [src/metal/live-text](../src/metal/live-text), [src/cache/metallib](../src/cache/metallib) |
 | Metal argument buffers and ASTC textures (HD 4000) | `golden-gate-metal-argbuf` | [src/shims/argbuf](../src/shims/argbuf) |
+| HD 4000 shader compiles: libIGIL-Metal's argument search filtered (same answers, faster) | `golden-gate-igil-filter` | [src/cache/igil](../src/cache/igil) |
 | On-disk Metal libraries without the internal-build flag | `golden-gate-dyld-internal`, `hao-opencore` | [patches/golden-gate-dyld-internal](../patches/golden-gate-dyld-internal) |
 | First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [src/cache/seeds](../src/cache/seeds) |
 | macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | laptop test only | [src/metal/adapter](../src/metal/adapter) |

@@ -1,0 +1,13 @@
+{
+ "pack": "intel-hd4000",
+ "stage": "oclp-hook",
+ "inputs": ["igil_compiler"],
+ "status": "product",
+ "files": [
+  {"path": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib", "origin": {"kind": "hao", "row": "igil_compiler", "note": "replaces OCLP's Ivy Bridge libIGIL-Metal (Intel Ivy Bridge patch set, sha256 6d731842, the row's source) with src/cache/igil's build of it: the same compiler with a root filter in front of trackArgIndexOfMemInst"}, "source": "libIGIL-Metal.dylib", "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
+ ],
+ "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
+ "preconditions": [
+  {"path": "System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib", "present": true, "why": "replaces the libIGIL-Metal that OCLP's Intel Ivy Bridge patch set installs (the hardware layer)"}
+ ]
+}
