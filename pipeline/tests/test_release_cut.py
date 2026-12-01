@@ -69,7 +69,7 @@ class ReleaseCut(unittest.TestCase):
         config = R['cache_rebuild_config'](ALPHA_ASSEMBLY)
         rows = dict(R['release_rows'](ALPHA_ASSEMBLY))
         self.assertEqual(config['build'], '26B131')
-        self.assertEqual(len(config['files']), 36)
+        self.assertEqual(len(config['files']), 35)      # the Metal27 family 3BF5765F: one subcache fewer than 31DA2287
         for row in config['rows'].values():
             self.assertIn(row, rows)
             self.assertEqual(R['classes']()[row]['class'], 'ours')
