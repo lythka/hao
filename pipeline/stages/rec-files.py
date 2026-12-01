@@ -57,7 +57,7 @@ def main(argv):
         for action, dest, src, mode in rows:
             if any('|' in x or '\n' in x for x in (dest, src)):
                 raise SystemExit('rec-files.py: %s: a path with | or a newline: %s' % (name, dest))
-            if src and not os.path.isfile(os.path.join(folder, src)):
+            if action in ('install', 'contents') and not os.path.isfile(os.path.join(folder, src)):   # a move's src is in the BaseSystem
                 raise SystemExit('rec-files.py: %s: %s is not in the staged recipe (%s)' % (name, src, dest))
         with open(os.path.join(folder, 'files.txt'), 'w') as out:
             for row in rows:

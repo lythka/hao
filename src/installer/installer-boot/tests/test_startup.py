@@ -244,3 +244,60 @@ class StartupTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RecoveryRecipes(unittest.TestCase):
+    """prepare --recipes: the recovery recipes' declared files (rec-files.py's files.txt) into the opened BaseSystem."""
+
+    def staged(self, root, recipes):
+        staged = Path(root)/'rec'
+        for i, (name, lines, files) in enumerate(recipes):
+            folder = staged/('%02d-%s' % (i + 1, name))
+            folder.mkdir(parents=True)
+            (folder/'files.txt').write_text(''.join(l + '\n' for l in lines))
+            for rel, data in files.items():
+                (folder/rel).parent.mkdir(parents=True, exist_ok=True)
+                (folder/rel).write_bytes(data)
+        return staged
+
+    def test_move_install_contents(self):
+        with tempfile.TemporaryDirectory() as d:
+            mount = Path(d)/'mount'
+            (mount/'Install macOS Tahoe.app/Contents/MacOS').mkdir(parents=True)
+            button = mount/'Install macOS Tahoe.app/Contents/MacOS/InstallAssistant'
+            button.write_bytes(b'apple')
+            os.chmod(button, 0o751)
+            (mount/'usr/bin').mkdir(parents=True)
+            (mount/'usr/bin/old').write_bytes(b'old')
+            staged = self.staged(d, [
+                ('rec-a', ['move|usr/bin/old.orig|usr/bin/old', 'install|usr/local/ssdtools/tool|build/tool|0755'],
+                 {'build/tool': b'tool'}),
+                ('rec-reinstall', ['contents|Install macOS Tahoe.app/Contents/MacOS/InstallAssistant|build/ia'],
+                 {'build/ia': b'ours'})])
+            owners = []
+            names = PREPARE.install_recipes(mount, staged, chown=lambda p, u, g: owners.append(Path(p)))
+            self.assertEqual(names, ['rec-a', 'rec-reinstall'])
+            self.assertEqual((mount/'usr/bin/old.orig').read_bytes(), b'old')
+            self.assertFalse((mount/'usr/bin/old').exists())
+            tool = mount/'usr/local/ssdtools/tool'
+            self.assertEqual((tool.read_bytes(), oct(tool.stat().st_mode & 0o777)), (b'tool', '0o755'))
+            self.assertIn(mount/'usr/local', owners)               # missing parents made root:wheel
+            self.assertEqual((button.read_bytes(), oct(button.stat().st_mode & 0o777)), (b'ours', '0o751'))
+
+    def test_refuses_what_needs_the_vm_and_paths_that_leave(self):
+        for recipe, why in ((('rec-wifi', ['system|System/Library/PrivateFrameworks/IO80211.framework'], {}),
+                             'root-patched System'),
+                            (('rec-x', ['install|../escape|f|0644'], {'f': b'x'}), 'leaves the Recovery'),
+                            (('rec-y', ['install|/abs|f|0644'], {'f': b'x'}), 'leaves the Recovery')):
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d)/'mount').mkdir()
+                with self.assertRaises(ValueError) as x:
+                    PREPARE.install_recipes(Path(d)/'mount', self.staged(d, [recipe]), chown=lambda *a: None)
+                self.assertIn(why, str(x.exception))
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d)/'mount').mkdir()
+            staged = self.staged(d, [('rec-audio', [], {})])
+            (next(staged.iterdir())/'kexts.txt').write_text('com.apple.driver.AppleHDA\n')
+            with self.assertRaises(ValueError) as x:
+                PREPARE.install_recipes(Path(d)/'mount', staged, chown=lambda *a: None)
+            self.assertIn('kernel collection', str(x.exception))
