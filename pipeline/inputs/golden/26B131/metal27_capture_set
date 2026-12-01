@@ -9,6 +9,8 @@
 # before: other QuartzCore fragment-shader variants, 20.1 s and 41.4 s on the laptop), then 11 more from Setup
 # Assistant after the Language pane (137 in all); then 216 from the next boot, Setup Assistant's own screens.
 # Then 615 from the first boot that reached the desktop with the v5 stand-ins (every Setup screen, then Dock,
-# Finder, Control Center), with the v5 device keys, and that boot's 329 kept replies (entries/), which the seed
-# takes where the host cannot compile a request (44 vertex shaders, 8 frontend requests).
-917bb9cf5c3f0507d7a804f438bff7f509e3ed79c876a6afedc9b2602d6187d3 store/artifacts/metal27-captures-26B131-20261201-917bb9cf5c3f
+# Finder, Control Center); then 889 from a 48-app sweep on the desktop (v5). Records are named per capture folder
+# (cNN-PROCESS-PID-SEQ.cap): pids repeat across boots. No device keys and no device replies (entries/) in this set:
+# they were the v5 stand-ins', and a seed takes a device's reply only under its own stand-in's key. The 44 vertex
+# shaders the host cannot compile (the Intel plugin's assertion under the host runtime) are compiled at first use.
+9019fc946ec3c39784c1d26a7d6155bab4b2ac5a4e6f81eff9b6f05e2b4d40f2 store/artifacts/metal27-captures-26B131-20261201-9019fc946ec3

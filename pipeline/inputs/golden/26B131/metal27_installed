@@ -23,4 +23,7 @@
 # driver does not answer (src/metal/adapter/src/selectors.m); Metal27 and the stand-ins are unchanged.
 # 20261201 (v6): the stand-ins answer request types 6 and 11 as 27's own compiler does, refuse 10/16/17/19, give type 3
 # type 13's rewrite, and move the module cache of type-13 options aligned to 4; with family keys (v5). Shim unchanged.
-dda4ae14cb4cd67fe2394469dcc6356666fb4d395b9a1aec3644cac976ad5f1d store/artifacts/metal27-installed-20261201-2d45fbe054bc
+# 20261201 (v7): a type-1 request whose AIR the 31001 downgrade does not take (visible functions: MPSNDArray) gets a
+# failed compile instead of reaching 3802, whose LLVM aborted the compiler service on it (app sweep); the module cache
+# of type-13 requests whose options-length word carries flags (Photo Booth) is moved too.
+f6b2d29cb0b95e76a25f09f8b872faf3e91cfef769dc894e2e6e80b637868b54 store/artifacts/metal27-installed-20261201-f5d2bc1dcfc1
