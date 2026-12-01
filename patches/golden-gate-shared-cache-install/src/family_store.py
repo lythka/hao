@@ -15,7 +15,8 @@ Only a builder build sets a store (HAO_CACHE_FAMILY_STORE). A user's install set
 family is Apple-derived and is never shipped.
 
     family_store.py key CONFIG                 print the key of a build/cache folder (make.sh's output)
-    family_store.py seed FAMILY STORE CONFIG   check a family built elsewhere (the pinned producer, on the host) and
+    family_store.py seed FAMILY STORE CONFIG [--allow-checkout-record]
+                                               check a family built elsewhere (the pinned producer, on the host) and
                                                keep it in STORE for the next builder build
 """
 import hashlib
@@ -230,16 +231,22 @@ def open_store(folder, spec, inventory, digests, say=print):
     return Store(folder, key_of(spec, inventory, digests), say)
 
 
-def seed(family, store, config):
+def seed(family, store, config, allow_checkout_record=False):
     """Check a family built outside the builder VM and keep it in STORE under CONFIG's key (golden-run then stages
     it). It must hold exactly the spec's files with their pinned hashes and UUID, and its build.json must be the
     pinned producer's (no git commit): the fold recipe copies the generator's commit into the image's record, and a
-    builder build records none."""
+    builder build records none. ALLOW_CHECKOUT_RECORD (--allow-checkout-record, an explicit owner choice) takes such a
+    family anyway; the cache bytes are still the spec's, the image record then names that commit and revision."""
     family, store, config = Path(family), Path(store), Path(config)
     spec = json.loads((config/'config.json').read_text())
     key = config_key(config)
     build = json.loads((family/'build.json').read_text()) if (family/'build.json').is_file() else {}
-    if build.get('git_commit') is not None or build.get('git_dirty') is not None:
+    checkout = build.get('git_commit') is not None or build.get('git_dirty') is not None
+    if checkout and allow_checkout_record:
+        print('family_store: --allow-checkout-record: build.json names git commit %s, revision %s; the image record '
+              'will name them (a builder build records none)' % (build.get('git_commit'), build.get('revision')),
+              file=sys.stderr)
+    elif checkout:
         raise Refused('build.json names git commit %s: built from a checkout, not the pinned builder archive; a '
                       'builder build records none, so the image record would differ' % build.get('git_commit'))
     if build.get('build') != spec['build']:
@@ -254,7 +261,8 @@ def seed(family, store, config):
     partial.mkdir()
     for name in names:
         clone(family/name, partial/name)
-    write_entry(partial, files, key, origin='seed')
+    write_entry(partial, files, key, origin='seed-checkout' if checkout else 'seed',
+                **({'git_commit': build.get('git_commit'), 'revision': build.get('revision')} if checkout else {}))
     check_entry(partial, spec, key)
     target = store/key
     if target.exists():
@@ -275,8 +283,8 @@ def main(argv=None):
     try:
         if len(argv) == 2 and argv[0] == 'key':
             print(config_key(argv[1]))
-        elif len(argv) == 4 and argv[0] == 'seed':
-            print('stored', seed(*argv[1:]))
+        elif len(argv) in (4, 5) and argv[0] == 'seed' and argv[4:] in ([], ['--allow-checkout-record']):
+            print('stored', seed(*argv[1:4], allow_checkout_record=argv[4:] == ['--allow-checkout-record']))
         else:
             sys.exit(__doc__)
     except (Refused, OSError, ValueError, KeyError) as error:

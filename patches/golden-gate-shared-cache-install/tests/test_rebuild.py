@@ -292,6 +292,8 @@ class FamilyStore(unittest.TestCase):
         (family/'build.json').write_text(json.dumps(dict(build='TEST',git_commit='abc',git_dirty=None)))
         store=self.root/'store'
         with self.assertRaisesRegex(F.Refused,'checkout'): F.seed(family,store,config)
+        with patch('sys.stderr'): key=F.seed(family,store,config,allow_checkout_record=True)
+        self.assertEqual(F.check_entry(store/key,self.spec,key)['origin'],'seed-checkout')
         (family/'build.json').write_text(json.dumps(dict(build='TEST',git_commit=None,git_dirty=None)))
         (family/C.BASE).write_bytes(self.header(3))
         with self.assertRaisesRegex(F.Refused,'differs from the spec'): F.seed(family,store,config)
