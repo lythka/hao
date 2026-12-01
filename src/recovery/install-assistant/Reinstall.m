@@ -131,7 +131,8 @@ static NSImage *diskIcon(void) {
 @property NSPopUpButton *sourcePop;
 @property NSInteger diskIndex;
 @property NSArray<NSButton *> *diskTiles;
-@property NSTextField *willInstall, *status, *detail;
+@property NSTextField *prompt, *status, *detail;
+@property NSString *judgedFor;                       /* the image path self.disks was judged for */
 @property NSButton *installButton;
 @property NSProgressIndicator *bar;
 @property NSTask *task;
@@ -282,13 +283,66 @@ static NSDictionary *findKitIn(NSString *root) {
     return out;
 }
 
-- (NSArray<NSDictionary *> *)findDisks {
-    if (self.simulate) {                        /* the file's size, as list-disks gives a disk's */
+/* the disks for IMAGE, each {path, size, name, kind, refused}: with hao, every physical whole disk as waydown.py disks
+ * judges it for the image (disks.py's size and kind rules: too small, holds the image, ...), a refused one shown dimmed
+ * as Apple's installer dims a disk it cannot use; without hao, ssdinstall list-disks' internal disks, refused when
+ * smaller than the image's minimum. Names: the volumes on the disk now, else its model, else Untitled. */
+- (NSArray<NSDictionary *> *)disksFor:(NSDictionary *)image {
+    if (self.simulate) {                        /* the file stands in for the disk */
         unsigned long long sz = [[NSFileManager.defaultManager attributesOfItemAtPath:self.simulate error:nil] fileSize];
-        return @[@{@"path": self.simulate, @"f1": [NSString stringWithFormat:@"%llu", sz],
-                   @"f2": @"Simulated disk (file)", @"f3": self.simulate.lastPathComponent}];
+        return @[@{@"path": self.simulate, @"size": @(sz), @"name": self.simulate.lastPathComponent, @"kind": @"internal"}];
     }
-    return [self runList:@[@"list-disks"]];
+    NSArray *listed = [self runList:@[@"list-disks"]];  /* PATH SIZE MODEL NAMES ("-": none) */
+    double need = [image[@"min_target_size"] doubleValue] ?: [image[@"size"] doubleValue];
+    NSArray *judged = image ? [self waydownDisks:image need:need] : nil;
+    return diskRows(listed, judged, need);
+}
+
+static NSString *nonEmpty(id s) { return [s isKindOfClass:NSString.class] && [s length] && ![s isEqual:@"-"] ? s : nil; }
+
+/* LISTED: ssdinstall list-disks rows; JUDGED: waydown.py disks rows, or nil (then LISTED, judged by NEED alone) */
+static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArray<NSDictionary *> *judged, double need) {
+    NSMutableDictionary *names = [NSMutableDictionary new];
+    for (NSDictionary *d in listed) if (nonEmpty(d[@"f3"])) names[d[@"path"]] = d[@"f3"];
+    NSMutableArray *out = [NSMutableArray new];
+    if (judged) {
+        for (NSDictionary *r in judged) {
+            if (![r isKindOfClass:NSDictionary.class] || !nonEmpty(r[@"disk"])) continue;
+            NSString *path = [@"/dev/" stringByAppendingString:r[@"disk"]];
+            NSArray *vols = [r[@"names"] isKindOfClass:NSArray.class] ? r[@"names"] : @[];
+            NSString *name = names[path] ?: (vols.count ? [vols componentsJoinedByString:@", "] : nonEmpty(r[@"media"]));
+            NSMutableDictionary *row = [@{@"path": path, @"size": r[@"size"] ?: @0, @"name": name ?: L(@"Untitled"),
+                                          @"kind": nonEmpty(r[@"kind"]) ?: @"internal"} mutableCopy];
+            if (nonEmpty(r[@"refused"])) row[@"refused"] = r[@"refused"];
+            [out addObject:row];
+        }
+        return out;
+    }
+    for (NSDictionary *d in listed) {
+        double size = [d[@"f1"] doubleValue];
+        NSMutableDictionary *row = [@{@"path": d[@"path"], @"size": @(size),
+                                      @"name": nonEmpty(d[@"f3"]) ?: nonEmpty(d[@"f2"]) ?: L(@"Untitled"),
+                                      @"kind": @"internal"} mutableCopy];
+        if (need > 0 && size < need)
+            row[@"refused"] = fmt1(@"An additional %@ of space is needed to install on this disk.", human(need - size));
+        [out addObject:row];
+    }
+    return out;
+}
+
+/* waydown.py disks for IMAGE (a bundle on a drive, or a server's image URL with its minimum size), or nil */
+- (NSArray *)waydownDisks:(NSDictionary *)image need:(double)need {
+    if (![self.kit[@"waydown"] length] || ![image[@"path"] length]) return nil;
+    NSMutableArray *args = [@[@"disks", image[@"path"]] mutableCopy];
+    if ([image[@"path"] hasPrefix:@"http://"]) [args addObjectsFromArray:@[@"--need", [NSString stringWithFormat:@"%.0f", need]]];
+    NSTask *t = [self kitTask:self.kit[@"waydown"] args:args];
+    NSPipe *p = [NSPipe pipe];
+    t.standardOutput = p; t.standardError = [NSFileHandle fileHandleWithNullDevice];
+    if (![t launchAndReturnError:nil]) return nil;
+    NSData *d = [p.fileHandleForReading readDataToEndOfFile];
+    [t waitUntilExit];
+    id rows = t.terminationStatus == 0 && d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    return [rows isKindOfClass:NSArray.class] && [rows count] ? rows : nil;
 }
 
 - (NSString *)sourceTitle:(NSDictionary *)i {
@@ -303,8 +357,40 @@ static NSDictionary *findKitIn(NSString *root) {
     return [NSString stringWithFormat:@"%@ — on the drive “%@”", what, vol];
 }
 
-- (NSString *)diskName:(NSDictionary *)d {
-    return [d[@"f3"] length] && ![d[@"f3"] isEqual:@"-"] ? d[@"f3"] : L(@"Untitled");
+- (NSString *)diskName:(NSDictionary *)d { return d[@"name"] ?: L(@"Untitled"); }
+
+/* the tile of a disk (or a drive to build on): its icon, its name and size; a disk the image cannot go on is dimmed
+ * and cannot be chosen, its reason in the tooltip */
+- (NSButton *)tile:(NSString *)name detail:(NSString *)detail external:(BOOL)external refused:(NSString *)why tag:(NSInteger)k {
+    NSString *icns = external ? @"External.icns" : @"Internal.icns";
+    NSImage *icon = [[NSImage alloc] initWithContentsOfFile:[@"/System/Library/Extensions/IOStorageFamily.kext/Contents/Resources/"
+                                                             stringByAppendingString:icns]] ?: diskIcon();
+    icon.size = NSMakeSize(64, 64);
+    NSButton *t = [NSButton buttonWithTitle:@"" image:icon target:self action:@selector(pickDisk:)];
+    NSMutableParagraphStyle *ps = [NSMutableParagraphStyle new];
+    ps.alignment = NSTextAlignmentCenter;
+    ps.lineBreakMode = NSLineBreakByTruncatingTail;
+    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:[name stringByAppendingString:@"\n"]
+        attributes:@{NSFontAttributeName: [NSFont systemFontOfSize:11 weight:NSFontWeightSemibold],
+                     NSForegroundColorAttributeName: NSColor.labelColor, NSParagraphStyleAttributeName: ps}];
+    [title appendAttributedString:[[NSAttributedString alloc] initWithString:detail attributes:@{
+        NSFontAttributeName: [NSFont systemFontOfSize:9], NSForegroundColorAttributeName: NSColor.secondaryLabelColor,
+        NSParagraphStyleAttributeName: ps}]];
+    t.attributedTitle = title;
+    t.imagePosition = NSImageAbove;
+    t.bordered = NO;
+    [t setButtonType:NSButtonTypePushOnPushOff];
+    t.tag = k;
+    t.wantsLayer = YES;
+    t.layer.cornerRadius = 8;
+    if (why) {
+        t.enabled = NO;
+        t.alphaValue = 0.4;
+        t.toolTip = why;
+    }
+    [t.widthAnchor constraintEqualToConstant:120].active = YES;
+    [t.heightAnchor constraintEqualToConstant:118].active = YES;
+    return t;
 }
 
 /* ------------------------------------------------------------------ layout */
@@ -422,9 +508,10 @@ static NSDictionary *findKitIn(NSString *root) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *kit = [self findKit];
         self.kit = kit;
-        NSArray *imgs = [self findImages], *disks = [self findDisks];
+        NSArray *imgs = [self findImages], *disks = [self disksFor:imgs.firstObject];
         dispatch_async(dispatch_get_main_queue(), ^{
-            self.images = imgs; self.disks = disks; self.searching = NO;
+            self.images = imgs; self.disks = disks; self.judgedFor = [imgs.firstObject[@"path"] ?: @"" copy];
+            self.searching = NO;
             if ([self.page.identifier isEqual:@"choose"]) [self choose:nil];
         });
     });
@@ -513,41 +600,42 @@ static NSDictionary *findKitIn(NSString *root) {
     }
     BOOL build = self.sourcePop.indexOfSelectedItem >= (NSInteger)self.images.count;
     if (build) self.drives = [self findDrives];
+    else {
+        NSDictionary *image = self.images[self.sourcePop.indexOfSelectedItem];
+        if (![self.judgedFor isEqual:image[@"path"]]) {          /* judged for another image: the size it needs differs */
+            self.disks = [self disksFor:image];
+            self.judgedFor = image[@"path"];
+        }
+    }
     NSArray *targets = build ? self.drives : self.disks;
-    if (self.diskIndex >= (NSInteger)targets.count) self.diskIndex = -1;
-    if (targets.count == 1) self.diskIndex = 0;         /* Apple's installer preselects the only disk */
+    if (self.diskIndex >= (NSInteger)targets.count || (self.diskIndex >= 0 && targets[self.diskIndex][@"refused"]))
+        self.diskIndex = -1;
+    NSIndexSet *open = [targets indexesOfObjectsPassingTest:^BOOL(NSDictionary *d, NSUInteger i, BOOL *stop) {
+        return !d[@"refused"]; }];
+    if (open.count == 1) self.diskIndex = open.firstIndex;     /* Apple's installer preselects the only disk it can use */
     NSMutableArray *tiles = [NSMutableArray new];
     for (NSUInteger k = 0; k < targets.count; k++) {
         NSDictionary *d = targets[k];
-        NSString *title = build ? [NSString stringWithFormat:@"%@\n%@", d[@"name"], fmt1(@"%@ available", human([d[@"free"] doubleValue]))]
-                                : [NSString stringWithFormat:@"%@\n%@", [self diskName:d], fmt1(@"%@ total", human([d[@"f1"] doubleValue]))];
-        NSButton *t = [NSButton buttonWithTitle:title image:diskIcon() target:self action:@selector(pickDisk:)];
-        t.imagePosition = NSImageAbove;
-        t.bordered = NO;
-        [t setButtonType:NSButtonTypePushOnPushOff];
-        t.tag = k;
-        t.wantsLayer = YES;
-        t.layer.cornerRadius = 8;
-        [t.widthAnchor constraintEqualToConstant:140].active = YES;
-        [tiles addObject:t];
+        [tiles addObject:build ? [self tile:d[@"name"] detail:fmt1(@"%@ available", human([d[@"free"] doubleValue]))
+                                   external:YES refused:nil tag:k]
+                               : [self tile:[self diskName:d] detail:fmt1(@"%@ total", human([d[@"size"] doubleValue]))
+                                   external:[d[@"kind"] isEqual:@"external"] refused:d[@"refused"] tag:k]];
     }
     self.diskTiles = tiles;
     NSStackView *row = [NSStackView stackViewWithViews:tiles];
-    row.spacing = 16;
+    row.spacing = 4;
     NSTextField *from = [NSTextField labelWithString:@"Install from:"];
     NSStackView *src = [NSStackView stackViewWithViews:@[from, self.sourcePop]];
     [self.sourcePop.widthAnchor constraintEqualToConstant:420].active = YES;
-    self.willInstall = [self label:@" " size:13 weight:NSFontWeightRegular];
+    self.prompt = [self label:@" " size:13 weight:NSFontWeightRegular];
     NSButton *install = [self button:build ? L(@"Continue") : L(@"Install")
                               action:build ? @selector(buildClicked:) : @selector(installClicked:)];
     self.installButton = install;
-    [self showPage:@[[self label:build ? @"Select the drive where you want to build the image." :
-                                         L(@"Select the disk where you want to install macOS.") size:15 weight:NSFontWeightSemibold],
-                     row, self.willInstall,
+    [self showPage:@[[self iconView:ART], [self heading], self.prompt, row,
                      [self note:build ? (targets.count ? @"Keep this Mac connected to power and to the internet until the image is built."
                                                        : @"Connect a drive with room for the image.")
                                       : @"Everything on this disk will be erased."], src]
-           buttons:@[back, install] default:install];
+           buttons:@[back, install] default:nil];
     [self markDisk];
 }
 
@@ -563,14 +651,17 @@ static NSDictionary *findKitIn(NSString *root) {
     }
     self.installButton.enabled = self.diskIndex >= 0;
     BOOL build = self.sourcePop.indexOfSelectedItem >= (NSInteger)self.images.count;
-    self.willInstall.stringValue = self.diskIndex < 0 ? @" " : build
+    /* Apple's prompt line: what to do, then (a disk chosen) what will happen */
+    self.prompt.stringValue = self.diskIndex < 0
+        ? (build ? @"Select the drive where you want to build the image." : L(@"Select the disk where you want to install macOS."))
+        : build
         ? [NSString stringWithFormat:@"The %@ image for %@ will be built on “%@”.", product(), [self buildTarget][1],
            self.drives[self.diskIndex][@"name"]]
         : [NSString stringWithFormat:fmt1(@"%@ will be installed on the disk \\U201C%%@\\U201D.", product()),
            [self diskName:self.disks[self.diskIndex]]];
 }
 
-- (void)again:(id)s { self.images = self.disks = nil; self.sourcePop = nil; [self search]; [self choose:nil]; }
+- (void)again:(id)s { self.images = self.disks = nil; self.judgedFor = nil; self.sourcePop = nil; [self search]; [self choose:nil]; }
 
 - (void)installClicked:(id)sender {
     if (self.diskIndex < 0) return;
@@ -840,6 +931,7 @@ static NSDictionary *findKitIn(NSString *root) {
             return;
         }
         self.images = self.disks = nil;         /* look again: the new bundle is on the drive now */
+        self.judgedFor = nil;
         self.sourcePop = nil; self.diskIndex = -1;
         [self search];
         [self choose:nil];
@@ -951,6 +1043,19 @@ static NSDictionary *findKitIn(NSString *root) {
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);                      /* a write to an ssdinstall that has stopped is not fatal */
+    if (argc == 5 && !strcmp(argv[1], "--disk-rows")) {    /* tests: LISTED.json JUDGED.json|- NEED -> the tiles' rows */
+        @autoreleasepool {
+            id (^json)(const char *) = ^id(const char *f) {
+                NSData *d = strcmp(f, "-") ? [NSData dataWithContentsOfFile:@(f)] : nil;
+                return d ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+            };
+            NSArray *rows = diskRows(json(argv[2]) ?: @[], json(argv[3]), atof(argv[4]));
+            NSData *d = [NSJSONSerialization dataWithJSONObject:rows options:NSJSONWritingSortedKeys error:nil];
+            fwrite(d.bytes, 1, d.length, stdout);
+            putchar('\n');
+        }
+        return 0;
+    }
     if (argc == 3 && !strcmp(argv[1], "--find-kit")) {     /* tests: the lookup alone, as JSON; no window */
         @autoreleasepool {
             NSDictionary *k = findKitIn(@(argv[2])) ?: @{};

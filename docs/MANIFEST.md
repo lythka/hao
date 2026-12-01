@@ -55,7 +55,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-wallpaper-export | 3f7b18f0a3d2 | product | post | yes | dev-alpha-v0.1.0, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-full-witness | wallpaper_export_golden_gate 089290f7 wallpaper-export-26B131-20261118-f6d4cd4409b6 (hao-patcher e876cc8c) |
 | golden-gate-wifi-compat | 4af8cf5259ce | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-golden-bootstrap, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
 | golden-gate-windowserver-filter | db01b382d5f3 | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | windowserver_filter_shim 6cc11d3b windowserver_filter.dylib |
-| hao-command | 9f2130efca4e | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
+| hao-command | 8f7bd45c0871 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
 | hao-opencore | eab3d23b559e | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | hao_runtime 0105d5b2 payload; kernel_repair_efi acc92dff kernel-repairs-26B131-r44; kernel_repair_binding f455351f binding (hao-patcher 97ffe711); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 7e08957bf0e7 | product | oclp-hook | yes | alpha-v0.1.0, dev-alpha-v0.1.0, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131, golden-gate | hao_runtime 0105d5b2 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | hao_runtime_fold ecb04933 payload |
@@ -75,7 +75,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
 | rec-python | 230342a9708d | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | fd045005c73e | product | recovery | yes | recovery | rec_install_assistant e081c19f InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-reinstall | 920836845d87 | product | recovery | yes | recovery | rec_install_assistant ee21043f InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
 | rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
 | rec-wifi | 953a8ab65aeb | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122 |
 | rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
@@ -353,7 +353,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **golden-gate-windowserver-filter** db01b382d5f3
   - `usr/lib/dss_shim.dylib`: edited (1 edit) from hao (row display_state_shim)
   - `usr/lib/windowserver_filter.dylib`: from hao (row windowserver_filter_shim)
-- **hao-command** 9f2130efca4e
+- **hao-command** 8f7bd45c0871
   - `usr/local/bin/hao`: from hao
   - `usr/local/lib/hao`: from hao
   - `usr/local/lib`: from hao
@@ -458,7 +458,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/hao/python/bin/python3.12`: edited (3 edits) from hao · python-build-standalone CPython 3.12.14 x86_64 (install_only): bin/python3.12, unsigned as published (row python_x86_64)
   - `usr/local/hao/bin/fl`: from hao (row fl)
-- **rec-reinstall** fd045005c73e
+- **rec-reinstall** 920836845d87
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
   - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
   - `Install macOS Tahoe.app/Contents/Resources/Assets.car`: from Apple (row golden_gate_installer_art)
