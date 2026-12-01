@@ -71,6 +71,11 @@ install_files() {   # FOLDER: the staged recipe, holding files.txt
                      done
                      IFS=$old_ifs; set +f
                      install -o root -g wheel -m "$mode" "$folder/$src" "$BS/$dest" ;;
+            tree) ditto "$folder/$src" "$BS/$dest" && chown -R root:wheel "$BS/$dest" ;;
+            untar) archive=${src%%!*}; member=${src#*!}; strip=0
+                   [ -n "$member" ] && strip=$(echo "$member" | awk -F/ '{print NF}')
+                   mkdir -p "$BS/$dest" && tar -xpf "$folder/$archive" -C "$BS/$dest" --strip-components $strip $member &&
+                   chown -R root:wheel "$BS/$dest" ;;
             contents) [ -f "$BS/$dest" ] || { echo "no $dest to replace"; return 1; }
                       cat "$folder/$src" > "$BS/$dest" ;;
             *) echo "files.txt: unknown action $action"; return 1 ;;

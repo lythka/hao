@@ -7,8 +7,8 @@
    "path": "usr/local/ssdtools/wifijoin.dylib",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh (src/build) from src/recovery/wifijoin/wifijoin.m (x86_64, ad hoc signed)",
-    "build": "wifijoin.dylib"
+    "row": "rec_wifijoin",
+    "note": "new file built by src/build from src/recovery/wifijoin/wifijoin.m (x86_64, ad hoc signed); the release asset row rec_wifijoin pins it"
    },
    "install": {
     "mode": "0755",
@@ -50,9 +50,7 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/wifijoin",
-  "src/build",
-  "src/targets.json#wifijoin"
+ "inputs": [
+  "rec_wifijoin"
  ]
 }

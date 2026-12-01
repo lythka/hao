@@ -37,6 +37,9 @@ import disks as DISKS
 import macos as MAC
 import assets as ASSETS
 import safety as SAFE
+import waydown as WD
+from waydown import (RECORD, MANIFESTS, BOOTSTRAP, RESTART_SECONDS, data_volume, write_install_record,  # noqa: F401
+                     set_startup_disk, key_within, restart)
 
 TOP = Path(__file__).resolve().parents[3]
 ASSEMBLIES = TOP / 'pipeline' / 'assemblies'
@@ -96,7 +99,7 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
                       options=['start the Mac from the hao installer and run hao install there',
                                'or build an image file instead: hao build-image REPO --model MODEL'],
                       untouched='nothing was written to any disk')
-    name = DISKS.normalize(a.disk)
+    name = DISKS.normalize(a.disk) if policy != 'image' else None
     work = Path(getattr(a, 'work', None) or BUILDS / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')).resolve()
     record = None
     kit = Path(a.kit).resolve() if getattr(a, 'kit', None) else None
@@ -130,9 +133,11 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
     prior = resumed_work(a)
     # A kit staged here is collected afterwards (golden-run --collect-kit keeps its sealed cryptex images); a kit
     # named with --kit (hao install from the stick) is not, so storing them would only fill the stick.
+    # policy image (hao install --build-on-drive): no disk; golden-image.py's ImageTarget, the raw image
+    # LOCAL/target.img, on the drive the kit is on (kit.py render without --disk)
     cmd = ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)] + (
-           [] if record is not None else ['--no-cryptex-cache']) + ['--disk', name,
-           '--confirm-disk', name] + (['--external'] if policy == 'external' else []) + (
+           [] if record is not None else ['--no-cryptex-cache']) + (['--disk', name,
+           '--confirm-disk', name] if name else []) + (['--external'] if policy == 'external' else []) + (
            ['--resume', str(prior)] if prior else [])
     if record is None:
         # a kit named with --kit had its whole tree checked above (minutes over USB): only the assembler's folder is new
@@ -162,16 +167,18 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
             raise Stopped('/dev/%s was not erased: %s' % (name, why), untouched='nothing was written to any disk',
                           options=['check the disks (diskutil list) and run the command again'])
     c.event('command', argv=cmd)
-    c.item('Installing on %s' % DISKS.label(info), 'files')
+    c.item('Installing on %s' % (DISKS.label(info) if info else local / 'target.img'), 'files')
     rc = run(cmd)
     if rc:
         step = failed_step(local / 'work')
         c.event('install.failed', disk=name, returncode=rc, step=step, work=str(work))
-        options = ['Start the installer again to retry from an empty disk.']
+        options = ['Start the installer again to retry from the beginning.' if not name else
+                   'Start the installer again to retry from an empty disk.']
         if step in RESUMABLE:
             options.append('You can also continue this attempt using the saved work folder; see the install guide.')
-        raise Stopped('installation could not finish',
-                      why='The destination disk is incomplete and cannot start macOS yet.', options=options)
+        raise Stopped('installation could not finish' if name else 'building macOS 27 could not finish',
+                      why='The destination disk is incomplete and cannot start macOS yet.' if name else
+                          'Nothing on this Mac\'s disks was changed.', options=options)
     if record is not None and run([sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), '--collect-kit',
                                    str(record)]):
         c.warning('the sealed cryptex images were not kept for reuse; the next build makes them again')
@@ -822,6 +829,14 @@ def install(a, c, host, run=subprocess.call):
     profile, path, asm, groups = resolve(a, c, 'install')
     if getattr(a, 'kit', None) and not getattr(a, 'sources', None):
         a.sources = [str(Path(a.kit).resolve())]       # never the disk the kit (the stick) is on
+    if getattr(a, 'from_bundle', None):                # the way down only: an image built before (or elsewhere)
+        if a.dry_run:
+            WD.check_image(c, Path(a.from_bundle), profile)
+            c.done('dry run: the image passed every check; nothing was written')
+            return 0
+        return WD.install_bundle(a, c, host, Path(a.from_bundle).resolve(), profile, sources=a.sources or ())
+    if getattr(a, 'build_on_drive', False):
+        return build_on_drive(a, c, host, profile, path, asm, groups, run)
     if not a.disk:
         import installer
         a.disk = installer.ask_internal_disk(a, c, host, asm['size_bytes'], getattr(a, 'sources', []))
@@ -854,21 +869,104 @@ def install(a, c, host, run=subprocess.call):
         a.work = str(Path(a.kit).resolve().parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     kit_ownership(c, host, assembly_local(a))
     work = assemble_onto(a, c, host, path, info, 'internal', run)
-    write_install_record(c, host, DISKS.normalize(a.disk),
-                         install_record(a, c, profile, path, asm, groups, DISKS.normalize(a.disk), a.kit))
-    blessed = start_up(c, host, profile, DISKS.normalize(a.disk))
+    disk = DISKS.normalize(a.disk)
+    m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, disk, a.kit))
+    blessed = WD.finish(c, host, disk, m)
+    c.event('install.work', work=str(work))
     # no automatic restart when the start-up disk was not set: the Mac could start something else
-    wait = None if getattr(a, 'no_restart', False) or not blessed else (key_within if sys.stdin.isatty() else None)
-    if wait is None:
-        c.done('Installed macOS 27 on /dev/%s; restart to use it' % DISKS.normalize(a.disk), work=str(work))
+    return WD.end(c, host, disk, blessed, m, getattr(a, 'no_restart', False))
+
+
+DRIVE_STEPS = ('Build macOS 27 on this drive', 'Package it for installing', 'Install it on a disk')
+SSDIMG = ('import sys; sys.path.insert(0, sys.argv[1]); from ssdimg.cli import main; main(sys.argv[2:])',
+          str(TOP / 'src' / 'installer'))      # ssdimg in this Python (the kit's 3.12 in the Recovery: no tools/bin/ssdimg)
+
+
+def build_on_drive(a, c, host, profile, path, asm, groups, run=subprocess.call):
+    """hao install --build-on-drive, the single-laptop way in (INSTALL-PATH-BETA way 1), from the installer's
+    Recovery started from an external SSD create-installer wrote with --build-on-drive:
+
+      1. the assembly, as for every install (assemble_onto: golden-assemble.sh, golden-image.py), into the raw image
+         LOCAL/target.img (golden-image.py's ImageTarget) on the drive itself; the shared cache is rebuilt and checked
+         inside it (golden-gate-shared-cache-install), nothing on the Mac's own disks is touched
+      2. the image packaged as a bundle (ssdimg bundle --image, streamfile.py's one format) with the finish manifest
+         (waydown.py) inside, the bundle checked chunk by chunk, then the image file removed
+      3. the way down (waydown.install_bundle): the user picks the disk and confirms, ssdinstall writes and verifies
+         it, the one finish, restart.
+
+    The bundle stays on the drive (WORK/bundle): hao install --from-bundle WORK/bundle writes it again without
+    building, and a build Mac's NetBoot server or another Mac's Reinstall macOS can serve it."""
+    if not getattr(a, 'kit', None):
+        raise Stopped('no kit named', why='the build uses the kit on the drive',
+                      options=['name it: hao install --build-on-drive --kit /Volumes/HAO/kit'],
+                      untouched='nothing was written')
+    tool = WD.find_tool()
+    if not tool:                    # before hours of building: the last step needs it
+        raise Stopped('this installer has no disk writer', why='macOS 27 is written to the disk by ssdinstall, which '
+                      'this drive does not carry', untouched='nothing was written',
+                      options=['make the drive again with create-installer --with-image'])
+    kit = Path(a.kit).resolve()
+    if not getattr(a, 'local', None) and not getattr(a, 'work', None):
+        a.work = str(kit.parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
+    import shutil
+    import space as SPACE
+    room = SPACE.build_drive(image_bytes=asm['size_bytes'])
+    free = shutil.disk_usage(kit.parent).free / SPACE.GB
+    c.event('space.check', on_drive_gb=round(room['on_drive'], 1), free_gb=round(free, 1))
+    if free < room['on_drive'] and not resumed_work(a):
+        raise Stopped('this drive has %.0f GB free; building macOS 27 on it needs %.0f GB' % (free, room['on_drive']),
+                      code=3, untouched='nothing was written',
+                      options=['make the installer on an SSD of at least %d GB with create-installer --with-image'
+                               % room['minimum']])
+    steps = DRIVE_STEPS
+    c.steps(len(steps))
+    if a.dry_run:
+        for title in steps:
+            c.step(title, plan=True)
+        c.done('dry run: nothing was written')
         return 0
-    c.done('Installed macOS 27 on /dev/%s' % DISKS.normalize(a.disk), work=str(work))
-    restart(c, host, wait)
-    return 0
+    bundle = build_bundle(a, c, host, profile, path, asm, groups, run, steps)
+    c.step(steps[2])
+    return WD.install_bundle(a, c, host, bundle, profile, sources=[kit], tool=tool)
 
 
-RECORD = Path('private/var/db/hao/install-record.json')     # on the installed Data volume; hao status, verify, update
-MANIFESTS = Path('private/var/db/hao/manifests')            # verify.py's INSTALLED: per-pack file manifests
+def build_bundle(a, c, host, profile, path, asm, groups, run=subprocess.call, steps=DRIVE_STEPS):
+    """The image as a bundle, built where a.kit and a.work are (the installer's own drive, or any folder a build
+    names): the assembly into golden-image.py's ImageTarget (WORK/local/target.img; the shared cache rebuilt and
+    checked inside it), then `ssdimg bundle --image` with the finish manifest, `ssdimg bundle-check`, the image file
+    removed. Needs what every assembly needs (root, SIP's filesystem protection off, AMFI relaxed). Returns the bundle
+    (WORK/bundle). hao build-image calls this to build inside the installer onto the installer's own drive."""
+    c.step(steps[0])
+    kit_ownership(c, host, assembly_local(a))
+    work = assemble_onto(a, c, host, path, None, 'image', run)
+    image = assembly_local(a) / 'target.img'
+    c.step(steps[1])
+    bundle = work / 'bundle'
+    finish = work / 'finish.json'
+    try:
+        left = json.loads((assembly_local(a) / 'work' / 'build.json').read_text()).get('finish')
+    except (OSError, ValueError):
+        left = None
+    m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, None, a.kit), left)
+    finish.write_bytes(WD.encode(m))
+    cmd = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle', str(bundle), '--image', str(image),
+           '--finish', str(finish), '--name', 'macOS 27 %s for %s' % (asm['golden_build'], profile['model']),
+           '--model', profile['model'], '--macos-build', asm['golden_build']]
+    c.event('command', argv=cmd)
+    with c.task('Packaging macOS 27 for installing', 'quiet'):
+        if run(cmd):
+            raise Stopped('packaging macOS 27 failed', why='Nothing on this Mac\'s disks was changed.',
+                          options=['Start the installer again.'], untouched='nothing was written to any disk')
+    check = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle-check', str(bundle)]
+    c.event('command', argv=check)
+    with c.task('Checking the package', 'quiet'):
+        if run(check):
+            raise Stopped('the packaged macOS 27 did not check', why='the drive may be failing',
+                          options=['Start the installer again; if it fails again, use another SSD.'],
+                          untouched='nothing was written to any disk')
+    image.unlink()
+    c.event('bundle', path=str(bundle), image_removed=str(image))
+    return bundle
 
 
 def _sha256(path):
@@ -929,134 +1027,14 @@ def install_record(a, c, profile, path, asm, groups, disk, kit=None, now=None):
                 manifests=str(MANIFESTS), unproven=list(getattr(a, 'unproven_reasons', None) or []))
 
 
-def data_volume(host, disk):
-    """The device of the Data volume (APFS role Data) in the container on DISK, or None."""
-    try:
-        listing = plistlib.loads(host.run(['diskutil', 'apfs', 'list', '-plist'], check=False).stdout or b'')
-    except ValueError:
-        return None
-    for row in listing.get('Containers', []):
-        stores = [s.get('DeviceIdentifier', '') for s in row.get('PhysicalStores', [])]
-        if any(s == disk or s.startswith(disk + 's') for s in stores):
-            for v in row.get('Volumes', []):
-                if 'Data' in (v.get('Roles') or []):
-                    return v.get('DeviceIdentifier')
-    return None
-
-
-def write_install_record(c, host, disk, record):
-    """RECORD on the installed Data volume (root:wheel 0644), mounted for it when it is not; a warning, not a stop,
-    when that fails (the system is installed). Returns the path written, or None."""
-    dev = data_volume(host, disk)
-    mount, mounted_here = None, False
-    if dev:
-        info = lambda: plistlib.loads(host.run(['diskutil', 'info', '-plist', dev], check=False).stdout or b'{}')
-        try:
-            mount = info().get('MountPoint')
-            if not mount:
-                host.run(['diskutil', 'mount', dev], check=False)
-                mount, mounted_here = info().get('MountPoint'), True
-        except ValueError:
-            mount = None
-    if not mount:
-        c.warning('the install record was not written (no Data volume found on /dev/%s): hao status will not know '
-                  'this install' % disk)
-        return None
-    out = Path(mount) / RECORD
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix('.tmp')
-        tmp.write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
-        tmp.chmod(0o644)
-        if os.geteuid() == 0:
-            os.chown(tmp, 0, 0)
-        os.replace(tmp, out)
-    except OSError as x:
-        c.warning('the install record was not written (%s)' % x)
-        return None
-    finally:
-        if mounted_here:
-            host.run(['diskutil', 'unmount', dev], check=False)
-    c.event('install-record', path=str(out), device=dev, release=record.get('release'))
-    c.item('install record  %s' % c.paint('dim', '/' + str(RECORD)), 'files', ok=True)
-    return out
-
-
-RESTART_SECONDS = 10
-BOOTSTRAP = 'System/Library/CoreServices/boot.efi'     # OpenCore's Bootstrap on the EFI partition (as OCLP installs it)
-
-
 def start_up(c, host, profile, disk):
-    """Make DISK the one the machine starts: bless OpenCore's Bootstrap on a Mac; on a VM or PC (the generic image) the
-    firmware starts EFI/BOOT/BOOTx64.efi by itself, and bless (Apple firmware only) is not run. True when set."""
-    if is_generic_target(profile.get('target')):
-        c.item('start-up disk  the firmware starts EFI/BOOT/BOOTx64.efi (no bless on a VM or PC)', 'files', ok=True)
-        return True
-    return set_startup_disk(c, host, disk)
+    """Make DISK the one the machine starts (the finish's startup step, waydown.finish): bless OpenCore's Bootstrap on a
+    Mac; on a VM or PC (the generic image) the firmware starts EFI/BOOT/BOOTx64.efi by itself. True when set."""
+    return WD.finish(c, host, disk, finish_manifest(profile, None))
 
 
-def set_startup_disk(c, host, disk):
-    """Bless the OpenCore Bootstrap on DISK's EFI partition as the startup disk, so a Mac with another bootable disk
-    starts hao's macOS. A Mac with only this disk finds the Bootstrap by itself (owner, laptop 1 after an NVRAM reset),
-    so a failure here is a warning, not a stop. Returns True when blessed."""
-    esp = None
-    try:
-        listing = plistlib.loads(host.run(['diskutil', 'list', '-plist', disk], check=False).stdout or b'')
-        parts = (listing.get('AllDisksAndPartitions') or [{}])[0].get('Partitions', [])
-        esp = next((p['DeviceIdentifier'] for p in parts if p.get('Content') == 'EFI'), None)
-    except (ValueError, KeyError, IndexError):
-        pass
-    if esp is None:
-        c.warning('the start-up disk was not set (no EFI partition found on /dev/%s): choose it in the Option picker' % disk)
-        return False
-    host.run(['diskutil', 'mount', esp], check=False)
-    try:
-        mount = plistlib.loads(host.run(['diskutil', 'info', '-plist', esp], check=False).stdout or b'').get('MountPoint')
-    except ValueError:
-        mount = None
-    target = '%s/%s' % (mount, BOOTSTRAP)
-    if mount and not os.path.exists(target) and os.path.exists('%s/EFI/BOOT/BOOTX64.EFI' % mount):
-        target = '%s/EFI/BOOT/BOOTX64.EFI' % mount      # the generic layout (VMs, PCs): no Apple-style Bootstrap
-    r = host.run(['bless', '--mount', mount, '--file', target, '--setBoot'], check=False) if mount else None
-    c.event('startup-disk', disk=disk, esp=esp, mount=mount, ok=bool(r and r.returncode == 0))
-    if not (r and r.returncode == 0):
-        c.warning('the start-up disk was not set (bless on /dev/%s failed): choose it in the Option picker' % esp)
-        return False
-    c.item('start-up disk  OpenCore on /dev/%s' % esp, 'steps', ok=True)
-    return True
-
-
-def key_within(seconds):
-    """True when a key is pressed on the terminal within SECONDS (read without Return; the terminal is restored)."""
-    import select
-    import termios
-    import tty
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    try:
-        tty.setcbreak(fd)
-        if select.select([fd], [], [], seconds)[0]:
-            os.read(fd, 64)
-            return True
-        return False
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-
-
-def restart(c, host, wait, seconds=RESTART_SECONDS):
-    """Restart the Mac after a visible countdown that any key cancels (events restart.countdown, restart.tick,
-    restart.cancelled or restart.now: cli renders them). WAIT(1) is True when a key was pressed in that second."""
-    c.event('restart.countdown', seconds=seconds)
-    c.print('Press any key to stay in Recovery.', 'quiet')
-    for left in range(seconds, 0, -1):
-        c.event('restart.tick', left=left)
-        c.print('Restarting in %d s.' % left, 'quiet')
-        if wait(1):
-            c.event('restart.cancelled', left=left)
-            c.print('Not restarting. Restart from the Apple menu when you are ready.', 'quiet')
-            return False
-    c.event('restart.now')
-    if host.run(['/sbin/reboot'], check=False).returncode:
-        c.warning('the Mac did not restart: restart it from the Apple menu')
-        return False
-    return True
+def finish_manifest(profile, record, build_finish=None):
+    """The finish manifest (waydown.py) of an image made for PROFILE: the one finish, for the direct install and for a
+    bundle alike. BUILD_FINISH: golden-image.py build.json's "finish" (what a build left to the target)."""
+    return WD.manifest(profile, record, firmware=is_generic_target(profile.get('target')),
+                       system=WD.system_of(build_finish))

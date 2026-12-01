@@ -31,7 +31,9 @@ class RecFiles(unittest.TestCase):
             self.assertNotIn('target_step', p, name)
             self.assertFalse((TOP / 'patches' / name / 'apply.sh').exists(), name)
             rows = R['entries'](p)
-            self.assertEqual(len(rows), len([f for f in p['files'] if 'edits' not in f]), name)
+            # EFI files (the Recovery's kexts, which OpenCore adds) are not BaseSystem files
+            self.assertEqual(len(rows), len([f for f in p['files'] if 'edits' not in f
+                                             and not f['path'].startswith('EFI/')]), name)
             for action, dest, src, mode in rows:
                 if action in ('install', 'contents') and src.startswith('src/'):
                     self.assertTrue((TOP / 'patches' / name / src).is_file(), (name, src))

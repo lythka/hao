@@ -21,7 +21,10 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from compression import zstd
+try:
+    from compression import zstd
+except ImportError:     # Python before 3.14 (the kit's CPython in the target's Recovery): bundles only, streamfile.py
+    zstd = None
 
 DEFAULT_CHUNK = 256 * 1024
 WORKERS = min(16, os.cpu_count() or 4)

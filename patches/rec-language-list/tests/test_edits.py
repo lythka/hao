@@ -41,8 +41,8 @@ class Declaration(unittest.TestCase):
         base = 'System/Library/CoreServices/Language Chooser.app/Contents/MacOS/'
         self.assertEqual(ENTRIES(json.loads((PATCH / 'patch.json').read_text())), [
             ('move', base + 'Language Chooser.real', base + 'Language Chooser', ''),
-            ('install', base + 'Language Chooser', 'build/lcwrap', '0755'),
-            ('install', base + 'lcfast.dylib', 'build/lcfast.dylib', '0755'),
+            ('install', base + 'Language Chooser', 'inputs/rec_lcwrap', '0755'),
+            ('install', base + 'lcfast.dylib', 'inputs/rec_lcfast', '0755'),
         ])
 
 if __name__ == '__main__':

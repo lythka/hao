@@ -7,7 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-64 patches: 60 installable, 2 undeclared (files not declared), 2 with a row missing.
+66 patches: 62 installable, 2 undeclared (files not declared), 2 with a row missing.
 
 Undeclared: opencore-generic, opencore-mbp92.
 
@@ -55,7 +55,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-wallpaper-export | 3f7b18f0a3d2 | product | post | yes | dev-alpha-v0.1.0, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-full-witness | wallpaper_export_golden_gate 089290f7 wallpaper-export-26B131-20261118-f6d4cd4409b6 (hao-patcher e876cc8c) |
 | golden-gate-wifi-compat | 4af8cf5259ce | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-golden-bootstrap, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | io80211_compat c0558983 io80211_compat.dylib (hao-patcher e20a3c31); wifip2p_compat 20822cf1 wifip2p_compat.dylib (hao-patcher 9e30dace) |
 | golden-gate-windowserver-filter | db01b382d5f3 | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | windowserver_filter_shim 6cc11d3b windowserver_filter.dylib |
-| hao-command | b3069b68140d | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
+| hao-command | dce92b6eb4f9 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
 | hao-opencore | eab3d23b559e | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | hao_runtime 0105d5b2 payload; kernel_repair_efi acc92dff kernel-repairs-26B131-r44; kernel_repair_binding f455351f binding (hao-patcher 97ffe711); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 7e08957bf0e7 | product | oclp-hook | yes | alpha-v0.1.0, dev-alpha-v0.1.0, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131, golden-gate | hao_runtime 0105d5b2 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | hao_runtime_fold ecb04933 payload |
@@ -65,18 +65,20 @@ Undeclared: opencore-generic, opencore-mbp92.
 | metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 66849840b56e | product | post | undeclared | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | - |
-| rec-audio | d6e22441e795 | product | recovery | yes | recovery | - |
-| rec-bluetooth-input | 68277590dbb0 | product | recovery | yes | recovery | - |
-| rec-brightness-keys | 9eaf9fe93faf | product | recovery | yes | recovery | - |
-| rec-display-ethernet | 1baf6e39c8c9 | product | recovery | yes | recovery | - |
+| rec-audio | f9c3721c5461 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
+| rec-bluetooth-input | dfc9cc3dd191 | product | recovery | yes | recovery | rec_btpower 461e3044 btpower; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
+| rec-brightness-keys | e14472267c9b | product | recovery | yes | recovery | rec_brightkeys d87ba003 brightkeys |
+| rec-display-ethernet | afb8c6b23517 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-install-volume | 971a96df5ee2 | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
-| rec-language-list | d46256377e1f | product | recovery | yes | recovery | - |
+| rec-installer-startup | e4ca895ce7d6 | product | recovery | yes | recovery | installer_boot e52d9420 installer-boot.tar |
+| rec-language-list | e2fe7a06d6b8 | product | recovery | yes | recovery | rec_lcwrap f3122d83 lcwrap; rec_lcfast 28dae2ac lcfast.dylib |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
-| rec-reinstall | 1a604f45be15 | product | recovery | yes | recovery | - |
-| rec-startup-guard | 27decf4e3112 | product | recovery | yes | recovery | - |
-| rec-wifi | eac84d048b64 | product | recovery | yes | recovery | - |
-| rec-wifi-autojoin | ac8f31385edf | product | recovery | yes | recovery | - |
+| rec-python | 5b81df1704ef | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
+| rec-reinstall | 5a8d70f4a7e1 | product | recovery | yes | recovery | rec_install_assistant 55b1becf InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
+| rec-wifi | 953a8ab65aeb | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122 |
+| rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
 
 ### Files each patch installs
 
@@ -352,7 +354,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **golden-gate-windowserver-filter** db01b382d5f3
   - `usr/lib/dss_shim.dylib`: edited (1 edit) from hao (row display_state_shim)
   - `usr/lib/windowserver_filter.dylib`: from hao (row windowserver_filter_shim)
-- **hao-command** b3069b68140d
+- **hao-command** dce92b6eb4f9
   - `usr/local/bin/hao`: from hao
   - `usr/local/lib/hao`: from hao
   - `usr/local/lib`: from hao
@@ -418,53 +420,108 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **metalold-selectors** 45852a7d18ea
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetalold-selectors.dylib`: from hao (row metalold_selectors)
-- **rec-audio** d6e22441e795
-  - `System/Library/Extensions/AppleHDA.kext`: from OCLP · AppleHDA 26.0 Beta 1
-  - `System/Library/Extensions/IOAudioFamily.kext`: from Tahoe donor · Tahoe IOAudioFamily.kext
-  - `System/Library/Extensions/AppleGFXHDA.kext`: from Tahoe donor · Tahoe AppleGFXHDA.kext
-  - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
-- **rec-bluetooth-input** 68277590dbb0
-  - `System/Library/Extensions/AppleHIDKeyboard.kext`: from Tahoe donor · Tahoe AppleHIDKeyboard.kext
-  - `System/Library/Extensions/AppleHIDMouse.kext`: from Tahoe donor · Tahoe AppleHIDMouse.kext
-  - `System/Library/Extensions/IOBluetoothHIDDriver.kext`: from Tahoe donor · Tahoe IOBluetoothHIDDriver.kext
-  - `System/Library/Extensions/AppleBluetoothMultitouch.kext`: from Tahoe donor · Tahoe AppleBluetoothMultitouch.kext
-  - `usr/local/ssdtools/btpower`: from hao
+- **rec-audio** f9c3721c5461
+  - `EFI/OC/Kexts/IOAudioFamily.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `EFI/OC/Kexts/AppleHDA.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `EFI/OC/Kexts/AppleGFXHDA.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+- **rec-bluetooth-input** dfc9cc3dd191
+  - `EFI/OC/Kexts/IOHIDEventDriver.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `EFI/OC/Kexts/AppleHIDKeyboard.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `EFI/OC/Kexts/AppleHIDMouse.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `EFI/OC/Kexts/IOBluetoothHIDDriver.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `EFI/OC/Kexts/AppleMultitouchDriver.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `EFI/OC/Kexts/AppleBluetoothMultitouch.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
+  - `usr/local/ssdtools/btpower`: from hao (row rec_btpower)
   - `System/Library/LaunchDaemons/local.btpower.plist`: from hao
-  - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
-- **rec-brightness-keys** 9eaf9fe93faf
-  - `usr/local/ssdtools/brightkeys`: from hao
+- **rec-brightness-keys** e14472267c9b
+  - `usr/local/ssdtools/brightkeys`: from hao (row rec_brightkeys)
   - `System/Library/LaunchAgents/local.brightkeys.plist`: from hao
-- **rec-display-ethernet** 1baf6e39c8c9
-  - `System/Library/Extensions/AppleIntelFramebufferCapri.kext`: from OCLP · AppleIntelFramebufferCapri 11.7.10-23.4
-  - `System/Library/Extensions/AppleIntelHD4000Graphics.kext`: from OCLP · AppleIntelHD4000Graphics 11.7.10-23.4
-  - `System/Library/KernelCollections/BaseSystemKernelExtensions.kc`: edited (1 edit) from Tahoe donor · BaseSystemKernelExtensions.kc
+- **rec-display-ethernet** afb8c6b23517
+  - `EFI/OC/Kexts/AppleIntelFramebufferCapri.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `EFI/OC/Kexts/AppleIntelHD4000Graphics.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
+  - `EFI/OC/Kexts/AppleBCM5701Ethernet.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
 - **rec-install-volume** 971a96df5ee2
   - `<volume group UUID>/BaseSystem.dmg`: from hao · BaseSystem.dmg (row enduser_recovery)
   - `<volume group UUID>/BaseSystem.chunklist`: from hao · BaseSystem.chunklist (row enduser_recovery)
-- **rec-language-list** d46256377e1f
-  - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao
+- **rec-installer-startup** e4ca895ce7d6
+  - `System/Library/CoreServices/hao-installer/session.sh`: from hao (row installer_boot)
+  - `System/Library/CoreServices/hao-installer/start-terminal.sh`: from hao (row installer_boot)
+  - `System/Library/CoreServices/hao-installer/foreground`: from hao (row installer_boot)
+  - `System/Library/CoreServices/hao-installer/Terminal.plist`: from hao (row installer_boot)
+  - `System/Library/LaunchAgents/org.hao.installer.plist`: from hao (row installer_boot)
+- **rec-language-list** e2fe7a06d6b8
+  - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser`: from hao (row rec_lcwrap)
   - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser.real`: from Tahoe donor · Language Chooser
-  - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao
+  - `System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib`: from hao (row rec_lcfast)
 - **rec-power** 8c2404bf5d6f
   - `usr/local/ssdtools/power.sh`: from hao
   - `System/Library/LaunchDaemons/local.power.plist`: from hao
 - **rec-progress-phase** 959194e2fec9
   - `usr/local/ssdtools/iasphase.sh`: from hao
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
-- **rec-reinstall** 1a604f45be15
-  - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao
-  - `usr/local/ssdtools/ssdinstall`: from hao
+- **rec-python** 5b81df1704ef
+  - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
+  - `usr/local/hao/bin/fl`: from hao (row fl)
+- **rec-reinstall** 5a8d70f4a7e1
+  - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
+  - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
+  - `Install macOS Tahoe.app/Contents/Resources/Assets.car`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/InstallAssistant.icns`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ar.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/bg.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ca.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/cs.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/da.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/de.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/el.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/en.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/en_AU.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/en_GB.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/es.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/es_419.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/fi.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/fr.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/fr_CA.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/he.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/hi.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/hr.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/hu.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/id.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/it.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ja.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/kk.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ko.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/lt.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ms.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/nl.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/no.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/pl.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/pt.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/pt_PT.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ro.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ru.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/sk.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/sl.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/sv.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/th.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/tr.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/uk.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/vi.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_CN.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_HK.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_TW.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `usr/local/ssdtools/ssdinstall`: from hao (row ssdinstall)
   - `usr/local/ssdtools/startup-internal`: from hao
-  - `usr/local/ssdtools/bin/ssdpush-agent`: from hao
-- **rec-startup-guard** 27decf4e3112
-  - `usr/local/ssdtools/bootguard`: from hao
+  - `usr/local/ssdtools/bin/ssdpush-agent`: from hao (row ssdpush_agent_x86_64)
+- **rec-startup-guard** aec205205dfd
+  - `usr/local/ssdtools/bootguard`: from hao (row rec_bootguard)
   - `usr/local/ssdtools/bootguard.sh`: from hao
   - `usr/local/ssdtools/internal-esp`: from hao
   - `System/Library/LaunchDaemons/local.bootguard.plist`: from hao
-- **rec-wifi** eac84d048b64
-  - `System/Library/PrivateFrameworks/IO80211.framework`: from OCLP · Modern Wireless IO80211.framework
-- **rec-wifi-autojoin** ac8f31385edf
-  - `usr/local/ssdtools/wifijoin.dylib`: from hao
+- **rec-wifi** 953a8ab65aeb
+  - `System/Library/PrivateFrameworks/IO80211.framework`/ (folder): from every file under it from OCLP · Modern Wireless IO80211.framework (row oclp_hardware)
+- **rec-wifi-autojoin** 481192959c65
+  - `usr/local/ssdtools/wifijoin.dylib`: from hao (row rec_wifijoin)
   - `usr/local/ssdtools/wifijoin.sh`: from hao
   - `System/Library/LaunchDaemons/local.wifijoin.plist`: from hao
 

@@ -115,6 +115,11 @@ HAO_DOC = """hao: the commands of the hao builder.
         prepares the packs and the kit, and writes the USB installer: OpenCore + the Recovery on HAOBOOT, hao + the kit on
         HAO (run /Volumes/HAO/install in its Recovery). Not built yet: the kit made from the downloads, so
         without --kit it stages one from this checkout's store. --dry-run asks and shows the plan, nothing more.
+  hao create-installer --netboot --bundle DIR... [--lan [--allow-mac MAC]] [--dry-run]   (MacBookPro9,2 only; asks
+        for the password once) no drive: the same installer (OpenCore + the Recovery, stick.write_netrec) as a NetBoot
+        image on this Mac, served with the booter (row netboot_booter) and the images hao build-image made, read only;
+        the MacBook Pro, started holding N, pulls an image, its user choosing the disk and confirming the erase there.
+        It runs in the foreground and stops after the verified install (or Ctrl-C); nothing stays in launchd.
   hao report [--output FILE]                                  one text file for a GitHub issue: hao's version, this Mac,
         its hao detect profile, the last command's log and the install record; serials, user and Wi-Fi names,
         e-mail and hardware addresses and URL credentials are removed (read it before sharing)
@@ -163,6 +168,7 @@ import status as STATUS  # noqa: E402
 import run as RUN        # noqa: E402
 import cachebuild_ui as CACHEBUILD  # noqa: E402
 import aot as AOT        # noqa: E402
+import netboot as NETBOOT  # noqa: E402
 import doctor as DOCTOR  # noqa: E402
 import signing as SIGN   # noqa: E402
 import releasecheck as RC  # noqa: E402
@@ -977,6 +983,15 @@ def signed_create(a, c):
     return a
 
 
+def signed_netboot(a, c):
+    """create-installer --netboot: the release beside hao (or --release) verified when there is one; from a checkout
+    every input is a hash-checked row."""
+    path = Path(a.release) if a.release else HERE / 'release.json'
+    if os.path.lexists(path):
+        a.release = str(signed_release(a, c, path))
+    return a
+
+
 def stick_release(a, c):
     """The install step: the USB installer's release.json checked against its signature and against the sha256 the
     drive's stick.json recorded when it was written. A drive written from a checkout carries no release."""
@@ -1112,14 +1127,30 @@ def main():
                    help='keep the prepared installation files on this Mac (default: removed once the USB installer is '
                         'written and checked)')
     q.add_argument('--image-size', type=int, default=INST.STICK_GB * 10 ** 9, help=dev('--image: its size in bytes (sparse)'))
+    q.add_argument('--with-image', dest='build_on_drive', action='store_true',
+                   help='the installer and the macOS 27 image on the same drive: an SSD the Intel Mac builds the image '
+                        'on before installing it; needs a larger drive (hao create-installer --plan --with-image)')
+    q.add_argument('--ssdtools', help=dev('(developers) the folder with ssdinstall and ssdpush-agent-macos-x86_64 for '
+                   '--with-image (default: this checkout\'s src/build outputs)'))
+    q.add_argument('--netboot', action='store_true', help='MacBookPro9,2 only: no drive; the same installer starts the '
+                   'MacBook Pro over an Ethernet cable from this Mac, which offers it the images --bundle names')
+    q.add_argument('--bundle', action='append', help='--netboot: an image hao build-image made (its folder, or a folder '
+                   'of them; repeatable)')
+    q.add_argument('--lan', action='store_true', help='--netboot: both Macs on the same router instead of a cable')
+    q.add_argument('--allow-mac', action='append', help='--netboot --lan: only this Ethernet address may start '
+                   '(repeatable)')
     signed_args(q)
-    q.set_defaults(fn=guarded(lambda a, c: INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
-                                                                 acquire=runpy.run_path(str(INST.ACQUIRE))), log='create-installer'))
+    q.set_defaults(fn=guarded(lambda a, c: NETBOOT.command(signed_netboot(a, c), c, MAC.SystemHost()) if a.netboot else
+                              INST.create_installer(signed_create(a, c), c, MAC.SystemHost(),
+                                                    acquire=runpy.run_path(str(INST.ACQUIRE))), log='create-installer'))
     q = sub.add_parser('install'); builder_args(q); kit_args(q)
     q.add_argument('--resume', metavar='WORK', help='the folder of a failed install on the same disk (hao-install-DATE): '
                    'continue at its failed step instead of erasing the disk again')
     q.add_argument('--no-restart', action='store_true',
                    help='stay in the Recovery when the install is done (default: restart after a 10 s countdown)')
+    q.add_argument('--build-on-drive', action='store_true', help=argparse.SUPPRESS)   # the --with-image launcher's
+    q.add_argument('--from-bundle', metavar='DIR', help='install a macOS 27 image built before (WORK/bundle) without '
+                   'building: ask the disk, write and verify it, finish')
     signed_args(q)
     q.set_defaults(fn=guarded(lambda a, c: (stick_release(a, c), BUILD.install(a, c, MAC.SystemHost(), run=c.run))[1],
                               log='install'))

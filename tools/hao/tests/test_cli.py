@@ -927,8 +927,8 @@ class BuilderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             kit = Path(d) / 'kit'; kit.mkdir(); (kit / 'kit.json').write_text('{}')
             ran, run = self.fake_run()
-            real = BUILD.set_startup_disk
-            BUILD.set_startup_disk = lambda c, h, disk: False
+            real = BUILD.WD.set_startup_disk      # the one finish (waydown.py) sets the start-up disk
+            BUILD.WD.set_startup_disk = lambda c, h, disk, *rest: False
             try:
                 c, out = console('quiet')
                 a = ns(disk='disk0', dry_run=False, confirm='ERASE', kit=str(kit), no_restart=False)
@@ -936,7 +936,7 @@ class BuilderTest(unittest.TestCase):
                 with M.patch.object(sys.stdin, 'isatty', lambda: True):
                     self.assertEqual(BUILD.install(a, c, host, run=run), 0)
             finally:
-                BUILD.set_startup_disk = real
+                BUILD.WD.set_startup_disk = real
             self.assertNotIn('restart.countdown', [e['ev'] for e in c.events])
             self.assertIn('restart to use it', out.getvalue())
 

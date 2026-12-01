@@ -1,59 +1,131 @@
 /*
- * Reinstall macOS (recoveryOS): installs the hao-patcher macOS image from a USB disk, or from the build Mac's NetBoot
- * server (src/installer/netboot), instead of downloading Apple's macOS, which does not start on this Mac.
+ * Install macOS (recoveryOS): the Recovery's installer button. It looks like Apple's own installer (intro, license,
+ * choose the disk, Install, progress, restart) and installs the hao-patcher macOS image this Mac PULLS from one
+ * list of sources: an image bundle on any attached drive (USB stick, SSD) or the NetBoot server this Mac started
+ * from (HTTP, read-only). Nothing is sent to this Mac unasked and nothing is erased before the user chooses the disk
+ * and clicks Install here; ssdinstall's own checks (internal fixed whole disks, never the disk holding the image,
+ * every chunk hashed and re-read) still decide.
  *
- * Recovery Springboard's Utilities.plist launches the installer button's Path ("/Install macOS <name>.app/Contents/
- * MacOS/InstallAssistant -RunInOSIEnv") by path (NSTask, no signature or bundle-ID check) and titles the entry
- * "Reinstall %@" from the bundle's display name; it hides its window while the task runs and comes back when it
- * exits. This binary takes that path (apply.sh replaces only that file: Apple's icon, Info.plist and display name
- * stay, so the menu looks the same). No nib: Apple's MainMenu.nib in the bundle belongs to Apple's classes.
+ * Recovery Springboard's Utilities.plist starts the installer button's Path ("/Install macOS Tahoe.app/Contents/MacOS/
+ * InstallAssistant", which rec-reinstall replaces with this program) by path (NSTask, no signature or bundle-ID
+ * check), hides its window while the task runs and comes back when it exits. rec-reinstall's edit of that list
+ * titles the button "Install macOS Golden Gate" and passes --name "macOS Golden Gate". The pages keep the stock
+ * installer's flow and words: Apple's localized strings, license and icon are read from the bundle around this
+ * binary at run time. What is ours, in English: the image source on the choose step, the transfer line, errors.
  *
- * The work is ssdinstall's (bundle -> ssdpush-agent -> internal disk, verified, grown, then startup-internal):
- *   images on attached volumes first, else from a server ssdinstall finds on the network (list-images --find)
- *   -> choose image + disk -> [server: the handshake code, confirmed on the build Mac] -> confirm (erase, at
- *   ssdinstall's "ASK erase") -> progress (write / verify / startup disk) -> Restart. Nothing is written before the
- *   erase is confirmed here; from a server, the sheet repeats the code the build Mac must have shown.
- *   No image found: says how to attach one or start the server, and offers Try Again (never Apple's downloader).
- *   InstallAssistant [-RunInOSIEnv] [--simulate FILE]   --simulate: a regular file stands in for the disk (tests)
+ * Where Apple shows "About 28 minutes remaining", the progress shows the transfer: bytes copied of the total and
+ * the rate while writing, chunks verified of the total while verifying.
+ *
+ * The work is ssdinstall's (bundle or URL -> ssdpush-agent -> the disk, verified, grown, startup disk):
+ *   ssdinstall list-images --all   one source list: bundles on attached volumes (source=volume), then those of every
+ *                                  NetBoot server found (source=network server=NAME, dhcp=1: the server that gave
+ *                                  this Mac its address); an older ssdinstall without --all: list-images, then --find
+ *   ssdinstall list-disks          the disks it accepts
+ *   ssdinstall install SRC DISK --startup   STEP/PROGRESS/INFO/ERROR lines; from a server first the handshake
+ *                                  (CODE: the build Mac shows the same code and its user confirms there), then
+ *                                  "ASK erase NAME", answered with NAME: the Install click was the confirmation
+ * With hao found (findKitIn: the installer drive's DRIVE/hao and kit, else the release the session fetched from the
+ * NetBoot server into /private/var/tmp/hao with the Recovery's Python), the image, a drive's or a server's, goes
+ * down through the one way down: waydown.py install SOURCE /dev/diskN --confirm ERASE (tools/hao/src/waydown.py: the
+ * same ssdinstall, then the finish the bundle's FINISH.json asks for), its JSON events (write.step, write.progress
+ * with bytes, total, rate and chunks, stopped; a server's handshake CODE line as write.output) driving the same
+ * pages. Without hao, ssdinstall alone.
+ *
+ * Build: with that kit, the source list of the choose step has one more choice, building the image on a drive: the
+ * drives take the disks' place, then the kit's hao build-image --target mbp92|generic --to DRIVE --log json (this
+ * Mac's patch set: MacBookPro9,2, the one model NetBoot starts, else generic), the progress page, and back to the
+ * choose step with the bundle it made selected (run.end's "bundle").
+ *   InstallAssistant [-RunInOSIEnv] [--name NAME] [--simulate FILE]   --simulate: a file stands in for the disk (tests)
  */
 #import <AppKit/AppKit.h>
 #import <IOKit/ps/IOPowerSources.h>
 #import <IOKit/pwr_mgt/IOPMLib.h>
+#import <sys/sysctl.h>
 
-/* "macOS Tahoe" from the bundle's display name "Install macOS Tahoe" (the menu shows "Reinstall macOS Tahoe") */
-static NSString *osName(void) {
-    NSString *n = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDisplayName"];
-    return [n hasPrefix:@"Install "] ? [n substringFromIndex:8] : @"macOS";
+static const int RESTART_SECONDS = 10;
+
+/* Apple's string from the installer bundle's Localizable.strings (the user's language), else the English key */
+static NSString *L(NSString *key) {
+    return [NSBundle.mainBundle localizedStringForKey:key value:key table:nil];
+}
+
+/* --name NAME: the macOS the image holds; the bundle around this binary is Tahoe's (rec-reinstall's edit of the
+ * Recovery's button list passes "macOS Golden Gate") */
+static NSString *nameArgument(void) {
+    NSArray *a = NSProcessInfo.processInfo.arguments;
+    NSUInteger i = [a indexOfObject:@"--name"];
+    return i != NSNotFound && i + 1 < a.count ? a[i + 1] : nil;
+}
+
+/* "macOS 27 Golden Gate" from the bundle's (unlocalized) display name "Install macOS 27 Golden Gate" */
+static NSString *product(void) {
+    NSString *n = NSBundle.mainBundle.infoDictionary[@"CFBundleDisplayName"];
+    return nameArgument() ?: [n hasPrefix:@"Install "] ? [n substringFromIndex:8] : @"macOS";
+}
+
+/* the window and menu name in the user's language ("macOS 27 Golden Gate installieren") */
+static NSString *displayName(void) {
+    NSString *n = NSBundle.mainBundle.localizedInfoDictionary[@"CFBundleDisplayName"];
+    return n.length && !nameArgument() ? n : [@"Install " stringByAppendingString:product()];
+}
+
+/* Apple's format strings take the product first ("%@ will be installed on the disk “%%@”."), then a second value */
+static NSString *fmt1(NSString *key, NSString *a) {
+    return [NSString stringWithFormat:L(key), a];
 }
 
 static NSString *human(double b) {
     return [NSByteCountFormatter stringFromByteCount:(long long)b countStyle:NSByteCountFormatterCountStyleDecimal];
 }
 
-/* Inside the installer bundle the icon is Apple's installer icon; run as a bare binary (tests) a system icon. */
-static NSImage *appIcon(void) {
-    NSString *exe = NSBundle.mainBundle.executablePath.stringByResolvingSymlinksInPath;
-    NSString *bundle = [[exe stringByDeletingLastPathComponent] stringByDeletingLastPathComponent].stringByDeletingLastPathComponent;
-    if ([bundle.pathExtension isEqual:@"app"]) return [NSWorkspace.sharedWorkspace iconForFile:bundle];
-    return [NSImage imageNamed:NSImageNameComputer];
+static NSString *count(double n) {
+    return [NSNumberFormatter localizedStringFromNumber:@((long long)n) numberStyle:NSNumberFormatterDecimalStyle];
 }
 
-@interface Installer : NSObject <NSApplicationDelegate>
+/* the bundle's icon (Apple's installer icon); run as a bare binary (tests) a system icon */
+static NSImage *appIcon(CGFloat size) {
+    NSString *bundle = NSBundle.mainBundle.bundlePath;
+    NSImage *i = [bundle.pathExtension isEqual:@"app"] ? [NSWorkspace.sharedWorkspace iconForFile:bundle]
+                                                       : [NSImage imageNamed:NSImageNameComputer];
+    i = [i copy];
+    i.size = NSMakeSize(size, size);
+    return i;
+}
+
+static NSImage *diskIcon(void) {
+    NSImage *i = [[NSImage alloc] initWithContentsOfFile:
+                  @"/System/Library/Extensions/IOStorageFamily.kext/Contents/Resources/Internal.icns"];
+    i = i ?: [NSImage imageNamed:NSImageNameComputer];
+    i.size = NSMakeSize(64, 64);
+    return i;
+}
+
+@interface Installer : NSObject <NSApplicationDelegate, NSWindowDelegate>
 @property NSWindow *window;
 @property NSView *page;
 @property NSString *tool, *simulate;
 @property NSArray<NSDictionary *> *images, *disks;
-@property NSPopUpButton *imagePop, *diskPop;
-@property NSTextField *status, *detail;
-@property NSString *diskTitle;
+@property BOOL searching;
+@property NSPopUpButton *sourcePop;
+@property NSInteger diskIndex;
+@property NSArray<NSButton *> *diskTiles;
+@property NSTextField *willInstall, *status, *detail;
+@property NSButton *installButton;
 @property NSProgressIndicator *bar;
 @property NSTask *task;
 @property NSFileHandle *toTask;
 @property NSMutableString *outBuf;
 @property NSString *phase, *lastError, *startupNote, *code;
 @property NSDictionary *image, *disk;
-@property double t0, phaseT0;
+@property double t0, frames;
+@property NSMutableArray<NSArray *> *samples;      /* [time, done] of the current phase, for the rate */
 @property BOOL running, erasing, cancelled;
+@property int countdown;
+@property NSTimer *timer;
+@property NSDictionary *kit;                        /* {python, hao, waydown, drive} of an attached installer drive */
+@property BOOL waydown, building;                   /* the running task: waydown.py's JSON / hao build-image's */
+@property NSArray<NSDictionary *> *drives;
+@property NSString *built;                          /* the bundle build-image made: chosen on the disk page */
 @end
 
 @implementation Installer
@@ -91,177 +163,390 @@ static NSImage *appIcon(void) {
     return rows;
 }
 
-/* ------------------------------------------------------------------ layout helpers */
-- (NSTextField *)label:(NSString *)s size:(CGFloat)size bold:(BOOL)bold {
-    NSTextField *t = [NSTextField wrappingLabelWithString:s];
-    t.font = bold ? [NSFont boldSystemFontOfSize:size] : [NSFont systemFontOfSize:size];
-    t.alignment = NSTextAlignmentCenter;
+/* one source list, always pulled: attached drives and the NetBoot servers (ssdinstall list-images --all) */
+- (NSArray<NSDictionary *> *)findImages {
+    NSMutableArray *all = [[self runList:@[@"list-images", @"--all"]] mutableCopy];
+    if (!all.count) {                                   /* an ssdinstall without --all prints nothing for it */
+        for (NSDictionary *r in [self runList:@[@"list-images"]]) {
+            NSMutableDictionary *m = [r mutableCopy]; m[@"source"] = @"volume"; [all addObject:m];
+        }
+        [all addObjectsFromArray:[self runList:@[@"list-images", @"--find"]]];
+    }
+    NSSet *have = [NSSet setWithArray:[all valueForKey:@"path"]];
+    for (NSDictionary *r in [self waydownSources]) if (![have containsObject:r[@"path"]]) [all addObject:r];
+    /* the server this Mac started from first, then the drives, then other servers */
+    [all sortWithOptions:NSSortStable usingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        int ra = [a[@"dhcp"] isEqual:@"1"] ? 0 : [a[@"source"] isEqual:@"network"] ? 2 : 1;
+        int rb = [b[@"dhcp"] isEqual:@"1"] ? 0 : [b[@"source"] isEqual:@"network"] ? 2 : 1;
+        return ra < rb ? NSOrderedAscending : ra > rb ? NSOrderedDescending : NSOrderedSame;
+    }];
+    return all;
+}
+
+/* hao and a Python to run it with, first found of: an attached installer drive (DRIVE/hao + its kit's CPython, the
+ * layout hao create-installer writes), then the release the installer session fetched from the NetBoot server and
+ * checked (tools/hao/hao in /private/var/tmp/hao/hao or one folder below it) with the Recovery's own Python (rec-python,
+ * /usr/local/hao/python). ROOT is "/" (a fixture folder in tests: --find-kit ROOT). nil: neither is there. */
+static NSDictionary *findKitIn(NSString *root) {
+    NSFileManager *fm = NSFileManager.defaultManager;
+    NSString *(^at)(NSString *) = ^(NSString *rel) { return [root stringByAppendingPathComponent:rel]; };
+    NSDictionary *(^kit)(NSString *, NSString *, NSString *, NSString *) =
+        ^NSDictionary *(NSString *py, NSString *top, NSString *drive, NSString *from) {
+            NSString *hao = [top stringByAppendingPathComponent:@"tools/hao/hao"];
+            NSString *wd = [top stringByAppendingPathComponent:@"tools/hao/src/waydown.py"];
+            if (![fm isExecutableFileAtPath:py] || ![fm fileExistsAtPath:hao]) return nil;
+            return @{@"python": py, @"hao": hao, @"waydown": [fm fileExistsAtPath:wd] ? wd : @"", @"drive": drive,
+                     @"from": from};
+        };
+    NSString *volumes = at(@"Volumes");
+    for (NSString *v in [[fm contentsOfDirectoryAtPath:volumes error:nil] sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *d = [volumes stringByAppendingPathComponent:v];
+        NSDictionary *k = kit([d stringByAppendingPathComponent:@"kit/py-x86_64/bin/python3.12"],
+                              [d stringByAppendingPathComponent:@"hao"], d, @"drive");
+        if (k) return k;
+    }
+    NSString *py = at(@"usr/local/hao/python/bin/python3.12"), *net = at(@"private/var/tmp/hao/hao");
+    NSMutableArray *tops = [@[net] mutableCopy];
+    for (NSString *n in [[fm contentsOfDirectoryAtPath:net error:nil] sortedArrayUsingSelector:@selector(compare:)])
+        [tops addObject:[net stringByAppendingPathComponent:n]];
+    for (NSString *top in tops) {
+        NSDictionary *k = kit(py, top, @"", @"network");
+        if (k) return k;
+    }
+    return nil;
+}
+
+- (NSDictionary *)findKit { return findKitIn(@"/"); }
+
+/* a kit's command: its CPython, -I -B, the script and ARGS; HAO_STICK names the drive, as its launchers do */
+- (NSTask *)kitTask:(NSString *)script args:(NSArray *)args {
+    NSTask *t = [NSTask new];
+    t.executableURL = [NSURL fileURLWithPath:self.kit[@"python"]];
+    t.arguments = [@[@"-I", @"-B", script] arrayByAddingObjectsFromArray:args];
+    NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
+    if ([self.kit[@"drive"] length]) env[@"HAO_STICK"] = self.kit[@"drive"];
+    env[@"PYTHONDONTWRITEBYTECODE"] = @"1";
+    t.environment = env;
     return t;
 }
 
-- (void)showPage:(NSArray<NSView *> *)views buttons:(NSArray<NSButton *> *)buttons {
-    [self.page removeFromSuperview];
-    NSView *c = self.window.contentView;
-    NSImage *img = appIcon();
-    img.size = NSMakeSize(96, 96);               /* iconForFile: is 32 pt by default */
-    NSImageView *icon = [NSImageView imageViewWithImage:img];
-    icon.imageScaling = NSImageScaleProportionallyUpOrDown;
-    [icon.widthAnchor constraintEqualToConstant:96].active = YES;
-    [icon.heightAnchor constraintEqualToConstant:96].active = YES;
-    NSStackView *col = [NSStackView stackViewWithViews:[@[icon] arrayByAddingObjectsFromArray:views]];
-    col.orientation = NSUserInterfaceLayoutOrientationVertical;
-    col.alignment = NSLayoutAttributeCenterX;
-    col.spacing = 14;
-    NSStackView *row = [NSStackView stackViewWithViews:buttons];
-    row.spacing = 12;
-    NSStackView *page = [NSStackView stackViewWithViews:@[col, row]];
-    page.orientation = NSUserInterfaceLayoutOrientationVertical;
-    page.distribution = NSStackViewDistributionEqualSpacing;
-    page.edgeInsets = NSEdgeInsetsMake(28, 40, 24, 40);
-    page.translatesAutoresizingMaskIntoConstraints = NO;
-    [c addSubview:page];
-    [NSLayoutConstraint activateConstraints:@[
-        [page.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [page.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
-        [page.topAnchor constraintEqualToAnchor:c.topAnchor], [page.bottomAnchor constraintEqualToAnchor:c.bottomAnchor]]];
-    for (NSView *v in views) if ([v isKindOfClass:NSTextField.class] || [v isKindOfClass:NSProgressIndicator.class])
-        [v.widthAnchor constraintEqualToConstant:520].active = YES;
-    self.page = page;
-    self.window.defaultButtonCell = buttons.lastObject.cell;
+/* waydown.py sources: the drives' bundles as it sees them (also each hao-install-* bundle), merged into the list */
+- (NSArray<NSDictionary *> *)waydownSources {
+    if (![self.kit[@"waydown"] length]) return @[];
+    NSTask *t = [self kitTask:self.kit[@"waydown"] args:@[@"sources"]];
+    NSPipe *p = [NSPipe pipe];
+    t.standardOutput = p; t.standardError = [NSFileHandle fileHandleWithNullDevice];
+    if (![t launchAndReturnError:nil]) return @[];
+    NSData *d = [p.fileHandleForReading readDataToEndOfFile];
+    [t waitUntilExit];
+    NSArray *rows = d.length ? [NSJSONSerialization JSONObjectWithData:d options:0 error:nil] : nil;
+    NSMutableArray *out = [NSMutableArray new];
+    for (NSDictionary *r in [rows isKindOfClass:NSArray.class] ? rows : @[]) {
+        NSMutableDictionary *m = [NSMutableDictionary new];
+        for (NSString *k in r) m[k] = [r[k] isKindOfClass:NSString.class] ? r[k] : [r[k] description];
+        m[@"source"] = @"volume";
+        [out addObject:m];
+    }
+    return out;
+}
+
+- (NSArray<NSDictionary *> *)findDisks {
+    if (self.simulate) {                        /* the file's size, as list-disks gives a disk's */
+        unsigned long long sz = [[NSFileManager.defaultManager attributesOfItemAtPath:self.simulate error:nil] fileSize];
+        return @[@{@"path": self.simulate, @"f1": [NSString stringWithFormat:@"%llu", sz],
+                   @"f2": @"Simulated disk (file)", @"f3": self.simulate.lastPathComponent}];
+    }
+    return [self runList:@[@"list-disks"]];
+}
+
+- (NSString *)sourceTitle:(NSDictionary *)i {
+    NSString *what = [i[@"macos_version"] length]
+        ? [NSString stringWithFormat:@"%@ (macOS %@ %@)", i[@"name"], i[@"macos_version"], i[@"macos_build"] ?: @""]
+        : i[@"name"];
+    if ([i[@"source"] isEqual:@"network"])
+        return [NSString stringWithFormat:@"%@ — from %@ over the network%@", what, i[@"server"],
+                [i[@"dhcp"] isEqual:@"1"] ? @" (this Mac started from it)" : @""];
+    NSArray *c = [i[@"path"] pathComponents];         /* /Volumes/NAME/bundle */
+    NSString *vol = c.count > 2 && [c[1] isEqual:@"Volumes"] ? c[2] : [i[@"path"] stringByDeletingLastPathComponent];
+    return [NSString stringWithFormat:@"%@ — on the drive “%@”", what, vol];
+}
+
+- (NSString *)diskName:(NSDictionary *)d {
+    return [d[@"f3"] length] && ![d[@"f3"] isEqual:@"-"] ? d[@"f3"] : L(@"Untitled");
+}
+
+/* ------------------------------------------------------------------ layout */
+- (NSTextField *)label:(NSString *)s size:(CGFloat)size weight:(NSFontWeight)w {
+    NSTextField *t = [NSTextField wrappingLabelWithString:s];
+    t.font = [NSFont systemFontOfSize:size weight:w];
+    t.alignment = NSTextAlignmentCenter;
+    t.selectable = NO;
+    return t;
+}
+
+- (NSTextField *)note:(NSString *)s {
+    NSTextField *t = [self label:s size:12 weight:NSFontWeightRegular];
+    t.textColor = NSColor.secondaryLabelColor;
+    return t;
 }
 
 - (NSButton *)button:(NSString *)title action:(SEL)a {
     NSButton *b = [NSButton buttonWithTitle:title target:self action:a];
-    [b.widthAnchor constraintGreaterThanOrEqualToConstant:110].active = YES;
+    [b.widthAnchor constraintGreaterThanOrEqualToConstant:96].active = YES;
     return b;
 }
 
-/* ------------------------------------------------------------------ pages */
+/* Apple's installer page: content centered in the window, the buttons at the bottom right; DEFAULT is Return's */
+- (void)showPage:(NSArray<NSView *> *)views buttons:(NSArray<NSButton *> *)buttons default:(NSButton *)def {
+    [self.page removeFromSuperview];
+    NSView *c = self.window.contentView;
+    NSStackView *col = [NSStackView stackViewWithViews:views];
+    col.orientation = NSUserInterfaceLayoutOrientationVertical;
+    col.alignment = NSLayoutAttributeCenterX;
+    col.spacing = 12;
+    for (NSView *v in views)
+        if ([v isKindOfClass:NSTextField.class] || [v isKindOfClass:NSProgressIndicator.class] ||
+            [v isKindOfClass:NSScrollView.class] || [v isKindOfClass:NSPopUpButton.class])
+            [v.widthAnchor constraintEqualToConstant:520].active = YES;
+    NSView *spacer = [NSView new];
+    [spacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
+    NSStackView *row = [NSStackView stackViewWithViews:[@[spacer] arrayByAddingObjectsFromArray:buttons]];
+    row.spacing = 12;
+    NSBox *line = [NSBox new];
+    line.boxType = NSBoxSeparator;
+    NSStackView *page = [NSStackView stackViewWithViews:@[col, line, row]];
+    page.orientation = NSUserInterfaceLayoutOrientationVertical;
+    page.alignment = NSLayoutAttributeCenterX;
+    page.spacing = 16;
+    page.edgeInsets = NSEdgeInsetsMake(32, 40, 20, 20);
+    page.translatesAutoresizingMaskIntoConstraints = NO;
+    [col setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    [c addSubview:page];
+    [NSLayoutConstraint activateConstraints:@[
+        [page.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [page.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
+        [page.topAnchor constraintEqualToAnchor:c.topAnchor], [page.bottomAnchor constraintEqualToAnchor:c.bottomAnchor],
+        [line.widthAnchor constraintEqualToAnchor:page.widthAnchor],
+        [row.trailingAnchor constraintEqualToAnchor:page.trailingAnchor constant:-20],
+        [row.leadingAnchor constraintEqualToAnchor:page.leadingAnchor constant:20]]];
+    self.page = page;
+    for (NSButton *b in buttons) b.keyEquivalent = @"";
+    def.keyEquivalent = @"\r";
+}
+
+- (NSImageView *)iconView:(CGFloat)size {
+    NSImageView *v = [NSImageView imageViewWithImage:appIcon(size)];
+    v.imageScaling = NSImageScaleProportionallyUpOrDown;
+    [v.widthAnchor constraintEqualToConstant:size].active = YES;
+    [v.heightAnchor constraintEqualToConstant:size].active = YES;
+    return v;
+}
+
+/* ------------------------------------------------------------------ 1. intro */
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     NSArray *args = NSProcessInfo.processInfo.arguments;
     NSUInteger s = [args indexOfObject:@"--simulate"];
     if (s != NSNotFound && s + 1 < args.count) self.simulate = args[s + 1];
-    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 640, 480)
-                                              styleMask:NSWindowStyleMaskTitled
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 520)
+                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
+                                                        NSWindowStyleMaskMiniaturizable
                                                 backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = [NSString stringWithFormat:@"Reinstall %@", osName()];
+    self.window.title = displayName();
+    self.window.delegate = self;
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
     self.tool = [self findTool];
-    if (!self.tool) { [self fatal:@"The installer tool (ssdinstall) is missing from this recovery system." retry:NO]; return; }
-    [self choosePage];
+    self.diskIndex = -1;
+    [self search];                              /* the network search takes a few seconds: it runs while the user reads */
+    [self intro:nil];
 }
 
-- (void)fatal:(NSString *)text retry:(BOOL)retry {
-    NSMutableArray *b = [@[[self button:@"Quit" action:@selector(quit:)]] mutableCopy];
-    if (retry) [b addObject:[self button:@"Try Again" action:@selector(again:)]];
-    [self showPage:@[[self label:@"Reinstall is not available" size:20 bold:YES], [self label:text size:13 bold:NO]]
-           buttons:b];
+- (void)intro:(id)sender {
+    NSButton *go = [self button:L(@"Continue") action:@selector(license:)];
+    [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold],
+                     [self label:fmt1(@"To set up the installation of %@, click Continue.", product()) size:13
+                          weight:NSFontWeightRegular]]
+           buttons:@[go] default:go];
 }
 
-/* attached volumes first; without one, the build Mac's server (a few seconds' search, off the main thread) */
-- (void)choosePage {
-    NSArray *local = [self runList:@[@"list-images"]];
-    if (local.count) { [self choosePageWith:local]; return; }
-    NSProgressIndicator *spin = [NSProgressIndicator new];
-    spin.style = NSProgressIndicatorStyleSpinning;
-    [spin startAnimation:nil];
-    [self showPage:@[[self label:[NSString stringWithFormat:@"Reinstall %@", osName()] size:22 bold:YES],
-                     [self label:@"No image on an attached disk. Looking for your build Mac on the network…" size:13 bold:NO], spin]
-           buttons:@[[self button:@"Quit" action:@selector(quit:)]]];
+- (void)search {
+    if (self.searching || !self.tool) return;
+    self.searching = YES;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSArray *net = [self runList:@[@"list-images", @"--find"]];
-        dispatch_async(dispatch_get_main_queue(), ^{ [self choosePageWith:net]; });
+        NSDictionary *kit = [self findKit];
+        self.kit = kit;
+        NSArray *imgs = [self findImages], *disks = [self findDisks];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.images = imgs; self.disks = disks; self.searching = NO;
+            if ([self.page.identifier isEqual:@"choose"]) [self choose:nil];
+        });
     });
 }
 
-- (void)choosePageWith:(NSArray *)found {
-    self.images = found;
-    if (self.simulate) {                        /* the file's size, as list-disks gives a disk's */
-        unsigned long long sz = [[NSFileManager.defaultManager attributesOfItemAtPath:self.simulate error:nil] fileSize];
-        self.disks = @[@{@"path": self.simulate, @"f1": [NSString stringWithFormat:@"%llu", sz],
-                         @"f2": @"Simulated disk (file)", @"f3": self.simulate.lastPathComponent}];
-    } else self.disks = [self runList:@[@"list-disks"]];
-    if (!self.images.count) {
-        [self fatal:[NSString stringWithFormat:@"No %@ image was found. Connect the USB disk that holds the macOS image "
-                     "for this Mac (an image folder at the top level of the disk), or start the NetBoot server on your "
-                     "build Mac with this Mac on the same cable or network. Wait a few seconds, then click Try Again.",
-                     osName()] retry:YES];
-        return;
-    }
-    if (!self.disks.count) { [self fatal:@"No internal disk was found to install on." retry:YES]; return; }
-    self.imagePop = [NSPopUpButton new];
-    for (NSDictionary *i in self.images) {
-        NSString *t = [i[@"macos_version"] length]
-            ? [NSString stringWithFormat:@"%@ — macOS %@ (%@), %@", i[@"name"], i[@"macos_version"],
-               [i[@"macos_build"] length] ? i[@"macos_build"] : @"?", human([i[@"data_bytes"] doubleValue])]
-            : [NSString stringWithFormat:@"%@, %@", i[@"name"], human([i[@"data_bytes"] doubleValue])];
-        if ([i[@"source"] isEqual:@"network"]) t = [t stringByAppendingFormat:@" — from %@", i[@"server"]];
-        [self.imagePop addItemWithTitle:t];
-    }
-    self.diskPop = [NSPopUpButton new];
-    for (NSDictionary *d in self.disks)
-        [self.diskPop addItemWithTitle:[NSString stringWithFormat:@"%@ — %@ (%@)", [d[@"f3"] isEqual:@"-"] ? @"Empty disk" : d[@"f3"],
-                                        d[@"f2"], human([d[@"f1"] doubleValue])]];
-    NSGridView *g = [NSGridView gridViewWithViews:@[@[[NSTextField labelWithString:@"Image:"], self.imagePop],
-                                                     @[[NSTextField labelWithString:@"Install on:"], self.diskPop]]];
-    [g columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-    NSMutableArray *v = [@[[self label:[NSString stringWithFormat:@"Reinstall %@", osName()] size:22 bold:YES],
-                           [self label:[NSString stringWithFormat:@"The macOS image %@ will be installed on this Mac's "
-                                        "internal disk, ready for setup. Everything currently on that disk will be erased.",
-                                        [self.images.firstObject[@"source"] isEqual:@"network"] ? @"from your build Mac" : @"on the USB disk"]
-                                  size:13 bold:NO], g] mutableCopy];
-    CFStringRef ps = IOPSGetProvidingPowerSourceType(NULL);
-    NSTextField *warn = [self label:(ps && CFEqual(ps, CFSTR(kIOPMACPowerKey)))
-                                    ? @"Keep the lid open until the installation is complete."
-                                    : @"Connect the power adapter and keep the lid open until the installation is complete."
-                               size:12 bold:NO];
-    warn.textColor = NSColor.secondaryLabelColor;
-    [v addObject:warn];
-    [self showPage:v buttons:@[[self button:@"Quit" action:@selector(quit:)], [self button:@"Continue" action:@selector(confirm:)]]];
+/* ------------------------------------------------------------------ 2. license */
+- (void)license:(id)sender {
+    NSScrollView *sv = [NSTextView scrollableTextView];
+    NSTextView *tv = sv.documentView;
+    tv.editable = NO;
+    NSURL *rtf = [NSBundle.mainBundle URLForResource:@"License" withExtension:@"rtf"];
+    NSAttributedString *text = rtf ? [[NSAttributedString alloc] initWithURL:rtf options:@{} documentAttributes:nil error:nil] : nil;
+    if (text) [tv.textStorage setAttributedString:text];
+    else tv.string = @"";
+    sv.borderType = NSBezelBorder;
+    [sv.heightAnchor constraintEqualToConstant:330].active = YES;
+    NSButton *back = [self button:L(@"Back") action:@selector(intro:)];
+    NSButton *agree = [self button:L(@"Agree") action:@selector(agree:)];
+    [self showPage:@[sv] buttons:@[back, agree] default:agree];
 }
 
-- (void)confirm:(id)sender {
-    self.diskTitle = self.diskPop.titleOfSelectedItem;
-    [self install:self.images[self.imagePop.indexOfSelectedItem] on:self.disks[self.diskPop.indexOfSelectedItem]];
-}
-
-/* ssdinstall's "ASK erase NAME": nothing is written until NAME goes back on its stdin */
-- (void)askErase:(NSString *)name {
+- (void)agree:(id)sender {
     NSAlert *a = [NSAlert new];
-    a.alertStyle = NSAlertStyleCritical;
-    a.messageText = [NSString stringWithFormat:@"Erase “%@” and install %@?", self.diskTitle, self.image[@"name"]];
-    a.informativeText = self.code
-        ? [NSString stringWithFormat:@"All data on this disk will be permanently erased. This cannot be undone.\n\n"
-           "The image comes from the build Mac that showed the code %@ and where you confirmed it. If your build Mac "
-           "did not show this code, click Cancel.", self.code]
-        : @"All data on this disk will be permanently erased. This cannot be undone.";
-    [a addButtonWithTitle:@"Erase and Install"];
-    [a addButtonWithTitle:@"Cancel"];
-    a.buttons[1].keyEquivalent = @"\e";
-    a.buttons[0].keyEquivalent = @"";
+    a.messageText = L(@"I have read and agree to the terms of the software license agreement.");
+    [a addButtonWithTitle:L(@"Agree")];
+    [a addButtonWithTitle:L(@"Disagree")];
     [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
-        if (r == NSAlertFirstButtonReturn) {
-            self.erasing = YES;
-            [self progressPage];
-            @try { [self.toTask writeData:[[name stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]]; }
-            @catch (NSException *e) { /* ssdinstall already stopped: finished: shows why */ }
-        } else [self cancel:nil];
+        if (r == NSAlertFirstButtonReturn) [self choose:nil];
     }];
 }
 
-/* the code from the handshake: the build Mac must show the same one; its user confirms there */
+/* ------------------------------------------------------------------ 3. the source and the disk */
+- (void)choose:(id)sender {
+    NSButton *back = [self button:L(@"Back") action:@selector(license:)];
+    if (!self.tool) {
+        NSButton *quit = [self button:L(@"Quit") action:@selector(quit:)];
+        [self showPage:@[[self iconView:96], [self label:@"The installer tool (ssdinstall) is missing from this Recovery."
+                                                     size:13 weight:NSFontWeightRegular]]
+               buttons:@[quit] default:quit];
+        return;
+    }
+    if (self.searching) {
+        NSProgressIndicator *spin = [NSProgressIndicator new];
+        spin.style = NSProgressIndicatorStyleSpinning;
+        [spin startAnimation:nil];
+        [self showPage:@[[self iconView:96], [self label:@"Looking for the macOS image on the attached drives and on the network…"
+                                                     size:13 weight:NSFontWeightRegular], spin]
+               buttons:@[back] default:nil];
+        self.page.identifier = @"choose";
+        return;
+    }
+    /* the source list: the images found, and with the installer drive's kit one more choice, building the image */
+    BOOL canBuild = self.kit != nil;
+    if ((!self.images.count && !canBuild) || !self.disks.count) {
+        NSButton *again = [self button:L(@"Try Again") action:@selector(again:)];
+        NSString *why = !self.disks.count ? @"No internal disk was found to install on."
+            : [NSString stringWithFormat:@"No %@ image was found. Connect the drive that holds the image, or start "
+               "this Mac from your build Mac's NetBoot server, then click %@.", product(), L(@"Try Again")];
+        [self showPage:@[[self iconView:96], [self label:why size:13 weight:NSFontWeightRegular]]
+               buttons:@[back, again] default:again];
+        return;
+    }
+    if (!self.sourcePop || self.sourcePop.numberOfItems != (NSInteger)self.images.count + canBuild) {
+        self.sourcePop = [NSPopUpButton new];
+        self.sourcePop.target = self; self.sourcePop.action = @selector(sourceChanged:);
+        for (NSDictionary *i in self.images) [self.sourcePop addItemWithTitle:[self sourceTitle:i]];
+        if (canBuild) [self.sourcePop addItemWithTitle:[NSString stringWithFormat:@"Build the %@ image now, on a drive",
+                                                         product()]];
+        NSUInteger built = self.built ? [[self.images valueForKey:@"path"] indexOfObject:self.built] : NSNotFound;
+        if (built != NSNotFound) [self.sourcePop selectItemAtIndex:built];      /* the image just built */
+    }
+    BOOL build = self.sourcePop.indexOfSelectedItem >= (NSInteger)self.images.count;
+    if (build) self.drives = [self findDrives];
+    NSArray *targets = build ? self.drives : self.disks;
+    if (self.diskIndex >= (NSInteger)targets.count) self.diskIndex = -1;
+    if (targets.count == 1) self.diskIndex = 0;         /* Apple's installer preselects the only disk */
+    NSMutableArray *tiles = [NSMutableArray new];
+    for (NSUInteger k = 0; k < targets.count; k++) {
+        NSDictionary *d = targets[k];
+        NSString *title = build ? [NSString stringWithFormat:@"%@\n%@", d[@"name"], fmt1(@"%@ available", human([d[@"free"] doubleValue]))]
+                                : [NSString stringWithFormat:@"%@\n%@", [self diskName:d], fmt1(@"%@ total", human([d[@"f1"] doubleValue]))];
+        NSButton *t = [NSButton buttonWithTitle:title image:diskIcon() target:self action:@selector(pickDisk:)];
+        t.imagePosition = NSImageAbove;
+        t.bordered = NO;
+        [t setButtonType:NSButtonTypePushOnPushOff];
+        t.tag = k;
+        t.wantsLayer = YES;
+        t.layer.cornerRadius = 8;
+        [t.widthAnchor constraintEqualToConstant:140].active = YES;
+        [tiles addObject:t];
+    }
+    self.diskTiles = tiles;
+    NSStackView *row = [NSStackView stackViewWithViews:tiles];
+    row.spacing = 16;
+    NSTextField *from = [NSTextField labelWithString:@"Install from:"];
+    NSStackView *src = [NSStackView stackViewWithViews:@[from, self.sourcePop]];
+    [self.sourcePop.widthAnchor constraintEqualToConstant:420].active = YES;
+    self.willInstall = [self label:@" " size:13 weight:NSFontWeightRegular];
+    NSButton *install = [self button:build ? L(@"Continue") : L(@"Install")
+                              action:build ? @selector(buildClicked:) : @selector(installClicked:)];
+    self.installButton = install;
+    [self showPage:@[[self label:build ? @"Select the drive where you want to build the image." :
+                                         L(@"Select the disk where you want to install macOS.") size:15 weight:NSFontWeightSemibold],
+                     row, self.willInstall,
+                     [self note:build ? (targets.count ? @"Keep this Mac connected to power and to the internet until the image is built."
+                                                       : @"Connect a drive with room for the image.")
+                                      : @"Everything on this disk will be erased."], src]
+           buttons:@[back, install] default:install];
+    [self markDisk];
+}
+
+- (void)sourceChanged:(id)sender { self.diskIndex = -1; [self choose:nil]; }
+
+- (void)pickDisk:(NSButton *)b { self.diskIndex = b.tag; [self markDisk]; }
+
+- (void)markDisk {
+    for (NSButton *t in self.diskTiles) {
+        BOOL on = t.tag == self.diskIndex;
+        t.state = on ? NSControlStateValueOn : NSControlStateValueOff;
+        t.layer.backgroundColor = on ? [NSColor.selectedContentBackgroundColor colorWithAlphaComponent:0.25].CGColor : nil;
+    }
+    self.installButton.enabled = self.diskIndex >= 0;
+    BOOL build = self.sourcePop.indexOfSelectedItem >= (NSInteger)self.images.count;
+    self.willInstall.stringValue = self.diskIndex < 0 ? @" " : build
+        ? [NSString stringWithFormat:@"The %@ image for %@ will be built on “%@”.", product(), [self buildTarget][1],
+           self.drives[self.diskIndex][@"name"]]
+        : [NSString stringWithFormat:fmt1(@"%@ will be installed on the disk \\U201C%%@\\U201D.", product()),
+           [self diskName:self.disks[self.diskIndex]]];
+}
+
+- (void)again:(id)s { self.images = self.disks = nil; self.sourcePop = nil; [self search]; [self choose:nil]; }
+
+- (void)installClicked:(id)sender {
+    if (self.diskIndex < 0) return;
+    NSDictionary *image = self.images[self.sourcePop.indexOfSelectedItem], *disk = self.disks[self.diskIndex];
+    CFStringRef ps = IOPSGetProvidingPowerSourceType(NULL);
+    if (self.simulate || (ps && CFEqual(ps, CFSTR(kIOPMACPowerKey)))) { [self install:image on:disk]; return; }
+    NSAlert *a = [NSAlert new];
+    a.messageText = L(@"Your computer is not connected to a power source.");
+    a.informativeText = L(@"Apple recommends that you plug in and connect your power adapter before installing. "
+                          "Are you sure you want to continue the installation?");
+    [a addButtonWithTitle:L(@"Cancel")];
+    [a addButtonWithTitle:L(@"Continue")];
+    [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
+        if (r == NSAlertSecondButtonReturn) [self install:image on:disk];
+    }];
+}
+
+/* ------------------------------------------------------------------ 4. install */
+/* ssdinstall's "ASK erase NAME": the user chose this disk and clicked Install, so NAME goes back on its stdin */
+- (void)askErase:(NSString *)name {
+    self.erasing = YES;
+    [self progressPage];
+    @try { [self.toTask writeData:[[name stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]]; }
+    @catch (NSException *e) { /* ssdinstall already stopped: finished: shows why */ }
+}
+
+/* the handshake with a NetBoot server: the build Mac shows the same code and its user confirms there */
 - (void)codePage:(NSString *)code {
     self.code = code;
-    NSTextField *c = [self label:code size:44 bold:YES];
+    NSTextField *c = [self label:code size:44 weight:NSFontWeightBold];
     c.font = [NSFont monospacedDigitSystemFontOfSize:44 weight:NSFontWeightBold];
-    [self showPage:@[[self label:@"Confirm on your build Mac" size:20 bold:YES],
-                     [self label:[NSString stringWithFormat:@"Your build Mac (%@) shows a request from this Mac. Check that "
-                                  "it shows this code, then confirm there:", self.image[@"server"] ?: @"the NetBoot server"]
-                           size:13 bold:NO], c,
-                     [self label:@"Nothing is sent before you confirm on the build Mac, and nothing is erased before "
-                                 "you confirm here." size:12 bold:NO]]
-           buttons:@[[self button:@"Cancel" action:@selector(cancel:)]]];
+    NSButton *cancel = [self button:L(@"Cancel") action:@selector(cancel:)];
+    [self showPage:@[[self iconView:96], [self label:@"Confirm on your build Mac" size:20 weight:NSFontWeightSemibold],
+                     [self label:[NSString stringWithFormat:@"Your build Mac (%@) asks whether to send the image to this "
+                                  "Mac. Check that it shows this code, then confirm there:", self.image[@"server"] ?: @"the server"]
+                           size:13 weight:NSFontWeightRegular], c,
+                     [self note:@"Nothing is sent before you confirm on the build Mac."]]
+           buttons:@[cancel] default:nil];
 }
 
 - (void)cancel:(id)s {
@@ -271,35 +556,55 @@ static NSImage *appIcon(void) {
 }
 
 - (void)progressPage {
-    self.status = [self label:@"Preparing…" size:15 bold:YES];
-    self.detail = [self label:@" " size:12 bold:NO];
-    self.detail.textColor = NSColor.secondaryLabelColor;
+    self.status = [self label:L(@"Installing") size:13 weight:NSFontWeightRegular];
+    self.detail = [self note:@" "];
+    self.detail.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightRegular];
     self.bar = [NSProgressIndicator new];
     self.bar.indeterminate = YES;
     self.bar.minValue = 0; self.bar.maxValue = 100;
     [self.bar startAnimation:nil];
-    [self showPage:@[[self label:[NSString stringWithFormat:@"Installing %@", self.image[@"name"]] size:20 bold:YES], self.bar, self.status, self.detail]
-           buttons:self.erasing ? @[] : @[[self button:@"Cancel" action:@selector(cancel:)]]];
+    NSArray *b = self.erasing ? @[] : @[[self button:L(@"Cancel") action:@selector(cancel:)]];   /* nothing erased yet */
+    [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold],
+                     self.bar, self.status, self.detail]
+           buttons:b default:nil];
 }
 
 - (void)install:(NSDictionary *)image on:(NSDictionary *)disk {
     self.image = image; self.disk = disk;
-    self.code = nil; self.erasing = self.cancelled = NO;
+    self.code = nil; self.erasing = self.cancelled = NO; self.frames = 0;
     [self progressPage];
-    NSMutableArray *args = [@[@"install", image[@"path"], disk[@"path"]] mutableCopy];
-    [args addObject:self.simulate ? @"--file" : @"--startup"];
-    self.task = [NSTask new];
-    self.task.executableURL = [NSURL fileURLWithPath:self.tool];
-    self.task.arguments = args;
-    NSPipe *p = [NSPipe pipe];
-    self.task.standardOutput = p;
-    self.task.standardError = p;
-    NSPipe *in = [NSPipe pipe];
+    [self start:image on:disk];
+}
+
+- (void)start:(NSDictionary *)image on:(NSDictionary *)disk {
+    /* with hao found (findKitIn): the one way down for a drive's or a server's image (ssdinstall, then the bundle's
+     * finish); the Install click is the confirmation. Without it: ssdinstall, its ASK erase answered through us. */
+    self.waydown = !self.simulate && [self.kit[@"waydown"] length];   /* a drive's image or a server's, finish included */
+    self.building = NO;
+    if (self.waydown) {
+        self.erasing = YES;
+        [self progressPage];
+        self.task = [self kitTask:self.kit[@"waydown"] args:@[@"install", image[@"path"], disk[@"path"], @"--confirm", @"ERASE"]];
+    } else {
+        NSMutableArray *args = [@[@"install", image[@"path"], disk[@"path"]] mutableCopy];
+        [args addObject:self.simulate ? @"--file" : @"--startup"];
+        self.task = [NSTask new];
+        self.task.executableURL = [NSURL fileURLWithPath:self.tool];
+        self.task.arguments = args;
+    }
+    [self run];
+}
+
+/* the task set up by start: or buildClicked:, its output read line by line */
+- (void)run {
+    NSPipe *in = [NSPipe pipe], *p = [NSPipe pipe];
     self.task.standardInput = in;
     self.toTask = in.fileHandleForWriting;
+    self.task.standardOutput = p;
+    self.task.standardError = p;
     self.outBuf = [NSMutableString new];
     self.lastError = self.startupNote = nil;
-    self.t0 = self.phaseT0 = NSDate.timeIntervalSinceReferenceDate;
+    self.t0 = NSDate.timeIntervalSinceReferenceDate;
     p.fileHandleForReading.readabilityHandler = ^(NSFileHandle *h) {
         NSData *d = h.availableData;
         if (!d.length) { h.readabilityHandler = nil; return; }
@@ -321,7 +626,8 @@ static NSImage *appIcon(void) {
     while ((r = [self.outBuf rangeOfString:@"\n"]).location != NSNotFound) {
         NSString *l = [self.outBuf substringToIndex:r.location];
         [self.outBuf deleteCharactersInRange:NSMakeRange(0, r.location + 1)];
-        fprintf(stderr, "%s\n", l.UTF8String);                      /* recovery's log / Terminal */
+        fprintf(stderr, "%s\n", l.UTF8String);                      /* the Recovery's log / Terminal */
+        if ([l hasPrefix:@"{"]) { [self event:l]; continue; }        /* waydown.py / hao --log json */
         NSArray *f = [l componentsSeparatedByString:@" "];
         if ([l hasPrefix:@"STEP "]) [self step:f[1]];
         else if ([l hasPrefix:@"PROGRESS "] && f.count == 4) [self progress:f[1] done:[f[2] doubleValue] total:[f[3] doubleValue]];
@@ -329,66 +635,202 @@ static NSImage *appIcon(void) {
         else if ([l hasPrefix:@"CODE "]) [self codePage:[l substringFromIndex:5]];
         else if ([l hasPrefix:@"ASK erase "]) [self askErase:[l substringFromIndex:10]];
         else if ([l hasPrefix:@"INFO startup: "]) self.startupNote = [l substringFromIndex:14];
+        else if ([l hasPrefix:@"INFO image "]) [self framesFrom:l pattern:@"([0-9]+) frames"];
+        else if ([l hasPrefix:@"INFO delta: "]) [self framesFrom:l pattern:@"([0-9]+) of [0-9]+ frames differ"];
     }
+}
+
+/* how many chunks the verify pass re-reads: the image's frames, or those --delta wrote */
+- (void)framesFrom:(NSString *)l pattern:(NSString *)p {
+    NSRegularExpression *re = [NSRegularExpression regularExpressionWithPattern:p options:0 error:nil];
+    NSTextCheckingResult *m = [re firstMatchInString:l options:0 range:NSMakeRange(0, l.length)];
+    if (m) self.frames = [[l substringWithRange:[m rangeAtIndex:1]] doubleValue];
 }
 
 - (void)step:(NSString *)s {
     self.phase = s;
-    self.phaseT0 = NSDate.timeIntervalSinceReferenceDate;
+    self.samples = [NSMutableArray new];
+    if (self.code && !self.erasing && [s isEqual:@"prepare"]) [self progressPage];   /* confirmed on the build Mac */
     if (!self.status) return;
+    BOOL net = [self.image[@"source"] isEqual:@"network"];
     NSDictionary *t = @{@"handshake": @"Contacting your build Mac…", @"confirm": @"Waiting for confirmation on your build Mac…",
-                        @"prepare": @"Preparing…", @"delta": @"Checking what is already on the disk…", @"write": @"Installing macOS…",
-                        @"gpt": @"Writing the partition table…", @"flush": @"Finishing writes…", @"verify": @"Verifying the installation…",
-                        @"grow": @"Making the whole disk available…", @"startup": @"Setting the startup disk…", @"done": @"Done"};
+                        @"prepare": @"Preparing…", @"delta": @"Checking what is already on the disk…",
+                        @"write": net ? @"Copying macOS from your build Mac…" : @"Copying macOS from the drive…",
+                        @"gpt": @"Writing the partition table…", @"flush": @"Finishing writes…",
+                        @"verify": @"Verifying every chunk on the disk…", @"grow": @"Making the whole disk available…",
+                        @"finish": @"Finishing the installation…", @"startup": @"Setting the startup disk…",
+                        @"done": L(@"Restart Your Mac")};
     self.status.stringValue = t[s] ?: s;
-    if ([s isEqual:@"gpt"] || [s isEqual:@"flush"] || [s isEqual:@"grow"] || [s isEqual:@"startup"]) self.detail.stringValue = @" ";
+    if (![s isEqual:@"write"] && ![s isEqual:@"verify"] && ![s isEqual:@"delta"]) self.detail.stringValue = @" ";
 }
 
-/* overall bar: write 0-80 %, verify 80-98 %, the short steps after; delta (if any) takes write's first 10 % */
+/* the rate over the last ten seconds of this phase */
+- (double)rate:(double)done {
+    double now = NSDate.timeIntervalSinceReferenceDate;
+    [self.samples addObject:@[@(now), @(done)]];
+    while (self.samples.count > 2 && now - [self.samples[0][0] doubleValue] > 10) [self.samples removeObjectAtIndex:0];
+    double dt = now - [self.samples[0][0] doubleValue];
+    return dt > 1 ? (done - [self.samples[0][1] doubleValue]) / dt : 0;
+}
+
+/* the overall bar: write 0-80 %, verify 80-98 %, the short steps after; delta (if any) takes write's first 10 %.
+ * The line under it is the transfer, in place of Apple's time remaining. */
 - (void)progress:(NSString *)phase done:(double)d total:(double)t {
     if (t <= 0) return;
-    double f = d / t, lo = 0, hi = 0;
+    double f = d / t, lo = 0, hi = 0, rate = [self rate:d];
     if ([phase isEqual:@"delta"]) { lo = 0; hi = 10; }
     else if ([phase isEqual:@"write"]) { lo = 10 * ([self.task.arguments containsObject:@"--delta"]); hi = 80; }
     else if ([phase isEqual:@"verify"]) { lo = 80; hi = 98; }
     self.bar.indeterminate = NO;
     self.bar.doubleValue = lo + (hi - lo) * f;
-    double el = NSDate.timeIntervalSinceReferenceDate - self.phaseT0;
-    NSString *eta = @"";
-    if (f > 0.02 && el > 5) {
-        int left = (int)(el / f - el);
-        eta = left > 90 ? [NSString stringWithFormat:@" — about %d minutes remaining", (left + 59) / 60]
-                        : [NSString stringWithFormat:@" — about %d seconds remaining", MAX(left, 1)];
-    }
-    self.detail.stringValue = [NSString stringWithFormat:@"%@ of %@%@", human(d), human(t), eta];
+    NSString *per = rate > 0 ? [NSString stringWithFormat:@"  ·  %@/s", human(rate)] : @"";
+    if ([phase isEqual:@"verify"] && self.frames > 0)
+        self.detail.stringValue = [NSString stringWithFormat:@"%@ of %@ chunks verified%@", count(round(f * self.frames)),
+                                   count(self.frames), per];
+    else if ([phase isEqual:@"write"])
+        self.detail.stringValue = [NSString stringWithFormat:@"%@ of %@ copied%@%@", human(d), human(t), per,
+                                   [self.image[@"source"] isEqual:@"network"] ? @"  ·  each chunk hash-checked" : @""];
+    else
+        self.detail.stringValue = [NSString stringWithFormat:@"%@ of %@%@", human(d), human(t), per];
 }
 
+/* one JSON event of waydown.py install or hao build-image --log json */
+- (void)event:(NSString *)line {
+    NSDictionary *e = [NSJSONSerialization JSONObjectWithData:[line dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil];
+    if (![e isKindOfClass:NSDictionary.class]) return;
+    NSString *ev = e[@"ev"];
+    id (^str)(NSString *) = ^id(NSString *k) { id v = e[k]; return [v isKindOfClass:NSString.class] ? v : nil; };
+    if ([ev isEqual:@"write.step"]) [self step:str(@"step") ?: @""];
+    else if ([ev isEqual:@"write.progress"]) {
+        if ([e[@"chunks_total"] isKindOfClass:NSNumber.class]) self.frames = [e[@"chunks_total"] doubleValue];
+        [self progress:str(@"phase") ?: @"" done:[e[@"bytes"] doubleValue] total:[e[@"total"] doubleValue]];
+    }
+    else if ([ev isEqual:@"write.error"]) self.lastError = str(@"text");
+    else if ([ev isEqual:@"write.output"] && [str(@"text") hasPrefix:@"CODE "]) [self codePage:[str(@"text") substringFromIndex:5]];
+    else if ([ev isEqual:@"write.info"] && [str(@"text") hasPrefix:@"startup: "]) self.startupNote = [str(@"text") substringFromIndex:9];
+    else if ([ev isEqual:@"startup-disk"]) [self step:@"startup"];
+    else if ([ev isEqual:@"install-record"]) [self step:@"finish"];
+    else if ([ev isEqual:@"stopped"])
+        self.lastError = [@[str(@"what") ?: @"", str(@"cause") ?: @""] componentsJoinedByString:@" "];
+    else if ([ev isEqual:@"step.start"] && self.building) {
+        double i = [e[@"index"] doubleValue], of = [e[@"of"] doubleValue];
+        self.status.stringValue = str(@"step") ?: @"";
+        if (of > 0) { self.bar.indeterminate = NO; self.bar.doubleValue = 100 * MAX(i - 1, 0) / of; }
+    }
+    else if ([ev isEqual:@"task.start"] && self.building) self.detail.stringValue = str(@"text") ?: @" ";
+    else if ([ev isEqual:@"run.end"]) {
+        if ([e[@"ok"] boolValue]) self.built = str(@"bundle");
+        else self.lastError = [@[str(@"what") ?: @"", str(@"cause") ?: @""] componentsJoinedByString:@" "];
+    }
+}
+
+/* ------------------------------------------------------------------ build an image (hao build-image) */
+/* the drives the image can be built on: mounted, writable, not internal (the internal disk is the one installed) */
+- (NSArray<NSDictionary *> *)findDrives {
+    NSMutableArray *out = [NSMutableArray new];
+    NSArray *keys = @[NSURLVolumeNameKey, NSURLVolumeIsInternalKey, NSURLVolumeIsReadOnlyKey,
+                      NSURLVolumeAvailableCapacityKey, NSURLVolumeIsRootFileSystemKey];
+    for (NSURL *u in [NSFileManager.defaultManager mountedVolumeURLsIncludingResourceValuesForKeys:keys
+                                                                                          options:NSVolumeEnumerationSkipHiddenVolumes]) {
+        NSDictionary *v = [u resourceValuesForKeys:keys error:nil];
+        if ([v[NSURLVolumeIsRootFileSystemKey] boolValue] || [v[NSURLVolumeIsReadOnlyKey] boolValue] ||
+            [v[NSURLVolumeIsInternalKey] boolValue] || ![u.path hasPrefix:@"/Volumes/"]) continue;
+        [out addObject:@{@"path": u.path, @"name": v[NSURLVolumeNameKey] ?: u.lastPathComponent,
+                         @"free": v[NSURLVolumeAvailableCapacityKey] ?: @0}];
+    }
+    return out;
+}
+
+- (NSString *)thisModel {
+    char m[64] = ""; size_t n = sizeof m;
+    sysctlbyname("hw.model", m, &n, NULL, 0);
+    return @(m);
+}
+
+/* the patch set: this Mac's when hao has one for it (MacBookPro9,2, the one model NetBoot starts), else generic */
+- (NSArray<NSString *> *)buildTarget {
+    return [[self thisModel] isEqual:@"MacBookPro9,2"] ? @[@"mbp92", @"MacBookPro9,2"] : @[@"generic", @"other Intel Macs"];
+}
+
+- (void)buildClicked:(id)sender {
+    if (self.diskIndex < 0) return;
+    NSString *target = [self buildTarget][0];
+    NSDictionary *drive = self.drives[self.diskIndex];
+    self.image = nil; self.code = nil; self.erasing = NO; self.cancelled = NO; self.built = nil;
+    self.waydown = NO; self.building = YES;
+    [self progressPage];
+    self.status.stringValue = @"Preparing…";
+    self.task = [self kitTask:self.kit[@"hao"] args:@[@"build-image", @"--target", target, @"--to", drive[@"path"],
+                                                      @"--log", @"json"]];
+    [self run];
+}
+
+/* ------------------------------------------------------------------ 5. restart */
 - (void)finished:(int)status {
     self.running = NO;
     [self.toTask closeFile]; self.toTask = nil;
-    if (self.cancelled || (status && !self.erasing && [self.lastError isEqual:@"aborted"])) { [self choosePage]; return; }
+    if (self.building) {
+        self.building = NO;
+        if (self.cancelled) { [self choose:nil]; return; }
+        if (status || !self.built) {
+            [self failed:self.lastError ?: [NSString stringWithFormat:@"Building the image stopped (status %d).", status]];
+            return;
+        }
+        self.images = self.disks = nil;         /* look again: the new bundle is on the drive now */
+        self.sourcePop = nil; self.diskIndex = -1;
+        [self search];
+        [self choose:nil];
+        return;
+    }
+    if (self.cancelled || (status && !self.erasing && [self.lastError isEqual:@"aborted"])) { [self choose:nil]; return; }
     if (status) { [self failed:self.lastError ?: [NSString stringWithFormat:@"The installer stopped (status %d).", status]]; return; }
-    int mins = (int)((NSDate.timeIntervalSinceReferenceDate - self.t0 + 59) / 60);
-    NSString *how = self.simulate ? @"Simulation complete: the image was written to the file and verified."
-                                  : @"macOS was installed and verified. Your Mac will start up from its internal disk.";
-    NSTextField *note = [self label:self.startupNote ?: @" " size:11 bold:NO];
-    note.textColor = NSColor.secondaryLabelColor;
-    [self showPage:@[[self label:@"Installation complete" size:22 bold:YES],
-                     [self label:[NSString stringWithFormat:@"%@ (%d min)", how, mins] size:13 bold:NO], note]
-           buttons:@[[self button:@"Quit" action:@selector(quit:)], [self button:@"Restart" action:@selector(restart:)]]];
+    if (self.simulate) {
+        NSButton *quit = [self button:L(@"Quit") action:@selector(quit:)];
+        [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold],
+                         [self label:@"Simulation complete: the image was written to the file and verified." size:13
+                              weight:NSFontWeightRegular]]
+               buttons:@[quit] default:quit];
+        return;
+    }
+    self.countdown = RESTART_SECONDS;
+    self.status = [self label:@" " size:13 weight:NSFontWeightRegular];
+    NSTextField *note = [self note:self.startupNote ?: @" "];
+    NSButton *restart = [self button:L(@"Restart") action:@selector(restart:)];
+    NSButton *stay = [self button:L(@"Cancel") action:@selector(stay:)];
+    [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold], self.status, note]
+           buttons:@[stay, restart] default:restart];
+    [self tick:nil];
+    self.timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
+}
+
+- (void)tick:(NSTimer *)t {
+    if (self.countdown <= 0) { [self restart:nil]; return; }
+    self.status.stringValue = self.countdown == 1
+        ? L(@"Your computer will restart automatically in 1 second.\nYour computer may restart more than once during installation.")
+        : fmt1(@"Your computer will restart automatically in %@ seconds.\nYour computer may restart more than once during installation.",
+               count(self.countdown));
+    self.countdown--;
+}
+
+- (void)stay:(id)s {
+    [self.timer invalidate]; self.timer = nil;
+    self.status.stringValue = fmt1(@"Click Restart to install %@.\nYour computer may restart more than once during installation.", product());
 }
 
 - (void)failed:(NSString *)why {
-    [self showPage:@[[self label:@"The installation failed" size:22 bold:YES], [self label:why size:13 bold:NO],
-                     [self label:@"Your Mac may not start up from its internal disk until an installation completes. "
-                                 "You can try again, or quit to use the other recovery tools." size:12 bold:NO]]
-           buttons:@[[self button:@"Quit" action:@selector(quit:)], [self button:@"Try Again" action:@selector(again:)]]];
+    NSButton *quit = [self button:L(@"Quit") action:@selector(quit:)];
+    NSButton *again = [self button:L(@"Try Again") action:@selector(again:)];
+    [self showPage:@[[self iconView:96], [self label:@"The installation failed" size:20 weight:NSFontWeightSemibold],
+                     [self label:why size:13 weight:NSFontWeightRegular],
+                     [self note:@"Your Mac may not start up from its internal disk until an installation completes. "
+                                 "You can try again, or quit to use the other recovery tools."]]
+           buttons:@[quit, again] default:again];
 }
 
-- (void)again:(id)s { [self choosePage]; }
 - (void)quit:(id)s { [NSApp terminate:nil]; }
 
 - (void)restart:(id)s {
+    [self.timer invalidate]; self.timer = nil;
     if (self.simulate) { [NSApp terminate:nil]; return; }
     sync();
     [NSTask launchedTaskWithExecutableURL:[NSURL fileURLWithPath:@"/sbin/shutdown"] arguments:@[@"-r", @"now"] error:nil terminationHandler:nil];
@@ -398,16 +840,28 @@ static NSImage *appIcon(void) {
     if (self.running && !self.erasing) [self.task terminate];      /* nothing written yet */
     if (!self.running || !self.erasing) return NSTerminateNow;
     NSAlert *x = [NSAlert new];
-    x.messageText = @"macOS is being installed";
-    x.informativeText = @"Quitting now would leave the internal disk unusable. Wait until the installation is complete.";
+    x.messageText = L(@"Installing");
+    x.informativeText = @"The disk is being written. Quitting now would leave it unusable; wait until the installation is complete.";
     [x beginSheetModalForWindow:self.window completionHandler:nil];
     return NSTerminateCancel;
 }
-- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return !self.running; }
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)a { return YES; }
+- (BOOL)windowShouldClose:(NSWindow *)w {                       /* as Quit: refused while the disk is written */
+    return [self applicationShouldTerminate:NSApp] == NSTerminateNow;
+}
 @end
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);                      /* a write to an ssdinstall that has stopped is not fatal */
+    if (argc == 3 && !strcmp(argv[1], "--find-kit")) {     /* tests: the lookup alone, as JSON; no window */
+        @autoreleasepool {
+            NSDictionary *k = findKitIn(@(argv[2])) ?: @{};
+            NSData *d = [NSJSONSerialization dataWithJSONObject:k options:NSJSONWritingSortedKeys error:nil];
+            fwrite(d.bytes, 1, d.length, stdout);
+            putchar('\n');
+        }
+        return 0;
+    }
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
@@ -415,7 +869,7 @@ int main(int argc, char **argv) {
         NSMenuItem *top = [NSMenuItem new];
         top.submenu = app;
         [bar addItem:top];
-        [app addItemWithTitle:[NSString stringWithFormat:@"Quit Reinstall %@", osName()] action:@selector(terminate:) keyEquivalent:@"q"];
+        [app addItemWithTitle:L(@"Quit") action:@selector(terminate:) keyEquivalent:@"q"];
         NSApp.mainMenu = bar;
         Installer *i = [Installer new];
         NSApp.delegate = i;

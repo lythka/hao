@@ -93,6 +93,32 @@ class FakeHost:
         return subprocess.CompletedProcess(argv, 0, out, b'')
 
 
+class NetrecHost:
+    """hdiutil and diskutil for write_netrec: the mount is a folder; convert writes a small file."""
+
+    def __init__(self, mounted, no_data=False):
+        self.mounted, self.calls, self.no_data = Path(mounted), [], no_data
+
+    def run(self, argv, check=True, timeout=120):
+        argv = [str(a) for a in argv]
+        self.calls.append(argv)
+        out = b''
+        if argv[:2] == ['hdiutil', 'attach']:
+            out = plistlib.dumps({'system-entities': [{'dev-entry': '/dev/disk9s1'}, {'dev-entry': '/dev/disk9'}]})
+        elif argv[:3] == ['diskutil', 'list', '-plist']:
+            parts = [{'DeviceIdentifier': 'disk9s1', 'Content': 'EFI'}]
+            parts += [] if self.no_data else [{'DeviceIdentifier': 'disk9s2', 'Content': 'Microsoft Basic Data'}]
+            out = plistlib.dumps({'AllDisksAndPartitions': [{'DeviceIdentifier': 'disk9', 'Partitions': parts}]})
+        elif argv[:2] == ['diskutil', 'mount']:
+            mnt = Path(argv[argv.index('-mountPoint') + 1])
+            mnt.rmdir()
+            mnt.symlink_to(self.mounted)
+            self.mounted.mkdir(parents=True, exist_ok=True)
+        elif argv[:2] == ['hdiutil', 'convert']:
+            Path(argv[argv.index('-o') + 1] + '.cdr').write_bytes(b'raw image')
+        return subprocess.CompletedProcess(argv, 0, out, b'')
+
+
 class StickTest(unittest.TestCase):
     def test_automatic_startup_survives_boot_repair(self):
         assets = self.d / 'startup.tar'
@@ -546,16 +572,43 @@ class StickTest(unittest.TestCase):
         with self.assertRaises(STICK.StickError):
             STICK.attach_image(host, img, 10)
 
-    def test_config_change_is_netrecs(self):
-        """The stick's OpenCore change and pipeline/stages/netrec.sh's must not drift apart: run netrec's own
-        Python (its heredoc) and ours on the same config."""
+    def test_netrec_sh_uses_the_one_writer(self):
+        """pipeline/stages/netrec.sh makes the NetBoot Recovery through stick.py netrec (write_netrec), the same
+        function create-installer --netboot calls, and has no OpenCore change of its own to drift from the stick's."""
         text = (REPO / 'pipeline/stages/netrec.sh').read_text()
-        script = re.search(r"python3 -I - \$W/mnt/EFI/BOOT/config.plist <<'EOF'\n(.*?)\nEOF\n", text, re.S).group(1)
-        a, b = self.d / 'a.plist', self.d / 'b.plist'
-        a.write_bytes(plistlib.dumps(oclp_config()))
-        subprocess.run([sys.executable, '-I', '-', str(a)], input=script.encode(), check=True, capture_output=True)
-        b.write_bytes(plistlib.dumps(STICK.opencore_config(oclp_config())))
-        self.assertEqual(plistlib.loads(a.read_bytes()), plistlib.loads(b.read_bytes()))
+        self.assertIn('tools/hao/src/stick.py netrec $ESPTAR $DMG $M', text)
+        for own in ('plistlib', "sec['DmgLoading']", 'hdiutil create'):
+            self.assertNotIn(own, text)
+
+    def test_write_netrec_layout(self):
+        """One FAT32 Basic Data partition (hdiutil's EFI partition removed) with EFI/BOOT = OpenCore as BOOTX64.EFI and
+        the stick's config change, the Recovery, the raw image and its md5."""
+        host = NetrecHost(self.d / 'mnt-netrec')
+        out = self.d / 'srv' / 'http' / 'MacBookPro9,2'
+        r = STICK.write_netrec(host, out, self.bs, self.esp, work=self.d)
+        m = host.mounted
+        self.assertEqual((m / 'EFI/BOOT/BOOTX64.EFI').read_bytes(), b'MZ opencore')
+        self.assertFalse((m / 'EFI/BOOT/OpenCore.efi').exists())
+        self.assertFalse((m / 'EFI/BOOT/.contentFlavour').exists())
+        self.assertTrue((m / 'EFI/BOOT/Kexts/Lilu.kext/Contents/Info.plist').is_file())
+        self.assertEqual((m / 'com.apple.recovery.boot/BaseSystem.dmg').read_bytes(), self.bs.read_bytes())
+        c = plistlib.loads((m / 'EFI/BOOT/config.plist').read_bytes())
+        want = STICK.opencore_config(oclp_config())
+        self.assertEqual(c['Misc'], want['Misc'])
+        self.assertEqual(c['NVRAM']['Add'][NV]['boot-args'], want['NVRAM']['Add'][NV]['boot-args'])
+        self.assertEqual(r['boot_args'], c['NVRAM']['Add'][NV]['boot-args'])
+        self.assertIn(['diskutil', 'eraseVolume', 'Free Space', '%noformat%', 'disk9s1'], host.calls)
+        self.assertEqual((out / 'netrec.img').read_bytes(), b'raw image')
+        self.assertEqual((out / 'netrec.md5').read_text().strip(), r['md5'])
+        self.assertEqual(r['mb'], STICK.boot_mb(self.bs.stat().st_size, 11 + 8 + len(plistlib.dumps(oclp_config()))))
+        self.assertEqual(host.calls[-1][:2], ['hdiutil', 'convert'])
+        self.assertFalse(any(p.name.startswith('netrec-') for p in self.d.iterdir()))   # its work folder is gone
+
+    def test_write_netrec_detaches_on_failure(self):
+        host = NetrecHost(self.d / 'mnt-netrec', no_data=True)
+        with self.assertRaises(STICK.StickError):
+            STICK.write_netrec(host, self.d / 'out', self.bs, self.esp, work=self.d)
+        self.assertEqual(host.calls[-1], ['hdiutil', 'detach', '-quiet', '-force', '/dev/disk9'])
 
     def generic_config(self):
         c = oclp_config()
@@ -592,3 +645,67 @@ class StickTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RecoveryKexts(unittest.TestCase):
+    """The Recovery's kexts are on the installer's EFI partition and OpenCore adds them, in kexts.txt order."""
+
+    def overlay(self, root):
+        files = Path(root) / 'files' / 'EFI/OC/Kexts'
+        def kext(rel, ident, exe=None):
+            c = files / rel / 'Contents'
+            c.mkdir(parents=True)
+            info = {'CFBundleIdentifier': ident}
+            if exe:
+                info['CFBundleExecutable'] = exe
+                (c / 'MacOS').mkdir()
+                (c / 'MacOS' / exe).write_bytes(b'\xcf\xfa\xed\xfe')
+            (c / 'Info.plist').write_bytes(plistlib.dumps(info))
+        kext('AppleHDA.kext', 'com.apple.driver.AppleHDA', 'AppleHDA')
+        kext('AppleHDA.kext/Contents/PlugIns/IOHDAFamily.kext', 'com.apple.iokit.IOHDAFamily', 'IOHDAFamily')
+        kext('IOHIDEventDriver.kext', 'com.apple.iokit.IOHIDEventDriver')          # codeless
+        return Path(root)
+
+    def test_entries_in_order_and_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            ov = self.overlay(Path(d) / 'ov')
+            order = ['com.apple.iokit.IOHDAFamily', 'com.apple.driver.AppleHDA', 'com.apple.iokit.IOHIDEventDriver']
+            entries = STICK.recovery_kexts(ov, order)
+            self.assertEqual([e['BundlePath'] for e in entries],
+                             ['AppleHDA.kext/Contents/PlugIns/IOHDAFamily.kext', 'AppleHDA.kext', 'IOHIDEventDriver.kext'])
+            self.assertEqual([e['ExecutablePath'] for e in entries],
+                             ['Contents/MacOS/IOHDAFamily', 'Contents/MacOS/AppleHDA', ''])
+            with self.assertRaises(STICK.StickError):
+                STICK.recovery_kexts(ov, order + ['com.apple.missing'])
+            esp = Path(d) / 'esp'
+            c = {'Kernel': {'Add': [{'BundlePath': 'Lilu.kext'}]}}
+            STICK.add_kexts(c, esp / 'EFI/OC', ov, entries)       # OpenCore's own folder
+            self.assertTrue((esp / 'EFI/OC/Kexts/AppleHDA.kext/Contents/PlugIns/IOHDAFamily.kext/Contents/Info.plist').is_file())
+            added = c['Kernel']['Add'][1:]
+            self.assertEqual([k['BundlePath'] for k in added], [e['BundlePath'] for e in entries])
+            self.assertTrue(all(k['Enabled'] and k['Arch'] == 'x86_64' and k['PlistPath'] == 'Contents/Info.plist'
+                                for k in added))
+            with self.assertRaises(STICK.StickError):                   # never twice
+                STICK.add_kexts(c, esp / 'EFI/OC', ov, entries[:1])
+
+
+class NetrecKexts(unittest.TestCase):
+    """netrec's OpenCore (EFI/BOOT) gets the same Recovery kexts as the stick's (EFI/OC): Ethernet for NetBoot."""
+
+    def test_netrec_tree_adds_kexts(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            esp = d / 'esp' / 'EFI' / 'OC'
+            esp.mkdir(parents=True)
+            (esp / 'OpenCore.efi').write_bytes(b'oc')
+            (esp / 'config.plist').write_bytes(plistlib.dumps(oclp_config()))
+            tar = d / 'esp.tar'
+            with tarfile.open(tar, 'w') as t:
+                t.add(d / 'esp', arcname='.')
+            ov = RecoveryKexts().overlay(d / 'ov')
+            entries = STICK.recovery_kexts(ov, ['com.apple.driver.AppleHDA'])
+            c = STICK.netrec_tree(tar, d / 'tree', (ov, entries))
+            self.assertTrue((d / 'tree/EFI/BOOT/Kexts/AppleHDA.kext/Contents/Info.plist').is_file())
+            self.assertEqual(c['Kernel']['Add'][-1]['BundlePath'], 'AppleHDA.kext')
+            saved = plistlib.loads((d / 'tree/EFI/BOOT/config.plist').read_bytes())
+            self.assertEqual(saved['Kernel']['Add'][-1]['Comment'], 'hao Recovery: com.apple.driver.AppleHDA')

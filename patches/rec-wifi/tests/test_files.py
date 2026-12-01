@@ -19,7 +19,8 @@ FILES = P['files']
 ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
 # what the former apply.sh did, as rec-files.py lines (action, destination, source, mode)
 EXPECTED = [
-    ('system', 'System/Library/PrivateFrameworks/IO80211.framework', '', ''),
+    ('tree', 'System/Library/PrivateFrameworks/IO80211.framework',
+     'inputs/oclp_hardware/payload/13.7.2-25/System/Library/PrivateFrameworks/IO80211.framework', ''),
 ]
 
 

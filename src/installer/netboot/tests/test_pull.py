@@ -360,6 +360,61 @@ class Protocol(Base):
         time.sleep(0.3)
         self.assertTrue(any("pull only" in l for l in s.lines), "".join(s.lines))
 
+    def test_one_list_volumes_then_servers(self):
+        """list-images --all: the installer's one source list, a bundle folder (source=volume) then the server's."""
+        s = self.server()
+        r = self.ssdinstall("list-images", "--all", os.path.join(TMP, "bundles", "test-image"), "--to", "127.0.0.1",
+                            "--find-port", str(s.find), "--model", MODEL, "--wait", "1")
+        lines = [l.split("\t") for l in r.stdout.splitlines()]
+        self.assertEqual(len(lines), 2, r.stdout + r.stderr)
+        self.assertTrue(lines[0][0].endswith("/test-image") and lines[0][-1] == "source=volume", lines[0])
+        self.assertEqual(lines[1][0], f"{s.url}v1/images/test-image")
+        self.assertIn("source=network", lines[1])
+
+    def test_plain_view(self):
+        """--plain (create-installer --netboot): no log lines on the terminal, the question in plain words, the log in --log."""
+        log = os.path.join(self.dir, "server.log")
+        s = self.server(None, "--plain", "--log", log)
+        a = self.post(s.url + "v1/request", f"model={MODEL}\nimage=test-image\n")
+        b = self.post(s.url + "v1/nonce", f"session={a['session']}\nnonce={'55' * 32}\n")
+        code = s.codes.get(timeout=10)
+        self.assertEqual(code, sas(bytes.fromhex(a["digest"]), b"\x55" * 32, bytes.fromhex(b["reveal"])))
+        s.answer("yes")
+        time.sleep(0.3)
+        text = "".join(s.lines)
+        self.assertIn(f"{MODEL} asks for macOS 27. Its screen shows a code.", text)
+        self.assertNotRegex(text, r"(?m)^\d\d:\d\d:\d\d ")
+        with open(log) as f:
+            self.assertIn("REQUEST", f.read())
+
+    def test_files_read_only(self):
+        """--files (create-installer --netboot without an image): the installer's own files, read-only, with Range;
+        the search is answered for any model then; nothing hidden, no listing, no way out of the folder."""
+        files = os.path.join(self.dir, "files")
+        cache = os.path.join(self.dir, "cache", "sha256")
+        os.makedirs(cache)
+        os.makedirs(os.path.join(files, "mirror"))
+        with open(os.path.join(cache, "ab" * 32), "wb") as f:
+            f.write(b"0123456789")
+        os.symlink(cache, os.path.join(files, "mirror", "sha256"))
+        with open(os.path.join(files, "release.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(files, ".hidden"), "w") as f:
+            f.write("x")
+        empty = os.path.join(self.dir, "images")
+        os.makedirs(empty)
+        s = self.server(empty, "--files", files)
+        req = urllib.request.Request(f"{s.url}files/mirror/sha256/{'ab' * 32}", headers={"Range": "bytes=2-4"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual((r.status, r.read()), (206, b"234"))
+        self.assertEqual(status(f"{s.url}files/release.json"), 200)
+        for bad in ("files/.hidden", "files/", "files/mirror", "files/../netboot-server.py", "files/mirror/%2e%2e/x"):
+            self.assertEqual(status(s.url + bad), 404, bad)
+        self.assertEqual(status(s.url + "files/release.json", "x=1"), 405)
+        r = self.ssdinstall("find-servers", "--to", "127.0.0.1", "--find-port", str(s.find), "--model", "Other1,1",
+                            "--wait", "1")
+        self.assertIn(f"SERVER\t{s.url}\t", r.stdout)
+
     def test_request_for_another_model_refused(self):
         s = self.server()
         self.assertEqual(status(s.url + "v1/request", "model=Other1,1\nimage=test-image\n"), 409)
@@ -502,3 +557,42 @@ class Install(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WayDownFromServer(Base):
+    """The installer's way down (tools/hao waydown.py) pulls a server's image: ssdinstall's handshake, its CODE line as
+    a write.output event, and the image's FINISH.json saved (--meta-out) and checked against the IMAGE the code was
+    computed from, for the finish."""
+
+    def test_finish_manifest_comes_with_the_image(self):
+        if SKIP:
+            self.skipTest(SKIP)
+        sys.path.insert(0, os.path.join(TOP, "tools", "hao", "src"))
+        import console_ui as CON
+        import waydown as WD
+        images = os.path.join(self.dir, "images")
+        os.makedirs(images)
+        m = WD.manifest({"model": MODEL, "target": "test"}, {"schema": 1})
+        root = os.path.join(self.dir, "repo")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            repo = cli.Repo.init(root, chunk_size=CS)
+        gpt_image(repo.work, IMAGE, 7)
+        meta = repo.meta(); meta.update(size=IMAGE, sector_size=SECTOR); repo.save_meta(meta)
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "from ssdimg.cli import main; main(sys.argv[2:])", TOOLS, "-C", root, "commit", "-m", "t"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            streamfile.export(repo, None, os.path.join(images, "with-finish"), "With finish", 1 << 20,
+                              {"model": MODEL}, WD.encode(m))
+        s = self.server(images)
+        threading.Thread(target=lambda: s.answer("yes") if s.codes.get(timeout=30) else None, daemon=True).start()
+        target = blank(os.path.join(self.dir, "t.img"))
+        out = os.path.join(self.dir, "meta")
+        os.makedirs(out)
+        c = CON.Console("json", out=io.StringIO())
+        WD.write(c, SSDINSTALL, f"{s.url}v1/images/with-finish", None, meta_out=out, target=target,
+                 extra=["--file", "--agent", AGENT, "--model", MODEL, "--confirm-timeout", "60"])
+        self.assertTrue(any(e["ev"] == "write.output" and e["text"].startswith("CODE ") for e in c.events))
+        self.assertEqual(WD.read(out), m)                      # checked against the IMAGE the code was computed from
+        self.assertTrue(any(e["ev"] == "write.progress" and e["phase"] == "verify" for e in c.events))

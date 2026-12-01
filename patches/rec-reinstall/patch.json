@@ -7,9 +7,553 @@
    "path": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",
    "origin": {
     "kind": "hao",
-    "note": "replaces Tahoe's whole InstallAssistant (the button's Path in Utilities.plist; measured on 25G342), owner and mode kept; built by make.sh (src/build) from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed)",
-    "build": "InstallAssistant"
+    "row": "rec_install_assistant",
+    "note": "replaces Tahoe's whole InstallAssistant (the installer button's Path in Utilities.plist; measured on 25G342), owner and mode kept: the installer's pages around the image pulled from a drive or the NetBoot server; built by src/build from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed); the release asset row rec_install_assistant pins it"
    },
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist",
+   "edits": "edits/Utilities.plist.json"
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/Assets.car",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the installer icon (CFBundleIconName: Assets.car, CFBundleIconFile: InstallAssistant.icns) from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/Assets.car",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/InstallAssistant.icns",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the installer icon (CFBundleIconName: Assets.car, CFBundleIconFile: InstallAssistant.icns) from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/InstallAssistant.icns",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ar.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ar from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ar.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/bg.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in bg from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/bg.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ca.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ca from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ca.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/cs.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in cs from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/cs.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/da.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in da from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/da.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/de.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in de from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/de.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/el.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in el from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/el.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/en.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in en from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/en.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/en_AU.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in en_AU from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/en_AU.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/en_GB.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in en_GB from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/en_GB.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/es.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in es from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/es.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/es_419.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in es_419 from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/es_419.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/fi.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in fi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/fi.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/fr.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in fr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/fr.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/fr_CA.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in fr_CA from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/fr_CA.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/he.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in he from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/he.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/hi.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in hi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/hi.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/hr.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in hr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/hr.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/hu.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in hu from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/hu.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/id.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in id from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/id.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/it.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in it from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/it.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ja.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ja from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ja.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/kk.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in kk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/kk.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ko.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ko from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ko.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/lt.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in lt from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/lt.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ms.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ms from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ms.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/nl.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in nl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/nl.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/no.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in no from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/no.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/pl.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in pl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/pl.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/pt.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in pt from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/pt.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/pt_PT.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in pt_PT from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/pt_PT.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ro.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ro from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ro.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/ru.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in ru from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/ru.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/sk.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in sk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/sk.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/sl.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in sl from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/sl.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/sv.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in sv from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/sv.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/th.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in th from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/th.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/tr.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in tr from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/tr.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/uk.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in uk from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/uk.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/vi.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in vi from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/vi.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/zh_CN.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in zh_CN from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/zh_CN.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/zh_HK.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in zh_HK from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/zh_HK.lproj/License.rtf",
+   "install": {
+    "keep": true
+   }
+  },
+  {
+   "path": "Install macOS Tahoe.app/Contents/Resources/zh_TW.lproj/License.rtf",
+   "origin": {
+    "kind": "apple",
+    "row": "golden_gate_installer_art",
+    "note": "macOS 27 Golden Gate's the software licence in zh_TW from its own installer (row golden_gate_installer_art, made from golden_gate_basesystem by pipeline/unpack/installer-art), over Tahoe's; owner and mode kept"
+   },
+   "source": "!Resources/zh_TW.lproj/License.rtf",
    "install": {
     "keep": true
    }
@@ -18,8 +562,8 @@
    "path": "usr/local/ssdtools/ssdinstall",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh (src/build) from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed)",
-    "build": "ssdinstall"
+    "row": "ssdinstall",
+    "note": "new file built by src/build from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed); the release asset row ssdinstall pins it"
    },
    "install": {
     "mode": "0755",
@@ -42,8 +586,8 @@
    "path": "usr/local/ssdtools/bin/ssdpush-agent",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh through src/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64)",
-    "build": "ssdpush-agent"
+    "row": "ssdpush_agent_x86_64",
+    "note": "new file built by src/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64); the release asset row ssdpush_agent_x86_64 pins it"
    },
    "install": {
     "mode": "0755",
@@ -61,12 +605,10 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/install-assistant",
-  "src/installer/ssdpush",
-  "src/build",
-  "src/targets.json#install-assistant",
-  "src/targets.json#ssdinstall",
-  "src/targets.json#ssdpush-agent"
+ "inputs": [
+  "rec_install_assistant",
+  "ssdinstall",
+  "ssdpush_agent_x86_64",
+  "golden_gate_installer_art"
  ]
 }

@@ -116,6 +116,51 @@ class Materialize(unittest.TestCase):
                                   platform_data=platform_data)
         return {r['path']: r for r in report}, out
 
+    def test_a_tree_keeps_its_links(self):
+        # a framework from a folder row (rec-wifi's IO80211): its Versions/Current and top-level links go to "links"
+        fw = self.d / 'rows' / 'fwrow' / 'X.framework'
+        (fw / 'Versions/A').mkdir(parents=True)
+        (fw / 'Versions/A/X').write_bytes(b'\xcf\xfa\xed\xfe x')
+        (fw / 'Versions/Current').symlink_to('A')
+        (fw / 'X').symlink_to('Versions/Current/X')
+        self.sources.rows['fwrow'] = str(self.d / 'rows' / 'fwrow')
+        self.recipe('fw', [{'path': 'System/Library/PrivateFrameworks/X.framework', 'tree': True,
+                            'origin': {'kind': 'oclp', 'row': 'fwrow'}, 'source': 'X.framework'}])
+        report, out = self.run_all()
+        m = json.loads((out / 'base/manifest.json').read_text())
+        self.assertIn('System/Library/PrivateFrameworks/X.framework/Versions/A/X', m['files'])
+        self.assertEqual(m['links']['System/Library/PrivateFrameworks/X.framework/Versions/Current']['target'], 'A')
+        self.assertEqual(m['links']['System/Library/PrivateFrameworks/X.framework/X']['target'], 'Versions/Current/X')
+
+    def test_a_moved_file_keeps_its_bytes_from_the_base_root(self):
+        # a recovery recipe moving the Recovery's own file aside (rec-language-list): the volume's bytes, new path
+        base = self.d / 'base' / 'Apps/X.app/Contents/MacOS'; base.mkdir(parents=True)
+        (base / 'X').write_bytes(b'the Recovery\'s own X')
+        self.recipe('mover', [
+            {'path': 'Apps/X.app/Contents/MacOS/X', 'origin': {'kind': 'hao', 'row': 'one'},
+             'install': {'mode': '0755', 'owner': 'root:wheel'}},
+            {'path': 'Apps/X.app/Contents/MacOS/X.real',
+             'origin': {'kind': 'tahoe', 'moved_from': 'Apps/X.app/Contents/MacOS/X'}}])
+        report, _ = self.run_all()
+        self.assertEqual(report['Apps/X.app/Contents/MacOS/X.real']['outcome'], 'unresolved')   # no base root given
+        self.sources.base_root = str(self.d / 'base')
+        import shutil
+        shutil.rmtree(self.d / 'out'); shutil.rmtree(self.d / 'store', ignore_errors=True)
+        report, out = self.run_all()
+        self.assertEqual(report['Apps/X.app/Contents/MacOS/X.real']['outcome'], 'made')
+        self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X.real').read_bytes(), b'the Recovery\'s own X')
+        self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X').read_bytes(), b'\xcf\xfa\xed\xfe one')
+
+    def test_an_edit_reads_its_file_from_the_base_root(self):
+        # a recovery recipe's edit spec (rec-reinstall's Utilities.plist): the input is the Recovery's own file
+        (self.d / 'base' / METAL).parent.mkdir(parents=True)
+        (self.d / 'base' / METAL).write_bytes(b'\x07\x01base')
+        self.recipe('editor', [{'path': METAL, 'edits': 'edits/e.json'}], {'e.json': literal('own', '0x1', '01', 'AA')})
+        self.sources.base_root = str(self.d / 'base')
+        report, out = self.run_all()
+        self.assertEqual(report[METAL]['outcome'], 'made')
+        self.assertEqual((out / 'base/files' / METAL).read_bytes(), b'\x07\xaabase')
+
     def test_sources_edits_chain_and_manifest(self):
         self.recipe('hello', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('one', '0x0', '01', 'AA')})
         self.recipe('more', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('two', '0x1', '02', 'BB')})

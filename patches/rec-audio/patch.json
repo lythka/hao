@@ -4,35 +4,34 @@
  "status": "product",
  "files": [
   {
-   "path": "System/Library/Extensions/AppleHDA.kext",
+   "path": "EFI/OC/Kexts/IOAudioFamily.kext",
+   "tree": true,
+   "origin": {
+    "kind": "tahoe",
+    "row": "kdk",
+    "note": "Tahoe's (the build's KDK, with its executable) IOAudioFamily: the HDA chain's audio family; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "System/Library/Extensions/IOAudioFamily.kext"
+  },
+  {
+   "path": "EFI/OC/Kexts/AppleHDA.kext",
+   "tree": true,
    "origin": {
     "kind": "oclp",
-    "name": "AppleHDA 26.0 Beta 1",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); OCLP's AppleHDA, with its HAL plug-in inside",
-    "system": true
-   }
+    "row": "oclp_hardware",
+    "note": "OCLP's AppleHDA (26.0 Beta 1) with its plug-ins (IOHDAFamily, AppleHDAController, DspFuncLib, AppleHDAHardwareConfigDriver, AppleMikeyDriver); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "payload/26.0 Beta 1/System/Library/Extensions/AppleHDA.kext"
   },
   {
-   "path": "System/Library/Extensions/IOAudioFamily.kext",
+   "path": "EFI/OC/Kexts/AppleGFXHDA.kext",
+   "tree": true,
    "origin": {
     "kind": "tahoe",
-    "name": "Tahoe IOAudioFamily.kext",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); the HDA chain's audio family",
-    "system": true
-   }
-  },
-  {
-   "path": "System/Library/Extensions/AppleGFXHDA.kext",
-   "origin": {
-    "kind": "tahoe",
-    "name": "Tahoe AppleGFXHDA.kext",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); HDMI/DisplayPort audio",
-    "system": true
-   }
-  },
-  {
-   "path": "System/Library/KernelCollections/BaseSystemKernelExtensions.kc",
-   "edits": "edits/kc.json"
+    "row": "kdk",
+    "note": "Tahoe's (the build's KDK, with its executable) AppleGFXHDA: HDMI/DisplayPort audio; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "System/Library/Extensions/AppleGFXHDA.kext"
   }
  ],
  "requires": {
@@ -44,5 +43,9 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "inputs": [
+  "oclp_hardware",
+  "kdk"
+ ]
 }
