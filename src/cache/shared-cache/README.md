@@ -19,9 +19,9 @@ show it.
 - A Mac with Apple silicon or an Intel Mac, and Python 3.14 (`python3.14` on the `PATH`).
 - The artifacts pinned by `llvm_disasm` and `shared_cache_*` in `pipeline/inputs/common`. The decoder and host
   serializers are universal; target probes are x86_64. Rebuilding a cache needs no Xcode or SDK.
-- To produce those helper artifacts: CMake, make, the published dyld/Swift/LLVM sources, and the rows
-  `llvm_toolchain` (clang and lld 21, universal) and `macos_sdk` (`src/host-tools/llvm-toolchain`); no Xcode, on an
-  Intel Mac or Apple silicon. Only the `witness-consumer` fixture and `witness-template` still need Xcode.
+- To produce those helper artifacts: CMake, make, the published dyld/Swift/LLVM sources, the row `llvm_toolchain`
+  (clang and lld 21, universal) and the build Mac's macOS 27.2 SDK, checked against the row `macos_sdk`
+  (`src/host-tools/llvm-toolchain`); no other Xcode use, on an Intel Mac or Apple silicon. Only the `witness-consumer` fixture and `witness-template` still need Xcode.
 - The macOS 27 26B131 system to rebuild, mounted read-only: the System volume (or its snapshot), the OS and App
   cryptexes and the Data volume. A hao image built with `tools/hao` has all four.
 - About 30 GB free: the work folder holds about 21 GB during a build (removed at the end), the family about 7 GB.
