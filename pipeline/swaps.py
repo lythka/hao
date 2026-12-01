@@ -7,6 +7,11 @@
                                        record that the swap of PATH (its newest, or SHA) is proven: TEXT is
                                        "bench ITEM-OR-EVIDENCE" or "owner: WORDS"
   swaps.py gate   [--ledger FILE]      exit 1 when a proven swap has no resolution (golden-run and release-cut run it)
+  swaps.py record-cache RECORD.json --laptop NAME [--who WHO] [--ledger FILE]
+                                       record a shared-cache family the cache loop installed (or reverted) on the
+                                       laptop's OS cryptex: RECORD is its Data/private/var/db/hao/cache-loop/current.json
+                                       ("-": stdin); one swap line for the whole family (path LEDGER_CACHE, sha256 the
+                                       family digest: sha256 of its SHA256SUMS). Its bytes stay in the bundle folder
 
 The laptop swap tool records each put on this Mac (ledger: date, laptop path, sha256, mode, local source, who; the
 bytes under objects/<sha256> beside it). --ledger, HAO_SWAP_LEDGER, or the path on the first line of
@@ -183,6 +188,27 @@ def prove(ledger_path, path, evidence, sha=None, who=None, laptop=''):
     return line
 
 
+LEDGER_CACHE = '/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*'
+
+
+def record_cache(ledger_path, record, laptop, who=None, now=None):
+    """Append the swap line of a cache-loop RECORD (tools/hao/src/cacheloop.py's current.json). Returns the line."""
+    line = record.get('ledger') if isinstance(record, dict) else None
+    if not isinstance(line, dict) or line.get('path') != LEDGER_CACHE or len(str(line.get('sha256') or '')) != 64:
+        raise ValueError('not a cache-loop record (its "ledger" names %s and a 64-digit family digest)' % LEDGER_CACHE)
+    if not laptop:
+        raise ValueError('name the laptop (--laptop)')
+    import datetime
+    when = (now or datetime.datetime.now()).strftime('%Y-%m-%d %H:%M:%S')
+    source = ' '.join(('%s cache %s' % (line.get('source') or 'cache-loop', record.get('cache_uuid') or '?')).split())
+    who = who or os.environ.get('HAO_SWAP_WHO') or os.environ.get('USER') or '?'
+    text = '\t'.join((when, LEDGER_CACHE, line['sha256'], '-', source, who, laptop))
+    Path(ledger_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(ledger_path, 'a') as f:
+        f.write(text + '\n')
+    return text
+
+
 def unresolved(ledger_path=LEDGER, resolutions_path=RESOLUTIONS, payload=None):
     rows = status(ledger(ledger_path), resolutions(resolutions_path),
                   payload if payload is not None else runtime_payload(), ledger(ledger_path, proofs=True))
@@ -191,8 +217,9 @@ def unresolved(ledger_path=LEDGER, resolutions_path=RESOLUTIONS, payload=None):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog='swaps.py', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('cmd', choices=['status', 'check', 'proven', 'gate'])
-    ap.add_argument('path', nargs='?', help='proven: the laptop path')
+    ap.add_argument('cmd', choices=['status', 'check', 'proven', 'gate', 'record-cache'])
+    ap.add_argument('path', nargs='?', help='proven: the laptop path; record-cache: the cache-loop record (- stdin)')
+    ap.add_argument('--laptop', help='record-cache: the laptop name')
     ap.add_argument('--ledger', type=Path, default=LEDGER)
     ap.add_argument('--evidence', help='proven: "bench ITEM-OR-EVIDENCE-PATH" or "owner: THEIR WORDS"')
     ap.add_argument('--sha', help='proven: the swap\'s sha256 (default: the path\'s newest swap)')
@@ -210,6 +237,20 @@ def main(argv):
         if r:
             print('swaps: it has no resolution yet: golden-run and release-cut refuse to build until it has one in '
                   'pipeline/live-swaps.tsv')
+        return 0
+    if a.cmd == 'record-cache':
+        if not a.path:
+            ap.error('record-cache takes the record (current.json, or - for stdin)')
+        try:
+            import json
+            record = json.loads(sys.stdin.read() if a.path == '-' else Path(a.path).read_text())
+            line = record_cache(a.ledger, record, a.laptop, a.who)
+        except (OSError, ValueError) as x:
+            print('swaps: ' + str(x), file=sys.stderr)
+            return 2
+        print('swaps: recorded ' + line.replace('\t', '  '))
+        print('swaps: builds stay gated until it has a resolution in pipeline/live-swaps.tsv (%s<TAB>%s<TAB>'
+              'recipe NAME | row NAME | dropped: WHY)' % (line.split('\t')[2], LEDGER_CACHE))
         return 0
     if a.cmd == 'gate':
         lines = gate(a.ledger)

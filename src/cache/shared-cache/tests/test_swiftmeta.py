@@ -354,6 +354,66 @@ class SwiftmetaTests(unittest.TestCase):
         self.assertEqual(swiftmeta.absolute_argument('fold-in-26B131', '--features'), 'fold-in-26B131')
 
 
+class PackTests(unittest.TestCase):
+    """pack: tools/hao/src/cacheloop.py pack (run for real) and the census bundle (capture-plan, stood in)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.base = Path(self.tmp.name)
+        sys.path.insert(0, str(swiftmeta.CACHELOOP.parents[3] / 'patches/golden-gate-shared-cache/src'))
+        import fold
+        roots = sorted(fold.reviewed()[0])
+        self.rebuild = self.base / 'rebuild'
+        folder = self.rebuild / 'family'
+        hashes = family(folder)
+        (self.rebuild / swiftmeta.MANIFEST).write_text('{}')
+        (folder / 'swift-runtime-recipe.json').write_text('{}')
+        (folder / 'retired-roots.txt').write_text(''.join(r + '\n' for r in roots))
+        (folder / 'provider-provenance.json').write_text(json.dumps(dict(schema=1, provider_sources={
+            r: dict(install_path='/' + r, origin='system', path='/s/' + r, sha256='a' * 64) for r in roots})))
+        self.source = {n: 'b' * 64 for n in hashes}
+        write_json(self.base / 'source.json', self.source)
+        (folder / 'build.json').write_text(json.dumps(dict(system='/s', build='TEST', revision=97, git_commit='c',
+                                                           git_dirty=False, inputs=[
+            dict(path='/os/System/Library/dyld/' + n, sha256=h, size=1) for n, h in self.source.items()])))
+
+    def test_pack_makes_the_bundle_and_its_census_plan(self):
+        calls = []
+
+        def make(stage, label, *arguments, run=None):
+            calls.append([str(a) for a in arguments])
+            Path(calls[-1][2]).mkdir()
+            (Path(calls[-1][2]) / 'capture.sh').write_text('#!/bin/sh\n')
+        out = self.base / 'bundle'
+        with mock.patch.object(swiftmeta.Stage, 'make', make):
+            code, err = run(['pack', '--output', out, '--rebuild', self.rebuild, '--source-inputs',
+                             self.base / 'source.json', '--seconds', '60'])
+        self.assertEqual(code, 0, err)
+        record = json.loads((out / 'cache-loop.json').read_text())
+        self.assertEqual(record['cache_uuid'], UUID.upper())
+        self.assertEqual(sorted(record['files']), sorted(p.name for p in (self.rebuild / 'family').iterdir()))
+        self.assertTrue((out / 'cache-loop').is_file() and (out / 'code/tools/hao/src/cacheloop.py').is_file())
+        self.assertEqual(calls, [['capture-plan', str(out / 'family' / swiftmeta.BASE), str(out / 'capture'),
+                                  '--runtime-recipe', str(out / 'family/swift-runtime-recipe.json'),
+                                  '--seconds', '60']])
+        manifest = json.loads((out / swiftmeta.MANIFEST).read_text())
+        self.assertFalse(manifest['deterministic'])
+        self.assertEqual(manifest['family_digest'], record['family_digest'])
+        self.assertEqual({r['role'] for r in manifest['inputs']}, {'rebuild', 'family', 'source-inputs'})
+        outputs = {r['path'] for r in manifest['outputs']}
+        self.assertIn('cache-loop.json', outputs)
+        self.assertFalse([p for p in outputs if p.startswith(('family/', 'code/'))])
+
+    def test_pack_refuses_a_family_from_another_source(self):
+        write_json(self.base / 'source.json', dict(self.source, **{swiftmeta.BASE: 'c' * 64}))
+        code, err = run(['pack', '--output', self.base / 'bundle', '--rebuild', self.rebuild, '--source-inputs',
+                         self.base / 'source.json', '--no-capture'])
+        self.assertEqual(code, 5)
+        self.assertIn('cacheloop.py pack failed', err)
+        self.assertIn('another cache', (self.base / 'bundle/logs/cacheloop-pack.log').read_text())
+
+
 class SidecarTests(unittest.TestCase):
     def test_recipes_are_kept_beside_the_family_without_changing_its_file_list(self):
         with tempfile.TemporaryDirectory() as tmp:
