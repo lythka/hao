@@ -1,0 +1,14 @@
+{
+ "format": 1,
+ "description": "A machine that brings its own OpenCore (hao create-installer --opencore EFI: a PC, or a Mac with a hand-made OpenCore): their configuration is the image's base ESP (pipeline/stages/build-efi.py base user) and this pack keeps it theirs after hao-opencore. Never detected: a composed target names it.",
+ "detect": {
+  "any_intel": true
+ },
+ "opt_in": true,
+ "oclp_patchsets": [],
+ "phase": "installer",
+ "proven_on": [],
+ "layer": "platform",
+ "kind": "model",
+ "platform": "own-opencore"
+}

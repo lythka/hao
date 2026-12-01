@@ -47,6 +47,13 @@ def hackintosh():
     }
 
 
+def efi_folder(d):
+    oc = Path(d) / 'EFI' / 'OC'
+    oc.mkdir(parents=True)
+    (oc / 'config.plist').write_bytes(plistlib.dumps(hackintosh()))
+    return Path(d) / 'EFI'
+
+
 class Merge(unittest.TestCase):
     def test_protected_sections_are_untouched(self):
         user = hackintosh()
@@ -156,19 +163,114 @@ class Plan(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d, self.assertRaises(BYO.MergeError):
             BYO.plan(d)
 
-    def test_create_installer_dry_run_and_refusal(self):
+    def test_create_installer_shows_the_merge_and_takes_the_folder(self):
         with tempfile.TemporaryDirectory() as d:
             efi = self.efi(d)
             out = io.StringIO()
             c = CON.Console('edits', out=out)
-            self.assertEqual(INST.own_opencore(argparse.Namespace(opencore=str(efi), dry_run=True), c), 0)
+            a = argparse.Namespace(opencore=str(efi), dry_run=True)
+            INST.own_opencore(a, c)
             text = out.getvalue()
             self.assertIn('Kept as yours: ACPI', text)
             self.assertIn('CryptexFixup.kext', text)
             self.assertIn('+++ merged/config.plist', text)
-            with self.assertRaises(Stopped) as x:
-                INST.own_opencore(argparse.Namespace(opencore=str(efi), dry_run=False), CON.Console('quiet', out=io.StringIO()))
-            self.assertEqual(x.exception.code, 5)
+            # the folder is the image's ESP base from here on, never the stick's ESP file (--opencore ESP.tar)
+            self.assertEqual((a.opencore_folder, a.opencore), (str(efi.resolve()), None))
+
+
+class OwnTarget(unittest.TestCase):
+    """A machine with its own OpenCore: blank plus that OpenCore (build-efi base user) and pack user-opencore."""
+
+    def setUp(self):
+        import runpy
+        self.P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+        self.tmp = tempfile.TemporaryDirectory()
+        self.efi = efi_folder(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_composed_from_its_smbios_on_blank(self):
+        import compose as C
+        r = C.compose_own(self.efi)
+        self.assertEqual((r['name'], r['support'], r['base'], r['profile_packs']),
+                         ('own-imac19-1', 'own', 'blank', ['user-opencore']))
+        self.assertEqual(r['target']['efi_build'], {'base': 'user', 'folder': str(self.efi.resolve())})
+        self.assertEqual(self.P['target_problems'](r['target']), [])
+        with tempfile.TemporaryDirectory() as d:
+            path = C.materialize(r, d)
+            asm = json.loads(path.read_text())
+            prof = path.parent / json.loads(path.read_text())['patch_set']
+            blank = self.P['generate'](str(TOP / 'pipeline/profiles/blank.json'))
+            got = self.P['generate'](str(prof.resolve()))
+            self.assertEqual([n for n in got if n != 'opencore-user'], blank)
+            self.assertEqual(got.index('opencore-user'), got.index('hao-opencore') + 1)
+            self.assertNotIn('hardware', asm['inputs'])
+
+    def test_a_cpu_without_the_minimum_is_refused(self):
+        import compose as C
+        r = C.compose_own(self.efi, detected={'model': 'iMac19,1', 'cpu_features': ['SSE3', 'SSSE3']})
+        self.assertEqual(r['support'], 'unsupported')
+
+    def test_the_installer_for_it_and_its_install(self):
+        import builder as BUILD
+        a = argparse.Namespace(model=None, profile=None, assembly=None, dry_run=True, unproven=True,
+                               opencore_folder=str(self.efi))
+        p = BUILD.mac(a)
+        self.assertEqual((p['model'], p['target'], p['packs']), ('iMac19,1', 'own-imac19-1', ['base', 'user-opencore']))
+        on = argparse.Namespace(model=None, profile=None, assembly=a.assembly, dry_run=True, unproven=True)
+        on.profile_data = {'model': 'iMac19,1', 'target': None, 'notes': [], 'packs': [], 'firmware_vendor': 'AMI'}
+        self.assertEqual(BUILD.mac(on)['target'], 'own-imac19-1')
+        other = argparse.Namespace(model=None, profile=None, assembly=a.assembly, dry_run=True, unproven=True)
+        other.profile_data = {'model': 'iMac20,1', 'target': None, 'notes': [], 'packs': [], 'firmware_vendor': 'AMI'}
+        with self.assertRaises(Stopped) as x:
+            BUILD.mac(other)
+        self.assertIn('made for iMac19,1', x.exception.what)
+
+
+class BuildEfiUser(unittest.TestCase):
+    """pipeline/stages/build-efi.py base user on a fixture EFI folder, OCLP payloads and OpenCore release."""
+
+    def test_their_folder_with_the_merge_and_the_kexts_they_lack(self):
+        import runpy
+        import zipfile
+        B = runpy.run_path(str(TOP / 'pipeline/stages/build-efi.py'))
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            efi = efi_folder(d / 'user')
+            (efi / 'BOOT').mkdir()
+            (efi / 'BOOT' / 'BOOTx64.efi').write_bytes(b'old boot')
+            (efi / 'OC' / 'OpenCore.efi').write_bytes(b'old core')
+            (efi / 'OC' / 'Kexts' / 'Lilu.kext').mkdir(parents=True)          # theirs, kept
+            (efi / 'OC' / 'Kexts' / 'Lilu.kext' / 'mine').write_bytes(b'their Lilu')
+            source = d / 'oclp' / 'payloads/Kexts/Acidanthera'
+            source.mkdir(parents=True)
+            for name in ('Lilu', 'CryptexFixup', 'AMFIPass'):
+                with zipfile.ZipFile(source / ('%s-v1.0.0-RELEASE.zip' % name), 'w') as z:
+                    z.writestr('%s.kext/Contents/MacOS/%s' % (name, name), name.encode())
+                    z.writestr('dSYM/%s.kext.dSYM/x' % name, b'debug')
+            release = d / 'OpenCore-1.0.5-RELEASE.zip'
+            with zipfile.ZipFile(release, 'w') as z:
+                z.writestr('X64/EFI/BOOT/BOOTx64.efi', b'new boot')
+                z.writestr('X64/EFI/OC/OpenCore.efi', b'new core')
+            target = d / 'targets' / 'own-imac19-1.json'
+            target.parent.mkdir()
+            target.write_text(json.dumps({'model': 'iMac19,1', 'efi_build': {'base': 'user', 'folder': str(efi)},
+                                          'facts': {'cpu': {'flags': ['avx2']}}}))
+            out = d / 'esp'
+            record = B['build'](str(d / 'oclp'), None, target, 'rev', release, out)
+            self.assertEqual((out / 'EFI/OC/OpenCore.efi').read_bytes(), b'new core')
+            self.assertEqual(sorted(record['kexts_added']), ['AMFIPass.kext', 'CryptexFixup.kext'])  # theirs: Lilu
+            self.assertFalse((out / 'EFI/OC/Kexts/dSYM').exists())
+            self.assertEqual((out / 'EFI/OC/Kexts/Lilu.kext/mine').read_bytes(), b'their Lilu')
+            merged = plistlib.loads((out / 'EFI/OC/config.plist').read_bytes())
+            mine = plistlib.loads((out / 'EFI/OC/config-yours.plist').read_bytes())
+            self.assertEqual(mine, hackintosh())
+            for k in ('ACPI', 'Booter', 'DeviceProperties', 'PlatformInfo', 'UEFI'):
+                self.assertEqual(merged[k], hackintosh()[k], k)
+            self.assertIn('-crypt_force_avx', merged['NVRAM']['Add'][GUID]['boot-args'])
+            with self.assertRaises(ValueError):
+                B['base_of']({'efi_build': {'base': 'user'}}, 'x')        # no folder
 
 
 if __name__ == '__main__':

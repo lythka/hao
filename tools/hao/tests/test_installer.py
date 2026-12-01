@@ -363,6 +363,25 @@ class GenericImageTest(AsCheckout):
             self.assertEqual(a.release_profile, 'golden-gate-26B131')
             self.assertEqual(json.loads(Path(a.release_view['path']).read_text())['profile'], 'golden-gate-26B131')
 
+    def test_a_pc_with_its_own_opencore(self):
+        """create-installer --opencore EFI: the merge shown, then blank with that OpenCore (a composed own- target),
+        built from the generic image's release rows (blank is not released; its rows are generic's and fewer)."""
+        import plistlib
+        with TwoProfiles() as r, tempfile.TemporaryDirectory() as d:
+            oc = Path(d) / 'EFI' / 'OC'
+            oc.mkdir(parents=True)
+            config = {'PlatformInfo': {'Generic': {'SystemProductName': 'iMac19,1'}}, 'Kernel': {'Add': []},
+                      'Misc': {'Security': {}}, 'NVRAM': {'Add': {}, 'Delete': {}}}
+            (oc / 'config.plist').write_bytes(plistlib.dumps(config))
+            c, out, _ = console(['1'])                   # the first stick
+            a = ns(release=str(r.path), cache=str(r.cache), opencore=str(oc.parent), unproven=True)
+            self.assertEqual(INST.create_installer(a, c, FakeMac(machine='arm64')), 0)
+            text = out.getvalue()
+            self.assertIn('Kept as yours: ACPI', text)
+            self.assertEqual((a.profile_data['target'], a.release_profile, a.opencore), ('own-imac19-1', 'generic', None))
+            self.assertIn('user-opencore', text)
+            self.assertEqual(json.loads(Path(a.release_view['path']).read_text())['profile'], 'generic')
+
     def test_an_old_cpu_is_refused_before_anything(self):
         with TwoProfiles() as r:
             c, out, _ = console([])

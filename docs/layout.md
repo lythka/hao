@@ -142,6 +142,18 @@ target byte for byte (`tools/hao/tests/test_compose.py`, class `Golden`).
    overlay it shares) with `"target_file"`, `"patch_set"` as paths relative to that folder and `"composed"` saying
    what it came from. patches.py, the ledger and golden-run read it as they read `pipeline/targets`.
 
+**Its own OpenCore** (`create-installer --opencore EFI`, `compose.compose_own`): a PC, or a Mac with a hand-made
+OpenCore, is composed as `own-MODEL` (MODEL from its SMBIOS): blank, `efi_build` base `user` (their EFI folder, the
+release's OpenCore binaries, only what macOS 27 needs merged in, their original kept as `EFI/OC/config-yours.plist`) and
+the opt-in pack `user-opencore`, whose `opencore-user` gives their boot arguments and NVRAM Delete keys back after
+hao-opencore and checks that their protected sections are unchanged.
+
+**Unreviewed OpenCore elements.** hao-opencore refuses an OpenCore element without a recorded reason and a kext without
+a pinned source. A reviewed target carries its model's in `platform_data`; for a composed target golden-run adds, to
+the kit's target data, a reason naming the source (OCLP's build for that model, or the user's own OpenCore: "composed
+target, not reviewed") for each element of the base ESP build-efi made, and pins the files it wrote
+(`golden-run` `unreviewed_base`).
+
 A composed target is never a release profile's: it is unproven until its model has a boot proof, so `install` and
 `create-installer` need `--unproven` for it, as for any unproven Mac. `hao install` composes the Mac it runs on again
 and stops when it differs from the platform the installer was made for.

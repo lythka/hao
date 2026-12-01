@@ -140,7 +140,8 @@ def ask_mac(a, c, host, release):
     an image profile name (the generic image)."""
     generic = BUILD.generic_profiles(release)
     a.generic_offer = generic[0] if generic else None
-    if getattr(a, 'model', None) or getattr(a, 'profile', None) or getattr(a, 'profile_data', None) is not None:
+    if getattr(a, 'model', None) or getattr(a, 'profile', None) or getattr(a, 'profile_data', None) is not None or \
+            getattr(a, 'opencore_folder', None):
         return
     choices = []
     for model in proven_models(release):
@@ -838,9 +839,11 @@ def drop_image(a, host):
 
 
 def own_opencore(a, c):
-    """create-installer --opencore EFI_FOLDER: the user's own OpenCore with what macOS 27 needs merged in, shown as a
-    dry run (src/byo_opencore.py). Writing it is refused until hao install binds the merged configuration to the kernel
-    it links (docs/design/generalize.md, piece 2)."""
+    """create-installer --opencore EFI_FOLDER: the user's own OpenCore with what macOS 27 needs merged in
+    (src/byo_opencore.py), shown first. The image is then blank with that OpenCore as its ESP base (a composed target:
+    build-efi base user, pack user-opencore), and the USB installer starts with it too; the kernel repairs and two
+    kexts are bound when hao install links the kernel (hao-opencore), and opencore-user gives their boot arguments
+    back (docs/layout.md, Composed targets)."""
     import byo_opencore as BYO
     try:
         p = BYO.plan(a.opencore)
@@ -848,20 +851,12 @@ def own_opencore(a, c):
         raise Stopped(str(x), untouched='nothing was downloaded or written', code=5) from None
     BYO.show(c, p)
     c.event('opencore.merge', config=p['config'], changes=len(p['changes']), at_install=len(p['at_install']))
-    if not a.dry_run:
-        raise Stopped('your own OpenCore can be shown, not yet installed: this hao writes only its own OpenCore',
-                      why='the kernel repairs and two kexts are bound at install to the kernel it links; that step '
-                          'does not take a merged configuration yet',
-                      options=['see the merge: hao create-installer --opencore EFI --dry-run',
-                               'for a PC today: the generic image (--profile generic) with its own OpenCore'],
-                      untouched='nothing was downloaded or written', code=5)
-    c.done('dry run: nothing written')
-    return 0
+    a.opencore_folder, a.opencore = str(Path(a.opencore).expanduser().resolve()), None   # not the stick's ESP file
 
 
 def _create_installer(a, c, host, acquire=None):
     if getattr(a, 'opencore', None) and Path(a.opencore).expanduser().is_dir():
-        return own_opencore(a, c)
+        own_opencore(a, c)
     release_path = Path(getattr(a, 'release', None) or TOP / 'tools' / 'hao' / 'release.json')
     cache = Path(getattr(a, 'cache', None) or BUILD.BUILDS.parent)
     minimum = getattr(a, 'minimum_bytes', None) or MINIMUM_BYTES
@@ -920,7 +915,9 @@ def _create_installer(a, c, host, acquire=None):
         if release is None and not getattr(a, 'kit', None):
             raise no_release(release_path)
     ask_mac(a, c, host, release)
-    if not BUILD.image_profile(a) and not getattr(a, 'kit', None):
+    if not BUILD.image_profile(a) and not getattr(a, 'kit', None) and (
+            getattr(a, 'model', None) or getattr(a, 'profile', None) or getattr(a, 'profile_data', None) is not None
+            or getattr(a, 'opencore_folder', None)):
         BUILD.mac(a)            # a Mac without a reviewed target is composed here: it names its own assembly
     if release and not getattr(a, 'assembly', None):
         a.assembly = release_assembly(release, BUILD.image_profile(a))

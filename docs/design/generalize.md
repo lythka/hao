@@ -1,6 +1,7 @@
 # Generalizing hao to other Intel Macs and PCs
 
-Status: design for v0.0.2. Pieces 1 and 2 have a first implementation (below); 3 to 6 are design only.
+Status: pieces 1, 2, 3 and 6 are wired into the v0.0.1 user path (below; [blank and composed
+targets](../layout.md#blank-image)); 4 and 5 are design only. Nothing composed has been built or booted yet.
 
 Goal: people other than the developers try hao on their own Intel Mac or PC, and either it works, or it degrades
 to something that still boots, or it says plainly why not, before anything is erased. Each try ends in a report that
@@ -167,12 +168,17 @@ public matrix is generated from those issues.
 
 Each default is said once on screen by `hao detect` and the installer, and is in the report.
 
-## What is implemented in v0.0.2 so far
+## What is implemented (v0.0.1)
 
 | Piece | Files | Tests |
 |---|---|---|
-| OCLP model table | `src/host-tools/oclp-hardware/oclp-models`, `models.json` | `src/host-tools/oclp-hardware/tests/test_models.py` (re-extraction with `OCLP_SOURCE`, `OCLP_PYTHON`, `OCLP_SITE`) |
-| Compose | `tools/hao/src/compose.py`, `hao detect --compose DIR [--model M]` | `tools/hao/tests/test_compose.py` (golden, generic, composed, partial, unsupported, every table model) |
-| Own OpenCore | `tools/hao/src/byo_opencore.py`, `tools/hao/data/opencore-merge.json`, `hao create-installer --opencore EFI --dry-run` | `tools/hao/tests/test_byo_opencore.py` |
+| Blank: the OS layer alone | `pipeline/profiles/blank.json`, `pipeline/sets/blank.txt`, `pipeline/assemblies/blank-26B131.json` | `pipeline/tests/test_blank.py` |
+| OCLP model table | `src/host-tools/oclp-hardware/oclp-models`, `models.json` | `src/host-tools/oclp-hardware/tests/test_models.py` |
+| Compose, fit to the release's overlays, write | `tools/hao/src/compose.py` (`compose`, `fit`, `materialize`, `verdict`), `pipeline/composed/` (git-ignored) | `tools/hao/tests/test_compose.py` |
+| Composed targets in the pipeline | `pipeline/patches.py` (`target_file`, `oclp_profile`, `set_path`), `pipeline/ledger.py`, `pipeline/golden-run` (`composed_paths`, `unreviewed_base`) | `pipeline/tests/test_composed.py` |
+| The user path | `tools/hao/src/builder.py` (`composed`, `mac`), `installer.py` (`ask_mac`, `own_opencore`), `hao detect` (verdict) | `tools/hao/tests/test_compose.py` `UserPath`, `test_installer.py` |
+| Own OpenCore | `pipeline/stages/build-efi.py` base `user`, `compose.compose_own`, pack `user-opencore`, `patches/opencore-user` | `tools/hao/tests/test_byo_opencore.py`, `patches/opencore-user/tests` |
 
-Not done: building or booting an image for a composed target, the install-time merge, pieces 3 to 5.
+Not done: a build or boot of any composed target; hardware overlays for patch-set lists no reviewed target has
+(they are deferred instead); OCLP's detection on the Mac's own hardware (upgraded cards are classified as stock);
+pieces 4 and 5.

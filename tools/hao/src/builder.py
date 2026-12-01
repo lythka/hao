@@ -364,11 +364,27 @@ def composed(a, p):
     model data for (the generic image or the user's own OpenCore instead). With a composed --assembly (hao install
     from the USB installer), this Mac must compose to the platform it was made for."""
     model = p.get('model')
+    given = getattr(a, 'assembly', None)
+    path = assembly_file(given) if isinstance(given, str) else None
+    asm = composed_paths(json.loads(path.read_text()), path) if path and path.is_file() else {}
+    target = json.loads(Path(asm['target_file']).read_text()) if asm.get('target_file') else {}
+    folder = getattr(a, 'opencore_folder', None)
     try:
-        r = COMPOSE.fit(COMPOSE.compose(detected=None if p.get('from') == 'model' else p, model=model))
+        if folder or target.get('efi_build', {}).get('base') == 'user':
+            # a machine with its own OpenCore: its SMBIOS model names it; on the machine (hao install) it is the one
+            # the installer was made for when that model is what it reports
+            r = COMPOSE.compose_own(folder, None if p.get('from') == 'model' else p, model) if folder else \
+                COMPOSE._rebytes(dict(name=asm['target'], support='own', target=target, deferred=[], notes=[],
+                                      oclp_profile={'patchset_order': []}, overlay=None, base=COMPOSE.BLANK_ASSEMBLY,
+                                      profile_packs=[COMPOSE.OWN_PACK],
+                                      packs=_quiet(runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+                                                   ['select_packs'], [], None)))
+        else:
+            r = COMPOSE.fit(COMPOSE.compose(detected=None if p.get('from') == 'model' else p, model=model))
     except COMPOSE.ComposeError as x:
-        raise Stopped('hao cannot make an image for %s' % model, cause=str(x), code=5,
+        raise Stopped('hao cannot make an image for %s' % (model or 'this machine'), cause=str(x), code=5,
                       untouched='nothing was downloaded or written')
+    model = model or r['target'].get('model')
     v = COMPOSE.verdict(r)
     if r['support'] == 'unsupported':
         raise Stopped('%s is not supported: %s' % (model, v['line'].split(': ', 1)[-1]), code=5,
@@ -382,11 +398,9 @@ def composed(a, p):
                                'a PC with its own OpenCore: see what hao would merge into it '
                                '(create-installer --opencore EFI --dry-run)'],
                       untouched='nothing was downloaded or written')
-    given = getattr(a, 'assembly', None)
-    path = assembly_file(given) if isinstance(given, str) else None
-    asm = composed_paths(json.loads(path.read_text()), path) if path and path.is_file() else {}
     if asm.get('target_file'):          # the composed assembly an installer was made with (hao install)
-        if not COMPOSE.same_platform(r, asm):
+        if not COMPOSE.same_platform(r if r['support'] != 'own' or folder else dict(r, target=dict(target, model=model)),
+                                     asm):
             raise Stopped('this installer was made for %s, not for this Mac (%s)' % (
                               json.loads(Path(asm['target_file']).read_text()).get('model'), model), code=5,
                           why='its startup files and drivers are chosen for the Mac it was made for',
@@ -402,9 +416,10 @@ def composed(a, p):
         a.assembly = assembly_ref(path)
         a.release_profile = json.loads(path.read_text())['composed']['release_profile']
     packs = _quiet(runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))['load_packs'])
-    proven = {n: model in packs[n].get('proven_on', []) for n in r['packs']}
+    chosen = list(r['packs']) + [n for n in r.get('profile_packs') or [] if n not in r['packs']]
+    proven = {n: model in packs[n].get('proven_on', []) for n in chosen}
     deferred = ['%s: %s' % (n, 'left out') for n in r['deferred']]
-    out = dict(p, target=r['name'], packs=r['packs'], proven=proven, proven_model=False,
+    out = dict(p, target=r['name'], packs=chosen, proven=proven, proven_model=False,
                composed=dict(support=r['support'], overlay=r.get('overlay'), base=r.get('base'),
                              deferred=r['deferred'], verdict=v),
                notes=[n for n in p.get('notes') or [] if not n.startswith(('no recorded OCLP profile', 'packs not proven'))] +
@@ -413,6 +428,7 @@ def composed(a, p):
                      ['without: %s' % m for m in v['missing']])
     if not out.get('board_id'):
         out['board_id'] = r['target'].get('board_id')
+    out['model'] = out.get('model') or r['target'].get('model')      # its own OpenCore's SMBIOS names it
     return out
 
 
@@ -421,7 +437,7 @@ def mac(a):
     --profile NAME (an image profile) and no Mac, the model of that profile's target. A Mac without a reviewed target
     is composed (composed()); the result is kept in a.profile_data."""
     if getattr(a, 'profile_data', None) is not None:
-        if not a.profile_data.get('target') and not image_profile(a):
+        if (not a.profile_data.get('target') or getattr(a, 'opencore_folder', None)) and not image_profile(a):
             a.profile_data = composed(a, a.profile_data)
         return a.profile_data
     name = image_profile(a)
@@ -443,8 +459,10 @@ def mac(a):
             p = model_profile(a.model)
     else:
         p = None
+    if p is None and getattr(a, 'opencore_folder', None):
+        p = model_profile(None)         # its own OpenCore names the model (its SMBIOS)
     if p is not None:
-        a.profile_data = p if p.get('target') else composed(a, p)
+        a.profile_data = p if p.get('target') and not getattr(a, 'opencore_folder', None) else composed(a, p)
         return a.profile_data
     raise Stopped('no Mac named', why='packs and the OpenCore configuration follow from the Mac',
                   options=['name it: --model MacBookPro9,2', 'or run `hao detect --out mac.json` on it and pass '
@@ -1420,6 +1438,9 @@ def install(a, c, host, run=subprocess.call):
         # its CPU cannot run hao or it differs from the Mac the installer was made for
         profile = DETECT.profile(DETECT.facts(host))
         profile['target'], _ = DETECT.target_for_model(profile['model'])
+        given = assembly_file(a.assembly) if isinstance(getattr(a, 'assembly', None), str) else None
+        if given and given.is_file() and json.loads(given.read_text()).get('target_file'):
+            profile['target'] = None    # the installer was made for a composed target: this Mac is checked against it
         a.profile_data = profile
     profile, path, asm, groups = resolve(a, c, 'install')
     if getattr(a, 'kit', None) and not getattr(a, 'sources', None):

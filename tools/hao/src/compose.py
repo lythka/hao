@@ -356,7 +356,7 @@ def materialize(result, root=None, golden=None, assemblies=ASSEMBLIES, top=TOP, 
     target's TARGET-GOLDEN whose overlay it shares) with this target, its own profile as the set, and no "hardware"
     input unless it keeps the overlay. Returns the assembly's path. Files already there must say the same, unless
     REPLACE (hao composes again: what it writes now is the current composition)."""
-    if result['support'] not in ('composed', 'partial') or 'base' not in result:
+    if result['support'] not in ('composed', 'partial', 'own') or 'base' not in result:
         raise ComposeError('only a fitted composed target is written (support %s)' % result['support'])
     name = result['name']
     base_path, base = default_assembly(result['base'], golden, assemblies)
@@ -368,6 +368,8 @@ def materialize(result, root=None, golden=None, assemblies=ASSEMBLIES, top=TOP, 
                    'the %s image\'s overlay' % result['base'], ', '.join(result['packs'])),
                'target': name, 'target_file': '../targets/%s.json' % name, 'recipes': [],
                'variants': list(base_profile.get('variants', []))}
+    if result.get('profile_packs'):
+        profile['packs'] = list(result['profile_packs'])
     asm = dict(base, target=name, target_file='../targets/%s.json' % name, patch_set='../profiles/%s.json' % name,
                repo='store/images/%s-%s' % (name, base['golden_build']),
                composed={'base': base_path.stem, 'overlay': result.get('overlay'), 'support': result['support'],
@@ -406,6 +408,8 @@ def same_platform(result, assembly):
     made absolute) was written for: model, board id, OCLP patch sets and packs. hao install checks the Mac it runs on
     against the installer's kit with it."""
     t = json.loads(Path(assembly['target_file']).read_text())
+    if t.get('efi_build', {}).get('base') == 'user':     # own OpenCore: its SMBIOS model is what the machine reports
+        return result['target'].get('model') == t.get('model')
     o = json.loads((Path(assembly['target_file']).parents[1] / 'oclp' / Path(assembly['target_file']).name).read_text())
     mine = (result['target'].get('model'), result['target'].get('board_id'), result['oclp_profile'].get('patchset_order'))
     return mine == (t.get('model'), t.get('board_id'), o.get('patchset_order'))
@@ -413,7 +417,8 @@ def same_platform(result, assembly):
 
 # --- The compatibility verdict (design piece 3): one line before anything is erased ---------------------------------
 
-VERDICT = {'proven': 'supported: proven on this model',
+VERDICT = {'own': 'your own OpenCore: hao merges what macOS 27 needs into it (not proven, try it and report)',
+           'proven': 'supported: proven on this model',
            'composed': 'not proven on this model: hao can build it (try it and report)',
            'partial': 'not proven on this model, with hardware left out: hao can build it (try it and report)',
            'generic': 'not a Mac hao has data for: the generic image (software graphics) or your own OpenCore',
@@ -437,4 +442,55 @@ def verdict(result):
             missing.append('graphics: Tahoe\'s own driver for this GPU, not yet checked on macOS 27')
     elif result['support'] == 'generic':
         works.append('macOS 27 with software graphics')
+    elif result['support'] == 'own':
+        works.append('macOS 27 with hao, started by your own OpenCore')
+        missing.append('graphics: whatever your OpenCore and Tahoe\'s drivers give, not yet checked on macOS 27')
     return {'support': result['support'], 'line': VERDICT[result['support']], 'works': works, 'missing': missing}
+
+
+# --- A machine with its own OpenCore (design piece 2; create-installer --opencore EFI) --------------------------------
+
+OWN_PACK = 'user-opencore'
+
+
+def compose_own(folder, detected=None, model=None):
+    """A composed target for a machine that brings its own OpenCore (EFI FOLDER, the one holding OC/): blank with that
+    OpenCore as its ESP base (build-efi base user) and pack user-opencore. Its model is what their SMBIOS says
+    (PlatformInfo Generic SystemProductName; the machine reports it as hw.model once their OpenCore starts it), else
+    MODEL or the detected one. CPU facts: the probed ones, else the hao runtime's minimum, assumed (a note says so)."""
+    import plistlib
+    efi = Path(folder).expanduser().resolve()
+    config = efi / 'OC' / 'config.plist' if (efi / 'OC' / 'config.plist').is_file() else efi / 'EFI' / 'OC' / 'config.plist'
+    if not config.is_file():
+        raise ComposeError('%s holds no OC/config.plist: name your EFI folder (the one with OC inside)' % efi)
+    try:
+        c = plistlib.loads(config.read_bytes())
+    except Exception as x:
+        raise ComposeError('%s is not a readable plist: %s' % (config, x)) from None
+    smbios = ((c.get('PlatformInfo') or {}).get('Generic') or {}).get('SystemProductName')
+    model = smbios or model or (detected or {}).get('model')
+    if not model:
+        raise ComposeError('your OpenCore names no SMBIOS model (PlatformInfo Generic SystemProductName): give --model')
+    notes = ['your own OpenCore (%s): kept as it is, with only what macOS 27 needs merged in' % config]
+    lacking = cpu_lacking(detected)
+    if detected and detected.get('cpu_features'):
+        flags = sorted({f.lower() for f in detected['cpu_features']})
+        why = 'this machine\'s CPU features (hao detect)'
+    else:
+        flags = list(CPU_MINIMUM)
+        why = 'assumed: the hao runtime\'s minimum (run hao detect on the machine to check it)'
+        notes.append('CPU not probed: assumed to have %s (hao detect on the machine checks it)' % ', '.join(CPU_MINIMUM))
+    name = 'own-' + name_for(model)
+    t = {'model': model,
+         'composed': {'by': 'hao create-installer --opencore (tools/hao/src/compose.py compose_own)',
+                      'from': 'the machine\'s own OpenCore', 'kept': [], 'deferred': [], 'own_opencore': str(efi)},
+         'facts': {'gpu': [], 'firmware': 'none', 'cpu': {'flags': flags, 'why': why}},
+         'efi_build': {'base': 'user', 'folder': str(efi)},
+         'platform_data': {}}
+    o = {'schema': 1, 'name': name, 'model': model, 'composed': True, 'patchset_order': [], 'patches': {},
+         'entries': [], 'comment': 'a machine with its own OpenCore: no OCLP root patches'}
+    r = {'name': name, 'support': 'unsupported' if lacking else 'own', 'target': t, 'oclp_profile': o,
+         'packs': _patches()['select_packs']([], None, None), 'profile_packs': [OWN_PACK], 'deferred': [],
+         'notes': notes + (['this CPU lacks %s, which the hao runtime needs: not supported' % ', '.join(lacking)]
+                           if lacking else []), 'overlay': None, 'base': BLANK_ASSEMBLY}
+    return _rebytes(r)

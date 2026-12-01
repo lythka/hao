@@ -51,11 +51,15 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | Mac | Status |
 |---|---|
 | MacBook Pro 13-inch, Mid 2012 (MacBookPro9,2) | Proven: hao is developed and tested on it |
-| Any Intel machine with software graphics (the `generic` image) | Preliminary: tested in a QEMU virtual machine only |
-| Other Intel Macs and PCs (hackintoshes) | Untested: try it on a Mac you can erase, and tell us what happened |
+| Other Ivy Bridge Macs (MacBook Air 2012, Mac mini 2012, MacBook Pro 2012-2013, iMac 2012) | Untested: the same graphics, Wi-Fi and audio support as the MacBookPro9,2 |
+| Other Intel Macs | Untested: software graphics and Ethernet; hao names what it leaves out |
+| PCs with their own OpenCore (hackintoshes) | Untested: hao merges only what macOS 27 needs into your OpenCore |
+| Virtual machines (the `generic` image) | Preliminary: tested in QEMU only |
 
-A Mac needs an Intel CPU with SSE4.2 and POPCNT (Core i, 2008 and later): Core 2 Duo Macs cannot run hao-runtime. If
-you try another Mac, run `hao report` and attach the file to a
+`hao create-installer` asks which Mac (or takes `--model`, or `--opencore EFI` for your own OpenCore), says what will
+and will not work on it, and stops before erasing anything if it cannot work. Every Mac but the MacBookPro9,2 needs
+`--unproven`. A Mac needs an Intel CPU with SSE4.2 and POPCNT (Core i, 2008 and later): Core 2 Duo Macs cannot run
+hao-runtime. If you try another Mac, run `hao report` and attach the file to a
 [compatibility report](https://github.com/lythka/hao-patcher/issues/new?template=compatibility.yml), whether it worked
 or not.
 
