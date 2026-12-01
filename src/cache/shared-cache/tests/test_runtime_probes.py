@@ -6,7 +6,7 @@ import unittest
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from dyld_rebuild.runtime_probes import generate, reachable_returns, summarize, symbols, table_calls, verify_capture, original_lookup_read
+from dyld_rebuild.runtime_probes import generate, reachable_returns, summarize, symbols, table_calls, verify_capture, original_lookup_read, override_read
 from dyld_rebuild.x86 import Disassembler
 
 
@@ -207,6 +207,22 @@ class RuntimeProbeTests(unittest.TestCase):
                 table_calls(dis,read,pointer,0x1000,16,0x10f0)
         finally:
             dis.close()
+
+    def test_override_field_byte_and_word_reads(self):
+        dis=Disassembler()
+        try:
+            # 25G: movzbl 0x4e8(%rdi),%ebx; 26B131: movl 0x4e8(%rdi),%ebx, then test against zero.
+            self.assertEqual(override_read(dis,bytes.fromhex('5548 89e5 0fb69fe8040000 c3'.replace(' ','')),0x1000),(0x4e8,1))
+            self.assertEqual(override_read(dis,bytes.fromhex('5548 89e5 538b9fe8040000 85db c3'.replace(' ','')),0x1000),(0x4e8,4))
+            with self.assertRaisesRegex(ValueError,'override field read'):
+                override_read(dis,bytes.fromhex('5548 89e5 c3'.replace(' ','')),0x1000)
+        finally:
+            dis.close()
+        p=dict(mode=1,gapis=2,override_field=0x4e8,override_width=4,cache_base=0,generic_address=0x4000,objc={},
+               table_calls=[],functions={})
+        for name in ('lookup','callback','objc_map','objc_categories','objc_read_class','objc_attach'):
+            p['functions'][name]=dict(module='runtime',symbol=name,address=0x1000,returns=[0x40])
+        self.assertIn('*(uint32_t*)copyin(*(uint64_t*)copyin(cr_slide+2, 8)+1256,4)',generate(p))
 
     def test_generated_probes_use_caller_registers_and_matching_stack(self):
         p = dict(mode=1,gapis=2,override_field=3,cache_base=0,generic_address=0x4000,objc={},

@@ -1,5 +1,11 @@
 #!/usr/bin/env python3.14
-"""Produce the fixed x86_64 Swift witness consumer and constructor collector."""
+"""Produce the fixed x86_64 constructor collector and dependency replays, and (a target of its own) the Swift
+witness consumer fixture.
+
+The compiler and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else
+Xcode); the Swift and LLVM headers are the Swift static toolchain folder's (third_party/swift and
+third_party/llvm-project-21). The witness consumer also compiles a Swift fixture, so it needs Xcode's swiftc; nothing
+the rebuild or the metadata pipeline runs uses it."""
 import argparse
 import hashlib
 import json
@@ -16,11 +22,10 @@ from dyld_rebuild.witness_graph import compile_fixture, compile_replay
 
 def build(a):
     a.output.mkdir(parents=True,exist_ok=False)
-    produce(a.toolchain,a.devkit,a.output/'consumer',a.llvm)
     graph=a.output/'graph';graph.mkdir()
     compile_fixture(a.toolchain,a.devkit,graph,a.llvm)
     records={}
-    for name,source in [('witness-consumer',a.output/'consumer/witness-consumer'),('witness-graph',graph/'swift-capture')]:
+    for name,source in [('witness-graph',graph/'swift-capture')]:
         target=a.output/name
         shutil.copy2(source,target)
         from dyld_rebuild.helper_sign import sign
@@ -33,10 +38,22 @@ def build(a):
     print(json.dumps(records,indent=2))
 
 
+def consumer(out, swift_toolchain):
+    """src/build witness-consumer --with swift-toolchain=OUT/swift-static-toolchain (needs Xcode's swiftc)."""
+    from dyld_rebuild.built import checked, row
+    from dyld_rebuild.helper_sign import sign
+    toolchain = checked('swift-static-toolchain', swift_toolchain)
+    work = out/'consumer'
+    produce(toolchain, row('shared_cache_frida_x86_devkit'), work, toolchain/'llvm')
+    shutil.copy2(work/'witness-consumer', out/'witness-consumer')
+    sign(out/'witness-consumer', 'org.hao.witness-consumer')
+    shutil.rmtree(work)
+
+
 def target(out, swift_toolchain, runtime_helpers):
     """src/build consumer-helpers --with swift-toolchain=OUT/swift-static-toolchain
     --with runtime-helpers=OUT/runtime-helpers: each folder is refused unless its outputs are their lock lines. The
-    Frida Gum devkit is the row shared_cache_frida_x86_devkit; LLVM is the toolchain's unpacked llvm@22 bottle."""
+    Frida Gum devkit is the row shared_cache_frida_x86_devkit; LLVM's headers are the toolchain's llvm/."""
     from dyld_rebuild.built import checked, row
     toolchain = checked('swift-static-toolchain', swift_toolchain)
     runtime = checked('runtime-helpers', runtime_helpers)

@@ -10,7 +10,8 @@ from .exports import require
 def sign(binary, identifier):
     binary = Path(binary)
     subprocess.run(['codesign', '--remove-signature', str(binary)], check=True)
-    subprocess.run(['strip', '-S', '-x', str(binary)], check=True)
+    from .compilers import tool
+    subprocess.run([tool('strip'), '-S', '-x', str(binary)], check=True)
     raw = bytearray(binary.read_bytes())
     if raw[:4] == b'\xca\xfe\xba\xbe':
         count = struct.unpack_from('>I', raw, 4)[0]

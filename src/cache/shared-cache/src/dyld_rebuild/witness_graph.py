@@ -42,14 +42,17 @@ def produce(cache, recipe, catalog, toolchain, devkit, output, llvm):
     return output
 
 
-def compile_fixture(toolchain, devkit, output, llvm):
+def compile_fixture(toolchain, devkit, output, llvm, classes=False):
+    """classes: also capture generic class instantiations (SWIFT_CLASS_GRAPH, CLASSES.md)."""
+    from .compilers import c
     flags = native_flags(toolchain, devkit, output, llvm)
     c_source = ROOT/'tools/swift-graph.c'
     cpp_source = ROOT/'tools/swift-witness-graph.cpp'
     object_file = output/'collector.o'
     commands = [
-        ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=14.0', '-O2',
-         '-Wall', '-Wextra', '-Werror', '-DSWIFT_WITNESS_GRAPH', '-c', str(c_source), '-o', str(object_file)],
+        [*c(), '-arch', 'x86_64', '-mmacosx-version-min=14.0', '-O2',
+         '-Wall', '-Wextra', '-Werror', '-DSWIFT_WITNESS_GRAPH', *(['-DSWIFT_CLASS_GRAPH'] if classes else []),
+         '-c', str(c_source), '-o', str(object_file)],
         flags + [str(cpp_source), str(object_file), '-L', str(output/'gum'), '-lfrida-gum',
                  '-lresolv', '-o', str(output/'swift-capture')],
         ['codesign', '-s', '-', str(output/'swift-capture')],
@@ -132,7 +135,7 @@ def replay_prepare(allocation_path, catalog_path, toolchain, devkit, output, llv
                      len(layout['pointers']),len(layout['records']))+payload
     for p in layout['pointers']: raw+=struct.pack('<QQ',p['address'],p['target'])
     for row in layout['records']:
-        raw+=struct.pack('<3Q',(2 if row.get('abi_family')=='metatype' else int(row['kind']=='protocol-witness')),len(row['key']),row['address'])
+        raw+=struct.pack('<3Q',replay_kind(row),len(row['key']),row['address'])
         raw+=struct.pack('<'+str(len(row['key']))+'Q',*[layout['roots']['base']+k for k in row['key']])
     (output/'candidate.bin').write_bytes(raw)
     # Discovery's loads include owners of unresolved recipes and foreign-platform
@@ -173,6 +176,13 @@ def replay_prepare(allocation_path, catalog_path, toolchain, devkit, output, llv
         scope=('Installed exact-key identity verification without runtime replacements; application adoption remains open.' if installed else
                'Isolated native relocated-record replay; no installed dyld table or app adoption is proven.')))
     return output
+
+
+def replay_kind(row):
+    """The record kind word swift-dependency-replay.cpp reads: 0 generic value, 1 witness, 2 metatype,
+    3 Objective-C class wrapper, 4 existential, 5 function type, 6 tuple."""
+    from .swift_kinds import kind_of
+    return {'metatype': 2, 'objc-class-wrapper': 3, 'existential': 4, 'function': 5, 'tuple': 6}.get(kind_of(row), int(row['kind'] == 'protocol-witness'))
 
 
 def compile_replay(toolchain, devkit, output, llvm, name, runtime_object=None):
@@ -231,8 +241,42 @@ def replay_summary(layout, events):
     metatypes=sum(r.get('abi_family')=='metatype' for r in layout['records'])
     metatype_events=[r for r in events if r.get('metatype_summary')]
     if metatypes:
+        # Metatypes are a top-level cache: a runtime replay must still serve them with the mode disabled.
         complete=complete and len(metatype_events)==1 and all(
-            metatype_events[0].get(field)==metatypes for field in ('requests','resolved','value_operations'))
+            metatype_events[0].get(field)==metatypes for field in ('requests','resolved','value_operations')) and (
+            not footer.get('runtime_policy') or metatype_events[0].get('policy_served') is True)
+    wrappers=sum(r.get('abi_family')=='objc-class-wrapper' for r in layout['records'])
+    wrapper_events=[r for r in events if r.get('objc_wrapper_summary')]
+    if wrappers:
+        # Each wrapper: constructor identity, name round trip, class read back through
+        # swift_getObjCClassFromMetadata, and (runtime replay) served with the policy mode disabled.
+        complete=complete and len(wrapper_events)==1 and all(
+            wrapper_events[0].get(field)==wrappers for field in ('requests','resolved','classes')) and (
+            not footer.get('runtime_policy') or wrapper_events[0].get('policy_served') is True)
+    existentials=sum(r.get('abi_family')=='existential' for r in layout['records'])
+    existential_events=[r for r in events if r.get('existential_summary')]
+    if existentials:
+        # Each existential: constructor identity, name round trip, flags and trailing words read back, and (runtime
+        # replay) served with the policy mode disabled.
+        complete=complete and len(existential_events)==1 and all(
+            existential_events[0].get(field)==existentials for field in ('requests','resolved','layouts')) and (
+            not footer.get('runtime_policy') or existential_events[0].get('policy_served') is True)
+    functions=sum(r.get('abi_family')=='function' for r in layout['records'])
+    function_events=[r for r in events if r.get('function_summary')]
+    if functions:
+        # Each function type: identity through the extended entry, name round trip, every other entry that can
+        # express it returns the same object, and (runtime replay) served with the policy mode disabled.
+        complete=complete and len(function_events)==1 and all(
+            function_events[0].get(field)==functions for field in ('requests','resolved','entries')) and (
+            not footer.get('runtime_policy') or function_events[0].get('policy_served') is True)
+    tuples=sum(r.get('abi_family')=='tuple' for r in layout['records'])
+    tuple_events=[r for r in events if r.get('tuple_summary')]
+    if tuples:
+        # Each tuple: identity, its cache entry read Complete by swift_checkMetadataState, name round trip, and
+        # (runtime replay) served with the policy mode disabled.
+        complete=complete and len(tuple_events)==1 and all(
+            tuple_events[0].get(field)==tuples for field in ('requests','resolved','states')) and (
+            not footer.get('runtime_policy') or tuple_events[0].get('policy_served') is True)
     associated=[r for r in events if r.get('associated_summary')]
     if associated:
         complete=complete and len(associated)==1 and associated[0].get('before_metadata_replay') is True and (
@@ -242,6 +286,10 @@ def replay_summary(layout, events):
             uncovered_records=uncovered,alternate_records=variants,
             complete=bool(complete and not uncovered)),
         metatypes=metatype_events[0] if metatype_events else None,
+        objc_class_wrappers=wrapper_events[0] if wrapper_events else None,
+        existentials=existential_events[0] if existential_events else None,
+        functions=function_events[0] if function_events else None,
+        tuples=tuple_events[0] if tuple_events else None,
         associated_coverage=associated[0] if associated else None,
         scope=('Installed cache identity verification without replacements. ' if layout.get('installed') else
                'Own-process native identity verification; installed dyld table lookup is untested. ')+

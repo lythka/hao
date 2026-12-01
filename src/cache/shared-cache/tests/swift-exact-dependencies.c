@@ -24,6 +24,48 @@ unsigned swift_graph_metadata_kind(const void *m) { return (unsigned)*(const uin
 int swift_graph_capture_metatype(const void *m,unsigned depth,int (*callback)(const uintptr_t *,unsigned),int (*contains)(uintptr_t)) {
     (void)m; (void)depth; (void)callback; (void)contains; return -1;
 }
+int swift_graph_capture_objc_wrapper(const void *m,int (*contains)(uintptr_t)) {
+    (void)m; (void)contains; return -1;
+}
+int swift_graph_capture_existential(const void *m,unsigned depth,int (*callback)(const uintptr_t *,unsigned),int (*contains)(uintptr_t)) {
+    (void)m; (void)depth; (void)callback; (void)contains; return -1;
+}
+int swift_graph_capture_function(const void *m,unsigned depth,int (*callback)(const uintptr_t *,unsigned),int (*contains)(uintptr_t)) {
+    (void)m; (void)depth; (void)callback; (void)contains; return -1;
+}
+int swift_graph_capture_tuple(const void *m,unsigned depth,int (*callback)(const uintptr_t *,unsigned),int (*contains)(uintptr_t)) {
+    (void)m; (void)depth; (void)callback; (void)contains; return -1;
+}
+static uintptr_t tuple_metadata[7]={0x301,2};
+static int tuple_wrong;
+static Response __attribute__((swiftcall)) tuple_ctor(uintptr_t request,uintptr_t flags,const void *const *elements,
+                                                     const char *labels,const void *proposed) {
+    assert(!request && flags==2 && elements[0]==value_metadata && elements[1]==value_metadata && !proposed);
+    assert(labels && !strcmp(labels,"a b "));
+    return (Response){tuple_wrong?(const void*)class_metadata:(const void*)tuple_metadata,0};
+}
+static uintptr_t objc_class[4], wrapper_metadata[2]={0x305,(uintptr_t)objc_class};
+// One parameter with flags and a global actor; result, parameter and actor are value_metadata.
+static uintptr_t function_metadata[8]={0x302};  // initialized: a file-backed section
+static int function_wrong;
+static const void *function_ctor(uintptr_t flags,uintptr_t diff,const uintptr_t *params,const uint32_t *pflags,
+                                 const void *result,const void *actor,uint32_t ext,const void *thrown) {
+    assert(flags==function_metadata[1] && !diff && params==function_metadata+3 && pflags==(const void*)(function_metadata+4));
+    assert(*pflags==0x80 && result==value_metadata && actor==value_metadata && !ext && !thrown);
+    return function_wrong?(const void*)class_metadata:(const void*)function_metadata;
+}
+static uintptr_t protocol_a[2], protocol_b[2];
+static uintptr_t existential_metadata[5]={0x303,0x80000002ull|(2ull<<32),(uintptr_t)protocol_a,(uintptr_t)protocol_b+1};
+static int existential_wrong;
+static const void *existential(_Bool any,const void *super,size_t count,const uintptr_t *protocols) {
+    assert(any && !super && count==2 && protocols==existential_metadata+2);
+    return existential_wrong?(const void*)class_metadata:(const void*)existential_metadata;
+}
+static int wrapper_wrong;
+static const void *objc_wrapper(const void *cls) {
+    assert(cls==objc_class);
+    return wrapper_wrong?(const void*)class_metadata:(const void*)wrapper_metadata;
+}
 static Response __attribute__((swiftcall)) metadata_state(uintptr_t request,const void *m) {
     assert(request==0 && m==value_metadata);
     return (Response){state_disagrees?parent_metadata:class_metadata,state_incomplete};
@@ -86,5 +128,31 @@ int main(void) {
     class_descriptor[0]|=128;
     assert(strstr(prepare_argument(class_metadata,0),"generic class"));
     assert(strstr(prepare_argument(value_metadata,129),"recursive"));
-    puts("lazy value/class initialization, dependency order, canonical identity and installed metadata: PASS");
+    getobjcwrapper=objc_wrapper;
+    assert(!prepare_argument(wrapper_metadata,0));
+    wrapper_wrong=1;
+    assert(strstr(prepare_argument(wrapper_metadata,0),"wrapper canonical identity"));
+    getobjcwrapper=NULL;
+    assert(strstr(prepare_argument(wrapper_metadata,0),"wrapper canonical identity"));
+    getexistential=existential;
+    assert(!prepare_argument(existential_metadata,0));
+    existential_wrong=1;
+    assert(strstr(prepare_argument(existential_metadata,0),"existential canonical identity"));
+    // flags: 1 parameter, parameter flags, global actor; trailing: u32 flag (padded), actor.
+    function_metadata[0]=0x302; function_metadata[1]=1|0x02000000|0x10000000;
+    function_metadata[2]=function_metadata[3]=(uintptr_t)value_metadata;
+    function_metadata[4]=0x80; function_metadata[5]=(uintptr_t)value_metadata;
+    getfunction=function_ctor;
+    assert(!prepare_argument(function_metadata,0));
+    function_wrong=1;
+    assert(strstr(prepare_argument(function_metadata,0),"function type canonical identity"));
+    function_metadata[1]|=0x80000000; function_metadata[6]=1;
+    assert(strstr(prepare_argument(function_metadata,0),"typed-throws"));
+    tuple_metadata[2]=(uintptr_t)"a b "; tuple_metadata[3]=tuple_metadata[5]=(uintptr_t)value_metadata;
+    tuple_metadata[4]=0; tuple_metadata[6]=8;
+    gettuple=tuple_ctor;
+    assert(!prepare_argument(tuple_metadata,0));
+    tuple_wrong=1;
+    assert(strstr(prepare_argument(tuple_metadata,0),"tuple canonical identity"));
+    puts("lazy value/class initialization, dependency order, canonical identity, installed metadata, Objective-C class wrappers, existentials, function types and tuples: PASS");
 }

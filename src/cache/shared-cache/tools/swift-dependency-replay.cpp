@@ -56,10 +56,83 @@ static LookupMetadata *originalMetadata;
 static Witness *originalWitness;
 using Metatype = const void *(const void *);
 static Metatype *originalMetatype;
+static Metatype *originalObjCWrapper;
+using Existential = const void *(bool, const void *, size_t, const void *const *);
+static Existential *originalExistential;
+// Function types (record kind 5): the eight entries, each hooked; all key on the first.
+static void *originalFunction[8];
 #endif
+static const char *functionSymbols[8]={"swift_getFunctionTypeMetadata","swift_getFunctionTypeMetadata0",
+  "swift_getFunctionTypeMetadata1","swift_getFunctionTypeMetadata2","swift_getFunctionTypeMetadata3",
+  "swift_getFunctionTypeMetadataDifferentiable","swift_getFunctionTypeMetadataGlobalActor",
+  "swift_getExtendedFunctionTypeMetadata"};
+static void *functionEntry[8];
+static Word cacheBase;
+using ExtendedFunction = const void *(Word, Word, const void *const *, const uint32_t *, const void *, const void *,
+                                      uint32_t, const void *);
+static ExtendedFunction *extendedFunction;
+// Tuples (record kind 6): swiftcall constructor returning a metadata response.
+using TupleConstructor = Response __attribute__((swiftcall)) (Word, Word, const void *const *, const char *, const void *);
+static TupleConstructor *tuple;
+#ifndef SWIFT_DEPENDENCY_INSTALLED
+static TupleConstructor *originalTuple;
+#endif
+static bool tupleKey(Word count, const void *const *elements, const char *labels, std::vector<Word> &key) {
+  if (!count || count>60) return false;
+  key={(Word)tuple};
+  for (Word i=0;i<count;i++) key.push_back((Word)elements[i]);
+  uint32_t hash=0x811c9dc5u; size_t length=0;
+  if (labels) for (;labels[length];length++) hash=(hash^(unsigned char)labels[length])*0x01000193u;
+  key.push_back(cacheBase+length); key.push_back(cacheBase+hash);
+  return true;
+}
+static bool sameLabels(const char *a, const char *b) { return !strcmp(a?a:"",b?b:""); }
+// The table key the host built (swift_kinds.function_type): scalars as base + value.
+static bool functionKey(Word flags, Word diff, const void *const *params, const uint32_t *pflags,
+                        const void *result, const void *actor, uint32_t ext, std::vector<Word> &key) {
+  unsigned count=flags&0xffff;
+  if ((flags>>32) || (count && !params) || ((flags&0x02000000) && count && !pflags)) return false;
+  key={(Word)functionEntry[0],cacheBase+flags,(Word)result};
+  for (unsigned i=0;i<count;i++) key.push_back((Word)params[i]);
+  if (flags&0x02000000) for (unsigned i=0;i<count;i++) key.push_back(cacheBase+pflags[i]);
+  if (flags&0x08000000) key.push_back(cacheBase+diff);
+  if (flags&0x10000000) key.push_back((Word)actor);
+  if (flags&0x80000000) key.push_back(cacheBase+ext);
+  return key.size()<=64;
+}
+// The record's own fields, read back from its metadata (upstream TrailingObjects order).
+static bool functionFields(const Word *m, Word &flags, Word &diff, const void *const *&params, const uint32_t *&pflags,
+                           const void *&result, const void *&actor, uint32_t &ext) {
+  if (m[0]!=0x302) return false;
+  flags=m[1]; unsigned count=flags&0xffff;
+  result=(const void *)m[2]; params=(const void *const *)(m+3);
+  auto p=(const char *)(m+3+count);
+  pflags=nullptr; diff=0; actor=nullptr; ext=0;
+  if (flags&0x02000000) { pflags=(const uint32_t *)p; p+=4*count; }
+  p=(const char *)(((Word)p+7)&~(Word)7);
+  if (flags&0x08000000) { diff=*(const Word *)p; p+=8; }
+  if (flags&0x10000000) { actor=*(const void *const *)p; p+=8; }
+  if (flags&0x80000000) ext=*(const uint32_t *)p;
+  return !(ext&1);
+}
 static std::atomic<unsigned> metadataHits, witnessHits, metadataMisses, witnessMisses;
 static Generic *generic;
 static const void *(*metatype)(const void *);
+// Objective-C class wrappers (record kind 3): constructor and its inverse.
+static const void *(*objcWrapper)(const void *);
+static const void *(*objcClass)(const void *);
+// Existentials (record kind 4): constructor; its key is entry + bits, superclass, protocols.
+static const void *(*existential)(bool, const void *, size_t, const void *const *);
+static bool existentialArguments(const std::vector<Word> &key, bool &any, const void *&superclass,
+                                 std::vector<const void *> &protocols) {
+  Word bits=key[0]-(Word)existential;
+  if (bits>3) return false;
+  any=bits&1; size_t first=1+((bits>>1)&1);
+  if (key.size()<first) return false;
+  superclass=(bits&2) ? (const void *)key[1] : nullptr;
+  protocols.assign((const void *const *)key.data()+first,(const void *const *)key.data()+key.size());
+  return true;
+}
 static GetContext *getContext;
 static CheckState *checkState;
 // REPLAY_CONTINUE=1 (diagnostic): log a record whose initialization changes identity and go on, so one run lists them
@@ -87,6 +160,30 @@ static bool initialize(const void *type) {
     auto instance=((const swift::MetatypeMetadata *)metadata)->InstanceType;
     if (!initialize(instance)) return false;
     response.value=metatype(instance);
+  } else if (swift::TupleTypeMetadata::classof(metadata) && ((const Word *)type)[1]) {
+    auto value=(const swift::TupleTypeMetadata *)metadata;
+    std::vector<const void *> elements;
+    for (Word i=0;i<value->NumElements;i++) {
+      elements.push_back(value->getElement(i).Type);
+      if (!initialize(elements.back())) return false;
+    }
+    auto made=tuple(0,elements.size(),elements.data(),value->Labels,nullptr);
+    response.value=made.value; response.state=made.state;
+  } else if (swift::FunctionTypeMetadata::classof(metadata)) {
+    Word flags,diff; const void *const *params; const uint32_t *pflags; const void *result,*actor; uint32_t ext;
+    if (!functionFields((const Word *)type,flags,diff,params,pflags,result,actor,ext)) return false;
+    if (!initialize(result) || (actor && !initialize(actor))) return false;
+    for (unsigned i=0;i<(flags&0xffff);i++) if (!initialize(params[i])) return false;
+    response.value=extendedFunction(flags,diff,params,pflags,result,actor,ext,nullptr);
+  } else if (swift::ExistentialTypeMetadata::classof(metadata)) {
+    auto value=(const swift::ExistentialTypeMetadata *)metadata;
+    auto superclass=value->Flags.hasSuperclassConstraint() ? (const void *)value->getSuperclassConstraint() : nullptr;
+    if (superclass && !initialize(superclass)) return false;
+    response.value=existential(value->Flags.getClassConstraint()==swift::ProtocolClassConstraint::Any,superclass,
+                               value->NumProtocols,(const void *const *)value->getProtocols().data());
+  } else if (swift::ObjCClassWrapperMetadata::classof(metadata)) {
+    // The class is image-backed; the constructor must return this exact wrapper.
+    response.value=objcWrapper(((const swift::ObjCClassWrapperMetadata *)metadata)->Class);
   } else if (descriptor && descriptor->isGeneric()) {
     auto arguments=(const void *const *)type+genericOffset(descriptor);
     unsigned index=0;
@@ -139,6 +236,135 @@ static const void *replaceMetatype(const void *instance) {
   return originalMetatype(instance);
 #endif
 }
+static const void *replaceObjCWrapper(const void *cls) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_objc_wrapper_lookup(cls);
+#else
+  auto found=metadata.find({(Word)objcWrapper,(Word)cls});
+  if (found!=metadata.end()) { metadataHits++; return (void *)found->second; }
+  metadataMisses++;
+  return originalObjCWrapper(cls);
+#endif
+}
+static const void *replaceExistential(bool any, const void *superclass, size_t count, const void *const *protocols) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_existential_lookup(any,superclass,count,protocols);
+#else
+  std::vector<Word> key{(Word)existential+(any?1:0)+(superclass?2:0)};
+  if (superclass) key.push_back((Word)superclass);
+  for (size_t i=0;i<count;i++) key.push_back((Word)protocols[i]);
+  auto found=metadata.find(key);
+  if (found!=metadata.end()) { metadataHits++; return (void *)found->second; }
+  metadataMisses++;
+  return originalExistential(any,superclass,count,protocols);
+#endif
+}
+#ifndef SWIFT_WITNESS_RUNTIME
+static const void *functionFind(Word flags, Word diff, const void *const *params, const uint32_t *pflags,
+                                const void *result, const void *actor, uint32_t ext) {
+  std::vector<Word> key;
+  if (!functionKey(flags,diff,params,pflags,result,actor,ext,key)) return nullptr;
+  auto found=metadata.find(key);
+  if (found==metadata.end()) { metadataMisses++; return nullptr; }
+  metadataHits++; return (const void *)found->second;
+}
+#endif
+static const void *replaceFunction(Word flags, const void *const *params, const uint32_t *pflags, const void *result) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function_lookup(flags,params,pflags,result);
+#else
+  auto found=functionFind(flags,0,params,pflags,result,nullptr,0);
+  return found ? found : ((const void *(*)(Word,const void *const *,const uint32_t *,const void *))originalFunction[0])(
+      flags,params,pflags,result);
+#endif
+}
+static const void *replaceFunction0(Word flags, const void *result) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function0_lookup(flags,result);
+#else
+  auto found=(flags&0x02000000) ? nullptr : functionFind(flags,0,nullptr,nullptr,result,nullptr,0);
+  return found ? found : ((const void *(*)(Word,const void *))originalFunction[1])(flags,result);
+#endif
+}
+static const void *replaceFunction1(Word flags, const void *a0, const void *result) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function1_lookup(flags,a0,result);
+#else
+  const void *params[]={a0};
+  auto found=(flags&0x02000000) ? nullptr : functionFind(flags,0,params,nullptr,result,nullptr,0);
+  return found ? found : ((const void *(*)(Word,const void *,const void *))originalFunction[2])(flags,a0,result);
+#endif
+}
+static const void *replaceFunction2(Word flags, const void *a0, const void *a1, const void *result) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function2_lookup(flags,a0,a1,result);
+#else
+  const void *params[]={a0,a1};
+  auto found=(flags&0x02000000) ? nullptr : functionFind(flags,0,params,nullptr,result,nullptr,0);
+  return found ? found : ((const void *(*)(Word,const void *,const void *,const void *))originalFunction[3])(
+      flags,a0,a1,result);
+#endif
+}
+static const void *replaceFunction3(Word flags, const void *a0, const void *a1, const void *a2, const void *result) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function3_lookup(flags,a0,a1,a2,result);
+#else
+  const void *params[]={a0,a1,a2};
+  auto found=(flags&0x02000000) ? nullptr : functionFind(flags,0,params,nullptr,result,nullptr,0);
+  return found ? found : ((const void *(*)(Word,const void *,const void *,const void *,const void *))
+                          originalFunction[4])(flags,a0,a1,a2,result);
+#endif
+}
+static const void *replaceFunctionDifferentiable(Word flags, Word diff, const void *const *params,
+                                                 const uint32_t *pflags, const void *result) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function_differentiable_lookup(flags,diff,params,pflags,result);
+#else
+  auto found=functionFind(flags,diff,params,pflags,result,nullptr,0);
+  return found ? found : ((const void *(*)(Word,Word,const void *const *,const uint32_t *,const void *))
+                          originalFunction[5])(flags,diff,params,pflags,result);
+#endif
+}
+static const void *replaceFunctionGlobalActor(Word flags, Word diff, const void *const *params,
+                                              const uint32_t *pflags, const void *result, const void *actor) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function_global_actor_lookup(flags,diff,params,pflags,result,actor);
+#else
+  auto found=functionFind(flags,diff,params,pflags,result,actor,0);
+  return found ? found : ((const void *(*)(Word,Word,const void *const *,const uint32_t *,const void *,const void *))
+                          originalFunction[6])(flags,diff,params,pflags,result,actor);
+#endif
+}
+static const void *replaceFunctionExtended(Word flags, Word diff, const void *const *params, const uint32_t *pflags,
+                                           const void *result, const void *actor, uint32_t ext, const void *thrown) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  return hao_function_extended_lookup(flags,diff,params,pflags,result,actor,ext,thrown);
+#else
+  // Isolated replay records have no thrown error; the runtime's own normalization stays in the original.
+  auto found=thrown ? nullptr : functionFind(flags,diff,params,pflags,result,actor,ext);
+  return found ? found : ((ExtendedFunction *)originalFunction[7])(flags,diff,params,pflags,result,actor,ext,thrown);
+#endif
+}
+static void *functionReplacements[8]={(void *)replaceFunction,(void *)replaceFunction0,(void *)replaceFunction1,
+  (void *)replaceFunction2,(void *)replaceFunction3,(void *)replaceFunctionDifferentiable,
+  (void *)replaceFunctionGlobalActor,(void *)replaceFunctionExtended};
+static Response __attribute__((swiftcall)) replaceTuple(Word request, Word flags, const void *const *elements,
+                                                         const char *labels, const void *proposed) {
+#ifdef SWIFT_WITNESS_RUNTIME
+  auto found=hao_tuple_lookup(request,flags,elements,labels,proposed);
+  return {found.value,found.state};
+#else
+  std::vector<Word> key;   // TupleTypeFlags: count in the low 16 bits, NonConstantLabels above
+  if (tupleKey(flags&0xffff,elements,labels,key)) {
+    auto found=metadata.find(key);
+    if (found!=metadata.end() && sameLabels(((const char *const *)found->second)[2],labels)) {
+      metadataHits++; return {(const void *)found->second,0};
+    }
+  }
+  metadataMisses++;
+  return originalTuple(request,flags,elements,labels,proposed);
+#endif
+}
 static const Word *replaceWitness(const void *descriptor, const void *type, const void *const *arguments) {
 #ifdef SWIFT_WITNESS_RUNTIME
   return (const Word *)hao_witness_lookup(descriptor,type,arguments);
@@ -159,6 +385,24 @@ static const void *runtimeLookup(const void *table,const void *key,size_t count,
 }
 static const void *runtimeMetatypeFallback(const void *instance) {
   metadataMisses++; return originalMetatype(instance);
+}
+static const void *runtimeObjCWrapperFallback(const void *cls) {
+  metadataMisses++; return originalObjCWrapper(cls);
+}
+static const void *runtimeExistentialFallback(bool any, const void *superclass, size_t count, const void *const *protocols) {
+  metadataMisses++; return originalExistential(any,superclass,count,protocols);
+}
+static Response __attribute__((swiftcall)) runtimeTupleFallback(Word request, Word flags, const void *const *elements,
+                                                                 const char *labels, const void *proposed) {
+  metadataMisses++; return originalTuple(request,flags,elements,labels,proposed);
+}
+static const void *runtimeLookupWide(const void *table,const void *key,size_t count,const void **rest) {
+  std::vector<Word> words{(Word)key};
+  for (size_t i=0;i<count;i++) words.push_back((Word)rest[i]);
+  auto found=metadata.find(words);
+  (void)table;
+  if (found!=metadata.end()) { metadataHits++; return (const void *)found->second; }
+  return nullptr;
 }
 static const void *runtimeFallback(const void *descriptor,const void *type,const void *const *arguments) {
   witnessMisses++; return originalWitness(descriptor,type,arguments);
@@ -253,14 +497,24 @@ int main(int argc,char **argv) {
   getContext=(GetContext *)dlsym(core,"swift_getTypeContextDescriptor");
   checkState=(CheckState *)dlsym(core,"swift_checkMetadataState");
   metatype=(decltype(metatype))dlsym(core,"swift_getMetatypeMetadata");
+  objcWrapper=(decltype(objcWrapper))dlsym(core,"swift_getObjCClassMetadata");
+  objcClass=(decltype(objcClass))dlsym(core,"swift_getObjCClassFromMetadata");
+  existential=(decltype(existential))dlsym(core,"swift_getExistentialTypeMetadata");
+  for (unsigned i=0;i<8;i++) functionEntry[i]=dlsym(core,functionSymbols[i]);
+  extendedFunction=(ExtendedFunction *)functionEntry[7];
+  tuple=(TupleConstructor *)dlsym(core,"swift_getTupleTypeMetadata");
+  cacheBase=base;
   auto witness=(Witness *)dlsym(core,"swift_getWitnessTable");
   auto conforms=(Conforms *)dlsym(core,"swift_conformsToProtocol");
   auto name=(GetName *)dlsym(core,"swift_getMangledTypeName");
   auto resolve=(Resolve *)dlsym(core,"swift_getTypeByMangledNameInContext");
-  if (!resolve || !metatype || !generic || !getContext || !checkState || !witness || !conforms || !name) return 10;
+  for (auto entry:functionEntry) if (!entry) return 10;
+  if (!tuple) return 10;
+  if (!resolve || !metatype || !objcWrapper || !objcClass || !existential || !generic || !getContext || !checkState || !witness ||
+      !conforms || !name) return 10;
   gum_init_embedded();
 #ifndef SWIFT_DEPENDENCY_INSTALLED
-  static InlineHook metatypeHook,witnessHook,metadataHook;  // inline-hook.h: no GumInterceptor on 27
+  static InlineHook metatypeHook,wrapperHook,existentialHook,witnessHook,metadataHook,functionHooks[8],tupleHook;  // inline-hook.h: no GumInterceptor on 27
   bool internalWitness=false;
   auto witnessImpl=witness_implementation((gpointer)witness,&internalWitness);
 #endif
@@ -275,11 +529,46 @@ int main(int argc,char **argv) {
       (const uint32_t *)(base+WITNESS_MODE_OFFSET),&witnesses,runtimeLookup,runtimeFallback};
   hao_metatype_runtime={(const intptr_t *)(base+WITNESS_ONCE_OFFSET),(void (*)(void))(base+WITNESS_INITIALIZE_OFFSET),
       (const uint32_t *)(base+WITNESS_MODE_OFFSET),&metadata,runtimeLookup,(void *)metatype,runtimeMetatypeFallback};
+  hao_objc_wrapper_runtime={&metadata,runtimeLookup,(void *)objcWrapper,runtimeObjCWrapperFallback};
+  hao_existential_runtime={&metadata,runtimeLookupWide,(const char *)(void *)existential,runtimeExistentialFallback};
+  {
+    struct FunctionRuntime *configs[8]={&hao_function_runtime,&hao_function0_runtime,&hao_function1_runtime,
+      &hao_function2_runtime,&hao_function3_runtime,&hao_function_differentiable_runtime,
+      &hao_function_global_actor_runtime,&hao_function_extended_runtime};
+    // Misses go straight to the original (counted as fallbacks there); originals are set when hooked below.
+    for (unsigned i=0;i<8;i++) *configs[i]={&metadata,runtimeLookupWide,(const char *)functionEntry[0],
+      (const char *)base,nullptr,dlsym(core,"$ss5NeverOMn"),dlsym(core,"$ss5ErrorMp")};
+  }
+  hao_tuple_runtime={&metadata,runtimeLookupWide,(const char *)(void *)tuple,(const char *)base,(const void *)runtimeTupleFallback};
 #endif
   bool hasMetatypes=false;
   for (auto &row:records) if(row.kind==2) hasMetatypes=true;
   if (hasMetatypes && !inline_replace(metatypeHook,(gpointer)metatype,(gpointer)replaceMetatype,
       (gpointer *)&originalMetatype)) return 16;
+  bool hasWrappers=false;
+  for (auto &row:records) if(row.kind==3) hasWrappers=true;
+  if (hasWrappers && !inline_replace(wrapperHook,(gpointer)objcWrapper,(gpointer)replaceObjCWrapper,
+      (gpointer *)&originalObjCWrapper)) return 19;
+  bool hasExistentials=false;
+  for (auto &row:records) if(row.kind==4) hasExistentials=true;
+  if (hasExistentials && !inline_replace(existentialHook,(gpointer)existential,(gpointer)replaceExistential,
+      (gpointer *)&originalExistential)) return 20;
+  bool hasTuples=false;
+  for (auto &row:records) if(row.kind==6) hasTuples=true;
+  if (hasTuples && !inline_replace(tupleHook,(gpointer)tuple,(gpointer)replaceTuple,(gpointer *)&originalTuple)) return 22;
+  bool hasFunctions=false;
+  for (auto &row:records) if(row.kind==5) hasFunctions=true;
+  if (hasFunctions) for (unsigned i=0;i<8;i++)
+    if (!inline_replace(functionHooks[i],(gpointer)functionEntry[i],(gpointer)functionReplacements[i],
+                        (gpointer *)&originalFunction[i])) return 21;
+#ifdef SWIFT_WITNESS_RUNTIME
+  {
+    struct FunctionRuntime *configs[8]={&hao_function_runtime,&hao_function0_runtime,&hao_function1_runtime,
+      &hao_function2_runtime,&hao_function3_runtime,&hao_function_differentiable_runtime,
+      &hao_function_global_actor_runtime,&hao_function_extended_runtime};
+    for (unsigned i=0;i<8;i++) configs[i]->original=originalFunction[i];
+  }
+#endif
   if (!inline_replace(witnessHook,witnessImpl,(gpointer)replaceWitness,(gpointer *)&originalWitness)) return 12;
   if (!inline_replace(metadataHook,metadataImpl.address,(gpointer)replaceMetadata,
       (gpointer *)&originalMetadata)) return 13;
@@ -296,6 +585,10 @@ int main(int argc,char **argv) {
   for (size_t index=0;index<records.size();index++)
     if (records[index].kind==1) expectedWitnesses.emplace(records[index].key,index);
   unsigned metatypes=0,metatypeResolved=0,metatypeValues=0;
+  unsigned wrappers=0,wrapperResolved=0,wrapperClasses=0;
+  unsigned existentials=0,existentialResolved=0,existentialLayouts=0;
+  unsigned functions=0,functionResolved=0,functionEntries=0,functionArgumentAliases=0;
+  unsigned tuples=0,tupleResolved=0,tupleStates=0,tupleArgumentAliases=0;
   auto associatedType=(AssociatedType *)dlsym(core,"swift_getAssociatedTypeWitness");
   if (!associatedType) return 18;
   unsigned associatedRequests=0,associatedValidated=0;
@@ -345,6 +638,26 @@ int main(int argc,char **argv) {
       if (row.kind==2) {
         if(row.key.size()!=2 || row.key[0]!=(Word)metatype) return 14;
         direct=metatype((const void *)row.key[1])==(const void *)row.value;
+      } else if (row.kind==3) {
+        if(row.key.size()!=2 || row.key[0]!=(Word)objcWrapper) return 14;
+        direct=objcWrapper((const void *)row.key[1])==(const void *)row.value;
+      } else if (row.kind==6) {
+        auto value=(const swift::TupleTypeMetadata *)row.value;
+        std::vector<const void *> elements; std::vector<Word> key;
+        for (Word e=0;e<value->NumElements;e++) elements.push_back(value->getElement(e).Type);
+        if (!tupleKey(elements.size(),elements.data(),value->Labels,key) || key!=row.key) return 14;
+        auto made=tuple(0,elements.size(),elements.data(),value->Labels,nullptr);
+        direct=made.value==(const void *)row.value && !made.state;
+      } else if (row.kind==5) {
+        Word flags,diff; const void *const *params; const uint32_t *pflags; const void *result,*actor; uint32_t ext;
+        std::vector<Word> key;
+        if (!functionFields((const Word *)row.value,flags,diff,params,pflags,result,actor,ext) ||
+            !functionKey(flags,diff,params,pflags,result,actor,ext,key) || key!=row.key) return 14;
+        direct=extendedFunction(flags,diff,params,pflags,result,actor,ext,nullptr)==(const void *)row.value;
+      } else if (row.kind==4) {
+        bool any; const void *superclass; std::vector<const void *> protocols;
+        if (!existentialArguments(row.key,any,superclass,protocols)) return 14;
+        direct=existential(any,superclass,protocols.size(),protocols.data())==(const void *)row.value;
       } else {
         auto descriptor=(const swift::TypeContextDescriptor *)row.key[0];
         if (!descriptor->isGeneric() || descriptor->getGenericContextHeader().NumKeyArguments+1!=row.key.size()) return 14;
@@ -368,6 +681,111 @@ int main(int argc,char **argv) {
         values->destroy((swift::OpaqueValue *)&copy,type);
         metatypeValues+=copied;
         if(!resolved || !copied) failures++;
+      }
+      if(row.kind==3) {
+        // The demangler reaches the wrapper through objc_getClass and the
+        // constructor; the inverse reads the class field back.
+        wrappers++;
+        bool resolved=typeName.data && resolve(typeName.data,typeName.length,nullptr,nullptr)==(void *)row.value;
+        wrapperResolved+=resolved;
+        bool classRead=objcClass((const void *)row.value)==(const void *)row.key[1];
+        wrapperClasses+=classRead;
+        if(!resolved || !classRead) failures++;
+      }
+      if(row.kind==4) {
+        // The demangler builds the composition and calls the constructor; the
+        // metadata's own flags, superclass and protocols read back as the key.
+        existentials++;
+        bool resolved=typeName.data && resolve(typeName.data,typeName.length,nullptr,nullptr)==(void *)row.value;
+        existentialResolved+=resolved;
+        bool any; const void *superclass; std::vector<const void *> protocols;
+        existentialArguments(row.key,any,superclass,protocols);
+        auto value=(const swift::ExistentialTypeMetadata *)row.value;
+        bool layout=value->getKind()==swift::MetadataKind::Existential &&
+          (value->Flags.getClassConstraint()==swift::ProtocolClassConstraint::Any)==any &&
+          value->Flags.hasSuperclassConstraint()==(superclass!=nullptr) &&
+          (!superclass || (const void *)value->getSuperclassConstraint()==superclass) &&
+          value->NumProtocols==protocols.size();
+        for (size_t p=0;layout && p<protocols.size();p++)
+          layout=*(const Word *)&value->getProtocols()[p]==(Word)protocols[p];
+        existentialLayouts+=layout;
+        if(!resolved || !layout) failures++;
+      }
+      if(row.kind==5) {
+        // The demangler picks its own entry; then every entry that can express the
+        // type (by parameter count, flags and fields) must return the same object.
+        functions++;
+        auto named=typeName.data ? (const Word *)resolve(typeName.data,typeName.length,nullptr,nullptr) : nullptr;
+        bool resolved=named==(const Word *)row.value;
+        if (!resolved && named && named[0]==0x302 && named[1]==((const Word *)row.value)[1]) {
+          // Name resolution builds each argument itself. An imported (foreign) type has one canonical object per
+          // process, chosen among duplicate image templates by load order; when this process chose another one,
+          // the name builds a different, equally valid key. Accept only that difference: both native APIs agree
+          // that the recorded argument stands for the resolved one (as prepare_argument does).
+          Word f2,d2; const void *const *p2; const uint32_t *pf2; const void *r2,*a2; uint32_t e2;
+          Word f1,d1; const void *const *p1; const uint32_t *pf1; const void *r1,*a1; uint32_t e1;
+          functionFields(named,f2,d2,p2,pf2,r2,a2,e2);
+          functionFields((const Word *)row.value,f1,d1,p1,pf1,r1,a1,e1);
+          auto sameNominal=[](const void *x,const void *y) {
+            return x==y || (x && y && checkState(0,x).value==y);
+          };
+          bool alias=d1==d2 && e1==e2 && sameNominal(r1,r2) && sameNominal(a1,a2);
+          for (unsigned k=0;alias && k<(f1&0xffff);k++) alias=sameNominal(p1[k],p2[k]) && (!pf1 || pf1[k]==pf2[k]);
+          if (alias) { functionArgumentAliases++; resolved=true; }
+          printf("{\"function_name_differs\":%zu,\"argument_alias\":%s,\"edges\":[[%llu,%llu]",i,alias?"true":"false",
+                 (unsigned long long)r1,(unsigned long long)r2);
+          for (unsigned k=0;k<(f1&0xffff);k++) printf(",[%llu,%llu]",(unsigned long long)p1[k],(unsigned long long)p2[k]);
+          puts("]}");
+        }
+        functionResolved+=resolved;
+        Word flags,diff; const void *const *params; const uint32_t *pflags; const void *result,*actor; uint32_t ext;
+        functionFields((const Word *)row.value,flags,diff,params,pflags,result,actor,ext);
+        auto value=(const void *)row.value; unsigned count=flags&0xffff; bool plain=!(flags&0x98000000);
+        bool same=extendedFunction(flags,diff,params,pflags,result,actor,ext,nullptr)==value;
+        if (flags&0x10000000 && !(flags&0x80000000))
+          same=same && ((const void *(*)(Word,Word,const void *const *,const uint32_t *,const void *,const void *))
+                        functionEntry[6])(flags,diff,params,pflags,result,actor)==value;
+        if (flags&0x08000000 && !(flags&0x90000000))
+          same=same && ((const void *(*)(Word,Word,const void *const *,const uint32_t *,const void *))
+                        functionEntry[5])(flags,diff,params,pflags,result)==value;
+        if (plain) {
+          same=same && ((const void *(*)(Word,const void *const *,const uint32_t *,const void *))functionEntry[0])(
+                           flags,params,pflags,result)==value;
+          if (!(flags&0x02000000)) {
+            if (count==0) same=same && ((const void *(*)(Word,const void *))functionEntry[1])(flags,result)==value;
+            if (count==1) same=same && ((const void *(*)(Word,const void *,const void *))functionEntry[2])(
+                                           flags,params[0],result)==value;
+            if (count==2) same=same && ((const void *(*)(Word,const void *,const void *,const void *))functionEntry[3])(
+                                           flags,params[0],params[1],result)==value;
+            if (count==3) same=same && ((const void *(*)(Word,const void *,const void *,const void *,const void *))
+                                        functionEntry[4])(flags,params[0],params[1],params[2],result)==value;
+          }
+        }
+        functionEntries+=same;
+        if(!resolved || !same) failures++;
+      }
+      if(row.kind==6) {
+        // The entry in front of the metadata must read Complete through the runtime's own state check; the
+        // name builds the tuple again (an element may resolve to another template of a foreign type).
+        tuples++;
+        auto value=(const swift::TupleTypeMetadata *)row.value;
+        auto state=checkState(0,value);
+        bool complete=state.value==(const void *)value && !state.state;
+        tupleStates+=complete;
+        auto named=typeName.data ? (const swift::TupleTypeMetadata *)resolve(typeName.data,typeName.length,nullptr,nullptr) : nullptr;
+        bool resolved=named==value;
+        if (!resolved && named && named->getKind()==swift::MetadataKind::Tuple &&
+            named->NumElements==value->NumElements && sameLabels(named->Labels,value->Labels)) {
+          bool alias=true;
+          for (Word e=0;alias && e<value->NumElements;e++) {
+            auto x=value->getElement(e).Type, y=named->getElement(e).Type;
+            alias=x==y || checkState(0,x).value==y;
+          }
+          if (alias) { tupleArgumentAliases++; resolved=true; }
+          printf("{\"tuple_name_differs\":%zu,\"argument_alias\":%s}\n",i,alias?"true":"false");
+        }
+        tupleResolved+=resolved;
+        if(!resolved || !complete) failures++;
       }
     } else {
       if (!initialize((void *)row.key[1])) {
@@ -421,9 +839,10 @@ int main(int argc,char **argv) {
     puts("}");
   }
   bool policyDisabled=false, runtimePolicy=false;
+  int wrapperPolicy=-1,metatypePolicy=-1,existentialPolicy=-1,functionPolicy=-1,tuplePolicy=-1;
 #ifdef SWIFT_WITNESS_RUNTIME
   runtimePolicy=true;
-  bool witnessPolicyPassed=true,metatypePolicyPassed=true,policyTested=false;
+  bool witnessPolicyPassed=true,policyTested=false;
   // Only this helper's COW runtime state is changed. A disabled native mode
   // must skip the generated map while preserving constructor arguments.
   for (auto &row:records) if (row.kind==1) {
@@ -442,22 +861,77 @@ int main(int argc,char **argv) {
     if (!witnessPolicyPassed) failures++;
     break;
   }
+  // Metatypes are a top-level cache: with the mode disabled they must still be served.
   for (auto &row:records) if (row.kind==2) {
     auto mode=const_cast<uint32_t *>(hao_metatype_runtime.mode);
     auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
-    auto hits=metadataHits.load(),misses=metadataMisses.load();
     __atomic_store_n(mode,4,__ATOMIC_RELAXED);
-    auto found=(const Word *)metatype((const void *)row.key[1]);
+    auto found=metatype((const void *)row.key[1]);
     __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
-    metatypePolicyPassed=found && found[0]==0x304 && found[1]==row.key[1] &&
-                        metadataHits.load()==hits && metadataMisses.load()>misses;
-    policyTested=true;
-    if (!metatypePolicyPassed) failures++;
+    metatypePolicy=found==(const void *)row.value ? 1 : 0;
+    if (!metatypePolicy) failures++;
     break;
   }
-  policyDisabled=policyTested && witnessPolicyPassed && metatypePolicyPassed;
+  policyDisabled=policyTested && witnessPolicyPassed;
+  // Wrappers are a top-level cache: with the mode disabled they must still be served.
+  for (auto &row:records) if (row.kind==3) {
+    auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
+    auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
+    __atomic_store_n(mode,4,__ATOMIC_RELAXED);
+    auto found=objcWrapper((const void *)row.key[1]);
+    __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
+    wrapperPolicy=found==(const void *)row.value ? 1 : 0;
+    if (!wrapperPolicy) failures++;
+    break;
+  }
+  for (auto &row:records) if (row.kind==4) {
+    bool any; const void *superclass; std::vector<const void *> protocols;
+    existentialArguments(row.key,any,superclass,protocols);
+    auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
+    auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
+    __atomic_store_n(mode,4,__ATOMIC_RELAXED);
+    auto found=existential(any,superclass,protocols.size(),protocols.data());
+    __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
+    existentialPolicy=found==(const void *)row.value ? 1 : 0;
+    if (!existentialPolicy) failures++;
+    break;
+  }
+  for (auto &row:records) if (row.kind==5) {
+    Word flags,diff; const void *const *params; const uint32_t *pflags; const void *result,*actor; uint32_t ext;
+    functionFields((const Word *)row.value,flags,diff,params,pflags,result,actor,ext);
+    auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
+    auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
+    __atomic_store_n(mode,4,__ATOMIC_RELAXED);
+    auto found=extendedFunction(flags,diff,params,pflags,result,actor,ext,nullptr);
+    __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
+    functionPolicy=found==(const void *)row.value ? 1 : 0;
+    if (!functionPolicy) failures++;
+    break;
+  }
+  for (auto &row:records) if (row.kind==6) {
+    auto value=(const swift::TupleTypeMetadata *)row.value;
+    std::vector<const void *> elements;
+    for (Word e=0;e<value->NumElements;e++) elements.push_back(value->getElement(e).Type);
+    auto mode=(uint32_t *)(base+WITNESS_MODE_OFFSET);
+    auto saved=__atomic_load_n(mode,__ATOMIC_RELAXED);
+    __atomic_store_n(mode,4,__ATOMIC_RELAXED);
+    auto found=tuple(0,elements.size(),elements.data(),value->Labels,nullptr);
+    __atomic_store_n(mode,saved,__ATOMIC_RELAXED);
+    tuplePolicy=found.value==(const void *)row.value ? 1 : 0;
+    if (!tuplePolicy) failures++;
+    break;
+  }
 #endif
-  printf("{\"metatype_summary\":true,\"requests\":%u,\"resolved\":%u,\"value_operations\":%u}\n",metatypes,metatypeResolved,metatypeValues);
+  printf("{\"metatype_summary\":true,\"requests\":%u,\"resolved\":%u,\"value_operations\":%u,\"policy_served\":%s}\n",
+         metatypes,metatypeResolved,metatypeValues,metatypePolicy<0?"null":metatypePolicy?"true":"false");
+  printf("{\"objc_wrapper_summary\":true,\"requests\":%u,\"resolved\":%u,\"classes\":%u,\"policy_served\":%s}\n",
+         wrappers,wrapperResolved,wrapperClasses,wrapperPolicy<0?"null":wrapperPolicy?"true":"false");
+  printf("{\"existential_summary\":true,\"requests\":%u,\"resolved\":%u,\"layouts\":%u,\"policy_served\":%s}\n",
+         existentials,existentialResolved,existentialLayouts,existentialPolicy<0?"null":existentialPolicy?"true":"false");
+  printf("{\"function_summary\":true,\"requests\":%u,\"resolved\":%u,\"entries\":%u,\"argument_aliases\":%u,\"policy_served\":%s}\n",
+         functions,functionResolved,functionEntries,functionArgumentAliases,functionPolicy<0?"null":functionPolicy?"true":"false");
+  printf("{\"tuple_summary\":true,\"requests\":%u,\"resolved\":%u,\"states\":%u,\"argument_aliases\":%u,\"policy_served\":%s}\n",
+         tuples,tupleResolved,tupleStates,tupleArgumentAliases,tuplePolicy<0?"null":tuplePolicy?"true":"false");
   printf("{\"complete\":true,\"metadata_requests\":%u,\"metadata_names\":%u,\"witness_requests\":%u,"
          "\"ordinary_requests\":%u,\"ordinary_adopted\":%u,\"ordinary_validated\":%u,\"ordinary_fallbacks\":%u,\"ordinary_variants\":%u,\"metadata_hits\":%u,\"witness_hits\":%u,"
          "\"installed\":%s,\"metadata_fallbacks\":%u,\"witness_fallbacks\":%u,\"runtime_policy\":%s,\"policy_disabled_fallback\":%s,\"failures\":%u}\n",

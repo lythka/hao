@@ -125,11 +125,13 @@ int main(void) {
   hao_metatype_runtime=(struct MetatypeRuntime){&once,initialize,&mode,&metatypeHit,lookup,&metatypeKey,originalMetatype};
   once=0;
   assert(hao_metatype_lookup(&type)==&metatypeHit);
-  assert(initialized==2 && lookups==3 && misses==5);
+  assert(initialized==1 && lookups==3 && misses==5);
   assert(hao_metatype_lookup(&argument)==&miss);
-  assert(initialized==2 && lookups==4 && misses==6);
-  for(unsigned i=0;i<4;i++) { mode=disabled[i];assert(hao_metatype_lookup(&type)==&miss); }
-  assert(initialized==2 && lookups==4 && misses==10);
+  assert(initialized==1 && lookups==4 && misses==6);
+  // A top-level cache: every policy mode still serves the prebuilt metatype.
+  for(unsigned i=0;i<4;i++) { mode=disabled[i];assert(hao_metatype_lookup(&type)==&metatypeHit); }
+  assert(initialized==1 && lookups==8 && misses==6);
+  once=-1;
   const void *witnessA[]={&conformance},*witnessB[]={&conformance},*witnessOther[]={&otherConformance};
   const void *metadataArgs[]={&type,witnessA};
   const struct MetadataShape shapes[]={{&descriptor,1,2}};

@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 import os
-import platform
 import shutil
 import subprocess
 import sys
@@ -17,16 +16,43 @@ SOURCE_PARTS = ('include/', 'lib/Demangling/', 'lib/StaticMirror/', 'lib/Basic/'
 
 
 PATCHES = ('chained-fixups.patch', 'symbol-resolution.patch', 'context-reader.patch',
-           'remote-inventory.patch', 'opaque-recursion.patch')
-LLVM_INSTALLED = '/opt/homebrew/opt/llvm@22'      # where the tools load libLLVM.dylib from (the bottle, poured)
+           'remote-inventory.patch', 'opaque-recursion.patch', 'llvm21-compat.patch')
+LLVM_COMPONENTS = ('Object', 'Support', 'Demangle')   # what static-mirror/ links (static-mirror/CMakeLists.txt)
+LLVM_HEADERS = ('*.h', '*.def', '*.inc', '*.modulemap')
+
+
+def compilers():
+    """src/host-tools/llvm-toolchain/compilers.py: the compiler, linker and SDK a producer is given."""
+    folder = str(UNIT.parents[1] / 'host-tools/llvm-toolchain')
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
+    import compilers
+    return compilers
+
+
+def llvm_headers(llvm, destination):
+    """DESTINATION/include: the LLVM headers the tools compiled against (third_party's llvm/include and the build's
+    generated Config headers) and lib/cmake/llvm/LLVMConfigVersion.cmake, from the llvm-disasm folder LLVM, for
+    the producers that compile against this toolchain (consumer-helpers)."""
+    source, build = llvm / 'work/llvm-project-21.1.8.src/llvm', llvm / 'work/build/llvm'
+    for top in (source / 'include', build / 'include'):
+        for p in sorted(top.rglob('*')):
+            if p.is_file() and any(p.match(g) for g in LLVM_HEADERS):
+                target = destination / 'include' / p.relative_to(top)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(p, target)
+    version = destination / 'lib/cmake/llvm/LLVMConfigVersion.cmake'
+    version.parent.mkdir(parents=True)
+    shutil.copyfile(build / 'lib/cmake/llvm/LLVMConfigVersion.cmake', version)
 
 
 def toolchain(out, source, llvm, patches, jobs=8):
     """Build the Static Mirror tools into the folder OUT from SOURCE (a Swift checkout at SWIFT_COMMIT; the parts
-    SOURCE_PARTS name are copied to OUT/swift-SWIFT_COMMIT and PATCHES from the folder PATCHES applied) against the
-    LLVM prefix LLVM (llvm@22's unpacked bottle). Every path under OUT is mapped to /swift-toolchain in what the
-    compiler writes, archives carry no dates and the linker writes reproducible output, so the tools are the same
-    bytes wherever OUT is."""
+    SOURCE_PARTS name are copied to OUT/swift-SWIFT_COMMIT and PATCHES from the folder PATCHES applied), universal
+    (arm64 and x86_64), against the static LLVM 21 libraries of LLVM, a src/build llvm-disasm folder (its work/
+    holds the LLVM build), with compilers.py's compiler and SDK. The tools load no LLVM when they run. Every path
+    under OUT and LLVM is mapped in what the compiler writes, archives carry no dates and the linker writes
+    reproducible output, so the tools are the same bytes wherever OUT and LLVM are."""
     out = Path(out).resolve()
     prefix = 'swift-' + SWIFT_COMMIT
     tree = out / prefix
@@ -41,23 +67,31 @@ def toolchain(out, source, llvm, patches, jobs=8):
             subprocess.run(['patch', '-p1', '--forward', '--batch'], cwd=tree, stdin=patch, check=True)
     recipe = UNIT / 'static-mirror'
     llvm = Path(llvm).resolve()
-    env = dict(os.environ, ZERO_AR_DATE='1')
+    tools = compilers()
+    env = dict(os.environ, ZERO_AR_DATE='1', MACOSX_DEPLOYMENT_TARGET='13.0')
+    flags = ' '.join(['-ffile-prefix-map=%s=/swift-toolchain -ffile-prefix-map=%s=/llvm-build' % (out, llvm / 'work'),
+                      *tools.portable_flags()])
     configure = ['cmake', '-S', str(recipe), '-B', str(out / 'build'),
                  '-G', 'Unix Makefiles', '-DSWIFT_SOURCE=' + str(tree),
-                 '-DLLVM_DIR=' + str(llvm / 'lib/cmake/llvm'),
-                 '-DCMAKE_C_FLAGS=-ffile-prefix-map=%s=/swift-toolchain' % out,
-                 '-DCMAKE_CXX_FLAGS=-ffile-prefix-map=%s=/swift-toolchain' % out,
+                 '-DLLVM_DIR=' + str(llvm / 'work/build/llvm/lib/cmake/llvm'),
+                 '-DLLVM_COMPONENTS=' + ';'.join(LLVM_COMPONENTS),
+                 '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0',
+                 *tools.cmake_options(),
+                 '-DCMAKE_C_FLAGS=' + flags, '-DCMAKE_CXX_FLAGS=' + flags,
                  '-DCMAKE_SKIP_BUILD_RPATH=ON',
-                 '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-reproducible -Wl,-rpath,%s/lib' % LLVM_INSTALLED,
-                 '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-reproducible -Wl,-rpath,%s/lib' % LLVM_INSTALLED]
+                 '-DCMAKE_EXE_LINKER_FLAGS=-Wl,-reproducible',
+                 '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-reproducible']
     subprocess.run(configure, env=env, check=True, stdout=subprocess.DEVNULL)
     subprocess.run(['cmake', '--build', str(out / 'build'), '-j', str(jobs)], env=env, check=True,
                    stdout=subprocess.DEVNULL)
-    if platform.machine() == 'x86_64':
-        for name in ('swift-static-scan', 'swift-reflection-dump', 'swift-type-graph-json',
-                     'swift-type-resolve', 'libSwiftStaticMirror.dylib', 'libSwiftMemoryView.dylib'):
-            command(['codesign', '-s', '-', str(out / 'build' / name)])
-    return [str(c).replace(str(out), 'OUT') for c in configure]
+    for name in ('swift-static-scan', 'swift-reflection-dump', 'swift-type-graph-json',
+                 'swift-type-resolve', 'libSwiftStaticMirror.dylib', 'libSwiftMemoryView.dylib'):
+        # the linker's ad-hoc signature (arm64) names the build folder; x86_64 has none
+        command(['codesign', '--remove-signature', str(out / 'build' / name)])
+        command(['codesign', '--force', '-s', '-', '--timestamp=none', str(out / 'build' / name)])
+    llvm_headers(llvm, out / 'llvm')
+    hidden = (str(out), str(llvm))
+    return [str(c).replace(hidden[0], 'OUT').replace(hidden[1], 'LLVM') for c in configure]
 
 
 def summary(data):

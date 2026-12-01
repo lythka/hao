@@ -1,5 +1,8 @@
 #!/usr/bin/env python3.14
-"""Produce a universal offline x86 relocator and the target witness runtime object."""
+"""Produce a universal offline x86 relocator and the target witness runtime object.
+
+The compiler and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else
+Xcode)."""
 import argparse
 import hashlib
 import json
@@ -13,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from dyld_rebuild.witness_runtime import produce
 from dyld_rebuild.third_party import frida_gum
+from dyld_rebuild.compilers import c, tool
 ARM_SHA256 = 'e086360a6f611b6e36fb92291611e04e009ed1249b8500c71e4e6eff8ed34a62'
 
 
@@ -28,11 +32,11 @@ def build(a):
     for name in ('gumx86writer.h', 'capstone.h'):
         (arm/name).write_text('#include "frida-gum.h"\n')
     binary = arm/'relocate'
-    subprocess.run(['xcrun','clang','-arch','arm64','-mmacosx-version-min=14.0','-O2',
+    subprocess.run([*c(),'-arch','arm64','-mmacosx-version-min=14.0','-O2',
                     '-Wl,-reproducible','-ffile-prefix-map='+str(a.output)+'=/build','-I',str(arm),'-I',str(frida_gum()),
                     str(ROOT/'tools/swift-witness-relocate.c'),'-L',str(arm),'-lfrida-gum',
                     '-lresolv','-o',str(binary)],check=True)
-    subprocess.run(['lipo','-create',str(binary),str(a.output/'relocate'),'-output',str(a.output/'universal')],check=True)
+    subprocess.run([tool('lipo'),'-create',str(binary),str(a.output/'relocate'),'-output',str(a.output/'universal')],check=True)
     (a.output/'universal').replace(a.output/'relocate')
     from dyld_rebuild.helper_sign import sign
     sign(a.output/'relocate', 'org.hao.relocate')

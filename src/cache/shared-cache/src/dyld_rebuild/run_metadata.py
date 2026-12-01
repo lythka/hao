@@ -164,14 +164,17 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                              if catalog.get('schema') in (2, 3, 4) else count * RECORD_SIZE)
             tables = table_reservations(catalog, entries, out/'swift-sizing')
             swift_sizes = dict(swift_metadata=metadata_size, swift_table=tables['metadata'])
+            from .swift_kinds import constructor_keyed
             if catalog.get('schema')==4 and (catalog['witnesses'] or any(
-                    r.get('record_kind')=='metatype' for r in catalog['records'])):
+                    constructor_keyed(r) for r in catalog['records'])):
                 from .witness_runtime import profile as runtime_profile
                 require(swift_runtime_toolchain is not None,'dependency catalogs require --swift-runtime-toolchain')
                 swift_code_anchor=runtime_profile(candidate)['entry']
+                # The linked runtime (two pages with the function-type redirects) plus one relocated entry
+                # per redirect; the data page holds every redirect's configuration.
                 swift_sizes.update(swift_witness_table=tables.get('witness', 0),
-                                   swift_runtime_code=8192,swift_runtime_data=4096)
-                metatypes=sum(r.get('record_kind')=='metatype' for r in catalog['records'])
+                                   swift_runtime_code=16384,swift_runtime_data=4096)
+                metatypes=sum(constructor_keyed(r) for r in catalog['records'])
                 if metatypes:swift_sizes['swift_metatype_table']=tables['metatype']
                 if 'normalized' in tables:
                     swift_sizes['swift_normalized_table']=tables['normalized']

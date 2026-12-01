@@ -10,6 +10,8 @@
 #include <tuple>
 #include <set>
 #include <vector>
+#include <algorithm>
+#include <cstring>
 using Word = uintptr_t;
 using Descriptor = swift::ProtocolConformanceDescriptor;
 using Witness = const Word *(const Descriptor *, const void *, const void *const *);
@@ -313,6 +315,292 @@ extern "C" int swift_graph_capture_metatype(
   string(image.dli_fname,std::strlen(image.dli_fname));
   std::printf(",\"key\":"); words(key,2);
   std::printf(",\"full_metadata\":"); words(payload,4);
+  std::puts("}");
+  return 1;
+}
+
+// Objective-C class wrappers (upstream Metadata.cpp, ObjCClassCacheEntry): the
+// unknown-object value witnesses, the kind and an image-backed Objective-C class.
+// The class is the whole key; swift_getObjCClassMetadata is the constructor and
+// the only writer of their map. Export the same zero padding word as a metatype.
+extern "C" int swift_graph_capture_objc_wrapper(const void *pointer, int (*cached)(Word)) {
+  auto metadata = (const swift::Metadata *)pointer;
+  if (!swift::ObjCClassWrapperMetadata::classof(metadata)) return -1;
+  auto wrapper = (const swift::ObjCClassWrapperMetadata *)metadata;
+  using Constructor = const swift::Metadata *(const void *);
+  auto constructor = (Constructor *)dlsym(RTLD_DEFAULT, "swift_getObjCClassMetadata");
+  auto cls = (const void *)wrapper->Class;
+  auto witnesses = metadata->getValueWitnesses();
+  const char *error = nullptr;
+  if (!constructor || !cached((Word)constructor)) error = "Objective-C class wrapper constructor is not image-backed";
+  else if (!cached((Word)witnesses)) error = "Objective-C class wrapper value witnesses are not image-backed";
+  else if (!cls || !cached((Word)cls)) error = "Objective-C class is not image-backed";
+  else if (constructor(cls) != metadata) error = "noncanonical Objective-C class wrapper";
+  struct Name { const char *data; size_t length; };
+  using GetName = Name __attribute__((swiftcall)) (const void *);
+  auto getName = (GetName *)dlsym(RTLD_DEFAULT, "swift_getMangledTypeName");
+  Name name = error || !getName ? Name{nullptr,0} : getName(metadata);
+  if (!error && (!name.data || !name.length)) error = "Objective-C class wrapper name unavailable";
+  // The owner is the class's image: replay and verification load it first.
+  Dl_info image = {};
+  if (!error && (!dladdr(cls, &image) || !image.dli_fname)) error = "Objective-C class owner unavailable";
+  if (error) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"%s\",\"metadata_kind\":%u}\n",
+                (unsigned long long)pointer,error,unsigned(metadata->getKind()));
+    return 0;
+  }
+  std::printf("{\"node\":%llu,\"status\":\"captured\",\"abi_family\":\"objc-class-wrapper\",\"canonical\":true,\"metadata_kind\":%u,\"name\":",
+              (unsigned long long)pointer,unsigned(metadata->getKind()));
+  auto string = [](const char *bytes, size_t size) {
+    std::putchar('"');
+    for (size_t i=0;i<size;i++) {
+      auto c=(unsigned char)bytes[i];
+      if (c=='"' || c=='\\') std::printf("\\%c",c);
+      else if (c<32) std::printf("\\u%04x",c);
+      else std::putchar(c);
+    }
+    std::putchar('"');
+  };
+  string(name.data,name.length); std::printf(",\"owner\":");
+  string(image.dli_fname,std::strlen(image.dli_fname));
+  static_assert(sizeof(swift::ObjCClassWrapperMetadata) == 2*sizeof(Word), "unsupported Objective-C class wrapper ABI extent");
+  Word payload[] = {0,(Word)witnesses,(Word)metadata->getKind(),(Word)cls};
+  Word key[] = {(Word)constructor,(Word)cls};
+  std::printf(",\"key\":"); words(key,2);
+  std::printf(",\"full_metadata\":"); words(payload,4);
+  std::puts("}");
+  return 1;
+}
+
+// Existentials (upstream Metadata.cpp, ExistentialCacheEntry): kind, flags,
+// protocol count, an optional superclass constraint and the protocol references
+// the compiler sorted. swift_getExistentialTypeMetadata is the only writer of
+// their map; its arguments are the whole key. The catalog key is the
+// constructor entry plus (Any ? 1 : 0) | (superclass ? 2 : 0), then the
+// superclass, then the protocol references (an Objective-C one keeps its tag
+// bit). A value-witness table the runtime built on the heap (more than one
+// opaque or two class witness tables) is exported for copying.
+extern "C" int swift_graph_capture_existential(
+    const void *pointer, unsigned depth, int (*capture)(const Word *, unsigned), int (*cached)(Word)) {
+  auto metadata = (const swift::Metadata *)pointer;
+  if (!swift::ExistentialTypeMetadata::classof(metadata)) return -1;
+  auto value = (const swift::ExistentialTypeMetadata *)metadata;
+  using Constructor = const swift::Metadata *(bool, const swift::Metadata *, size_t, const Word *);
+  auto constructor = (Constructor *)dlsym(RTLD_DEFAULT, "swift_getExistentialTypeMetadata");
+  bool any = value->Flags.getClassConstraint() == swift::ProtocolClassConstraint::Any;
+  auto superclass = value->Flags.hasSuperclassConstraint() ? (const void *)value->getSuperclassConstraint() : nullptr;
+  auto count = (unsigned)value->NumProtocols;
+  auto protocols = (const Word *)value->getProtocols().data();
+  auto witnesses = (const Word *)metadata->getValueWitnesses();
+  const char *error = nullptr;
+  if (!constructor || !cached((Word)constructor)) error = "existential constructor is not image-backed";
+  else if (count + (superclass ? 1 : 0) > 63) error = "existential key exceeds the pointer-table limit";
+  for (unsigned i = 0; !error && i < count; i++)
+    if (!cached(protocols[i] & ~(Word)1)) error = "existential protocol is not image-backed";
+  unsigned witnessWords = 0;
+  if (!error && !cached((Word)witnesses)) {
+    // Heap tables hold image-backed witness functions and scalar layout.
+    witnessWords = (witnesses[10] & 0x200000) ? 14 : 11;
+    for (unsigned i = 0; !error && i < witnessWords; i++)
+      if ((i < 8 || i > 10) && !cached(witnesses[i])) error = "existential value witness is not image-backed";
+  }
+  if (!error && constructor(any, (const swift::Metadata *)superclass, count, protocols) != metadata)
+    error = "noncanonical existential metadata";
+  if (!error && superclass && !cached((Word)superclass) && !capture((const Word *)superclass, depth+1)) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"unsupported existential superclass dependency\",\"dependency\":%llu}\n",
+                (unsigned long long)pointer, (unsigned long long)superclass);
+    return 0;
+  }
+  struct Name { const char *data; size_t length; };
+  using GetName = Name __attribute__((swiftcall)) (const void *);
+  auto getName = (GetName *)dlsym(RTLD_DEFAULT, "swift_getMangledTypeName");
+  Name name = error || !getName ? Name{nullptr,0} : getName(metadata);
+  if (!error && (!name.data || !name.length)) error = "existential name unavailable";
+  Dl_info image = {};
+  if (!error && (!dladdr((const void *)constructor, &image) || !image.dli_fname)) error = "existential constructor owner unavailable";
+  if (error) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"%s\",\"metadata_kind\":%u}\n",
+                (unsigned long long)pointer,error,unsigned(metadata->getKind()));
+    return 0;
+  }
+  std::printf("{\"node\":%llu,\"status\":\"captured\",\"abi_family\":\"existential\",\"canonical\":true,\"metadata_kind\":%u,\"name\":",
+              (unsigned long long)pointer,unsigned(metadata->getKind()));
+  std::putchar('"');
+  for (size_t i=0;i<name.length;i++) {
+    auto c=(unsigned char)name.data[i];
+    if (c=='"' || c=='\\') std::printf("\\%c",c);
+    else if (c<32) std::printf("\\u%04x",c);
+    else std::putchar(c);
+  }
+  std::printf("\",\"owner\":\"%s\"", image.dli_fname);
+  static_assert(sizeof(swift::ExistentialTypeMetadata) == 2*sizeof(Word), "unsupported existential ABI extent");
+  std::vector<Word> key{(Word)constructor + (any ? 1 : 0) + (superclass ? 2 : 0)};
+  std::vector<Word> payload{0,(Word)witnesses,(Word)metadata->getKind(),
+                            (Word)value->Flags.getIntValue() | ((Word)count << 32)};
+  if (superclass) { key.push_back((Word)superclass); payload.push_back((Word)superclass); }
+  for (unsigned i = 0; i < count; i++) { key.push_back(protocols[i]); payload.push_back(protocols[i]); }
+  std::printf(",\"key\":"); words(key.data(),key.size());
+  std::printf(",\"full_metadata\":"); words(payload.data(),payload.size());
+  if (witnessWords) { std::printf(",\"value_witnesses\":"); words(witnesses,witnessWords); }
+  std::puts("}");
+  return 1;
+}
+
+// Function types (upstream Metadata.cpp, FunctionCacheEntry): kind, flags,
+// result, parameters, then the optional parameter flags, differentiability
+// kind, global actor, extended flags and thrown error. Eight entries insert
+// into one map; the extended entry takes every field, so it is the identity
+// check. A typed-throws type is refused: its entry normalizes some thrown types
+// and the redirect serves only types without one. The record key is built on
+// the host from the words exported here (KINDS.md).
+extern "C" int swift_graph_capture_function(
+    const void *pointer, unsigned depth, int (*capture)(const Word *, unsigned), int (*cached)(Word)) {
+  auto metadata = (const swift::Metadata *)pointer;
+  if (!swift::FunctionTypeMetadata::classof(metadata)) return -1;
+  auto value = const_cast<swift::FunctionTypeMetadata *>((const swift::FunctionTypeMetadata *)metadata);
+  using Constructor = const swift::Metadata *(Word, Word, const void *const *, const uint32_t *, const void *,
+                                              const void *, uint32_t, const void *);
+  auto constructor = (Constructor *)dlsym(RTLD_DEFAULT, "swift_getExtendedFunctionTypeMetadata");
+  auto witnesses = metadata->getValueWitnesses();
+  unsigned count = value->getNumParameters();
+  auto params = (const void *const *)value->getParameters();
+  auto pflags = value->hasParameterFlags() ? (const uint32_t *)value->getParameterFlags() : nullptr;
+  Word diff = value->isDifferentiable() ? (Word)value->getDifferentiabilityKind().Value : 0;
+  auto actor = (const void *)value->getGlobalActor();
+  uint32_t ext = value->getExtendedFlags().getIntValue();
+  const char *error = nullptr;
+  if (!constructor || !cached((Word)constructor)) error = "function type constructor is not image-backed";
+  else if (value->hasThrownError() && value->getThrownError()) error = "typed-throws function type";
+  else if (!cached((Word)witnesses)) error = "function type value witnesses are not image-backed";
+  else if (2 + count * (pflags ? 2 : 1) + 3 > 63) error = "function type key exceeds the pointer-table limit";
+  else if (constructor(value->Flags.getIntValue(), diff, params, pflags, value->ResultType, actor, ext, nullptr) != metadata)
+    error = "noncanonical function type metadata";
+  // Result, parameters and global actor are metadata edges: image-backed or captured themselves.
+  std::vector<const void *> edges{(const void *)value->ResultType};
+  for (unsigned i = 0; i < count; i++) edges.push_back(params[i]);
+  if (actor) edges.push_back(actor);
+  for (auto edge : edges) if (!error && edge && !cached((Word)edge) && !capture((const Word *)edge, depth+1)) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"unsupported function type dependency\",\"dependency\":%llu}\n",
+                (unsigned long long)pointer, (unsigned long long)edge);
+    return 0;
+  }
+  struct Name { const char *data; size_t length; };
+  using GetName = Name __attribute__((swiftcall)) (const void *);
+  auto getName = (GetName *)dlsym(RTLD_DEFAULT, "swift_getMangledTypeName");
+  Name name = error || !getName ? Name{nullptr,0} : getName(metadata);
+  if (!error && (!name.data || !name.length)) error = "function type name unavailable";
+  Dl_info image = {};
+  if (!error && (!dladdr((const void *)constructor, &image) || !image.dli_fname)) error = "function type constructor owner unavailable";
+  if (error) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"%s\",\"metadata_kind\":%u}\n",
+                (unsigned long long)pointer,error,unsigned(metadata->getKind()));
+    return 0;
+  }
+  // The whole extent: the end of the last trailing object present, rounded to a word.
+  auto end = (const char *)(params + count);
+  if (pflags) end = std::max(end, (const char *)(pflags + count));
+  if (value->isDifferentiable()) end = std::max(end, (const char *)(value->getDifferentiabilityKindAddress() + 1));
+  if (value->hasGlobalActor()) end = std::max(end, (const char *)(value->getGlobalActorAddr() + 1));
+  if (value->hasExtendedFlags()) end = std::max(end, (const char *)(value->getExtendedFlagsAddr() + 1));
+  size_t size = ((size_t)(end - (const char *)metadata) + 7) / 8;
+  std::vector<Word> payload{0, (Word)witnesses};
+  for (size_t i = 0; i < size; i++) {
+    Word word = 0;
+    std::memcpy(&word, (const char *)metadata + 8 * i, std::min<size_t>(8, (size_t)(end - (const char *)metadata) - 8 * i));
+    payload.push_back(word);
+  }
+  std::printf("{\"node\":%llu,\"status\":\"captured\",\"abi_family\":\"function\",\"canonical\":true,\"metadata_kind\":%u,\"name\":",
+              (unsigned long long)pointer,unsigned(metadata->getKind()));
+  std::putchar('"');
+  for (size_t i=0;i<name.length;i++) {
+    auto c=(unsigned char)name.data[i];
+    if (c=='"' || c=='\\') std::printf("\\%c",c);
+    else if (c<32) std::printf("\\u%04x",c);
+    else std::putchar(c);
+  }
+  Word anchor = (Word)dlsym(RTLD_DEFAULT, "swift_getFunctionTypeMetadata");
+  std::printf("\",\"owner\":\"%s\",\"key\":[%llu]", image.dli_fname, (unsigned long long)anchor);
+  std::printf(",\"full_metadata\":"); words(payload.data(),payload.size());
+  std::puts("}");
+  return 1;
+}
+
+// Tuples (upstream Metadata.cpp, TupleCacheEntry). 26B131 finds a tuple's cache
+// entry from its metadata (swift_checkMetadataState and blockOnMetadataDependency
+// subtract 112, KINDS.md), so a prebuilt tuple is the whole complete entry: the
+// state word, one word before the value witnesses, the embedded value-witness
+// table, the header word that points at it, then kind, element count, labels and
+// (type, offset) per element. The record keeps that entry; the host checks the
+// entry size against the binary. Labels are compared as strings by the runtime
+// (and name resolution makes them on the heap), so their text is exported: the
+// record carries its own copy and the key a length and hash of it.
+static const unsigned TupleEntryPrefix = 112, TupleWitnessOffset = 16;
+extern "C" int swift_graph_capture_tuple(
+    const void *pointer, unsigned depth, int (*capture)(const Word *, unsigned), int (*cached)(Word)) {
+  auto metadata = (const swift::Metadata *)pointer;
+  if (!swift::TupleTypeMetadata::classof(metadata)) return -1;
+  auto value = (const swift::TupleTypeMetadata *)metadata;
+  struct Response { const void *value; Word state; };
+  using Constructor = Response __attribute__((swiftcall)) (Word, Word, const void *const *, const char *, const void *);
+  auto constructor = (Constructor *)dlsym(RTLD_DEFAULT, "swift_getTupleTypeMetadata");
+  using CheckState = Response __attribute__((swiftcall)) (Word, const void *);
+  auto checkState = (CheckState *)dlsym(RTLD_DEFAULT, "swift_checkMetadataState");
+  auto entry = (const Word *)((const char *)pointer - TupleEntryPrefix);
+  auto count = (unsigned)value->NumElements;
+  const char *labels = value->Labels;
+  std::vector<const void *> types;
+  for (unsigned i = 0; i < count; i++) types.push_back(value->getElement(i).Type);
+  const char *error = nullptr;
+  if (!count) return -1;   // The empty tuple is static.
+  if (!constructor || !checkState || !cached((Word)constructor)) error = "tuple constructor is not image-backed";
+  else if (count + 3 > 63) error = "tuple key exceeds the pointer-table limit";
+  else if ((Word)metadata->getValueWitnesses() != (Word)(entry + TupleWitnessOffset / 8))
+    error = "tuple value witnesses are not in the cache entry";
+  else if ((entry[0] & 7) != 4 || (entry[0] >> 3)) error = "tuple cache entry is not complete";
+  else {
+    auto witnesses = entry + TupleWitnessOffset / 8;
+    for (unsigned i = 0; !error && i < 8; i++) if (!cached(witnesses[i])) error = "tuple value witness is not image-backed";
+  }
+  if (!error) {
+    Response again = constructor(0, count, types.data(), labels, nullptr), state = checkState(0, pointer);
+    if (again.value != pointer || again.state || state.value != pointer || state.state)
+      error = "noncanonical or incomplete tuple metadata";
+  }
+  for (auto type : types) if (!error && !cached((Word)type) && !capture((const Word *)type, depth+1)) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"unsupported tuple element dependency\",\"dependency\":%llu}\n",
+                (unsigned long long)pointer, (unsigned long long)type);
+    return 0;
+  }
+  struct Name { const char *data; size_t length; };
+  using GetName = Name __attribute__((swiftcall)) (const void *);
+  auto getName = (GetName *)dlsym(RTLD_DEFAULT, "swift_getMangledTypeName");
+  Name name = error || !getName ? Name{nullptr,0} : getName(metadata);
+  if (!error && (!name.data || !name.length)) error = "tuple name unavailable";
+  Dl_info image = {};
+  if (!error && (!dladdr((const void *)constructor, &image) || !image.dli_fname)) error = "tuple constructor owner unavailable";
+  if (error) {
+    std::printf("{\"node\":%llu,\"status\":\"unsupported\",\"reason\":\"%s\",\"metadata_kind\":%u}\n",
+                (unsigned long long)pointer,error,unsigned(metadata->getKind()));
+    return 0;
+  }
+  auto string = [](const char *bytes, size_t size) {
+    std::putchar('"');
+    for (size_t i=0;i<size;i++) {
+      auto c=(unsigned char)bytes[i];
+      if (c=='"' || c=='\\') std::printf("\\%c",c);
+      else if (c<32 || c>126) std::printf("\\u%04x",c);
+      else std::putchar(c);
+    }
+    std::putchar('"');
+  };
+  std::printf("{\"node\":%llu,\"status\":\"captured\",\"abi_family\":\"tuple\",\"canonical\":true,\"metadata_kind\":%u,\"name\":",
+              (unsigned long long)pointer,unsigned(metadata->getKind()));
+  string(name.data,name.length);
+  std::printf(",\"owner\":"); string(image.dli_fname,std::strlen(image.dli_fname));
+  std::printf(",\"labels\":");
+  if (labels) string(labels,std::strlen(labels)); else std::printf("null");
+  std::printf(",\"key\":[%llu],\"entry_prefix\":%u,\"full_metadata\":", (unsigned long long)constructor, TupleEntryPrefix);
+  words(entry, TupleEntryPrefix / 8 + 3 + 2 * count);
   std::puts("}");
   return 1;
 }

@@ -19,6 +19,10 @@ extern void swift_witness_graph_finish(int (*capture)(const uintptr_t *, unsigne
 extern int swift_graph_compiler_static(const void *metadata);
 extern unsigned swift_graph_metadata_kind(const void *metadata);
 extern int swift_graph_capture_metatype(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
+extern int swift_graph_capture_objc_wrapper(const void *, int (*)(uintptr_t));
+extern int swift_graph_capture_existential(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
+extern int swift_graph_capture_function(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
+extern int swift_graph_capture_tuple(const void *, unsigned, int (*)(const uintptr_t *, unsigned), int (*)(uintptr_t));
 extern const char *swift_graph_generic_arguments(const void *, const void **, size_t, size_t);
 #endif
 
@@ -32,6 +36,12 @@ static Generic *generic;
 typedef Response __attribute__((swiftcall)) CheckState(uintptr_t, const void *);
 static CheckState *checkstate;
 static const void *(*getmetatype)(const void *);
+static const void *(*getobjcwrapper)(const void *);
+static const void *(*getexistential)(_Bool, const void *, size_t, const uintptr_t *);
+typedef Response __attribute__((swiftcall)) GetTuple(uintptr_t, uintptr_t, const void *const *, const char *, const void *);
+static GetTuple *gettuple;
+static const void *(*getfunction)(uintptr_t, uintptr_t, const uintptr_t *, const uint32_t *, const void *,
+                                  const void *, uint32_t, const void *);
 static GetName *getname;
 typedef const uint32_t * __attribute__((swiftcall)) GetContext(const void *);
 static GetContext *getcontext;
@@ -93,6 +103,9 @@ static uintptr_t *metadata_copy(const uintptr_t *m,const uint32_t *d,unsigned en
     return copy;
 }
 static int capture(const uintptr_t *m, unsigned depth);
+#ifdef SWIFT_CLASS_GRAPH
+#include "swift-class-graph.h"
+#endif
 struct LayoutReader {
     const unsigned char *bytes;
     const uintptr_t *metadata;
@@ -172,6 +185,14 @@ static int capture(const uintptr_t *m, unsigned depth) {
 #ifdef SWIFT_WITNESS_GRAPH
     int metatype=swift_graph_capture_metatype(m,depth,capture,cached);
     if(metatype>=0) { visited[slot].supported=metatype; return metatype; }
+    int wrapper=swift_graph_capture_objc_wrapper(m,cached);
+    if(wrapper>=0) { visited[slot].supported=wrapper; return wrapper; }
+    int existential=swift_graph_capture_existential(m,depth,capture,cached);
+    if(existential>=0) { visited[slot].supported=existential; return existential; }
+    int function=swift_graph_capture_function(m,depth,capture,cached);
+    if(function>=0) { visited[slot].supported=function; return function; }
+    int tuple=swift_graph_capture_tuple(m,depth,capture,cached);
+    if(tuple>=0) { visited[slot].supported=tuple; return tuple; }
     if(cached((uintptr_t)m)) {
         const uint32_t *context=getcontext(m);
         if(context && cached((uintptr_t)context) && swift_graph_compiler_static(m)) {
@@ -184,6 +205,9 @@ static int capture(const uintptr_t *m, unsigned depth) {
             return 1;
         }
     }
+#endif
+#ifdef SWIFT_CLASS_GRAPH
+    if(m[0]>0x7ff) return visited[slot].supported=capture_class(m,depth);
 #endif
     if(m[0]!=0x200 && m[0]!=0x201 && m[0]!=0x202) REJECT("metadata kind is not struct or enum");
     const uint32_t *d=(const void*)m[1];
@@ -307,6 +331,57 @@ static const char *prepare_argument(const uintptr_t *m, unsigned depth) {
         if(error) return error;
         return getmetatype && getmetatype((const void*)m[1])==m ? NULL : "metatype canonical identity differs";
     }
+    // An Objective-C class wrapper's class is image-backed; its constructor must
+    // return this exact object (an installed record is served by the redirect).
+    if(m[0]==0x305)
+        return getobjcwrapper && getobjcwrapper((const void*)m[1])==m ? NULL : "Objective-C class wrapper canonical identity differs";
+    // An existential: flags and protocol count at +8, then the superclass (when
+    // flagged) and the protocol references. The constructor must return it.
+    if(m[0]==0x303) {
+        uint32_t flags=(uint32_t)m[1], count=(uint32_t)(m[1]>>32);
+        int any=(flags>>31)&1, super=(flags>>30)&1;
+        if(super) {
+            const char *error=prepare_argument((const void*)m[2],depth+1);
+            if(error) return error;
+        }
+        return getexistential && getexistential(any,super?(const void*)m[2]:NULL,count,m+2+super)==m ?
+            NULL : "existential canonical identity differs";
+    }
+    // A tuple: count, labels, then (type, offset) per element; the empty tuple is static.
+    if(m[0]==0x301 && m[1]) {
+        if(m[1]>60) return "unsupported exact-key tuple width";
+        const void *elements[60];
+        for(unsigned i=0;i<m[1];i++) {
+            elements[i]=(const void*)m[3+2*i];
+            const char *error=prepare_argument(elements[i],depth+1);
+            if(error) return error;
+        }
+        if(!gettuple) return "tuple canonical identity differs";
+        Response response=gettuple(0,m[1],elements,(const char*)m[2],NULL);
+        return response.value==m && !response.state ? NULL : "tuple canonical identity differs";
+    }
+    // A function type: flags, result, parameters, then the optional parameter
+    // flags, differentiability kind, global actor and extended flags (KINDS.md).
+    if(m[0]==0x302) {
+        uintptr_t flags=m[1]; unsigned count=flags&0xffff;
+        const char *p=(const char*)(m+3+count);
+        const uint32_t *pflags=NULL; uintptr_t diff=0; const void *actor=NULL; uint32_t ext=0;
+        if(flags&0x02000000) { pflags=(const void*)p; p+=4*count; }
+        p=(const char*)(((uintptr_t)p+7)&~(uintptr_t)7);
+        if(flags&0x08000000) { diff=*(const uintptr_t*)p; p+=8; }
+        if(flags&0x10000000) { actor=*(const void*const*)p; p+=8; }
+        if(flags&0x80000000) { ext=*(const uint32_t*)p; if(ext&1) return "typed-throws function type"; }
+        const void *edges[66]; unsigned n=0;
+        edges[n++]=(const void*)m[2];
+        for(unsigned i=0;i<count && n<65;i++) edges[n++]=(const void*)m[3+i];
+        if(actor) edges[n++]=actor;
+        for(unsigned i=0;i<n;i++) {
+            const char *error=prepare_argument(edges[i],depth+1);
+            if(error) return error;
+        }
+        return getfunction && getfunction(flags,diff,m+3,pflags,(const void*)m[2],actor,ext,NULL)==m ?
+            NULL : "function type canonical identity differs";
+    }
     const uint32_t *d=getcontext(m);
     if(!d) return NULL; // Non-nominal and imported ObjC metadata have no Swift accessor.
     if(!cached((uintptr_t)d)) return "exact-key dependency descriptor is not cached";
@@ -319,7 +394,11 @@ static const char *prepare_argument(const uintptr_t *m, unsigned depth) {
 #endif
     Response response;
     if(d[0]&128) {
+#ifdef SWIFT_CLASS_GRAPH
+        if(kind==16) return prepare_class_argument(m,d,depth);
+#else
         if(kind==16) return "unsupported cached generic class dependency";
+#endif
         const uint16_t *g=(const void*)(d+9);
         if(g[0]>g[2] || g[2]>63 || (g[3]&~2u)) return "unsupported exact-key dependency context";
         for(unsigned i=0;i<g[0];i++) {
@@ -434,8 +513,13 @@ static void construct(int is_generic,char *text,int bound_cache) {
         char *end=NULL; unsigned long long offset=strtoull(value,&end,16);
         if(!*value || *end || offset>=cache_end-cache_start) fail("constructor descriptor outside shared cache");
         const uint32_t *d=(const void*)(cache_start+offset);
+#ifdef SWIFT_CLASS_GRAPH
+        if(!cached((uintptr_t)d) || !(d[0]&128) || ((d[0]&31)!=16 && (d[0]&31)!=17 && (d[0]&31)!=18))
+            row.error="constructor is not cached generic metadata";
+#else
         if(!cached((uintptr_t)d) || !(d[0]&128) || ((d[0]&31)!=17 && (d[0]&31)!=18))
             row.error="constructor is not cached generic value metadata";
+#endif
         else if(!constructor_image_loaded((uintptr_t)d))
             row.error="constructor descriptor image is unavailable in this process";
         const void *arguments[64]; size_t count=0;char *save=NULL;
@@ -448,7 +532,11 @@ static void construct(int is_generic,char *text,int bound_cache) {
 #ifdef SWIFT_WITNESS_GRAPH
         if(!row.error) row.error=swift_graph_generic_arguments(d,arguments,count,64);
 #else
+#ifdef SWIFT_CLASS_GRAPH
+        const uint16_t *context=(d[0]&31)==16 ? class_generic_header(d) : (const void*)(d+9);
+#else
         const uint16_t *context=(const void*)(d+9);
+#endif
         if(!row.error && (!count || context[0]!=count || context[2]!=count || (context[3]&~2u)))
             row.error="constructor key differs from type arguments";
 #endif
@@ -478,6 +566,10 @@ int main(void) {
     if(!lib) fail(dlerror());
     resolve=dlsym(lib,"swift_getTypeByMangledNameInContext");
     getmetatype=dlsym(lib,"swift_getMetatypeMetadata");
+    getobjcwrapper=dlsym(lib,"swift_getObjCClassMetadata");
+    getexistential=dlsym(lib,"swift_getExistentialTypeMetadata");
+    getfunction=dlsym(lib,"swift_getExtendedFunctionTypeMetadata");
+    gettuple=dlsym(lib,"swift_getTupleTypeMetadata");
     generic=dlsym(lib,"swift_getGenericMetadata"); getname=dlsym(lib,"swift_getMangledTypeName");
     checkstate=dlsym(lib,"swift_checkMetadataState");
     getcontext=dlsym(lib,"swift_getTypeContextDescriptor");
@@ -550,8 +642,13 @@ int main(void) {
             } else {
                 const uint32_t *descriptor=key[0];
                 unsigned kind=descriptor[0]&31;
+#ifdef SWIFT_CLASS_GRAPH
+                if(!(descriptor[0]&128) || (kind!=16 && kind!=17 && kind!=18)) error="exact-key root is not generic metadata";
+                const uint16_t *context=kind==16 ? class_generic_header(descriptor) : (const void*)(descriptor+9);
+#else
                 if(!(descriptor[0]&128) || (kind!=17 && kind!=18)) error="exact-key root is not generic value metadata";
                 const uint16_t *context=(const void*)(descriptor+9);
+#endif
                 if(!error && (context[0]>context[2] || context[2]!=count-1 || (context[3]&~2u)))
                     error="unsupported exact-key root context";
                 for(unsigned i=0;!error && i<context[0];i++)
@@ -569,6 +666,9 @@ int main(void) {
         if(error) { printf(",\"error\":"); string(error,strlen(error)); }
         puts("}");
         if(m && !error) capture(m,0);
+#ifdef SWIFT_CLASS_GRAPH
+        if(m && !error) realize_class_root(index,m);
+#endif
     }
 #ifdef SWIFT_WITNESS_GRAPH
     swift_witness_graph_finish(capture);

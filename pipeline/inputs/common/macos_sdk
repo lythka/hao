@@ -1,0 +1,7 @@
+# The macOS 27.2 SDK subset the helper producers and llvm-toolchain read (the paths in
+# src/host-tools/llvm-toolchain/sdk-files-27.2.txt, the arm64e.x1 targets LLVM 21's linker refuses dropped from the
+# link stubs), as `sdk pack` then `sdk tar` give it. Only the SHA256 is pinned: nothing is stored or shared. Each build
+# Mac packs it from its own SDK (Xcode 27.2 or the Command Line Tools for it) when compilers.py needs it, in a
+# temporary folder, and checks it against this line; `src/host-tools/llvm-toolchain/sdk check` does it alone. The
+# path is the name `sdk tar` gives the file and is never written.
+dba94874ee0c81341899ccec83fa2b5fa72dd92fc3c5c34194a4ae8a59b4dfd0 store/inputs/macos-sdk-27.2/MacOSX27.2-min.tar

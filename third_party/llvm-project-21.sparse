@@ -1,7 +1,18 @@
-# LLVM 21.1.8 (llvmorg-21.1.8): tools/shared-cache/llvm-disasm/make builds the X86 MC decoder from llvm/ (its
-# LICENSE.TXT goes beside it); swift-demangle/make links that build's LLVMSupport and LLVMDemangle.
+# LLVM 21.1.8 (llvmorg-21.1.8): src/cache/shared-cache/llvm-disasm builds the X86 MC decoder and the static LLVM
+# libraries the Swift static toolchain, the demangler and the consumer helpers link from llvm/ (its LICENSE.TXT goes
+# beside them); src/cache/llvm-toolchain builds clang, lld and the binary tools from llvm/, clang/ and lld/ (lld's
+# Mach-O port reads libunwind/include's compact-unwind header; compiler-rt/include's sanitizer interface headers join
+# clang's resource headers, as Xcode's clang has them).
 /cmake/
 /third-party/siphash/
 /llvm/
 !/llvm/test/
 !/llvm/unittests/
+/clang/
+!/clang/test/
+!/clang/unittests/
+/lld/
+!/lld/test/
+!/lld/unittests/
+/libunwind/include/
+/compiler-rt/include/

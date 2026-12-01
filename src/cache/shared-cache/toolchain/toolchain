@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python3.14
 """Build the host serializers from published dyld source and the local adaptations.
 
     toolchain/toolchain OUTPUT [--arch arm64|x86_64] [--dyld DYLD_SOURCE] [--availability AVAILABILITY_SOURCE]
@@ -8,6 +8,10 @@ The dyld source is Apple's dyld at tag dyld-1378, third_party/dyld unless --dyld
 <dyld/VersionMap.h>, which Apple generates from its AvailabilityVersions project; it is generated here from that
 project at tag AvailabilityVersions-157.2, third_party/AvailabilityVersions unless --availability names a copy. The
 three files used are checked against their sha256 below. third_party/fetch dyld AvailabilityVersions fetches both.
+
+The build replays plan.json, what xcodebuild runs for the libslc_builder target (recorded by xcode-plan), with the
+compiler, archiver, linker and SDK of src/host-tools/llvm-toolchain/compilers.py, so it needs no Xcode; with
+Xcode's clang it gives xcodebuild's objects. HAO_DYLD_XCODEBUILD=1 runs xcodebuild instead.
 """
 import argparse
 import hashlib
@@ -19,11 +23,14 @@ import plistlib
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
 THIRD_PARTY = HERE.parents[3] / 'third_party/fetch'
+sys.path.insert(0, str(HERE.parents[3] / 'src/host-tools/llvm-toolchain'))
+import compilers
 AVAILABILITY_TAG = 'AvailabilityVersions-157.2'
 AVAILABILITY_FILES = {
     'availability': '62bd918c5a58cd5853cfd10af5469530ab464f6a4dc6fe3a917fcc22701305fd',
@@ -48,9 +55,10 @@ def version_map(availability, output, destination):
                     str(availability / 'templates/VersionMap.h'), str(destination)], check=True)
 
 
-def build(source, output, arch, availability=None):
+def prepare(source, output, availability=None):
+    """OUTPUT/source: dyld (SOURCE, or third_party's) with source.patch, added-source, VersionMap.h and the project
+    changes."""
     source = checkout('dyld') if source is None else source
-    output = output.resolve()
     tree = output / 'source'
     shutil.copytree(source, tree, ignore=shutil.ignore_patterns('.git'))  # a git clone's metadata is not source
     # --forward: source that already carries a hunk (a DYLD_SOURCE patched in place) fails here, instead of patch
@@ -66,6 +74,13 @@ def build(source, output, arch, availability=None):
             node = node[key]
         node[change['path'][-1]] = change['after']
     project.write_bytes(plistlib.dumps(data, sort_keys=False))
+    return tree
+
+
+def xcodebuild(source, output, arch, availability=None, stdout=subprocess.DEVNULL):
+    """The toolchain as xcodebuild builds it (needs Xcode): what xcode-plan records as plan.json."""
+    output = output.resolve()
+    tree = prepare(source, output, availability)
     sdk = subprocess.check_output(['xcrun', '--sdk', 'macosx', '--show-sdk-path'], text=True).strip()
     # Reproducible wherever OUTPUT is: the compiler maps OUTPUT (source, objects, modules) to /dyld-toolchain in the
     # debug information (which also carries the unwind tables helpers link) and file names, module debugging is off,
@@ -85,7 +100,126 @@ def build(source, output, arch, availability=None):
                     'OTHER_LDFLAGS=$(inherited) -Wl,-reproducible -Wl,-S', 'CLANG_ENABLE_MODULE_DEBUGGING=NO',
                     'MERGEABLE_LIBRARY=NO',
                     'DEBUG_INFORMATION_FORMAT=dwarf', 'COMPILER_INDEX_STORE_ENABLE=NO'],
-                   cwd=tree, check=True, env=dict(os.environ, ZERO_AR_DATE='1'), stdout=subprocess.DEVNULL)
+                   cwd=tree, check=True, env=dict(os.environ, ZERO_AR_DATE='1'), stdout=stdout)
+
+
+def write_hmap(mapping, path):
+    """A clang header map (little-endian, version 1) of MAPPING {key: [prefix, suffix]}."""
+    strings = bytearray(b'\0')
+    offsets = {}
+    def text(value):
+        if value not in offsets:
+            offsets[value] = len(strings)
+            strings.extend(value.encode() + b'\0')
+        return offsets[value]
+    buckets = 1
+    while buckets < 2 * max(1, len(mapping)):
+        buckets *= 2
+    table = [None] * buckets
+    for key, (prefix, suffix) in mapping.items():
+        i = sum(ord(c.lower()) * 13 for c in key) & (buckets - 1)
+        while table[i] is not None:
+            i = (i + 1) & (buckets - 1)
+        table[i] = (text(key), text(prefix), text(suffix))
+    header = 24 + 12 * buckets
+    longest = max((len(p) + len(s) for p, s in mapping.values()), default=0)
+    raw = bytearray(b'pamh' + struct.pack('<HHIIII', 1, 0, header, len(mapping), buckets, longest))
+    for entry in table:
+        raw += struct.pack('<III', *(entry or (0, 0, 0)))
+    path.write_bytes(bytes(raw + strings))
+
+
+def direct(source, output, arch, availability=None, jobs=None):
+    """The toolchain without Xcode: plan.json's steps for ARCH (what xcodebuild runs, recorded by xcode-plan) with
+    compilers.py's compiler, archiver, linker and SDK. With Xcode's clang the objects are xcodebuild's bytes."""
+    output = output.resolve()
+    tree = prepare(source, output, availability)
+    plan = json.loads((HERE / 'plan.json').read_text())[arch]
+    sdk = compilers.sdk()
+    values = {'{out}': str(output), '{sdk}': sdk}
+    def v(text):
+        for k, value in values.items():
+            text = text.replace(k, value)
+        return text
+    for name, f in plan['files'].items():
+        path = Path(v(name))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if 'hmap' in f:
+            write_hmap({k: [v(a), v(b)] for k, (a, b) in f['hmap'].items()}, path)
+        else:
+            path.write_text(v(f['text']))
+    env = dict(os.environ, ZERO_AR_DATE='1')
+    derived = Path(v(plan['scripts'][0]['derived']))
+    derived.mkdir(parents=True, exist_ok=True)
+    # the target's script phases, as Xcode runs them (from the source folder): the shared-region constants from the
+    # SDK, and the loader layout dump with the given compiler instead of xcrun's
+    subprocess.run(['/bin/sh', str(tree / 'build-scripts/generate-cache-config-header.sh')], cwd=tree, check=True,
+                   env=dict(env, ARM_SDK=sdk, DERIVED_FILE_DIR=str(derived)), stdout=subprocess.DEVNULL)
+    script = (tree / 'build-scripts/prebuilt-loader-hash.sh').read_text()
+    xcrun = 'env -i DEVELOPER_DIR=${DEVELOPER_DIR} xcrun -v -sdk macosx clang++'
+    if xcrun not in script:
+        raise SystemExit('prebuilt-loader-hash.sh: no `%s` to replace' % xcrun)
+    subprocess.run(['/bin/bash', '-c', script.replace(xcrun, '"$HAO_CXX" -isysroot "$HAO_SDK"')], cwd=tree,
+                   check=True, env=dict(env, DERIVED_FILE_DIR=str(derived), HAO_CXX=compilers.cxx(), HAO_SDK=sdk))
+    # the layout dump names SDK headers by path (a lambda's location): an SDK given by SDKROOT is /SDK there too, as
+    # in what the compiler writes, so the derived sources do not depend on where it was unpacked
+    if compilers._given():
+        for f in sorted(derived.glob('*')):
+            if f.suffix in ('.out', '.ast'):
+                text = f.read_text()
+                for root in dict.fromkeys((sdk, os.path.realpath(sdk))):
+                    text = text.replace(root, '/SDK')
+                f.write_text(text)
+    tools = {'{cc}': [compilers.cc()], '{cxx}': [compilers.cxx()], '{libtool}': [compilers.tool('libtool')]}
+    lld = compilers.uses_lld()
+    def command(step, link=False):
+        tool = step['argv'][0]
+        argv = [v(a) for a in step['argv']]
+        if lld:
+            # ld64 options lld has no equivalent for (a warning switch), or that make lld leave a folder where
+            # helpers' object glob looks (-object_path_lto, for an LTO this build does not do)
+            drop = set()
+            for i, a in enumerate(argv):
+                if a == '-no_warn_duplicate_libraries' or a == '-object_path_lto':
+                    drop |= {i} | ({i - 1} if argv[i - 1] == '-Xlinker' else set())
+                    if a == '-object_path_lto':
+                        drop |= {i + 1, i + 2} if argv[i + 1] == '-Xlinker' else {i + 1}
+            argv = [a for i, a in enumerate(argv) if i not in drop]
+        extra = compilers.link_flags() if link else compilers.portable_flags() if tool != '{libtool}' else []
+        return [*tools[tool], *extra, *argv[1:]]
+    def run(argv, cwd):
+        out = Path(argv[argv.index('-o') + 1])
+        out.parent.mkdir(parents=True, exist_ok=True)
+        p = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True)
+        if p.returncode:
+            raise SystemExit('%s failed:\n%s' % (' '.join(argv), p.stderr[-6000:]))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(jobs or os.cpu_count() or 4) as pool:
+        list(pool.map(lambda s: run(command(dict(argv=plan['flags'][s['flags']] + s['argv'])), v(s['cwd'])),
+                      plan['compiles']))
+    for step in plan['archives']:
+        run(command(step), v(step['cwd']))
+    for step in plan['layout']:
+        if step['kind'] == 'symlink':
+            path = Path(v(step['path']))
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if path.is_symlink():
+                path.unlink()
+            path.symlink_to(step['target'])
+        elif step['kind'] == 'copy':
+            into = Path(v(step['into']))
+            into.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(Path(v(step['source'])).resolve(), into / Path(v(step['source'])).name)
+    for step in plan['links']:
+        run(command(step, link=True), v(step['cwd']))
+
+
+def build(source, output, arch, availability=None):
+    """The toolchain for ARCH: replayed from plan.json (no Xcode), or with xcodebuild when HAO_DYLD_XCODEBUILD=1."""
+    if os.environ.get('HAO_DYLD_XCODEBUILD') == '1':
+        xcodebuild(source, output, arch, availability)
+    else:
+        direct(source, output, arch, availability)
 
 
 MANIFEST = 'objects.sha256'

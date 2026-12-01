@@ -21,6 +21,7 @@ import subprocess
 
 from .exports import Refusal
 from .swift_graph import record_id
+from .swift_kinds import kind_of
 from .swift_metadata import ROOT, provenance, write_json
 
 # The store this generator's inputs and outputs live in: SHARED_CACHE_STORE, else the repository's store/.
@@ -71,7 +72,7 @@ def entries(catalog):
     for field in ('records', 'witnesses'):
         for index, row in enumerate(catalog.get(field, [])):
             kind = 'witness-table' if field == 'witnesses' else (
-                'metatype' if row.get('record_kind') == 'metatype' else 'metadata')
+                kind_of(row) or 'metadata')
             yield record_id(row), kind, row, index
 
 

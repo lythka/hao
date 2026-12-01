@@ -31,7 +31,8 @@ def gum_devkit(devkit, output):
 def native_flags(toolchain, devkit, output, llvm):
     gum = gum_devkit(devkit, output)
     source, = toolchain.glob('swift-*/')     # the static toolchain's patched Swift source
-    flags = ['xcrun', 'clang++', '-arch', 'x86_64', '-std=c++17', '-O2',
+    from .compilers import cplusplus
+    flags = [*cplusplus(), '-arch', 'x86_64', '-std=c++17', '-O2',
              '-mmacosx-version-min=14.0', '-Wl,-reproducible', '-g0',
              '-ffile-prefix-map=' + str(output) + '=/build', '-Wall', '-Wextra', '-Werror',
              '-DLLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1']

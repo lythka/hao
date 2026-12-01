@@ -32,6 +32,9 @@ def main():
     if '--developer-build' in sys.argv:
         sys.argv.remove('--developer-build')
         os.environ['SHARED_CACHE_DEVELOPER_BUILD'] = '1'
+    if len(sys.argv)>1 and sys.argv[1]=='swiftmeta':
+        from dyld_rebuild.swiftmeta import main as swiftmeta_main
+        return swiftmeta_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='swift-conformance':
         from dyld_rebuild.swift_conformance import main as conformance_main
         return conformance_main(sys.argv[2:])
@@ -62,6 +65,12 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='swift-runtime-graph':
         from dyld_rebuild.swift_runtime_graph import main as runtime_graph_main
         return runtime_graph_main(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='capture-plan':
+        from dyld_rebuild.swift_runtime_graph import plan_main
+        return plan_main(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='census':
+        from dyld_rebuild.swift_census import main as census_main
+        return census_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='swift-reflection-plan':
         from dyld_rebuild.swift_generation import main as generation_main
         return generation_main(sys.argv[2:])
