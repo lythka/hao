@@ -605,7 +605,8 @@ class Format(unittest.TestCase):
         for x in ('target_step script is apply.sh for stage post', 'target_step reads row:q, which is not one of the '
                   'patch inputs', 'target_step why'):
             self.assertIn('wrong: ' + x, got)
-        self.assertIn('rec: recovery files: usr/lib/x: a recovery file comes from', got)
+        # a row is a recovery file's origin too (a release asset); it still needs its install mode
+        self.assertIn('rec: recovery files: usr/lib/x: an installed file needs "install"', got)
         self.assertIn('twice: target_step writes is a list of installed paths (relative), each once', got)
         self.assertIn('pre: preconditions: each is', got)
         self.patch('recstep', stage='recovery', target_step=step())
