@@ -557,3 +557,42 @@ class Install(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WayDownFromServer(Base):
+    """The installer's way down (tools/hao waydown.py) pulls a server's image: ssdinstall's handshake, its CODE line as
+    a write.output event, and the image's FINISH.json saved (--meta-out) and checked against the IMAGE the code was
+    computed from, for the finish."""
+
+    def test_finish_manifest_comes_with_the_image(self):
+        if SKIP:
+            self.skipTest(SKIP)
+        sys.path.insert(0, os.path.join(TOP, "tools", "hao", "src"))
+        import console_ui as CON
+        import waydown as WD
+        images = os.path.join(self.dir, "images")
+        os.makedirs(images)
+        m = WD.manifest({"model": MODEL, "target": "test"}, {"schema": 1})
+        root = os.path.join(self.dir, "repo")
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            repo = cli.Repo.init(root, chunk_size=CS)
+        gpt_image(repo.work, IMAGE, 7)
+        meta = repo.meta(); meta.update(size=IMAGE, sector_size=SECTOR); repo.save_meta(meta)
+        r = subprocess.run([sys.executable, "-I", "-B", "-c", "import sys; sys.path.insert(0, sys.argv[1]); "
+                            "from ssdimg.cli import main; main(sys.argv[2:])", TOOLS, "-C", root, "commit", "-m", "t"],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            streamfile.export(repo, None, os.path.join(images, "with-finish"), "With finish", 1 << 20,
+                              {"model": MODEL}, WD.encode(m))
+        s = self.server(images)
+        threading.Thread(target=lambda: s.answer("yes") if s.codes.get(timeout=30) else None, daemon=True).start()
+        target = blank(os.path.join(self.dir, "t.img"))
+        out = os.path.join(self.dir, "meta")
+        os.makedirs(out)
+        c = CON.Console("json", out=io.StringIO())
+        WD.write(c, SSDINSTALL, f"{s.url}v1/images/with-finish", None, meta_out=out, target=target,
+                 extra=["--file", "--agent", AGENT, "--model", MODEL, "--confirm-timeout", "60"])
+        self.assertTrue(any(e["ev"] == "write.output" and e["text"].startswith("CODE ") for e in c.events))
+        self.assertEqual(WD.read(out), m)                      # checked against the IMAGE the code was computed from
+        self.assertTrue(any(e["ev"] == "write.progress" and e["phase"] == "verify" for e in c.events))

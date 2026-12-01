@@ -166,7 +166,8 @@ class WayDown(unittest.TestCase):
         m = WD.manifest({'model': 'MacBookPro9,2', 'target': 'mbp92'}, None)
         with tempfile.TemporaryDirectory() as d:
             rc, host, fake, c, out = self.run_down(d, m, disk='disk5')
-            self.assertEqual(fake.argv[0][3:], ['/dev/disk5', '--yes', '--external'])
+            self.assertEqual(fake.argv[0][3:6], ['/dev/disk5', '--yes', '--external'])
+            self.assertEqual(fake.argv[0][6], '--meta-out')            # IMAGE and FINISH.json for the finish
         with tempfile.TemporaryDirectory() as d:
             rc, host, fake, c, out = self.run_down(d, m)
             self.assertNotIn('--external', fake.argv[0])

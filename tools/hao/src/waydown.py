@@ -38,7 +38,9 @@ and clicked Install (pull: the erase is confirmed on this Mac):
                                          min_target_size, finish}; default every volume's top level and
                                          hao-install-*/bundle
     waydown.py disks BUNDLE              JSON list: {disk, label, size, kind: internal|external, refused: why|null}
-    waydown.py install BUNDLE /dev/diskN --confirm ERASE [--restart]
+    waydown.py install SOURCE /dev/diskN --confirm ERASE [--restart]   SOURCE: a bundle folder, or a NetBoot
+                                         server's http://HOST:PORT/v1/images/ID (ssdinstall's handshake; its CODE line
+                                         comes as write.output {text: "CODE ddd ddd"})
     waydown.py finish BUNDLE /dev/diskN  the finish alone (after an ssdinstall run of the caller's own)
 
 install and finish print one JSON object per line, {"ev": ..., ...}: write.step {step}, write.progress {phase:
@@ -444,12 +446,16 @@ class Progress:
         return 'write.output', dict(text=line.rstrip('\n'))
 
 
-def write(c, tool, bundle, disk, popen=subprocess.Popen, chunk_size=0, clock=None, external=False):
+def write(c, tool, bundle, disk, popen=subprocess.Popen, chunk_size=0, clock=None, external=False, meta_out=None,
+          target=None, extra=()):
     """ssdinstall install BUNDLE /dev/DISK --yes: hao asked for the confirmation before; ssdinstall checks the disk
     again (internal, fixed, not holding the bundle), writes every chunk with its hash checked, reads every chunk back,
     moves the backup GPT, grows the container. Its lines become Progress events and the console's tasks. Stops with
-    its last ERROR when it fails."""
-    argv = [tool, 'install', str(bundle), '/dev/' + disk, '--yes'] + (['--external'] if external else [])
+    its last ERROR when it fails. BUNDLE is a folder or a NetBoot server's image URL (http://HOST:PORT/v1/images/ID):
+    ssdinstall then makes the handshake (its CODE line is passed on as write.output, the code both screens show). With
+    META_OUT ssdinstall saves the image's IMAGE and checked FINISH.json there for the finish (read())."""
+    argv = [tool, 'install', str(bundle), target or '/dev/' + disk, '--yes'] + (['--external'] if external else []) + (
+        ['--meta-out', str(meta_out)] if meta_out else []) + list(extra)
     c.event('command', argv=argv)
     p = popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, bufsize=1)
     progress = Progress(chunk_size, clock)
@@ -537,7 +543,8 @@ def check_image(c, bundle, profile=None):
 
 def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, popen=subprocess.Popen, ask=None,
                    restart_after=True):
-    """The way down: BUNDLE (a folder: IMAGE, index.bin, stream.NNN, FINISH.json) onto the disk the user picks, on
+    """The way down: BUNDLE (a folder: IMAGE, index.bin, stream.NNN, FINISH.json; or a NetBoot server's image URL,
+    http://HOST:PORT/v1/images/ID, pulled after the handshake) onto the disk the user picks, on
     this Mac (pull: the erase is confirmed here, never by another Mac).
 
     a.disk names it ahead, else ASK (ask_disk) offers the internal and external disks big enough for the image
@@ -546,7 +553,12 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     erase, then the typed confirmation (a.confirm gives it ahead: the installer window's Install button). Then
     ssdinstall, the finish, the restart countdown (RESTART_AFTER). Returns 0."""
     import builder as BUILD
-    kv, m = check_image(c, bundle, profile)
+    import tempfile
+    remote = str(bundle).startswith('http://')
+    if remote:      # a NetBoot server's image: IMAGE and FINISH.json come with the handshake (ssdinstall --meta-out)
+        kv, m = {}, None
+    else:
+        kv, m = check_image(c, bundle, profile)
     tool = tool or find_tool()
     if not tool:
         raise Stopped('this installer has no disk writer', why='macOS 27 is written to the disk by ssdinstall, which '
@@ -556,7 +568,7 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
         raise Stopped('this installer has no firmlink tool, which this image needs', untouched='nothing was written',
                       options=['make the installer again with the same hao release'])
     need = int(kv.get('min_target_size') or 0)
-    sources = [str(s) for s in [bundle, *sources] if s]
+    sources = [str(s) for s in ([] if remote else [bundle]) + list(sources) if s]
     a.sources = sources
     if not a.disk:
         a.disk = (ask or ask_disk)(a, c, host, need, sources)
@@ -580,7 +592,12 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     if why:
         raise Stopped('/dev/%s was not erased: %s' % (disk, why), untouched='nothing was written to any disk',
                       options=['check the disks (diskutil list) and run the installer again'])
-    write(c, tool, bundle, disk, popen, int(kv.get('chunk_size') or 0), external=policy == 'external')
+    meta = Path(tempfile.mkdtemp(prefix='hao-image-'))
+    model = (profile or {}).get('model')
+    write(c, tool, bundle, disk, popen, int(kv.get('chunk_size') or 0), external=policy == 'external', meta_out=meta,
+          extra=['--model', model] if remote and model else [])
+    if remote:      # the image the code was computed from, and its finish manifest checked against it
+        kv, m = check_image(c, meta, profile) if (meta / 'IMAGE').is_file() else ({}, None)
     blessed = finish(c, host, disk, m)
     return end(c, host, disk, blessed, m, getattr(a, 'no_restart', False) or not restart_after)
 

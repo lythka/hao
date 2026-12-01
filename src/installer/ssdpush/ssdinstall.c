@@ -21,7 +21,7 @@
  *   ssdinstall pull URL [--model M]           the handshake, then every frame read from the server and checked
  *                                              against the index, nothing written: the network's rate
  *   ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]
- *                                   [--model M] [--confirm-timeout S] [--external]
+ *                                   [--model M] [--confirm-timeout S] [--external] [--meta-out DIR]
  *       BUNDLE  a bundle folder, or a server's http://HOST:PORT/v1/images/ID (list-images --find prints them): the
  *               handshake first (CODE line; the build Mac's user confirms), then the same install from HTTP. A
  *               dropped connection resumes at the frame it stopped on. No SSH and no key on this Mac.
@@ -30,6 +30,9 @@
  *               disk's name, or the file's path) from stdin before anything is written.
  *       --startup  afterwards make the installed disk's OpenCore the firmware default (startup-internal; a NetBoot
  *                  default is kept and the new disk starts once)
+ *       --meta-out DIR  before anything is written, save the bundle's IMAGE (from a server: the one the code was
+ *                  computed from) and its FINISH.json (checked against IMAGE's sha256.FINISH.json) into DIR, the
+ *                  installer's finish reads them there (tools/hao/src/waydown.py)
  *       --external TARGET is an external disk (USB, Thunderbolt), never the Mac's own internal fixed disk: the rule
  *                  of tools/hao/src/disks.py's "external" policy; without it only internal fixed disks are accepted
  *   A disk target: refused when it holds the bundle itself; afterwards the APFS container is grown to the disk
@@ -1059,7 +1062,7 @@ static void ask_erase(const char *name) {
 }
 
 static int cmd_install(int argc, char **argv, const char *argv0) {
-    const char *dir = NULL, *target = NULL, *agent = NULL;
+    const char *dir = NULL, *target = NULL, *agent = NULL, *meta_out = NULL;
     int yes = 0, delta = 0, noverify = 0, file = 0, startup = 0, confirm_timeout = 900;
     char model[128]; this_model(model, sizeof model);
     for (int i = 0; i < argc; i++) {
@@ -1071,12 +1074,13 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
         else if (!strcmp(argv[i], "--file")) file = 1;
         else if (!strcmp(argv[i], "--startup")) startup = 1;
         else if (!strcmp(argv[i], "--external")) external_target = 1;
+        else if (!strcmp(argv[i], "--meta-out") && i + 1 < argc) meta_out = argv[++i];
         else if (!strcmp(argv[i], "--agent") && i + 1 < argc) agent = argv[++i];
         else if (!dir) dir = argv[i];
         else if (!target) target = argv[i];
         else fail("unexpected argument %s", argv[i]);
     }
-    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S] [--external]");
+    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S] [--external] [--meta-out DIR]");
     if (external_target && startup) fail("--startup makes an internal disk the startup default; not with --external");
     double t0 = t_start = now();
     if (!strncmp(dir, "http://", 7)) {
@@ -1089,6 +1093,18 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
     }
     printf("STEP prepare\n"); fflush(stdout);
     load_bundle(dir);
+    if (meta_out) {                       /* IMAGE and its checked FINISH.json, for the installer's finish */
+        const char *names[] = { "IMAGE", "FINISH.json" };
+        for (int k = 0; k < 2; k++) {
+            size_t n = 0;
+            uint8_t *b = k ? checked(names[k], &n, 0) : slurp(names[k], &n);
+            if (!b) { if (k) continue; fail("cannot read IMAGE again"); }
+            char p[PATH_MAX]; snprintf(p, sizeof p, "%s/%s", meta_out, names[k]);
+            int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
+            if (fd < 0 || write(fd, b, n) != (ssize_t)n || close(fd)) fail("--meta-out: cannot write %s: %s", p, strerror(errno));
+            free(b);
+        }
+    }
     printf("INFO image %s (macOS %s %s, %s) %llu bytes, %u frames, %llu bytes to read\n", kv("name"), kv("macos_version") ?: "?",
            kv("macos_build") ?: "?", kv("model") ?: "?", (unsigned long long)img_size, nfr, (unsigned long long)stream_total);
     agent = find_agent(argv0, agent);
