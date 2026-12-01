@@ -7,7 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-58 patches: 56 installable, 2 undeclared (files not declared), 0 with a row missing.
+59 patches: 57 installable, 2 undeclared (files not declared), 0 with a row missing.
 
 Undeclared: opencore-generic, opencore-mbp92.
 
@@ -25,6 +25,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-corespotlight-compat | af229297f5ba | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | corespotlight_compat_shim 7f7f5fcc corespotlight_compat.dylib (hao-patcher 177dc8a1) |
 | golden-gate-deep-sleep-off | b03218362164 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-dyld-internal | f7b2430fc1bb | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
+| golden-gate-fat-kext-mount | 9f71d9df25e8 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-font-registry | 17897c70308c | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | font_registry_golden_gate 5bf6a3d3 font-registry-26B131-20261115-e09b952363a1 |
 | golden-gate-hd4000-planes | 77e8242f858b | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hd4000_planes bae5502e hd4000-planes-20261114-3030c66cd852 (hao-patcher 789a8c7d) |
 | golden-gate-hello | 91d81dfbcde5 | deprecated | oclp-hook | yes | - | libhelloblur 9c273f39 libhelloblur.dylib (hao-patcher f479d6c7) |
@@ -122,6 +123,10 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `Library/LaunchDaemons/local.hao.deep-sleep-off.plist`: from hao
 - **golden-gate-dyld-internal** f7b2430fc1bb
   - `usr/lib/dyld`: edited (1 edit) from hao · hao-runtime's x86_64 dyld (payload replace/dyld: 26B131's dyld with the libignition stage count fixed) (row hao_runtime)
+- **golden-gate-fat-kext-mount** 9f71d9df25e8
+  - `Library/Preferences/FeatureFlags/Domain/FSKit.plist`: from hao
+  - `Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist`: from hao
+  - `Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist`: from hao
 - **golden-gate-font-registry** 17897c70308c
   - `private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.FontRegistry/fontregistry.user`: from hao (row font_registry_golden_gate)
   - `Library/Application Support/PerUserSeed/fonts/fontregistry.user`: from hao (row font_registry_golden_gate)

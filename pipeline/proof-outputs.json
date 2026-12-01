@@ -50,6 +50,10 @@
    "digest": "f7b2430fc1bbf8979568acdc5ddf9fc980644410d2eec493bffc7c27f1be3411",
    "output": "f09985d503a4e60a373604a8aa710bcb16bc7e1065ccde2ed01f84b1bf24fd5a"
   },
+  "golden-gate-fat-kext-mount": {
+   "digest": "9f71d9df25e813e7827f7992a540d63c3b0e2a60ecfb7bbe9e3c76c593143cdf",
+   "output": "5e413aed919483d972029c34b600fa2deaf7e3605ef1a0d328de09046a81c1f3"
+  },
   "golden-gate-font-registry": {
    "digest": "17897c70308c4541a8e4566252bff8325c6f9c4ec7d370d3d105f9033160b837",
    "output": "366fc6421c2d763d32f24309e37f3a99fcfd092f3c67ede5ca39e073ccc3d77a"

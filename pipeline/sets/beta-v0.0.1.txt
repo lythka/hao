@@ -27,4 +27,5 @@ golden-gate-icon-caches
 golden-gate-update-policy
 golden-gate-deep-sleep-off
 golden-gate-unsupported-daemons
+golden-gate-fat-kext-mount
 hao-command
