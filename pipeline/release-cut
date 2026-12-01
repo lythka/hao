@@ -821,6 +821,20 @@ def merge_releases(cuts):
     return rel, problems
 
 
+WAIVERS = 'tools/hao/data/unsigned-releases.json'
+
+
+def own_waiver(listed, version):
+    """The waiver list a release's own hao carries (its kit): the commit's list cut down to VERSION's waiver, or to none
+    when VERSION has none. The version a waiver names is read from the unsigned release.json itself, so a hao that
+    carried every waiver would take any unsigned release.json that names a waived version; a signed release's hao
+    takes no unsigned release at all, an unsigned one's only its own."""
+    out = dict(listed) if isinstance(listed, dict) else {}
+    waivers = out.get('releases') if isinstance(out.get('releases'), dict) else {}
+    out['releases'] = {version: waivers[version]} if isinstance(waivers.get(version), str) else {}
+    return (json.dumps(out, indent=1) + '\n').encode()
+
+
 def add_builder_assets(rel, stage):
     """The release's own files, added to an already classified release REL in STAGE: the builder kit (made by
     pipeline/builder-kit.py from the release commit), the bundle hao-VERSION.tar holding every asset of ours (each
@@ -833,8 +847,16 @@ def add_builder_assets(rel, stage):
     if subprocess.check_output(['git', '-C', str(TOP), 'status', '--porcelain', '--untracked-files=no']).strip():
         raise ValueError('builder kit requires a clean commit')
     folder = Path(stage)
+    show = lambda path: subprocess.check_output(['git', '-C', str(TOP), 'show', '%s:%s' % (commit, path)]).decode()
+    # an unsigned release: only a version the release commit's own waiver list names
+    try:
+        listed = json.loads(show(WAIVERS))
+    except subprocess.CalledProcessError:
+        listed = {}
+    waivers = listed.get('releases', {}) if isinstance(listed, dict) else {}
+    unsigned = isinstance(waivers.get(version), str)
     kit = folder / ('hao-kit-%s.tar.gz' % version)
-    kit_tool['build'](TOP, commit, kit)
+    kit_tool['build'](TOP, commit, kit, extras={WAIVERS: own_waiver(listed, version)})
     prefix = ASSET_URL % (version, '')
 
     def entry(path, row, role):
@@ -861,16 +883,9 @@ def add_builder_assets(rel, stage):
     if metal:
         pins['metal'] = dict({k: metal[k] for k in ('url', 'sha256', 'size')}, file=metal['file'])
     rel['bootstrap'] = pins
-    show = lambda path: subprocess.check_output(['git', '-C', str(TOP), 'show', '%s:%s' % (commit, path)]).decode()
     key = show('tools/hao/data/release-keys.pub').strip()
     if '\n' in key:
         raise ValueError('bootstrap expects one owner public key')
-    # an unsigned release: only a version the release commit's own waiver list names
-    try:
-        waivers = json.loads(show('tools/hao/data/unsigned-releases.json')).get('releases', {})
-    except subprocess.CalledProcessError:
-        waivers = {}
-    unsigned = isinstance(waivers.get(version), str)
     if unsigned:
         rel['unsigned'] = True
     bootstrap = folder / 'hao'

@@ -534,7 +534,7 @@ class ReleaseFiles(unittest.TestCase):
             top = Path(folder) / 'repo'
             files = {n: (TOP / n).read_bytes() for n in ('pipeline/bootstrap.sh', 'tools/hao/data/release-keys.pub')}
             files['tools/hao/data/unsigned-releases.json'] = json.dumps(
-                {'releases': {'v0.0.1-beta.9': 'owner: fixture'}}).encode()
+                {'releases': {'v0.0.1-beta.9': 'owner: fixture', 'v0.0.1-beta.8': 'owner: older'}}).encode()
             downloads = []
             for arch in ('arm64', 'x86_64'):
                 files['store/python-%s.tar.gz' % arch] = arch.encode()
@@ -564,6 +564,13 @@ class ReleaseFiles(unittest.TestCase):
                     self.assertEqual({x['url'] for x in rel['assets']}, {prefix + 'hao', rel['bundle']['url']})
                     self.assertEqual(R['check_stage'](rel, stage), [])
                     self.assertIs(rel['unsigned'], True)                    # the commit's own waiver names it
+                    import io
+                    import tarfile
+                    with tarfile.open(stage / 'hao-v0.0.1-beta.9.tar') as bundle:
+                        kit = bundle.extractfile('hao-kit-v0.0.1-beta.9.tar.gz').read()
+                    with tarfile.open(fileobj=io.BytesIO(kit)) as kit:
+                        carried = json.load(kit.extractfile('tools/hao/data/unsigned-releases.json'))
+                    self.assertEqual(carried['releases'], {'v0.0.1-beta.9': 'owner: fixture'})   # its own only
                     hao = (stage / 'hao').read_text()
                     self.assertIn("version='v0.0.1-beta.9'", hao)
                     self.assertIn("unsigned='true'", hao)
@@ -579,6 +586,17 @@ class ReleaseFiles(unittest.TestCase):
             finally:
                 g['TOP'] = saved
             self.assertEqual(cuts[0], cuts[1])
+
+
+class OwnWaiver(unittest.TestCase):
+    """A release's hao carries only its own waiver: none for a signed release."""
+
+    def test_cut_down_to_the_version(self):
+        listed = {'about': 'x', 'releases': {'v0.0.1-beta.1': 'a', 'v0.0.1-beta.2': 'b'}}
+        self.assertEqual(json.loads(R['own_waiver'](listed, 'v0.0.1-beta.2')),
+                         {'about': 'x', 'releases': {'v0.0.1-beta.2': 'b'}})
+        self.assertEqual(json.loads(R['own_waiver'](listed, 'v0.0.1'))['releases'], {})
+        self.assertEqual(json.loads(R['own_waiver']({}, 'v0.0.1')), {'releases': {}})
 
 
 class Versions(unittest.TestCase):
