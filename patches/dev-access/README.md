@@ -1,7 +1,7 @@
 # dev-access
 
 Root SSH into a bench image on the test laptop, so a test boot can be checked and the laptop sent back to NetBoot
-with no one at the keyboard. Dev sets only (`dev-bs-test`): it puts the test host's private key into the
+with no one at the keyboard. Dev sets only (`dev-beta-v0.0.1`, `dev-ssh-alpha-v0.1.0`): it puts the test host's private key into the
 image, which is allowed only in dev images.
 
 ## What it installs (Data volume)

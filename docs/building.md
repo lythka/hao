@@ -1,7 +1,6 @@
 # Building an image
 
-The base is macOS 27.2.1 (26B131), with Tahoe 25G342 as the donor; the 27.0 (26A428) assembly
-`mbp92-golden-first.json` is older and no longer maintained. Tahoe supplies only the donor files
+The base is macOS 27.2.1 (26B131), with Tahoe 25G342 as the donor. Tahoe supplies only the donor files
 the inputs list.
 
 ## Requirements
@@ -100,7 +99,8 @@ builds, image sizes, donor rows and the patch set.
 
 ### Choosing a profile
 
-An image is named by its profile ([layout](layout.md)): `alpha-v0.1.0` is the MacBookPro9,2 image, `generic` the
+An image is named by its profile ([layout](layout.md)): `beta-v0.0.1` is the MacBookPro9,2 image (its form on Apple's
+shared cache is `golden-gate-26B131`), `generic` the
 software-graphics image for Intel hardware without its own target (target `generic`: model iMac20,1, no board id, no
 GPU, Ivy Bridge CPU flags, an OCLP profile with no patch sets; first proof an x86_64 QEMU VM run with
 `-cpu IvyBridge`). `hao build-image REPO --profile NAME` builds the one assembly whose `patch_set` is NAME

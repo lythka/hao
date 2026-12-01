@@ -1,14 +1,6 @@
 {
   "waivers": [
     {
-      "profile": "alpha-v0.1.0",
-      "recipe": "golden-gate-model-gates-mbp92",
-      "digest": "b96a113bf78c28f912a3647a69b67fbfbb384235d0d6056f387694e87f482f90",
-      "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813",
-      "reason": "owner 2026-11-19: skip for v0.0.1; proving it moves to v0.0.2. The image matches the one built before the split, but Sidecar, AirPlay to Mac and Continuity Camera offering this Mac have not been checked. Known issue: Sidecar, AirPlay to Mac and Continuity Camera are not checked.",
-      "decided": "2026-11-19"
-    },
-    {
       "profile": "beta-v0.0.1",
       "recipe": "golden-gate-model-gates-mbp92",
       "digest": "b96a113bf78c28f912a3647a69b67fbfbb384235d0d6056f387694e87f482f90",

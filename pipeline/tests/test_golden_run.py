@@ -315,7 +315,7 @@ class GoldenRun(unittest.TestCase):
 
     def mbp92_configs(self):
         """The fixture share of fixtures/golden-run/mbp92-guest-config.json, configured as there."""
-        recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('oclp-hook','later-fix'),('post','post-one')]
         kit=runpy.run_path(str(TOP/'pipeline/kit.py'))
         out={}
@@ -323,7 +323,7 @@ class GoldenRun(unittest.TestCase):
             share=self.share(folder,rows)
             for name,kw in (('plain',{}),('cryptex',dict(cryptex_cache=True)),('overlays',dict(overlays=True,cryptex_cache=True))):
                 c=RUN['guest_config'](recipe,share,'/Volumes/builder-work-X/job',**kw)
-                out[name]=dict(config=c,kit=kit['template'](c,'mbp92-26B131-alpha-v0.1.0',RUN['GUEST'],'/Volumes/builder-work-X/job'))
+                out[name]=dict(config=c,kit=kit['template'](c,'mbp92-26B131',RUN['GUEST'],'/Volumes/builder-work-X/job'))
         return out
 
     def test_the_9_2_guest_config_is_unchanged(self):
@@ -339,7 +339,7 @@ class GoldenRun(unittest.TestCase):
         self.assertNotIn('hardware',recipe['inputs'])
         self.assertNotIn('esp',json.loads((TOP/'pipeline/targets/generic.json').read_text()))
         self.assertFalse(RUN['hardware_overlay'](recipe))
-        nine_recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        nine_recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('post','opencore-generic'),('post','hao-opencore')]
         with tempfile.TemporaryDirectory() as folder:
             share=self.share(folder,rows)
@@ -355,7 +355,7 @@ class GoldenRun(unittest.TestCase):
                          {k:v for k,v in nine.items() if k not in ('hardware','environment')})
 
     def test_a_hardware_input_must_match_the_targets_patch_sets(self):
-        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         self.assertTrue(RUN['hardware_overlay'](nine))
         self.assertTrue(RUN['hardware_overlay']({}))                 # no target (fixtures): as before
         without=dict(nine,inputs={k:v for k,v in nine['inputs'].items() if k!='hardware'})
@@ -365,7 +365,7 @@ class GoldenRun(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'selects no OCLP patch sets.*oclp_hardware'):RUN['hardware_overlay'](extra)
 
     def test_the_esp_comes_from_the_targets_efi_build_only(self):
-        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         self.assertEqual(RUN['efi_build_of'](nine),json.loads((TOP/'pipeline/targets/mbp92.json').read_text())['efi_build'])
         build=runpy.run_path(str(TOP/'pipeline/stages/build-efi.py'))
         with tempfile.TemporaryDirectory() as folder:
@@ -416,7 +416,7 @@ class GoldenRun(unittest.TestCase):
         import importlib.util
         spec=importlib.util.spec_from_file_location('patches_module',TOP/'pipeline/patches.py')
         patches=importlib.util.module_from_spec(spec);spec.loader.exec_module(patches)
-        for name in ('golden-gate-26B131','dev-bs-test','dev-golden-bootstrap'):
+        for name in ('golden-gate-26B131','dev-ssh-alpha-v0.1.0','beta-v0.0.1','dev-golden-bootstrap'):
             rows=[(stage,patch) for stage,patch,_ in patches.plan(str(TOP/'pipeline/sets'/(name+'.txt')),
                                                                   str(TOP/'pipeline/targets/mbp92.json'),'26B131/25G342')]
             with self.subTest(set=name),tempfile.TemporaryDirectory() as folder:
@@ -436,10 +436,9 @@ class GoldenRun(unittest.TestCase):
                     if l.split('#',1)[0].strip()]
         def dev(name):
             return json.loads((TOP/'patches'/name/'patch.json').read_text()).get('status') in ('dev','diagnostic')
-        apple_derived=('golden-gate-wallpaper-export','golden-gate-mobile-assets')   # dev profiles only (pack os-extras)
-        self.assertEqual([n for n in names('dev-bs-test') if not dev(n) and n not in apple_derived],names('golden-gate-26B131'))
+        self.assertEqual([n for n in names('dev-ssh-alpha-v0.1.0') if not dev(n)],names('golden-gate-26B131'))
         assembly=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
-        developer=json.loads((TOP/'pipeline/assemblies/dev-26B131.json').read_text())
+        developer=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-dev-ssh-alpha-v0.1.0.json').read_text())
         self.assertEqual('golden-gate-26B131',assembly.pop('patch_set'));developer.pop('patch_set')
         assembly.pop('repo',None);developer.pop('repo',None)   # each keeps its own image repository
         self.assertEqual(developer,assembly)
@@ -448,7 +447,7 @@ class GoldenRun(unittest.TestCase):
         def names(name):
             return [l.split('#',1)[0].strip() for l in (TOP/'pipeline/sets'/(name+'.txt')).read_text().splitlines()
                     if l.split('#',1)[0].strip()]
-        for name in ('dev-bs-test','golden-gate-26B131','beta-v0.0.1','dev-beta-v0.0.1'):
+        for name in ('dev-ssh-alpha-v0.1.0','golden-gate-26B131','beta-v0.0.1','dev-beta-v0.0.1'):
             s=names(name)
             self.assertNotIn('golden-gate-hello',s,name)
             self.assertLess(s.index('metal-compiler-compat'),s.index('golden-gate-metal27'),name)

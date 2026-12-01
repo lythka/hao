@@ -1,8 +1,9 @@
 # golden-gate-shared-cache-catalog
 
 The B+catalog image of the shared-cache fold-in: [golden-gate-shared-cache](../golden-gate-shared-cache/README.md)'s
-fold, unchanged, with the family built with runtime-perf's catalog of 320 Swift records instead of family B. Only
-`pipeline/sets/dev-bs-test-fold-catalog.txt` has it, in the place golden-gate-shared-cache has in dev-bs-test-fold.
+fold, unchanged, with the family built with runtime-perf's catalog of 320 Swift records instead of family B. No set
+takes it alone since its sets were retired: it is a link of the cache variants (cache-catalog), which
+[golden-gate-shared-cache-install](../golden-gate-shared-cache-install/README.md) replaces and whose make.sh it reads.
 It exists because a set picks recipes, and a recipe names its rows: the two families need two rows.
 
 ## Input

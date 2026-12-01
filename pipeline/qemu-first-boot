@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.14
-"""qemu-first-boot: a commit's dev-lite image built and booted once in QEMU to the first-boot marker.
+"""qemu-first-boot: a commit's dev image built and booted once in QEMU to the first-boot marker.
 
   pipeline/qemu-first-boot --out DIR [--image REPO] [--no-build] [--commit SHA] [--config FILE] [--ssh-key KEY]
 

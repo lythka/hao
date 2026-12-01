@@ -132,7 +132,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual((e['chain'], e['problems'], e['own_tree']['tree']), (None, [], kext))
 
 
-# The files the 26B131 baseline image (dev-bs-test) holds with the `restricted` flag, among the declared ones: each
+# The files the 26B131 baseline image (golden-gate-26B131) holds with the `restricted` flag, among the declared ones: each
 # recipe's hook runs `chflags restricted` (or keeps the flag of the file it replaces).
 RESTRICTED = [
     'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver',
@@ -172,8 +172,8 @@ class Repository(unittest.TestCase):
 
     def test_shipped_sets_have_only_expected_chains(self):
         # a new chain, or a listed one that was collapsed, means: update pipeline/ledger-expected.json on purpose.
-        # dev-bs-test (golden-gate-26B131 + pack dev) has the same chains, dev-diagnostics appended to config.plist's
-        for name in ('golden-gate-26B131', 'dev-bs-test'):
+        # the dev twins (their end-user set + dev-access) have the same chains
+        for name in ('golden-gate-26B131', 'dev-ssh-alpha-v0.1.0'):
             setfile = TOP / 'pipeline/sets' / (name + '.txt')
             led = L['build'](setfile, TOP / 'pipeline/targets/mbp92.json', '26B131/25G342')
             self.assertEqual(L['lint'](led, L['expected_for'](name)), [], name)

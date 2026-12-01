@@ -189,8 +189,8 @@ same family byte for byte apart from `build.json` (date, commit, revision and pa
 
 ## Validation
 
-NEEDS VALIDATION: no family built by this revision has been booted yet. A boot of an image that installs it (the
-`dev-bs-test-fold` set) is the check; a build and its readback are not.
+NEEDS VALIDATION: no family built by this revision has been booted yet. A boot of an image that installs it (a
+rebuilt-cache set) is the check; a build and its readback are not.
 
 ## Licences
 

@@ -44,7 +44,7 @@ class Declaration(unittest.TestCase):
         self.assertEqual((PATCH['status'], PATCH['pack']), ('product', 'metal-3802'))
         P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
         self.assertIn('metal-3802', P['detect_packs'](TOP / 'pipeline' / 'targets' / 'mbp92.json'))
-        for s in ('beta-v0.0.1', 'dev-beta-v0.0.1', 'golden-gate-26B131', 'dev-bs-test'):
+        for s in ('beta-v0.0.1', 'dev-beta-v0.0.1', 'golden-gate-26B131', 'dev-ssh-alpha-v0.1.0'):
             names = P['names'](TOP / 'pipeline' / 'sets' / (s + '.txt'))
             self.assertIn('golden-gate-metal27', names, s)
             # the wrapper-, MetalOld- and app-only patches are on the opt-in OCLP fallback (metal-3802-extras)

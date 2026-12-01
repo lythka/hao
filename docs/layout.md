@@ -70,7 +70,7 @@ one, or with another `base`, before staging anything.
 - The set = `order.txt` filtered to the packs the target detects, the profile's named packs and recipes, and its
   variants (each replacing the recipe it names). `pipeline/patches.py set PROFILE` prints it. golden-run,
   `hao build-image`, release-cut and `patches.py plan` take a set name and read its profile when there is one; the
-  hand sets that remain (`pipeline/sets/`: the legacy runner sets, the bootstrap and 26A428 sets) are read as files.
+  hand sets that remain (`pipeline/sets/`: the legacy runner sets and the bootstrap set) are read as files.
 - Each profile generates exactly its former set file (`pipeline/tests/test_layout.py`).
 
 ## Checks
@@ -82,7 +82,7 @@ replaces a recipe of another pack, a profile that does not generate, and a targe
 
 ## Profiles of a release
 
-A release carries one or more profiles, each its own image: `alpha-v0.1.0` (target `mbp92`: the OS layer plus the
+A release carries one or more profiles, each its own image: `beta-v0.0.1` (target `mbp92`: the OS layer plus the
 9,2's GPU, Wi-Fi, audio and model packs) and `generic` (target `generic`: the same OS layer plus the model pack
 `generic`, software graphics). The generic target has no board id and an OCLP hardware profile whose
 `patchset_order` is an explicit empty list, so detection selects no platform pack; its model pack is opt-in and named

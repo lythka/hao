@@ -19,13 +19,11 @@ class Recipe(unittest.TestCase):
         self.assertEqual((p['variant'], p['replaces']), ('cache-fold', 'hao-runtime'))
         self.assertEqual({f['origin'].get('row') for f in p['files']} - {None}, {'hao_runtime_fold'})
 
-    def test_only_in_the_fold_sets_in_hao_runtimes_place(self):
+    def test_in_no_set_only_a_link_of_the_cache_variants(self):
+        # hao-runtime-fold-catalog replaces it in every rebuilt-cache set; no set takes it alone
         sets = PATCH.parents[1]/'pipeline/sets'
         names = lambda p: [l.split()[0] for l in p.read_text().splitlines() if l.strip() and not l.startswith('#')]
-        users = sorted(p.name for p in sets.glob('*.txt') if 'hao-runtime-fold' in names(p))
-        self.assertEqual(users, ['alpha-v0.1.0-fold.txt', 'dev-beta-candidate-fold.txt', 'dev-bs-test-fold.txt'])
-        for name in users:
-            self.assertNotIn('hao-runtime', names(sets/name))
+        self.assertEqual([p.name for p in sets.glob('*.txt') if 'hao-runtime-fold' in names(p)], [])
 
 
 if __name__ == '__main__':

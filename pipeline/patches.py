@@ -614,7 +614,7 @@ def matrix_text(cells):
     return '\n'.join(out)
 
 
-TRACKED_SETS = ('golden-gate-26B131', 'golden-gate', 'recovery', 'stock')
+TRACKED_SETS = ('golden-gate-26B131', 'recovery', 'stock')
 
 
 def proof_text(p, digest, name=None, root=os.path.join(TOP, 'patches')):

@@ -68,9 +68,9 @@ python3.14 -I src/host-tools/cache-dylib/check.py OUT.dylib report.json
 The report lists every library the dylib binds and the symbols it binds there, so a caller can check them against
 another OS build. hao-patcher's `src/shims/corewifi/corewifi` checks them against 27.x.
 
-Two rows are cuts made through the build driver (`src/build`, outputs locked in `src/outputs.lock`):
-`src/build tahoe-kc-builder` (Tahoe's `libKernelCollectionBuilder.dylib`, by `pipeline/unpack/kc-builder`) and
-`src/build metalold --with ventura-cache=DIR` (13.2.1's Metal as `MetalOld.dylib`, by `metalold.py`).
+One row is a cut made through the build driver (`src/build`, outputs locked in `src/outputs.lock`):
+`src/build tahoe-kc-builder` (Tahoe's `libKernelCollectionBuilder.dylib`, by `pipeline/unpack/kc-builder`). The
+13.2.1 MetalOld cut (`src/build metalold`) was retired with its recipe metal-metalold.
 
 ## Limits
 

@@ -5,8 +5,8 @@ cryptex's x86_64 shared cache becomes a rebuilt family that holds the libraries 
 cache install paths, and those files leave System. dyld then loads nothing from disk that the cache also has,
 `_dyld_shared_cache_some_image_overridden()` is false, and libswiftCore keeps its prespecialized metadata on with no
 cache edit. This is the 26B131 port of Tahoe's `shared-cache` recipe (19 providers, installed acceptance on
-Tahoe images). Only `pipeline/sets/dev-bs-test-fold.txt` has it; `golden-gate-shared-cache-catalog` runs the same
-code on the B+catalog family (set `dev-bs-test-fold-catalog`). The A image (golden-gate-userspace r75: the switch
+Tahoe images). No set takes it alone since its sets were retired: it is the first link of the cache variants (cache-fold),
+which golden-gate-shared-cache-catalog and then golden-gate-shared-cache-install replace, reading its src and make.sh. The A image (golden-gate-userspace r75: the switch
 reads false, 113 descriptor slots nulled) stays as it is.
 
 ## Input

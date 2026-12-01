@@ -30,7 +30,7 @@ class Cut(unittest.TestCase):
             (tree / 'pipeline/assemblies').mkdir(parents=True)
             (tree / 'tools/hao/data').mkdir(parents=True)
             (tree / 'pipeline/release-cut').write_text("--version\n" + ("'--dev'\n" if dev else ''))
-            for name in ('mbp92-26B131-alpha-v0.1.0', 'dev-26B131-alpha-v0.1.0'):
+            for name in ('mbp92-26B131-beta-v0.0.1', 'dev-mbp92-26B131-beta-v0.0.1'):
                 (tree / 'pipeline/assemblies' / (name + '.json')).write_text('{}')
         return make, lambda tree: None
 
@@ -75,7 +75,7 @@ class Cut(unittest.TestCase):
         cuts = [c for c, _ in self.calls if 'pipeline/release-cut' in c]
         self.assertEqual(len(cuts), 2)
         self.assertIn('--dev', cuts[1])
-        self.assertIn('pipeline/assemblies/dev-26B131-alpha-v0.1.0.json', cuts[1])
+        self.assertIn('pipeline/assemblies/dev-mbp92-26B131-beta-v0.0.1.json', cuts[1])
         self.assertTrue(json.loads((out / 'dev/release/release.json').read_text())['dev'])
         self.assertEqual({e for c, e in self.calls if 'create-installer' in c or 'pipeline/release-test' in c},
                          {str(out / 'logs'), str(out / 'dev' / 'logs')})
@@ -137,7 +137,7 @@ class Cut(unittest.TestCase):
         self.assertIsNone(rec['fresh_mac'])
         self.assertEqual([s['name'] for s in rec['sticks']], ['release', 'generic'])
         cut = next(c for c, _ in self.calls if 'pipeline/release-cut' in c)
-        self.assertIn('pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json', cut)
+        self.assertIn('pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json', cut)
         self.assertIn('pipeline/assemblies/generic-26B131.json', cut)
         gen = [c for c, _ in self.calls if 'create-installer' in c][-1]
         self.assertEqual(gen[gen.index('--profile') + 1], 'generic')
@@ -402,7 +402,7 @@ class Overlay(unittest.TestCase):
             got = C['dev_overlay'](tree, sha, 'dev', repo=repo)
             self.assertEqual(got['base_commit'], sha)
             self.assertTrue(got['set_regenerated'])
-            self.assertEqual((tree / 'pipeline/sets/dev-alpha-v0.1.0.txt').read_text(), 'x\ndev-access\n')
+            self.assertEqual((tree / 'pipeline/sets/dev-beta-v0.0.1.txt').read_text(), 'x\ndev-access\n')
             text = (tree / 'pipeline/release-classes.json').read_text()
             self.assertIn('"test_host_key": 3', text)
             self.assertIn('"z": 20', text)
