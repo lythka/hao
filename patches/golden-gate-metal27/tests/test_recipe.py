@@ -39,17 +39,19 @@ class Declaration(unittest.TestCase):
             self.assertEqual(f['origin']['row'], 'metal27_installed')
             self.assertEqual(f['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
 
-    def test_the_metal_of_every_hd4000_image(self):
-        # one Metal path: the recipe is in the detected pack metal-3802, so every set of an HD 4000 profile has it
-        self.assertEqual((PATCH['status'], PATCH['pack']), ('product', 'metal-3802'))
+    def test_experimental_in_one_opt_in_pack_and_no_set(self):
+        # v0.0.1 ships on OCLP's Metal: this recipe is experimental (v0.0.2), in its own opt-in pack, in no set
+        self.assertEqual((PATCH['status'], PATCH.get('proven_on', [])), ('dev', []))
+        # docs/layout.md: the recipe declares its pack; the pack's members are collected from the declarations
+        self.assertEqual(PATCH['pack'], 'metal27')
         P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
-        self.assertIn('metal-3802', P['detect_packs'](TOP / 'pipeline' / 'targets' / 'mbp92.json'))
-        for s in ('beta-v0.0.1', 'dev-beta-v0.0.1', 'golden-gate-26B131', 'dev-ssh-alpha-v0.1.0'):
-            names = P['names'](TOP / 'pipeline' / 'sets' / (s + '.txt'))
-            self.assertIn('golden-gate-metal27', names, s)
-            # the wrapper-, MetalOld- and app-only patches are on the opt-in OCLP fallback (metal-3802-extras)
-            for gone in ('golden-gate-hello', 'golden-gate-shader-caches', 'metalold-selectors'):
-                self.assertNotIn(gone, names, s)
+        pack = P['load_packs']()['metal27']
+        self.assertEqual((pack['recipes'], pack['opt_in'], pack['phase']), (['golden-gate-metal27'], True, 'live-capable'))
+        self.assertNotIn('metal27', P['detect_packs'](TOP / 'pipeline' / 'targets' / 'mbp92.json'))
+        for s in sorted((TOP / 'pipeline' / 'sets').glob('*.txt')):
+            self.assertNotIn('golden-gate-metal27', P['names'](s), s.name)
+        for profile in sorted((TOP / 'pipeline' / 'profiles').glob('*.json')):
+            self.assertNotIn('metal27', json.loads(profile.read_text()).get('packs', []), profile.name)
         compat = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'
         self.assertIn(compat, [c['path'] for c in PATCH['preconditions']])
 

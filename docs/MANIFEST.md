@@ -28,21 +28,21 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-fat-kext-mount | 9f71d9df25e8 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-font-registry | 17897c70308c | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | font_registry_golden_gate 5bf6a3d3 font-registry-26B131-20261115-e09b952363a1 |
 | golden-gate-hd4000-planes | 77e8242f858b | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hd4000_planes bae5502e hd4000-planes-20261114-3030c66cd852 (hao-patcher 789a8c7d) |
-| golden-gate-hello | 91d81dfbcde5 | deprecated | oclp-hook | yes | - | libhelloblur 9c273f39 libhelloblur.dylib (hao-patcher f479d6c7) |
+| golden-gate-hello | 145a41665aed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hello_metallib_golden_gate df65c1dd hello-metallib-llvm15-20261122; libhelloblur 9c273f39 libhelloblur.dylib (hao-patcher f479d6c7) |
 | golden-gate-icon-caches | 063de246f1a1 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | icon_caches_golden_gate 788ba7d6 icon-caches-26B131-20261111-de36690716f3 |
 | golden-gate-launchd-warm | d53c04265bff | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-live-text-service | b7c9698ed626 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
-| golden-gate-live-text-shared | 1e50578f2151 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | live_text_framework ad6b038f framework (hao-patcher 97ffe711) |
-| golden-gate-metal-argbuf | 7df90dfc20e3 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_argbuf 3b7d4032 metal-argbuf-26B131-20261120-f60029d7 (hao-patcher 29c79006) |
-| golden-gate-metal-framebuffer | f432885dd65d | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_framebuffer 107a877d metal-framebuffer-26B131-20261117-be8c1574 (hao-patcher fe579412) |
-| golden-gate-metal-libraries | 58716374a2ec | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metallib_repairs_golden_gate c7d8d3aa metallib-repairs-llvm15-20261122; metal_quad_runtime_golden_gate d0f0f4e3 metal-ballot-runtime-26A428-20261106-e22a06e77430 (hao-patcher 177dc8a1); hello_metallib_golden_gate df65c1dd hello-metallib-llvm15-20261122 |
-| golden-gate-metal27 | b0b4a33a7316 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal27_installed 83a18c54 metal27-installed-20261201-0c000aac7677 (hao-patcher b98a0d65) |
+| golden-gate-live-text-shared | 8150f4a0b627 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | live_text_framework ad6b038f framework (hao-patcher 97ffe711) |
+| golden-gate-metal-argbuf | 2cb866a634a7 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_argbuf 3b7d4032 metal-argbuf-26B131-20261120-f60029d7 (hao-patcher 29c79006) |
+| golden-gate-metal-framebuffer | 16430181f054 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_framebuffer 107a877d metal-framebuffer-26B131-20261117-be8c1574 (hao-patcher fe579412) |
+| golden-gate-metal-libraries | 605dc6104d47 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metallib_repairs_golden_gate c7d8d3aa metallib-repairs-llvm15-20261122; metal_quad_runtime_golden_gate d0f0f4e3 metal-ballot-runtime-26A428-20261106-e22a06e77430 (hao-patcher 177dc8a1) |
+| golden-gate-metal27 | 500e94f28303 | dev | oclp-hook | yes | - | metal27_installed 83a18c54 metal27-installed-20261201-0c000aac7677 (hao-patcher b98a0d65) |
 | golden-gate-model-gates-mbp92 | f2303334641c | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | golden-gate-native-identities | c5ec9ce20eb6 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | golden_gate_userspace 060bd378 payload |
-| golden-gate-shader-caches | 78ebd0a2cf66 | unfinished | post | yes | - | shader_caches_golden_gate e2d206dc shader-caches-26B131-20261112-3834bc34ea70 |
-| golden-gate-shared-cache | bd01738f52ab | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
-| golden-gate-shared-cache-catalog | 3c3c0de7f046 | experiment | oclp-hook | yes | - | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
-| golden-gate-shared-cache-install | d18c75e9b517 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder ba3721b7 cache-builder.tar.gz; swift_metadata_catalog 62511cee swift-catalog.json.gz |
+| golden-gate-shader-caches | 83e6f94a557f | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate e2d206dc shader-caches-26B131-20261112-3834bc34ea70 |
+| golden-gate-shared-cache | e709e31072ad | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
+| golden-gate-shared-cache-catalog | 78da09d87c75 | experiment | oclp-hook | yes | - | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
+| golden-gate-shared-cache-install | 27265476b426 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder ba3721b7 cache-builder.tar.gz; swift_metadata_catalog 62511cee swift-catalog.json.gz |
 | golden-gate-unsupported-daemons | 15a125455778 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-user-seed | 0f5aee8f0b02 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
@@ -55,8 +55,8 @@ Undeclared: opencore-generic, opencore-mbp92.
 | hao-runtime | 5089a0e9ef21 | product | oclp-hook | yes | dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime cbf44117 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | - | hao_runtime_fold ecb04933 payload |
 | hao-runtime-fold-catalog | 2bf6d1f2fd24 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog 8d2a4336 payload |
-| metal-compiler-compat | 039287cfb2de | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
-| metalold-selectors | 32bfd9fac885 | product | oclp-hook | yes | - | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
+| metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
+| metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 66849840b56e | product | post | undeclared | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | rec-audio | 9ef9cf1b99a5 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
@@ -133,8 +133,9 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **golden-gate-hd4000-planes** 77e8242f858b
   - `usr/lib/libhd4000-planes.dylib`: from hao (row hd4000_planes)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
-- **golden-gate-hello** 91d81dfbcde5
+- **golden-gate-hello** 145a41665aed
   - `System/Library/Frameworks/Metal.framework/Versions/A/Metal`: edited (3 edits) from OCLP · Metal 3802 Common
+  - `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib`: from hao (row hello_metallib_golden_gate)
   - `usr/lib/libhelloblur.dylib`: from hao (row libhelloblur)
 - **golden-gate-icon-caches** 063de246f1a1
   - 673 files under `/`, from hao (row icon_caches_golden_gate)
@@ -147,7 +148,8 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Library/xpc/launchd.plist`: edited (5 edits) from Apple · Golden Gate System volume, after golden-gate-userspace (hybridsearchd disabled)
 - **golden-gate-live-text-service** b7c9698ed626
   - `EFI/OC/config.plist`: edited (1 edit) from OCLP · OCLP's OpenCore config.plist for MacBookPro9,2, after hao-opencore
-- **golden-gate-live-text-shared** 1e50578f2151
+- **golden-gate-live-text-shared** 8150f4a0b627
+  - `usr/lib/libhelloblur.dylib`: edited (1 edit) from hao · libhelloblur
   - `usr/lib/hao-live-text/LiveText.dylib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/MPSNDArray.metallib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/detector/analytics/coremldata.bin`: from hao (row live_text_framework)
@@ -161,20 +163,19 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao-live-text/libLiveTextPolicy.dylib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/libhao_input_coherence.dylib`: from hao (row live_text_framework)
   - `usr/lib/hao-live-text/build.json`: from hao (row live_text_framework)
-- **golden-gate-metal-argbuf** 7df90dfc20e3
+- **golden-gate-metal-argbuf** 2cb866a634a7
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib`: from hao (row metal_argbuf)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib`: from hao (row metal_argbuf)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE-real.dylib`: from hao (row metal_argbuf)
-- **golden-gate-metal-framebuffer** f432885dd65d
+- **golden-gate-metal-framebuffer** 16430181f054
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetal-framebuffer.dylib`: from hao (row metal_framebuffer)
-- **golden-gate-metal-libraries** 58716374a2ec
+- **golden-gate-metal-libraries** 605dc6104d47
   - 11 files under `System/`, from hao (row metallib_repairs_golden_gate)
   - `System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split`: from hao (row metal_quad_runtime_golden_gate)
   - `System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib`: from hao (row metal_quad_runtime_golden_gate)
-  - `System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib`: from hao (row hello_metallib_golden_gate)
-- **golden-gate-metal27** b0b4a33a7316
+- **golden-gate-metal27** 500e94f28303
   - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler`: from hao (row metal27_installed)
   - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler`: from hao (row metal27_installed)
   - `usr/lib/libHaoMetalShim.dylib`: from hao (row metal27_installed)
@@ -189,10 +190,10 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd`: from Apple
   - `usr/lib/hao/originals/System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstoreagent`: from Apple
   - `usr/lib/hao/originals/System/Library/PrivateFrameworks/AppStoreDaemon.framework/Support/appstored`: from Apple
-- **golden-gate-shader-caches** 78ebd0a2cf66
+- **golden-gate-shader-caches** 83e6f94a557f
   - 72 files under `Library/Application Support/PerUserSeed/metal/`, from hao (row shader_caches_golden_gate)
   - 46 files under `private/var/folders/zz/`, from hao (row shader_caches_golden_gate)
-- **golden-gate-shared-cache** bd01738f52ab
+- **golden-gate-shared-cache** e709e31072ad
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02`: from hao
@@ -230,7 +231,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map`: from hao
   - `System/Library/CoreServices/golden-gate-shared-cache.json`: from hao
-- **golden-gate-shared-cache-catalog** 3c3c0de7f046
+- **golden-gate-shared-cache-catalog** 78da09d87c75
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02`: from hao
@@ -268,7 +269,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map`: from hao
   - `System/Library/CoreServices/golden-gate-shared-cache.json`: from hao
-- **golden-gate-shared-cache-install** d18c75e9b517
+- **golden-gate-shared-cache-install** 27265476b426
   - 37 files under `System/`, from hao
 - **golden-gate-unsupported-daemons** 15a125455778
   - `private/var/db/com.apple.xpc.launchd/disabled.plist`: from hao
@@ -388,10 +389,11 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao/aot`/ (folder): from every file under it from hao (row hao_runtime_fold_catalog)
   - `usr/lib/dyld`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/install.json`: from hao
-- **metal-compiler-compat** 039287cfb2de
+- **metal-compiler-compat** 3ad289f593ed
+  - `System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService`: from hao (row metal_compiler_compat)
   - `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib`: from hao (row metal_compiler_compat)
   - `System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib`: edited (1 edit) from OCLP · GPUCompiler 31001
-- **metalold-selectors** 32bfd9fac885
+- **metalold-selectors** 45852a7d18ea
   - `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver`: edited (1 edit) from OCLP · AppleIntelHD4000GraphicsMTLDriver
   - `usr/lib/libmetalold-selectors.dylib`: from hao (row metalold_selectors)
 - **rec-audio** 9ef9cf1b99a5

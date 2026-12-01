@@ -98,7 +98,7 @@ folder's own tool when it starts from Apple's files); a few Python helpers that 
 | Metal argument buffers and ASTC textures (HD 4000) | `golden-gate-metal-argbuf` | [src/shims/argbuf](../src/shims/argbuf) |
 | On-disk Metal libraries without the internal-build flag | `golden-gate-dyld-internal`, `hao-opencore` | [patches/golden-gate-dyld-internal](../patches/golden-gate-dyld-internal) |
 | First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [src/cache/seeds](../src/cache/seeds) |
-| macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld; OCLP's wrapper path is the opt-in fallback) | `golden-gate-metal27` | [src/metal/adapter](../src/metal/adapter) |
+| macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | laptop test only | [src/metal/adapter](../src/metal/adapter) |
 
 [patches/README.md](../patches/README.md) describes the recipe format; `pipeline/patches.py tracker` lists every
 recipe with its digest, stage and proof.

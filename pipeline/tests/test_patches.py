@@ -115,7 +115,7 @@ class Optional(unittest.TestCase):
         self.assertEqual(got['ran'], {})
         self.assertIn('golden-gate-user-seed', got['skipped'])
         self.assertTrue(got['skipped']['golden-gate-icon-caches']['reason'].startswith('no row icon_caches_golden_gate in '))
-        self.assertIn('optional golden-gate-icon-caches skipped: no row icon_caches_golden_gate', r.stderr)
+        self.assertIn('optional golden-gate-shader-caches skipped: no row shader_caches_golden_gate', r.stderr)
         names = [l.split()[1] for l in r.stdout.splitlines()]
         self.assertEqual(names, [l.split()[1] for l in full.stdout.splitlines() if l.split()[1] not in got['skipped']])
         self.assertIn('dev-access', names)
@@ -228,8 +228,8 @@ class Packs(unittest.TestCase):
         self.assertEqual(patches.pack_problems({'t': dict(defs['trial'], opt_in=False, recipes=[])}),
                          ['packs/t.json: opt_in is true or absent'])
         real = patches.load_packs()
-        self.assertTrue(real['metal-3802-extras']['opt_in'])
-        self.assertNotIn('metal-3802-extras', patches.detect_packs(TOP / 'pipeline/targets/mbp92.json'))
+        self.assertTrue(real['metal27']['opt_in'])
+        self.assertNotIn('metal27', patches.detect_packs(TOP / 'pipeline/targets/mbp92.json'))
 
     def test_mbp92_plan_is_unchanged_with_detected_packs(self):
         target = TOP / 'pipeline/targets/mbp92.json'

@@ -22,7 +22,7 @@ which reads it.
 | File on System | Change |
 |---|---|
 | `usr/lib/libhd4000-planes.dylib` (new) | x86_64 dylib from the `hd4000_planes` input, ad hoc signed. |
-| `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver` | One more `LC_LOAD_WEAK_DYLIB /usr/lib/libhd4000-planes.dylib` in the zero padding after the load commands (after metal-framebuffer's and metal-argbuf's; metalold-selectors' comes first on the OCLP fallback), then re-signed ad hoc. |
+| `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver` | One more `LC_LOAD_WEAK_DYLIB /usr/lib/libhd4000-planes.dylib` in the zero padding after the load commands (after metalold-selectors', metal-framebuffer's and metal-argbuf's), then re-signed ad hoc. |
 
 Both are declared in `patch.json` (the driver edit in `edits/driver.json`) and installed root:wheel 0755 with the
 `restricted` flag. `pipeline/materialize.py` makes them on the build Mac, and the image build installs them from the
@@ -78,7 +78,6 @@ give the same bytes: the r1 artifact (fee66603...) is the file that ran on lapto
 Laptop 2026-11-19, a MacBookPro9,2 with the release-EFI image 8acc07f (26B131, built from fb6542df with r7): the log has `hd4000-planes on` from WindowServer, which maps the library. Research's probe (3bbe01f9) with `YCBCR_PROBE_ONLY_D=1` passes all five cases; with `HD4000_PLANES=0` it fails 444f, 444f-cv and 420f-p1pad again. The Photos zoom was not run.
 
 ## Revisions
-- r10 2026-12-01 Its driver input no longer has metalold-selectors' load command (moved to the opt-in OCLP fallback); the spec is unchanged.
 - r9 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r8 2026-11-19 Validated r7 on hardware (Validation). Nothing it installs changes.
 - r7 2026-11-17 The mode argument in src/kc-hook.sh is quoted, like its paths, so no expansion in an install-time script can split at a space. No installed byte changes.

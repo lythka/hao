@@ -31,7 +31,7 @@ Only built for 26B131.
 - `hao verify` on the image checks the four installed files against the manifest; the three dylibs are the
   `metal_argbuf` artifact's.
 - In the image, `otool -L` on the MTL driver lists `.../AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib
-  (weak)` after the metal-framebuffer dylib (and metalold-selectors' on the OCLP fallback), and `codesign -vvv` accepts the driver,
+  (weak)` after the metalold-selectors and metal-framebuffer dylibs, and `codesign -vvv` accepts the driver,
   `iCBE.dylib` and `libargbuf.dylib`.
 - On the target: Weather opens and its four maps render. `src/shims/argbuf/probes/webgpu-check.html` in Safari
   reads back compute and render results.
@@ -47,7 +47,6 @@ Only built for 26B131.
 Laptop 2026-11-20, a MacBookPro9,2 with image 5e30343 (26B131), r12's iCBE.dylib (f18394a2) as a live swap: the RealityKit probe (offscreen RealityRenderer, the same engine as Quick Look) draws lit PBR, image-lit, emissive and SimpleMaterial models shaded and the transparent one visible; with the image's r11 wrapper all four are black and the transparent one invisible (evidence patcher-20261120-rk-pbr-laptop). Earlier: Laptop 2026-11-19, a MacBookPro9,2 with the release-EFI image 8acc07f (26B131, built from fb6542df with r10; the build log's libargbuf.dylib is d991fe8d): Quick Look of a `.usdz` started RAQLPreviewExtension with no `validateWithDevice` abort and no RAQL crash report (r10's need). On image 8305fdd (same recipes) the seven argument-buffer probes pass, and `probe18` prints `destroyed 200/200` for textures and render pipelines with a flat footprint. Open and tracked separately: Weather crashes in a runtime fault, so its maps were not seen (#9/#62); WebGPU was not read on this image (#23).
 
 ## Revisions
-- r14 2026-12-01 Its driver input is metal-framebuffer's edit of OCLP's own driver: metalold-selectors moved to the opt-in OCLP fallback. The spec also expects that input (e9206f49 -> bc149ff2); the weak load command is unchanged.
 - r13 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r12 2026-11-20 Row metal_argbuf from f60029d7: the wrapper reads constant pointers through the inline constant buffer, so RealityKit lit materials draw (#26: PBR, IBL, emissive and SimpleMaterial were black, transparent invisible). Only iCBE.dylib changes.
 - r11 2026-11-19 Validated r10 on hardware (Validation). Nothing it installs changes.

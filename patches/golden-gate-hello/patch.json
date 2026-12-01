@@ -1,11 +1,15 @@
 {
- "pack": "metal-3802-extras",
+ "pack": "metal-3802",
  "stage": "oclp-hook",
- "inputs": ["libhelloblur"],
- "status": "deprecated",
+ "inputs": ["hello_metallib_golden_gate", "libhelloblur"],
+ "status": "product",
  "files": [
   {"path": "System/Library/Frameworks/Metal.framework/Versions/A/Metal", "edits": "edits/metal.json",
    "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
+  {"path": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
+   "origin": {"kind": "hao", "row": "hello_metallib_golden_gate",
+              "note": "the build's own library rewritten by src/cache/metallib (profiles/hello-golden-gate.txt)"},
+   "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}},
   {"path": "usr/lib/libhelloblur.dylib",
    "origin": {"kind": "hao", "row": "libhelloblur", "note": "new file: blur cache and Continue-button warm-up"},
    "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}

@@ -1,10 +1,10 @@
 {
- "pack": "metal-3802-extras",
+ "pack": "intel-hd4000",
  "stage": "post",
  "inputs": [
   "shader_caches_golden_gate"
  ],
- "status": "unfinished",
+ "status": "product",
  "optional": "caches",
  "files": [
   {

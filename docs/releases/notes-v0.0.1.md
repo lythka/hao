@@ -54,7 +54,7 @@ change or delete the rest. The rows below are the README's current table, not ye
 |---|---|
 | Startup | Apple logo only, Setup Assistant, account creation, login window |
 | Desktop | Menu bar, Dock, Finder, Liquid Glass, Control Center, Spotlight, lock screen |
-| Graphics | Accelerated Metal on the HD 4000 through macOS 27's own Metal (Metal27); OpenCore Legacy Patcher's Metal available as a fallback; WebGPU, SceneKit, 1080p hardware video |
+| Graphics | Accelerated Metal on the HD 4000 through OpenCore Legacy Patcher's Metal, WebGPU, SceneKit, 1080p hardware video |
 | Connectivity | Wi-Fi, Ethernet, Bluetooth, AirDrop, AirPlay audio |
 | Hardware | Speakers, camera, microphone, keyboard backlight, keyboard and trackpad, sleep and wake, battery, USB 3, SD card |
 | Apps | Safari, Maps (3D buildings), Weather (maps), Photos, TV, Calendar, System Settings |
@@ -101,6 +101,10 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 - If WindowServer crashes (the screen goes black and the login window does not come back), restart the Mac: a
   restarted WindowServer can wait forever for devices that never settle.
 - Some apps still crash or don't work yet: [open issues](https://github.com/lythka/hao-patcher/issues).
+
+## Coming in a later release
+
+- macOS 27's own Metal (Metal27) for every app, in place of OpenCore Legacy Patcher's Metal.
 
 ## Report a problem
 

@@ -1,6 +1,6 @@
 {
  "format": 1,
- "description": "OCLP's Metal wrapper path, the fallback to golden-gate-metal27 (opt-in, selected by name in a profile): the wrapper's hello edits and libhelloblur (golden-gate-hello), MetalOld's shader caches and the MetalOld selector shim.",
+ "description": "Legacy Metal recipes no image takes by default: selected by name in a profile.",
  "detect": {
   "any_intel": true
  },
