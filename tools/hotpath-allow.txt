@@ -394,6 +394,7 @@ msgsend sel_registerName unreviewed
 msgsend snprintf unreviewed
 msgsend_init objc_getClass unreviewed
 msgsend_init sel_registerName unreviewed
+msgsend_invocation_arg objc_getClass unreviewed moved out of msgsend by inlining (NSInvocation setArgument:atIndex:)
 msgsend_ld_value objc_getClass unreviewed
 msgsend_varsniff_with snprintf unreviewed
 native dladdr unreviewed
@@ -442,6 +443,7 @@ plain_callback_args dladdr unreviewed
 plain_callback_args snprintf unreviewed
 pm_slot calloc unreviewed
 pm_slot free unreviewed
+pointer_word_xi pthread_mutex_lock memo-miss injected_words writer (inlined injected), once per (type, case, offset)
 pointer_xi_optional free unreviewed
 pointer_xi_optional posix_memalign unreviewed
 publish pthread_mutex_lock unreviewed
@@ -510,6 +512,7 @@ table_applies pthread_mutex_lock memo-miss
 transfer free unreviewed
 translate mach_vm_map unreviewed
 translate_insn realloc unreviewed
+va_memo_put pthread_mutex_lock memo-miss format_siblings and format_methods writer, once per selector or Method
 walk_page calloc unreviewed
 walk_page free unreviewed
 walk_page malloc unreviewed

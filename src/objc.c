@@ -758,11 +758,13 @@ static size_t npend_cats, cap_pend_cats;
 static size_t npend_live;   /* atomic: entries not yet attached */
 static pthread_mutex_t pend_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t memo_lock;   /* below, by class_seen */
+static pthread_mutex_t va_memo_lock;   /* below, by va_plan */
 static void typestr_fork_child(void);
 void hao_objc_fork_child(void)
 {
     pend_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     memo_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    va_memo_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     typestr_fork_child();
     /* the message records (msg_record) hold no lock and stay valid: nothing to reset */
 }
@@ -1308,6 +1310,44 @@ static bool va_candidate(SEL sel)
     return named >= 1 && named <= 6 && format_keywords(name) && strlen(name) + 11 <= 512;
 }
 
+/* Facts va_plan asks at every message of a format-keyword selector that depend only on the selector or
+ * the method, kept in lock-free maps (written under va_memo_lock): the sibling "NAMEarguments:"
+ * (snprintf and sel_registerName: selectors are never unregistered), and whether a Method's argument
+ * types allow the generic format path (a Method's encoding never changes; replacing its IMP keeps it). */
+static hao_gmap format_siblings = HAO_GMAP_INIT(2, 1, 6, 14);   /* sel -> sibling sel */
+static hao_gmap format_methods = HAO_GMAP_INIT(2, 1, 6, 14);    /* Method -> 1 + generic_format_args */
+static pthread_mutex_t va_memo_lock = PTHREAD_MUTEX_INITIALIZER;
+static void va_memo_put(hao_gmap *m, uint64_t key, uint64_t value)
+{
+    bool fresh;
+    hao_crit_enter();
+    pthread_mutex_lock(&va_memo_lock);
+    uint64_t *slot = hao_gmap_claim1(m, key, &fresh);
+    if (slot && fresh) { slot[1] = value; hao_gmap_publish1(m, slot, key); }
+    pthread_mutex_unlock(&va_memo_lock);
+    hao_crit_leave();
+}
+static SEL format_sibling(SEL sel, const char *name)
+{
+    const uint64_t *e = hao_gmap_get1(&format_siblings, (uint64_t)(uintptr_t)sel);
+    if (e) return (SEL)(uintptr_t)e[1];
+    char sibling[512];
+    if (strlen(name) + 11 > sizeof sibling) return NULL;
+    snprintf(sibling, sizeof sibling, "%sarguments:", name);
+    SEL s = sel_registerName(sibling);
+    if (s) va_memo_put(&format_siblings, (uint64_t)(uintptr_t)sel, (uint64_t)(uintptr_t)s);
+    return s;
+}
+static bool format_args_ok(Method m, unsigned fm)
+{
+    if (!m) return false;
+    const uint64_t *e = hao_gmap_get1(&format_methods, (uint64_t)(uintptr_t)m);
+    if (e) return e[1] == 2;
+    bool ok = generic_format_args(m, fm);
+    va_memo_put(&format_methods, (uint64_t)(uintptr_t)m, ok ? 2 : 1);
+    return ok;
+}
+
 static int va_plan(Class cls, SEL sel, IMP imp, SEL *vs, int *nnamed)
 {
     if (!__atomic_load_n(&sel_setarg, __ATOMIC_ACQUIRE)) msgsend_init();   /* bound before any trap: not reached */
@@ -1332,20 +1372,18 @@ static int va_plan(Class cls, SEL sel, IMP imp, SEL *vs, int *nnamed)
             vsel = va_sels[k].vsel;
             break;
         }
-    char sibling[512];
+    SEL fsib = NULL;
     if (!kind) {
         unsigned fm = format_keywords(name);
-        if (!fm || strlen(name) + 11 > sizeof sibling) return 0;
-        snprintf(sibling, sizeof sibling, "%sarguments:", name);
-        if (!class_respondsToSelector(cls, sel_registerName(sibling))) return 0;
-        if (!generic_format_args(class_getInstanceMethod(cls, sel), fm)) return 0;
+        if (!fm || !(fsib = format_sibling(sel, name))) return 0;
+        if (!class_respondsToSelector(cls, fsib)) return 0;
+        if (!format_args_ok(class_getInstanceMethod(cls, sel), fm)) return 0;
         kind = VA_FORMAT_ARGS;
-        vsel = sibling;
     }
     int named = 0;
     for (const char *p = name; *p; p++) named += *p == ':';
     if (named < 1 || named > 6) return 0;
-    *vs = vsel ? sel_registerName(vsel) : NULL;
+    *vs = fsib ? fsib : vsel ? sel_registerName(vsel) : NULL;
     *nnamed = named;
     return kind;
 }

@@ -9089,3 +9089,34 @@ swiftthunks, swift-object-callbacks, perf/budgets (new `genbench` shapes).
 
 Limits: functions with several generic arguments, and contexts with several
 key arguments, still resolve their result by name at every call.
+
+## Format-keyword messages built their sibling selector at every message (2026-12-01)
+
+A message whose selector has a `Format:` keyword (`setDateFormat:`,
+`initWithFormat:`, `predicateWithFormat:` ...) is a candidate for the
+generic format path (objc.c `va_plan`), decided at every message because
+the answer depends on the class's current methods. Each decision formatted
+"NAMEarguments:" with `snprintf`, registered it with `sel_registerName` and
+parsed the method's argument types (`generic_format_args`). The sibling
+selector is now kept per selector (selectors are never unregistered) and the
+argument-type verdict per Method (a Method's encoding never changes;
+replacing its IMP keeps it), both in lock-free maps; whether the class
+responds to the sibling is still asked at every message. Measured on the
+host (TEST_SWITCHES build, JIT): `-[NSDateFormatter setDateFormat:]`
+278-312 -> 167 ns per message (budget lowered to 1500).
+
+The Swift walk's `injected` (Recipe.c), which a nil's receiver word comes
+from at every Optional value of a pointer-carried enum (`pointer_word_xi`),
+allocated scratch storage and called the type's destructiveInjectEnumTag
+witness each time; the at-most-8-byte answer is now kept per (type, case,
+offset). Not timed separately on the host (the host was loaded past 100
+when measured).
+
+Tests: guest/objcva, objcvascope, fmtpos, objc, objcrecord, msgsend-bench,
+the Swift value suite entries, genpair, host/swiftvalue, svdeep, swiftlayout
+(24 entries).
+
+Limits: forwarded messages (`_objc_msgForward` IMPs) still ask the receiver
+for its method signature at every message: the answer belongs to the
+receiver (a proxy's target), not to its class. The va_sels rows still look
+up their owner class and method at every message.
