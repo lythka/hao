@@ -47,6 +47,11 @@ TOP = HERE.parents[2]                     # a checkout, or a bundle's code/ fold
 FOLD = TOP / 'patches/golden-gate-shared-cache/src'
 USERSPACE = TOP / 'patches/golden-gate-userspace/src'
 GOLDEN_IMAGE = TOP / 'pipeline/stages/golden-image.py'
+WEAKEN = TOP / 'pipeline/stages/weaken-dylibs.py'   # the kit's x86_64 CPython gets the same edit (inputs.sh)
+# hdiutil refuses a mountpoint on the internal Data volume in the NetBoot Recovery ("Permission denied"): every image
+# and volume is mounted under a folder in the Recovery's own /private/tmp. Large files stay where they are (the new
+# cryptex images in Preboot beside os.dmg, the bundle and the state on Data).
+MOUNT_ROOT = '/private/tmp'
 INVENTORY = TOP / 'pipeline/cache-rebuild/{build}-inputs.json'
 
 BASE = 'dyld_shared_cache_x86_64'
@@ -70,23 +75,14 @@ CODE = (('tools/hao/src/cacheloop.py', None), ('patches/golden-gate-shared-cache
 FLAGS = {0x80000: 'restricted', 0x20000: 'schg', 0x100000: 'sunlnk', 2: 'uchg', 0x8000: 'hidden', 1: 'nodump'}
 LAUNCHER = '''#!/bin/sh
 # cache-loop (developers): BUNDLE/cache-loop install | revert | status [--disk diskN] [--dry-run], as root, from the
-# NetBoot Recovery with the internal disk not booted. Python: the Recovery's hao one, else this bundle's (unpacked
-# beside it once), else the installed image's hao-command one. Keeps the Mac awake while it runs.
+# NetBoot Recovery with the internal disk not booted. Python: the Recovery's hao one, else this bundle's (pack
+# unpacked it and weakened its curses libraries, which a Recovery lacks). Keeps the Mac awake while it runs.
 D=$(cd "$(dirname "$0")" && pwd)
 PY=
 for p in /usr/local/hao/python/bin/python3 "$D/python/bin/python3"; do
     if [ -x "$p" ]; then PY=$p; break; fi
 done
-if [ -z "$PY" ] && [ ! -f "$D/python.tar.gz" ]; then
-    for p in /Volumes/*/usr/local/lib/hao/python/bin/python3.12; do
-        if [ -x "$p" ]; then PY=$p; break; fi
-    done
-fi
-if [ -z "$PY" ]; then
-    if [ ! -f "$D/python.tar.gz" ]; then echo "cache-loop: no Python here and none in $D" >&2; exit 5; fi
-    tar -xzf "$D/python.tar.gz" -C "$D" || exit 1
-    PY=$D/python/bin/python3
-fi
+if [ -z "$PY" ]; then echo "cache-loop: no Python here and none in $D (pack it with --python)" >&2; exit 5; fi
 export PYTHONDONTWRITEBYTECODE=1
 op=${1:?install, revert or status}; shift
 if [ -x /usr/bin/caffeinate ]; then /usr/bin/caffeinate -dims -w $$ & fi
@@ -225,6 +221,25 @@ def runtime_binding(old, new):
                     'family (hao-runtime)' if dropped else 'same install names: libhao needs no new payload')
 
 
+def unpack_python(archive, out):
+    """OUT/python from the python-build-standalone ARCHIVE (row python_x86_64), its interpreter's libedit, libncurses
+    and libpanel loads made weak and the file signed ad hoc (pipeline/stages/weaken-dylibs.py, as for the kit's copy):
+    Tahoe's Recovery has none of the three and dyld stopped python3.12 before it ran. Returns the names weakened."""
+    import tarfile
+    with tarfile.open(archive, 'r:gz') as tar:
+        tar.extractall(out, filter='data')
+    exe = Path(out) / 'python/bin/python3.12'
+    if not exe.is_file():
+        raise Refused('%s has no python/bin/python3.12' % archive, code=4)
+    weaken = runpy.run_path(str(WEAKEN), run_name='weaken_dylibs')
+    with contextlib.redirect_stdout(sys.stderr):
+        weaken['main']([str(exe)])
+    left = weaken['weaken'](exe)          # a second pass finds nothing left to weaken
+    if left:
+        raise Refused('%s still loads %s' % (exe, left), code=4)
+    return [n for n in weaken['NAMES']]
+
+
 def pack(family, out, source=None, python=None, previous=None):
     """The bundle OUT for the target from the family folder FAMILY (a rebuild's output). Returns cache-loop.json."""
     fold, _ = modules()
@@ -252,14 +267,14 @@ def pack(family, out, source=None, python=None, previous=None):
     copy_code(out / 'code')
     (out / 'cache-loop').write_text(LAUNCHER)
     os.chmod(out / 'cache-loop', 0o755)
-    if python:
-        clone(python, out / 'python.tar.gz')
+    weakened = unpack_python(python, out) if python else None
     commit, dirty = checkout_identity()
     record = dict(schema=1, build=build.get('build'), cache_uuid=cache_uuid(family / BASE),
                   family_digest=family_digest(files), files=files, source_inputs=want,
                   generator=dict(revision=art['revision'], commit=art['git_commit'], dirty=art['git_dirty']),
                   code=dict(commit=commit, dirty=dirty),
-                  python=sha256(out / 'python.tar.gz') if python else None,
+                  python=dict(archive=sha256(python), interpreter=sha256(out / 'python/bin/python3.12'),
+                              weakened=weakened) if python else None,
                   family_from=str(family), packed=datetime.datetime.now(datetime.timezone.utc).isoformat(),
                   runtime=runtime_binding(install_names(previous), install_names(family)) if previous else
                   dict(decision='checked on the target against the installed family'))
@@ -608,7 +623,7 @@ def install(target, bundle, record, allow_provider_change=False, dry_run=False, 
                     {p.name: sha256(p) for p in Path(dyld).iterdir() if p.name.startswith(BASE)})
             save_state(target, state)
         return image_input
-    workspace = Path(tempfile.mkdtemp(prefix='work-', dir=str(target.state)))
+    workspace = Path(tempfile.mkdtemp(prefix='cache-loop-', dir=ops.get('mount_root', MOUNT_ROOT)))   # mountpoints
     try:
         t = time.monotonic()
         new_names = fold.fold_cryptex(target.current, family, art, workspace, fold_record, check_input)
@@ -764,7 +779,7 @@ def main(argv=None):
         found = discover(a.disk)
         say('volume group %s: System %s, Data %s, Preboot %s' % (found['group'], found['system'], found['data'],
                                                                  found['preboot']))
-        workspace = tempfile.mkdtemp(prefix='cache-loop-')
+        workspace = tempfile.mkdtemp(prefix='cache-loop-', dir=MOUNT_ROOT)        # mountpoints only
         try:
             with mounted(found, workspace) as target:
                 if a.op == 'install':
