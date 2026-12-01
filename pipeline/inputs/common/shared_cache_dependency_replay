@@ -1,1 +1,2 @@
-b4bd815b03425b8966c129694f523d35fbc9053413bd85e6e4659d472a998342 store/artifacts/shared-cache-consumers-20261120-v3/dependency-replay/dependency-replay
+# shared_cache_dependency_replay: the toolchain build with the metadata kinds (KINDS.md), which ran coverage B's native construction and replay
+55d9c767255b01231e9ac5685efacfecd82d93ec261726907a4acd9babc5b760 store/artifacts/consumer-helpers-20261130-7850b95ac1c8/dependency-replay/dependency-replay

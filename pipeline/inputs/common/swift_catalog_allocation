@@ -1,3 +1,2 @@
-# The verification layout of swift_catalog_expanded (expand-fast2/verification/allocation.json of the same record):
-# the records the replay's identity_failure lines index.
-7b281194e527e3bba355ec97a86c3ef52258477f2148c06b57b225bbaa60f39a store/artifacts/swift-catalog-inputs-26B131-20261120/allocation.json
+# The verification layout of swift_catalog_expanded: the records the replay's identity_failure lines index.
+f488b0cf9c45aee583abd11f125f8164a592aee539a408710204e8f46da094c2 store/artifacts/swift-catalog-inputs-26B131-20261201/allocation.json

@@ -1,0 +1,4 @@
+# The census request graph (make census-requests, src/cache/shared-cache/tools/coverage-run): struct and enum
+# keys the census captures from launch saw built at run time with the whole closure in the cache, as stock-cache
+# constructors. Its inputs field names swift_catalog_census_observed.
+4cbdcd3d24212af29f4c14e0aeec2cc7db95527957403f27c646110a0391b049 store/artifacts/swift-catalog-inputs-26B131-20261201/census-requests.json
