@@ -1,0 +1,34 @@
+{
+ "about": "check.py records of cut cache images, by the sha256 of the signed dylib: the record of bytes a developer verified with check.py (it needs developer tools: otool, dyld_info, llvm-objdump) when the row was pinned. tahoe-donors make uses the record for those exact bytes instead of running check.py again, so a Mac without developer tools makes the same row; any other dylib is checked.",
+ "images": {
+  "7d8694dd20f714e2f182afbd06296053d220fa6183355b2380dd557a0e64ef08": {
+   "image": "/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+   "row": "tahoe_native_donors (minimal-native-25G342-26B131-corewifi-awdl-r15)",
+   "verification": {
+    "decoding_artifacts": [
+     "7ff81f925c1b:  \tljmpl\t*0x3fffffff(%rip)       ## 0x7ff85f925c20 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x1b6ac330>",
+     "7ff81f9291af:  \tljmpl\t*0x3fffffff(%rip)       ## 0x7ff85f9291b4 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x1b6af8c4>",
+     "7ff81f930643:  \tincl\t0x1affffff(%rip)        ## 0x7ff83a930648",
+     "7ff81f96729f:  \tincl\t0x1affffff(%rip)        ## 0x7ff83a9672a4",
+     "7ff81f96c32f:  \tcallq\t*0x2affffff(%rip)       ## 0x7ff84a96c334 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x66f2a44>",
+     "7ff81f9b8997:  \tcallq\t*-0x28000002(%rip)      ## 0x7ff7f79b899b",
+     "7ff81fac0d9f:  \tdecl\t0x5affffef(%rip)        ## 0x7ff87aac0d94 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x368474a4>",
+     "7ff81fb4a497:  \tcallq\t*-0x20000034(%rip)      ## 0x7ff7ffb4a469",
+     "7ff81fb51187:  \tljmpl\t*-0x78000001(%rip)      ## 0x7ff7a7b5118c",
+     "7ff81fb51397:  \tincl\t0x1affffff(%rip)        ## 0x7ff83ab5139c",
+     "7ff81fc87cd3:  \tjmpq\t*0x3cffffe0(%rip)       ## 0x7ff85cc87cb9 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x18a0e3c9>",
+     "7ff81fca2e37:  \tpushq\t0x48ffffff(%rip)        ## 0x7ff868ca2e3c <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x24a2954c>",
+     "7ff81fca4497:  \tpushq\t0x48ffffff(%rip)        ## 0x7ff868ca449c <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x24a2abac>",
+     "7ff81fca935b:  \tpushq\t0x48ffffff(%rip)        ## 0x7ff868ca9360 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x24a2fa70>",
+     "7ff81fcaa26b:  \tpushq\t0x48ffffff(%rip)        ## 0x7ff868caa270 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x24a30980>",
+     "7ff81fcc8cbb:  \tpushq\t0x48ffffff(%rip)        ## 0x7ff868cc8cc0 <_$s8CoreWiFi12WIMACAddressV9broadcastACvpZ+0x24a4f3d0>"
+    ],
+    "errors": [],
+    "fixups": 26996,
+    "got_slots_used": 720,
+    "rip_operands": 124612,
+    "swift_relative_pointers": 3453
+   }
+  }
+ }
+}
