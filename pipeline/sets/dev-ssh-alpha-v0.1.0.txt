@@ -14,6 +14,7 @@ metalold-selectors
 golden-gate-metal-framebuffer
 golden-gate-metal-argbuf
 golden-gate-hd4000-planes
+golden-gate-igil-filter
 metal-compiler-compat
 golden-gate-live-text-shared
 golden-gate-metal27
