@@ -21,6 +21,12 @@ class Command(unittest.TestCase):
         self.assertEqual(c[c.index('-m') + 1], '16G')
         self.assertNotIn('usb-storage', j)
 
+    def test_cpu_override(self):
+        c = qv.command(Path('/r'), Path('/e/esp.cdr'), 'n', 22397, '16G', Path('/s'), cpu='Skylake-Client-v4')
+        self.assertEqual(c[c.index('-cpu') + 1], 'Skylake-Client-v4')
+        d = qv.command(Path('/r'), Path('/e'), 'n', 1, '8G', Path('/s'))
+        self.assertEqual(d[d.index('-cpu') + 1], qv.CPU)
+
     def test_two_usb_disks_get_their_own_root_ports(self):
         c = qv.command(Path('/r'), Path('/e/esp.cdr'), 'n', 22397, '16G', Path('/s'), usb_disks=2)
         self.assertIn('qemu-xhci,id=xhci,p2=8,p3=8', c)
@@ -91,6 +97,14 @@ class EspFolder(unittest.TestCase):
             self.assertEqual(qv.add_boot_args(c, ['hao_nx_stats=1']), 'keepsyms=1 -v hao_nx_stats=1')
             self.assertEqual(plistlib.loads(c.read_bytes())['NVRAM']['Add'][qv.NVRAM_GUID]['boot-args'],
                              'keepsyms=1 -v hao_nx_stats=1')
+
+    def test_smbios_model_set(self):
+        with tempfile.TemporaryDirectory() as t:
+            c = Path(t) / 'config.plist'
+            c.write_bytes(plistlib.dumps({'PlatformInfo': {'Generic': {'SystemProductName': 'iMac20,1', 'MLB': 'x'}}}))
+            self.assertEqual(qv.set_model(c, 'iMac19,1'), 'iMac19,1')
+            self.assertEqual(plistlib.loads(c.read_bytes())['PlatformInfo']['Generic'],
+                             {'SystemProductName': 'iMac19,1', 'MLB': 'x'})
 
     def test_csr_set(self):
         import plistlib

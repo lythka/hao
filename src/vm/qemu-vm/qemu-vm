@@ -43,13 +43,15 @@ VARS_FD = '/opt/homebrew/share/qemu/edk2-i386-vars.fd'
 NX = re.compile(r'Data/Stack execution not permitted: (\S+?)\[pid (\d+)\]')
 EARLY = 'Early boot complete'
 NVRAM_GUID = '7C436110-AB2A-4BBB-A880-FE41995C9F82'   # Apple's NVRAM variables (boot-args)
+CPU = 'IvyBridge,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on'   # the tested CPU (MacBookPro9,2's i5-3210M)
 SKIP = shutil.ignore_patterns('._*', '.fseventsd', '.Spotlight-V100', '.Trashes', '.DS_Store')
 
 
-def command(run, esp, name, ssh_port, memory, sockets, usb_disks=0):
+def command(run, esp, name, ssh_port, memory, sockets, usb_disks=0, cpu=None):
     """The QEMU command of the tested topology: Q35/TCG, IvyBridge, 1 socket x 2 cores x 2 threads, OVMF,
     ESP and system on IDE, xHCI keyboard/tablet, std VGA, vmxnet3 user net with SSH forwarded to localhost.
-    USB_DISKS: that many USB mass-storage disks on the xHCI bus, RUN/usbN.qcow2 (the installer stick)."""
+    USB_DISKS: that many USB mass-storage disks on the xHCI bus, RUN/usbN.qcow2 (the installer stick).
+    CPU: QEMU's -cpu value instead of the tested one (another platform, e.g. Skylake-Client-v4)."""
     r = str(run)
     usb = []
     # Two or more disks: QEMU put the second behind an automatic hub (port 4.1), which the Recovery did not enumerate
@@ -59,7 +61,7 @@ def command(run, esp, name, ssh_port, memory, sockets, usb_disks=0):
         usb += ['-drive', 'id=usb%d,if=none,format=qcow2,file=%s/usb%d.qcow2' % (n, r, n),
                 '-device', 'usb-storage,bus=xhci.0,drive=usb%d,removable=on%s' % (n, ',port=%d' % (5 + n) if many else '')]
     return [QEMU, '-name', name, '-machine', 'q35', '-accel', 'tcg,thread=multi',
-            '-cpu', 'IvyBridge,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on',
+            '-cpu', cpu or CPU,
             '-smp', '4,sockets=1,cores=2,threads=2', '-m', memory,
             '-drive', 'if=pflash,format=raw,readonly=on,file=' + CODE_FD,
             '-drive', 'if=pflash,format=raw,file=%s/vars.fd' % r,
@@ -97,6 +99,17 @@ def add_boot_args(config, args):
     with open(config, 'wb') as f:
         plistlib.dump(c, f)
     return nv['boot-args']
+
+
+def set_model(config, model):
+    """Set OpenCore's SMBIOS model (PlatformInfo Generic SystemProductName) in config (a config.plist path) to MODEL;
+    with PlatformInfo Automatic, OpenCore takes the model's board id and firmware data from its own table."""
+    with open(config, 'rb') as f:
+        c = plistlib.load(f)
+    c['PlatformInfo']['Generic']['SystemProductName'] = model
+    with open(config, 'wb') as f:
+        plistlib.dump(c, f)
+    return model
 
 
 def set_csr(config, value):
@@ -157,8 +170,8 @@ def start(a):
     for n, u in enumerate(usb):   # each USB disk through its own overlay: the stick image is never written
         subprocess.run([QEMU_IMG, 'create', '-q', '-f', 'qcow2', '-F', 'raw', '-b', str(u), str(run / ('usb%d.qcow2' % n))],
                        check=True)
-    boot_args, csr, drive = None, None, esp
-    if a.boot_arg or a.csr is not None:  # a per-run ESP folder: the stored ESP is never changed
+    boot_args, csr, model, drive = None, None, None, esp
+    if a.boot_arg or a.csr is not None or getattr(a, 'smbios_model', None):  # a per-run ESP folder: the stored ESP is never changed
         drive = run / 'esp'
         if esp.is_dir():
             shutil.copytree(esp, drive, ignore=SKIP)
@@ -168,11 +181,13 @@ def start(a):
             boot_args = add_boot_args(drive / 'EFI' / 'OC' / 'config.plist', a.boot_arg)
         if a.csr is not None:
             csr = set_csr(drive / 'EFI' / 'OC' / 'config.plist', a.csr)
-    cmd = command(run, drive, a.name, a.ssh_port, a.memory, sockets, len(usb))
+        if getattr(a, 'smbios_model', None):
+            model = set_model(drive / 'EFI' / 'OC' / 'config.plist', a.smbios_model)
+    cmd = command(run, drive, a.name, a.ssh_port, a.memory, sockets, len(usb), getattr(a, 'cpu', None))
     (run / 'command.json').write_text(json.dumps(cmd, indent=2) + '\n')
     (run / 'started.json').write_text(json.dumps({
         'unit': UNIT, 'revision': REVISION, 'date': now.isoformat(), 'image': str(image),
-        'esp': str(esp), 'usb_disks': [str(u) for u in usb], 'esp_sha256': sha256(esp) if esp.is_file() else None, 'boot_args': boot_args, 'csr': csr, 'sockets': str(sockets), 'ssh': '127.0.0.1:%d' % a.ssh_port,
+        'esp': str(esp), 'usb_disks': [str(u) for u in usb], 'esp_sha256': sha256(esp) if esp.is_file() else None, 'boot_args': boot_args, 'csr': csr, 'smbios_model': model, 'cpu': getattr(a, 'cpu', None) or CPU, 'sockets': str(sockets), 'ssh': '127.0.0.1:%d' % a.ssh_port,
         'qemu': subprocess.run([QEMU, '--version'], capture_output=True, text=True).stdout.splitlines()[0]},
         indent=2) + '\n')
     subprocess.run(cmd, check=True)
@@ -613,6 +628,10 @@ def main(argv):
                    help='append to the ESP boot-args for this run (repeatable); boots a per-run ESP folder')
     s.add_argument('--csr', type=lambda v: int(v, 0),
                    help="set the ESP's csr-active-config for this run (e.g. 0x813); boots a per-run ESP folder")
+    s.add_argument('--smbios-model', metavar='MODEL',
+                   help="set the ESP's SMBIOS model for this run (e.g. iMac19,1); boots a per-run ESP folder")
+    s.add_argument('--cpu', help="QEMU's -cpu value for this run instead of the tested Ivy Bridge one "
+                                 "(e.g. Skylake-Client-v4,vendor=GenuineIntel,+invtsc,vmware-cpuid-freq=on)")
     sub.add_parser('stop').add_argument('run')
     sub.add_parser('faults').add_argument('run')
     sub.add_parser('launchd-log').add_argument('run')
