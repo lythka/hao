@@ -83,6 +83,8 @@ TODO(v0.0.1): remove any line tonight's install proved.
   (`/Volumes/HAO/install --from-bundle`)
 - Apple's own shared cache instead of the rebuilt one (`--shared-cache stock`)
 - Macs other than the MacBookPro9,2, and the generic image for them (software graphics)
+- The blank image (`hao build-image --profile blank`): macOS 27 for Intel with no drivers or OpenCore of any machine;
+  experimental, never built or started, and nothing installs it
 - Installing newer definitions with `hao upgrade`
 
 [Every command and its options](https://github.com/lythka/hao-patcher/blob/v0.0.1/docs/commands.md)

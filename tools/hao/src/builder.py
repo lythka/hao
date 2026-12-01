@@ -279,12 +279,17 @@ def image_profiles():
     return {p.stem: json.loads(p.read_text()) for p in sorted(PROFILES.glob('*.json'))}
 
 
+BLANK = 'blank'         # the OS layer alone (pipeline/profiles/blank.json): composed with a platform, never booted alone
+
+
 def generic_profiles(release=None):
     """The image profiles whose target is generic: those RELEASE carries ("profiles"), or with no release this
-    checkout's. A release without "profiles" carries none."""
+    checkout's. A release without "profiles" carries none. The blank profile (the OS layer alone, on the generic
+    target because it selects no platform) is not one: it has no platform to boot with."""
     if release is not None:
-        return [n for n, p in sorted((release.get('profiles') or {}).items()) if is_generic_target(p.get('target'))]
-    return [n for n, p in image_profiles().items() if is_generic_target(p.get('target'))]
+        return [n for n, p in sorted((release.get('profiles') or {}).items())
+                if is_generic_target(p.get('target')) and n != BLANK]
+    return [n for n, p in image_profiles().items() if is_generic_target(p.get('target')) and n != BLANK]
 
 
 def image_profile(a):
@@ -547,6 +552,14 @@ def resolve(a, c, command):
     """Profile, assembly and recipes, shown on C; the common head of every builder command."""
     profile = mac(a)
     image = image_profile(a)
+    if image == BLANK and command in GATED:
+        raise Stopped('the blank image has no platform: it does not start a Mac or PC by itself', code=5,
+                      why='blank is the OS layer every image shares; a Mac needs its OpenCore and drivers composed '
+                          'onto it (docs/layout.md, Blank image)',
+                      options=['name your Mac instead: --model MODEL, or --profile FILE from `hao detect` on it',
+                               'a virtual machine or a PC without its own OpenCore: --profile generic',
+                               'to make the blank image itself: hao build-image --profile blank'],
+                      untouched='nothing was downloaded or written')
     target = image_profiles()[image].get('target') if image else None
     if image and is_generic_target(target):
         # the generic image is the same on every Mac: its target's packs (the OS layer), not what this Mac detects
