@@ -181,6 +181,53 @@ class GoldenRun(unittest.TestCase):
             self.assertEqual(config['cryptex_cache'],'/private/var/ssdshare/cryptex-cache')
             self.assertNotIn('cryptex_cache',RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job'))
 
+    def test_cache_family_stages_the_keyed_entry_and_keeps_checked_ones(self):
+        """prepare_cache_family: the key from the staged hook's build/cache (spec, inventory, pins); only that entry is
+        cloned into in/. collect_cache_family: an offered family checked against its record and the spec's pins is
+        kept, one that does not check is discarded (never fails the build), and the store keeps the newest."""
+        import hashlib,uuid
+        rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('oclp-hook','cache-hook')]
+        header=b'dyld_v1'.ljust(88,b'\0')+uuid.UUID(int=2).bytes
+        spec=dict(build='T',cache_uuid=str(uuid.UUID(int=2)),files={'dyld_shared_cache_x86_64':hashlib.sha256(header).hexdigest()},
+                  rows=dict(builder='b_row',catalog='c_row'))
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);share=self.share(root/'share',rows)
+            staged=share/'hooks/03-cache-hook';config=staged/'build/cache';config.mkdir(parents=True)
+            shutil.copy2(TOP/'patches/golden-gate-shared-cache-install/src/family_store.py',staged/'family_store.py')
+            (config/'config.json').write_text(json.dumps(spec));(config/'inputs.json').write_text('{"files": []}')
+            for row in ('b_row','c_row'):(config/(row+'.pin')).write_text('%s store/x\n'%('1'*64))
+            recipe=dict(cache_rebuild_hook='cache-hook');store=root/'store'
+            self.assertIsNone(RUN['prepare_cache_family'](dict(),share,store))
+            record=RUN['prepare_cache_family'](recipe,share,store)
+            tool=runpy.run_path(str(staged/'family_store.py'))
+            self.assertEqual((record['key'],record['staged']),(tool['config_key'](config),[]))
+            def offer(key,body=header):
+                out=share/'cache-family/out'/key;out.mkdir(parents=True)
+                (out/'dyld_shared_cache_x86_64').write_bytes(body)
+                for name in ('build.json','provider-provenance.json','retired-roots.txt'):(out/name).write_text('{}')
+                files={p.name:dict(sha256=RUN['digest'](p),size=p.stat().st_size) for p in out.iterdir()}
+                tool['write_entry'](out,files,key,origin='builder')
+            offer(record['key'])
+            (share/'cache-family/result.json').write_text(json.dumps(dict(key=record['key'],outcome='stored')))
+            done=RUN['collect_cache_family'](recipe,share,store,dict(record))
+            self.assertEqual((done['stored']['key'],done['pruned']),(record['key'],[]))
+            # the next build stages it
+            shutil.rmtree(share/'cache-family')
+            self.assertEqual(RUN['prepare_cache_family'](recipe,share,store)['staged'],[record['key']])
+            self.assertEqual((share/'cache-family/in'/record['key']/'dyld_shared_cache_x86_64').read_bytes(),header)
+            # an offered family that is not the spec's is discarded, the build goes on
+            offer(record['key'],b'other')
+            done=RUN['collect_cache_family'](recipe,share,store,dict(record))
+            self.assertIn('differs from the spec',done['refused']['reason'])
+            self.assertFalse((share/'cache-family/out'/record['key']).exists())
+            self.assertEqual((store/record['key']/'dyld_shared_cache_x86_64').read_bytes(),header)
+            # keep the newest
+            old=store/'k0';old.mkdir();(old/'entry.json').write_text('{}');os.utime(old/'entry.json',(1,1))
+            self.assertEqual(RUN['collect_cache_family'](recipe,share,store,dict(record),keep=1)['pruned'],['k0'])
+            config=RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job',cache_family=True)
+            self.assertEqual(config['cache_family'],'/private/var/ssdshare/cache-family')
+            self.assertNotIn('cache_family',RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job'))
+
     def test_boot_efi_archive_carries_opencore_and_oclp_licenses(self):
         import zipfile
         with tempfile.TemporaryDirectory() as folder:

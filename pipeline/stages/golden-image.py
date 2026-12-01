@@ -18,7 +18,8 @@ model, and HAO_TARGET_DATA, the kit's JSON file of its platform_data), overlays
 has its files installed by golden-overlays.py at its turn in set order; a recipe
 with a target step the plan keeps on it runs its kc-hook.sh or apply.sh), and optionally cryptex_cache
 (the share's folder golden-gate-userspace reuses its sealed cryptex images from,
-GOLDEN_CRYPTEX_CACHE in its environment), and optionally finish: the steps (FINISH_KINDS) this Mac leaves to the
+GOLDEN_CRYPTEX_CACHE in its environment), optionally cache_family (golden-run's store of verified shared-cache
+families, HAO_CACHE_FAMILY_STORE for the cache rebuild hook's build phase), and optionally finish: the steps (FINISH_KINDS) this Mac leaves to the
 target, which runs them after ssdinstall wrote the image (FINISH.json's "system", tools/hao/src/waydown.py): a build
 Mac's everyday macOS, where SIP and AMFI stay on. build.json's "finish" records what was left (waydown.system_of reads it). Staged hook folders already
 contain their declared input files. The host runner owns input selection/staging,
@@ -702,6 +703,9 @@ class Assembler:
         environment = dict(self.environment, TAHOE_DRIVERKIT_ARTIFACT=str(c['donors']['driverkit']),
                            TAHOE_DONOR_TOOL=str(c['donor_tool']), TAHOE_NATIVE_ARTIFACT=str(c['donors']['native']),
                            HAO_CACHE_PHASE=phase)
+        if phase == 'build' and c.get('cache_family'):
+            # golden-run's store of verified families (the hook's family_store.py): used after the same checks
+            environment['HAO_CACHE_FAMILY_STORE'] = str(c['cache_family'])
         self.step('recipe '+hook['name']+' '+phase,
                   lambda: self.run('sh', '-eu', hook['kc_hook'], self.mounts['system'], env=environment))
         if phase == 'install':
