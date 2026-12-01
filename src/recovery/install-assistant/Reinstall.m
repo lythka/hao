@@ -43,6 +43,15 @@
 #import <sys/sysctl.h>
 
 static const int RESTART_SECONDS = 10;
+/* what the installer's tasks print, kept for hao report (tools/hao/src/report.py INSTALLER_LOGS), never shown */
+static NSString *const LOG_PATH = @"/private/var/log/hao-installer.log";
+static FILE *logFile;
+
+static void logLine(NSString *l) {
+    if (!logFile) return;
+    fprintf(logFile, "%s\n", l.UTF8String);
+    fflush(logFile);
+}
 
 /* Apple's string from the installer bundle's Localizable.strings (the user's language), else the English key */
 static NSString *L(NSString *key) {
@@ -126,6 +135,7 @@ static NSImage *diskIcon(void) {
 @property BOOL waydown, building;                   /* the running task: waydown.py's JSON / hao build-image's */
 @property NSArray<NSDictionary *> *drives;
 @property NSString *built;                          /* the bundle build-image made: chosen on the disk page */
+@property NSTextField *reportNote;                  /* the failure page's last line: where the report went */
 @end
 
 @implementation Installer
@@ -186,7 +196,8 @@ static NSImage *diskIcon(void) {
 /* hao and a Python to run it with, first found of: an attached installer drive (DRIVE/hao + its kit's CPython, the
  * layout hao create-installer writes), then the release the installer session fetched from the NetBoot server and
  * checked (tools/hao/hao in /private/var/tmp/hao/hao or one folder below it) with the Recovery's own Python (rec-python,
- * /usr/local/hao/python). ROOT is "/" (a fixture folder in tests: --find-kit ROOT). nil: neither is there. */
+ * /usr/local/hao/python), with "server": the server it came from (/private/var/tmp/hao/server). ROOT is "/" (a fixture
+ * folder in tests: --find-kit ROOT). nil: neither is there. */
 static NSDictionary *findKitIn(NSString *root) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSString *(^at)(NSString *) = ^(NSString *rel) { return [root stringByAppendingPathComponent:rel]; };
@@ -206,11 +217,15 @@ static NSDictionary *findKitIn(NSString *root) {
         if (k) return k;
     }
     NSString *py = at(@"usr/local/hao/python/bin/python3.12"), *net = at(@"private/var/tmp/hao/hao");
+    NSString *server = [[NSString stringWithContentsOfFile:at(@"private/var/tmp/hao/server") encoding:NSUTF8StringEncoding
+                                                     error:nil]
+                        stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
     NSMutableArray *tops = [@[net] mutableCopy];
     for (NSString *n in [[fm contentsOfDirectoryAtPath:net error:nil] sortedArrayUsingSelector:@selector(compare:)])
         [tops addObject:[net stringByAppendingPathComponent:n]];
     for (NSString *top in tops) {
-        NSDictionary *k = kit(py, top, @"", @"network");
+        NSMutableDictionary *k = [kit(py, top, @"", @"network") mutableCopy];
+        if (k && [server hasPrefix:@"http://"]) k[@"server"] = server;      /* the session's server (session.sh) */
         if (k) return k;
     }
     return nil;
@@ -225,6 +240,10 @@ static NSDictionary *findKitIn(NSString *root) {
     t.arguments = [@[@"-I", @"-B", script] arrayByAddingObjectsFromArray:args];
     NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
     if ([self.kit[@"drive"] length]) env[@"HAO_STICK"] = self.kit[@"drive"];
+    if ([self.kit[@"server"] length]) {                 /* hao from the NetBoot server: its downloads come from there */
+        env[@"HAO_SERVER"] = self.kit[@"server"];
+        env[@"HAO_MIRROR"] = [self.kit[@"server"] stringByAppendingString:@"/files/mirror"];
+    }
     env[@"PYTHONDONTWRITEBYTECODE"] = @"1";
     t.environment = env;
     return t;
@@ -626,7 +645,7 @@ static NSDictionary *findKitIn(NSString *root) {
     while ((r = [self.outBuf rangeOfString:@"\n"]).location != NSNotFound) {
         NSString *l = [self.outBuf substringToIndex:r.location];
         [self.outBuf deleteCharactersInRange:NSMakeRange(0, r.location + 1)];
-        fprintf(stderr, "%s\n", l.UTF8String);                      /* the Recovery's log / Terminal */
+        logLine(l);                                                  /* hao report collects it */
         if ([l hasPrefix:@"{"]) { [self event:l]; continue; }        /* waydown.py / hao --log json */
         NSArray *f = [l componentsSeparatedByString:@" "];
         if ([l hasPrefix:@"STEP "]) [self step:f[1]];
@@ -818,13 +837,48 @@ static NSDictionary *findKitIn(NSString *root) {
 }
 
 - (void)failed:(NSString *)why {
+    logLine([@"failed: " stringByAppendingString:why ?: @""]);
     NSButton *quit = [self button:L(@"Quit") action:@selector(quit:)];
     NSButton *again = [self button:L(@"Try Again") action:@selector(again:)];
+    NSMutableArray *buttons = [@[quit] mutableCopy];
+    if (self.kit) [buttons addObject:[self button:@"Save Report" action:@selector(saveReport:)]];
+    [buttons addObject:again];
+    self.reportNote = [self note:@"Your Mac may not start up from its internal disk until an installation completes. "
+                                  "You can try again, or quit to use the other recovery tools."];
     [self showPage:@[[self iconView:96], [self label:@"The installation failed" size:20 weight:NSFontWeightSemibold],
-                     [self label:why size:13 weight:NSFontWeightRegular],
-                     [self note:@"Your Mac may not start up from its internal disk until an installation completes. "
-                                 "You can try again, or quit to use the other recovery tools."]]
-           buttons:@[quit, again] default:again];
+                     [self label:why size:13 weight:NSFontWeightRegular], self.reportNote]
+           buttons:buttons default:again];
+}
+
+/* hao report, for a GitHub issue: onto the installer drive (its report launcher, DRIVE/reports), else onto the first
+ * attached drive that can take it, else into /private/var/tmp; the page says where */
+- (void)saveReport:(NSButton *)b {
+    b.enabled = NO;
+    self.reportNote.stringValue = @"Saving a report…";
+    NSDictionary *kit = self.kit;
+    NSArray *drives = [self findDrives];
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSString *stamp = [[NSDate.date description] substringToIndex:19];
+        stamp = [[stamp stringByReplacingOccurrencesOfString:@":" withString:@""] stringByReplacingOccurrencesOfString:@" " withString:@"-"];
+        NSString *folder = [kit[@"drive"] length] ? [kit[@"drive"] stringByAppendingPathComponent:@"reports"]
+                         : drives.count ? drives[0][@"path"] : @"/private/var/tmp";
+        [NSFileManager.defaultManager createDirectoryAtPath:folder withIntermediateDirectories:YES attributes:nil error:nil];
+        NSString *out = [folder stringByAppendingPathComponent:[NSString stringWithFormat:@"hao-report-%@.txt", stamp]];
+        NSTask *t = [self kitTask:kit[@"hao"] args:@[@"report", @"--output", out, @"--quiet"]];
+        t.standardOutput = t.standardError = [NSFileHandle fileHandleWithNullDevice];
+        BOOL ok = [t launchAndReturnError:nil];
+        if (ok) { [t waitUntilExit]; ok = t.terminationStatus == 0 && [NSFileManager.defaultManager fileExistsAtPath:out]; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSArray *c = out.pathComponents;
+            NSString *where = c.count > 2 && [c[1] isEqual:@"Volumes"]
+                ? [NSString stringWithFormat:@"on “%@” in %@", c[2], [[c subarrayWithRange:NSMakeRange(3, c.count - 3)] componentsJoinedByString:@"/"]]
+                : out;
+            self.reportNote.stringValue = ok ? [NSString stringWithFormat:@"A report was saved %@. Attach it to an issue "
+                                                "for the developers.", where]
+                                             : @"The report could not be saved.";
+            logLine([NSString stringWithFormat:@"report %@: %@", ok ? @"saved" : @"failed", out]);
+        });
+    });
 }
 
 - (void)quit:(id)s { [NSApp terminate:nil]; }
@@ -863,6 +917,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     @autoreleasepool {
+        logFile = fopen(LOG_PATH.fileSystemRepresentation, "a");
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
         NSMenu *bar = [NSMenu new], *app = [NSMenu new];

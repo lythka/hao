@@ -1,4 +1,5 @@
-"""The startup files are the installer_boot tar's members, installed root:wheel with the modes the session needs.
+"""The startup files are the installer_boot tar's members, installed root:wheel with the modes the session needs: the
+session and its launch agent, nothing that opens a window.
 python3.14 -I -B -m unittest discover -s patches/rec-installer-startup/tests"""
 import json
 from pathlib import Path
@@ -21,8 +22,7 @@ class Declaration(unittest.TestCase):
 
     def test_modes(self):
         modes = {Path(f['path']).name: f['install']['mode'] for f in P['files']}
-        self.assertEqual(modes, {'session.sh': '0755', 'start-terminal.sh': '0755', 'foreground': '0755',
-                                 'Terminal.plist': '0644', 'org.hao.installer.plist': '0644'})
+        self.assertEqual(modes, {'session.sh': '0755', 'org.hao.installer.plist': '0644'})   # no Terminal, no window
         self.assertTrue(all(f['install']['owner'] == 'root:wheel' for f in P['files']))
 
     def test_members_are_in_the_pinned_tar(self):

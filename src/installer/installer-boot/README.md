@@ -1,13 +1,11 @@
 # Installer startup
 
-These assets start the existing Rich CLI in Recovery's Terminal. They do not
-install macOS, change the target disk, or replace the CLI with another UI.
+These assets start the installer's session in the Recovery, with no window: the user sees the Recovery and
+Install macOS Golden Gate (patches/rec-reinstall) only. They do not install macOS or change the target disk.
 
-`build` produces a deterministic tar containing an x64 EFI loading-message driver,
-an ad-hoc-signed x64 foreground helper, a Terminal profile, two session scripts,
-an icon, a launch agent and third-party notices (`NOTICE.md`, shipped in the tar). Build with EDK II
-`edk2-stable202508` headers (the `third_party/edk2` submodule, or `--edk2 DIR`), LLVM clang/lld-link, and Xcode's
-clang/codesign:
+`build` produces a deterministic tar containing an x64 EFI loading-message driver, the session script, an icon, a
+launch agent and third-party notices (`NOTICE.md`, shipped in the tar). Build with EDK II `edk2-stable202508` headers
+(the `third_party/edk2` submodule, or `--edk2 DIR`) and LLVM clang/lld-link:
 
 ```sh
 python3.14 -I third_party/fetch edk2
@@ -27,11 +25,11 @@ volume explicitly, writes root-owned startup files, and emits a compressed DMG.
 Agent validation of image changes runs in the builder VM, never on the host.
 The ordinary create-installer path requests administrator access for this step.
 
-The Aqua launch agent imports a profile into Recovery's writable preferences and
-executes Terminal. The command runs directly as the session's shell, so no prompt
-or command is echoed. A bounded helper brings Terminal above Recovery's utilities
-window. The session waits visibly for the drive, prevents duplicate installations,
-and leaves failures readable. It never restarts itself through launchd KeepAlive.
+The Aqua launch agent runs the session once, as the Recovery's root user, with no window and no Terminal. The
+session waits up to 60 s for the installer drive (its hao and kit are what Install macOS Golden Gate runs); with no
+drive it fetches hao from the NetBoot server this Recovery started from, checked against the release's SHA256SUMS
+before anything in it runs. Every message goes to `/private/var/log/hao-installer-session.log`, which `hao report`
+includes (the installer's failure page saves that report). It never restarts itself through launchd KeepAlive.
 
 Tests use fixtures; boot and physical Mac acceptance are separate evidence:
 

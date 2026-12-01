@@ -526,7 +526,7 @@
    "group": "installer",
    "dir": "src/installer/installer-boot",
    "arch": "x86_64 (EFI, macOS)",
-   "note": "the installer's startup: HaoLoading.efi (EDK II headers, clang + lld-link for x86_64 EFI), the foreground helper, scripts and plists",
+   "note": "the installer's startup: HaoLoading.efi (EDK II headers, clang + lld-link for x86_64 EFI), the session script and its launch agent",
    "sources": [
     "src",
     "NOTICE.md"

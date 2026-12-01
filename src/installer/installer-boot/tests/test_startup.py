@@ -111,12 +111,16 @@ class StartupTests(unittest.TestCase):
         finally:
             PREPARE.CANCELLED.clear()
 
-    def test_terminal_runs_directly_without_echo_or_shell_prompt(self):
-        settings = BUILD.profile()['Window Settings']['hao installer']
-        self.assertTrue(settings['RunCommandAsShell'])
-        self.assertEqual(settings['ShellExitAction'], 2)
-        self.assertEqual(settings['WindowTitle'], 'hao installer')
-        self.assertFalse(any(value for key, value in settings.items() if key.startswith('Show')))
+    def test_the_agent_runs_the_session_with_no_window(self):
+        agent = BUILD.agent()
+        self.assertEqual(agent['ProgramArguments'], ['/bin/sh', '/System/Library/CoreServices/hao-installer/session.sh'])
+        self.assertEqual((agent['RunAtLoad'], agent['LimitLoadToSessionType']), (True, ['Aqua']))
+        self.assertNotIn('KeepAlive', agent)
+        self.assertEqual(agent['StandardOutPath'], agent['StandardErrorPath'])
+        text = (ROOT/'src/session.sh').read_text()
+        self.assertIn(agent['StandardOutPath'], text)                 # the session's own log, which hao report reads
+        for gone in ('Terminal', 'foreground', 'read -r', '/bin/sh -i', '"$DRIVE/install"\n'):
+            self.assertNotIn(gone, text)                              # nothing to see, nothing to answer
 
     def test_attached_image_detaches_even_after_bad_attach_output(self):
         image = Path('/private/test/writable.dmg')
@@ -175,41 +179,45 @@ class StartupTests(unittest.TestCase):
                         (work/'output.dmg').write_bytes(b'completed output is not cleanup proof')
                 self.assertTrue(work.is_dir())
 
-    def session(self, folder, answers, install_rc=1, locked=False):
-        """Run src/session.sh with its fixed paths moved into FOLDER: a USB drive whose install exits INSTALL_RC and
-        whose report records that it ran. Returns (output, ran: the drive's commands in order)."""
+    def session(self, folder, drive=True, locked=False):
+        """Run src/session.sh with its fixed paths moved into FOLDER (an installer drive there or not, the network
+        search finding nothing). Returns (exit status, its log, what ran from the drive)."""
         folder = Path(folder)
-        drive = folder/'HAO'
-        drive.mkdir()
-        log = folder/'ran'
-        (drive/'install').write_text('echo install >> %s\nexit %d\n' % (log, install_rc))
-        (drive/'report').write_text('echo report >> %s\necho report written\n' % log)
+        disk = folder/'HAO'
+        disk.mkdir()
+        ran = folder/'ran'
+        if drive:
+            (disk/'install').write_text('echo install >> %s\n' % ran)
         text = (ROOT/'src/session.sh').read_text()
-        for old, new in (('/Volumes/HAO', str(drive)), ('/private/var/run/hao-installer-session', str(folder/'lock')),
-                         ('/System/Library/CoreServices/hao-installer/foreground', 'true'), ('"$(id -u)"', '0')):
+        for old, new in (('/Volumes/HAO', str(disk)), ('/private/var/run/hao-installer-session', str(folder/'lock')),
+                         ('/private/var/log/hao-installer-session.log', str(folder/'log')), ('"$(id -u)"', '0'),
+                         ('-lt 60', '-lt 1'), ('/usr/local/ssdtools/ssdinstall', str(folder/'none'))):
             self.assertIn(old, text)
             text = text.replace(old, new)
         if locked:
             (folder/'lock').mkdir()
         script = folder/'session.sh'
         script.write_text(text)
-        result = subprocess.run(['/bin/sh', str(script)], input=answers, capture_output=True, text=True, timeout=30)
-        return result.stdout, log.read_text().split() if log.exists() else []
+        result = subprocess.run(['/bin/sh', str(script)], capture_output=True, text=True, timeout=30,
+                                stdin=subprocess.DEVNULL)
+        self.assertEqual((result.stdout, result.stderr), ('', ''))   # nothing on a terminal: all of it in the log
+        log = (folder/'log').read_text() if (folder/'log').exists() else ''
+        return result.returncode, log, ran.read_text().split() if ran.exists() else []
 
-    def test_a_stopped_install_offers_the_report_in_the_window(self):
-        # Recovery has no plain Terminal (Utilities > Terminal reopens this window): the session saves the report
+    def test_the_session_runs_nothing_from_the_drive_and_logs(self):
         with tempfile.TemporaryDirectory() as folder:
-            out, ran = self.session(folder, 'R\n')
-        self.assertEqual(ran, ['install', 'report'])
-        self.assertIn('save a report for developers onto the USB installer', out)
-        self.assertIn('report written', out)
+            rc, log, ran = self.session(folder)
+            self.assertFalse((Path(folder)/'lock').exists())
+        self.assertEqual((rc, ran), (0, []))                          # install is the installer window's, on a click
+        self.assertIn('Install macOS Golden Gate takes hao and its kit from it', log)
         with tempfile.TemporaryDirectory() as folder:
-            out, ran = self.session(folder, '\n')                    # Return: try again
-        self.assertEqual(ran, ['install', 'install'])
+            rc, log, ran = self.session(folder, drive=False)
+        self.assertEqual(rc, 1)
+        self.assertIn('no installer drive, and no Mac offers this installer on the network', log)
         with tempfile.TemporaryDirectory() as folder:
-            out, ran = self.session(folder, 'r\n', locked=True)       # a second window also offers it
-        self.assertEqual(ran, ['report'])
-        self.assertIn('already open in another window', out)
+            rc, log, ran = self.session(folder, locked=True)
+        self.assertEqual((rc, ran), (0, []))
+        self.assertIn('already running', log)
 
     def test_prepare_refuses_unprivileged_and_device_inputs(self):
         with patch.object(PREPARE.os, 'geteuid', return_value=501):
@@ -268,11 +276,12 @@ class SessionSearch(unittest.TestCase):
 
     def test_order_and_checks(self):
         text = (ROOT/'src'/'session.sh').read_text()
-        wait, net = text.index('while [ ! -f "$DRIVE/install" ] && [ "$n" -lt 60 ]'), text.index('    if network; then')
+        wait, net = text.index('while [ ! -f "$DRIVE/install" ] && [ "$n" -lt 60 ]'), text.index('\nif network; then')
         self.assertLess(wait, net)                                  # the drive first, then the network
         body = text[text.index('network() {'):text.index('\n}\n', text.index('network() {'))]
         self.assertLess(body.index('hashlib'), body.index('tar -xf'))     # checked against SHA256SUMS before unpacking
-        for need in ('find-servers', '/files/$f', 'hao-$version.tar', '/usr/local/hao/python/bin/python3.12'):
+        for need in ('find-servers', '/files/$f', 'hao-$version.tar', '/usr/local/hao/python/bin/python3.12',
+                     '/private/var/tmp/hao/server'):
             self.assertIn(need, text)
         self.assertNotIn('ssh-keygen', body)                        # the Recovery has none (pipeline/stages list)
         r = subprocess.run(['sh', '-n', str(ROOT/'src'/'session.sh')], capture_output=True)
