@@ -709,6 +709,19 @@ class CreateInstallerTest(AsCheckout):
         self.assertEqual(x.exception.what, 'a download failed')
         self.assertIn(['hdiutil', 'detach', '-force', '/dev/disk9'], host.calls)
 
+    def test_a_stop_after_the_erase_does_not_say_the_drive_was_not_touched(self):
+        host = FakeMac(uid=0)
+        with Release() as r, FakeWriter() as w:
+            INST.prepare_kit = lambda a, c, path: (_ for _ in ()).throw(
+                CON.Stopped('preparing the installation files failed', untouched=INST.NOT_TOUCHED))
+            c, _, _ = console([])
+            a = ns(dry_run=False, model='MacBookPro9,2', disk='/dev/disk4', confirm='disk4', release=str(r.path),
+                   cache=str(r.cache))
+            with self.assertRaises(CON.Stopped) as x:
+                INST.create_installer(a, c, host, acquire=FakeAcquire().api)
+        self.assertEqual(w.prepared, ['disk4'])
+        self.assertEqual(x.exception.untouched, INST.UNTOUCHED)
+
     def test_a_written_image_is_kept(self):
         from unittest import mock
         host = FakeMac(uid=501)

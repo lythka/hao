@@ -445,7 +445,7 @@ def expand_kdk(asm, dest):
     mount.mkdir(parents=True)
     if subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noverify', '-mountpoint', str(mount), str(dmg)],
                       capture_output=True).returncode:
-        raise Stopped('the Kernel Debug Kit could not be read', untouched='the USB drive was not touched')
+        raise Stopped('the Kernel Debug Kit could not be read', untouched=NOT_TOUCHED)
     try:
         r = subprocess.run(['pkgutil', '--expand-full', str(mount / 'KernelDebugKit.pkg'), str(expanded)],
                            capture_output=True)
@@ -453,7 +453,7 @@ def expand_kdk(asm, dest):
         subprocess.run(['hdiutil', 'detach', str(mount)], capture_output=True)
     ext = expanded / 'KDK.pkg' / 'Payload' / 'System' / 'Library' / 'Extensions'
     if r.returncode or not ext.is_dir():
-        raise Stopped('the Kernel Debug Kit could not be expanded', untouched='the USB drive was not touched')
+        raise Stopped('the Kernel Debug Kit could not be expanded', untouched=NOT_TOUCHED)
     (Path(dest) / 'System' / 'Library').mkdir(parents=True)
     ext.rename(Path(dest) / 'System' / 'Library' / 'Extensions')
     shutil.rmtree(expanded, ignore_errors=True)
@@ -496,7 +496,7 @@ def recovery_overlay(c, asm, source, work, host=None):
                               capture_output=True)
     if attached.returncode:
         raise Stopped('the Recovery could not be read', cause=attached.stderr.decode(errors='replace')[:300],
-                      untouched='the USB drive was not touched')
+                      untouched=NOT_TOUCHED)
     entities = plistlib.loads(attached.stdout).get('system-entities', [])
     whole = next((e['dev-entry'] for e in entities if e.get('dev-entry', '')[9:].isdigit()), None)
     try:
@@ -509,7 +509,7 @@ def recovery_overlay(c, asm, source, work, host=None):
         if not volume or subprocess.run(['diskutil', 'mount', 'readOnly', '-mountPoint', str(base), volume],
                                         capture_output=True).returncode:
             raise Stopped('the Recovery could not be read (no macOS Base System volume)',
-                          untouched='the USB drive was not touched')
+                          untouched=NOT_TOUCHED)
         kdk = expand_kdk(asm, Path(work) / 'kdk')
         with contextlib.redirect_stdout(__import__('io').StringIO()):
             target = TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')
@@ -527,7 +527,7 @@ def recovery_overlay(c, asm, source, work, host=None):
     bad = [r for r in report if r['outcome'] not in ('made', 'deferred')]
     if bad:
         raise Stopped('the installer\'s Recovery files could not be made', cause='%s: %s' % (bad[0]['path'],
-                      bad[0].get('reason')), options=[REPORT], untouched='the USB drive was not touched')
+                      bad[0].get('reason')), options=[REPORT], untouched=NOT_TOUCHED)
     return split_efi(out)
 
 
@@ -636,7 +636,8 @@ def origin_of(row):
     return ''
 
 
-UNTOUCHED = 'the USB drive is erased and holds no installer yet'    # create-installer's state when these steps fail
+UNTOUCHED = 'the USB drive is erased and holds no installer yet'
+NOT_TOUCHED = 'the USB drive was not touched'   # steps shared with --netboot; after create-installer's erase: UNTOUCHED    # create-installer's state when these steps fail
 
 
 def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='[1/3] Download', untouched=UNTOUCHED):
@@ -795,6 +796,13 @@ def create_installer(a, c, host, acquire=None):
         c.authorization = authorization
         try:
             return _create_installer(a, c, host, acquire)
+        except Stopped as x:
+            if getattr(a, 'drive_erased', False) and x.untouched == NOT_TOUCHED:
+                # the shared steps (kit, Recovery) say so for --netboot, where no drive is erased; here it was
+                x.untouched = ('the USB installer image was removed: it held no installer' if getattr(a, 'image', None)
+                               else UNTOUCHED)
+            drop_image(a, host)
+            raise
         except BaseException:
             drop_image(a, host)
             raise
@@ -959,6 +967,7 @@ def _create_installer(a, c, host, acquire=None):
             raise Stopped('erasing the USB drive failed', cause=str(x).splitlines()[0], options=[REPORT],
                           untouched='nothing was downloaded')
         erase_task.drop()
+        a.drive_erased = True
         a.drive_build = Path(parts[STICK.KIT_NAME][1]) / STICK.BUILD_DIR
     c.steps(len(STEPS))
     if a.dry_run:
@@ -1125,7 +1134,7 @@ def lock_path(*argv):
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if r.returncode:
         raise Stopped('a file the installer needs is missing or damaged', cause=r.stderr.decode(errors='replace').strip()[:300],
-                      untouched='the USB drive was not touched')
+                      untouched=NOT_TOUCHED)
     return Path(r.stdout.decode().strip())
 
 
@@ -1163,11 +1172,11 @@ def stick_inputs(a, asm):
     else:
         basesystem = lock_path(TOP / 'pipeline' / 'inputs' / asm['donor_build'], 'tahoe_basesystem')
     if not basesystem.is_file():
-        raise Stopped('no BaseSystem.dmg at %s' % basesystem, untouched='the USB drive was not touched')
+        raise Stopped('no BaseSystem.dmg at %s' % basesystem, untouched=NOT_TOUCHED)
     if getattr(a, 'opencore', None):
         opencore = Path(a.opencore).expanduser().resolve()
         if not opencore.is_file():
-            raise Stopped('no OpenCore ESP file at %s' % opencore, untouched='the USB drive was not touched')
+            raise Stopped('no OpenCore ESP file at %s' % opencore, untouched=NOT_TOUCHED)
         return basesystem, opencore
     opencore = opencore_input(a, asm)
     if opencore is None and getattr(a, 'kit_dir', None):
@@ -1210,10 +1219,10 @@ def prepare_kit(a, c, path, run=subprocess.call):
         if (run(cmd, env=env) if env else run(cmd)):
             raise Stopped('preparing the installation files failed',
                           options=['the details are in %s' % (work / 'record'), REPORT],
-                          untouched='the USB drive was not touched')
+                          untouched=NOT_TOUCHED)
         kit = work / 'stage' / 'share'
     if not (kit / 'kit.json').is_file():
-        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched='the USB drive was not touched')
+        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched=NOT_TOUCHED)
     prelinked = prelinked_kc(kit)
     if prelinked is None and link_on_target(a):
         c.item('kit  %s  (kernel collections linked by the install, as root)' % c.paint('dim', str(kit)), 'files',
@@ -1226,7 +1235,7 @@ def prepare_kit(a, c, path, run=subprocess.call):
                                'or build this image once in the builder VM (hao build-image, or golden-run ASSEMBLY '
                                '--repo REPO): it stores them, and a kit staged afterwards carries them',
                                'the kit record names the key it looked for: %s' % (kit.parent.parent / 'record')],
-                      untouched='the USB drive was not touched')
+                      untouched=NOT_TOUCHED)
     c.item('kit  %s  (kernel collections prelinked, key %s)' % (c.paint('dim', str(kit)), prelinked['key']),
            'files', ok=True)
     return kit
