@@ -6,5 +6,6 @@
 # among them; plus the capture build's records (make.py capture at 4654c213) of an in-process laptop boot with the
 # IGIL filter: WindowServer (5, the same shader 45.4 s) and Language Chooser (1); plus the out-of-process first boot
 # with the v4 stand-ins capturing while they serve (126 requests from two MTLCompilerService instances, 73 not seen
-# before: other QuartzCore fragment-shader variants, 20.1 s and 41.4 s on the laptop). Extend with the rest of Setup.
-218175c95737e6bcc172decff122513da72a45e7360189f077223d70eda7dfc3 store/artifacts/metal27-captures-26B131-20261201-218175c95737
+# before: other QuartzCore fragment-shader variants, 20.1 s and 41.4 s on the laptop), then 11 more from Setup
+# Assistant after the Language pane (137 in all). Extend with the rest of Setup.
+72485f7dba9210e15b1786a27e871089226b0b9aa51086da86a591bf5ba24b92 store/artifacts/metal27-captures-26B131-20261201-72485f7dba92
