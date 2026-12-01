@@ -152,6 +152,41 @@ class Standin(Harness):
         self.assertIn(b'-std=metal3.0 -x -std=metal3.0 -std=metal3.0 -std=macos-metal2.4 -std=metal2.4 '
                       b'-std=metal3.10 -O2\0', s)
 
+    # Routing (build), no compiler loaded: a request that reached a compiler would end the harness (no OCLP compiler
+    # at the HAO_MTLCOMPILER_* paths), so a refused type's clean error reply shows it was never sent.
+    NOT_SENT = {6: 'MTLSpecializeFunction request type is deprecated, use MTLSpecializeFunctionToArchive',
+                11: 'MTLStitchFunctionDagRequest request type is deprecated, use MTLStitchFunctionDagToArchive',
+                10: 'MTLStatelessBackendCompileRequest is not supported', 16: 'MTLGenerateMachO is not supported',
+                17: 'MTLGenerateBinaryArchiveID is not supported', 19: 'MTLBuildOpaqueRequestWithAIRNT is not supported'}
+
+    def send(self, typ, req, **env):
+        return self.run_h('send', typ, req, env={'HAO_REPLY_CACHE': '0', 'HAO_MTLCOMPILER_31001': '/nonexistent/31001',
+                                                 'HAO_MTLCOMPILER_3802': '/nonexistent/3802', **env})
+
+    def test_refused_types_fail_cleanly_without_a_compiler(self):
+        r = self.put('any.req', self.req13('-std=metal3.0'))
+        for typ, why in self.NOT_SENT.items():
+            with self.subTest(type=typ):
+                rc, out, err = self.send(typ, r)
+                self.assertEqual(rc, 1, err)                       # a reply, status != 0
+                self.assertEqual(out, b'')
+                self.assertIn('reply error: ' + why, err)
+                self.assertIn('not sent to the legacy compilers', err)
+                self.assertIn('[harness] reply thread=same stack=caller', err)
+
+    def test_refused_types_ab_switch_sends_them(self):
+        rc, _, err = self.send(16, self.put('ab.req', self.req13('-std=metal3.0')), HAO_STANDIN_TYPES='1')
+        self.assertNotEqual(rc, 1)                                 # went on to a compiler (none here: ends)
+        self.assertNotIn('not sent to the legacy compilers', err)
+
+    def test_type3_gets_type13s_rewrite(self):
+        r = self.put('src.req3', self.req13('-fmetal-math-mode=fast -std=metal4.1 -O2'))
+        rc, _, err = self.send(3, r, HAO_FE_MODULE_CACHE='')
+        self.assertIn("option -std=metal4.1 -> '-std=metal3.0'", err)
+        self.assertIn("option -fmetal-math-mode=fast -> '-ffast-math           '", err)
+        self.assertIn('type 3 to 31001', err)
+        self.assertNotIn('not sent to the legacy compilers', err)
+
     def test_req13_without_module_cache_keeps_its_size(self):
         r = self.put('e.req13', self.req13('-std=metal4.1 -fmodules-cache-path="/x/com.apple.metalfe"'))
         rc, s, err = self.run_h('req13', r, env={'HAO_FE_MODULE_CACHE': ''})

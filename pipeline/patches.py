@@ -343,6 +343,19 @@ def set_path(name, top=TOP):
     return profile if os.path.isfile(profile) else os.path.join(str(top), 'pipeline', 'sets', name + '.txt')
 
 
+def profile_path(arg, top=TOP):
+    """The profile ARG names: a path to a profile .json, or a profile name (pipeline/profiles/ARG.json). A name with
+    only a hand-written set (pipeline/sets/ARG.txt) has no profile to generate from."""
+    if os.path.isfile(arg):
+        return arg
+    path = set_path(arg, top)
+    if path.endswith('.json'):
+        return path
+    raise ValueError('%s: no profile %s%s' % (arg, os.path.relpath(os.path.join(str(top), 'pipeline', 'profiles', arg + '.json'), str(top)),
+                                              ' (%s is a hand-written set)' % os.path.relpath(path, str(top))
+                                              if os.path.isfile(path) else ''))
+
+
 def order_names(path=ORDER):
     """Every image recipe once, in build order (pipeline/order.txt)."""
     return names(path) if os.path.isfile(path) else []
@@ -2091,7 +2104,10 @@ if __name__ == '__main__':
             print('%-22s %-13s %s' % (n, defs[n]['phase'], ', '.join(defs[n].get('recipes', [])) or '-'))
         sys.exit(0)
     if sys.argv[1:2] == ['set'] and len(sys.argv) in (3, 4):
-        text = ''.join(n + '\n' for n in generate(sys.argv[2]))
+        try:
+            text = ''.join(n + '\n' for n in generate(profile_path(sys.argv[2])))
+        except ValueError as e:
+            sys.exit('patches.py set: %s' % e)
         if len(sys.argv) == 4:
             open(sys.argv[3], 'w').write(text)
         else:

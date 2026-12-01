@@ -109,7 +109,7 @@ class InstalledShimForeignMetal(unittest.TestCase):
             subprocess.run(CC + ['-Wno-gnu-empty-initializer', '-Wno-zero-length-array', '-dynamiclib',
                                  '-install_name', f'@loader_path/shim-{name}.dylib',
                                  '-DMETAL27_UUID="00000000-0000-0000-0000-000000000000"', *flags,
-                                 f'-I{cls.tmp}', f'-I{TOOL / "src"}', str(TOOL / 'src' / 'shim.c'),
+                                 f'-I{cls.tmp}', f'-I{TOOL / "src"}', *(str(TOOL / 'src' / n) for n in MAKE['SHIM_SOURCES']),
                                  '-o', str(cls.tmp / f'shim-{name}.dylib'), '-lobjc', '-framework', 'CoreFoundation'],
                            check=True, capture_output=True)
         (cls.tmp / 'probe.c').write_text(PROBE)

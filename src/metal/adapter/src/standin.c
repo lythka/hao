@@ -1262,6 +1262,26 @@ static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, 
 }
 static void reply_free(struct reply *rp) { free(rp->r); free(rp->err); dispatch_release(rp->sem); free(rp); }
 
+// Request types no OCLP compiler is sent (27.2.1's MTLBuildRequestType; MTLCompiler 32023's buildRequest):
+//   6 MTLSpecializeFunction, 11 MTLStitchFunctionDagRequest: 27's own compiler answers only "request type is
+//     deprecated, use ...ToArchive" (status 2), so 27's Metal uses 15 and 14; the same answer here.
+//   10 MTLStatelessBackendCompileRequest, 16 MTLGenerateMachO, 17 MTLGenerateBinaryArchiveID, 19
+//     MTLBuildOpaqueRequestWithAIRNT: no translation for OCLP's 3802/31001 is known (none was ever seen from 27's
+//     Metal; 3802 and 31001 know neither 19 nor 27's layouts of the others, and an unknown record aborts them), so a
+//     failed compile, as 32023 answers a request it cannot serve (status 2), never a send that can end the process.
+// HAO_STANDIN_TYPES=1 sends them as before (A/B).
+static const char *refused_type(unsigned type) {
+  switch (type) {
+  case 6: return "MTLSpecializeFunction request type is deprecated, use MTLSpecializeFunctionToArchive";
+  case 11: return "MTLStitchFunctionDagRequest request type is deprecated, use MTLStitchFunctionDagToArchive";
+  case 10: return "MTLStatelessBackendCompileRequest is not supported by the legacy compiler adapter";
+  case 16: return "MTLGenerateMachO is not supported by the legacy compiler adapter";
+  case 17: return "MTLGenerateBinaryArchiveID is not supported by the legacy compiler adapter";
+  case 19: return "MTLBuildOpaqueRequestWithAIRNT is not supported by the legacy compiler adapter";
+  }
+  return NULL;
+}
+
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   int i = ++n;
   say("[standin] #%d BuildRequest service=%p plugin=%d type=%u size=%zu\n", i, s, (int)plugin, type, sz);
@@ -1273,6 +1293,13 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802 (passthrough)");
     cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
     dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
+    return;
+  }
+  const char *why = refused_type(type);
+  if (why && !(getenv("HAO_STANDIN_TYPES") && !strcmp(getenv("HAO_STANDIN_TYPES"), "1"))) {
+    note("#%d type %u (%zu B) not sent to the legacy compilers: %s", i, type, sz, why);
+    cb(2, NULL, 0, why);
+    dumplog(i, "#%d delivered to 27 (type %u, refused)\n", i, type);
     return;
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
@@ -1292,7 +1319,8 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
       }
       d = t; sz = nsz; dump("sent", i, d, sz);
     }
-    if (type == 13) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
+    // type 3 (MTLBuildLibraryFromSource) is type 13's request without the archive: one handler in 32023, one layout
+    if (type == 13 || type == 3) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
     const char *spec = NULL;  // type 15: the specialized name, moved to 31001's slot (translate15)
     if (type == 15) { uint8_t *t = translate15(i, d, sz); if (t) { d = t; dump("sent", i, d, sz); spec = spec_name(d, sz, SPEC13); } }
     say("[standin] #%d type %u to 31001\n", i, type);

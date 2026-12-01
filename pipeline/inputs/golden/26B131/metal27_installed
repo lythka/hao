@@ -19,4 +19,6 @@
 # writable root); Metal27 and the shim are unchanged.
 # 20261201 (metal27/oop): the shim no longer switches Metal to its in-process compiler: 27's Metal compiles through
 # 27.2.1's own MTLCompilerService (golden-gate-metal27), which loads the stand-ins; Metal27 and the stand-ins are unchanged.
-bbc5d7f5cdcd6b13aadb77700b90473e4839cfce7d14309ee33a0c1d9da153db store/artifacts/metal27-installed-20261201-d9a27031aa0d
+# 20261201 (metal27/selectors): the shim adds to the driver's classes the selectors 27's Metal sends that the 11.7.10
+# driver does not answer (src/metal/adapter/src/selectors.m); Metal27 and the stand-ins are unchanged.
+a848b47b36419aedea2cb342cbd061eff45951dad0ebb8b2717f0028a0fba862 store/artifacts/metal27-installed-20261201-b2beac1df8fa

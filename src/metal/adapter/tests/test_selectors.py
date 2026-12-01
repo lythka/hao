@@ -1,0 +1,136 @@
+"""metal-adapter: the shim's Metal27 selector table (src/selectors.m).
+python3.14 -I -B -m unittest discover -s src/metal/adapter/tests -k Selectors
+
+Without Apple binaries (Xcode and Rosetta needed): the installed shim (built with an empty layout table, as in
+test_installed.py) and a fake driver image (tests/selectors_fake_driver.m: classes named and placed like OCLP's HD 4000
+driver, each a direct subclass of the 27 base class the real one subclasses, in a FakeGraphicsMTLDriver.bundle) are
+loaded under Rosetta into a process whose Metal is the host's own x86_64 27 Metal, which has the same abstract stubs.
+tests/selectors_probe.m installs the table with that Metal as 27's, makes a device of the fake driver (the attach runs
+from 27's -[MTLIOAccelDevice initWithAcceleratorPort:], as on the target) and calls every selector of the table on
+the fake driver's objects.
+
+Checked: before, 27's stubs answer (and raise) or nothing answers; after, every selector answers from the shim without
+raising: residency sets no-ops, newResidencySetWithDescriptor: and the other unsupported factories nil with
+NSCocoaErrorDomain/NSFeatureUnsupportedError, the stride setters forwarded to the static calls with their arguments,
+barriers on every encoder kind, compute useHeap(s), depth bounds, texture views from a descriptor (format, type, ranges,
+swizzle), sparse tiers none, firstMipmapInTail/tailSizeInBytes, forwardProgressUsage, the metalold-selectors device
+answers (stret tile sizes, newBufferWithDescriptor:), the IOSurface slice rule; the driver's own answer and another
+image's answer (libargbuf's hook) are kept, a subclass inherits, a class without a table entry is untouched, a second
+attach adds nothing, HAO_METAL27_SELECTORS=0 adds nothing; the shim links neither Foundation nor Metal."""
+import json
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+HERE = Path(__file__).resolve().parent
+TOOL = HERE.parent
+MAKE = runpy.run_path(str(TOOL / 'make.py'))
+INST = runpy.run_path(str(HERE / 'test_installed.py'))
+CC = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-Wall']
+NSERR = {'domain': 'NSCocoaErrorDomain', 'code': 3328}
+
+
+@unittest.skipUnless(INST['have_clang']() and INST['rosetta'](), 'needs Xcode and Rosetta')
+class Selectors(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        (cls.tmp / 'layouts.inc').write_text('')
+        cls.shim = cls.tmp / 'shim-installed.dylib'
+        subprocess.run(CC + ['-Wno-gnu-empty-initializer', '-Wno-zero-length-array', '-dynamiclib',
+                             '-install_name', '@loader_path/shim-installed.dylib',
+                             '-DMETAL27_UUID="00000000-0000-0000-0000-000000000000"', '-DHAO_METAL27_INSTALLED',
+                             f'-I{cls.tmp}', f'-I{TOOL / "src"}', *(str(TOOL / 'src' / n) for n in MAKE['SHIM_SOURCES']),
+                             '-o', str(cls.shim), '-lobjc', '-framework', 'CoreFoundation'], check=True)
+        d = cls.tmp / 'FakeGraphicsMTLDriver.bundle/Contents/MacOS'
+        d.mkdir(parents=True)
+        cls.driver = d / 'FakeGraphicsMTLDriver'
+        subprocess.run(CC + ['-dynamiclib', '-install_name', '@loader_path/FakeGraphicsMTLDriver',
+                             str(HERE / 'selectors_fake_driver.m'), '-framework', 'Foundation', '-framework', 'Metal',
+                             '-o', str(cls.driver)], check=True)
+        cls.probe = cls.tmp / 'probe'
+        subprocess.run(CC + [str(HERE / 'selectors_probe.m'), '-framework', 'Foundation', '-framework', 'Metal',
+                             '-o', str(cls.probe)], check=True)
+        INST['sign'](cls.shim, cls.driver, cls.probe)
+        cls.on = cls.run_probe()
+        cls.off = cls.run_probe(HAO_METAL27_SELECTORS='0')
+
+    @classmethod
+    def run_probe(cls, **env):
+        r = subprocess.run(['/usr/bin/env', *[f'{k}={v}' for k, v in env.items()], str(cls.probe), str(cls.shim),
+                            str(cls.driver)], capture_output=True, text=True, timeout=120)
+        assert r.returncode == 0, r.stderr
+        return json.loads(r.stdout)
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_gaps_before(self):
+        before = self.on['before']
+        self.assertEqual(before['FakeIGAccelCommandQueue addResidencySet:'], 'metal')        # 27's abstract stub
+        self.assertEqual(before['FakeIGAccelRenderCommandEncoder setDepthTestMinBound:maxBound:'], 'missing')
+        self.assertEqual(self.on['before_call'], 'raised NSInvalidArgumentException')
+
+    def test_every_selector_answers_from_the_shim(self):
+        self.assertEqual(self.on['install'], 1)
+        self.assertEqual(self.on['device_init'], 'ok')
+        self.assertTrue(self.on['driver_init_ran'])
+        for k, v in self.on['after'].items():
+            if k in ('FakeIGAccelRenderCommandEncoder useResidencySet:', 'FakeIGAccelComputeCommandEncoder2 useHeap:'):
+                continue
+            self.assertEqual(v, 'shim', k)
+        for k, v in self.on['calls'].items():
+            self.assertTrue(v.startswith('ok'), (k, v))
+
+    def test_no_ops_and_forwards(self):
+        c = self.on['calls']
+        self.assertEqual(c['vertex stride'].split('\n')[1:5], ['setVertexBuffer:offset:atIndex: 16 3',
+                         'setVertexBuffers:offsets:withRange: 64 1 2', 'setVertexBufferOffset:atIndex: 32 4',
+                         'setVertexBytes:length:atIndex: 4 5'])
+        self.assertEqual(c['compute stride'].split('\n')[1:5], ['setBuffer:offset:atIndex: 16 3',
+                         'setBuffers:offsets:withRange: 64 1 2', 'setBufferOffset:atIndex: 32 4',
+                         'setBytes:length:atIndex: 4 5'])
+        # MTLPixelFormatBGRA8Unorm 80, MTLTextureType2DArray 3, swizzle (blue, green, red, one) = 4 3 2 1
+        self.assertIn('newTextureViewWithPixelFormat:textureType:levels:slices:swizzle: 80 3 1+2 3+4 4321', c['texture view'])
+        self.assertIn('newTextureViewWithPixelFormat:textureType:levels:slices: 80 2 2+1 1+1', c['compressed view'])
+        self.assertEqual(self.on['texture'], {'sparseTextureTier': 0, 'firstMipmapInTail': 5, 'tailSizeInBytes': 0})
+        self.assertEqual(self.on['buffer'], {'sparseBufferTier': 0, 'tensor': 'nil', 'error': NSERR})
+        self.assertEqual(self.on['forwardProgressUsage'], 0)
+
+    def test_device(self):
+        d = self.on['device']
+        self.assertEqual(d['nil'], 1)
+        self.assertEqual(d['errors'], [NSERR] * 4)          # residency set, graphs, CI filters, graphs SPI
+        self.assertEqual(d['nil factory count'], 8)
+        self.assertIn('newTextureWithDescriptor:iosurface:plane: 0x1234 1', d['iosurface slice 0'])
+        self.assertEqual(d['buffer descriptor'].split('\n')[1:], ['newBufferWithLength:options: 4096 32', ''])
+        self.assertEqual(d['tile sizes'], [[11, 22, 33], [11, 22, 33]])
+
+    def test_kept_inherited_and_untouched(self):
+        a = self.on['after']
+        self.assertEqual(a['FakeIGAccelRenderCommandEncoder useResidencySet:'], 'driver')
+        self.assertIn('driver useResidencySet:', self.on['calls']['driver residency kept'])
+        self.assertEqual(a['FakeIGAccelComputeCommandEncoder2 useHeap:'], 'other')
+        self.assertEqual(a['FakeIGAccelComputeCommandEncoder2 useHeaps:count:'], 'shim')
+        self.assertEqual(self.on['subclass_methods'], 0)
+        self.assertEqual(self.on['subclass_answers'], 'shim')
+        self.assertEqual(self.on['depth_stencil_unchanged'], 1)
+        self.assertEqual(self.on['again'], 0)
+
+    def test_kill_switch(self):
+        self.assertEqual(self.off['install'], 0)
+        self.assertEqual(self.off['after']['FakeIGAccelCommandQueue addResidencySet:'], 'metal')
+        self.assertEqual(self.off['after']['FakeIGAccelRenderCommandEncoder setDepthTestMinBound:maxBound:'], 'missing')
+
+    def test_links_neither_foundation_nor_metal(self):
+        libs = subprocess.run(['otool', '-L', str(self.shim)], capture_output=True, text=True, check=True).stdout
+        self.assertNotIn('/Foundation.framework', libs)
+        self.assertNotIn('/Metal.framework', libs)
+
+
+if __name__ == '__main__':
+    unittest.main()

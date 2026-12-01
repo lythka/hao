@@ -200,6 +200,9 @@ def weak_stubs(w):
     return flags
 
 
+SHIM_SOURCES = ('shim.c', 'selectors.m')
+
+
 def build_shim(metalold, w, uuid, dest, installed=False):
     """The shim (re-exported by Metal27; does not link Metal), with the descriptor layout table generated from
     MetalOld and the Metal cut (abi.py). INSTALLED: the build every process on the system loads (shim.c), with
@@ -208,7 +211,7 @@ def build_shim(metalold, w, uuid, dest, installed=False):
         run(sys.executable, '-I', HERE / 'abi.py', 'layouts', metalold, w / 'Metal27.cut', '--out', w / 'layouts.inc')
     run(*CC, '-dynamiclib', '-install_name', SHIM_INSTALLED if installed else SHIM_BUNDLE, '-compatibility_version', '1.0',
         '-current_version', '1.0', f'-DMETAL27_UUID="{uuid}"', *(['-DHAO_METAL27_INSTALLED'] if installed else []),
-        f'-I{w}', f'-I{SRC}', SRC / 'shim.c', '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
+        f'-I{w}', f'-I{SRC}', *(SRC / n for n in SHIM_SOURCES), '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
         *(weak_stubs(w) if installed else []))
 
 

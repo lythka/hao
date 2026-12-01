@@ -18,7 +18,7 @@ installs them. Not booted yet.
 | Piece | Source | What |
 |---|---|---|
 | Metal27 | (input) | 27.2.1's own x86_64 Metal, cut from the 26B131 Rosetta dyld cache with [src/host-tools/cache-dylib](../../host-tools/cache-dylib/README.md), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
-| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 44 ivar offsets OCLP's 11.7.10 HD 4000 driver (31) and 31001 MTLCompiler (13) bind from Metal and 27's Metal no longer exports; a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the driver's view of three private descriptor structs in MetalOld's layout (render) |
+| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 44 ivar offsets OCLP's 11.7.10 HD 4000 driver (31) and 31001 MTLCompiler (13) bind from Metal and 27's Metal no longer exports; a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the driver's view of three private descriptor structs in MetalOld's layout (render); the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
 | compiler stand-in | [src/standin.c](src/standin.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802 |
 | test program | [src/test.m](src/test.m), [src/kernels.metal](src/kernels.metal), [src/render.metal](src/render.metal) | one compute kernel checked against a CPU reference, or one offscreen draw read back pixel by pixel |
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
@@ -78,6 +78,21 @@ installs them. Not booted yet.
      graph), `stitch-kernel` (CoreImage's form: a kernel graph with the thread position, a texture and an early
      return; run and read back on the target) and `coreimage` (a CIContext render; target only: the host replay's
      device has no command queue): on the host the first two abort before and compile after.
+   - Request types by 27.2.1's `MTLBuildRequestType` (32023's `MTLBuildRequestTypeToString` and `buildRequest`):
+     3 `MTLBuildLibraryFromSource` is 13 (`…ToArchive`) without the archive, one handler and layout in 32023: it gets
+     type 13's option rewrite. 6 `MTLSpecializeFunction` and 11 `MTLStitchFunctionDagRequest` are answered by 27's own
+     compiler only with "request type is deprecated, use …ToArchive" (status 2), so 27's Metal sends 15 and 14; the
+     stand-in gives the same answer and sends nothing. 10 `MTLStatelessBackendCompileRequest`, 16 `MTLGenerateMachO`,
+     17 `MTLGenerateBinaryArchiveID` and 19 `MTLBuildOpaqueRequestWithAIRNT` (never seen from 27's Metal; OCLP's
+     compilers know no 19 and none of 27's layouts of the others) are answered as a failed compile (status 2, as
+     32023 answers what it cannot serve), never sent. The candidate for a real translation is 10: 32023 parses it with
+     type 1's `BinaryRequestData`, so type 1's downgrade may apply; it needs a captured request. `HAO_STANDIN_TYPES=1`
+     sends them as before (A/B).
+   - Language version: 31001's frontend knows `-std=` up to `metal3.0` (its option table; its headers test
+     `__METAL_VERSION__` up to 300), so a request above 3.0 is clamped to 3.0. A source that only names a newer version
+     compiles as 3.0 (`#if __METAL_VERSION__ >= 310` branches fall back); one that uses a construct of 3.1 or later
+     (`bfloat` types, 3.2's and 4.x's additions, tensors) gets a compile error from 31001, a failed compile for the
+     caller, not a crash. 31001 cannot accept 3.1 constructs: neither its frontend nor its headers have them.
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
@@ -143,6 +158,42 @@ installs them. Not booted yet.
    … → ImageIO → Metal). A second Metal under another name would duplicate every Metal class. The bundle's copy
    replaces it inside the test process only, so OCLP's driver and 31001 MTLCompiler (which link `/System/.../Metal`)
    load unmodified from their installed paths and bind the shim through Metal27's re-export.
+5. **Selectors ([src/selectors.m](src/selectors.m)).** 27's base classes (`_MTLDevice`, `_MTLCommandQueue`,
+   `_MTLCommandEncoder`, `MTLIOAccel*`, `_MTLResource`, ...) answer some selectors of their protocols with an abstract
+   stub (`doesNotRecognizeSelector:`, or `MTLReportFailure`): `respondsToSelector:` says YES and the call ends the
+   process. Others nobody answers. OCLP's 11.7.10 driver predates them. The shim adds them to the driver's classes, with
+   the answer a device without the feature gives, by the rules of
+   [metalold-selectors](../../shims/metalold-selectors/README.md) (MetalOld's equivalent), whose answers it reuses
+   where 27 does not answer them either. **When:** at the first `-[MTLIOAccelDevice initWithAcceleratorPort:]` for a
+   device class of another image (the driver's init reaches it through `super`; 27's `MTLIOAccelService` makes every
+   such device that way), every class of that image is attached, before any queue, buffer or encoder exists. dyld
+   reports a new image to add-image callbacks before the Objective-C runtime knows its classes, and the runtime's
+   load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
+   outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
+   outside 27's Metal (the driver's own method, or another fix: libargbuf's `useHeap(s):` hooks, metalold-selectors).
+   On the host replay with the real driver: 52 methods on 10 classes. `HAO_METAL27_SELECTORS=0` turns it off.
+
+   | Class (27 base) | Selectors | Answer |
+   |---|---|---|
+   | queue | `add/removeResidencySet(s)` | no-op: the device never hands out a residency set |
+   | command buffer, every encoder | `useResidencySet(s)` | no-op |
+   | device | `newResidencySetWithDescriptor:error:` | nil and `NSCocoaErrorDomain`/`NSFeatureUnsupportedError` (27's base returned nil without an error) |
+   | every encoder, parallel encoder | `barrierAfterQueueStages:beforeStages:` | no-op: the driver runs a queue's encoders in order and tracks hazards itself; 27's compute memory barrier on this class only posts a notification |
+   | render, compute encoder | the 8 dynamic-attribute-stride setters | the static call; another stride than `MTLAttributeStrideStatic` is bound with the pipeline's stride and reported once (unified log) |
+   | render encoder | `setDepthTestMinBound:maxBound:` | no-op; bounds other than [0, 1] reported once |
+   | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class |
+   | texture | `newTextureViewWithDescriptor:` | the driver's `newTextureViewWithPixelFormat:textureType:levels:slices:swizzle:` with the descriptor's values |
+   | texture, buffer | `sparseTextureTier`, `sparseBufferTier` | none (0) |
+   | texture | `firstMipmapInTail`, `tailSizeInBytes` | `mipmapLevelCount` (no level is in a tail), 0 |
+   | buffer | `newTensorWithDescriptor:offset:error:` | nil and the error |
+   | compute pipeline state | `forwardProgressUsage` | automatic (0) |
+   | device | `copyIOSurfaceSharedTextureProperties:` | nil: 27's `newSharedTextureWithDescriptor:` sends it to the device, unguarded, for a private-storage descriptor, and returns nil without properties |
+   | device | `newTextureWithDescriptor:iosurface:plane:slice:` | the plane call for slice 0, else nil |
+   | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, the two sparse tile sizes, `newCompressedTextureViewWithPixelFormat:…`) | metalold-selectors' answers |
+
+   `supportsDynamicAttributeStride` (and `supportsFamily:MTLGPUFamilyMac2`) is NO for the HD 4000 under 27: 27 computes
+   the families from the driver's `featureProfile` (10000, set in `-[MTLIGAccelDevice initWithAcceleratorPort:]`),
+   which gives Common1, Common2, Mac1 (and MacCatalyst1); `familySupportsDynamicAttributeStride` asks Mac2.
 
 ## Inputs
 
@@ -456,7 +507,11 @@ METAL_ADAPTER_R3_RESULTS=LAPTOP_RESULTS/20261112-175530 METAL_ADAPTER_INSTALLED=
     python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 ```
 
-Without Apple binaries (Xcode needed for the compiled parts): inputs and their refusal; the template's framing;
+Without Apple binaries (Xcode needed for the compiled parts): the selector table ([tests/test_selectors.py](tests/test_selectors.py):
+the installed shim and a fake driver image, classes placed like the HD 4000 driver's under the host's own x86_64 27
+Metal in Rosetta; before, 27's stubs raise or nothing answers; after a device of the fake driver is made, every
+selector answers from the shim with the answers above, forwarded arguments checked, the driver's and another image's
+answers kept, a second attach adds nothing, `HAO_METAL27_SELECTORS=0` adds nothing); inputs and their refusal; the template's framing;
 `add_reexport` on a dylib built here; `run.sh`'s syntax; the stand-in's type-7 build, module splice, refusal of an
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not
