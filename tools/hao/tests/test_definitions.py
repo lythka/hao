@@ -46,7 +46,7 @@ def ssh_string(b):
     return len(b).to_bytes(4, 'big') + b
 
 
-def sign(secret, data, namespace='hao-release'):
+def sign(secret, data, namespace='hao-definitions'):
     """(public key line, armored SSHSIG) of DATA by SECRET, as ssh-keygen -Y sign writes it."""
     pub = SIGN.secret_to_public(secret)
     key_blob = ssh_string(b'ssh-ed25519') + ssh_string(pub)
@@ -147,15 +147,27 @@ class Definitions(unittest.TestCase):
                        acl=lambda p: self.acl.get(Path(p), []),
                        ids=(pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name))
 
-    def update(self, web=None, release=None, install=True, **a):
+    def update(self, web=None, release=None, install=True, env=None, launcher=True, **a):
+        launcher = str(self.launcher) if launcher is True else launcher
         a = types.SimpleNamespace(**dict(dict(revert=False, from_=None), **a))
-        return F.update(a, self.c, install=install, release=release, env={'HAO_LAUNCHER': str(self.launcher)}, euid=501,
+        return F.update(a, self.c, install=install, release=release, env=env or {}, launcher=launcher, euid=501,
                         run=self.run_, opener=web or Web({}), keys=KEYS, place=self.place(), baseline=self.baseline,
                         index=INDEX)
 
     def installed(self, sub=''):
         d = self.folder / sub if sub else self.folder
         return sorted(p.name for p in d.iterdir() if p.is_file()) if d.is_dir() else []
+
+    def test_a_release_checks_with_the_installed_runtime_only(self):
+        # HAO_LAUNCHER (another runtime's loader) counts only in a checkout: a release asks /usr/libexec/hao
+        from unittest import mock
+        with mock.patch.object(F.FD, 'checkout', return_value=False), \
+                mock.patch.object(F, 'LAUNCHER', str(self.folder / 'no-runtime')):
+            with self.assertRaises(Stopped) as x:
+                self.update(env={'HAO_LAUNCHER': str(self.launcher)}, launcher=None)
+        self.assertIn('no-runtime', x.exception.what)
+        with mock.patch.object(F.FD, 'checkout', return_value=True):
+            self.assertEqual(self.update(Web({}), env={'HAO_LAUNCHER': str(self.launcher)}, launcher=None), 0)
 
     def test_nothing_published(self):
         self.assertEqual(self.update(), 0)
@@ -264,6 +276,20 @@ class Definitions(unittest.TestCase):
         (self.top / (name + '.sig')).write_text(sign(secret, data)[1])
         return str(f)
 
+    def test_a_release_signature_is_not_a_definitions_signature(self):
+        # the same key in the release namespace (hao-release) signs no definitions, in a file or in the index
+        f = self.top / '26B131-4.haodefs'
+        f.write_bytes(defs(4))
+        (self.top / '26B131-4.haodefs.sig').write_text(sign(SECRET, defs(4), namespace='hao-release')[1])
+        with self.assertRaises(Stopped) as x:
+            self.update(from_=str(f))
+        self.assertEqual(x.exception.code, 4)
+        data = json.dumps(dict(kind='hao-definitions-index', format=1, definitions=[])).encode()
+        with self.assertRaises(Stopped) as x:
+            self.update(Web({INDEX: data, INDEX + '.sig': sign(SECRET, data, namespace='hao-release')[1].encode()}))
+        self.assertEqual(x.exception.code, 4)
+        self.assertEqual(self.installed(), [])
+
     def test_from_file_and_revert(self):
         self.assertEqual(self.update(from_=self.from_file(defs(4))), 0)
         self.assertEqual(self.update(from_=self.from_file(defs(6), name='26B131-6.haodefs')), 0)
@@ -336,6 +362,48 @@ class Definitions(unittest.TestCase):
     def test_index_entry_must_be_https(self):
         with self.assertRaises(ValueError):
             F.entry(row(defs(2), 2, url='http://example.invalid/x'), 'entry')
+
+
+class IndexTool(unittest.TestCase):
+    """pipeline/definitions-index: the index it writes is the one hao update reads once the owner signs it (namespace
+    hao-definitions), and a published version never changes."""
+    BASE = 'https://example.invalid/definitions'
+
+    def setUp(self):
+        import runpy
+        self.tool = runpy.run_path(str(HERE.parents[2] / 'pipeline' / 'definitions-index'))
+        self.d = tempfile.TemporaryDirectory()
+        self.addCleanup(self.d.cleanup)
+        self.top = Path(self.d.name)
+
+    def file(self, name, data):
+        (self.top / name).write_bytes(data)
+        return self.top / name
+
+    def test_the_signed_index_is_what_hao_reads(self):
+        index, new = self.tool['make'](self.top / 'out', [self.file('any-name', defs(1))], url_base=self.BASE)
+        self.assertEqual([p.name for p in new], ['26B131-1.haodefs'])
+        data = index.read_bytes()
+        url = self.BASE + '/definitions.json'
+        web = Web({url: data, url + '.sig': sign(SECRET, data)[1].encode()})
+        self.assertEqual(F.index_entries(url, KEYS, web), [row(defs(1), 1, url=self.BASE + '/26B131-1.haodefs')])
+
+    def test_a_published_version_never_changes(self):
+        index, _ = self.tool['make'](self.top / 'one', [self.file('a', defs(1))], url_base=self.BASE)
+        (self.top / 'one' / 'definitions.json.sig').write_text(sign(SECRET, index.read_bytes())[1])
+        current = self.tool['current_entries'](index, KEYS)
+        with self.assertRaises(ValueError):
+            self.tool['make'](self.top / 'two', [self.file('b', defs(1, body=b'changed\n'))], current, self.BASE)
+        index, new = self.tool['make'](self.top / 'three', [self.file('c', defs(1)), self.file('d', defs(2))],
+                                       current, self.BASE)
+        self.assertEqual([p.name for p in new], ['26B131-2.haodefs'])
+        self.assertEqual([e['version'] for e in json.loads(index.read_text())['definitions']], [1, 2])
+
+    def test_a_current_index_signed_for_releases_is_refused(self):
+        index, _ = self.tool['make'](self.top / 'one', [self.file('a', defs(1))], url_base=self.BASE)
+        (self.top / 'one' / 'definitions.json.sig').write_text(sign(SECRET, index.read_bytes(), 'hao-release')[1])
+        with self.assertRaises(SIGN.SignatureError):
+            self.tool['current_entries'](index, KEYS)
 
 
 if __name__ == '__main__':

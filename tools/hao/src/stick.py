@@ -801,6 +801,20 @@ def adopt_drive_links(kit, mount, moved=None):
 SSDTOOLS = 'ssdtools'     # on HAO, --with-image: ssdinstall and its agent (hao's way down writes the disk with them)
 
 
+def copy_release(mount, release):
+    """RELEASE (the verified copy of release.json) onto the drive with what the target checks it against: its
+    signature (hao install and verify-release check it again there), and SHA256SUMS for an unsigned release."""
+    if not release:
+        return
+    shutil.copyfile(release, Path(mount) / 'release.json')
+    sig = Path(str(release) + '.sig')
+    if sig.is_file():
+        shutil.copyfile(sig, Path(mount) / 'release.json.sig')
+    sums = Path(release).parent / 'SHA256SUMS'
+    if sums.is_file():
+        shutil.copyfile(sums, Path(mount) / 'SHA256SUMS')
+
+
 def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None, ssdtools=None):
     """HAO's files: hao, the kit, the launchers, release.json and stick.json. Payloads already made on the drive
     (BUILD_DIR, linked from the kit) are moved into the kit, then BUILD_DIR is removed. SSDTOOLS ({name: file}): the
@@ -829,14 +843,7 @@ def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None, 
         (mount / SSDTOOLS).mkdir(exist_ok=True)
         shutil.copyfile(src, mount / SSDTOOLS / name)
         (mount / SSDTOOLS / name).chmod(0o755)
-    if release:
-        shutil.copyfile(release, mount / 'release.json')
-        sig = Path(str(release) + '.sig')          # its signature, checked again by hao install
-        if sig.is_file():
-            shutil.copyfile(sig, mount / 'release.json.sig')
-        sums = Path(release).parent / 'SHA256SUMS'  # an unsigned release (v0.0.1) is checked against it
-        if sums.is_file():
-            shutil.copyfile(sums, mount / 'SHA256SUMS')
+    copy_release(mount, release)
     rec = dict(record or {})
     rec.update(schema=1, kit_json_sha256=sha256(kit / 'kit.json'), kit_bytes=kit_bytes(mount / 'kit'),
                hard_links=[[str(Path(a).relative_to(mount)), str(Path(b).relative_to(mount))] for a, b in linked],
@@ -886,8 +893,7 @@ def write_bundle(mount, bundle, hao_top, release=None, record=None):
     copy_tree(bundle, mount / bundle.name, skip={'.DS_Store'})
     bundle_check(mount / bundle.name)
     (mount / 'reports').mkdir(exist_ok=True)
-    if release:
-        shutil.copyfile(release, mount / 'release.json')
+    copy_release(mount, release)
     rec = dict(record or {})
     rec.update(schema=1, bundle=bundle.name, bundle_image_sha256=sha256(bundle / 'IMAGE'),
                bundle_bytes=tree_bytes(mount / bundle.name), finish=bool(kv.get('sha256.FINISH.json')),

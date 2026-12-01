@@ -242,6 +242,61 @@ class Drive(unittest.TestCase):
             self.assertEqual(states(RC.check_drive(Path(d), KEYS, self.Stick([]))), [('drive', 'FAIL')])
 
 
+class InstallStep(unittest.TestCase):
+    """hao install's release check (stick_release): the drive is found from --kit as well as from HAO_STICK, and the
+    signed release.json must be the one stick.json recorded and the drive's manifest names."""
+
+    def setUp(self):
+        import console_ui as CON
+        from unittest import mock
+        self.hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
+        keys = mock.patch.object(self.hao['SIGN'], 'load_keys', return_value=KEYS)
+        keys.start()
+        self.addCleanup(keys.stop)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop('HAO_STICK', None)
+        self.c = CON.Console('quiet', out=io.StringIO(), err=io.StringIO(), colour=False)
+
+    def drive(self, d, manifest=None):
+        f = release_folder(d)
+        digest = hashlib.sha256((f / 'release.json').read_bytes()).hexdigest()
+        (f / 'kit').mkdir()
+        (f / 'stick.json').write_text(json.dumps({'release_sha256': digest}))
+        (f / 'manifest.json').write_text(json.dumps({'format': 1, 'files': {}, 'links': {},
+                                                     'release_sha256': digest if manifest is None else manifest}))
+        return f
+
+    def run_step(self, f, **env):
+        os.environ.update(env)
+        a = argparse.Namespace(kit=str(f / 'kit'), unsigned=False)
+        return self.hao['stick_release'](a, self.c)
+
+    def test_found_from_the_kit_without_the_launcher(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.drive(d)
+            self.assertEqual(self.hao['install_drive'](argparse.Namespace(kit=str(f / 'kit')), env={}), f.resolve())
+            self.assertIsNone(self.hao['install_drive'](argparse.Namespace(kit=d), env={}))
+            self.run_step(f)                                     # a good drive passes either way
+            self.run_step(f, HAO_STICK=str(f))
+
+    def test_a_drive_whose_release_signature_is_gone_is_refused_without_the_launcher(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.drive(d)
+            (f / 'release.json.sig').unlink()
+            with self.assertRaises(self.hao['CON'].Stopped) as x:
+                self.run_step(f)
+            self.assertEqual(x.exception.code, 4)
+
+    def test_a_manifest_that_names_another_release_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = self.drive(d, manifest='0' * 64)
+            with self.assertRaises(self.hao['CON'].Stopped) as x:
+                self.run_step(f, HAO_STICK=str(f))
+            self.assertEqual(x.exception.code, 4)
+
+
 class RealDrive(unittest.TestCase):
     """With stick.py's own manifest (write_manifest / check_manifest): a USB installer as create-installer leaves it."""
     def test_a_written_drive_passes_and_a_changed_one_fails(self):

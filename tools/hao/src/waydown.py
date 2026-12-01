@@ -216,7 +216,7 @@ def finish(c, host, disk, m):
 
 def find_fl():
     """The firmlink tool for a finish that sets firmlinks: the Recovery's (rec-python), else HAO_FL."""
-    return next((p for p in [os.environ.get('HAO_FL')] + list(FL_PLACES) if p and os.access(p, os.X_OK)), None)
+    return next((p for p in [developer('HAO_FL')] + list(FL_PLACES) if p and os.access(p, os.X_OK)), None)
 
 
 def snapshot_command(system):
@@ -395,10 +395,17 @@ def end(c, host, disk, blessed, m, no_restart=False):
 
 # -- writing the disk (ssdinstall)
 
+def developer(name, env=None, euid=None):
+    """A developer's tool path from the environment (HAO_SSDINSTALL, HAO_FL), never as root: there it would choose
+    what root runs on the disk being erased (the installer screens run this module as root, not through hao)."""
+    env = os.environ if env is None else env
+    return None if (os.geteuid() if euid is None else euid) == 0 else env.get(name)
+
+
 def find_tool(stick=None):
     """ssdinstall's path (its ssdpush-agent beside it), or None: the Recovery's rec-reinstall tools, then the drive's
     ssdtools folder (create-installer --with-image puts them there), HAO_SSDINSTALL first (tests, developers)."""
-    places = [os.environ.get('HAO_SSDINSTALL')] + list(TOOL_PLACES)
+    places = [developer('HAO_SSDINSTALL')] + list(TOOL_PLACES)
     stick = stick or os.environ.get('HAO_STICK')
     if stick:
         places.append(str(Path(stick) / 'ssdtools' / 'ssdinstall'))

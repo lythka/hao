@@ -23,7 +23,7 @@ from pathlib import Path
 # hao's own variables a user's environment could carry into a root run; each one changes what root executes, reads,
 # writes or where it looks (developer overrides; HAO_STICK is set by the USB installer's launcher, where only root exists)
 DEVELOPER = ('HAO_LAUNCHER', 'HAO_LOGS', 'HAO_RECORD', 'HAO_ANYWHERE', 'HAO_STICK', 'HAO_DISK_FLOOR_GB',
-             'HAO_NO_RICH', 'HAO_PALETTE')
+             'HAO_NO_RICH', 'HAO_PALETTE', 'HAO_SSDINSTALL', 'HAO_FL')
 # kept through a root run (never in DEVELOPER): they only choose where the pinned downloads come from, and every byte
 # from the mirror is checked against the release's size and sha256 (tools/acquire, pipeline/unpack/ranged.py), so a
 # root create-installer does not quietly go to the origin instead

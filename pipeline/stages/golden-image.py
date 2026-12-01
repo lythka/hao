@@ -423,6 +423,10 @@ def target_for(config):
     return ImageTarget(config['image'],config['size_bytes'],mounts)
 
 
+# set for the hooks by the runner (golden-run's configuration, cache_phase, recipes), never taken from the environment
+RUNNER_ONLY = ('GOLDEN_CRYPTEX_CACHE', 'HAO_CACHE_FAMILY_STORE', 'HAO_CACHE_PHASE', 'HAO_TARGET_MODEL', 'HAO_TARGET_DATA')
+
+
 class Assembler:
     def __init__(self, config, commands, target):
         self.config = config
@@ -434,7 +438,10 @@ class Assembler:
         self.mounted = []
         self.container = None
         self.group = None
-        self.environment = dict(os.environ, **config['environment'])
+        # what the runner decides (the target, the cryptex and cache-family stores the hooks reuse) comes only from
+        # the configuration, never from the environment this assembler was started in
+        inherited = {k: v for k, v in os.environ.items() if k not in RUNNER_ONLY}
+        self.environment = dict(inherited, **config['environment'])
         self.environment['OCLP_PYTHON'] = config['python']
         self.steps = []
         self.owners = {}

@@ -1048,10 +1048,25 @@ def signed_netboot(a, c):
     return a
 
 
+def install_drive(a, env=None):
+    """The USB installer an install reads: HAO_STICK (set by its launcher), else the drive the --kit is on (the folder
+    above the kit holds stick.json or manifest.json, as create-installer writes it), so the release check does not
+    depend on how hao was started. None for a kit that is not on a USB installer."""
+    env = os.environ if env is None else env
+    if env.get('HAO_STICK'):
+        return Path(env['HAO_STICK'])
+    kit = getattr(a, 'kit', None)
+    if not kit:
+        return None
+    top = Path(kit).resolve().parent
+    return top if any(os.path.lexists(top / n) for n in ('stick.json', 'manifest.json')) else None
+
+
 def stick_release(a, c):
-    """The install step: the USB installer's release.json checked against its signature and against the sha256 the
-    drive's stick.json recorded when it was written. A drive written from a checkout carries no release."""
-    stick = os.environ.get('HAO_STICK')
+    """The install step: the USB installer's release.json checked against its signature, against the sha256 the
+    drive's stick.json recorded when it was written, and against the one its manifest names (the manifest is what
+    the drive check then reads every file against). A drive written from a checkout carries no release."""
+    stick = install_drive(a)
     if not stick:
         return
     rel = Path(stick) / 'release.json'
@@ -1067,7 +1082,17 @@ def stick_release(a, c):
         c.item('this USB installer was written from a checkout: no release to check', 'files')
         return
     copy = signed_release(a, c, rel)
-    if recorded and copy != rel and hashlib.sha256(Path(copy).read_bytes()).hexdigest() != recorded:
+    if copy == rel:                                      # --unsigned from a checkout: nothing more to compare
+        return
+    digest = hashlib.sha256(Path(copy).read_bytes()).hexdigest()
+    try:
+        named = json.loads(SIGN._read(Path(stick) / 'manifest.json', 64 << 20, 'manifest.json'))
+        named = named.get('release_sha256', '') if isinstance(named, dict) else ''
+    except SIGN.SignatureError:
+        named = None                                     # no manifest: the drive check refuses the drive
+    except ValueError:
+        named = ''
+    if (recorded and digest != recorded) or (named is not None and named != digest):
         raise CON.Stopped('the USB installer\'s release file is not the one it was made with',
                           why='the drive was changed after it was written', code=4,
                           options=['Make the USB installer again on your other Mac, then retry.'])
