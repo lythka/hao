@@ -423,8 +423,13 @@ def coverage(run, which='before', after=None):
     return result
 
 
-def summary(run, tag):
-    """One table for the morning: per traced process, the Swift metadata census and the cache features."""
+def summary(run, tag, core=None):
+    """One table for the morning: per traced process, the Swift metadata census and the cache features. With CORE
+    (a hao-core-processes list) each row names its core process and core processes come first, in that order."""
+    order = {}
+    if core:
+        for i, entry in enumerate(json.loads(Path(core).read_text())['processes']):
+            order[entry['executable']] = (i, entry['id'])
     rows = []
     for path in sorted((run / f'census-{tag}').glob('*/census.json')):
         c = json.loads(path.read_text())
@@ -436,6 +441,7 @@ def summary(run, tag):
         d = f.get('dyld', {})
         rows.append(dict(
             capture=path.parent.name, process=(c.get('capture') or {}).get('process') or path.parent.name,
+            core=order.get((c.get('capture') or {}).get('process'), (None, '-'))[1],
             problems=len(c.get('problems', [])), generic=c['generic_results'],
             served=c['served'], catalog=k.get('served: table, catalog entry', 0),
             apple=k.get('served: table, Apple entry', 0), static=k.get('served: static', 0),
@@ -449,8 +455,9 @@ def summary(run, tag):
             dyld_selector=t.get('dyld-objc-selector-table', {}).get('calls', '-'),
             conformance_queries=f.get('swift_conformance', {}).get('calls', '-'),
             refusals=f.get('refusals', {}).get('count', 0)))
+    rows.sort(key=lambda r: (order.get(r['process'], (len(order), None))[0], r['capture']))
     (run / f'summary-{tag}.json').write_text(json.dumps(rows, indent=1) + '\n')
-    head = ('capture', 'generic', 'served', 'catalog', 'apple', 'static', 'built_value', 'built_class',
+    head = ('core', 'capture', 'generic', 'served', 'catalog', 'apple', 'static', 'built_value', 'built_class',
             'built_unknown', 'built_guest', 'launch_set', 'disk_images', 'override', 'selectors', 'classes',
             'protocols', 'dyld_selector', 'dyld_conformance', 'dyld_prespecialized', 'conformance_queries',
             'refusals', 'problems')
@@ -458,6 +465,9 @@ def summary(run, tag):
     text += ('\nselectors/classes/protocols: results inside the cache (preoptimized) / made at run time; dyld_*: '
              'calls into the cache\'s tables (0 with Swift calls means the tables are not consulted); launch_set: '
              'the program has a prebuilt loader set in the cache; override: a cache image mapped from disk\n')
+    ranked = sorted(rows, key=lambda r: -r['built_guest'])
+    text += '\nguest-built generic results, ranked (metadata AOT scope):\n' + ''.join(
+        f'  {r["built_guest"]:7}  {r["capture"]:28} {r["core"]}\n' for r in ranked if r['built_guest'])
     panes = run / f'logs-{tag}' / 'settings-panes.tsv'
     if panes.is_file():
         rows_ = [line.split('\t') for line in panes.read_text().splitlines()[1:] if line.count('\t') >= 5]
@@ -588,6 +598,7 @@ def main(argv):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('step', choices=('all', 'census-after', 'pin', 'summary', 'family'))
     p.add_argument('--tag', default='before', help='summary: the captures-TAG folder')
+    p.add_argument('--core', type=Path, help='summary: a hao-core-processes list (core rows first, named)')
     p.add_argument('--kinds', choices=('value', 'all'), default='value',
                    help='value: coverage A (struct and enum keys); all: coverage B (also tuples, metatypes, '
                         'existentials, Objective-C class wrappers; native run on a stock-cache image)')
@@ -605,7 +616,7 @@ def main(argv):
     family = a.family.resolve()
     if a.step == 'summary':
         census(run, family, a.stock, a.tag)
-        summary(run, a.tag)
+        summary(run, a.tag, a.core)
         return 0
     if a.step == 'family':
         if not a.views:
