@@ -10,6 +10,9 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[2]
+# targets hao composes go to a temporary folder, never the checkout's pipeline/composed (as test_cli does)
+_COMPOSED = tempfile.TemporaryDirectory(prefix='hao-composed-test-')
+__import__('os').environ['HAO_COMPOSED'] = _COMPOSED.name
 sys.path.insert(0, str(HERE.parent / 'src'))
 import byo_opencore as BYO  # noqa: E402
 import console_ui as CON  # noqa: E402
