@@ -1,2 +1,5 @@
 # src/build cache-builder with the coverage all catalog
-ba3721b7e13c8e1e3b802798309489163834af9aa9ff03750cd605338dde5e3f store/artifacts/cache-builder-20261201-530969c5ed4f/cache-builder.tar.gz
+# 20261201: the bundle with the four dyld-linked helper rows that carry the APSL notice, the notice text
+# (licenses/dyld-APSL-NOTICE.txt), source.patch keeping Apple's header in its stub and NOTICE.md; the catalog is
+# unchanged.
+26712383b608569eb3a33dd9b68b80816667a41b8771afb0681256ec7061c53a store/artifacts/cache-builder-20261201-16234361bcec/cache-builder.tar.gz
