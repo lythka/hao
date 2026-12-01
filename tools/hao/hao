@@ -160,6 +160,7 @@ import livepatch as LP   # noqa: E402
 import macos as MAC      # noqa: E402
 import console_ui as CON    # noqa: E402
 import detect as DETECT  # noqa: E402
+import compose as COMPOSE  # noqa: E402
 import verify as VERIFY  # noqa: E402
 import builder as BUILD  # noqa: E402
 import assets as ASSETS  # noqa: E402
@@ -732,13 +733,38 @@ STICK_PARTS = ('erase the USB drive and make its partitions', 'OpenCore on the E
 
 
 def cmd_detect(a, c, host=None):
+    if getattr(a, 'model', None):        # no Mac attached: the model's data alone (--compose needed)
+        if not a.compose:
+            c.note('hao detect --model needs --compose DIR')
+            return 2
+        return show_composed(c, COMPOSE.compose(model=a.model), a.compose)
     p = DETECT.profile(DETECT.facts(host or MAC.SystemHost()))
     p['target'] = DETECT.target_for_model(p['model'])[0]
     DETECT.show(c, p)
+    if getattr(a, 'compose', None):
+        show_composed(c, COMPOSE.compose(detected=p), a.compose)
     # the profile always goes to a file, named on screen, never printed (owner, 2026-11-13: "Reference the artifact")
     out = Path(a.out) if a.out else profile_output(p['model'])
     out = REP.write(out, json.dumps(p, indent=1) + '\n', numbered=not a.out)   # the name written (a new file)
     c.done('Profile written to %s  (use it with --profile on the Mac that makes the USB installer)' % out, profile=str(out))
+    return 0
+
+
+SUPPORT = {'proven': 'proven: the reviewed target hao is tested on',
+           'composed': 'composed from OCLP\'s model data: not proven on this model, try it and report',
+           'partial': 'composed, with some hardware left out (below): try it and report',
+           'generic': 'generic: software graphics, the image proven in a VM',
+           'unsupported': 'not supported (below)'}
+
+
+def show_composed(c, r, out):
+    """Print a composed target's verdict and write its two files into OUT (hao detect --compose)."""
+    c.print('Target %s  %s' % (r['name'], SUPPORT[r['support']]))
+    c.print('Packs  %s' % ' · '.join(c.paint('bold', x) for x in r['packs']))
+    for n in r['notes']:
+        c.note(n)
+    paths = COMPOSE.write(r, out)
+    c.done('Target written to %s and %s' % tuple(str(x) for x in paths), target=str(paths[0]), support=r['support'])
     return 0
 
 
@@ -1139,6 +1165,9 @@ def main():
                                                  'inspect', a.store, a.path]))
     q = sub.add_parser('detect', help=FD.line('detect'))
     q.add_argument('--out', help='the profile file to write (default hao-profile-MODEL-DATE.json here)')
+    q.add_argument('--compose', metavar='DIR', help='also compose this Mac\'s build target from OCLP\'s model data and '
+                   'the packs it detects: DIR/targets/NAME.json and DIR/oclp/NAME.json')
+    q.add_argument('--model', help='compose for this model without probing a Mac (with --compose)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_detect))
     q = sub.add_parser('fetch', help=FD.line('fetch')); signed_args(q); q.add_argument('release'); q.add_argument('--cache', type=Path, default=CACHE)
@@ -1201,8 +1230,10 @@ def main():
                                       '~/Library/Caches/hao/builds/DATE)'))
     q.add_argument('--basesystem', help=dev('(developers) the Recovery BaseSystem.dmg (default: the release\'s macOS 26 '
                                             'Recovery)'))
-    q.add_argument('--opencore', help=dev('(developers) the EFI partition\'s OpenCore files as a tar (default: the '
-                                          'release\'s, for this Mac)'))
+    q.add_argument('--opencore', help='your own OpenCore EFI folder (a PC or a Mac with its own OpenCore): shows what '
+                   'hao would merge into it, keeping your ACPI, SSDTs, device properties and SMBIOS (with --dry-run)'
+                   + ('; (developers) or a tar of the EFI partition\'s OpenCore files instead of the release\'s'
+                      if FD.checkout(REPO) else ''))
     q.add_argument('--folder', help=dev('(developers) write only the USB installer\'s HAO contents (hao, the kit, install, '
                    'report, manifest) into a new folder, for a volume made elsewhere; no root, no drive'))
     q.add_argument('--image', help=dev('(developers) write a raw USB installer image FILE instead of a drive; no root '

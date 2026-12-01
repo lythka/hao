@@ -826,7 +826,31 @@ def drop_image(a, host):
         pass
 
 
+def own_opencore(a, c):
+    """create-installer --opencore EFI_FOLDER: the user's own OpenCore with what macOS 27 needs merged in, shown as a
+    dry run (src/byo_opencore.py). Writing it is refused until hao install binds the merged configuration to the kernel
+    it links (docs/design/generalize.md, piece 2)."""
+    import byo_opencore as BYO
+    try:
+        p = BYO.plan(a.opencore)
+    except BYO.MergeError as x:
+        raise Stopped(str(x), untouched='nothing was downloaded or written', code=5) from None
+    BYO.show(c, p)
+    c.event('opencore.merge', config=p['config'], changes=len(p['changes']), at_install=len(p['at_install']))
+    if not a.dry_run:
+        raise Stopped('your own OpenCore can be shown, not yet installed: this hao writes only its own OpenCore',
+                      why='the kernel repairs and two kexts are bound at install to the kernel it links; that step '
+                          'does not take a merged configuration yet',
+                      options=['see the merge: hao create-installer --opencore EFI --dry-run',
+                               'for a PC today: the generic image (--profile generic) with its own OpenCore'],
+                      untouched='nothing was downloaded or written', code=5)
+    c.done('dry run: nothing written')
+    return 0
+
+
 def _create_installer(a, c, host, acquire=None):
+    if getattr(a, 'opencore', None) and Path(a.opencore).expanduser().is_dir():
+        return own_opencore(a, c)
     release_path = Path(getattr(a, 'release', None) or TOP / 'tools' / 'hao' / 'release.json')
     cache = Path(getattr(a, 'cache', None) or BUILD.BUILDS.parent)
     minimum = getattr(a, 'minimum_bytes', None) or MINIMUM_BYTES

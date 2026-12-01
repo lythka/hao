@@ -207,6 +207,7 @@ what to do on the Intel Mac.
 | `--cache DIR` | where downloads are kept (default `~/Library/Caches/hao`) |
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
+| `--opencore EFI` | your own OpenCore EFI folder (a PC, or a Mac with its own OpenCore): with `--dry-run`, shows what hao would add to it (kexts, boot arguments, SIP, two settings) and that your ACPI, SSDTs, device properties, SMBIOS, Booter and UEFI sections stay as they are; writing it is not yet supported ([design](design/generalize.md#2-bring-your-own-opencore)) |
 | `--with-image` | an SSD that holds the installer and the macOS 27 image (below) |
 | `--shared-cache rebuilt\|stock` | with `--with-image`: [which shared cache](#the-shared-cache); asked when not given |
 | `--bundle DIR` | an image `hao build-image` made: put on the drive instead of the installation files; with `--netboot`, below |
@@ -454,12 +455,19 @@ These are listed by `hao help --all` and run anywhere; most of them read a hao c
 ### hao detect
 
 ```sh
-hao detect [--out FILE]
+hao detect [--out FILE] [--compose DIR]
+hao detect --model MODEL --compose DIR
 ```
 
 Read only. Run on the Intel Mac (in its installer or an installed macOS): its model, board id and devices, the OCLP
 patch sets they need and the packs that follow, written as a profile file (default `hao-profile-MODEL-DATE.json` in
 this folder) for `--profile` on the Mac that makes the installer.
+
+`--compose DIR` also writes this Mac's build target, `DIR/targets/NAME.json` and its OCLP profile `DIR/oclp/NAME.json`,
+composed from OCLP's model table (`src/host-tools/oclp-hardware/models.json`) and the packs it detects, and says how
+far hao supports it: proven (the MacBookPro9,2: its reviewed target, byte for byte), composed, partial (hardware no
+pack covers is left out: a GPU then runs in software, Wi-Fi stays off), generic (a PC or VM) or unsupported (a CPU
+without SSE4.2 and POPCNT). `--model MODEL` composes without the Mac. [Design](design/generalize.md).
 
 ### hao fetch
 
