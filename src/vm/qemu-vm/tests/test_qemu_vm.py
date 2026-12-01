@@ -21,6 +21,13 @@ class Command(unittest.TestCase):
         self.assertEqual(c[c.index('-m') + 1], '16G')
         self.assertNotIn('usb-storage', j)
 
+    def test_network_restricted_unless_internet(self):
+        c = ' '.join(qv.command(Path('/r'), Path('/e'), 'n', 1, '8G', Path('/s')))
+        self.assertIn('restrict=on', c)
+        c = ' '.join(qv.command(Path('/r'), Path('/e'), 'n', 1, '8G', Path('/s'), internet=True))
+        self.assertNotIn('restrict=on', c)
+        self.assertIn('hostfwd=tcp:127.0.0.1:1-:22', c)
+
     def test_cpu_override(self):
         c = qv.command(Path('/r'), Path('/e/esp.cdr'), 'n', 22397, '16G', Path('/s'), cpu='Skylake-Client-v4')
         self.assertEqual(c[c.index('-cpu') + 1], 'Skylake-Client-v4')

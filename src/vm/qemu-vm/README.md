@@ -14,7 +14,8 @@ row made by `src/kernel/foundation/kernel-foundation vm-esp`.
 
 Requirements: macOS, Python 3.14, QEMU and its EDK II firmware. The recorded
 configuration uses Q35/TCG with an Ivy Bridge CPU. `--ssh-port`, `--memory`,
-`--boot-arg`, `--cpu` (QEMU's `-cpu` value, another platform) and `--smbios-model` (OpenCore's model) override
+`--boot-arg`, `--cpu` (QEMU's `-cpu` value, another platform), `--smbios-model` (OpenCore's model) and
+`--internet` (NAT to outside instead of only the SSH forward) override
 per-run settings; SSH requires an image configured to run sshd.
 `--usb-disk FILE` (repeatable) attaches a raw disk image as a USB drive on the xHCI bus, through a per-run qcow2
 overlay, so the image is never written (the USB installer image from `hao create-installer --image`).
