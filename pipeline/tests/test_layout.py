@@ -19,6 +19,16 @@ class RealTree(unittest.TestCase):
             with self.subTest(profile=prof.stem):
                 self.assertEqual(P['generate'](str(prof)), P['names'](TOP / 'pipeline/sets' / (prof.stem + '.txt')))
 
+    def test_set_by_profile_name(self):
+        for prof in sorted((TOP / 'pipeline/profiles').glob('*.json')):
+            self.assertEqual(P['profile_path'](prof.stem), str(prof))
+        self.assertEqual(P['profile_path'](str(TOP / 'pipeline/profiles/generic.json')),
+                         str(TOP / 'pipeline/profiles/generic.json'))
+        with self.assertRaisesRegex(ValueError, 'hand-written set'):
+            P['profile_path']('stock')
+        with self.assertRaisesRegex(ValueError, 'no profile'):
+            P['profile_path']('no-such-profile')
+
     def test_layout_is_clean(self):
         self.assertEqual(P['layout_problems'](), [])
 
