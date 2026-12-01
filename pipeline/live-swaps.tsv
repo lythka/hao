@@ -140,3 +140,8 @@ dd13e4826115523a2c0d0dfb6a38b83ac156d2b6e2ec5af49d46fff800ccb4fe	/System/Library
 5e48fc28c7d0210a229910b64d4b7640e1589ec2d6c08bec4e459eb78b62cbfa	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	row metal27_installed
 9bbf8fb78f60da3b573029164b19099fc439040d9b9073e932b422a4854c8f85	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
 295c433177d9e2e979bbf90afa2520f8afa85384aa1ea1f94a09ab8efc6046c5	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
+b3cd7c6c6c5091f71e57cdc674b0915bc89b1321593c37507b541d58561d02c3	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService	recipe golden-gate-metal27
+48b9e5fe43768be0eba0af411c3ce91b7188a5af5d5b439e36155b13113d5ead	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist	recipe golden-gate-metal27
+e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist	recipe golden-gate-metal27
+54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources	recipe golden-gate-metal27
+dbe014245dd927d0ec281e23c83e811ae773be714fa1010b0b8302cb0adbf6c7	/usr/lib/libHaoMetalShim.dylib	row metal27_installed
