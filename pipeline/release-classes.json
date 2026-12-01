@@ -139,11 +139,11 @@
   },
   "golden_gate_basesystem": {
    "class": "made-on-mac",
-   "producer": "ipsw fw aea (the restore IPSW's 022-22150-178.dmg.aea, the BaseSystem every BuildManifest identity names)",
+   "producer": "pipeline/unpack/ipsw-stream --roles basesystem (the restore IPSW's 022-22150-178.dmg.aea, the BaseSystem every BuildManifest identity names: its key from Apple's servers by ipsw fw aea -k, decrypted by /usr/bin/aea)",
    "inputs": [
     "ipsw_27_0"
    ],
-   "reason": "Apple's 27.2.1 BaseSystem decrypted from the user's own IPSW; read by pipeline/unpack/installer-art (and tools/gg-recovery), never published. No producer in this repository yet: the decryption key comes from Apple's servers through ipsw"
+   "reason": "Apple's 27.2.1 BaseSystem decrypted from the user's own IPSW; read by pipeline/unpack/installer-art (and tools/gg-recovery), never published"
   },
   "golden_gate_installer_art": {
    "class": "made-on-mac",
