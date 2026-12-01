@@ -137,8 +137,8 @@ Built on [OpenCore Legacy Patcher](https://github.com/dortania/OpenCore-Legacy-P
 [Apple's XNU sources](https://github.com/apple-oss-distributions/xnu) and
 [QEMU](https://www.qemu.org/). [NOTICE.md](NOTICE.md) lists the third-party source and its licences.
 
-This product includes software developed by Dortania and the OpenCore Legacy
-Patcher contributors.
+This product includes software developed by Dortania and OpenCore Legacy Patcher
+contributors.
 
 ## License
 

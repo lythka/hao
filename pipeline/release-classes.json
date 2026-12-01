@@ -677,7 +677,7 @@
    "class": "ours",
    "publish": "file",
    "upstream": "https://github.com/dortania/OpenCore-Legacy-Patcher",
-   "reason": "OpenCore Legacy Patcher's own source at the assembly's commit (git archive, BSD 3-clause, LICENSE.txt beside it in the artifact): third-party, redistributed with its licence"
+   "reason": "OpenCore Legacy Patcher's own source at the assembly's commit (git archive, BSD 4-Clause, LICENSE.txt beside it in the artifact): third-party, redistributed with its licence"
   },
   "shared_cache_builder": {
    "class": "ours",

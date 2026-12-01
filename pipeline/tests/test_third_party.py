@@ -42,6 +42,25 @@ class Table(unittest.TestCase):
             self.assertTrue(lines[0].startswith('# '), sparse.name)
             self.assertTrue([l for l in lines if l and not l.startswith('#')], sparse.name)
 
+    def test_bsd_4_clause_acknowledgement_is_the_licence_wording(self):
+        """A BSD 4-Clause component's advertising clause names an exact acknowledgement; NOTICE.md and README.md
+        carry it word for word, and no release text calls the component BSD 3-clause."""
+        import json
+        import re
+        flat = lambda text: ' '.join(text.split())
+        table = runpy.run_path(str(TOP / 'third_party/notice'))['rows']()
+        bsd4 = [r for r in table if r['licence'] == 'BSD 4-Clause' and not r['where'].startswith('third_party/')]
+        self.assertTrue(bsd4)
+        for r in bsd4:
+            text = flat((TOP / r['licence_text']).read_text())
+            said = re.search(r'This product includes software developed by [^.]+\.', text).group(0)
+            for doc in ('NOTICE.md', 'README.md'):
+                self.assertIn(said, flat((TOP / doc).read_text()), '%s: %s' % (doc, r['name']))
+        classes = json.loads((TOP / 'pipeline/release-classes.json').read_text())['rows']
+        for name, row in classes.items():
+            if 'OpenCore Legacy Patcher' in row.get('reason', '') or 'OpenCore-Legacy-Patcher' in row.get('upstream', ''):
+                self.assertNotRegex(row.get('reason', ''), r'(?i)BSD[ -]?3', name)
+
     def test_no_producer_reads_the_removed_vendored_copies(self):
         found = subprocess.run(['git', 'grep', '-n', '-E', r'kernel-fixes/vendor|vendor/(frida-gum|swift-remote-mirror)'
                                 r"|ROOT ?/ ?'vendor",
