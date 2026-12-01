@@ -292,6 +292,7 @@ class Install(Fixture):
         self.assertEqual(current, out)
         self.assertEqual(out['ledger'], dict(path=L.LEDGER_PATH, sha256=record['family_digest'],
                                              source='cache-loop install bundle'))
+        self.assertEqual(out['installed_digest'], L.family_digest({p[len(L.CRYPTEX_DYLD):]: h for p, h in want.items()}))
         self.assertEqual(out['image_cache_uuid'], str(UUID_IMAGE).upper())
         self.assertEqual(out['image_family_digest'], L.family_digest(self.image_files))
         self.assertEqual(out['runtime']['decision'], 'fold-payload')
@@ -302,6 +303,26 @@ class Install(Fixture):
         self.assertIn('fold runtime payload', self.output)
         state = L.load_state(self.target)
         self.assertEqual((state['phase'], state['current_cache_uuid']), ('loop', record['cache_uuid']))
+
+    def test_the_ledger_names_the_installed_bytes_after_a_resign(self):
+        bundle = self.bundle()
+
+        @contextlib.contextmanager
+        def resigned(image, folder):
+            dyld = Path(folder) / L.DYLD
+            dyld.mkdir(parents=True)
+            for n in self.last_family_files:
+                data = (bundle / 'family' / n).read_bytes()
+                (dyld / n).write_bytes(data + b' 4k' if n.endswith('.01') else data)
+            yield Path(folder)
+        out = self.install(bundle, ops=self.ops(image_mount=resigned))
+        record = L.load_bundle(bundle)
+        self.assertNotEqual(out['ledger']['sha256'], record['family_digest'])
+        self.assertEqual(out['ledger']['sha256'], L.family_digest(out['installed']))
+        m = json.loads((self.data / L.MANIFESTS / 'shared-cache-family.json').read_text()) if \
+            (self.data / L.MANIFESTS / 'shared-cache-family.json').exists() else \
+            json.loads((self.data / L.MANIFESTS / 'golden-gate-shared-cache-install.json').read_text())
+        self.assertEqual(m['files'][L.CRYPTEX_DYLD + L.BASE + '.01']['sha256'], out['installed'][L.BASE + '.01'])
 
     def test_a_second_install_keeps_the_first_kept_image(self):
         self.install(self.bundle())

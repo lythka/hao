@@ -624,6 +624,10 @@ def install(target, bundle, record, allow_provider_change=False, dry_run=False, 
     finally:
         tidy(workspace)
     changed = rewrite_manifests(target, manifests, files)
+    # the ledger names what is on the laptop: the installed bytes (the fold re-signs with 4 KiB pages and renames the
+    # model gates when the image needs them), so a family equal to the image's has the image's digest
+    installed = {p[len(CRYPTEX_DYLD):]: e['sha256'] for p, e in files.items()}
+    installed_digest = family_digest(installed)
     # the runtime payload on the image was built for the image's family: compare with that one's install names
     binding = runtime_binding(state.get('image_names') or old_names, new_names)
     binding['previous_dropped'] = sorted(set(old_names) - set(new_names))
@@ -632,14 +636,14 @@ def install(target, bundle, record, allow_provider_change=False, dry_run=False, 
         family_digest=record['family_digest'], cache_uuid=record['cache_uuid'],
         previous_cache_uuid=state.get('current_cache_uuid') or state.get('image_cache_uuid'),
         image_cache_uuid=state.get('image_cache_uuid'), image_family_digest=state.get('image_family_digest'),
-        installed={p[len(CRYPTEX_DYLD):]: e['sha256'] for p, e in files.items()},
+        installed=installed, installed_digest=installed_digest,
         manifests_changed=changed, runtime=binding, providers_changed=facts['providers_changed'],
         hao_install=dict(install_json_cache_uuid=hao_install,
                          refuses=bool(hao_install) and hao_install != record['cache_uuid'].replace('-', '')),
         fold=fold_record, timings=dict(timings, total=round(time.monotonic() - started, 1)),
-        ledger=ledger_line(record['family_digest'], Path(bundle).name, 'install'),
+        ledger=ledger_line(installed_digest, Path(bundle).name, 'install'),
         left_on_disk_not_loaded=facts['left_on_disk_not_loaded'])
-    state.update(phase='loop', current_family_digest=record['family_digest'], current_cache_uuid=record['cache_uuid'])
+    state.update(phase='loop', current_family_digest=installed_digest, current_cache_uuid=record['cache_uuid'])
     state.pop('installing', None)
     state['installs'] = (state.get('installs') or [])[-19:] + [dict(date=record_out['date'],
                                                                      family=record['family_digest'],
