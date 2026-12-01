@@ -141,7 +141,7 @@ def expand(run, stock, ssh):
     done = sorted((p for p in run.glob('expand-*') if expand_done(p)), key=lambda p: int(p.name.split('-')[1]))
     if done:
         return done[-1]
-    number = 1 + max([int(p.name.split('-')[1]) for p in run.glob('expand-*')] or [0])
+    number = 1 + max([int(p.name.split('-')[1]) for p in run.glob('expand-*') if p.is_dir()] or [0])
     out = run / f'expand-{number}'
     default = TARGET_ENV if KINDS == 'value' else 'REPLAY_CONTINUE=1'    # B runs on the stock image: no DYLD_*
     env = dict(os.environ, METADATA_TARGET_ENV=os.environ.get('COVERAGE_TARGET_ENV', default))
