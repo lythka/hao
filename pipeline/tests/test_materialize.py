@@ -116,6 +116,25 @@ class Materialize(unittest.TestCase):
                                   platform_data=platform_data)
         return {r['path']: r for r in report}, out
 
+    def test_a_moved_file_keeps_its_bytes_from_the_base_root(self):
+        # a recovery recipe moving the Recovery's own file aside (rec-language-list): the volume's bytes, new path
+        base = self.d / 'base' / 'Apps/X.app/Contents/MacOS'; base.mkdir(parents=True)
+        (base / 'X').write_bytes(b'the Recovery\'s own X')
+        self.recipe('mover', [
+            {'path': 'Apps/X.app/Contents/MacOS/X', 'origin': {'kind': 'hao', 'row': 'one'},
+             'install': {'mode': '0755', 'owner': 'root:wheel'}},
+            {'path': 'Apps/X.app/Contents/MacOS/X.real',
+             'origin': {'kind': 'tahoe', 'moved_from': 'Apps/X.app/Contents/MacOS/X'}}])
+        report, _ = self.run_all()
+        self.assertEqual(report['Apps/X.app/Contents/MacOS/X.real']['outcome'], 'unresolved')   # no base root given
+        self.sources.base_root = str(self.d / 'base')
+        import shutil
+        shutil.rmtree(self.d / 'out'); shutil.rmtree(self.d / 'store', ignore_errors=True)
+        report, out = self.run_all()
+        self.assertEqual(report['Apps/X.app/Contents/MacOS/X.real']['outcome'], 'made')
+        self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X.real').read_bytes(), b'the Recovery\'s own X')
+        self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X').read_bytes(), b'\xcf\xfa\xed\xfe one')
+
     def test_sources_edits_chain_and_manifest(self):
         self.recipe('hello', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('one', '0x0', '01', 'AA')})
         self.recipe('more', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('two', '0x1', '02', 'BB')})

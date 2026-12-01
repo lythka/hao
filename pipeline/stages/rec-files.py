@@ -26,12 +26,17 @@ def entries(p):
         path, origin, inst = f['path'], f.get('origin'), f.get('install') or {}
         if 'edits' in f:
             continue                                   # the kernel collection, rebuilt by recovery.sh
+        if f.get('unpack') and origin.get('row'):       # a tar row unpacked at DEST (rec-python), root:wheel
+            rest.append(('untar', path, 'inputs/' + origin['row'] + (f.get('source') or '!'), ''))
+            continue
         if origin.get('moved_from'):
             moves.append(('move', path, origin['moved_from'], ''))
         elif origin.get('system'):
             rest.append(('system', path, '', ''))
-        elif origin.get('file') or origin.get('build'):
-            src = origin['file'] if origin.get('file') else 'build/' + origin['build']
+        elif origin.get('file') or origin.get('build') or origin.get('row'):
+            # a row (a release asset): pipeline/recovery stages each input row at inputs/ROW
+            src = origin['file'] if origin.get('file') else 'build/' + origin['build'] if origin.get('build') else \
+                'inputs/' + origin['row'] + (f['source'] if (f.get('source') or '').startswith('!') else '')
             if inst.get('keep'):
                 rest.append(('contents', path, src, ''))
             elif inst.get('mode'):
@@ -39,7 +44,7 @@ def entries(p):
             else:
                 raise ValueError('%s: an installed file needs "install": {"mode"} or {"keep": true}' % path)
         else:
-            raise ValueError('%s: a recovery file comes from "file", "build", "system" or "moved_from"' % path)
+            raise ValueError('%s: a recovery file comes from "file", "build", "row", "system" or "moved_from"' % path)
     return moves + rest
 
 
@@ -53,11 +58,22 @@ def main(argv):
         p = json.load(open(os.path.join(TOP, 'patches', name, 'patch.json')))
         if 'target_step' in p:
             raise SystemExit('rec-files.py: %s declares a target step; recovery recipes install files only' % name)
-        rows = entries(p)
+        rows = []
+        for action, dest, src, mode in entries(p):
+            if '!' in src and action != 'untar':       # a member of a tar row: taken out next to the row
+                archive, member = src.split('!', 1)
+                import tarfile
+                with tarfile.open(os.path.join(folder, archive)) as t:
+                    data = t.extractfile(member).read()
+                src = '%s.members/%s' % (archive, member)
+                os.makedirs(os.path.dirname(os.path.join(folder, src)), exist_ok=True)
+                with open(os.path.join(folder, src), 'wb') as out:
+                    out.write(data)
+            rows.append((action, dest, src, mode))
         for action, dest, src, mode in rows:
             if any('|' in x or '\n' in x for x in (dest, src)):
                 raise SystemExit('rec-files.py: %s: a path with | or a newline: %s' % (name, dest))
-            if action in ('install', 'contents') and not os.path.isfile(os.path.join(folder, src)):   # a move's src is in the BaseSystem
+            if action in ('install', 'contents', 'untar') and not os.path.isfile(os.path.join(folder, src.split('!')[0])):   # a move's src is in the BaseSystem
                 raise SystemExit('rec-files.py: %s: %s is not in the staged recipe (%s)' % (name, src, dest))
         with open(os.path.join(folder, 'files.txt'), 'w') as out:
             for row in rows:
