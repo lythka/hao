@@ -813,7 +813,15 @@
    "class": "ours",
    "publish": "file",
    "producer": "src/build netboot-booter",
+   "corresponding_source": "netboot_booter_source",
    "reason": "The NetBoot booter for hao create-installer --netboot: iPXE v2.0.0 (GPL-2.0) built from its pinned tag with our embedded script and patches (src/installer/netboot/ipxe, NOTICE.md). No Apple files."
+  },
+  "netboot_booter_source": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build netboot-booter-source",
+   "licence": "GPL-2.0",
+   "reason": "The NetBoot booter's corresponding source (GPL-2.0): every file of iPXE v2.0.0 at its pinned commit, with our patches, embedded script, build script and notice (src/installer/netboot/ipxe/source-tar.py); published beside the booter in release.json \"sources\", never fetched by hao"
   }
  }
 }

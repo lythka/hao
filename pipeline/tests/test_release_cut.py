@@ -256,6 +256,28 @@ class Archive(unittest.TestCase):
         self.assertIn('staged a.dylib is not the file release.json pins', R['check_stage'](rel, stage))
 
 
+    def test_check_stage_with_a_corresponding_source(self):
+        stage = Path(tempfile.mkdtemp())
+        (stage / 'a.efi').write_bytes(b'abc')
+        (stage / 'a-source.tar').write_bytes(b'src')
+        rel = {'assets': [{'file': 'a.efi', 'size': 3, 'sha256': R['sha256_file'](stage / 'a.efi')}],
+               'sources': [{'file': 'a-source.tar', 'size': 3, 'sha256': R['sha256_file'](stage / 'a-source.tar')}]}
+        self.assertEqual(R['check_stage'](rel, stage), [])
+        (stage / 'release.json').write_text('{}')
+        R['write_sums'](stage, stage / 'release.json')
+        listed = [l.split()[1] for l in (stage / 'SHA256SUMS').read_text().splitlines()]
+        self.assertEqual(listed, ['a-source.tar', 'a.efi', 'release.json'])
+        (stage / 'a-source.tar').write_bytes(b'srd')
+        self.assertEqual(R['check_stage'](rel, stage), ['staged a-source.tar is not the file release.json pins'])
+
+    def test_netboot_booter_names_its_source(self):
+        data = R['classes']()
+        src = data['netboot_booter']['corresponding_source']
+        self.assertEqual((data[src]['class'], data[src]['publish'], data[src]['licence']), ('ours', 'file', 'GPL-2.0'))
+        lock = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
+        self.assertIn(src, lock['rows'](str(TOP / 'pipeline/inputs/common')))
+
+
 class Reproductions(unittest.TestCase):
     def test_entries_name_their_artifact_and_a_known_commit(self):
         data = json.loads((TOP / 'pipeline/reproductions.json').read_text())

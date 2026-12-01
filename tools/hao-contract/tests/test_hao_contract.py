@@ -179,6 +179,23 @@ class Release(unittest.TestCase):
     def test_good_release_and_stage(self):
         self.assertEqual(self.check(), [])
 
+    def test_corresponding_source(self):
+        (self.d / 'booter-source.tar').write_bytes(b'src')
+        source = {'row': 'booter_source', 'for': 'hao_runtime', 'file': 'booter-source.tar',
+                  'url': C['URL_PREFIX'] + '/v0.1.0/booter-source.tar', 'size': 3, 'sha256': sha(b'src'),
+                  'licence': 'GPL-2.0'}
+        self.r['sources'] = [source]
+        self.assertEqual(self.check(), [])
+        source['for'] = 'nothing'
+        source['url'] = C['URL_PREFIX'] + '/v0.1.1/booter-source.tar'
+        (self.d / 'booter-source.tar').write_bytes(b'srd')
+        bad = '\n'.join(self.check())
+        for want in ('source booter_source is for nothing', 'source booter_source url',
+                     'staged booter-source.tar does not match its sha256'):
+            self.assertIn(want, bad)
+        del self.r['sources']
+        self.assertIn('booter-source.tar is staged but not an asset', '\n'.join(self.check()))
+
     def test_seeded_violations(self):
         a = self.r['assets'][0]
         a['url'] = C['URL_PREFIX'] + '/v0.1.1/libhao.dylib'                        # another release

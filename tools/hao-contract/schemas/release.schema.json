@@ -56,6 +56,17 @@
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "format": {"const": "tar"},
     "members": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[^/]+$"}}}},
+  "sources": {"type": "array", "description": "the corresponding source of each GPL program the release publishes (e.g. the iPXE source beside the NetBoot booter): its own file on the release page, listed in SHA256SUMS; hao never fetches it", "items": {
+   "type": "object", "required": ["row", "for", "file", "url", "size", "sha256"],
+   "properties": {
+    "row": {"type": "string"},
+    "for": {"type": "string", "description": "the asset row whose source it is"},
+    "file": {"type": "string", "pattern": "^[^/]+$"},
+    "url": {"type": "string", "description": "https://github.com/lythka/hao-patcher/releases/download/<version>/<file>"},
+    "size": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "commit": {"type": "string"},
+    "licence": {"type": "string"}}}},
   "made_on_mac": {"type": "array", "items": {
    "type": "object", "required": ["row", "producer"], "not": {"required": ["url"]},
    "properties": {

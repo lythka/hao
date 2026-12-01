@@ -26,9 +26,10 @@ file names and `release.json`'s `"release"` and `"version"` fields. The macOS bu
 |---|---|
 | `hao` | the bootstrap: the command the README's line runs |
 | `release.json` | every file the installer uses, each with its origin, size and sha256 |
-| `SHA256SUMS` | the sha256 of `hao`, `release.json` and `hao-vX.Y.Z.tar` |
+| `SHA256SUMS` | the sha256 of every other file on the page except the signatures |
 | `release.json.sig`, `SHA256SUMS.sig` | the owner's SSH signatures, when the release is signed |
 | `hao-vX.Y.Z.tar` | every file of ours: the builder kit, the hao-runtime archives, the compatibility fixes, the build tools |
+| `ipxe-v2.0.0-source.tar` | the corresponding source of the NetBoot booter (iPXE, GPL-2.0) in `hao-vX.Y.Z.tar`: iPXE at its pinned commit, our patches and build script (`release.json` `"sources"`); hao never downloads it |
 
 hao-runtime has no release of its own. `release.json` names its commit (`"hao_runtime"`) and its payload archives with
 their sha256 (`"hao_runtime_archives"`); the archives are members of `hao-vX.Y.Z.tar`.
@@ -77,7 +78,7 @@ No tag moves and no file is replaced under a published name.
 Publish (the files of the staged folder; add the two `.sig` files when signed):
 
 ```sh
-gh release create vX.Y.Z --repo lythka/hao-patcher --target COMMIT --prerelease --latest=false --title "hao vX.Y.Z (testing, not yet recommended)" --notes-file NOTES.md DIR/hao DIR/release.json DIR/SHA256SUMS DIR/hao-vX.Y.Z.tar
+gh release create vX.Y.Z --repo lythka/hao-patcher --target COMMIT --prerelease --latest=false --title "hao vX.Y.Z (testing, not yet recommended)" --notes-file NOTES.md DIR/hao DIR/release.json DIR/SHA256SUMS DIR/hao-vX.Y.Z.tar DIR/ipxe-v2.0.0-source.tar
 ```
 
 Announce, after the owner's walkthrough:
