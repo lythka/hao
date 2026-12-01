@@ -54,7 +54,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | hao-opencore | 9a8491f6e574 | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime cbf44117 payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 97ffe711); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 5089a0e9ef21 | product | oclp-hook | yes | dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime cbf44117 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | - | hao_runtime_fold ecb04933 payload |
-| hao-runtime-fold-catalog | 2bf6d1f2fd24 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog 8d2a4336 payload |
+| hao-runtime-fold-catalog | 9f4803f1cf07 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog 09091564 payload |
 | metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
 | metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
@@ -374,7 +374,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao/aot`/ (folder): from every file under it from hao (row hao_runtime_fold)
   - `usr/lib/dyld`: from hao (row hao_runtime_fold)
   - `usr/lib/hao/install.json`: from hao
-- **hao-runtime-fold-catalog** 2bf6d1f2fd24
+- **hao-runtime-fold-catalog** 9f4803f1cf07
   - `usr/libexec/hao`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/libhao.dylib`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/libhao_identity.dylib`: from hao (row hao_runtime_fold_catalog)

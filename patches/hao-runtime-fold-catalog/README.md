@@ -7,9 +7,9 @@ recipes and a recipe names its rows, so the two families' payloads need two reci
 
 ## Input
 
-`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261118-3a6a5d9-catalog-d3bdb76e,
-a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 3a6a5d9 for the
-B+catalog family (cache D3BDB76E, row `rebuilt_cache_catalog`).
+`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261201-5277488-fold-oclp-8ff27903,
+a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 5277488 for the
+family the release pins (cache 8FF27903, `pipeline/cache-rebuild/26B131.json`); libhao is the stock payload's.
 
 ## How it works
 
@@ -20,13 +20,14 @@ B+catalog family (cache D3BDB76E, row `rebuilt_cache_catalog`).
 
 - `python3.14 -I -B -m unittest discover -s patches/hao-runtime-fold-catalog/tests`: the hook is hao-runtime's on this
   row, and only the B+catalog set uses it, in place of both hao-runtime and hao-runtime-fold.
-- On the image: `usr/lib/hao/install.json` and the payload's `build.json` name cache UUID D3BDB76E.
+- On the image: `usr/lib/hao/install.json` and the payload's `build.json` name cache UUID 8FF27903.
 
 ## Validation
 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r10 2026-12-01 Row hao_runtime_fold_catalog is hao-runtime 5277488 built for the OCLP-Metal coverage family 8FF27903 (1892 of 1892 units name its images); libhao 4a05c081, the stock payload's.
 - r9 2026-11-27 The payload's files come from the overlays; the target step (src/embed_step.py) runs hao-install.py's own steps without install_root and without writing usr/lib/dyld (its declared overlay), so it only embeds the stubs, checks the System and writes install.json. On a scratch 26B131 System both give the same files but dyld. Nothing it installs changes.
 - r8 2026-11-27 Its target step states why it still installs every file: the payload's hao-install.py embeds the stubs on the target and has no mode that leaves the payload's files to the overlays. Nothing it installs changes.
 - r7 2026-11-22 Validated r6 on hardware (Validation). Status product: it ships in the beta release. Nothing it installs changes.
