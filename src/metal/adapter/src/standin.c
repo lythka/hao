@@ -403,8 +403,16 @@ static int attach_compat(void *h3802) {
 }
 
 static void *g3802, *g31001, *gsvc31001;
+// Loading a compiler, and the service calls other than BuildRequest (Create, Destroy, SetPluginPath, the service
+// table), take gLoad, not the compile lock: in 27's MTLCompilerService a long compile otherwise held every new
+// connection's MTLCodeGenServiceCreate (laptop, Setup after hello). Compiles stay serialized by the compile lock.
+static pthread_mutex_t gLoad = PTHREAD_RECURSIVE_MUTEX_INITIALIZER;
 static void *sym(void **h, const char *what, const char *path, const char *s) {
-  if (!*h) { *h = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(*h); }
+  if (!__atomic_load_n(h, __ATOMIC_ACQUIRE)) {
+    pthread_mutex_lock(&gLoad);
+    if (!*h) { void *o = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(o); __atomic_store_n(h, o, __ATOMIC_RELEASE); }
+    pthread_mutex_unlock(&gLoad);
+  }
   void *f = dlsym(*h, s);
   if (!f) fatal("%s lacks %s", what, s);
   return f;
@@ -513,17 +521,17 @@ static void unlock(void) { pthread_mutex_unlock(&gLock); }
 
 __attribute__((visibility("default"))) void *MTLCodeGenServiceCreate(void *processName) {
   say("[standin] MTLCodeGenServiceCreate(%p) from:\n", processName); bt();
-  lock();
+  pthread_mutex_lock(&gLoad);
   void *r = ((create_t)S3802("MTLCodeGenServiceCreate"))();  // 3802's Create takes no argument
-  unlock();
+  pthread_mutex_unlock(&gLoad);
   say("[standin] -> 3802 service %p\n", r);
   return r;
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   say("[standin] MTLCodeGenServiceDestroy(%p)\n", s);
-  lock();
+  pthread_mutex_lock(&gLoad);
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
-  unlock();
+  pthread_mutex_unlock(&gLoad);
 }
 // One line to stderr (test bundle), the dump log and the unified log (installed build, error level: kept).
 __attribute__((format(printf, 1, 2))) static void note(const char *fmt, ...) {
@@ -655,13 +663,13 @@ static void igil_check(const char *plugin) {
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
-  lock();
+  pthread_mutex_lock(&gLoad);
 #ifdef HAO_STANDIN_IGIL_DIAG
   igil_check(p);
 #endif
   int r = ((setpath_t)S3802("MTLCodeGenServiceSetPluginPath"))(s, p, td, tds);
   service_plugin(s, p, td, tds);  // the reply key of its plugin-bound requests (reply cache)
-  unlock();
+  pthread_mutex_unlock(&gLoad);
   say("[standin] SetPluginPath -> %d\n", r);
   return r;
 }
@@ -1017,14 +1025,24 @@ static const struct svcplug *service_of(void *s) {
 static int reply_key(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, uint8_t key[32]) {
   if (!rc_ready()) return -1;
   int bound = plugin != 0xffffffffu;
+  pthread_mutex_lock(&gLoad);  // the service table
   const struct svcplug *sp = bound ? service_of(s) : NULL;
-  if (bound && !sp) return -1;  // a plugin-bound request without SetPluginPath
-  return hao_rc_key(bound, type, sp ? sp->path : NULL, sp ? sp->td : NULL, sp ? sp->tds : 0, d, sz, key);
+  int r = bound && !sp ? -1  // a plugin-bound request without SetPluginPath
+        : hao_rc_key(bound, type, sp ? sp->path : NULL, sp ? sp->td : NULL, sp ? sp->tds : 0, d, sz, key);
+  pthread_mutex_unlock(&gLoad);
+  return r;
 }
 
+// The capture build always captures (its cache off); the installed product build captures while it serves when the
+// root-owned switch file /private/var/db/hao/metal27-capture is there (hits and misses alike); the test build with
+// HAO_STANDIN_CAPTURE_DIR.
 static int capture_on(void) {
-#ifdef HAO_STANDIN_CAPTURE
+#if defined(HAO_STANDIN_CAPTURE)
   return 1;
+#elif defined(HAO_STANDIN_INSTALLED)
+  static int on = -1;
+  if (on < 0) on = hao_rc_flag("capture");
+  return on;
 #else
   return set_env("HAO_STANDIN_CAPTURE_DIR");
 #endif
@@ -1090,6 +1108,7 @@ static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned typ
     const char *t = hao_rc_describe(); if (!t) t = "no key parts\n";
     const void *p1[] = {t}; size_t l1[] = {strlen(t)}; cap_write(nm, p1, l1, 1);
   }
+  pthread_mutex_lock(&gLoad);  // the service table
   const struct svcplug *sp = plugin != 0xffffffffu ? service_of(s) : NULL;
   const char *prog = getprogname(), *pp = sp ? sp->path : "";
   uint8_t h[112] = {0}; uint32_t u[4] = {type, plugin, seq, (uint32_t)getpid()};
@@ -1102,6 +1121,7 @@ static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned typ
   size_t lens[] = {sizeof h, gl, pl, (size_t)tl, sz};
   snprintf(nm, sizeof nm, "%s-%d-%05u.cap", prog, getpid(), seq);
   cap_write(nm, parts, lens, 5);
+  pthread_mutex_unlock(&gLoad);
 }
 
 // One info line per request in the unified log (installed build: org.hao.metal27 "replies"): this process's pid (in a

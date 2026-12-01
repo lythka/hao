@@ -68,6 +68,13 @@ int main(int argc, char **argv) {
     uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     __block int st = -1; __block uint8_t *rep = NULL; __block size_t rn = 0;
     int reenter = getenv("HARNESS_REENTER") != NULL;
+    __block double create_ms = -1;  // HARNESS_CREATE_DURING: another thread's MTLCodeGenServiceCreate while this compiles
+    dispatch_semaphore_t created = dispatch_semaphore_create(0);
+    if (getenv("HARNESS_CREATE_DURING"))
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        usleep(300000); uint64_t c0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+        MTLCodeGenServiceCreate(NULL); create_ms = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - c0) / 1e6;
+        dispatch_semaphore_signal(created); });
     MTLCodeGenServiceBuildRequest(svc, plugin, type, req, (size_t)rq, ^(unsigned s2, const void *d, size_t dn, const char *err) {
       if (reenter) {  // as 27's MTLCompilerService: another thread enters the stand-in while this handler waits for it
         dispatch_semaphore_t done = dispatch_semaphore_create(0);
@@ -79,6 +86,8 @@ int main(int argc, char **argv) {
       st = (int)s2; rn = dn; rep = malloc(dn ? dn : 1); if (dn) memcpy(rep, d, dn);
       if (err) fprintf(stderr, "reply error: %s\n", err); });
     fprintf(stderr, "[harness] compile %.3f ms status %d reply %zu\n", (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1e6, st, rn);
+    if (getenv("HARNESS_CREATE_DURING")) { dispatch_semaphore_wait(created, DISPATCH_TIME_FOREVER);
+      fprintf(stderr, "[harness] create during compile %.1f ms\n", create_ms); }
     if (st < 0) return 3;
     if (put(argv[3], rep, rn)) return 2;
     return st ? 1 : 0;

@@ -28,6 +28,7 @@ FAKE = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 typedef void (^reply_t)(unsigned, const void *, size_t, const char *);
 static void count(const char *what) {
   const char *p = getenv("FAKE_LOG"); if (!p) return;
@@ -39,6 +40,7 @@ int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *t, size_t
 void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t n, reply_t cb) {
   (void)s; count("compile");
   if (n >= 4 && !memcmp(d, "FAIL", 4)) { cb(1, NULL, 0, "fake failure"); return; }
+  if (n >= 4 && !memcmp(d, "SLOW", 4)) usleep(2000000);
   size_t rn = n + 16; unsigned char *r = malloc(rn);
   memcpy(r, "FAKEREPLY", 9); r[9] = (unsigned char)type; r[10] = plugin == 0xffffffffu ? 0 : 1;
   memset(r + 11, 0, 5); for (size_t k = 0; k < n; k++) r[16 + k] = ((const unsigned char *)d)[n - 1 - k];
@@ -185,6 +187,15 @@ class ReplyCache(unittest.TestCase):
         rc, r, err = self.replay(c, HARNESS_REENTER=1, HAO_REPLY_SEED=seed)
         self.assertEqual(r, b'from-seed')
         self.assertIn('[harness] reenter ok', err)
+
+    def test_a_long_compile_does_not_hold_a_new_service(self):
+        """27's MTLCompilerService creates a service per connection while another compiles: MTLCodeGenServiceCreate
+        must not wait for the compile."""
+        c = cap(self.d / 'a.cap', b'SLOW' + b'x' * 60)
+        rc, _, err = self.replay(c, HARNESS_CREATE_DURING=1, HAO_REPLY_CACHE='0')
+        self.assertEqual(rc, 0, err)
+        ms = float(err.split('[harness] create during compile ')[1].split()[0])
+        self.assertLess(ms, 1000, err[-500:])
 
     def test_plugin_less_requests_are_kept_too(self):
         c = cap(self.d / 'a.cap', b'SPECIALIZE' * 30, type_=2, bound=False)
