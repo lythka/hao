@@ -156,7 +156,7 @@
   },
   "hao-command": {
    "digest": "b09c485a71b0b26b4a4261a44b4db135d1badf29c73a75a6b20f28892bd9ed7a",
-   "output": "a1fa45e65ccc0b9d47c3287e90326415996e0b589a52b7f828dabd125c9fad70"
+   "output": "e3bbda1217e93661d71b334bdf7e7f0be6681f944df02624bff866f7aae96b13"
   },
   "hao-opencore": {
    "digest": "eab3d23b559e39e00e11513a238278899c8691100d8adbeb109bb845f49a2424",
@@ -171,8 +171,8 @@
    "output": "6bbea6f7dc15fadd400ffc93cc5b4f0a5925af79fc5376c71acbba6dd67ade31"
   },
   "hao-runtime-fold-catalog": {
-   "digest": "e335d0e2a65477d76647cfb4e2f377569454cf9b38a1c4f58534d745984c8d66",
-   "output": "6efc3a61066e2a9c64fe4fea99f99cd6d06c4afe76d9e030c4589977d025f835"
+   "digest": "24240fef49ac35e8208d3acd34392689c3337c07e06f5cc6027ec0df2e5242ba",
+   "output": "e4dba0ae1eb70c14419df5b9642599c39c908df712ee90bf9339e32c9cbcea5e"
   },
   "metal-compiler-compat": {
    "digest": "039287cfb2de54330afb862bd747427adc09c2b2ea22ba9bb2413c2a25c6ee2d",
