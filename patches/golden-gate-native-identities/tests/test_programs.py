@@ -16,9 +16,16 @@ def specs():
         yield spec.parts[-3], json.loads(spec.read_text())
 
 
+def current_programs():
+    """programs.txt's lines whose recipe is still in the repository. A line of a removed recipe (golden-gate-store's
+    App Store daemons) is skipped at build time like any line whose libraries are not installed; it leaves the list
+    with the recipe's next change, so the proof of its current digest stands."""
+    return {path: want for path, want in ni.load_programs().items() if (TOP/'patches'/want['recipe']).is_dir()}
+
+
 class ProgramsMatchTheEditSpecs(unittest.TestCase):
     def test_each_program_inserts_exactly_its_listed_libraries(self):
-        for path, want in ni.load_programs().items():
+        for path, want in current_programs().items():
             recipe, libs = want['recipe'], want['libs']
             inserted, owners = set(), set()
             for name, spec in specs():
@@ -35,7 +42,7 @@ class ProgramsMatchTheEditSpecs(unittest.TestCase):
         found = {spec['path'] for _, spec in specs()
                  if spec.get('sign') and spec.get('origin', {}).get('kind') in ('apple', 'tahoe')
                  and '.' not in spec['path'].rsplit('/', 1)[-1] and not spec['path'].startswith('usr/lib/')}
-        self.assertEqual(found, set(ni.load_programs()))
+        self.assertEqual(found, set(current_programs()))
 
     def test_every_resigned_program_with_a_listed_path_is_known(self):
         listed = ni.load_programs()
