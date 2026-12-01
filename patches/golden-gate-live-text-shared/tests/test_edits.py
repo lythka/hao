@@ -15,7 +15,7 @@ PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
 UMBRELLA = '/usr/lib/hao-live-text/LiveText.dylib'
 FILES = json.loads((PATCH / 'patch.json').read_text())['files']
-SHIM = 'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib'
+SHIM = 'usr/lib/libHaoMetalShim.dylib'
 
 
 class Declaration(unittest.TestCase):

@@ -21,7 +21,7 @@ PATCH = json.loads((RECIPE / 'patch.json').read_text())
 # wrapper in charge (the overlays install the four at the recipe's turn)
 ORDER = ['System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler',
          'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler',
-         'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib',
+         'usr/lib/libHaoMetalShim.dylib',
          'System/Library/Frameworks/Metal.framework/Versions/A/Metal']
 METAL = ORDER[3]
 BUNDLE_METAL = 'e0d38ca0a7191c1636b19feec9d53f8a7aaa75356284644457aba401de5535de'   # laptop runs r2-r4

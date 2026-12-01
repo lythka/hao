@@ -105,11 +105,11 @@ def template_bytes():
     return bytes.fromhex(t['framing_hex']) + bytes(t['placeholder_module_size'])
 
 
-# The shim's name: beside Metal for the test bundle (DYLD_FRAMEWORK_PATH); its absolute install path for the installed
-# build, whose Metal and shim the shared-cache fold takes in (a cache image's install name and its dependencies are
-# absolute paths).
+# The shim's name: beside Metal for the test bundle (DYLD_FRAMEWORK_PATH); an absolute path for the installed build,
+# whose Metal and shim the shared-cache fold takes in (a cache image's install name and its dependencies are absolute
+# paths). /usr/lib: the cut's header padding has room for a load command naming this path, not one under Metal.framework.
 SHIM_BUNDLE = '@loader_path/libHaoMetalShim.dylib'
-SHIM_INSTALLED = METAL + '/libHaoMetalShim.dylib'
+SHIM_INSTALLED = '/usr/lib/libHaoMetalShim.dylib'
 
 
 def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE):
@@ -254,7 +254,7 @@ def build_bundle(out, cache, metalold, template=None, tar=False):
 # (the shim before the Metal that re-exports it, the stand-ins before the Metal that opens them).
 INSTALLED = ['System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler',
              'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler',
-             'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib',
+             'usr/lib/libHaoMetalShim.dylib',
              'System/Library/Frameworks/Metal.framework/Versions/A/Metal']
 
 

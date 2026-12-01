@@ -37,7 +37,7 @@
    }
   },
   {
-   "path": "System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib",
+   "path": "usr/lib/libHaoMetalShim.dylib",
    "origin": {
     "kind": "hao",
     "row": "metal27_installed",

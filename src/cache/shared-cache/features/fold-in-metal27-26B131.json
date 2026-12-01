@@ -4,7 +4,7 @@
     "libsystem_platform.dylib": "/usr/lib/system/libsystem_platform.dylib",
     "libsystem_pthread.dylib": "/usr/lib/system/libsystem_pthread.dylib",
     "Metal": "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
-    "libHaoMetalShim.dylib": "/System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib",
+    "libHaoMetalShim.dylib": "/usr/lib/libHaoMetalShim.dylib",
     "MTLCompiler-32023": "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
     "MTLCompiler-32024": "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
     "CoreWiFi": "/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",

@@ -152,8 +152,8 @@ class InstalledPayload(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp())
         fw = cls.tmp / 'fw/Metal.framework/Versions/A'
         fw.mkdir(parents=True)
-        for n in ('Metal', 'libHaoMetalShim.dylib'):
-            shutil.copyfile(cls.root / 'System/Library/Frameworks/Metal.framework/Versions/A' / n, fw / n)
+        shutil.copyfile(cls.root / 'System/Library/Frameworks/Metal.framework/Versions/A/Metal', fw / 'Metal')
+        shutil.copyfile(cls.root / 'usr/lib/libHaoMetalShim.dylib', fw / 'libHaoMetalShim.dylib')
         (cls.tmp / 'probe.c').write_text(PROBE)
         subprocess.run(CC + [str(cls.tmp / 'probe.c'), '-o', str(cls.tmp / 'probe')], check=True)
         sign(cls.tmp / 'probe')
@@ -180,7 +180,7 @@ class InstalledPayload(unittest.TestCase):
     def test_shim_by_absolute_path(self):
         # the shared-cache fold takes Metal and the shim in: install names and dependencies are absolute paths
         metal = self.root / 'System/Library/Frameworks/Metal.framework/Versions/A/Metal'
-        shim = self.root / 'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib'
+        shim = self.root / 'usr/lib/libHaoMetalShim.dylib'
         lm = subprocess.run(['xcrun', 'otool', '-l', str(metal)], capture_output=True, text=True, check=True).stdout
         self.assertIn(MAKE['SHIM_INSTALLED'], lm.split('LC_REEXPORT_DYLIB', 1)[1].split('Load command', 1)[0])
         ls = subprocess.run(['xcrun', 'otool', '-D', str(shim)], capture_output=True, text=True, check=True).stdout

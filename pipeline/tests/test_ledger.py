@@ -139,7 +139,7 @@ RESTRICTED = [
     'System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd',
     'System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd',
     'System/Library/Frameworks/Metal.framework/Versions/A/Metal',
-    'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib',
+    'usr/lib/libHaoMetalShim.dylib',
     'System/Library/LaunchAgents/com.apple.hybridsearchd.plist',
     'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi',
     'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib',

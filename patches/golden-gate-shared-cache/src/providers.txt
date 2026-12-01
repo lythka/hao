@@ -13,7 +13,7 @@ R usr/lib/system/libsystem_pthread.dylib
 # The stand-ins are cache images too, but C: golden-gate-userspace counts its overridden set before golden-gate-metal27
 # installs them, and they carry no Swift metadata, so the prespecialization edits do not depend on them.
 R System/Library/Frameworks/Metal.framework/Versions/A/Metal
-C System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib
+C usr/lib/libHaoMetalShim.dylib
 C System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler
 C System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler
 # metal: golden-gate-live-text-shared's LiveText closure, which the shim weakly loads (the .dylib files only; the rest
