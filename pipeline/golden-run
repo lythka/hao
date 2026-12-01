@@ -245,7 +245,7 @@ def collect_cryptex_cache(share, store, record, keep=CRYPTEX_CACHE_KEEP):
     return record
 
 
-CACHE_FAMILY_KEEP = 2   # entries kept in store/cache/shared-cache (about 7 GB each), the newest first
+CACHE_FAMILY_KEEP = 2   # entries store/cache/shared-cache needs (about 7 GB each), the newest first; never deleted
 
 
 def cache_family_tool(recipe, share):
@@ -319,7 +319,8 @@ def start_host_family(recipe, share, store, record, base, work, command, run_job
 def collect_cache_family(recipe, share, store, record, keep=CACHE_FAMILY_KEEP):
     """Read the guest's SHARE/cache-family/result.json into RECORD; check a family it offered (out/KEY/: every file's
     sha256 against its record, the cache files against the spec's pins and UUID) and move it into STORE, or discard it
-    with the reason; keep the KEEP newest entries."""
+    with the reason. Nothing in STORE is deleted: the entries past the KEEP newest are listed in RECORD["prunable"]
+    and printed, and the owner prunes them."""
     out=share/'cache-family'
     if (out/'result.json').is_file():record['result']=json.loads((out/'result.json').read_text())
     folder,tool=cache_family_tool(recipe,share)
@@ -339,9 +340,10 @@ def collect_cache_family(recipe, share, store, record, keep=CACHE_FAMILY_KEEP):
     used=record.get('result',{}).get('key') if record.get('result',{}).get('outcome')=='hit' else None
     if used and (Path(store)/used/'entry.json').is_file():os.utime(Path(store)/used/'entry.json')   # newest: just used
     entries=sorted(Path(store).glob('*/entry.json'),key=lambda p:-p.stat().st_mtime) if Path(store).is_dir() else []
-    record['pruned']=[]
-    for entry in entries[keep:]:
-        shutil.rmtree(entry.parent);record['pruned'].append(entry.parent.name)
+    record['prunable']=[entry.parent.name for entry in entries[keep:]]
+    if record['prunable']:
+        print('golden-run: shared-cache store %s holds %d families; older than the %d newest, left in place for the '
+              'owner to prune: %s'%(store,len(entries),keep,' '.join(record['prunable'])),flush=True)
     return record
 
 
