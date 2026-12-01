@@ -135,9 +135,11 @@ def schedule(rows, ledger, report, manifests, *, force_hook=(), links=None, no_h
                 r = by_path.get(p)
                 stepped = {w['recipe'] for w in ledger.get(p, {}).get('writers', [])
                            if w['recipe'] in order and w['recipe'] not in no_hook and w['recipe'] != name}
-                if r and r['outcome'] == 'deferred' and (
-                        (name in split and (r.get('recipe') == name or stepped)) or (name in no_hook and stepped)):
-                    continue                       # made on the target: by this recipe's step, or another writer's
+                # made on the target: a split recipe's own step makes its deferred paths, even when a later writer
+                # without a step declares the last edit (golden-gate-userspace's cryptex.build applies the model-gate
+                # edits golden-gate-model-gates-mbp92 declares); a no-hook recipe leaves it to another writer's step
+                if r and r['outcome'] == 'deferred' and (name in split or (name in no_hook and stepped)):
+                    continue
                 if r is None or r['outcome'] != 'made':
                     why = '%s is %s%s' % (p, r['outcome'] if r else 'not materialised',
                                           ': ' + r['reason'] if r and r.get('reason') else '')
