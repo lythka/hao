@@ -28,6 +28,8 @@ AppleDouble entries become extended attributes), each member with its mode, nume
 attributes and links (manifest "links"), each folder entry made or given its attributes when it is there ("set");
 "exclude" and install "owner", "flags" (added), "mode_clear" and "drop_xattrs" are what a script changed after
 unpacking. Origin "build" is a file or folder of the recipe's make.sh output (make_outputs), with the staged modes.
+An origin {"kind": "apple", "system": true, "sha256"} is Golden Gate's own file at that path (--system), as it ships,
+over what an earlier layer (OCLP's overlay) put there; any other bytes are unresolved, never installed.
 An origin "moved_from" (a recovery recipe moving the Recovery's own file aside) is that file's bytes on --base-root
 (the BaseSystem the overlay goes onto, read only), installed under its new path.
 An edits entry with "after" is applied by its recipe's target step (deferred), as is any path under a "<...>" folder
@@ -601,6 +603,15 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
                 files, meta = sources.build_tree(w['recipe'], o['build'], entry['path'], w.get('install'))
                 facts['archive'] = {'files': meta, 'dirs': {}, 'links': {}}
                 return files
+            if o.get('system') and not sources.base_root:   # Golden Gate's own file, as it ships (pinned)
+                data = sources.base(entry['path'], 'apple')
+                got = hashlib.sha256(data).hexdigest()
+                if got != o.get('sha256'):
+                    raise Unresolved('%s: Golden Gate\'s file is %s, %s pins %s'
+                                     % (entry['path'], got, w['recipe'], o.get('sha256')))
+                original, signing = None, None
+                facts.pop('base', None)
+                continue
             if o.get('moved_from'):                # the target volume's own file, under its new path
                 data = sources.moved(o['moved_from'])
                 original, signing = None, None

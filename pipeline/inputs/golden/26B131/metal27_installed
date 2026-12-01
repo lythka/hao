@@ -17,4 +17,6 @@
 # 20261201 (metal27/cache): the stand-ins call 27's reply handler outside their lock (27's MTLCompilerService), answer from the compile-reply cache (src/replycache.c: the seed of
 # golden-gate-metal27-replies, then the process's own cache) and keep it for a compiler service (switch files, one
 # writable root); Metal27 and the shim are unchanged.
-f261b54a35aa7142370299eb6a1ff00e79b5f5bf182b0b365484d6a492b3e105 store/artifacts/metal27-installed-20261201-97d25889259b
+# 20261201 (metal27/oop): the shim no longer switches Metal to its in-process compiler: 27's Metal compiles through
+# 27.2.1's own MTLCompilerService (golden-gate-metal27), which loads the stand-ins; Metal27 and the stand-ins are unchanged.
+f054526bf526ecce8c310c72626d5114d602498647d547416094760acf0908d0 store/artifacts/metal27-installed-20261201-3e6c4a654fbc

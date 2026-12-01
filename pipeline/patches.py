@@ -80,7 +80,9 @@ flags), each file made on the target by its declaration, the content of every in
 
 "files" (optional) declares every file the patch adds or changes on the installed system, for patches.py explain, the
 catalog and (later) the ledger: [{"path": RELATIVE, "edits": "edits/FILE.json"} | {"path": RELATIVE, "origin": {"kind":
-apple|tahoe|oclp|hao, "row": INPUT_ROW, "name": ..., "note": ...}}], optionally "tree": true (an origin entry
+apple|tahoe|oclp|hao, "row": INPUT_ROW, "name": ..., "note": ...}}], or Golden Gate's own file at that path as it
+ships, over what an earlier layer put there: {"kind": "apple", "system": true, "sha256": SHA256} (pipeline/materialize.py
+reads it from the build's Golden Gate system and refuses other bytes), optionally "tree": true (an origin entry
 for a folder: every file under it), "install": {"mode", "owner", "flags"} and "source" (where the bytes are inside
 the origin row: a relative path, or "ARCHIVE!MEMBER" for a file in a tar; pipeline/materialize.py needs it when the row
 is a folder laid out differently from the install path); an edits entry installed under another name than the file it
@@ -1853,12 +1855,18 @@ def file_problems(d, p):
             if 'origin' in f:
                 o = f['origin']
                 if not isinstance(o, dict) or o.get('kind') not in S['ORIGINS'] or set(o) - {
-                        'kind', 'name', 'row', 'note', 'file', 'build', 'system', 'moved_from', 'folder'}:
+                        'kind', 'name', 'row', 'note', 'file', 'build', 'system', 'sha256', 'moved_from', 'folder'}:
                     bad.append('files: %s: origin is {"kind": %s, "row" | "file" | "build" | "system" | "moved_from", '
                                '"name", "note"}' % (path, '|'.join(S['ORIGINS'])))
-                elif ({'system', 'moved_from'} & set(o)) and p.get('stage') != 'recovery':
-                    bad.append('files: %s: "system" and "moved_from" are recovery origins (stages/rec-files.py)'
-                               % path)
+                elif 'moved_from' in o and p.get('stage') != 'recovery':
+                    bad.append('files: %s: "moved_from" is a recovery origin (stages/rec-files.py)' % path)
+                elif 'system' in o and p.get('stage') != 'recovery' and not (
+                        o['system'] is True and o.get('kind') == 'apple'
+                        and re.fullmatch(r'[0-9a-f]{64}', str(o.get('sha256', ''))) and not f.get('tree')):
+                    bad.append('files: %s: Golden Gate\'s own file is {"kind": "apple", "system": true, "sha256": '
+                               'SHA256} (one file)' % path)
+                elif 'sha256' in o and 'system' not in o:
+                    bad.append('files: %s: origin sha256 pins a "system" origin\'s bytes' % path)
                 elif 'folder' in o and (o['folder'] is not True or o.get('kind') != 'hao' or len(set(o) - {'kind', 'folder', 'name', 'note'})
                                         or not (f.get('install') or {}).get('mode') or set(f) - {'path', 'origin', 'install'}):
                     bad.append('files: %s: a folder is {"path", "origin": {"kind": "hao", "folder": true}, "install": '

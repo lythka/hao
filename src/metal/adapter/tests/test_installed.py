@@ -11,8 +11,8 @@ Rosetta whose Metal is the host's own (not Metal27): the installed build refuses
 the test-bundle build ends it with 70, as before.
 
 With METAL_ADAPTER_INSTALLED=OUT (a `make.py installed OUT` result; needs Rosetta): the build record matches the
-files; a probe that loads OUT's Metal27 (DYLD_FRAMEWORK_PATH) gets the in-process compiler switch with nothing on
-stderr, none with HAO_METAL27_INTERNAL=0, and the shim's log with HAO_SHIM_LOG=1. With METAL_ADAPTER_BUNDLE too,
+files; a probe that loads OUT's Metal27 (DYLD_FRAMEWORK_PATH) keeps 27's XPC compiler (no switch) with nothing on
+stderr, gets the in-process switch only with HAO_METAL27_INTERNAL=1, and the shim's log with HAO_SHIM_LOG=1. With METAL_ADAPTER_BUNDLE too,
 OUT's Metal is the bundle's file byte for byte."""
 import json
 import os
@@ -187,22 +187,26 @@ class InstalledPayload(unittest.TestCase):
         self.assertEqual(ls.splitlines()[-1], MAKE['SHIM_INSTALLED'])
 
     @unittest.skipUnless(rosetta(), 'needs Rosetta')
-    def test_in_process_compiler_by_default_and_silent(self):
-        r = self.probe()
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(r.stderr, '')
-        self.assertEqual(json.loads(r.stdout), {'metal': True, 'monolithic': '1'})
+    def test_xpc_compiler_by_default_and_silent(self):
+        # out of process, as Apple ships it: no flip, no MTL_MONOLITHIC_COMPILER (HAO_METAL27_INTERNAL=0 is the same)
+        for env in ({}, {'HAO_METAL27_INTERNAL': '0'}):
+            r = self.probe(**env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stderr, '')
+            self.assertEqual(json.loads(r.stdout), {'metal': True, 'monolithic': None})
 
     @unittest.skipUnless(rosetta(), 'needs Rosetta')
-    def test_switch_off(self):
-        r = self.probe(HAO_METAL27_INTERNAL='0')
+    def test_switch_on_when_asked(self):
+        r = self.probe(HAO_METAL27_INTERNAL='1')
         self.assertEqual((r.returncode, r.stderr), (0, ''))
-        self.assertEqual(json.loads(r.stdout)['monolithic'], None)
+        self.assertEqual(json.loads(r.stdout)['monolithic'], '1')
 
     @unittest.skipUnless(rosetta(), 'needs Rosetta')
     def test_log_when_asked(self):
         r = self.probe(HAO_SHIM_LOG='1')
         self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('[shim] isInternalBuild left alone (HAO_METAL27_INTERNAL): XPC compiler path', r.stderr)
+        r = self.probe(HAO_SHIM_LOG='1', HAO_METAL27_INTERNAL='1')
         self.assertIn('[shim] isInternalBuild forced to true; MTL_MONOLITHIC_COMPILER=1', r.stderr)
         self.assertIn('[shim] layouts: -[MTLRenderPipelineDescriptorInternal _descriptorPrivate]', r.stderr)
 

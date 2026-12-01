@@ -154,7 +154,8 @@ def classify(e, oclp, own_tree=None):
                 kinds.append('dead-edits' if previous_edits else 'two-origins')
             elif current is None and base['kind'] == 'oclp' and base['detail'].endswith('(overwrite)'):
                 kinds.append('superseded')
-            current, current_kind = w['recipe'], 'hao'
+            current = w['recipe']
+            current_kind = 'apple' if w['origin'].get('system') else 'hao'   # Golden Gate's own file stays Apple's
     signs = sum(1 for w in writers if w['action'] == 'edits' and w['sign'])
     e['signs'] = signs
     e['chain'] = ','.join(sorted(set(kinds))) or None

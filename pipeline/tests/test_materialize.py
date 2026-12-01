@@ -151,6 +151,41 @@ class Materialize(unittest.TestCase):
         self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X.real').read_bytes(), b'the Recovery\'s own X')
         self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X').read_bytes(), b'\xcf\xfa\xed\xfe one')
 
+    def test_golden_gates_own_file_over_oclps(self):
+        # golden-gate-metal27 keeps 27.2.1's MTLCompilerService over the one OCLP's Metal merge installs: the bytes
+        # come from the Golden Gate system, pinned by sha256; other bytes are never installed
+        svc = 'System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/S.xpc/Contents/MacOS/S'
+        (self.d / 'system' / svc).parent.mkdir(parents=True)
+        (self.d / 'system' / svc).write_bytes(b'\xcf\xfa\xed\xfe golden gate service')
+        pin = hashlib.sha256(b'\xcf\xfa\xed\xfe golden gate service').hexdigest()
+        self.recipe('keep', [{'path': svc, 'origin': {'kind': 'apple', 'system': True, 'sha256': pin},
+                              'install': {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']}}])
+        report, out = self.run_all()
+        self.assertEqual(report[svc]['outcome'], 'made')
+        self.assertEqual((out / 'base/files' / svc).read_bytes(), b'\xcf\xfa\xed\xfe golden gate service')
+        m = json.loads((out / 'base/manifest.json').read_text())['files'][svc]
+        self.assertEqual((m['sha256'], m['mode'], m['flags']), (pin, '0755', ['restricted']))
+        (self.d / 'system' / svc).write_bytes(b'another build\'s service')
+        import shutil
+        shutil.rmtree(self.d / 'out'); shutil.rmtree(self.d / 'store', ignore_errors=True)
+        (self.d / 'out').mkdir()                   # nothing is made, so nothing makes the folder
+        report, out = self.run_all()
+        self.assertEqual(report[svc]['outcome'], 'unresolved')
+        self.assertFalse((out / 'base/files' / svc).exists())
+
+    def test_a_golden_gate_file_is_declared_with_its_pin(self):
+        P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+        d = self.d / 'lint'; d.mkdir()
+        def problems(origin, stage='oclp-hook'):
+            return P['file_problems'](str(d), {'stage': stage, 'files': [{'path': 'usr/libexec/x', 'origin': origin}]})
+        pin = 'a' * 64
+        self.assertEqual(problems({'kind': 'apple', 'system': True, 'sha256': pin}), [])
+        self.assertTrue(problems({'kind': 'apple', 'system': True}))               # no pin
+        self.assertTrue(problems({'kind': 'hao', 'system': True, 'sha256': pin}))  # not Apple's
+        self.assertTrue(problems({'kind': 'apple', 'sha256': pin}))                # a pin without "system"
+        self.assertTrue(problems({'kind': 'tahoe', 'moved_from': 'usr/libexec/y'}))   # still a recovery origin
+        self.assertEqual(problems({'kind': 'tahoe', 'system': True}, stage='recovery'), [])
+
     def test_an_edit_reads_its_file_from_the_base_root(self):
         # a recovery recipe's edit spec (rec-reinstall's Utilities.plist): the input is the Recovery's own file
         (self.d / 'base' / METAL).parent.mkdir(parents=True)
