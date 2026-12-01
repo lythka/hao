@@ -24,6 +24,24 @@ What the finish does not need to do (the bundle carries it, block for block): th
 image's own ESP, partition 1), the APFS volume group and its UUIDs, Preboot and the cryptexes keyed by them, the sealed
 System snapshot. ssdinstall moves the backup GPT to the end of the new disk and grows the APFS container to fill it.
 An unknown key or value is refused, so a bundle made by a newer hao stops here instead of half finishing.
+
+The interface for the installer's screens (install-skin), stable
+----------------------------------------------------------------
+Run with the kit's CPython (KIT/py-x86_64/bin/python3.12 -I -B .../tools/hao/src/waydown.py), after the user chose
+and clicked Install (pull: the erase is confirmed on this Mac):
+
+    waydown.py sources [DIR...]          JSON list: {path, name, model, macos_version, macos_build, size, data_bytes,
+                                         min_target_size, finish}; default every volume's top level and
+                                         hao-install-*/bundle
+    waydown.py disks BUNDLE              JSON list: {disk, label, size, kind: internal|external, refused: why|null}
+    waydown.py install BUNDLE /dev/diskN --confirm ERASE [--restart]
+    waydown.py finish BUNDLE /dev/diskN  the finish alone (after an ssdinstall run of the caller's own)
+
+install and finish print one JSON object per line, {"ev": ..., ...}: write.step {step}, write.progress {phase:
+write|verify, bytes, total, rate (bytes/s), chunks and chunks_total while verifying}, write.info {text},
+write.error {text}, write.done {text}, startup-disk {disk, esp, ok}, install-record {path}, then done, or stopped
+{what, cause, code}. Exit status 0 only when the disk was written, verified and finished; the codes are hao's (3 the
+disk is refused, 4 the image is changed, 5 refused).
 """
 import hashlib
 import json
@@ -332,12 +350,12 @@ class Progress:
         return 'write.output', dict(text=line.rstrip('\n'))
 
 
-def write(c, tool, bundle, disk, popen=subprocess.Popen, chunk_size=0, clock=None):
+def write(c, tool, bundle, disk, popen=subprocess.Popen, chunk_size=0, clock=None, external=False):
     """ssdinstall install BUNDLE /dev/DISK --yes: hao asked for the confirmation before; ssdinstall checks the disk
     again (internal, fixed, not holding the bundle), writes every chunk with its hash checked, reads every chunk back,
     moves the backup GPT, grows the container. Its lines become Progress events and the console's tasks. Stops with
     its last ERROR when it fails."""
-    argv = [tool, 'install', str(bundle), '/dev/' + disk, '--yes']
+    argv = [tool, 'install', str(bundle), '/dev/' + disk, '--yes'] + (['--external'] if external else [])
     c.event('command', argv=argv)
     p = popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, bufsize=1)
     progress = Progress(chunk_size, clock)
@@ -369,6 +387,48 @@ def write(c, tool, bundle, disk, popen=subprocess.Popen, chunk_size=0, clock=Non
 
 # -- the way down
 
+def policy_of(host, disk):
+    """disks.py's policy for DISK: internal for the Mac's own fixed disk, else external (USB, Thunderbolt)."""
+    info, _ = DISKS.describe(host, disk)
+    removable = info.get('Removable') or info.get('RemovableMedia') or info.get('Ejectable')
+    return 'internal' if info.get('Internal') and not removable else 'external'
+
+
+def candidates(host, need, sources):
+    """[(disk, diskutil info, policy, refusal or None)] of the physical whole disks: internal first, then external.
+    A disk image, the running system's disk and the drive holding the image are refused by disks.py."""
+    out = []
+    for kind in ('internal', 'external'):
+        r = host.run(['diskutil', 'list', '-plist', kind, 'physical'], check=False)
+        try:
+            whole = plistlib.loads(r.stdout).get('WholeDisks', []) if r.returncode == 0 else []
+        except ValueError:
+            whole = []
+        for disk in whole:
+            try:
+                info, _ = DISKS.describe(host, disk)
+            except Exception:
+                continue
+            out.append((disk, info, kind, DISKS.refusal(host, disk, kind, need, sources=sources)))
+    return out
+
+
+def ask_disk(a, c, host, need, sources):
+    """Which disk to install on: the Mac's internal disk or an external one; a refused disk is listed with its reason
+    and cannot be chosen. Returns the disk name."""
+    import installer
+    found = candidates(host, need, sources)
+    choices = [('%s  %s%s' % (DISKS.label(info), kind, '  (%s)' % why if why else ''), None if why else disk)
+               for disk, info, kind, why in found]
+    if not any(v for _, v in choices):
+        for label, _ in choices:
+            c.print('  ' + label, 'quiet')
+        raise Stopped('no disk macOS 27 can be installed on', untouched='nothing was written',
+                      why='it needs a disk of at least %.0f GB that does not hold the image' % (need / 1e9))
+    return installer.choose(c, 'disk', 'Which disk should macOS 27 be installed on? Everything on it will be erased.',
+                            choices, default=None)
+
+
 def check_image(c, bundle, profile=None):
     """IMAGE and FINISH.json of BUNDLE, checked; the image is for this Mac (its model) unless it is for any."""
     kv = image_keys(bundle)
@@ -386,8 +446,9 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     """The way down: BUNDLE (a folder: IMAGE, index.bin, stream.NNN, FINISH.json) onto the disk the user picks, on
     this Mac (pull: the erase is confirmed here, never by another Mac).
 
-    a.disk names it ahead, else ASK (installer.ask_internal_disk) offers the internal disks big enough for the image
-    (IMAGE min_target_size), never one holding SOURCES (the drive the bundle is on). disks.py checks it as for every
+    a.disk names it ahead, else ASK (ask_disk) offers the internal and external disks big enough for the image
+    (IMAGE min_target_size), never one holding SOURCES (the drive the bundle is on); an external one is written
+    with ssdinstall --external. disks.py checks it as for every
     erase, then the typed confirmation (a.confirm gives it ahead: the installer window's Install button). Then
     ssdinstall, the finish, the restart countdown (RESTART_AFTER). Returns 0."""
     import builder as BUILD
@@ -401,10 +462,13 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     sources = [str(s) for s in [bundle, *sources] if s]
     a.sources = sources
     if not a.disk:
-        import installer
-        a.disk = (ask or installer.ask_internal_disk)(a, c, host, need, sources)
+        a.disk = (ask or ask_disk)(a, c, host, need, sources)
     disk = DISKS.normalize(a.disk)
-    why = DISKS.refusal(host, disk, 'internal', need, sources=sources)
+    try:
+        policy = policy_of(host, disk)
+    except Exception:
+        policy = 'internal'             # disks.refusal says why it cannot be read
+    why = DISKS.refusal(host, disk, policy, need, sources=sources)
     if why:
         raise Stopped('/dev/%s may not be erased: %s' % (disk, why), why='hao erases only a disk it can tell is the one '
                       'you mean', untouched='nothing was written to any disk')
@@ -415,11 +479,11 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     if not c.confirm('Install macOS 27 on %s? Everything on it will be erased.' % DISKS.label(info), 'ERASE',
                      getattr(a, 'confirm', None)):
         raise Stopped('not confirmed', untouched='nothing was written')
-    why = DISKS.recheck(host, disk, identity, 'internal', need, sources)
+    why = DISKS.recheck(host, disk, identity, policy, need, sources)
     if why:
         raise Stopped('/dev/%s was not erased: %s' % (disk, why), untouched='nothing was written to any disk',
                       options=['check the disks (diskutil list) and run the installer again'])
-    write(c, tool, bundle, disk, popen, int(kv.get('chunk_size') or 0))
+    write(c, tool, bundle, disk, popen, int(kv.get('chunk_size') or 0), external=policy == 'external')
     blessed = finish(c, host, disk, m)
     return end(c, host, disk, blessed, m, getattr(a, 'no_restart', False) or not restart_after)
 
@@ -452,24 +516,11 @@ def sources(dirs=None):
 
 
 def disks(host, bundle):
-    """[{disk, label, size, refused}] of this Mac's internal physical whole disks for BUNDLE: refused is why one may
-    not be erased (too small for the image, holds the bundle, ...), or null."""
-    kv = image_keys(bundle)
-    need = int(kv.get('min_target_size') or 0)
-    r = host.run(['diskutil', 'list', '-plist', 'internal', 'physical'], check=False)
-    try:
-        whole = plistlib.loads(r.stdout).get('WholeDisks', []) if r.returncode == 0 else []
-    except ValueError:
-        whole = []
-    out = []
-    for disk in whole:
-        try:
-            info, _ = DISKS.describe(host, disk)
-        except Exception:
-            continue
-        out.append(dict(disk=disk, label=DISKS.label(info), size=info.get('TotalSize') or info.get('Size'),
-                        refused=DISKS.refusal(host, disk, 'internal', need, sources=[str(bundle)])))
-    return out
+    """[{disk, label, size, kind, refused}] of this Mac's physical whole disks for BUNDLE (kind internal or external):
+    refused says why one may not be erased (too small for the image, holds the image, ...), or null."""
+    need = int(image_keys(bundle).get('min_target_size') or 0)
+    return [dict(disk=disk, label=DISKS.label(info), size=info.get('TotalSize') or info.get('Size'), kind=kind,
+                 refused=why) for disk, info, kind, why in candidates(host, need, [str(bundle)])]
 
 
 def main(argv=None):

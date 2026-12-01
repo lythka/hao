@@ -307,28 +307,45 @@ def build_drive_space(a, release):
     return room
 
 
+WITH_IMAGE = 'Also build macOS Golden Gate on this drive?'
+
+
+def ask_with_image(a, c, release, info):
+    """When the chosen drive is large enough to build on (space.build_drive) and --with-image was not given: ask
+    whether to make it a drive the Intel Mac builds macOS on (No, the default, keeps the plain installer). Asked with
+    the other questions, before anything is erased; not asked when the answers are given ahead (--confirm).
+    Returns the disk writer's files when the answer is yes, else None."""
+    if getattr(a, 'build_on_drive', False) or getattr(a, 'confirm', None) is not None or release is None:
+        return None
+    room = build_drive_space(a, release)
+    size = info.get('TotalSize') or info.get('Size') or 0
+    if size < room['minimum'] * 10 ** 9:
+        return None
+    if not choose(c, 'with-image', WITH_IMAGE, [
+            ('No: only the installer; it builds macOS on the Mac\'s own disk', False),
+            ('Yes: the Mac builds macOS on this drive first, then installs it from here (no second Mac needed)', True)]):
+        return None
+    a.build_on_drive = True
+    return ssdtools(a)
+
+
 def ssdtools(a):
-    """{name: file} of the disk writer a --with-image drive carries (HAO/ssdtools): --ssdtools DIR, else this
-    checkout's src/build outputs (src/installer/ssdpush). Each file must have the sha256 src/outputs.lock pins."""
-    lock = {}
-    for line in (TOP / 'src' / 'outputs.lock').read_text().splitlines():
-        parts = line.split()
-        if len(parts) == 3 and not line.startswith('#'):
-            lock[parts[2]] = parts[0]
-    want = {'ssdinstall': 'ssdinstall/ssdinstall', 'ssdpush-agent-macos-x86_64': 'ssdpush-agent/ssdpush-agent-macos-x86_64'}
-    folder = Path(a.ssdtools).expanduser().resolve() if getattr(a, 'ssdtools', None) else TOP / 'src' / 'installer' / 'ssdpush'
+    """{name: file} of the disk writer a --with-image drive also carries in HAO/ssdtools (the Recovery's rec-reinstall
+    has it too, at /usr/local/ssdtools): rows ssdinstall and ssdpush_agent_x86_64 (src/build outputs, release assets),
+    or --ssdtools DIR (developers), each with the sha256 its row pins."""
+    rows = {'ssdinstall': 'ssdinstall', 'ssdpush-agent-macos-x86_64': 'ssdpush_agent_x86_64'}
+    common = TOP / 'pipeline' / 'inputs' / 'common'
     out = {}
-    for name, key in want.items():
-        f = folder / name
-        if not f.is_file():
-            raise Stopped('the disk writer is not here (%s)' % f, untouched='nothing was downloaded or written',
-                          why='an SSD that builds macOS on itself writes the internal disk with ssdinstall',
-                          options=['build it: python3.14 -I src/build ssdinstall --into src/installer/ssdpush, and '
-                                   'ssdpush-agent the same way', 'or name the folder: --ssdtools DIR'])
-        if STICK.sha256(f) != lock.get(key):
-            raise Stopped('%s is not the pinned build (src/outputs.lock %s)' % (f, key), code=4,
-                          untouched='nothing was downloaded or written')
-        out[name] = f
+    for name, row in rows.items():
+        if getattr(a, 'ssdtools', None):
+            f = Path(a.ssdtools).expanduser().resolve() / name
+            pinned = next((l.split()[0] for l in (common / row).read_text().splitlines()
+                           if l.strip() and not l.startswith('#')), None)
+            if not f.is_file() or STICK.sha256(f) != pinned:
+                raise Stopped('%s is not the pinned %s' % (f, row), code=4, untouched='nothing was downloaded or written')
+            out[name] = f
+        else:
+            out[name] = lock_path(common, row)
     return out
 
 
@@ -383,9 +400,67 @@ def administrator(c, host, disk, run=subprocess.run):
             authorization.authorize('Password to prepare the USB installer: ')
 
 
+RECOVERY_SET = 'recovery'          # pipeline/sets/recovery.txt: the installer's own patch set (the rec-* recipes)
+
+
+def recovery_recipes(asm):
+    """[(name, reason or None)] of the recovery set's recipes for ASSEMBLY's target and donor build, in set order;
+    reason says why the host build leaves one out: it needs the root-patched System's files or a rebuilt Recovery
+    kernel collection (pipeline/recovery does those in the builder VM; installer-boot/prepare does not)."""
+    patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+    with contextlib.redirect_stderr(__import__('io').StringIO()):
+        plan = patches['plan'](patches['set_path'](RECOVERY_SET), TOP / 'pipeline/targets' / (asm['target'] + '.json'),
+                               asm['donor_build'])
+    out = []
+    for stage, name, _ in plan:
+        if stage != 'recovery':
+            continue
+        folder = TOP / 'patches' / name
+        declared = json.loads((folder / 'patch.json').read_text())
+        if (folder / 'kexts.txt').exists():
+            out.append((name, 'adds kexts to the Recovery kernel collection'))
+        elif any((f.get('origin') or {}).get('system') for f in declared.get('files', [])):
+            out.append((name, 'needs files of the root-patched System'))
+        else:
+            out.append((name, None))
+    return out
+
+
+def stage_recovery(c, asm, work, run=subprocess.call):
+    """The recovery recipes the host build installs, staged as pipeline/recovery stages them (each recipe folder,
+    its make.sh outputs in build/, rec-files.py's files.txt) under WORK/rec; returns that folder."""
+    rec = Path(work) / 'rec'
+    rec.mkdir(parents=True)
+    kept = []
+    for name, reason in recovery_recipes(asm):
+        if reason:
+            c.event('recovery.recipe', name=name, installed=False, reason=reason)
+            continue
+        folder = rec / ('%02d-%s' % (len(kept) + 1, name))
+        shutil.copytree(TOP / 'patches' / name, folder, ignore=shutil.ignore_patterns('tests', '__pycache__', '.DS_Store'))
+        if (folder / 'make.sh').is_file():
+            if run(['sh', str(TOP / 'patches' / name / 'make.sh'), str(folder / 'build')]):
+                raise Stopped('the installer\'s Recovery tools could not be built (%s)' % name,
+                              why='they are compiled on this Mac, which needs Apple\'s command line developer tools',
+                              options=['install them with xcode-select --install, then run the same command again', REPORT],
+                              untouched='the USB drive was not touched')
+        kept.append(name)
+        c.event('recovery.recipe', name=name, installed=True)
+    (rec / 'patches.txt').write_text(''.join('recovery %s\n' % n for n in kept))
+    flat = Path(work) / 'rec-staged'
+    rec.rename(flat)
+    flat.joinpath('patches.txt').rename(Path(work) / 'patches.txt')
+    if run([sys.executable, '-I', str(TOP / 'pipeline' / 'stages' / 'rec-files.py'), str(Path(work) / 'patches.txt'),
+            str(flat)]):
+        raise Stopped('the installer\'s Recovery files could not be listed', options=[REPORT],
+                      untouched='the USB drive was not touched')
+    return flat
+
+
 @contextlib.contextmanager
-def installer_recovery(c, host, source):
-    """Private, root-owned startup additions; the pinned Apple input stays unchanged."""
+def installer_recovery(c, host, source, asm=None):
+    """Private, root-owned startup additions and the recovery recipes' files (prepare --recipes); the pinned Apple input
+    stays unchanged. One Recovery build for the stick, the SSD and NetBoot."""
     import progress
     try:
         assets = lock_path(TOP / 'pipeline/inputs/common', 'installer_boot')
@@ -408,8 +483,10 @@ def installer_recovery(c, host, source):
         c.build_task.total = None
         c.build_task.update(tail='preparing automatic installer startup')
         runner = progress.Runner(c, 'create-installer')
+        staged = stage_recovery(c, asm, work) if asm else None
         command = prefix + [sys.executable, '-I', str(TOP / 'src/installer/installer-boot/prepare'),
-                            str(source), str(assets), str(output), '--control-stdin']
+                            str(source), str(assets), str(output), '--control-stdin'] + (
+                            ['--recipes', str(staged)] if staged else [])
         if runner(command, cancel_stdin=True) or not output.is_file():
             raise Stopped('installer startup could not be prepared',
                           options=['Run the same command again. The downloads are kept.', REPORT])
@@ -639,6 +716,7 @@ def _create_installer(a, c, host, acquire=None):
         info = dict(DeviceIdentifier='image', MediaName=str(image), TotalSize=a.image_size)
     else:
         info = ask_disk(a, c, host, minimum, a.sources)
+        tools = ask_with_image(a, c, release, info) or tools
     disk = DISKS.normalize(a.disk) if not image else None
     c.print('', 'quiet')
     profile, path, asm, groups = BUILD.resolve(a, c, 'create-installer')
@@ -762,7 +840,7 @@ def _create_installer(a, c, host, acquire=None):
         c.build_task.total = None
         c.build_task.update(tail='writing and checking the USB installer')
     try:
-        with installer_recovery(c, host, basesystem) as (prepared_recovery, boot_assets):
+        with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets):
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
                               record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),

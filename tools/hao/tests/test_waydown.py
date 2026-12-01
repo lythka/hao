@@ -162,6 +162,15 @@ class WayDown(unittest.TestCase):
             self.assertLess(evs.index('write.done'), evs.index('startup-disk'))
             self.assertIn('Installed macOS 27 on /dev/disk0', out.getvalue())
 
+    def test_an_external_disk_is_written_with_external(self):
+        m = WD.manifest({'model': 'MacBookPro9,2', 'target': 'mbp92'}, None)
+        with tempfile.TemporaryDirectory() as d:
+            rc, host, fake, c, out = self.run_down(d, m, disk='disk5')
+            self.assertEqual(fake.argv[0][3:], ['/dev/disk5', '--yes', '--external'])
+        with tempfile.TemporaryDirectory() as d:
+            rc, host, fake, c, out = self.run_down(d, m)
+            self.assertNotIn('--external', fake.argv[0])
+
     def test_firmware_startup_is_not_blessed(self):
         m = WD.manifest({'model': None, 'target': 'generic'}, None, firmware=True)
         with tempfile.TemporaryDirectory() as d:
@@ -172,7 +181,7 @@ class WayDown(unittest.TestCase):
         m = WD.manifest({'model': 'MacBookPro9,2', 'target': 'mbp92'}, None)
         for kw, what in ((dict(confirm='no'), 'not confirmed'),
                          (dict(profile={'model': 'MacBookPro10,1'}), 'is for a MacBookPro9,2'),
-                         (dict(disk='disk5'), 'may not be erased'),                       # external
+                         (dict(disk='disk4'), 'may not be erased'),                       # 32 GB: too small
                          (dict(min_target_size=600 * 10 ** 9), 'may not be erased')):      # too small for the image
             with tempfile.TemporaryDirectory() as d:
                 host = FakeMac(root_device='disk9s1', **RELAXED)
@@ -228,7 +237,7 @@ class BuildOnDrive(unittest.TestCase):
             free = mock.Mock(free=500 * 10 ** 9)
             with mock.patch.dict(os.environ, {'HAO_SSDINSTALL': str(tool)}), \
                     mock.patch('shutil.disk_usage', return_value=free), \
-                    mock.patch.object(WD, 'write', lambda c, t, b, disk, *r: fake([t, 'install', str(b), disk])):
+                    mock.patch.object(WD, 'write', lambda c, t, b, disk, *r, **k: fake([t, 'install', str(b), disk])):
                 self.assertEqual(BUILD.install(a, c, host, run=run), 0)
             assemble, bundle, check = ran
             self.assertNotIn('--disk', assemble)                # ImageTarget: LOCAL/target.img on the drive
@@ -285,3 +294,29 @@ class Launcher(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class WithImageQuestion(unittest.TestCase):
+    """create-installer asks 'Also build macOS Golden Gate on this drive?' only for a drive big enough to build on."""
+
+    def ask(self, size, answer, **kw):
+        import installer as INST
+        c, out = console('quiet', answer=answer)
+        a = ns(**kw)
+        saved = INST.ssdtools
+        INST.ssdtools = lambda a: {'ssdinstall': Path('/x')}
+        try:
+            got = INST.ask_with_image(a, c, {'downloads': [], 'assets': []}, {'TotalSize': size})
+        finally:
+            INST.ssdtools = saved
+        return got, a, [e for e in c.events if e['ev'] == 'question']
+
+    def test_question(self):
+        got, a, asked = self.ask(1000 * 10 ** 9, '2')
+        self.assertEqual((got, a.build_on_drive), ({'ssdinstall': Path('/x')}, True))
+        self.assertEqual(asked[0]['question'], 'Also build macOS Golden Gate on this drive?')
+        got, a, asked = self.ask(1000 * 10 ** 9, '')                 # the default: the plain installer
+        self.assertIsNone(got)
+        self.assertFalse(getattr(a, 'build_on_drive', False))
+        self.assertEqual(self.ask(128 * 10 ** 9, '2')[2], [])        # too small to build on: not asked
+        self.assertEqual(self.ask(1000 * 10 ** 9, '2', confirm='disk5')[2], [])   # answers given ahead

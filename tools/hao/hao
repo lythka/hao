@@ -1102,9 +1102,7 @@ def main():
                    'continue at its failed step instead of erasing the disk again')
     q.add_argument('--no-restart', action='store_true',
                    help='stay in the Recovery when the install is done (default: restart after a 10 s countdown)')
-    q.add_argument('--build-on-drive', action='store_true',
-                   help='build macOS 27 on the installer\'s own drive first (an SSD made with create-installer '
-                        '--build-on-drive), then ask which disk to install it on')
+    q.add_argument('--build-on-drive', action='store_true', help=argparse.SUPPRESS)   # the --with-image launcher's
     q.add_argument('--from-bundle', metavar='DIR', help='install a macOS 27 image built before (WORK/bundle) without '
                    'building: ask the disk, write and verify it, finish')
     signed_args(q)
