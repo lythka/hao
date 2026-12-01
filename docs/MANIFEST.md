@@ -7,7 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-59 patches: 56 installable, 2 undeclared (files not declared), 1 with a row missing.
+58 patches: 56 installable, 2 undeclared (files not declared), 0 with a row missing.
 
 Undeclared: opencore-generic, opencore-mbp92.
 
@@ -62,7 +62,6 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-bluetooth-input | 9ef7959fabad | product | recovery | yes | recovery | rec_btpower 461e3044 btpower (hao-patcher e593a6a9); kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-brightness-keys | e14472267c9b | product | recovery | yes | recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
 | rec-display-ethernet | d53d56cbc7c7 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-install-volume | 971a96df5ee2 | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
 | rec-installer-startup | 7e9c9a50994e | product | recovery | yes | recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
 | rec-language-list | e2fe7a06d6b8 | product | recovery | yes | recovery | rec_lcwrap f3122d83 lcwrap (hao-patcher e593a6a9); rec_lcfast 28dae2ac lcfast.dylib (hao-patcher e593a6a9) |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
@@ -410,9 +409,6 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `EFI/OC/Kexts/AppleIntelFramebufferCapri.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
   - `EFI/OC/Kexts/AppleIntelHD4000Graphics.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
   - `EFI/OC/Kexts/AppleBCM5701Ethernet.kext`/ (folder): from every file under it from Tahoe donor (row kdk)
-- **rec-install-volume** 971a96df5ee2
-  - `<volume group UUID>/BaseSystem.dmg`: from hao · BaseSystem.dmg (row enduser_recovery)
-  - `<volume group UUID>/BaseSystem.chunklist`: from hao · BaseSystem.chunklist (row enduser_recovery)
 - **rec-installer-startup** 7e9c9a50994e
   - `System/Library/CoreServices/hao-installer/session.sh`: from hao (row installer_boot)
   - `System/Library/LaunchAgents/org.hao.installer.plist`: from hao (row installer_boot)

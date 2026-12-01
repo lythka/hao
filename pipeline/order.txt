@@ -40,7 +40,6 @@ golden-gate-deep-sleep-off         # deep sleep (standby, autopoweroff, hibernat
 golden-gate-unsupported-daemons    # Apple services this hardware cannot run (Apple Intelligence: modelmanagerd, modelcatalogd) disabled by launchd override on Data, diag#19, any post before hao-command
 golden-gate-appstore-slices        # App Store slice guard: logs each Mach-O without x86_64 in a universal App Store app after install or update (Data: tool + LaunchDaemon)
 generic-skip-hello                 # generic model (no Metal device): Language Chooser skips the Metal-only hello and shows its language list; a boot-time marker daemon on Data, any post before hao-command
-rec-install-volume                 # the image's own Recovery volume gets this repository's Recovery (in no current set): after the posts that change System
 dev-access                         # dev only: root SSH with the bench host's key, so a test boot can be checked unattended
 dev-capture                        # dev only: hao_crash=1, SIP 0x4, com.hao Info lines, the metadata recorder (always capture; before dev-diagnostics)
 dev-diagnostics                    # dev only: hao-runtime measurement boot-args and the OpenCore file log (after hao-opencore)

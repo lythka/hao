@@ -8,8 +8,7 @@ attached drive (USB stick or SSD) and the NetBoot server it started from
 ([src/installer/netboot](../../src/installer/netboot/README.md), read-only over HTTP). It writes the image to the
 disk the user chooses, verifies it, grows the APFS container to fill the disk and makes the internal OpenCore the
 startup disk. The rest of the Recovery stays stock. Stage `recovery`, any model; needs
-[rec-startup-guard](../rec-startup-guard/README.md) in the same set. The Recovery reaches the image's own Recovery
-volume through [rec-install-volume](../rec-install-volume/README.md).
+[rec-startup-guard](../rec-startup-guard/README.md) in the same set.
 
 ## How it works
 - Recovery Springboard reads `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`
