@@ -92,6 +92,14 @@
     "hao-runtime",
     "golden-gate-dyld-internal"
    ]
+  },
+  "usr/lib/libhelloblur.dylib": {
+   "chain": "chain",
+   "writers": [
+    "apple",
+    "golden-gate-hello",
+    "golden-gate-live-text-shared"
+   ]
   }
  }
 }

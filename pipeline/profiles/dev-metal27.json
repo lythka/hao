@@ -1,0 +1,13 @@
+{
+ "comment": "dev-metal27: dev-bs-test + golden-gate-metal27, an image variant of the laptop bench image in which every process",
+ "target": "mbp92",
+ "packs": [
+  "dev",
+  "metal27"
+ ],
+ "recipes": [
+  "golden-gate-wallpaper-export",
+  "golden-gate-mobile-assets",
+  "golden-gate-appstore-slices"
+ ]
+}

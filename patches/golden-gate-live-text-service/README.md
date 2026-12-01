@@ -28,11 +28,11 @@ EPERM for the daemon's exact path when the value contains `media`.
   `debug=0x100`, `startup_debug=1`; adds `-lilubetaall`, `amfi_get_out_of_my_way=1`, ...) but never sets `revblock`,
   and OCLP puts `revblock` only in NVRAM/Add (26B131 image adfd15a: boot-args without `revblock`).
 
-It refuses unless the image's System has an intact runtime in `/usr/lib/hao-live-text` and Metal's shim `libHaoMetalShim` (golden-gate-metal27) loads
+It refuses unless the image's System has an intact runtime in `/usr/lib/hao-live-text` and `libhelloblur` loads
 it (`golden-gate-live-text-shared`): without the runtime the daemon would run Vision on the HD 4000 without the
 repairs. In a fold-in image (`golden-gate-shared-cache` moved both libraries into the rebuilt shared cache and
 removed the files), it accepts that recipe's record `/System/Library/CoreServices/golden-gate-shared-cache.json`
-instead: its `providers` must list `libHaoMetalShim` and `LiveText.dylib`, the latter with the runtime manifest's hash
+instead: its `providers` must list `libhelloblur` and `LiveText.dylib`, the latter with the runtime manifest's hash
 (the fold checked those bytes on disk before removing them). Exactly one of the two on disk is refused.
 
 Why not `"disable_mediaanalysisd": false` in the target: that changes the EFI of every MacBookPro9,2 image built from

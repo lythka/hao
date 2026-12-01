@@ -1,23 +1,22 @@
 # golden-gate-metal27
 
-The Metal of every HD 4000 image (pack `metal-3802`, status product, in every set of an HD 4000 profile; owner
-2026-11-30: one Metal path): every process, WindowServer included, uses macOS 27.2.1's own x86_64 Metal (383.1) on
-the Intel HD 4000 instead of OCLP's wrapper over MetalOld (13.2.1, 306). The pieces are
+Opt-in, for a later release (pack `metal27`, never detected; set `dev-metal27`): every process, WindowServer
+included, uses macOS 27.2.1's own x86_64 Metal (383.1) on the Intel HD 4000 instead of OCLP's wrapper over MetalOld
+(13.2.1, 306). v0.0.1 ships on OCLP's Metal (owner 2026-12-01): made the one Metal path on 2026-11-30 (r8), its first
+boots as the system's Metal crashed WindowServer, so it is opt-in again. The pieces are
 [src/metal/adapter](../../src/metal/adapter/README.md)'s, which ran compute, render and reflection on the HD 4000 in one
-test process (r4). Every fix that hooked OCLP's wrapper or its `MTLCompilerService` now attaches to these pieces, once:
+test process (r4). The fixes that hook OCLP's wrapper or its `MTLCompilerService` attach to these pieces too:
 
 | Fix | Attaches through |
 |---|---|
 | [metal-compiler-compat](../metal-compiler-compat/README.md)'s AIR repairs (runtime-generated shaders: MPSGraph, Espresso, Live Text) | the stand-in binds 3802's `dlsym` import to the library's `compat_dlsym` before 3802 resolves its plugin entry (`standin.c` `attach_compat`; `HAO_METAL_COMPAT=0` turns it off) |
-| [golden-gate-live-text-shared](../golden-gate-live-text-shared/README.md)'s runtime | the shim's `LC_LOAD_WEAK_DYLIB /usr/lib/hao-live-text/LiveText.dylib` (in each Metal client's initial closure, so its interposers apply) |
-| hello's repaired shader | [golden-gate-metal-libraries](../golden-gate-metal-libraries/README.md) (moved from golden-gate-hello) |
+| [golden-gate-live-text-shared](../golden-gate-live-text-shared/README.md)'s runtime | the shim's `LC_LOAD_WEAK_DYLIB /usr/lib/hao-live-text/LiveText.dylib` (in each Metal client's initial closure, so its interposers apply); golden-gate-live-text-service accepts the shim as the startup library |
+| hello's repaired shader | [golden-gate-hello](../golden-gate-hello/README.md)'s library, which the set keeps |
 | metalold-selectors, metal-framebuffer, metal-argbuf, hd4000-planes | unchanged: weak dylibs of the HD 4000 driver, which the stand-in's 3802 path loads |
 
-Retired with the wrapper: [golden-gate-hello](../golden-gate-hello/README.md) (27's Metal does not skip hello;
-`libhelloblur` is loaded by nothing), compat's edited service, live-text-shared's `libhelloblur` edit, and
-[golden-gate-shader-caches](../golden-gate-shader-caches/README.md) (MetalOld's records; 27's Metal keys its own).
-Moraea's per-app swizzles in the wrapper (`_coreimageSetup`, `_webglSetup`, `_glassSetup`, ...) are dropped: 27's
-Metal has the methods they replaced, the 22 `addImp` selectors natively.
+With it, hello's wrapper edits and `libhelloblur` have nothing to attach to (Metal27 replaces the wrapper), and
+[golden-gate-shader-caches](../golden-gate-shader-caches/README.md)'s MetalOld records are misses. A folded image
+with it needs the fold feature `fold-in-metal27-26B131` (`src/cache/shared-cache/features`), not the release's.
 
 ## What it installs
 
@@ -98,10 +97,11 @@ wrapper, that it is the file golden-gate-hello's spec edits.
 
 ## Validation
 
-NEEDS VALIDATION: never booted as the system's Metal; the A/B against the OCLP-wrapper image is pending on the laptop. The pieces passed on the HD 4000 in one test process
+NEEDS VALIDATION: its first boots as the system's Metal (2026-11-30) crashed WindowServer (an os_unfair_lock abort in a reply handler after the weak-bind fix); the A/B against the OCLP-wrapper image is pending. The pieces passed on the HD 4000 in one test process
 (src/metal/adapter r4); the installed builds passed the host replay (same requests as r4, silent).
 
 ## Revisions
+- r10 2026-12-01 Opt-in again (pack `metal27`, status dev, set `dev-metal27` and its assembly back): v0.0.1 ships on OCLP's Metal; the r8 one-path change is undone in selection only. The shim, the stand-ins and the compat precondition stay.
 - r9 2026-11-30 Row metal27-installed-20261130-79c6ecb5d700: the published `work/Metal27.check.json` counts check.py's decoding artifacts instead of listing their disassembly (Apple's code); the installed files are unchanged.
 - r8 2026-11-30 The one Metal path: pack metal-3802 (detected), status product, in every HD 4000 set after golden-gate-live-text-shared. The shim is `/usr/lib/libHaoMetalShim.dylib` (absolute, for the shared-cache fold) and weakly loads the Live Text runtime; the stand-ins bind compat's repairs into 3802; precondition: compat's library. Row metal27-installed-20261130-3a3ceebc38a5 (Metal27 now re-exports the shim by that path). Pack metal27-trial, set dev-metal27 and its assembly are gone.
 - r7 2026-11-27 The hook, `src/install.py` and `src/bases.json` are gone; the four files install from the overlays (the materialiser makes `build.json`'s hashes). The installer's refusals go with it: the overlay installer checks each file's sha256, and the OCLP 3802/31001 stack it required comes with the gpu this recipe requires (intel-ivb).

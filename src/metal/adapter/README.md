@@ -4,15 +4,17 @@ Lets macOS 27.2.1's own x86_64 `Metal.framework` (383.1) drive the Intel HD 4000
 legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../wrapper/README.md). The
 fallback, and what every image ships today, is still the wrapper.
 
-**Status (2026-11-30): the Metal of every HD 4000 image** ([golden-gate-metal27](../../../patches/golden-gate-metal27/README.md),
-pack `metal-3802`). The installed build's shim is `/usr/lib/libHaoMetalShim.dylib` (Metal27 re-exports it by that
-absolute path, so the shared-cache fold can take both in), weakly loads the Live Text runtime, and the stand-in binds
-metal-compiler-compat's repairs into 3802 (`attach_compat`). Before that: **a test bundle, and a dev-only installed trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH`
+**Status (2026-12-01): opt-in, for a later release** ([golden-gate-metal27](../../../patches/golden-gate-metal27/README.md),
+pack `metal27`, never detected; v0.0.1 ships on OCLP's Metal). On 2026-11-30 it was made the Metal of every HD 4000
+image, but its first boots as the system's Metal crashed WindowServer, so it went back to opt-in. The installed build's
+shim is `/usr/lib/libHaoMetalShim.dylib` (Metal27 re-exports it by that absolute path, so the shared-cache fold can
+take both in), weakly loads the Live Text runtime, and the stand-in binds metal-compiler-compat's repairs into 3802
+(`attach_compat`). Before that: **a test bundle, and a dev-only installed trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH`
 inside a sandboxed test process; nothing on the system is changed. Compute is proven on the target (r2); render
 aborted on the target in r3 (27's reflection reader, reached through the image's `libmetal-framebuffer` hook); r4
 fixes that, and compute, render and reflection pass on the target with it. `make.py installed` builds the same pieces
-for the whole system (every process, WindowServer included); the dev-only recipe
-[golden-gate-metal27](../../../patches/golden-gate-metal27/README.md) (pack `metal27-trial`, in no default set)
+for the whole system (every process, WindowServer included); the opt-in recipe
+[golden-gate-metal27](../../../patches/golden-gate-metal27/README.md) (pack `metal27`, opt-in, in no default set)
 installs them. Not booted yet.
 
 | Piece | Source | What |

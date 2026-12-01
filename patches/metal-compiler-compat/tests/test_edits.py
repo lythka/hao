@@ -53,15 +53,13 @@ def sha(data):
 
 
 class Declaration(unittest.TestCase):
-    def test_files_are_the_library_and_the_edited_libllvm(self):
-        # OCLP's MTLCompilerService is no longer installed edited: under golden-gate-metal27 no process compiles through
-        # it; the stand-in binds the library into 3802 in process
-        self.assertEqual(set(FILES), {LIBRARY, LLVM_SPEC['path']})
+    def test_files_are_the_rows_two_and_the_edited_libllvm(self):
+        self.assertEqual(set(FILES), {SERVICE, LIBRARY, LLVM_SPEC['path']})
         self.assertEqual(FILES[LLVM_SPEC['path']], {'path': LLVM_SPEC['path'], 'edits': 'edits/libllvm-31001.json',
                                                      'install': {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']}})
 
     def test_every_installed_file_is_a_whole_file_from_the_patch_row(self):
-        for f in (FILES[LIBRARY],):
+        for f in (FILES[SERVICE], FILES[LIBRARY]):
             self.assertNotIn('edits', f)
             self.assertEqual(f['origin']['kind'], 'hao')
             self.assertIn(f['origin']['row'], PATCH_JSON['inputs'])

@@ -7,6 +7,7 @@ golden-gate-dyld-internal
 golden-gate-launchd-warm
 golden-gate-av1-encoder-x86
 golden-gate-metal-libraries
+golden-gate-hello
 golden-gate-windowserver-filter
 golden-gate-corespotlight-compat
 metalold-selectors
@@ -15,7 +16,6 @@ golden-gate-metal-argbuf
 golden-gate-hd4000-planes
 metal-compiler-compat
 golden-gate-live-text-shared
-golden-gate-metal27
 golden-gate-store
 golden-gate-native-identities
 opencore-mbp92
@@ -24,6 +24,7 @@ golden-gate-live-text-service
 golden-gate-user-seed
 golden-gate-user-template
 golden-gate-font-registry
+golden-gate-shader-caches
 golden-gate-icon-caches
 golden-gate-wallpaper-export      # WallpaperAgent's export of this build's default wallpaper into PerUserSeed/wallpaper; seed.zsh places it for each new account
 golden-gate-mobile-assets         # Apple's MobileAssets from a first-login harvest (no first-login download)

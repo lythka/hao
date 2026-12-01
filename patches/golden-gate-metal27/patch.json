@@ -1,10 +1,10 @@
 {
- "pack": "metal-3802",
+ "pack": "metal27",
  "stage": "oclp-hook",
  "inputs": [
   "metal27_installed"
  ],
- "status": "product",
+ "status": "dev",
  "files": [
   {
    "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",

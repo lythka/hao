@@ -5,12 +5,6 @@ Tungsten, VectorKit (with its AlloyCommon library), VFX and SceneKit (macOS and 
 shader runtime. Every exported Apple function is preserved. This is a partial
 compatibility repair, not full Metal 4.1 support.
 
-
-SetupAssistantSupportUI's `default.metallib` (row `hello_metallib_golden_gate`, `src/cache/metallib`
-`profiles/hello-golden-gate.txt`: hello's `textFragment` crashes the HD 4000 compiler in `SelectionDAG::LegalizeOp`
-unrewritten) is installed here too, root:wheel 0644 `restricted`: it moved from golden-gate-hello on 2026-11-30, same
-row and bytes, because golden-gate-metal27's compiler still compiles through 3802.
-
 ## Why
 
 macOS 27 ships shader libraries compiled for a newer AIR than OCLP's legacy Intel
@@ -113,7 +107,6 @@ floating association and GPU performance are not measured.
 Laptop 2026-11-22, a MacBookPro9,2 (HD 4000) on the dev-beta image c3c0a5b with this revision's eleven LLVM-built metallibs swapped in (row metallib_repairs_golden_gate, byte-checked on the laptop) and the Metal caches cleared: Maps draws its vector tiles (VectorKit, AlloyCommon), Chess draws its lit, textured 3D board with reflections (SceneKit), Weather renders fully; no crash report and no Metal library error in the log.
 
 ## Revisions
-- 2026-11-30 Installs SetupAssistantSupportUI's hello library (moved from golden-gate-hello, same row and bytes).
 - r26 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r25 2026-11-22 Validated r24 on hardware (Validation). Nothing it installs changes.
 - r24 2026-11-22 Pin the portable LLVM 15.0.7 output for 26B131; the builder uses release tools without Xcode.

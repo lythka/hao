@@ -20,7 +20,7 @@ import sys
 VENDOR = '4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102'
 APPLE = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
 RUNTIME = 'usr/lib/hao-live-text'
-STARTUP = 'usr/lib/libHaoMetalShim.dylib'
+STARTUP = 'usr/lib/libhelloblur.dylib'
 UMBRELLA = 'LiveText.dylib'
 FOLD_RECORD = 'System/Library/CoreServices/golden-gate-shared-cache.json'
 
@@ -65,8 +65,7 @@ def edit(config):
 
 
 def installed_runtime(system):
-    """The runtime's install root, if SYSTEM carries an intact Live Text runtime attached to Metal's shim
-    (golden-gate-metal27: libHaoMetalShim weakly loads the runtime's umbrella in every Metal client)."""
+    """The runtime's install root, if SYSTEM carries an intact Live Text runtime attached to libhelloblur."""
     system = Path(system).resolve()
     if system == Path('/'):
         raise ValueError('expected the mounted image System volume, not /')

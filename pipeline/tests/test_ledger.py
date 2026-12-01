@@ -139,20 +139,18 @@ RESTRICTED = [
     'System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd',
     'System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd',
     'System/Library/Frameworks/Metal.framework/Versions/A/Metal',
-    'usr/lib/libHaoMetalShim.dylib',
+    'System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService',
     'System/Library/LaunchAgents/com.apple.hybridsearchd.plist',
     'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi',
     'System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib',
     'System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211',
     'System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib',
-    'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler',
-    'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler',
     'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib',
     'System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib',
     'System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer',
     'System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib',
     'System/Library/xpc/launchd.plist',
-    'usr/lib/corespotlight_compat.dylib', 'usr/lib/dss_shim.dylib', 'usr/lib/dyld',
+    'usr/lib/corespotlight_compat.dylib', 'usr/lib/dss_shim.dylib', 'usr/lib/dyld', 'usr/lib/libhelloblur.dylib',
     'usr/lib/libmetal-framebuffer.dylib', 'usr/lib/libmetalold-selectors.dylib', 'usr/lib/windowserver_filter.dylib',
     'usr/libexec/hao']
 
@@ -161,7 +159,7 @@ class Repository(unittest.TestCase):
     def test_install_attributes_the_baseline_image_has_are_declared(self):
         led = L['build'](TOP / 'pipeline/sets/golden-gate-26B131.txt', TOP / 'pipeline/targets/mbp92.json', '26B131/25G342')
         install = lambda p: next((w['install'] for w in reversed(led[p]['writers']) if w.get('install')), {})
-        self.assertEqual(len(RESTRICTED), 24)
+        self.assertEqual(len(RESTRICTED), 23)
         for p in RESTRICTED:
             self.assertEqual(install(p).get('flags'), ['restricted'], p)
         self.assertEqual(install('System/Library/Kernels/kernel')['mode'], '0644')     # golden-pristine.sh -m 644

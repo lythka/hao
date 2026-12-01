@@ -10,7 +10,7 @@
  "accepts": [
   {"recipe": "golden-gate-live-text-service", "path": "System/Library/CoreServices/golden-gate-shared-cache.json", "why": "the fold record: src/config.py reads it only when it is there (a rebuilt-cache image); without it the libraries must be on disk"},
   {"recipe": "golden-gate-live-text-service", "path": "usr/lib/hao-live-text/LiveText.dylib", "why": "the shared-cache fold removes it from System; src/config.py then takes it from the fold record (FOLD_RECORD), which lists it with the bytes the fold checked"},
-  {"recipe": "golden-gate-live-text-service", "path": "usr/lib/libHaoMetalShim.dylib", "why": "the shared-cache fold (fold-in-metal27) removes Metal's shim from System; src/config.py then requires it among the fold record's providers (STARTUP in FOLD_RECORD)"}
+  {"recipe": "golden-gate-live-text-service", "path": "usr/lib/libhelloblur.dylib", "why": "the shared-cache fold (fold-in-26B131) removes libhelloblur from System; src/config.py then requires it among the fold record's providers (STARTUP in FOLD_RECORD)"}
  ],
  "retires": [
   {"recipe": "golden-gate-shared-cache", "keeps": ["System/Volumes/Preboot/", "System/Library/CoreServices/golden-gate-shared-cache.json"], "why": "its step folds the providers it writes into the OS cryptex and removes them from System; it makes the cryptex files and its record"},

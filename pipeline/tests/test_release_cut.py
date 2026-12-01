@@ -69,7 +69,7 @@ class ReleaseCut(unittest.TestCase):
         config = R['cache_rebuild_config'](ALPHA_ASSEMBLY)
         rows = dict(R['release_rows'](ALPHA_ASSEMBLY))
         self.assertEqual(config['build'], '26B131')
-        self.assertEqual(len(config['files']), 35)      # the Metal27 family 3BF5765F: one subcache fewer than 31DA2287
+        self.assertEqual(len(config['files']), 36)      # the pinned OCLP-Metal family (31DA2287 until its rebuild)
         for row in config['rows'].values():
             self.assertIn(row, rows)
             self.assertEqual(R['classes']()[row]['class'], 'ours')
@@ -353,7 +353,7 @@ class Write(unittest.TestCase):
                          (3, 'v0.1.0', True, 'dev', 'v0.1.0'))
         self.assertNotIn('candidate', rel)
         self.assertIn('MacBookPro9,2', rel['proven_models'])
-        self.assertIn('golden-gate-metal27', rel['recipes'])
+        self.assertIn('golden-gate-hello', rel['recipes'])
         placed = [x['row'] for k in ('downloads', 'assets', 'made_on_mac') for x in rel[k]] + rel['harvested']
         self.assertEqual(len(placed), len(set(placed)))
         for x in rel['downloads']:

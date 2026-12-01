@@ -723,8 +723,8 @@
     "into": "parent"
    },
    "source": "../hao-runtime-26B131-89546b4002b7-public.tar.gz",
-   "source_sha256": "f4304a16a9a9c13f70130ae1968cb31c0fb48d6c8c1488d642f5f4b475b362dd",
-   "reason": "The 89546b4 (v0.0.1) runtime public archive for the 3BF5765F cache (the Metal27 fold). Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+   "source_sha256": "f950780d62c97d903e65ec222ed8e7c2a0af00d2833aece72423f7c1239c4d5f",
+   "reason": "The 89546b4 (v0.0.1) runtime public archive for the 31DA2287 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
@@ -742,7 +742,7 @@
      "from_row": "golden_gate_userspace"
     }
    ],
-   "file": "hao-runtime-26B131-89546b4002b7-fold-metal27-public.tar.gz"
+   "file": "hao-runtime-26B131-89546b4002b7-fold-witness-public.tar.gz"
   },
   "metal_llvm": {
    "class": "ours",

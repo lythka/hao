@@ -3,8 +3,7 @@
  "stage": "oclp-hook",
  "inputs": [
   "metallib_repairs_golden_gate",
-  "metal_quad_runtime_golden_gate",
-  "hello_metallib_golden_gate"
+  "metal_quad_runtime_golden_gate"
  ],
  "status": "product",
  "files": [
@@ -110,21 +109,6 @@
     "kind": "hao",
     "row": "metal_quad_runtime_golden_gate",
     "note": "OCLP's compiler with two 1-byte edits in Convert_ACTIVE_CHANNEL_MASK (src/cache/metallib/lib/compiler_mask.py), then ad-hoc signed; installed whole"
-   }
-  },
-  {
-   "path": "System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib",
-   "origin": {
-    "kind": "hao",
-    "row": "hello_metallib_golden_gate",
-    "note": "the build's own library rewritten by src/cache/metallib (profiles/hello-golden-gate.txt) so hello's textFragment compiles on 3802; moved from golden-gate-hello"
-   },
-   "install": {
-    "mode": "0644",
-    "owner": "root:wheel",
-    "flags": [
-     "restricted"
-    ]
    }
   }
  ],

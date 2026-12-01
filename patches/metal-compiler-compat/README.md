@@ -1,11 +1,5 @@
 # metal-compiler-compat
 
-**Since 2026-11-30** the library is used in process: [golden-gate-metal27](../golden-gate-metal27/README.md)'s
-MTLCompiler stand-in loads it and binds 3802's `dlsym` import to its `compat_dlsym` before 3802 resolves the plugin
-entry (`src/metal/adapter/src/standin.c` `attach_compat`), in every process that compiles. No process compiles through
-OCLP's `MTLCompilerService` any more, so this recipe no longer installs the edited service (OCLP's own stays); it
-installs the library and the 31001 `libLLVM.dylib` edit. The text below describes the service hook as it was.
-
 OCLP's legacy `MTLCompilerService` (the 3802 compiler the HD 4000 uses) loads `src/cache/metallib`'s `compat.dylib` at
 startup, so every shader it compiles gets the AIR repairs the HD 4000 compiler needs, including the shaders MPSGraph
 and Espresso generate at run time for Vision text recognition (Live Text). Client applications are unchanged.
@@ -55,7 +49,6 @@ Dock's Apps grid draw.
 Laptop 2026-11-19, a MacBookPro9,2: image 8305fdd (26B131, built from fb6542df with r12): the shared-compiler Vision fixture recognized both lines, and no MTLCompilerService crash report was written over a 48-app sweep (Photos and Maps included). The release-EFI image 8acc07f (same recipes) drew Setup's shader effects with 0 crash reports (r11's fault gave 17+ per boot), and `hao verify` found MTLCompilerService, the 31001 `libLLVM.dylib` and the compat library as installed. On the release-EFI image 8acc07f: all 14 MTLCompilerService processes map `libhaoMetalCompilerCompat.dylib`, and the boot log has no `[compat] refused` line.
 
 ## Revisions
-- r15 2026-11-30 The edited MTLCompilerService leaves `files` (golden-gate-metal27 compiles in process and binds the library into 3802 itself); the library and the libLLVM edit stay.
 - r14 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r13 2026-11-19 Validated r12 on hardware (Validation). Nothing it installs changes.
 - r12 2026-11-18 Row metal_compiler_compat is the same src/metal/live-text build at 46289f6d: build.json records compat_revision 59 (was 58), the dylib is unchanged; `tools/asset-build` now reproduces the row from source.

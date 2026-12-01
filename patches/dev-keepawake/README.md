@@ -2,7 +2,7 @@
 
 A dev image never sleeps, from its first boot on: before and during Setup Assistant, at the login window and in
 every session. A test laptop that sleeps at Setup cannot be reached over the network, and Wake-on-LAN does not
-wake it. Dev sets only (`dev-bs-test`, `dev-beta-v0.0.1`; pack `dev`): it turns sleep off.
+wake it. Dev sets only (`dev-bs-test`, `dev-metal27`; pack `dev`): it turns sleep off.
 
 ## What it installs (Data volume)
 | Path | From |
