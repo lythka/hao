@@ -8923,3 +8923,37 @@ records over packs on the target with an observer capture, in an app, or in
 a release image. Pack records are produced only on request (`make
 guest-region --pack-records`); native pack records, classes over packs and
 value generics are refused.
+
+
+## Mac Catalyst: UIActivity and UIActivityViewController had misread methods (2026-12-01)
+
+Cause: hao reads the ObjC classes of guest images one image at a time, and a
+shared-cache image's class data is converted when its own image is read
+(`dsc_fix_ro`: the cache's direct method lists become method lists of native
+selectors). Images that link each other can be read in an order where a
+subclass comes before its superclass's image: DocumentManager's `DOCActivity`
+and `DOCDocBrowserVC_UIActivityViewController` before ShareSheet's
+`UIActivity` and `UIActivityViewController`. Registering the subclass made
+the native runtime realize the superclass from its unconverted class data; it
+read the direct list's selector and type offsets as selector-reference and
+type offsets, so every method of both classes (21 and 2 instance methods with
+an unreadable selector) had a selector and encoding read from unrelated
+bytes: messages to them were unrecognized selectors. The selector that
+faulted in the vector-method table (previous entry) was one of these.
+
+Fix: `prepare_class` prepares a superclass in another, not yet read
+shared-cache guest image from that image (its own category lists excluded)
+before the subclass is registered; the superclass's image later only names
+it. Class registration now logs each guest method whose selector is not one
+(`objc method list misread: CLASS method N has selector ADDR`). Measured on a
+Catalyst UIKit startup: 23 such methods before (UIActivity 21,
+UIActivityViewController 2), 0 after, of 147,653 guest-class methods. Test:
+guest/catstart now messages both classes and a guest subclass of UIActivity
+and prints their type encodings, native-equal under JIT, `--interp` and AOT;
+without the fix the methods are missing and the program aborts.
+
+Limits: a superclass laid out at run time by Swift (a metadata initializer)
+in another, unread image is still left to its own image. This path runs only
+where such images run as guest code: on the development host the iOSSupport
+frameworks come from the arm64e cache; a target with native x86_64 iOSSupport
+libraries does not load them as guest code.

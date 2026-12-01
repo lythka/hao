@@ -591,6 +591,37 @@ typedef struct { pending_class *v; size_t n, cap; } pending_list;   /* per image
 
 #define RO_REALIZED (1u << 31)   /* also RW_REALIZED: class_rw_t's flags (objc4) */
 
+static void prepare_class(hao_image *img, class_t *cls, pending_list *pl, int depth);
+
+/* A superclass in another shared-cache guest image whose classes are not read
+ * yet (images that link each other: DocumentManager's DOCActivity subclasses
+ * ShareSheet's UIActivity). Registering the subclass realizes the superclass
+ * from its class_ro_t, and a cache image's class_ro_t holds the cache's
+ * direct method lists (selector and type offsets from the cache's selector
+ * buffer), which the native runtime reads as selector-reference offsets:
+ * every method got a selector and type encoding read from unrelated bytes.
+ * Natively dyld reads all such images before realizing any class. Prepare
+ * the superclass from its own image first, as its image would (its own
+ * category lists excluded); registered here, its image later only names it.
+ * A Swift class laid out at run time is left to its image: its metadata
+ * initializer needs the image's Swift records. */
+static void prepare_foreign_super(class_t *super, pending_list *pl, int depth)
+{
+    hao_image *simg = hao_image_for_addr((uint64_t)(uintptr_t)super);
+    if (!simg || !simg->dsc || super->isa < 16 || set_has(&seen_classes, (uint64_t)(uintptr_t)super)) return;   /* isa 1..15: a Swift class stub */
+    const class_ro_t *sro = (const class_ro_t *)(uintptr_t)(super->data & ~7ull);
+    if (!sro || (sro->flags & (RO_REALIZED | RO_HAS_SWIFT_INITIALIZER))) return;
+    HAO_LOG(1, "objc class %s of %s prepared for a subclass in another image\n",
+            sro->name ? (const char *)(uintptr_t)sro->name : "?", simg->path);
+    __typeof__(catl) mine = catl;   /* this image's category lists */
+    catl.v = NULL;
+    catl.n = 0;
+    catl_build(simg);
+    prepare_class(simg, super, pl, depth);
+    free(catl.v);
+    catl = mine;
+}
+
 static void prepare_class(hao_image *img, class_t *cls, pending_list *pl, int depth)
 {
     if (depth > 64 || !set_add(&seen_classes, (uint64_t)(uintptr_t)cls)) return;
@@ -599,6 +630,7 @@ static void prepare_class(hao_image *img, class_t *cls, pending_list *pl, int de
     if (img->dsc) dsc_set(&cls->superclass, dsc_class(cls->superclass));
     class_t *super = (class_t *)(uintptr_t)cls->superclass;
     if (ro && super && is_guest_data(img, (uint64_t)(uintptr_t)super)) prepare_class(img, super, pl, depth + 1);
+    else if (ro && super) prepare_foreign_super(super, pl, depth + 1);
     class_t *meta = (class_t *)(uintptr_t)cls->isa;
     if (img->dsc && meta) {
         dsc_set(&meta->isa, dsc_class(meta->isa));
@@ -637,6 +669,14 @@ static void bind_guest_imps(Class c)
             uint64_t guest = hao_thunk_target(imp);
             if (!guest) guest = imp;
             if (hao_image_for_code(guest)) {
+                /* a guest method whose selector is not one: a method list
+                 * converted wrongly (see prepare_foreign_super); counted
+                 * by the coverage survey */
+                uint64_t sel = (uint64_t)(uintptr_t)method_getName(ms[j]);
+                char first;
+                if (sel >> 47 || !hao_read_guarded(sel, &first, 1))
+                    HAO_LOG(0, "objc method list misread: %s%s method %u has selector %#llx\n", m ? "metaclass " : "",
+                            class_getName(k), j, (unsigned long long)sel);
                 uint64_t entry = hao_guest_entry_for_sig(guest, hao_vecmeth_enc(k, (uint64_t)(uintptr_t)method_getName(ms[j]),
                                                                                 method_getTypeEncoding(ms[j])));
                 /* fnslots or pre-registration preparation may already have
