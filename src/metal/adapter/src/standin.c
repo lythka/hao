@@ -749,7 +749,9 @@ static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
 #endif
   if (!dir || !*dir || rsz < 16) return NULL;
   uint64_t sl, ol; memcpy(&sl, r, 8); memcpy(&ol, r + 8, 8);
+  // the options start at the source's end padded to 8, or to 4 (laptop, Setup Assistant's AvatarUI requests)
   size_t oo = (16 + sl + 7) & ~(size_t)7;
+  if (sl <= rsz && ol <= rsz && oo + ol != rsz && ((16 + sl + 3) & ~(size_t)3) + ol == rsz) oo = (16 + sl + 3) & ~(size_t)3;
   if (sl > rsz || ol > rsz || oo + ol != rsz || !ol || r[rsz - 1]) {
     say("[standin] #%d type 13 layout not recognized (%llu/%llu/%zu): module cache left as is\n", i,
             (unsigned long long)sl, (unsigned long long)ol, rsz); return NULL; }
