@@ -57,23 +57,24 @@ fi
 # SHA256SUMS is not checked here; hao checks release.json's signature itself before it reads it.
 PY=/usr/local/hao/python/bin/python3.12
 SSD=/usr/local/ssdtools/ssdinstall
-NET=/private/var/tmp/hao
+NET=/private/var/tmp/hao            # hao's own folder (tools/hao/hao), where the installer's screens look for it
+REL=/private/var/tmp/hao-release    # release.json, SHA256SUMS (+ .sig) and hao-VERSION.tar as the server gave them
 network() {
     [ -x "$PY" ] && [ -x "$SSD" ] || return 1
     printf 'Looking for the Mac this installer started from...\n'
     server=$("$SSD" find-servers --wait 10 2>/dev/null | awk -F'\t' '$1 == "SERVER" {print $2; exit}')
     [ -n "$server" ] || return 1
-    rm -rf "$NET" && mkdir -p "$NET/release" || return 1
+    rm -rf "$NET" "$REL" "$NET.unpack" && mkdir -p "$REL" || return 1
     for f in release.json SHA256SUMS; do
-        curl -fsS -o "$NET/release/$f" "$server/files/$f" || return 1
+        curl -fsS -o "$REL/$f" "$server/files/$f" || return 1
     done
     for f in release.json.sig SHA256SUMS.sig; do
-        curl -fsS -o "$NET/release/$f" "$server/files/$f" 2>/dev/null || rm -f "$NET/release/$f"
+        curl -fsS -o "$REL/$f" "$server/files/$f" 2>/dev/null || rm -f "$REL/$f"
     done
-    version=$(plutil -extract version raw -o - "$NET/release/release.json" 2>/dev/null) || return 1
+    version=$(plutil -extract version raw -o - "$REL/release.json" 2>/dev/null) || return 1
     tar="hao-$version.tar"
     case $tar in */*|*..*) return 1 ;; esac
-    curl -fsS -o "$NET/release/$tar" "$server/files/$tar" || return 1
+    curl -fsS -o "$REL/$tar" "$server/files/$tar" || return 1
     "$PY" -I -B -c '
 import hashlib, sys
 sums, name, path = sys.argv[1:]
@@ -82,14 +83,16 @@ h = hashlib.sha256()
 with open(path, "rb") as f:
     for b in iter(lambda: f.read(1 << 20), b""):
         h.update(b)
-sys.exit(0 if want and h.hexdigest() == want else 1)' "$NET/release/SHA256SUMS" "$tar" "$NET/release/$tar" || {
+sys.exit(0 if want and h.hexdigest() == want else 1)' "$REL/SHA256SUMS" "$tar" "$REL/$tar" || {
         printf 'The files from the other Mac do not match the release. Nothing was run.\n'
         return 2
     }
-    mkdir -p "$NET/hao" && tar -xf "$NET/release/$tar" -C "$NET/hao" || return 1
-    HAO=$(find "$NET/hao" -maxdepth 4 -path '*/tools/hao/hao' -type f | head -1)
-    [ -n "$HAO" ] || return 1
-    cp "$NET/release/release.json" "$(dirname "$HAO")/release.json" || return 1
+    mkdir -p "$NET.unpack" && tar -xf "$REL/$tar" -C "$NET.unpack" || return 1
+    found=$(find "$NET.unpack" -maxdepth 4 -path '*/tools/hao/hao' -type f | head -1)
+    [ -n "$found" ] || return 1
+    mv "${found%/tools/hao/hao}" "$NET" && rm -rf "$NET.unpack" || return 1
+    HAO=$NET/tools/hao/hao
+    cp "$REL/release.json" "$NET/tools/hao/release.json" || return 1
     export HAO_MIRROR="$server/files/mirror" HAO_SERVER="$server"
     return 0
 }
