@@ -429,6 +429,8 @@ def composed(a, p):
     if not out.get('board_id'):
         out['board_id'] = r['target'].get('board_id')
     out['model'] = out.get('model') or r['target'].get('model')      # its own OpenCore's SMBIOS names it
+    if not out.get('gpu') and not out.get('gpu_name') and r['target'].get('gpu'):
+        out['gpu_name'] = r['target']['gpu']                            # OCLP's stock GPUs of the model
     return out
 
 

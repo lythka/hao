@@ -244,7 +244,7 @@ def compose(detected=None, model=None, packs=None, models=None, targets=TARGETS,
     chosen = _patches()['select_packs'](patchsets, row['board_id'], packs)
     unproven = [p for p in chosen if model not in packs[p].get('proven_on', [])]
     if unproven:
-        notes.append('packs not proven on %s: %s (try it and report: hao report --compat)' % (model, ', '.join(unproven)))
+        notes.append('packs not proven on %s: %s (try it and report: hao report)' % (model, ', '.join(unproven)))
     tb = (json.dumps(t, indent=1) + '\n').encode()
     ob = (json.dumps(o, indent=1) + '\n').encode()
     support = 'unsupported' if lacking else 'partial' if deferred else 'composed'
