@@ -297,10 +297,10 @@ Boot the image in [QEMU](../src/vm/qemu-vm/README.md) before installing it on ha
 
 ## Recovery
 
-`pipeline/recovery TARGET BUILD recovery` builds the offline Recovery from the Tahoe BaseSystem
-and a root-patched System; the `rec-*` recipes add hardware support and the installer. The
-System comes from a `stock` image, which only the legacy Tahoe-first runner `pipeline/run`
-builds. That is the only reason the legacy runner is kept.
+The USB installer's Recovery is made on the user's Mac by `hao create-installer`: the `recovery` set's `rec-*`
+recipes become overlays (`pipeline/materialize.py`, as for every image recipe), installed into a private copy of
+the Tahoe BaseSystem by `src/installer/installer-boot/prepare`; their kexts go on the installer's EFI partition,
+where OpenCore adds them. The same Recovery serves the stick, the SSD and NetBoot.
 
 ## Tests
 

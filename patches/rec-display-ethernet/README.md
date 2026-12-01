@@ -11,12 +11,10 @@ Stage `recovery`.
 - `kexts.txt` lists `com.apple.driver.AppleIntelFramebufferCapri`, `com.apple.driver.AppleIntelHD4000Graphics` and
   `com.apple.iokit.AppleBCM5701Ethernet` (Broadcom 57765).
 
-Every recovery patch may ship a `kexts.txt`. [pipeline/stages/recovery.sh](../../pipeline/stages/recovery.sh)
-rebuilds `BaseSystemKernelExtensions.kc` with the System's own `kmutil` from the BaseSystem's kext list plus all
-`kexts.txt` files; no kext is modified. `kmutil` leaves out kexts that the boot kernel collection already holds
-(BCM5701 is one of them).
+Every recovery patch may ship a `kexts.txt`: the kexts the USB installer's OpenCore adds to the Recovery, in set
+order (`tools/hao/src/installer.py` `split_efi`); no kext is modified.
 
-Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: the two kext bundles, whole, and the kernel collection in [`edits/kc.json`](edits/kc.json), a `kc.link` declaration); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order, each bundle copied whole from the root-patched System; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists and the kernel collection against `kexts.txt`. No byte edits, so no real-input test.
+Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: the two kext bundles, whole, and the kernel collection in [`edits/kc.json`](edits/kc.json), a `kc.link` declaration); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order, each bundle copied whole from the root-patched System; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists and the kernel collection against `kexts.txt`. No byte edits, so no real-input test.
 
 ## Verify
 In the Recovery, `kextstat | grep -E 'Capri|HD4000'` lists both drivers and the screen runs at native resolution.

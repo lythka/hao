@@ -16,7 +16,7 @@ variable routing is off) at macOS's own `boot.efi`. This Mac cannot start that w
 [rec-reinstall](../rec-reinstall/README.md) uses `internal-esp` and `bootguard` to set the startup disk after an
 install.
 
-The four installed files are new and declared in `patch.json` `files`, with paths in the Recovery BaseSystem root (`usr/local/ssdtools/bootguard`, `bootguard.sh`, `internal-esp` and `System/Library/LaunchDaemons/local.bootguard.plist`); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: `bootguard` from make.sh's `build/`, the scripts from `src/` (0755) and the plist (0644), root:wheel; `tests/test_files.py` checks the lines it lists and that make.sh builds `bootguard`.
+The four installed files are new and declared in `patch.json` `files`, with paths in the Recovery BaseSystem root (`usr/local/ssdtools/bootguard`, `bootguard.sh`, `internal-esp` and `System/Library/LaunchDaemons/local.bootguard.plist`); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order: `bootguard` from make.sh's `build/`, the scripts from `src/` (0755) and the plist (0644), root:wheel; `tests/test_files.py` checks the lines it lists and that make.sh builds `bootguard`.
 
 ## Verify
 In the Recovery choose Startup Disk, select the internal macOS and restart: OpenCore starts (no prohibited sign), and

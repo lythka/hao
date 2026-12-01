@@ -157,7 +157,6 @@ class Repo(unittest.TestCase):
                                 '%s/%s' % (a['golden_build'], a['donor_build'])], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, '%s: %s' % (f.name, r.stderr))
         self.assertGreater(n, 5)
-        self.assertEqual(patches.names(TOP / 'pipeline/sets/stock.txt'), [])
 
     def test_every_patch_folder_has_its_recipe(self):
         # a target step is the stage's script (oclp-hook: src/kc-hook.sh, or src/hook.sh in the legacy runner;
@@ -579,7 +578,7 @@ class Format(unittest.TestCase):
     def test_a_script_is_one_declared_target_step(self):
         """A recipe's stage script exists exactly when patch.json declares it as "target_step" (script, reads,
         writes, why); without one its declared files come from the overlays; a recovery recipe has none: its
-        files are what pipeline/recovery installs."""
+        files are what the installer's Recovery installs."""
         step = lambda **k: dict({'script': 'apply.sh', 'reads': ['row:r'], 'writes': ['usr/lib/x'],
                                  'why': 'Links on the target.'}, **k)
         files = [{'path': 'usr/lib/x', 'origin': {'kind': 'hao', 'row': 'r'}}]

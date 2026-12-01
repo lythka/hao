@@ -1,6 +1,6 @@
 {
  "format": 1,
- "description": "The installer's Recovery: recipes any Intel Mac's Recovery takes (pipeline/recovery).",
+ "description": "The installer's Recovery: recipes any Intel Mac's Recovery takes (hao create-installer).",
  "detect": {
   "any_intel": true
  },

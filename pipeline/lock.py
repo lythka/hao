@@ -16,14 +16,9 @@
   lock.py target TARGET KEY       a value from targets/<model>.json (dotted KEY; objects print as JSON)
   lock.py kdk-name DMG            Kernel_Debug_Kit_26.7.2_build_25G330.dmg -> KDK_26.7.2_25G330.kdk
   lock.py psp OCLP_SOURCE         the PatcherSupportPkg version an OCLP source tree expects
-  lock.py key STORE LOCKS ITEM... a 12-hex cache key over ITEMs (pipeline/run's pristine and oclp stage keys);
+  lock.py key STORE LOCKS ITEM... a 12-hex cache key over ITEMs;
                                   LOCKS = lock folders, ':'-separated, searched in order for a row
   lock.py key-lines STORE LOCKS ITEM...   the lines that key hashes (to see why a key changed)
-  lock.py oclp-keys STORE LOCKS PATCHES DIR ITEM... < HOOKS
-                                  the oclp stage's cache keys (pipeline/run): HOOKS = the set's oclp-hook plan lines,
-                                  ITEM... = the stage's own items, DIR = a point's cache folder with {key} in it.
-                                  Prints `full KEY`, `before NAME KEY DIR` per kc-hook NAME, and `resume NAME` for the
-                                  last point whose DIR/target.img exists (oclp_points)
 
 A key item is row:NAME, json:TARGET.json, file:PATH, patch:PATCH_DIR or text:STRING (see key_line). A key is made of
 what the inputs are, never of where the store is or of a row's comments: a row counts by its sha256 column, so moving
@@ -592,53 +587,6 @@ def key(store, locks, *items):
     return hashlib.sha256((key_lines(store, locks, *items) + '\n').encode()).hexdigest()[:12]
 
 
-def patch_directory(name, root):
-    return os.path.join(root, name)
-
-
-def oclp_points(hooks, patches):
-    """The oclp stage's cache points for the set's oclp-hook plan lines (`oclp-hook NAME ROW...`, set order), as
-    [(NAME, applied kc-hooks, plan lines)]: (None, all kc-hooks, every line) for the whole stage (after the snapshot),
-    then one point before each kc-hook NAME. oclp.sh runs OCLP (with every hook.sh) in one builder session and each
-    kc-hook in a session of its own, so the state before kc-hook NAME is the target after OCLP and the kc-hooks
-    before NAME: its lines leave out only the kc-hook-only patches from NAME on (a patch with a hook.sh counts in every
-    point, OCLP ran it). Two sets that reach the same state share the point (no NAME in it)."""
-    def has(line, f):
-        return os.path.isfile(os.path.join(patch_directory(line.split()[1], patches), 'src', f))
-    kc = [l for l in hooks if has(l, 'kc-hook.sh')]
-    points = [(None, [l.split()[1] for l in kc], list(hooks))]
-    for i, line in enumerate(kc):
-        points.append((line.split()[1], [l.split()[1] for l in kc[:i]],
-                       [l for l in hooks if l not in kc[i:] or has(l, 'hook.sh')]))
-    return points
-
-
-def oclp_keys(store, locks, patches, template, *base, hooks=None):
-    if hooks is None:
-        hooks = sys.stdin.read()
-    hooks = [' '.join(l.split()) for l in hooks.splitlines() if l.strip()]
-    out, resume = [], None
-    for name, applied, lines in oclp_points(hooks, patches):
-        items = list(base)
-        if name:
-            items.append('text:point after kc-hooks ' + ' '.join(applied))
-        items.append('text:' + '\n'.join(lines))
-        for l in lines:
-            l = l.split()
-            items += ['patch:' + patch_directory(l[1], patches)] + ['row:' + r for r in l[2:]]
-        k = key(store, locks, *items)
-        if not name:
-            out.append('full ' + k)
-            continue
-        d = template.replace('{key}', k)
-        out.append('before %s %s %s' % (name, k, d))
-        if os.path.isfile(os.path.join(d, 'target.img')):
-            resume = name
-    if resume:
-        out.append('resume ' + resume)
-    return '\n'.join(out)
-
-
 def target(file, key):
     v = json.load(open(file))
     for k in key.split('.'):
@@ -738,4 +686,4 @@ def verify_store(*argv):
 if __name__ == '__main__':
     cmd, args = sys.argv[1], sys.argv[2:]
     print({'path': path, 'take': take, 'take-tree': take_tree, 'stage': stage, 'where': where, 'hash': row_sha256, 'seal': seal, 'target': target, 'kdk-name': kdk_name, 'psp': psp, 'key': key, 'key-lines': key_lines,
-           'oclp-keys': oclp_keys, 'verify-store': verify_store}[cmd](*args))
+           'verify-store': verify_store}[cmd](*args))

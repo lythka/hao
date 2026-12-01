@@ -755,7 +755,7 @@ def out_a1(rw):
     run('hdiutil', 'create', '-size', '%dm' % mb, '-fs', 'MS-DOS FAT32', '-volname', 'GGA1', '-layout', 'GPTSPUD',
         W / 'dmgdisk.dmg')
     hwhole, ents = attach(W / 'dmgdisk.dmg')
-    for e in ents:   # hdiutil adds an EFI system partition in front past ~2 GB (netrec.sh removes it the same way)
+    for e in ents:   # hdiutil adds an EFI system partition in front past ~2 GB (stick.write_netrec removes it the same way)
         if e.get('content-hint') in ('EFI', 'C12A7328-F81F-11D2-BA4B-00A0C93EC93B'):
             run('diskutil', 'eraseVolume', 'Free Space', '%noformat%', e['dev-entry'])
     fat = next(e['dev-entry'] for e in ents if e.get('content-hint') in ('Microsoft Basic Data', 'EBD0A0A2-B9E5-4433-87C0-68B6B72699C7'))

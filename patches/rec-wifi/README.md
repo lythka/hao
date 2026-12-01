@@ -7,7 +7,7 @@ card. OCLP fixes the installed system with "Modern Wireless" (legacy kexts injec
 
 Stage `recovery`. Rejoining a saved network at boot is [rec-wifi-autojoin](../rec-wifi-autojoin/README.md).
 
-The replaced folder is declared in `patch.json` `files` as `System/Library/PrivateFrameworks/IO80211.framework` (Recovery BaseSystem root, copied whole from the root-patched System; origin OCLP); [pipeline/recovery](../../pipeline/recovery) lists it ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) replaces the BaseSystem's folder with it in set order; `tests/test_files.py` checks the line it lists.
+The replaced folder is declared in `patch.json` `files` as `System/Library/PrivateFrameworks/IO80211.framework` (Recovery BaseSystem root, copied whole from the root-patched System; origin OCLP); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists it and `hao create-installer` replaces the BaseSystem's folder with it in set order; `tests/test_files.py` checks the line it lists.
 
 ## Verify
 The Wi-Fi menu in the Recovery lists networks and joins one.

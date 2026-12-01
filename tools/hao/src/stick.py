@@ -1,11 +1,11 @@
 """Writing the USB stick (hao create-installer, step 3 "Write the USB stick"; workflow plan step 17).
 
-The stick has the layout of the NetBoot Recovery (pipeline/stages/netrec.sh), on a USB disk, plus the kit:
+The stick has the layout of the NetBoot Recovery (write_netrec), on a USB disk, plus the kit:
 
   EFI        the EFI system partition diskutil makes on every GPT disk: the target's OpenCore exactly as OCLP installs
              it on an ESP (the ESP row of targets/<model>.json: EFI/OC + System/Library/CoreServices/boot.efi, OpenCore's
              Bootstrap, which a Mac's firmware starts), the Bootstrap also as EFI/BOOT/BOOTX64.EFI, the config changed as
-             netrec.sh changes it (DmgLoading Any, BlessOverride to the Recovery folder, amfi=0x80, RequestBootVarRouting
+             write_netrec changes it (DmgLoading Any, BlessOverride to the Recovery folder, amfi=0x80, RequestBootVarRouting
              off, ...), its picker shown at once with the Recovery as the only entry, logging to a file on request
   HAOBOOT    FAT32 (Microsoft Basic Data): com.apple.recovery.boot/BaseSystem.dmg = the Recovery OpenCore loads
   HAO        Mac OS Extended (Journaled): `hao/` (this hao folder without its store), `kit/` (golden-run --stage-kit),
@@ -13,12 +13,12 @@ The stick has the layout of the NetBoot Recovery (pipeline/stages/netrec.sh), on
              `release.json` when there is one, `stick.json` (what was written, with sha256s), `reports/`
 
 The Recovery is the Tahoe BaseSystem, as DIRECTION's "Recovery on a stick" says until the Golden Gate Recovery is
-proven; which BaseSystem.dmg (stock, or the end-user Recovery `pipeline/recovery` builds) is the caller's choice.
+proven; which BaseSystem.dmg (stock, or the installer's Recovery, installer.installer_recovery) is the caller's choice.
 Nothing here formats APFS. A dev host writes a stick image file (`--image FILE`): a raw disk attached with hdiutil,
 written exactly as a stick, then detached.
 
     python3 stick.py opencore-config IN.plist OUT.plist      the config change alone
-    python3 stick.py netrec ESP.tar BaseSystem.dmg OUT        OUT/netrec.img, the NetBoot Recovery (pipeline/stages/netrec.sh)
+    python3 stick.py netrec ESP.tar BaseSystem.dmg OUT        OUT/netrec.img, the NetBoot Recovery (write_netrec)
     sudo python3 stick.py rewrite-boot diskN [--opencore-log]  only EFI and HAOBOOT of a USB installer, again
 """
 import datetime
@@ -36,7 +36,7 @@ import tarfile
 
 BOOT_NAME, KIT_NAME = 'HAOBOOT', 'HAO'
 MB = 1024 * 1024
-# FAT32 tables, clusters and GPT on top of the BaseSystem and OpenCore (netrec.sh: 2 % + 256 MB; less was too tight)
+# FAT32 tables, clusters and GPT on top of the BaseSystem and OpenCore (2 % + 256 MB; less was too tight)
 SLACK_MB = 256
 SCAN_POLICY = 0x00000801            # FILE_SYSTEM_LOCK | FS_NTFS (Basic Data partitions), no DEVICE_LOCK
 LAUNCHER = '''#!/bin/sh
@@ -103,8 +103,8 @@ def generic_identity(c):
 
 
 def opencore_config(c):
-    """The stick's OpenCore config from the target's (a plist dict, changed in place and returned): netrec.sh's
-    changes, so the stick boots the unsigned BaseSystem.dmg the way the NetBoot Recovery does."""
+    """The stick's OpenCore config from the target's (a plist dict, changed in place and returned): the
+    NetBoot Recovery's changes, so the stick boots the unsigned BaseSystem.dmg the way the NetBoot Recovery does."""
     sec, boot = c['Misc']['Security'], c['Misc']['Boot']
     sec['DmgLoading'] = 'Any'
     sec['ScanPolicy'] = SCAN_POLICY
@@ -166,7 +166,7 @@ def kit_bytes(path):
 
 
 def boot_mb(basesystem_bytes, opencore_bytes):
-    """HAOBOOT's size in MB: netrec.sh's formula."""
+    """HAOBOOT's size in MB: the NetBoot Recovery's formula."""
     return basesystem_bytes // MB * 102 // 100 + opencore_bytes // MB + SLACK_MB
 
 
@@ -250,7 +250,7 @@ def opencore_files(tar_path, esp, log=False, boot_assets=None, kexts=None):
     """The ESP row's tree, as OCLP installs it, onto the stick's EFI partition ESP: EFI/OC (OpenCore.efi, config.plist,
     drivers, kexts, resources), System/Library/CoreServices/boot.efi (OpenCore's Bootstrap: what a Mac's firmware
     starts from an EFI partition, and what then loads EFI/OC/OpenCore.efi), .VolumeIcon.icns; plus the same Bootstrap
-    as EFI/BOOT/BOOTX64.EFI (the removable-media path). The config is changed as netrec.sh changes it, and logs to
+    as EFI/BOOT/BOOTX64.EFI (the removable-media path). The config is changed by opencore_config, and logs to
     a file only when LOG. Starting OpenCore.efi itself as BOOTX64.EFI from a Basic Data partition, as the first sticks did, left the
     Mac's boot picker hanging (owner, two MacBookPro9,2, 2026-11-13); that layout only ever ran under iPXE."""
     esp = Path(esp)
@@ -700,7 +700,7 @@ def write_netrec(host, out, basesystem, opencore_tar, work=None, kexts=None):
     """OUT/netrec.img (+ netrec.md5): the disk netboot-server.py serves at SRV/http/<model>/netrec.img, made on this
     Mac without root: a raw GPT disk with one FAT32 partition (Microsoft Basic Data; the EFI partition hdiutil adds past
     2 GB is removed) holding EFI/BOOT (netrec_tree) and com.apple.recovery.boot/BaseSystem.dmg, the same Recovery
-    the stick carries on HAOBOOT. pipeline/stages/netrec.sh and create-installer --netboot both call this. Returns what was made."""
+    the stick carries on HAOBOOT. create-installer --netboot calls this. Returns what was made."""
     import hashlib as _h
     import tempfile
     out = Path(out)

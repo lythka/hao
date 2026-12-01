@@ -114,8 +114,8 @@ This currently saves a verified artifact only; cache/runtime activation and reve
   makes only what the target can (kernel collections, `kc.bind`, stamps, cryptexes, native identities, hao's stub
   slices in the target's own programs). One step is still `whole`: `hao-runtime-fold`, whose payload row's
   installer has no separate steps (re-pinning the row lets it be cut as `hao-runtime` is).
-- **Recovery recipes.** The offline Recovery build runs each `rec-*` recipe's `apply.sh`; it installs nothing from
-  overlays.
+- **Recovery recipes.** Done: each `rec-*` recipe is its declared files, made into overlays and installed into the
+  USB installer's Recovery by `hao create-installer`.
 - **On the laptop:** the live patch's snapshot and revert (`tools/hao/laptop/run-9a.sh`).
 
 ## Verify

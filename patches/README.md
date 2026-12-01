@@ -15,8 +15,7 @@ python3.14 -I pipeline/patches.py check
 
 Each patch has a `patch.json` and a `README.md`. Its files are declared (`files`, with `edits/*.json`) and installed
 from the overlays that `pipeline/materialize.py` makes on the build Mac; that is the one patch mechanism. What only
-the target can do (link the kernel collections, `kc.bind`, stamps, native identities, generated records, the ESP, the
-Recovery build) is the recipe's one declared target step (`target_step`), the stage's script.
+the target can do (link the kernel collections, `kc.bind`, stamps, native identities, generated records, the ESP) is the recipe's one declared target step (`target_step`), the stage's script.
 
 ```json
 {
@@ -46,9 +45,9 @@ Recovery build) is the recipe's one declared target step (`target_step`), the st
 
 | Stage | Target step script | Runs |
 |---|---|---|
-| `oclp-hook` | `src/kc-hook.sh` (`src/hook.sh` only in the legacy runner) | Files from the overlays, or the step on the live System, in set order. |
+| `oclp-hook` | `src/kc-hook.sh` | Files from the overlays, or the step on the live System, in set order. |
 | `post` | `apply.sh` | Files from the overlays, or the step after the snapshot, on the finished volumes. |
-| `recovery` | `apply.sh` (always), optional `make.sh` and `kexts.txt` | In the Recovery build ([pipeline/recovery](../pipeline/recovery)). |
+| `recovery` | none: declared files only, optional `make.sh` and `kexts.txt` | In the USB installer's Recovery (`hao create-installer`, [stages/rec-files.py](../pipeline/stages/rec-files.py)). |
 
 A recipe with a target step installs its other files from the overlays first; a step marked `whole` (each says why)
 still installs every file it declares.

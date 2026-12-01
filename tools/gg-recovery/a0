@@ -228,7 +228,7 @@ def esp(a):
 
 
 def configure(c):
-    """OpenCore changes for the A0 boot: the unsigned BaseSystem.dmg loads (DmgLoading Any, as stages/netrec.sh), the
+    """OpenCore changes for the A0 boot: the unsigned BaseSystem.dmg loads (DmgLoading Any, as the NetBoot Recovery), the
     Recovery entry is shown (HideAuxiliary off) and the picker waits 5 s."""
     c['Misc']['Security']['DmgLoading'] = 'Any'
     c['Misc']['Boot']['HideAuxiliary'] = False

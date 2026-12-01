@@ -17,8 +17,7 @@ python3.14 -I pipeline/build NAME --dry-run                       # print the co
 | `generic-26B131.json` | golden | the software-graphics image for Intel Macs without their own target (set `generic`) |
 | `dev-26B131-bootstrap.json` | golden | not bootable: the kernel collection row `darwin27_boot_kc` and the repair binding are derived from it (set `dev-golden-bootstrap`) |
 
-Every assembly runs `pipeline/golden-run` (the legacy Tahoe-first `pipeline/run`, kept for the `stock` image
-`pipeline/recovery` reads, is called directly). `"repo"` is the image repository, relative to the checkout
+Every assembly runs `pipeline/golden-run`. `"repo"` is the image repository, relative to the checkout
 (`--repo` overrides it). `--latest` first runs `pipeline/latest` (below) and stops if it moved the row, so the change
 is committed before the image is built.
 

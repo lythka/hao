@@ -57,11 +57,10 @@ their set (`pipeline/sets/`), by stage:
 |---|---|
 | `oclp-hook` | `src/kc-hook.sh`, after the base layers, in set order; `darwin27-kernel` and `golden-gate-userspace` always first |
 | `post` | After the system snapshot, with the System volume read-only |
-| `recovery` | In the offline Recovery build |
+| `recovery` | In the USB installer's Recovery, made by `hao create-installer` |
 
-The stage name `oclp-hook` comes from the older Tahoe-first runner, where these
-scripts ran as hooks of OCLP's root patcher (`hook.sh`); Golden Gate sets do not use
-`hook.sh`.
+The stage name `oclp-hook` comes from an older runner, where these scripts ran as hooks of
+OCLP's root patcher (`hook.sh`); no current recipe has a `hook.sh`.
 
 ## What the image leaves out
 

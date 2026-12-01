@@ -1,6 +1,6 @@
 # Every image recipe once, in build order, with the reason for its position (docs/layout.md). An image's set is
 # this list filtered by its profile (pipeline/profiles/NAME.json): `pipeline/patches.py set PROFILE`. Recovery
-# recipes are not here (pipeline/recovery).
+# recipes are not here (pipeline/sets/recovery.txt).
 darwin27-kernel                    # Boot/System kernel collections around the 27 x86_64 kernel and the Intel kexts. First: everything after edits on top of them
 golden-gate-userspace              # combined OS cryptex (x86_64 dyld cache, Tahoe DriverKit, cache repairs, code identity carrier in Security), CoreWiFi compat, display shim. Second, same reason
 golden-gate-wifi-compat            # IO80211/WiFiPeerToPeer compat in front of OCLP's Modern Wireless wrappers; split out of golden-gate-userspace, right after it (its old place in that recipe's steps)

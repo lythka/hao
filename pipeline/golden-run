@@ -117,7 +117,7 @@ def digest(path):
 @contextmanager
 def builder_lock(path, owner):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.mkdir()  # The builder lock shared with pipeline/run; never steal a held lock.
+    path.mkdir()  # The builder lock shared with qemu-first-boot; never steal a held lock.
     try:
         (path/'owner').write_text(owner+'\n')
         yield
@@ -127,7 +127,7 @@ def builder_lock(path, owner):
 
 
 def lane_lock(store, lane=None):
-    """The builder lock for LANE: store/tmp/builder.lock (the one shared with pipeline/run and qemu-first-boot) when
+    """The builder lock for LANE: store/tmp/builder.lock (the one shared with qemu-first-boot) when
     LANE is None, else store/tmp/builder-LANE.lock, so two lanes build side by side (each clone has its own VM and MAC,
     and the shared caches are written by rename)."""
     if lane is None:

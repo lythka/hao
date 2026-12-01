@@ -13,12 +13,10 @@ covers prerequisites, commands, output and validation.
 | `materialize.py`, `overlays.py` | Declared files made into pack overlays; which recipes every build installs from them and which keep their target step, and the image tree comparison |
 | `inputs/`, `targets/`, `sets/` | Input rows, hardware profile and patch sets |
 | `incremental.py` | A build's fingerprints, and the plan of a build from the last one (`golden-run --from`) |
-| `lock.py` | Reads input rows and target files; cache keys for `run` |
+| `lock.py` | Reads input rows and target files; cache keys |
 | `python-site` | Row `python_site` (the site-packages OCLP imports in the builder) made from the pinned PyPI wheel rows `python_site_*`: `make OUT`, `check SITE` |
 | `vm/` | Maintenance VM lifecycle |
 | [`unpack/`](unpack/README.md) | Installer extraction for donor preparation |
-| `recovery` | Offline Recovery build |
-| `run` | Legacy Tahoe-first stock-image builder |
 
 ## Patches and inputs
 
@@ -36,9 +34,7 @@ repository root (normally `store/...`). Build-specific rows take precedence over
 
 `beta-v0.0.1` is the release image's set (the shared cache rebuilt on the Mac) and `golden-gate-26B131` the same on
 Apple's cache; `dev-beta-v0.0.1` and `dev-ssh-alpha-v0.1.0` add `dev-access` to them.
-`recovery` supplies the
-offline installation recipes; `stock` is the patch set of the older Tahoe-first
-builder.
+`recovery` is the USB installer's Recovery set (`hao create-installer` installs it).
 
 ## Tests
 

@@ -431,7 +431,7 @@ def administrator(c, host, disk, run=subprocess.run):
 
 RECOVERY_SET = 'recovery'          # pipeline/sets/recovery.txt: the installer's own patch set (the rec-* recipes)
 RECOVERY_PACKS = 'recovery,recovery-mbp92'
-RECOVERY_GROW = '3200m'            # the BaseSystem grown to hold the overlay (the Python), as pipeline/recovery grows it
+RECOVERY_GROW = '3200m'            # the BaseSystem grown to hold the overlay (the Python)
 
 
 def expand_kdk(asm, dest):

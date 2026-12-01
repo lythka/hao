@@ -1,5 +1,5 @@
-"""Declaration check for rec-brightness-keys: patch.json `files` says what pipeline/recovery puts on the Recovery's
-BaseSystem (paths relative to its root): stages/rec-files.py turns it into the lines stages/recovery.sh installs
+"""Declaration check for rec-brightness-keys: patch.json `files` says what the installer puts on the Recovery's
+BaseSystem (paths relative to its root): stages/rec-files.py turns it into the lines it lists
 (the recipe runs no script of its own), and those lines are the operations the former apply.sh ran. edits/ specs
 follow the edit-engine format. The recipe edits no bytes of a file (whole files and bundles are copied or built),
 so there is no byte-equality test and no real-input variable.

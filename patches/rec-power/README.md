@@ -7,7 +7,7 @@ after 20 minutes idle and the display turns off after 5 minutes.
 Installs `/usr/local/ssdtools/power.sh` and the LaunchDaemon `local.power` (RunAtLoad, log `/var/log/power.log`).
 Stage `recovery`.
 
-Installs (paths in the Recovery BaseSystem root; the files are new, so no edit spec) `usr/local/ssdtools/power.sh` and the LaunchDaemon `System/Library/LaunchDaemons/local.power.plist`, declared in `patch.json` `files`. [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order, both from `src/`, root:wheel (the script 0755, the plist 0644); `tests/test_files.py` checks the lines it lists.
+Installs (paths in the Recovery BaseSystem root; the files are new, so no edit spec) `usr/local/ssdtools/power.sh` and the LaunchDaemon `System/Library/LaunchDaemons/local.power.plist`, declared in `patch.json` `files`. [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order, both from `src/`, root:wheel (the script 0755, the plist 0644); `tests/test_files.py` checks the lines it lists.
 
 ## Verify
 `pmset -g custom` in the Recovery shows `sleep 0` under AC Power and `sleep 20` under Battery Power.

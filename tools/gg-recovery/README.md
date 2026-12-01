@@ -2,7 +2,7 @@
 
 Experiments toward a macOS Recovery that is Golden Gate's own (27.2.1, 26B131) BaseSystem, booted on the
 MacBookPro9,2 with this repo's Darwin 27 x86_64 kernel, Tahoe Intel kexts and hao. Not part of any image set; the
-image's Recovery is still the Tahoe one from `pipeline/recovery`.
+image's Recovery is still the Tahoe one (the USB installer's, `hao create-installer`).
 
 ## Stage A0: a shell in QEMU
 

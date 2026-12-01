@@ -21,7 +21,7 @@ consumer 0x6F/0x70 (display keys on external Apple keyboards) and 0xE9/0xEA/0xE2
 `make.sh` builds it for x86_64 and signs it ad hoc with the entitlement. The display keys need the framebuffer from
 [rec-display-ethernet](../rec-display-ethernet/README.md); the volume keys need [rec-audio](../rec-audio/README.md).
 
-Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: `brightkeys` and its LaunchAgent plist, whole files); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: `brightkeys` from make.sh's `build/` (0755) and the plist from `src/` (0644), root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists. No byte edits, so no real-input test.
+Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: `brightkeys` and its LaunchAgent plist, whole files); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order: `brightkeys` from make.sh's `build/` (0755) and the plist from `src/` (0644), root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists. No byte edits, so no real-input test.
 
 ## Verify
 Press the brightness, keyboard-light and volume keys in the Recovery: the level changes and the bezel appears.

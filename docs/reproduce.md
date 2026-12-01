@@ -93,9 +93,9 @@ plutil -extract installer json -o - release.json
 python3.14 -I pipeline/patches.py digest RECIPE            # each recipe the installer lists: the same digest
 ```
 
-`pipeline/recovery TARGET BUILD PATCH_SET` builds the Recovery from those recipes (each recipe's own build compiles
-its binaries from the tag) and writes the digests it used to `digests.txt` in its run folder. It runs its file
-installation in a macOS virtual machine, as the image build does ([Building](building.md)).
+`hao create-installer` builds the Recovery from those recipes on the user's Mac: `pipeline/materialize.py` makes their
+overlays from the tag (each recipe's own build compiles its binaries) and `src/installer/installer-boot/prepare` installs
+them into a private copy of the Tahoe BaseSystem ([Building](building.md#recovery)).
 
 ## What must match
 

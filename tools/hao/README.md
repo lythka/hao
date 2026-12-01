@@ -122,7 +122,7 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   store), Write the USB installer (`src/stick.py`). The USB installer: the EFI partition diskutil makes, with the target's
   OpenCore as OCLP installs it (the target's ESP row, else the kit's own ESP; its Bootstrap also as
   `EFI/BOOT/BOOTX64.EFI`), its config changed by `opencore_config`, the change the NetBoot Recovery gets too
-  (`write_netrec`, which `pipeline/stages/netrec.sh` and `create-installer --netboot` call),
+  (`write_netrec`, which `create-installer --netboot` calls),
   with the Recovery selected automatically and no log file; `HAOBOOT`
   (FAT32) with `com.apple.recovery.boot/BaseSystem.dmg` (the donor build's Tahoe BaseSystem, row `unpack`, or
   `--basesystem FILE`, with installer-boot's startup files and the recovery set's file-only recipes installed by
