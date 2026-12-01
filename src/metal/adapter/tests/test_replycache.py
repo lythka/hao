@@ -270,6 +270,8 @@ class ReplyCache(unittest.TestCase):
         a = bytes(range(256)) * 4
         b = bytearray(a); b[10:14] = b'\xff' * 4; b[500] ^= 1
         self.assertTrue(SEED['volatile_equal'](a, bytes(b)))
+        p = bytearray(a); p[19:24] = b'\1' * 5; p[27:32] = b'\1' * 5   # two heap pointers side by side (laptop)
+        self.assertTrue(SEED['volatile_equal'](a, bytes(p)))
         self.assertFalse(SEED['volatile_equal'](a, a[:-1]))
         c = bytearray(a); c[100:120] = b'\0' * 20
         self.assertFalse(SEED['volatile_equal'](a, bytes(c)), 'a 20-byte change is code')

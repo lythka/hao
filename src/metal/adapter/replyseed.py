@@ -498,18 +498,12 @@ def with_format(req, fmt=None, hash_byte=None):
 
 
 def volatile_equal(a, b):
-    """A and B are the same reply apart from what 3802 writes differently each time (heap pointers, compile time):
-    same size, at most 4 runs of at most 8 differing bytes."""
+    """A and B are the same reply apart from what 3802 writes differently each time (heap pointers, the compile
+    time): same size, every difference inside at most 4 aligned 8-byte words, at most 16 bytes in all (seen: 8 to 11)."""
     if len(a) != len(b):
         return False
-    runs, last = [], None
-    for i in (i for i in range(len(a)) if a[i] != b[i]):
-        if last is not None and i - last <= 8:
-            runs[-1][1] = i
-        else:
-            runs.append([i, i])
-        last = i
-    return len(runs) <= 4 and all(e - s < 8 for s, e in runs)
+    diff = [i for i in range(len(a)) if a[i] != b[i]]
+    return len(diff) <= 16 and len({i // 8 for i in diff}) <= 4
 
 
 def entry_payload(path):
