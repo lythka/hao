@@ -24,11 +24,12 @@
  *   ssdinstall install SRC DISK --startup   STEP/PROGRESS/INFO/ERROR lines; from a server first the handshake
  *                                  (CODE: the build Mac shows the same code and its user confirms there), then
  *                                  "ASK erase NAME", answered with NAME: the Install click was the confirmation
- * With the installer drive's kit (DRIVE/kit/py-x86_64, DRIVE/hao: the USB stick or SSD hao create-installer made),
- * an image on a drive goes down through the one way down instead: waydown.py install BUNDLE /dev/diskN --confirm ERASE
- * (tools/hao/src/waydown.py: the same ssdinstall, then the finish the bundle's FINISH.json asks for), its JSON events
- * (write.step, write.progress with bytes, total, rate and chunks, stopped) driving the same pages. An image from a
- * server goes through ssdinstall alone (waydown takes a bundle folder).
+ * With hao found (findKitIn: the installer drive's DRIVE/hao and kit, else the release the session fetched from the
+ * NetBoot server into /private/var/tmp/hao with the Recovery's Python), the image, a drive's or a server's, goes
+ * down through the one way down: waydown.py install SOURCE /dev/diskN --confirm ERASE (tools/hao/src/waydown.py: the
+ * same ssdinstall, then the finish the bundle's FINISH.json asks for), its JSON events (write.step, write.progress
+ * with bytes, total, rate and chunks, stopped; a server's handshake CODE line as write.output) driving the same
+ * pages. Without hao, ssdinstall alone.
  *
  * Build: with that kit, the source list of the choose step has one more choice, building the image on a drive: the
  * drives take the disks' place, then the kit's hao build-image --target mbp92|generic --to DRIVE --log json (this
@@ -182,19 +183,40 @@ static NSImage *diskIcon(void) {
     return all;
 }
 
-/* the installer drive's kit: its own CPython (the Recovery has none), hao and the one way down (stick.py's layout) */
-- (NSDictionary *)findKit {
+/* hao and a Python to run it with, first found of: an attached installer drive (DRIVE/hao + its kit's CPython, the
+ * layout hao create-installer writes), then the release the installer session fetched from the NetBoot server and
+ * checked (tools/hao/hao in /private/var/tmp/hao/hao or one folder below it) with the Recovery's own Python (rec-python,
+ * /usr/local/hao/python). ROOT is "/" (a fixture folder in tests: --find-kit ROOT). nil: neither is there. */
+static NSDictionary *findKitIn(NSString *root) {
     NSFileManager *fm = NSFileManager.defaultManager;
-    for (NSString *v in [fm contentsOfDirectoryAtPath:@"/Volumes" error:nil]) {
-        NSString *d = [@"/Volumes" stringByAppendingPathComponent:v];
-        NSString *py = [d stringByAppendingPathComponent:@"kit/py-x86_64/bin/python3.12"];
-        NSString *hao = [d stringByAppendingPathComponent:@"hao/tools/hao/hao"];
-        NSString *wd = [d stringByAppendingPathComponent:@"hao/tools/hao/src/waydown.py"];
-        if ([fm isExecutableFileAtPath:py] && [fm fileExistsAtPath:hao])
-            return @{@"python": py, @"hao": hao, @"waydown": [fm fileExistsAtPath:wd] ? wd : @"", @"drive": d};
+    NSString *(^at)(NSString *) = ^(NSString *rel) { return [root stringByAppendingPathComponent:rel]; };
+    NSDictionary *(^kit)(NSString *, NSString *, NSString *, NSString *) =
+        ^NSDictionary *(NSString *py, NSString *top, NSString *drive, NSString *from) {
+            NSString *hao = [top stringByAppendingPathComponent:@"tools/hao/hao"];
+            NSString *wd = [top stringByAppendingPathComponent:@"tools/hao/src/waydown.py"];
+            if (![fm isExecutableFileAtPath:py] || ![fm fileExistsAtPath:hao]) return nil;
+            return @{@"python": py, @"hao": hao, @"waydown": [fm fileExistsAtPath:wd] ? wd : @"", @"drive": drive,
+                     @"from": from};
+        };
+    NSString *volumes = at(@"Volumes");
+    for (NSString *v in [[fm contentsOfDirectoryAtPath:volumes error:nil] sortedArrayUsingSelector:@selector(compare:)]) {
+        NSString *d = [volumes stringByAppendingPathComponent:v];
+        NSDictionary *k = kit([d stringByAppendingPathComponent:@"kit/py-x86_64/bin/python3.12"],
+                              [d stringByAppendingPathComponent:@"hao"], d, @"drive");
+        if (k) return k;
+    }
+    NSString *py = at(@"usr/local/hao/python/bin/python3.12"), *net = at(@"private/var/tmp/hao/hao");
+    NSMutableArray *tops = [@[net] mutableCopy];
+    for (NSString *n in [[fm contentsOfDirectoryAtPath:net error:nil] sortedArrayUsingSelector:@selector(compare:)])
+        [tops addObject:[net stringByAppendingPathComponent:n]];
+    for (NSString *top in tops) {
+        NSDictionary *k = kit(py, top, @"", @"network");
+        if (k) return k;
     }
     return nil;
 }
+
+- (NSDictionary *)findKit { return findKitIn(@"/"); }
 
 /* a kit's command: its CPython, -I -B, the script and ARGS; HAO_STICK names the drive, as its launchers do */
 - (NSTask *)kitTask:(NSString *)script args:(NSArray *)args {
@@ -202,7 +224,7 @@ static NSImage *diskIcon(void) {
     t.executableURL = [NSURL fileURLWithPath:self.kit[@"python"]];
     t.arguments = [@[@"-I", @"-B", script] arrayByAddingObjectsFromArray:args];
     NSMutableDictionary *env = [NSProcessInfo.processInfo.environment mutableCopy];
-    env[@"HAO_STICK"] = self.kit[@"drive"];
+    if ([self.kit[@"drive"] length]) env[@"HAO_STICK"] = self.kit[@"drive"];
     env[@"PYTHONDONTWRITEBYTECODE"] = @"1";
     t.environment = env;
     return t;
@@ -555,9 +577,9 @@ static NSImage *diskIcon(void) {
 }
 
 - (void)start:(NSDictionary *)image on:(NSDictionary *)disk {
-    /* a drive's bundle with the kit there: the one way down (ssdinstall, then the bundle's finish); the Install click
-     * is the confirmation. A server's image, or no kit: ssdinstall, which answers its own ASK erase through us. */
-    self.waydown = !self.simulate && [image[@"source"] isEqual:@"volume"] && [self.kit[@"waydown"] length];
+    /* with hao found (findKitIn): the one way down for a drive's or a server's image (ssdinstall, then the bundle's
+     * finish); the Install click is the confirmation. Without it: ssdinstall, its ASK erase answered through us. */
+    self.waydown = !self.simulate && [self.kit[@"waydown"] length];   /* a drive's image or a server's, finish included */
     self.building = NO;
     if (self.waydown) {
         self.erasing = YES;
@@ -684,6 +706,7 @@ static NSImage *diskIcon(void) {
         [self progress:str(@"phase") ?: @"" done:[e[@"bytes"] doubleValue] total:[e[@"total"] doubleValue]];
     }
     else if ([ev isEqual:@"write.error"]) self.lastError = str(@"text");
+    else if ([ev isEqual:@"write.output"] && [str(@"text") hasPrefix:@"CODE "]) [self codePage:[str(@"text") substringFromIndex:5]];
     else if ([ev isEqual:@"write.info"] && [str(@"text") hasPrefix:@"startup: "]) self.startupNote = [str(@"text") substringFromIndex:9];
     else if ([ev isEqual:@"startup-disk"]) [self step:@"startup"];
     else if ([ev isEqual:@"install-record"]) [self step:@"finish"];
@@ -830,6 +853,15 @@ static NSImage *diskIcon(void) {
 
 int main(int argc, char **argv) {
     signal(SIGPIPE, SIG_IGN);                      /* a write to an ssdinstall that has stopped is not fatal */
+    if (argc == 3 && !strcmp(argv[1], "--find-kit")) {     /* tests: the lookup alone, as JSON; no window */
+        @autoreleasepool {
+            NSDictionary *k = findKitIn(@(argv[2])) ?: @{};
+            NSData *d = [NSJSONSerialization dataWithJSONObject:k options:NSJSONWritingSortedKeys error:nil];
+            fwrite(d.bytes, 1, d.length, stdout);
+            putchar('\n');
+        }
+        return 0;
+    }
     @autoreleasepool {
         [NSApplication sharedApplication];
         NSApp.activationPolicy = NSApplicationActivationPolicyRegular;

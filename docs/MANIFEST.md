@@ -75,7 +75,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
 | rec-python | a53e4085d881 | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz |
-| rec-reinstall | ccad97cbee28 | product | recovery | yes | recovery | rec_install_assistant 15f28595 InstallAssistant; ssdinstall 70710386 ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-reinstall | edd05e3620d8 | product | recovery | yes | recovery | rec_install_assistant 55b1becf InstallAssistant; ssdinstall 70710386 ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
 | rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
 | rec-wifi | eac84d048b64 | product | recovery | yes | recovery | - |
 | rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
@@ -461,7 +461,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
 - **rec-python** a53e4085d881
   - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
-- **rec-reinstall** ccad97cbee28
+- **rec-reinstall** edd05e3620d8
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
   - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
   - `Install macOS Tahoe.app/Contents/Resources/Assets.car`: from Apple (row golden_gate_installer_art)
