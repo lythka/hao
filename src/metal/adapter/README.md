@@ -30,9 +30,13 @@ installs them. Not booted yet.
 
 ## How it works
 
-1. **In-process compiler.** 27's Metal compiles through `MTLCompilerService` (XPC) unless
-   `MTLEnvVarAggregator::isInternalBuild(false)` is true and `MTL_MONOLITHIC_COMPILER=1`. The shim (with
-   `HAO_METAL27_INTERNAL=1`) writes the function's cached answer and its guard, both in Metal27's `__DATA_DIRTY`,
+1. **Where compiles run.** 27's Metal compiles through `MTLCompilerService` (XPC) unless
+   `MTLEnvVarAggregator::isInternalBuild(false)` is true and `MTL_MONOLITHIC_COMPILER=1`. 27.2.1's own x86_64
+   service picks its compiler by the request's LLVM version (32023 → `MTLCompiler.framework/Versions/32023/MTLCompiler`,
+   32024 → `Versions/32024`, anything else aborts), `dlopen`s it and calls the four entry points below with the
+   request bytes it received: with the stand-in at those paths, compiles run out of process, as Apple ships them.
+   The installed build uses that path. The in-process compiler is for the test bundle and the host replay: the shim
+   (with `HAO_METAL27_INTERNAL=1`) writes the function's cached answer and its guard, both in Metal27's `__DATA_DIRTY`,
    located from the function's own RIP-relative loads. It refuses (exit 70) unless the instruction pattern matches
    exactly once at +0x1a72d8, the only Metal loaded is the bundle's (by UUID), and `MetalOld` is not loaded. No
    code is patched.
@@ -301,8 +305,8 @@ path instead of the cache's copy (an on-disk root) because dyld counts as an int
 
 What the installed builds change (the routing, the flip, the layouts and the reflection cut are the same code):
 
-- **Shim:** the in-process compiler is on unless `HAO_METAL27_INTERNAL=0` (the image's `MTLCompilerService` is OCLP's
-  13.2.1 build, which cannot serve 27's Metal: `xpc-*` in target run 2). Nothing on stderr unless `HAO_SHIM_LOG=1`.
+- **Shim:** no flip unless `HAO_METAL27_INTERNAL=1`: every process compiles through `MTLCompilerService`, which must
+  be 27.2.1's own (OCLP's 13.2.1 build cannot serve 27's Metal: `xpc-*` in target run 2), loading the stand-in. Nothing on stderr unless `HAO_SHIM_LOG=1`.
   A refusal (another Metal, MetalOld loaded, the flip's pattern or offset not found) never ends the process: it goes
   to the unified log (`log show --predicate 'subsystem == "org.hao.metal27"'`) and the shim does nothing more there.
 - **Stand-in:** carries the type-7 template (generated from `inputs.json` at build); `HAO_DOWNGRADE_TEMPLATE` still
@@ -429,8 +433,8 @@ both binaries' getters read and the driver's read offsets landing on the right f
 `tests/test_installed.py`: the installed stand-in built natively (silent, its template equal to `make.py`'s); the
 installed shim, built with an empty layout table, loaded under Rosetta into a process whose Metal is the host's own:
 quiet refusal, the process goes on (the test build still exits 70). `METAL_ADAPTER_INSTALLED=OUT` (a `make.py
-installed` result) checks `build.json` against the files, and a Rosetta probe on OUT's Metal27: the in-process
-switch set with nothing on stderr, off with `HAO_METAL27_INTERNAL=0`, the shim's log with `HAO_SHIM_LOG=1`; with
+installed` result) checks `build.json` against the files, and a Rosetta probe on OUT's Metal27: no in-process
+switch and nothing on stderr by default, the switch with `HAO_METAL27_INTERNAL=1`, the shim's log with `HAO_SHIM_LOG=1`; with
 `METAL_ADAPTER_BUNDLE` too, OUT's Metal is the bundle's.
 `METAL_ADAPTER_BUNDLE` runs a Rosetta probe that makes texture, render pipeline and colour
 attachment descriptors through 27's public API and reads their private structs through the shim, from a dylib in a
