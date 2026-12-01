@@ -10,6 +10,9 @@
 //   standin_harness compat FAKE3802 OUT          loads 3802 (HAO_MTLCOMPILER_3802) as the stand-in does and writes
 //                                                "bound" when its dlsym import now reaches HAO_METAL_COMPAT's
 //                                                compat_dlsym for the plugin entry, else "unbound"
+//                                                With HARNESS_PLUGIN=PATH and HARNESS_TARGETDATA=FILE (a dump's
+//                                                .targetdata): a plugin-bound request on a 3802 service set up as
+//                                                27's Metal does (SetPluginPath); prints the compile time
 //   standin_harness send TYPE REQ OUT            host replay only (x86_64, Rosetta, OCLP's compilers at the
 //                                                HAO_MTLCOMPILER_* paths): REQ through the stand-in's own routing as a
 //                                                plugin-less request of TYPE; OUT is the reply (exit 1: status != 0);
@@ -28,17 +31,25 @@ int main(int argc, char **argv) {
   size_t n1, n2, on = 0;
   if (!strcmp(argv[1], "send") && argc == 5) {
     uint8_t *r = readfile(argv[3], &n2); if (!r) return 2;
-    if (getenv("HARNESS_3802")) MTLCodeGenServiceCreate(NULL);  // as 27's Metal does before any request
+    void *svc = NULL; unsigned plugin = 0xffffffffu;
+    if (getenv("HARNESS_3802") || getenv("HARNESS_PLUGIN")) svc = MTLCodeGenServiceCreate(NULL);  // as 27's Metal does
+    if (getenv("HARNESS_PLUGIN")) {
+      size_t tn = 0; uint8_t *td = getenv("HARNESS_TARGETDATA") ? readfile(getenv("HARNESS_TARGETDATA"), &tn) : NULL;
+      if (MTLCodeGenServiceSetPluginPath(svc, getenv("HARNESS_PLUGIN"), td, tn)) { fprintf(stderr, "[harness] SetPluginPath failed\n"); }
+      plugin = 0;
+    }
+    uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     __block int st = -1; __block uint8_t *rep = NULL; __block size_t rn = 0;
     pthread_t me = pthread_self();
     uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(me), bottom = top - pthread_get_stacksize_np(me);
-    MTLCodeGenServiceBuildRequest(NULL, 0xffffffffu, (unsigned)strtoul(argv[2], NULL, 0), r, n2,
+    MTLCodeGenServiceBuildRequest(svc, plugin, (unsigned)strtoul(argv[2], NULL, 0), r, n2,
       ^(unsigned s2, const void *d, size_t dn, const char *err) {
         volatile int here = 0;
         fprintf(stderr, "[harness] reply thread=%s stack=%s\n", pthread_equal(pthread_self(), me) ? "same" : "other",
                 (uintptr_t)&here > bottom && (uintptr_t)&here < top ? "caller" : "other");
         st = (int)s2; rn = dn; rep = malloc(dn ? dn : 1); if (dn) memcpy(rep, d, dn);
         if (err) fprintf(stderr, "reply error: %s\n", err); });
+    fprintf(stderr, "[harness] compile %.1f ms\n", (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1e6);
     if (st < 0) return 3;
     if (put(argv[4], rep, rn)) return 2;
     return st ? 1 : 0;
