@@ -6,6 +6,9 @@
 # runs all aborted there: the image's libmetal-framebuffer.dylib, loaded by the HD 4000 driver, asks every render
 # pipeline for reflection. New: reflection cases (HAO_REFLECTION=1, argument reflection printed and compared with the
 # control's) and an A/B without the cut.
+# r5: function constants (newFunctionWithName:constantValues:, a plugin-less type-15 request to 31001, then type 1):
+# a compute kernel and a draw from constants.metal, and CoreDisplay's own GPUPass pipeline (WindowServer's first;
+# lib/coredisplay.metallib is the system's CoreDisplay default.metallib, compile only).
 # Changes nothing on the system: every test process runs under sandbox-exec with all file writes denied except into
 # this run's results folder; nothing is copied, swapped or installed; the OCLP files are only read.
 # Usage: ./run.sh            -> results/<timestamp>/ (summary.txt first)
@@ -105,6 +108,8 @@ run_case control-render-texture  render-texture  render-27.metallib  HAO_EXPECT=
 run_case control-render-source   render-source   render-27.metallib  HAO_EXPECT=control
 run_case control-reflect-add1    add1            kernels-27.metallib HAO_EXPECT=control HAO_REFLECTION=1
 run_case control-reflect-render-texture render-texture render-27.metallib HAO_EXPECT=control HAO_REFLECTION=1
+run_case control-fc-compute      fc-compute      constants-27.metallib HAO_EXPECT=control
+run_case control-fc-render       fc-render       constants-27.metallib HAO_EXPECT=control
 if (( missing )) && [[ -z ${HAO_RUN_ALL:-} ]]; then  # HAO_RUN_ALL=1: host plumbing test only
   say "adapter runs SKIPPED: an OCLP file they use is missing (see above)"
 else
@@ -123,6 +128,12 @@ else
   say "---- adapter, reflection asked for (MTLPipelineOptionArgumentInfo): compared with control-reflect-*"
   run_case adapter-reflect-add1           add1           kernels-27.metallib $ADAPTER $FLIP HAO_REFLECTION=1
   run_case adapter-reflect-render-texture render-texture render-27.metallib  $ADAPTER $FLIP HAO_REFLECTION=1
+  say "---- adapter, function constants (type 15 to 31001, then type 1); CoreDisplay's GPUPass is compile only"
+  run_case adapter-fc-compute     fc-compute     constants-27.metallib $ADAPTER $FLIP
+  run_case adapter-fc-render      fc-render      constants-27.metallib $ADAPTER $FLIP
+  run_case adapter-11-fc-render   fc-render      constants-11.metallib $ADAPTER $FLIP
+  run_case adapter-fc-coredisplay fc-coredisplay coredisplay.metallib  $ADAPTER $FLIP HAO_REFLECTION=1
+  run_case adapter-fc-quartzcore  fc-all         quartzcore.metallib   $ADAPTER $FLIP
   say "---- A/B: render without the descriptor translation (expected: the driver misreads 27's structs, CRASH)"
   run_case adapter-nolayouts-render-color render-color render-27.metallib $ADAPTER $FLIP HAO_METAL27_LAYOUTS=0
   say "---- A/B: 3802's reflection unchanged (expected: CRASH in 27's reflection reader, as every r3 render run)"
@@ -162,6 +173,8 @@ for f in $(find $HOME/Library/Logs/DiagnosticReports -newer $R/.start -type f 2>
   if pass xpc-add1 && pass xpc-saxpy; then xpc=PASS; else xpc=FAIL; fi
   if pass control-render-color && pass control-render-texture; then rctl=PASS; else rctl=FAIL; fi
   if pass adapter-render-color && pass adapter-render-texture; then rad=PASS; else rad=FAIL; fi
+  if pass adapter-fc-compute && pass adapter-fc-render && grep -q status=COMPILE-OK $R/adapter-fc-coredisplay/log.txt 2>/dev/null
+  then fcad=PASS; else fcad=FAIL; fi
   refl() { grep '^\[test\] reflection' $R/$1/log.txt 2>/dev/null; }
   same_refl() { pass control-reflect-$1 && pass adapter-reflect-$1 && [[ -n "$(refl control-reflect-$1)" ]] &&
                 [[ "$(refl control-reflect-$1)" == "$(refl adapter-reflect-$1)" ]]; }
@@ -172,6 +185,7 @@ for f in $(find $HOME/Library/Logs/DiagnosticReports -newer $R/.start -type f 2>
   print "render control (system Metal): $rctl"
   print "render adapter (27.2.1 Metal): $rad"
   print "reflection (adapter PASS, argument reflection identical to the control's): $rfl"
+  print "function constants adapter (compute and draw PASS, CoreDisplay's GPUPass pipeline COMPILE-OK): $fcad"
   case "$ctl/$ad" in
     PASS/PASS) print "=> YES: macOS 27's own Metal ran both kernels on the HD 4000 with correct results (compute).";;
     PASS/PASS-MANUAL) print "=> YES with a hand-made device: compile and execution work; MTLCreateSystemDefaultDevice did not give the device (see adapter-add1).";;

@@ -39,15 +39,19 @@ class Declaration(unittest.TestCase):
             self.assertEqual(f['origin']['row'], 'metal27_installed')
             self.assertEqual(f['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
 
-    def test_dev_only_in_one_opt_in_pack_and_no_default_set(self):
-        self.assertEqual((PATCH['status'], PATCH.get('proven_on', [])), ('dev', []))
-        # docs/layout.md: the recipe declares its pack; the pack's members are collected from the declarations
-        self.assertEqual(PATCH['pack'], 'metal27')
-        pack = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))['load_packs']()['metal27']
-        self.assertEqual((pack['recipes'], pack['opt_in'], pack['phase']), (['golden-gate-metal27'], True, 'live-capable'))
-        for s in ('golden-gate-26B131', 'golden-gate', 'dev-bs-test', 'recovery'):
-            text = (TOP / 'pipeline' / 'sets' / (s + '.txt')).read_text()
-            self.assertNotIn('golden-gate-metal27', [l.split('#')[0].strip() for l in text.splitlines()], s)
+    def test_the_metal_of_every_hd4000_image(self):
+        # one Metal path: the recipe is in the detected pack metal-3802, so every set of an HD 4000 profile has it
+        self.assertEqual((PATCH['status'], PATCH['pack']), ('product', 'metal-3802'))
+        P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+        self.assertIn('metal-3802', P['detect_packs'](TOP / 'pipeline' / 'targets' / 'mbp92.json'))
+        for s in ('beta-v0.0.1', 'dev-beta-v0.0.1', 'golden-gate-26B131', 'dev-bs-test'):
+            names = P['names'](TOP / 'pipeline' / 'sets' / (s + '.txt'))
+            self.assertIn('golden-gate-metal27', names, s)
+            # the wrapper-, MetalOld- and app-only patches are on the opt-in OCLP fallback (metal-3802-extras)
+            for gone in ('golden-gate-hello', 'golden-gate-shader-caches', 'metalold-selectors'):
+                self.assertNotIn(gone, names, s)
+        compat = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'
+        self.assertIn(compat, [c['path'] for c in PATCH['preconditions']])
 
     def test_no_target_step(self):
         self.assertNotIn('target_step', PATCH)
@@ -60,6 +64,7 @@ class Artifact(unittest.TestCase):
         self.art = Path(os.environ['GOLDEN_GATE_METAL27_ARTIFACT'])
         self.record = json.loads((self.art / 'build.json').read_text())
 
+    @unittest.skipUnless(os.environ.get('GOLDEN_GATE_METAL27_MAKEPY_RECORD'), 'a make.py installed record (d399c6f3 row)')
     def test_build_record(self):
         self.assertEqual(sorted(self.record['files']), sorted(ORDER))
         for p, digest in self.record['files'].items():
@@ -67,6 +72,15 @@ class Artifact(unittest.TestCase):
         self.assertEqual(self.record['files'][METAL], BUNDLE_METAL)
         self.assertEqual(self.record['inputs']['metal27_cut_sha256'], MAKE['INPUTS']['metal27']['cut_sha256'])
         self.assertNotIn('dirty', self.record['commit'] or 'dirty')
+
+    def test_installed_files_are_the_lock(self):
+        # a src/build artifact (build.json is src/build's record): its four files are the src/outputs.lock lines
+        lock = {l.split()[2].split('/root/', 1)[1]: l.split()[0] for l in (TOP / 'src/outputs.lock').read_text().splitlines()
+                if l.split() and l.split()[2].startswith('metal27-installed/root/')}
+        self.assertEqual(sorted(lock), sorted(ORDER))
+        for p, digest in lock.items():
+            self.assertEqual(sha((self.art / 'root' / p).read_bytes()), digest, p)
+        self.assertEqual(lock[METAL], BUNDLE_METAL)
 
     @unittest.skipUnless(os.environ.get('GOLDEN_GATE_METAL27_OCLP_METAL'), 'set GOLDEN_GATE_METAL27_OCLP_METAL')
     def test_oclp_wrapper_is_the_base_hello_edits(self):

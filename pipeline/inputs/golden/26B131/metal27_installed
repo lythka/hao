@@ -7,5 +7,10 @@
 # A release publishes the shim, the stand-ins and the cut's check (release-classes.json include); the user's Mac makes
 # Metal27 and the cut's report from its own 26B131 Rosetta cache (src/metal/adapter/on-mac, Python and codesign).
 # The check keeps check.py's counts and errors; its decoding_artifacts (lines of Apple's disassembly) is a count only.
+# 20261201: the stand-ins bind every LLVM pointer of the 31001 helper and of 32023's libLLVM and libGPUCompilerImpl
+# that coalesced into OCLP's images back to 32023 (WindowServer's first pipeline), and call 27's reply handler on
+# the caller's own stack, after the compiler returned (WindowServer's os_unfair_lock abort); they dump requests
+# when /private/var/db/hao/metal27-dump exists (to /private/var/tmp where the folder is closed, e.g. WindowServer).
+# The stand-ins give 31001 the specialized name of a type-15 request (QuartzCore's shaders; the abort's cause).
 # hash: without build.json  # the build record: a remake of the same outputs matches
-430ccdb33ec77e789742f86ea996f90920f931bd6fb756a05dc912cb33351103 store/artifacts/metal27-installed-20261130-79c6ecb5d700
+32526be88a7a124908ff548115dc33828205d27e306b438c9dd42200c6e229cb store/artifacts/metal27-installed-20261201-a3231a7dc84f

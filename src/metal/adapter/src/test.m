@@ -1,6 +1,11 @@
 // metal-adapter-test (x86_64): one compute kernel on the GPU checked against a CPU reference, or one draw read back.
 //   metal-adapter-test KERNEL METALLIB      KERNEL = add1 | saxpy_long_name | source (MSL compiled at run time)
 //                                                  | render-color | render-texture | render-source (see run_render)
+//                                                  | fc-compute | fc-render (function constants: lib constants-*.metallib)
+//                                                  | fc-coredisplay (METALLIB = CoreDisplay's default.metallib)
+//                                                  | fc-all (every function of METALLIB with function constants,
+//                                                    specialized with all constants 0; compile only)
+//      fc-*: HAO_FC_SPECIALIZED=1 specializes with a specializedName, as QuartzCore does (new_specialized)
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
 // pipeline (threadExecutionWidth, maxTotalThreadsPerThreadgroup) and one line
@@ -199,21 +204,74 @@ static void texel(unsigned x, unsigned y, uint8_t out[4]) {
   out[0] = (uint8_t)(20 + 60 * x); out[1] = (uint8_t)(20 + 60 * y); out[2] = (uint8_t)(200 - 25 * (x + y)); out[3] = 255;
 }
 
+// HAO_FC_SPECIALIZED=1: specialize through an MTLFunctionDescriptor with a specializedName (NAME_hao_spec), as
+// QuartzCore's load_shader_function does, and require the function to carry that name; else newFunctionWithName:
+// constantValues:error:.
+static id<MTLFunction> new_specialized(id<MTLLibrary> lib, NSString *name, MTLFunctionConstantValues *cv, NSError **e) {
+  const char *sp = getenv("HAO_FC_SPECIALIZED");
+  if (!sp || strcmp(sp, "1")) return [lib newFunctionWithName:name constantValues:cv error:e];
+  MTLFunctionDescriptor *d = [MTLFunctionDescriptor functionDescriptor];
+  d.name = name;
+  d.specializedName = [name stringByAppendingString:@"_hao_spec"];
+  d.constantValues = cv;
+  id<MTLFunction> f = [lib newFunctionWithDescriptor:d error:e];
+  if (f && ![f.name isEqualToString:d.specializedName]) {
+    fprintf(stderr, "[test] %s specialized as %s, not %s\n", name.UTF8String, f.name.UTF8String, d.specializedName.UTF8String);
+    return nil;
+  }
+  return f;
+}
+
+// fc-compute, fc-render: the functions of constants.metal specialized with these values (fc_add 3, fc_flag true,
+// fc_scale 1, fc_color render-color's colour), so fc-compute gives a[i] = i + 3 and fc-render render-color's pixels.
+static id<MTLFunction> specialized(id<MTLLibrary> lib, NSString *name) {
+  MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
+  const float add = 3.0f, scale = 1.0f, color[4] = {1.0f, 0.2f, 0.6f, 1.0f}; const bool flag = true;
+  [cv setConstantValue:&add type:MTLDataTypeFloat atIndex:0];
+  [cv setConstantValue:&flag type:MTLDataTypeBool atIndex:1];
+  [cv setConstantValue:&scale type:MTLDataTypeFloat atIndex:2];
+  [cv setConstantValue:color type:MTLDataTypeFloat4 atIndex:3];
+  NSError *e = nil;
+  id<MTLFunction> f = new_specialized(lib, name, cv, &e);
+  fprintf(stderr, "[test] specialized %s %s error=%s\n", name.UTF8String, f ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
+  return f;
+}
+
+// fc-coredisplay: WindowServer's first pipeline (CoreDisplay::MetalDevice::GetGPUPassRenderPipelineState): the
+// system's CoreDisplay default.metallib, ViewportToNDC + GPUPass specialized with its two uint constants
+// availableFeatures (0) and optionalFeatures (1), from HAO_FC_AVAILABLE and HAO_FC_OPTIONAL (default 0). Compile only:
+// nothing is drawn (HAO_COMPILE_ONLY is implied).
+static id<MTLFunction> gpupass(id<MTLLibrary> lib) {
+  MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
+  const char *a = getenv("HAO_FC_AVAILABLE"), *o = getenv("HAO_FC_OPTIONAL");
+  uint32_t av = a ? (uint32_t)strtoul(a, NULL, 0) : 0, op = o ? (uint32_t)strtoul(o, NULL, 0) : 0;
+  [cv setConstantValue:&av type:MTLDataTypeUInt atIndex:0];
+  [cv setConstantValue:&op type:MTLDataTypeUInt atIndex:1];
+  NSError *e = nil;
+  id<MTLFunction> f = new_specialized(lib, @"GPUPass", cv, &e);
+  fprintf(stderr, "[test] specialized GPUPass available=%#x optional=%#x %s error=%s\n", av, op, f ? "OK" : "FAIL",
+          e ? e.localizedDescription.UTF8String : "-");
+  return f;
+}
+
 static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   const char *k = argv[1];
-  int tex = !strcmp(k, "render-texture"), src = !strcmp(k, "render-source");
-  if (!tex && !src && strcmp(k, "render-color")) return result("SETUP-ERROR", @"unknown render case");
+  int tex = !strcmp(k, "render-texture"), src = !strcmp(k, "render-source"), fc = !strcmp(k, "fc-render"),
+      cd = !strcmp(k, "fc-coredisplay");
+  if (!tex && !src && !fc && !cd && strcmp(k, "render-color")) return result("SETUP-ERROR", @"unknown render case");
   NSError *e = nil;
   id<MTLLibrary> lib = src ? [dev newLibraryWithSource:kRenderSource options:nil error:&e]
                            : [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
   fprintf(stderr, "[test] library %s error=%s\n", lib ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
   if (!lib) return result("NO-LIBRARY", e.localizedDescription);
-  NSString *vn = src ? @"src_vertex" : @"tri_vertex", *fn = src ? @"src_fragment" : tex ? @"tex_fragment" : @"solid_fragment";
-  id<MTLFunction> vf = [lib newFunctionWithName:vn], ff = [lib newFunctionWithName:fn];
+  NSString *vn = src ? @"src_vertex" : fc ? @"fc_vertex" : cd ? @"ViewportToNDC" : @"tri_vertex",
+           *fn = src ? @"src_fragment" : fc ? @"fc_fragment" : cd ? @"GPUPass" : tex ? @"tex_fragment" : @"solid_fragment";
+  id<MTLFunction> vf = fc ? specialized(lib, vn) : [lib newFunctionWithName:vn],
+                  ff = fc ? specialized(lib, fn) : cd ? gpupass(lib) : [lib newFunctionWithName:fn];
   if (!vf || !ff) return result("NO-LIBRARY", [NSString stringWithFormat:@"no function %@", vf ? fn : vn]);
   MTLRenderPipelineDescriptor *pd = [MTLRenderPipelineDescriptor new];
   pd.vertexFunction = vf; pd.fragmentFunction = ff;
-  pd.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+  pd.colorAttachments[0].pixelFormat = cd ? MTLPixelFormatBGRA8Unorm : MTLPixelFormatRGBA8Unorm;
   e = nil;
   MTLRenderPipelineReflection *rr = nil;
   id<MTLRenderPipelineState> pso = want_reflection()
@@ -224,7 +282,7 @@ static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   if (!pso) return result("NO-PIPELINE", e.localizedDescription);
   fprintf(stderr, "[test] pipeline OK class=%s\n", class_getName([(id)pso class]));
   NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ pipeline=%s", dev.name, how, class_getName([(id)pso class])];
-  if (compile_only()) return result("COMPILE-OK", props);
+  if (compile_only() || cd) return result("COMPILE-OK", props);
 
   MTLTextureDescriptor *td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:RW height:RH mipmapped:NO];
   td.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead; td.storageMode = MTLStorageModeManaged;
@@ -294,6 +352,34 @@ static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   return result("PASS", check);
 }
 
+// fc-all: every function of METALLIB that has function constants, specialized (a type-15 request each) with every
+// constant 0, or every byte HAO_FC_FILL (QuartzCore's and CoreDisplay's libraries: what WindowServer specializes at first boot). Each reply's
+// thread is checked against the caller's: Metal's reply handler unlocks locks the calling thread holds.
+static int run_fc_all(id<MTLDevice> dev, NSString *how, char **argv) {
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  const char *lim = getenv("HAO_FC_LIMIT");
+  NSUInteger ok = 0, fail = 0, tried = 0, limit = lim ? strtoul(lim, NULL, 0) : NSUIntegerMax;
+  static uint8_t zero[64];  // HAO_FC_FILL: the byte every constant is made of (default 0)
+  const char *fill = getenv("HAO_FC_FILL");
+  memset(zero, fill ? (int)strtoul(fill, NULL, 0) : 0, sizeof zero);
+  for (NSString *n in [lib.functionNames sortedArrayUsingSelector:@selector(compare:)]) {
+    id<MTLFunction> plain = [lib newFunctionWithName:n];
+    NSDictionary<NSString *, MTLFunctionConstant *> *fcs = plain.functionConstantsDictionary;
+    if (!fcs.count) continue;
+    if (tried++ >= limit) break;
+    MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
+    for (MTLFunctionConstant *c in fcs.allValues) [cv setConstantValue:zero type:c.type atIndex:c.index];
+    e = nil;
+    id<MTLFunction> f = new_specialized(lib, n, cv, &e);
+    if (f) ok++; else { fail++; fprintf(stderr, "[test] fc-all %s FAIL %s\n", n.UTF8String, e.localizedDescription.UTF8String); }
+  }
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ specialized=%lu failed=%lu", dev.name, how,
+                     (unsigned long)ok, (unsigned long)fail];
+  return result(tried && !fail ? "COMPILE-OK" : "NO-LIBRARY", props);
+}
+
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
@@ -313,7 +399,10 @@ static int run(char **argv) {
           (unsigned long)dev.maxThreadsPerThreadgroup.height, (unsigned long)dev.maxThreadsPerThreadgroup.depth);
   if ([(id)dev respondsToSelector:sel_registerName("llvmVersion")])
     fprintf(stderr, "[test] device llvmVersion %ld\n", (long)((NSInteger (*)(id, SEL))objc_msgSend)((id)dev, sel_registerName("llvmVersion")));
-  if (!strncmp(argv[1], "render-", 7)) return run_render(dev, how, argv);
+  if (!strncmp(argv[1], "render-", 7) || !strcmp(argv[1], "fc-render") || !strcmp(argv[1], "fc-coredisplay"))
+    return run_render(dev, how, argv);
+  if (!strcmp(argv[1], "fc-all")) return run_fc_all(dev, how, argv);
+  int fc = !strcmp(argv[1], "fc-compute");
 
   NSError *e = nil;
   id<MTLLibrary> lib = nil; NSString *fname = @(argv[1]);
@@ -324,7 +413,8 @@ static int run(char **argv) {
   }
   fprintf(stderr, "[test] library %s error=%s\n", lib ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
   if (!lib) return result("NO-LIBRARY", e.localizedDescription);
-  id<MTLFunction> fn = [lib newFunctionWithName:fname];
+  if (fc) fname = @"add_fc";
+  id<MTLFunction> fn = fc ? specialized(lib, fname) : [lib newFunctionWithName:fname];
   if (!fn) return result("NO-LIBRARY", [@"no function " stringByAppendingString:fname]);
   e = nil;
   MTLComputePipelineReflection *cr = nil;
@@ -382,7 +472,7 @@ static int run(char **argv) {
   } else {
     const float *a = b0.contents;
     for (NSUInteger i = 0; i < N; i++) {
-      double want = !strcmp(argv[1], "source") ? (double)i * 2.0 + 0.5 : (double)i + 1.0, err = fabs(a[i] - want);
+      double want = !strcmp(argv[1], "source") ? (double)i * 2.0 + 0.5 : (double)i + (fc ? 3.0 : 1.0), err = fabs(a[i] - want);
       if (err > maxerr) maxerr = err;
       if (a[i] != (float)want) { if (first == NSUIntegerMax) { first = i; got0 = a[i]; want0 = want; } bad++; }
     }

@@ -1,5 +1,10 @@
 # metalold-selectors
 
+**OCLP fallback only since 2026-12-01** (opt-in pack `metal-3802-extras`, in no HD 4000 set): every HD 4000 image runs
+27.2.1's own Metal ([golden-gate-metal27](../golden-gate-metal27/README.md)), whose base classes (Metal 383) answer the
+selectors this shim adds to MetalOld's. It stays for an image on OCLP's wrapper path, where it is the first driver
+edit (golden-gate-metal-framebuffer's spec takes either driver). What follows is the recipe as it is.
+
 Adds the Metal selectors that newer macOS frameworks send but OCLP's legacy Metal
 stack (MetalOld 306 with the HD 4000 driver) does not answer. A dylib loaded by the
 driver bundle adds them to MetalOld's base classes, each with the answer a device
@@ -108,6 +113,7 @@ succeeds with it. Quick Look of USDZ files and WindowServer's desktop effects on
 built image remain open, and nothing has been checked on 26B131.
 
 ## Revisions
+- r12 2026-12-01 Opt-in OCLP fallback (pack `metal-3802-extras`): out of every HD 4000 set, golden-gate-metal27's Metal answers these selectors. Nothing it installs changes.
 - r11 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r10 2026-11-18 Row metalold_selectors hashes and publishes only libmetalold-selectors.dylib (`# hash: release-files`), so `tools/asset-build` reproduces it from source; the folder and the installed dylib (36faea40) are unchanged.
 - r9 2026-11-17 `requires`: os 26A428/26B131, donor 25G332/25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.

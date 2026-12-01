@@ -7,6 +7,8 @@
 //     captured MetalOld template with 27's name and module spliced in) -> 27's own request with the downgraded module
 //     -> OCLP 3802 + the Intel plugin;
 //   plugin-less requests (13 frontend, 15 specialization, ...): to OCLP 31001 as they are (13: options translated).
+//     31001 reads 27's AIR in every request type itself (OCLP's libLLVM_helper, fixIr), once its imports are bound
+//     to 32023's own LLVM (helper_binds).
 // Two builds (make.py): the test bundle's, and the installed one (-DHAO_STANDIN_INSTALLED -DHAO_TEMPLATE_INC=...), which
 // is silent by default and carries the template; the routing is the same code.
 // Paths (defaults are the OCLP files on a Golden Gate image; env overrides for the host test):
@@ -14,9 +16,16 @@
 //   HAO_MTLCOMPILER_31001 /System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler
 //   HAO_LLVM_HELPER_31001 /System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib
 //   HAO_31001_CWD         /  (directory for the fallback retry, see open_31001)
+//   HAO_GPUCOMPILER_32023 /System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/ (see
+//                         helper_binds; the native test's fakes)
 //   HAO_DOWNGRADE_TEMPLATE  the type-7 template (required by the test bundle; the installed build carries its own)
 //   HAO_STANDIN_LOG=1       installed build only: log to stderr (the test bundle always does)
-//   HAO_STANDIN_DUMP        optional directory: every request/reply is written there
+//   HAO_STANDIN_DUMP        optional directory: every request/reply is written there, and log.txt (one line each)
+//   /private/var/db/hao/metal27-dump  without the variable (WindowServer inherits none): when this directory exists,
+//                           is owned by root and is not writable by others (unless sticky), the first 200 requests
+//                           of each process are written there as PROG-PID-NNN.TAG, with PROG-PID.log (see dumpdir);
+//                           a process that may not write there (WindowServer's sandbox) writes to /private/var/tmp
+//                           as hao-metal27-PROG-PID-..., and the log lines also go to the unified log
 //   HAO_FE_MODULE_CACHE     optional (test harness): directory for the 31001 frontend's module cache (see modcache)
 //   HAO_STANDIN_ROUTE=3802  capture only (see passthrough)
 //   HAO_STANDIN_REFLECTION=0  A/B: 3802's reflection to 27 unchanged (see reflection27)
@@ -24,11 +33,16 @@
 // Render: 27 sends each stage of a render pipeline (vertex, fragment) as its own plugin-bound type-1 request, the
 // same framing as compute, so the same downgrade + splice serves them (host replay, r3).
 #include <dlfcn.h>
+#include <errno.h>
 #include <execinfo.h>
 #include <fcntl.h>
 #include <mach/mach.h>
+#include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
+#include <dispatch/dispatch.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -46,9 +60,9 @@
 // HAO_STANDIN_LOG=1, and sends a fatal error to the unified log too (subsystem org.hao.metal27).
 static int verbose(void) {
 #ifdef HAO_STANDIN_INSTALLED
-  static int v = -1;
-  if (v < 0) { const char *e = getenv("HAO_STANDIN_LOG"); v = e && !strcmp(e, "1"); }
-  return v;
+  static int v = -1;  // racing first calls compute and store the same value
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG"); __atomic_store_n(&v, e && !strcmp(e, "1"), __ATOMIC_RELAXED); }
+  return __atomic_load_n(&v, __ATOMIC_RELAXED);
 #else
   return 1;
 #endif
@@ -92,6 +106,7 @@ static const char *env(const char *k, const char *d) { const char *v = getenv(k)
 // its absolute path first (its only initializer sets two trace flags, so loading it early changes nothing); dyld then
 // binds libLLVM's relative load command to that already-loaded image by install name. Fallback, only if the 31001
 // dlopen still fails: retry once with cwd = HAO_31001_CWD ("/", as in the service), then restore the cwd.
+static int helper_binds(void *hh);
 static void *open_31001(const char *path) {
   const char *hp = env("HAO_LLVM_HELPER_31001", PHELPER31001);
   void *hh = dlopen(hp, RTLD_NOW | RTLD_LOCAL);
@@ -108,6 +123,7 @@ static void *open_31001(const char *path) {
     } else say("[standin] fallback: cannot chdir to %s\n", root);
     if (fd >= 0) close(fd);
   }
+  if (h) helper_binds(hh ? hh : dlopen(hp, RTLD_NOW | RTLD_NOLOAD));
   return h;
 }
 static void *open_or_die(const char *what, const char *path) {
@@ -120,9 +136,12 @@ static void *open_or_die(const char *what, const char *path) {
   if (!h) fatal("cannot load %s", what);
   return h;
 }
-// Bind every import of symbol NAME (indirect symbol pointers: __got, __la_symbol_ptr) in the image holding ANY to TO.
-// Returns the number of slots bound, or -1 when the image's tables cannot be read or a slot cannot be written.
-static int rebind_import(const void *any, const char *name, void *to) {
+// Walk every symbol pointer (__got, __la_symbol_ptr) of the image holding ANY: CB gets the symbol's C name from the
+// indirect symbol table (no leading underscore; NULL when the image has none for that slot) and the slot's current
+// value, and returns the new value, or NULL to leave it. Returns the number of slots written, or -1 when the image's
+// tables cannot be read or a slot cannot be written.
+typedef void *(*import_cb)(const char *name, void *cur, void *ctx);
+static int rebind_imports(const void *any, import_cb cb, void *ctx) {
   Dl_info di;
   if (!dladdr(any, &di) || !di.dli_fbase) return -1;
   const struct mach_header_64 *mh = di.dli_fbase;
@@ -139,12 +158,13 @@ static int rebind_import(const void *any, const char *name, void *to) {
       else if (!strcmp(g->segname, SEG_LINKEDIT)) linkedit = g;
     }
   }
-  if (!st || !dst || !text || !linkedit || !dst->nindirectsyms) return -1;
+  if (!text) return -1;
   intptr_t slide = (intptr_t)mh - (intptr_t)text->vmaddr;
-  const char *le = (const char *)(linkedit->vmaddr + slide - linkedit->fileoff);
-  const struct nlist_64 *syms = (const void *)(le + st->symoff);
-  const char *strs = le + st->stroff;
-  const uint32_t *ind = (const void *)(le + dst->indirectsymoff);
+  int named = st && dst && linkedit && dst->nindirectsyms;
+  const char *le = named ? (const char *)(linkedit->vmaddr + slide - linkedit->fileoff) : NULL;
+  const struct nlist_64 *syms = named ? (const void *)(le + st->symoff) : NULL;
+  const char *strs = named ? le + st->stroff : NULL;
+  const uint32_t *ind = named ? (const void *)(le + dst->indirectsymoff) : NULL;
   int bound = 0;
   lc = (const void *)(mh + 1);
   for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
@@ -156,11 +176,16 @@ static int rebind_import(const void *any, const char *name, void *to) {
       if (type != S_NON_LAZY_SYMBOL_POINTERS && type != S_LAZY_SYMBOL_POINTERS) continue;
       void **slot = (void **)(sec->addr + slide);
       for (uint64_t k = 0; k < sec->size / sizeof(void *); k++) {
-        if (sec->reserved1 + k >= dst->nindirectsyms) return -1;
-        uint32_t si = ind[sec->reserved1 + k];
-        if (si & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS) || si >= st->nsyms) continue;
-        const char *sn = strs + syms[si].n_un.n_strx;
-        if (sn[0] != '_' || strcmp(sn + 1, name)) continue;
+        const char *name = NULL;
+        if (named && sec->reserved1 + k < dst->nindirectsyms) {
+          uint32_t si = ind[sec->reserved1 + k];
+          if (!(si & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) && si < st->nsyms) {
+            const char *sn = strs + syms[si].n_un.n_strx;
+            if (sn[0] == '_') name = sn + 1;
+          }
+        }
+        void *to = cb(name, slot[k], ctx);
+        if (!to) continue;
         vm_address_t a = (vm_address_t)&slot[k], base = a;
         vm_size_t size = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
         mach_port_t obj = MACH_PORT_NULL;
@@ -176,6 +201,171 @@ static int rebind_import(const void *any, const char *name, void *to) {
     }
   }
   return bound;
+}
+// Bind every import of symbol NAME in the image holding ANY to TO (the number of slots bound, or -1).
+struct one_import { const char *name; void *to; };
+static void *one_import_cb(const char *name, void *cur, void *ctx) {
+  const struct one_import *o = ctx; (void)cur;
+  return !name || strcmp(name, o->name) ? NULL : o->to;
+}
+static int rebind_import(const void *any, const char *name, void *to) {
+  struct one_import o = {name, to};
+  return rebind_imports(any, one_import_cb, &o);
+}
+
+// OCLP's 31001 libLLVM.dylib hands every module 31001 reads (getLazyBitcodeModule) to its libLLVM_helper's fixIr,
+// which parses it with the system's own LLVM (GPUCompiler 32023: libLLVM, libGPUCompilerImpl), repairs it and writes
+// it back as 31001 bitcode (32023's llvm::air::WriteBitcode31001ToFile); that is how 31001 reads 27's AIR. dyld binds
+// weak definitions by coalescing: the first loaded image that defines the name wins. OCLP's 3802 libLLVM, loaded first
+// (the stand-in creates the 3802 service before any request), defines many of the same LLVM names for its own, older
+// layout, so the helper's coalesced bindings landed in 3802, among them SymbolTableListTraits<GlobalVariable>::
+// addNodeToList (32023 libLLVM's; fixIr calls it when it adds a global, a constant sampler) and Function::
+// getFunctionType (the helper's own weak definition, reading 32023's layout); 32023 libGPUCompilerImpl's
+// addNodeToList too. fixIr then corrupted the 32023 module and 32023's writer faulted (laptop: WindowServer's first
+// pipeline, CoreDisplay's GPUPass, a type-15 request; host replay: fc-coredisplay).
+// Fix: after 31001 is loaded, every bound pointer of the helper and of 32023's libLLVM and libGPUCompilerImpl that
+// points into an OCLP compiler image (Versions/3802/ or Versions/31001/, the helper excepted) is bound to the
+// definition of the same name (the target's, by dladdr) in 32023's libLLVM, else libGPUCompilerImpl, else (the
+// helper's pointers) the helper itself. A bound pointer can be in any section of a __DATA* or __AUTH* segment
+// (__got, but also __data or __const: chained fixups and bind opcodes alike), so every 4-byte-aligned 8-byte value
+// of those segments is read (4: the smallest chained-fixup stride; bind opcodes at other offsets are not covered).
+// The count left is an independent re-walk: every value still inside any loaded OCLP image's mapped range.
+// HAO_STANDIN_HELPER_BINDS=0 leaves them (A/B).
+#define P32023LIBS "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/"
+struct range { uintptr_t lo, hi; int data; };  // data: a __DATA* or __AUTH* segment
+struct binds32023 { const char *dir, *helper; void *h[3]; struct range oclp[256]; int noclp, moved, other; };
+static int oclp_image(const char *path, const char *helper) {
+  return path && strcmp(path, helper) && (strstr(path, "/Versions/3802/") || strstr(path, "/Versions/31001/"));
+}
+// 0: not in an OCLP image; 1: in one of its other segments (__TEXT...); 2: in one of its data segments
+static int in_oclp(const struct binds32023 *b, uintptr_t v) {
+  for (int k = 0; k < b->noclp; k++) if (v >= b->oclp[k].lo && v < b->oclp[k].hi) return 1 + b->oclp[k].data;
+  return 0;
+}
+// The mapped segments (but __PAGEZERO) of every loaded OCLP image.
+static void oclp_ranges(struct binds32023 *b) {
+  b->noclp = 0;
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const struct mach_header_64 *mh = (const void *)_dyld_get_image_header(i);
+    if (!mh || mh->magic != MH_MAGIC_64 || !oclp_image(_dyld_get_image_name(i), b->helper)) continue;
+    intptr_t slide = _dyld_get_image_vmaddr_slide(i);
+    const struct load_command *lc = (const void *)(mh + 1);
+    for (uint32_t j = 0; j < mh->ncmds; j++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+      const struct segment_command_64 *g = (const void *)lc;
+      if (lc->cmd != LC_SEGMENT_64 || !g->vmsize || !strcmp(g->segname, SEG_PAGEZERO) || b->noclp == 256) continue;
+      b->oclp[b->noclp++] = (struct range){(uintptr_t)(g->vmaddr + slide), (uintptr_t)(g->vmaddr + slide + g->vmsize),
+                                           !strncmp(g->segname, "__DATA", 6) || !strncmp(g->segname, "__AUTH", 6)};
+    }
+  }
+}
+// The 32023 (or helper) definition for a pointer CUR into an OCLP image: the start of a named symbol, or (DATA: CUR is
+// in a data segment, e.g. a vtable's address point) a named data symbol plus the same offset. NULL: not a pointer
+// that can be moved.
+static void *to_32023(struct binds32023 *b, uintptr_t cur, int data) {
+  Dl_info was;
+  if (!dladdr((void *)cur, &was) || !was.dli_sname || !was.dli_saddr) return NULL;
+  uintptr_t addend = cur - (uintptr_t)was.dli_saddr;
+  if (addend && !data) return NULL;
+  for (int k = 0; k < 3; k++) {
+    void *want = b->h[k] ? dlsym(b->h[k], was.dli_sname) : NULL; Dl_info di;
+    if (!want || !dladdr(want, &di) || !di.dli_fname) continue;
+    const char *home = k < 2 ? b->dir : b->helper;
+    if (strncmp(di.dli_fname, home, strlen(home))) continue;  // dlsym found it in a dependency, not this library
+    say("[standin] LLVM pointer %s+%#lx: %s -> %s\n", was.dli_sname, (unsigned long)addend, was.dli_fname, di.dli_fname);
+    return (char *)want + addend;
+  }
+  say("[standin] LLVM pointer %s: %s, no 32023 definition\n", was.dli_sname, was.dli_fname);
+  return NULL;
+}
+static int put_word(void *at, void *v) {  // write a pointer-sized value, unaligned, into a possibly read-only page
+  vm_address_t lo = trunc_page((vm_address_t)at), hi = round_page((vm_address_t)at + sizeof v);
+  vm_address_t base = lo; vm_size_t size = 0; vm_region_basic_info_data_64_t info;
+  mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj = MACH_PORT_NULL;
+  if (vm_region_64(mach_task_self(), &base, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj))
+    return -1;
+  int ro = !(info.protection & VM_PROT_WRITE) || base + size < hi;
+  if (ro && vm_protect(mach_task_self(), lo, hi - lo, 0, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return -1;
+  memcpy(at, &v, sizeof v);
+  if (ro) vm_protect(mach_task_self(), lo, hi - lo, 0, info.protection);
+  return 0;
+}
+// Every 4-byte-aligned 8-byte value in the __DATA* and __AUTH* segments of image MH that lies in an OCLP image. FIX:
+// rebound where to_32023 knows it (moved counted). Returns the count of values left that are pointers: at the start
+// of an OCLP symbol, or inside an OCLP data segment; values inside OCLP code that are not a symbol's start (data
+// constants that fall in its address range: no binding points into the middle of a function) go to b->other. -1 when a
+// write fails.
+static int walk_data(struct binds32023 *b, const struct mach_header_64 *mh, intptr_t slide, int fix) {
+  int found = 0;
+  const struct load_command *lc = (const void *)(mh + 1);
+  for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+    const struct segment_command_64 *g = (const void *)lc;
+    if (lc->cmd != LC_SEGMENT_64 || (strncmp(g->segname, "__DATA", 6) && strncmp(g->segname, "__AUTH", 6))) continue;
+    const struct section_64 *sec = (const void *)(g + 1);
+    for (uint32_t j = 0; j < g->nsects; j++, sec++) {
+      uint32_t type = sec->flags & SECTION_TYPE;
+      if (type == S_ZEROFILL || type == S_GB_ZEROFILL || type == S_THREAD_LOCAL_ZEROFILL || sec->size < 8) continue;
+      uint8_t *p = (uint8_t *)(uintptr_t)(sec->addr + slide), *end = p + sec->size - 8;
+      for (p = (uint8_t *)(((uintptr_t)p + 3) & ~(uintptr_t)3); p <= end; p += 4) {
+        uintptr_t v; memcpy(&v, p, sizeof v);
+        int where = in_oclp(b, v);
+        if (!where) continue;
+        void *to = fix ? to_32023(b, v, where == 2) : NULL;
+        if (!to) {
+          Dl_info t;
+          if (!fix && where == 1 && !(dladdr((void *)v, &t) && t.dli_saddr && (uintptr_t)t.dli_saddr == v)) {
+            b->other++; continue; }
+          found++;
+          if (!fix && verbose()) {
+            Dl_info at, to_; int ka = dladdr(p, &at), kt = dladdr((void *)v, &to_);
+            say("[standin] left: %s %s,%s+%#lx = %#lx -> %s %s+%#lx\n", ka && at.dli_fname ? at.dli_fname : "?",
+                g->segname, sec->sectname, (unsigned long)((uintptr_t)p - (uintptr_t)(sec->addr + slide)), (unsigned long)v,
+                kt && to_.dli_fname ? to_.dli_fname : "?", kt && to_.dli_sname ? to_.dli_sname : "?",
+                (unsigned long)(kt && to_.dli_saddr ? v - (uintptr_t)to_.dli_saddr : 0));
+          }
+          continue;
+        }
+        if (put_word(p, to)) return -1;
+        b->moved++;
+      }
+    }
+  }
+  return found;
+}
+static int helper_binds(void *hh) {
+  const char *off = getenv("HAO_STANDIN_HELPER_BINDS");
+  if (off && !strcmp(off, "0")) { say("[standin] helper binds: off (HAO_STANDIN_HELPER_BINDS=0)\n"); return 0; }
+  void *fix = hh ? dlsym(hh, "_Z5fixIrP6NSData") : NULL;
+  Dl_info hi;
+  if (!fix || !dladdr(fix, &hi) || !hi.dli_fname) { say("[standin] helper binds: no fixIr in the helper, left as is\n"); return 0; }
+  static struct binds32023 b;  // under the lock; too large for the stack of a compiler thread
+  memset(&b, 0, sizeof b);
+  b.dir = env("HAO_GPUCOMPILER_32023", P32023LIBS); b.helper = hi.dli_fname; b.h[2] = hh;
+  char p[1024];
+  snprintf(p, sizeof p, "%slibLLVM.dylib", b.dir); b.h[0] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
+  snprintf(p, sizeof p, "%slibGPUCompilerImpl.dylib", b.dir); b.h[1] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
+  oclp_ranges(&b);
+  // the images: the helper, and 32023's libLLVM and libGPUCompilerImpl
+  const struct mach_header_64 *imgs[3] = {NULL, NULL, NULL}; intptr_t slides[3] = {0, 0, 0};
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const char *nm = _dyld_get_image_name(i); int k = -1;
+    if (!nm) continue;
+    if (!strcmp(nm, b.helper)) k = 0;
+    else if (!strncmp(nm, b.dir, strlen(b.dir)) && !strcmp(nm + strlen(b.dir), "libLLVM.dylib")) k = 1;
+    else if (!strncmp(nm, b.dir, strlen(b.dir)) && !strcmp(nm + strlen(b.dir), "libGPUCompilerImpl.dylib")) k = 2;
+    if (k >= 0) { imgs[k] = (const void *)_dyld_get_image_header(i); slides[k] = _dyld_get_image_vmaddr_slide(i); }
+  }
+  int scanned = 0, err = 0, left = 0;
+  for (int k = 0; k < 3; k++) if (imgs[k]) { scanned++; if (walk_data(&b, imgs[k], slides[k], 1) < 0) err = 1; }
+  for (int k = 0; k < 3; k++) if (imgs[k]) { int n = walk_data(&b, imgs[k], slides[k], 0); if (n < 0) err = 1; else left += n; }
+  say("[standin] helper binds: %d image(s) scanned (%d OCLP segments), %d pointer(s) moved to 32023's own "
+      "definitions; re-walk: %d value(s) still in OCLP images (%d constant(s) in OCLP code not at a symbol)%s\n",
+      scanned, b.noclp, b.moved, left, b.other,
+      err ? ", a write failed" : "");
+#ifdef HAO_STANDIN_INSTALLED
+  if (err || left || scanned < 3) os_log_error(os_log_create("org.hao.metal27", "standin"),
+                                  "31001 helper binds: %d images, %d moved, %d left, error %d", scanned, b.moved, left, err);
+#endif
+  return err ? -1 : b.moved;
 }
 
 // Shader repairs (patches/metal-compiler-compat): src/cache/metallib's compat library repairs the AIR of every module
@@ -218,11 +408,76 @@ static int n;
 // HAO_STANDIN_ROUTE=3802: every request to OCLP's 3802 unchanged, only logged and dumped. For capturing what MetalOld
 // itself sends (host control: the r38 replay runtime's MetalOld calls these entry points), never for 27's Metal.
 static int passthrough(void) { const char *r = getenv("HAO_STANDIN_ROUTE"); return r && !strcmp(r, "3802"); }
-static void dump(const char *tag, int i, const void *p, size_t sz) {
-  const char *o = getenv("HAO_STANDIN_DUMP"); if (!o || !p) return;
-  char fn[1024]; snprintf(fn, sizeof fn, "%s/%03d.%s", o, i, tag);
-  FILE *f = fopen(fn, "wb"); if (f) { fwrite(p, 1, sz, f); fclose(f); }
+// Where requests are dumped: HAO_STANDIN_DUMP (as before: NNN.TAG, no cap), else the trigger directory TRIGGER
+// (PROG-PID-NNN.TAG, the first DUMP_CAP requests). Decided once per process. The trigger directory must be a real
+// directory owned by root and not writable by others, or sticky (1777); files are created with O_EXCL|O_NOFOLLOW.
+#ifndef TRIGGER
+#define TRIGGER "/private/var/db/hao/metal27-dump"
+#endif
+#ifndef DUMP_FALLBACK
+#define DUMP_FALLBACK "/private/var/tmp"  // WindowServer's sandbox lets it write only temporary folders
+#endif
+#ifndef TRIGGER_UID
+#define TRIGGER_UID 0  // root; the native test builds with its own folder and uid
+#endif
+#define DUMP_CAP 200
+static const char *gDumpDir; static int gDumpTrigger, gDumpFellBack; static char gDumpPrefix[256];
+static pthread_once_t gDumpOnce = PTHREAD_ONCE_INIT;
+static void dump_init(void) {
+  const char *o = getenv("HAO_STANDIN_DUMP");
+  if (o && *o) { gDumpDir = o; gDumpPrefix[0] = 0; return; }
+  struct stat st;
+  if (lstat(TRIGGER, &st) || !S_ISDIR(st.st_mode) || st.st_uid != TRIGGER_UID || ((st.st_mode & S_IWOTH) && !(st.st_mode & S_ISVTX)))
+    return;
+  gDumpDir = TRIGGER; gDumpTrigger = 1;
+  snprintf(gDumpPrefix, sizeof gDumpPrefix, "%s-%d-", getprogname(), getpid());
 }
+static const char *dumpdir(int i) {
+  pthread_once(&gDumpOnce, dump_init);
+  return gDumpDir && (!gDumpTrigger || i <= DUMP_CAP) ? gDumpDir : NULL;
+}
+// Open NAME (made by FMT) in the dump folder. The trigger folder may exist and still be closed to this process
+// (WindowServer's sandbox: no writes outside temporary folders): then, once per process, everything goes to
+// DUMP_FALLBACK with "hao-metal27-" before each name, and the unified log says where.
+static int dump_open(int flags, const char *name) {
+  char fn[1024]; snprintf(fn, sizeof fn, "%s/%s%s", gDumpDir, gDumpFellBack ? "hao-metal27-" : "", name);
+  int fd = open(fn, flags | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0 && gDumpTrigger && !gDumpFellBack && (errno == EPERM || errno == EACCES || errno == EROFS)) {
+    gDumpFellBack = 1; gDumpDir = DUMP_FALLBACK;
+#ifdef HAO_STANDIN_INSTALLED
+    os_log_error(os_log_create("org.hao.metal27", "dump"), "dump folder closed to this process; writing to %{public}s",
+                 DUMP_FALLBACK);
+#endif
+    return dump_open(flags, name);
+  }
+  return fd;
+}
+static void dump(const char *tag, int i, const void *p, size_t sz) {
+  const char *o = dumpdir(i); if (!o || !p) return;
+  char nm[512]; snprintf(nm, sizeof nm, "%s%03d.%s", gDumpPrefix, i, tag);
+  int fd = dump_open(O_WRONLY | O_CREAT | O_TRUNC | (gDumpTrigger ? O_EXCL : 0), nm);
+  if (fd < 0) return;
+  for (size_t done = 0; done < sz; ) { ssize_t w = write(fd, (const char *)p + done, sz - done); if (w <= 0) break; done += (size_t)w; }
+  close(fd);
+}
+// One line per request into DIR/log.txt (HAO_STANDIN_DUMP) or DIR/PROG-PID.log (trigger).
+__attribute__((format(printf, 2, 3))) static void dumplog(int i, const char *fmt, ...) {
+  const char *o = dumpdir(i); if (!o) return;
+  char nm[512], line[1024];
+  if (gDumpTrigger) snprintf(nm, sizeof nm, "%s-%d.log", getprogname(), getpid());
+  else snprintf(nm, sizeof nm, "log.txt");
+  va_list a; va_start(a, fmt); int n1 = vsnprintf(line, sizeof line, fmt, a); va_end(a);
+  if (n1 < 0) return;
+#ifdef HAO_STANDIN_INSTALLED
+  if (gDumpTrigger) os_log(os_log_create("org.hao.metal27", "dump"), "%{public}s", line);  // even if no file can be written
+#endif
+  int fd = dump_open(O_WRONLY | O_CREAT | O_APPEND, nm);
+  if (fd < 0) return;
+  (void)!write(fd, line, (size_t)n1 < sizeof line ? (size_t)n1 : sizeof line - 1);
+  close(fd);
+}
+static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static uint64_t tid(void) { uint64_t t = 0; pthread_threadid_np(NULL, &t); return t; }
 static void bt(void) {
   if (!verbose()) return;
   void *a[32]; int k = backtrace(a, 32); char **s = backtrace_symbols(a, k);
@@ -235,20 +490,39 @@ static void *svc31001(void) {
   return gsvc31001;
 }
 
+// One call at a time (requests, and service creation, destruction and plugin path, which load and bind the
+// compilers): 27's Metal compiles from several threads (pipeline creation, async completion handlers), and
+// OCLP's 3802 and 31001 services were written for MTLCompilerService, which serializes. Recursive, in case a reply
+// handler starts another compile on the same thread.
+static pthread_mutex_t gLock;
+static pthread_once_t gLockOnce = PTHREAD_ONCE_INIT;
+static void lock_init(void) {
+  pthread_mutexattr_t a; pthread_mutexattr_init(&a); pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+  pthread_mutex_init(&gLock, &a); pthread_mutexattr_destroy(&a);
+}
+static void lock(void) { pthread_once(&gLockOnce, lock_init); pthread_mutex_lock(&gLock); }
+static void unlock(void) { pthread_mutex_unlock(&gLock); }
+
 __attribute__((visibility("default"))) void *MTLCodeGenServiceCreate(void *processName) {
   say("[standin] MTLCodeGenServiceCreate(%p) from:\n", processName); bt();
+  lock();
   void *r = ((create_t)S3802("MTLCodeGenServiceCreate"))();  // 3802's Create takes no argument
+  unlock();
   say("[standin] -> 3802 service %p\n", r);
   return r;
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   say("[standin] MTLCodeGenServiceDestroy(%p)\n", s);
+  lock();
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
+  unlock();
 }
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
+  lock();
   int r = ((setpath_t)S3802("MTLCodeGenServiceSetPluginPath"))(s, p, td, tds);
+  unlock();
   say("[standin] SetPluginPath -> %d\n", r);
   return r;
 }
@@ -306,6 +580,8 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
   ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), 0xffffffffu, 7, q, qn,
     ^(unsigned st, const void *r, size_t rs, const char *err) {
       say("[standin] #%d downgrade reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
+      dumplog(i, "#%d downgrade type=7 to 31001 size=%zu thread=%#llx status=%u reply=%zu err=%s\n", i, qn,
+              (unsigned long long)tid(), st, rs, err ? err : "-");
       dump("reply7", i, r, rs);
       if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0; });
   *mod = m; *ms = mn; return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
@@ -366,6 +642,32 @@ static uint8_t *translate13(int i, const void *d, size_t sz, size_t *osz, int *m
   *osz = sz; return copy;
 }
 
+// Type 15 (specialization) for OCLP's 31001: the specialized name. A request header holds u32 (offset, size) pairs
+// into the request. 27 puts MTLFunctionDescriptor.specializedName (NUL-terminated) at the pair at 0xa8; 31001
+// (MTLCompilerObject::getReadParametersFromRequest) reads it from the pair at 0x88, which 27 leaves 0. Unmoved,
+// 31001 returns the function under its own name, 27's reply handler does not find the specialized name in it, frees
+// the function's library object while holding its lock, and aborts ("Unlock of an os_unfair_lock not owned by
+// current thread": WindowServer at first boot, QuartzCore's load_shader_function). The pair is copied to 0x88 only
+// when 0x88 is empty and the name lies inside the request; returns a new buffer, or NULL when nothing changes.
+enum { SPEC27 = 0xa8, SPEC13 = 0x88 };
+static const char *spec_name(const uint8_t *d, size_t sz, unsigned at) {
+  uint32_t o, l;
+  if (sz < SPEC27 + 8) return NULL;
+  memcpy(&o, d + at, 4); memcpy(&l, d + at + 4, 4);
+  if (!l || o < SPEC27 + 8 || o > sz || l > sz - o || !memchr(d + o, 0, l)) return NULL;
+  return (const char *)d + o;
+}
+static uint8_t *translate15(int i, const uint8_t *d, size_t sz) {
+  const char *nm = spec_name(d, sz, SPEC27);
+  if (!nm) return NULL;
+  static const uint8_t zero[8];
+  if (memcmp(d + SPEC13, zero, 8)) {
+    say("[standin] #%d type 15: 31001's name slot is in use, specialized name %s not moved\n", i, nm); return NULL; }
+  uint8_t *c = malloc(sz); memcpy(c, d, sz); memcpy(c + SPEC13, d + SPEC27, 8);
+  say("[standin] #%d type 15: specialized name %s\n", i, nm);
+  return c;
+}
+
 // 3802's reflection, in 27's layout. A plugin-bound (type 1) reply is a list of sections: u64 count, then per
 // section u64 type, u64 size, the data, padding to 8. Type 2 is the stage's reflection, "MTLPSBIN" + u32 version,
 // which 27's Metal parses only when the pipeline asks for reflection (MTLPipelineOptionArgumentInfo; the image's
@@ -423,41 +725,79 @@ static uint8_t *reflection27(int i, const uint8_t *r, size_t rs, size_t *os) {
 }
 static int reflection_fix(void) { const char *v = getenv("HAO_STANDIN_REFLECTION"); return !v || strcmp(v, "0"); }
 
-// One request at a time: 27's Metal compiles from several threads (pipeline creation, async completion handlers), and
-// OCLP's 3802 and 31001 services were written for MTLCompilerService, which serializes. Recursive, in case a reply
-// handler starts another compile on the same thread.
-static pthread_mutex_t gLock;
-static pthread_once_t gLockOnce = PTHREAD_ONCE_INIT;
-static void lock_init(void) {
-  pthread_mutexattr_t a; pthread_mutexattr_init(&a); pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
-  pthread_mutex_init(&gLock, &a); pthread_mutexattr_destroy(&a);
-}
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb);
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
-  pthread_once(&gLockOnce, lock_init);
-  pthread_mutex_lock(&gLock);
+  lock();
   build(s, plugin, type, d, sz, cb);
-  pthread_mutex_unlock(&gLock);
+  unlock();
 }
+// A compiler's reply, copied. OCLP's 3802 and 31001 run each request on a stack of their own (split_stack_call: an 8 MB
+// mmap, unmapped on return) and call the reply block there, before their BuildRequest returns. MetalOld got its
+// replies over XPC, on its own stack. The stand-in takes the reply with a block of its own, copies it, and calls 27's
+// handler itself after the compiler returned, on the calling thread and stack. A reply that arrives later (none seen)
+// is waited for. (WindowServer's first-boot abort in 27's handler was the specialized name: see translate15.)
+struct reply { unsigned st; uint8_t *r; size_t rs; char *err; int done; dispatch_semaphore_t sem; };
+static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, const void *d, size_t sz, int i,
+                          const char *who) {
+  struct reply *rp = calloc(1, sizeof *rp);
+  rp->sem = dispatch_semaphore_create(0);
+  pthread_t caller = pthread_self();
+  uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(caller), bottom = top - pthread_get_stacksize_np(caller);
+  uint64_t t0 = now_ns(), caller_tid = tid();
+  __block uint64_t reply_tid = 0, t_reply = 0; __block uintptr_t reply_sp = 0;
+  f(svc, plugin, type, d, sz, ^(unsigned st, const void *r, size_t rs, const char *err) {
+    volatile int here = 0;
+    if (!reply_tid) { reply_tid = tid(); reply_sp = (uintptr_t)&here; t_reply = now_ns(); }
+    if (__atomic_load_n(&rp->done, __ATOMIC_ACQUIRE)) { say("[standin] #%d %s: a second reply, dropped\n", i, who);
+      dumplog(i, "#%d %s second reply dropped\n", i, who); return; }
+    rp->st = st; rp->rs = rs; rp->r = malloc(rs ? rs : 1); if (rs) memcpy(rp->r, r, rs);
+    rp->err = err ? strdup(err) : NULL;
+    if (!pthread_equal(pthread_self(), caller)) say("[standin] #%d %s replied on another thread\n", i, who);
+    __atomic_store_n(&rp->done, 1, __ATOMIC_RELEASE);
+    dispatch_semaphore_signal(rp->sem); });
+  if (!__atomic_load_n(&rp->done, __ATOMIC_ACQUIRE)) {
+    say("[standin] #%d %s: no reply on return, waiting\n", i, who);
+    dispatch_semaphore_wait(rp->sem, DISPATCH_TIME_FOREVER);
+  }
+  uint64_t t1 = now_ns();
+  say("[standin] #%d %s reply status=%u size=%zu err=%s\n", i, who, rp->st, rp->rs, rp->err ? rp->err : "-");
+  dump("reply", i, rp->r, rp->rs);
+  dumplog(i, "#%d %s type=%u plugin=%d size=%zu thread=%#llx stack=%#lx-%#lx reply_thread=%#llx reply_sp=%#lx "
+          "reply_on_caller_stack=%d status=%u reply=%zu reply_ms=%.3f call_ms=%.3f err=%s\n", i, who, type, (int)plugin, sz,
+          (unsigned long long)caller_tid, (unsigned long)bottom, (unsigned long)top, (unsigned long long)reply_tid,
+          (unsigned long)reply_sp, reply_sp > bottom && reply_sp < top, rp->st, rp->rs,
+          t_reply ? (t_reply - t0) / 1e6 : -1.0, (t1 - t0) / 1e6, rp->err ? rp->err : "-");
+  return rp;
+}
+static void reply_free(struct reply *rp) { free(rp->r); free(rp->err); dispatch_release(rp->sem); free(rp); }
+
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   int i = ++n;
   say("[standin] #%d BuildRequest service=%p plugin=%d type=%u size=%zu\n", i, s, (int)plugin, type, sz);
   char tag[32]; snprintf(tag, sizeof tag, "req%u", type); dump(tag, i, d, sz);
+  dumplog(i, "#%d start type=%u plugin=%d size=%zu thread=%#llx\n", i, type, (int)plugin, sz, (unsigned long long)tid());
   if (i == 1) { say("[standin] first BuildRequest from:\n"); bt(); }
+  struct reply *rp;
   if (passthrough()) {  // capture only: MetalOld's own requests (host control), to 3802 unchanged
-    ((build_t)S3802("MTLCodeGenServiceBuildRequest"))(s, plugin, type, d, sz,
-      ^(unsigned st, const void *r, size_t rs, const char *err) {
-        say("[standin] #%d 3802 reply status=%u size=%zu err=%s (passthrough)\n", i, st, rs, err ? err : "-");
-        dump("reply", i, r, rs); cb(st, r, rs, err); });
+    rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802 (passthrough)");
+    cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
+    dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
     if (type == 13) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
-    say("[standin] #%d type %u to 31001 as is\n", i, type);
-    ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), plugin, type, d, sz,
-      ^(unsigned st, const void *r, size_t rs, const char *err) {
-        say("[standin] #%d 31001 reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
-        dump("reply", i, r, rs); cb(st, r, rs, err); });
+    const char *spec = NULL;  // type 15: the specialized name, moved to 31001's slot (translate15)
+    if (type == 15) { uint8_t *t = translate15(i, d, sz); if (t) { d = t; dump("sent", i, d, sz); spec = spec_name(d, sz, SPEC13); } }
+    say("[standin] #%d type %u to 31001\n", i, type);
+    rp = call((build_t)S31001("MTLCodeGenServiceBuildRequest"), svc31001(), plugin, type, d, sz, i, "31001");
+    // 27's handler aborts on a reply without the specialized name: report that as a failed compile instead
+    if (spec && rp->st == 0 && !memmem(rp->r, rp->rs, spec, strlen(spec) + 1)) {
+      say("[standin] #%d type 15: %s not in 31001's reply, reported as an error\n", i, spec);
+      dumplog(i, "#%d type 15: specialized name not in the reply, reported as an error\n", i);
+      free(rp->err); rp->err = strdup("specialized function name not in the compiler's reply"); rp->st = 1;
+    }
+    cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
+    dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
   uint8_t *sent = NULL;
@@ -468,14 +808,11 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
       if (sent) { say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
         d = sent; sz = on; dump("sent", i, d, sz); } }
   }
-  ((build_t)S3802("MTLCodeGenServiceBuildRequest"))(s, plugin, type, d, sz,
-    ^(unsigned st, const void *r, size_t rs, const char *err) {
-      say("[standin] #%d 3802 reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
-      dump("reply", i, r, rs);
-      size_t ns; uint8_t *fixed = st == 0 && type == 1 && reflection_fix() ? reflection27(i, r, rs, &ns) : NULL;
-      if (!fixed) { cb(st, r, rs, err); return; }
-      dump("reply27", i, fixed, ns);
-      cb(st, fixed, ns, err);
-      free(fixed); });  // like 3802's own buffer, valid only during the reply: 27 copies what it keeps
+  rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");
+  size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;
+  if (fixed) { dump("reply27", i, fixed, ns); cb(rp->st, fixed, ns, rp->err); free(fixed); }
+  else cb(rp->st, rp->r, rp->rs, rp->err);
+  reply_free(rp);  // like the compilers' own buffers, valid only during the reply: 27 copies what it keeps
+  dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
   say("[standin] #%d BuildRequest returned\n", i);
 }

@@ -1,5 +1,12 @@
 # golden-gate-hello
 
+**Retired 2026-11-30** (status deprecated, opt-in pack `metal-3802-extras`, in no set): every HD 4000 image runs
+27.2.1's own Metal ([golden-gate-metal27](../golden-gate-metal27/README.md)), which does not skip hello, so the wrapper
+edits below have nothing to undo; the repaired hello library is
+[golden-gate-metal-libraries](../golden-gate-metal-libraries/README.md)'s (same row, same bytes); nothing loads
+`libhelloblur` (the blur cache and Continue-button warm-up). If the laptop shows hello needs the blur cache under
+Metal27, it attaches through golden-gate-metal27's shim, not a wrapper edit. What follows is the recipe as it was.
+
 Plays the first-boot cursive **hello** (Language Chooser) and **Welcome to Mac** (Setup Assistant) on the Intel HD 4000
 under macOS 27 (Golden Gate; 26A428 and 26B131).
 
@@ -51,6 +58,7 @@ NEEDS VALIDATION: portable LLVM-produced input bytes need installation acceptanc
 Laptop 2026-11-19, a MacBookPro9,2 with the release-EFI image 8acc07f (26B131, built from fb6542df with r11) and `prev-lang:kbd` cleared: hello drew at the Language Chooser 76.5 s after kernel start, then Setup Assistant ran to the desktop with 0 crash reports (MTLCompilerService included). The build log lists the SHA-256 of the three files. Frame rate on the HD 4000 and `textFragment_watchPreview` are untested.
 
 ## Revisions
+- r15 2026-11-30 Retired (top of this file): the hello library moves to golden-gate-metal-libraries; the wrapper edit and libhelloblur stay here, in no set. Its beta waiver goes with it.
 - r14 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r13 2026-11-22 Pin the portable LLVM 15.0.7 output for 26B131; the builder uses release tools without Xcode.
 - r12 2026-11-19 Validated r11 on hardware (Validation). Nothing it installs changes.

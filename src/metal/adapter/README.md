@@ -1,21 +1,20 @@
 # metal-adapter
 
 Lets macOS 27.2.1's own x86_64 `Metal.framework` (383.1) drive the Intel HD 4000 (MacBookPro9,2) through OCLP's
-legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../wrapper/README.md). The
-fallback, and what every image ships today, is still the wrapper.
+legacy compilers and driver, instead of OCLP's `MetalOld` + our [metal-wrapper](../wrapper/README.md). OCLP's
+wrapper path stays as the opt-in fallback (pack `metal-3802-extras`).
 
-**Status (2026-12-01): opt-in, for a later release** ([golden-gate-metal27](../../../patches/golden-gate-metal27/README.md),
-pack `metal27`, never detected; v0.0.1 ships on OCLP's Metal). On 2026-11-30 it was made the Metal of every HD 4000
-image, but its first boots as the system's Metal crashed WindowServer, so it went back to opt-in. The installed build's
-shim is `/usr/lib/libHaoMetalShim.dylib` (Metal27 re-exports it by that absolute path, so the shared-cache fold can
-take both in), weakly loads the Live Text runtime, and the stand-in binds metal-compiler-compat's repairs into 3802
-(`attach_compat`). Before that: **a test bundle, and a dev-only installed trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH`
-inside a sandboxed test process; nothing on the system is changed. Compute is proven on the target (r2); render
+**Status (2026-12-01): the Metal of every HD 4000 image again** ([golden-gate-metal27](../../../patches/golden-gate-metal27/README.md),
+pack `metal-3802`). Its first boots as the system's Metal (2026-11-30) aborted WindowServer in 27's type-15 reply
+handler; the stand-in now gives 31001 the specialized name (below), which the host replay shows fixed. Not booted
+with that fix yet. The installed build's shim is `/usr/lib/libHaoMetalShim.dylib` (Metal27 re-exports it by that
+absolute path, so the shared-cache fold can take both in), weakly loads the Live Text runtime, and the stand-in binds
+metal-compiler-compat's repairs into 3802 (`attach_compat`). Before that: **a test bundle, and a dev-only installed
+trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH` inside a sandboxed test process; nothing on the system is changed. Compute is proven on the target (r2); render
 aborted on the target in r3 (27's reflection reader, reached through the image's `libmetal-framebuffer` hook); r4
 fixes that, and compute, render and reflection pass on the target with it. `make.py installed` builds the same pieces
-for the whole system (every process, WindowServer included); the opt-in recipe
-[golden-gate-metal27](../../../patches/golden-gate-metal27/README.md) (pack `metal27`, opt-in, in no default set)
-installs them. Not booted yet.
+for the whole system (every process, WindowServer included);
+[golden-gate-metal27](../../../patches/golden-gate-metal27/README.md) installs them.
 
 | Piece | Source | What |
 |---|---|---|
@@ -57,9 +56,51 @@ installs them. Not booted yet.
      `HAO_STANDIN_REFLECTION=0` turns it off (A/B).
    - plugin-less requests (13 frontend, 15 specialization, …) → OCLP 31001 as they are. Type 13 gets three 27
      options rewritten (`-fmetal-math-mode=fast`, `-fmetal-math-fp32-functions=fast`, `-std=metal4.1`) and, with
-     `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir).
+     `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir). Type 15 gets its
+     specialized name (`MTLFunctionDescriptor.specializedName`, QuartzCore's shaders) moved: 27 puts the name's
+     (offset, size) pair at header 0xa8, 31001 reads it at 0x88 (`getReadParametersFromRequest`), which 27 leaves 0.
+     Without it 31001 returns the function under its own name, 27's reply handler does not find the specialized
+     name, releases the function's library object while holding the object's lock, and aborts ("Unlock of an
+     os_unfair_lock not owned by current thread": WindowServer at first boot). A type-15 reply that still lacks the
+     name goes to 27 as a failed compile, not as a reply it would abort on. The test program's `HAO_FC_SPECIALIZED=1`
+     specializes the `fc-*` cases that way (host: QuartzCore's 9 functions, CoreDisplay's GPUPass, the constants
+     compute and render pipelines crash before, compile after).
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
+   - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
+     `fixIr`, which parses it with GPUCompiler 32023's LLVM, repairs it and writes it as 31001 bitcode (32023's
+     `llvm::air::WriteBitcode31001ToFile`). dyld binds weak definitions by coalescing (the first loaded image that
+     defines the name), and OCLP's 3802 `libLLVM.dylib`, loaded first, defines many of the same LLVM names for its
+     own layout. On 26B131 three pointers landed in 3802: the helper's `SymbolTableListTraits<GlobalVariable>::
+     addNodeToList` (32023's) and `Function::getFunctionType` (the helper's own weak definition), and 32023
+     `libGPUCompilerImpl`'s `addNodeToList`; `fixIr` then corrupted any module it added a global to (a constant
+     sampler) and 32023's writer faulted. After 31001 is loaded, the stand-in reads every 4-byte-aligned 8-byte value
+     of every section of the `__DATA*` and `__AUTH*` segments of the helper and of 32023's `libLLVM` and
+     `libGPUCompilerImpl` (a bound pointer can be in `__got`, `__data` or `__const`, by chained fixup or bind opcode;
+     4 is the smallest chained-fixup stride). A value at the start of a symbol of an OCLP compiler image
+     (`Versions/3802/`, `Versions/31001/`, the helper excepted) is bound to the same name's definition in 32023's
+     `libLLVM`, else `libGPUCompilerImpl`, else the helper (`helper_binds`; the name is the target's, by `dladdr`).
+     A value inside an OCLP data segment (a vtable's address point) moves with its offset. A second, independent
+     walk then counts every value still pointing into a loaded OCLP image: at a symbol's start or inside a data
+     segment. Values inside OCLP code but not at a symbol's start are counted apart: data constants that fall in
+     that address range (0 to 95 per run on the host, by where ASLR puts the images; no binding points into the
+     middle of a function). 26B131: 3 moved, 0 left. `HAO_STANDIN_HELPER_BINDS=0` turns it off (A/B).
+   - Service creation, destruction, the plugin path and every request run under one lock.
+   - Dumps without an environment variable (WindowServer inherits none): when `/private/var/db/hao/metal27-dump`
+     exists, is a directory owned by root and is not writable by others (or is sticky), every process writes its
+     first 200 requests and replies there as `PROG-PID-NNN.TAG` and one line per step to `PROG-PID.log`: start
+     (type, thread), the compiler's reply (thread, caller's stack range, the reply's stack pointer and whether it is
+     on the caller's stack, status, timings), delivery to 27. For WindowServer (`_windowserver`), make it group
+     writable: `mkdir -m 0770 DIR; chgrp _windowserver DIR`. Absent: nothing is written. `HAO_STANDIN_DUMP` keeps
+     its own layout (`NNN.TAG`, `log.txt`, no cap). WindowServer's sandbox (`com.apple.WindowServer.sb`) lets it read
+     the folder's metadata but write only temporary folders: a process that cannot write there writes to
+     `/private/var/tmp/hao-metal27-PROG-PID-…` instead, and every log line also goes to the unified log
+     (`log show --predicate 'subsystem == "org.hao.metal27"'`).
+   - OCLP's 3802 and 31001 run each request on a stack of their own (`split_stack_call`: an 8 MB `mmap`, unmapped
+     when the call returns) and call the reply block there. MetalOld got its replies over XPC. The stand-in takes
+     each reply with its own block, copies it, and calls 27's reply handler after the compiler returned, on the
+     calling thread and its own stack (and waits if a reply has not arrived; none seen; `standin_harness send`,
+     real 31001). This did not change WindowServer's first-boot abort, which was the specialized name (above).
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
 3. **Descriptor structs (render).** The driver asks a descriptor for its private struct (`-_descriptorPrivate`,
@@ -188,6 +229,10 @@ Cases (`KERNEL` argument of the test program):
 | `render-color` | `tri_vertex` (positions from `setVertexBytes`) + `solid_fragment` (colour from `setFragmentBytes`) into a 64×64 RGBA8 managed texture cleared to blue | the lower-left half (x < y) is (255, 51, 153, 255), the rest (0, 0, 255, 255), ±1 per channel; the diagonal is not checked |
 | `render-texture` | `tri_vertex` + `tex_fragment`: a 4×4 texture (`replaceRegion`), nearest sampler (`setFragmentSamplerState`) | every pixel equals texel (x/16, y/16) |
 | `render-source` | as `render-color`, shaders compiled from MSL at run time (type 13, then two type-1 requests) | as `render-color` |
+| `fc-compute` | `add_fc` from `lib/constants-*.metallib`, specialized (`newFunctionWithName:constantValues:`, a type-15 request) | a[i] = i + 3, exact |
+| `fc-render` | `fc_vertex` + `fc_fragment`, both specialized; the colour is a function constant | as `render-color` |
+| `fc-coredisplay` | the system's CoreDisplay `default.metallib` (`lib/coredisplay.metallib` links to it): `ViewportToNDC` + `GPUPass` specialized with `HAO_FC_AVAILABLE`, `HAO_FC_OPTIONAL` (default 0) | pipeline only |
+| `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
 (M4 Max), through the system Metal and through Metal27 + shim (27's XPC compiler), all three render cases PASS with
@@ -335,6 +380,17 @@ data type, texture type and data type, array length) is identical to MetalOld's 
 cases give their pipeline; `HAO_STANDIN_REFLECTION=0` aborts as on the target. Fragment replies are not changed;
 vertex replies lose 44 bytes (one table entry), compute replies 8 (an empty table).
 
+**Host replay, function constants (r5, 2026-11-30).** The laptop's WindowServer segfaulted at first boot in its
+first pipeline (`CoreDisplay::MetalDevice::GetGPUPassRenderPipelineState`): a type-15 request to 31001, in 32023's
+`WriteBitcode31001ToFile` under the helper's `fixIr`. The host replay reproduces it with the system's own CoreDisplay
+metallib (`fc-coredisplay`: `ViewportToNDC` + `GPUPass` specialized with its two uint constants): SIGSEGV on the type-15
+request for each of four constant pairs, and the same request sent alone faults only when 3802 was loaded first.
+With `helper_binds` (3 pointers moved, none left in an OCLP image) all four give `MTLIGRenderPipelineState` (type 15, then two type-1 requests through the
+downgrade, reflection asked for), and the type-15 reply equals the reply without 3802 loaded. `fc-compute` and
+`fc-render` (27.2 and 11.0 targets) give their pipelines before and after; the other cases' requests are
+byte-identical to before the change. 3802's replies differ between any two runs, with or without the change and
+under MetalOld too, in 1 to 6 bytes at the same offsets, same size (not identified; a per-process value).
+
 ## Verify
 
 ```sh
@@ -350,7 +406,11 @@ Without Apple binaries (Xcode needed for the compiled parts): inputs and their r
 `add_reexport` on a dylib built here; `run.sh`'s syntax; the stand-in's type-7 build, module splice, refusal of an
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not
-a section list left alone); `abi.py`'s
+a section list left alone); `helper_binds` against native fakes (weak names coalesced into a fake 3802 LLVM are
+bound back to the fake 32023 LLVM and to the helper's own definition, through `__got` and through a function pointer in
+`__data`, natively and for x86_64 with chained fixups and with bind opcodes; the re-walk counts what cannot move;
+`-k HelperBinds`; with `METAL_ADAPTER_HOSTRT` and
+`METAL_ADAPTER_BUNDLE` also `fc-coredisplay` through the real compilers, with and without the binds); `abi.py`'s
 parser, layout (unions, objects, 32-bit bitfield units), field mapping and table output on encodings written in
 the test.
 

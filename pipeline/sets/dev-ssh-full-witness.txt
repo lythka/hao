@@ -8,15 +8,14 @@ golden-gate-dyld-internal
 golden-gate-launchd-warm
 golden-gate-av1-encoder-x86
 golden-gate-metal-libraries
-golden-gate-hello
 golden-gate-windowserver-filter
 golden-gate-corespotlight-compat
-metalold-selectors
 golden-gate-metal-framebuffer
 golden-gate-metal-argbuf
 golden-gate-hd4000-planes
 metal-compiler-compat
 golden-gate-live-text-shared
+golden-gate-metal27
 golden-gate-store
 golden-gate-shared-cache-catalog
 golden-gate-native-identities
@@ -26,7 +25,6 @@ golden-gate-live-text-service
 golden-gate-user-seed
 golden-gate-user-template
 golden-gate-font-registry
-golden-gate-shader-caches
 golden-gate-icon-caches
 golden-gate-wallpaper-export
 golden-gate-mobile-assets

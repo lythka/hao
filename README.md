@@ -37,7 +37,7 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | Startup | Apple logo only; screen on about 35 s after the kernel starts; Setup Assistant, account creation, automatic login. The first start-up after installing stays busy for several minutes |
 | Speed | The system's shared cache is rebuilt for this Mac during installation: Maps opens in about 15–22 s instead of 60–70 s, the Control Center panel in under 2 s |
 | Desktop | Menu bar, Dock, Finder, Liquid Glass, Control Center, Spotlight indexing, login window, lock screen |
-| Graphics | Accelerated Metal on the HD 4000 through OpenCore Legacy Patcher's Metal, argument buffers, ASTC textures, hardware video decoding (YouTube 1080p) |
+| Graphics | Accelerated Metal on the HD 4000 through macOS 27's own Metal (Metal27), with OpenCore Legacy Patcher's Metal available as a fallback; argument buffers, ASTC textures, hardware video decoding (YouTube 1080p) |
 | Connectivity | Wi-Fi (joins from Setup Assistant and System Settings, remembered networks at startup), Ethernet, Bluetooth, AirDrop, AirPlay display discovery, sound on AirPlay speakers |
 | Audio and input | Speakers, camera and microphone, brightness keys, keyboard backlight, built-in keyboard and trackpad; external USB keyboard and mouse |
 | Power and ports | Sleep and wake (including the lid), battery level and charging, USB 3 at USB 3 speed, SD card slot |
@@ -60,8 +60,7 @@ you try another Mac, run `hao report` and attach the file to a
 or not.
 
 **Releases:** [Releases](https://github.com/lythka/hao-patcher/releases) lists every version (each links its known issues); planned versions are the
-[milestones](https://github.com/lythka/hao-patcher/milestones). Coming in a later release: macOS 27's own Metal (Metal27) for
-every app, in place of OpenCore Legacy Patcher's Metal.
+[milestones](https://github.com/lythka/hao-patcher/milestones).
 
 ## Risks
 
