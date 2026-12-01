@@ -1,0 +1,5 @@
+IntelCommpage contains Covered Code from Apple's XNU (xnu-12377.121.6, osfmk/vm/vm_shared_region.c), modified by
+hao-patcher, under the Apple Public Source License 2.0 (https://opensource.apple.com/apsl/; a copy is
+Contents/Resources/APPLE_LICENSE in this kext). The Source Code of the Covered Code, with every change
+(src/kernel/foundation/src/commpage.cpp), is available under that licence at https://github.com/lythka/hao-patcher
+(src/kernel/foundation); Apple's original source is at https://github.com/apple-oss-distributions/xnu.

@@ -213,8 +213,10 @@ See the repository's [NOTICE.md](../../../NOTICE.md). The frida-gum header, Swif
 AvailabilityVersions and LLVM are `third_party/` submodules pinned by commit (`third_party/fetch frida-gum swift dyld
 AvailabilityVersions llvm-project-21` before a producer runs); Apple's open-source headers in
 `toolchain/added-source` and the patch against dyld keep their own licences, as stated in each file. Frida's licence,
-which the bundle needs for the Frida-linked relocator and runtime object, is in `licenses/`. The rest is covered by
-the repository's MIT license.
+which the bundle needs for the Frida-linked relocator and runtime object, is in `licenses/`. So is the APSL source
+notice ([`licenses/dyld-APSL-NOTICE.txt`](licenses/dyld-APSL-NOTICE.txt)) that the generator and the three serializers,
+which link dyld's code, also carry in their `__TEXT,__apsl_notice` section; the bundle has dyld's licence as
+`licenses/dyld-APPLE_LICENSE`. The rest is covered by the repository's MIT license.
 
 ## Rebuild Swift conformance lookups
 
