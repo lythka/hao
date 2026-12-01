@@ -9,6 +9,7 @@
 # The check keeps check.py's counts and errors; its decoding_artifacts (lines of Apple's disassembly) is a count only.
 # 20261201: the stand-ins bind every LLVM pointer of the 31001 helper and of 32023's libLLVM and libGPUCompilerImpl
 # that coalesced into OCLP's images back to 32023 (WindowServer's first pipeline), and call 27's reply handler on
-# the caller's own stack, after the compiler returned (WindowServer's os_unfair_lock abort).
+# the caller's own stack, after the compiler returned (WindowServer's os_unfair_lock abort); they dump requests
+# when /private/var/db/hao/metal27-dump exists.
 # hash: without build.json  # the build record: a remake of the same outputs matches
-7449fb5f00cacdf20fb398982e6b0b735ab1255373376de9be09502190ae2e3d store/artifacts/metal27-installed-20261201-66ecf1cae144
+c82d82ef3efde7f2d530c1296d13f6aa1ec759669e6f688ecd920f4bf30615d5 store/artifacts/metal27-installed-20261201-2bf5d3ba3247
