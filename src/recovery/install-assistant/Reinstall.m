@@ -949,27 +949,34 @@ static NSArray<NSDictionary *> *diskRows(NSArray<NSDictionary *> *listed, NSArra
     }
     self.countdown = RESTART_SECONDS;
     self.status = [self label:@" " size:13 weight:NSFontWeightRegular];
-    NSTextField *note = [self note:self.startupNote ?: @" "];
+    if (self.startupNote) logLine([@"startup: " stringByAppendingString:self.startupNote]);   /* the log's, not the page's */
     NSButton *restart = [self button:L(@"Restart") action:@selector(restart:)];
     NSButton *stay = [self button:L(@"Cancel") action:@selector(stay:)];
-    [self showPage:@[[self iconView:ART], [self heading], self.status, note]
+    [self showPage:@[[self iconView:ART], [self heading], self.status]
            buttons:@[stay, restart] default:restart];
     [self tick:nil];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
 }
 
-- (void)tick:(NSTimer *)t {
-    if (self.countdown <= 0) { [self restart:nil]; return; }
-    self.status.stringValue = self.countdown == 1
+/* the restart line: the first line of Apple's countdown string (its second, "may restart more than once during
+ * installation", is not so here: the disk is written and finished) */
+static NSString *restartLine(int seconds) {
+    NSString *s = seconds == 1
         ? L(@"Your computer will restart automatically in 1 second.\nYour computer may restart more than once during installation.")
         : fmt1(@"Your computer will restart automatically in %@ seconds.\nYour computer may restart more than once during installation.",
-               count(self.countdown));
+               count(seconds));
+    return [s componentsSeparatedByString:@"\n"].firstObject;
+}
+
+- (void)tick:(NSTimer *)t {
+    if (self.countdown <= 0) { [self restart:nil]; return; }
+    self.status.stringValue = restartLine(self.countdown);
     self.countdown--;
 }
 
 - (void)stay:(id)s {
     [self.timer invalidate]; self.timer = nil;
-    self.status.stringValue = fmt1(@"Click Restart to install %@.\nYour computer may restart more than once during installation.", product());
+    self.status.stringValue = [NSString stringWithFormat:@"Click Restart to start up from %@.", product()];
 }
 
 - (void)failed:(NSString *)why {
@@ -1054,6 +1061,10 @@ int main(int argc, char **argv) {
             fwrite(d.bytes, 1, d.length, stdout);
             putchar('\n');
         }
+        return 0;
+    }
+    if (argc == 3 && !strcmp(argv[1], "--restart-line")) {  /* tests: the restart page's line for N seconds */
+        @autoreleasepool { printf("%s\n", restartLine(atoi(argv[2])).UTF8String); }
         return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "--find-kit")) {     /* tests: the lookup alone, as JSON; no window */

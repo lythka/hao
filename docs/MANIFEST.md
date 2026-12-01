@@ -75,7 +75,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
 | rec-python | 230342a9708d | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | 920836845d87 | product | recovery | yes | recovery | rec_install_assistant ee21043f InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-reinstall | be59b15afb51 | product | recovery | yes | recovery | rec_install_assistant 280cfbbf InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
 | rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
 | rec-wifi | 953a8ab65aeb | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122 |
 | rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
@@ -458,7 +458,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/hao/python/bin/python3.12`: edited (3 edits) from hao · python-build-standalone CPython 3.12.14 x86_64 (install_only): bin/python3.12, unsigned as published (row python_x86_64)
   - `usr/local/hao/bin/fl`: from hao (row fl)
-- **rec-reinstall** 920836845d87
+- **rec-reinstall** be59b15afb51
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
   - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
   - `Install macOS Tahoe.app/Contents/Resources/Assets.car`: from Apple (row golden_gate_installer_art)
