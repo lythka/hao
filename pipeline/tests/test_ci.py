@@ -58,7 +58,7 @@ class Planted(unittest.TestCase):
 
     def test_set_that_differs_from_its_profile_fails_sets(self):
         self.planted('pipeline/sets/golden-gate-26B131.txt',
-                     lambda t: ''.join(l for l in t.splitlines(True) if not l.startswith('golden-gate-hello ')))
+                     lambda t: ''.join(l for l in t.splitlines(True) if not l.startswith('golden-gate-metal27')))
         ok, out = CI['check_sets'](self.tree, {})
         self.assertFalse(ok)
         self.assertIn('golden-gate-26B131', out)

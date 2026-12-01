@@ -331,7 +331,7 @@ class Write(unittest.TestCase):
                          (3, 'v0.1.0', True, 'dev', 'v0.1.0'))
         self.assertNotIn('candidate', rel)
         self.assertIn('MacBookPro9,2', rel['proven_models'])
-        self.assertIn('golden-gate-hello', rel['recipes'])
+        self.assertIn('golden-gate-metal27', rel['recipes'])
         placed = [x['row'] for k in ('downloads', 'assets', 'made_on_mac') for x in rel[k]] + rel['harvested']
         self.assertEqual(len(placed), len(set(placed)))
         for x in rel['downloads']:

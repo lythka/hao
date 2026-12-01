@@ -20,6 +20,22 @@ from .provider_layout import Provider, file_geometry, place_uniform, provider_pl
 from .run_inputs import PROVIDERS, pin
 
 
+# A provider whose mappings span more than SPARSE_SPAN of VM (a dylib cut from a dyld cache keeps the cache's segment
+# spread: OCLP's AppleGVA and Wi-Fi libraries, golden-gate-metal27's Metal) is placed from SPARSE_FLOOR above the
+# region's start: placed first-fit from the bottom, its holes would split the gaps near the cache's start that the
+# fresh metadata region needs within rel32 reach of the Swift runtime code. OCLP's sparse providers fit only above it
+# anyway, so their placement is unchanged.
+SPARSE_SPAN = 256 << 20
+SPARSE_FLOOR = 4 << 30
+
+
+def placement_floor(shape, scratch_end, region_start):
+    """The lowest address place_uniform may try for a provider of geometry SHAPE."""
+    first, last = shape['mappings'][0], shape['mappings'][-1]
+    span = last['relative_address'] + last['size'] - first['relative_address']
+    return max(scratch_end, region_start + SPARSE_FLOOR) if span > SPARSE_SPAN else scratch_end
+
+
 def producer_plan(family, pins, provider_inputs, prepared_inputs, provider_manifest, normalization, verified):
     """Plan every provider from the current cache graph and parsed source bytes."""
     main = family.main
@@ -70,7 +86,8 @@ def producer_plan(family, pins, provider_inputs, prepared_inputs, provider_manif
             record = {'key': key, 'path': canonical, 'image_index': old_count + len(additions)}
             additions.append(record)
         shape = file_geometry(image, identifier, image_paths=final_paths, header_size=family.main.mapping_offset)
-        placement = place_uniform(image, shape, occupied, scratch_end, region_end, max_slide)
+        placement = place_uniform(image, shape, occupied, placement_floor(shape, scratch_end, region_start),
+                                  region_end, max_slide)
         plan = provider_plan(image, shape, placement, f'.{number:02d}')
         plan['image_record'] = record
         plan['input_path'] = prepared_inputs[key]['path']

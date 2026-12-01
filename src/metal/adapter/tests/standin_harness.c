@@ -5,6 +5,9 @@
 //                                                (HAO_FE_MODULE_CACHE from the environment)
 //   standin_harness reply27 REPLY OUT            a 3802 type-1 reply with its reflection in 27's layout (reflection27)
 //   standin_harness template X OUT               the built-in template (installed build, HAO_TEMPLATE_INC), else exit 3
+//   standin_harness compat FAKE3802 OUT          loads 3802 (HAO_MTLCOMPILER_3802) as the stand-in does and writes
+//                                                "bound" when its dlsym import now reaches HAO_METAL_COMPAT's
+//                                                compat_dlsym for the plugin entry, else "unbound"
 // Exit 0 and OUT written, or exit 3 when the stand-in would not rewrite (layout refused / no change).
 #include "../src/standin.c"
 
@@ -32,6 +35,14 @@ int main(int argc, char **argv) {
 #ifdef HAO_TEMPLATE_INC
     o = (uint8_t *)kTemplate; on = sizeof kTemplate;
 #endif
+  } else if (!strcmp(argv[1], "compat") && argc == 4) {
+    void *(*resolve)(const char *) = (void *(*)(const char *))S3802("fake_resolve");
+    void *got = resolve("MTLCompilerBuildRequestWithOptions");
+    void *c = dlopen(env("HAO_METAL_COMPAT", PCOMPAT), RTLD_NOW | RTLD_NOLOAD);
+    void *marker = c ? dlsym(c, "compat_marker") : NULL;
+    static char res[16];
+    snprintf(res, sizeof res, "%s", marker && got == marker ? "bound" : "unbound");
+    o = (uint8_t *)res; on = strlen(res);
   } else return 2;
   if (!o) return 3;
   return put(argv[argc - 1], o, on);

@@ -1402,7 +1402,7 @@
    ],
    "outputs": [
     "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
-    "root/System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib",
+    "root/usr/lib/libHaoMetalShim.dylib",
     "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
     "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
     "work/Metal27.report.json",

@@ -9,7 +9,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'src'))
 from dyld_rebuild.exports import Dependency, Image, Refusal, span
-from dyld_rebuild.objc_transfer import CachedReader, DiskReader, Reader, project_ivar_growth, sleb, transfer_entries
+from dyld_rebuild.objc_transfer import (CachedReader, DiskReader, Reader, project_ivar_growth, sleb, superclass_reference,
+                                        transfer_entries)
 
 
 class MemoryReader(Reader):
@@ -165,6 +166,14 @@ class TransferTests(unittest.TestCase):
         with self.assertRaises(Refusal): reader._bind_stream(b'\xd0')
         self.assertEqual(sleb(b'\x7f', 0), (-1, 1))
         with self.assertRaises(Refusal): sleb(b'\x80', 0)
+
+    def test_superclass_inside_the_provider_is_named_by_its_class(self):
+        # a cut of a cache image (golden-gate-metal27's Metal): MTLPointerType's superclass MTLType is a rebase
+        reader = SimpleNamespace(class_info=lambda address: {'name': 'MTLType' if address == 0x7ff84356cca0 else '?'})
+        ref = superclass_reference(reader, {'superclass': {'address': '0x7ff84356cca0'}}, '/M')
+        self.assertEqual(ref, {'address': '0x7ff84356cca0', 'symbol': '_OBJC_CLASS_$_MTLType', 'provider': '/M'})
+        bound = {'symbol': '_OBJC_CLASS_$_NSObject', 'provider': '/usr/lib/libobjc.A.dylib', 'addend': 0}
+        self.assertEqual(superclass_reference(reader, {'superclass': bound}, '/M'), bound)
 
     def test_superclass_growth_preserves_alignment_without_shrinking(self):
         info = {'data_flags': 0, 'instance_start': 32, 'instance_size': 52,

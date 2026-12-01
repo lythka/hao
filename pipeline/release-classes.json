@@ -556,6 +556,11 @@
    ],
    "file": "hao-runtime-26B131-497f12609b76-fold-public.tar.gz"
   },
+  "metal27_installed": {
+   "class": "pending",
+   "content": "made-on-mac",
+   "reason": "golden-gate-metal27: Metal27 is Apple's Metal cut from the 26B131 x86_64 cache (never published); the shim and the MTLCompiler stand-ins are ours (src/metal/adapter). Until make-on-mac has a producer (the cut, the re-export and an ad hoc signature, without developer tools) and the two compiled files ship as ours"
+  },
   "rebuilt_cache": {
    "class": "pending",
    "reason": "shared-cache fold-in family B: Apple's x86_64 cache rebuilt with the image's providers (Apple-derived, never published); dev fold sets only, until the fold-in has a user-side producer"

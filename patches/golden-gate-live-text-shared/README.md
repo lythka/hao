@@ -1,14 +1,16 @@
 # golden-gate-live-text-shared
 
-Live Text on the HD 4000: installs the `src/metal/live-text` runtime in `/usr/lib/hao-live-text` and attaches it to
-every Metal client through `libhelloblur`, so Vision text recognition works in `mediaanalysisd` (which answers
+Live Text on the HD 4000: installs the `src/metal/live-text` runtime in `/usr/lib/hao-live-text`, which every Metal
+client loads through [golden-gate-metal27](../golden-gate-metal27/README.md)'s shim (`/usr/lib/libHaoMetalShim.dylib`
+weakly loads `LiveText.dylib`, so the runtime is in the client's initial closure and its interposers apply), so Vision text recognition works in `mediaanalysisd` (which answers
 Photos' Live Text requests), in Photos and in any other Metal client. Photos, Metal and every Apple binary keep
 their bytes.
 
 ## How it works
 
-OCLP's Metal wrapper weakly loads `/usr/lib/libhelloblur.dylib` (`golden-gate-hello`). The artifact's copy of that
-library has one more load command, `/usr/lib/hao-live-text/LiveText.dylib`, which needs the helpers:
+Until 2026-11-30 the runtime hung off OCLP's Metal wrapper's weak load of `libhelloblur` (an edited copy with a load
+command for `LiveText.dylib`); under golden-gate-metal27 the shim names `LiveText.dylib` directly, which needs the
+helpers:
 
 - `libLiveTextConfig.dylib` sets `HAO_LIVE_TEXT_ROOT` and `VISION_MPSNDARRAY_LIBRARY` in the process.
 - `libLiveTextPolicy.dylib` interposes `e5rt_e5_compiler_compile`: for TextRecognition's models only, it compiles
@@ -21,7 +23,7 @@ library has one more load command, `/usr/lib/hao-live-text/LiveText.dylib`, whic
 - `gpu-client.dylib`: `src/cache/metallib`'s GPU-client adapter for translated shaders.
 
 None of them requests a GPU, loads MPSGraph or does work until a TextRecognition model compiles. Shader compiles go
-to the repaired service of `metal-compiler-compat`. The MPS matrix initializer repair comes from
+through golden-gate-metal27's stand-in, which binds `metal-compiler-compat`'s repairs into 3802 in process. The MPS matrix initializer repair comes from
 `golden-gate-userspace` (x86_64 dyld cache).
 
 The files this adds to the System are declared in `patch.json` `files`: the runtime's files (origin: row
@@ -70,6 +72,7 @@ NEEDS VALIDATION: r15's `MPSNDArray.metallib` is built by the pinned LLVM 15.0.7
 Laptop 2026-11-19, a MacBookPro9,2. On the release-EFI image 8acc07f (26B131, built from fb6542df with r13), mediaanalysisd maps `LiveText.dylib` and its two libraries, and the boot log has no `Code=11`. On the acceptance image 5e30343 (26B131, same recipe revision), Photos showed the Live Text button on a photo of two lines of text; a drag-select and Copy put the first line on the pasteboard (`pbpaste`). No mediaanalysisd, MTLCompilerService or Photos crash report on image 8305fdd over a 48-app sweep. Background load over the first 30 minutes was not sampled.
 
 ## Revisions
+- 2026-11-30 No longer edits libhelloblur (edits/libhelloblur.json removed): golden-gate-metal27's shim weakly loads LiveText.dylib.
 - r16 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r15 2026-11-22 Row `live_text_framework` (26B131) is built with the release's pinned LLVM 15.0.7 Metal tools instead of Xcode's, the tools a user's Mac makes the library with: a release build stopped because its `MPSNDArray.metallib` was not the recorded one. Installed bytes that change: `runtime/MPSNDArray.metallib` and `runtime/build.json` only.
 - r14 2026-11-19 Validated r13 on hardware (Validation). Nothing it installs changes.
