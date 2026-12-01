@@ -65,6 +65,11 @@ change or delete the rest. The rows below are the README's current table, not ye
 <img src="https://github.com/lythka/hao-patcher/raw/v0.0.1/docs/images/gallery/weather-temperature-map.jpg" alt="Weather temperature map on the HD 4000" width="49%">
 </p>
 
+## Newer definitions
+
+`hao update` shows whether newer definitions for the runtime are available; `hao upgrade` installs them without
+reinstalling macOS ([commands](https://github.com/lythka/hao-patcher/blob/v0.0.1/docs/commands.md#hao-upgrade)).
+
 ## Not yet tested on hardware
 
 These ways in are in this release, but no one has installed with them on a real Mac yet.
@@ -78,6 +83,7 @@ TODO(v0.0.1): remove any line tonight's install proved.
   (`/Volumes/HAO/install --from-bundle`)
 - Apple's own shared cache instead of the rebuilt one (`--shared-cache stock`)
 - Macs other than the MacBookPro9,2, and the generic image for them (software graphics)
+- Installing newer definitions with `hao upgrade`
 
 [Every command and its options](https://github.com/lythka/hao-patcher/blob/v0.0.1/docs/commands.md)
 

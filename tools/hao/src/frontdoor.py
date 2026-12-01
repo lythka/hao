@@ -17,6 +17,8 @@ import subprocess
 PLACES = {'build': 'this Mac (the build Mac)', 'installer': 'the USB installer', 'installed': 'this Mac (macOS 27 with hao)'}
 THERE = {'build': 'any Mac on its own macOS (the build Mac)', 'installer': 'the USB installer',
          'installed': 'a Mac running macOS 27 with hao'}
+# the definitions commands (src/facts.py): their names here and in hao's parser, so a rename is one line
+UPDATE, UPGRADE = 'update', 'upgrade'
 # name, where it runs, one line. Developer commands are listed by `hao help --all` only.
 COMMANDS = (
     ('build-image', ('build', 'installer'), 'build the macOS 27 image, then install it over an Ethernet cable '
@@ -29,6 +31,8 @@ COMMANDS = (
     ('run', ('installed',), 'an ARM program through hao, with diagnostics (-v, --stats, --interp)'),
     ('cache', ('installed',), 'build and verify the release shared cache (sudo; activation is separate)'),
     ('aot', ('installed',), 'the ahead-of-time caches: build (sudo), --status, --background, --clear'),
+    (UPDATE, ('installed',), 'are newer definitions available for the runtime (changes nothing)'),
+    (UPGRADE, ('installed',), 'install the newest definitions without reinstalling macOS (--revert, --from FILE)'),
     ('doctor', ('build',), 'is this Mac ready to make the USB installer: Python, macOS, disk space, downloads'),
     ('status', ('build', 'installer', 'installed'), 'hao on this Mac: release, macOS, SIP, install, caches, last stop'),
     ('report', ('build', 'installer', 'installed'), 'one file with what a developer needs, for a GitHub issue'),

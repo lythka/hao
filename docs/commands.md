@@ -34,6 +34,8 @@ the network; **installed Mac** is the Intel Mac running macOS 27 with hao.
 | [`run`](#hao-run) | installed Mac | an ARM program through hao, with diagnostics (-v, --stats, --interp) |
 | [`cache`](#hao-cache-build) | installed Mac | build and verify the release shared cache (sudo; activation is separate) |
 | [`aot`](#hao-aot) | installed Mac | the ahead-of-time caches: build (sudo), --status, --background, --clear |
+| [`update`](#hao-update) | installed Mac | are newer definitions available for the runtime (changes nothing) |
+| [`upgrade`](#hao-upgrade) | installed Mac | install the newest definitions without reinstalling macOS (--revert, --from FILE) |
 | [`doctor`](#hao-doctor) | build Mac | is this Mac ready to make the USB installer: Python, macOS, disk space, downloads |
 | [`status`](#hao-status) | build Mac, installer, installed Mac | hao on this Mac: release, macOS, SIP, install, caches, last stop |
 | [`report`](#hao-report) | build Mac, installer, installed Mac | one file with what a developer needs, for a GitHub issue |
@@ -383,6 +385,39 @@ sudo hao aot --clear         # remove the caches; the start-up job builds them a
 The runtime's ahead-of-time caches make ARM programs start faster. They are in `/private/var/db/hao`, which every user,
 root and the system's services read, so building and removing them needs your password. A start-up job (`hao.aot`)
 builds them once after the first start-up and again after each runtime update; `hao status` shows how far it is.
+
+### hao update
+
+Runs on: the installed Mac.
+
+```sh
+hao update                   # what is in use, and whether newer definitions exist for this Mac; changes nothing
+```
+
+The runtime's definitions describe macOS 27's programs and libraries to hao-runtime. Newer ones come out between
+releases. `hao update` reads the signed list of them and the release's own `release.json`, and says which definitions
+are in use, which are kept for `--revert`, and the newest ones for this Mac's macOS build and this runtime. It asks
+for no password. When there are none, it says "no newer definitions are available".
+
+### hao upgrade
+
+Runs on: the installed Mac.
+
+```sh
+hao upgrade                  # install the newest definitions; asks for your password once
+hao upgrade --revert         # put the previous definitions back
+hao upgrade --from FILE      # definitions downloaded on another Mac: FILE and FILE.sig side by side, no network
+```
+
+Installs newer definitions without reinstalling macOS. Run it as yourself, not with sudo: it asks for your password
+once, to write `/Library/Application Support/hao/facts`. Before installing, hao checks the file against its signature
+or the sha256 the signed list gives, checks that it is for this Mac's macOS build, and has the runtime check it
+(`/usr/libexec/hao --facts-check`). It then shows what the runtime accepted. The definitions they replace are kept,
+one set only, for `hao upgrade --revert`. Quit and reopen open apps to use the new definitions; apps started afterwards
+use them already. No restart is needed.
+
+`hao upgrade` installs definitions only; it never replaces the runtime. Definitions that need a newer runtime are
+reported and not installed: install a newer hao release first.
 
 ### hao cache build
 
