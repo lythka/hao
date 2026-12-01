@@ -557,9 +557,30 @@
    "file": "hao-runtime-26B131-497f12609b76-fold-public.tar.gz"
   },
   "metal27_installed": {
-   "class": "pending",
-   "content": "made-on-mac",
-   "reason": "golden-gate-metal27: Metal27 is Apple's Metal cut from the 26B131 x86_64 cache (never published); the shim and the MTLCompiler stand-ins are ours (src/metal/adapter). Until make-on-mac has a producer (the cut, the re-export and an ad hoc signature, without developer tools) and the two compiled files ship as ours"
+   "class": "ours",
+   "publish": "tar",
+   "producer": "src/build metal27-installed",
+   "include": [
+    "root/usr/lib/libHaoMetalShim.dylib",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+    "work/Metal27.check.json"
+   ],
+   "reason": "golden-gate-metal27: src/build metal27-installed (src/metal/adapter make.py installed) at af53c87b: libHaoMetalShim.dylib (shim.c, with its descriptor layout table generated from OCLP's MetalOld and the Metal cut) and the MTLCompiler 32023/32024 stand-in (standin.c), our source, ad hoc signed, and check.py's record of the Metal cut (counts, 0 errors); build.json is left out (the row's sha256 does not cover it). Metal27, Apple's Metal cut from the 26B131 x86_64 cache, is made on the user's Mac: see made_on_mac_files",
+   "made_on_mac_files": [
+    {
+     "path": "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+     "from_row": "golden_gate_userspace",
+     "producer": "src/metal/adapter/on-mac metal ROW --cache ROSETTA/System/Library/dyld (rosetta.dmg of golden_gate_userspace): Python and codesign only",
+     "why": "27.2.1's own x86_64 Metal cut from the user's 26B131 Rosetta cache (src/host-tools/cache-dylib), LC_REEXPORT_DYLIB of /usr/lib/libHaoMetalShim.dylib added, signed ad hoc; checked against src/metal/adapter/inputs.json (the cut and the result)"
+    },
+    {
+     "path": "work/Metal27.report.json",
+     "from_row": "golden_gate_userspace",
+     "producer": "src/metal/adapter/on-mac metal (the same run)",
+     "why": "cache-dylib's report of that cut (stats and dependencies of Apple's Metal)"
+    }
+   ]
   },
   "rebuilt_cache": {
    "class": "pending",

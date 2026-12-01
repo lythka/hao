@@ -6,7 +6,7 @@
 
 Writes the asset to OUT (a new folder; a file asset is OUT/NAME), then prints `SHA256 ROW` with the sha256 the row
 defines (pipeline/lock.py, so a `# hash:` line applies) and exits 1 when it is not the row's. Needs Xcode
-(xcrun clang, codesign). codeid_carrier also needs a clean hao-runtime checkout at the commit below; oclp_source
+(xcrun clang, codesign). metal27_installed also needs --rosetta-cache DIR. codeid_carrier also needs a clean hao-runtime checkout at the commit below; oclp_source
 clones upstream OCLP from the third_party/OpenCore-Legacy-Patcher submodule unless --oclp-upstream names a clone.
 """
 import argparse
@@ -83,6 +83,19 @@ def live_text(sub):
     return build
 
 
+def metal27(tmp, out, args):
+    """src/build metal27-installed: needs the 26B131 Rosetta cache (--rosetta-cache) and the row oclp_hardware (MetalOld);
+    the release publishes the compiled files and the cut's check, and the user's Mac makes Metal27 (src/metal/adapter/on-mac)."""
+    if not args.rosetta_cache:
+        sys.exit('asset-build: metal27_installed needs --rosetta-cache DIR (System/Library/dyld of the 26B131 Rosetta cryptex)')
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('metal27-installed', tmp, {'rosetta-cache': args.rosetta_cache})
+    entry = json.load(open(TOP/'pipeline/release-classes.json'))['rows']['metal27_installed']
+    for f in entry['include']:
+        (out/f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(made/f, out/f)
+    return out
+
+
 def oclp_source(tmp, out, args):
     """src/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
     if args.oclp_upstream:
@@ -114,6 +127,7 @@ ASSETS = {
     'swift_metadata_catalog': target('cache-builder', 'swift-catalog.json.gz'),
     'metal_compiler_compat': live_text('compiler-service'),
     'live_text_framework': live_text('framework'),
+    'metal27_installed': metal27,
 }
 
 
@@ -131,6 +145,7 @@ def main(argv=None):
     p.add_argument('--hao-runtime', type=Path)
     p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of the submodule')
     p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `src/metal/live-text/live-text inputs` made')
+    p.add_argument('--rosetta-cache', type=Path, help='metal27_installed: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
     args = p.parse_args(argv)
     if args.row == 'list':
         print('\n'.join(ASSETS))

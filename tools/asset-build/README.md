@@ -6,11 +6,12 @@ can make every "ours" asset from the tagged source instead of downloading it.
 ```sh
 python3.14 -I tools/asset-build/asset-build list
 python3.14 -I tools/asset-build/asset-build ROW OUT [--hao-runtime CHECKOUT] [--oclp-upstream URL_OR_CLONE] [--live-text-inputs DIR]
+    [--rosetta-cache DIR]
 ```
 
 `OUT` is a new folder (a file asset is written as `OUT/NAME`). The command prints `SHA256 ROW`, the sha256 as the
 row defines it (`pipeline/lock.py`, so a `# hash:` line applies), and exits 1 when that is not the row's.
-A row with made-on-Mac files (metal_argbuf, the live-text rows) prints each published file's sha256 and compares it
+A row with made-on-Mac files (metal_argbuf, the live-text rows, metal27_installed) prints each published file's sha256 and compares it
 with the row's copy in the store; without a store it exits 3 (built, not compared), never 0.
 `codeid_carrier` also needs a clean hao-runtime checkout at the commit `asset-build` names.
 
@@ -33,6 +34,7 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | llvm_disasm | src/build llvm-disasm (third_party/llvm-project-21) | the dylib |
 | shared_cache_builder, swift_metadata_catalog | src/build cache-builder (third_party/dyld; the catalog from the store rows swift_catalog_expanded, swift_catalog_allocation, swift_catalog_replay) | cache-builder.tar.gz, swift-catalog.json.gz |
 | metal_compiler_compat, live_text_framework | src/metal/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
+| metal27_installed | src/build metal27-installed (needs `--rosetta-cache`, System/Library/dyld of the 26B131 Rosetta cryptex, and the store row oclp_hardware for MetalOld) | the shim, both stand-ins, the cut's check.json (with the store, each against the row's copy; Metal27 and the report are made on the Mac) |
 
 The compiled rows were made with Xcode 27.2 (27B52: Apple clang 21.0.0 clang-2100.4.1.1, ld-27106.1, SDK 27.2);
 another Xcode can change their bytes. `oclp_source` clones upstream OCLP from the `third_party/OpenCore-Legacy-Patcher`

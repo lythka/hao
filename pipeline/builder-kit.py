@@ -18,7 +18,7 @@ ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
          'src/kernel/kc-binder/', 'src/metal/live-text/', 'src/cache/shared-cache/',
          'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/',
          'src/installer/installer-boot/')
-ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/')
+ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/', 'src/metal/adapter/')
 FILES = ('LICENSE', 'NOTICE.md', 'src/kernel/fixes/profiles/26B131/kc-recipe.json')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 

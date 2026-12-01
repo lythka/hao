@@ -51,6 +51,14 @@ producer uses it); a producer whose submodule is missing stops and names the fet
 rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
 also needs a clean hao-runtime checkout: add `--hao-runtime CHECKOUT`.
 
+`metal27_installed` (the HD 4000's Metal: our shim, the two MTLCompiler stand-ins and the record of the Metal cut's
+check) is built from the 26B131 Rosetta cache: add `--rosetta-cache ROS/System/Library/dyld` (the IPSW's
+`Cryptex1,RosettaOS` image mounted read-only, steps 1 to 3 below). Its fourth file, Metal27, is Apple's Metal cut from
+that cache with a load command of ours added, so it is not published: hao makes it on the user's Mac from their own
+IPSW download with `src/metal/adapter/on-mac` (Python and `codesign`, no developer tools) and checks it against the
+sha256 in `src/metal/adapter/inputs.json`. To make it next to an unpacked asset folder `ROW`:
+`python3.14 -I src/metal/adapter/on-mac metal ROW --cache ROS/System/Library/dyld`.
+
 hao-runtime's archive is rebuilt in hao-runtime, on macOS 27 with Xcode 27.2, with `tools/hao-runtime-from-source`.
 Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Build inputs](inputs.md)):
 
