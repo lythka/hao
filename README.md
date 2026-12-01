@@ -65,24 +65,31 @@ Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
 ## Install
 
-On a Mac, Intel or Apple silicon, running macOS 13 or newer (not one already running hao), with a USB drive of at
-least 64 GB and about 26 GB free, run one command. No clone, Xcode or Python installation is needed: the release
-supplies its own tools.
+| You need | |
+|---|---|
+| A Mac to make the installer | Intel or Apple silicon, macOS 13 or newer, about 26 GB free; not one already running hao |
+| A USB drive | 64 GB or larger; it is erased |
+| The MacBook Pro | 13-inch, Mid 2012 (MacBookPro9,2), an internal disk of 110 GB or more; it is erased |
 
-```sh
-curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh
-```
+1. In Terminal, run one command. No clone, Xcode or Python installation is needed: the release supplies its own tools.
 
-Run it in Terminal. It gives the newest announced release; a release still in testing runs the same way with its
-version in place of `latest` (`.../releases/download/vX.Y.Z/hao`).
+   ```sh
+   curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh
+   ```
 
-Choose the target Mac and USB drive, then confirm. Administrator access is needed to erase the drive and prepare
-automatic startup. Enter your password once; authorization stays active until the command finishes.
-Making the installer takes about 25 minutes after the downloads (more than 20 GB). A release that is not signed says
-so, and `hao` checks every file against the release's checksums.
-Boot the MacBook Pro from **EFI Boot**. The installer opens automatically.
-For a problem, run `hao report` on the installed Mac, or the same line ending in `sh -s -- report` on the build Mac.
-[Requirements and steps](docs/install.md).
+   Choose the MacBook Pro and the USB drive, confirm, and enter your password once. Making the installer takes about
+   25 minutes after the downloads (more than 20 GB). `hao` checks every file against the release's checksums; a
+   release that is not signed says so.
+2. Plug the USB drive into the MacBook Pro, hold Option while it starts, and choose **EFI Boot**. The installer opens
+   automatically.
+3. Choose the internal disk and confirm. Installing, including rebuilding the shared cache for this Mac, takes several
+   hours; the Mac then restarts into Setup Assistant.
+4. For a problem, run `hao report` on the installed Mac, or the same line ending in `sh -s -- report` on the Mac that
+   made the installer, and attach the file to an [issue](https://github.com/lythka/hao-patcher/issues/new/choose).
+
+The line gives the newest announced release; a release still in testing runs the same way with its version in place
+of `latest` (`.../releases/download/vX.Y.Z/hao`). [Requirements and steps](docs/install.md). Other ways to install,
+from one SSD or over an Ethernet cable, are in [Commands](docs/commands.md); they are not yet tested on hardware.
 
 ## Credits
 
