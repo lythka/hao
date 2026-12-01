@@ -4,5 +4,5 @@
  "xcode": "27.2",
  "host_macos_tested": "26.0",
  "head_timeout_s": 10,
- "facts_index": "https://raw.githubusercontent.com/lythka/hao-assets/main/facts/facts.json"
+ "definitions_index": "https://raw.githubusercontent.com/lythka/hao-assets/main/definitions/definitions.json"
 }

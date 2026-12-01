@@ -1,33 +1,37 @@
-"""hao update / hao upgrade: newer definitions for the runtime (fact packs), installed without reinstalling macOS.
+"""hao update / hao upgrade: newer definitions for the runtime ("defs"), installed without reinstalling macOS.
 
   hao update                 what is in use, what is kept for --revert and what is newer for this macOS build and this
                              runtime; changes nothing, asks no password
-  hao upgrade                install the newest signed pack for this macOS build that this runtime reads
-  hao upgrade --from FILE    a pack downloaded on another Mac: FILE and FILE.sig (no network)
-  hao upgrade --revert       put the previous pack back (or, with none kept, go back to the release's definitions)
+  hao upgrade                install the newest signed definitions for this macOS build that this runtime reads
+  hao upgrade --from FILE    definitions downloaded on another Mac: FILE and FILE.sig (no network)
+  hao upgrade --revert       put the previous definitions back (or, with none kept, go back to the release's)
 
-Definitions only: neither command replaces libhao or the runtime. A pack in a format this runtime does not read is
-reported and not installed.
+Definitions only: neither command replaces libhao or the runtime. Definitions in a format this runtime does not read
+are reported and not installed.
 
-A pack (format 1) is one file `<build>-<version>.haofacts`: line 1 `hao-facts 1 build=<kern.osversion> version=<N>`,
-line 2 `sha256 <hex of the rest>`, then its text lines (Swift walk facts, the Swift call map, ObjC enum conversions,
-`ifunit` lines). hao reads the header only: the file's sha256 is checked against its pin (or its signature), and the
-runtime's loader (--facts-check) decides on the rest. Where packs come from, each checked before it is used:
-  release.json "facts"   the release's own pack (its baseline), pinned by sha256 in the signed release.json
-  the facts index        facts.json (+ facts.json.sig) at data/host.json "facts_index": SSHSIG, namespace hao-release,
-                         the release keys hao carries (src/signing.py), as release.json; entries pin each pack's sha256
-  --from FILE            FILE.sig, an SSHSIG of the pack itself, namespace hao-release
+A definitions file (format 1) is one file `<build>-<version>.haodefs`: line 1 `hao-defs 1 build=<kern.osversion>
+version=<N>`, line 2 `sha256 <hex of the rest>`, then its text lines (Swift walk rows, the Swift call map, ObjC enum
+conversions, `ifunit` lines). hao reads the header only: the file's sha256 is checked against its pin (or its
+signature), and the runtime's loader (--defs-check) decides on the rest. Where definitions come from, each checked
+before it is used:
+  release.json "definitions"  the release's own (its baseline), pinned by sha256 in the signed release.json
+  the definitions index       definitions/definitions.json (+ .sig) at data/host.json "definitions_index": SSHSIG,
+                              namespace hao-release, the release keys hao carries (src/signing.py), as release.json;
+                              {"kind": "hao-definitions-index", "format": 1, "definitions": [{build, version, format,
+                              sha256, size, url}]}, each entry pinning its file's sha256
+  --from FILE                 FILE.sig, an SSHSIG of the file itself, namespace hao-release
 The newest entry whose build is this Mac's kern.osversion and whose format this runtime reads (`/usr/libexec/hao
---facts-formats`, one per line; format 1 for a runtime without the option) is taken. A pack is installed under
-exactly `<build>-<version>.haofacts` from its header, whatever the downloaded file was called.
+--defs-formats`, one per line; format 1 for a runtime without the option) is taken. A definitions file is installed
+under exactly `<build>-<version>.haodefs` from its header, whatever the downloaded file was called.
 
-Installed in /Library/Application Support/hao/facts, which libhao trusts by who can write it: that folder and every
-folder above it are root's, not writable by group or others, carry no ACL that grants writing and are not links; a pack
-is root:wheel 0644. The pack is copied to a temporary name in that folder (root, through sudo -n on the password asked
-once: admin.py), its sha256 checked again there, checked by the runtime's own loader (`/usr/libexec/hao --facts-check
-FILE`: exit 0 accepts, anything else refuses, with its words) and then renamed into place. The pack it replaces is kept
-in facts/previous (one only) for --revert. Programs started afterwards use the new pack: open apps are relaunched to
-use it.
+Installed in /Library/Application Support/hao/definitions, which libhao trusts by who can write it: that folder and
+every folder above it are root's, not writable by group or others, carry no ACL that grants writing and are not links;
+a definitions file is root:wheel 0644. The file is copied to a temporary name in that folder (root, through sudo -n on
+the password asked once: admin.py), its sha256 checked again there, checked by the runtime's own loader
+(`/usr/libexec/hao --defs-check FILE`: exit 0 accepts, anything else refuses, with its words) and then renamed into
+place. The file it replaces is kept in definitions/previous (one only) for --revert. Programs started afterwards use the
+new definitions: open apps are relaunched to use them. The runtime payload's own (baseline) definitions are in
+/usr/lib/hao/definitions on the System volume.
 """
 import hashlib
 import json
@@ -47,15 +51,15 @@ import frontdoor as FD
 HERE = Path(__file__).resolve().parent
 HOST = HERE.parent / 'data' / 'host.json'
 LAUNCHER = '/usr/libexec/hao'
-FACTS = Path('/Library/Application Support/hao/facts')
-BASELINE = Path('/usr/lib/hao/facts')           # the runtime payload's own pack, on the System volume (when it has one)
+DEFINITIONS = Path('/Library/Application Support/hao/definitions')
+BASELINE = Path('/usr/lib/hao/definitions')    # the runtime payload's own definitions, on the System volume (if any)
 PREVIOUS = 'previous'
-SUFFIX = '.haofacts'
-FALLBACK_FORMATS = (1,)                         # a runtime without --facts-formats (older than the option) reads format 1
-PACK_LIMIT = 64 << 20
+SUFFIX = '.haodefs'
+FALLBACK_FORMATS = (1,)                         # a runtime without --defs-formats (older than it) reads format 1
+FILE_LIMIT = 64 << 20
 INDEX_LIMIT = 1 << 20
-NAME = re.compile(r'^([0-9A-Za-z]{4,16})-([0-9]{1,9})\.haofacts$')
-HEADER = re.compile(rb'^hao-facts ([0-9]{1,4}) build=([0-9A-Za-z]{4,16}) version=([0-9]{1,9})$')
+NAME = re.compile(r'^([0-9A-Za-z]{4,16})-([0-9]{1,9})\.haodefs$')
+HEADER = re.compile(rb'^hao-defs ([0-9]{1,4}) build=([0-9A-Za-z]{4,16}) version=([0-9]{1,9})$')
 DIGEST = re.compile(rb'^sha256 ([0-9a-f]{64})$')
 HEX = re.compile(r'^[0-9a-f]{64}$')
 PASSWORD = 'Password to install the definitions: '
@@ -69,8 +73,8 @@ def invocation(command=None):
     return 'hao %s' % (command or FD.UPGRADE)
 
 
-class Pack:
-    """A pack's header: format, build, version, and the sha256 of its whole file."""
+class Defs:
+    """A definitions file's header: format, build, version, and the sha256 of its whole file."""
 
     def __init__(self, fmt, build, version, sha256, size):
         self.format, self.build, self.version, self.sha256, self.size = fmt, build, version, sha256, size
@@ -80,14 +84,14 @@ class Pack:
         return '%s-%d%s' % (self.build, self.version, SUFFIX)
 
 
-def parse(data, what='the pack'):
-    """The Pack of DATA (bytes) from its two header lines; the body is the runtime's to check. ValueError if not."""
+def parse(data, what='the file'):
+    """The Defs of DATA (bytes) from its two header lines; the body is the runtime's to check. ValueError if not."""
     first, nl, rest = data.partition(b'\n')
     second, nl2, _ = rest.partition(b'\n')
     if not nl or not nl2 or not HEADER.match(first) or not DIGEST.match(second):
-        raise ValueError('%s is not a hao definitions file (no "hao-facts" header)' % what)
+        raise ValueError('%s is not a hao definitions file (no "hao-defs" header)' % what)
     m = HEADER.match(first)
-    return Pack(int(m.group(1)), m.group(2).decode(), int(m.group(3)), hashlib.sha256(data).hexdigest(), len(data))
+    return Defs(int(m.group(1)), m.group(2).decode(), int(m.group(3)), hashlib.sha256(data).hexdigest(), len(data))
 
 
 def entry(e, what):
@@ -101,7 +105,7 @@ def entry(e, what):
             raise ValueError('%s has no valid "%s"' % (what, key))
         out[key] = v
     if not HEX.match(out['sha256']) or not re.match(r'^[0-9A-Za-z]{4,16}$', out['build']) or out['version'] < 0 \
-            or not 0 < out['size'] <= PACK_LIMIT:
+            or not 0 < out['size'] <= FILE_LIMIT:
         raise ValueError('%s is malformed' % what)
     if urllib.parse.urlsplit(out['url']).scheme != 'https':
         raise ValueError('%s does not download over https' % what)
@@ -110,7 +114,7 @@ def entry(e, what):
 
 def index_url(host=HOST):
     try:
-        return json.loads(Path(host).read_text()).get('facts_index')
+        return json.loads(Path(host).read_text()).get('definitions_index')
     except (OSError, ValueError, AttributeError):
         return None
 
@@ -131,7 +135,7 @@ def fetch(url, limit, opener):
     except (urllib.error.URLError, OSError) as x:
         raise Stopped('the definitions could not be downloaded', cause='%s: %s' % (url, getattr(x, 'reason', x)),
                       untouched='nothing was installed',
-                      options=['check the network and try again, or use %s --from FILE (a pack downloaded '
+                      options=['check the network and try again, or use %s --from FILE (definitions downloaded '
                                'elsewhere)' % invocation()])
     if len(data) > limit:
         raise Stopped('%s is larger than %d bytes' % (url, limit), untouched='nothing was installed')
@@ -139,7 +143,7 @@ def fetch(url, limit, opener):
 
 
 def index_entries(url, keys, opener):
-    """The facts index's entries, after its signature; [] when no index is published."""
+    """The definitions index's entries, after its signature; [] when no index is published."""
     if not url:
         return []
     data = fetch(url, INDEX_LIMIT, opener)
@@ -156,31 +160,32 @@ def index_entries(url, keys, opener):
                       why='hao installs definitions only when hao\'s signing key signed the list that names them')
     try:
         d = json.loads(data)
-        if d.get('kind') != 'hao-facts-index' or d.get('format') != 1 or not isinstance(d.get('packs'), list):
-            raise ValueError('not a hao-facts-index of format 1')
-        return [entry(e, 'facts index entry %d' % n) for n, e in enumerate(d['packs'], 1)]
+        if d.get('kind') != 'hao-definitions-index' or d.get('format') != 1 \
+                or not isinstance(d.get('definitions'), list):
+            raise ValueError('not a hao-definitions-index of format 1')
+        return [entry(e, 'definitions index entry %d' % n) for n, e in enumerate(d['definitions'], 1)]
     except (ValueError, AttributeError) as x:
         raise Stopped('the definitions index is malformed: %s' % x, untouched='nothing was installed')
 
 
 def release_entry(release):
-    """The release's own pack (release.json "facts"), or None; RELEASE is the verified copy (or None)."""
+    """The release's own definitions (release.json "definitions"), or None; RELEASE is the verified copy (or None)."""
     if not release:
         return None
     try:
-        e = json.loads(Path(release).read_text()).get('facts')
+        e = json.loads(Path(release).read_text()).get('definitions')
     except (OSError, ValueError, AttributeError):
         return None
     if e is None:
         return None
     try:
-        return entry(e, 'release.json "facts"')
+        return entry(e, 'release.json "definitions"')
     except ValueError as x:
         raise Stopped('release.json names its definitions wrongly: %s' % x, untouched='nothing was installed')
 
 
-def packs_in(folder, build):
-    """{version: path} of FOLDER's packs for BUILD (by name; regular files only)."""
+def files_in(folder, build):
+    """{version: path} of FOLDER's definitions files for BUILD (by name; regular files only)."""
     out = {}
     try:
         names = os.listdir(folder)
@@ -194,16 +199,17 @@ def packs_in(folder, build):
 
 
 def baseline_version(build, folder=BASELINE):
-    """The version of the runtime payload's own pack for BUILD, or 0 when it has none."""
-    found = packs_in(folder, build)
+    """The version of the runtime payload's own definitions for BUILD, or 0 when it has none."""
+    found = files_in(folder, build)
     return max(found) if found else 0
 
 
 class Place:
-    """The facts folder: its trust rules, and the root steps that change it (through PREFIX: sudo -n, or nothing as
-    root). OWNER and USER:GROUP are root and root:wheel (tests: their own)."""
+    """The definitions folder: its trust rules, and the root steps that change it (through PREFIX: sudo -n, or nothing
+    as root). OWNER and USER:GROUP are root and root:wheel (tests: their own)."""
 
-    def __init__(self, folder=FACTS, prefix=('sudo', '-n'), owner=0, run=subprocess.run, acl=None, ids=('root', 'wheel')):
+    def __init__(self, folder=DEFINITIONS, prefix=('sudo', '-n'), owner=0, run=subprocess.run, acl=None,
+                 ids=('root', 'wheel')):
         self.folder, self.prefix, self.owner, self.run = Path(folder), list(prefix), owner, run
         self.user, self.group = ids
         self.acl = acl or self.acl_lines
@@ -241,8 +247,8 @@ class Place:
         return None
 
     def prepare(self):
-        """The facts folder and previous/, made root's when missing; each folder above checked before anything is made
-        in it, each made one checked after."""
+        """The definitions folder and previous/, made root's when missing; each folder above checked before anything is
+        made in it, each made one checked after."""
         for d in (self.folder.parent, self.folder, self.folder / PREVIOUS):
             for check in (d.parent, d):
                 if check is d and not os.path.lexists(d):
@@ -267,10 +273,10 @@ class Place:
         return h.hexdigest() == sha256
 
 
-def facts_check(launcher, path, run=subprocess.run):
+def defs_check(launcher, path, run=subprocess.run):
     """(accepted, lines) from the runtime's own loader on PATH."""
     try:
-        r = run([launcher, '--facts-check', str(path)], stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        r = run([launcher, '--defs-check', str(path)], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                 timeout=120)
     except (OSError, subprocess.SubprocessError) as x:
         return False, ['the runtime could not check them: %s' % x]
@@ -293,17 +299,17 @@ def running_build(run=subprocess.run):
 
 
 def formats(c, launcher, run=subprocess.run):
-    """The pack formats this runtime reads: `LAUNCHER --facts-formats` prints one per line (exit 0); a runtime without
-    the option reads format 1 (said at -v)."""
+    """The definitions formats this runtime reads: `LAUNCHER --defs-formats` prints one per line (exit 0); a runtime
+    without the option reads format 1 (said at -v)."""
     try:
-        r = run([launcher, '--facts-formats'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        r = run([launcher, '--defs-formats'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
         found = [l.strip() for l in (r.stdout or '').splitlines() if l.strip()]
         if r.returncode == 0 and found and all(re.match(r'^[0-9]{1,4}$', l) for l in found):
             return tuple(sorted({int(l) for l in found}))
     except (OSError, subprocess.SubprocessError):
         pass
-    c.item('the runtime does not list its definition formats (no --facts-formats): format %s assumed'
-           % ', '.join(map(str, FALLBACK_FORMATS)), 'files', ev='facts.formats', fallback=True)
+    c.item('the runtime does not list its definition formats (no --defs-formats): format %s assumed'
+           % ', '.join(map(str, FALLBACK_FORMATS)), 'files', ev='definitions.formats', fallback=True)
     return FALLBACK_FORMATS
 
 
@@ -317,8 +323,8 @@ def choose(entries, build, above, readable_formats=FALLBACK_FORMATS):
 
 
 def download(e, opener):
-    """E's pack downloaded: checked by size and sha256 against E."""
-    data = fetch(e['url'], PACK_LIMIT, opener)
+    """E's definitions downloaded: checked by size and sha256 against E."""
+    data = fetch(e['url'], FILE_LIMIT, opener)
     if data is None:
         raise Stopped('the definitions %s are listed but not published' % e['url'], untouched='nothing was installed')
     if len(data) != e['size'] or hashlib.sha256(data).hexdigest() != e['sha256']:
@@ -333,7 +339,7 @@ def local(path, keys):
     """--from FILE: FILE's bytes, after FILE.sig (namespace hao-release, the release keys)."""
     import signing as SIGN
     try:
-        data = SIGN._read(path, PACK_LIMIT, 'definitions file')
+        data = SIGN._read(path, FILE_LIMIT, 'definitions file')
         sig = SIGN._read(SIGN.signature_of(path), SIGN.SIG_LIMIT, 'signature beside %s (%s.sig)' % (
             Path(path).name, Path(path).name))
         SIGN.verify(data, sig.decode('utf-8', errors='replace'), keys)
@@ -343,39 +349,39 @@ def local(path, keys):
     return data
 
 
-def install_pack(c, place, data, pack, launcher, authorize, run=subprocess.run):
-    """DATA (a checked pack) into PLACE: temporary name, sha256 again, the runtime's check, rename; the pack it replaces
-    to previous/ (one kept)."""
+def install_file(c, place, data, defs, launcher, authorize, run=subprocess.run):
+    """DATA (checked definitions) into PLACE: temporary name, sha256 again, the runtime's check, rename; the file it
+    replaces to previous/ (one kept)."""
     authorize()
     place.prepare()
-    work = Path(tempfile.mkdtemp(prefix='hao-facts-'))
+    work = Path(tempfile.mkdtemp(prefix='hao-defs-'))
     try:
-        src = work / pack.name
+        src = work / defs.name
         src.write_bytes(data)
         src.chmod(0o644)
-        temp = place.folder / ('.%s.part' % pack.name)
+        temp = place.folder / ('.%s.part' % defs.name)
         place.root('/bin/rm', '-f', str(temp))
         place.root('/usr/bin/install', '-o', place.user, '-g', place.group, '-m', '0644', str(src), str(temp))
     finally:
         import shutil
         shutil.rmtree(work, ignore_errors=True)
-    if not place.checked(temp, pack.sha256):
+    if not place.checked(temp, defs.sha256):
         place.root('/bin/rm', '-f', str(temp))
         raise Stopped('the copied definitions are not the checked file (owner, mode or sha256)', code=4,
                       untouched='the definitions in use are unchanged')
-    ok, lines = facts_check(launcher, temp, run)
+    ok, lines = defs_check(launcher, temp, run)
     if not ok:
         place.root('/bin/rm', '-f', str(temp))
         raise Stopped('the runtime refused these definitions', cause='; '.join(lines[:6]) or 'no reason given',
                       code=5, untouched='the definitions in use are unchanged',
                       why='hao installs only what the runtime\'s own loader accepts')
-    c.item('checked by the runtime', 'steps', ok=True, ev='facts.check', lines=lines)
+    c.item('checked by the runtime', 'steps', ok=True, ev='definitions.check', lines=lines)
     show_check(c, lines)
-    current = packs_in(place.folder, pack.build)
-    for old in packs_in(place.folder / PREVIOUS, pack.build).values():
+    current = files_in(place.folder, defs.build)
+    for old in files_in(place.folder / PREVIOUS, defs.build).values():
         place.root('/bin/rm', '-f', str(old))
-    place.root('/bin/mv', '-f', str(temp), str(place.folder / pack.name))
-    olds = sorted(v for v in current if v != pack.version)
+    place.root('/bin/mv', '-f', str(temp), str(place.folder / defs.name))
+    olds = sorted(v for v in current if v != defs.version)
     for v in olds[:-1]:
         place.root('/bin/rm', '-f', str(current[v]))
     if olds:
@@ -384,9 +390,9 @@ def install_pack(c, place, data, pack, launcher, authorize, run=subprocess.run):
 
 
 def revert(c, place, build, launcher, authorize, run=subprocess.run):
-    """The kept pack back in place (the one in use goes to previous/, so --revert again undoes this); with none kept,
-    the installed pack removed: the release's definitions are used again."""
-    current, previous = packs_in(place.folder, build), packs_in(place.folder / PREVIOUS, build)
+    """The kept definitions back in place (the ones in use go to previous/, so --revert again undoes this); with none
+    kept, the installed definitions removed: the release's definitions are used again."""
+    current, previous = files_in(place.folder, build), files_in(place.folder / PREVIOUS, build)
     if not current and not previous:
         c.done('nothing to revert: %s installed no definitions, the release\'s are in use' % invocation())
         return 0
@@ -399,7 +405,7 @@ def revert(c, place, build, launcher, authorize, run=subprocess.run):
                version=None)
         return 0
     v = max(previous)
-    ok, lines = facts_check(launcher, previous[v], run)
+    ok, lines = defs_check(launcher, previous[v], run)
     if not ok:
         raise Stopped('the runtime no longer accepts the kept definitions (version %d)' % v,
                       cause='; '.join(lines[:6]) or 'no reason given', code=5,
@@ -417,7 +423,7 @@ def revert(c, place, build, launcher, authorize, run=subprocess.run):
 
 
 def describe(using, base):
-    """The definitions in use: the installed pack's, else the runtime payload's own pack, else its built-in tables."""
+    """The definitions in use: the installed file's, else the runtime payload's own, else its built-in tables."""
     if using > base:
         return 'version %d' % using
     return 'version %d (the release\'s)' % base if base else 'those built into the runtime'
@@ -443,13 +449,13 @@ def update(a, c, install=False, release=None, env=None, euid=None, run=subproces
         if euid != 0 and authorization is not None:
             authorization.authorize(PASSWORD)
 
-    installed = packs_in(place.folder, build)
+    installed = files_in(place.folder, build)
     using = max(installed) if installed else 0
     base = baseline_version(build, baseline)
-    kept = packs_in(place.folder / PREVIOUS, build)
+    kept = files_in(place.folder / PREVIOUS, build)
     c.item('macOS build %s; definitions in use: %s%s' % (
         build, describe(using, base), '; kept for --revert: version %d' % max(kept) if kept else ''), 'steps', ok=True,
-        ev='facts.state', build=build, installed=using or None, baseline=base or None,
+        ev='definitions.state', build=build, installed=using or None, baseline=base or None,
         kept=max(kept) if kept else None)
     if install and getattr(a, 'revert', False):
         return revert(c, place, build, launcher, authorize, run)
@@ -462,20 +468,20 @@ def update(a, c, install=False, release=None, env=None, euid=None, run=subproces
     if install and getattr(a, 'from_', None):
         data = local(a.from_, keys)
         try:
-            pack = parse(data, a.from_)
+            defs = parse(data, a.from_)
         except ValueError as x:
             raise Stopped(str(x), code=4, untouched='nothing was installed')
-        if pack.build != build:
-            raise Stopped('these definitions are for macOS build %s; this Mac runs %s' % (pack.build, build), code=5,
+        if defs.build != build:
+            raise Stopped('these definitions are for macOS build %s; this Mac runs %s' % (defs.build, build), code=5,
                           untouched='nothing was installed')
-        if pack.format not in readable:
-            raise Stopped('these definitions need a newer hao runtime (format %d)' % pack.format, code=5,
+        if defs.format not in readable:
+            raise Stopped('these definitions need a newer hao runtime (format %d)' % defs.format, code=5,
                           untouched='nothing was installed', options=['install a newer hao release first'])
-        if pack.version <= max(using, base):
+        if defs.version <= max(using, base):
             c.done('no newer definitions: %s is not newer than %s' % (Path(a.from_).name, describe(using, base)))
             return 0
-        install_pack(c, place, data, pack, launcher, authorize, run)
-        c.done('definitions version %d installed' % pack.version, more=[RELAUNCH], version=pack.version)
+        install_file(c, place, data, defs, launcher, authorize, run)
+        c.done('definitions installed: version %d' % defs.version, more=[RELAUNCH], version=defs.version)
         return 0
     entries = []
     rel = release_entry(release)
@@ -488,20 +494,20 @@ def update(a, c, install=False, release=None, env=None, euid=None, run=subproces
         c.done('no newer definitions are available (in use: %s)' % describe(using, base), more=more, available=None)
         return 0
     if not install:
-        c.done('definitions version %d are available; %s installs them' % (best['version'], invocation()),
+        c.done('new definitions available: version %d; %s installs them' % (best['version'], invocation()),
                more=['newer definitions also exist that need a newer hao runtime'] if newer else [],
                available=best['version'])
         return 0
     c.item('downloading definitions version %d (%d KB)' % (best['version'], (best['size'] + 1023) // 1024), 'steps',
-           ev='facts.download', url=best['url'])
+           ev='definitions.download', url=best['url'])
     data = download(best, opener)
     try:
-        pack = parse(data, best['url'])
+        defs = parse(data, best['url'])
     except ValueError as x:
         raise Stopped(str(x), code=4, untouched='nothing was installed')
-    if (pack.build, pack.version, pack.format) != (best['build'], best['version'], best['format']):
-        raise Stopped('the downloaded definitions are not the ones listed (header %s)' % pack.name, code=4,
+    if (defs.build, defs.version, defs.format) != (best['build'], best['version'], best['format']):
+        raise Stopped('the downloaded definitions are not the ones listed (header %s)' % defs.name, code=4,
                       untouched='nothing was installed')
-    install_pack(c, place, data, pack, launcher, authorize, run)
-    c.done('definitions version %d installed' % pack.version, more=[RELAUNCH], version=pack.version)
+    install_file(c, place, data, defs, launcher, authorize, run)
+    c.done('definitions installed: version %d' % defs.version, more=[RELAUNCH], version=defs.version)
     return 0

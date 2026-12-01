@@ -397,7 +397,8 @@ hao update                   # what is in use, and whether newer definitions exi
 The runtime's definitions describe macOS 27's programs and libraries to hao-runtime. Newer ones come out between
 releases. `hao update` reads the signed list of them and the release's own `release.json`, and says which definitions
 are in use, which are kept for `--revert`, and the newest ones for this Mac's macOS build and this runtime. It asks
-for no password. When there are none, it says "no newer definitions are available".
+for no password. When there are some, it says "new definitions available" and their version; when there are none,
+"no newer definitions are available".
 
 ### hao upgrade
 
@@ -410,10 +411,11 @@ hao upgrade --from FILE      # definitions downloaded on another Mac: FILE and F
 ```
 
 Installs newer definitions without reinstalling macOS. Run it as yourself, not with sudo: it asks for your password
-once, to write `/Library/Application Support/hao/facts`. Before installing, hao checks the file against its signature
-or the sha256 the signed list gives, checks that it is for this Mac's macOS build, and has the runtime check it
-(`/usr/libexec/hao --facts-check`). It then shows what the runtime accepted. The definitions they replace are kept,
-one set only, for `hao upgrade --revert`. Quit and reopen open apps to use the new definitions; apps started afterwards
+once, to write `/Library/Application Support/hao/definitions`. Before installing, hao checks the file (a
+`<build>-<version>.haodefs`) against its signature or the sha256 the signed list gives, checks that it is for this
+Mac's macOS build, and has the runtime check it (`/usr/libexec/hao --defs-check`). It then shows what the runtime
+accepted and says "definitions installed". The definitions they replace are kept, one set only, for
+`hao upgrade --revert`. Quit and reopen open apps to use the new definitions; apps started afterwards
 use them already. No restart is needed.
 
 `hao upgrade` installs definitions only; it never replaces the runtime. Definitions that need a newer runtime are

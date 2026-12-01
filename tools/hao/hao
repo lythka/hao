@@ -171,7 +171,7 @@ import status as STATUS  # noqa: E402
 import run as RUN        # noqa: E402
 import cachebuild_ui as CACHEBUILD  # noqa: E402
 import aot as AOT        # noqa: E402
-import facts as FACTS    # noqa: E402
+import definitions as DEFS  # noqa: E402
 import netboot as NETBOOT  # noqa: E402
 import doctor as DOCTOR  # noqa: E402
 import signing as SIGN   # noqa: E402
@@ -993,18 +993,18 @@ def signed_release(a, c, path, required=True):
     return copy
 
 
-def facts_release(a, c):
-    """The release beside hao, verified (its "facts" entry is the release's own definitions), or None without one."""
+def definitions_release(a, c):
+    """The release beside hao, verified (its "definitions" entry is the release's own), or None without one."""
     return signed_release(a, c, HERE / 'release.json', required=False)
 
 
 def cmd_upgrade(a, c):
-    """hao upgrade (src/facts.py): run as the user; the password is asked once, before the first root step (admin.py),
-    as create-installer does."""
+    """hao upgrade (src/definitions.py): run as the user; the password is asked once, before the first root step
+    (admin.py), as create-installer does."""
     from admin import Authorization
-    release = None if a.revert or a.from_ else facts_release(a, c)
+    release = None if a.revert or a.from_ else definitions_release(a, c)
     with Authorization() as authorization:
-        return FACTS.update(a, c, install=True, release=release, authorization=authorization)
+        return DEFS.update(a, c, install=True, release=release, authorization=authorization)
 
 
 def signed_create(a, c):
@@ -1253,11 +1253,13 @@ def main():
     q.set_defaults(fn=guarded(lambda a, c: AOT.aot(a, c), log='aot'))
     q = sub.add_parser(FD.UPDATE, help=FD.line(FD.UPDATE))
     CON.add_level_flags(q)
-    q.set_defaults(fn=guarded(lambda a, c: FACTS.update(a, c, release=facts_release(a, c)), log=FD.UPDATE))
+    q.set_defaults(fn=guarded(lambda a, c: DEFS.update(a, c, release=definitions_release(a, c)),
+                              log=FD.UPDATE))
     q = sub.add_parser(FD.UPGRADE, help=FD.line(FD.UPGRADE))
     g = q.add_mutually_exclusive_group()
     g.add_argument('--revert', action='store_true', help='put the previous definitions back')
-    g.add_argument('--from', dest='from_', metavar='FILE', help='a pack downloaded elsewhere, with FILE.sig beside it')
+    g.add_argument('--from', dest='from_', metavar='FILE',
+                   help='definitions downloaded elsewhere, with FILE.sig beside them')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(cmd_upgrade, log=FD.UPGRADE))
     q = sub.add_parser('verify-release', help=FD.line('verify-release'))

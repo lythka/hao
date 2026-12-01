@@ -17,7 +17,7 @@ import subprocess
 PLACES = {'build': 'this Mac (the build Mac)', 'installer': 'the USB installer', 'installed': 'this Mac (macOS 27 with hao)'}
 THERE = {'build': 'any Mac on its own macOS (the build Mac)', 'installer': 'the USB installer',
          'installed': 'a Mac running macOS 27 with hao'}
-# the definitions commands (src/facts.py): their names here and in hao's parser, so a rename is one line
+# the definitions commands (src/definitions.py): named here and in hao's parser, so a rename is one line
 UPDATE, UPGRADE = 'update', 'upgrade'
 # name, where it runs, one line. Developer commands are listed by `hao help --all` only.
 COMMANDS = (
