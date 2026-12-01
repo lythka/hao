@@ -62,6 +62,20 @@ class RowCopies(unittest.TestCase):
         with self.assertRaises(M['Unresolved']):
             M['Sources'](self.rows).row_file('missing', 'x')
 
+    def test_a_tree_the_rows_hash_leaves_out_may_be_absent(self):
+        """hao_runtime's usr/lib/hao/aot: made on the user's Mac after the first boot, so a row made on the Mac has
+        none; any other missing tree is still unresolved."""
+        runtime = self.d / 'store' / 'runtime'; (runtime / 'root' / 'usr/lib/hao').mkdir(parents=True)
+        (runtime / 'root' / 'usr/lib/hao' / 'libhao.dylib').write_bytes(b'hao')
+        (self.lock / 'hao_runtime').write_text('# hash: without root/usr/lib/hao/aot  # made later\n%s %s\n' % (
+            M['LOCK']['row_sha256'](str(runtime)), runtime))
+        rows = M['CheckedRows']({'hao_runtime': self.lock}, self.private)
+        src = M['Sources'](rows)
+        self.assertEqual(src.row_tree('hao_runtime', 'usr/lib/hao/aot'), {})
+        self.assertEqual(src.row_tree_links('hao_runtime', 'usr/lib/hao/aot'), {})
+        with self.assertRaises(M['Unresolved']):
+            src.row_tree('hao_runtime', 'usr/lib/hao/if')
+
     def test_donor_roots_come_from_checked_copies(self):
         src = M['Sources'].from_repo(self.rows)
         self.assertEqual(len(src.tahoe_roots), 1)
