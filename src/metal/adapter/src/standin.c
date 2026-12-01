@@ -34,6 +34,7 @@
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
+#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -629,25 +630,52 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
   build(s, plugin, type, d, sz, cb);
   unlock();
 }
+// A compiler's reply, copied. OCLP's 3802 and 31001 run each request on a stack of their own (split_stack_call: an 8 MB
+// mmap, unmapped on return) and call the reply block there, before their BuildRequest returns. MetalOld got its
+// replies over XPC, on its own stack. 27's Metal's reply handler takes and releases its own locks; run on 31001's
+// stack it aborted WindowServer at first boot ("Unlock of an os_unfair_lock not owned by current thread", type 15,
+// QuartzCore's shaders). So the stand-in takes the reply with a block of its own, copies it, and calls 27's handler
+// itself after the compiler returned, on the calling thread and stack. A reply that arrives later (none seen) is
+// waited for.
+struct reply { unsigned st; uint8_t *r; size_t rs; char *err; int done; dispatch_semaphore_t sem; };
+static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, const void *d, size_t sz, int i,
+                          const char *who) {
+  struct reply *rp = calloc(1, sizeof *rp);
+  rp->sem = dispatch_semaphore_create(0);
+  pthread_t caller = pthread_self();
+  f(svc, plugin, type, d, sz, ^(unsigned st, const void *r, size_t rs, const char *err) {
+    if (__atomic_load_n(&rp->done, __ATOMIC_ACQUIRE)) { say("[standin] #%d %s: a second reply, dropped\n", i, who); return; }
+    rp->st = st; rp->rs = rs; rp->r = malloc(rs ? rs : 1); if (rs) memcpy(rp->r, r, rs);
+    rp->err = err ? strdup(err) : NULL;
+    if (!pthread_equal(pthread_self(), caller)) say("[standin] #%d %s replied on another thread\n", i, who);
+    __atomic_store_n(&rp->done, 1, __ATOMIC_RELEASE);
+    dispatch_semaphore_signal(rp->sem); });
+  if (!__atomic_load_n(&rp->done, __ATOMIC_ACQUIRE)) {
+    say("[standin] #%d %s: no reply on return, waiting\n", i, who);
+    dispatch_semaphore_wait(rp->sem, DISPATCH_TIME_FOREVER);
+  }
+  say("[standin] #%d %s reply status=%u size=%zu err=%s\n", i, who, rp->st, rp->rs, rp->err ? rp->err : "-");
+  dump("reply", i, rp->r, rp->rs);
+  return rp;
+}
+static void reply_free(struct reply *rp) { free(rp->r); free(rp->err); dispatch_release(rp->sem); free(rp); }
+
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   int i = ++n;
   say("[standin] #%d BuildRequest service=%p plugin=%d type=%u size=%zu\n", i, s, (int)plugin, type, sz);
   char tag[32]; snprintf(tag, sizeof tag, "req%u", type); dump(tag, i, d, sz);
   if (i == 1) { say("[standin] first BuildRequest from:\n"); bt(); }
+  struct reply *rp;
   if (passthrough()) {  // capture only: MetalOld's own requests (host control), to 3802 unchanged
-    ((build_t)S3802("MTLCodeGenServiceBuildRequest"))(s, plugin, type, d, sz,
-      ^(unsigned st, const void *r, size_t rs, const char *err) {
-        say("[standin] #%d 3802 reply status=%u size=%zu err=%s (passthrough)\n", i, st, rs, err ? err : "-");
-        dump("reply", i, r, rs); cb(st, r, rs, err); });
+    rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802 (passthrough)");
+    cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
     return;
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
     if (type == 13) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
     say("[standin] #%d type %u to 31001 as is\n", i, type);
-    ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), plugin, type, d, sz,
-      ^(unsigned st, const void *r, size_t rs, const char *err) {
-        say("[standin] #%d 31001 reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
-        dump("reply", i, r, rs); cb(st, r, rs, err); });
+    rp = call((build_t)S31001("MTLCodeGenServiceBuildRequest"), svc31001(), plugin, type, d, sz, i, "31001");
+    cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
     return;
   }
   uint8_t *sent = NULL;
@@ -658,14 +686,10 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
       if (sent) { say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
         d = sent; sz = on; dump("sent", i, d, sz); } }
   }
-  ((build_t)S3802("MTLCodeGenServiceBuildRequest"))(s, plugin, type, d, sz,
-    ^(unsigned st, const void *r, size_t rs, const char *err) {
-      say("[standin] #%d 3802 reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
-      dump("reply", i, r, rs);
-      size_t ns; uint8_t *fixed = st == 0 && type == 1 && reflection_fix() ? reflection27(i, r, rs, &ns) : NULL;
-      if (!fixed) { cb(st, r, rs, err); return; }
-      dump("reply27", i, fixed, ns);
-      cb(st, fixed, ns, err);
-      free(fixed); });  // like 3802's own buffer, valid only during the reply: 27 copies what it keeps
+  rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");
+  size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;
+  if (fixed) { dump("reply27", i, fixed, ns); cb(rp->st, fixed, ns, rp->err); free(fixed); }
+  else cb(rp->st, rp->r, rp->rs, rp->err);
+  reply_free(rp);  // like the compilers' own buffers, valid only during the reply: 27 copies what it keeps
   say("[standin] #%d BuildRequest returned\n", i);
 }

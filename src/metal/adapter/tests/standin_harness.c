@@ -10,7 +10,9 @@
 //                                                compat_dlsym for the plugin entry, else "unbound"
 //   standin_harness send TYPE REQ OUT            host replay only (x86_64, Rosetta, OCLP's compilers at the
 //                                                HAO_MTLCOMPILER_* paths): REQ through the stand-in's own routing as a
-//                                                plugin-less request of TYPE; OUT is the reply (exit 1: status != 0)
+//                                                plugin-less request of TYPE; OUT is the reply (exit 1: status != 0);
+//                                                prints "[harness] reply thread=same|other stack=caller|other": 27's
+//                                                handler must run on the calling thread's own stack
 // Exit 0 and OUT written, or exit 3 when the stand-in would not rewrite (layout refused / no change).
 #include "../src/standin.c"
 
@@ -26,8 +28,13 @@ int main(int argc, char **argv) {
     uint8_t *r = readfile(argv[3], &n2); if (!r) return 2;
     if (getenv("HARNESS_3802")) MTLCodeGenServiceCreate(NULL);  // as 27's Metal does before any request
     __block int st = -1; __block uint8_t *rep = NULL; __block size_t rn = 0;
+    pthread_t me = pthread_self();
+    uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(me), bottom = top - pthread_get_stacksize_np(me);
     MTLCodeGenServiceBuildRequest(NULL, 0xffffffffu, (unsigned)strtoul(argv[2], NULL, 0), r, n2,
       ^(unsigned s2, const void *d, size_t dn, const char *err) {
+        volatile int here = 0;
+        fprintf(stderr, "[harness] reply thread=%s stack=%s\n", pthread_equal(pthread_self(), me) ? "same" : "other",
+                (uintptr_t)&here > bottom && (uintptr_t)&here < top ? "caller" : "other");
         st = (int)s2; rn = dn; rep = malloc(dn ? dn : 1); if (dn) memcpy(rep, d, dn);
         if (err) fprintf(stderr, "reply error: %s\n", err); });
     if (st < 0) return 3;

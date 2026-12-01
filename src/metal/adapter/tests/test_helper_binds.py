@@ -37,13 +37,18 @@ int (*volatile stored_function)(void) = coalesced;
 int fixIr(void *data) __asm__("__Z5fixIrP6NSData");
 int fixIr(void *data) { (void)data; return stored_function() * 10 + helper_inline(); }""",
     # 31001: answers every request with what fixIr computed
+    # 31001: answers every request with what fixIr computed, from a thread and stack of its own (as its
+    # split_stack_call runs the reply on an mmap'd stack) and before it returns
     MTL31001: r"""
+#include <pthread.h>
 #include <stddef.h>
 int fixIr(void *data) __asm__("__Z5fixIrP6NSData");
 void *MTLCodeGenServiceCreate(void) { return (void *)2; }
+static void *work(void *cb) {
+  int v = fixIr(0); ((void (^)(unsigned, const void *, size_t, const char *))cb)(0, &v, sizeof v, 0); return 0; }
 void MTLCodeGenServiceBuildRequest(void *s, unsigned p, unsigned t, const void *d, size_t n,
                                    void (^cb)(unsigned, const void *, size_t, const char *)) {
-  int v = fixIr(0); cb(0, &v, sizeof v, 0); }""",
+  pthread_t th; pthread_create(&th, 0, work, (void *)cb); pthread_join(th, 0); }""",
 }
 LINKS = {OLD_MTL: [OLD_LLVM], HELPER: [NEW_LLVM], MTL31001: [HELPER]}
 RIGHT, WRONG = 32023 * 10 + 1, 3802 * 10 + 7
@@ -123,6 +128,11 @@ class HelperBinds:
         self.assertEqual(got, RIGHT)
         self.assertIn('0 pointer(s) moved', err)
 
+    def test_reply_on_the_callers_thread_and_stack(self):
+        _, err = self.send()
+        self.assertIn('31001 replied on another thread', err)       # the fake compiler's own thread
+        self.assertIn('[harness] reply thread=same stack=caller', err)
+
 
 @unittest.skipUnless(have_clang(), 'needs Xcode')
 class HelperBindsNative(HelperBinds, unittest.TestCase):
@@ -160,6 +170,42 @@ class HostReplayCoreDisplay(unittest.TestCase):
         self.assertRegex(log, r'helper binds: 3 image\(s\) scanned .*, [1-9][0-9]* pointer\(s\) moved .*'
                               r're-walk: 0 value\(s\) still in OCLP images')
         self.assertNotRegex(log, r'LLVM pointer .*no 32023 definition')
+
+    def test_reply_on_the_callers_stack(self):
+        """31001's real split_stack_call: the request through the stand-in from the harness, reply checked."""
+        hr = Path(os.environ['METAL_ADAPTER_HOSTRT'])
+        b = Path(os.environ['METAL_ADAPTER_BUNDLE'])
+        tmp = Path(tempfile.mkdtemp())
+        try:
+            h = tmp / 'harness'
+            subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-O1', '-Wno-unused-function',
+                            str(HERE / 'standin_harness.c'), '-o', str(h)], check=True)
+            subprocess.run(['codesign', '-f', '-s', '-', str(h)], check=True, capture_output=True)
+            # a real type-15 request: the replay's own dump of fc-compute
+            line, _ = self.replay_case('fc-compute', 'constants-27.metallib', tmp / 'dump')
+            req = next((tmp / 'dump').rglob('*.req15'))
+            env = {'HOME': os.environ['HOME'], 'PATH': '/usr/bin:/bin', 'DYLD_FRAMEWORK_PATH': str(b / 'fw'),
+                   'DYLD_LIBRARY_PATH': str(hr / 'dl'), 'HARNESS_3802': '1',
+                   'HAO_MTLCOMPILER_3802': str(hr / 'fw/MTLCompiler.framework/Versions/3802/MTLCompiler'),
+                   'HAO_MTLCOMPILER_31001': str(hr / 'fw/MTLCompiler.framework/Versions/31001/MTLCompiler'),
+                   'HAO_LLVM_HELPER_31001': str(hr / 'fw/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib')}
+            r = subprocess.run([str(h), 'send', '15', str(req), str(tmp / 'reply')], capture_output=True, text=True,
+                               env=env, cwd=str(b))
+            self.assertEqual(r.returncode, 0, r.stderr[-2000:])
+            self.assertIn('[harness] reply thread=same stack=caller', r.stderr)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def replay_case(self, kernel, lib, keep):
+        out = Path(tempfile.mkdtemp())
+        try:
+            r = subprocess.run([str(HERE.parent / 'host-replay.sh'), os.environ['METAL_ADAPTER_HOSTRT'],
+                                os.environ['METAL_ADAPTER_BUNDLE'], str(out), 'case', kernel, lib],
+                               capture_output=True, text=True)
+            shutil.copytree(out / 'case' / 'dump', keep)
+            return r.stdout, None
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
 
     def test_gpupass_faults_without_the_binds(self):
         line, _ = self.replay('fc-coredisplay-off', 'HAO_STANDIN_HELPER_BINDS=0')

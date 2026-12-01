@@ -3,6 +3,8 @@
 //                                                  | render-color | render-texture | render-source (see run_render)
 //                                                  | fc-compute | fc-render (function constants: lib constants-*.metallib)
 //                                                  | fc-coredisplay (METALLIB = CoreDisplay's default.metallib)
+//                                                  | fc-all (every function of METALLIB with function constants,
+//                                                    specialized with all constants 0; compile only)
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
 // pipeline (threadExecutionWidth, maxTotalThreadsPerThreadgroup) and one line
@@ -331,6 +333,34 @@ static int run_render(id<MTLDevice> dev, NSString *how, char **argv) {
   return result("PASS", check);
 }
 
+// fc-all: every function of METALLIB that has function constants, specialized (a type-15 request each) with every
+// constant 0, or every byte HAO_FC_FILL (QuartzCore's and CoreDisplay's libraries: what WindowServer specializes at first boot). Each reply's
+// thread is checked against the caller's: Metal's reply handler unlocks locks the calling thread holds.
+static int run_fc_all(id<MTLDevice> dev, NSString *how, char **argv) {
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  const char *lim = getenv("HAO_FC_LIMIT");
+  NSUInteger ok = 0, fail = 0, tried = 0, limit = lim ? strtoul(lim, NULL, 0) : NSUIntegerMax;
+  static uint8_t zero[64];  // HAO_FC_FILL: the byte every constant is made of (default 0)
+  const char *fill = getenv("HAO_FC_FILL");
+  memset(zero, fill ? (int)strtoul(fill, NULL, 0) : 0, sizeof zero);
+  for (NSString *n in [lib.functionNames sortedArrayUsingSelector:@selector(compare:)]) {
+    id<MTLFunction> plain = [lib newFunctionWithName:n];
+    NSDictionary<NSString *, MTLFunctionConstant *> *fcs = plain.functionConstantsDictionary;
+    if (!fcs.count) continue;
+    if (tried++ >= limit) break;
+    MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
+    for (MTLFunctionConstant *c in fcs.allValues) [cv setConstantValue:zero type:c.type atIndex:c.index];
+    e = nil;
+    id<MTLFunction> f = [lib newFunctionWithName:n constantValues:cv error:&e];
+    if (f) ok++; else { fail++; fprintf(stderr, "[test] fc-all %s FAIL %s\n", n.UTF8String, e.localizedDescription.UTF8String); }
+  }
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ specialized=%lu failed=%lu", dev.name, how,
+                     (unsigned long)ok, (unsigned long)fail];
+  return result(tried && !fail ? "COMPILE-OK" : "NO-LIBRARY", props);
+}
+
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
@@ -352,6 +382,7 @@ static int run(char **argv) {
     fprintf(stderr, "[test] device llvmVersion %ld\n", (long)((NSInteger (*)(id, SEL))objc_msgSend)((id)dev, sel_registerName("llvmVersion")));
   if (!strncmp(argv[1], "render-", 7) || !strcmp(argv[1], "fc-render") || !strcmp(argv[1], "fc-coredisplay"))
     return run_render(dev, how, argv);
+  if (!strcmp(argv[1], "fc-all")) return run_fc_all(dev, how, argv);
   int fc = !strcmp(argv[1], "fc-compute");
 
   NSError *e = nil;

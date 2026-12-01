@@ -77,6 +77,13 @@ installs them. Not booted yet.
      that address range (0 to 95 per run on the host, by where ASLR puts the images; no binding points into the
      middle of a function). 26B131: 3 moved, 0 left. `HAO_STANDIN_HELPER_BINDS=0` turns it off (A/B).
    - Service creation, destruction, the plugin path and every request run under one lock.
+   - OCLP's 3802 and 31001 run each request on a stack of their own (`split_stack_call`: an 8 MB `mmap`, unmapped
+     when the call returns) and call the reply block there. MetalOld got its replies over XPC. The stand-in takes
+     each reply with its own block, copies it, and calls 27's reply handler after the compiler returned, on the
+     calling thread and its own stack (and waits if a reply has not arrived; none seen). On the laptop 27's handler,
+     run on 31001's stack, aborted WindowServer once at first boot ("Unlock of an os_unfair_lock not owned by current
+     thread", type 15 from QuartzCore). On the host the reply ran on the caller's thread but another stack, and runs
+     on the caller's stack with the change (`standin_harness send`, real 31001).
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
 3. **Descriptor structs (render).** The driver asks a descriptor for its private struct (`-_descriptorPrivate`,
@@ -208,6 +215,7 @@ Cases (`KERNEL` argument of the test program):
 | `fc-compute` | `add_fc` from `lib/constants-*.metallib`, specialized (`newFunctionWithName:constantValues:`, a type-15 request) | a[i] = i + 3, exact |
 | `fc-render` | `fc_vertex` + `fc_fragment`, both specialized; the colour is a function constant | as `render-color` |
 | `fc-coredisplay` | the system's CoreDisplay `default.metallib` (`lib/coredisplay.metallib` links to it): `ViewportToNDC` + `GPUPass` specialized with `HAO_FC_AVAILABLE`, `HAO_FC_OPTIONAL` (default 0) | pipeline only |
+| `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
 (M4 Max), through the system Metal and through Metal27 + shim (27's XPC compiler), all three render cases PASS with

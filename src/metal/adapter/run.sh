@@ -133,6 +133,7 @@ else
   run_case adapter-fc-render      fc-render      constants-27.metallib $ADAPTER $FLIP
   run_case adapter-11-fc-render   fc-render      constants-11.metallib $ADAPTER $FLIP
   run_case adapter-fc-coredisplay fc-coredisplay coredisplay.metallib  $ADAPTER $FLIP HAO_REFLECTION=1
+  run_case adapter-fc-quartzcore  fc-all         quartzcore.metallib   $ADAPTER $FLIP
   say "---- A/B: render without the descriptor translation (expected: the driver misreads 27's structs, CRASH)"
   run_case adapter-nolayouts-render-color render-color render-27.metallib $ADAPTER $FLIP HAO_METAL27_LAYOUTS=0
   say "---- A/B: 3802's reflection unchanged (expected: CRASH in 27's reflection reader, as every r3 render run)"
