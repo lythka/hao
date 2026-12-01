@@ -10,7 +10,7 @@ nothing; the payloads come from the patches listed after it.
 |---|---|
 | `Library/LaunchDaemons/local.peruser-seed.plist` (root 644) | `/bin/zsh -c <seed.zsh>` (`src/plist.sh` escapes the script into the plist), WatchPaths the dslocal users folder, RunAtLoad, log `/private/var/log/peruser-seed.log` |
 | `Library/Application Support/PerUserSeed/` (root 755) | the seed folder (readable: the account's own copy reads it) |
-| `.../PerUserSeed/build` | the System's ProductBuildVersion: seed.zsh places nothing on another build |
+| `.../PerUserSeed/build` (root 644) | the System's ProductBuildVersion, `26B131` (the one build in `requires`): seed.zsh places nothing on another build |
 
 ## Who writes
 The daemon runs as root, but it never writes into an account's folders as root. Those folders belong to the account,
@@ -34,7 +34,7 @@ stand-in and refuses a root-side function that writes.
 | `metal/<bundle>/` | `DARWIN_USER_CACHE_DIR/<bundle>/`, never over a tree the app already made, without any `com.apple.metalfe` (path-bound module caches) | golden-gate-shader-caches |
 | `fonts/fontregistry.user` | `DARWIN_USER_CACHE_DIR/com.apple.FontRegistry/`, with `<home>/Library/Fonts` written into it | golden-gate-font-registry |
 | `wallpaper/{Metadata.plist,Wallpaper.png}` | root's `/private/var/db/Wallpapers/<GeneratedUID>/` (root:wheel, metadata first), never over a folder WallpaperAgent made | golden-gate-wallpaper-export |
-| `ls/com.apple.LaunchServices-<n>-v2.csstore` (and its `SystemDataOnly-` twin) | `DARWIN_USER_DIR/com.apple.LaunchServices.dv/` | none yet: `cache/seeds/make launchservices` cuts it from a clean harvest |
+| `ls/com.apple.LaunchServices-<n>-v2.csstore` (and its `SystemDataOnly-` twin) | `DARWIN_USER_DIR/com.apple.LaunchServices.dv/` | none yet: `src/cache/seeds/seeds launchservices` cuts it from a clean harvest |
 The account's own Library (containers, chronod, Reminders) is not seeded here: macOS copies it from the User
 Template at account creation (`golden-gate-user-template`), the other half of the same method.
 The LaunchServices store (`ls/`), the wallpaper, the passd kick and the efilogin re-enable are seed.zsh steps that
@@ -42,7 +42,7 @@ are skipped when their payload or flag is absent; this patch ships none of them.
 payload: the one `ls/com.apple.LaunchServices-<n>-v2.csstore` (lsd's store number differs per OS: Tahoe 20971545,
 26B131 35651614); with none or more than one, the step is skipped. No store ships yet: the one harvested from a test
 account names the dev pack's launchd plists, so a clean one has to come from the first login of an image without the
-dev pack (`cache/seeds/README.md`). The passd kick needs a reason on this OS first, and the efilogin deferral is a
+dev pack (`src/cache/seeds/README.md`). The passd kick needs a reason on this OS first, and the efilogin deferral is a
 separate decision.
 
 ## History
@@ -51,15 +51,18 @@ deferral; a54ec244 removed it with the reduced Golden Gate profile. r4 brings ba
 own patch now, so each seed can be dropped alone, and the efilogin deferral (untested on 27) stays out.
 
 ## Declared files
-`patch.json` `files` lists the two files apply.sh installs: the launchd plist (made by `src/plist.sh` from `src/seed.zsh`)
-and `PerUserSeed/build`, both generated at install (origin `hao`, no row, no edit specs). Not declared: what seed.zsh
+`patch.json` `files` lists the two files the recipe installs, both files of the recipe folder: the launchd plist
+`src/local.peruser-seed.plist` (made by `sh src/plist.sh src/seed.zsh`; run it again after any change to seed.zsh)
+and `src/build`. `pipeline/materialize.py` puts them in the overlays on the build Mac, and the image build installs
+them from there at the recipe's turn, root:wheel 0644, checked by sha256; a missing PerUserSeed folder is made root
+755. The recipe has no script. Not declared: what seed.zsh
 writes into each new account at run time (icon index, Metal trees, font registry), since those paths hold the account's
 uid and cache-folder hash. The payload files it reads are declared by the three cache patches.
-`tests/test_edits.py` runs apply.sh on a fixture and checks the installed files equal the declared ones.
+`tests/test_edits.py` checks the plist is plist.sh's output for the committed seed.zsh and the build is the required one.
 
 ## Verify
 Declaration: `python3.14 -I -B -m unittest discover -s patches/golden-gate-user-seed/tests`.
-Host: `python3.14 -I -B -m unittest discover -s patches/golden-gate-user-seed/tests` (the five seed patches as a chain
+Host: `python3.14 -I -B -m unittest discover -s patches/golden-gate-user-seed/tests` (the seed patches as a chain
 on a fixture Data volume, the plist carries seed.zsh byte for byte, `zsh -n`). On the laptop after Setup made an
 account: `/private/var/log/peruser-seed.log` shows the icon index, the Metal trees and the font registry placed for
 the new uid before its desktop started.
@@ -69,6 +72,7 @@ the new uid before its desktop started.
 Laptop 2026-11-19, a MacBookPro9,2 with image 8305fdd (26B131, built from fb6542df with r15): for the new account, /private/var/log/peruser-seed.log shows the icon index, the font registry and 16 Metal bundle trees placed and "seeded", and "no LS store in the payload" (no LaunchServices store ships yet).
 
 ## Revisions
+- r17 2026-11-27 The hook is gone; the files install from the overlays (patch.json is the recipe): the plist and build file are now files of the folder, the same bytes, mode and owner the hook wrote.
 - r16 2026-11-19 Validated r15 on hardware (Validation). Nothing it installs changes.
 - r15 2026-11-18 seed.zsh takes the LaunchServices store's name from the payload instead of Tahoe's hard-coded `com.apple.LaunchServices-20971545-v2.csstore`, so a 26B131 store (`-35651614-`) is placed. No store ships yet, so a new account gets the same files as with r14. `tests/test_as_account.py` checks the name.
 - r14 2026-11-17 Declares its scope (`requires`, docs/requires.md): the seed runtime and the payload layout of 26B131's caches. Nothing it installs changes.

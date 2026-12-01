@@ -10,3 +10,5 @@ rec-progress-phase
 rec-startup-guard
 rec-power
 rec-reinstall
+rec-installer-startup
+rec-python

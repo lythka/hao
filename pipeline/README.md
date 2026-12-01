@@ -10,7 +10,7 @@ covers prerequisites, commands, output and validation.
 | `golden-run` | Host staging, isolated VM execution and image capture |
 | `stages/golden-*.py`, `stages/golden-pristine.sh` | Guest filesystem and image assembly |
 | `patches.py` | Ordered patch plan and recipe validation |
-| `materialize.py`, `overlays.py` | Declared files made into pack overlays; with `golden-run --from-overlays`, which recipes install from them instead of their hooks, and the image tree comparison |
+| `materialize.py`, `overlays.py` | Declared files made into pack overlays; which recipes every build installs from them and which keep their target step, and the image tree comparison |
 | `inputs/`, `targets/`, `sets/` | Input rows, hardware profile and patch sets |
 | `incremental.py` | A build's fingerprints, and the plan of a build from the last one (`golden-run --from`) |
 | `lock.py` | Reads input rows and target files; cache keys for `run` |
@@ -62,7 +62,7 @@ URL checks): if doctor fails, no other check runs and the run exits 1 with the o
 the `--log` JSON (PROTOCOL S14; `hao create-installer` runs the same doctor before its first question). Then it runs
 `patches.py check`, every profile's set against its file, the edit specs and signing lint, the hygiene check of the
 tree and the commit message, and every test suite (`pipeline/tests`, `tools/*/tests`, `patches/*/tests`,
-`patches/*/build/tests`, `cache/*/tests`, `cache/metallib/lib`). One line per check, then the failing ones' output.
+`patches/*/build/tests`, `cache/*/tests`, `src/cache/metallib/lib`). One line per check, then the failing ones' output.
 No push, merge or tag without a green run on that commit (PROTOCOL S8); a test that needs Apple files skips when
 they are absent. A new check is a function added to `CHECKS`.
 

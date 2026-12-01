@@ -3,7 +3,8 @@
 It holds: hao's release and commit, this Mac (sw_vers, model, CPU, memory, SIP, boot arguments), the `hao detect`
 profile, the log of the last hao command (create-installer, build-disk and install keep their console events in
 LOGS: /Library/Logs/hao when run as root, else ~/Library/Logs/hao), the install record
-(/private/var/db/hao/install-record.json) and the live patch records, when there are any.
+(/private/var/db/hao/install-record.json), the live patch records and, in the installer's Recovery, the logs of its
+session and of Install macOS Golden Gate, when there are any.
 
 No private data: the serial number and hardware UUID, the computer and host names, user names (home folders become
 USER), Wi-Fi network names, e-mail and hardware (MAC) addresses are replaced before anything is written.
@@ -24,6 +25,9 @@ TOP = Path(__file__).resolve().parents[3]
 SYSTEM_LOGS = Path('/Library/Logs/hao')
 STATE = Path('/private/var/db/hao')
 KEEP = 30                                     # command logs kept per folder
+# the installer's Recovery: its session (rec-installer-startup) and Install macOS Golden Gate (rec-reinstall) log here
+INSTALLER_LOGS = (Path('/private/var/log/hao-installer-session.log'), Path('/private/var/log/hao-installer.log'))
+TAIL = 300                                    # lines of each installer log
 USER = 'USER'
 HOME = re.compile(r'(/Users/)(?!Shared\b)([^/\s"\'\\]+)')
 LABELLED = [
@@ -66,6 +70,25 @@ def redact(value):
 
 
 MAC_ADDRESS = re.compile(r'\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b')
+IPV4 = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
+IPV6 = re.compile(r'(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:%[\w.]+)?(?![\w:])')
+KEEP_IP = {'127.0.0.1', '0.0.0.0', '::1', '::'}
+# a volume's name in a path: the erased disk's old volumes can be named after their owner; the USB installer's are hao's
+VOLUME = re.compile(r'/Volumes/(?!(?:HAO|HAOBOOT)(?=[/"\'\s,;)\]]|$))[^/"\n,;()\[\]]+', re.M)
+
+
+def _ip(m):
+    """An IPv4 or IPv6 address is replaced (loopback and unspecified kept); anything else that only looks like one
+    (a time, a version, a C++ name) stays."""
+    import ipaddress
+    text = m.group(0)
+    try:
+        ipaddress.ip_address(text.split('%')[0])
+    except ValueError:
+        return text
+    if text in KEEP_IP or (':' in text and not re.search(r'\d', text)):
+        return text
+    return '[ip address]'
 
 
 def log_dir(env=None, euid=None):
@@ -247,8 +270,9 @@ def secrets(host, env):
 
 
 def scrub(text, private):
-    """TEXT with PRIVATE's strings ({text: replacement}) and every labelled serial, UUID, Wi-Fi name, e-mail and
-    hardware address replaced; the name of each home folder becomes USER."""
+    """TEXT with PRIVATE's strings ({text: replacement}) and every labelled serial, UUID, Wi-Fi name, e-mail,
+    hardware and IP address and volume name (but the USB installer's HAO and HAOBOOT) replaced; the name of each home
+    folder becomes USER."""
     text = HOME.sub(lambda m: m.group(1) + USER, text)
     for pattern, label in LABELLED:
         text = pattern.sub(lambda m: m.group(1) + label, text)
@@ -260,6 +284,9 @@ def scrub(text, private):
     text = URL_QUERY.sub(lambda m: m.group(1) + '?[query]', text)             # tokens in query strings
     text = EMAIL.sub('[email]', text)
     text = MAC_ADDRESS.sub('[hardware address]', text)
+    text = IPV4.sub(_ip, text)
+    text = IPV6.sub(_ip, text)
+    text = VOLUME.sub('/Volumes/[volume]', text)
     for secret in sorted(private, key=len, reverse=True):
         text = re.sub(r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % re.escape(secret), private[secret], text)
     return text
@@ -277,15 +304,28 @@ def _json(path, env=None):
         return 'unreadable: %s' % x
 
 
-def collect(host, env=None, folders=None, state=STATE, ver=None, now=None):
-    """The report's text, scrubbed."""
+def installer_log(path):
+    """The last TAIL lines of an installer log PATH (a plain file, not a link), or None."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        lines = path.read_text(errors='replace').splitlines()
+    except OSError as x:
+        return 'unreadable: %s' % x
+    return '\n'.join((['(%d earlier lines left out)' % (len(lines) - TAIL)] if len(lines) > TAIL else [])
+                     + lines[-TAIL:])
+
+
+def collect(host, env=None, folders=None, state=STATE, ver=None, now=None, installer_logs=INSTALLER_LOGS):
+    """The report's text, scrubbed. INSTALLER_LOGS: the installer Recovery's logs, each included when it is there."""
     env = dict(os.environ) if env is None else env
     folders = log_dirs(env) if folders is None else folders
     when = now or datetime.datetime.now()
     parts = ['hao report  %s' % when.strftime('%Y-%m-%d %H:%M:%S'),
              'For a GitHub issue. Removed before writing: serial number, hardware UUID, computer name, user names, '
-             'Wi-Fi names, e-mail and hardware addresses, credentials and query strings in URLs. Read it before you '
-             'share it: messages from programs can hold other details.']
+             'Wi-Fi names, disk volume names, e-mail, IP and hardware addresses, credentials and query strings in URLs. '
+             'Read it before you share it: messages from programs can hold other details.']
 
     def section(title, body):
         parts.extend(['', '== ' + title, body.rstrip() or '(none)'])
@@ -319,6 +359,10 @@ def collect(host, env=None, folders=None, state=STATE, ver=None, now=None):
     others = [p.name for _, p in candidates(folders, env) if p != log]
     if others:
         section('Earlier command logs', '\n'.join(others[:KEEP]))
+    for path in installer_logs:
+        text = installer_log(path)
+        if text is not None:
+            section('Installer log (%s)' % Path(path).name, text)
     record = Path(state) / 'install-record.json'
     section('Install record', _json(record) if record.is_file() else 'none (%s)' % record)
     try:
@@ -373,6 +417,12 @@ def report(a, c, host, env=None, folders=None, state=STATE, ver=None):
             raise Stopped('%s exists' % path, why='hao report writes a new file and never replaces one',
                           options=['name another file with --output, or leave --output out'],
                           untouched='nothing was written')
+        except OSError as exc:
+            from console import Stopped
+            c.event('report.write.failed', path=str(path), error=str(exc))
+            raise Stopped('the report could not be saved',
+                          options=['Choose a writable folder with free space using --output.'],
+                          untouched='no existing report was replaced') from None
     else:
         try:
             path = write(path, text, env, numbered=True)

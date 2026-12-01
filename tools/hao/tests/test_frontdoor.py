@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import frontdoor as FD     # noqa: E402
 
 
@@ -60,7 +60,15 @@ class Listing(unittest.TestCase):
         out = Pipe()
         FD.listing(CON.Console('steps', out=out, env={}), 'build', all_=True)
         self.assertIn('Developer commands', out.getvalue())
-        self.assertIn('  build-image ', out.getvalue())
+        self.assertIn('  build-disk ', out.getvalue())
+
+    def test_build_image_is_a_user_command_on_the_build_mac_and_the_installer(self):
+        for here in ('build', 'installer'):
+            out = Pipe()
+            FD.listing(CON.Console('steps', out=out, env={}), here)
+            self.assertIn('  build-image ', out.getvalue().split('Developer commands')[0])
+            self.assertIn('recommended', out.getvalue())
+        self.assertIsNotNone(FD.wrong_place('build-image', 'installed'))
 
 
 class Codes(unittest.TestCase):
@@ -74,6 +82,41 @@ class Codes(unittest.TestCase):
         self.assertEqual(FD.code_of(S('hao create-installer needs administrator rights to erase the USB stick')), 5)
         self.assertEqual(FD.code_of(S('this Mac cannot build onto a disk: not running as root')), 5)
         self.assertEqual(FD.code_of(S('writing the USB stick failed')), 1)
+
+
+class Checkout(unittest.TestCase):
+    def test_a_release_has_no_git(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertFalse(FD.checkout(d))
+            (Path(d) / '.git').write_text('gitdir: elsewhere\n')            # a worktree's .git is a file
+            self.assertTrue(FD.checkout(d))
+
+    def test_a_release_hides_the_developer_options(self):
+        import contextlib
+        import runpy
+        hao = runpy.run_path(str(HERE.parent / 'hao'), run_name='hao_module')
+
+        def shown(command, release):
+            out = io.StringIO()
+            with patch.object(FD, 'checkout', return_value=not release), patch.object(sys, 'argv', ['hao', command, '--help']), \
+                    contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                hao['main']()
+            return out.getvalue()
+        for command, hidden, kept in (
+                ('create-installer', ('--assembly', '--kit', '--work', '--basesystem', '--opencore', '--folder', '--image',
+                                      '--prelinked', '--image-size', '--unsigned'),
+                 ('--model', '--profile', '--unproven', '--dry-run', '--confirm', '--release', '--cache', '--keep-kit',
+                  '--plan', '--minimum-bytes')),
+                ('install', ('--assembly', '--kit', '--work', '--local', '--unsigned'),
+                 ('--resume', '--no-restart', '--dry-run', '--model')),
+                ('verify-release', ('--keys',), ('--offline', '--cache'))):
+            with self.subTest(command=command):
+                release, checkout = shown(command, True), shown(command, False)
+                for flag in hidden:
+                    self.assertNotIn(flag + ' ', release)
+                    self.assertIn(flag + ' ', checkout)
+                for flag in kept:
+                    self.assertIn(flag, release)
 
 
 if __name__ == '__main__':

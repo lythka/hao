@@ -12,7 +12,7 @@ reads false, 113 descriptor slots nulled) stays as it is.
 ## Input
 
 `rebuilt_cache` (`pipeline/inputs/25G342/`): the shared-cache generator's artifact
-(`rebuilt-cache-fold-in-26B131-20261118-5aacad92`, cache UUID 31C0215A), made by tools/shared-cache r86 from the System
+(`rebuilt-cache-fold-in-26B131-20261118-5aacad92`, cache UUID 31C0215A), made by src/cache/shared-cache r86 from the System
 of a dev-lite image of release/v0.0.1 aae0ab3 and its OS cryptex's x86_64 cache with the two later edit groups of step 3
 taken back out; no prebuilt loaders.
 The recipe reads:
@@ -28,6 +28,10 @@ The recipe reads:
 `src/kc-hook.sh` runs `src/fold.py install` in set order, after every recipe that changes a provider and before
 golden-gate-native-identities. `make.sh` stages golden-gate-userspace's `src` as `build/userspace`, so the image
 build, seal, 4 KiB re-sign and Swift reference check are that recipe's own code.
+
+The step is the recipe's target step and does only what the target can do: `patch.json` declares the 36 cache files
+and the record as made on the target (they go into the sealed OS cryptex the step builds there, from row
+`rebuilt_cache`), so the build installs nothing for it from the overlays.
 
 1. **Roots.** The artifact's roots must include every `R` line of `src/providers.txt` (the 10 images
    golden-gate-userspace's gate counts as overridden) and may include only its `C` lines (companions the providers
@@ -92,12 +96,17 @@ WindowServer up. The fold sets take row `hao_runtime_fold` (recipe hao-runtime-f
 family's cache UUID.
 
 ## Revisions
+- r14 2026-11-30 Steps 3 and 4 (the input match, the new sealed OS cryptex) are `fold_cryptex(current, artifact, art,
+  workspace, record, check_input)`, which `install` calls with `match_input`; tools/hao/src/cacheloop.py (`hao cache
+  install`, dev images) runs the same function on an installed image from its Recovery. Nothing it installs changes.
+- r13 2026-11-30 `target_step.writes` names the providers of fold-in-metal27-26B131 (src/providers.txt): Metal's shim libHaoMetalShim and the MTLCompiler 32023/32024 stand-ins in, MetalOld, libhelloblur and the two GPUCompiler 31001 libraries out. A declaration only: what the step does is unchanged.
+- r12 2026-11-27 The cache files are declared as made on the target (the fold writes them into the OS cryptex it seals there) and the target step does only that (no "whole"); the overlays no longer copy the row's family. Nothing it installs changes.
 - r11 2026-11-19 The folded OS cryptex is copied into an image sized to what it holds before it is sealed
   (golden-gate-userspace's compact_image, r95): it was made at logical size + 2 GiB, about 26 GB on 26B131, and the
   golden-image guard allocates the whole image, which brought back the 13 GB r95 removed. Host tests: tests/test_fold.py
   Compact.
 - r10 2026-11-18 Row `rebuilt_cache`: rebuilt-cache-fold-in-26B131-20261118-5aacad92 (cache UUID 31C0215A), from
-  tools/shared-cache r86 on the System of release/v0.0.1 aae0ab3: no prebuilt loaders, the dylibs set at the cache base.
+  src/cache/shared-cache r86 on the System of release/v0.0.1 aae0ab3: no prebuilt loaders, the dylibs set at the cache base.
 - r9 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r8 2026-11-17 Declares its scope (`requires`, docs/requires.md): the rebuilt 26B131 cache family. Nothing it installs changes.
 - r7 2026-11-17 Row `rebuilt_cache`: rebuilt-cache-fold-in-26B131-20261117-2b471bea (cache UUID 954aa5de), made from

@@ -8,7 +8,9 @@ takes precedence over NVRAM). `media` alone becomes `none`; RestrictEvents' defa
 `auto`, which blocks nothing on this model, but an explicit value leaves no doubt. revblock stays in NVRAM/Delete
 (OCLP's base config lists it), so OpenCore replaces a stale firmware `media` at the next boot. Refuses unless the
 image's System carries the Live Text runtime the daemon needs on the HD 4000: on disk, or folded into the rebuilt
-shared cache by golden-gate-shared-cache, whose record then lists both libraries with the bytes it checked."""
+shared cache by golden-gate-shared-cache, whose record then lists both libraries with the bytes it checked. The
+startup library that loads the runtime is whichever the set installs: libhelloblur (OCLP's Metal wrapper,
+golden-gate-hello) or libHaoMetalShim (Metal27, golden-gate-metal27)."""
 import copy
 import hashlib
 import json
@@ -20,7 +22,9 @@ import sys
 VENDOR = '4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102'
 APPLE = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
 RUNTIME = 'usr/lib/hao-live-text'
-STARTUP = 'usr/lib/libhelloblur.dylib'
+# The library that loads the runtime in every Metal client: OCLP's wrapper weakly loads libhelloblur
+# (golden-gate-hello), Metal27 re-exports libHaoMetalShim (golden-gate-metal27).
+STARTUPS = ('usr/lib/libhelloblur.dylib', 'usr/lib/libHaoMetalShim.dylib')
 UMBRELLA = 'LiveText.dylib'
 FOLD_RECORD = 'System/Library/CoreServices/golden-gate-shared-cache.json'
 
@@ -65,7 +69,8 @@ def edit(config):
 
 
 def installed_runtime(system):
-    """The runtime's install root, if SYSTEM carries an intact Live Text runtime attached to libhelloblur."""
+    """The runtime's install root, if SYSTEM carries an intact Live Text runtime attached to a startup library
+    (STARTUPS: either one, on disk or folded, whichever the set installs)."""
     system = Path(system).resolve()
     if system == Path('/'):
         raise ValueError('expected the mounted image System volume, not /')
@@ -74,23 +79,28 @@ def installed_runtime(system):
         raise ValueError('MISSING: /%s (golden-gate-live-text-shared must be in the set)' % RUNTIME)
     record = json.loads(manifest.read_text())
     umbrella = '/' + RUNTIME + '/' + UMBRELLA
-    if (record.get('unit') != 'tools/live-text' or record.get('compiler_mode') != 'shared'
+    if (record.get('unit') != 'src/metal/live-text' or record.get('compiler_mode') != 'shared'
             or record.get('install_root') != '/' + RUNTIME or record.get('load_paths') != [umbrella]):
         raise ValueError('/%s is not a shared-compiler Live Text runtime' % RUNTIME)
-    loose = [p for p in (umbrella.lstrip('/'), STARTUP) if (system/p).is_file()]
-    if not loose:
+    names = ' or '.join('/' + p for p in STARTUPS)
+    on_disk = [p for p in STARTUPS if (system/p).is_file()]
+    if not (system/umbrella.lstrip('/')).is_file():
         folded = fold_providers(system)
+        in_fold = [p for p in STARTUPS if p in folded]
+        if on_disk and not in_fold:
+            raise ValueError('only /%s is on disk; %s is missing' % (on_disk[0], umbrella))
         if folded.get(umbrella.lstrip('/')) != record['files'][UMBRELLA]:
             raise ValueError('%s is neither on disk nor folded with its manifest bytes' % umbrella)
-        if STARTUP not in folded:
-            raise ValueError('/%s is neither on disk nor folded' % STARTUP)
+        if not in_fold:
+            raise ValueError('no startup library (%s) is on disk or folded' % names)
         return record['install_root']
-    if len(loose) != 2:
-        raise ValueError('only /%s is on disk; the other is missing' % loose[0])
+    if not on_disk:
+        raise ValueError('only %s is on disk; no startup library (%s) is' % (umbrella, names))
     if hashlib.sha256((system/umbrella.lstrip('/')).read_bytes()).hexdigest() != record['files'][UMBRELLA]:
         raise ValueError('%s differs from its manifest' % umbrella)
-    if umbrella.encode() + b'\0' not in (system/STARTUP).read_bytes():
-        raise ValueError('/%s does not load %s' % (STARTUP, umbrella))
+    for p in on_disk:
+        if umbrella.encode() + b'\0' not in (system/p).read_bytes():
+            raise ValueError('/%s does not load %s' % (p, umbrella))
     return record['install_root']
 
 

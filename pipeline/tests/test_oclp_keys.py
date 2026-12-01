@@ -23,9 +23,9 @@ class OclpKeys(unittest.TestCase):
 
     def patch(self, name, files=('kc-hook.sh',), rev=1, body='true\n'):
         d = self.patches / name; (d / 'src').mkdir(parents=True, exist_ok=True)
-        (d / 'patch.json').write_text(json.dumps({'revision': rev, 'stage': 'oclp-hook'}))
-        for f in files:
-            (d / 'src' / f).write_text(body)
+        (d / 'patch.json').write_text(json.dumps({'stage': 'oclp-hook'}))
+        for f in files:      # rev: another version of the hook (other bytes, so another recipe digest)
+            (d / 'src' / f).write_text(body if rev == 1 else body + '# version %d\n' % rev)
 
     def keys(self, hooks):
         """{'full': KEY, NAME: KEY for the point before kc-hook NAME, 'resume': NAME or None}"""
@@ -118,7 +118,9 @@ class OclpKeys(unittest.TestCase):
         plan = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/patches.py'), 'plan',
                                str(TOP / 'pipeline/sets/golden-gate-26B131.txt'), str(TOP / 'pipeline/targets/mbp92.json'),
                                '26B131/25G342'], capture_output=True, text=True, check=True).stdout
-        hooks = [l for l in plan.splitlines() if l.startswith('oclp-hook ')]
+        # recipes without a target step have no kc-hook.sh (their files come from the overlays): no point before them
+        hooks = [l for l in plan.splitlines() if l.startswith('oclp-hook ')
+                 and (TOP / 'patches' / l.split()[1] / 'src/kc-hook.sh').is_file()]
         names = [l.split()[1] for l in hooks]
         sys.path.insert(0, str(TOP / 'pipeline'))
         try:

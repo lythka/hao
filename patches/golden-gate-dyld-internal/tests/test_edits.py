@@ -1,21 +1,21 @@
-"""edits/dyld.json declares what src/edit_dyld.py does; both refuse what they must."""
+"""edits/dyld.json is the recipe's one edit: internalInstall()'s csr_check call becomes `xor eax,eax; nop dword [rax]`,
+the bytes hao patch and hao-opencore look for. With HAO_DYLD=PATH (or the hao_runtime row) the engine edits a real dyld
+at one site, and refuses the file it made."""
 import os
 from pathlib import Path
 import runpy
-import struct
 import sys
 import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-sys.path.insert(0, str(TOP / 'tools/edit-engine/src'))
+sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
 SPEC = S.load(PATCH / 'edits/dyld.json')
-ED = runpy.run_path(str(PATCH / 'src/edit_dyld.py'))
 LP = runpy.run_path(str(TOP / 'tools/hao/src/livepatch.py'))
-FUNC = bytes.fromhex('554889e5bf10000000e84475feff85c00f94c05dc3')
+NEW = bytes.fromhex('31c00f1f00')   # xor eax,eax; nop dword [rax], over `call _csr_check`
 
 
 def real_dyld():
@@ -29,42 +29,29 @@ def real_dyld():
         return None
 
 
-def thin(body):
-    """A minimal thin x86_64 Mach-O header followed by BODY (edit_dyld only reads the header's cputype)."""
-    return b'\xcf\xfa\xed\xfe' + struct.pack('<I', 0x01000007) + b'\0' * 24 + body
-
-
-class Script(unittest.TestCase):
+class Spec(unittest.TestCase):
     def test_spec(self):
         self.assertEqual(S.validate(SPEC), [])
         e = SPEC['edits'][0]
         self.assertEqual(bytes.fromhex(e['replace']), LP['DYLD_INTERNAL_EDITED'])   # what hao patch and hao-opencore read
-        self.assertEqual(bytes.fromhex(e['replace'])[9:14], ED['NEW'])
-
-    def test_one_site_edited(self):
-        out, at = ED['edit'](thin(b'\x90' * 40 + FUNC + b'\x90' * 40))
-        self.assertIn(LP['DYLD_INTERNAL_EDITED'], out)
-        self.assertEqual(len(out), 32 + 40 + len(FUNC) + 40)
-
-    def test_refusals(self):
-        for body, why in ((b'\x90' * 64, '0 matches'), (FUNC + FUNC, '2 matches'),
-                          (LP['DYLD_INTERNAL_EDITED'], 'already edited')):
-            with self.assertRaises(SystemExit) as x:
-                ED['edit'](thin(body))
-            self.assertIn(why, str(x.exception))
-        with self.assertRaises(SystemExit):
-            ED['edit'](b'not a mach-o')
+        self.assertEqual(bytes.fromhex(e['replace'])[9:14], NEW)
+        self.assertEqual(bytes.fromhex(e['find'])[9], 0xe8)   # call rel32, the rel32 masked
+        self.assertEqual(bytes.fromhex(e['mask'])[10:14], bytes(4))
 
     @unittest.skipUnless(real_dyld(), 'set HAO_DYLD, or have the hao_runtime row resolve')
-    def test_engine_and_script_agree_on_the_real_dyld(self):
+    def test_one_call_edited_on_the_real_dyld(self):
         data = real_dyld().read_bytes()
-        script, at = ED['edit'](data)
-        nosign = dict(SPEC, sign=None)
+        nosign = dict(SPEC)
         nosign.pop('sign')
         out, record = engine.apply(nosign, data, repo=str(TOP))
-        self.assertEqual(out, script)
-        self.assertEqual(sum(a != b for a, b in zip(data, script)), 5 - sum(
-            a == b for a, b in zip(data[at:at + 5], ED['NEW'])))
+        self.assertEqual(len(out), len(data))
+        self.assertEqual(out.count(LP['DYLD_INTERNAL_EDITED']), 1)
+        at = out.index(LP['DYLD_INTERNAL_EDITED']) + 9
+        self.assertEqual(out[at:at + 5], NEW)
+        self.assertEqual(data[at], 0xe8)
+        self.assertEqual(out[:at] + out[at + 5:], data[:at] + data[at + 5:])
+        with self.assertRaisesRegex(Exception, 'already there'):
+            engine.apply(nosign, out, repo=str(TOP))   # already edited: the call is gone, nothing matches
 
 
 if __name__ == '__main__':

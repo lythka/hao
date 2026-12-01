@@ -72,17 +72,61 @@ class GoldenRun(unittest.TestCase):
                                                      files='/private/var/ssdshare/overlay-files',
                                                      installer='/guest/job/source/golden-overlays.py',
                                                      livepatch='/guest/job/source/livepatch.py'))
-            # the host Golden Gate root must be the build the assembly makes
+            # a given --overlay-system must be the build the assembly makes
             import plistlib
-            system=Path(folder)/'fs/System/Library/CoreServices';system.mkdir(parents=True)
-            (system/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':'26A428'}))
+            def root(name, build):
+                system=Path(folder)/name/'System/Library/CoreServices';system.mkdir(parents=True)
+                (system/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':build}))
+                return Path(folder)/name
             with self.assertRaisesRegex(ValueError,'is build 26A428, the assembly builds 26B131'):
-                RUN['prepare_overlays'](recipe,share,Path(folder),Path(folder),share,dict(system=Path(folder)/'fs',store=Path(folder)/'s'))
-        for argv in (['golden-run','a.json','--repo','r','--from-overlays'],
-                     ['golden-run','a.json','--repo','r','--overlay-system','/x']):
-            with mock.patch.object(sys,'argv',argv),contextlib.redirect_stderr(io.StringIO()) as err:
-                with self.assertRaises(SystemExit):RUN['main']()
-            self.assertIn('overlay',err.getvalue())
+                RUN['prepare_overlays'](recipe,share,Path(folder),Path(folder),share,dict(system=root('fs',
+                                        '26A428'),store=Path(folder)/'s'))
+            # the build stages no filesystem.dmg: nothing to start from (the given root is never read instead)
+            with self.assertRaisesRegex(ValueError,'staged no hooks/02-golden-gate-userspace/inputs/golden_gate_userspace'):
+                RUN['prepare_overlays'](recipe,share,Path(folder),Path(folder),share,dict(system=root('given',
+                                        '26B131'),store=Path(folder)/'s'))
+
+    def test_from_overlays_reads_the_staged_checked_system(self):
+        """SEC: the files the edits start from come from the filesystem.dmg the build staged and checked, attached
+        read-only, never from the --overlay-system path; the materialiser gets the set's packs, opt-in ones too."""
+        rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('post','dev-access')]
+        import plistlib
+        with tempfile.TemporaryDirectory() as folder:
+            folder=Path(folder);share=self.share(folder/'share',rows)
+            image=share/'hooks/02-golden-gate-userspace/inputs/golden_gate_userspace/filesystem.dmg'
+            image.parent.mkdir(parents=True);image.write_bytes(b'checked image')
+            given=folder/'given/System/Library/CoreServices';given.mkdir(parents=True)
+            (given/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':'26B131'}))
+            staged=folder/'mounted/System/Library/CoreServices';staged.mkdir(parents=True)
+            (staged/'SystemVersion.plist').write_bytes(plistlib.dumps({'ProductBuildVersion':'26A428'}))
+            attached=[]
+            @contextlib.contextmanager
+            def attach(path,command,work):
+                attached.append(path);yield folder/'mounted'
+            recipe=dict(golden_build='26B131',donor_build='25G342',target='mbp92',patch_set='dev-beta-v0.0.1')
+            with self.assertRaisesRegex(ValueError,'the staged filesystem.dmg is build 26A428'):
+                RUN['prepare_overlays'](recipe,share,folder,folder,share,dict(system=folder/'given',store=folder/'s'),
+                                        attach=attach)
+            self.assertEqual(attached,[image])
+            self.assertEqual(RUN['set_packs'](share).split(','),sorted({json.loads((TOP/'patches'/n/'patch.json')
+                             .read_text())['pack'] for _,n in rows}))
+            self.assertIn('dev',RUN['set_packs'](share).split(','))
+        # every build installs from the overlays: --overlay-system and --overlay-hook need no opt-in, and the old
+        # opt-in changes nothing
+        self.assertTrue(RUN['has_step']('darwin27-kernel'))
+        self.assertIsNone(RUN['has_step']('no-such-recipe'))
+        for argv in (['golden-run','a.json','--repo','r','--overlay-system','/x'],
+                     ['golden-run','a.json','--repo','r','--overlay-hook','x'],
+                     ['golden-run','a.json','--repo','r','--from-overlays']):
+            seen=[]
+            real=runpy.run_path
+            fake=type('runpy',(),dict(run_path=staticmethod(lambda p,*a,**k:dict(gate=lambda:[])
+                                                            if str(p).endswith('swaps.py') else real(p,*a,**k))))
+            with mock.patch.object(sys,'argv',argv),mock.patch.dict(RUN['main'].__globals__,
+                    run=lambda *a,**k:seen.append(a),runpy=fake):
+                RUN['main']()
+            self.assertEqual(len(seen),1)
+            self.assertEqual(seen[0][7]['hooks'],['x'] if 'x' in argv else [])
 
     def test_cryptex_cache_stages_matching_entries_and_keeps_new_ones(self):
         """prepare_cryptex_cache: key.json from the staged recipe, rows and donor tool; only entries with the same host
@@ -136,6 +180,55 @@ class GoldenRun(unittest.TestCase):
             config=RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job',cryptex_cache=True)
             self.assertEqual(config['cryptex_cache'],'/private/var/ssdshare/cryptex-cache')
             self.assertNotIn('cryptex_cache',RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job'))
+
+    def test_cache_family_stages_the_keyed_entry_and_keeps_checked_ones(self):
+        """prepare_cache_family: the key from the staged hook's build/cache (spec, inventory, pins); only that entry is
+        cloned into in/. collect_cache_family: an offered family checked against its record and the spec's pins is
+        kept, one that does not check is discarded (never fails the build), and the store's older entries are listed as
+        prunable, never deleted."""
+        import hashlib,uuid
+        rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('oclp-hook','cache-hook')]
+        header=b'dyld_v1'.ljust(88,b'\0')+uuid.UUID(int=2).bytes
+        spec=dict(build='T',cache_uuid=str(uuid.UUID(int=2)),files={'dyld_shared_cache_x86_64':hashlib.sha256(header).hexdigest()},
+                  rows=dict(builder='b_row',catalog='c_row'))
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);share=self.share(root/'share',rows)
+            staged=share/'hooks/03-cache-hook';config=staged/'build/cache';config.mkdir(parents=True)
+            shutil.copy2(TOP/'patches/golden-gate-shared-cache-install/src/family_store.py',staged/'family_store.py')
+            (config/'config.json').write_text(json.dumps(spec));(config/'inputs.json').write_text('{"files": []}')
+            for row in ('b_row','c_row'):(config/(row+'.pin')).write_text('%s store/x\n'%('1'*64))
+            recipe=dict(cache_rebuild_hook='cache-hook');store=root/'store'
+            self.assertIsNone(RUN['prepare_cache_family'](dict(),share,store))
+            record=RUN['prepare_cache_family'](recipe,share,store)
+            tool=runpy.run_path(str(staged/'family_store.py'))
+            self.assertEqual((record['key'],record['staged']),(tool['config_key'](config),[]))
+            def offer(key,body=header):
+                out=share/'cache-family/out'/key;out.mkdir(parents=True)
+                (out/'dyld_shared_cache_x86_64').write_bytes(body)
+                for name in ('build.json','provider-provenance.json','retired-roots.txt'):(out/name).write_text('{}')
+                files={p.name:dict(sha256=RUN['digest'](p),size=p.stat().st_size) for p in out.iterdir()}
+                tool['write_entry'](out,files,key,origin='builder')
+            offer(record['key'])
+            (share/'cache-family/result.json').write_text(json.dumps(dict(key=record['key'],outcome='stored')))
+            done=RUN['collect_cache_family'](recipe,share,store,dict(record))
+            self.assertEqual((done['stored']['key'],done['prunable']),(record['key'],[]))
+            # the next build stages it
+            shutil.rmtree(share/'cache-family')
+            self.assertEqual(RUN['prepare_cache_family'](recipe,share,store)['staged'],[record['key']])
+            self.assertEqual((share/'cache-family/in'/record['key']/'dyld_shared_cache_x86_64').read_bytes(),header)
+            # an offered family that is not the spec's is discarded, the build goes on
+            offer(record['key'],b'other')
+            done=RUN['collect_cache_family'](recipe,share,store,dict(record))
+            self.assertIn('differs from the spec',done['refused']['reason'])
+            self.assertFalse((share/'cache-family/out'/record['key']).exists())
+            self.assertEqual((store/record['key']/'dyld_shared_cache_x86_64').read_bytes(),header)
+            # older entries are reported, never deleted
+            old=store/'k0';old.mkdir();(old/'entry.json').write_text('{}');os.utime(old/'entry.json',(1,1))
+            self.assertEqual(RUN['collect_cache_family'](recipe,share,store,dict(record),keep=1)['prunable'],['k0'])
+            self.assertTrue((old/'entry.json').is_file())
+            config=RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job',cache_family=True)
+            self.assertEqual(config['cache_family'],'/private/var/ssdshare/cache-family')
+            self.assertNotIn('cache_family',RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job'))
 
     def test_boot_efi_archive_carries_opencore_and_oclp_licenses(self):
         import zipfile
@@ -323,15 +416,18 @@ class GoldenRun(unittest.TestCase):
         import importlib.util
         spec=importlib.util.spec_from_file_location('patches_module',TOP/'pipeline/patches.py')
         patches=importlib.util.module_from_spec(spec);spec.loader.exec_module(patches)
-        for name in ('golden-gate-26B131','dev-bs-test','dev-golden-bootstrap','dev-metal27'):
+        for name in ('golden-gate-26B131','dev-bs-test','dev-golden-bootstrap'):
             rows=[(stage,patch) for stage,patch,_ in patches.plan(str(TOP/'pipeline/sets'/(name+'.txt')),
                                                                   str(TOP/'pipeline/targets/mbp92.json'),'26B131/25G342')]
             with self.subTest(set=name),tempfile.TemporaryDirectory() as folder:
                 share=self.share(folder,rows)
-                for stage,patch in rows:
+                for i,(stage,patch) in enumerate(rows,1):
                     if stage=='oclp-hook':
-                        self.assertTrue((TOP/'patches'/patch/'src/kc-hook.sh').is_file(),patch)
+                        # a target step is src/kc-hook.sh; a recipe without one has no script (overlays only)
+                        step='target_step' in json.loads((TOP/'patches'/patch/'patch.json').read_text())
+                        self.assertEqual((TOP/'patches'/patch/'src/kc-hook.sh').is_file(),step,patch)
                         self.assertFalse((TOP/'patches'/patch/'src/hook.sh').exists(),patch)
+                        if not step:(share/'hooks'/('%02d-%s'%(i,patch))/'kc-hook.sh').unlink()
                 RUN['set_order'](share)
 
     def test_release_26B131_set_is_the_dev_set_without_dev_or_diagnostic_recipes(self):
@@ -348,20 +444,15 @@ class GoldenRun(unittest.TestCase):
         assembly.pop('repo',None);developer.pop('repo',None)   # each keeps its own image repository
         self.assertEqual(developer,assembly)
 
-    def test_metal27_set_is_the_dev_set_plus_its_one_recipe(self):
+    def test_metal27_is_the_metal_of_every_hd4000_set(self):
         def names(name):
             return [l.split('#',1)[0].strip() for l in (TOP/'pipeline/sets'/(name+'.txt')).read_text().splitlines()
                     if l.split('#',1)[0].strip()]
-        dev=names('dev-bs-test');at=dev.index('golden-gate-live-text-shared')+1
-        self.assertEqual(dev[:at]+['golden-gate-metal27']+dev[at:],names('dev-metal27'))
-        self.assertEqual('golden-gate-native-identities',dev[at])
-        for name in ('dev-bs-test','golden-gate-26B131','golden-gate'):
-            self.assertNotIn('golden-gate-metal27',names(name))
-        variant=json.loads((TOP/'pipeline/assemblies/dev-26B131-metal27.json').read_text())
-        developer=json.loads((TOP/'pipeline/assemblies/dev-26B131.json').read_text())
-        self.assertEqual('dev-metal27',variant.pop('patch_set'));developer.pop('patch_set')
-        self.assertNotEqual(variant.pop('repo'),developer.pop('repo'))
-        self.assertEqual(developer,variant)
+        for name in ('dev-bs-test','golden-gate-26B131','beta-v0.0.1','dev-beta-v0.0.1'):
+            s=names(name)
+            self.assertNotIn('golden-gate-hello',s,name)
+            self.assertLess(s.index('metal-compiler-compat'),s.index('golden-gate-metal27'),name)
+            self.assertLess(s.index('golden-gate-metal27'),s.index('golden-gate-native-identities'),name)
 
     def fixture_job(self, root, rc, workspace=None):
         share=root/'share';source=share/'assembly-source';source.mkdir(parents=True)
@@ -441,6 +532,16 @@ raise SystemExit(c['rc'])
                 (output/'guest/build.json').write_text(json.dumps(dict(status=status,attached_device=device)))
                 with self.assertRaises(RuntimeError):RUN['assembled'](output)
 
+    def test_lanes_have_their_own_lock(self):
+        store=Path('/store')
+        self.assertEqual(store/'tmp/builder.lock',RUN['lane_lock'](store))
+        self.assertEqual(store/'tmp/builder-patcher.lock',RUN['lane_lock'](store,'patcher'))
+        for bad in ('','Patcher','../x','a/b','x'*33):
+            with self.assertRaises(ValueError):RUN['lane_lock'](store,bad)
+        with tempfile.TemporaryDirectory() as folder:
+            with RUN['builder_lock'](RUN['lane_lock'](folder),'shared'):
+                with RUN['builder_lock'](RUN['lane_lock'](folder,'patcher'),'lane'):pass
+
     def test_lock_is_exclusive_and_removed_after_failure(self):
         with tempfile.TemporaryDirectory() as folder:
             lock=Path(folder)/'builder.lock'
@@ -454,3 +555,85 @@ raise SystemExit(c['rc'])
 
 
 if __name__=='__main__':unittest.main()
+
+
+class StageCopyInventory(unittest.TestCase):
+    def test_runs_hdiutil_through_the_given_command(self):
+        """stage_copy_inventory attaches the payload image read-only through the command run() hands it (a NameError
+        here once stopped every USB installer build at 90%), writes SHARE/copy-inventory.json and returns the image's
+        sha256."""
+        with tempfile.TemporaryDirectory() as tmp:
+            share=Path(tmp)
+            (share/'payload').mkdir()
+            image=share/'payload'/'filesystem.dmg'
+            image.write_bytes(b'fixture image')
+            calls=[]
+            def command(args,**kwargs):
+                calls.append(list(map(str,args)))
+            digest=RUN['stage_copy_inventory'](share,dict(payload=RUN['GUEST']+'/payload'),command)
+            self.assertEqual(digest,__import__('hashlib').sha256(b'fixture image').hexdigest())
+            self.assertEqual(calls[0][:4],['hdiutil','attach','-readonly','-nobrowse'])
+            self.assertEqual(calls[0][-1],str(image))
+            self.assertTrue((share/'copy-inventory.json').is_file())
+
+    def test_run_passes_its_command(self):
+        text=(TOP/'pipeline/golden-run').read_text()
+        self.assertIn('stage_copy_inventory(share,config,command)',text)
+
+
+class Resume(unittest.TestCase):
+    """golden-run --resume (the plan and its refusals are pipeline/tests/test_incremental.py's Resume)."""
+
+    def test_the_resumed_job_adopts_the_workspace_and_continues_after_the_snapshot(self):
+        workspace=dict(size_bytes=160*1024**3,mount='/Volumes/builder-work-x',name='builder-work-x',adopt='VOL-UUID')
+        text=RUN['job_script']('/Volumes/builder-work-x/job-resume-1',workspace=workspace,resume='/Volumes/builder-work-x/job/work')
+        self.assertIn(' --adopt VOL-UUID <<',text)
+        self.assertIn('golden-assemble.sh" "$G" "$W" --owner root:wheel --resume /Volumes/builder-work-x/job/work --after-snapshot',text)
+        plain=RUN['job_script']('/Volumes/builder-work-x/job',workspace=dict(workspace,adopt=None))
+        line=next(l for l in plain.splitlines() if '--size-bytes' in l)
+        self.assertNotIn('--adopt',line);self.assertNotIn('--after-snapshot',plain)
+
+    def test_attempts_are_the_record_then_each_resume_of_the_same_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs=Path(tmp)/'runs';work=Path(tmp)/'tmp/golden-26B131-x'
+            for name,data in [('golden-26B131-x',dict(work=str(work),status='failed')),
+                              ('golden-26B131-x-resume-2',dict(work=str(work),status='failed')),
+                              ('golden-26B131-x-resume-10',dict(work=str(work),status='committed')),
+                              ('golden-26B131-x-resume-3',dict(work='/elsewhere',status='failed'))]:
+                (runs/name).mkdir(parents=True);(runs/name/'build.json').write_text(json.dumps(data))
+            self.assertEqual([f.name for f,_ in RUN['job_attempts'](work,runs)],
+                             ['golden-26B131-x','golden-26B131-x-resume-2','golden-26B131-x-resume-10'])
+
+    def test_restaging_replaces_the_assembler_and_the_changed_post_and_keeps_the_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            share=Path(tmp)/'share';attempt=Path(tmp)/'resume-1';attempt.mkdir()
+            (share/'patches.txt').parent.mkdir(parents=True)
+            (share/'patches.txt').write_text('oclp-hook darwin27-kernel k\noclp-hook golden-gate-userspace u\n'
+                                             'post golden-gate-live-text-service r\n')
+            (share/'hooks/01-darwin27-kernel').mkdir(parents=True);(share/'hooks/01-darwin27-kernel/kc-hook.sh').write_text('')
+            (share/'hooks/02-golden-gate-userspace').mkdir(parents=True);(share/'hooks/02-golden-gate-userspace/kc-hook.sh').write_text('')
+            staged=share/'post/03-golden-gate-live-text-service';(staged/'inputs/r').mkdir(parents=True)
+            (staged/'inputs/r/row').write_text('staged row');(staged/'apply.sh').write_text('old step')
+            (share/'assembly-source').mkdir();(share/'assembly-source/golden-image.py').write_text('old assembler')
+            (share/'assembly-source/fl').write_text('kit tool')
+            recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
+            commands=[]
+            def command(args,**kwargs):
+                commands.append(list(map(str,args)));subprocess.run(list(map(str,args)),check=True)
+            RUN['restage_for_resume'](share,attempt,['golden-gate-live-text-service'],recipe,command)
+            self.assertEqual((share/'assembly-source/golden-image.py').read_bytes(),(TOP/'pipeline/stages/golden-image.py').read_bytes())
+            self.assertEqual('kit tool',(share/'assembly-source/fl').read_text())
+            self.assertEqual('old assembler',(attempt/'assembly-source/golden-image.py').read_text())
+            recipe_folder=TOP/'patches/golden-gate-live-text-service'
+            self.assertEqual((staged/'apply.sh').read_bytes(),(recipe_folder/'apply.sh').read_bytes())
+            self.assertEqual('staged row',(staged/'inputs/r/row').read_text())
+            self.assertEqual('old step',(attempt/'post/03-golden-gate-live-text-service/apply.sh').read_text())
+            self.assertFalse((attempt/'post/03-golden-gate-live-text-service/inputs').exists())
+
+    def test_resume_takes_only_its_workspace(self):
+        for extra in (['--repo','/x'],['assembly.json'],['--capture-record','/x'],['--stage-kit']):
+            result=subprocess.run([sys.executable,'-I',TOP/'pipeline/golden-run','--resume','/nowhere',*extra],
+                                  capture_output=True,text=True)
+            self.assertEqual(result.returncode,2,(extra,result.stderr))
+        result=subprocess.run([sys.executable,'-I',TOP/'pipeline/golden-run','--dry-run'],capture_output=True,text=True)
+        self.assertEqual(result.returncode,2)

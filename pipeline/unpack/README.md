@@ -60,24 +60,24 @@ never copy `tree/` as it is.
 |---|---|
 | `unpack-installer` | The driver above |
 | `pbzx.py`, `yaa.py`, `links.py` | pbzx decoder, Apple Archive reader (for xattrs), hard links |
-| `ripatch.c`, `Makefile` | RIDIFF10 patcher; `make` builds `build/ripatch`, the driver builds its own copy. It loads `libParallelCompression` with `dlopen` and links only libSystem |
+| [`src/host-tools/ripatch`](../../src/host-tools/ripatch) | RIDIFF10 patcher (`ripatch.c`); `src/build ripatch` builds the published universal binary, the driver builds its own copy for this Mac. It loads `libParallelCompression` with `dlopen` and links only libSystem |
 | `bx50full.py`, `chunklist.py`, `bomcheck.py` | BaseSystem rebuild and the checks |
 | `walk.py`, `compare.py`, `datatemplate.py`, `fillin.py`, `tccheck.py` | Single-step helpers: tree listing, payload vs pristine System, the Data template model, root-only directories from a noowners mount (edits its TSV in place), trust-cache coverage |
-| `pristine-tools/` | `mklist.py` (the lists) and the builder-VM tools `autool`, `hmeta` and `fl` (input rows in `pipeline/inputs/common/`); `build-fl NEW_FOLDER` builds `fl` (universal, macOS 27.0, signed with `ent.plist`) with a `build.json` naming the commit |
+| `pristine-tools/` | `mklist.py` (the lists) and `data-symlinks.pl`; the builder-VM tools `autool`, `hmeta` and `fl` (input rows in `pipeline/inputs/common/`) are in [`src/host-tools/pristine-tools`](../../src/host-tools/pristine-tools): `src/build fl` builds `fl` (universal, macOS 27.0, signed with `ent.plist`) |
 
 The installer is only read; it is attached `-readonly -nobrowse` and detached
 again. None of Apple's code is included here.
 
 ## Minimal Intel donor extraction
 
-`donor-inputs INSTALLER OUT --requirements tools/tahoe-donors/recipes/intel-donors.json
+`donor-inputs INSTALLER OUT --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json
 --kdk TAHOE_KDK --target-system GOLDEN_SYSTEM --target-cache-images IMAGE_LIST`
 reads the package in place and extracts only required donor roots. Native target
 roots are removed from the payload selection before extraction. The generic
 x86_64 DriverKit cache is required; the Haswell-only cache is not selected for
 MacBookPro9,2. The requirement's `os_cache` families (Tahoe's x86_64h OS cache) are copied to
 `out/os-cache/`, the source of the recipe's `cache_images` (CoreWiFi, which Tahoe ships only in its cache) that
-`tools/tahoe-donors native --cache` cuts out. Cryptex reconstruction stops once the requested cache families exist.
+`src/host-tools/tahoe-donors native --cache` cuts out. Cryptex reconstruction stops once the requested cache families exist.
 
 Measured with Tahoe 25G342 and Golden Gate 26B131: 8 roots stay native and 42
 come from Tahoe. The payload archive shrank from 1,942,322,740 to 1,476,002,843

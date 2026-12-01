@@ -1,65 +1,54 @@
-"""patch.json "files" declares what apply.sh installs: every declared path is installed by apply.sh from the row or
-src file the declaration names, and apply.sh installs nothing else.
+"""patch.json "files" declares everything dev-access installs, from the overlays (the recipe has no script): sshd's
+folder root:wheel 0700, each file from the row or src file it names, with its mode and owner.
 python3.14 -I -B -m unittest discover -s patches/dev-access/tests"""
 import json
 import plistlib
 from pathlib import Path
-import re
+import sys
 import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PATCH.parents[1] / 'pipeline'))
+import patches   # noqa: E402
+
 PJ = json.loads((PATCH / 'patch.json').read_text())
-APPLY = (PATCH / 'apply.sh').read_text()
-SOURCES = {'private/var/root/.testssh/sshd_config': '$P/src/sshd_config',
-           'Library/LaunchDaemons/local.testssh.plist': '$P/src/local.testssh.plist',
-           'Library/LaunchDaemons/dev.hao.screensharing.plist': '$P/src/dev.hao.screensharing.plist'}
+T = 'private/var/root/.testssh'
+# what the recipe installs: path -> (source, mode); the folder is None
+WANT = {T: (None, '0700'),
+        T + '/ssh_host_ed25519_key': ('row:test_host_key', '0600'),
+        T + '/authorized_keys': ('row:test_authorized_key', '0600'),
+        T + '/sshd_config': ('src/sshd_config', '0644'),
+        T + '/screensharing-users': ('row:screensharing_users', '0600'),
+        'Library/LaunchDaemons/local.testssh.plist': ('src/local.testssh.plist', '0644'),
+        'Library/LaunchDaemons/dev.hao.screensharing.plist': ('src/dev.hao.screensharing.plist', '0644')}
 
 
 class Declaration(unittest.TestCase):
-    def test_every_installed_file_is_declared_from_its_source(self):
-        installs = {}
-        for m in re.finditer(r'^install -o root -g wheel -m \d+ "(\S+)" "(\S+)"$', APPLY, re.M):
-            dest = m.group(2).replace('$T', '$DATA/private/var/root/.testssh')
-            self.assertTrue(dest.startswith('$DATA/'), dest)
-            installs[dest[len('$DATA/'):]] = m.group(1)
-        declared = {f['path']: f['origin'] for f in PJ['files']}
-        self.assertEqual(set(installs), set(declared))
-        for path, source in installs.items():
-            origin = declared[path]
-            self.assertEqual(origin['kind'], 'hao')
-            if 'row' in origin:
-                self.assertEqual(source, '$P/inputs/' + origin['row'])
-                self.assertIn(origin['row'], PJ['inputs'])
+    def test_no_script(self):
+        self.assertFalse((PATCH / 'apply.sh').exists())
+        self.assertNotIn('target_step', PJ)
+        self.assertEqual(patches.file_problems(str(PATCH), PJ), [])
+        self.assertEqual(patches.target_step_problems(str(PATCH), PJ), [])
+
+    def test_every_installed_path_is_declared_from_its_source(self):
+        declared = {f['path']: f for f in PJ['files']}
+        self.assertEqual(set(declared), set(WANT))
+        for path, (source, mode) in WANT.items():
+            f = declared[path]
+            o = f['origin']
+            self.assertEqual(o['kind'], 'hao', path)
+            self.assertEqual(f['install'], {'mode': mode, 'owner': 'root:wheel'}, path)
+            if source is None:
+                self.assertIs(o.get('folder'), True, path)
+            elif source.startswith('row:'):
+                self.assertEqual(o['row'], source[4:], path)
+                self.assertIn(o['row'], PJ['inputs'])
             else:
-                self.assertEqual(source, SOURCES[path])
-                self.assertTrue((PATCH / source.replace('$P/', '')).is_file())
-        self.assertEqual({o['row'] for o in declared.values() if 'row' in o}, set(PJ['inputs']))
-
-
-class SpacesInPaths(unittest.TestCase):
-    def test_apply_runs_from_a_volume_whose_name_has_a_space(self):
-        # The user's install runs posts from the installer volume ("/Volumes/HAO 1"): an unquoted path split there
-        # (2026-11-17, laptop 2: "Read-only file system: '1'"). A stand-in install(1) takes the same arguments.
-        import os, shutil, subprocess, tempfile
-        with tempfile.TemporaryDirectory() as tmp:
-            top = Path(tmp) / 'HAO 1'
-            kit, data, bin_ = top / 'kit' / 'dev-access', top / 'Data volume', Path(tmp) / 'bin'
-            shutil.copytree(PATCH / 'src', kit / 'src')
-            (kit / 'inputs').mkdir(parents=True)
-            for row in PJ['inputs']:
-                (kit / 'inputs' / row).write_text(row)
-            data.mkdir(); bin_.mkdir()
-            stub = bin_ / 'install'
-            stub.write_text('#!/bin/sh\n'
-                            'd=0; while [ $# -gt 0 ]; do case "$1" in -d) d=1; shift;; -o|-g|-m) shift 2;; *) break;; esac; done\n'
-                            'if [ $d = 1 ]; then [ $# -eq 1 ] || { echo "install -d: $# args" >&2; exit 1; }; mkdir -p "$1"\n'
-                            'else [ $# -eq 2 ] || { echo "install: $# args" >&2; exit 1; }; cp "$1" "$2"; fi\n')
-            stub.chmod(0o755)
-            env = dict(os.environ, PATH='%s:/usr/bin:/bin' % bin_, P=str(kit), DATA=str(data))
-            r = subprocess.run(['sh', '-eu', str(PATCH / 'apply.sh')], env=env, capture_output=True, text=True)
-            self.assertEqual(r.returncode, 0, r.stderr)
-            for f in PJ['files']:
-                self.assertTrue((data / f['path']).is_file(), f['path'])
+                self.assertEqual(o['file'], source, path)
+                self.assertTrue((PATCH / source).is_file(), source)
+        self.assertEqual({f['origin']['row'] for f in PJ['files'] if 'row' in f['origin']}, set(PJ['inputs']))
+        self.assertEqual({'src/' + p.name for p in (PATCH / 'src').iterdir()},
+                         {f['origin']['file'] for f in PJ['files'] if 'file' in f['origin']})
 
 
 class ScreenSharing(unittest.TestCase):

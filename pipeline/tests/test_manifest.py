@@ -41,7 +41,10 @@ class Manifest(unittest.TestCase):
 
     def test_revisions_from_the_build_manifest(self):
         text = 'oclp x\nset dev-bs-test: darwin27-kernel r10 hao-runtime r12 dev-access r5\nfoundation golden-first\n'
-        self.assertEqual(M['revisions_of'](text), {'darwin27-kernel': 10, 'hao-runtime': 12, 'dev-access': 5})
+        self.assertEqual(M['revisions_of'](text), ('revisions', {'darwin27-kernel': 10, 'hao-runtime': 12, 'dev-access': 5}))
+        text = 'oclp x\nset dev-bs-test: darwin27-kernel 735a7b94e7a1 hao-runtime 26970e7f8bcf\n'   # since digests
+        self.assertEqual(M['revisions_of'](text), ('recipes', {'darwin27-kernel': '735a7b94e7a1',
+                                                               'hao-runtime': '26970e7f8bcf'}))
         with self.assertRaises(ValueError):
             M['revisions_of']('oclp x\n')
 

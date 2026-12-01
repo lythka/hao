@@ -1,5 +1,10 @@
 # metalold-selectors
 
+**OCLP fallback only since 2026-12-01** (opt-in pack `metal-3802-extras`, in no HD 4000 set): every HD 4000 image runs
+27.2.1's own Metal ([golden-gate-metal27](../golden-gate-metal27/README.md)), whose base classes (Metal 383) answer the
+selectors this shim adds to MetalOld's. It stays for an image on OCLP's wrapper path, where it is the first driver
+edit (golden-gate-metal-framebuffer's spec takes either driver). What follows is the recipe as it is.
+
 Adds the Metal selectors that newer macOS frameworks send but OCLP's legacy Metal
 stack (MetalOld 306 with the HD 4000 driver) does not answer. A dylib loaded by the
 driver bundle adds them to MetalOld's base classes, each with the answer a device
@@ -22,7 +27,7 @@ answers nor the driver's, and callers do not guard the calls. Examples:
 A survey of the legacy stack against Metal 373's protocols found 686 selectors not
 answered by the class that should answer them; 35 of those are called from product
 frameworks, mostly without a `respondsToSelector:` guard. The rest are called only
-by Metal debugging and replay tools. Details and tooling: [build/](build/README.md).
+by Metal debugging and replay tools. Details and tooling: [src/shims/metalold-selectors](../../src/shims/metalold-selectors/README.md).
 
 ## What it changes
 
@@ -32,8 +37,10 @@ by Metal debugging and replay tools. Details and tooling: [build/](build/README.
 | `System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver` | One `LC_LOAD_WEAK_DYLIB /usr/lib/libmetalold-selectors.dylib` in the zero padding after the load commands, then re-signed ad hoc. |
 
 The driver edit is declared in [`edits/driver.json`](edits/driver.json) for
-[tools/edit-engine](../../tools/edit-engine/README.md); `tests/test_edits.py` proves the engine writes the same bytes
-as `src/add_weak_dylib.py`.
+[src/host-tools/edit-engine](../../src/host-tools/edit-engine/README.md) and both files in `patch.json` `files`;
+`tests/test_edits.py` proves the engine writes the same bytes as `src/add_weak_dylib.py` (kept for
+`src/shims/argbuf/argbuf`). `pipeline/materialize.py` makes both files on the build Mac, and the image build installs
+them from the overlays at the recipe's turn in set order, checked by sha256.
 
 Both are installed root:wheel 0755 with the `restricted` flag. Because both are ad hoc
 signed, the boot arguments must relax AMFI ([hao-opencore](../hao-opencore/README.md)
@@ -42,8 +49,9 @@ does).
 The driver bundle is the right host: it is not part of the shared cache, MetalOld
 `dlopen`s it to create the device, and every missing selector is sent to an object
 that exists only afterwards. The shim is therefore present exactly when the classes
-are, and no shared-cache artifact changes. `src/add_weak_dylib.py` refuses unless the
-padding is zero and large enough.
+are, and no shared-cache artifact changes. The engine's `macho.add-dylib` refuses unless the
+padding is zero and large enough, and the overlay installer refuses the edit if the driver it finds differs from the
+one the materialiser started from.
 
 What the shim answers, in short: capability queries answer NO (except where the stack
 has the capability, such as tier-1 argument buffers); factories for object kinds the
@@ -52,14 +60,15 @@ their Metal 306 names; residency-set calls are no-ops; dynamic-attribute-stride
 encoder calls forward to the static variants; `forwardProgressUsage` and
 `shaderValidation` are stored and returned. Selectors with no honest answer are left
 out so the call still fails loudly. The full list is in
-[build/src/metalold_selectors.m](build/src/metalold_selectors.m).
+[src/shims/metalold-selectors/metalold_selectors.m](../../src/shims/metalold-selectors/metalold_selectors.m).
 
 `METALOLD_SELECTORS=0` in a process's environment disables the shim for that process.
 
 ## When it runs
 
-`src/kc-hook.sh` runs in set order like every other recipe. It needs only OCLP's HD 4000 Metal driver bundle, which
-the hardware overlay (a base layer) installs, so nothing requires it to run before the kernel collections. The set
+Its files install from the overlays in set order like every other recipe's. It needs only OCLP's HD 4000 Metal
+driver bundle, which the hardware overlay (a base layer) installs, so nothing requires it to run before the kernel
+collections. The set
 lists it just before [golden-gate-metal-framebuffer](../golden-gate-metal-framebuffer/README.md), which adds a second
 weak dylib to the same driver binary; that keeps the load-command order of the earlier builds.
 
@@ -72,20 +81,20 @@ re-run the survey against 26B131's Metal clients.
 ## Build
 
 ```sh
-python3.14 -I patches/metalold-selectors/build/make OUTPUT_PARENT
+python3.14 -I src/build metalold-selectors --artifact OUTPUT_PARENT
 ```
 
-See [build/README.md](build/README.md) for the survey options and outputs.
+See [src/shims/metalold-selectors](../../src/shims/metalold-selectors/README.md) for the survey options and outputs.
 
 ## Verify
 
-- The build log shows the kc-hook's two SHA-256 lines (step `recipe metalold-selectors`).
+- `hao verify` on the image checks both installed files against the manifest.
 - In the image, `otool -L` on the driver lists `/usr/lib/libmetalold-selectors.dylib
   (weak)`, and `codesign -vvv` accepts both files.
 - On the target, in a user session: `qlmanage -p` of a system USDZ file shows the
   preview, `log show --predicate 'subsystem == "metalold-selectors"'` has
   `N Metal selectors added` lines, and no RAQL* or WindowServer crash report appears.
-- On the host: `python3.14 -I -m unittest discover -s patches/metalold-selectors/build/tests`.
+- On the host: `python3.14 -I -m unittest discover -s src/shims/metalold-selectors/tests`.
 - The declared edit: `python3.14 -I -B -m unittest discover -s patches/metalold-selectors/tests`
   (`METALOLD_SELECTORS_INPUT=PATH`, OCLP's HD 4000 driver, adds the real file).
 
@@ -104,6 +113,8 @@ succeeds with it. Quick Look of USDZ files and WindowServer's desktop effects on
 built image remain open, and nothing has been checked on 26B131.
 
 ## Revisions
+- r12 2026-12-01 Opt-in OCLP fallback (pack `metal-3802-extras`): out of every HD 4000 set, golden-gate-metal27's Metal answers these selectors. Nothing it installs changes.
+- r11 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r10 2026-11-18 Row metalold_selectors hashes and publishes only libmetalold-selectors.dylib (`# hash: release-files`), so `tools/asset-build` reproduces it from source; the folder and the installed dylib (36faea40) are unchanged.
 - r9 2026-11-17 `requires`: os 26A428/26B131, donor 25G332/25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.
 - r8 2026-11-16 Declares its pack (intel-hd4000): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

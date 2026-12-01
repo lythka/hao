@@ -1,0 +1,6 @@
+# Acidanthera Lilu: the four headers the IntelCommpage kext compiles against (--lilu).
+/Lilu/Headers/kern_compat.hpp
+/Lilu/Headers/kern_config.hpp
+/Lilu/Headers/kern_mach.hpp
+/Lilu/Headers/kern_util.hpp
+/LICENSE.txt

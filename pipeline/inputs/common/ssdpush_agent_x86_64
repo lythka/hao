@@ -1,0 +1,3 @@
+# ssdinstall's agent for the installer's Recovery (src/build ssdpush-agent, x86_64 output, zstd 1.5.7 decompressor;
+# src/outputs.lock): writes every chunk with its BLAKE2b checked and reads it back.
+8c0d128ab641d04a79f097fb0840b9e5e31bbe2ea143d5261f640ba3e7598b14 store/artifacts/ssdpush-agent-x86_64-20261130-8c0d128ab641/ssdpush-agent-macos-x86_64

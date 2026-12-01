@@ -1,2 +1,3 @@
-# HD 4000 Metal shader caches of 26B131 made by cache/seeds/make r2 from the 4d1c48c laptop harvest harvest-26B131-4d1c48c-20261111-1627.tar (3 boots: Setup, desktop, Safari, YouTube, Maps, Preview, Spotlight); the user's com.apple.metalfe module caches left out.
+# HD 4000 Metal shader caches of 26B131 made by src/cache/seeds/seeds r2 from the 4d1c48c laptop harvest harvest-26B131-4d1c48c-20261111-1627.tar (3 boots: Setup, desktop, Safari, YouTube, Maps, Preview, Spotlight); the user's com.apple.metalfe module caches left out.
+# Remade 2026-11-27 by src/build seeds at 2aa97c4d (pinned python3.14, SQLite 3.53.4): every payload file byte for byte (build.json and SHA256SUMS name the run).
 e2d206dcaafe21297f59176cccb5fa53d5965bc95111d6bb255fa83c01bfce70 store/artifacts/shader-caches-26B131-20261112-3834bc34ea70

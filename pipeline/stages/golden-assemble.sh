@@ -1,6 +1,6 @@
 #!/bin/sh
-# golden-assemble.sh KIT LOCAL [--owner USER:GROUP] [--disk diskN --confirm-disk diskN [--external] [--disk-identity FILE]] [--resume WORK]
-#                     [--no-cryptex-cache]
+# golden-assemble.sh KIT LOCAL [--owner USER:GROUP] [--disk diskN --confirm-disk diskN [--external] [--disk-identity FILE]] [--resume WORK
+#                     [--after-snapshot]] [--no-cryptex-cache] [--finish KINDS]
 #
 # Assemble the Golden Gate image from a staged kit (pipeline/kit.py) on the Mac this runs on: the arm64 builder VM
 # (golden-run's guest job), an Intel Mac building onto an external SSD (hao build-disk) or the target's Recovery
@@ -9,15 +9,18 @@
 # the rendered configuration (LOCAL/config.json) and the work folder; the target is LOCAL/target.img, or the whole
 # disk with --disk (golden-image.py's DiskTarget refuses a disk the installer's checks refuse: the Mac's own internal
 # disk, or with --external an external SSD only). --resume WORK: the work folder of a failed run on the same target
-# (another LOCAL): golden-image.py continues at its failed step when that step can be run again (its RESUMABLE).
+# (another LOCAL): golden-image.py continues at its failed step when that step can be run again (its RESUMABLE);
+# with --after-snapshot (golden-run --resume) a run that failed after its snapshot continues with its remaining posts.
 # --no-cryptex-cache: neither reuse nor store sealed cryptex images in KIT/cryptex-cache (for an assembly whose kit
 # nobody collects afterwards, such as hao install from a stick: the store would fill the stick).
+# --finish KINDS: steps (golden-image.py FINISH_KINDS, comma-separated) this Mac leaves to the target, which runs them
+# after ssdinstall wrote the image (a build Mac, SIP and AMFI on); only with the image target.
 # Exit status: golden-image.py's, or the first failing copy's.
 set -u
 set -o pipefail
-[ $# -ge 2 ] || { echo 'usage: golden-assemble.sh KIT LOCAL [--owner U:G] [--disk diskN --confirm-disk diskN [--external] [--disk-identity FILE]] [--resume WORK] [--no-cryptex-cache]' >&2; exit 2; }
+[ $# -ge 2 ] || { echo 'usage: golden-assemble.sh KIT LOCAL [--owner U:G] [--disk diskN --confirm-disk diskN [--external] [--disk-identity FILE]] [--resume WORK [--after-snapshot]] [--no-cryptex-cache] [--finish KINDS]' >&2; exit 2; }
 G=$1; W=$2; shift 2
-OWNER=root:wheel; DISK=; CONFIRM=; EXTERNAL=; RESUME=; NOCACHE=; IDENTITY=
+OWNER=root:wheel; DISK=; CONFIRM=; EXTERNAL=; RESUME=; AFTER=; NOCACHE=; IDENTITY=; FINISH=
 while [ $# -gt 0 ]; do
     case $1 in
         --owner) OWNER=$2; shift 2 ;;
@@ -26,10 +29,13 @@ while [ $# -gt 0 ]; do
         --disk-identity) IDENTITY=$2; shift 2 ;;
         --external) EXTERNAL=--external; shift ;;
         --resume) RESUME=$2; shift 2 ;;
+        --after-snapshot) AFTER=--after-snapshot; shift ;;
         --no-cryptex-cache) NOCACHE=--no-cryptex-cache; shift ;;
+        --finish) FINISH=$2; shift 2 ;;
         *) echo "golden-assemble.sh: unknown option $1" >&2; exit 2 ;;
     esac
 done
+[ -z "$AFTER" ] || [ -n "$RESUME" ] || { echo 'golden-assemble.sh: --after-snapshot needs --resume WORK' >&2; exit 2; }
 # Recipe hooks and posts run from LOCAL and are plain sh: a space in its path (a second USB drive mounts as "HAO 1")
 # would split their unquoted paths. LOCAL is reached through a link without spaces; the files stay where they are.
 case $W in
@@ -117,8 +123,9 @@ echo "Assembly storage after local source/hook copies:"
 df -k "$W"
 set --
 [ -z "$DISK" ] || set -- --disk "$DISK" --confirm-disk "$CONFIRM" $EXTERNAL ${IDENTITY:+--disk-identity "$IDENTITY"}
+[ -z "$FINISH" ] || set -- "$@" --finish "$FINISH"
 [ -z "$NOCACHE" ] || set -- "$@" $NOCACHE
 "$W/py/bin/python3.12" -I -B "$W/source/kit.py" render "$G" "$W" --out "$W/config.json" "$@" || exit $?
 set --
-[ -z "$RESUME" ] || set -- --resume "$RESUME"
+[ -z "$RESUME" ] || set -- --resume "$RESUME" $AFTER
 PYTHONPATH="$W/site" "$W/py/bin/python3.12" -I -B "$W/source/golden-image.py" "$W/config.json" "$@"

@@ -1,0 +1,4 @@
+# Zstandard 1.5.7: tools/ssdpush/build.sh compiles lib/ into ssdpush-agent.
+/lib/
+/LICENSE
+/COPYING

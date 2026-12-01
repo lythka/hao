@@ -12,6 +12,7 @@ import uuid
 
 TOP = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(TOP/'tools/hao/src'))
+sys.path.insert(0, str(TOP/'src/host-tools/edit-engine/src'))   # signing.py, which make.sh stages beside cachebuild
 module = importlib.util.spec_from_file_location('install_cache_rebuild', Path(__file__).parents[1]/'src/rebuild.py')
 R = importlib.util.module_from_spec(module); module.loader.exec_module(R)
 C = R.cache
@@ -115,6 +116,19 @@ class Rebuild(unittest.TestCase):
             with self.assertRaisesRegex(R.Stopped,'source differs'):self.prepare()
             build.assert_not_called()
 
+    def test_a_source_signed_elsewhere_passes_by_code_identity_only(self):
+        """A file with other bytes than the inventory's passes only when the inventory gives its code identity
+        (signing.code_identity: the signature's layout aside) and the file has it."""
+        row = self.inventory['files'][0]
+        (self.system/C.VERSION).write_bytes(b'other bytes')
+        with self.assertRaisesRegex(R.Stopped, 'source differs'):R.audit_sources(self.inventory,self.system,self.os)
+        with patch.object(R.signing, 'code_identity', return_value='f'*64) as ident:
+            row['code_identity'] = 'f'*64
+            self.assertEqual(R.audit_sources(self.inventory,self.system,self.os), 1)
+            row['code_identity'] = 'e'*64
+            with self.assertRaisesRegex(R.Stopped, 'source differs'):R.audit_sources(self.inventory,self.system,self.os)
+            ident.assert_called()
+
     def test_inventory_cannot_escape_or_be_empty(self):
         for path in ('/../outside','relative'):
             self.inventory['files'][0]['path']=path
@@ -170,8 +184,119 @@ class Rebuild(unittest.TestCase):
                      'shared_cache_builder.pin','swift_metadata_catalog.pin'):
             self.assertTrue((out/'cache'/name).is_file())
         self.assertTrue((out/'fold/fold.py').is_file())
+        for name in ('rebuild.py','family_store.py'):   # inputs.sh stages all of src/ beside build/
+            (out.parent/name).write_bytes((Path(__file__).parents[1]/'src'/name).read_bytes())
         script=out.parent/'rebuild.py'
-        script.write_bytes((Path(__file__).parents[1]/'src/rebuild.py').read_bytes())
         command='import runpy; value=runpy.run_path('+repr(str(script))+'); print(value["cache"].__file__)'
         result=subprocess.run([sys.executable,'-I','-c',command],capture_output=True,text=True,check=True)
         self.assertEqual(Path(result.stdout.strip()),(out/'cache/cachebuild.py').resolve())
+
+
+F = R.family_store
+
+
+class FamilyStore(unittest.TestCase):
+    """A builder build keeps its verified family (family_store.py) and the next one with the same key uses it only
+    after the checks a built family gets; anything else builds."""
+    setUp, header, produce = Rebuild.setUp, Rebuild.header, Rebuild.produce
+
+    def digests(self):
+        return {role: digest for role, (_, digest) in self.assets.items()}
+
+    def store(self, folder):
+        (folder/'in').mkdir(parents=True, exist_ok=True)
+        return F.open_store(folder, self.spec, self.inventory, self.digests(), say=lambda text: None)
+
+    def prepare_with(self, store, work=None):
+        with patch.object(C.os,'geteuid',return_value=0), patch.object(C.shutil,'disk_usage',return_value=types.SimpleNamespace(free=100_000_000_000)):
+            return R.prepare(self.spec,self.inventory,self.assets,(self.system,self.os,self.os,self.os),
+                             work or self.work,'target',self.console,store=store)
+
+    def built_entry(self):
+        """A first build: nothing stored, so it builds and offers its family; that entry staged for the next build."""
+        share = Path(tempfile.mkdtemp(dir=self.root))
+        store = self.store(share)
+        first = share/'work'; first.mkdir()
+        with patch.object(C,'build',side_effect=self.produce) as build:
+            self.prepare_with(store,first); self.assertEqual(build.call_count,1)
+        self.assertEqual(json.loads((share/'result.json').read_text())['outcome'],'stored')
+        entry = share/'out'/store.key
+        F.check_entry(entry,self.spec,store.key)
+        nxt = share/'next'; self.store(nxt)
+        __import__('shutil').copytree(entry,nxt/'in'/store.key)
+        work = share/'work2'; work.mkdir()
+        return self.store(nxt), work
+
+    def test_no_store_folder_means_build(self):
+        self.assertIsNone(F.open_store(None,self.spec,self.inventory,self.digests()))
+        self.assertIsNone(F.open_store(self.root/'absent',self.spec,self.inventory,self.digests()))
+
+    def test_a_stored_family_is_reused_with_the_same_verification(self):
+        store, work = self.built_entry()
+        with patch.object(C,'build') as build:
+            family=self.prepare_with(store,work); build.assert_not_called()
+        self.assertEqual(json.loads((store.folder/'result.json').read_text())['outcome'],'hit')
+        self.assertEqual((family/C.BASE).read_bytes(),self.header(2))
+        self.assertTrue((work/'prepared.json').is_file())
+        # the install phase (no store) reuses it through the existing checkpoint
+        with patch.object(C,'build') as build:
+            self.prepare_with(None,work); build.assert_not_called()
+
+    def test_a_damaged_or_wrong_entry_is_discarded_and_built(self):
+        store, work = self.built_entry()
+        entry = store.folder/'in'/store.key
+        (entry/C.BASE).write_bytes(self.header(3))                        # differs from its record
+        with patch.object(C,'build',side_effect=self.produce) as build:
+            self.prepare_with(store,work); self.assertEqual(build.call_count,1)
+        self.assertEqual(json.loads((store.folder/'result.json').read_text())['outcome'],'stored')
+        # consistent with its record, but not the spec's pinned cache: the build's own check refuses it
+        store, work = self.built_entry()
+        entry = store.folder/'in'/store.key
+        (entry/C.BASE).write_bytes(self.header(3))
+        record = json.loads((entry/'entry.json').read_text())
+        record['files'][C.BASE] = dict(sha256=C.sha256(entry/C.BASE),size=(entry/C.BASE).stat().st_size)
+        (entry/'entry.json').write_text(json.dumps(record))
+        with patch.object(C,'build',side_effect=self.produce) as build:
+            family=self.prepare_with(store,work); self.assertEqual(build.call_count,1)
+        result = json.loads((store.folder/'result.json').read_text())
+        self.assertEqual((family/C.BASE).read_bytes(),self.header(2))
+        with self.assertRaises(F.Refused): F.check_entry(entry,self.spec,store.key)
+
+    def test_the_source_audit_still_gates_a_stored_family(self):
+        store, work = self.built_entry()
+        (self.system/C.VERSION).write_bytes(b'changed')
+        with patch.object(C,'build') as build, self.assertRaisesRegex(R.Stopped,'source differs'):
+            self.prepare_with(store,work)
+        build.assert_not_called()
+        self.assertFalse((work/'family').exists())
+
+    def test_the_key_follows_spec_inventory_and_pins(self):
+        config=self.root/'config';config.mkdir()
+        (config/'config.json').write_text(json.dumps(self.spec));(config/'inputs.json').write_text(json.dumps(self.inventory))
+        for role in ('builder','catalog'):
+            (config/(role+'.pin')).write_text('# row\n'+self.assets[role][1]+' store/x\n')
+        key=F.config_key(config)
+        self.assertEqual(key,F.key_of(self.spec,self.inventory,self.digests()))
+        self.assertNotEqual(key,F.key_of(dict(self.spec,cache_uuid=str(uuid.UUID(int=9))),self.inventory,self.digests()))
+        self.assertNotEqual(key,F.key_of(self.spec,dict(self.inventory,files=[]),self.digests()))
+        self.assertNotEqual(key,F.key_of(self.spec,self.inventory,dict(self.digests(),builder='0'*64)))
+
+    def test_seed_takes_only_a_pinned_producer_family_matching_the_spec(self):
+        config=self.root/'config';config.mkdir()
+        (config/'config.json').write_text(json.dumps(self.spec));(config/'inputs.json').write_text(json.dumps(self.inventory))
+        for role in ('builder','catalog'):
+            (config/(role+'.pin')).write_text(self.assets[role][1]+' store/x\n')
+        family=self.root/'host-family';family.mkdir()
+        (family/C.BASE).write_bytes(self.header(2))
+        (family/'provider-provenance.json').write_text('{}');(family/'retired-roots.txt').write_text('')
+        (family/'build.json').write_text(json.dumps(dict(build='TEST',git_commit='abc',git_dirty=None)))
+        store=self.root/'store'
+        with self.assertRaisesRegex(F.Refused,'checkout'): F.seed(family,store,config)
+        with patch('sys.stderr'): key=F.seed(family,store,config,allow_checkout_record=True)
+        self.assertEqual(F.check_entry(store/key,self.spec,key)['origin'],'seed-checkout')
+        (family/'build.json').write_text(json.dumps(dict(build='TEST',git_commit=None,git_dirty=None)))
+        (family/C.BASE).write_bytes(self.header(3))
+        with self.assertRaisesRegex(F.Refused,'differs from the spec'): F.seed(family,store,config)
+        (family/C.BASE).write_bytes(self.header(2))
+        key=F.seed(family,store,config)
+        self.assertEqual(F.check_entry(store/key,self.spec,key)['origin'],'seed')

@@ -1,25 +1,45 @@
 {
- "revision": 2,
  "pack": "dev",
  "stage": "post",
  "inputs": [
   "dev_session_config"
  ],
  "status": "dev",
- "validated": false,
  "files": [
+  {
+   "path": "private/var/db/hao-dev",
+   "origin": {
+    "kind": "hao",
+    "folder": true,
+    "note": "Data volume; holds session.conf (the test account and GUI helper): root:wheel 0700"
+   },
+   "install": {
+    "mode": "0700",
+    "owner": "root:wheel"
+   }
+  },
   {
    "path": "usr/local/libexec/dev-session",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; src/dev-session.zsh, root:wheel 0755: makes the test account (random password, root-only), automatic login, Setup panes seen, screen lock off, GUI helper TCC grants"
+    "note": "Data volume; src/dev-session.zsh, root:wheel 0755: makes the test account (random password, root-only), automatic login, Setup panes seen, screen lock off, GUI helper TCC grants",
+    "file": "src/dev-session.zsh"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "Library/LaunchDaemons/dev.hao.session.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; runs dev-session at every boot (idempotent); root:wheel 0644"
+    "note": "Data volume; runs dev-session at every boot (idempotent); root:wheel 0644",
+    "file": "src/dev.hao.session.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   },
   {
@@ -28,13 +48,22 @@
     "kind": "hao",
     "row": "dev_session_config",
     "note": "Data volume; the account name and the GUI helper's path and identifier (private input), root:wheel 0600"
+   },
+   "install": {
+    "mode": "0600",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "private/var/db/.AppleSetupDone",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; empty marker, root:wheel 0644: the dev image skips Setup Assistant (the script makes the account)"
+    "note": "Data volume; empty marker, root:wheel 0644: the dev image skips Setup Assistant (the script makes the account)",
+    "file": "src/AppleSetupDone"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],

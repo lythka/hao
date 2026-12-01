@@ -1,14 +1,10 @@
 {
- "revision": 18,
- "pack": "intel-hd4000",
+ "pack": "metal-3802-extras",
  "stage": "post",
  "inputs": [
   "shader_caches_golden_gate"
  ],
- "status": "product",
- "validated": true,
- "validated_revision": 17,
- "validated_digest": "11656a13e7017df8f9753aaf270c24a4a1c597f1a5c9b72c2f247bba7883b871",
+ "status": "unfinished",
  "optional": "caches",
  "files": [
   {
@@ -1166,5 +1162,6 @@
    "reason": "Metal appends to this shader cache on first GPU use"
   }
  ],
- "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "cdc17e73f8338ff5644880b83fa7ab4b1254593932990b73137097094ecfaa5a", "output": "e6216870f5500e158af23c6f0aec571cfdffa7195f6fd31eb07634e721fbee1e", "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r17)"}]
 }

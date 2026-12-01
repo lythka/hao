@@ -6,7 +6,7 @@
   clean-vm down NAME
 
 KIND is tahoe or golden; its base is store/vm/base-KIND.
-make-base  installs macOS from IPSW (tools/ssdvm), puts the root agent in it from recoveryOS with SIP off and
+make-base  installs macOS from IPSW (src/vm/ssdvm), puts the root agent in it from recoveryOS with SIP off and
            amfi_get_out_of_my_way=1 (clones.py provision), boots it, installs Xcode from XIP (license accepted,
            first launch run) and Python 3.14 from the python.org PKG, and writes BASE/base.json: the guest's tool
            versions and the sha256 of IPSW, XIP and PKG. Refuses if the base folder exists.

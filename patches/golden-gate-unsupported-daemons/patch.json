@@ -1,19 +1,17 @@
 {
- "revision": 4,
  "pack": "base",
  "stage": "post",
  "inputs": [],
  "status": "product",
- "validated": true,
- "validated_revision": 3,
- "validated_digest": "860136c190e72e11c65e16a03fd26b53fd2582063724f0661071ca8cbce55724",
  "files": [
   {
    "path": "private/var/db/com.apple.xpc.launchd/disabled.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; apply.sh sets each label of src/disabled-daemons.txt to true (launchd's disable override), keeping every other entry; root:wheel 0644"
+    "file": "src/disabled.plist",
+    "note": "Data volume; launchd's disable override with each label of src/disabled-daemons.txt set to true (the file launchctl disable writes; the build's Data volume has none before this recipe); root:wheel 0644"
    },
+   "install": {"mode": "0644", "owner": "root:wheel"},
    "content": "seed",
    "reason": "launchd adds Apple's own entries at first boot, and the user can change any entry with launchctl enable/disable"
   }
@@ -26,5 +24,6 @@
   "cpu": "any",
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "cb100398f9e931e01af4a3408e8c95194ade72b650943e6ba1bebf3830f36dc3", "output": "645b79e53b2677b86d2ef6fff1a0cce8824e0df5a7094103d9747b9fbef354e2", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"}]
 }

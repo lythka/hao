@@ -75,6 +75,54 @@ class Schedule(unittest.TestCase):
         forced = self.plan(ledger, report, manifest('lib/a', 'Library/C/x'), force_hook={'fix'})
         self.assertEqual(forced['steps'][2]['mode'], 'hook')
 
+    def test_a_recipe_without_a_hook_must_install_from_the_overlays(self):
+        """A recipe that has no target step (its hook was deleted) has nothing to fall back on: a plan that would put
+        it on its hook (anything not made, a writer left out, --hook) is refused."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'lib/b': entry('lib/b', writer('later'))}
+        report = [made('lib/a', 'fix'), {'path': 'lib/b', 'outcome': 'unresolved', 'reason': 'no source'}]
+        plan = self.plan(ledger, report, manifest('lib/a'), no_hook={'fix'})
+        self.assertEqual(plan['steps'][2]['mode'], 'overlay')
+        with self.assertRaisesRegex(O['PlanError'], r'no hook to fall back on: later \(lib/b is unresolved'):
+            self.plan(ledger, report, manifest('lib/a'), no_hook={'fix', 'later'})
+        with self.assertRaisesRegex(O['PlanError'], r'fix \(kept on its hook'):
+            self.plan(ledger, report, manifest('lib/a'), no_hook={'fix'}, force_hook={'fix'})
+
+    def test_a_split_step_runs_after_its_overlay_files(self):
+        """A recipe whose target step makes only its deferred paths installs its other files from the overlays and
+        then runs the step; a no-hook recipe may leave a path to another recipe's step."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'gen': entry('gen', writer('fix')),
+                  'cache': entry('cache', writer('later', 'edits'), writer('identities'))}
+        report = [made('lib/a', 'fix'), {'path': 'gen', 'outcome': 'deferred', 'recipe': 'fix', 'reason': 'g',
+                                         'after': []},
+                  {'path': 'cache', 'outcome': 'deferred', 'recipe': 'identities', 'reason': 'c', 'after': []}]
+        plan = self.plan(ledger, report, manifest('lib/a'), split={'fix', 'identities'}, no_hook={'later'})
+        steps = {s['name']: s for s in plan['steps']}
+        self.assertEqual((steps['fix']['mode'], steps['fix'].get('step')), ('overlay', True))
+        self.assertEqual([f['path'] for f in steps['fix']['files']], ['lib/a'])
+        self.assertEqual(steps['later']['mode'], 'overlay')
+        self.assertEqual((steps['identities']['mode'], steps['identities'].get('step')), ('overlay', True))
+        # a later hook writer of a deferred path does not demote them: neither installs that path from the overlays
+        ledger['cache']['writers'].append(writer('whole'))
+        rows = self.rows + [('oclp-hook', 'whole')]
+        plan = O['schedule'](rows, ledger, report, manifest('lib/a'), links=['Library', 'private'],
+                             split={'fix', 'identities'}, no_hook={'later'})
+        self.assertEqual({s['name']: s['mode'] for s in plan['steps']}['later'], 'overlay')
+        report[0] = {'path': 'lib/a', 'outcome': 'unresolved', 'reason': 'no source'}
+        with self.assertRaisesRegex(O['PlanError'], 'no hook to fall back on: fix'):
+            self.plan(ledger, report, manifest(), split={'fix', 'identities'}, no_hook={'later'})
+
+    def test_a_split_step_makes_a_deferred_path_a_later_no_hook_recipe_edits(self):
+        """Apple's shared cache (no fold): golden-gate-userspace's step builds the cryptex cache, and
+        golden-gate-model-gates-mbp92 (no step) declares the last edit of one subcache, which that build applies.
+        Neither falls back to a hook; the stock-cache dev set planned 'no hook to fall back on' before."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')),
+                  'cache.01': entry('cache.01', writer('identities', 'edits'), writer('later', 'edits'))}
+        report = [made('lib/a', 'fix'),
+                  {'path': 'cache.01', 'outcome': 'deferred', 'recipe': 'later', 'reason': 'cryptex', 'after': []}]
+        plan = self.plan(ledger, report, manifest('lib/a'), split={'fix', 'identities'}, no_hook={'later'})
+        modes = {s['name']: s['mode'] for s in plan['steps']}
+        self.assertEqual((modes['identities'], modes['later']), ('overlay', 'overlay'))
+
     def test_an_overlay_writer_never_precedes_a_hook_writer(self):
         # fix edits lib/a first, then later (on its hook: it also writes a deferred file) edits it again: the overlay
         # only has the final file, so fix must run its hook too. userspace (hook) before fix (overlay) is fine.
@@ -122,6 +170,23 @@ class Schedule(unittest.TestCase):
         report[0]['after'] = ['lib/a']
         with self.assertRaisesRegex(O['PlanError'], 'waits for lib/a'):
             O['schedule'](rows, ledger, report, manifest('lib/a'))
+
+    def test_a_pinned_file_with_other_bytes_stays_on_its_hook(self):
+        """The shared-cache rebuild requires its sources byte for byte: an overlay file with other bytes (signed on
+        the host) keeps its recipe on the hook; one with the pinned bytes installs from the overlay."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')), 'lib/b': entry('lib/b', writer('later'))}
+        report = [made('lib/a', 'fix'), made('lib/b', 'later')]
+        plan = self.plan(ledger, report, manifest('lib/a', 'lib/b'),
+                         pinned={'lib/a': 'f' * 64, 'lib/b': sha(b'lib/b')})
+        steps = {s['name']: s for s in plan['steps']}
+        self.assertEqual((steps['fix']['mode'], steps['later']['mode']), ('hook', 'overlay'))
+        self.assertIn('lib/a is pinned by sha256', steps['fix']['reason'])
+        with tempfile.TemporaryDirectory() as d:
+            inv = Path(d, 'inputs.json')
+            inv.write_text(json.dumps({'files': [{'view': 'system', 'path': '/lib/a', 'sha256': 'f' * 64},
+                                                 {'view': 'os', 'path': '/lib/c', 'sha256': 'e' * 64}]}))
+            self.assertEqual(O['pinned_inventory'](inv), {'lib/a': 'f' * 64})
+            self.assertEqual(O['pinned_inventory'](Path(d, 'none.json')), {})
 
     def test_volumes(self):
         v = O['volume_of']
@@ -262,10 +327,110 @@ class FromOverlays(unittest.TestCase):
             G.install(plan, files, 'zfix', roots, LIVEPATCH, attributes=self.attributes(roots, []))
         with self.assertRaisesRegex(ValueError, 'not installed from the overlays'):
             G.install(plan, files, 'gen', roots, LIVEPATCH)
+        # a whole-file replacement over another file than the one the materialiser replaced is refused too, as the
+        # hooks refused to replace an unexpected file
+        step = next(s for s in plan['steps'] if s['name'] == 'zfix')
+        one = next(x for x in step['files'] if x['path'] == 'usr/lib/one.dylib')
+        one['base'] = {'path': 'usr/lib/one.dylib', 'sha256': '0' * 64, 'edited': False}
+        Path(files, 'usr/lib/one.dylib').unlink()
+        Path(files, 'usr/lib/one.dylib').write_bytes(Path(self.d / 'rows/one').read_bytes()
+                                                    if Path(self.d / 'rows/one').is_file() else b'')
+        one['sha256'] = G.sha256_file(Path(files, 'usr/lib/one.dylib'))
+        roots = self.image('replaced')
+        Path(roots['system'], 'usr/lib/one.dylib').write_bytes(b'some other one')
+        with self.assertRaisesRegex(ValueError, 'replaces that file whole, and only that file: refusing'):
+            G.install(plan, files, 'zfix', roots, LIVEPATCH, attributes=self.attributes(roots, []))
         # a Data path the image's own firmlinks do not cover
         Path(roots['system'], 'usr/share/firmlinks').write_text('/private\tprivate\n')
         with self.assertRaisesRegex(ValueError, 'no firmlink of this image covers it'):
             G.install(plan, files, 'caches', roots, LIVEPATCH, attributes=self.attributes(roots, []))
+
+
+class UnpackedInstall(unittest.TestCase):
+    """An "unpack" recipe (pipeline/materialize.py archive_tree) planned and installed as the guest does: its files
+    with their own attributes, its links, and each folder entry of the archive given its attributes even when the
+    folder is already there (tar -xp), mtimes last."""
+
+    def test_folders_links_and_attributes(self):
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        rows = d / 'rows'; rows.mkdir()
+        with tarfile.open(rows / 'assets.tar', 'w', format=tarfile.PAX_FORMAT) as t:
+            for name, kind, uid, data, link in (('Library/A', tarfile.DIRTYPE, 0, b'', ''),
+                                                ('Library/A/b', tarfile.DIRTYPE, 242, b'', ''),
+                                                ('Library/A/b/f', tarfile.REGTYPE, 242, b'f', ''),
+                                                ('Library/A/b/l', tarfile.SYMTYPE, 0, b'', '/Library/A/b/f')):
+                info = tarfile.TarInfo(name); info.type = kind; info.uid = uid; info.mode = 0o755
+                info.mtime = 1600000000; info.size = len(data); info.linkname = link
+                t.addfile(info, io.BytesIO(data) if data else None)
+        patches = d / 'patches'; (patches / 'assets').mkdir(parents=True)
+        (patches / 'assets/patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any', 'files': [
+            {'path': 'Library/A', 'tree': True, 'unpack': True, 'origin': {'kind': 'hao', 'row': 'assets'},
+             'source': 'assets.tar!Library/A', 'install': {'flags': ['restricted']}}]}))
+        (d / 'golden/usr/share').mkdir(parents=True)
+        (d / 'golden/usr/share/firmlinks').write_text('/Library\tLibrary\n')
+        s = d / 'set.txt'; s.write_text('assets\n')
+        t = d / 'mbp92.json'; t.write_text(json.dumps({'model': 'MacBookPro9,2'}))
+        ledger = L['build'](s, t, '25G342', root=patches, layer_data=([], []))
+        out = d / 'overlays'
+        report = M['materialize'](ledger, patches, M['Sources'](rows={'assets': str(rows)}), out, d / 'store',
+                                  lambda r: 'base', lambda p: 'installer', repo=d)
+        plan = O['schedule']([('post', 'assets')], ledger, report, O['load_manifests'](out),
+                             links=O['firmlinks'](d / 'golden'), no_hook={'assets'})
+        step = plan['steps'][0]
+        self.assertEqual(step['mode'], 'overlay')
+        self.assertEqual(step['folders'], ['Library/A', 'Library/A/b'])
+        self.assertEqual([(x['path'], x['target'], x['volume']) for x in step['links']],
+                         [('Library/A/b/l', '/Library/A/b/f', 'data')])
+        files = d / 'share/files'
+        O['stage_files'](plan, out, files)
+        roots = {'system': str(d / 'golden'), 'data': str(d / 'data')}
+        (d / 'data/Library/A').mkdir(parents=True)                # already there, as AssetsV2 is on Data
+        calls = []
+        attrs = LIVEPATCH.Attributes(d / 'data', privileged=True,
+                                     chown=lambda p, u, g: calls.append(('chown', Path(p).name, u)),
+                                     chflags=lambda p, bits: calls.append(('chflags', Path(p).name, bits)))
+        record = G.install(plan, files, 'assets', roots, LIVEPATCH, attrs)
+        self.assertEqual(os.readlink(d / 'data/Library/A/b/l'), '/Library/A/b/f')
+        self.assertEqual(record['links'][0]['target'], '/Library/A/b/f')
+        self.assertIn(('chflags', 'A', 0x80000), calls)            # the existing folder: restricted, as chflags -R
+        self.assertIn(('chown', 'b', 242), calls)
+        self.assertIn(('chflags', 'f', 0x80000), calls)
+        self.assertNotIn(('chflags', 'l', 0x80000), calls)         # chflags -R leaves a link alone
+        self.assertEqual(os.stat(d / 'data/Library/A').st_mtime, 1600000000)   # tar -x dates the folder last
+        self.assertEqual(os.lstat(d / 'data/Library/A/b/l').st_mtime, 1600000000)
+
+
+class Preconditions(unittest.TestCase):
+    def test_a_declared_precondition_refuses_the_recipe_turn(self):
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        (d / 'data/private/var/db').mkdir(parents=True)
+        plan = {'steps': [{'name': 'r', 'mode': 'overlay', 'files': [], 'dirs': {}, 'preconditions': [
+            {'path': 'private/var/db/auth.db', 'present': False, 'why': 'not a fresh image', 'volume': 'data'}]}]}
+        roots = {'system': str(d / 'system'), 'data': str(d / 'data')}
+        self.assertEqual(G.check(plan, 'r', roots), ['private/var/db/auth.db'])
+        (d / 'data/private/var/db/auth.db').write_bytes(b'x')
+        with self.assertRaisesRegex(ValueError, 'auth.db is there: not a fresh image'):
+            G.check(plan, 'r', roots)
+
+
+class Pinned(unittest.TestCase):
+    def test_a_host_signed_file_passes_by_code_identity_only(self):
+        """pinned_inventory leaves out an inventory entry whose code_identity the overlay file has (signed with another
+        layout, same code and signature identity); a different identity, or none named, stays pinned."""
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        made = d / 'base/files/usr/lib/a'; made.parent.mkdir(parents=True); made.write_bytes(b'signed on the host')
+        manifests = {'base': {'files': {'usr/lib/a': {'sha256': 'c' * 64}}}}
+        inv = d / 'inputs.json'
+        sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src')); import signing
+        from unittest import mock
+        with mock.patch.object(signing, 'code_identity', return_value='9' * 64):
+            for ident, want in (('9' * 64, {}), ('8' * 64, {'usr/lib/a': 'a' * 64}), (None, {'usr/lib/a': 'a' * 64})):
+                row = {'view': 'system', 'path': '/usr/lib/a', 'sha256': 'a' * 64}
+                if ident:
+                    row['code_identity'] = ident
+                inv.write_text(json.dumps({'files': [row, {'view': 'os', 'path': '/x', 'sha256': 'b' * 64}]}))
+                self.assertEqual(O['pinned_inventory'](inv, manifests, d), want)
+        self.assertEqual(O['pinned_inventory'](d / 'none.json'), {})
 
 
 class Compare(unittest.TestCase):
@@ -323,6 +488,28 @@ class Compare(unittest.TestCase):
         kinds = {d['path']: d['kind'] for d in r['differences']}
         self.assertEqual(kinds, {'bin': 'signature-only', 'other': 'content'})
         self.assertEqual(r['real'], 1)
+    def test_volume_group_folders_compare_by_role(self):
+        """Preboot's volume-group folder is named by each build's own group UUID: compared as GROUP."""
+        a_root, a = self.tree('h', {'3F26046E-47C7-41AC-8B3D-D90F51C4A087/boot/f': b'1'})
+        b_root, b = self.tree('o', {'11111111-2222-3333-4444-555555555555/boot/f': b'2'})
+        r = O['compare'](a, b, a_root, b_root)
+        self.assertEqual([(d['path'], d['kind']) for d in r['differences']], [('GROUP/boot/f', 'content')])
+        self.assertEqual(r['counts']['equal'], 2)
+
+    def test_owners_from_a_second_listing(self):
+        """An ordinary user lists a volume twice: with owners (attributes, no bytes) and without (every byte); the
+        merged tree has the first's uid and gid, and None where the first could not reach."""
+        root, _ = self.tree('v', {'a/f': b'1', 'b/g': b'2'})
+        owners = O['tree'](root, hashes=False)
+        self.assertNotIn('sha256', owners['entries']['a/f'])
+        del owners['entries']['b/g']                       # as if b were a folder only its owner can list
+        owners['entries']['a/f'].update(uid=0, gid=0)
+        merged = O['with_owners'](O['tree'](root), owners)
+        self.assertEqual((merged['entries']['a/f']['uid'], merged['entries']['a/f']['gid']), (0, 0))
+        self.assertEqual((merged['entries']['b/g']['uid'], merged['entries']['b/g']['gid']), (None, None))
+        self.assertEqual(merged['entries']['b/g']['sha256'], hashlib.sha256(b'2').hexdigest())
+        self.assertEqual(merged['owners_unknown'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

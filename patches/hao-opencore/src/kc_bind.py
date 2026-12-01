@@ -1,9 +1,9 @@
-"""Bind the kernel repairs to the BootKC this image just linked, with tools/kc-binder, and check them against the row.
+"""Bind the kernel repairs to the BootKC this image just linked, with src/kernel/kc-binder, and check them against the row.
 
   kc_bind.py --binder STAGE --boot-kc KC --row ROW --profile PROFILE --abi-header HEADER
              [--row-bound DIR] --out DIR --record FILE
 
-STAGE is tools/kc-binder as make.sh staged it (stage.json). ROW is the kernel_repair_efi input, PROFILE the
+STAGE is src/kernel/kc-binder as make.sh staged it (stage.json). ROW is the kernel_repair_efi input, PROFILE the
 kernel_repair_binding profile.json, HEADER the commpage_abi.hpp IntelCommpage.kext was compiled with
 (intel_commpage_abi). DIR (--row-bound) is src/repair_binding.py's output when the recorded repairs bound to KC;
 leave it empty when repair_binding.py refused KC.
@@ -51,7 +51,7 @@ class Refused(ValueError):
 def binder_modules(stage):
     """(kcbind, compare, commpage_build namespace, stage record) from a staged kc-binder, after checking the stage."""
     stage = Path(stage).resolve()
-    src = stage/'tools/kc-binder/src'
+    src = stage/'src/kernel/kc-binder/src'
     record = json.loads((stage/'stage.json').read_text())
     for relative, digest in sorted(record['files'].items()):
         if sha((stage/relative).read_bytes()) != digest:
@@ -61,7 +61,7 @@ def binder_modules(stage):
     import compare
     if Path(kcbind.__file__).resolve().parent != src or Path(compare.__file__).resolve().parent != src:
         raise Refused('kcbind/compare did not load from the staged binder')
-    return kcbind, compare, runpy.run_path(str(stage/'tools/kernel-foundation/commpage_build.py')), record
+    return kcbind, compare, runpy.run_path(str(stage/'src/kernel/foundation/commpage_build.py')), record
 
 
 def kext_files(artifact):
@@ -90,7 +90,7 @@ def bind(stage, collection, row, profile_path, header_path, row_bound, out):
     kcbind, compare, foundation, staged = binder_modules(stage)
     data = Path(collection).read_bytes()
     kc = kcbind.Collection(data)
-    recipes = [kcbind.Recipe(p, stage) for p in sorted((stage/'tools/kc-binder/recipes').glob('*.json'))]
+    recipes = [kcbind.Recipe(p, stage) for p in sorted((stage/'src/kernel/kc-binder/recipes').glob('*.json'))]
     record = dict(unit='patches/hao-opencore', operation='kc-bind', date=datetime.now(timezone.utc).isoformat(),
                   boot_kc_sha256=sha(data), kernel_uuid=kc.kernel.uuid.hex() if kc.kernel.uuid else None,
                   row_record_sha256=sha((row/'build.json').read_bytes()), profile_sha256=sha(Path(profile_path).read_bytes()),
@@ -143,7 +143,7 @@ def bind(stage, collection, row, profile_path, header_path, row_bound, out):
     else:
         if code_bad:
             raise Refused('IntelCommpage.kext was compiled for another collection %s; rebuild it for this '
-                          'BootKC (tools/kernel-foundation): %s' % ('kernel code' if load_time else 'layout',
+                          'BootKC (src/kernel/foundation): %s' % ('kernel code' if load_time else 'layout',
                                                                      '; '.join(code_bad)))
         mode = 'binder-only'
     out.mkdir(parents=True, exist_ok=False)

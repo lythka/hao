@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 sys.path.insert(0, str(TOOL / 'src'))
 sys.path.insert(0, str(HERE))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import detect as DETECT    # noqa: E402
 import installer as INST   # noqa: E402
 import report as REP       # noqa: E402
@@ -135,7 +135,8 @@ class FakeWriter:
         self.tmp = tempfile.TemporaryDirectory()
         d = Path(self.tmp.name)
         self.saved = (INST.prepare_kit, INST.stick_inputs, INST.STICK.write, INST.STICK.attach_image,
-                      INST.STICK.prepare, INST.opencore_input)
+                      INST.STICK.prepare, INST.opencore_input, INST.installer_recovery)
+        INST.installer_recovery = lambda c, host, source, **kw: __import__('contextlib').nullcontext((source, d / 'startup.tar', None))
         INST.prepare_kit = lambda a, c, path: d / 'kit'
         INST.stick_inputs = lambda a, asm: (d / 'BaseSystem.dmg', d / 'esp.tar')
         INST.opencore_input = lambda a, asm: d / 'esp.tar'
@@ -154,7 +155,7 @@ class FakeWriter:
 
     def __exit__(self, *exc):
         (INST.prepare_kit, INST.stick_inputs, INST.STICK.write, INST.STICK.attach_image, INST.STICK.prepare,
-         INST.opencore_input) = self.saved
+         INST.opencore_input, INST.installer_recovery) = self.saved
         self.tmp.cleanup()
 
 
@@ -209,7 +210,18 @@ class TwoProfiles(Release):
         super().__exit__(*exc)
 
 
-class GenericImageTest(unittest.TestCase):
+class AsCheckout(unittest.TestCase):
+    """The questions as a checkout asks them (the profile-file choice is a developer's): the same in a release copy of
+    these tests, which has no .git (tools/recovery-spikes runs them so)."""
+    def setUp(self):
+        from unittest import mock
+        import frontdoor as FD
+        patcher = mock.patch.object(FD, 'checkout', return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class GenericImageTest(AsCheckout):
     """create-installer and the generic image: offered when the release carries it, made only when chosen."""
 
     def test_offered_last_and_chosen(self):
@@ -354,7 +366,7 @@ class DoctorFirstTest(unittest.TestCase):
         finally:
             INST.DOCTOR_CHECKS = passing_doctor
         self.assertEqual(x.exception.code, 5)
-        self.assertEqual(x.exception.what, '1 check failed: xcode')
+        self.assertEqual(x.exception.what, '1 check failed: no Xcode')
         self.assertIn('install Xcode 27.2', x.exception.options)
         self.assertEqual(asked, [])
         self.assertEqual(calls, [('create-installer', False)])
@@ -391,7 +403,7 @@ class InstallQuestionTest(unittest.TestCase):
         self.assertIn('holds the running system', out.getvalue())
 
 
-class CreateInstallerTest(unittest.TestCase):
+class CreateInstallerTest(AsCheckout):
     def test_every_input_place_protects_its_drive(self):
         with tempfile.TemporaryDirectory() as d:
             kit = Path(d) / 'Volumes/Ext/kit'; kit.mkdir(parents=True)
@@ -410,6 +422,17 @@ class CreateInstallerTest(unittest.TestCase):
                 INST.create_installer(ns(folder=d, dry_run=False), c, FakeMac())
             self.assertIn('is not a new or empty folder', x.exception.what)
 
+    def test_a_bundle_that_does_not_check_stops_before_anything(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'macOS-27').mkdir()
+            (Path(d) / 'macOS-27' / 'IMAGE').write_text('format=ssdstream1\nframes=1\n')
+            host = FakeMac()
+            c, out, _ = console([])
+            with self.assertRaises(CON.Stopped) as x:
+                INST.create_installer(ns(bundle=str(Path(d) / 'macOS-27'), dry_run=False), c, host)
+            self.assertIn('macOS-27', x.exception.what)        # does not check, or cannot be read on this Python
+            self.assertIn('nothing was downloaded or written', x.exception.untouched)
+
     def test_staged_kit_is_removed_after_the_write_unless_kept(self):
         with tempfile.TemporaryDirectory() as d:
             def staged():
@@ -422,8 +445,9 @@ class CreateInstallerTest(unittest.TestCase):
             c, out, _ = console([])
             left = INST.finish_kit(ns(), c, kit)
             self.assertFalse((Path(d) / 'work/stage').exists())
-            self.assertIn('freed on this Mac', left[0])
-            self.assertIn('removed the staged kit', out.getvalue())
+            self.assertEqual(left, [])
+            self.assertNotIn('removed the staged kit', out.getvalue())
+            self.assertTrue(any(e['ev'] == 'kit.removed' for e in c.events))
             self.assertEqual(c.events[-1]['ev'], 'kit.removed')
             kit = staged()
             self.assertIn('--keep-kit', INST.finish_kit(ns(keep_kit=True), c, kit)[0])
@@ -457,7 +481,7 @@ class CreateInstallerTest(unittest.TestCase):
         self.assertEqual(asked, ['Choice [1]: ', 'Choice: '])
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B, each checked by size and sha256', text)
-        self.assertIn('[3/3] Write the USB installer', text)
+        self.assertIn('[3/3] Build', text)
         self.assertIn('dry run: nothing was downloaded or written', text)
         self.assertNotIn('Type disk4', text)             # no confirmation in a dry run
         self.assertEqual(a.disk, 'disk4')
@@ -481,7 +505,7 @@ class CreateInstallerTest(unittest.TestCase):
         with self.assertRaises(CON.Stopped) as x:
             INST.create_installer(ns(), c, FakeMac())
         self.assertIn('got none', x.exception.what)
-        self.assertIn('./hao create-installer', x.exception.options[0])
+        self.assertIn('keyboard connected', x.exception.options[0])
         self.assertNotIn('sudo', x.exception.options[0])
 
     def test_refuses_internal_system_image_and_small_disks(self):
@@ -538,12 +562,12 @@ class CreateInstallerTest(unittest.TestCase):
         INST.administrator(c, FakeMac(), 'disk4', run=ok)
         self.assertEqual(len(asked), 1)
         self.assertEqual(asked[0][:2], ['sudo', '-v'])
-        self.assertIn('/dev/disk4', asked[0][-1])
+        self.assertIn('USB installer', asked[0][-1])
         INST.administrator(c, FakeMac(uid=0), 'disk4', run=ok)      # as root: nothing asked
         self.assertEqual(len(asked), 1)
         with self.assertRaises(CON.Stopped) as x:
             INST.administrator(c, FakeMac(), 'disk4', run=lambda argv: sp.CompletedProcess(argv, 1))
-        self.assertIn('not erased', x.exception.what)
+        self.assertIn('not given', x.exception.what)
 
     def test_confirmation_is_the_disk_name(self):
         host = FakeMac(uid=0)
@@ -577,10 +601,10 @@ class CreateInstallerTest(unittest.TestCase):
         text = out.getvalue()
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B', text)
-        self.assertIn('[2/3] Prepare packs', text)
-        self.assertIn('6 packs', text)
-        self.assertIn('[3/3] Write the USB installer', text)
-        self.assertIn('/Volumes/HAO/install', text)
+        self.assertIn('[2/3] Prepare', text)
+        self.assertIn('fixes for MacBookPro9,2', text)
+        self.assertIn('[3/3] Build', text)
+        self.assertIn('installer opens automatically', text)
         self.assertIn('ejected: you can unplug it', text)
         self.assertIn(['diskutil', 'eject', '/dev/disk4'], host.calls)
         self.assertEqual(writes(host), [])                # the fake writer touched no disk
@@ -596,13 +620,16 @@ class CreateInstallerTest(unittest.TestCase):
         self.assertIn('busy', x.exception.cause)
         self.assertIn(INST.REPORT, x.exception.options)
 
-    def test_image_needs_no_root_disk_or_confirmation(self):
+    def test_image_authorizes_startup_without_a_disk_question_or_confirmation(self):
+        from unittest import mock
         host = FakeMac(uid=501)
-        with FakeWriter() as w, tempfile.TemporaryDirectory() as d:
+        with FakeWriter() as w, tempfile.TemporaryDirectory() as d, \
+             mock.patch('admin.Authorization.authorize') as authorize:
             c, _, asked = console([])
             a = ns(dry_run=False, model='MacBookPro9,2', release='/nonexistent/release.json',
                    image=str(Path(d) / 'stick.img'), image_size=64 * GB)
             self.assertEqual(INST.create_installer(a, c, host), 0)
+            authorize.assert_called_once()
         self.assertEqual(asked, [])
         self.assertEqual(w.attached, [((Path(d) / 'stick.img').resolve(), 64 * GB)])
         self.assertEqual(w.calls[0][0][0], 'disk9')
@@ -669,6 +696,16 @@ class CreateInstallerTest(unittest.TestCase):
             INST.create_installer(ns(), c, FakeMac(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0'))
         self.assertIn('not one this release can install on', x.exception.what)
 
+    def test_a_release_offers_no_profile_file(self):
+        # hao detect is a developer command: in a release (no .git) its profile file is not a choice
+        import frontdoor as FD
+        from unittest import mock
+        c, out, _ = console(['1', '1'])
+        with mock.patch.object(FD, 'checkout', return_value=False):
+            self.assertEqual(INST.create_installer(ns(), c, FakeMac(machine='arm64')), 0)
+        self.assertNotIn('profile file', out.getvalue())
+        self.assertIn('Which Mac', out.getvalue())
+
 
 class ReportTest(unittest.TestCase):
     ENV = {'USER': NAME, 'SUDO_USER': NAME, 'LOGNAME': 'root', 'HOME': HOME}
@@ -727,8 +764,17 @@ class ReportTest(unittest.TestCase):
         # a secret is replaced as a whole word only
         self.assertEqual(REP.scrub('bob bobcat', {'bob': 'USER'}), 'USER bobcat')
 
+    def test_installer_logs(self):
+        session, window = self.d / 'hao-installer-session.log', self.d / 'hao-installer.log'
+        session.write_text(''.join('line %d\n' % i for i in range(REP.TAIL + 5)) + 'serial %s\n' % SERIAL)
+        text = REP.collect(FakeMac(), dict(self.ENV), [self.logs], self.state, ver={},
+                           installer_logs=(session, window))
+        self.assertIn('== Installer log (hao-installer-session.log)\n(6 earlier lines left out)\nline 6\n', text)
+        self.assertNotIn('hao-installer.log', text)                  # not there: no section
+        self.assertNotIn(SERIAL, text)
+
     def test_no_logs(self):
-        text = REP.collect(FakeMac(), dict(self.ENV), [self.d / 'none'], self.d / 'nostate', ver={})
+        text = REP.collect(FakeMac(), dict(self.ENV), [self.d / 'none'], self.d / 'nostate', ver={}, installer_logs=())
         self.assertIn('no hao command log', text)
         self.assertIn('Install record\nnone', text)
         self.assertIn('version unknown', text)
@@ -767,7 +813,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(r.returncode, 1, r.stderr)
             self.assertIn('Which Mac is the installer for?', r.stdout)
             self.assertIn('STOPPED', r.stderr)
-            self.assertIn('./hao report', r.stderr)
+            self.assertIn('sh -s -- report', r.stderr)
             (log,) = Path(d).glob('create-installer-*.json')
             evs = [e for e in json.loads(log.read_text())['events'] if e['ev'] != 'doctor.check']
             self.assertEqual(evs[0]['ev'], 'question')

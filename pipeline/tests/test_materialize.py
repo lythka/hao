@@ -3,6 +3,7 @@ python3.14 -I -B -m unittest discover -s pipeline/tests -k materialize"""
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -115,6 +116,51 @@ class Materialize(unittest.TestCase):
                                   platform_data=platform_data)
         return {r['path']: r for r in report}, out
 
+    def test_a_tree_keeps_its_links(self):
+        # a framework from a folder row (rec-wifi's IO80211): its Versions/Current and top-level links go to "links"
+        fw = self.d / 'rows' / 'fwrow' / 'X.framework'
+        (fw / 'Versions/A').mkdir(parents=True)
+        (fw / 'Versions/A/X').write_bytes(b'\xcf\xfa\xed\xfe x')
+        (fw / 'Versions/Current').symlink_to('A')
+        (fw / 'X').symlink_to('Versions/Current/X')
+        self.sources.rows['fwrow'] = str(self.d / 'rows' / 'fwrow')
+        self.recipe('fw', [{'path': 'System/Library/PrivateFrameworks/X.framework', 'tree': True,
+                            'origin': {'kind': 'oclp', 'row': 'fwrow'}, 'source': 'X.framework'}])
+        report, out = self.run_all()
+        m = json.loads((out / 'base/manifest.json').read_text())
+        self.assertIn('System/Library/PrivateFrameworks/X.framework/Versions/A/X', m['files'])
+        self.assertEqual(m['links']['System/Library/PrivateFrameworks/X.framework/Versions/Current']['target'], 'A')
+        self.assertEqual(m['links']['System/Library/PrivateFrameworks/X.framework/X']['target'], 'Versions/Current/X')
+
+    def test_a_moved_file_keeps_its_bytes_from_the_base_root(self):
+        # a recovery recipe moving the Recovery's own file aside (rec-language-list): the volume's bytes, new path
+        base = self.d / 'base' / 'Apps/X.app/Contents/MacOS'; base.mkdir(parents=True)
+        (base / 'X').write_bytes(b'the Recovery\'s own X')
+        self.recipe('mover', [
+            {'path': 'Apps/X.app/Contents/MacOS/X', 'origin': {'kind': 'hao', 'row': 'one'},
+             'install': {'mode': '0755', 'owner': 'root:wheel'}},
+            {'path': 'Apps/X.app/Contents/MacOS/X.real',
+             'origin': {'kind': 'tahoe', 'moved_from': 'Apps/X.app/Contents/MacOS/X'}}])
+        report, _ = self.run_all()
+        self.assertEqual(report['Apps/X.app/Contents/MacOS/X.real']['outcome'], 'unresolved')   # no base root given
+        self.sources.base_root = str(self.d / 'base')
+        import shutil
+        shutil.rmtree(self.d / 'out'); shutil.rmtree(self.d / 'store', ignore_errors=True)
+        report, out = self.run_all()
+        self.assertEqual(report['Apps/X.app/Contents/MacOS/X.real']['outcome'], 'made')
+        self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X.real').read_bytes(), b'the Recovery\'s own X')
+        self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X').read_bytes(), b'\xcf\xfa\xed\xfe one')
+
+    def test_an_edit_reads_its_file_from_the_base_root(self):
+        # a recovery recipe's edit spec (rec-reinstall's Utilities.plist): the input is the Recovery's own file
+        (self.d / 'base' / METAL).parent.mkdir(parents=True)
+        (self.d / 'base' / METAL).write_bytes(b'\x07\x01base')
+        self.recipe('editor', [{'path': METAL, 'edits': 'edits/e.json'}], {'e.json': literal('own', '0x1', '01', 'AA')})
+        self.sources.base_root = str(self.d / 'base')
+        report, out = self.run_all()
+        self.assertEqual(report[METAL]['outcome'], 'made')
+        self.assertEqual((out / 'base/files' / METAL).read_bytes(), b'\x07\xaabase')
+
     def test_sources_edits_chain_and_manifest(self):
         self.recipe('hello', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('one', '0x0', '01', 'AA')})
         self.recipe('more', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('two', '0x1', '02', 'BB')})
@@ -137,6 +183,26 @@ class Materialize(unittest.TestCase):
         self.assertEqual(files['usr/lib/rt/Lib.dylib']['flags'], ['restricted'])
         self.assertEqual(files['usr/lib/one.dylib']['mode'], '0755')          # a Mach-O without install attributes
         self.assertEqual(files['private/var/c/store.index']['mode'], '0644')
+
+    def test_a_file_of_the_recipe_folder_is_installed_as_it_is(self):
+        self.recipe('daemon', [{'path': 'Library/LaunchDaemons/local.x.plist',
+                                'origin': {'kind': 'hao', 'file': 'src/local.x.plist'},
+                                'install': {'mode': '0644', 'owner': 'root:wheel'}}])
+        (self.root / 'daemon/src').mkdir(); (self.root / 'daemon/src/local.x.plist').write_bytes(b'<plist/>')
+        report, out = self.run_all()
+        self.assertEqual(report['Library/LaunchDaemons/local.x.plist']['outcome'], 'made')
+        self.assertEqual((out / 'base/files/Library/LaunchDaemons/local.x.plist').read_bytes(), b'<plist/>')
+        self.assertEqual(json.loads((out / 'base/manifest.json').read_text())['files'][
+            'Library/LaunchDaemons/local.x.plist']['mode'], '0644')
+
+    def test_a_declared_folder_is_made_with_its_mode(self):
+        self.recipe('ssh', [{'path': 'private/var/root/.testssh', 'origin': {'kind': 'hao', 'folder': True},
+                             'install': {'mode': '0700', 'owner': 'root:wheel'}}])
+        report, out = self.run_all()
+        self.assertEqual(report['private/var/root/.testssh']['outcome'], 'made')
+        self.assertEqual(report['private/var/root/.testssh']['dirs'], ['private/var/root/.testssh'])
+        self.assertEqual(json.loads((out / 'base/manifest.json').read_text())['dirs']['private/var/root/.testssh'],
+                         {'mode': '0700', 'owner': 'root:wheel'})
 
     def test_system_base_external_ops_and_efi(self):
         self.recipe('sys', [{'path': 'usr/lib/libz.dylib', 'edits': 'edits/z.json'}],
@@ -187,26 +253,6 @@ class Materialize(unittest.TestCase):
         made = sorted(str(p.relative_to(out / 'base/files')) for p in (out / 'base/files').rglob('*') if p.is_file())
         self.assertEqual(made, ['EFI/OC/Kexts/HaoExec.kext/Contents/Info.plist'])
         self.assertEqual(report['EFI/OC/Kexts/Missing.kext']['outcome'], 'unresolved')
-
-    def test_hello_metal_is_signed_once_like_its_hook(self):
-        # the real hello spec on OCLP's real wrapper, when HELLO_OCLP_METAL is set: the overlay's Metal is
-        # byte-identical to edit-metal.py + `codesign -f -s - -i Metal` (what the hook installs)
-        import os, shutil, subprocess
-        real = os.environ.get('HELLO_OCLP_METAL')
-        if not real or not shutil.which('codesign'):
-            self.skipTest('set HELLO_OCLP_METAL to OCLP\'s Metal wrapper')
-        payload = self.d / 'oclp' / 'payload' / '13.2.1-25' / 'System/Library/Frameworks/Metal.framework/Versions/A'
-        shutil.copy(real, payload / 'Metal')
-        d = self.root / 'golden-gate-hello'; shutil.copytree(TOP / 'patches/golden-gate-hello/edits', d / 'edits')
-        (d / 'patch.json').write_text(json.dumps({'revision': 1, 'stage': 'oclp-hook', 'applies': 'any',
-                                                  'files': [{'path': METAL, 'edits': 'edits/metal.json'}]}))
-        self.order.append('golden-gate-hello')
-        self.run_all()
-        ref = self.d / 'ref'
-        subprocess.run([sys.executable, '-I', str(TOP / 'patches/golden-gate-hello/src/edit-metal.py'), real, str(ref)],
-                       check=True, capture_output=True)
-        subprocess.run(['codesign', '-f', '-s', '-', '-i', 'Metal', str(ref)], check=True, capture_output=True)
-        self.assertEqual((self.d / 'out/base/files' / METAL).read_bytes(), ref.read_bytes())
 
     def test_tar_members_keep_their_mode_owner_and_folders(self):
         # as `tar -xp --numeric-owner`: the member's mode and numeric owner, and every folder of the tar (above it
@@ -294,7 +340,7 @@ class Materialize(unittest.TestCase):
         import plistlib, shutil, subprocess
         if sys.platform != 'darwin' or not shutil.which('codesign'):
             self.skipTest('needs macOS codesign')
-        sys.path.insert(0, str(TOP / 'tools/edit-engine/src'))
+        sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
         import signing
         ents = self.d / 'ents.plist'; ents.write_bytes(plistlib.dumps({'com.apple.private.example': True}))
         path = 'usr/libexec/server'
@@ -405,9 +451,199 @@ class Materialize(unittest.TestCase):
         self.assertEqual({m.read_bytes() for m in made}, {b'\xaa\x02\x03\x04oclp-metal'})
 
 
+def odc(entries):
+    """A ditto-style cpio (odc headers) of ENTRIES [(name, mode, uid, gid, mtime, body)], then its trailer."""
+    out = b''
+    for n, (name, mode, uid, gid, mtime, body) in enumerate(entries + [('TRAILER!!!', 0, 0, 0, 0, b'')]):
+        raw = name.encode() + b'\0'
+        out += b'070707' + b''.join(b'%06o' % v for v in (0, n, mode, uid, gid, 1, 0)) + b'%011o' % mtime + \
+            b'%06o' % len(raw) + b'%011o' % len(body) + raw + body
+    return out
+
+
+def apple_double(xattrs, finder=bytes(32)):
+    """An AppleDouble file whose Finder info entry carries FINDER and XATTRS ({name: bytes}) in its ATTR block."""
+    import struct
+    names = [(k.encode() + b'\0', v) for k, v in xattrs.items()]
+    head = 26 + 12
+    attr = head + 32 + 2                                    # ATTR follows 32 bytes of Finder info and 2 of padding
+    entries, q = b'', attr + 36
+    for nm, _ in names:
+        q = (q + 3) & ~3
+        q += 11 + len(nm)
+    values_at, values = q, b''
+    q = attr + 36
+    for nm, v in names:
+        pad = ((q + 3) & ~3) - q
+        entries += b'\0' * pad + struct.pack('>IIHB', values_at + len(values), len(v), 0, len(nm)) + nm
+        q += pad + 11 + len(nm)
+        values += v
+    block = b'ATTR' + struct.pack('>IIIIIIIHH', 0, values_at + len(values), values_at, len(values), 0, 0, 0, 0,
+                                  len(names)) + entries
+    body = finder + b'\0\0' + block + b'\0' * (values_at - attr - len(block)) + values
+    return struct.pack('>II16sH', 0x00051607, 0x00020000, b'Mac OS X        ', 1) + \
+        struct.pack('>III', 9, head, len(body)) + body
+
+
+class Unpacked(unittest.TestCase):
+    """"unpack": true: what an archive of the row unpacks (tar -xp --numeric-owner, a .tar.gz, ditto -x of a ditto
+    cpio), with each member's mode, owner, mtime, flags, extended attributes and links, and what the script changed
+    after (install owner / flags / mode_clear / drop_xattrs, exclude)."""
+
+    def setUp(self):
+        self.t = tempfile.TemporaryDirectory(); self.d = Path(self.t.name)
+        rows = self.d / 'rows'; rows.mkdir()
+        with tarfile.open(rows / 'assets.tar', 'w', format=tarfile.PAX_FORMAT) as t:
+            def add(name, kind, mode, uid, pax=None, data=b'', link=''):
+                info = tarfile.TarInfo(name); info.type = kind; info.mode = mode; info.uid = uid; info.gid = 0
+                info.mtime = 1700000000; info.linkname = link; info.size = len(data); info.pax_headers = pax or {}
+                t.addfile(info, io.BytesIO(data) if data else None)
+            add('System/Library/AssetsV2', tarfile.DIRTYPE, 0o755, 0,
+                {'LIBARCHIVE.xattr.com.apple.rootless': 'TW9iaWxlQXNzZXQ', 'SCHILY.xattr.com.apple.rootless': 'MobileAsset'})
+            add('System/Library/AssetsV2/a', tarfile.DIRTYPE, 0o755, 242)
+            add('System/Library/AssetsV2/a/x.plist', tarfile.REGTYPE, 0o644, 242, {'SCHILY.fflags': 'compressed'}, b'x')
+            add('System/Library/AssetsV2/a/q', tarfile.REGTYPE, 0o644, 242,
+                {'SCHILY.xattr.com.apple.quarantine': 'q;1'}, b'q')
+            add('System/Library/AssetsV2/a/latest', tarfile.SYMTYPE, 0o755, 0, link='/System/Library/AssetsV2/a/q')
+        with tarfile.open(rows / 'python.tar.gz', 'w:gz') as t:
+            for name, mode, data in (('python/bin/python3.12', 0o775, b'py'), ('python/lib/os.py', 0o664, b'os')):
+                info = tarfile.TarInfo(name); info.mode = mode; info.size = len(data); info.mtime = 1
+                t.addfile(info, io.BytesIO(data))
+            info = tarfile.TarInfo('python/bin/python3'); info.type = tarfile.SYMTYPE; info.linkname = 'python3.12'
+            info.mode = 0o775; t.addfile(info)
+        T = 'Library/User Template/Non_localized/Library/'
+        (rows / 'template').mkdir()
+        (rows / 'template' / 'user-template.cpio').write_bytes(odc([
+            ('.', 0o40755, 501, 20, 5, b''),
+            ('./' + T + 'Containers', 0o40755, 501, 20, 10, b''),
+            ('./' + T + '._Containers', 0o100644, 501, 20, 10, apple_double({'com.apple.provenance': b'\1\2'})),
+            ('./' + T + 'Containers/com.apple.x', 0o40700, 501, 20, 11, b''),
+            ('./' + T + 'Containers/._com.apple.x', 0o100600, 501, 20, 11,
+             apple_double({'com.apple.containermanager.identity': b'id', 'com.apple.provenance': b'\1'},
+                          bytes(8) + b'\x04' + bytes(23))),
+            ('./' + T + 'Containers/com.apple.x/m.plist', 0o100600, 501, 20, 12, b'plist'),
+            ('./' + T + 'Containers/com.apple.mail', 0o40700, 501, 20, 13, b''),
+            ('./' + T + 'Containers/com.apple.mail/m.plist', 0o100600, 501, 20, 13, b'mail'),
+        ]))
+        self.sources = M['Sources']({'assets': str(rows), 'python': str(rows / 'python.tar.gz'),
+                                     'template': str(rows / 'template')})
+
+    def tearDown(self):
+        self.t.cleanup()
+
+    def test_tar_members_with_xattrs_flags_and_links(self):
+        files, meta, dirs, links = self.sources.archive_tree('assets', 'System/Library/AssetsV2',
+                                                             'assets.tar!System/Library/AssetsV2',
+                                                             {'flags': ['restricted']})
+        self.assertEqual(files, {'System/Library/AssetsV2/a/x.plist': b'x', 'System/Library/AssetsV2/a/q': b'q'})
+        self.assertEqual(dirs['System/Library/AssetsV2'],
+                         {'mode': '0755', 'owner': '0:0', 'mtime': 1700000000, 'flags': ['restricted'], 'set': True,
+                          'xattrs': {'com.apple.rootless': b'MobileAsset'.hex()}})   # bsdtar's base64, unpadded
+        self.assertEqual(dirs['System/Library/AssetsV2/a']['owner'], '242:0')
+        self.assertEqual(meta['System/Library/AssetsV2/a/x.plist']['flags'], ['compressed', 'restricted'])
+        self.assertEqual(meta['System/Library/AssetsV2/a/q']['xattrs'], {'com.apple.quarantine': b'q;1'.hex()})
+        self.assertEqual(links, {'System/Library/AssetsV2/a/latest': {
+            'mode': '0755', 'owner': '0:0', 'mtime': 1700000000, 'target': '/System/Library/AssetsV2/a/q'}})
+
+    def test_a_tar_gz_row_with_its_modes_cleared_and_owner_given(self):
+        files, meta, dirs, links = self.sources.archive_tree('python', 'usr/local/lib/hao/python', '!python',
+                                                             {'owner': 'root:wheel', 'mode_clear': '0022'})
+        self.assertEqual(sorted(files), ['usr/local/lib/hao/python/bin/python3.12', 'usr/local/lib/hao/python/lib/os.py'])
+        self.assertEqual(meta['usr/local/lib/hao/python/bin/python3.12']['mode'], '0755')     # chmod -R go-w
+        self.assertEqual(meta['usr/local/lib/hao/python/lib/os.py']['mode'], '0644')
+        self.assertEqual(links['usr/local/lib/hao/python/bin/python3']['mode'], '0755')
+        self.assertEqual({m['owner'] for m in list(meta.values()) + list(links.values())}, {'root:wheel'})
+        self.assertEqual(dirs, {})                       # no folder entries: made 0755 root:wheel above the files
+
+    def test_an_edit_of_a_member_of_the_recipes_own_unpacked_archive(self):
+        # rec-python: the interpreter of the CPython archive it unpacks, edited (its curses libraries made weak)
+        root = self.d / 'patches'; (root / 'py' / 'edits').mkdir(parents=True)
+        exe = 'usr/local/hao/python/bin/python3.12'
+        (root / 'py' / 'patch.json').write_text(json.dumps({'stage': 'recovery', 'applies': 'any', 'files': [
+            {'path': 'usr/local/hao/python', 'tree': True, 'unpack': True, 'origin': {'kind': 'hao', 'row': 'python'},
+             'source': '!python', 'install': {'owner': '0:0'}},
+            {'path': exe, 'edits': 'edits/python3.12.json', 'install': {'mode': '0755', 'owner': '0:0'}}]}))
+        (root / 'py' / 'edits' / 'python3.12.json').write_text(json.dumps({
+            'format': 1, 'path': exe, 'origin': {'kind': 'hao', 'row': 'python'}, 'sign': None,
+            'edits': [{'id': 'weak', 'kind': 'literal', 'at': '0x0', 'find': '70 79', 'replace': '50 59', 'reason': 'x'}]}))
+        s = self.d / 'set.txt'; s.write_text('py\n')
+        t = self.d / 'mbp92.json'; t.write_text(json.dumps({'model': 'MacBookPro9,2'}))
+        led = L['build'](s, t, '25G342', root=root, layer_data=(OCLP, []))
+        self.assertEqual((led[exe]['own_tree']['unpack'], led[exe]['chain'], led[exe]['problems']), (True, None, []))
+        out = self.d / 'out'
+        report = {r['path']: r for r in M['materialize'](led, root, self.sources, out, self.d / 'store',
+                                                          lambda r: 'recovery', lambda p: 'installer', repo=self.d)}
+        self.assertEqual(report['usr/local/hao/python']['declared_separately'], [exe])
+        self.assertEqual(report[exe]['outcome'], 'made')
+        self.assertEqual((out / 'recovery/files' / exe).read_bytes(), b'PY')
+        m = json.loads((out / 'recovery/manifest.json').read_text())
+        self.assertEqual((m['files'][exe]['mode'], m['files'][exe]['owner']), ('0755', '0:0'))
+        self.assertIn('usr/local/hao/python/lib/os.py', m['files'])
+
+    def test_a_ditto_cpio_gives_its_appledouble_attributes(self):
+        T = 'Library/User Template/Non_localized/Library/'
+        files, meta, dirs, links = self.sources.archive_tree(
+            'template', T + 'Containers', 'user-template.cpio!' + T + 'Containers',
+            {'owner': 'root:wheel', 'drop_xattrs': ['com.apple.provenance']}, ['com.apple.mail'])
+        self.assertEqual(files, {T + 'Containers/com.apple.x/m.plist': b'plist'})     # Mail's left out, no ._ files
+        self.assertEqual(sorted(dirs), [T + 'Containers', T + 'Containers/com.apple.x'])
+        self.assertNotIn('xattrs', dirs[T + 'Containers'])                          # only provenance: dropped
+        self.assertEqual(dirs[T + 'Containers/com.apple.x']['xattrs'], {
+            'com.apple.FinderInfo': (bytes(8) + b'\x04' + bytes(23)).hex(),
+            'com.apple.containermanager.identity': b'id'.hex()})
+        self.assertEqual((dirs[T + 'Containers/com.apple.x']['mode'], dirs[T + 'Containers/com.apple.x']['owner'],
+                          dirs[T + 'Containers/com.apple.x']['mtime']), ('0700', 'root:wheel', 11))
+        self.assertEqual(meta[T + 'Containers/com.apple.x/m.plist']['mode'], '0600')
+        self.assertEqual(links, {})
+
+    def test_materialised_and_installed(self):
+        root = self.d / 'patches'; (root / 'assets').mkdir(parents=True)
+        (root / 'assets' / 'patch.json').write_text(json.dumps({'stage': 'post', 'applies': 'any', 'files': [
+            {'path': 'System/Library/AssetsV2', 'tree': True, 'unpack': True,
+             'origin': {'kind': 'hao', 'row': 'assets'}, 'source': 'assets.tar!System/Library/AssetsV2',
+             'install': {'flags': ['restricted']}}]}))
+        s = self.d / 'set.txt'; s.write_text('assets\n')
+        t = self.d / 'mbp92.json'; t.write_text(json.dumps({'model': 'MacBookPro9,2'}))
+        led = L['build'](s, t, '25G342', root=root, layer_data=(OCLP, []))
+        out = self.d / 'out'
+        report = {r['path']: r for r in M['materialize'](led, root, self.sources, out, self.d / 'store',
+                                                          lambda r: 'base', lambda p: 'installer', repo=self.d)}
+        r = report['System/Library/AssetsV2']
+        self.assertEqual((r['outcome'], r['archive'], r['links']), ('made', True, ['System/Library/AssetsV2/a/latest']))
+        m = json.loads((out / 'base/manifest.json').read_text())
+        self.assertEqual(m['links']['System/Library/AssetsV2/a/latest']['target'], '/System/Library/AssetsV2/a/q')
+        self.assertTrue(m['dirs']['System/Library/AssetsV2']['set'])
+        # hao patch: files, folders and the link, owners and flags recorded (not root), xattrs where macOS sets them
+        calls = []
+        target = self.d / 'target'; (target / 'System/Library/AssetsV2').mkdir(parents=True)
+        attrs = livepatch.Attributes(target, privileged=True, chown=lambda p, u, g: calls.append(('own', p.name, u)),
+                                     chflags=lambda p, bits: calls.append(('flags', p.name, bits)))
+        compressed = []
+        real = livepatch.compress
+        livepatch.compress = lambda p: compressed.append(Path(p).name) or []
+        try:
+            livepatch.apply([livepatch.load_overlay(out / 'base')], target, self.d / 'state', attributes=attrs,
+                            mode='offline')
+        finally:
+            livepatch.compress = real
+        self.assertEqual(os.readlink(target / 'System/Library/AssetsV2/a/latest'), '/System/Library/AssetsV2/a/q')
+        self.assertEqual((target / 'System/Library/AssetsV2/a/x.plist').read_bytes(), b'x')
+        self.assertEqual(len(compressed), 1)                        # x.plist was archived compressed: stored so
+        self.assertIn(('flags', 'x.plist', 0x80000), calls)         # restricted; the compressed bit is never set
+        self.assertIn(('own', 'a', 242), calls)
+        if sys.platform == 'darwin':
+            import subprocess
+            q = subprocess.run(['xattr', '-p', 'com.apple.quarantine', str(target / 'System/Library/AssetsV2/a/q')],
+                               capture_output=True, text=True)
+            self.assertEqual(q.stdout.strip(), 'q;1')
+        record = livepatch.revert(target, self.d / 'state', attributes=attrs)
+        self.assertEqual(record['state'], 'reverted')
+        self.assertFalse((target / 'System/Library/AssetsV2/a/latest').is_symlink())
+
+
 class ShippedTarget(unittest.TestCase):
     def test_run_reads_the_targets_platform_data(self):
-        spec = runpy.run_path(str(TOP / 'tools/edit-engine/src/spec.py'))
+        spec = runpy.run_path(str(TOP / 'src/host-tools/edit-engine/src/spec.py'))
         for t in (TOP / 'pipeline/targets').glob('*.json'):
             data = spec['load_platform_data'](target=str(t))
             self.assertEqual(data, json.loads(t.read_text()).get('platform_data', {}), t.name)

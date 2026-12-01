@@ -1,9 +1,7 @@
 {
- "revision": 1,
  "pack": "mbp92",
  "stage": "oclp-hook",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",

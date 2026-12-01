@@ -1,10 +1,8 @@
 {
- "revision": 6,
  "pack": "mbp92",
  "stage": "post",
+ "target_step": {"script": "apply.sh", "reads": ["System/Library/KernelCollections/BootKernelExtensions.kc", "System/Library/KernelCollections/SystemKernelExtensions.kc", "System/Library/Extensions"], "writes": [], "why": "Adds to the EFI partition's OpenCore Kernel.Add each early display and Ethernet kext that neither kernel collection the target linked contains; the config is made on the target (build-efi) and the collections too."},
  "status": "product",
- "validated": true,
- "validated_revision": 5,
- "validated_digest": "80388fd6acebd8b4b94b26997165ff4d1941198e5b67edcf875e806e1ee5444e",
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": ["none"]}
+ "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": ["none"]},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "56804ebc1efb42c243f65fb1640d03e4adbd0d9de91b083ae8a7aa022d7a23e4", "output": "50d64d889a5b2e028e3638dde9144a25ba3bb3c69e8a1460fae3fb4601e936e9", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r5)"}]
 }

@@ -62,6 +62,30 @@ class Swaps(unittest.TestCase):
         self.assertEqual([r['resolution'] for r in S['status'](S['ledger'](self.ledger), S['resolutions'](self.res, priv))],
                          ['dropped: one'])
 
+    def test_a_cache_loop_install_is_one_swap_of_the_family_until_resolved(self):
+        digest = SHA(b'family')
+        record = dict(action='install', cache_uuid='3BF5765F-88EA-38C1-8FCF-E1DAD300FC7F',
+                      ledger=dict(path=S['LEDGER_CACHE'], sha256=digest, source='cache-loop install bundle-1'))
+        line = S['record_cache'](self.ledger, record, 'mbp-a', who='cache-loop')
+        self.assertEqual(line.split('\t')[1:], [S['LEDGER_CACHE'], digest, '-',
+                                                'cache-loop install bundle-1 cache 3BF5765F-88EA-38C1-8FCF-E1DAD300FC7F',
+                                                'cache-loop', 'mbp-a'])
+        rows = S['unresolved'](self.ledger, self.res, payload=self.d)
+        self.assertEqual([(r['path'], r['sha256']) for r in rows], [(S['LEDGER_CACHE'], digest)])
+        self.res.write_text('%s\t%s\tdropped: cache loop iteration\n' % (digest, S['LEDGER_CACHE']))
+        self.assertEqual(S['unresolved'](self.ledger, self.res, payload=self.d), [])
+        for bad in (dict(record, ledger=dict(path='/usr/lib/x', sha256=digest)), dict(action='install'), []):
+            with self.assertRaises(ValueError):
+                S['record_cache'](self.ledger, bad, 'mbp-a')
+        with self.assertRaises(ValueError):
+            S['record_cache'](self.ledger, record, '')
+        current = self.d / 'current.json'
+        current.write_text(__import__('json').dumps(record))
+        out = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/swaps.py'), 'record-cache', str(current),
+                              '--laptop', 'mbp-b', '--ledger', str(self.ledger)], capture_output=True, text=True)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn('mbp-b', self.ledger.read_text().splitlines()[-1])
+
     def test_no_ledger_is_clean(self):
         self.assertEqual(S['unresolved'](self.d / 'none.tsv', self.res, payload=self.d), [])
 
@@ -140,7 +164,7 @@ class ProvenSwaps(unittest.TestCase):
                      (TOP / 'pipeline/golden-run', TOP / 'pipeline/assemblies/mbp92-26B131.json', '--stage-kit',
                       '--work', self.d / 'stage'),
                      (TOP / 'pipeline/release-cut', TOP / 'pipeline/assemblies/mbp92-26B131.json', '--write',
-                      self.d / 'release.json', '--release', 'x', '--channel', 'dev', '--version', 'v0.0.0')):
+                      self.d / 'release.json', '--channel', 'dev', '--version', 'v0.0.0')):
             r = self.run_tool(*argv)
             self.assertEqual(3, r.returncode, (argv, r.stdout[-500:], r.stderr[-500:]))
             self.assertIn('refused: 1 proven live swap', r.stderr)

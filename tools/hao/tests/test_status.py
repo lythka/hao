@@ -9,7 +9,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import status as ST        # noqa: E402
 
 
@@ -60,7 +60,9 @@ class Status(unittest.TestCase):
         self.assertEqual(got['last_stop'], 'none')
 
     def test_install_record_and_last_stop(self):
-        with tempfile.TemporaryDirectory() as d:
+        from unittest import mock
+        import frontdoor as FD
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(FD, 'checkout', return_value=True):
             got = self.gather(d, record={'date': '2026-11-16', 'release': 'v0.0.1', 'packs': ['base', 'mbp92']},
                               **{'install-20261116-1823': {'command': 'install', 'events': [
                                   {'ev': 'run.end', 'ok': False, 'what': 'the build onto /dev/disk0 failed'}]}})
@@ -79,6 +81,18 @@ class Status(unittest.TestCase):
         ST.show(CON.Console('json', out=out, env={}), got)
         ev = json.loads(out.getvalue())
         self.assertEqual((ev['ev'], ev['where']), ('status', 'installer'))
+
+
+    def test_a_release_hides_the_developer_rows(self):
+        from unittest import mock
+        import frontdoor as FD
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(FD, 'checkout', return_value=False):
+            got = self.gather(d, record={'date': '2026-11-16', 'release': 'v0.0.1', 'packs': ['base', 'mbp92']})
+            out = Pipe()
+            ST.show(CON.Console('steps', out=out, env={}), got)
+        self.assertEqual(got['installed'], '2026-11-16 · v0.0.1')            # no pack names
+        self.assertNotIn('Update', out.getvalue())
+        self.assertIn('Installed    2026-11-16 · v0.0.1', out.getvalue())
 
 
 if __name__ == '__main__':

@@ -67,18 +67,18 @@ def main():
     args = parser.parse_args()
     if args.command in ('metallibs', 'hello'):
         profile = 'metallib-repairs-golden-gate.txt' if args.command == 'metallibs' else 'hello-golden-gate.txt'
-        run(sys.executable, '-I', REPO / 'cache/metallib/make', args.system.resolve(),
+        run(sys.executable, '-I', REPO / 'src/cache/metallib/metallib', args.system.resolve(),
             args.output.resolve(), '--work', args.work.resolve(), '--paths',
-            REPO / 'cache/metallib/profiles' / profile)
+            REPO / 'src/cache/metallib/profiles' / profile)
     elif args.command == 'runtime':
-        run(sys.executable, '-I', REPO / 'cache/metallib/make', 'runtime-build',
+        run(sys.executable, '-I', REPO / 'src/cache/metallib/metallib', 'runtime-build',
             args.input.resolve(), args.output.resolve(), '--llvm', args.llvm.resolve(),
             '--compiler', args.compiler.resolve())
     elif args.command == 'compiler-runtime':
-        run(sys.executable, '-I', REPO / 'cache/metallib/make', 'translation-build',
+        run(sys.executable, '-I', REPO / 'src/cache/metallib/metallib', 'translation-build',
             args.output.resolve(), *(['--llvm', args.llvm.resolve()] if args.llvm else []))
     elif args.command == 'framebuffer':
-        run(sys.executable, '-I', REPO / 'patches/golden-gate-metal-framebuffer/build/metal-framebuffer',
+        run(sys.executable, '-I', REPO / 'src/shims/metal-framebuffer/metal-framebuffer',
             'build', args.output.resolve())
     elif args.command == 'mps-plan':
         sys.path.insert(0, str(REPO / 'patches/golden-gate-userspace/src'))
@@ -95,9 +95,9 @@ def main():
         from mps_apply import apply
         print(json.dumps(apply(args.cache, args.output), indent=2))
     elif args.command == 'test':
-        run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'cache/metallib/lib')
+        run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'src/cache/metallib/lib')
         run(sys.executable, '-I', '-m', 'unittest', 'discover',
-            '-s', 'patches/golden-gate-metal-framebuffer/build/tests', '-p', 'test_lower.py')
+            '-s', 'src/shims/metal-framebuffer/tests', '-p', 'test_lower.py')
         run(sys.executable, '-I', '-m', 'unittest', 'discover', '-s', 'tools/metal-fixes/tests')
     else:
         parser.print_help()

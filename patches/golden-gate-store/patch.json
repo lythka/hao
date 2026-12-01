@@ -1,9 +1,20 @@
 {
- "revision": 7,
  "pack": "os-extras",
  "stage": "oclp-hook",
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:edit_engine",
+   "usr/lib/hao/stub-identities"
+  ],
+  "writes": [
+   "System/Applications/App Store.app/Contents/MacOS/App Store",
+   "usr/lib/hao/stub-identities",
+   "usr/lib/hao/libhao-appstore-policy.dylib"
+  ],
+  "why": "App Store's x86_64 slice is the stub hao-runtime-fold embeds on the target: src/host-tools/edit-engine/stub-edit edits and re-signs that slice there (edits/app-store-ui.json) and rewrites its stub-identities line with the CDHash it gets; it also removes the policy library's old name. The two daemons and the policy library are declared files."
+ },
  "status": "product",
- "validated": false,
  "inputs": [
   "store_service",
   "edit_engine"
@@ -45,14 +56,17 @@
   },
   {
    "path": "System/Applications/App Store.app/Contents/MacOS/App Store",
-   "edits": "edits/app-store-ui.json",
    "install": {
     "mode": "0755",
     "owner": "root:wheel",
     "flags": [
      "restricted"
     ]
-   }
+   },
+   "edits": "edits/app-store-ui.json",
+   "after": [
+    "usr/lib/hao/stub-identities"
+   ]
   }
  ],
  "requires": {

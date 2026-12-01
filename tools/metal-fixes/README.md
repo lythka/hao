@@ -3,7 +3,7 @@
 One command for the Golden Gate (macOS 27) Metal repairs on MacBookPro9,2 (Intel HD
 4000): it builds the artifacts that the Metal input rows select, installs them into
 an offline System, and runs their tests. The repairs themselves live in
-[`cache/metallib`](../../cache/metallib/README.md),
+[`src/cache/metallib`](../../src/cache/metallib/README.md),
 [`patches/golden-gate-metal-libraries`](../../patches/golden-gate-metal-libraries) and
 [`patches/golden-gate-metal-framebuffer`](../../patches/golden-gate-metal-framebuffer);
 the MPS initializer repair is in `lib/` here.
@@ -30,7 +30,7 @@ python3.14 -I metal-fixes mps-apply --cache X86_DYLD_CACHE_DIRECTORY --output NE
 
 | Command | Output | Input row |
 |---|---|---|
-| `metallibs` | The stock libraries listed in `cache/metallib/profiles/metallib-repairs-golden-gate.txt`, rewritten for the HD 4000 compiler (`cache/metallib/make`); `SOURCES` records the System library each was made from | `metallib_repairs_golden_gate` |
+| `metallibs` | The stock libraries listed in `src/cache/metallib/profiles/metallib-repairs-golden-gate.txt`, rewritten for the HD 4000 compiler (`src/cache/metallib/metallib`); `SOURCES` records the System library each was made from | `metallib_repairs_golden_gate` |
 | `hello` | SetupAssistantSupportUI's hello library (`profiles/hello-golden-gate.txt`), same layout | `hello_metallib_golden_gate` |
 | `runtime` | OCLP's Intel runtime bitcode with the added quad and collective helpers, and the repaired `iCBE.dylib` | `metal_quad_runtime_golden_gate` |
 | `compiler-runtime` | Optional compiler and client adapter dylibs | none |
@@ -81,11 +81,11 @@ build.
 python3.14 -I metal-fixes test
 ```
 
-Runs the `cache/metallib` CPU and compiler tests, the framebuffer lowerer tests
+Runs the `src/cache/metallib` CPU and compiler tests, the framebuffer lowerer tests
 and this folder's tests, including the MPS initializer checks for every family
 from 0 to 30 and the full `mps-apply` path. Tests that need a supplied legacy
 runtime are skipped without it. No GPU workload runs. The framebuffer target
-tests in `patches/golden-gate-metal-framebuffer/build/tests` need their own
+tests in `src/shims/metal-framebuffer/tests` need their own
 environment.
 
 `tests/test_load_paths.py` scans every Mach-O of the HD 4000 Metal stack that the release assembly installs (OCLP's
@@ -105,7 +105,9 @@ other than the one an artifact's `SOURCES` names. Rebuilt artifacts
 reproduce the selected runtime and framebuffer bytes, but acceptance on hardware
 is per patch; see each patch's Validation section.
 
-Licensing: see [NOTICE.md](NOTICE.md).
+Licensing: original to hao-patcher under the repository's MIT license; see the repository's [NOTICE.md](../../NOTICE.md). The optional AIR lowering
+step uses a separate checkout of [MetallibSupportPkg](https://github.com/dortania/MetallibSupportPkg), which keeps
+its own license and is not included here.
 
 ## Revisions
 

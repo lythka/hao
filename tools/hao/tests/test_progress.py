@@ -10,7 +10,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import progress as PROG    # noqa: E402
 
 ASSEMBLY = '''golden-assemble.sh: caffeinate -dimsu keeps this Mac awake until the assembly ends (pid 1241)
@@ -33,6 +33,8 @@ STEP recipe golden-gate-userspace
 @hao {"ev": "progress", "done": 3, "total": 4, "unit": "files"}
 STEP recipe golden-gate-hello
 STEP recipe golden-gate-store
+STEP cache-build
+STEP cache-install
 STEP snapshot
 STEP posts
 STEP post hao-opencore
@@ -96,26 +98,19 @@ def render(text=ASSEMBLY, rc=0, level='steps', out=None, env=None):
 
 class Steps(unittest.TestCase):
     def test_phases_in_plain_words(self):
-        rc, out, logged, _, _ = render()
+        rc, out, logged, _, c = render()
         self.assertEqual(rc, 0)
-        lines = out.splitlines()
-        heads = [l for l in lines if l.startswith('[')]
-        self.assertEqual(heads[0], '[1/7] Lay out the disk')
-        self.assertEqual([h.split('  ')[0] for h in heads],
-                         ['[1/7] Lay out the disk', '[2/7] Copy macOS 27', '[3/7] Add Intel support',
-                          '[4/7] Link the kernel', '[5/7] Apply packs', '[6/7] Seal', '[7/7] Make it bootable'])
-        self.assertIn('  copy the installer\'s tools and Python  ✓', lines)
-        self.assertIn("  kernel collections linked with Tahoe's kmutil  ✓", lines)
-        self.assertIn(sq('  base                   1 recipe  ✓'), lines)          # userspace (the kernel is [4/7])
-        self.assertIn(sq('  metal-3802             1 recipe  ✓'), lines)
-        self.assertIn(sq('  other fixes            1 recipe  ✓'), lines)
-        self.assertIn('  settings, caches and the OpenCore configuration  2 recipes  ✓', lines)
-        self.assertEqual(sum('the System volume' in l for l in lines), 1)          # golden-pristine's repeat
-        self.assertTrue(lines[-1].startswith('  unmount the new volumes  ✓'))
+        self.assertEqual([e['step'] for e in c.events if e['ev'] == 'step.start'],
+                         [p.title for p in PROG.INSTALL])
+        self.assertEqual(len([e for e in c.events if e['ev'] == 'step.end']), 8)
+        self.assertIn('[8/8] Made the disk bootable', out)
+        for word in ('recipe', 'BootKC', 'Preboot', 'Tahoe', 'OCLP', 'packs'):
+            self.assertNotIn(word, out)
+
 
     def test_internal_names_and_chatter_only_in_the_log(self):
         _, out, logged, _, _ = render()
-        for word in ('golden-gate-userspace', 'caffeinate', 'tar:', 'RESULT', 'Volume EFI', 'installed', 'recipe darwin'):
+        for word in ('golden-gate-userspace', 'caffeinate', 'tar:', 'RESULT', 'Volume EFI', 'AppleIntelHD4000Graphics.kext', 'recipe darwin'):
             self.assertNotIn(word, out)
             self.assertIn(word, logged)
         self.assertIn('### exit 0', logged)
@@ -124,23 +119,25 @@ class Steps(unittest.TestCase):
         text = ASSEMBLY.split('STEP snapshot')[0] + 'STEP snapshot\nunmount of /Volumes/macOS refused: Resource busy\nRESULT rc=1\n'
         rc, out, _, r, c = render(text, rc=1)
         self.assertEqual(rc, 1)
-        self.assertIn('  update Preboot, bless, take the system snapshot  ✗', out)
+        self.assertIn('Finishing the system stopped', out)
         x = r.explain(CON.Stopped('the build onto /dev/disk0 failed (exit 1) in step snapshot',
                                   why='the disk is erased and incomplete; it will not start', options=['run it again']))
-        self.assertIn('Resource busy', x.cause)
+        self.assertIsNone(x.cause)
+        self.assertIn('Resource busy', r.error)
         self.assertTrue(x.log.endswith('install.log'))
         err = Pipe()
         c2 = CON.Console('steps', out=err, err=err, env={})
         c2.stopped(x)
         report = sq(err.getvalue())
-        for part in ('STOPPED', 'What happened', 'Why it matters', 'Likely cause', 'What you can do', '1  run it again',
+        for part in ('STOPPED', 'What happened', 'Why it matters', 'What you can do', '1  run it again',
                      'Log: '):
             self.assertIn(part, report)
 
     def test_a_stop_between_lines_marks_its_step(self):
         text = ASSEMBLY.split('STEP post hao-opencore')[0] + 'unmount of /Volumes/macOS refused\n'
         _, out, _, _, _ = render(text, rc=1)
-        self.assertIn('  settings, caches and the OpenCore configuration  ✗  unmount of /Volumes/macOS refused', out.splitlines())
+        self.assertIn('Making the disk bootable stopped', out)
+        self.assertNotIn('/Volumes', out)
 
     def test_a_backend_stop_event_replaces_the_generic_report(self):
         text = 'STEP layout\n@hao {"ev": "stop", "what": "the disk is too small", "options": ["use a 256 GB disk"]}\n'
@@ -150,11 +147,12 @@ class Steps(unittest.TestCase):
         self.assertEqual(x.options, ['use a 256 GB disk', 'run it again'])
 
     def test_quiet_is_one_bar(self):
-        _, out, _, _, _ = render(level='quiet')
-        self.assertNotIn('[1/7]', out)
-        self.assertNotIn('Apply packs', out)
-        self.assertEqual(out.strip().splitlines()[-1].split()[:3], ['Installing', 'macOS', '27'])
-        self.assertIn('100%', out)
+        _, out, _, _, c = render(level='quiet')
+        self.assertNotIn('%', out)
+        self.assertNotIn('Prepare the disk', out)
+        self.assertEqual(len([e for e in c.events if e['ev'] == 'step.end']), 8)
+        self.assertIn('Made the disk bootable', out)
+
 
     def test_json_level_prints_events_only(self):
         _, out, _, _, c = render(level='json')
@@ -169,7 +167,7 @@ class Steps(unittest.TestCase):
         self.assertIsInstance(c.surface, CON.RichSurface)             # the vendored Rich draws the live line
         self.assertIn('\033[?25l', out)                                # cursor hidden while a line is live
         self.assertIn('\033[2K', out)                                  # the live line erased, its final line drawn
-        self.assertIn('\033[1m[1/7] Lay out the disk\033[0m', out)
+        self.assertIn('[1/8] Partitioning the disk', CON.plain(out))
         self.assertIn('\033[38;5;78m✓\033[0m', out)
 
     def test_the_given_environment_wins_over_the_process(self):
@@ -195,8 +193,8 @@ class Steps(unittest.TestCase):
             self.assertTrue(c.save_record())
             text = svg.read_text()
         self.assertIn('<svg', text)
-        self.assertIn('Lay&#160;out&#160;the&#160;disk', text)
-        self.assertNotIn('0s</text>', text)                        # finished lines only, no live frames
+        self.assertIn('Partitioned&#160;the&#160;disk', text)
+        self.assertNotIn('raw command', text)                        # finished lines only, no live frames
 
     def test_no_colour_and_dumb_terminal_are_plain(self):
         for env in ({'NO_COLOR': '1', 'TERM': 'xterm'}, {'TERM': 'dumb'}):
@@ -254,9 +252,9 @@ class Steps(unittest.TestCase):
             r = PROG.Runner(c, 'install', groups=GROUPS, log=Path(d) / 'i.log', popen=popen_of(text), env={})
             r(['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), 'LOCAL'])
         got = sq(out.getvalue())
-        self.assertIn('  BootKC and SystemKC linked, Boot 875abf7d221c…  ✓  matches the proven build', got)
+        self.assertNotIn('BootKC', got)
         self.assertNotIn('HaoExec stamped', got)                      # at -v only; the bind line says it
-        self.assertIn('  4 kernel repairs bound to this kernel, IntelCommpage added  ✓', got)
+        self.assertNotIn('IntelCommpage', got)
 
 
 class Round5(unittest.TestCase):
@@ -270,7 +268,7 @@ class Round5(unittest.TestCase):
                            'pv_addresses.pv_zone': {'segment': '__DATA_CONST', 'offset': '0x111a0'}},
                 'patches': [{'comment': 'Initialize early VM range', 'offset': '0x9efa02', 'length': 104}]}))
             text = 'STEP posts\nSTEP post hao-opencore\nInstalled 4 recorded kernel repairs and IntelCommpage.kext\n'
-            for level, want, absent in (('steps', 'bind  4 kernel repairs against the BootKC just linked  ✓', 'early-vm.site'),
+            for level, want, absent in (('steps', 'Made the disk bootable', 'early-vm.site'),
                                         ('edits', 'early-vm.site  __TEXT +0x8ffa02  104 bytes  9 fields  ✓', None)):
                 out = Pipe()
                 c = CON.Console(level, out=out, env={})
@@ -278,36 +276,34 @@ class Round5(unittest.TestCase):
                     ['sh', 'golden-assemble.sh', str(Path(d) / 'kit'), str(Path(d) / 'local')])
                 got = sq(out.getvalue())
                 self.assertIn(want, got)
-                self.assertIn('→ 1 OpenCore patches written · HaoExec stamped · IntelCommpage table filled', got)
+                if level == 'edits':
+                    self.assertIn('→ 1 OpenCore patches written · HaoExec stamped · IntelCommpage table filled', got)
+                else:
+                    self.assertNotIn('OpenCore patches', got)
                 if absent:
                     self.assertNotIn(absent, got)
 
     def test_the_system_copy_is_a_bar(self):
-        out = Pipe()
-        c = CON.Console('steps', out=out, env={})
+        c = CON.Console('steps', out=Pipe(), env={})
         r = PROG.Runner(c, 'install', log='/dev/null', popen=popen_of(''), env={})
-        view = PROG.Assembly(r, local='/L')
+        view = PROG.Assembly(r)
         view.start()
-        view.step('layout')
-        view.line('/dev/disk11s1  41504653-0000-11AA-AA11-0030654  /V/job/tmp/golden-pristine.x/filesystem')
         view.step('golden-system')
-        used = {'/V/job/tmp/golden-pristine.x/filesystem': 10 * 10 ** 9, '/L/work/mnt/system': 1 * 10 ** 9}
-        saved = PROG.used_bytes
-        PROG.used_bytes = lambda path: used.get(str(path))
-        try:
-            view.tick()                                    # the base: what the new volume held before the copy
-            used['/L/work/mnt/system'] = 5 * 10 ** 9
-            view.tick()
-        finally:
-            PROG.used_bytes = saved
-        self.assertEqual((view.task.done, view.task.total, view.task.unit), (4 * 10 ** 9, 10 * 10 ** 9, 'bytes'))
+        view.event(dict(ev='progress', operation='copy-system', done=4_000_000_000,
+                        total=10_000_000_000, unit='bytes', files_done=4, files_total=10))
+        self.assertEqual((view.task.done, view.task.total, view.task.unit), (4_000_000_000, 10_000_000_000, 'bytes'))
         self.assertIn('4.0 / 10.0 GB', CON.plain(view.task.render()))
+        view.step('group-volumes')
+        self.assertIsNone(view.task.total)
+        view.end(0)
+        self.assertEqual([e for e in c.events if e['ev'] == 'step.end'][-1]['counter']['done'], 4_000_000_000)
+
 
     def test_stopped_says_what_was_left_untouched(self):
         text = 'STEP layout\nSTEP golden-system\nerror: copy failed\n'
         _, _, _, r, _ = render(text, rc=1)
         x = r.explain(CON.Stopped('the build onto /dev/disk0 failed (exit 1)'))
-        self.assertEqual(x.untouched, 'before anything was written to the EFI partition. This Mac will not start from disk0 yet.')
+        self.assertEqual(x.untouched, 'The destination disk may be incomplete. Start from the USB installer to try again.')
 
     def test_unproven_mac_lists_what_is_not_proven(self):
         x = CON.Stopped('this Mac is not proven for this release', code=5,
@@ -538,3 +534,119 @@ class RunnerEnv(unittest.TestCase):
         env = seen[0][1]['env']
         self.assertEqual(env.get('KIT_ON_DRIVE'), '/Volumes/HAO/.hao-build')
         self.assertEqual(env.get('HAO_EVENTS'), '1')
+
+
+class InstallerOutput(unittest.TestCase):
+    def test_child_output_is_only_in_events_and_log(self):
+        noisy = '$ command.py /var/folders/example\nplaced 39\nGENERATE.md owner waiver\n'
+        for level in ('steps', 'quiet', 'json'):
+            with self.subTest(level=level), tempfile.TemporaryDirectory() as d:
+                out = Pipe()
+                c = CON.Console(level, out=out, colour=False)
+                c.build_task = c.task('[3/3] Build', 'quiet')
+                runner = PROG.Runner(c, 'create-installer', log=Path(d)/'backend.log',
+                                     popen=popen_of(noisy + '@hao {"ev":"progress","done":4,"total":8,"unit":"bytes"}\n'))
+                self.assertEqual(runner(['producer']), 0)
+                self.assertEqual((c.build_task.done, c.build_task.total), (4, 8))
+                c.build_task.end(True)
+                captured = '\n'.join(e['text'] for e in c.events if e['ev'] == 'backend.output')
+                for token in ('$ command.py', 'placed 39', 'GENERATE.md owner waiver'):
+                    self.assertIn(token, captured)
+                    self.assertIn(token, (Path(d)/'backend.log').read_text())
+                    if level != 'json':
+                        self.assertNotIn(token, out.getvalue())
+                if level == 'json':
+                    for line in out.getvalue().splitlines():
+                        self.assertIsInstance(json.loads(line), dict)
+
+    def test_build_clears_previous_counts_between_commands(self):
+        c = CON.Console(out=Pipe(), colour=False)
+        c.build_task = c.task('[3/3] Build')
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.progress(8, 8, 'bytes')
+        view.start()
+        self.assertIsNone(c.build_task.total)
+        self.assertEqual(c.build_task.tail, 'preparing the installer')
+        c.build_task.drop()
+
+    def test_plain_and_rich_lines_fit_terminal(self):
+        from unittest import mock
+        for colour in (False, True):
+            for width in (60, 210):
+                with self.subTest(colour=colour, width=width), mock.patch.dict(os.environ, COLUMNS=str(width)):
+                    out = Pipe()
+                    c = CON.Console(out=out, colour=colour, env={'TERM':'xterm-256color', 'HAO_THEME':'dark'})
+                    c.wrap = True
+                    c.print('word ' * 70)
+                    c.close()
+                    self.assertLessEqual(max(map(len, CON.plain(out.getvalue()).splitlines())), min(width,100))
+
+    def test_interrupted_fetch_ends_as_failed(self):
+        import installer
+        from unittest import mock
+        c = CON.Console(out=Pipe(), colour=False)
+        class AcquireError(Exception):
+            pass
+        acquire = dict(load=lambda *a, **kw: [dict(name='file', size=10)],
+                       fetch=mock.Mock(side_effect=KeyboardInterrupt), AcquireError=AcquireError)
+        with self.assertRaises(KeyboardInterrupt):
+            installer.download(c, 'release.json', 'cache', acquire, False)
+        self.assertIsNone(c.live)
+        self.assertFalse([e for e in c.events if e['ev'] == 'task.end'][-1]['ok'])
+
+    def test_unexpected_failure_is_reported_without_traceback(self):
+        import contextlib
+        import runpy
+        import types
+        from unittest import mock
+        hao = runpy.run_path(str(HERE.parent/'hao'))
+        out, err, events = Pipe(), Pipe(), []
+        def save(command, argv, rows):
+            events.extend(rows)
+            return 'create-installer.json'
+        def fail(a, c):
+            raise ValueError('internal command.py detail')
+        with mock.patch.dict(hao['guarded'].__globals__, hook_backends=lambda *a: None,
+                             finish_line=lambda *a: None), mock.patch.object(hao['REP'], 'save_log', save), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = hao['guarded'](fail, log='create-installer')(types.SimpleNamespace(dry_run=True))
+        self.assertEqual(rc, 1)
+        self.assertIn('command stopped unexpectedly', err.getvalue())
+        self.assertNotIn('Traceback', out.getvalue()+err.getvalue())
+        self.assertNotIn('command.py', out.getvalue()+err.getvalue())
+        self.assertIn('Log: create-installer.json', out.getvalue())
+        self.assertIn('ValueError', next(e['traceback'] for e in events if e['ev'] == 'crash'))
+
+    def test_build_estimate_spans_rows_and_child_commands(self):
+        now = [0]
+        c = CON.Console(out=Pipe(), colour=False, clock=lambda: now[0])
+        c.build_task = c.task('[3/3] Build')
+        runner = PROG.Runner(c, 'create-installer')
+        view = PROG.InstallerBuild(runner)
+        view.event(dict(ev='build.row', done=2, total=20, count=2))
+        now[0] = 120
+        view.progress(50, 100, 'bytes')
+        self.assertEqual(c.build_task.done, 3)
+        self.assertEqual(c.build_task.total, 22)
+        self.assertIn('left overall', c.build_task.tail)
+        next_view = PROG.InstallerBuild(runner, phase='kit')
+        self.assertIs(next_view.estimate, view.estimate)
+        self.assertEqual(next_view.estimate['started'], 0)
+        next_view.end(0)
+        self.assertEqual(c.build_task.done, 21)
+        c.build_task.drop()
+
+    def test_installer_nonterminal_heartbeat_stays_at_thirty_seconds(self):
+        import contextlib
+        import runpy
+        import types
+        from unittest import mock
+        hao = runpy.run_path(str(HERE.parent/'hao'))
+        seen = []
+        with mock.patch.dict(hao['guarded'].__globals__, hook_backends=lambda *a: None,
+                             finish_line=lambda *a: None), mock.patch.object(hao['REP'], 'save_log', return_value=None), \
+             mock.patch.object(CON, 'animate_for', return_value=False), contextlib.redirect_stdout(Pipe()):
+            rc = hao['guarded'](lambda a, c: seen.append(c.heartbeat) or 0,
+                                log='create-installer')(types.SimpleNamespace(dry_run=True))
+        self.assertEqual(rc, 0)
+        self.assertEqual(seen, [30])

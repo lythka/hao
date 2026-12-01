@@ -201,11 +201,20 @@ class Run:
         if self.dry:
             return
         who = dict(user=user[0], group=user[1], extra_groups=user[2]) if user else {}
-        r = subprocess.run([str(c) for c in cmd], stdout=self.log, stderr=subprocess.STDOUT,
-                           env=dict(os.environ, **(env or {})), cwd=TOP, **who)
-        if r.returncode:
-            raise Failed('%s exited %d (see the log)' % (Path(str(cmd[0])).name if cmd[0] not in PY else cmd[2],
-                                                         r.returncode))
+        if os.environ.get('HAO_EVENTS') == '1':
+            # Tee every child line so the console's JSON log includes diagnostics and progress.
+            with subprocess.Popen([str(c) for c in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  env=dict(os.environ, PYTHONUNBUFFERED='1', **(env or {})), cwd=TOP, **who) as proc:
+                for raw in proc.stdout:
+                    text = raw.decode('utf-8', errors='replace')
+                    self.log.write(text); self.log.flush()
+                    print(text, end='', flush=True)
+                rc = proc.wait()
+        else:
+            rc = subprocess.run([str(c) for c in cmd], stdout=self.log, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, **(env or {})), cwd=TOP, **who).returncode
+        if rc:
+            raise Failed('%s exited %d (see the log)' % (Path(str(cmd[0])).name if cmd[0] not in PY else cmd[2], rc))
 
     def mount(self, image, name, passphrase=None, owners='on'):
         """IMAGE mounted read-only at work/mnt-NAME. OWNERS 'off' makes every file the caller's own, so an ordinary
@@ -446,10 +455,15 @@ def find_runtime_tool(top, dev=None):
 def run_steps(todo, fs, made, only=(), dry=False):
     """Make each (rows, function) of TODO whose rows are wanted and not in place, in order; the first producer that
     fails or row that does not check after it stops the rest. The rows that failed."""
+    total = sum(len([x for x in rows if x in made and (not only or x in only)]) for rows, _ in todo)
+    done = 0
     for rows, fn in todo:
         rows = [x for x in rows if x in made and (not only or x in only)]
         if not rows:
             continue
+        if os.environ.get('HAO_EVENTS') == '1':
+            print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=len(rows))), flush=True)
+        done += len(rows)
         if all(checks(fs, x) for x in rows):
             print('ok   %s (already in place)' % ', '.join(rows))
             continue
@@ -469,7 +483,20 @@ def run_steps(todo, fs, made, only=(), dry=False):
         if bad:
             print('  STOPPED: %s did not check' % ', '.join(bad))
             return bad
+    if os.environ.get('HAO_EVENTS') == '1':
+        print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=0)), flush=True)
     return []
+
+
+def no_developer_tools(r):
+    """{} where developer tools are installed; else PATH with a private stub xcrun that fails first, so asking xcrun
+    (src/build's toolchain record) does not open macOS's developer-tools install dialog."""
+    if r.dry or subprocess.run(['/usr/bin/xcode-select', '-p'], capture_output=True).returncode == 0:
+        return {}
+    stub = r.private_folder() / 'xcrun'
+    stub.write_text('#!/bin/sh\necho "xcrun: no developer tools on this Mac" >&2\nexit 1\n')
+    stub.chmod(0o500)
+    return {'PATH': str(stub.parent) + os.pathsep + os.environ.get('PATH', '')}
 
 
 DONOR_ROWS = ['tahoe_kmutil', 'tahoe_os_cache_x86_64h', 'tahoe_basesystem', 'tahoe_native_donors',
@@ -499,14 +526,14 @@ def steps(r, fs, a):
             r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', ipsw, '--board', 'j293ap', '--out', made,
                  *(extra or ['--trust-local']))
         else:
-            r.sh(*PY, 'patches/golden-gate-userspace/build/make', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
+            r.sh(*PY, 'src/host-tools/userspace-payload/userspace-payload', '--ipsw', ipsw, '--board', 'j293ap', '--out', out)
         if made != out and not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.symlink_to(made)
 
     def kernel():
         out = P('darwin27_kernel').parents[1]
-        r.sh(*PY, 'tools/kernel-foundation/make', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
+        r.sh(*PY, 'src/kernel/foundation/kernel-foundation', 'kernel', '--kernel', root() / 'System/Library/Kernels/kernel',
              '--out', out)
 
     def python_site():
@@ -523,7 +550,7 @@ def steps(r, fs, a):
                 t.extract(t.getmember('payloads/Tools/RSRRepair'), tools, filter='data')
         # PatcherSupportPkg's image is encrypted with the passphrase OCLP itself mounts it with (its public source)
         psp = r.mount(I('psp_2.0.5'), 'psp', passphrase='password')
-        r.sh(*PY, 'tools/oclp-hardware/make', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
+        r.sh(*PY, 'src/host-tools/oclp-hardware/oclp-hardware', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
              '--rsr-repair', tools / 'payloads/Tools/RSRRepair', '--out', P('oclp_hardware'))
 
     def qemu_reference():
@@ -550,7 +577,7 @@ def steps(r, fs, a):
             entry = next(x for x in r.release['downloads'] if x['row'] == 'installer')
             extra = extra + ['--installer-sha256', entry['sha256']]
         r.sh(*PY, 'pipeline/unpack/donor-inputs', installer, d, '--requirements',
-             'tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
+             'src/host-tools/tahoe-donors/recipes/intel-donors.json', '--kdk', I('kdk'), '--ripatch', I('ripatch'),
              '--target-system', root(), '--target-cache-images', images, *extra)
         for row, src in (('tahoe_kmutil', d / 'tree/usr/bin/kmutil'),
                          ('tahoe_basesystem', d / 'out/BaseSystem-x86_64.dmg')):
@@ -565,7 +592,7 @@ def steps(r, fs, a):
             if cache.exists() and not r.dry:
                 shutil.rmtree(cache)
             r.sh('cp', '-c', '-R', d / 'out/os-cache', cache)
-        T, R = 'tools/tahoe-donors/make', d / 'recipe.json'
+        T, R = 'src/host-tools/tahoe-donors/make', d / 'recipe.json'
         tree = ['--tree', d / 'tree', '--metadata', d / 'lists/sys.tsv', '--links', d / 'zip/AssetData/payloadv2/links.txt']
         layout = ['--tree', d / 'tree', '--unpack', d, '--map', d / 'preboot-recovery-map.tsv']
         for role, row, args in (
@@ -583,41 +610,48 @@ def steps(r, fs, a):
         if all(checks(fs, x) for x in DONOR_ROWS):
             r.discard(d)
 
-    def metal_tools():
-        return I('metal_llvm') if any(x.get('row') == 'metal_llvm' for x in r.release.get('assets', [])) else None
+    def built(name, row, given):
+        """Row ROW made by our compiler's one build path, src/build NAME (src/targets.json), from the checked copies
+        GIVEN ({KEY: PATH}, its --with needs), into a stage in the work folder; the stage's payload/ becomes the row's
+        folder. On a Mac without developer tools, xcrun (which src/build asks for its record's toolchain) is a stub
+        that fails, so no install dialog opens; these targets never need it."""
+        out, stage = P(row), r.work / ('build-' + name)
+        for old in (out, stage):
+            if old.exists() and not r.dry:
+                shutil.rmtree(old)
+        r.sh(*PY, 'src/build', name, '--into', stage,
+             *[w for k, v in given.items() for w in ('--with', '%s=%s' % (k, v))], env=no_developer_tools(r))
+        if not r.dry:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(stage / 'payload', out)
+            shutil.rmtree(stage)
 
     def metallibs():
-        llvm = metal_tools()
-        for row, profile in (('hello_metallib_golden_gate', 'hello-golden-gate.txt'),
-                             ('metallib_repairs_golden_gate', 'metallib-repairs-golden-gate.txt')):
-            if checks(fs, row):
-                continue
-            out = P(row)
-            if out.exists() and not r.dry:
-                shutil.rmtree(out)
-            r.sh(*PY, 'cache/metallib/make', root(), out, '--work', r.work / ('metallib-' + row),
-                 '--paths', 'cache/metallib/profiles/' + profile, *(['--llvm-bin', llvm] if llvm else []))
+        for row, name in (('hello_metallib_golden_gate', 'metallib-hello'),
+                          ('metallib_repairs_golden_gate', 'metallib-repairs')):
+            if not checks(fs, row):
+                built(name, row, {'system-image': userspace() / 'filesystem.dmg', 'metal-llvm': I('metal_llvm')})
 
     def quad():
-        o = I('oclp_hardware') / 'payload'
-        llvm = metal_tools()
-        out = P('metal_quad_runtime_golden_gate')
-        if out.exists() and not r.dry:
-            shutil.rmtree(out)
-        r.sh(*PY, 'cache/metallib/make', 'runtime-build',
-             o / '11.7.10/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split',
-             out, '--llvm', o / '13.2.1-25/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib',
-             '--compiler', o / '11.7.10/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib',
-             *(['--assembler', llvm/'assemble'] if llvm else []))
+        built('metal-quad-runtime', 'metal_quad_runtime_golden_gate',
+              {'oclp-hardware': I('oclp_hardware'), 'metal-llvm': I('metal_llvm')})
 
     def live_text():
-        """A shipped asset's Apple-derived files, made here (metal's tools/live-text/on-mac; each file is checked
+        """A shipped asset's Apple-derived files, made here (metal's src/metal/live-text/on-mac; each file is checked
         against the row's own build.json, nothing is written on a mismatch)."""
-        r.sh(*PY, 'tools/live-text/on-mac', 'runtime', P('live_text_framework'), '--system', root())
+        r.sh(*PY, 'src/metal/live-text/on-mac', 'runtime', P('live_text_framework'), '--system', root())
 
     def compiler_service():
-        r.sh(*PY, 'tools/live-text/on-mac', 'compiler-service', P('metal_compiler_compat'),
+        r.sh(*PY, 'src/metal/live-text/on-mac', 'compiler-service', P('metal_compiler_compat'),
              '--oclp-hardware', I('oclp_hardware'))
+
+    def metal27():
+        """metal27_installed's Metal27 (Apple's Metal cut from the 26B131 Rosetta cache, re-exporting our shim) and its
+        cut report, made into the placed asset (src/metal/adapter/on-mac: Python and codesign; each file checked
+        against its pin before it is written)."""
+        rosetta = r.mount(userspace() / 'rosetta.dmg', 'rosetta')
+        r.sh(*PY, 'src/metal/adapter/on-mac', 'metal', P('metal27_installed'), '--cache',
+             rosetta / 'System/Library/dyld')
 
     def runtime(row):
         """hao_runtime's stubs and dyld, made from the System and Rosetta images (hao-runtime's tools/hao-runtime-on-mac,
@@ -669,8 +703,10 @@ def steps(r, fs, a):
 
     completions = [([row], lambda row=row: runtime(row))
                    for row in ('hao_runtime', 'hao_runtime_fold', 'hao_runtime_fold_catalog')]
-    if (TOP / 'tools/live-text/on-mac').is_file():      # a checkout before metal's producers lists those rows as waiting
+    if (TOP / 'src/metal/live-text/on-mac').is_file():      # a checkout before metal's producers lists those rows as waiting
         completions += [(['live_text_framework'], live_text), (['metal_compiler_compat'], compiler_service)]
+    if (TOP / 'src/metal/adapter/on-mac').is_file():
+        completions += [(['metal27_installed'], metal27)]
     return [(['golden_gate_userspace'], gg_userspace), (['darwin27_kernel'], kernel), (['python_site'], python_site),
             (['oclp_hardware'], oclp_hardware), (['qemu_reference_efi'], qemu_reference), (DONOR_ROWS, donors), (['tahoe_kc_builder'], kc_builder),
             (['hello_metallib_golden_gate', 'metallib_repairs_golden_gate'], metallibs),

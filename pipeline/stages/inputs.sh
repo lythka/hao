@@ -96,7 +96,8 @@ i=0
 while read -r stage name ins; do
     i=$((i + 1))
     recipe=$(python3 -I $TOP/pipeline/patches.py path $name)
-    if [[ $stage == oclp-hook ]]; then d=$SHARE/hooks/$(printf %02d $i)-$name; ditto $recipe/src $d
+    # a recipe without a target step may have no src/: its files come from the overlays (an empty folder for its inputs)
+    if [[ $stage == oclp-hook ]]; then d=$SHARE/hooks/$(printf %02d $i)-$name; if [[ -d $recipe/src ]]; then ditto $recipe/src $d; else mkdir -p $d; fi
     else d=$SHARE/post/$(printf %02d $i)-$name; ditto $recipe $d; fi
     [[ ! -f $recipe/make.sh ]] || sh $recipe/make.sh $d/build   # host build of the patch's binaries, as pipeline/recovery
     mkdir -p $d/inputs
@@ -127,7 +128,7 @@ fi
 {
     echo "oclp $OCLP_FULL ($OCLP), PatcherSupportPkg $($L psp $SHARE/oclp)"
     echo "kdk $KDK ($(shasum -a 256 $KDKDMG | cut -c1-16))"
-    echo "set ${SET:t:r}: $(python3 -I $TOP/pipeline/patches.py revisions $(cut -d' ' -f2 $SHARE/patches.txt))"
+    echo "set ${SET:t:r}: $(python3 -I $TOP/pipeline/patches.py digests $(cut -d' ' -f2 $SHARE/patches.txt))"
     echo "foundation $FOUNDATION"
 } > $SHARE/MANIFEST.txt
 cat $SHARE/MANIFEST.txt

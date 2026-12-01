@@ -1,20 +1,43 @@
 {
- "revision": 5,
  "pack": "dev",
  "stage": "post",
+ "target_step": {
+  "script": "apply.sh",
+  "reads": [],
+  "writes": [
+   "EFI/OC/config.plist"
+  ],
+  "why": "Sets SIP bit 0x4 (task-for-pid) in the EFI partition's OpenCore config.plist, which is made on the target (build-efi, then hao-opencore's kc.bind)."
+ },
  "inputs": [
   "hao_capture_job",
   "hao_capture_inventory",
   "hao_capture_plist"
  ],
  "status": "dev",
- "validated": false,
  "files": [
   {
    "path": "Library/Preferences/Logging/Subsystems/com.hao.plist",
    "origin": {
     "kind": "hao",
-    "note": "Data volume; src/com.hao.plist: the com.hao subsystem's messages persist at Info; root:wheel 0644"
+    "file": "src/com.hao.plist",
+    "note": "Data volume; the com.hao subsystem's messages persist at Info; root:wheel 0644"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "private/var/db/hao-capture",
+   "origin": {
+    "kind": "hao",
+    "folder": true,
+    "note": "Data volume; where the recorder writes, and the capture job's StandardErrorPath folder (launchd would make it 744): root:wheel 0755"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {

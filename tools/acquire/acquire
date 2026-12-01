@@ -18,15 +18,13 @@ cached file is opened without following links and must be a regular file of ours
 the one moved into place. A partial is kept for resuming only when the download stopped; wrong bytes are removed. A download marked "stream" (the IPSW, the installer) is not fetched: the producers
 read only the members they need from its URL, each checked against the release's "pins" (pipeline/unpack/ranged.py).
 
+The release's bootstrap (the asset with "role": "bootstrap", the `hao` the README's command runs) is not fetched.
+
 A release that has a "bundle" ({"file", "url", "size", "sha256", "members"}) publishes its assets inside that one
 archive: an asset naming it ("bundle": FILE) is taken from the archive, not from a URL of its own. The archive is
 the file $HAO_BUNDLE names when that is the pinned one (the bootstrap's verified copy), else it is fetched into the
 cache like any pinned file; each member is then checked against its own size and sha256 before it is moved into
 place, so a cached asset is the same file whichever way it came.
-
-For a candidate, hosted assets (including rehosted Python downloads) come only from --assets-from,
-HAO_BOOTSTRAP_FILES, or the manifest's folder, in that order, or the hash-addressed mirror below. Missing or corrupt
-candidate files never fall back to their unpublished release URLs. Upstream download rows keep their origins.
 
 A local mirror: with HAO_MIRROR=URL set, each entry's first source is URL/sha256/<its sha256>, then its own url and
 mirrors; the size and sha256 checks are the same. A mirror miss (HTTP error, no connection, fewer bytes than pinned)
@@ -126,9 +124,6 @@ def load(manifest, assets_from=None):
         if assets_from and isinstance(bundle['name'], str):
             bundle['mirrors'] = [bundle['url']] if bundle['url'] else []
             bundle['url'] = asset_source(assets_from) + urllib.parse.quote(bundle['name'])
-        if m.get('candidate'):
-            source = assets_from or os.environ.get('HAO_BOOTSTRAP_FILES') or Path(manifest).parent
-            bundle['url'], bundle['mirrors'] = asset_source(source) + urllib.parse.quote(str(bundle['name'])), []
         for k, t in (('name', str), ('url', str), ('size', int), ('sha256', str)):
             if not isinstance(bundle.get(k), t) or isinstance(bundle.get(k), bool):
                 raise AcquireError('%s: its bundle needs %s' % (manifest, k))
@@ -136,6 +131,10 @@ def load(manifest, assets_from=None):
         if problem:
             raise AcquireError('%s: bundle %r %s' % (manifest, bundle['name'], problem))
     for a in m.get('assets') or []:
+        if a.get('role') == 'bootstrap':
+            # the bootstrap `hao` is the file that started hao: nothing reads it again, and before the release is
+            # published (pipeline/release-test) its URL does not answer yet
+            continue
         row = {'name': a.get('file'), 'url': a.get('url'), 'size': a.get('size'), 'sha256': a.get('sha256'),
                'mirrors': list(a.get('mirrors', [])), 'kind': 'asset', 'row': a.get('row')}
         if a.get('bundle') is not None:
@@ -146,23 +145,10 @@ def load(manifest, assets_from=None):
             rows.append(row)
             continue
         if assets_from and isinstance(row['name'], str):
-            # the folder release-cut staged: our assets at its top, those another repository hosts in external/
-            row['mirrors'] = [asset_source(assets_from) + 'external/' + urllib.parse.quote(row['name'])] + (
-                [row['url']] if row['url'] else []) + row['mirrors']
+            # the folder release-cut staged (DIR/FILE), then the asset's own url
+            row['mirrors'] = ([row['url']] if row['url'] else []) + row['mirrors']
             row['url'] = asset_source(assets_from) + urllib.parse.quote(row['name'])
         rows.append(row)
-    if m.get('candidate'):
-        # Candidate release URLs do not exist. Never fall back to them, even
-        # when the local copy is absent or corrupt. Fetch still verifies bytes.
-        source = assets_from or os.environ.get('HAO_BOOTSTRAP_FILES') or Path(manifest).parent
-        prefix = asset_source(source)
-        for row in rows:
-            if row.get('bundle'):
-                continue
-            if row['kind'] == 'asset' or str(row.get('url', '')).startswith(
-                    'https://github.com/lythka/hao-assets/releases/download/'):
-                row['url'] = prefix + urllib.parse.quote(row['name'])
-                row['mirrors'] = []
     if not rows:
         raise AcquireError('%s has no downloads or assets' % manifest)
     names = set()

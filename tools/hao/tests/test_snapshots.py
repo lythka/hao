@@ -14,7 +14,7 @@ import unittest
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
 sys.path.insert(0, str(HERE))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import progress as PROG    # noqa: E402
 from test_progress import ASSEMBLY, GROUPS, popen_of, Pipe   # noqa: E402
 
@@ -30,9 +30,9 @@ def render(level, text=ASSEMBLY, rc=0, argv=None, command='install'):
         r = PROG.Runner(c, command, groups=GROUPS, log=Path(d) / 'run.log', popen=popen_of(text, rc), env={})
         r(argv or ['sh', '/Volumes/HAO/kit/assembly-source/golden-assemble.sh', '/nonexistent/kit', '/nonexistent/local'])
         if rc:
-            c.stopped(r.explain(CON.Stopped('the build onto /dev/disk0 failed (exit %d) in step posts' % rc,
+            c.stopped(r.explain(CON.Stopped('installation could not finish',
                                             why='the disk is erased and incomplete; it will not start',
-                                            options=['run it again: /Volumes/HAO/install'])))
+                                            options=['Start the installer again to retry.'])))
         return re.sub(r'(/private)?/var/folders/\S+?/run\.log|/tmp\S*/run\.log|%s' % re.escape(str(Path(d))), '<LOG>',
                       out.getvalue()).replace(str(Path(d)), '<TMP>')
 

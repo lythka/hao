@@ -5,8 +5,8 @@ Each command resolves the same things first: the Mac (a hao detect profile, or -
 packs, the assembly (pipeline/assemblies: target, Golden Gate and donor builds, set) and the recipes each pack brings
 (pipeline/patches.py plan --packs). Then it shows its steps at the console's level and, without --dry-run, runs them:
 
-  build-image       materialise the overlays and assemble an image in the builder VM (pipeline/golden-run
-                    --from-overlays), committed to an image repository. Development and CI.
+  build-image       materialise the overlays and assemble an image in the builder VM (pipeline/golden-run),
+                    committed to an image repository. Development and CI.
   build-disk        output (b): the same assembly onto an external SSD (disks.py "external" gate)
   create-installer  output (a): the USB stick, partition 1 OpenCore + Recovery with the launcher, partition 2 the kit
   install           on the target, from the stick: the assembly onto the internal disk (disks.py "internal" gate)
@@ -37,6 +37,9 @@ import disks as DISKS
 import macos as MAC
 import assets as ASSETS
 import safety as SAFE
+import waydown as WD
+from waydown import (RECORD, MANIFESTS, BOOTSTRAP, RESTART_SECONDS, data_volume, write_install_record,  # noqa: F401
+                     set_startup_disk, key_within, restart)
 
 TOP = Path(__file__).resolve().parents[3]
 ASSEMBLIES = TOP / 'pipeline' / 'assemblies'
@@ -45,36 +48,44 @@ TARGETS = TOP / 'pipeline' / 'targets'
 
 # The step lists of the console mockups (Hao Console Variations), per command.
 HOST_STEPS = ('Download', 'Unpack', 'Prepare packs')
-DISK_STEPS = ('Lay out the disk', 'Copy macOS', 'Add Intel support from Tahoe', 'Apply packs', 'Link the kernel', 'Seal',
+from progress import INSTALL
+DISK_STEPS = tuple(phase.title for phase in INSTALL)
+STEPS = ('Lay out the disk', 'Copy macOS', 'Add Intel support from Tahoe', 'Apply packs', 'Link the kernel', 'Seal',
               'Make it bootable')
 STEPS = {
     'build-image': ('Prepare packs', 'Assemble in the builder VM', 'Commit the image'),
     'build-image-here': ('Prepare the kit', 'Assemble the image on this Mac', 'Keep the reusable parts'),
+    'build-image-bundle': ('Prepare the kit', 'Assemble the image on this Mac', 'Keep the reusable parts',
+                           'Make the image bundle'),
     'build-disk': HOST_STEPS + DISK_STEPS,
     'create-installer': HOST_STEPS + ('Write the USB installer',),
     'install': DISK_STEPS,
 }
 # What each disk step is, in golden-image.py's terms (LAYERS, then the set, then snapshot/posts/EFI).
-DISK_DETAIL = {
-    'Lay out the disk': 'APFS container, System + Data volume group, firmlinks, Preboot, Recovery',
-    'Copy macOS': 'Golden Gate System and Data template',
-    'Add Intel support from Tahoe': 'kernel, kexts, DriverKit and boot files (donors), OCLP hardware overlay',
-    'Apply packs': 'each overlay file checked against its manifest',
-    'Link the kernel': 'kernel collections with Tahoe\'s kmutil, then kc-binder binds the kernel repairs',
-    'Seal': 'cryptex container and seal, snapshot',
-    'Make it bootable': 'OpenCore to the EFI partition, bless',
-}
+DISK_DETAIL = {phase.title: phase.note for phase in INSTALL}
 HERE_STEPS = ('Prepare the kit', 'Assemble the image on this Mac', 'Keep the reusable parts')
 BUILDS = Path.home() / 'Library' / 'Caches' / 'hao' / 'builds'
 AMFI_RELAXED = re.compile(r'(^|\s)(amfi_get_out_of_my_way=(1|0x1)|amfi=0x80)(\s|$)')
 
 
-def environment_refusal(host):
+# What a build Mac leaves to the target's finish (golden-image.py FINISH_KINDS; FINISH.json's "system", waydown.py):
+# the firmlinks, which need AMFI relaxed, and the boot snapshot that must hold them.
+FINISH = ('firmlinks', 'snapshot')
+# A bundle folder's name as the NetBoot server offers it (src/installer/netboot: letters, digits and . _ , + -)
+BUNDLE_NAME = re.compile(r'^[A-Za-z0-9._,+-]+$')
+
+
+def environment_refusal(host, finish=False, elevated=False):
     """Why this Mac cannot assemble onto a disk, or None. The assembly formats APFS, makes firmlinks with an ad hoc
     entitled tool and sets restricted flags, as it does in the builder VM: root, SIP's filesystem protection off
-    (CSR_ALLOW_UNRESTRICTED_FS) and AMFI relaxed (amfi_get_out_of_my_way=1, or the NetBoot Recovery's amfi=0x80)."""
-    if host.euid() != 0:
+    (CSR_ALLOW_UNRESTRICTED_FS) and AMFI relaxed (amfi_get_out_of_my_way=1, or the NetBoot Recovery's amfi=0x80).
+    FINISH: an image the target finishes (FINISH): root only. What else an everyday macOS refuses is the Phase 0
+    spike's question (pipeline/buildmac-split.json); the assembly stops at the first refusal and names its step.
+    ELEVATED: hao runs as the user and its root steps run through sudo -n, with the password asked once (admin.py)."""
+    if host.euid() != 0 and not elevated:
         return 'not running as root'
+    if finish:
+        return None
     csr = host.csr_config()
     if csr is None or not csr & MAC.CSR_ALLOW_UNRESTRICTED_FS:
         return 'System Integrity Protection\'s filesystem protection is on'
@@ -89,6 +100,12 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
     """Stage the kit (unless --kit names one), assemble it onto the confirmed disk with golden-assemble.sh, keep the
     sealed cryptex images it made. Returns the build folder."""
     why = environment_refusal(host)
+    if why and policy == 'internal':          # hao install: the user's words
+        raise Stopped('macOS 27 can be installed only from the USB installer', cause=why, code=5,
+                      why='the USB installer starts this Mac in the way installing needs',
+                      options=['Start this Mac from the USB installer: hold Option while it starts and choose EFI Boot. '
+                               'The installer opens on its own.'],
+                      untouched='nothing was written to any disk')
     if why:
         raise Stopped('this Mac cannot build onto a disk: %s' % why,
                       why='the build formats APFS and makes firmlinks, which macOS allows only with System Integrity '
@@ -96,7 +113,7 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
                       options=['start the Mac from the hao installer and run hao install there',
                                'or build an image file instead: hao build-image REPO --model MODEL'],
                       untouched='nothing was written to any disk')
-    name = DISKS.normalize(a.disk)
+    name = DISKS.normalize(a.disk) if policy != 'image' else None
     work = Path(getattr(a, 'work', None) or BUILDS / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')).resolve()
     record = None
     kit = Path(a.kit).resolve() if getattr(a, 'kit', None) else None
@@ -109,9 +126,11 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
             check = SAFE.others_can_change_tree if where in tree else SAFE.others_can_change
             why = check(where, owners=not on_stick)
             if why:
-                raise Stopped('nothing was erased: %s' % why, untouched='nothing was written to any disk',
-                              options=['make that folder yours and not writable by others (chmod go-w), or use another'])
-    no_one_else(work, TOP / 'store', *([kit] if kit else []), tree=[kit] if kit else [])
+                c.event('folder.refused', detail=why)
+                raise Stopped('the work folder can be changed by another user', untouched='nothing was written to any disk',
+                              options=['Use a private work folder that other users cannot change.'])
+    with c.task('Checking installation files'):
+        no_one_else(work, TOP / 'store', *([kit] if kit else []), tree=[kit] if kit else [])
     if kit is None:
         record = work / 'record'
         cmd = [sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), str(path), '--stage-kit',
@@ -123,16 +142,23 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
                           options=['the record is in %s' % record])
         kit = work / 'stage' / 'share'
     if not (kit / 'kit.json').is_file():
-        raise Stopped('%s is no kit (no kit.json)' % kit, untouched='nothing was written to the disk')
+        raise Stopped('%s holds no installation files (no kit.json)' % kit, untouched='nothing was written to the disk')
     local = assembly_local(a, work)
     prior = resumed_work(a)
     # A kit staged here is collected afterwards (golden-run --collect-kit keeps its sealed cryptex images); a kit
     # named with --kit (hao install from the stick) is not, so storing them would only fill the stick.
+    # policy image (hao install --build-on-drive): no disk; golden-image.py's ImageTarget, the raw image
+    # LOCAL/target.img, on the drive the kit is on (kit.py render without --disk)
     cmd = ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)] + (
-           [] if record is not None else ['--no-cryptex-cache']) + ['--disk', name,
-           '--confirm-disk', name] + (['--external'] if policy == 'external' else []) + (
+           [] if record is not None else ['--no-cryptex-cache']) + (['--disk', name,
+           '--confirm-disk', name] if name else []) + (['--external'] if policy == 'external' else []) + (
            ['--resume', str(prior)] if prior else [])
-    no_one_else(kit, local, tree=[kit])
+    if record is None:
+        # a kit named with --kit had its whole tree checked above (minutes over USB): only the assembler's folder is new
+        no_one_else(local)
+    else:
+        with c.task('Checking the prepared files'):
+            no_one_else(kit, local, tree=[kit])
     if local.exists() and (not local.is_dir() or local.is_symlink() or any(local.iterdir())):
         # the assembler's own folder is new (its configuration and copies are made there as root, never over old files)
         raise Stopped('nothing was erased: %s is not a new, empty folder' % local, untouched='nothing was written to any disk',
@@ -155,17 +181,18 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
             raise Stopped('/dev/%s was not erased: %s' % (name, why), untouched='nothing was written to any disk',
                           options=['check the disks (diskutil list) and run the command again'])
     c.event('command', argv=cmd)
-    c.item('assemble onto /dev/%s  %s' % (name, DISKS.label(info)), 'steps')
+    c.item('Installing on %s' % (DISKS.label(info) if info else local / 'target.img'), 'files')
     rc = run(cmd)
     if rc:
-        options = ['the assembler\'s record and logs: %s' % (local / 'work'),
-                   'run the command again: it starts from an empty disk']
         step = failed_step(local / 'work')
+        c.event('install.failed', disk=name, returncode=rc, step=step, work=str(work))
+        options = ['Start the installer again to retry from the beginning.' if not name else
+                   'Start the installer again to retry from an empty disk.']
         if step in RESUMABLE:
-            options.append('or continue at %s once its cause is fixed: the same command with --resume %s'
-                           % (step, work))
-        raise Stopped('the build onto /dev/%s failed (exit %d)%s' % (name, rc, ' in step ' + step if step else ''),
-                      why='the disk is erased and incomplete; it will not start', options=options)
+            options.append('You can also continue this attempt using the saved work folder; see the install guide.')
+        raise Stopped('installation could not finish' if name else 'building macOS 27 could not finish',
+                      why='The destination disk is incomplete and cannot start macOS yet.' if name else
+                          'Nothing on this Mac\'s disks was changed.', options=options)
     if record is not None and run([sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), '--collect-kit',
                                    str(record)]):
         c.warning('the sealed cryptex images were not kept for reuse; the next build makes them again')
@@ -174,6 +201,16 @@ def assemble_onto(a, c, host, path, info, policy, run=subprocess.call):
 
 # golden-image.py's RESUMABLE: the steps a failed install can continue at (the steps before them completed)
 RESUMABLE = ('boot-and-esp', 'hardware', 'cache-build', 'posts')
+
+
+def step_title(step):
+    """The install screen's name for an assembly step (progress.INSTALL), e.g. 'hardware' -> 'Adding support for this
+    Mac'; the step itself when no phase lists it."""
+    for name in (step, (step or '').split(' ')[0], (step or '').rstrip('s')):   # 'recipe NAME', 'recipes'
+        for phase in INSTALL:
+            if name in phase.steps:
+                return phase.title
+    return step
 
 
 def failed_step(work):
@@ -200,7 +237,8 @@ def resumed_work(a):
     for folder in (Path(a.resume) / 'local' / 'work', Path(a.resume)):
         if (folder / 'build.json').is_file():
             return folder.resolve()
-    raise Stopped('%s holds no failed install (no local/work/build.json)' % a.resume, untouched='nothing was written')
+    raise Stopped('%s is not the folder of a stopped install' % a.resume, untouched='nothing was written',
+                  options=['name the folder the failure panel or its log gives, or start without --resume'])
 
 
 def _quiet(fn, *args, **kw):
@@ -312,6 +350,83 @@ def assembly(name, profile, golden=None, image=None):
         raise Stopped('no single release assembly for %s' % profile['model'],
                       options=['name one: --assembly NAME (pipeline/assemblies)'])
     return found[0]
+
+
+# The shared-cache rebuild is optional, all or nothing; rebuilt is the default (owner, 2026-11-30). The two forms of
+# an image are two profiles (pipeline/profiles: "stock_cache" names the form with Apple's cache; patches.py
+# stock_cache_problems keeps them equal but for the cache variants) and so two assemblies: the choice picks one.
+SHARED_CACHE = ('rebuilt', 'stock')
+CACHE_QUESTION = 'Which shared cache should macOS 27 use?'
+CACHE_REBUILT = ('Rebuild the shared cache (recommended: faster apps; needs about %d GB more free space and extra '
+                 'time)')
+CACHE_STOCK = 'Use Apple\'s shared cache (smaller, quicker to install)'
+
+
+def running_release():
+    """The release.json of the hao that runs (release_of's order: the USB installer's, else the one beside hao), or
+    None in a checkout."""
+    stick = Path(os.environ['HAO_STICK']) if os.environ.get('HAO_STICK') else None
+    for rel in ([stick / 'release.json'] if stick else []) + [TOP / 'tools' / 'hao' / 'release.json']:
+        try:
+            return json.loads(rel.read_text())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def cache_options(path, asm, release=None):
+    """{'rebuilt': (path, asm), 'stock': (path, asm)}: assembly ASM (at PATH) and its other form, with or without the
+    shared-cache rebuild (its image profile's "stock_cache", or the profile that names it so), else {} (an image with
+    one form, e.g. generic). With RELEASE, only a form the release carries ("profiles"), by the release's assembly."""
+    profiles = image_profiles()
+    name = asm.get('patch_set')
+    stock = (profiles.get(name) or {}).get('stock_cache')
+    other = stock or next((n for n, p in profiles.items() if p.get('stock_cache') == name), None)
+    if other is None:
+        return {}
+    try:
+        if release is not None:
+            entry = (release.get('profiles') or {}).get(other)
+            if entry is None:
+                return {}
+            found = assembly(entry['assembly'], {}, image=other)
+        else:
+            found = assembly(None, {}, golden=asm.get('golden_build'), image=other)
+    except Stopped:
+        return {}
+    return {'rebuilt': (path, asm), 'stock': found} if stock else {'rebuilt': found, 'stock': (path, asm)}
+
+
+def cache_choice(a, c, path, asm, release=None, ask=True):
+    """(path, asm) of the shared cache chosen: --shared-cache, else the question (ASK; the first answer, rebuilt, is
+    the default and is taken without asking when the output is JSON lines: the installer's own window runs
+    build-image that way). Keeps the answer in a.shared_cache and the assembly in a.assembly, so a later resolve (and
+    a --with-image drive's install launcher, which gets --assembly) builds the same."""
+    options = cache_options(path, asm, release)
+    choice = getattr(a, 'shared_cache', None)
+    if not options:
+        has = 'rebuilt' if asm.get('cache_rebuild_hook') else 'stock'
+        if choice not in (None, has):
+            raise Stopped('this image has only %s shared cache' % ('a rebuilt' if has == 'rebuilt' else 'Apple\'s'),
+                          options=['leave out --shared-cache, or give --shared-cache %s' % has],
+                          untouched='nothing was built')
+        return path, asm
+    import space as SPACE
+    extra = round(SPACE.install_disk()['rebuild'])
+    choices = [(CACHE_REBUILT % extra, 'rebuilt'), (CACHE_STOCK, 'stock')]
+    if choice is None and ask and getattr(c, 'level', None) != 'json':
+        from installer import choose
+        choice = choose(c, 'shared-cache', CACHE_QUESTION, choices)
+    elif choice is None:
+        choice = 'rebuilt'
+        c.event('answer', key='shared-cache', choice=1, label=choices[0][0], default=True)
+    a.shared_cache = choice
+    path, asm = options[choice]
+    a.assembly = path.stem
+    if getattr(a, 'image_profile', None):
+        a.image_profile = asm['patch_set']
+    c.event('shared-cache', choice=choice, assembly=path.stem)
+    return path, asm
 
 
 def set_file(patches, name):
@@ -426,6 +541,13 @@ def resolve(a, c, command):
         raise Stopped('image profile %s is for target %s, the Mac is %s' % (image, target, profile.get('target')))
     proof_gate(a, c, profile, command)
     path, asm = assembly(getattr(a, 'assembly', None), profile, image=image)
+    asked = (command == 'build-image' and getattr(a, 'out', None) is None) or (
+        command == 'create-installer' and getattr(a, 'build_on_drive', False) and not getattr(a, 'kit', None))
+    if asked or getattr(a, 'shared_cache', None):
+        # asked by the user's build-image (in a terminal, or the installer's own window) and create-installer
+        # --with-image; the rest (build-image REPO, install from the drive's launcher) build what --assembly names,
+        # unless --shared-cache says
+        path, asm = cache_choice(a, c, path, asm, running_release(), ask=asked)
     groups = recipes_by_pack(asm, profile)
     proven = 'proven model %s' % c.ok if profile.get('proven_model') else 'not proven on this model'
     c.banner('hao %s  macOS 27 %s for %s  (%s)' % (command, asm['golden_build'], profile['model'], proven),
@@ -437,8 +559,8 @@ def resolve(a, c, command):
     for pack, names in groups.items():
         c.print('  %s %s' % (c.paint('bold', '%-22s' % pack), ', '.join(names) or '-'), 'edits')
     if asm.get('cache_rebuild_hook'):
-        c.print('Shared cache: rebuilt on the target before first boot; allow 55 GB of free scratch space and '
-                'roughly 25–60 extra minutes on Ivy Bridge (estimate, not a hardware measurement).')
+        c.print('The shared cache is built for this Mac during installation: its disk needs 55 GB free for it, and '
+                'this step can take hours.')
     return profile, path, asm, groups
 
 
@@ -472,11 +594,13 @@ def show_steps(c, command, groups):
 
 
 def golden_run_command(path, repo, overlay_system=None, store=None):
+    """golden-run's command line: every build installs from the overlays; OVERLAY_SYSTEM is only checked to be the
+    assembly's build, STORE is the edit-engine store."""
     cmd = [sys.executable, '-I', str(TOP / 'pipeline' / 'golden-run'), str(path), '--repo', str(repo)]
     if overlay_system:
-        cmd += ['--from-overlays', '--overlay-system', str(overlay_system)]
-        if store:
-            cmd += ['--overlay-store', str(store)]
+        cmd += ['--overlay-system', str(overlay_system)]
+    if store:
+        cmd += ['--overlay-store', str(store)]
     return cmd
 
 
@@ -515,15 +639,41 @@ def export_image(a, c, repo, run=subprocess.call):
     c.item('raw image  %s' % out, 'steps', ok=True)
 
 
-def build_image_here(a, c, host, path, groups, run=subprocess.call):
+ADMIN_PROMPT = 'Password to build the macOS 27 image: '
+
+
+def elevated(c, host):
+    """Whether this build runs its root steps through sudo -n: hao runs as the user (the release's `curl | sh` never
+    runs it as root) and the command holds an admin.Authorization, as create-installer does. As root: no."""
+    return host.euid() != 0 and getattr(c, 'authorization', None) is not None
+
+
+def ask_admin(c, host):
+    """The password, once, before the long work: admin.Authorization keeps it current until the command ends."""
+    if not elevated(c, host):
+        return
+    c.item('Administrator access is needed to assemble the image. Enter your password once.', 'quiet', ev='admin.ask')
+    c.authorization.authorize(ADMIN_PROMPT)
+
+
+def build_image_here(a, c, host, path, groups, run=subprocess.call, profile=None, asm=None):
     """build-image --here: no builder VM. Stage the kit, assemble it on this Mac into a raw image file, keep the sealed
     cryptex images for the next build; the image file is the result (REPO is then the .img path). The Mac needs what
     the VM gives the assembly (root, SIP's filesystem protection off, AMFI relaxed): an Intel Mac booted from the hao
     installer or a hao image, as the North Star's "same assembler against a raw image"."""
     out = Path(a.out).expanduser().resolve()
+    bundle = getattr(a, 'bundle', False) is True      # a flag (argparse store_true)
     if out.exists():
-        raise Stopped('%s exists' % out, options=['name a new image file'], untouched='nothing was built')
-    why = environment_refusal(host)
+        raise Stopped('%s exists' % out, options=['name a new %s' % ('bundle folder' if bundle else 'image file')],
+                      untouched='nothing was built')
+    if bundle and not BUNDLE_NAME.match(out.name):
+        raise Stopped('%s: a bundle folder\'s name has letters, digits and . _ , + - only' % out.name,
+                      options=['name the bundle folder without spaces'], untouched='nothing was built')
+    # the installer's Recovery (or any Mac with SIP and AMFI relaxed) makes the whole image; an everyday macOS leaves
+    # FINISH to the target (pipeline/buildmac-split.json)
+    admin = elevated(c, host)
+    deferred = bundle and environment_refusal(host, elevated=admin) is not None
+    why = environment_refusal(host, finish=deferred, elevated=admin)
     if why:
         raise Stopped('this Mac cannot assemble an image: %s' % why,
                       why='the build formats APFS and makes firmlinks, which macOS allows only with System Integrity '
@@ -531,7 +681,7 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call):
                       options=['run it as root on a Mac started from the hao installer or a hao image',
                                'or build in the builder VM on an Apple silicon Mac (without --here)'],
                       untouched='nothing was built')
-    steps = HERE_STEPS
+    steps = STEPS['build-image-bundle'] if bundle else HERE_STEPS
     c.steps(len(steps))
     work = Path(getattr(a, 'work', None) or BUILDS / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')).resolve()
     # the build's scripts call python3: this Python (the bundled CPython on a Mac without developer tools)
@@ -555,32 +705,296 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call):
         raise Stopped('not enough disk space to assemble the image: %s' % x,
                       options=['free space on this Mac, then build again'], untouched='nothing was assembled')
     c.step(steps[1])
-    cmd = ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)]
+    prefix = []
+    if admin:       # the assembly is the root step: through sudo -n, on the password asked at the start (ask_admin)
+        c.authorization.authorize(ADMIN_PROMPT)
+        c.authorization.check()
+        prefix = ['sudo', '-n']
+    cmd = prefix + ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)] + (
+           ['--finish', ','.join(FINISH)] if deferred else [])
     c.event('command', argv=cmd)
     rc = run(cmd)
     if rc:
         raise Stopped('assembling the image failed (exit %d)' % rc,
                       options=['the assembler\'s record and logs: %s' % (local / 'work')])
+    if admin:       # the image and its folder back to the user, who bundles and moves it
+        cmd = ['sudo', '-n', '/usr/sbin/chown', '%d:%d' % (os.getuid(), os.getgid()), str(local),
+               str(local / 'target.img')]
+        c.event('command', argv=cmd)
+        if run(cmd):
+            raise Stopped('the image could not be handed back to your account', options=[
+                'it is at %s' % (local / 'target.img')])
     c.step(steps[2])
     if run([sys.executable, '-I', golden, '--collect-kit', str(record)]):
         c.warning('the sealed cryptex images were not kept for reuse; the next build makes them again')
     out.parent.mkdir(parents=True, exist_ok=True)
+    if bundle:
+        record = install_record(a, c, profile, path, asm, groups, None, kit) if profile and asm else None
+        return bundle_image(a, c, local, out, run, FINISH if deferred else (), profile=profile, record=record,
+                            asm=asm)
     if run(['mv', str(local / 'target.img'), str(out)]):
         raise Stopped('moving the image to %s failed' % out, options=['it is at %s' % (local / 'target.img')])
     c.done('image built: %s' % out, image=str(out), record=str(record))
     return 0
 
 
-def build_image(a, c, run=subprocess.call, host=None):
+def bundle_image(a, c, local, out, run=subprocess.call, finish=FINISH, profile=None, record=None, asm=None):
+    """The assembled LOCAL/target.img as the ssdimg bundle OUT (`ssdimg bundle --image --finish`: the one bundle format
+    the USB drive, the SSD and the NetBoot server carry), with the one finish manifest (waydown.py, finish_manifest)
+    whose "system" is what build.json's "finish" records, then the image file removed: the bundle holds every chunk of
+    it. PROFILE (hao detect's; default: --model and the patch set asked) and RECORD (install_record) fill the manifest.
+    Returns 0."""
+    image, build = local / 'target.img', local / 'work' / 'build.json'
+    try:
+        left = json.loads(build.read_text()).get('finish')
+    except (OSError, ValueError):
+        left = None
+    if profile is None:
+        model, target = getattr(a, 'model', None), getattr(a, 'target_name', None)
+        profile = dict(model=model if isinstance(model, str) else None,
+                       target=target if isinstance(target, str) else None)
+    manifest = local / 'finish.json'
+    manifest.write_bytes(WD.encode(finish_manifest(profile, record, left)))
+    cmd = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle', str(out), '--image', str(image),
+           '--finish', str(manifest), '--name', out.name]
+    if isinstance(profile.get('model'), str):
+        cmd += ['--model', profile['model']]
+    if asm and asm.get('golden_build'):
+        cmd += ['--macos-build', asm['golden_build']]
+    c.step(STEPS['build-image-bundle'][3])
+    c.event('command', argv=cmd)
+    if run(cmd):
+        raise Stopped('making the image bundle failed', options=['the image is at %s' % image])
+    if run(['rm', '-f', str(image)]):
+        c.warning('the image file %s was not removed; the bundle holds it' % image)
+    c.event('bundle.made', bundle=str(out), finish=list(finish))
+    if deliver_netboot(a, c):
+        # the one serve path: create-installer --netboot (install-netboot) serves this bundle folder unchanged
+        cmd = [sys.executable, '-I', str(TOP / 'tools' / 'hao' / 'hao'), 'create-installer', '--netboot',
+               '--bundle', str(out)]
+        c.event('command', argv=cmd)
+        rc = run(cmd)
+        if rc:
+            raise Stopped('serving the image over the network failed', options=[
+                'the image bundle is kept: %s' % out, 'serve it again: hao create-installer --netboot --bundle %s' % out])
+        c.done('image bundle made and served: %s' % out, bundle=str(out), finish=list(finish))
+        return 0
+    more = (['to install it over the network: hao create-installer --netboot --bundle %s' % out]
+            if getattr(a, 'target_name', None) in NETBOOT_TARGETS else [])
+    c.done('image bundle made: %s' % out, bundle=str(out), finish=list(finish), more=more)
+    return 0
+
+
+def deliver_netboot(a, c):
+    """Whether to serve the bundle over NetBoot now: --deliver netboot|none answers ahead; otherwise asked, only for a
+    patch set NetBoot delivers (MacBookPro9,2) and never inside the installer (it is the target itself)."""
+    deliver = getattr(a, 'deliver', None)
+    if getattr(a, 'target_name', None) not in NETBOOT_TARGETS or os.environ.get('HAO_STICK'):
+        if deliver == 'netboot':
+            raise Stopped('NetBoot delivery is for MacBookPro9,2 images built on another Mac',
+                          options=['write a drive instead: hao create-installer --bundle FOLDER'])
+        return False
+    if deliver in ('netboot', 'none'):
+        return deliver == 'netboot'
+    if getattr(a, 'out_given', True):        # a developer build with REPO: never asks
+        return False
+    from installer import choose
+    return choose(c, 'delivery', 'When the image is built, install it on the MacBook Pro over an Ethernet cable?', [
+        ('Yes (recommended): this Mac then serves it; connect the cable and restart the MacBook Pro holding N', True),
+        ('No: keep the image here', False)]) is True
+
+
+# Patch sets build-image offers (pipeline/targets), and the ones NetBoot delivers (owner 2026-11-30: MacBookPro9,2 only)
+PATCH_SETS = ('mbp92', 'generic')
+NETBOOT_TARGETS = {'mbp92'}
+HOME_IMAGES = Path.home() / 'hao-images'
+
+
+def bundle_name(target, golden_build):
+    """The bundle folder's name: the NetBoot server offers letters, digits and . _ , + - only."""
+    return 'macOS27-%s-%s' % (golden_build, target)
+
+
+def external_volumes(host):
+    """[(label, path)] of the mounted volumes on external disks (diskutil info: not Internal), for the destination."""
+    out = []
+    for path in sorted(Path('/Volumes').iterdir()) if Path('/Volumes').is_dir() else []:
+        if path.is_symlink() or not os.path.ismount(path):
+            continue
+        r = host.run(['diskutil', 'info', '-plist', str(path)], check=False)
+        try:
+            info = plistlib.loads(r.stdout) if r.returncode == 0 else {}
+        except Exception:
+            info = {}
+        if info and not info.get('Internal') and info.get('WritableVolume', True):
+            out.append(('%s  (%s)' % (path.name, info.get('MediaName') or info.get('DeviceIdentifier') or 'external'),
+                        path))
+    return out
+
+
+def ask_image(a, c, host, volumes=None):
+    """build-image without REPO, the user's way: which patch set, then where the bundle goes. The answers (or --target,
+    --to) become --model/--profile, REPO (the bundle folder), --here --bundle and the work folder, which goes on the
+    destination's volume (a drive destination keeps the build off this Mac's SSD: create-installer --with-image)."""
+    from installer import choose
+    target = getattr(a, 'target', None)
+    if target is None and not (getattr(a, 'model', None) or getattr(a, 'profile', None)):
+        target = choose(c, 'patch_set', 'Which patch set?', [
+            ('MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012)', 'mbp92'),
+            ('generic (software graphics, for other Intel Macs)', 'generic')])
+    if target is not None:
+        if target not in PATCH_SETS:
+            raise Stopped('no patch set %s' % target, options=['one of: ' + ', '.join(PATCH_SETS)],
+                          untouched='nothing was built')
+        if is_generic_target(target):
+            a.profile = generic_profiles()[0] if generic_profiles() else target
+        else:
+            a.model = target_data(target)['model']
+    a.target_name = target
+    to = getattr(a, 'to', None)
+    if to is None:
+        stick = os.environ.get('HAO_STICK')
+        choices = [('this Mac\'s disk (%s)' % HOME_IMAGES, HOME_IMAGES)]
+        choices += list(volumes if volumes is not None else external_volumes(host))
+        if stick:
+            choices.append(('the installer\'s own drive (%s)' % stick, Path(stick)))
+        to = choose(c, 'destination', 'Where should the image go?', choices)
+    a.to = Path(to).expanduser().resolve()
+    return a
+
+
+def inputs_from(a, c, fetch=None):
+    """--inputs-from SOURCE: where the build's inputs come from. A folder is an assets folder (--assets); an http(s)
+    URL is a server offering one with its assets.json (the build Mac's NetBoot server, for an installer booted over
+    the network with nothing on a local drive): fetched first, every file checked, into hao-inputs on the
+    destination's volume. Without it: --assets, a release download's own inputs (release_inputs), or this checkout's
+    store."""
+    source = getattr(a, 'inputs_from', None)
+    if not isinstance(source, str):
+        return
+    if '://' not in source:
+        a.assets = source
+        return
+    folder = Path(a.to) / 'hao-inputs'
+    c.item('inputs  from %s into %s' % (source, folder), 'steps')
+    try:
+        n = (fetch or ASSETS.fetch)(source, folder)
+    except (OSError, ValueError) as x:
+        raise Stopped('the inputs could not be fetched from %s' % source, cause=str(x),
+                      options=['check the connection to the server and run it again: files already fetched are kept'],
+                      untouched='nothing was built')
+    c.item('inputs  %d files, each sha256 checked' % n, 'steps', ok=True)
+    a.assets = str(folder)
+
+
+def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=None):
+    """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle. Its inputs:
+    --inputs-from or --assets, else a release download's own (release_inputs), else (a checkout) the checkout's
+    store."""
+    ask_image(a, c, host)
+    a.out_given = False
+    # the recommended install (MacBookPro9,2): asked with the other questions, before the hours of work; once the
+    # bundle is made, create-installer --netboot serves it for one install (bundle_image)
+    a.deliver = 'netboot' if deliver_netboot(a, c) else getattr(a, 'deliver', None) or 'none'
+    release_path, release = user_release(a)
+    if release and not isinstance(getattr(a, 'assembly', None), str):
+        import installer as INST
+        a.assembly = INST.release_assembly(release, image_profile(a))     # as create-installer: the release's image
+    profile, path, asm, groups = resolve(a, c, 'build-image')
+    inputs_from(a, c)
+    if isinstance(getattr(a, 'assets', None), str):
+        use_assets(a, c, path)
+    a.out = str(a.to / bundle_name(a.target_name or asm['target'], asm['golden_build']))
+    a.here, a.bundle = True, True
+    if not getattr(a, 'work', None) and a.to != HOME_IMAGES:
+        a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
+    if not a.dry_run:
+        ask_admin(c, host)
+    if release:
+        release_inputs(a, c, release_path, release, acquire, make_run)
+    if a.dry_run:
+        show_steps(c, 'build-image-bundle', groups)
+        c.done('dry run: nothing built; the bundle would be %s' % a.out)
+        return 0
+    a.to.mkdir(parents=True, exist_ok=True)
+    return build_image_here(a, c, host, path, groups, run, profile=profile, asm=asm)
+
+
+def user_release(a):
+    """(path, release) the user's build-image takes its inputs from: a.release, the verified copy of the release.json
+    beside hao (or --release) that hao's signed_build sets for a release download. (None, None) in a checkout (no
+    release.json beside hao) and when --inputs-from or --assets names the inputs."""
+    if isinstance(getattr(a, 'inputs_from', None), str) or isinstance(getattr(a, 'assets', None), str):
+        return None, None
+    release = getattr(a, 'release', None)
+    if not isinstance(release, (str, Path)):
+        return None, None
+    path = Path(release)
+    try:
+        return path, json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None, None
+
+
+def release_inputs(a, c, release_path, release, acquire=None, run=None):
+    """build-image from a release (no --inputs-from, no --assets): its inputs come as create-installer's do, by the
+    same steps: the release's view for the chosen image (installer.profile_release), every file it pins downloaded
+    and checked by size and sha256 (installer.download: tools/acquire), then the rows made on this Mac from Apple's
+    downloads (installer.make_rows: pipeline/place, make-on-mac, place, each row checked by its sha256). Every row
+    lands in this hao's store/, where the kit's staging (golden-run --stage-kit) reads and checks it again. A drive
+    destination also holds the downloads and the userspace images (make-on-mac --userspace-on), off this Mac's disk."""
+    import installer as INST
+    away = a.to != HOME_IMAGES
+    given = getattr(a, 'cache', None)
+    cache = Path(given) if isinstance(given, (str, Path)) else (a.to / 'hao-downloads' if away else BUILDS.parent)
+    release_path, release = INST.profile_release(a, release_path, release, cache)
+    made = release.get('made_on_mac') or []
+    c.item('inputs  release %s: %d downloads, %d of our files, %d made on this Mac' % (
+        release.get('version') or release.get('release'), len(release.get('downloads') or []),
+        len(release.get('assets') or []), len(made)), 'steps', ev='inputs.release', release=str(release_path),
+        cache=str(cache), made_on_mac=len(made))
+    if not a.dry_run:
+        cache.mkdir(parents=True, exist_ok=True)
+    INST.download(c, release_path, cache, acquire or runpy.run_path(str(INST.ACQUIRE)), a.dry_run,
+                  label='Download', untouched='nothing was built')
+    if a.dry_run:
+        for row in made:
+            c.item('make  %-34s %s' % (row['row'], row.get('producer') or 'from %s' % row.get('from_row')), 'files',
+                   ev='inputs.make', row=row['row'])
+        return
+    userspace = Path(a.work) / 'userspace' if away and isinstance(getattr(a, 'work', None), str) else None
+    if userspace:
+        userspace.mkdir(parents=True, exist_ok=True)
+    INST.make_rows(a, c, release_path, cache, userspace, run=run, untouched='nothing was built')
+    c.item('inputs  every row downloaded, placed or made here, and checked by sha256', 'steps', ok=True)
+
+
+def build_image(a, c, run=subprocess.call, host=None, acquire=None):
+    """hao build-image, holding an admin.Authorization (create-installer's privilege model): started as the user, it
+    asks the password once and runs its root step (the assembly) through sudo -n."""
+    from admin import Authorization
+    with Authorization() as authorization:
+        c.authorization = authorization
+        try:
+            return _build_image(a, c, run, host, acquire)
+        finally:
+            del c.authorization
+
+
+def _build_image(a, c, run=subprocess.call, host=None, acquire=None):
+    if getattr(a, 'out', None) is None:
+        return build_image_user(a, c, host or MAC.SystemHost(), run, acquire=acquire)
     profile, path, asm, groups = resolve(a, c, 'build-image')
     if getattr(a, 'assets', None):
         use_assets(a, c, path)
+    if getattr(a, 'bundle', False) is True and not getattr(a, 'here', False):
+        raise Stopped('--bundle builds on this Mac: it needs --here', options=['add --here'], untouched='nothing was built')
     if getattr(a, 'here', False):
         if a.dry_run:
-            show_steps(c, 'build-image-here', groups)
+            show_steps(c, 'build-image-bundle' if getattr(a, 'bundle', False) else 'build-image-here', groups)
             c.done('dry run: nothing built')
             return 0
-        return build_image_here(a, c, host or MAC.SystemHost(), path, groups, run)
+        return build_image_here(a, c, host or MAC.SystemHost(), path, groups, run, profile=profile, asm=asm)
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
     full = _quiet(patches['detect_packs'], str(TOP / 'pipeline/targets' / (asm['target'] + '.json')))
     if sorted(full) != sorted(profile['packs']):
@@ -698,9 +1112,10 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
     try:
         got = owner(place)
     except OSError as x:
-        raise Stopped('could not test who owns files made in %s (%s)' % (place, x.strerror or x),
-                      why='the install checks who owns its working copies there and would refuse them hours in',
-                      options=['make that folder writable, or name another work folder'],
+        c.event('kit.ownership.error', path=str(place), error=str(x))
+        raise Stopped('the USB drive could not save a test file',
+                      why='the installation keeps its working files on the USB installer',
+                      options=['Make the USB installer again, then retry.'],
                       untouched='nothing was written to any disk') from None
     if got == want:
         return False
@@ -713,11 +1128,8 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
     ok = after == want
     c.event('kit.ownership', mount=mount, before=got, after=after, enabled=ok, rc=r.returncode)
     if not ok:
-        raise Stopped('files made in %s read as owned by uid %s, not %d, even after diskutil enableOwnership %s (rc %d)'
-                      % (place, after if after is not None else got, want, mount, r.returncode),
-                      why='the install checks who owns its working copies there and would refuse them hours in',
-                      options=['turn ownership on for that volume (diskutil enableOwnership %s) and run the command '
-                               'again' % mount], untouched='nothing was written to any disk')
+        raise Stopped('the USB drive cannot keep the file permissions needed for installation',
+                      options=['Make the USB installer again, then retry.'], untouched='nothing was erased')
     c.item('ownership on for %s (the install checks who owns its working copies)' % mount, 'files', ok=True)
     return True
 
@@ -731,7 +1143,7 @@ def check_drive(a, c):
     if os.environ.get('HAO_STICK'):             # run by the USB installer's launcher: the check is not optional
         top = Path(os.environ['HAO_STICK']).resolve()
         if kit != top / 'kit':                  # only the kit the manifest covers
-            raise Stopped('the kit %s is not on the USB installer %s' % (kit, top), code=4,
+            raise Stopped('the installation files %s are not on the USB installer %s' % (kit, top), code=4,
                           untouched='nothing was erased')
     else:
         top = kit.parent
@@ -741,7 +1153,7 @@ def check_drive(a, c):
     total = _manifest_bytes(top / STICK.MANIFEST)
     done = [0]
     trace = check_trace(top)
-    with c.task('check the USB installer against its manifest', total=total or None, unit='bytes') as t:
+    with c.task('Checking the USB installer', total=total or None, unit='bytes') as t:
         def seen(rel, size):
             done[0] += size
             t.update(done=done[0])
@@ -760,12 +1172,10 @@ def check_drive(a, c):
     c.event('drive.check', problems=len(problems), files=None)
     if problems:
         path, what = problems[0]
-        raise Stopped('the USB installer differs from what hao wrote: %s (%s)%s' % (
-                          path, what, ' and %d more' % (len(problems) - 1) if len(problems) > 1 else ''),
-                      why='a changed or damaged USB installer could install something else', code=4,
-                      untouched='nothing was erased',
-                      options=['make the USB installer again with hao create-installer, and keep it with you until '
-                               'the install'])
+        c.event('drive.check.failure', path=path, problem=what, count=len(problems))
+        raise Stopped('the USB installer has changed or is damaged',
+                      why='It cannot be used safely to install macOS.', code=4, untouched='nothing was erased',
+                      options=['Make the USB installer again, then retry.'])
     return True
 
 
@@ -800,13 +1210,21 @@ def install(a, c, host, run=subprocess.call):
         name, _ = DETECT.target_for_model(profile['model'])
         profile['target'] = name
         if not name:
-            raise Stopped('this Mac (%s) has no target in this release' % profile['model'],
-                          why='its OpenCore configuration and kernel collections are not described yet',
+            raise Stopped('this release does not support this Mac (%s)' % profile['model'],
+                          why='hao has no startup files or drivers for this model yet', code=5,
                           untouched='nothing was written')
         a.profile_data = profile
     profile, path, asm, groups = resolve(a, c, 'install')
     if getattr(a, 'kit', None) and not getattr(a, 'sources', None):
         a.sources = [str(Path(a.kit).resolve())]       # never the disk the kit (the stick) is on
+    if getattr(a, 'from_bundle', None):                # the way down only: an image built before (or elsewhere)
+        if a.dry_run:
+            WD.check_image(c, Path(a.from_bundle), profile)
+            c.done('dry run: the image passed every check; nothing was written')
+            return 0
+        return WD.install_bundle(a, c, host, Path(a.from_bundle).resolve(), profile, sources=a.sources or ())
+    if getattr(a, 'build_on_drive', False):
+        return build_on_drive(a, c, host, profile, path, asm, groups, run)
     if not a.disk:
         import installer
         a.disk = installer.ask_internal_disk(a, c, host, asm['size_bytes'], getattr(a, 'sources', []))
@@ -815,10 +1233,11 @@ def install(a, c, host, run=subprocess.call):
     if prior:
         step = failed_step(prior)
         if step not in RESUMABLE:
-            raise Stopped('the install in %s cannot be continued (it stopped in %s)' % (a.resume, step or 'no step'),
-                          why='only %s can run again over what a failed attempt left' % ' and '.join(RESUMABLE),
+            raise Stopped('the install in %s cannot be continued: it stopped at %s' % (
+                              a.resume, '"%s"' % step_title(step) if step else 'no step'),
+                          why='only some steps can run again over what a stopped install left',
                           options=['run it without --resume: it starts from an empty disk'], untouched='nothing was written')
-        c.print('Disk   %s  continues the install in %s at %s' % (DISKS.label(info), a.resume, step))
+        c.print('Disk   %s  continues the install in %s at "%s"' % (DISKS.label(info), a.resume, step_title(step)))
     else:
         c.print('Disk   %s  will be erased' % DISKS.label(info))
     show_steps(c, 'install', groups)
@@ -838,21 +1257,104 @@ def install(a, c, host, run=subprocess.call):
         a.work = str(Path(a.kit).resolve().parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     kit_ownership(c, host, assembly_local(a))
     work = assemble_onto(a, c, host, path, info, 'internal', run)
-    write_install_record(c, host, DISKS.normalize(a.disk),
-                         install_record(a, c, profile, path, asm, groups, DISKS.normalize(a.disk), a.kit))
-    blessed = start_up(c, host, profile, DISKS.normalize(a.disk))
+    disk = DISKS.normalize(a.disk)
+    m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, disk, a.kit))
+    blessed = WD.finish(c, host, disk, m)
+    c.event('install.work', work=str(work))
     # no automatic restart when the start-up disk was not set: the Mac could start something else
-    wait = None if getattr(a, 'no_restart', False) or not blessed else (key_within if sys.stdin.isatty() else None)
-    if wait is None:
-        c.done('Installed macOS 27 on /dev/%s; restart to use it' % DISKS.normalize(a.disk), work=str(work))
+    return WD.end(c, host, disk, blessed, m, getattr(a, 'no_restart', False))
+
+
+DRIVE_STEPS = ('Build macOS 27 on this drive', 'Package it for installing', 'Install it on a disk')
+SSDIMG = ('import sys; sys.path.insert(0, sys.argv[1]); from ssdimg.cli import main; main(sys.argv[2:])',
+          str(TOP / 'src' / 'installer'))      # ssdimg in this Python (the kit's 3.12 in the Recovery: no tools/bin/ssdimg)
+
+
+def build_on_drive(a, c, host, profile, path, asm, groups, run=subprocess.call):
+    """hao install --build-on-drive, the single-laptop way in (INSTALL-PATH-BETA way 1), from the installer's
+    Recovery started from an external SSD create-installer wrote with --build-on-drive:
+
+      1. the assembly, as for every install (assemble_onto: golden-assemble.sh, golden-image.py), into the raw image
+         LOCAL/target.img (golden-image.py's ImageTarget) on the drive itself; the shared cache is rebuilt and checked
+         inside it (golden-gate-shared-cache-install), nothing on the Mac's own disks is touched
+      2. the image packaged as a bundle (ssdimg bundle --image, streamfile.py's one format) with the finish manifest
+         (waydown.py) inside, the bundle checked chunk by chunk, then the image file removed
+      3. the way down (waydown.install_bundle): the user picks the disk and confirms, ssdinstall writes and verifies
+         it, the one finish, restart.
+
+    The bundle stays on the drive (WORK/bundle): hao install --from-bundle WORK/bundle writes it again without
+    building, and a build Mac's NetBoot server or another Mac's Reinstall macOS can serve it."""
+    if not getattr(a, 'kit', None):
+        raise Stopped('no kit named', why='the build uses the kit on the drive',
+                      options=['name it: hao install --build-on-drive --kit /Volumes/HAO/kit'],
+                      untouched='nothing was written')
+    tool = WD.find_tool()
+    if not tool:                    # before hours of building: the last step needs it
+        raise Stopped('this installer has no disk writer', why='macOS 27 is written to the disk by ssdinstall, which '
+                      'this drive does not carry', untouched='nothing was written',
+                      options=['make the drive again with create-installer --with-image'])
+    kit = Path(a.kit).resolve()
+    if not getattr(a, 'local', None) and not getattr(a, 'work', None):
+        a.work = str(kit.parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
+    import shutil
+    import space as SPACE
+    room = SPACE.build_drive(image_bytes=asm['size_bytes'], rebuild=bool(asm.get('cache_rebuild_hook')))
+    free = shutil.disk_usage(kit.parent).free / SPACE.GB
+    c.event('space.check', on_drive_gb=round(room['on_drive'], 1), free_gb=round(free, 1))
+    if free < room['on_drive'] and not resumed_work(a):
+        raise Stopped('this drive has %.0f GB free; building macOS 27 on it needs %.0f GB' % (free, room['on_drive']),
+                      code=3, untouched='nothing was written',
+                      options=['make the installer on an SSD of at least %d GB with create-installer --with-image'
+                               % room['minimum']])
+    steps = DRIVE_STEPS
+    c.steps(len(steps))
+    if a.dry_run:
+        for title in steps:
+            c.step(title, plan=True)
+        c.done('dry run: nothing was written')
         return 0
-    c.done('Installed macOS 27 on /dev/%s' % DISKS.normalize(a.disk), work=str(work))
-    restart(c, host, wait)
-    return 0
+    bundle = build_bundle(a, c, host, profile, path, asm, groups, run, steps)
+    c.step(steps[2])
+    return WD.install_bundle(a, c, host, bundle, profile, sources=[kit], tool=tool)
 
 
-RECORD = Path('private/var/db/hao/install-record.json')     # on the installed Data volume; hao status, verify, update
-MANIFESTS = Path('private/var/db/hao/manifests')            # verify.py's INSTALLED: per-pack file manifests
+def build_bundle(a, c, host, profile, path, asm, groups, run=subprocess.call, steps=DRIVE_STEPS):
+    """The image as a bundle, built where a.kit and a.work are (the installer's own drive, or any folder a build
+    names): the assembly into golden-image.py's ImageTarget (WORK/local/target.img; the shared cache rebuilt and
+    checked inside it), then `ssdimg bundle --image` with the finish manifest, `ssdimg bundle-check`, the image file
+    removed. Needs what every assembly needs (root, SIP's filesystem protection off, AMFI relaxed). Returns the bundle
+    (WORK/bundle). hao build-image calls this to build inside the installer onto the installer's own drive."""
+    c.step(steps[0])
+    kit_ownership(c, host, assembly_local(a))
+    work = assemble_onto(a, c, host, path, None, 'image', run)
+    image = assembly_local(a) / 'target.img'
+    c.step(steps[1])
+    bundle = work / 'bundle'
+    finish = work / 'finish.json'
+    try:
+        left = json.loads((assembly_local(a) / 'work' / 'build.json').read_text()).get('finish')
+    except (OSError, ValueError):
+        left = None
+    m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, None, a.kit), left)
+    finish.write_bytes(WD.encode(m))
+    cmd = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle', str(bundle), '--image', str(image),
+           '--finish', str(finish), '--name', 'macOS 27 %s for %s' % (asm['golden_build'], profile['model']),
+           '--model', profile['model'], '--macos-build', asm['golden_build']]
+    c.event('command', argv=cmd)
+    with c.task('Packaging macOS 27 for installing', 'quiet'):
+        if run(cmd):
+            raise Stopped('packaging macOS 27 failed', why='Nothing on this Mac\'s disks was changed.',
+                          options=['Start the installer again.'], untouched='nothing was written to any disk')
+    check = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle-check', str(bundle)]
+    c.event('command', argv=check)
+    with c.task('Checking the package', 'quiet'):
+        if run(check):
+            raise Stopped('the packaged macOS 27 did not check', why='the drive may be failing',
+                          options=['Start the installer again; if it fails again, use another SSD.'],
+                          untouched='nothing was written to any disk')
+    image.unlink()
+    c.event('bundle', path=str(bundle), image_removed=str(image))
+    return bundle
 
 
 def _sha256(path):
@@ -892,10 +1394,14 @@ def install_record(a, c, profile, path, asm, groups, disk, kit=None, now=None):
     """The install record (schema 1) hao status, hao verify and hao update read: what was installed, from what."""
     release, patcher, runtime = release_of()
     recipes = {}
+    try:   # each recipe's identity: the digest of what it installs (pipeline/patches.py recipe_digest)
+        digest = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))['recipe_digest']
+    except (OSError, SyntaxError, KeyError):
+        digest = None
     for names in groups.values():
         for name in names:
             try:
-                recipes[name] = json.loads((TOP / 'patches' / name / 'patch.json').read_text()).get('revision')
+                recipes[name] = digest(name) if digest else None
             except (OSError, ValueError):
                 recipes[name] = None
     kit_json = Path(kit) / 'kit.json' if kit else None
@@ -909,133 +1415,14 @@ def install_record(a, c, profile, path, asm, groups, disk, kit=None, now=None):
                 manifests=str(MANIFESTS), unproven=list(getattr(a, 'unproven_reasons', None) or []))
 
 
-def data_volume(host, disk):
-    """The device of the Data volume (APFS role Data) in the container on DISK, or None."""
-    try:
-        listing = plistlib.loads(host.run(['diskutil', 'apfs', 'list', '-plist'], check=False).stdout or b'')
-    except ValueError:
-        return None
-    for row in listing.get('Containers', []):
-        stores = [s.get('DeviceIdentifier', '') for s in row.get('PhysicalStores', [])]
-        if any(s == disk or s.startswith(disk + 's') for s in stores):
-            for v in row.get('Volumes', []):
-                if 'Data' in (v.get('Roles') or []):
-                    return v.get('DeviceIdentifier')
-    return None
-
-
-def write_install_record(c, host, disk, record):
-    """RECORD on the installed Data volume (root:wheel 0644), mounted for it when it is not; a warning, not a stop,
-    when that fails (the system is installed). Returns the path written, or None."""
-    dev = data_volume(host, disk)
-    mount, mounted_here = None, False
-    if dev:
-        info = lambda: plistlib.loads(host.run(['diskutil', 'info', '-plist', dev], check=False).stdout or b'{}')
-        try:
-            mount = info().get('MountPoint')
-            if not mount:
-                host.run(['diskutil', 'mount', dev], check=False)
-                mount, mounted_here = info().get('MountPoint'), True
-        except ValueError:
-            mount = None
-    if not mount:
-        c.warning('the install record was not written (no Data volume found on /dev/%s): hao status will not know '
-                  'this install' % disk)
-        return None
-    out = Path(mount) / RECORD
-    try:
-        out.parent.mkdir(parents=True, exist_ok=True)
-        tmp = out.with_suffix('.tmp')
-        tmp.write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
-        tmp.chmod(0o644)
-        if os.geteuid() == 0:
-            os.chown(tmp, 0, 0)
-        os.replace(tmp, out)
-    except OSError as x:
-        c.warning('the install record was not written (%s)' % x)
-        return None
-    finally:
-        if mounted_here:
-            host.run(['diskutil', 'unmount', dev], check=False)
-    c.event('install-record', path=str(out), device=dev, release=record.get('release'))
-    c.item('install record  %s' % c.paint('dim', '/' + str(RECORD)), 'files', ok=True)
-    return out
-
-
-RESTART_SECONDS = 10
-BOOTSTRAP = 'System/Library/CoreServices/boot.efi'     # OpenCore's Bootstrap on the EFI partition (as OCLP installs it)
-
-
 def start_up(c, host, profile, disk):
-    """Make DISK the one the machine starts: bless OpenCore's Bootstrap on a Mac; on a VM or PC (the generic image) the
-    firmware starts EFI/BOOT/BOOTx64.efi by itself, and bless (Apple firmware only) is not run. True when set."""
-    if is_generic_target(profile.get('target')):
-        c.item('start-up disk  the firmware starts EFI/BOOT/BOOTx64.efi (no bless on a VM or PC)', 'files', ok=True)
-        return True
-    return set_startup_disk(c, host, disk)
+    """Make DISK the one the machine starts (the finish's startup step, waydown.finish): bless OpenCore's Bootstrap on a
+    Mac; on a VM or PC (the generic image) the firmware starts EFI/BOOT/BOOTx64.efi by itself. True when set."""
+    return WD.finish(c, host, disk, finish_manifest(profile, None))
 
 
-def set_startup_disk(c, host, disk):
-    """Bless the OpenCore Bootstrap on DISK's EFI partition as the startup disk, so a Mac with another bootable disk
-    starts hao's macOS. A Mac with only this disk finds the Bootstrap by itself (owner, laptop 1 after an NVRAM reset),
-    so a failure here is a warning, not a stop. Returns True when blessed."""
-    esp = None
-    try:
-        listing = plistlib.loads(host.run(['diskutil', 'list', '-plist', disk], check=False).stdout or b'')
-        parts = (listing.get('AllDisksAndPartitions') or [{}])[0].get('Partitions', [])
-        esp = next((p['DeviceIdentifier'] for p in parts if p.get('Content') == 'EFI'), None)
-    except (ValueError, KeyError, IndexError):
-        pass
-    if esp is None:
-        c.warning('the start-up disk was not set (no EFI partition found on /dev/%s): choose it in the Option picker' % disk)
-        return False
-    host.run(['diskutil', 'mount', esp], check=False)
-    try:
-        mount = plistlib.loads(host.run(['diskutil', 'info', '-plist', esp], check=False).stdout or b'').get('MountPoint')
-    except ValueError:
-        mount = None
-    target = '%s/%s' % (mount, BOOTSTRAP)
-    if mount and not os.path.exists(target) and os.path.exists('%s/EFI/BOOT/BOOTX64.EFI' % mount):
-        target = '%s/EFI/BOOT/BOOTX64.EFI' % mount      # the generic layout (VMs, PCs): no Apple-style Bootstrap
-    r = host.run(['bless', '--mount', mount, '--file', target, '--setBoot'], check=False) if mount else None
-    c.event('startup-disk', disk=disk, esp=esp, mount=mount, ok=bool(r and r.returncode == 0))
-    if not (r and r.returncode == 0):
-        c.warning('the start-up disk was not set (bless on /dev/%s failed): choose it in the Option picker' % esp)
-        return False
-    c.item('start-up disk  OpenCore on /dev/%s' % esp, 'steps', ok=True)
-    return True
-
-
-def key_within(seconds):
-    """True when a key is pressed on the terminal within SECONDS (read without Return; the terminal is restored)."""
-    import select
-    import termios
-    import tty
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    try:
-        tty.setcbreak(fd)
-        if select.select([fd], [], [], seconds)[0]:
-            os.read(fd, 64)
-            return True
-        return False
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-
-
-def restart(c, host, wait, seconds=RESTART_SECONDS):
-    """Restart the Mac after a visible countdown that any key cancels (events restart.countdown, restart.tick,
-    restart.cancelled or restart.now: cli renders them). WAIT(1) is True when a key was pressed in that second."""
-    c.event('restart.countdown', seconds=seconds)
-    c.print('Restarting in %d s. Press any key to stay in the Recovery.' % seconds, 'quiet')
-    for left in range(seconds, 0, -1):
-        c.event('restart.tick', left=left)
-        if wait(1):
-            c.event('restart.cancelled', left=left)
-            c.print('Not restarting. Restart from the Apple menu when you are ready.', 'quiet')
-            return False
-    c.event('restart.now')
-    if host.run(['/sbin/reboot'], check=False).returncode:
-        c.warning('the Mac did not restart: restart it from the Apple menu')
-        return False
-    return True
+def finish_manifest(profile, record, build_finish=None):
+    """The finish manifest (waydown.py) of an image made for PROFILE: the one finish, for the direct install and for a
+    bundle alike. BUILD_FINISH: golden-image.py build.json's "finish" (what a build left to the target)."""
+    return WD.manifest(profile, record, firmware=is_generic_target(profile.get('target')),
+                       system=WD.system_of(build_finish))

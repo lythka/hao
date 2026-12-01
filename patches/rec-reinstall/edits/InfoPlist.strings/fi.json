@@ -1,0 +1,51 @@
+{
+ "format": 1,
+ "path": "Install macOS Tahoe.app/Contents/Resources/fi.lproj/InfoPlist.strings",
+ "origin": {
+  "kind": "tahoe",
+  "name": "25G342 BaseSystem (the installer bundle's fi names)"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "name",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "CFBundleName"
+    ],
+    "value": "Asenna macOS Golden Gate"
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleName in fi names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
+  },
+  {
+   "id": "display-name",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "CFBundleDisplayName"
+    ],
+    "value": "Asenna macOS Golden Gate"
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName in fi names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
+  },
+  {
+   "id": "copyright",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "NSHumanReadableCopyright"
+    ],
+    "value": "Asenna macOS Golden Gate, Copyright © 2007–2026 Apple Inc. Kaikki oikeudet pidätetään."
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its NSHumanReadableCopyright in fi names the macOS it installs, in its About window: macOS Golden Gate, not Tahoe"
+  }
+ ],
+ "sign": null,
+ "expect": {
+  "f58ffac0c7fc1d3322442cab6f492fe4391c678b7b273f4f44a794266c059dce": "067e585d91b2fcd7b9adec3eec36473e379f703e78c24a1763d351a5b76c5ce0"
+ }
+}

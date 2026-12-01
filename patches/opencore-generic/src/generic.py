@@ -4,7 +4,7 @@
 
 ESP is the image's EFI partition (EFI/OC/config.plist as pipeline/stages/build-efi.py made it for the generic target).
 REFERENCE is the row qemu_reference_efi: the OpenCore tree tested on OVMF (QEMU's UEFI), the base of
-tools/kernel-foundation vm_esp.py. This sets, in place:
+src/kernel/foundation vm_esp.py. This sets, in place:
 
 - PlatformInfo: SMBIOS iMac20,1 (a model Tahoe supports natively, so its donors and OCLP's base config fit it), created
   on firmware that has none (UpdateSMBIOSMode Create). Serial, board serial (MLB), system UUID and ROM are generated for

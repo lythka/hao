@@ -8,7 +8,7 @@ of the Mac it runs on. In the builder VM that is Golden Gate's arm64e copy, whic
 Intel Mac running a hao image or Golden Gate's Recovery it is Golden Gate's copy too, and there it refuses x86_64
 ("unsupported arch: x86_64", "Unexpected __HIB segment"). Tahoe's own x86_64 copy builds them: Intel Macs running Tahoe
 link their collections with it. Tahoe ships it only inside its OS cryptex shared cache (row tahoe_os_cache_x86_64h), so
-tools/cache-dylib cuts it out as a file (this repository's copy, or CACHE_DYLIB=DIR; r7 or later, which makes the
+src/host-tools/cache-dylib cuts it out as a file (this repository's copy, or CACHE_DYLIB=DIR; r7 or later, which makes the
 header room this image needs), signs it ad hoc and verifies it with check.py.
 
 OUTPUT/libKernelCollectionBuilder.dylib keeps its install name. OUTPUT/build.json: the commit, the input row and its
@@ -29,7 +29,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 IMAGE = '/usr/lib/libKernelCollectionBuilder.dylib'
 ROW = 'tahoe_os_cache_x86_64h'
-CACHE_DYLIB = Path(os.environ.get('CACHE_DYLIB', REPO/'tools'/'cache-dylib'))
+CACHE_DYLIB = Path(os.environ.get('CACHE_DYLIB', REPO/'src'/'host-tools'/'cache-dylib'))
 
 
 def sha(path):
@@ -53,7 +53,7 @@ def build(output, inputs):
     import check
     record = cache_dylib.extract(main.parent, 'x86_64h', IMAGE, dylib)
     run('codesign', '-f', '-s', '-', dylib)
-    runpy.run_path(str(REPO/'tools'/'tahoe-donors'/'adhoc_signature.py'))['pin'](dylib)   # any macOS's codesign
+    runpy.run_path(str(REPO/'src'/'host-tools'/'tahoe-donors'/'adhoc_signature.py'))['pin'](dylib)   # any macOS's codesign
     verified = check.check(str(dylib), record)
     if verified['errors']:
         sys.exit('the extracted builder fails verification:\n' + '\n'.join(verified['errors']))
@@ -73,12 +73,20 @@ def build(output, inputs):
                                   dirty=source['dirty'](REPO, rel(CACHE_DYLIB))),
                  commands=['cache_dylib.extract(%s, x86_64h, %s)' % (rel(main.parent), IMAGE),
                            'codesign -f -s - libKernelCollectionBuilder.dylib',
-                           'tools/tahoe-donors/adhoc_signature.py libKernelCollectionBuilder.dylib', 'check.check'],
+                           'src/host-tools/tahoe-donors/adhoc_signature.py libKernelCollectionBuilder.dylib', 'check.check'],
                  stats={k: v for k, v in record.get('stats', {}).items() if not isinstance(v, dict)},
                  verification={k: v for k, v in verified.items() if k != 'errors' and not isinstance(v, (list, dict))},
                  files={dylib.name: sha(dylib), report.name: sha(report)})
     (output/'build.json').write_text(json.dumps(build, indent=2) + '\n')
     return build
+
+
+
+def target(out):
+    """src/build tahoe-kc-builder: the cut into the empty folder OUT, from the 25G342 rows (build.json is the
+    driver's)."""
+    Path(out).rmdir()
+    build(out, REPO/'pipeline'/'inputs'/'25G342')
 
 
 if __name__ == '__main__':

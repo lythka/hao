@@ -1,1 +1,3 @@
-70df93f6f9d63b0fe8197d769ac935fc40e841c728dbfb84239aa50e35102416 store/artifacts/shared-cache-helpers-universal-20261120-v2/swift-table-writer
+# src/build helpers with the LLVM 21 toolchain (row llvm_toolchain) and the SDK row macos_sdk, no Xcode.
+# Was 41b7bca4 (Xcode 27); the 31DA2287 rebuild gives the same family with either.
+86e8017399d6b2c843e8ec4c4154ab883d016307b53f97258dcf54f0319123cd store/artifacts/helpers-20261130-a9a860ca3a66/swift-table-writer

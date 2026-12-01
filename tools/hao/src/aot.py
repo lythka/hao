@@ -57,7 +57,7 @@ def summary(caches=CACHES, run=subprocess.run):
     """One line for hao status: the caches here and the job."""
     n = len(list(Path(caches).glob('*.aot'))) if Path(caches).is_dir() else 0
     state, detail = job(caches, run)
-    return '%d caches · auto job %s%s' % (n, state, ' (%s)' % detail if state != 'not yet' else '')
+    return '%d caches · start-up job %s%s' % (n, state, ' (%s)' % detail if state != 'not yet' else '')
 
 
 class AotView:
@@ -123,7 +123,7 @@ def aot(a, c, env=None, euid=None, run=subprocess.run, caches=CACHES, popen=subp
             removed += 1
         if (Path(caches) / MARKER).is_file():
             (Path(caches) / MARKER).unlink()
-        c.done('removed %d caches from %s; the hao.aot job builds them again after the next start-up' % (
+        c.done('removed %d caches from %s; they are built again after the next start-up' % (
             removed, caches), removed=removed)
         return 0
     if a.background:
@@ -143,7 +143,7 @@ def aot(a, c, env=None, euid=None, run=subprocess.run, caches=CACHES, popen=subp
     s = runner.summary
     if a.status:
         state, detail = job(caches, run)
-        c.print('  %-12s%s' % ('auto job', state + (' · ' + detail if detail else '')))
+        c.print('  %-14s%s' % ('start-up job', state + (' · ' + detail if detail else '')))
         c.done('%d valid, %d missing, %d stale%s' % (s.get('valid', 0), s.get('missing', 0), s.get('stale', 0),
                                                     '' if not (s.get('missing') or s.get('stale')) else
                                                     ': sudo hao aot builds them'), **s)

@@ -1,18 +1,31 @@
 {
- "revision": 4,
  "pack": "recovery-mbp92",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Library/PrivateFrameworks/IO80211.framework",
+   "tree": true,
    "origin": {
     "kind": "oclp",
+    "row": "oclp_hardware",
     "name": "Modern Wireless IO80211.framework",
-    "note": "a whole folder: replaces the BaseSystem's copy with the root-patched System's (ditto), which holds OCLP's framework; no byte is edited"
-   }
+    "note": "OCLP's framework (Modern Wireless Common, 13.7.2-25), merged over the BaseSystem's copy as OCLP's \"Merge System Volume\" does: its files and links replace the BaseSystem's, the rest stays; no byte is edited"
+   },
+   "source": "payload/13.7.2-25/System/Library/PrivateFrameworks/IO80211.framework"
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "inputs": [
+  "oclp_hardware"
+ ]
 }

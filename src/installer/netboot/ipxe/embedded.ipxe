@@ -1,0 +1,17 @@
+#!ipxe
+# hao-netboot embedded script (built into the booter): the firmware's NetBoot (BSDP) loads iPXE over TFTP; iPXE gets
+# its address by DHCP (the LAN's router, or netboot-server.py itself on a direct cable) and the boot script URL from
+# netboot-server.py's ProxyDHCP reply, then chains it. The booter has no screen console (local-console.h): what iPXE
+# prints goes to syslog on the NetBoot server (the ProxyDHCP reply's server), which netboot-server.py logs.
+# DHCP only (-c dhcp): plain "dhcp" runs every configurator, IPv6 included, and waits for all of them; with no
+# router advertisement on a direct cable that waits out the IPv6 timeout, about 7 s per boot.
+ifconf -c dhcp || goto failed
+isset ${proxydhcp/dhcp-server} || goto failed
+set syslog ${proxydhcp/dhcp-server}
+isset ${proxydhcp/filename} || goto failed
+echo hao-netboot: ${net0/mac} ${ip} chaining ${proxydhcp/filename}
+chain ${proxydhcp/filename} || goto failed
+:failed
+echo hao-netboot: ${net0/mac} ${ip}: no boot script from a NetBoot server (proxydhcp filename "${proxydhcp/filename}"), back to the firmware in 30 s
+sleep 30
+exit 1

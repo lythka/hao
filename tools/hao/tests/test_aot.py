@@ -9,7 +9,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / 'src'))
-import console as CON      # noqa: E402
+import console_ui as CON      # noqa: E402
 import aot as AOT          # noqa: E402
 
 BUILD = '''echo "hao-aot: no FILE given: the 3 programs /usr/lib/hao/aot-list names, 4 at a time" >&2
@@ -69,7 +69,7 @@ class Aot(unittest.TestCase):
                     run=no_job, caches=Path(d))
         text = out.getvalue()
         self.assertIn('1 valid, 0 missing, 1 stale: sudo hao aot builds them', text)
-        self.assertIn('auto job    done · libhao 00ff', text)
+        self.assertIn('start-up job  done · libhao 00ff', text)
 
     def test_build_and_clear_need_root(self):
         with tempfile.TemporaryDirectory() as d:
@@ -94,7 +94,7 @@ class Aot(unittest.TestCase):
             (Path(d) / 'A.aot').write_text('x')
             running = lambda *a, **k: subprocess.CompletedProcess(a, 0, 'system/hao.aot = {\n\tstate = running\n}', '')
             self.assertEqual(AOT.summary(Path(d), running),
-                             '1 caches · auto job running (building now, at background priority)')
+                             '1 caches · start-up job running (building now, at background priority)')
 
 
 if __name__ == '__main__':

@@ -11,7 +11,8 @@ class Recipe(unittest.TestCase):
     def test_same_install_as_hao_runtime_on_its_own_row(self):
         mine = (PATCH/'src/kc-hook.sh').read_text().splitlines()[-1]
         base = (BASE/'src/kc-hook.sh').read_text().splitlines()[-1]
-        self.assertEqual(mine, base.replace('hao_runtime', 'hao_runtime_fold_catalog'))
+        self.assertEqual(mine, base.replace('hao_runtime', 'hao_runtime_fold_catalog')
+                         .replace('"$H/embed_step.py"', '"$H/build/embed_step.py"'))   # make.sh stages hao-runtime's
         p = json.loads((PATCH/'patch.json').read_text())
         self.assertEqual(p['inputs'], ['hao_runtime_fold_catalog'])
         self.assertEqual((p['variant'], p['replaces']), ('cache-catalog', 'hao-runtime-fold'))

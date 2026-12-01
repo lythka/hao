@@ -6,7 +6,7 @@
 The ledger (pipeline/ledger.py) gives every declared path its base and its writers in set order. Each path is
 composed once: the base bytes when the first writer edits (OCLP's payload through its install map, Golden
 Gate's system at --system, or a Tahoe donor payload), then each writer in turn: a whole file from its input row,
-or an edit spec applied by tools/edit-engine (through --store, so an unchanged spec and input are reused by hash),
+or an edit spec applied by src/host-tools/edit-engine (through --store, so an unchanged spec and input are reused by hash),
 and an edited file is signed ad hoc once, after its last edit (macOS codesign), with the entitlements of the file
 the spec's "entitlements_from" names when it has one. A file inside a declared tree that has its own declaration
 (the same recipe edits it, e.g. hao-opencore's stamped HaoExec) is made by that declaration, not by the tree.
@@ -17,11 +17,23 @@ tar member (source "ARCHIVE!MEMBER") otherwise keeps the member's mode and numer
 --numeric-owner` does, and the manifest's "dirs" carries every folder entry of that tar (mode, owner and mtime),
 empty ones included, since `tar -x` creates them all (the report entry of the recipe's first file from that tar lists
 them as "dirs", so an install plan knows which recipe creates them); anything else is root:wheel, 0755 for a Mach-O
-and 0644 otherwise, with no flags. A file whose last writer declares "content": "seed" (bytes macOS changes after
+and 0644 otherwise, with no flags. A folder declared with origin {"kind": "hao", "folder": true} and "install" {"mode", "owner"} is made by the
+overlay install (empty or not) with that mode and owner: the manifest's "dirs" holds it. A file whose last writer declares "content": "seed" (bytes macOS changes after
 install) carries "content": "seed" and that declaration's "reason" in its manifest entry, so `hao verify` checks
 its presence and attributes, not its bytes.
 
-An edit spec with "when_target" (tools/edit-engine) is applied only when the target's "platform_data" (pipeline/targets/
+A declaration with "unpack": true and "source" "ARCHIVE!MEMBER" installs what unpacking that archive of the row
+puts there (Sources.archive_tree): a tar (.tar.gz too) as `tar -xp --numeric-owner`, a ditto cpio as `ditto -x` (its
+AppleDouble entries become extended attributes), each member with its mode, numeric owner, mtime, flags, extended
+attributes and links (manifest "links"), each folder entry made or given its attributes when it is there ("set");
+"exclude" and install "owner", "flags" (added), "mode_clear" and "drop_xattrs" are what a script changed after
+unpacking. Origin "build" is a file or folder of the recipe's make.sh output (make_outputs), with the staged modes.
+An origin "moved_from" (a recovery recipe moving the Recovery's own file aside) is that file's bytes on --base-root
+(the BaseSystem the overlay goes onto, read only), installed under its new path.
+An edits entry with "after" is applied by its recipe's target step (deferred), as is any path under a "<...>" folder
+the target names. A spec's sign "slice": "x86_64" signs that slice alone (signing.sign_slice).
+
+An edit spec with "when_target" (src/host-tools/edit-engine) is applied only when the target's "platform_data" (pipeline/targets/
 TARGET.json) has that key; on another target that writer is left out, and a path no writer is left for is "skipped"
 (reported with the reason; the overlay plan then keeps its recipe on the hook, which sees the same target).
 
@@ -37,9 +49,11 @@ file it starts from or replaces ({path, sha256, edited}), so an image build inst
 member's "mtime" in the manifest unless its declaration gives install attributes.
 
 Signatures: the materialiser signs with the host's codesign, which reserves no extra space after the blobs; the
-builder VM's codesign pads each slice's signature with about 18 KB of zeros. Such a file differs from the image's in
-its CDHash, size and LC_CODE_SIGNATURE/__LINKEDIT sizes only (tools/edit-engine/src/signing.py compare() reports
-it as a note, not a problem); anything keyed on CDHashes must therefore be generated from the installed files.
+builder VM's codesign reserves about 18 KB more per slice (zeros, or what an earlier signature left there; codesign
+--signature-size 18000 reproduces its layout for a file signed once). Such a file differs from the image's in its
+CDHash, size and LC_CODE_SIGNATURE/__LINKEDIT sizes only (src/host-tools/edit-engine/src/signing.py compare() reports it as a
+note, not a problem; code_identity() is the same); anything keyed on CDHashes must therefore be generated from the
+installed files, and a check pinned by sha256 names the code identity too (pipeline/cache-rebuild).
 """
 import argparse
 from collections.abc import Mapping
@@ -53,7 +67,7 @@ import sys
 import tarfile
 
 TOP = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TOP / 'tools' / 'edit-engine' / 'src'))
+sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
 import engine as ENGINE     # noqa: E402
 import signing as SIGNING   # noqa: E402
 import spec as SPEC         # noqa: E402
@@ -80,7 +94,10 @@ class Deferred(Exception):
 class Sources:
     """Where base files and input rows come from. Built from the repository's rows, or given directly in tests."""
 
-    def __init__(self, rows=None, oclp_payload=None, oclp_map=None, system=None, tahoe_roots=()):
+    def __init__(self, rows=None, oclp_payload=None, oclp_map=None, system=None, tahoe_roots=(), builds=None,
+                 base_root=None):
+        self.base_root = base_root                 # the volume the overlay goes onto (a Recovery's BaseSystem): moves
+        self.builds = builds                       # recipe -> its make.sh output folder (origin "build"), or None
         self.rows = rows or {}                     # row -> path (file or folder)
         self.oclp_payload = oclp_payload           # OCLP hardware artifact's payload folder
         self.oclp_map = oclp_map or []             # [(destination, operation, support_package_relative_path)]
@@ -89,8 +106,18 @@ class Sources:
         self._tars = {}                            # archive path -> {member name: TarInfo}
         self._open = {}                            # archive path -> open TarFile, read through once
 
+    def moved(self, rel):
+        """The bytes of REL on the volume the overlay is installed onto (an origin "moved_from": the file keeps its
+        bytes under its new path, and its old path gets what the recipe declares there)."""
+        if not self.base_root:
+            raise Unresolved('no --base-root for a file moved from %s' % rel)
+        p = Path(self.base_root, rel)
+        if p.is_file() and not p.is_symlink():
+            return p.read_bytes()
+        raise Unresolved('%s is not in %s' % (rel, self.base_root))
+
     @classmethod
-    def from_repo(cls, assembly_rows, system=None):
+    def from_repo(cls, assembly_rows, system=None, builds=None, base_root=None):
         art = assembly_rows.get('oclp_hardware')
         oclp_map = []
         if art and (Path(art) / 'install-map.json').is_file():
@@ -102,9 +129,15 @@ class Sources:
             path = assembly_rows.get(row) if row.startswith('tahoe_') and row.endswith('_donors') else None
             if path and Path(path, 'payload').is_dir():
                 tahoe += [str(p) for p in sorted(Path(path, 'payload').iterdir()) if p.is_dir()]
-        return cls(assembly_rows, str(Path(art) / 'payload') if art else None, oclp_map, system, tahoe)
+        return cls(assembly_rows, str(Path(art) / 'payload') if art else None, oclp_map, system, tahoe, builds,
+                   base_root)
 
     def base(self, path, kind):
+        if self.base_root:                         # a Recovery overlay: an edited file's bytes are the BaseSystem's own
+            p = Path(self.base_root, path)
+            if p.is_file() and not p.is_symlink():
+                return p.read_bytes()
+            raise Unresolved('%s is not in %s' % (path, self.base_root))
         if kind == 'oclp':
             if path.startswith('EFI/'):
                 raise Deferred('the EFI partition is built on the target (OpenCore config from build-efi)')
@@ -201,7 +234,7 @@ class Sources:
         return {name.rstrip('/'): member_meta(m) for name, m in sorted(members.items())
                 if m.isdir() and name.rstrip('/') not in ('', '.')}
 
-    def row_tree(self, row, path, source=None):
+    def _tree_root(self, row, path, source=None):
         src = self.rows.get(row)
         if not src or not Path(src).is_dir():
             raise Unresolved('row %s is not a folder' % row)
@@ -209,9 +242,226 @@ class Sources:
         for cand in ([Path(src) / source] if source else
                      [Path(src) / path, Path(src) / 'root' / path, Path(src) / os.path.basename(path)]):
             if cand.is_dir() and any(cand.rglob('*')):
-                return {str(Path(path, f.relative_to(cand))): f.read_bytes()
-                        for f in sorted(cand.rglob('*')) if f.is_file() and not f.is_symlink()}
+                return cand
         raise Unresolved('row %s has no folder for %s' % (row, path))
+
+    def row_tree(self, row, path, source=None):
+        cand = self._tree_root(row, path, source)
+        return {str(Path(path, f.relative_to(cand))): f.read_bytes()
+                for f in sorted(cand.rglob('*')) if f.is_file() and not f.is_symlink()}
+
+    def row_tree_links(self, row, path, source=None):
+        """{path: link attributes} of the symbolic links in the tree row_tree reads (a framework's Versions/Current
+        and its top-level links), as the overlay installs them (manifest "links")."""
+        cand = self._tree_root(row, path, source)
+        return {str(Path(path, f.relative_to(cand))): {'target': os.readlink(f), 'mode': '0755', 'owner': 'root:wheel'}
+                for f in sorted(cand.rglob('*')) if f.is_symlink()}
+
+
+    def archive(self, row, archive):
+        """{member: Member} of ARCHIVE in ROW (ARCHIVE empty: the row file itself), read once (archive_members)."""
+        src = self.rows.get(row)
+        if not src:
+            raise Unresolved('row %s is not resolved' % row)
+        path = Path(src) / archive if archive else Path(src)
+        key = 'archive:%s' % path
+        if key not in self._tars:
+            try:
+                self._tars[key] = archive_members(path)
+            except (OSError, ValueError, tarfile.TarError) as x:
+                raise Unresolved('row %s: %s is not a readable archive (%s)' % (row, archive or 'the row', x))
+        return self._tars[key]
+
+    def build_tree(self, recipe, build, path, install=None):
+        """({path/rel: bytes}, {path/rel: attributes}) of BUILD in RECIPE's make.sh output (origin "build"): the file,
+        or every file under it, each with the staged file's mode, as `tar -cf - | tar -xf -` copies it (not its mtime:
+        make.sh runs once per build, so a staged file's time is the build's)
+        (INSTALL "owner", default root:wheel, and "mode_clear" as for an unpacked archive). A link is refused."""
+        install = install or {}
+        folder = self.builds(recipe) if self.builds else None
+        if folder is None:
+            raise Unresolved('%s: no make.sh output to read %s from' % (recipe, build))
+        cand = Path(folder) / build
+        if not cand.exists() or cand.is_symlink():
+            raise Unresolved('%s: its make.sh output has no %s' % (recipe, build))
+        found = [(path, cand)] if cand.is_file() else \
+            [(str(Path(path, f.relative_to(cand))), f) for f in sorted(cand.rglob('*')) if not f.is_dir()]
+        clear = int(install.get('mode_clear', '0'), 8)
+        files, meta = {}, {}
+        for dest, f in found:
+            if f.is_symlink() or not f.is_file():
+                raise Unresolved('%s: %s in its make.sh output is not a file' % (recipe, f.relative_to(folder)))
+            st = f.stat()
+            files[dest] = f.read_bytes()
+            meta[dest] = {'mode': '%04o' % (st.st_mode & 0o7777 & ~clear), 'owner': install.get('owner', 'root:wheel'),
+                          'flags': list(install.get('flags', []))}   # no mtime: make.sh runs per build
+        return files, meta
+
+    def archive_tree(self, row, path, source, install=None, exclude=()):
+        """What `tar -xp --numeric-owner` (a tar, .tar.gz included) or `ditto -x` (a ditto cpio) unpacks of SOURCE
+        ("ARCHIVE!MEMBER": every member at or under MEMBER; ARCHIVE empty for the row file itself) at PATH:
+        ({path: bytes}, {path: file attributes}, {folder: attributes}, {path: link attributes}), each with its
+        member's mode, numeric owner, mtime, flags and extended attributes. EXCLUDE: paths under PATH left out with
+        everything below them (what the script removed after unpacking). INSTALL is what the script changed after
+        unpacking: "owner" (chown -R: every entry), "flags" (chflags -R: added to every file and folder; a link keeps
+        its own), "mode_clear" (chmod -R, e.g. "0022" for go-w: every entry; a link's mode is lchmod's) and
+        "drop_xattrs" (xattr -r -d: those names removed from every entry)."""
+        install = install or {}
+        archive, _, top = source.partition('!')
+        top = top.strip('/')
+        members = self.archive(row, archive)
+        if top and top not in members and not any(n.startswith(top + '/') for n in members):
+            raise Unresolved('row %s: %s has nothing at %s' % (row, archive or 'the archive', top))
+        clear = int(install.get('mode_clear', '0'), 8)
+        drop = set(install.get('drop_xattrs', []))
+        files, meta, dirs, links = {}, {}, {}, {}
+        for name, m in sorted(members.items()):
+            if top and name != top and not name.startswith(top + '/'):
+                continue
+            rel = name[len(top):].lstrip('/') if top else name
+            if any(rel == x or rel.startswith(x.rstrip('/') + '/') for x in exclude):
+                continue
+            dest = str(Path(path, rel)) if rel else path
+            attrs = {'mode': '%04o' % (m.mode & ~clear),
+                     'owner': install.get('owner') or '%d:%d' % (m.uid, m.gid), 'mtime': m.mtime}
+            flags = sorted(set(m.flags) | (set() if m.kind == 'l' else set(install.get('flags', []))))
+            xattrs = {k: v.hex() for k, v in sorted(m.xattrs.items()) if k not in drop}
+            if flags:
+                attrs['flags'] = flags
+            if xattrs:
+                attrs['xattrs'] = xattrs
+            if m.kind == 'd':
+                dirs[dest] = dict(attrs, set=True)
+            elif m.kind == 'l':
+                links[dest] = dict(attrs, target=m.link)
+            else:
+                files[dest] = m.read()
+                meta[dest] = dict(attrs, flags=flags)
+        return files, meta, dirs, links
+
+
+class Member:
+    """One archive entry: kind 'f' (file), 'd' (folder) or 'l' (symbolic link); mode (permission bits), uid, gid,
+    mtime (whole seconds), link (a link's target), flags (chflags names), xattrs ({name: bytes}); read() its bytes."""
+    __slots__ = ('kind', 'mode', 'uid', 'gid', 'mtime', 'link', 'flags', 'xattrs', 'read')
+
+    def __init__(self, kind, mode, uid, gid, mtime, link=None, flags=(), xattrs=None, read=lambda: b''):
+        self.kind, self.mode, self.uid, self.gid, self.mtime = kind, mode & 0o7777, uid, gid, int(mtime)
+        self.link, self.flags, self.xattrs, self.read = link, list(flags), dict(xattrs or {}), read
+
+
+# chflags names a tar's SCHILY.fflags may carry: those an install sets (pipeline/patches.py INSTALL_FLAGS) and
+# "compressed", how a file is stored (`tar -x` compresses such a file again; the install does the same, never the bit)
+ARCHIVE_FLAGS = ('restricted', 'schg', 'uchg', 'sunlnk', 'hidden', 'nodump', 'compressed')
+
+
+def archive_members(path):
+    """{member name (no ./, no trailing /): Member} of the archive at PATH: a ditto cpio (odc, "070707") or a tar
+    (plain or compressed, as tarfile reads it). Only files, folders and links; a tar's hard link reads as a file."""
+    import base64
+    from urllib.parse import unquote
+    with open(path, 'rb') as f:
+        magic = f.read(6)
+    if magic == b'070707':
+        return cpio_members(path)
+    out = {}
+    with tarfile.open(path) as t:
+        for m in t:
+            name = (m.name[2:] if m.name.startswith('./') else m.name).rstrip('/')
+            if name in ('', '.'):
+                continue
+            xattrs, flags = {}, []
+            for k, v in m.pax_headers.items():
+                if k.startswith('LIBARCHIVE.xattr.'):          # bsdtar's form: URL-quoted name, base64 value
+                    xattrs[unquote(k[len('LIBARCHIVE.xattr.'):])] = base64.b64decode(v + '=' * (-len(v) % 4))
+                elif k == 'SCHILY.fflags':
+                    flags = [x for x in v.split(',') if x]
+            for k, v in m.pax_headers.items():                   # the GNU form, where bsdtar's is absent
+                if k.startswith('SCHILY.xattr.') and k[len('SCHILY.xattr.'):] not in xattrs:
+                    xattrs[k[len('SCHILY.xattr.'):]] = v.encode('utf-8', 'surrogateescape')
+            unknown = set(flags) - set(ARCHIVE_FLAGS)
+            if unknown:
+                raise ValueError('%s: flags %s' % (name, ', '.join(sorted(unknown))))
+            if m.isdir():
+                kind = 'd'
+            elif m.issym():
+                kind = 'l'
+            elif m.isfile() or m.islnk():
+                kind = 'f'
+            else:
+                raise ValueError('%s: a %r entry (only files, folders and links are installed)' % (name, m.type))
+            data = t.extractfile(m).read() if kind == 'f' else b''
+            out[name] = Member(kind, m.mode, m.uid, m.gid, m.mtime, m.linkname if kind == 'l' else None, flags,
+                               xattrs, lambda d=data: d)
+    return out
+
+
+def appledouble(blob):
+    """{name: bytes} of the extended attributes an AppleDouble file ("._NAME") carries, as `ditto -x` restores them
+    onto NAME: the Finder info (when not all zeros) as com.apple.FinderInfo, a resource fork (when not empty) as
+    com.apple.ResourceFork, and every attribute of the Finder info entry's "ATTR" block."""
+    import struct
+    magic, _version = struct.unpack_from('>II', blob)
+    if magic != 0x00051607:
+        raise ValueError('not an AppleDouble file')
+    count, = struct.unpack_from('>H', blob, 24)
+    out = {}
+    for i in range(count):
+        eid, off, length = struct.unpack_from('>III', blob, 26 + 12 * i)
+        if eid == 2 and length:
+            out['com.apple.ResourceFork'] = blob[off:off + length]
+        if eid == 9:
+            if blob[off:off + 32] != bytes(32):
+                out['com.apple.FinderInfo'] = blob[off:off + 32]
+            at = blob.find(b'ATTR', off + 32, off + length)
+            if at >= 0:
+                n, = struct.unpack_from('>H', blob, at + 34)
+                q = at + 36
+                for _ in range(n):
+                    q = (q + 3) & ~3
+                    voff, vlen, _flags, nlen = struct.unpack_from('>IIHB', blob, q)
+                    out[blob[q + 11:q + 10 + nlen].decode()] = blob[voff:voff + vlen]
+                    q += 11 + nlen
+    return out
+
+
+def cpio_members(path):
+    """{name: Member} of a ditto cpio (odc headers): each "._NAME" AppleDouble entry beside a member NAME becomes
+    NAME's extended attributes and is not itself a member, as `ditto -x` restores it."""
+    data = Path(path).read_bytes()
+    raw, at = {}, 0
+    while True:
+        h = data[at:at + 76]
+        if h[:6] != b'070707':
+            raise ValueError('cpio header expected at %d' % at)
+        mode, uid, gid = (int(h[18 + 6 * k:24 + 6 * k], 8) for k in range(3))
+        mtime, namesize, size = int(h[48:59], 8), int(h[59:65], 8), int(h[65:76], 8)
+        name = data[at + 76:at + 75 + namesize].decode('utf-8', 'surrogateescape')
+        body = (at + 76 + namesize, size)
+        at += 76 + namesize + size
+        if name == 'TRAILER!!!':
+            break
+        name = name[2:] if name.startswith('./') else name
+        if name not in ('', '.'):
+            raw[name] = (mode, uid, gid, mtime, body)
+    out = {}
+    for name, (mode, uid, gid, mtime, (start, size)) in raw.items():
+        folder, _, base = name.rpartition('/')
+        prefix = folder + '/' if folder else ''
+        if base.startswith('._') and prefix + base[2:] in raw and data[start:start + 4] == b'\x00\x05\x16\x07':
+            continue                                    # NAME's AppleDouble: its attributes, below
+        kind = {0o040000: 'd', 0o120000: 'l', 0o100000: 'f'}.get(mode & 0o170000)
+        if kind is None:
+            raise ValueError('%s: a cpio entry of mode %o (only files, folders and links are installed)' % (name, mode))
+        xattrs = {}
+        if prefix + '._' + base in raw:
+            d_start, d_size = raw[prefix + '._' + base][4]
+            if data[d_start:d_start + 4] == b'\x00\x05\x16\x07':
+                xattrs = appledouble(data[d_start:d_start + d_size])
+        body = data[start:start + size]
+        link = body.decode('utf-8', 'surrogateescape') if kind == 'l' else None
+        out[name] = Member(kind, mode, uid, gid, mtime, link, (), xattrs, lambda b=body, k=kind: b if k == 'f' else b'')
+    return out
 
 
 def member_meta(info):
@@ -219,15 +469,85 @@ def member_meta(info):
     return {'mode': '%04o' % (info.mode & 0o7777), 'owner': '%d:%d' % (info.uid, info.gid), 'mtime': int(info.mtime)}
 
 
+def fat_parts(data):
+    """([(cpu, subtype, align, bytes)] in table order, wide) of a universal file (src/host-tools/edit-engine/stub-edit
+    fat_slices)."""
+    import struct
+    magic, count = struct.unpack_from('>II', data)
+    if magic not in (0xcafebabe, 0xcafebabf) or not 0 < count <= 64:
+        raise Unresolved('not a universal Mach-O')
+    wide, out = magic == 0xcafebabf, []
+    for i in range(count):
+        at = 8 + i * (32 if wide else 20)
+        cpu, sub = struct.unpack_from('>II', data, at)
+        start, length, align = struct.unpack_from('>QQI' if wide else '>III', data, at + 8)
+        if start + length > len(data):
+            raise Unresolved('universal slice past the end of the file')
+        out.append((cpu, sub, align, data[start:start + length]))
+    return out, wide
+
+
+def fat_join(parts, wide):
+    """A universal file of PARTS, each slice at the next offset its alignment allows, in table order: the layout
+    stub-edit's fat_join writes."""
+    import struct
+    entry = 32 if wide else 20
+    at = 8 + entry * len(parts)
+    table, body = bytearray(struct.pack('>II', 0xcafebabf if wide else 0xcafebabe, len(parts))), []
+    for cpu, sub, align, blob in parts:
+        start = -(-at // (1 << align)) * (1 << align)
+        body.append((start, blob))
+        table += struct.pack('>IIQQII', cpu, sub, start, len(blob), align, 0) if wide else \
+            struct.pack('>IIIII', cpu, sub, start, len(blob), align)
+        at = start + len(blob)
+    out = bytearray(at)
+    out[:len(table)] = table
+    for start, blob in body:
+        out[start:start + len(blob)] = blob
+    return bytes(out)
+
+
+def sign_slice(data, sign_spec, original, ents):
+    """DATA (universal, or a thin file of that architecture) with only its SIGN_SPEC["slice"] slice signed as
+    SIGN_SPEC says and every other slice kept byte for byte (checked), as stub-edit signs a native program's edited
+    x86_64 slice: the slice is cut out, signed on its own (ORIGINAL's same slice gives a preserved identifier) and put
+    back, the file laid out again as stub-edit lays it out."""
+    one = {k: v for k, v in sign_spec.items() if k != 'slice'}
+    if data[:4] == b'\xcf\xfa\xed\xfe':
+        if SIGNING.slices(data)[0][3] != sign_spec['slice']:
+            raise Unresolved('a thin %s file, not %s' % (SIGNING.slices(data)[0][3], sign_spec['slice']))
+        return SIGNING.sign(data, one, original, ents, SPEC.codesign_args)
+    parts, wide = fat_parts(data)
+    hit = [i for i, (cpu, sub, _, _) in enumerate(parts) if SIGNING.slice_name(cpu, sub) == sign_spec['slice']]
+    if len(hit) != 1:
+        raise Unresolved('%d %s slices (sign "slice" needs exactly one)' % (len(hit), sign_spec['slice']))
+    i = hit[0]
+    try:
+        before = next(b for cpu, sub, _, b in fat_parts(original)[0]
+                      if SIGNING.slice_name(cpu, sub) == sign_spec['slice'])
+    except (Unresolved, StopIteration, ValueError):
+        before = original
+    cpu, sub, align, thin = parts[i]
+    new = list(parts)
+    new[i] = (cpu, sub, align, SIGNING.sign(thin, one, before, ents, SPEC.codesign_args))
+    out = fat_join(new, wide)
+    if any(j != i and a[3] != b[3] for j, (a, b) in enumerate(zip(parts, fat_parts(out)[0]))):
+        raise Unresolved('another slice changed (only the %s slice may)' % sign_spec['slice'])
+    return out
+
+
 def sign(data, sign_spec, original, sources=None):
     """DATA signed ad hoc as SIGN_SPEC says, once; ORIGINAL gives a preserved identifier, SOURCES the file whose
-    entitlements SIGN_SPEC's entitlements_from names."""
+    entitlements SIGN_SPEC's entitlements_from names. A "slice" signs that slice of a universal file alone
+    (sign_slice)."""
     ents = None
     if sign_spec.get('entitlements_from'):
         if sources is None:
             raise Unresolved('sign takes the entitlements of another file and no sources were given')
         ents = sources.entitlements_source(sign_spec['entitlements_from'])
     try:
+        if sign_spec.get('slice'):
+            return sign_slice(data, sign_spec, original, ents)
         return SIGNING.sign(data, sign_spec, original, ents, SPEC.codesign_args)
     except SIGNING.SignatureError as x:
         raise Unresolved(str(x))
@@ -267,18 +587,45 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
     if not left:
         raise Skipped('; '.join('%s %s: %s' % (s['recipe'], s['spec'], s['reason']) for s in facts['skipped']))
     after = [a for w in left for a in (w.get('after') or [])]
+    if entry['path'].startswith('<'):              # "<volume group UUID>/...": a folder only the target names
+        raise Deferred('%s: its folder is named on the target' % entry['path'], after)
     for w in left:
         if w['action'] == 'origin':
             o = w['origin']
+            if o.get('file'):                      # a file of the recipe folder, installed as it is
+                data = (Path(root) / w['recipe'] / o['file']).read_bytes()
+                original, signing = None, None
+                facts.pop('base', None)
+                continue
+            if o.get('build'):                     # the recipe's make.sh output (a file, or a tree)
+                files, meta = sources.build_tree(w['recipe'], o['build'], entry['path'], w.get('install'))
+                facts['archive'] = {'files': meta, 'dirs': {}, 'links': {}}
+                return files
+            if o.get('moved_from'):                # the target volume's own file, under its new path
+                data = sources.moved(o['moved_from'])
+                original, signing = None, None
+                facts['base'] = {'path': o['moved_from'], 'sha256': hashlib.sha256(data).hexdigest()}
+                continue
             if not o.get('row'):
                 raise Deferred('%s generates %s on the target' % (w['recipe'], entry['path']), after)
+            if w.get('unpack'):                    # as `tar -xp` / `ditto -x` unpacks SOURCE (ARCHIVE!MEMBER)
+                files, meta, dirs, links = sources.archive_tree(o['row'], entry['path'], w['source'],
+                                                                 w.get('install'), w.get('exclude') or ())
+                facts['archive'] = {'files': meta, 'dirs': dirs, 'links': links}
+                return files
             if w.get('tree'):
+                links = sources.row_tree_links(o['row'], entry['path'], w.get('source'))
+                if links:
+                    facts['links'] = links
                 return sources.row_tree(o['row'], entry['path'], w.get('source'))
             data = sources.row_file(o['row'], entry['path'], w.get('source'))
             original, signing = None, None     # a whole file replaces what earlier writers made, signature included
             facts.pop('base', None)
             continue
         spec = specs[id(w)]
+        if w.get('after'):                         # an edit its recipe's step applies on the target, after those paths
+            raise Deferred('%s: %s %s is applied on the target' % (entry['path'], w['recipe'], w['spec']),
+                           external_after(spec) + after)
         external = [e['op'] for e in spec['edits'] if e['kind'] == 'op' and e['op'] in SPEC.EXTERNAL_OPS]
         if external:
             raise Deferred('%s is made on the target (%s)' % (entry['path'], ', '.join(sorted(set(external)))),
@@ -286,7 +633,11 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
         if data is None:
             inp, own = w.get('input'), entry.get('own_tree')
             if own and not inp:                       # the file the recipe's own tree installs
-                tree = sources.row_tree(own['row'], own['tree'], own.get('source')) if own.get('row') else {}
+                if own.get('unpack'):                 # a member of the archive the recipe unpacks (rec-python)
+                    tree = sources.archive_tree(own['row'], own['tree'], own['source'], own.get('install'),
+                                                own.get('exclude') or ())[0]
+                else:
+                    tree = sources.row_tree(own['row'], own['tree'], own.get('source')) if own.get('row') else {}
                 if entry['path'] not in tree:
                     raise Unresolved('%s: not in %s tree %s' % (entry['path'], own['recipe'], own['tree']))
                 data = tree[entry['path']]
@@ -370,6 +721,21 @@ def _materialize(ledger, root, sources, out, store_dir, pack_of, phase_of, repo,
         last = entry['writers'][-1]['recipe']
         pack = pack_of(last)
         facts = {}
+        folder = entry['writers'][-1]
+        if folder['action'] == 'origin' and folder['origin'].get('folder'):
+            # a declared folder (origin "folder": true): made with its install mode and owner, empty or not
+            if pack is None:
+                report.append({'path': path, 'outcome': 'unpacked', 'reason': '%s is in no pack' % last, 'pack': None})
+                continue
+            m = manifests.setdefault(pack, {'format': 1, 'pack': pack, 'phase': phase_of(pack), 'files': {}})
+            install = folder.get('install') or {}
+            m.setdefault('dirs', {})[path] = {'mode': install.get('mode', '0755'),
+                                              'owner': install.get('owner', 'root:wheel')}
+            report.append({'path': path, 'outcome': 'made', 'files': 0, 'pack': pack, 'recipe': last,
+                           'writers': [w['recipe'] for w in entry['writers']], 'paths': [], 'dirs': [path],
+                           'folder': True})
+            emit({'ev': 'made', 'path': path, 'pack': pack, 'files': 0})
+            continue
         try:
             files = compose(entry, root, sources, store, repo, facts, platform_data)
         except Skipped as x:
@@ -396,10 +762,16 @@ def _materialize(ledger, root, sources, out, store_dir, pack_of, phase_of, repo,
         seed = entry['writers'][-1] if entry['writers'][-1].get('content') == 'seed' else None
         member, dirs, archive = origin_attrs(entry, sources)
         member = member or {}
+        unpacked = facts.get('archive')                 # an archive tree: each member's own attributes
+        if unpacked:
+            dirs = unpacked['dirs']
         for p, data in files.items():
             dest = out / pack / 'files' / p
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
+            if unpacked:
+                m['files'][p] = dict(unpacked['files'][p], sha256=hashlib.sha256(data).hexdigest())
+                continue
             m['files'][p] = {'sha256': hashlib.sha256(data).hexdigest(),
                              'mode': install.get('mode') or member.get('mode') or
                                      ('0755' if data[:4] in MACHO else '0644'),
@@ -411,6 +783,8 @@ def _materialize(ledger, root, sources, out, store_dir, pack_of, phase_of, repo,
                 m['files'][p]['mtime'] = member['mtime']       # as `tar -x` leaves it
         for d, attrs in dirs.items():
             m.setdefault('dirs', {})[d] = attrs
+        for p, attrs in list((unpacked or {}).get('links', {}).items()) + list(facts.get('links', {}).items()):
+            m.setdefault('links', {})[p] = attrs
         r = {'path': path, 'outcome': 'made', 'files': len(files), 'pack': pack, 'recipe': last,
              'writers': [w['recipe'] for w in entry['writers']], 'paths': sorted(files)}
         if facts.get('base'):
@@ -424,6 +798,12 @@ def _materialize(ledger, root, sources, out, store_dir, pack_of, phase_of, repo,
         if archive and dirs and (last,) + archive not in carried:
             carried.add((last,) + archive)
             r['dirs'] = sorted(dirs)                  # the recipe's `tar -x` creates these, files under them or not
+        if unpacked:
+            r['archive'] = True
+            if unpacked['dirs']:
+                r['dirs'] = sorted(unpacked['dirs'])  # made, or given their attributes when there, as tar -xp does
+            if unpacked['links']:
+                r['links'] = sorted(unpacked['links'])
         report.append(r)
         emit({'ev': 'made', 'path': path, 'pack': pack, 'files': len(files)})
     for pack, m in manifests.items():
@@ -487,8 +867,48 @@ class CheckedRows(Mapping):
         return len(self.locks)
 
 
-def run(setfile, target, build, out, store=None, system=None, packs='auto', only=None, golden=None):
-    """(report, ledger) of materialising SET for TARGET and BUILD into OUT, as the command line does."""
+def make_outputs(folder, given=None):
+    """recipe -> its make.sh output folder, for origin "build": GIVEN[recipe] when the build staged it (golden-run:
+    the share's hooks/NN-NAME/build, made by stages/inputs.sh), else `sh patches/NAME/make.sh FOLDER/NAME/build` run
+    once on this Mac, as inputs.sh runs it."""
+    made = dict(given or {})
+
+    def lookup(recipe):
+        if recipe not in made:
+            script = TOP / 'patches' / recipe / 'make.sh'
+            if not script.is_file():
+                return None
+            dest = Path(folder) / recipe / 'build'
+            dest.parent.mkdir(parents=True)
+            import subprocess
+            subprocess.run(['sh', str(script), str(dest)], check=True, stdout=subprocess.DEVNULL)
+            made[recipe] = dest
+        return made[recipe]
+    return lookup
+
+
+class Expanded(Mapping):
+    """ROWS with some rows read from a folder made from them at build time (EXPANDED: {row: folder}), e.g. the KDK
+    dmg's System/Library/Extensions, expanded read only from the hash-checked row (as stages/inputs.sh expands it for
+    the builder VM)."""
+
+    def __init__(self, rows, expanded):
+        self.rows, self.expanded = rows, dict(expanded)
+
+    def __getitem__(self, key):
+        return self.expanded[key] if key in self.expanded else self.rows[key]
+
+    def __iter__(self):
+        return iter(set(self.rows) | set(self.expanded))
+
+    def __len__(self):
+        return len(set(self.rows) | set(self.expanded))
+
+
+def run(setfile, target, build, out, store=None, system=None, packs='auto', only=None, golden=None, builds=None,
+        base_root=None, expanded=None):
+    """(report, ledger) of materialising SET for TARGET and BUILD into OUT, as the command line does. BUILDS:
+    {recipe: its staged make.sh output} (make_outputs)."""
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
     ledger_mod = runpy.run_path(str(TOP / 'pipeline' / 'ledger.py'))
     defs = patches['load_packs']()
@@ -498,10 +918,14 @@ def run(setfile, target, build, out, store=None, system=None, packs='auto', only
     private = LOCK['private_dir'](str(out))      # the run's checked row copies, removed when it is done
     try:
         rows = CheckedRows(repo_locks(build, golden), private)
+        if expanded:
+            rows = Expanded(rows, expanded)
         member = {r: n for n, d in defs.items() for r in d.get('recipes', [])}
         pack_of = lambda recipe: member.get(recipe) if member.get(recipe) in selected else None
         phase_of = lambda pack: defs[pack]['phase']
-        report = materialize(ledger, TOP / 'patches', Sources.from_repo(rows, system), out,
+        report = materialize(ledger, TOP / 'patches', Sources.from_repo(rows, system, make_outputs(private, builds),
+                                                                        base_root),
+                             out,
                              store or str(Path(out) / 'store'), pack_of, phase_of, only=set(only) if only else None,
                              platform_data=SPEC.load_platform_data(target=target))
     finally:
@@ -515,10 +939,13 @@ def main(argv):
     p.add_argument('set'); p.add_argument('target'); p.add_argument('build')
     p.add_argument('--out', required=True); p.add_argument('--store'); p.add_argument('--system')
     p.add_argument('--packs', default='auto'); p.add_argument('--json', action='store_true')
+    p.add_argument('--base-root', help='the volume the overlay goes onto (a Recovery\'s BaseSystem, read only): '
+                   'the bytes of a file a recipe moves (origin "moved_from")')
     p.add_argument('--golden', metavar='BUILD', help='read Golden Gate rows from pipeline/inputs/golden/BUILD only')
     p.add_argument('--only', action='append', metavar='PATH', help='make only this declared path (repeatable)')
     a = p.parse_args(argv)
-    report, _ = run(a.set, a.target, a.build, a.out, a.store, a.system, a.packs, a.only, a.golden)
+    report, _ = run(a.set, a.target, a.build, a.out, a.store, a.system, a.packs, a.only, a.golden,
+                    base_root=a.base_root)
     counts = {}
     for r in report:
         counts[r['outcome']] = counts.get(r['outcome'], 0) + 1

@@ -1,14 +1,10 @@
 {
-  "revision": 9,
   "pack": "base",
   "stage": "oclp-hook",
   "inputs": [
     "corespotlight_compat_shim"
   ],
   "status": "product",
-  "validated": true,
-  "validated_revision": 4,
-  "validated_digest": "fb6a8dd0c53b4dcbec458743f3d40840df9867e5186fc2f4a3669897583a68a5",
   "files": [
     {"path": "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
      "edits": "edits/corespotlightd.json",
@@ -18,9 +14,9 @@
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
     {"path": "usr/lib/corespotlight_compat.dylib",
      "origin": {"kind": "hao", "row": "corespotlight_compat_shim",
-                "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/corespotlight_compat.m, built by make)"},
+                "note": "new file: adds -[CSSearchQueryContext compiledRankingFactsConfiguration] (src/shims/corespotlight/corespotlight_compat.m, built by src/build corespotlight)"},
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
   ],
   "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 4, "evidence": "laptop boot 2026-11-11, image 4d1c48c: Spotlight queries return results"}]
+  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "e09b052b44ee27429d222cde13c2d279fa22413c62cf59cf265d36638e33f489", "evidence": "laptop boot 2026-11-11, image 4d1c48c: Spotlight queries return results"}]
 }

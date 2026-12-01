@@ -203,39 +203,27 @@ class Acquire(unittest.TestCase):
         self.assertTrue(all(A['intact'](self.cache, r) for r in rows))
         self.assertEqual(sorted(Handler.hits), ['/installer.bin', '/shim.tar'])
 
+    def test_the_bootstrap_is_not_fetched(self):
+        stage = Path(tempfile.mkdtemp())
+        m, asset = self.release(stage)
+        release = json.loads(m.read_text())
+        release['assets'].append(dict(release['assets'][0], row='hao_bootstrap', file='hao', role='bootstrap',
+                                      url=self.base + '/not-published-yet/hao'))
+        m.write_text(json.dumps(release))
+        self.assertEqual([r['name'] for r in A['load'](m)], ['installer', 'shim.tar'])
+
     def test_assets_from_a_staged_folder(self):
         stage = Path(tempfile.mkdtemp())
         m, asset = self.release(stage)
         rows = A['load'](m, assets_from=stage)
         shim = rows[1]
         self.assertTrue(shim['url'].startswith('file://') and shim['url'].endswith('/shim.tar'))
-        self.assertTrue(shim['mirrors'][0].endswith('/external/shim.tar'))   # an asset another repository hosts
-        self.assertEqual(shim['mirrors'][1:], [asset['url']])       # its own URL only when the folder lacks it
+        self.assertEqual(shim['mirrors'], [asset['url']])           # its own URL only when the folder lacks it
         events = []
         A['fetch'](rows, self.cache, on_event=events.append)
         self.assertNotIn('mirror-failed', [e['ev'] for e in events])
         self.assertEqual(A['final_path'](self.cache, shim).read_bytes(), (stage / 'shim.tar').read_bytes())
         self.assertEqual(Handler.hits, ['/installer.bin'])           # the asset never left the folder
-
-    def test_candidate_missing_or_corrupt_asset_never_tries_origin(self):
-        with tempfile.TemporaryDirectory() as folder:
-            stage = Path(folder)
-            manifest, asset = self.release(stage)
-            release = json.loads(manifest.read_text())
-            release['candidate'] = True
-            manifest.write_text(json.dumps(release))
-            rows = A['load'](manifest)
-            self.assertEqual(rows[1]['mirrors'], [])
-            for data in (None, b'bad bytes'):
-                (stage/'shim.tar').unlink()
-                if data is not None:
-                    (stage/'shim.tar').write_bytes(data)
-                with self.assertRaises(A['AcquireError']):
-                    A['fetch'](rows[1:], self.cache)
-                self.assertFalse(A['intact'](self.cache, rows[1]))
-                self.assertEqual(Handler.hits, [])
-                if data is None:
-                    (stage/'shim.tar').write_bytes(b'temporary')
 
     def bundled(self, folder, members=None, **over):
         """A release.json in FOLDER whose two assets are members of one archive staged beside it."""
@@ -331,17 +319,6 @@ class Acquire(unittest.TestCase):
         m.write_text(json.dumps(release))
         with self.assertRaisesRegex(A['AcquireError'], 'not a plain file name'):
             A['load'](m)
-
-    def test_a_candidates_bundle_never_tries_its_release_url(self):
-        stage = Path(tempfile.mkdtemp())
-        m, files = self.bundled(stage)
-        release = json.loads(m.read_text())
-        release['candidate'] = True
-        m.write_text(json.dumps(release))
-        rows = A['load'](m)
-        self.assertTrue(rows[0]['bundle']['url'].startswith('file://'))
-        self.assertEqual(rows[0]['bundle']['mirrors'], [])
-        self.assertEqual(Path(A['fetch'](rows, self.cache)['shim.dylib']).read_bytes(), files['shim.dylib'])
 
     def test_a_staged_asset_that_differs_is_refused(self):
         stage = Path(tempfile.mkdtemp())
@@ -461,18 +438,6 @@ class Mirror(unittest.TestCase):
             got, err = self.fetch([self.served(data)])
         self.assertEqual(Path(got['served']).read_bytes(), data)
         self.assertEqual((Handler.hits, err), (['/mirror/sha256/' + hashlib.sha256(data).hexdigest()], ''))
-
-    def test_candidate_python_from_hash_mirror_without_staged_copy(self):
-        data = b'candidate Python'
-        row = self.served(data)
-        row['url'] = 'https://github.com/lythka/hao-assets/releases/download/unpublished/python.tar.gz'
-        with tempfile.TemporaryDirectory() as folder, self.env(strict=True):
-            manifest = Path(folder)/'release.json'
-            manifest.write_text(json.dumps(dict(candidate=True, downloads=[row])))
-            got, err = self.fetch(A['load'](manifest))
-        self.assertEqual(Path(got['served']).read_bytes(), data)
-        self.assertEqual(Handler.hits, ['/mirror/sha256/'+row['sha256']])
-        self.assertEqual(err, '')
 
     def test_a_miss_falls_back_with_exactly_one_line(self):
         row = self.row()

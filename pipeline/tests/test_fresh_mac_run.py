@@ -25,22 +25,28 @@ EVENTS = [
 ]
 
 
-def guest_output(out, events=EVENTS, rc=0, commit='c' * 40, stick='ab' * 32, backend=(), err=''):
-    """What the guest job leaves in share/out."""
+def guest_output(out, events=EVENTS, rc=0, commit='c' * 40, stick='ab' * 32, backend=(), err='',
+                 served=('hao', 'release.json', 'SHA256SUMS', 'hao-v0.0.1-beta.2.tar')):
+    """What the guest job leaves in share/out: release-test's record, typescript and output, hao's log."""
     out.mkdir(parents=True, exist_ok=True)
-    lines = [json.dumps(e) for e in events] + list(backend)
-    (out / 'create-installer.jsonl').write_text('\n'.join(lines) + '\n')
-    (out / 'create-installer.err').write_text(err)
+    (out / 'user-logs').mkdir(exist_ok=True)
+    (out / 'user-logs' / 'create-installer-20261127-100000.json').write_text(json.dumps(
+        dict(command='create-installer', argv=[], hao='x', events=list(events))))
+    (out / 'terminal.log').write_text('\n'.join(backend) + '\n')
+    (out / 'release-test.out').write_text(err)
     (out / 'create-installer.rc').write_text('%d\n' % rc)
-    (out / 'commit').write_text(commit + '\n')
+    test = dict(rc=rc, command='curl -fsSL http://127.0.0.1:5/hao | HAO_RELEASE_BASE=http://127.0.0.1:5 sh -s -- '
+                'create-installer', served=list(served))
+    if stick:
+        test['image'] = dict(path='stick.img', size=64000000000, sha256=stick)
+        (out / 'stick.stat').write_text('64000000000 62000000\n')
+    (out / 'release-test.json').write_text(json.dumps(test))
+    if commit:
+        (out / 'commit').write_text(commit + '\n')
     (out / 'user.log').write_text('')
     (out / 'logs').mkdir(exist_ok=True)
-    (out / 'stages.txt').write_text('100 job-start\n101 clone-start\n104 clone-end rc=0\n104 create-installer-start\n'
-                                    '1404 create-installer-end rc=%d\n1404 stick-hash-start\n1500 stick-hash-end\n'
+    (out / 'stages.txt').write_text('100 job-start\n104 release-test-start\n1500 release-test-end rc=%d\n'
                                     '1502 job-end rc=%d\n' % (rc, rc))
-    if stick:
-        (out / 'stick.sha256').write_text(stick + '\n')
-        (out / 'stick.stat').write_text('64000000000 62000000\n')
     (out / 'done').write_text('%d\n' % rc)
 
 
@@ -59,8 +65,7 @@ class Stages(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             guest_output(Path(d))
             self.assertEqual(F['guest_stages'](Path(d) / 'stages.txt'),
-                             [['clone', 3, 0], ['create-installer', 1300, 0], ['stick-hash', 96, None],
-                              ['job', 1402, 0]])
+                             [['release-test', 1396, 0], ['job', 1402, 0]])
 
 
 class Result(unittest.TestCase):
@@ -86,10 +91,10 @@ class Result(unittest.TestCase):
         self.assertEqual(r['rc'], 0)
         self.assertIn('make-on-mac', json.dumps(r['stages']['create_installer']))
 
-    def test_backend_lines_between_events_are_kept_apart(self):
-        r, (passed, _) = self.result(backend=['placed 41, already there 0'])
-        self.assertTrue(passed)
-        self.assertEqual(r['backend_lines'], 1)
+    def test_a_release_not_read_from_the_local_serve_fails(self):
+        r, (passed, why) = self.result(served=('hao',))
+        self.assertFalse(passed)
+        self.assertIn('release.json was not read from the staged release', why)
 
     def test_a_mirror_miss_fails_the_run(self):
         r, (passed, why) = self.result(err='mirror miss UniversalMac_27.2.1_26B131_Restore.ipsw ' + '0' * 64 + '\n')
@@ -108,12 +113,13 @@ class Result(unittest.TestCase):
         r, (passed, why) = self.result(events=events, rc=1, stick=None)
         self.assertFalse(passed)
         self.assertEqual(r['stopped']['what'], 'making the inputs failed')
-        self.assertIn('create-installer exited 1', why)
+        self.assertIn("the README's command exited 1", why)
         self.assertIn('no stick was written and hashed', why)
 
-    def test_another_commit_fails(self):
+    def test_a_kit_of_another_commit_fails(self):
         r, (passed, why) = self.result(commit='d' * 40)
         self.assertFalse(passed)
+        self.assertIn("the release's kit is from %s, not %s" % ('d' * 40, 'c' * 40), why)
 
     def test_nothing_from_the_guest_fails(self):
         r = F['collect'](self.out, dict(commit='c' * 40))
@@ -122,21 +128,16 @@ class Result(unittest.TestCase):
         self.assertIsNone(r['rc'])
 
 
-def make_repo(path):
-    path.mkdir()
-    run = lambda *a: subprocess.run(['git', *a], cwd=path, check=True, capture_output=True)
-    run('init', '-q')
-    (path / 'f.txt').write_text('one\n')
-    run('add', 'f.txt')
-    run('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'one')
-    return subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=path, capture_output=True, text=True).stdout.strip()
-
-
-def release_dir(path, signed=True):
+def release_dir(path, signed=True, version='v0.0.1-beta.2'):
+    """A staged release as release-cut --stage writes it."""
     path.mkdir(parents=True)
     for name in F['RELEASE_FILES'] + (F['SIGNATURE_FILES'] if signed else ()):
         (path / name).write_text('%s\n' % name)
-    (path / 'dss_shim.dylib').write_bytes(b'asset')
+    tar = 'hao-%s.tar' % version
+    (path / 'release.json').write_text(json.dumps(dict(version=version, release=version,
+                                                       bundle=dict(file=tar, size=3, sha256='0' * 64))))
+    (path / tar).write_bytes(b'tar')
+    (path / 'stray.txt').write_text('not a release file')
     return path
 
 
@@ -144,71 +145,59 @@ class Share(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
         self.root = Path(self.d.name).resolve()
+        self.head = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=TOP, capture_output=True,
+                                   text=True).stdout.strip()
 
     def tearDown(self):
         self.d.cleanup()
 
-    def test_the_share_holds_the_commit_the_release_and_the_key(self):
-        repo = self.root / 'repo'
-        commit = make_repo(repo)
+    def test_the_share_holds_the_staged_release_and_release_test(self):
+        # no clone and no HAO_BOOTSTRAP_FILES (nothing reads it): the README's command runs against the staged
+        # release, served by release-test on the guest's loopback
         rel = release_dir(self.root / 'release')
         share = self.root / 'share'
-        info = F['prepare_share'](share, rel, commit, repo, 'ssh-ed25519 AAAA candidate\n',
-                                  dict(COMMIT=commit, MIRROR='http://192.168.64.1:8765', MODEL='MacBookPro9,2',
-                                       GUSER='tester'))
-        self.assertEqual(sorted(p.name for p in (share / 'in/release').iterdir()), sorted(F['RELEASE_FILES'] + F['SIGNATURE_FILES']))
-        self.assertFalse((share / 'in/release/dss_shim.dylib').exists())      # assets come from the mirror
+        info = F['prepare_share'](share, rel, self.head, TOP,
+                                  dict(COMMIT=self.head, MIRROR='http://192.168.64.1:8765', MODEL='MacBookPro9,2',
+                                       GUSER='tester', GPY='/usr/local/bin/python3.14'))
+        self.assertEqual(sorted(p.name for p in (share / 'in/release').iterdir()),
+                         sorted(F['RELEASE_FILES'] + F['SIGNATURE_FILES'] + ('hao-v0.0.1-beta.2.tar',)))
+        self.assertFalse((share / 'in/hao-patcher.bundle').exists())
+        self.assertEqual(info['version'], 'v0.0.1-beta.2')
         self.assertEqual(info['release_sha256'], F['sha256'](rel / 'release.json'))
-        self.assertEqual((share / 'in/candidate-keys.pub').read_text(), 'ssh-ed25519 AAAA candidate\n')
+        self.assertEqual((share / 'in/release-test').read_text(), (TOP / 'pipeline/release-test').read_text())
         params = (share / 'in/params').read_text()
-        self.assertIn('COMMIT=%s\n' % commit, params)
+        self.assertIn('VERSION=v0.0.1-beta.2\n', params)
         self.assertIn('MIRROR=http://192.168.64.1:8765\n', params)
-        self.assertIn('MODEL=MacBookPro9,2\n', params)
-        clone = self.root / 'clone'
-        subprocess.run(['git', 'clone', '-q', str(share / 'in/hao-patcher.bundle'), str(clone)], check=True)
-        self.assertEqual(subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=clone, capture_output=True,
-                                        text=True).stdout.strip(), commit)
         self.assertTrue((share / 'out').is_dir())
         user = (share / 'in/user.sh').read_text()
-        self.assertIn('sudo HAO_MIRROR="$MIRROR" HAO_MIRROR_STRICT=1 tools/hao/hao create-installer', user)
-        self.assertIn('--log json', user)
+        self.assertIn('HAO_MIRROR="$MIRROR" HAO_MIRROR_STRICT=1 "$GPY" -I -B "$I/release-test" local "$I/release"', user)
+        self.assertIn('hao-$VERSION/kit/pipeline/SOURCE_COMMIT', user)
+        for gone in ('HAO_BOOTSTRAP_FILES', 'git clone', 'candidate-keys'):
+            self.assertNotIn(gone, user)
         self.assertIn('su -l "$GUSER"', (share / 'in/job.sh').read_text())
         for script in ('user.sh', 'job.sh'):
             subprocess.run(['sh', '-n', str(share / 'in' / script)], check=True)
-        # made again over a read-only in/
-        F['prepare_share'](share, rel, commit, repo, None, dict(COMMIT=commit))
-        self.assertFalse((share / 'in/candidate-keys.pub').exists())
-
-    def test_a_private_key_is_refused(self):
-        repo = self.root / 'repo'
-        commit = make_repo(repo)
-        with self.assertRaises(SystemExit):
-            F['prepare_share'](self.root / 'share', release_dir(self.root / 'release'), commit, repo,
-                               '-----BEGIN OPENSSH PRIVATE KEY-----\n', {})
+        F['prepare_share'](share, rel, self.head, TOP, {})          # made again over a read-only in/
 
     def test_an_unsigned_release_goes_without_signatures(self):
-        # v0.0.1 ships unsigned (owner waiver): the share carries release.json and SHA256SUMS, and hao in the guest decides
-        repo = self.root / 'repo'
-        commit = make_repo(repo)
         share = self.root / 'share'
-        F['prepare_share'](share, release_dir(self.root / 'release', signed=False), commit, repo, None, {})
-        self.assertEqual(sorted(p.name for p in (share / 'in/release').iterdir()), ['SHA256SUMS', 'release.json'])
+        F['prepare_share'](share, release_dir(self.root / 'release', signed=False), self.head, TOP, {})
+        self.assertEqual(sorted(p.name for p in (share / 'in/release').iterdir()),
+                         ['SHA256SUMS', 'hao', 'hao-v0.0.1-beta.2.tar', 'release.json'])
 
-    def test_a_release_without_sha256sums_is_refused(self):
-        repo = self.root / 'repo'
-        commit = make_repo(repo)
-        rel = release_dir(self.root / 'release', signed=False)
-        (rel / 'SHA256SUMS').unlink()
-        with self.assertRaises(SystemExit):
-            F['prepare_share'](self.root / 'share', rel, commit, repo, None, {})
+    def test_a_stage_without_its_files_is_refused(self):
+        for name in ('SHA256SUMS', 'hao', 'hao-v0.0.1-beta.2.tar'):
+            rel = release_dir(self.root / name / 'release', signed=False)
+            (rel / name).unlink()
+            with self.assertRaises(SystemExit):
+                F['prepare_share'](self.root / name / 'share', rel, self.head, TOP, {})
 
-    def test_reset_keeps_xcode_and_python(self):
+    def test_reset_removes_earlier_work(self):
         cmd = F['reset_command']('tester')
         home = '/'.join(('', 'Users', 'tester'))
-        self.assertIn(home + '/hao-patcher', cmd)
-        self.assertIn(home + '/make-work*', cmd)
+        self.assertIn(home + '/e2e', cmd)
+        self.assertIn(home + '/stick.img', cmd)
         self.assertIn('launchctl bootout system/$l', cmd)
-        self.assertNotIn('Xcode', cmd)
         self.assertNotIn('Python.framework', cmd)
         subprocess.run(['sh', '-n', '-c', cmd], check=True)
         with self.assertRaises(SystemExit):

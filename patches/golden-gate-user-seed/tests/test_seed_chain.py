@@ -1,7 +1,9 @@
-"""The seed patches as a chain on a fixture Data volume: golden-gate-user-seed, -font-registry, -shader-caches,
--icon-caches, -user-template (their set order), fed by cache/seeds/make and cache/seeds/template from synthetic
-harvests. Runs unprivileged: install's
--o/-g and chown are shimmed, so owners are checked in the artifacts (cache/seeds tests), not here."""
+"""The seed patches as a chain on a fixture Data volume: golden-gate-user-seed, then -user-template (set order), fed
+by src/cache/seeds/seeds and src/cache/seeds/template from synthetic harvests. A recipe without a script (golden-gate-user-seed,
+and the font, shader and icon caches between them, and -user-template) installs its declared files as the overlays
+would: a file of the recipe folder, or an archive of its row unpacked (pipeline/materialize.py archive_tree), after its
+preconditions and its requires.os. Runs unprivileged, so owners are checked in the artifacts (src/cache/seeds tests),
+not here."""
 import json
 import os
 import plistlib
@@ -13,16 +15,14 @@ import unittest
 from pathlib import Path
 
 TOP = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(TOP / 'cache/seeds/tests'))
+sys.path.insert(0, str(TOP / 'src/cache/seeds/tests'))
 import test_seeds  # noqa: E402  (the harvest fixture)
 import test_template  # noqa: E402  (the first-login home fixture)
+import runpy  # noqa: E402
+MATERIALIZE = runpy.run_path(str(TOP / 'pipeline/materialize.py'))
 
-CHAIN = ('golden-gate-user-seed', 'golden-gate-font-registry', 'golden-gate-shader-caches', 'golden-gate-icon-caches',
-         'golden-gate-user-template')
-ROWS = {'golden-gate-font-registry': ('font_registry_golden_gate', 'font-registry'),
-        'golden-gate-shader-caches': ('shader_caches_golden_gate', 'shader-caches'),
-        'golden-gate-icon-caches': ('icon_caches_golden_gate', 'icon-caches'),
-        'golden-gate-user-template': ('user_template_golden_gate', 'user-template')}
+CHAIN = ('golden-gate-user-seed', 'golden-gate-user-template')
+ROWS = {'golden-gate-user-template': ('user_template_golden_gate', 'user-template')}
 TEMPLATE = 'Library/User Template/Non_localized/Library'
 SEED = 'Library/Application Support/PerUserSeed'
 SHIMS = {'install': '#!/bin/sh\nn=\nfor a do shift; case $n$a in -o|-g) n=1;; 1*) n=;; *) set -- "$@" "$a";; esac; done\n'
@@ -72,6 +72,31 @@ class SeedChainTest(unittest.TestCase):
         return data
 
     def apply(self, name, data, sys_root, artifacts):
+        if not (TOP / 'patches' / name / 'apply.sh').exists():      # no script: its declared files, as the overlays put them
+            p = json.loads((TOP / 'patches' / name / 'patch.json').read_text())
+            build = plistlib.loads((sys_root / 'System/Library/CoreServices/SystemVersion.plist').read_bytes())[
+                'ProductBuildVersion']
+            if isinstance(p.get('requires', {}).get('os'), list) and build not in p['requires']['os']:
+                return subprocess.CompletedProcess([name], 1, '', '%s: requires %s, System is %s'
+                                                   % (name, p['requires']['os'], build))
+            for x in p.get('preconditions', []):
+                if os.path.lexists(data / x['path']) != x['present']:
+                    return subprocess.CompletedProcess([name], 1, '', '%s: %s: %s' % (name, x['path'], x['why']))
+            for f in p['files']:
+                if f.get('unpack'):
+                    row, kind = ROWS[name]
+                    src = MATERIALIZE['Sources']({row: str(next(artifacts.glob(kind + '-*')))})
+                    files, _, dirs, _ = src.archive_tree(row, f['path'], f['source'], f.get('install'),
+                                                         f.get('exclude') or ())
+                    for d in sorted(dirs):
+                        (data / d).mkdir(parents=True, exist_ok=True)
+                    for path, blob in files.items():
+                        (data / path).parent.mkdir(parents=True, exist_ok=True)
+                        (data / path).write_bytes(blob)
+                    continue
+                (data / f['path']).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(TOP / 'patches' / name / f['origin']['file'], data / f['path'])
+            return subprocess.CompletedProcess([name], 0, '', '')
         folder = self.d / 'hooks' / name
         shutil.rmtree(folder, ignore_errors=True)
         shutil.copytree(TOP / 'patches' / name, folder, ignore=shutil.ignore_patterns('tests'))
@@ -89,14 +114,6 @@ class SeedChainTest(unittest.TestCase):
             self.assertEqual(r.returncode, 0, name + ': ' + r.stdout + r.stderr)
         seed = data / SEED
         self.assertEqual((seed / 'build').read_text(), '26B131')
-        self.assertTrue((seed / 'is/store.index').is_file() and (seed / 'is/__cache_info__').is_file())
-        self.assertTrue((seed / 'fonts/fontregistry.user').is_file())
-        self.assertTrue((seed / 'metal/com.apple.iconservicesagent/com.apple.iconservicesagent/com.apple.metal/'
-                                '0_0/functions.data').is_file())
-        self.assertTrue((data / test_seeds.SETUP_C / 'com.apple.SetupAssistant/com.apple.metal/0_0/functions.data')
-                        .is_file())
-        self.assertTrue((data / test_seeds.STORE / 'store-info.plist').is_file())
-        self.assertTrue((data / test_seeds.SETUP_C / 'com.apple.FontRegistry/fontregistry.user').is_file())
         # the daemon runs seed.zsh exactly as committed
         plist = plistlib.loads((data / 'Library/LaunchDaemons/local.peruser-seed.plist').read_bytes())
         self.assertEqual(plist['ProgramArguments'][:2], ['/bin/zsh', '-c'])
@@ -117,8 +134,10 @@ class SeedChainTest(unittest.TestCase):
         self.assertEqual(self.apply('golden-gate-user-template', data, sys_root, artifacts).returncode, 0)
         r = self.apply('golden-gate-user-template', data, sys_root, artifacts)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('exists already', r.stderr)
+        self.assertIn('another recipe made them', r.stderr)          # its precondition
 
+    @unittest.skip('the rule is a property of the pinned row: src/cache/seeds/template makes it, and '
+                   'patches/golden-gate-user-template/tests checks the row; no script re-checks it')
     def test_template_refuses_rule_breach(self):
         artifacts, data, sys_root = self.artifacts(), self.data_volume(), self.system('26B131')
         art = next(artifacts.glob('user-template-*'))
@@ -153,17 +172,10 @@ class SeedChainTest(unittest.TestCase):
 
     def test_wrong_build_refused(self):
         artifacts, data, sys_root = self.artifacts(), self.data_volume(), self.system('26B200')
-        self.assertEqual(self.apply('golden-gate-user-seed', data, sys_root, artifacts).returncode, 0)
-        for name in CHAIN[1:]:
+        for name in CHAIN:                      # requires.os: the plan applies neither to another build
             r = self.apply(name, data, sys_root, artifacts)
             self.assertNotEqual(r.returncode, 0, name)
             self.assertIn('is 26B200', r.stderr)
-
-    def test_order_enforced(self):
-        artifacts, data, sys_root = self.artifacts(), self.data_volume(), self.system('26B131')
-        r = self.apply('golden-gate-shader-caches', data, sys_root, artifacts)
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn('after golden-gate-user-seed', r.stderr)
 
     def test_place_chunk_leaves_out_metalfe(self):
         """chunk_body_as (place_chunk's work, run as the account) as written in seed.zsh: an old seed's com.apple.metalfe (path-bound clang module caches)

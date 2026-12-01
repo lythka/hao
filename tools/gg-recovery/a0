@@ -12,7 +12,7 @@ build: in an isolated builder VM clone (pipeline/vm, the builder lock store/tmp/
        dmgdisk.img (an HFS+ disk holding com.apple.recovery.boot/BaseSystem.dmg), machos.json, a0.json, a0.log and
        build.json (inputs, system image, commit). The run record is store/runs/gg-recovery-a0-STAMP.
 esp:   OUT_DIR/EFI = row qemu_esp_hao (26B131) with Misc.Security.DmgLoading Any and a 5 s picker timeout, for
-       `tools/qemu-vm/qemu-vm start --image OUT/disk.img|dmgdisk.img --esp OUT_DIR`.
+       `src/vm/qemu-vm/qemu-vm start --image OUT/disk.img|dmgdisk.img --esp OUT_DIR`.
 Never formats or mounts anything on the host; every disk operation runs in the guest.
 """
 import argparse, datetime, hashlib, json, os, plistlib, runpy, shutil, subprocess, sys, tarfile, time, uuid

@@ -8,22 +8,26 @@
               "oclp", "hao_patcher", "hao_runtime", "downloads", "assets", "made_on_mac", "harvested", "expected",
               "version", "channel"],
  "properties": {
-  "contract_version": {"const": 2},
+  "contract_version": {"const": 3},
   "version": {"type": "string", "pattern": "^v\\d+\\.\\d+\\.\\d+(-(alpha|beta)\\.\\d+)?$", "description": "the release version, e.g. v0.1.0 or v0.1.0-alpha.1"},
   "channel": {"enum": ["dev", "alpha", "beta"], "description": "written at cut time; promotion re-cuts with the new channel"},
   "state": {"enum": ["complete", "incomplete"], "description": "incomplete: cut with pending rows (--allow-pending); never for beta"},
-  "release": {"type": "string", "pattern": "^\\d+(\\.\\d+){1,2}-\\d{2}[A-Z]\\d{2,4}[a-z]?\\.\\d+$",
-              "description": "the kit version MACOS-BUILD.N, e.g. 27.2.1-26B131.0; also the release tag"},
+  "release": {"type": "string", "description": "the release's name: always its version (the tag of hao-patcher's GitHub release that holds every file); the macOS build is golden_build"},
   "prerelease": {"type": "boolean"},
-  "candidate": {"type": "boolean", "description": "true: a candidate cut for the proof images; never published"},
-  "unvalidated": {"type": "array", "items": {"type": "string"}},
+  "digest_format": {"type": "integer", "const": 2, "description": "the format of the recipe digests in recipes (patches.py digest)"},
+  "recipes": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "description": "each recipe of the first profile and the digest of what it installs"},
+  "unvalidated": {"type": "array", "items": {"type": "string"}, "description": "recipes not yet validated (or status experiment), listed, never refused: the release's proof is its recorded walkthrough"},
   "proven_models": {"type": "array", "items": {"type": "string"}},
   "assembly": {"type": "string"},
   "golden_build": {"type": "string"},
   "donor_build": {"type": "string"},
   "oclp": {"type": "string", "description": "commit"},
   "hao_patcher": {"type": "string", "description": "commit"},
-  "hao_runtime": {"type": "string", "description": "commit"},
+  "hao_runtime": {"type": "string", "description": "hao-runtime commit (hao-runtime has no release of its own)"},
+  "hao_runtime_archives": {"type": "array", "description": "hao-runtime's payload archives, each one of this release's assets (in its bundle)",
+   "items": {"type": "object", "required": ["row", "file", "size", "sha256", "commit"],
+    "properties": {"row": {"type": "string"}, "file": {"type": "string"}, "size": {"type": "integer", "minimum": 0},
+     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}}}},
   "downloads": {"type": "array", "items": {
    "type": "object", "required": ["row", "name", "url", "size", "sha256"],
    "properties": {
@@ -36,7 +40,7 @@
    "properties": {
     "row": {"type": "string"},
     "file": {"type": "string", "pattern": "^[^/]+$"},
-    "url": {"type": "string", "description": "https://github.com/lythka/hao-assets/releases/download/<release>/<file>; for a member of the bundle, the bundle's url"},
+    "url": {"type": "string", "description": "https://github.com/lythka/hao-patcher/releases/download/<version>/<file>; for a member of the bundle, the bundle's url"},
     "bundle": {"type": "string", "description": "the bundle's file, when this asset is a member of it (fetched from the bundle, checked by its own size and sha256)"},
     "size": {"type": "integer", "minimum": 0},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
@@ -47,11 +51,22 @@
    "description": "the one archive (an uncompressed tar of plain files, in the listed order) that holds every asset naming it; with it the release page lists only the bundle, the bootstrap, release.json, SHA256SUMS and their signatures",
    "properties": {
     "file": {"type": "string", "pattern": "^[^/]+$"},
-    "url": {"type": "string", "description": "https://github.com/lythka/hao-assets/releases/download/<release>/<file>"},
+    "url": {"type": "string", "description": "https://github.com/lythka/hao-patcher/releases/download/<version>/<file>"},
     "size": {"type": "integer", "minimum": 0},
     "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
     "format": {"const": "tar"},
     "members": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "string", "pattern": "^[^/]+$"}}}},
+  "sources": {"type": "array", "description": "the corresponding source of each GPL program the release publishes (e.g. the iPXE source beside the NetBoot booter): its own file on the release page, listed in SHA256SUMS; hao never fetches it", "items": {
+   "type": "object", "required": ["row", "for", "file", "url", "size", "sha256"],
+   "properties": {
+    "row": {"type": "string"},
+    "for": {"type": "string", "description": "the asset row whose source it is"},
+    "file": {"type": "string", "pattern": "^[^/]+$"},
+    "url": {"type": "string", "description": "https://github.com/lythka/hao-patcher/releases/download/<version>/<file>"},
+    "size": {"type": "integer", "minimum": 0},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "commit": {"type": "string"},
+    "licence": {"type": "string"}}}},
   "made_on_mac": {"type": "array", "items": {
    "type": "object", "required": ["row", "producer"], "not": {"required": ["url"]},
    "properties": {
@@ -70,6 +85,16 @@
      "proven_models": {"type": "array", "items": {"type": "string"}},
      "rows": {"type": "array", "items": {"type": "string"}, "description": "the downloads, assets and made_on_mac rows this profile uses"},
      "harvested": {"type": "array", "items": {"type": "string"}, "description": "harvested rows this profile does not ship"}}}},
+  "installer": {"type": "object", "required": ["patch_set", "build", "recipes", "inputs"],
+   "description": "the USB installer's Recovery, part of this release: pipeline/recovery applies the patch set (pipeline/sets/<patch_set>.txt) to the user's own Tahoe BaseSystem of build",
+   "properties": {
+    "patch_set": {"type": "string"}, "build": {"type": "string"}, "target": {"type": "string"},
+    "producer": {"type": "string"}, "base": {"type": "string"},
+    "recipes": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "inputs": {"type": "array", "items": {"type": "string"}, "description": "rows the Recovery is built from, each placed by the release"},
+    "esp": {"type": "object", "required": ["lock", "name", "sha256"], "description": "the target's OpenCore ESP the installer's EFI partition starts from: lock.py path LOCK NAME (pipeline/targets/<target>.json \"esp\")",
+     "properties": {"lock": {"type": "string"}, "name": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+    "unvalidated": {"type": "array", "items": {"type": "string"}}}},
   "expected": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
  }
 }

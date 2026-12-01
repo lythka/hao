@@ -715,6 +715,27 @@
     "capture": true,
     "command": [
      "diskutil",
+     "apfs",
+     "listSnapshots",
+     "-plist",
+     "disk71s2"
+    ],
+    "environment": 4
+   },
+   {
+    "capture": true,
+    "command": [
+     "diskutil",
+     "info",
+     "-plist",
+     "disk71s2"
+    ],
+    "environment": 4
+   },
+   {
+    "capture": true,
+    "command": [
+     "diskutil",
      "info",
      "-plist",
      "disk71s4"
@@ -1664,6 +1685,27 @@
      "capture": true,
      "command": [
       "diskutil",
+      "apfs",
+      "listSnapshots",
+      "-plist",
+      "disk71s2"
+     ],
+     "environment": 4
+    },
+    {
+     "capture": true,
+     "command": [
+      "diskutil",
+      "info",
+      "-plist",
+      "disk71s2"
+     ],
+     "environment": 4
+    },
+    {
+     "capture": true,
+     "command": [
+      "diskutil",
       "info",
       "-plist",
       "disk71s4"
@@ -1889,6 +1931,17 @@
     }
    },
    "revision": 1,
+   "snapshot": {
+    "sealed": null,
+    "snapshots": [
+     [
+      "com.apple.os.update-FIXTURE",
+      "SNAP-UUID-0",
+      7
+     ]
+    ],
+    "volume_uuid": "SYSTEM-UUID"
+   },
    "status": "assembled",
    "steps": [
     {
@@ -2661,6 +2714,27 @@
     "capture": true,
     "command": [
      "diskutil",
+     "apfs",
+     "listSnapshots",
+     "-plist",
+     "disk71s2"
+    ],
+    "environment": 4
+   },
+   {
+    "capture": true,
+    "command": [
+     "diskutil",
+     "info",
+     "-plist",
+     "disk71s2"
+    ],
+    "environment": 4
+   },
+   {
+    "capture": true,
+    "command": [
+     "diskutil",
      "info",
      "-plist",
      "disk71s4"
@@ -3579,6 +3653,27 @@
      "capture": true,
      "command": [
       "diskutil",
+      "apfs",
+      "listSnapshots",
+      "-plist",
+      "disk71s2"
+     ],
+     "environment": 4
+    },
+    {
+     "capture": true,
+     "command": [
+      "diskutil",
+      "info",
+      "-plist",
+      "disk71s2"
+     ],
+     "environment": 4
+    },
+    {
+     "capture": true,
+     "command": [
+      "diskutil",
       "info",
       "-plist",
       "disk71s4"
@@ -3804,6 +3899,17 @@
     }
    },
    "revision": 1,
+   "snapshot": {
+    "sealed": null,
+    "snapshots": [
+     [
+      "com.apple.os.update-FIXTURE",
+      "SNAP-UUID-0",
+      7
+     ]
+    ],
+    "volume_uuid": "SYSTEM-UUID"
+   },
    "status": "assembled",
    "steps": [
     {
@@ -5120,6 +5226,7 @@
    "operation": "golden-first-image",
    "owners_fixed": {},
    "revision": 1,
+   "snapshot": null,
    "status": "failed",
    "steps": [
     {
@@ -5836,6 +5943,27 @@
      "--mount",
      "<root>/work/mnt/system",
      "--create-snapshot"
+    ],
+    "environment": 4
+   },
+   {
+    "capture": true,
+    "command": [
+     "diskutil",
+     "apfs",
+     "listSnapshots",
+     "-plist",
+     "disk71s2"
+    ],
+    "environment": 4
+   },
+   {
+    "capture": true,
+    "command": [
+     "diskutil",
+     "info",
+     "-plist",
+     "disk71s2"
     ],
     "environment": 4
    },
@@ -6755,6 +6883,27 @@
      "capture": true,
      "command": [
       "diskutil",
+      "apfs",
+      "listSnapshots",
+      "-plist",
+      "disk71s2"
+     ],
+     "environment": 4
+    },
+    {
+     "capture": true,
+     "command": [
+      "diskutil",
+      "info",
+      "-plist",
+      "disk71s2"
+     ],
+     "environment": 4
+    },
+    {
+     "capture": true,
+     "command": [
+      "diskutil",
       "info",
       "-plist",
       "disk71s4"
@@ -6971,6 +7120,17 @@
     }
    },
    "revision": 1,
+   "snapshot": {
+    "sealed": null,
+    "snapshots": [
+     [
+      "com.apple.os.update-FIXTURE",
+      "SNAP-UUID-0",
+      7
+     ]
+    ],
+    "volume_uuid": "SYSTEM-UUID"
+   },
    "status": "failed",
    "steps": [
     {

@@ -1,77 +1,119 @@
 #!/bin/sh
-# Generated for one immutable release. No branch or latest lookup is performed.
+# hao @VERSION@: generated for this one immutable release. It names its own release and fetches only from it (and
+# from the publishers release.json pins); the README's command is the only place that asks GitHub for the newest
+# release. Run under `curl -fsSL URL | sh`; arguments go after `sh -s --`.
+# The whole script is one function called on the last line, so a download cut off part way runs nothing.
+main() {
 set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 umask 077
 fail() { echo "hao: $*" >&2; exit 4; }
-release='@RELEASE@'
-candidate='@CANDIDATE@'
+version='@VERSION@'
 # true only for a release cut while tools/hao/data/unsigned-releases.json names its version
 unsigned='@UNSIGNED@'
-base='https://github.com/lythka/hao-assets/releases/download/@RELEASE@'
+published='https://github.com/lythka/hao-patcher/releases/download/@VERSION@'
+base=$published
+proto='=https'
+# HAO_RELEASE_BASE: only for testing a staged release before it is published (pipeline/release-test serves it on
+# this Mac). It must be a loopback http URL; the release's GitHub address, or any other host, is refused.
+if [ -n "${HAO_RELEASE_BASE:-}" ]; then
+    case "$HAO_RELEASE_BASE" in
+        http://127.0.0.1:[0-9]*|http://localhost:[0-9]*) ;;
+        *) fail 'HAO_RELEASE_BASE is only for a staged release served on this Mac (http://127.0.0.1:PORT); unset it to use the published release';;
+    esac
+    case "$HAO_RELEASE_BASE" in *[!A-Za-z0-9:/._-]*) fail 'HAO_RELEASE_BASE has characters a URL here does not';; esac
+    base=${HAO_RELEASE_BASE%/}
+    proto='=http,https'
+    echo "hao: testing the staged release $version from $base, not the published one" >&2
+fi
+# hao asks its questions on the terminal. Under `curl ... | sh` standard input is this script, so hao reads the
+# terminal itself; without one there is nothing to answer with.
+{ : </dev/tty; } 2>/dev/null || fail 'hao needs a terminal: run the command in Terminal.'
 [ "$(id -u)" != 0 ] || fail 'run hao as your normal account; it asks for a password when needed'
 case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x86_64;; *) fail 'unsupported host architecture';; esac
-work="$PWD/hao-$release"
-[ ! -L "$work" ] || fail 'work folder is a symbolic link'
+work="$PWD/hao-$version"
+[ ! -L "$work" ] || fail "the folder hao-$version is a link; move it away and run the command again"
 mkdir -p "$work"
-[ "$(stat -f %u "$work")" = "$(id -u)" ] || fail 'work folder belongs to another account'
+[ "$(stat -f %u "$work")" = "$(id -u)" ] || fail "the folder hao-$version belongs to another account; run the command in a folder of yours"
 chmod 700 "$work"
 # The work folder keeps others out. Inside it files get their usual permissions: an input's checksum covers its
 # permission bits, so a kit unpacked with a private mask makes inputs that never match the release.
 umask 022
 cd "$work"
 for managed in kit runtime metal downloads store; do
-    [ ! -L "$managed" ] || fail "managed folder is a symbolic link: $managed"
+    [ ! -L "$managed" ] || fail "hao-$version/$managed is a link; move the folder hao-$version away and run the command again"
 done
 lock="$work/.lock"
 mkdir "$lock" 2>/dev/null || fail "another hao run owns $lock; after an interrupted run remove that empty folder"
 mkdir -p downloads
-scratch=$(mktemp -d "$work/.verify.XXXXXXXX") || fail 'cannot create verification folder'
+scratch=$(mktemp -d "$work/.verify.XXXXXXXX") || fail "cannot make a working folder in hao-$version"
 trap 'rm -rf "$scratch"; rmdir "$lock"' EXIT
 trap 'exit 4' HUP INT TERM
 cat > "$scratch/allowed" <<'KEY'
 hao-release @KEY@
 KEY
-# fetch URL DESTINATION [FILE]: FILE is the name in a candidate's staged release (default: the URL's last part).
+# where a file of this release is read: the published release, or the staged one under test
+local_url() {
+    case "$1" in "$published"/*) echo "$base/${1#"$published"/}";; *) echo "$1";; esac
+}
+# fetch URL DESTINATION [FILE] [archive]
 fetch() {
-    if [ "$candidate" = true ]; then
-        [ -n "${HAO_BOOTSTRAP_FILES:-}" ] || fail 'candidate requires HAO_BOOTSTRAP_FILES pointing to the staged release'
-        staged=${3:-${1##*/}}
-        [ -f "$HAO_BOOTSTRAP_FILES/$staged" ] || staged="external/$staged"
-        cp "$HAO_BOOTSTRAP_FILES/$staged" "$2" || fail "local mirror miss: $1"
+    url=$(local_url "$1")
+    if [ "${4:-}" = archive ]; then
+        curl --fail --progress-bar --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
         return
     fi
-    curl --fail --location --proto '=https' --tlsv1.2 --retry 3 "$1" -o "$2" || fail "download interrupted: $1; run the same command again"
+    curl --fail --silent --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
 }
-[ "$unsigned" != true ] || echo 'hao: this release is not signed; its files are checked against SHA256SUMS and release.json only' >&2
+if [ "$unsigned" = true ]; then
+    echo 'This developer preview is not signed. hao checks every file against SHA256SUMS.' >&2
+    HAO_UNSIGNED_NOTICE=1
+    export HAO_UNSIGNED_NOTICE
+fi
 for name in release.json SHA256SUMS; do
-    fetch "$base/$name" "$scratch/$name"
+    fetch "$published/$name" "$scratch/$name"
     [ "$unsigned" != true ] || continue
-    fetch "$base/$name.sig" "$scratch/$name.sig"
+    fetch "$published/$name.sig" "$scratch/$name.sig"
     ssh-keygen -Y verify -f "$scratch/allowed" -I hao-release -n hao-release -s "$scratch/$name.sig" < "$scratch/$name" >/dev/null 2>&1 || fail "bad signature: $name"
 done
 hash() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 # Read only authenticated JSON, with macOS's JSON parser (no Python needed yet).
-field() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || fail "missing release field: $1"; }
-[ "$(field release)" = "$release" ] || fail 'wrong release'
+field() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || fail "release.json is incomplete ($1); run the same command again"; }
+[ "$(field version)" = "$version" ] || fail 'wrong release'
 expected=$(awk '$2 == "release.json" {print $1}' "$scratch/SHA256SUMS")
 [ "$(hash "$scratch/release.json")" = "$expected" ] || fail 'release.json checksum mismatch'
 plain_name() {
     case "$1" in ''|.*|-*|*/*|*[!A-Za-z0-9._+-]*) fail "invalid file name in release.json: $1";; esac
 }
+# what LABEL: a release.json name (bundle, kit, metal, python_ARCH) in a user's words
+what() {
+    case "$1" in
+        bundle) echo 'the release archive';;
+        kit) echo 'the installer files';;
+        metal) echo 'the Metal shader tools';;
+        python_*) echo 'Python';;
+        *) echo 'the tools';;
+    esac
+}
 # pinned LABEL URL SIZE SHA256 [FILE]: the file in downloads/SHA256, fetched unless already there and intact.
 pinned() {
-    case "$3" in *[!0-9]*|'') fail 'invalid asset size';; esac
-    case "$4" in *[!0-9a-f]*|'') fail 'invalid SHA256';; esac
-    [ "${#4}" = 64 ] || fail 'invalid SHA256 length'
-    case "$2" in https://*) ;; *) fail 'asset URL must be HTTPS';; esac
+    case "$3" in *[!0-9]*|'') fail "release.json is damaged (the size of $(what "$1"))";; esac
+    case "$4" in *[!0-9a-f]*|'') fail "release.json is damaged (the SHA256 of $(what "$1"))";; esac
+    [ "${#4}" = 64 ] || fail "release.json is damaged (the SHA256 of $(what "$1"))"
+    case "$2" in https://*) ;; *) fail "release.json is damaged (the address of $(what "$1") is not HTTPS)";; esac
     asset="$work/downloads/$4"
-    [ ! -L "$asset" ] || fail 'download is a symbolic link'
+    [ ! -L "$asset" ] || fail "hao-$version/downloads/$4 is a link; move the folder hao-$version away and run the command again"
     if [ ! -f "$asset" ] || [ "$(hash "$asset")" != "$4" ]; then
-        fetch "$2" "$scratch/download" "${5:-}"
-        [ "$(hash "$scratch/download")" = "$4" ] || fail "SHA256 mismatch: $1"
-        [ "$(stat -f %z "$scratch/download")" = "$3" ] || fail "size mismatch: $1"
+        case "$1" in
+            bundle|kit) label='the release';;
+            python_*) label='Python';;
+            *) label='tools';;
+        esac
+        printf 'Downloading %s (%s MB)\n' "$label" "$(( ($3 + 1048575) / 1048576 ))" >&2
+        fetch "$2" "$scratch/download" "${5:-}" archive
+        [ "$(hash "$scratch/download")" = "$4" ] || fail "a download did not match the release: $(what "$1"); run the same command again"
+        [ "$(stat -f %z "$scratch/download")" = "$3" ] || fail "a download did not match the release: $(what "$1"); run the same command again"
         mv "$scratch/download" "$asset"
     fi
 }
@@ -98,7 +140,7 @@ member() {
     tar -xf "$bundle" -C "$scratch/members" "$file" || fail "the release archive lacks $file"
     asset="$scratch/members/$file"
     [ -f "$asset" ] && [ ! -L "$asset" ] || fail "not a file in the release archive: $file"
-    [ "$(hash "$asset")" = "$digest" ] || fail "SHA256 mismatch: $1"
+    [ "$(hash "$asset")" = "$digest" ] || fail "a file did not match the release: $(what "$1"); run the same command again"
 }
 if [ -n "$bundle" ]; then member kit; else get_asset kit; fi
 kit_asset=$asset
@@ -111,21 +153,21 @@ get_asset "python_$arch"
 python_asset=$asset
 # Re-extract verified archives; an interrupted or locally edited tree is never reused.
 mkdir "$scratch/kit" "$scratch/runtime" "$scratch/metal"
-tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack builder kit'
-tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack pinned Python'
+tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack the release files; run the same command again'
+tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack Python; run the same command again'
 if [ -n "$metal_asset" ]; then
-    tar -xf "$metal_asset" -C "$scratch/metal" || fail 'cannot unpack pinned LLVM'
+    tar -xf "$metal_asset" -C "$scratch/metal" || fail 'cannot unpack the Metal shader tools; run the same command again'
 fi
 py="$scratch/runtime/python/bin/python3.12"
-[ -x "$py" ] || fail 'pinned Python archive has no interpreter'
+[ -x "$py" ] || fail 'the Python download has no interpreter; run the same command again'
 "$py" -I -S -c 'import platform,sys; sys.exit(platform.machine()!=sys.argv[1])' "$arch" || fail 'wrong Python architecture'
 # The store lives outside both the replaceable kit and disposable scratch folder.
 # Migrate an earlier kit only to this persistent location; never delete it on failure.
 if [ -L kit/store ]; then
-    [ "$(readlink kit/store)" = ../store ] || fail 'kit store has an unexpected symbolic link'
+    [ "$(readlink kit/store)" = ../store ] || fail "hao-$version/kit/store is not as hao left it; move the folder hao-$version away and run the command again"
 elif [ -e kit/store ]; then
-    [ ! -e store ] || fail 'both old and new stores exist; preserve them before retrying'
-    mv kit/store store || fail 'cannot preserve existing store'
+    [ ! -e store ] || fail "hao-$version holds prepared files twice (kit/store and store); move one away and run the command again"
+    mv kit/store store || fail "cannot move hao-$version/kit/store to hao-$version/store; run the command again"
 fi
 mkdir -p store
 ln -s ../store "$scratch/kit/store"
@@ -147,4 +189,6 @@ cp "$scratch/release.json" "$scratch/SHA256SUMS" kit/tools/hao/
 PATH="$work/runtime/python/bin:$PATH"
 export PATH
 [ "$#" -gt 0 ] || set -- create-installer
-"$work/runtime/python/bin/python3.12" -I -B "$work/kit/tools/hao/hao" "$@"
+"$work/runtime/python/bin/python3.12" -I -B "$work/kit/tools/hao/hao" "$@" </dev/tty
+}
+main "$@"

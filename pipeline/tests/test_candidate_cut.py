@@ -1,4 +1,5 @@
-"""pipeline/candidate-cut with fake steps: the release stick and the dev stick, and create-installer's phase times."""
+"""pipeline/candidate-cut with fake steps: the release cut once and its stick made the user's way (release-test), the
+dev stick, and create-installer's phase times."""
 from pathlib import Path
 import hashlib
 import json
@@ -14,53 +15,6 @@ C = runpy.run_path(str(TOP / 'pipeline' / 'candidate-cut'))
 
 
 class Cut(unittest.TestCase):
-    def test_unpublished_create_installer_fetches_staged_cut(self):
-        # Real installer orchestration, URL preflight and acquisition; mocked
-        # host checks, kit preparation and disks. Hosted origins do not exist.
-        fixtures = runpy.run_path(str(TOP/'tools/hao/tests/test_installer.py'))
-        inst = fixtures['INST']
-        acquire = runpy.run_path(str(TOP/'tools/acquire/acquire'))
-        real = self.fake_run
-        checked = []
-        def run(cmd, cwd, log, env):
-            cmd = [str(c) for c in cmd]
-            if 'pipeline/release-cut' in cmd:
-                rc = real(cmd, cwd, log, env)
-                path = Path(cmd[cmd.index('--write')+1])
-                rel = json.loads(path.read_text())
-                rel.update(assembly='mbp92-26B131', proven_models=['MacBookPro9,2'], downloads=[], assets=[])
-                for name in ('python_arm64', 'python_x86_64', 'kit', 'metal_llvm', 'runtime'):
-                    data = ('pinned '+name).encode()
-                    (path.parent/name).write_bytes(data)
-                    row = dict(row=name, url='https://github.com/lythka/hao-assets/releases/download/unpublished/'+name,
-                               size=len(data), sha256=hashlib.sha256(data).hexdigest())
-                    rel['downloads' if name.startswith('python') else 'assets'].append(
-                        dict(row, **({'name':name} if name.startswith('python') else {'file':name})))
-                path.write_text(json.dumps(rel))
-                return rc
-            if 'create-installer' in cmd:
-                path = Path(cmd[cmd.index('--release')+1])
-                cache = Path(cmd[cmd.index('--cache')+1])
-                self.assertEqual(env['HAO_BOOTSTRAP_FILES'], str(path.parent))
-                def survey(purpose, where, release, cache, **kw):
-                    return inst.DOCTOR.check_urls(release, {}, False,
-                        lambda *a, **k: self.fail('candidate HEAD reached public origin'))
-                c, _, _ = fixtures['console']([])
-                args = fixtures['ns'](release=str(path), cache=str(cache), model='MacBookPro9,2',
-                                      image=cmd[cmd.index('--image')+1], image_size=64*10**9, dry_run=False)
-                with mock.patch.dict('os.environ', env), mock.patch.object(inst, 'DOCTOR_CHECKS', survey), \
-                     fixtures['FakeWriter'](), mock.patch.object(inst, 'finish_kit', return_value=[]):
-                    self.assertEqual(inst.create_installer(args, c, fixtures['FakeMac'](), acquire=acquire), 0)
-                    for row in acquire['load'](path):
-                        self.assertTrue(acquire['intact'](cache, row))
-                        checked.append(row['name'])
-                return real(cmd, cwd, log, env)
-            return real(cmd, cwd, log, env)
-        self.fake_run = run
-        rc, _, _ = self.cut('--no-dev')
-        self.assertEqual(rc, 0)
-        self.assertEqual(len(checked), 5)
-
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
         self.root = Path(self.d.name).resolve()
@@ -75,7 +29,7 @@ class Cut(unittest.TestCase):
         def make(sha, tree):
             (tree / 'pipeline/assemblies').mkdir(parents=True)
             (tree / 'tools/hao/data').mkdir(parents=True)
-            (tree / 'pipeline/release-cut').write_text("--candidate\n" + ("'--dev'\n" if dev else ''))
+            (tree / 'pipeline/release-cut').write_text("--version\n" + ("'--dev'\n" if dev else ''))
             for name in ('mbp92-26B131-alpha-v0.1.0', 'dev-26B131-alpha-v0.1.0'):
                 (tree / 'pipeline/assemblies' / (name + '.json')).write_text('{}')
         return make, lambda tree: None
@@ -87,15 +41,20 @@ class Cut(unittest.TestCase):
         if 'pipeline/release-cut' in cmd:
             out = Path(cmd[cmd.index('--write') + 1])
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(json.dumps({'candidate': True, **({'dev': True} if '--dev' in cmd else {}),
+            out.write_text(json.dumps({'version': cmd[cmd.index('--version') + 1],
+                                       **({'dev': True} if '--dev' in cmd else {}),
                                        'assembly': Path(cmd[cmd.index('--write') + 2]).stem}))
+            (out.parent / 'SHA256SUMS').write_text('sums\n')
         if 'create-installer' in cmd:
             Path(cmd[cmd.index('--image') + 1]).write_bytes(b'stick for ' + cmd[cmd.index('--release') + 1].encode())
+        if 'pipeline/release-test' in cmd:
+            Path(cmd[cmd.index('--image') + 1]).write_bytes(b'stick for ' + cmd[cmd.index('local') + 1].encode())
         return 0
 
     def cut(self, *extra, dev=True):
         out = self.root / 'out'
-        rc = C['main'](['HEAD', '--out', str(out)] + list(extra), store=self.root / 'store', run=self.fake_run,
+        rc = C['main'](['HEAD', '--out', str(out), '--version', 'v0.0.1-beta.9'] + list(extra),
+                       store=self.root / 'store', run=self.fake_run,
                        worktree=self.fake_checkout(dev), mirror=self.mirror)
         return rc, json.loads((out / 'candidate.json').read_text()), out
 
@@ -118,8 +77,19 @@ class Cut(unittest.TestCase):
         self.assertIn('--dev', cuts[1])
         self.assertIn('pipeline/assemblies/dev-26B131-alpha-v0.1.0.json', cuts[1])
         self.assertTrue(json.loads((out / 'dev/release/release.json').read_text())['dev'])
-        self.assertEqual({e for c, e in self.calls if 'create-installer' in c},
+        self.assertEqual({e for c, e in self.calls if 'create-installer' in c or 'pipeline/release-test' in c},
                          {str(out / 'logs'), str(out / 'dev' / 'logs')})
+        # the release stick: the README's command against the staged release, never a checkout's create-installer
+        user = next(c for c, _ in self.calls if 'pipeline/release-test' in c)
+        self.assertEqual(user[user.index('local') + 1:user.index('local') + 4],
+                         [str(out / 'release'), '--image', str(out / 'stick.img')])
+        self.assertEqual([c for c, e in self.calls if 'create-installer' in c and e == str(out / 'logs')], [])
+        self.assertEqual(rel['sha256sums_sha256'], C['sha256'](out / 'release/SHA256SUMS'))
+        self.assertEqual(rec['version'], 'v0.0.1-beta.9')
+        first = next(c for c, _ in self.calls if 'pipeline/release-cut' in c)
+        self.assertEqual(first[first.index('--version') + 1], 'v0.0.1-beta.9')
+        for gone in ('--candidate', '--release', '--not-prerelease'):
+            self.assertNotIn(gone, [x for c, _ in self.calls if 'pipeline/release-cut' in c for x in c])
 
     def test_the_release_stick_is_unchanged_by_the_dev_stick(self):
         rc, with_dev, out = self.cut()
@@ -180,7 +150,7 @@ class Cut(unittest.TestCase):
         def broken(sha, tree):
             raise OSError('no worktree')
         out = self.root / 'out'
-        rc = C['main'](['HEAD', '--out', str(out)], store=self.root / 'store', run=self.fake_run,
+        rc = C['main'](['HEAD', '--out', str(out), '--version', 'v0.0.1-beta.9'], store=self.root / 'store', run=self.fake_run,
                        worktree=(broken, lambda tree: None))
         rec = json.loads((out / 'candidate.json').read_text())
         self.assertEqual(rc, 1)

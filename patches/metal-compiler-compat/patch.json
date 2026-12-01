@@ -1,16 +1,12 @@
 {
- "revision": 13,
  "pack": "metal-3802",
  "stage": "oclp-hook",
  "inputs": ["metal_compiler_compat"],
  "status": "product",
- "validated": true,
- "validated_revision": 12,
- "validated_digest": "2192e612f0944ccb64e7a4fe77ced54a98bf3f93758b12ccd1ae8feda25bff32",
  "files": [
-  {"path": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService", "origin": {"kind": "hao", "row": "metal_compiler_compat", "note": "OCLP's legacy MTLCompilerService with a load command for libhaoMetalCompilerCompat.dylib added and re-signed ad hoc, made by tools/live-text compiler-service; installed whole, and only over the exact service it was made from"}, "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
-  {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib", "origin": {"kind": "hao", "row": "metal_compiler_compat", "note": "new file: the shader repair library the service loads at startup"}, "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
+  {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib", "origin": {"kind": "hao", "row": "metal_compiler_compat", "note": "new file: the shader repair library golden-gate-metal27's MTLCompiler stand-in binds into 3802 in every compiling process"}, "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
   {"path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib", "edits": "edits/libllvm-31001.json", "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
  ],
- "requires": {"os": ["26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {"os": ["26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "f122c472a9bce6cd036912c238db1c3a58a0f1d22b528150f68e1eced24669ed", "output": "adb08030af15d9444f00422bd0e820fb08d6ed44045d9c71f3b97c1b65848a2f", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r12), 48-app sweep"}]
 }

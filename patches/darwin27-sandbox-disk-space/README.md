@@ -18,15 +18,18 @@ this entry and the 26B131 sets (`dev-bs-test`) leave it out. Without it, tens of
   userspace fix applies unchanged.
 
 ## How it works
-`src/disk_space_rule.py` inserts 27.2's block after the libmalloc block of `system.sb` (the libmalloc block must occur
-once; a file that already allows the info type is left as it is). `src/kc-hook.sh` installs the result as
-root:wheel 0644 with the `restricted` flag, like Apple's file, and does not touch a `system.sb` that already has the
-rule. Applied to 26A428's file, the output is byte-identical to 26B123's. It runs in set order after
-[golden-gate-userspace](../golden-gate-userspace/README.md); nothing earlier writes `system.sb`. No input row.
+`edits/system-sb.json` inserts 27.2's block after the libmalloc block of `system.sb` (edit-engine `text.insert`: the
+libmalloc block must occur once; a file that already allows the info type is left as it is), and `patch.json` declares
+the file root:wheel 0644 with the `restricted` flag, like Apple's. `pipeline/materialize.py` makes it on the build Mac,
+and the image build installs it from the overlays at the recipe's turn in set order, after
+[golden-gate-userspace](../golden-gate-userspace/README.md), checked by sha256; nothing earlier writes `system.sb`.
+Applied to 26A428's file, the output is byte-identical to 26B123's. No input row. `src/disk_space_rule.py`
+makes the same edit for `src/kernel/fixes sandbox-rule`; the image build does not run it.
 
 ## Verify
 - `python3.14 -I -m unittest discover -s patches/darwin27-sandbox-disk-space/tests`
-- The hook log prints the new `system.sb` SHA-256 (0b038968... for Golden Gate, equal to 26B123's).
+- `hao verify` on the image checks the installed `system.sb` against the manifest (0b038968... for Golden Gate,
+  equal to 26B123's).
 - On the image, `grep -c vfs.disk-space /System/Library/Sandbox/Profiles/system.sb` prints 1, and the kernel log has
   no `deny(1) system-info vfs.disk-space` from processes whose profile imports `system.sb`.
 
@@ -36,6 +39,7 @@ exact counts with the rule; the report count on a booted image with this patch h
 do not import `system.sb` keep reporting.
 
 ## Revisions
+- r6 2026-11-27 The hook is gone; the file installs from the overlays (patch.json and edits/ are the recipe, with Apple's mode, owner and `restricted` flag declared).
 - r5 2026-11-17 Declares its scope (`requires`, docs/requires.md): only 26A428 lacks the rule; 27.2 ships it. Nothing it installs changes.
 - r4 2026-11-16 Declares its pack (os-extras): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.
 - r3 2026-11-12 Declare the system.sb rule in `edits/system-sb.json` (edit-engine text.insert, unless already present); the hook is unchanged.

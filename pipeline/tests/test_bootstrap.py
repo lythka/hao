@@ -1,4 +1,5 @@
-"""Bootstrap refusals with real SSH signatures and an offline transport fixture."""
+"""Bootstrap refusals with real SSH signatures and an offline transport fixture. The bootstrap runs on a terminal
+(script(1) gives it one), as under `curl ... | sh` in Terminal; its output is the terminal's."""
 import hashlib
 import io
 import json
@@ -32,13 +33,15 @@ class BootstrapTests(unittest.TestCase):
         # Only the test copy uses a shim PATH; published bootstraps use system tools.
         template = template.replace('PATH=/usr/bin:/bin:/usr/sbin:/sbin',
                                     'PATH=' + shlex.quote(str(self.bin)) + ':/usr/bin:/bin:/usr/sbin:/sbin')
-        self.script.write_text(template.replace('@RELEASE@', 'fixture').replace('@KEY@', self.key.with_suffix('.pub').read_text().strip()).replace('@CANDIDATE@', 'false').replace('@UNSIGNED@', 'false'))
-        self.shim('curl', '#!/bin/sh\nfor arg do case "$arg" in https://*) url=$arg;; esac; done\n'
+        self.script.write_text(template.replace('@VERSION@', 'fixture').replace('@KEY@', self.key.with_suffix('.pub').read_text().strip()).replace('@UNSIGNED@', 'false'))
+        self.shim('curl', '#!/bin/sh\nfor arg do case "$arg" in http://*|https://*) url=$arg;; esac; done\n'
+                  + 'printf "%s\\n" "$url" >> ' + shlex.quote(str(self.root / 'urls')) + '\n'
                   + 'for last do :; done\ncp ' + shlex.quote(str(self.mirror)) + '/"${url##*/}" "$last"\n')
         self.shim('uname', '#!/bin/sh\necho arm64\n')
         self.kit = self.archive('kit.tar.gz', {'tools/hao/hao': b'fixture', 'pipeline/SOURCE_COMMIT': b'fixture'})
         self.python = self.archive('python.tar.gz', {'python/bin/python3.12': b'#!/bin/sh\nexit 0\n'})
-        self.manifest = {'release': 'fixture', 'bootstrap': {'kit': self.kit, 'python_arm64': self.python}}
+        self.manifest = {'release': 'fixture', 'version': 'fixture',
+                         'bootstrap': {'kit': self.kit, 'python_arm64': self.python}}
         self.sign()
 
     def shim(self, name, text):
@@ -66,8 +69,15 @@ class BootstrapTests(unittest.TestCase):
             subprocess.run(['ssh-keygen', '-Y', 'sign', '-f', str(self.key), '-n', 'hao-release', str(path)],
                            check=True, capture_output=True)
 
-    def run_bootstrap(self):
-        return subprocess.run(['/bin/sh', str(self.script), 'doctor'], cwd=self.root, capture_output=True, text=True)
+    def run_bootstrap(self, env=None, terminal=True):
+        """The bootstrap with `doctor`, on a terminal (TERMINAL) or with none; .stderr is everything it printed."""
+        cmd = ['/bin/sh', str(self.script), 'doctor']
+        if terminal:
+            cmd = ['/usr/bin/script', '-q', '/dev/null'] + cmd
+        r = subprocess.run(cmd, cwd=self.root, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                           start_new_session=True, env=env)
+        r.stderr = (r.stdout + r.stderr).replace('\r\n', '\n')
+        return r
 
     def test_success_and_verified_download_resume(self):
         first = self.run_bootstrap()
@@ -116,7 +126,7 @@ class BootstrapTests(unittest.TestCase):
         (self.mirror / 'kit.tar.gz').write_bytes(b'damaged')
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('SHA256 mismatch', result.stderr)
+        self.assertIn('did not match the release', result.stderr)
 
     def test_interrupted_download(self):
         self.shim('curl', '#!/bin/sh\nexit 18\n')
@@ -149,18 +159,6 @@ class BootstrapTests(unittest.TestCase):
         result = self.run_bootstrap()
         self.assertEqual(result.returncode,4,result.stderr)
         self.assertIn('wrong Python architecture',result.stderr)
-
-    def test_candidate_local_mirror_keeps_signature_checks(self):
-        self.script.write_text(self.script.read_text().replace("candidate='false'", "candidate='true'"))
-        self.shim('curl', '#!/bin/sh\nexit 99\n')
-        result = subprocess.run(['/bin/sh',str(self.script),'doctor'],cwd=self.root,capture_output=True,text=True,
-                                env=dict(os.environ,HAO_BOOTSTRAP_FILES=str(self.mirror)))
-        self.assertEqual(result.returncode,0,result.stderr)
-        (self.mirror/'release.json').write_text('{}')
-        result = subprocess.run(['/bin/sh',str(self.script),'doctor'],cwd=self.root,capture_output=True,text=True,
-                                env=dict(os.environ,HAO_BOOTSTRAP_FILES=str(self.mirror)))
-        self.assertEqual(result.returncode,4,result.stderr)
-        self.assertIn('bad signature',result.stderr)
 
     def bundled(self, members=None, listed=None):
         """Sign a release whose kit is a member of one archive, as release-cut makes it."""
@@ -210,7 +208,7 @@ class BootstrapTests(unittest.TestCase):
         (self.mirror / 'hao-fixture.tar').write_bytes(b'damaged')
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('SHA256 mismatch: bundle', result.stderr)
+        self.assertIn('did not match the release: the release archive', result.stderr)
 
     def test_changed_member_refused(self):
         # the archive is the pinned one, but the kit in it is not the kit release.json pins
@@ -219,7 +217,7 @@ class BootstrapTests(unittest.TestCase):
         self.sign()
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('SHA256 mismatch: kit', result.stderr)
+        self.assertIn('did not match the release: the installer files', result.stderr)
 
     def test_member_missing_from_the_archive_refused(self):
         self.bundled(members={'other': b'x'})
@@ -233,26 +231,13 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result.returncode, 4, result.stderr)
         self.assertIn('invalid file name', result.stderr)
 
-    def test_candidate_takes_a_download_by_its_file_name_from_external(self):
-        # a publisher's URL may spell the name another way (%2B); a candidate's copy is staged in external/
-        self.script.write_text(self.script.read_text().replace("candidate='false'", "candidate='true'"))
-        self.shim('curl', '#!/bin/sh\nexit 99\n')
-        (self.mirror / 'external').mkdir()
-        (self.mirror / 'python.tar.gz').rename(self.mirror / 'external' / 'py+1.tar.gz')
-        self.manifest['bootstrap']['python_arm64'] = dict(self.python, url='https://fixture.invalid/py%2B1.tar.gz',
-                                                          file='py+1.tar.gz')
-        self.bundled()
-        result = subprocess.run(['/bin/sh', str(self.script), 'doctor'], cwd=self.root, capture_output=True, text=True,
-                                env=dict(os.environ, HAO_BOOTSTRAP_FILES=str(self.mirror)))
-        self.assertEqual(result.returncode, 0, result.stderr)
-
     def test_unsigned_release_runs_without_signatures_and_says_so(self):
         self.script.write_text(self.script.read_text().replace("unsigned='false'", "unsigned='true'"))
         for name in ('release.json.sig', 'SHA256SUMS.sig'):
             (self.mirror / name).unlink()
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('this release is not signed', result.stderr)
+        self.assertIn('This developer preview is not signed.', result.stderr)
         held = {p.name for p in (self.root / 'hao-fixture/kit/tools/hao').iterdir()}
         self.assertEqual(held, {'hao', 'release.json', 'SHA256SUMS'})
         # the checksum list still decides: a release.json it does not list is refused
@@ -266,11 +251,80 @@ class BootstrapTests(unittest.TestCase):
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
 
-    def test_candidate_without_staged_release_refuses_before_network(self):
-        self.script.write_text(self.script.read_text().replace("candidate='false'", "candidate='true'"))
-        self.shim('curl', '#!/bin/sh\necho unexpected-network >&2\nexit 99\n')
-        with mock.patch.dict(os.environ, {}, clear=True):
-            result = self.run_bootstrap()
+    def test_no_terminal_fails_with_one_plain_sentence_before_any_download(self):
+        result = self.run_bootstrap(terminal=False)
         self.assertEqual(result.returncode, 4)
-        self.assertIn('candidate requires HAO_BOOTSTRAP_FILES', result.stderr)
-        self.assertNotIn('unexpected-network', result.stderr)
+        self.assertEqual(result.stderr, 'hao: hao needs a terminal: run the command in Terminal.\n')
+        self.assertFalse((self.root / 'urls').exists())
+        self.assertFalse((self.root / 'hao-fixture').exists())
+
+    def test_hao_reads_the_terminal_not_the_script(self):
+        # under `curl ... | sh` standard input is the script itself: hao is started on /dev/tty
+        self.python = self.archive('python.tar.gz', {
+            'python/bin/python3.12': b'#!/bin/sh\n[ "$1" = -I ] && [ "$2" = -S ] && exit 0\n'
+                                     b'[ -t 0 ] && echo on-a-terminal > "$PWD/seen"\n'})
+        self.manifest['bootstrap']['python_arm64'] = self.python
+        self.sign()
+        piped = subprocess.run(['/usr/bin/script', '-q', '/dev/null', '/bin/sh', '-c',
+                                'cat %s | /bin/sh -s -- doctor' % shlex.quote(str(self.script))],
+                               cwd=self.root, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(piped.returncode, 0, piped.stdout)
+        self.assertEqual((self.root / 'hao-fixture/seen').read_text(), 'on-a-terminal\n')
+
+    def test_a_cut_off_download_runs_nothing(self):
+        text = self.script.read_text()
+        self.assertTrue(text.rstrip('\n').endswith('\nmain "$@"'))
+        for cut in (text[:text.rindex('main "$@"')], text[:len(text) // 2]):
+            self.script.write_text(cut)
+            result = self.run_bootstrap()
+            self.assertFalse((self.root / 'urls').exists(), result.stderr)
+            self.assertFalse((self.root / 'hao-fixture').exists(), result.stderr)
+
+    def test_only_the_readme_line_asks_for_the_latest_release(self):
+        # the bootstrap names its own release; nothing after the README's line may follow "latest"
+        for line in (TOP / 'pipeline/bootstrap.sh').read_text().splitlines():
+            if not line.lstrip().startswith('#'):
+                self.assertNotIn('latest', line)
+        self.assertIn("published='https://github.com/lythka/hao-patcher/releases/download/@VERSION@'",
+                      (TOP / 'pipeline/bootstrap.sh').read_text())
+        self.assertEqual(self.run_bootstrap().returncode, 0)
+        urls = (self.root / 'urls').read_text().splitlines()
+        self.assertEqual(urls[:4], ['https://github.com/lythka/hao-patcher/releases/download/fixture/' + n
+                                    for n in ('release.json', 'release.json.sig', 'SHA256SUMS', 'SHA256SUMS.sig')])
+        self.assertFalse([u for u in urls if 'latest' in u], urls)
+
+    def test_a_staged_release_served_on_this_mac(self):
+        local = 'http://127.0.0.1:8123'
+        self.bundled()
+        self.manifest['bundle']['url'] = self.manifest['bootstrap']['kit']['url'] = \
+            'https://github.com/lythka/hao-patcher/releases/download/fixture/hao-fixture.tar'
+        self.sign()
+        result = self.run_bootstrap(env=dict(os.environ, HAO_RELEASE_BASE=local))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('testing the staged release fixture from %s, not the published one' % local, result.stderr)
+        urls = (self.root / 'urls').read_text().splitlines()
+        self.assertEqual([u for u in urls if 'github.com/lythka' in u], [])          # the release: only from here
+        self.assertIn(local + '/hao-fixture.tar', urls)
+        self.assertIn(self.python['url'], urls)                                      # a publisher's file: from it
+
+    def test_the_test_base_is_refused_unless_it_is_this_mac(self):
+        for base in ('https://github.com/lythka/hao-patcher/releases/download/fixture', 'http://192.168.1.2:8123',
+                     'http://127.0.0.1.example.com:8123', 'file:///tmp', 'http://127.0.0.1:1/$(id)'):
+            result = self.run_bootstrap(env=dict(os.environ, HAO_RELEASE_BASE=base))
+            self.assertEqual(result.returncode, 4, base)
+            self.assertIn('HAO_RELEASE_BASE', result.stderr)
+            self.assertFalse((self.root / 'urls').exists(), base)
+
+    def test_downloads_have_a_summary_and_archive_progress(self):
+        self.shim('curl', '#!/bin/sh\nprintf "%s\\n" "$*" >> ' + shlex.quote(str(self.root/'curl.args')) + '\n'
+                  + 'for arg do case "$arg" in https://*) url=$arg;; esac; done\n'
+                  + 'for last do :; done\ncp ' + shlex.quote(str(self.mirror)) + '/"${url##*/}" "$last"\n')
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Downloading the release (', result.stderr)
+        self.assertIn('Downloading Python (', result.stderr)
+        calls = (self.root/'curl.args').read_text().splitlines()
+        for line in calls:
+            if '.tar.gz' in line:
+                self.assertIn('--progress-bar', line)
+                self.assertNotIn('--silent', line)

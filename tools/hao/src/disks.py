@@ -1,4 +1,4 @@
-"""Which disk a hao command may erase: tools/ssdpush/ssdinstall.c's checks, as pipeline/stages/golden-image.py's
+"""Which disk a hao command may erase: src/installer/ssdpush/ssdinstall.c's checks, as pipeline/stages/golden-image.py's
 DiskTarget makes them, with the side of the machine the command writes to:
 
   external   hao build-disk (the user's SSD) and hao create-installer (the USB stick): an external, physical whole
@@ -56,7 +56,7 @@ def refusal(host, disk, policy, minimum_bytes, sources=()):
     try:
         info, containers = describe(host, name)
     except LP.PatchError:
-        return 'diskutil info failed'
+        return 'the disk could not be read; reconnect it and try again'
     if not info.get('WholeDisk'):
         return 'not a whole disk'
     if info.get('VirtualOrPhysical') == 'Virtual':
@@ -77,11 +77,11 @@ def refusal(host, disk, policy, minimum_bytes, sources=()):
         return 'holds the running system'
     size = info.get('TotalSize') or info.get('Size') or 0
     if size < minimum_bytes:
-        return 'too small: %d bytes, %d needed' % (size, minimum_bytes)
+        return 'too small: %.1f GB available; %.1f GB required' % (size / 1e9, minimum_bytes / 1e9)
     if sources:
         lines = host.run(['df', '-P'] + [str(s) for s in sources]).stdout.decode(errors='replace').splitlines()[1:]
         if any(on(line.split()[0], names) for line in lines if line.startswith('/dev/')):
-            return 'holds this command\'s own files or inputs'
+            return 'this is the drive the installer is running from'
     return None
 
 
@@ -108,7 +108,7 @@ def recheck(host, disk, expected, policy, minimum_bytes, sources=()):
     try:
         now = identity(host, disk)
     except LP.PatchError:
-        return 'diskutil info failed'
+        return 'the disk could not be read; reconnect it and try again'
     if now != expected:
         changed = ', '.join(k for k in expected if now.get(k) != expected.get(k))
         return 'it is not the disk that was confirmed (%s changed): was it unplugged or swapped?' % changed

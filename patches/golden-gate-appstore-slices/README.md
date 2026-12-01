@@ -13,6 +13,10 @@ changes nothing in the App Store's identity or downloads.
 | `usr/local/libexec/hao-slice-guard` (new) | x86_64 tool from the `appstore_slice_guard` input, ad hoc signed, root:wheel 0755. |
 | `Library/LaunchDaemons/org.hao.slice-guard.plist` (new) | launchd runs the tool when `/Applications` changes (a new or replaced bundle) and every 10 minutes (an update in place), at background priority. It does not run at boot. |
 
+Both are declared in `patch.json` (the tool from the row, the job from `src/`); `pipeline/materialize.py` puts them in
+the overlays on the build Mac, and the image build installs them from there at the recipe's turn, checked by sha256,
+with the declared mode and owner. The recipe has no script.
+
 The tool looks at each `/Applications/NAME.app` that has `Contents/_MASReceipt/receipt`. It scans the bundle when
 the receipt, `Info.plist` or main executable (`CFBundleExecutable`) changed since its last record in
 `/private/var/db/hao/slice-guard.state`. A scan reads the header of every regular file (no symlinks) and records the
@@ -37,14 +41,14 @@ and writes its own state and log.
 
 ## Build
 
-`python3.14 -I patches/golden-gate-appstore-slices/build/make store/artifacts` builds
-`appstore-slices-YYYYMMDD-<source sha256 12>/hao-slice-guard` and `build.json`.
+`python3.14 -I src/build slice-guard --artifact store/artifacts` builds
+`slice-guard-YYYYMMDD-<outputs sha256 12>/hao-slice-guard` and the driver's `build.json`.
 
 ## Verify
 
 - `python3.14 -I -B -m unittest discover -s patches/golden-gate-appstore-slices/tests` (declaration and job) and
-  `... -s patches/golden-gate-appstore-slices/build/tests` (the tool on fixture bundles, built for the host).
-- The build log prints the sha256 of both installed files.
+  `... -s src/shims/slice-guard/tests` (the tool on fixture bundles, built for the host).
+- The image build installs both files from the overlays and refuses one that does not hash to its declared sha256.
 - On the image: `launchctl print system/org.hao.slice-guard` shows the job. After an App Store install of a universal
   app, `/Library/Logs/hao/slice-guard.log` has its summary line within a minute, with `main=universal`.
   `log show --predicate 'subsystem == "org.hao.slice-guard"'` shows the same lines.
@@ -57,6 +61,7 @@ others: `main=universal`, `missing_x86_64=0`; Xcode `main=arm64`, thinned for th
 logged nothing.
 
 ## Revisions
+- r7 2026-11-27 The hook is gone; the files install from the overlays (patch.json is the recipe). Same bytes, modes and owners.
 - r6 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whose name can have a space ("HAO 1"), and an unquoted path splits there. No installed byte changes.
 - r5 2026-11-17 Declares its scope (`requires`, docs/requires.md): a Data tool and LaunchDaemon that read Mach-O headers: no build or hardware dependence. Nothing it installs changes.
 - r4 2026-11-17 Status diagnostic: it only reports, so release profiles leave it out.

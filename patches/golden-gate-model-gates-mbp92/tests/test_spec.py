@@ -24,9 +24,10 @@ class Spec(unittest.TestCase):
         userspace = json.loads((TOP/'patches/golden-gate-userspace/edits/cache-01.json').read_text())
         self.assertNotIn('model-gates', [e['id'] for e in userspace['edits']])
 
-    def test_hook_does_nothing(self):
-        lines = [l for l in (PATCH/'src/kc-hook.sh').read_text().splitlines() if l and not l.startswith('#')]
-        self.assertEqual(lines, ['exit 0'])
+    def test_no_target_step(self):
+        """golden-gate-userspace's cryptex build makes the edit; this recipe only declares it."""
+        self.assertNotIn('target_step', json.loads((PATCH/'patch.json').read_text()))
+        self.assertFalse((PATCH/'src').exists())
 
     @unittest.skipUnless(os.environ.get('USERSPACE_X86_CACHE'), 'set USERSPACE_X86_CACHE (a 26B131 x86_64 cache folder)')
     def test_sites_equal_the_planner_for_this_target(self):

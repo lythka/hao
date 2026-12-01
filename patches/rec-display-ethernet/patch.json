@@ -1,30 +1,53 @@
 {
- "revision": 5,
  "pack": "recovery-mbp92",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
-   "path": "System/Library/Extensions/AppleIntelFramebufferCapri.kext",
+   "path": "EFI/OC/Kexts/AppleIntelFramebufferCapri.kext",
+   "tree": true,
    "origin": {
     "kind": "oclp",
-    "name": "AppleIntelFramebufferCapri 11.7.10-23.4",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); OCLP's Ivy Bridge framebuffer"
-   }
+    "row": "oclp_hardware",
+    "note": "OCLP's Ivy Bridge framebuffer (11.7.10); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "payload/11.7.10-23.4/System/Library/Extensions/AppleIntelFramebufferCapri.kext"
   },
   {
-   "path": "System/Library/Extensions/AppleIntelHD4000Graphics.kext",
+   "path": "EFI/OC/Kexts/AppleIntelHD4000Graphics.kext",
+   "tree": true,
    "origin": {
     "kind": "oclp",
-    "name": "AppleIntelHD4000Graphics 11.7.10-23.4",
-    "note": "bundle copied whole from the root-patched System by apply.sh (ditto); OCLP's HD 4000 graphics kext"
-   }
+    "row": "oclp_hardware",
+    "note": "OCLP's HD 4000 accelerator (11.7.10); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "payload/11.7.10-23.4/System/Library/Extensions/AppleIntelHD4000Graphics.kext"
   },
   {
-   "path": "System/Library/KernelCollections/BaseSystemKernelExtensions.kc",
-   "edits": "edits/kc.json"
+   "path": "EFI/OC/Kexts/AppleBCM5701Ethernet.kext",
+   "tree": true,
+   "origin": {
+    "kind": "tahoe",
+    "row": "kdk",
+    "note": "Tahoe's (the build's KDK, with its executable) Broadcom Ethernet (an IONetworkingFamily plug-in): the NetBoot Recovery's network; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "System/Library/Extensions/IONetworkingFamily.kext/Contents/PlugIns/AppleBCM5701Ethernet.kext"
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": [
+   "intel-ivb"
+  ],
+  "firmware": "any"
+ },
+ "inputs": [
+  "oclp_hardware",
+  "kdk"
+ ]
 }

@@ -17,6 +17,7 @@ golden=importlib.util.module_from_spec(spec);spec.loader.exec_module(golden)
 class FakeCommands:
     def __init__(self,config,fail=None):
         self.config=config;self.fail=fail;self.entries=[];self.volumes=[];self.grouped=False;self.displace_preboot=False;self.esp=None
+        self.snapshots=[]
 
     def run(self,command,env=None,capture=False):
         a=list(map(str,command));self.entries.append(dict(command=a,environment=dict(env or {})))
@@ -36,13 +37,16 @@ class FakeCommands:
             self.volumes.append(dict(DeviceIdentifier='disk71s'+str(max(int(v['DeviceIdentifier'].split('s')[-1]) for v in self.volumes)+1),VolumeUUID=key.upper()+'-UUID',Name=a[5],Roles=[key]))
         elif a[:3]==['diskutil','apfs','deleteVolume']:
             self.volumes=[v for v in self.volumes if v['DeviceIdentifier']!=a[-1]]
-        elif a[:2]==['diskutil','mount']:
+        elif a[:2]==['diskutil','mount'] or a[:2]==['mount','-o']:
+            readonly=a[0]=='mount'      # mount -o nobrowse,rdonly -t apfs /dev/DEVICE POINT
             for row in self.volumes:
-                if row['DeviceIdentifier']==a[-1]:
-                    point=a[a.index('-mountPoint')+1]
+                if row['DeviceIdentifier']==(a[-2].removeprefix('/dev/') if readonly else a[-1]):
+                    point=a[-1] if readonly else a[a.index('-mountPoint')+1]
                     if row.get('files') and row['files']!=point:   # the volume's files, mounted again elsewhere (a resume)
                         shutil.copytree(row['files'],point,symlinks=True,dirs_exist_ok=True)
-                    row['MountPoint']=row['files']=point
+                    row['MountPoint']=row['files']=point;row['WritableVolume']=not readonly
+        elif a[:4]==['diskutil','apfs','listSnapshots','-plist']:
+            return plistlib.dumps({'Snapshots':self.snapshots})
         elif a[0]=='/sbin/mount_msdos':      # the ESP's files, mounted again elsewhere (a resume)
             if self.esp and self.esp!=a[-1]:shutil.copytree(self.esp,a[-1],dirs_exist_ok=True)
             self.esp=a[-1]
@@ -99,6 +103,8 @@ class FakeCommands:
             output=Path(env['PATCH_OUTPUT_DIR'])
             assert output.is_dir()
             (output/'fixture-producer.json').write_text('{"generated": true}')
+        elif a[0]=='bless' and '--create-snapshot' in a:
+            self.snapshots.append(dict(SnapshotName='com.apple.os.update-FIXTURE',SnapshotUUID='SNAP-UUID-%d'%len(self.snapshots),SnapshotXID=7))
         elif a[0]=='bless' and '--label' in a:
             folder=Path(a[a.index('--folder')+1]);(folder/'.disk_label').write_text('new label');(folder/'.disk_label_2x').write_text('new label')
         return b''
@@ -259,7 +265,8 @@ class GoldenImageTests(unittest.TestCase):
 
     def test_recipe_without_kc_hook_is_not_silently_skipped(self):
         self.config['hooks'].append(dict(name='required-fix',kc_hook=None))
-        with self.assertRaisesRegex(ValueError,'no src/kc-hook.sh: required-fix'):golden.assemble(self.config,self.fake)
+        with self.assertRaisesRegex(ValueError,'no src/kc-hook.sh and the overlay plan does not install it: required-fix'):
+            golden.assemble(self.config,self.fake)
         self.assertFalse(any(h['kc_hook'] and h['kc_hook'] in a for h in self.config['hooks'] for a in self.commands()))
 
     def test_missing_recovery_role_does_not_report_complete_image(self):
@@ -287,6 +294,33 @@ class GoldenImageTests(unittest.TestCase):
         self.assertEqual(golden.snapshot_command(system,'arm64'),('bless','--mount',system,'--create-snapshot'))
         self.assertEqual(golden.snapshot_command(system,'x86_64'),
                          ('bless','--folder',system/'System/Library/CoreServices','--bootefi','--create-snapshot'))
+
+    def test_a_build_mac_leaves_the_firmlinks_and_the_snapshot_to_the_finish(self):
+        self.config['finish']=['snapshot','firmlinks']
+        fake=self.fake;base=fake.run
+        def run(command,env=None,capture=False):
+            a=list(map(str,command))
+            if a[:3]==['sh',self.config['pristine_script'],'finalize']:
+                Path(a[a.index('--firmlinks-to')+1]).write_text('/Users\tUsers\n/usr/local\tusr/local\n')
+            return base(command,env,capture)
+        fake.run=run
+        record=golden.assemble(self.config,fake);a=self.commands()
+        self.assertFalse(any(x[:1]==['bless'] and '--create-snapshot' in x for x in a))
+        self.assertTrue(any(x[:1]==['bless'] and '--label' in x for x in a))     # the rest of the step runs here
+        self.assertTrue(any(x[:3]==['diskutil','apfs','updatePreboot'] for x in a))
+        self.assertEqual(record['finish'],dict(kinds=['firmlinks','snapshot'],system_volume='SYSTEM-UUID',label='Golden',
+                                               firmlinks=[['/Users','Users'],['/usr/local','usr/local']]))
+        self.assertEqual(json.loads((Path(self.config['work'])/'build.json').read_text())['finish'],record['finish'])
+        self.assertEqual(record['status'],'assembled')
+
+    def test_finish_kinds_are_known_and_the_snapshot_follows_the_firmlinks(self):
+        self.assertEqual(golden.finish_kinds({}),[])
+        for bad in (['firmlinks'],['seal'],['flags','snapshot']):
+            with self.subTest(bad=bad),self.assertRaises(ValueError):golden.finish_kinds(dict(finish=bad))
+        record=golden.assemble(self.config,self.fake)
+        self.assertNotIn('finish', record)                   # the builder VM: nothing left to the target, record unchanged
+        self.assertTrue(any(x[:2]==['bless','--mount'] for x in self.commands()))
+        self.assertFalse(any('--firmlinks-to' in x for x in self.commands()))
 
     def test_existing_image_is_not_overwritten_or_attached(self):
         image=Path(self.config['image']);image.write_bytes(b'preserved')
@@ -345,6 +379,18 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual([r['environment']['HAO_CACHE_PHASE'] for r in calls],['build','install'])
         self.assertFalse(any(self.first['hooks'][1]['kc_hook'] in r['command'] for r in self.fake.entries))
         self.assertEqual(record['status'],'assembled')
+
+    def test_the_family_store_reaches_only_the_build_phase(self):
+        """cache_family (golden-run's store of verified families): HAO_CACHE_FAMILY_STORE for the build phase only;
+        without it (a kit, a user's install) neither phase has one."""
+        hook=self.cache_setup()
+        golden.assemble(dict(self.first,cache_family='/share/cache-family'),self.fake)
+        calls=[r['environment'] for r in self.fake.entries if hook['kc_hook'] in r['command']]
+        self.assertEqual([(e['HAO_CACHE_PHASE'],e.get('HAO_CACHE_FAMILY_STORE')) for e in calls],
+                         [('build','/share/cache-family'),('install',None)])
+        c=self.second();self.fake.entries=[]
+        golden.assemble(c,self.fake)
+        self.assertFalse(any('HAO_CACHE_FAMILY_STORE' in r['environment'] for r in self.fake.entries))
 
     def test_cache_resume_preserves_set_id_gate(self):
         hook=self.cache_setup();prior=self.fail_at(lambda a:hook['kc_hook'] in a)
@@ -442,6 +488,73 @@ class ResumeTests(unittest.TestCase):
         script=self.first['posts'][0]['script']
         prior=self.fail_at(lambda a:script in a)
         with self.assertRaisesRegex(ValueError,'stopped in step posts after'):golden.resume_point(self.second(),prior)
+
+    def two_posts(self):
+        self.first['posts']=self.first['posts']+[dict(name='second',script='/staged/posts/second/apply.sh',folder='/staged/posts/second'),
+                                                 dict(name='third',script='/staged/posts/third/apply.sh',folder='/staged/posts/third')]
+        return self.first['posts'][1]['script']
+
+    def test_every_build_records_its_snapshot(self):
+        record=golden.assemble(self.first,self.fake)
+        self.assertEqual(record['snapshot'],dict(volume_uuid='SYSTEM-UUID',sealed=None,
+                                                 snapshots=[['com.apple.os.update-FIXTURE','SNAP-UUID-0',7]]))
+
+    def test_resumes_after_the_snapshot_with_the_posts_that_did_not_complete(self):
+        """golden-run --resume: a post failed after the snapshot; the posts that completed are kept, the failed one
+        and every later one run, the System is never mounted writable and the snapshot is the recorded one."""
+        old=golden.UNMOUNT_WAIT;golden.UNMOUNT_WAIT=0;self.addCleanup(setattr,golden,'UNMOUNT_WAIT',old)
+        second=self.two_posts()
+        prior=self.fail_at(lambda a:second in a)
+        with self.assertRaisesRegex(ValueError,'stopped in step posts after'):golden.resume_point(self.second(),prior)
+        c=self.second()
+        self.assertEqual(golden.LAYERS[golden.resume_point(c,prior,after_snapshot=True)][0],'posts')
+        record=golden.assemble(c,self.fake,prior=prior,after_snapshot=True);a=[r['command'] for r in self.fake.entries]
+        self.assertEqual(record['status'],'assembled')
+        self.assertEqual(record['resumed']['kept'],['post esp'])
+        self.assertTrue(record['resumed']['after_snapshot'])
+        self.assertEqual(record['resumed']['snapshot'],'the snapshots and seal the failed run recorded')
+        self.assertEqual(record['snapshot'],prior['snapshot'])
+        ran=[x[2] for x in a if x[:2]==['sh','-eu']]
+        self.assertEqual(ran,[c['posts'][1]['script'],c['posts'][2]['script']])
+        self.assertFalse(any(x[:1]==['bless'] or x[:2]==['sh',c['pristine_script']] for x in a))
+        system=str(Path(c['work'])/'mnt/system')
+        self.assertFalse(any(x[:2]==['diskutil','mount'] and system in x for x in a))   # never writable
+        self.assertIn(['mount','-o','nobrowse,rdonly','-t','apfs','/dev/'+record['volumes']['system'],system],a)
+        names=[(r['name'],r.get('reused',False)) for r in record['steps']]
+        self.assertIn(('post esp',True),names);self.assertIn(('post second',False),names)
+
+    def test_after_the_snapshot_needs_the_recorded_snapshot(self):
+        second=self.two_posts();prior=self.fail_at(lambda a:second in a)
+        self.fake.snapshots[0]['SnapshotUUID']='ANOTHER'
+        with self.assertRaisesRegex(ValueError,'not the ones the failed run recorded'):
+            golden.assemble(self.second(),self.fake,prior=prior,after_snapshot=True)
+        self.assertFalse(any(x['command'][:2]==['sh','-eu'] for x in self.fake.entries))
+
+    def test_after_the_snapshot_a_lost_seal_is_refused(self):
+        second=self.two_posts();prior=self.fail_at(lambda a:second in a)
+        prior['snapshot']['sealed']='Yes'
+        with self.assertRaisesRegex(ValueError,'not the ones the failed run recorded'):
+            golden.assemble(self.second(),self.fake,prior=prior,after_snapshot=True)
+
+    def test_a_run_from_before_the_snapshot_record_needs_its_bless(self):
+        second=self.two_posts();prior=self.fail_at(lambda a:second in a)
+        del prior['snapshot']
+        with self.assertRaisesRegex(ValueError,'recorded no snapshot'):golden.resume_point(self.second(),prior,True)
+        for row in prior['commands']:
+            row['returncode']=0
+        c=self.second()
+        record=golden.assemble(c,self.fake,prior=prior,after_snapshot=True)
+        self.assertEqual(record['status'],'assembled');self.assertIn('unrecorded',record['resumed']['snapshot'])
+
+    def test_after_the_snapshot_refuses_a_run_that_stopped_before_it(self):
+        prior=self.fail_at(lambda a:self.first['hardware']['tool'] in a)
+        with self.assertRaisesRegex(ValueError,'stopped in step hardware, before its snapshot completed'):
+            golden.resume_point(self.second(),prior,after_snapshot=True)
+
+    def test_after_the_snapshot_refuses_a_run_that_stopped_in_the_recipes(self):
+        prior=self.fail_at(lambda a:self.first['hooks'][2]['kc_hook'] in a)
+        with self.assertRaisesRegex(ValueError,'stopped in step recipes, before its snapshot'):
+            golden.resume_point(self.second(),prior,after_snapshot=True)
 
     def test_refuses_another_kit(self):
         prior=self.fail_at(lambda a:self.first['hardware']['tool'] in a)

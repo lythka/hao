@@ -20,7 +20,6 @@
    "chain": "chain",
    "writers": [
     "oclp",
-    "metalold-selectors",
     "golden-gate-metal-framebuffer",
     "golden-gate-metal-argbuf",
     "golden-gate-hd4000-planes"
@@ -91,14 +90,6 @@
     "apple",
     "hao-runtime",
     "golden-gate-dyld-internal"
-   ]
-  },
-  "usr/lib/libhelloblur.dylib": {
-   "chain": "chain",
-   "writers": [
-    "apple",
-    "golden-gate-hello",
-    "golden-gate-live-text-shared"
    ]
   }
  }

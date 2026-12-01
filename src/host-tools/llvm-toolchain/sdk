@@ -1,0 +1,217 @@
+#!/usr/bin/env python3.14
+"""The macOS SDK subset the producers compile and link against, packed on each build Mac from its own SDK.
+
+The row macos_sdk pins only the SHA256 of the packed subset (sdk-files-VERSION.txt beside this file) for one SDK
+version; nothing Apple's is stored or shared. compilers.py packs it on demand into a temporary folder and stops with
+a plain message when this Mac's SDK packs to other bytes.
+
+  sdk check                            pack this Mac's SDK (HAO_SDK_SOURCE, Xcode's or the Command Line Tools') and
+                                       compare it with the row
+
+  sdk pack SOURCE OUT [--files LIST]   copy the SDK folder SOURCE (Xcode's or the Command Line Tools') into the new
+                                       folder OUT/SDK: every file, or the paths LIST names (sdk-files.txt), with the
+                                       link stubs rewritten for LLVM 21's linker (below)
+  sdk tar FOLDER OUT.tar               FOLDER/SDK as a tar with no dates or owners, sorted: the same bytes for the
+                                       same files (the row; SDKROOT=OUT.tar is unpacked by compilers.py)
+  sdk files HEADERS_LOG... --sdk SDK   the paths a build read: the headers clang logged (CC_PRINT_HEADERS_FILE), the
+                                       link stubs the producers link and what those re-export, usr/lib's stubs,
+                                       SDKSettings
+
+Xcode 27's stubs (.tbd) list the architecture arm64e.x1, which LLVM 21's TextAPI does not know: ld64.lld refuses
+the whole file. pack drops the targets whose architecture has a dot (arm64e.x1) from each stub's lists and the
+sections left with none; no x86_64 or arm64 line changes.
+"""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import sys
+import tarfile
+
+# what the producers link (-l, -framework) besides what a compiler driver adds (libSystem, libc++, libobjc)
+LINKED = ('usr/lib/libSystem.tbd', 'usr/lib/libc++.tbd', 'usr/lib/libobjc.tbd', 'usr/lib/libresolv.tbd',
+          'usr/lib/swift/libswiftRemoteMirror.tbd',
+          'System/Library/Frameworks/CoreFoundation.framework/CoreFoundation.tbd',
+          'System/Library/Frameworks/Foundation.framework/Foundation.tbd',
+          'System/Library/PrivateFrameworks/Bom.framework/Bom.tbd')
+# read without the compiler: the SDK's settings, and the header dyld's generate-cache-config-header.sh reads with awk
+ALWAYS = ('SDKSettings.json', 'SDKSettings.plist', 'usr/include/mach/shared_region.h')
+UNKNOWN = re.compile(r'[A-Za-z0-9_]+\.[A-Za-z0-9_]+-[a-z]+')     # an architecture with a dot: arm64e.x1-macos
+
+
+def known_targets(text):
+    """TBD v4 TEXT without the targets UNKNOWN matches: dropped from every [ ... ] list, and a `- targets:` section
+    left with none dropped whole."""
+    def flow(match):
+        items = [i.strip() for i in match.group(2).split(',') if i.strip()]
+        kept = [i for i in items if not UNKNOWN.fullmatch(i)]
+        return match.group(1) + '[ ' + ', '.join(kept) + ' ]' if kept else match.group(1) + '[ ]'
+    text = re.sub(r'(targets:\s*)\[([^\]]*)\]', flow, text)
+    out, skip = [], None
+    for line in text.splitlines(keepends=True):
+        depth = len(line) - len(line.lstrip())
+        if skip is not None:
+            if not line.strip() or depth > skip:
+                continue          # the dropped section's keys and continuation lines
+            skip = None
+        section = re.match(r'(\s*)- targets:\s*\[ \]', line)
+        if section:
+            skip = len(section.group(1))
+            continue
+        out.append(line)
+    return ''.join(out)
+
+
+def closure(sdk, paths):
+    """PATHS and every stub they re-export (`reexported-libraries`), as SDK-relative paths."""
+    sdk = Path(sdk)
+    by_name = {}
+    for p in sdk.rglob('*.tbd'):
+        if p.is_file() and not p.is_symlink():
+            m = re.search(r"install-name:\s*'?([^'\n]+)'?", p.read_text(errors='replace'))
+            if m:
+                by_name[m.group(1).strip()] = str(p.relative_to(sdk))
+    seen, todo = set(), list(paths)
+    while todo:
+        rel = todo.pop()
+        if rel in seen or not (sdk / rel).exists():
+            continue
+        seen.add(rel)
+        text = (sdk / rel).resolve().read_text(errors='replace')
+        for block in re.findall(r'reexported-libraries:.*?(?=\n[a-z-]+:|\Z)', text, re.S):
+            for name in re.findall(r"libraries:\s*\[([^\]]*)\]", block):
+                for lib in (n.strip().strip("'") for n in name.split(',')):
+                    if lib in by_name:
+                        todo.append(by_name[lib])
+    return seen
+
+
+def files(args):
+    sdk = Path(args.sdk).resolve()
+    found = set(ALWAYS)
+    lines = set()
+    for log in args.logs:
+        lines.update(Path(log).read_text(errors='replace').splitlines())
+    for line in sorted(lines):
+        path = line.lstrip('. ').strip()
+        if not path.startswith('/'):
+            continue
+        for p in {os.path.normpath(path), os.path.realpath(path)}:
+            if p.startswith(str(sdk) + '/'):
+                found.add(os.path.relpath(p, sdk))
+    found |= closure(sdk, LINKED)
+    # every stub and start-up object directly in usr/lib (4 MB): what a configure check links (-lm, -ldl, ...)
+    # finds the same files as in the whole SDK, so the configuration is the same
+    found |= {str(p.relative_to(sdk)) for p in (sdk / 'usr/lib').iterdir() if p.is_file() or p.is_symlink()}
+    print(''.join(p + '\n' for p in sorted(found)), end='')
+
+
+def pack_tree(source, out, files=None):
+    """Copy the SDK folder SOURCE into the new folder OUT/SDK: every file, or the paths the file FILES lists, with
+    the stubs rewritten (known_targets). Returns the number of files."""
+    source, out = Path(source).resolve(), Path(out) / 'SDK'
+    if out.exists():
+        raise SystemExit('%s exists' % out)
+    wanted = None
+    if files:
+        wanted = {l.strip() for l in Path(files).read_text().splitlines() if l.strip() and not l.startswith('#')}
+        # a listed path may name a file through symlinked folders (Headers -> Versions/Current/Headers): keep each
+        # folder link on the way, and the file it resolves to
+        for rel in list(wanted):
+            parts = Path(rel).parts
+            for i in range(1, len(parts) + 1):
+                p = source.joinpath(*parts[:i])
+                if p.is_symlink():
+                    wanted.add(str(Path(*parts[:i])))
+                    wanted.add(os.path.relpath(p.resolve(), source))
+        # clang logs a header by its resolved path (usr/include/pthread/sched.h), not by the link a source names
+        # (usr/include/sched.h): keep every link that resolves to a kept file or to a folder holding one
+        links = [p for p in source.rglob('*') if p.is_symlink()]
+        kept = {str(source / w) for w in wanted}
+        for p in links:
+            target = os.path.realpath(p)
+            if target in kept or any(k.startswith(target + '/') for k in kept):
+                wanted.add(str(p.relative_to(source)))
+    count = 0
+    for p in sorted(source.rglob('*')):
+        rel = str(p.relative_to(source))
+        if wanted is not None and rel not in wanted:
+            continue
+        target = out / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if p.is_symlink():
+            target.symlink_to(os.readlink(p))
+        elif p.is_file():
+            if p.suffix == '.tbd':
+                target.write_text(known_targets(p.read_text()))
+            else:
+                shutil.copyfile(p, target)
+            count += 1
+    return count
+
+
+def pack(args):
+    out = Path(args.out) / 'SDK'
+    print('%d files in %s' % (pack_tree(args.source, args.out, args.files), out))
+
+
+def tar_bytes(folder):
+    """FOLDER/SDK as a tar with no dates or owners, sorted: the same bytes for the same files (the row's sha256)."""
+    folder = Path(folder).resolve()
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode='w', format=tarfile.PAX_FORMAT) as archive:
+        top = folder / 'SDK'
+        for p in [top, *sorted(top.rglob('*'))]:
+            info = tarfile.TarInfo(str(p.relative_to(folder)))
+            info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, '', ''
+            if p.is_symlink():
+                info.type, info.linkname, info.mode = tarfile.SYMTYPE, os.readlink(p), 0o755
+                archive.addfile(info)
+            elif p.is_dir():
+                info.type, info.mode = tarfile.DIRTYPE, 0o755
+                archive.addfile(info)
+            else:
+                data = p.read_bytes()
+                info.size, info.mode = len(data), 0o644
+                archive.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+def tar(args):
+    Path(args.out).write_bytes(tar_bytes(args.folder))
+
+
+def check(args):
+    """Pack this Mac's SDK as the producers do and compare it with the row macos_sdk."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import compilers
+    print(compilers.pinned_sdk(keep=False))
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest='command', required=True)
+    p = sub.add_parser('pack')
+    p.add_argument('source')
+    p.add_argument('out')
+    p.add_argument('--files')
+    p.set_defaults(run=pack)
+    p = sub.add_parser('tar')
+    p.add_argument('folder')
+    p.add_argument('out')
+    p.set_defaults(run=tar)
+    p = sub.add_parser('check', help='pack this Mac\'s SDK and compare it with the row macos_sdk')
+    p.set_defaults(run=check)
+    p = sub.add_parser('files')
+    p.add_argument('logs', nargs='+')
+    p.add_argument('--sdk', required=True)
+    p.set_defaults(run=files)
+    a = ap.parse_args()
+    a.run(a)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -1,15 +1,11 @@
 {
- "revision": 11,
  "pack": "base",
  "stage": "post",
  "inputs": [
   "font_registry_golden_gate"
  ],
  "status": "product",
- "validated": true,
  "optional": "caches",
- "validated_revision": 3,
- "validated_digest": "59bed289f4d109ac46c1d0ff2feeabd7ca62448579a03b1fb57b9e9be32e491d",
  "files": [
   {
    "path": "private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.FontRegistry/fontregistry.user",
@@ -33,5 +29,5 @@
   }
  ],
  "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
- "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 3, "evidence": "laptop boot 2026-11-11, image 4d1c48c: fonts render in Setup and apps"}]
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "bdcf6fc9db5c48c79e65e71e1aacf090a76c58585d427d0e06d749c96c31aee9", "evidence": "laptop boot 2026-11-11, image 4d1c48c: fonts render in Setup and apps"}]
 }

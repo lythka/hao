@@ -6,9 +6,9 @@ working brightness hotkey path, `corebrightnessd` knows no keyboard backlight on
 draws an empty window. Stage `recovery`.
 
 ## How it works
-`brightkeys` (`src/brightkeys.m`, LaunchAgent `local.brightkeys` in the Recovery's GUI session) registers an
+`brightkeys` (`src/recovery/brightkeys/brightkeys.m`, LaunchAgent `local.brightkeys` in the Recovery's GUI session) registers an
 IOHIDEventSystemClient keyboard monitor (ad-hoc entitlement `com.apple.private.hid.client.event-monitor`,
-`src/brightkeys.entitlements`) and acts on seven usages: top-case display (0x04/0x05) and keyboard light (0x08/0x09),
+`src/recovery/brightkeys/brightkeys.entitlements`) and acts on seven usages: top-case display (0x04/0x05) and keyboard light (0x08/0x09),
 consumer 0x6F/0x70 (display keys on external Apple keyboards) and 0xE9/0xEA/0xE2 (volume).
 
 - Display: steps brightness through IOKit (`IODisplaySetFloatParameter`). It does not go through
@@ -21,7 +21,7 @@ consumer 0x6F/0x70 (display keys on external Apple keyboards) and 0xE9/0xEA/0xE2
 `make.sh` builds it for x86_64 and signs it ad hoc with the entitlement. The display keys need the framebuffer from
 [rec-display-ethernet](../rec-display-ethernet/README.md); the volume keys need [rec-audio](../rec-audio/README.md).
 
-Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: `brightkeys` and its LaunchAgent plist, whole files); [`tests/test_edits.py`](tests/test_edits.py) checks it against `apply.sh`. No byte edits, so no real-input test.
+Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: `brightkeys` and its LaunchAgent plist, whole files); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: `brightkeys` from make.sh's `build/` (0755) and the plist from `src/` (0644), root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists. No byte edits, so no real-input test.
 
 ## Verify
 Press the brightness, keyboard-light and volume keys in the Recovery: the level changes and the bezel appears.
@@ -36,6 +36,7 @@ NEEDS VALIDATION: `brightkeys` builds and installs in every Recovery build; the 
 Recovery built from this repository.
 
 ## Revisions
+- r6 2026-11-27 apply.sh is gone; pipeline/recovery installs the declared files.
 - r5 2026-11-17 Every path in apply.sh is quoted: an install runs recipe scripts from the installer volume, whose name can have a space ("HAO 1"), and an unquoted path splits there. No installed byte changes.
 - r4 2026-11-17 Declares its scope (`requires`, docs/requires.md): the Tahoe Recovery's HID system. Nothing it installs changes.
 - r3 2026-11-16 Declares its pack (recovery-mbp92): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

@@ -9,8 +9,10 @@ default wallpaper, copied byte for byte from an account of the same build.
 | `wallpaper/Metadata.plist` | `Library/Application Support/PerUserSeed/wallpaper/Metadata.plist` | golden-gate-user-seed's seed.zsh (`place_wp`) |
 | `wallpaper/Wallpaper.png` | `Library/Application Support/PerUserSeed/wallpaper/Wallpaper.png` | the same |
 
-Post patch; list it after golden-gate-user-seed (apply.sh refuses otherwise). apply.sh refuses an export whose
-`BuildVersion` is not the System's.
+Post patch; list it after golden-gate-user-seed (the tests check every set that has it). The files are declared in
+`patch.json`; `pipeline/materialize.py` puts them in the overlays on the build Mac, and the image build installs them
+from there at the recipe's turn, checked by sha256. The recipe has no script. The pinned export's `BuildVersion` is
+26B131, the build in `requires` (`WALLPAPER_EXPORT_ARTIFACT` test).
 
 ## Why
 - 26B131 first login, MacBookPro9,2 (2026-11-18): WallpaperAgent logs "No existing exported wallpaper exists -
@@ -23,12 +25,12 @@ Post patch; list it after golden-gate-user-seed (apply.sh refuses otherwise). ap
   writes over a folder WallpaperAgent made first. Until now it had no payload ("no wallpaper in the payload").
 
 ## Declared files
-`patch.json` `files` lists the two files apply.sh installs. Both are whole files from the row. Not declared: the
+`patch.json` `files` lists the two files the recipe installs. Both are whole files from the row. Not declared: the
 per-account copy seed.zsh makes at run time (its path holds the account's GeneratedUID).
 
 ## Verify
-Host: `python3.14 -I -B -m unittest discover -s patches/golden-gate-wallpaper-export/tests` (apply.sh on a fixture,
-the build check). On a laptop after a new account's first login:
+Host: `python3.14 -I -B -m unittest discover -s patches/golden-gate-wallpaper-export/tests` (the declaration and
+the set order; with `WALLPAPER_EXPORT_ARTIFACT=FOLDER`, the artifact's sums and build). On a laptop after a new account's first login:
 - `/private/var/log/peruser-seed.log` says "wallpaper export metadata placed" and "wallpaper cache placed".
 - WallpaperAgent does not log "exporting default wallpaper".
 
@@ -37,5 +39,6 @@ NEEDS VALIDATION (r2): a first login on an image with r2 shows both log lines ab
 default wallpaper.
 
 ## Revisions
+- r3 2026-11-27 The hook is gone; the files install from the overlays (patch.json is the recipe). Same bytes, mode and owner.
 - r2 2026-11-19 Pack os-extras: dev profiles name it, release profiles leave it out (Apple-derived; returns when made on the user's Mac).
 - r1 2026-11-18 New: the default wallpaper's export for 26B131, so each new account skips WallpaperAgent's 64 s export at first login.

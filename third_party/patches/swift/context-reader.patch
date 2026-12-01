@@ -1,0 +1,23 @@
+--- a/include/swift/Remote/MetadataReader.h
++++ b/include/swift/Remote/MetadataReader.h
+@@ -1494,6 +1494,20 @@
+ 
+     ShapeCache.insert(std::make_pair(address, std::move(readResult)));
+     return ShapeRef(address, descriptor);
++  }
++
++  std::optional<ParentContextDescriptorRef>
++  readParentContext(ContextDescriptorRef descriptor) {
++    return readParentContextDescriptor(descriptor);
++  }
++
++  /// Expose the existing protocol-reference decoder to offline schema readers.
++  template <typename Base>
++  RemoteTargetProtocolDescriptorRef<Runtime>
++  readGenericRequirementProtocol(RemoteRef<Base> descriptor,
++      const TargetGenericRequirementDescriptor<Runtime> &requirement) {
++    return RemoteTargetProtocolDescriptorRef<Runtime>(
++        resolveRelativeIndirectProtocol(descriptor, requirement.Protocol));
+   }
+ 
+   /// Given the address of a context descriptor, attempt to read it.

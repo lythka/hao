@@ -9,6 +9,10 @@ and the lid, stay on. A user can turn deep sleep back on with `pmset`, and the c
   `pmset -a standby 0 autopoweroff 0 hibernatemode 0`, for battery and AC. It retries every 30 s until pmset succeeds,
   then writes `/private/var/db/.hao-deep-sleep-off` and does nothing on later boots.
 
+The file is declared in `patch.json` (`src/local.hao.deep-sleep-off.plist`, root:wheel 0644). `pipeline/materialize.py`
+puts it in the overlays on the build Mac, and the image build installs it from the overlays at the recipe's turn in
+set order, checked by sha256. The recipe has no script.
+
 ## Why (S18)
 
 - diag#79: a wake panic (the USB 2.0 controller EHC1 waits forever at power state Off). It was shown on hardware
@@ -24,7 +28,7 @@ and the lid, stay on. A user can turn deep sleep back on with `pmset`, and the c
 ## Verify
 
 - `python3.14 -I -B -m unittest discover -s patches/golden-gate-deep-sleep-off/tests`: the daemon file, its command,
-  the marker and the retry.
+  the marker and the retry, and the declaration.
 - On the Mac: `pmset -g custom` shows standby 0, autopoweroff 0 and hibernatemode 0 on both power sources; the marker
   exists; after a reboot the values are the same; a sleep/wake cycle has no panic.
 
@@ -36,5 +40,6 @@ boots, standby 0, autopoweroff 0 and hibernatemode 0 on both power sources, the 
 across a reboot. Lid-close and battery cycles were not run (out of v0.0.1's scope).
 
 ## Revisions
+- r3 2026-11-27 The hook is gone; the file installs from the overlays (patch.json is the recipe). Same bytes, mode and owner.
 - r2 2026-11-18 Validated r1 on hardware (Validation); nothing it installs changes.
 - r1 2026-11-18 New: deep sleep off by default (diag#79), owner decision for v0.0.1.

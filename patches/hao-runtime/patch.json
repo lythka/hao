@@ -1,12 +1,23 @@
 {
- "revision": 95,
  "pack": "base",
  "stage": "oclp-hook",
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:hao_runtime"
+  ],
+  "writes": [
+   "row:hao_runtime!embed/manifest.json",
+   "usr/lib/hao/install.json",
+   "usr/lib/hao/aot",
+   "private/var/db/hao"
+  ],
+  "why": "Gives each arm64-only program of the target's System that has the recorded source hash an x86_64 stub slice in place (every path the row's embed/manifest.json lists), checks the whole installed System for unbound stubs and writes install.json from that run, with the payload's own hao-install.py steps (src/embed_step.py); the payload's files, usr/lib/dyld's replacement included, are declared and come from the overlays first."
+ },
  "inputs": [
   "hao_runtime"
  ],
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/libexec/hao",
@@ -41,6 +52,18 @@
     "kind": "hao",
     "row": "hao_runtime",
     "note": "hao code-identity library loaded by the stubs (payload root)"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "usr/lib/hao/libhao_swift_compat.dylib",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime",
+    "note": "hao Swift compatibility library (payload root)"
    },
    "install": {
     "mode": "0755",
@@ -165,7 +188,7 @@
    "path": "usr/lib/hao/install.json",
    "origin": {
     "kind": "hao",
-    "note": "the installation record hao-install.py writes last (embedded, already embedded, kept native, missing, replaced, AOT, errors); root:wheel 0644"
+    "note": "the record of the target step (src/embed_step.py: hao-install.py install_record and write_record): what was embedded, kept native, missing, replaced (usr/lib/dyld, from the overlays), the AOT folders and caches"
    },
    "install": {
     "mode": "0644",
@@ -173,5 +196,22 @@
    }
   }
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": ["ssse3", "sse4.1", "sse4.2", "popcnt"], "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": [
+   "26A428",
+   "26B131"
+  ],
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": [
+   "ssse3",
+   "sse4.1",
+   "sse4.2",
+   "popcnt"
+  ],
+  "gpu": "any",
+  "firmware": "any"
+ }
 }

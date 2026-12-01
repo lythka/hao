@@ -4,12 +4,12 @@
   ledger.py SET TARGET BUILD [--json]          SET = pipeline/sets/SET.txt, TARGET = pipeline/targets/NAME.json
   ledger.py SET TARGET BUILD --write-expected  record this set's chains in pipeline/ledger-expected.json (review it)
 
-Layers, lowest first: Golden Gate's own System ("apple"), the Tahoe donor roots (tools/tahoe-donors/recipes/
-intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (tools/oclp-hardware/profiles/TARGET.json, and
+Layers, lowest first: Golden Gate's own System ("apple"), the Tahoe donor roots (src/host-tools/tahoe-donors/recipes/
+intel-donors.json, "tahoe"), OCLP's hardware overlay for the target (src/host-tools/oclp-hardware/profiles/TARGET.json, and
 the EFI partition, "oclp"), then the recipes the set applies, in set order, each through patch.json "files".
 
 For each declared path the ledger finds the file's base (the layer that supplies it) and lists every recipe write:
-"origin" (the recipe installs the whole file) or "edits" (an edit spec, tools/edit-engine). It refuses, unless the
+"origin" (the recipe installs the whole file) or "edits" (an edit spec, src/host-tools/edit-engine). It refuses, unless the
 path is listed with the same writers in pipeline/ledger-expected.json:
   chain        a recipe edits a file another recipe wrote or edited (patch over patch)
   two-origins  two recipes install the whole file
@@ -42,12 +42,12 @@ def read_json(path):
 def layers(target):
     """(oclp entries [(destination, operation, patchset)], tahoe roots [path]) for TARGET (a targets/*.json path)."""
     name = os.path.splitext(os.path.basename(target))[0]
-    profile = os.path.join(TOP, 'tools', 'oclp-hardware', 'profiles', name + '.json')
+    profile = os.path.join(TOP, 'src', 'host-tools', 'oclp-hardware', 'profiles', name + '.json')
     oclp = []
     if os.path.isfile(profile):
         for e in read_json(profile).get('entries', []):
             oclp.append((e['destination'].lstrip('/'), e['operation'], e['patch']))
-    donors = read_json(os.path.join(TOP, 'tools', 'tahoe-donors', 'recipes', 'intel-donors.json'))
+    donors = read_json(os.path.join(TOP, 'src', 'host-tools', 'tahoe-donors', 'recipes', 'intel-donors.json'))
     tahoe = list(donors.get('system_roots', [])) + list(donors.get('extensions_roots', []))
     return oclp, tahoe
 
@@ -101,7 +101,7 @@ def build(setfile, target, build_name, root=os.path.join(TOP, 'patches'), layer_
             else:
                 e['writers'].append({'recipe': name, 'action': 'origin', 'origin': f['origin'],
                                      'tree': bool(f.get('tree')), 'install': f.get('install'), 'source': f.get('source'),
-                                     'after': f.get('after'), 'content': f.get('content'), 'reason': f.get('reason')})
+                                     'unpack': bool(f.get('unpack')), 'exclude': f.get('exclude'), 'after': f.get('after'), 'content': f.get('content'), 'reason': f.get('reason')})
     tree_writers = [(p, w) for p, e in ledger.items() for w in e['writers'] if w.get('tree')]
     for path, e in ledger.items():
         first = e['writers'][0]['recipe']             # a recipe editing a file of its own tree edits the tree's file
@@ -127,6 +127,8 @@ def classify(e, oclp, own_tree=None):
     if own_tree:
         tree, tw = own_tree
         e['own_tree'] = {'tree': tree, 'recipe': tw['recipe'], 'row': tw['origin'].get('row'), 'source': tw.get('source')}
+        if tw.get('unpack'):                         # an archive the recipe unpacks: its member, as tar -x leaves it
+            e['own_tree'].update(unpack=True, install=tw.get('install'), exclude=tw.get('exclude'))
         current, current_kind = tw['recipe'], 'hao'
     edited_by_other = False
     for w in writers:

@@ -287,7 +287,7 @@ class Commands(unittest.TestCase):
             rel = self.release(d, sign=False)
             r = self.hao('fetch', str(rel), '--cache', d + '/cache', env={'HAO_LOGS': d})
             self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-            self.assertIn('not signed by hao', r.stdout + r.stderr)
+            self.assertIn('not signed by hao', ' '.join((r.stdout + r.stderr).split()))
             self.assertFalse((Path(d) / 'cache').exists())
 
     def test_fetch_refuses_an_unsigned_v001(self):
@@ -324,11 +324,11 @@ class Commands(unittest.TestCase):
             (Path(d) / 'release.json').unlink()
             r = self.hao('install', '--dry-run', env={'HAO_STICK': d, 'HAO_LOGS': d, 'HAO_ANYWHERE': '1'})
             self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
-            self.assertIn('is gone', r.stdout + r.stderr)
+            self.assertIn('release file is missing', r.stdout + r.stderr)
 
     def test_signed_release_accepts_the_owners_key_in_process(self):
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
-        import console as CON
+        import console_ui as CON
         with tempfile.TemporaryDirectory() as d:
             rel = self.release(d, sign=False)
             pub, sig = sshsig_files(b'\3' * 32, rel.read_bytes())
@@ -347,7 +347,7 @@ class Commands(unittest.TestCase):
     def test_unsigned_is_for_a_checkout_only(self):
         hao = runpy.run_path(str(TOOL / 'hao'), run_name='hao_module')
         import argparse
-        import console as CON
+        import console_ui as CON
         with tempfile.TemporaryDirectory() as d:
             rel = self.release(d, sign=False)
             c = CON.Console('quiet', env={})

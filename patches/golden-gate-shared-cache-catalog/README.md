@@ -15,7 +15,9 @@ UUID D3BDB76E), from the same generator commit (5aacad92), System view, roots an
 `make.sh` stages golden-gate-shared-cache's `src/fold.py` and `src/providers.txt` as `build/fold`, and runs that
 recipe's own `make.sh` into `build/fold/build` (golden-gate-userspace's code). `src/kc-hook.sh` runs
 `build/fold/fold.py install` on `inputs/rebuilt_cache_catalog`. Every step, gate and record is golden-gate-shared-cache's.
-A change to that recipe's code reaches this one at the next build without a revision here.
+A change to that recipe's code reaches this one at the next build without a revision here. Its declaration is that recipe's on
+row `rebuilt_cache_catalog`: the 36 cache files and the record are made on the target, so the build installs nothing
+for it from the overlays and runs the step.
 
 ## Verify
 
@@ -23,7 +25,7 @@ A change to that recipe's code reaches this one at the next build without a revi
   staged fold is golden-gate-shared-cache's byte for byte and finds its staged userspace.
 - The base recipe's suite reads this row's artifact too.
 - Build log and image: as golden-gate-shared-cache, with this row's artifact.
-- On the target, the Swift runtime reads this family's generated table: `tools/shared-cache/tools/prespecialization-adoption.py
+- On the target, the Swift runtime reads this family's generated table: `src/cache/shared-cache/tools/prespecialization-adoption.py
   expect inputs/rebuilt_cache_catalog/dyld_shared_cache_x86_64 > expect.json` on the host; on the target
   `SWIFT_DEBUG_ENABLE_LIB_PRESPECIALIZED_LOGGING=1 /usr/bin/swcutil --help 2>&1 | grep Prespecializations > adopt.log`; then
   `prespecialization-adoption.py judge expect.json adopt.log` must say PASS (the logged map, less the slide, is the
@@ -37,7 +39,9 @@ the row's artifact (UUID 31DA2287); `prespecialization-adoption.py judge` PASS (
 and Optional<UUID> resolve to the generated metadata.
 
 ## Revisions
-- r9 2026-11-20 Verify adds the on-target adoption check (tools/shared-cache prespecialization-adoption.py); r8's
+- r11 2026-11-30 `target_step.writes` names the providers of fold-in-metal27-26B131 (golden-gate-shared-cache src/providers.txt): Metal's shim libHaoMetalShim and the MTLCompiler 32023/32024 stand-ins in, MetalOld, libhelloblur and the two GPUCompiler 31001 libraries out. A declaration only: what the step does is unchanged.
+- r10 2026-11-27 The cache files are declared as made on the target (the fold writes them into the OS cryptex it seals there) and the target step does only that (no "whole"); the overlays no longer copy the row's family. Nothing it installs changes.
+- r9 2026-11-20 Verify adds the on-target adoption check (src/cache/shared-cache prespecialization-adoption.py); r8's
   family validated on hardware (a0bae56). Nothing it installs changes.
 - r8 2026-11-20 Row rebuilt_cache_catalog is the witness family 31DA2287: 99,062 prespecialized metadata records and 25,671 protocol witness tables from a native capture, verified in isolation; prebuilt loaders and conformance tables as before.
 - r7 2026-11-20 Row `rebuilt_cache_catalog`: rebuilt-cache-fold-in-catalog-66k-26B131-20261118-851adc54-fe70eccb (cache 322743F4, the 66k-record Swift catalog family with the ObjC method lists fixed), the cache image 3957131 booted to the desktop with sharingd and WiFiAgent up.

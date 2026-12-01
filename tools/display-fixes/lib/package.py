@@ -22,7 +22,7 @@ from macho import add_load_dylib, section_ranges
 ROOT = Path(__file__).resolve().parents[1]
 REPO = ROOT.parents[1]  # repository root: patches/, cache/, tools/
 # The display sources whose hashes the build record lists.
-SOURCES = ('tools/display-fixes', 'tools/display-state-shim', 'patches/golden-gate-windowserver-filter')
+SOURCES = ('tools/display-fixes', 'src/shims/display-state', 'src/shims/windowserver-filter', 'patches/golden-gate-windowserver-filter')
 WINDOWSERVER = 'System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer'
 LIBRARIES = ('usr/lib/dss_shim.dylib', 'usr/lib/windowserver_filter.dylib')
 
@@ -70,11 +70,10 @@ def record(operation, inputs, output):
 
 
 def build(output):
-    producer = load('dss_producer', REPO / 'tools/display-state-shim/display-state-shim')
-    producer.build(output)
+    driver = runpy.run_path(str(REPO / 'src' / 'build'))
+    driver['build']('display-state', driver['table']()['display-state'], output, {})
     with tempfile.TemporaryDirectory(prefix='display-filter-') as temporary:
-        make = load('filter_producer', REPO / 'patches/golden-gate-windowserver-filter/make')
-        directory = make.main(Path(temporary))
+        directory = runpy.run_path(str(REPO / 'src' / 'build'))['make']('windowserver-filter', temporary)
         shutil.copy2(directory / 'windowserver_filter.dylib', output / 'windowserver_filter.dylib')
         (output / 'filter-build.json').write_bytes((directory / 'build.json').read_bytes())
     (output / 'dss-build.json').write_bytes((output / 'build.json').read_bytes())
@@ -189,7 +188,7 @@ def main(argv=None):
         return 0
     if args.command == 'test':
         suites = unittest.TestSuite(unittest.TestLoader().discover(str(path)) for path in
-                                   (ROOT / 'tests', REPO / 'tools/display-state-shim/tests',
+                                   (ROOT / 'tests', REPO / 'src/shims/display-state/tests',
                                     REPO / 'patches/golden-gate-windowserver-filter/tests'))
         return int(not unittest.TextTestRunner(verbosity=2).run(suites).wasSuccessful())
     try:

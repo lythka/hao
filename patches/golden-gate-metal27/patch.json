@@ -1,19 +1,17 @@
 {
- "revision": 6,
- "pack": "metal27-trial",
+ "pack": "metal-3802",
  "stage": "oclp-hook",
  "inputs": [
   "metal27_installed"
  ],
- "status": "dev",
- "validated": false,
+ "status": "product",
  "files": [
   {
    "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
    "origin": {
     "kind": "hao",
     "row": "metal27_installed",
-    "note": "new file over a dyld cache image (an on-disk root): tools/metal-adapter's stand-in, installed build; routes 27's in-process compiles to OCLP's 31001 and 3802"
+    "note": "new file over a dyld cache image (an on-disk root): src/metal/adapter's stand-in, installed build; routes 27's in-process compiles to OCLP's 31001 and 3802"
    },
    "install": {
     "mode": "0755",
@@ -39,11 +37,11 @@
    }
   },
   {
-   "path": "System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib",
+   "path": "usr/lib/libHaoMetalShim.dylib",
    "origin": {
     "kind": "hao",
     "row": "metal27_installed",
-    "note": "new file: tools/metal-adapter's shim, installed build (ivar offsets, descriptor layouts for the HD 4000 driver, the in-process compiler switch)"
+    "note": "new file: src/metal/adapter's shim, installed build (ivar offsets, descriptor layouts for the HD 4000 driver, the in-process compiler switch)"
    },
    "install": {
     "mode": "0755",
@@ -69,5 +67,44 @@
    }
   }
  ],
- "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"}
+ "requires": {
+  "os": [
+   "26B131"
+  ],
+  "donor": [
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": [
+   "intel-ivb"
+  ],
+  "firmware": "any"
+ },
+ "preconditions": [
+  {
+   "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler",
+   "present": true,
+   "why": "the stand-ins route to OCLP's Metal 3802/31001 stack, which the hardware layer installs"
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler",
+   "present": true,
+   "why": "the stand-ins route to OCLP's Metal 3802/31001 stack, which the hardware layer installs"
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib",
+   "present": true,
+   "why": "the stand-ins route to OCLP's Metal 3802/31001 stack, which the hardware layer installs"
+  },
+  {
+   "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
+   "present": true,
+   "why": "the stand-ins route to OCLP's Metal 3802/31001 stack, which the hardware layer installs"
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+   "present": true,
+   "why": "the stand-ins bind 3802's dlsym import to this library (metal-compiler-compat), so its AIR repairs run in process"
+  }
+ ]
 }

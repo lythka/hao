@@ -3,44 +3,18 @@
     {
       "profile": "alpha-v0.1.0",
       "recipe": "golden-gate-model-gates-mbp92",
-      "revision": 1,
+      "digest": "b96a113bf78c28f912a3647a69b67fbfbb384235d0d6056f387694e87f482f90",
+      "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813",
       "reason": "owner 2026-11-19: skip for v0.0.1; proving it moves to v0.0.2. The image matches the one built before the split, but Sidecar, AirPlay to Mac and Continuity Camera offering this Mac have not been checked. Known issue: Sidecar, AirPlay to Mac and Continuity Camera are not checked.",
-      "decided": "2026-11-19"
-    },
-    {
-      "profile": "alpha-v0.1.0",
-      "recipe": "golden-gate-user-template",
-      "revision": 11,
-      "reason": "owner 2026-11-19: approved for v0.0.1; prove it in v0.0.2. iCloud part (#47) not shown; non-iCloud part K4 PASS (no Mail container before Mail's first launch, Mail's link and first launch without an abort). Known issue: #47, Mail after iCloud sign-in.",
       "decided": "2026-11-19"
     },
     {
       "profile": "beta-v0.0.1",
       "recipe": "golden-gate-model-gates-mbp92",
-      "revision": 1,
+      "digest": "b96a113bf78c28f912a3647a69b67fbfbb384235d0d6056f387694e87f482f90",
+      "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813",
       "reason": "owner 2026-11-19: skip for v0.0.1; proving it moves to v0.0.2. The image matches the one built before the split, but Sidecar, AirPlay to Mac and Continuity Camera offering this Mac have not been checked. Known issue: Sidecar, AirPlay to Mac and Continuity Camera are not checked. (beta profile, same recipe revision.)",
       "decided": "2026-11-19"
-    },
-    {
-      "profile": "beta-v0.0.1",
-      "recipe": "golden-gate-user-template",
-      "revision": 11,
-      "reason": "owner 2026-11-19: approved for v0.0.1; prove it in v0.0.2. iCloud part (#47) not shown; non-iCloud part K4 PASS (no Mail container before Mail's first launch, Mail's link and first launch without an abort). Known issue: #47, Mail after iCloud sign-in. (beta profile, same recipe revision.)",
-      "decided": "2026-11-19"
-    },
-    {
-      "profile": "beta-v0.0.1",
-      "recipe": "golden-gate-hello",
-      "revision": 13,
-      "reason": "owner 2026-11-22: waived for beta.1. Its one metallib (Setup Assistant hello animation) is built by the same pinned LLVM 15 tools as the eleven metal-libraries ones, which render on the HD 4000 (r25 validation); the hello animation itself runs only during first Setup and was not rerun with it. Known issue: the hello animation with the LLVM-built library is not yet seen on hardware.",
-      "decided": "2026-11-22"
-    },
-    {
-      "profile": "beta-v0.0.1",
-      "recipe": "golden-gate-live-text-shared",
-      "revision": 15,
-      "reason": "owner 2026-11-22: \"Yes rebuild it\", shipped in beta.1 without a hardware run. Its MPSNDArray library is built by the same pinned LLVM 15 tools as the eleven metal-libraries ones, which render on the HD 4000 (r25 validation); every other file is the r13 build validated on 2026-11-19. Known issue: Live Text with the LLVM-built MPSNDArray library is not yet seen on hardware.",
-      "decided": "2026-11-22"
     }
   ]
 }

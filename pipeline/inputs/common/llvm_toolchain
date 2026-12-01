@@ -1,0 +1,5 @@
+# src/build llvm-toolchain: clang, lld and the binary tools of LLVM 21.1.8 (third_party/llvm-project-21, with
+# third_party/patches/llvm-project-21) as one universal binary, and clang's resource headers. Built by the row
+# itself (HAO_LLVM_TOOLCHAIN) with the SDK row macos_sdk and Xcode denied: the next build gives the same bytes
+# (bin/llvm ffc2a7a1), so any Mac reproduces it. The first build of the chain was made with Xcode 27.2's clang.
+88e172cee923712215defc3f3b04511fda1e4ca1de9ebe9de101527f64511b0c store/artifacts/llvm-toolchain-20261130-3a105f83626f

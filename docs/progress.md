@@ -78,28 +78,27 @@ faster translated vector and floating-point code.
 
 ## Fixes
 
-Each fix has an installation recipe in `patches/` and its source and builder in `tools/`,
-`cache/` or the patch's own `build/` folder.
+Each fix has an installation recipe in `patches/` and its source in `src/` (built by `src/build`, or by the
+folder's own tool when it starts from Apple's files); a few Python helpers that are not compiled are in `tools/`.
 
 | Fix | Recipe | Source |
 |---|---|---|
-| Intel kernel, boot and platform repairs | `darwin27-kernel`, `hao-opencore` | [tools/kernel-fixes](../tools/kernel-fixes), [tools/kernel-foundation](../tools/kernel-foundation) |
-| Metal libraries and framebuffer | `golden-gate-metal-libraries`, `golden-gate-metal-framebuffer` | [tools/metal-fixes](../tools/metal-fixes), [cache/metallib](../cache/metallib) |
-| First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [cache/metallib](../cache/metallib) |
-| Legacy Metal selectors | `metalold-selectors` | [patches/metalold-selectors/build](../patches/metalold-selectors/build) |
-| CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [patches/golden-gate-corespotlight-compat/build](../patches/golden-gate-corespotlight-compat/build) |
-| Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [tools/display-state-shim](../tools/display-state-shim) |
+| Intel kernel, boot and platform repairs | `darwin27-kernel`, `hao-opencore` | [src/kernel/fixes](../src/kernel/fixes), [src/kernel/foundation](../src/kernel/foundation) |
+| Metal libraries and framebuffer | `golden-gate-metal-libraries`, `golden-gate-metal-framebuffer` | [tools/metal-fixes](../tools/metal-fixes), [src/cache/metallib](../src/cache/metallib) |
+| First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [src/cache/metallib](../src/cache/metallib) |
+| Legacy Metal selectors | `metalold-selectors` | [src/shims/metalold-selectors](../src/shims/metalold-selectors) |
+| CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
+| Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [src/shims/display-state](../src/shims/display-state) |
 | Userspace, Wi-Fi, Wi-Fi peer-to-peer and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
-| Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [tools/tahoe-donors](../tools/tahoe-donors), [patches/golden-gate-userspace/src/corewifi](../patches/golden-gate-userspace/src/corewifi) |
+| Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [src/host-tools/tahoe-donors](../src/host-tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |
 | ARM-only programs | `hao-runtime`, `hao-opencore` | [hao-runtime](https://github.com/lythka/hao-runtime) payload |
-| Apple code identity of hao and re-signed programs | `golden-gate-userspace` (carrier in Security), `golden-gate-native-identities` | [patches/golden-gate-userspace/src/codeid](../patches/golden-gate-userspace/src/codeid), hao-runtime `libhao_codeid` |
+| Apple code identity of hao and re-signed programs | `golden-gate-userspace` (carrier in Security), `golden-gate-native-identities` | [src/shims/codeid](../src/shims/codeid), hao-runtime `libhao_codeid` |
 | Boot time: no failing Aux KC build; kernel-manager helper and, before Setup, Setup's system service started early | `hao-opencore` (`auxKCAtBoot=false`), `golden-gate-launchd-warm` | [patches/golden-gate-launchd-warm](../patches/golden-gate-launchd-warm) |
-| Live Text (Vision text recognition) | `metal-compiler-compat`, `golden-gate-live-text-shared`, `golden-gate-live-text-service` | [tools/live-text](../tools/live-text), [cache/metallib](../cache/metallib) |
-| Metal argument buffers and ASTC textures (HD 4000) | `golden-gate-metal-argbuf` | [tools/metal-argbuf](../tools/metal-argbuf) |
+| Live Text (Vision text recognition) | `metal-compiler-compat`, `golden-gate-live-text-shared`, `golden-gate-live-text-service` | [src/metal/live-text](../src/metal/live-text), [src/cache/metallib](../src/cache/metallib) |
+| Metal argument buffers and ASTC textures (HD 4000) | `golden-gate-metal-argbuf` | [src/shims/argbuf](../src/shims/argbuf) |
 | On-disk Metal libraries without the internal-build flag | `golden-gate-dyld-internal`, `hao-opencore` | [patches/golden-gate-dyld-internal](../patches/golden-gate-dyld-internal) |
-| First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [cache/seeds](../cache/seeds) |
-| macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld) | laptop test only | [tools/metal-adapter](../tools/metal-adapter) |
+| First login: account template and per-account caches | `golden-gate-user-template`, `golden-gate-user-seed` | [src/cache/seeds](../src/cache/seeds) |
+| macOS 27's own Metal on the HD 4000 (adapter in place of MetalOld; OCLP's wrapper path is the opt-in fallback) | `golden-gate-metal27` | [src/metal/adapter](../src/metal/adapter) |
 
-[patches/README.md](../patches/README.md) describes the recipe format, and
-[patches/TRACKER.md](../patches/TRACKER.md) lists every recipe with its stage and
-validation state.
+[patches/README.md](../patches/README.md) describes the recipe format; `pipeline/patches.py tracker` lists every
+recipe with its digest, stage and proof.

@@ -1,0 +1,35 @@
+{
+  "providers": {
+    "libsystem_kernel.dylib": "/usr/lib/system/libsystem_kernel.dylib",
+    "libsystem_platform.dylib": "/usr/lib/system/libsystem_platform.dylib",
+    "libsystem_pthread.dylib": "/usr/lib/system/libsystem_pthread.dylib",
+    "Metal": "/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+    "libHaoMetalShim.dylib": "/usr/lib/libHaoMetalShim.dylib",
+    "MTLCompiler-32023": "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+    "MTLCompiler-32024": "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+    "CoreWiFi": "/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+    "IO80211": "/System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+    "WiFiPeerToPeer": "/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+    "AppleGVA": "/System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA",
+    "AppleGVACore": "/System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore",
+    "MultitouchHID": "/System/Library/Extensions/AppleMultitouchDriver.kext/Contents/PlugIns/MultitouchHID.plugin/Contents/MacOS/MultitouchHID",
+    "CoreWiFiTahoe.dylib": "/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+    "IO80211OCLP.dylib": "/System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+    "WiFiPeerToPeerOCLP.dylib": "/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+    "LiveText.dylib": "/usr/lib/hao-live-text/LiveText.dylib",
+    "IO80211Old.dylib": "/System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+    "WiFiPeerToPeerOld.dylib": "/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+    "libLiveTextConfig.dylib": "/usr/lib/hao-live-text/libLiveTextConfig.dylib",
+    "gpu-client.dylib": "/usr/lib/hao-live-text/gpu-client.dylib",
+    "libLiveTextPolicy.dylib": "/usr/lib/hao-live-text/libLiveTextPolicy.dylib",
+    "libLiveTextLibrary.dylib": "/usr/lib/hao-live-text/libLiveTextLibrary.dylib",
+    "libhao_input_coherence.dylib": "/usr/lib/hao-live-text/libhao_input_coherence.dylib",
+    "LibSystemShim.dylib": "/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib"
+  },
+  "applies": {
+    "architecture": "x86_64",
+    "build": "26B131",
+    "gpu": "Intel Ivy Bridge"
+  },
+  "why": "fold-in-26B131 with 27.2.1's own Metal (golden-gate-metal27, 2026-11-30): Metal is Metal27, with its shim and the MTLCompiler 32023/32024 stand-ins it overrides; OCLP's MetalOld, the two GPUCompiler 31001 libraries only MetalOld loaded and golden-gate-hello's libhelloblur leave (nothing loads them); the Live Text closure stays (the shim loads it)."
+}

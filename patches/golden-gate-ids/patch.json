@@ -1,9 +1,8 @@
 {
- "revision": 3,
  "pack": "os-extras",
  "stage": "oclp-hook",
+ "target_step": {"script": "src/kc-hook.sh", "reads": ["row:ids_service", "usr/lib/hao/stub-identities"], "writes": ["System/Library/PrivateFrameworks/IDS.framework/identityservicesd.app/Contents/MacOS/identityservicesd", "usr/lib/hao/stub-identities"], "why": "Replaces the stub hao-runtime-fold embeds on the target, checked by its sha256 there, and adds its line to that installation's stub-identities."},
  "status": "product",
- "validated": false,
  "inputs": [
   "ids_service"
  ],
@@ -24,9 +23,8 @@
    "path": "System/Library/PrivateFrameworks/IDS.framework/identityservicesd.app/Contents/MacOS/identityservicesd",
    "origin": {
     "kind": "hao",
-    "row": "ids_service"
+    "note": "row ids_service's identityservicesd, installed on the target over hao-runtime-fold's stub"
    },
-   "source": "identityservicesd",
    "install": {
     "mode": "0755",
     "owner": "root:wheel"

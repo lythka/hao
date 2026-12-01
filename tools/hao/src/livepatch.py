@@ -4,7 +4,15 @@ An overlay is one pack's materialised files: OVERLAY/manifest.json + OVERLAY/fil
 
   {"format": 1, "pack": NAME, "phase": "installer" | "live-capable",
    "files": {PATH: {"sha256": HEX, "mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
-   "dirs": {FOLDER: {"mode": "0700", "owner": "248:248"}}}
+   "dirs": {FOLDER: {"mode": "0700", "owner": "248:248"}},
+   "links": {PATH: {"target": "/elsewhere", "mode": "0755", "owner": "0:0", "mtime": 1795051650}}}
+
+A file or folder may also carry "xattrs" ({name: hex bytes}), set when hao writes it or makes the folder, and "flags"
+may name "compressed": the file is then written compressed (ditto --hfsCompression), as `tar -x` writes a member that
+was compressed when archived (the bit is never set alone, and never compared). "links" (an unpacked archive's
+symbolic links) are made when missing or pointing elsewhere, never followed; revert removes them or puts the old link
+back. A folder's "set": true (an archive's folder entry) means the image build gives the folder its attributes even
+when it is already there, as `tar -xp` does; hao patch only makes the missing ones.
 
 A file is written when its content differs, and only its attributes are set when the content is the same but its
 mode, owner or flags are not the manifest's. "owner" is USER:GROUP by name (looked up in ROOT's own
@@ -42,6 +50,11 @@ PHASES = ('installer', 'live-capable')
 # chflags names -> st_flags bits (pipeline/patches.py INSTALL_FLAGS lists the same names)
 FLAG_BITS = {'restricted': 0x80000, 'schg': 0x20000, 'sunlnk': 0x100000, 'uchg': 0x2, 'hidden': 0x8000,
              'nodump': 0x1}
+# How a file is stored, not an attribute hao sets with chflags: a file whose manifest flags name it is written
+# compressed (ditto --hfsCompression, as `tar -x` compresses a member that was compressed when archived); the bit
+# alone, without the compressed data, would make the file unreadable
+STORAGE_FLAGS = ('compressed',)
+XATTR_NOFOLLOW = 0x0001
 SYSTEM_FLAGS = 0xffff0000          # only root sets these
 DEFAULT_OWNER = 'root:wheel'
 
@@ -59,6 +72,7 @@ def sha256_file(path):
 
 
 def flag_bits(names):
+    names = [n for n in names if n not in STORAGE_FLAGS]
     unknown = set(names) - set(FLAG_BITS)
     if unknown:
         raise PatchError('unknown flags %s (known: %s)' % (', '.join(sorted(unknown)), ', '.join(FLAG_BITS)))
@@ -145,9 +159,16 @@ class Attributes:
         return uid, gid
 
     def wanted(self, meta, default_mode='0644'):
+        """Mode, uid, gid and flags bits of META; and, when it has them, 'xattrs' ({name: bytes}, from the manifest's
+        hex) and 'compress' (stored compressed: STORAGE_FLAGS)."""
         uid, gid = self.ids(meta.get('owner'))
-        return {'mode': int(meta.get('mode') or default_mode, 8), 'uid': uid, 'gid': gid,
+        want = {'mode': int(meta.get('mode') or default_mode, 8), 'uid': uid, 'gid': gid,
                 'flags': flag_bits(meta.get('flags', []))}
+        if meta.get('xattrs'):
+            want['xattrs'] = {k: bytes.fromhex(v) for k, v in meta['xattrs'].items()}
+        if 'compressed' in meta.get('flags', []):
+            want['compress'] = True
+        return want
 
     @staticmethod
     def current(path):
@@ -175,15 +196,17 @@ class Attributes:
         """Remove the flags that would stop PATH being replaced (as the hooks' chflags noschg,nouchg,norestricted)."""
         have = self.current(path)['flags']
         if have and (self.privileged or not have & SYSTEM_FLAGS):
-            self.chflags(path, 0)
+            self.chflags(path, getattr(os.lstat(path), 'st_flags', 0) & 0x20)
 
     def apply(self, path, want):
-        """Set WANT on PATH as far as this run can; returns the keys it could not set."""
+        """Set WANT on PATH as far as this run can (its extended attributes too, when WANT names them); returns the
+        keys it could not set."""
         have = self.current(path)
+        stored = getattr(os.lstat(path), 'st_flags', 0) & 0x20      # UF_COMPRESSED stays as the file is stored
         if have['flags'] and (self.privileged or not have['flags'] & SYSTEM_FLAGS):
-            self.chflags(path, 0)                     # an immutable file's mode and owner cannot change
+            self.chflags(path, stored)                # an immutable file's mode and owner cannot change
+        skipped = set_xattrs(path, want['xattrs']) if want.get('xattrs') else []
         os.chmod(path, want['mode'])
-        skipped = []
         if self.privileged:
             self.chown(path, want['uid'], want['gid'])
         elif (have['uid'], have['gid']) != (want['uid'], want['gid']):
@@ -191,9 +214,9 @@ class Attributes:
         if want['flags'] & SYSTEM_FLAGS and not self.privileged:
             skipped.append('flags')
             if want['flags'] & ~SYSTEM_FLAGS:
-                self.chflags(path, want['flags'] & ~SYSTEM_FLAGS)
+                self.chflags(path, want['flags'] & ~SYSTEM_FLAGS | stored)
         elif want['flags']:
-            self.chflags(path, want['flags'])
+            self.chflags(path, want['flags'] | stored)
         return skipped
 
 
@@ -306,12 +329,21 @@ def plan(overlays, root, mode='live', attributes=None, resolve=None, classify=No
             (out['attrs'] if fix else out['same']).append(row)
     out['mkdirs'] = [d for d in sorted(out['dirs']) if not resolve(d).is_dir()
                      and not (classify and mode == 'live' and classify(d))]
+    out['links'] = []                               # an unpacked archive's links: made when missing or other
+    for m in overlays:
+        if mode == 'live' and m['phase'] == 'installer':
+            continue
+        for path, meta in sorted((m.get('links') or {}).items()):
+            target = resolve(path)
+            if not (target.is_symlink() and os.readlink(target) == meta['target']):
+                out['links'].append({'path': path, 'pack': m['pack'], 'meta': meta,
+                                     'old_link': os.readlink(target) if target.is_symlink() else None})
     return out
 
 
 def plan_event(p):
     return {'ev': 'plan', 'write': len(p['write']), 'attrs': len(p['attrs']), 'same': len(p['same']),
-            'folders': len(p['mkdirs']),
+            'folders': len(p['mkdirs']), 'links': len(p.get('links', [])),
             'needs_recovery': p['needs_recovery'], 'needs_recovery_files': p['needs_recovery_files']}
 
 
@@ -443,14 +475,83 @@ def _copy_new(source, target, prefix, name=None):
     return target.parent / name
 
 
+def set_xattrs(path, xattrs):
+    """Give PATH (never followed if a link) each extended attribute of XATTRS ({name: bytes}); returns
+    ['xattrs'] when this system cannot (no setxattr), else []."""
+    import ctypes
+    import ctypes.util
+    try:
+        libc = ctypes.CDLL(ctypes.util.find_library('c'), use_errno=True)
+        setxattr = libc.setxattr
+    except (OSError, AttributeError, TypeError):
+        return ['xattrs']
+    if not hasattr(os, 'chflags'):                   # not macOS: its setxattr takes other arguments
+        return ['xattrs']
+    setxattr.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint32,
+                         ctypes.c_int]
+    for name, value in sorted(xattrs.items()):
+        buf = ctypes.create_string_buffer(value, len(value))
+        if setxattr(os.fsencode(str(path)), name.encode(), buf, len(value), 0, XATTR_NOFOLLOW) != 0:
+            e = ctypes.get_errno()
+            raise PatchError('%s: extended attribute %s not set (%s)' % (path, name, os.strerror(e)))
+    return []
+
+
+def compress(path):
+    """Store the file PATH compressed (its bytes unchanged), as `tar -x` stores a member archived compressed; [] when
+    done, ['compressed'] when this system has no ditto."""
+    import subprocess
+    if not Path('/usr/bin/ditto').is_file():
+        return ['compressed']
+    packed = Path(path).with_name(Path(path).name + '.z')
+    subprocess.run(['/usr/bin/ditto', '--hfsCompression', str(path), str(packed)], check=True)
+    if sha256_file(packed) != sha256_file(path):
+        packed.unlink()
+        raise PatchError('%s: its compressed copy reads other bytes' % path)
+    os.replace(packed, path)
+    return []
+
+
 def _install(source, target, want, attributes, name=None, created=None):
     tmp = _copy_new(source, target, '.hao-patch-', name)
     if created:
         created()                       # recorded only once this run made it: a rollback never removes another's file
+    stored = compress(tmp) if want.get('compress') else []
     if target.exists():
         attributes.clear_flags(target)
     os.replace(tmp, target)
-    return attributes.apply(target, want)
+    return stored + attributes.apply(target, want)
+
+
+def install_link(target, meta, attributes):
+    """Make TARGET a symbolic link to META['target'] (a new link renamed over what is there, never followed; a
+    folder there is refused), with META's owner, mode and mtime (an archive's link, as `tar -x` makes it). Returns the
+    keys this run could not set."""
+    if target.is_dir() and not target.is_symlink():
+        raise PatchError('%s is a folder: a link is never put in its place' % target)
+    if target.parent.is_symlink() or not target.parent.is_dir():
+        raise PatchError('%s is not a folder (a link?)' % target.parent)
+    tmp = target.parent / ('.hao-link-%s.%s' % (target.name, os.urandom(6).hex()))
+    os.symlink(meta['target'], tmp)
+    try:
+        uid, gid = attributes.ids(meta.get('owner'))
+        skipped = []
+        if attributes.privileged:
+            attributes.chown(tmp, uid, gid)
+        elif (os.lstat(tmp).st_uid, os.lstat(tmp).st_gid) != (uid, gid):
+            skipped += ['uid', 'gid']
+        if meta.get('mode') and hasattr(os, 'lchmod'):
+            os.lchmod(tmp, int(meta['mode'], 8))
+        if meta.get('mtime') is not None:
+            os.utime(tmp, (meta['mtime'], meta['mtime']), follow_symlinks=False)
+        if target.is_symlink() or target.exists():
+            attributes.clear_flags(target)
+        os.replace(tmp, target)
+    except BaseException:
+        if tmp.is_symlink():
+            tmp.unlink()
+        raise
+    return skipped
 
 
 def _no_links_above(resolve, rel):
@@ -499,7 +600,7 @@ def apply(overlays, root, state, *, mode='live', backend=None, on_event=None, no
         backend.check_records(records(state))
         p = plan(overlays, root, mode, attributes, resolve=backend.booted_path, classify=classify)
         emit(plan_event(p))
-        if not (p['write'] or p['attrs'] or p['mkdirs']) and not backend.record_noop:
+        if not (p['write'] or p['attrs'] or p['mkdirs'] or p.get('links')) and not backend.record_noop:
             for ev in deferred_report(deferred or [], phases, classify, False):
                 emit(ev)
             emit({'ev': 'done', 'id': None, 'written': 0, 'attrs': 0, 'same': len(p['same']), 'not_set': 0,
@@ -618,6 +719,21 @@ def _write(p, record, folder, resolve, attributes, emit):
         entry.update(after=_attrs_record(attributes.current(target)), not_set=sorted(set(skipped + row['cannot'])))
         _save(folder, record)
         emit({'ev': 'file.attrs', 'path': row['path'], 'pack': row['pack'], 'keys': row['attrs']})
+    for row in p.get('links', []):
+        target = resolve(row['path'])
+        _no_links_above(resolve, row['path'])
+        if (target.exists() or target.is_symlink()) and not target.is_symlink():
+            raise PatchError('%s is a file or folder where the manifest puts a link: not replacing it' % row['path'])
+        entry = {'path': row['path'], 'pack': row['pack'], 'link': row['meta']['target'], 'old_link': row['old_link'],
+                 'sha256': None, 'old_sha256': None, 'pending': True}
+        record['files'].append(entry)
+        _save(folder, record)
+        _folders(resolve, row['path'], p['dirs'], attributes, record['folders'])
+        skipped = install_link(target, row['meta'], attributes)
+        entry.pop('pending')
+        entry['not_set'] = skipped
+        _save(folder, record)
+        emit({'ev': 'link.write', 'path': row['path'], 'pack': row['pack'], 'target': row['meta']['target']})
     _folder_times(resolve, record['folders'], p['dirs'])
 
 
@@ -648,6 +764,13 @@ def _undo(record, folder, resolve, attributes, emit):
     for f in reversed(record['files']):
         target = resolve(f['path'])
         _no_links_above(resolve, f['path'])
+        if 'link' in f:                            # a link this patch made: removed, or the old one put back
+            if target.is_symlink():
+                target.unlink()
+            if f.get('old_link') is not None:
+                os.symlink(f['old_link'], target)
+            emit({'ev': 'file.revert', 'path': f['path'], 'removed': f.get('old_link') is None, 'attrs_only': False})
+            continue
         if f.get('tmp_created') and f.get('tmp') and '/' not in f['tmp']:   # a copy cut short: one this patch made
             cut = target.parent / f['tmp']
             if cut.is_file() and not cut.is_symlink():
@@ -692,6 +815,10 @@ def revert(root, state, *, patch_id=None, backend=None, on_event=None, attribute
         try:
             for f in reversed(record['files']):
                 target = backend.path(f['path'])     # as the patch left it, or already put back (a revert re-run)
+                if 'link' in f:
+                    if target.is_symlink() and os.readlink(target) not in (f['link'], f.get('old_link')):
+                        raise PatchError('%s changed after %s: not reverting it' % (f['path'], record['id']))
+                    continue
                 if target.is_file() and sha256_file(target) not in (f['sha256'], f['old_sha256']):
                     raise PatchError('%s changed after %s: not reverting it' % (f['path'], record['id']))
             _undo(record, folder, backend.path, attributes, emit)

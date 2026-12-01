@@ -1,0 +1,4 @@
+# Acidanthera MacKernelSDK: the kernel headers tools/kernel-foundation/commpage_build.py compiles the
+# IntelCommpage kext against (--sdk). No libraries.
+/Headers/
+/LICENSE.txt

@@ -33,7 +33,7 @@ letters, digits and `_`, each VALUE any JSON. An OS-layer recipe stays model-neu
   file holding its `platform_data`, `{}` when it has none). golden-run writes the file into the kit
   (`target-data.json`).
 - An edit spec with `"when_target": KEY` applies only on a target whose `platform_data` has KEY and is skipped
-  elsewhere ([tools/edit-engine](../tools/edit-engine/README.md)).
+  elsewhere ([src/host-tools/edit-engine](../src/host-tools/edit-engine/README.md)).
 
 Keys in use: `model_gates` (golden-gate-userspace), `opencore_reasons` and `kext_provenance` (the reasons and
 provenance of the model's own OpenCore elements, merged by hao-opencore's `config_reasons.py`), `opencore_generic`
@@ -51,7 +51,7 @@ one, or with another `base`, before staging anything.
   from the pinned OCLP source, with `"settings"` (OCLP build settings).
 - `"base": "qemu_reference"` (`generic`): the row `qemu_reference_efi` (OpenCore tested on OVMF:
   `EFI/BOOT/BOOTx64.efi`, `EFI/OC` with its drivers, kexts and `config.plist`), copied as
-  `tools/kernel-foundation/vm_esp.py` copies it, with the release's binaries. No OCLP configuration; no `settings`.
+  `src/kernel/foundation/vm_esp.py` copies it, with the release's binaries. No OCLP configuration; no `settings`.
 
 ## Sets are generated
 
@@ -60,12 +60,13 @@ one, or with another `base`, before staging anything.
   single opt-in `recipes` by name, and `variants`.
 - A profile marked `"release": true` is one that ships to people. `release-cut` cuts only those, and `patches.py
   check` (so `pipeline/ci`) refuses one that holds a dev-layer pack's recipe or a recipe with status `dev` or
-  `diagnostic` (`release_problems`). `release-cut` and `patches.py release-gate [PROFILE...]` also refuse a recipe
-  that is `"validated": false` or has status `experiment`, unless the owner waived it: `pipeline/release-waivers.json`
-  = `{"waivers": [{"profile", "recipe", "revision", "reason", "decided"}]}`, the reason saying `owner DATE: ...`
-  with `decided` that date. A waiver covers only that recipe at that revision in that profile; a new revision needs a
-  new waiver, and `check` refuses one that names an unknown or non-release profile, a recipe not in it, a revision
-  other than the current one, or a recipe that no longer needs it.
+  `diagnostic` (`release_problems`). `patches.py release-gate [PROFILE...]` also refuses a recipe that is unproven
+  (no `proven_on` entry names its digest) or has status `experiment` (`release-cut` lists those in `release.json`
+  `"unvalidated"` and goes on: a release's proof is its walkthrough, docs/versioning.md), unless the owner waived it:
+  `pipeline/release-waivers.json` = `{"waivers": [{"profile", "recipe", "digest", "reason", "decided"}]}`, the reason
+  saying `owner DATE: ...` with `decided` that date. A waiver covers only that recipe with that digest in that
+  profile; other bytes need a new waiver, and `check` refuses one that names an unknown or non-release profile, a
+  recipe not in it, a digest other than the current one, or a recipe that no longer needs it.
 - The set = `order.txt` filtered to the packs the target detects, the profile's named packs and recipes, and its
   variants (each replacing the recipe it names). `pipeline/patches.py set PROFILE` prints it. golden-run,
   `hao build-image`, release-cut and `patches.py plan` take a set name and read its profile when there is one; the
@@ -76,8 +77,8 @@ one, or with another `base`, before staging anything.
 
 `pipeline/patches.py check` refuses a recipe without a pack, a pack without a layer (a platform pack without its kind
 and platform), a pack that lists recipes, an image recipe missing from `order.txt` or listed twice, a variant that
-replaces a recipe of another pack, a profile that does not generate, and a target whose `platform_data` is malformed. `patches/TRACKER.md` and `docs/PATCHES.md`
-are regenerated from the declarations.
+replaces a recipe of another pack, a profile that does not generate, and a target whose `platform_data` is malformed. The tracker and the catalog
+(`patches.py tracker`, `catalog`) are made from the declarations at cut time.
 
 ## Profiles of a release
 
@@ -92,10 +93,35 @@ between them; see [building](building.md#choosing-a-profile).
 ## What a new Mac or GPU adds
 
 - **Another Intel Mac with a supported GPU**: `pipeline/targets/NAME.json`, its OCLP hardware profile
-  (`tools/oclp-hardware/profiles/NAME.json`) and a model pack (`packs/NAME.json`, kind `model`: board id, its OpenCore
+  (`src/host-tools/oclp-hardware/profiles/NAME.json`) and a model pack (`packs/NAME.json`, kind `model`: board id, its OpenCore
   config recipe, early kexts). The OS layer comes unchanged; GPU, Wi-Fi and audio packs come from detection. What
   an OS recipe needs to know about the model goes in the target's `platform_data`.
 - **Another GPU**: a platform pack of kind `gpu` with its `detect` and its recipes, each with `"pack"` and a line in
   `order.txt`.
 - **Another macOS build**: rows under `pipeline/inputs/golden/BUILD`, `applies.builds` widened on the recipes that
   carry over, and the per-build data (caches, seeds, metallib repairs) remade as rows.
+
+## Source tree
+
+A recipe folder holds what is installed and how: `patch.json`, edit specs, its hook (`src/kc-hook.sh` or
+`apply.sh`), a `make.sh` when the build stages files or calls `src/build`, tests and its README. What we compile is
+in `src/`, one folder per program or library, grouped by what it is ([src/README.md](../src/README.md)):
+
+| Folder | Holds |
+|---|---|
+| `src/shims/` | the small x86_64 libraries and tools the image installs beside Apple's code |
+| `src/metal/` | the Metal layer for the legacy Intel stack (LLVM 15 AIR tools, the Metal wrapper, the Metal27 adapter) |
+| `src/kernel/` | the Darwin 27 kernel's Intel repairs and the binder that fits them to each linked collection |
+| `src/cache/` | the per-build caches: shared-cache rebuild, metallib rewrites and their replay runtime, seeds, MobileAssets |
+| `src/recovery/` | the x86_64 programs the installer's Recovery adds |
+| `src/installer/` | how an image reaches a Mac: installer startup, ssdinstall and its agent, ssdimg, the NetBoot server |
+| `src/host-tools/` | what the build Mac and the builder VM run: ripatch, the pristine tools, OCLP's files, Tahoe donors |
+| `src/vm/` | the builder VM's launcher and the QEMU boot tool |
+
+`src/build NAME | all | --list` is the one build driver. `src/targets.json` declares each target (its folder, sources,
+architecture, outputs, signing, the input rows it pins, and the commands or the one script that builds it);
+`src/outputs.lock` lists every output as `SHA256 SIZE TARGET/FILE`. `pipeline/ci` checks that every target's outputs
+have lock lines and the lock names nothing else (`src/build --check-table`). A folder whose program starts from
+Apple's files (the shared-cache rebuild, metallib, seeds, the kernel tools, Tahoe donors) keeps its own tool, named
+for it; only what builds from our source, the SDK and `third_party/` is a table target.
+

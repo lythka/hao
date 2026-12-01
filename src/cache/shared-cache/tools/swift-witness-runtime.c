@@ -1,0 +1,232 @@
+// Backport the precomputed-witness lookup to pointer-map Swift runtimes.
+// The generator resolves the target's existing initialization/mode state; the
+// original runtime keeps ownership of environment and image-override policy.
+#include "swift-witness-runtime.h"
+struct WitnessRuntime hao_witness_runtime;
+const void *hao_witness_lookup(const void *conformance,const void *type,
+                                const void *const *arguments) {
+  const struct WitnessRuntime *runtime=&hao_witness_runtime;
+  if (__atomic_load_n(runtime->once,__ATOMIC_ACQUIRE)!=-1)
+    runtime->initialize();
+  // 2 is the native shared-cache pointer-map mode in the profiled ABI. Debug,
+  // disabled (including image overrides), and name-map modes keep native work.
+  if (__atomic_load_n(runtime->mode,__ATOMIC_RELAXED)==2) {
+    const void *rest[1]={type};
+    const void *found=runtime->lookup(runtime->table,conformance,1,rest);
+    if (found) return found;
+  }
+  return runtime->original(conformance,type,arguments);
+}
+
+// Ordinary metatypes are immutable after construction and have no generic
+// completion-state entry. The constructor symbol is a disjoint pointer-map key
+// prefix; the instance metadata is its sole dependency. The table is a
+// top-level cache for metatypes, so it is consulted in every policy mode:
+// 26B131 can turn the mode off after launch (an overriding image), and a
+// metatype must not change identity then. once, initialize and mode stay in
+// the configuration (the recipe fills them) but are not read.
+struct MetatypeRuntime hao_metatype_runtime;
+const void *hao_metatype_lookup(const void *instance) {
+  const struct MetatypeRuntime *runtime=&hao_metatype_runtime;
+  const void *rest[1]={instance};
+  const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
+  return found ? found : runtime->original(instance);
+}
+
+// Objective-C class wrappers are uniqued only by swift_getObjCClassMetadata
+// (26B131: the only code that touches its ObjCClassWrappers map), keyed by the
+// class alone. Serving the prebuilt wrapper at that entry, before the map, makes
+// it the only wrapper for its class in the process. Upstream Swift's v1.9
+// prespecialization data does the same at the same place, gated only on state
+// fixed at launch; here the lookup is not gated at all, because 26B131 can turn
+// its policy mode off after launch (an overriding image) and a wrapper must not
+// change identity then. A key is an image-backed pure Objective-C class, so a
+// Swift class or a class the process made always misses.
+struct ObjCWrapperRuntime hao_objc_wrapper_runtime;
+const void *hao_objc_wrapper_lookup(const void *theClass) {
+  const struct ObjCWrapperRuntime *runtime=&hao_objc_wrapper_runtime;
+  if (theClass) {
+    const void *rest[1]={theClass};
+    const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
+    if (found) return found;
+  }
+  return runtime->original(theClass);
+}
+
+// Existentials are uniqued only by swift_getExistentialTypeMetadata (26B131:
+// the only code that touches ExistentialTypes), keyed by exactly its arguments:
+// the class constraint, the superclass constraint and the protocol references
+// in the compiler's order. Any and AnyObject (no protocols, no superclass) are
+// static and never in the table. Consulted in every policy mode, as wrappers.
+// dyld's pointer table takes at most 63 words after the first.
+struct ExistentialRuntime hao_existential_runtime;
+__attribute__((no_builtin("memcpy")))
+const void *hao_existential_lookup(bool classConstraint,const void *superclass,size_t count,
+                                   const void *const *protocols) {
+  const struct ExistentialRuntime *runtime=&hao_existential_runtime;
+  size_t words=count+(superclass?1:0);
+  if (words && words<=63) {
+    const void *rest[63];
+    size_t n=0;
+    if (superclass) rest[n++]=superclass;
+    for (size_t i=0;i<count;i++) rest[n++]=protocols[i];
+    const void *key=runtime->key+(classConstraint?1:0)+(superclass?2:0);
+    const void *found=runtime->lookup(runtime->table,key,n,rest);
+    if (found) return found;
+  }
+  return runtime->original(classConstraint,superclass,count,protocols);
+}
+
+// Function types. 26B131 inlines the FunctionTypes insertion into all eight
+// entries, so each entry has a redirect. The key holds every field the
+// runtime's FunctionCacheEntry::Key compares (scalars as base + value), so a
+// hit is exact. Typed throws other than Never and any Error are never in the
+// table; the extended entry first applies the runtime's own normalization so
+// a request that the runtime would turn into a table type is served from it.
+enum { FUNCTION_PARAMS=0xffff, FUNCTION_THROWS=0x01000000, FUNCTION_PARAM_FLAGS=0x02000000,
+       FUNCTION_DIFFERENTIABLE=0x08000000, FUNCTION_GLOBAL_ACTOR=0x10000000, FUNCTION_EXTENDED=0x80000000u };
+#define HAO_FUNCTION_DEFINE(name) struct FunctionRuntime hao_##name##_runtime;
+HAO_FUNCTION_ENTRIES(HAO_FUNCTION_DEFINE)
+
+__attribute__((no_builtin("memcpy")))
+static const void *function_find(const struct FunctionRuntime *runtime,uintptr_t flags,uintptr_t diff,
+                                 const void *const *params,const uint32_t *pflags,const void *result,
+                                 const void *actor,uint32_t ext) {
+  size_t count=flags&FUNCTION_PARAMS;
+  int hasFlags=(flags&FUNCTION_PARAM_FLAGS)!=0;
+  if (flags>>32 || (count && !params) || (hasFlags && count && !pflags) ||
+      3+count*(hasFlags?2:1)+3>64) return 0;
+  const void *rest[63];
+  size_t n=0;
+  rest[n++]=runtime->base+flags;
+  rest[n++]=result;
+  for (size_t i=0;i<count;i++) rest[n++]=params[i];
+  if (hasFlags) for (size_t i=0;i<count;i++) rest[n++]=runtime->base+pflags[i];
+  if (flags&FUNCTION_DIFFERENTIABLE) rest[n++]=runtime->base+diff;
+  if (flags&FUNCTION_GLOBAL_ACTOR) rest[n++]=actor;
+  if (flags&FUNCTION_EXTENDED) rest[n++]=runtime->base+ext;
+  return runtime->lookup(runtime->table,runtime->key,n,rest);
+}
+
+typedef const void *FunctionOriginal(uintptr_t,const void *const *,const uint32_t *,const void *);
+const void *hao_function_lookup(uintptr_t flags,const void *const *params,const uint32_t *pflags,const void *result) {
+  const struct FunctionRuntime *r=&hao_function_runtime;
+  const void *found=function_find(r,flags,0,params,pflags,result,0,0);
+  return found ? found : ((FunctionOriginal *)r->original)(flags,params,pflags,result);
+}
+const void *hao_function0_lookup(uintptr_t flags,const void *result) {
+  const struct FunctionRuntime *r=&hao_function0_runtime;
+  const void *found=(flags&FUNCTION_PARAM_FLAGS) ? 0 : function_find(r,flags,0,0,0,result,0,0);
+  return found ? found : ((const void *(*)(uintptr_t,const void *))r->original)(flags,result);
+}
+const void *hao_function1_lookup(uintptr_t flags,const void *a0,const void *result) {
+  const struct FunctionRuntime *r=&hao_function1_runtime;
+  const void *params[1]={a0};
+  const void *found=(flags&FUNCTION_PARAM_FLAGS) ? 0 : function_find(r,flags,0,params,0,result,0,0);
+  return found ? found : ((const void *(*)(uintptr_t,const void *,const void *))r->original)(flags,a0,result);
+}
+const void *hao_function2_lookup(uintptr_t flags,const void *a0,const void *a1,const void *result) {
+  const struct FunctionRuntime *r=&hao_function2_runtime;
+  const void *params[2]={a0,a1};
+  const void *found=(flags&FUNCTION_PARAM_FLAGS) ? 0 : function_find(r,flags,0,params,0,result,0,0);
+  return found ? found :
+    ((const void *(*)(uintptr_t,const void *,const void *,const void *))r->original)(flags,a0,a1,result);
+}
+const void *hao_function3_lookup(uintptr_t flags,const void *a0,const void *a1,const void *a2,const void *result) {
+  const struct FunctionRuntime *r=&hao_function3_runtime;
+  const void *params[3]={a0,a1,a2};
+  const void *found=(flags&FUNCTION_PARAM_FLAGS) ? 0 : function_find(r,flags,0,params,0,result,0,0);
+  return found ? found : ((const void *(*)(uintptr_t,const void *,const void *,const void *,const void *))
+                          r->original)(flags,a0,a1,a2,result);
+}
+const void *hao_function_differentiable_lookup(uintptr_t flags,uintptr_t diff,const void *const *params,
+                                               const uint32_t *pflags,const void *result) {
+  const struct FunctionRuntime *r=&hao_function_differentiable_runtime;
+  const void *found=function_find(r,flags,diff,params,pflags,result,0,0);
+  return found ? found : ((const void *(*)(uintptr_t,uintptr_t,const void *const *,const uint32_t *,const void *))
+                          r->original)(flags,diff,params,pflags,result);
+}
+const void *hao_function_global_actor_lookup(uintptr_t flags,uintptr_t diff,const void *const *params,
+                                             const uint32_t *pflags,const void *result,const void *actor) {
+  const struct FunctionRuntime *r=&hao_function_global_actor_runtime;
+  const void *found=function_find(r,flags,diff,params,pflags,result,actor,0);
+  return found ? found : ((const void *(*)(uintptr_t,uintptr_t,const void *const *,const uint32_t *,const void *,
+                                           const void *))r->original)(flags,diff,params,pflags,result,actor);
+}
+const void *hao_function_extended_lookup(uintptr_t flags,uintptr_t diff,const void *const *params,
+                                         const uint32_t *pflags,const void *result,const void *actor,
+                                         uint32_t ext,const void *thrown) {
+  const struct FunctionRuntime *r=&hao_function_extended_runtime;
+  uintptr_t f=flags; uint32_t e=ext; const void *t=thrown;
+  if (t) {
+    // Upstream classifyThrownError: Never makes the type non-throwing; a lone
+    // Swift Error protocol (not class-bound, not Objective-C) is untyped throws.
+    const uintptr_t *m=(const uintptr_t *)t;
+    if (m[0]==0x201 && (const void *)m[1]==r->never) { f&=~(uintptr_t)FUNCTION_THROWS; t=0; }
+    else if (m[0]==0x303 && (uint32_t)(m[1]>>32)==1 && ((uint32_t)m[1]&0xc0000000u)==0x80000000u &&
+             (const void *)m[2]==r->error) t=0;
+    if (!t) { e&=~1u; if (!e) f&=~(uintptr_t)FUNCTION_EXTENDED; }
+  }
+  const void *found=t ? 0 : function_find(r,f,diff,params,pflags,result,actor,e);
+  return found ? found : ((const void *(*)(uintptr_t,uintptr_t,const void *const *,const uint32_t *,const void *,
+                                           const void *,uint32_t,const void *))r->original)(
+                                               flags,diff,params,pflags,result,actor,ext,thrown);
+}
+
+// Tuples are inserted only by swift_getTupleTypeMetadata (2 and 3 call it).
+// A prebuilt tuple is a complete 26B131 TupleCacheEntry, so the state checks
+// that find the entry from the metadata see Complete. Served in every mode.
+struct TupleRuntime hao_tuple_runtime;
+typedef __attribute__((swiftcall)) struct TupleResponse TupleOriginal(uintptr_t, size_t, const void *const *,
+                                                                      const char *, const void *);
+__attribute__((no_builtin("memcpy"))) __attribute__((swiftcall))
+struct TupleResponse hao_tuple_lookup(uintptr_t request,size_t flags,const void *const *elements,const char *labels,
+                                      const void *proposed) {
+  const struct TupleRuntime *runtime=&hao_tuple_runtime;
+  // TupleTypeFlags: the element count in the low 16 bits; NonConstantLabels (0x10000) only says the runtime
+  // must copy the label text, so it is not part of the type.
+  size_t count=flags&0xffff;
+  if (count && count<=60) {
+    const void *rest[63];
+    size_t n=0;
+    for (size_t i=0;i<count;i++) rest[n++]=elements[i];
+    uint32_t hash=0x811c9dc5u; size_t length=0;
+    if (labels) for (;labels[length];length++) hash=(hash^(unsigned char)labels[length])*0x01000193u;
+    rest[n++]=runtime->base+length;
+    rest[n++]=runtime->base+hash;
+    const uintptr_t *found=runtime->lookup(runtime->table,runtime->key,n,rest);
+    if (found) {
+      // Labels: the record's text against the request's (none and empty are the same).
+      const char *mine=(const char *)found[2], *theirs=labels ? labels : "";
+      size_t i=0;
+      if (!mine) mine="";
+      while (mine[i] && mine[i]==theirs[i]) i++;
+      if (mine[i]==theirs[i]) return (struct TupleResponse){found,0};
+    }
+  }
+  return ((TupleOriginal *)runtime->original)(request,flags,elements,labels,proposed);
+}
+
+// MetadataCacheKey compares witness arguments by conformance descriptor, not
+// allocation address (Swift MetadataCache.h, areWitnessTablesEqual). Preserve
+// the original exact-pointer fast path and policy; only its misses consult this
+// secondary map. Unsupported descriptors and distinct conformances still miss.
+struct MetadataRuntime hao_metadata_runtime;
+const void *hao_metadata_lookup(const void *descriptor,const void *const *arguments) {
+  const struct MetadataRuntime *runtime=&hao_metadata_runtime;
+  const void *found=runtime->original(descriptor,arguments);
+  if (found || __atomic_load_n(runtime->mode,__ATOMIC_RELAXED)!=2) return found;
+  size_t low=0,high=runtime->count;
+  while (low<high) {
+    size_t mid=low+(high-low)/2;
+    const struct MetadataShape *shape=&runtime->shapes[mid];
+    if ((uintptr_t)shape->descriptor<(uintptr_t)descriptor) low=mid+1;
+    else high=mid;
+  }
+  if (low==runtime->count || runtime->shapes[low].descriptor!=descriptor) return 0;
+  const struct MetadataShape *shape=&runtime->shapes[low];
+  const void *key[63]; // The catalog ABI supports at most 63 scalar key arguments.
+  for (uint32_t i=0;i<shape->count;i++)
+    key[i]=i<shape->types ? arguments[i] : *(const void *const *)arguments[i];
+  return runtime->lookup(runtime->table,descriptor,shape->count,key);
+}

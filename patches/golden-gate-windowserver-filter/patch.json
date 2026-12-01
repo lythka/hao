@@ -1,20 +1,16 @@
 {
-  "revision": 10,
   "pack": "base",
   "stage": "oclp-hook",
   "inputs": ["windowserver_filter_shim"],
   "status": "product",
-  "validated": true,
-  "validated_revision": 5,
-  "validated_digest": "d391c2a0fe1d553c6d9a2106484d79580e1ad1da1ac57436477b0424e0371ca3",
   "files": [
     {"path": "usr/lib/dss_shim.dylib", "edits": "edits/dss-shim.json",
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
     {"path": "usr/lib/windowserver_filter.dylib",
      "origin": {"kind": "hao", "row": "windowserver_filter_shim",
-                "note": "new file: the Siri-filter inversion and backdrop-clip adapters (src/filter_shim.c, built by make)"},
+                "note": "new file: the Siri-filter inversion and backdrop-clip adapters (src/shims/windowserver-filter/filter_shim.c, built by src/build windowserver-filter)"},
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
   ],
   "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 5, "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"}]
+  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "659e67dc57613b327582505f6f20d58012d4906cae4eed8b8ef5d744873b0576", "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"}]
 }

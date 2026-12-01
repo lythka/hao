@@ -1,11 +1,7 @@
 {
- "revision": 4,
  "pack": "wifi-broadcom-modern",
  "stage": "oclp-hook",
  "status": "product",
- "validated": true,
- "validated_revision": 3,
- "validated_digest": "2dcfe27990c24aaebfc852f1641acae75f394c7027f390b2786ad4640cbf6ca0",
  "inputs": [
   "io80211_compat",
   "wifip2p_compat"
@@ -16,7 +12,7 @@
    "origin": {
     "kind": "hao",
     "row": "io80211_compat",
-    "note": "the IO80211 compatibility library (golden-gate-userspace src/io80211), installed under the framework's own name over OCLP's Modern Wireless wrapper; it re-exports the wrapper, kept as IO80211OCLP.dylib"
+    "note": "the IO80211 compatibility library (src/shims/io80211), installed under the framework's own name over OCLP's Modern Wireless wrapper; it re-exports the wrapper, kept as IO80211OCLP.dylib"
    },
    "install": {
     "mode": "0755",
@@ -31,7 +27,7 @@
    "origin": {
     "kind": "hao",
     "row": "wifip2p_compat",
-    "note": "the WiFiPeerToPeer compatibility library (golden-gate-userspace src/wifip2p), installed under the framework's own name over OCLP's wrapper; it re-exports the wrapper, kept as WiFiPeerToPeerOCLP.dylib"
+    "note": "the WiFiPeerToPeer compatibility library (src/shims/wifip2p), installed under the framework's own name over OCLP's wrapper; it re-exports the wrapper, kept as WiFiPeerToPeerOCLP.dylib"
    },
    "install": {
     "mode": "0755",
@@ -72,5 +68,6 @@
    }
   }
  ],
- "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
+ "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "89d204a3c6d4fcfc6e6feaff3fb1ad3f2e0b7c217ea1322d35a515d7b5c7619b", "output": "3d5ce9091727685e06d72550625dddc7ceab9be9b272ce4bc133f528bd0ef894", "evidence": "laptop boot 2026-11-19, image 8305fdd (26B131, built from fb6542df with r3)"}]
 }

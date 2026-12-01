@@ -1,0 +1,1974 @@
+{
+ "targets": {
+  "ssdvm": {
+   "group": "vm",
+   "dir": "src/vm/ssdvm",
+   "arch": "arm64",
+   "note": "the builder-VM launcher; built for the build Mac (no -arch)",
+   "sources": [
+    "ssdvm.m",
+    "ssdvm.entitlements"
+   ],
+   "outputs": [
+    "ssdvm"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-fobjc-arc",
+     "-fblocks",
+     "-O2",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "Virtualization",
+     "{dir}/ssdvm.m",
+     "-o",
+     "{out}/ssdvm"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "ssdvm.entitlements",
+    "files": [
+     "ssdvm"
+    ]
+   }
+  },
+  "windowserver-filter": {
+   "group": "shims",
+   "dir": "src/shims/windowserver-filter",
+   "arch": "x86_64",
+   "note": "the Siri-filter inversion and backdrop-clip adapters for WindowServer (recipe golden-gate-windowserver-filter)",
+   "sources": [
+    "filter_shim.c",
+    "adapter.h",
+    "profiles.h"
+   ],
+   "outputs": [
+    "windowserver_filter.dylib"
+   ],
+   "rows": [
+    "windowserver_filter_shim"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-dynamiclib",
+     "-framework",
+     "QuartzCore",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-install_name",
+     "/usr/lib/windowserver_filter.dylib",
+     "{dir}/filter_shim.c",
+     "-o",
+     "{out}/windowserver_filter.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "windowserver_filter.dylib"
+    ]
+   }
+  },
+  "corespotlight": {
+   "group": "shims",
+   "dir": "src/shims/corespotlight",
+   "arch": "x86_64",
+   "note": "CoreSpotlight compatibility for corespotlightd (recipe golden-gate-corespotlight-compat)",
+   "sources": [
+    "corespotlight_compat.m"
+   ],
+   "outputs": [
+    "corespotlight_compat.dylib"
+   ],
+   "rows": [
+    "corespotlight_compat_shim"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-dynamiclib",
+     "-fobjc-arc",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "CoreSpotlight",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-install_name",
+     "/usr/lib/corespotlight_compat.dylib",
+     "{dir}/corespotlight_compat.m",
+     "-o",
+     "{out}/corespotlight_compat.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "corespotlight_compat.dylib"
+    ]
+   }
+  },
+  "slice-guard": {
+   "group": "shims",
+   "dir": "src/shims/slice-guard",
+   "arch": "x86_64",
+   "note": "hao-slice-guard: keeps App Store installs to their x86_64 slices (recipe golden-gate-appstore-slices)",
+   "sources": [
+    "slice_guard.c"
+   ],
+   "outputs": [
+    "hao-slice-guard"
+   ],
+   "rows": [
+    "appstore_slice_guard"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-Os",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/hao-slice-guard",
+     "{dir}/slice_guard.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "org.hao.slice-guard",
+    "files": [
+     "hao-slice-guard"
+    ]
+   }
+  },
+  "hd4000-planes": {
+   "group": "shims",
+   "dir": "src/shims/hd4000-planes",
+   "arch": "x86_64",
+   "note": "per-plane IOSurface textures for the HD 4000 Metal driver (recipe golden-gate-hd4000-planes)",
+   "sources": [
+    "hd4000_planes.m"
+   ],
+   "outputs": [
+    "libhd4000-planes.dylib"
+   ],
+   "rows": [
+    "hd4000_planes"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "Metal",
+     "-framework",
+     "IOSurface",
+     "-dynamiclib",
+     "-install_name",
+     "/usr/lib/libhd4000-planes.dylib",
+     "-o",
+     "{out}/libhd4000-planes.dylib",
+     "{dir}/hd4000_planes.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "libhd4000-planes.dylib"
+    ]
+   }
+  },
+  "metalold-selectors": {
+   "group": "shims",
+   "dir": "src/shims/metalold-selectors",
+   "arch": "x86_64",
+   "note": "selectors MetalOld lacks, for the legacy Metal stack (recipe metalold-selectors); survey/survey checks it",
+   "sources": [
+    "metalold_selectors.m"
+   ],
+   "outputs": [
+    "libmetalold-selectors.dylib"
+   ],
+   "rows": [
+    "metalold_selectors"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Werror",
+     "-Wno-unused-command-line-argument",
+     "-dynamiclib",
+     "-install_name",
+     "/usr/lib/libmetalold-selectors.dylib",
+     "-framework",
+     "Foundation",
+     "-Wl,-no_warn_inits",
+     "-o",
+     "{out}/libmetalold-selectors.dylib",
+     "{dir}/metalold_selectors.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "libmetalold-selectors",
+    "files": [
+     "libmetalold-selectors.dylib"
+    ]
+   }
+  },
+  "helloblur": {
+   "group": "shims",
+   "dir": "src/shims/helloblur",
+   "arch": "x86_64",
+   "note": "libhelloblur: Setup's blur cache for the HD 4000 (recipe golden-gate-hello); compare.py tells a toolchain difference from a real one",
+   "sources": [
+    "hello_blurcache.m"
+   ],
+   "outputs": [
+    "libhelloblur.dylib"
+   ],
+   "rows": [
+    "libhelloblur"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=13.0",
+     "-isysroot",
+     "{sdk}",
+     "-dynamiclib",
+     "-fno-objc-arc",
+     "-O2",
+     "-Wall",
+     "-Werror",
+     "-Wl,-no_warn_inits",
+     "-install_name",
+     "/usr/lib/libhelloblur.dylib",
+     "-framework",
+     "Foundation",
+     "-lobjc",
+     "-o",
+     "{out}/libhelloblur.dylib",
+     "{dir}/hello_blurcache.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "identifier": "local.libhelloblur",
+    "files": [
+     "libhelloblur.dylib"
+    ]
+   }
+  },
+  "corewifi": {
+   "group": "shims",
+   "dir": "src/shims/corewifi",
+   "arch": "x86_64",
+   "note": "CoreWiFi compatibility in front of Tahoe's CoreWiFi (recipe golden-gate-userspace); the script's own CLI also checks it against a build's clients",
+   "sources": [
+    "corewifi_compat.m",
+    "CoreWiFiTahoe.tbd"
+   ],
+   "outputs": [
+    "corewifi_compat.dylib"
+   ],
+   "rows": [
+    "corewifi_compat"
+   ],
+   "function": "src/shims/corewifi/corewifi:build"
+  },
+  "io80211": {
+   "group": "shims",
+   "dir": "src/shims/io80211",
+   "arch": "x86_64",
+   "note": "IO80211 compatibility over OCLP's IO80211 (recipe golden-gate-wifi-compat); the script's CLI runs coverage.py and methods.py",
+   "sources": [
+    "io80211_compat.c",
+    "IO80211OCLP.tbd"
+   ],
+   "outputs": [
+    "io80211_compat.dylib"
+   ],
+   "rows": [
+    "io80211_compat"
+   ],
+   "function": "src/shims/io80211/io80211:build"
+  },
+  "wifip2p": {
+   "group": "shims",
+   "dir": "src/shims/wifip2p",
+   "arch": "x86_64",
+   "note": "WiFiPeerToPeer compatibility over OCLP's (recipe golden-gate-wifi-compat)",
+   "sources": [
+    "wifip2p_compat.m",
+    "WiFiPeerToPeerOCLP.tbd"
+   ],
+   "outputs": [
+    "wifip2p_compat.dylib"
+   ],
+   "rows": [
+    "wifip2p_compat"
+   ],
+   "function": "src/shims/wifip2p/wifip2p:build"
+  },
+  "codeid": {
+   "group": "shims",
+   "dir": "src/shims/codeid",
+   "arch": "x86_64",
+   "note": "the code identity carrier objects golden-gate-userspace links into the shared cache; libhao_codeid.a is hao-runtime's",
+   "sources": [
+    "carrier.c"
+   ],
+   "outputs": [
+    "carrier.o",
+    "libhao_codeid.a"
+   ],
+   "rows": [
+    "codeid_carrier"
+   ],
+   "needs": {
+    "hao-runtime": "a clean hao-runtime checkout (asset-build names the commit)"
+   },
+   "function": "src/shims/codeid/codeid:build"
+  },
+  "display-state": {
+   "group": "shims",
+   "dir": "src/shims/display-state",
+   "arch": "x86_64",
+   "note": "dss_shim.dylib: the display-state adapter WindowServer loads (recipe golden-gate-userspace)",
+   "sources": [
+    "src/dss_shim.c",
+    "src/dss_convert.c",
+    "src/dss_convert.h",
+    "src/dss_builds.h",
+    "stubs/CoreDisplay.tbd"
+   ],
+   "outputs": [
+    "dss_shim.dylib"
+   ],
+   "rows": [
+    "display_state_shim"
+   ],
+   "cwd": "{dir}",
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-Wextra",
+     "-dynamiclib",
+     "-o",
+     "{out}/dss_shim.dylib",
+     "-install_name",
+     "/usr/local/lib/dss_shim.dylib",
+     "src/dss_shim.c",
+     "src/dss_convert.c",
+     "stubs/CoreDisplay.tbd"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "dss_shim.dylib"
+    ]
+   }
+  },
+  "store-policy": {
+   "group": "shims",
+   "dir": "src/shims/store-policy",
+   "arch": "x86_64",
+   "note": "libhao-appstore-policy.dylib (recipe golden-gate-store); prepare.py also edits Apple's App Store programs for row store_service",
+   "sources": [
+    "src/store_policy.m"
+   ],
+   "outputs": [
+    "libhao-appstore-policy.dylib"
+   ],
+   "rows": [
+    "store_service"
+   ],
+   "function": "src/shims/store-policy/prepare.py:build"
+  },
+  "metal-framebuffer": {
+   "group": "shims",
+   "dir": "src/shims/metal-framebuffer",
+   "arch": "x86_64",
+   "note": "libmetal-framebuffer.dylib, the framebuffer-read adapter (recipe golden-gate-metal-framebuffer), with its regression probe and lowerer",
+   "sources": [
+    "src",
+    "lib/lower.py"
+   ],
+   "rows": [
+    "metal_framebuffer"
+   ],
+   "outputs": [
+    "libmetal-framebuffer.dylib",
+    "encoder.dylib",
+    "lower",
+    "probe",
+    "probe.metallib",
+    "constants.metallib",
+    "lowered-single.metallib",
+    "lowered-ms.metallib",
+    "lowered-single.bindings.json",
+    "lowered-ms.bindings.json"
+   ],
+   "function": "src/shims/metal-framebuffer/metal-framebuffer:build"
+  },
+  "ssdpush-agent": {
+   "group": "installer",
+   "dir": "src/installer/ssdpush",
+   "arch": "x86_64 and the build Mac's",
+   "note": "the image writer's agent: x86_64 (SSSE3 BLAKE2b) for the target's Recovery, and one for this Mac (tests, ssdimg push)",
+   "sources": [
+    "agent.c",
+    "blake2b.c",
+    "blake2b.h",
+    "blake2b_ssse3.c"
+   ],
+   "outputs": [
+    "ssdpush-agent-macos-x86_64",
+    "ssdpush-agent-macos"
+   ],
+   "steps": [
+    [
+     "zsh",
+     "{dir}/ssdpush-agent",
+     "{third_party:zstd}",
+     "{out}"
+    ]
+   ]
+  },
+  "ssdinstall": {
+   "group": "installer",
+   "dir": "src/installer/ssdpush",
+   "arch": "x86_64",
+   "note": "installs an image bundle from a USB disk or a NetBoot server in the Recovery (recipe rec-reinstall)",
+   "sources": [
+    "ssdinstall.c"
+   ],
+   "outputs": [
+    "ssdinstall"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "CoreFoundation",
+     "-framework",
+     "IOKit",
+     "-o",
+     "{out}/ssdinstall",
+     "{dir}/ssdinstall.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "ssdinstall"
+    ]
+   }
+  },
+  "installer-boot": {
+   "group": "installer",
+   "dir": "src/installer/installer-boot",
+   "arch": "x86_64 (EFI, macOS)",
+   "note": "the installer's startup: HaoLoading.efi (EDK II headers, clang + lld-link for x86_64 EFI), the session script and its launch agent",
+   "sources": [
+    "src",
+    "NOTICE.md"
+   ],
+   "outputs": [
+    "installer-boot.tar"
+   ],
+   "rows": [
+    "installer_boot"
+   ],
+   "needs": {
+    "clang": "a clang that targets x86_64-pc-windows-msvc: the llvm_toolchain row's bin/llvm named clang (LLVM 21.1.8 made the row)",
+    "lld-link": "LLVM's lld-link: the llvm_toolchain row's bin/llvm named lld-link (21.1.8)"
+   },
+   "function": "src/installer/installer-boot/installer-boot:build"
+  },
+  "netboot-booter": {
+   "group": "installer",
+   "dir": "src/installer/netboot",
+   "arch": "x86_64 (EFI)",
+   "note": "the NetBoot booter snponly.efi: iPXE v2.0.0 (cloned at its tag, commit checked) with our embedded script and patches; Homebrew's x86_64-elf-gcc; the build timestamp and id are fixed",
+   "sources": [
+    "ipxe"
+   ],
+   "outputs": [
+    "snponly.efi"
+   ],
+   "rows": [
+    "netboot_booter"
+   ],
+   "steps": [
+    [
+     "sh",
+     "{dir}/ipxe/build-ipxe.sh",
+     "{out}"
+    ]
+   ]
+  },
+  "netboot-booter-source": {
+   "group": "installer",
+   "dir": "src/installer/netboot",
+   "arch": "source (tar)",
+   "note": "the NetBoot booter's corresponding source (GPL-2.0): every file of iPXE at the commit build-ipxe.sh pins, with NOTICE.md and ipxe/ (patches, embedded script, build script); a deterministic tar a release publishes beside the booter",
+   "sources": [
+    "NOTICE.md",
+    "ipxe"
+   ],
+   "outputs": [
+    "ipxe-v2.0.0-source.tar"
+   ],
+   "rows": [
+    "netboot_booter_source"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/ipxe/source-tar.py",
+     "{out}"
+    ]
+   ]
+  },
+  "btpower": {
+   "group": "recovery",
+   "dir": "src/recovery/btpower",
+   "arch": "x86_64",
+   "note": "btpower: powers the Bluetooth controller for keyboards and mice in the Recovery (recipe rec-bluetooth-input, made by its make.sh)",
+   "sources": [
+    "btpower.c",
+    "bt.entitlements"
+   ],
+   "outputs": [
+    "btpower"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "IOBluetooth",
+     "-o",
+     "{out}/btpower",
+     "{dir}/btpower.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "bt.entitlements",
+    "files": [
+     "btpower"
+    ]
+   }
+  },
+  "brightkeys": {
+   "group": "recovery",
+   "dir": "src/recovery/brightkeys",
+   "arch": "x86_64",
+   "note": "brightkeys: brightness and volume keys in the Recovery (recipe rec-brightness-keys, made by its make.sh)",
+   "sources": [
+    "brightkeys.m",
+    "brightkeys.entitlements"
+   ],
+   "outputs": [
+    "brightkeys"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-fobjc-arc",
+     "-O2",
+     "-Wall",
+     "-F/System/Library/PrivateFrameworks",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "DisplayServices",
+     "-framework",
+     "IOKit",
+     "-framework",
+     "CoreAudio",
+     "-framework",
+     "QuartzCore",
+     "-o",
+     "{out}/brightkeys",
+     "{dir}/brightkeys.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "brightkeys.entitlements",
+    "files": [
+     "brightkeys"
+    ]
+   }
+  },
+  "language-list": {
+   "group": "recovery",
+   "dir": "src/recovery/language-list",
+   "arch": "x86_64",
+   "note": "lcwrap and lcfast.dylib: a fast language list in the Recovery's Language Chooser (recipe rec-language-list, made by its make.sh)",
+   "sources": [
+    "lcwrap.c",
+    "lcfast.m"
+   ],
+   "outputs": [
+    "lcwrap",
+    "lcfast.dylib"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-o",
+     "{out}/lcwrap",
+     "{dir}/lcwrap.c"
+    ],
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-dynamiclib",
+     "-install_name",
+     "@rpath/lcfast.dylib",
+     "-framework",
+     "AppKit",
+     "-o",
+     "{out}/lcfast.dylib",
+     "{dir}/lcfast.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "lcwrap",
+     "lcfast.dylib"
+    ]
+   }
+  },
+  "bootguard": {
+   "group": "recovery",
+   "dir": "src/recovery/bootguard",
+   "arch": "x86_64",
+   "note": "bootguard: the Recovery's start-up disk guard (recipe rec-startup-guard, made by its make.sh)",
+   "sources": [
+    "bootguard.c"
+   ],
+   "outputs": [
+    "bootguard"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-framework",
+     "IOKit",
+     "-framework",
+     "CoreFoundation",
+     "-o",
+     "{out}/bootguard",
+     "{dir}/bootguard.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "bootguard"
+    ]
+   }
+  },
+  "wifijoin": {
+   "group": "recovery",
+   "dir": "src/recovery/wifijoin",
+   "arch": "x86_64",
+   "note": "wifijoin.dylib: the Recovery joins known Wi-Fi at boot (recipe rec-wifi-autojoin, made by its make.sh)",
+   "sources": [
+    "wifijoin.m"
+   ],
+   "outputs": [
+    "wifijoin.dylib"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-dynamiclib",
+     "-install_name",
+     "@rpath/wifijoin.dylib",
+     "-framework",
+     "Foundation",
+     "-o",
+     "{out}/wifijoin.dylib",
+     "{dir}/wifijoin.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "wifijoin.dylib"
+    ]
+   }
+  },
+  "install-assistant": {
+   "group": "recovery",
+   "dir": "src/recovery/install-assistant",
+   "arch": "x86_64",
+   "note": "the Recovery's Install macOS (InstallAssistant): Apple's installer pages around the image pulled from a drive or the NetBoot server (recipe rec-reinstall, made by its make.sh)",
+   "sources": [
+    "Reinstall.m"
+   ],
+   "outputs": [
+    "InstallAssistant"
+   ],
+   "steps": [
+    [
+     "clang",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=26.0",
+     "-O2",
+     "-Wall",
+     "-fobjc-arc",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "IOKit",
+     "-o",
+     "{out}/InstallAssistant",
+     "{dir}/Reinstall.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "InstallAssistant"
+    ]
+   }
+  },
+  "ripatch": {
+   "group": "host-tools",
+   "dir": "src/host-tools/ripatch",
+   "arch": "arm64 and x86_64",
+   "note": "the RIDIFF10 image patcher the user's Mac runs to make donor rows (donor-inputs --ripatch); pipeline/unpack compiles it for this Mac when no prebuilt is given",
+   "sources": [
+    "ripatch.c"
+   ],
+   "outputs": [
+    "ripatch"
+   ],
+   "rows": [
+    "ripatch"
+   ],
+   "steps": [
+    [
+     "/usr/bin/cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "arm64",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=12.0",
+     "-o",
+     "{out}/ripatch",
+     "{dir}/ripatch.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "ripatch"
+    ]
+   }
+  },
+  "fl": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's firmlink tool, signed with ent.plist's com.apple.private.apfs.set-firmlink; compiled from the checkout by relative path",
+   "sources": [
+    "fl.c",
+    "ent.plist"
+   ],
+   "outputs": [
+    "fl"
+   ],
+   "rows": [
+    "fl"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/fl",
+     "src/host-tools/pristine-tools/fl.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "entitlements": "ent.plist",
+    "files": [
+     "fl"
+    ]
+   }
+  },
+  "autool": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's pristine-stage tool",
+   "sources": [
+    "autool.c"
+   ],
+   "outputs": [
+    "autool"
+   ],
+   "rows": [
+    "autool"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/autool",
+     "src/host-tools/pristine-tools/autool.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "autool"
+    ]
+   }
+  },
+  "hmeta": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's metadata lister (hmeta lists of an unpack)",
+   "sources": [
+    "hmeta.c"
+   ],
+   "outputs": [
+    "hmeta"
+   ],
+   "rows": [
+    "hmeta"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/hmeta",
+     "src/host-tools/pristine-tools/hmeta.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "hmeta"
+    ]
+   }
+  },
+  "fl-noent": {
+   "group": "host-tools",
+   "dir": "src/host-tools/pristine-tools",
+   "arch": "arm64 and x86_64",
+   "note": "the builder VM's firmlink tool without the entitlement (fl.c, signed ad hoc only)",
+   "sources": [
+    "fl.c"
+   ],
+   "outputs": [
+    "fl-noent"
+   ],
+   "rows": [
+    "fl-noent"
+   ],
+   "steps": [
+    [
+     "cc",
+     "-O2",
+     "-Wall",
+     "-arch",
+     "x86_64",
+     "-arch",
+     "arm64",
+     "-mmacosx-version-min=27.0",
+     "-o",
+     "{out}/fl-noent",
+     "src/host-tools/pristine-tools/fl.c"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "fl-noent"
+    ]
+   }
+  },
+  "oclp-source": {
+   "group": "host-tools",
+   "dir": "src/host-tools/oclp-source",
+   "arch": "none (an archive)",
+   "note": "OCLP's support code for the builder: third_party/OpenCore-Legacy-Patcher plus its target.patch, archived as fd83bda09",
+   "sources": [
+    "oclp-source",
+    "/third_party/patches/OpenCore-Legacy-Patcher/target.patch"
+   ],
+   "outputs": [
+    "oclp-source.tar",
+    "LICENSE.txt"
+   ],
+   "rows": [
+    "oclp_source"
+   ],
+   "function": "src/host-tools/oclp-source/oclp-source:build"
+  },
+  "metal-llvm": {
+   "group": "metal",
+   "dir": "src/metal/llvm",
+   "arch": "arm64 and x86_64",
+   "note": "LLVM 15.0.7 llvm-as, llvm-dis and opt (third_party/llvm-project-15, CMake) and the legacy runtime assembler; the lock lines are the metal_llvm row's payload, which the third_party handoff's rebuild matched",
+   "sources": [
+    "metal-llvm",
+    "/third_party/llvm-project-15.sparse",
+    "/src/cache/metallib/shader-runtime-helpers/assemble.c"
+   ],
+   "outputs": [
+    "payload/llvm-as",
+    "payload/llvm-dis",
+    "payload/opt",
+    "payload/assemble",
+    "payload/LICENSE.TXT",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "metal_llvm"
+   ],
+   "function": "src/metal/llvm/metal-llvm:build"
+  },
+  "llvm-toolchain": {
+   "group": "host-tools",
+   "dir": "src/host-tools/llvm-toolchain",
+   "arch": "arm64 and x86_64",
+   "note": "clang, lld and the binary tools of LLVM 21.1.8 (third_party/llvm-project-21, CMake) as one multicall binary, and clang's resource headers: every producer that compiles takes this folder as HAO_LLVM_TOOLCHAIN (compilers.py) instead of Xcode; built by the row itself, so any Mac gives the lock lines",
+   "sources": [
+    "llvm-toolchain",
+    "compilers.py",
+    "/third_party/llvm-project-21.sparse",
+    "/third_party/patches/llvm-project-21"
+   ],
+   "outputs": [
+    "bin/llvm",
+    "clang-resource-headers.tar",
+    "LICENSE.TXT"
+   ],
+   "records": [
+    "llvm-toolchain.json"
+   ],
+   "function": "src/host-tools/llvm-toolchain/llvm-toolchain:target",
+   "rows": [
+    "llvm_toolchain"
+   ]
+  },
+  "llvm-disasm": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/llvm-disasm",
+   "arch": "arm64 and x86_64",
+   "note": "libhao-x86-disasm.dylib, the LLVM 21 X86 decoder the cache builder uses, and in the same LLVM build (work/) the static LLVM libraries the Swift static toolchain, swift-demangle and consumer-helpers compile against (third_party/llvm-project-21, CMake; compilers.py's compiler and SDK)",
+   "sources": [
+    "CMakeLists.txt",
+    "initialize.cpp",
+    "exports.txt",
+    "LICENSE.TXT",
+    "/src/host-tools/llvm-toolchain/compilers.py"
+   ],
+   "outputs": [
+    "libhao-x86-disasm.dylib",
+    "LICENSE.TXT"
+   ],
+   "rows": [
+    "llvm_disasm"
+   ],
+   "function": "src/cache/shared-cache/llvm-disasm/llvm-disasm:build"
+  },
+  "argbuf": {
+   "group": "shims",
+   "dir": "src/shims/argbuf",
+   "arch": "x86_64 (igil_tool: the build Mac's)",
+   "note": "argument buffers and ASTC for the HD 4000: iCBE.dylib (the iCBE wrapper) and libargbuf.dylib (recipe golden-gate-metal-argbuf), with the GPU probes, the host kernels and igil_tool; built against an empty stub with Apple's iCBE install name",
+   "sources": [
+    "src",
+    "probes",
+    "kernels"
+   ],
+   "rows": [
+    "metal_argbuf"
+   ],
+   "outputs": [
+    "iCBE.dylib",
+    "libargbuf.dylib",
+    "iCBE-real.dylib",
+    "igil_tool",
+    "probes/probe",
+    "probes/probe10",
+    "probes/probe11",
+    "probes/probe12",
+    "probes/probe14",
+    "probes/probe15",
+    "probes/probe16",
+    "probes/probe17",
+    "probes/probe18",
+    "probes/probe2",
+    "probes/probe3",
+    "probes/probe4",
+    "probes/probe5",
+    "probes/probe6",
+    "probes/probe7",
+    "probes/probe8",
+    "probes/probe9",
+    "kernels/k.metallib",
+    "kernels/k10.metallib",
+    "kernels/k11.metallib",
+    "kernels/k12.metallib",
+    "kernels/k13.metallib",
+    "kernels/k14.metallib",
+    "kernels/k15.metallib",
+    "kernels/k17.metallib",
+    "kernels/k3.metallib",
+    "kernels/k5.metallib",
+    "kernels/k6.metallib",
+    "kernels/k8.metallib",
+    "kernels/k9.metallib",
+    "kernels/k9ab.metallib"
+   ],
+   "steps": [
+    [
+     "{dir}/argbuf",
+     "{out}",
+     "--icbe-stub"
+    ]
+   ]
+  },
+  "intel-commpage": {
+   "group": "kernel",
+   "dir": "src/kernel/fixes",
+   "arch": "x86_64 (kext)",
+   "note": "IntelCommpage for the pinned Darwin 27 kernel and Boot KC: kdk-donors, the 26B131 profile completed, commpage-kext (Lilu, MacKernelSDK and XNU from third_party/)",
+   "sources": [
+    "kernel-fixes",
+    "kdk_donors.py",
+    "port_profile.py",
+    "profiles/26B131",
+    "/src/kernel/foundation/commpage_build.py",
+    "/src/kernel/foundation/sandbox_layout.py",
+    "/src/kernel/foundation/iosurface_layout.py",
+    "/src/kernel/foundation/sse_codegen.py",
+    "/src/kernel/foundation/unit.py",
+    "/src/kernel/foundation/src"
+   ],
+   "outputs": [
+    "APPLE_LICENSE",
+    "IntelCommpage.kext/Contents/Info.plist",
+    "IntelCommpage.kext/Contents/_CodeSignature/CodeResources",
+    "IntelCommpage.kext/Contents/MacOS/IntelCommpage",
+    "build/commpage-table-layout.json",
+    "build/commpage-table.bin",
+    "build/commpage.o",
+    "build/commpage_abi.hpp",
+    "build/exec_entry.S",
+    "build/exec_entry.o",
+    "build/sse_exec.S",
+    "build/sse_exec.o"
+   ],
+   "rows": [
+    "intel_commpage_abi"
+   ],
+   "needs": {
+    "kdk": "the row kdk's Kernel Debug Kit, unpacked (its System/Library/Extensions)",
+    "rosetta-cache": "System/Library/dyld of the 26B131 IPSW's Rosetta cryptex (row ipsw_27_0), mounted read-only (UUID 262fa161)"
+   },
+   "function": "src/kernel/fixes/kernel-fixes:build_commpage"
+  },
+  "kernel-repairs": {
+   "group": "kernel",
+   "dir": "src/kernel/fixes",
+   "arch": "none (an OpenCore EFI tree)",
+   "note": "the early-VM OpenCore patches for the pinned Boot KC plus IntelCommpage: kernel-fixes build-repairs",
+   "sources": [
+    "kernel-fixes",
+    "port_profile.py",
+    "profiles/26B131",
+    "/src/kernel/foundation/early_vm.py",
+    "/src/kernel/foundation/pv_bootstrap.py"
+   ],
+   "outputs": [
+    "EFI/OC/config.plist",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/Info.plist",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/_CodeSignature/CodeResources",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/MacOS/IntelCommpage"
+   ],
+   "rows": [
+    "kernel_repair_efi"
+   ],
+   "needs": {
+    "commpage": "an intel-commpage build (src/build intel-commpage)"
+   },
+   "function": "src/kernel/fixes/kernel-fixes:build_kernel_repairs"
+  },
+  "kernel-repair-binding": {
+   "group": "kernel",
+   "dir": "src/kernel/fixes",
+   "arch": "none (a JSON profile)",
+   "note": "kernel-fixes repair-binding profile of the kernel_repair_efi repairs against the pinned Boot KC (row darwin27_boot_kc, also the metadata reference) and row intel_commpage_abi; binding/ is the row's folder",
+   "sources": [
+    "kernel-fixes",
+    "/patches/hao-opencore/src/repair_binding.py"
+   ],
+   "outputs": [
+    "binding/metadata-review.json",
+    "binding/profile.json"
+   ],
+   "records": [
+    "binding/build.json"
+   ],
+   "rows": [
+    "kernel_repair_binding"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/kernel-fixes",
+     "repair-binding",
+     "profile",
+     "--artifact",
+     "{row:kernel_repair_efi}",
+     "--boot-kc",
+     "{row:darwin27_boot_kc}",
+     "--metadata-kc",
+     "{row:darwin27_boot_kc}",
+     "--abi-header",
+     "{row:intel_commpage_abi}",
+     "--output",
+     "{out}/binding"
+    ]
+   ]
+  },
+  "tahoe-boot-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's boot role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_boot_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_boot"
+  },
+  "tahoe-recovery-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's recovery role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_recovery_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_recovery"
+  },
+  "tahoe-driverkit-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's driverkit role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_driverkit_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_driverkit"
+  },
+  "tahoe-extensions-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's extensions role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py"
+   ],
+   "outputs": [
+    "manifest.json"
+   ],
+   "rows": [
+    "tahoe_extensions_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
+    "unpack": "the full 25G342 installer unpack (pipeline/unpack/unpack-installer; its tree/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_extensions"
+  },
+  "tahoe-native-donors": {
+   "group": "host-tools",
+   "dir": "src/host-tools/tahoe-donors",
+   "arch": "none (Apple files, selected)",
+   "note": "Tahoe 25G342's native role for Golden Gate 26B131: OUT/payload/ plus manifest.json, the row's folder without build.json",
+   "sources": [
+    "make",
+    "adhoc_signature.py",
+    "cache-dylib",
+    "cache-dylib.pin"
+   ],
+   "outputs": [
+    "manifest.json",
+    "cache-images.json"
+   ],
+   "rows": [
+    "tahoe_native_donors"
+   ],
+   "needs": {
+    "selection": "pipeline/unpack/donor-inputs' 26B131 selection of the 25G342 installer (recipe.json, lists/, zip/, out/driverkit/)",
+    "unpack": "the full 25G342 installer unpack (pipeline/unpack/unpack-installer; its tree/)"
+   },
+   "function": "src/host-tools/tahoe-donors/make:build_native"
+  },
+  "tahoe-kc-builder": {
+   "group": "host-tools",
+   "dir": "src/host-tools/cache-dylib",
+   "arch": "x86_64h (Apple binary, cut)",
+   "note": "Tahoe 25G342's /usr/lib/libKernelCollectionBuilder.dylib cut out of the row tahoe_os_cache_x86_64h by pipeline/unpack/kc-builder",
+   "sources": [
+    "cache_dylib.py",
+    "check.py",
+    "dsc.py",
+    "/pipeline/unpack/kc-builder",
+    "/src/host-tools/tahoe-donors/adhoc_signature.py"
+   ],
+   "outputs": [
+    "libKernelCollectionBuilder.dylib",
+    "extraction.json"
+   ],
+   "rows": [
+    "tahoe_kc_builder"
+   ],
+   "function": "pipeline/unpack/kc-builder:target"
+  },
+  "metalold": {
+   "group": "host-tools",
+   "dir": "src/host-tools/cache-dylib",
+   "arch": "x86_64 (Apple binary, cut)",
+   "note": "macOS 13.2.1 (22D68) Metal cut as MetalOld.dylib for the recipe metal-metalold",
+   "sources": [
+    "metalold.py",
+    "cache_dylib.py",
+    "check.py",
+    "dsc.py"
+   ],
+   "outputs": [
+    "MetalOld.dylib",
+    "report.json",
+    "check.json",
+    "cache.json"
+   ],
+   "rows": [
+    "metalold_22d68"
+   ],
+   "needs": {
+    "ventura-cache": "the 22D68 UniversalMac IPSW's dyld_shared_cache_x86_64 family (ipsw download ipsw --device MacBookAir10,1 --build 22D68 --dyld --dyld-arch x86_64)"
+   },
+   "function": "src/host-tools/cache-dylib/metalold.py:build"
+  },
+  "metal27-installed": {
+   "group": "metal",
+   "dir": "src/metal/adapter",
+   "arch": "x86_64",
+   "note": "27.2.1's own Metal for the HD 4000 (recipe golden-gate-metal27): make.py installed, with OCLP's MetalOld from the row oclp_hardware",
+   "sources": [
+    "make.py",
+    "abi.py",
+    "inputs.json",
+    "src",
+    "/src/host-tools/cache-dylib/cache_dylib.py",
+    "/src/host-tools/cache-dylib/check.py",
+    "/src/host-tools/cache-dylib/dsc.py"
+   ],
+   "outputs": [
+    "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+    "root/usr/lib/libHaoMetalShim.dylib",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+    "root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+    "work/Metal27.report.json",
+    "work/Metal27.check.json"
+   ],
+   "rows": [
+    "metal27_installed"
+   ],
+   "needs": {
+    "rosetta-cache": "System/Library/dyld of the 26B131 IPSW's Rosetta cryptex (row ipsw_27_0), mounted read-only (UUID 262fa161)"
+   },
+   "function": "src/metal/adapter/make.py:target"
+  },
+  "metal-wrapper": {
+   "group": "metal",
+   "dir": "src/metal/wrapper",
+   "arch": "x86_64",
+   "note": "hao's own Metal.framework/Versions/A/Metal over MetalOld (OCLP's, from the row oclp_hardware); no recipe installs it yet",
+   "sources": [
+    "make.py",
+    "src",
+    "spec/gap-26B131.json"
+   ],
+   "outputs": [
+    "Metal",
+    "stubs.m",
+    "report.json"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/make.py",
+     "build",
+     "{dir}/spec/gap-26B131.json",
+     "--metalold",
+     "{row:oclp_hardware}/payload/13.2.1-25/System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib",
+     "--out",
+     "{out}"
+    ]
+   ]
+  },
+  "live-text": {
+   "group": "metal",
+   "dir": "src/metal/live-text",
+   "arch": "x86_64 (and AIR, Apple's detector and service, rewritten)",
+   "note": "live-text build from the rows live_text_inputs and libhelloblur with the metal_llvm row's tools (HAO_METAL_LLVM): compiler-service/ is row metal_compiler_compat, framework/ row live_text_framework",
+   "sources": [
+    "live-text",
+    "lib",
+    "src",
+    "/src/cache/metallib/metallib",
+    "/src/cache/metallib/lib"
+   ],
+   "outputs": [
+    "compiler-service/build.json",
+    "compiler-service/replace/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+    "compiler-service/replace/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+    "framework/build.json",
+    "framework/original/libhelloblur.dylib",
+    "framework/replace/usr/lib/libhelloblur.dylib",
+    "framework/runtime/LiveText.dylib",
+    "framework/runtime/MPSNDArray.metallib",
+    "framework/runtime/build.json",
+    "framework/runtime/detector/analytics/coremldata.bin",
+    "framework/runtime/detector/coremldata.bin",
+    "framework/runtime/detector/metadata.json",
+    "framework/runtime/detector/model.mil",
+    "framework/runtime/detector/weights/weight.bin",
+    "framework/runtime/gpu-client.dylib",
+    "framework/runtime/libLiveTextConfig.dylib",
+    "framework/runtime/libLiveTextLibrary.dylib",
+    "framework/runtime/libLiveTextPolicy.dylib",
+    "framework/runtime/libhao_input_coherence.dylib"
+   ],
+   "records": [
+    "live-text.json"
+   ],
+   "rows": [
+    "live_text_framework",
+    "metal_compiler_compat"
+   ],
+   "function": "src/metal/live-text/live-text:target"
+  },
+  "metallib-repairs": {
+   "group": "cache",
+   "dir": "src/cache/metallib",
+   "arch": "none (AIR libraries)",
+   "note": "Golden Gate's metallibs rewritten for the HD 4000 compiler from the golden_gate_userspace System (attached read-only) with the metal_llvm row's LLVM 15 tools; payload/ is the row's folder",
+   "sources": [
+    "metallib",
+    "README.md",
+    "lib",
+    "quad-shuffle",
+    "shader-runtime-helpers",
+    "shader-simd-reductions",
+    "profiles/metallib-repairs-golden-gate.txt"
+   ],
+   "outputs": [
+    "payload/SHA256SUMS",
+    "payload/SOURCES",
+    "payload/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/MetalFX.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/CoreRE.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/Tungsten.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
+    "payload/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+    "payload/System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib"
+   ],
+   "records": [
+    "payload/build.json"
+   ],
+   "rows": [
+    "metallib_repairs_golden_gate"
+   ],
+   "needs": {
+    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); pipeline/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+   },
+   "function": "src/cache/metallib/metallib:repairs_target"
+  },
+  "metallib-hello": {
+   "group": "cache",
+   "dir": "src/cache/metallib",
+   "arch": "none (AIR libraries)",
+   "note": "Golden Gate's first-boot hello library rewritten for the HD 4000 compiler, as metallib-repairs; payload/ is the row's folder",
+   "sources": [
+    "metallib",
+    "README.md",
+    "lib",
+    "quad-shuffle",
+    "shader-runtime-helpers",
+    "shader-simd-reductions",
+    "profiles/hello-golden-gate.txt"
+   ],
+   "outputs": [
+    "payload/SHA256SUMS",
+    "payload/SOURCES",
+    "payload/System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/Resources/default.metallib"
+   ],
+   "records": [
+    "payload/build.json"
+   ],
+   "rows": [
+    "hello_metallib_golden_gate"
+   ],
+   "needs": {
+    "system-image": "golden_gate_userspace's filesystem.dmg (default: the row's); pipeline/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+   },
+   "function": "src/cache/metallib/metallib:hello_target"
+  },
+  "metal-quad-runtime": {
+   "group": "cache",
+   "dir": "src/cache/metallib",
+   "arch": "none (AIR bitcode and an x86_64 Apple binary, repaired)",
+   "note": "OCLP's legacy Intel runtime.igil64.split extended with the quad and collective helpers, and its iCBE.dylib's active-mask emitter repaired: metallib runtime-build with the metal_llvm row's prebuilt assembler; payload/ is the row's folder",
+   "sources": [
+    "metallib",
+    "lib/quad_runtime.py",
+    "lib/collective_runtime.py",
+    "lib/compiler_mask.py",
+    "lib/adhoc_sign.py",
+    "lib/toolchain.py",
+    "quad-shuffle",
+    "shader-runtime-helpers"
+   ],
+   "outputs": [
+    "payload/SHA256SUMS",
+    "payload/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split",
+    "payload/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib"
+   ],
+   "records": [
+    "payload/build.json"
+   ],
+   "rows": [
+    "metal_quad_runtime_golden_gate"
+   ],
+   "needs": {
+    "oclp-hardware": "the oclp_hardware row folder (default: the row's); pipeline/make-on-mac passes its checked copy",
+    "metal-llvm": "the metal_llvm row folder (default: the row's); pipeline/make-on-mac passes its checked copy"
+   },
+   "function": "src/cache/metallib/metallib:quad_target"
+  },
+  "seeds": {
+   "group": "cache",
+   "dir": "src/cache/seeds",
+   "arch": "none (caches)",
+   "note": "shader, icon and font seeds of one laptop harvest by src/cache/seeds/seeds with the pinned python3.14 and SQLite (targets.py); each folder is its row's",
+   "sources": [
+    "seeds",
+    "targets.py",
+    "README.md"
+   ],
+   "outputs": [
+    "shader-caches/data.tar",
+    "icon-caches/icon-caches.tar",
+    "icon-caches/user/__cache_info__",
+    "icon-caches/user/store.index",
+    "font-registry/setup.tar",
+    "font-registry/user/fontregistry.user"
+   ],
+   "records": [
+    "shader-caches/build.json",
+    "shader-caches/SHA256SUMS",
+    "icon-caches/build.json",
+    "icon-caches/SHA256SUMS",
+    "font-registry/build.json",
+    "font-registry/SHA256SUMS"
+   ],
+   "rows": [
+    "shader_caches_golden_gate",
+    "icon_caches_golden_gate",
+    "font_registry_golden_gate"
+   ],
+   "needs": {
+    "harvest": "a collect.sh laptop harvest (the rows: harvest-26B131-4d1c48c-20261111-1627.tar, sha256 7967e64a23f995e81d69baea02d596cce6db58b6994c3941574b0c4683ced6d5)"
+   },
+   "function": "src/cache/seeds/targets.py:seeds"
+  },
+  "user-template": {
+   "group": "cache",
+   "dir": "src/cache/seeds",
+   "arch": "none (an archive)",
+   "note": "the User Template of a first-login harvest by src/cache/seeds/template with the pinned python3.14 and SQLite (targets.py); payload/ is the row's folder, whose build.json the recipe reads",
+   "sources": [
+    "template",
+    "targets.py",
+    "README.md"
+   ],
+   "outputs": [
+    "payload/user-template.cpio"
+   ],
+   "records": [
+    "payload/build.json",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "user_template_golden_gate"
+   ],
+   "needs": {
+    "template-harvest": "a collect-template.sh harvest (the row: template-harvest-26B131-3b2291a-20261113-105926.cpio, sha256 fe0cb1df637d8aadaf55174bb0d524b8869dfe4e4ca735e8fe3e1046ece5b946)"
+   },
+   "function": "src/cache/seeds/targets.py:user_template"
+  },
+  "mobile-assets": {
+   "group": "cache",
+   "dir": "src/cache/mobile-assets",
+   "arch": "none (an archive)",
+   "note": "the MobileAssets pack cut from a raw harvest.sh harvest; the lock lines are the mobile_assets row's files (its raw harvest is gone, so they are not rebuilt here); payload/ is the row's folder",
+   "sources": [
+    "mobile-assets",
+    "exclude.txt"
+   ],
+   "outputs": [
+    "payload/mobile-assets.tar",
+    "payload/INFO",
+    "payload/SHA256SUMS"
+   ],
+   "rows": [
+    "mobile_assets"
+   ],
+   "needs": {
+    "raw": "a harvest.sh folder (mobile-assets.tar, INFO); the row was cut from mobile-assets-26B131-raw-20261118-d5fc7e8"
+   },
+   "function": "src/cache/mobile-assets/mobile-assets:build"
+  },
+  "swift-static-toolchain": {
+   "group": "cache",
+   "dir": "src/cache/swift-analysis",
+   "arch": "arm64 and x86_64",
+   "note": "Swift Static Mirror, Remote Inspection and the demangler (third_party/swift with third_party/patches/swift), universal, linked against the static LLVM 21 libraries of the llvm-disasm build (no LLVM is loaded at run time); consumer-helpers and swift-demangle compile against this folder (--with swift-toolchain=OUT/swift-static-toolchain), whose llvm/ holds the LLVM headers",
+   "sources": [
+    "swift-toolchain",
+    "lib",
+    "static-mirror",
+    "/third_party/swift.sparse",
+    "/third_party/patches/swift",
+    "/src/host-tools/llvm-toolchain/compilers.py"
+   ],
+   "outputs": [
+    "build/swift-static-scan",
+    "build/swift-reflection-dump",
+    "build/swift-type-graph-json",
+    "build/swift-type-resolve",
+    "build/libSwiftStaticMirror.dylib",
+    "build/libSwiftMemoryView.dylib",
+    "build/libSwiftAnalysis.a",
+    "build/include/swift/Config.h",
+    "build/include/swift/Runtime/CMakeConfig.h"
+   ],
+   "function": "src/cache/swift-analysis/swift-toolchain:build",
+   "needs": {
+    "llvm-disasm": "a src/build llvm-disasm folder (its work/ holds the LLVM build)"
+   }
+  },
+  "dyld-toolchain-arm64": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/toolchain",
+   "arch": "arm64",
+   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions, built by replaying plan.json (what xcodebuild runs, recorded by xcode-plan) with compilers.py's compiler and SDK, no Xcode; helpers compiles and links against this folder (--with arm-toolchain=OUT/dyld-toolchain-arm64); objects.sha256 lists every object and header it uses",
+   "sources": [
+    "toolchain",
+    "source.patch",
+    "added-source",
+    "project-semantic-changes.json",
+    "/third_party/dyld.sparse",
+    "/third_party/AvailabilityVersions.sparse",
+    "plan.json",
+    "xcode-plan",
+    "/src/host-tools/llvm-toolchain/compilers.py"
+   ],
+   "outputs": [
+    "products/Release/slc_builder.dylib",
+    "products/Release/SharedCacheLinker.framework/Versions/A/SharedCacheLinker",
+    "products/Release/libmach_o.a",
+    "products/Release/libmach_o_writer.a",
+    "objects.sha256"
+   ],
+   "function": "src/cache/shared-cache/toolchain/toolchain:build_arm64"
+  },
+  "dyld-toolchain-x86": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/toolchain",
+   "arch": "x86_64",
+   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions, built by replaying plan.json (what xcodebuild runs, recorded by xcode-plan) with compilers.py's compiler and SDK, no Xcode; helpers compiles and links against this folder (--with x86-toolchain=OUT/dyld-toolchain-x86); objects.sha256 lists every object and header it uses",
+   "sources": [
+    "toolchain",
+    "source.patch",
+    "added-source",
+    "project-semantic-changes.json",
+    "/third_party/dyld.sparse",
+    "/third_party/AvailabilityVersions.sparse",
+    "plan.json",
+    "xcode-plan",
+    "/src/host-tools/llvm-toolchain/compilers.py"
+   ],
+   "outputs": [
+    "products/Release/slc_builder.dylib",
+    "products/Release/SharedCacheLinker.framework/Versions/A/SharedCacheLinker",
+    "products/Release/libmach_o.a",
+    "products/Release/libmach_o_writer.a",
+    "objects.sha256"
+   ],
+   "function": "src/cache/shared-cache/toolchain/toolchain:build_x86_64"
+  },
+  "runtime-helpers": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/runtime-helpers",
+   "arch": "arm64 and x86_64 (relocate), x86_64 (runtime.o)",
+   "note": "the offline x86 witness relocator (Frida Gum devkits: rows shared_cache_frida_x86_devkit, shared_cache_frida_arm64_devkit; third_party/frida-gum) and the target witness runtime object",
+   "sources": [
+    "runtime-helpers",
+    "/src/cache/shared-cache/tools/swift-witness-relocate.c",
+    "/src/cache/shared-cache/tools/swift-witness-runtime.c",
+    "/src/cache/shared-cache/tools/swift-witness-runtime.h",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py",
+    "/third_party/frida-gum.sparse"
+   ],
+   "outputs": [
+    "relocate",
+    "runtime.o"
+   ],
+   "rows": [
+    "shared_cache_relocate",
+    "shared_cache_runtime_object"
+   ],
+   "function": "src/cache/shared-cache/runtime-helpers/runtime-helpers:target"
+  },
+  "helpers": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/helpers",
+   "arch": "arm64 and x86_64 (serializers, generator, reflection reader), x86_64 (target probes)",
+   "note": "the host serializers and loader generator, linked against the dyld toolchains, and the target probes, with compilers.py's compiler and SDK",
+   "sources": [
+    "helpers",
+    "/src/cache/shared-cache/tools",
+    "/src/cache/shared-cache/src/dyld_rebuild/host_tools.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_build.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/loader_generation.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_template.py"
+   ],
+   "outputs": [
+    "generator",
+    "objc-writer",
+    "swift-table-writer",
+    "swift-conformance-writer",
+    "witness-probe",
+    "witness-v4",
+    "witness-v5",
+    "objc-probe",
+    "bind-runtime-probes",
+    "swift-conformance-probe",
+    "swift-capture",
+    "swift-graph",
+    "swift-class-graph",
+    "swift-reflection-reader"
+   ],
+   "rows": [
+    "shared_cache_generator",
+    "shared_cache_objc_writer",
+    "shared_cache_swift_table_writer",
+    "shared_cache_swift_conformance_writer",
+    "shared_cache_witness_probe",
+    "shared_cache_witness_v4",
+    "shared_cache_witness_v5",
+    "shared_cache_objc_probe",
+    "shared_cache_bind_runtime_probes",
+    "shared_cache_swift_conformance_probe",
+    "shared_cache_swift_capture",
+    "shared_cache_swift_graph",
+    "shared_cache_swift_reflection_reader"
+   ],
+   "needs": {
+    "arm-toolchain": "a src/build dyld-toolchain-arm64 folder",
+    "x86-toolchain": "a src/build dyld-toolchain-x86 folder"
+   },
+   "function": "src/cache/shared-cache/helpers/helpers:target"
+  },
+  "witness-template": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/helpers",
+   "arch": "none (JSON)",
+   "note": "where the linked witness runtime (runtime-helpers' runtime.o) holds code and data addresses: links runtime.o at two fixed segment addresses with ld64's -segaddr, which lld does not implement, so it needs Xcode's linker; runtime.o itself is the same bytes from the LLVM toolchain",
+   "sources": [
+    "helpers",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_template.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py"
+   ],
+   "outputs": [
+    "witness-template.json"
+   ],
+   "rows": [
+    "shared_cache_witness_template"
+   ],
+   "needs": {
+    "runtime-toolchain": "a src/build runtime-helpers folder"
+   },
+   "function": "src/cache/shared-cache/helpers/helpers:template"
+  },
+  "consumer-helpers": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/consumer-helpers",
+   "arch": "x86_64",
+   "note": "the constructor collector and the dependency replays, against the Swift static toolchain (its LLVM 21 headers) and the runtime object, with compilers.py's compiler and SDK",
+   "sources": [
+    "consumer-helpers",
+    "/src/cache/shared-cache/tools",
+    "/src/cache/shared-cache/tests/swift-witness-values.swift",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_consumer.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_graph.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py"
+   ],
+   "outputs": [
+    "witness-graph",
+    "dependency-replay/dependency-replay",
+    "dependency-installed/dependency-replay",
+    "dependency-runtime/dependency-replay"
+   ],
+   "rows": [
+    "shared_cache_witness_graph",
+    "shared_cache_dependency_replay",
+    "shared_cache_dependency_installed",
+    "shared_cache_dependency_runtime"
+   ],
+   "needs": {
+    "swift-toolchain": "a src/build swift-static-toolchain folder",
+    "runtime-helpers": "a src/build runtime-helpers folder"
+   },
+   "function": "src/cache/shared-cache/consumer-helpers/consumer-helpers:target"
+  },
+  "witness-consumer": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/consumer-helpers",
+   "arch": "x86_64",
+   "note": "the two-node Swift witness consumer fixture (make swift-witness), against the Swift static toolchain; it compiles a Swift object, so it needs Xcode's swiftc; nothing the rebuild or the metadata pipeline runs uses it",
+   "sources": [
+    "consumer-helpers",
+    "/src/cache/shared-cache/tools",
+    "/src/cache/shared-cache/tests/swift-witness-values.swift",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_consumer.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py"
+   ],
+   "outputs": [
+    "witness-consumer"
+   ],
+   "rows": [
+    "shared_cache_witness_consumer"
+   ],
+   "needs": {
+    "swift-toolchain": "a src/build swift-static-toolchain folder"
+   },
+   "function": "src/cache/shared-cache/consumer-helpers/consumer-helpers:consumer"
+  },
+  "swift-demangle": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/swift-demangle",
+   "arch": "arm64 and x86_64",
+   "note": "the simplified Swift demangler: Swift's Demangling sources from the Swift static toolchain, LLVMSupport and LLVMDemangle from the llvm-disasm build",
+   "sources": [
+    "swift-demangle",
+    "main.cpp"
+   ],
+   "outputs": [
+    "swift-demangle",
+    "LICENSE.txt"
+   ],
+   "rows": [
+    "shared_cache_swift_demangle"
+   ],
+   "needs": {
+    "swift-toolchain": "a src/build swift-static-toolchain folder",
+    "llvm-disasm": "a src/build llvm-disasm folder (its work/ holds the LLVM build)"
+   },
+   "function": "src/cache/shared-cache/swift-demangle/swift-demangle:target"
+  },
+  "cache-builder": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache",
+   "arch": "none (archives)",
+   "note": "the user-path cache builder bundle (this folder's tracked files, the pinned helper rows, licences) and the gzipped Swift catalog, which make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay",
+   "sources": [
+    "package-user-inputs",
+    "src/dyld_rebuild/swift_filter.py",
+    "/third_party/dyld.sparse"
+   ],
+   "outputs": [
+    "cache-builder.tar.gz",
+    "swift-catalog.json.gz",
+    "catalog/catalog.json",
+    "catalog/dropped.json"
+   ],
+   "rows": [
+    "shared_cache_builder",
+    "swift_metadata_catalog"
+   ],
+   "function": "src/cache/shared-cache/package-user-inputs:target"
+  }
+ }
+}

@@ -71,9 +71,12 @@ class Declaration(unittest.TestCase):
         for tree in TREES:
             self.assertEqual(FILES[tree]['install'], {'mode': '0644', 'owner': 'root:wheel'})
 
-    def test_the_hook_runs_the_payloads_installer_from_the_row(self):
+    def test_the_step_runs_the_payloads_installer_steps_from_the_row(self):
         hook = (PATCH/'src/kc-hook.sh').read_text()
-        self.assertIn('inputs/hao_runtime/hao-install.py', hook)
+        self.assertIn('"$H/embed_step.py" "$1" "$H/inputs/hao_runtime"', hook)
+        step = PATCH_JSON['target_step']
+        self.assertNotIn('whole', step)
+        self.assertIn('row:hao_runtime!embed/manifest.json', step['writes'])
 
     def test_hao_install_writes_its_record_at_the_declared_path(self):
         self.assertIn('usr/lib/hao/install.json', FILES)
@@ -189,6 +192,86 @@ class RealInstall(unittest.TestCase):
             for entry in manifest['files']:
                 if not entry['path'].startswith(CRYPTEX):
                     self.assertEqual(sha((scratch/entry['path']).read_bytes()), entry['result_sha256'], entry['path'])
+
+
+
+def step_calls(source, function):
+    """The names FUNCTION of SOURCE calls, in order (ast), for comparing the step with install_staged."""
+    import ast
+    tree = ast.parse(source)
+    fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function)
+    calls = [n for n in ast.walk(fn) if isinstance(n, ast.Call)]
+    calls.sort(key=lambda n: (n.lineno, n.col_offset))
+    out = []
+    for c in calls:
+        f = c.func
+        name = f.attr if isinstance(f, ast.Attribute) else f.id if isinstance(f, ast.Name) else None
+        if name:
+            out.append(name)
+    return out
+
+
+@unittest.skipUnless(at_path(os.environ.get('HAO_RUNTIME_PAYLOAD')), 'set HAO_RUNTIME_PAYLOAD to the hao_runtime row')
+class StepIsTheInstaller(unittest.TestCase):
+    """src/embed_step.py runs hao-install.py's install_staged steps, in order, except install_root (the overlays
+    install root/) and the replace_files write (usr/lib/dyld is a declared overlay file)."""
+
+    def test_same_steps_in_the_same_order(self):
+        payload = at_path(os.environ.get('HAO_RUNTIME_PAYLOAD'))
+        staged = [n for n in step_calls((payload/'hao-install.py').read_text(), 'install_staged')
+                  if n not in ('print',)]
+        mine = [n for n in step_calls((PATCH/'src/embed_step.py').read_text(), 'run')]
+        wanted = ['load_payload', 'embed_programs', 'replace_files', 'ensure_aot_dirs', 'check_aot_caches',
+                  'legacy_stubs', 'install_record', 'payload_identity', 'close_all', 'write_record']
+        self.assertEqual([n for n in staged if n in wanted + ['install_root']], ['load_payload', 'install_root'] +
+                         wanted[1:])
+        self.assertEqual([n for n in mine if n in wanted + ['install_root']], wanted)
+
+
+@unittest.skipUnless(at_path(os.environ.get('HAO_RUNTIME_PAYLOAD')) and at_path(os.environ.get('HAO_RUNTIME_SYSTEM')),
+                     'set HAO_RUNTIME_PAYLOAD and HAO_RUNTIME_SYSTEM (a pristine 26B131 System volume)')
+class StepEqualsTheWholeInstall(unittest.TestCase):
+    """hao-install.py on one scratch System, and on another the declared files (root/ as the overlays install them)
+    then src/embed_step.py: every file the same bytes and mode, install.json the same, except usr/lib/dyld, which
+    the overlays install from the payload's replace/dyld (or golden-gate-dyld-internal's edit of it)."""
+
+    def test_the_same_system_but_dyld(self):
+        payload, system = at_path(os.environ.get('HAO_RUNTIME_PAYLOAD')), at_path(os.environ.get('HAO_RUNTIME_SYSTEM'))
+        manifest = json.loads((payload/'embed/manifest.json').read_text())
+        needed = {'usr/lib/dyld'}
+        for entry in manifest['files']:
+            if not entry['path'].startswith(CRYPTEX):
+                needed.add(entry['path'])
+                needed.update(b['file'] for b in entry.get('bound', []) if 'file' in b)
+        with tempfile.TemporaryDirectory() as tmp:
+            trees = {}
+            for name in ('whole', 'step'):
+                scratch = Path(tmp)/name
+                for rel in sorted(needed):
+                    (scratch/rel).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(system/rel, scratch/rel)
+                (scratch/'private/var/db').mkdir(parents=True)
+                if name == 'whole':
+                    cmd = [sys.executable, '-I', str(payload/'hao-install.py'), str(scratch), str(payload)]
+                else:
+                    for f in (payload/'root').rglob('*'):           # the overlays: root/, 0755 or 0644
+                        if f.is_file():
+                            dest = scratch/f.relative_to(payload/'root')
+                            dest.parent.mkdir(parents=True, exist_ok=True)
+                            subprocess.run(['cp', '-c', str(f), str(dest)], check=True)
+                            dest.chmod(0o755 if f.stat().st_mode & 0o111 else 0o644)
+                    cmd = [sys.executable, '-I', str(PATCH/'src/embed_step.py'), str(scratch), str(payload)]
+                run = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
+                trees[name] = {str(p.relative_to(scratch)): (sha((p).read_bytes()), stat.S_IMODE(p.stat().st_mode))
+                               for p in scratch.rglob('*') if p.is_file()}
+            whole, step = trees['whole'], trees['step']
+            self.assertEqual(sorted(set(whole) ^ set(step)), [])
+            differ = sorted(p for p in whole if whole[p] != step[p])
+            self.assertEqual(differ, ['usr/lib/dyld'])
+            replace = json.loads((payload/'replace/manifest.json').read_text())['files'][0]
+            self.assertEqual(whole['usr/lib/dyld'][0], replace['result_sha256'])      # the declared overlay file
+            self.assertEqual(step['usr/lib/dyld'][0], replace['source_sha256'])       # left for the overlays
 
 
 if __name__ == '__main__':

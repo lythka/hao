@@ -13,6 +13,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE/'build/cache'))
 import cachebuild as cache
 from console import Stopped
+import signing      # src/host-tools/edit-engine/src/signing.py (make.sh): code identity, insensitive to the signature's layout
+sys.path.insert(0, str(HERE))
+import family_store   # a builder build's store of verified families (golden-run); a user's install has none
 
 
 def audit_sources(inventory, system, os_root):
@@ -30,7 +33,11 @@ def audit_sources(inventory, system, os_root):
         if not path.is_relative_to(roots[view]) or not path.is_file():
             raise Stopped('cache source escapes target view: ' + logical, code=4)
         if path.stat().st_size != row['size'] or cache.sha256(path) != row['sha256']:
-            raise Stopped('cache source differs from the verified build: ' + logical, code=4)
+            # A file the overlays sign on the build Mac has other signature bytes than the builder VM's codesign
+            # wrote (the space it reserves, what it leaves there): the same code and signature identity is the same
+            # cache source (signing.code_identity); anything else stops.
+            if not row.get('code_identity') or signing.code_identity(path.read_bytes()) != row['code_identity']:
+                raise Stopped('cache source differs from the verified build: ' + logical, code=4)
     if not seen:
         raise Stopped('empty cache source inventory', code=4)
     return len(seen)
@@ -60,8 +67,25 @@ def cleanup(workspace):
     discard(workspace, ('producer', 'build', 'scratch', 'catalog.json'))
 
 
-def prepare(spec, inventory, assets, roots, workspace, binding, console, *, run=None, euid=None):
-    """Read-only target inputs, private scratch, verified reuse; no fold installation."""
+METADATA = family_store.METADATA
+
+
+def checkpoint(workspace, family, spec, key, binding):
+    """The durable record that FAMILY (verified) is this install's: its producer records pinned by hash, every file
+    synced first. Both phases reuse a family only through it."""
+    metadata = {name: cache.sha256(family/name) for name in METADATA}
+    # The marker must not outlive buffered family bytes after power loss.
+    for name in (*spec['files'], *metadata):
+        with (family/name).open('rb') as stream: os.fsync(stream.fileno())
+    fd = os.open(family, os.O_RDONLY)
+    try: os.fsync(fd)
+    finally: os.close(fd)
+    write_record(workspace/'prepared.json', dict(key=key, binding=binding, metadata=metadata))
+
+
+def prepare(spec, inventory, assets, roots, workspace, binding, console, *, run=None, euid=None, store=None):
+    """Read-only target inputs, private scratch, verified reuse; no fold installation. STORE (a builder build's
+    family_store.Store): a family an earlier build verified, used only after the same checks as one built here."""
     system, os_root, app, data = roots
     console.item('Checking the target files against the verified rebuild input inventory')
     audit_sources(inventory, system, os_root)
@@ -76,7 +100,7 @@ def prepare(spec, inventory, assets, roots, workspace, binding, console, *, run=
         if prior.get('key') != key:
             raise Stopped('saved cache belongs to another install or configuration', code=4)
         cache.verify_family(family, spec)
-        if set(prior.get('metadata', {})) != {'build.json', 'provider-provenance.json', 'retired-roots.txt'}:
+        if set(prior.get('metadata', {})) != set(METADATA):
             raise Stopped('saved cache metadata inventory differs', code=4)
         for name, digest in prior['metadata'].items():
             if cache.sha256(family/name) != digest:
@@ -92,6 +116,18 @@ def prepare(spec, inventory, assets, roots, workspace, binding, console, *, run=
         os.replace(workspace/'build.log', workspace/'previous-build.log')
     cleanup(workspace)
     discard(workspace, ('family', 'result.json'))
+    if store is not None:
+        def verify(found):
+            cache.verify_family(found, spec)
+            missing = [name for name in METADATA if not (found/name).is_file()]
+            if missing:
+                raise Stopped('stored family lacks '+', '.join(missing), code=4)
+        console.item('Looking for this verified family in the builder\'s store')
+        if store.restore(family, verify):
+            checkpoint(workspace, family, spec, key, binding)
+            console.item('Reusing the verified shared cache of an earlier build')
+            return family
+        console.item('No verified family in the store: building it')
     cache.preflight(spec, system, os_root, workspace, offline=True, euid=euid)
     scratch = workspace/'scratch'; scratch.mkdir(mode=0o700)
     previous = os.environ.get('TMPDIR'); os.environ['TMPDIR'] = str(scratch)
@@ -102,17 +138,11 @@ def prepare(spec, inventory, assets, roots, workspace, binding, console, *, run=
         if previous is None: os.environ.pop('TMPDIR', None)
         else: os.environ['TMPDIR'] = previous
     cache.verify_family(family, spec)
-    metadata = {name: cache.sha256(family/name)
-                for name in ('build.json', 'provider-provenance.json', 'retired-roots.txt')}
-    # The marker must not outlive buffered family bytes after power loss.
-    for name in (*spec['files'], *metadata):
-        with (family/name).open('rb') as stream: os.fsync(stream.fileno())
-    fd = os.open(family, os.O_RDONLY)
-    try: os.fsync(fd)
-    finally: os.close(fd)
-    write_record(record, dict(key=key, binding=binding, metadata=metadata))
+    checkpoint(workspace, family, spec, key, binding)
     # Free intermediate families before cryptex replacement needs space in this same APFS container.
     cleanup(workspace)
+    if store is not None:
+        store.offer(family)
     return family
 
 
@@ -145,11 +175,11 @@ def main(argv=None):
     inventory = json.loads((config/'inputs.json').read_text())
     if inventory.get('format') != 1 or inventory.get('build') != spec['build']:
         raise Stopped('cache source inventory belongs to another build', code=4)
-    assets = {}
-    for role, row in spec['rows'].items():
-        lines = (config/(row+'.pin')).read_text().splitlines()
-        digest = next(line.split()[0] for line in lines if line.strip() and not line.startswith('#'))
-        assets[role] = (HERE/'inputs'/row, digest)
+    digests = family_store.asset_digests(config, spec)
+    assets = {role: (HERE/'inputs'/row, digests[role]) for role, row in spec['rows'].items()}
+    # golden-run's builder build: its store of verified families (none on a user's Mac: the family is built there)
+    store = family_store.open_store(os.environ.get('HAO_CACHE_FAMILY_STORE'), spec, inventory, digests,
+                                    say=lambda text: print(text, flush=True)) if phase == 'build' else None
     sys.path.insert(0, str(HERE/'build/fold'))
     import fold
     from cryptex import image_mount
@@ -173,7 +203,8 @@ def main(argv=None):
             if phase == 'install' and not (workspace/'prepared.json').is_file():
                 raise Stopped('cache install has no verified build checkpoint', code=5)
             family = prepare(spec, inventory, assets, (system, os_root, app, data), workspace,
-                             dict(group=group, system=os.environ['SYSU'], data=os.environ['DATU']), Console())
+                             dict(group=group, system=os.environ['SYSU'], data=os.environ['DATU']), Console(),
+                             store=store)
         if phase == 'install':
             # Source cache plus a replacement cryptex and its compact copy coexist during fold.
             need = inventory['install_space_bytes']

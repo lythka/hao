@@ -6,8 +6,8 @@
 
 Writes the asset to OUT (a new folder; a file asset is OUT/NAME), then prints `SHA256 ROW` with the sha256 the row
 defines (pipeline/lock.py, so a `# hash:` line applies) and exits 1 when it is not the row's. Needs Xcode
-(xcrun clang, codesign). codeid_carrier also needs a clean hao-runtime checkout at the commit below; oclp_source
-clones upstream OCLP from GitHub unless --oclp-upstream names a clone.
+(xcrun clang, codesign). metal27_installed also needs --rosetta-cache DIR. codeid_carrier also needs a clean hao-runtime checkout at the commit below; oclp_source
+clones upstream OCLP from the third_party/OpenCore-Legacy-Patcher submodule unless --oclp-upstream names a clone.
 """
 import argparse
 import glob
@@ -38,43 +38,22 @@ def one(pattern):
     return Path(found[0])
 
 
-def compiled(make):
-    """A Wi-Fi compat library: the make's own build() (compile and sign); its coverage pass needs Apple files."""
+def target(name, *files, folder=False):
+    """A src/build target: its FILE (a file row), or a folder OUT holding FILES (a folder row, or folder=True)."""
     def build(tmp, out, args):
-        return runpy.run_path(str(TOP/make))['build'](tmp)
+        made = runpy.run_path(str(TOP/'src'/'build'))['make'](name, tmp)
+        if len(files) == 1 and not folder:
+            return made/files[0]
+        out.mkdir()
+        for f in files:
+            shutil.copy(made/f, out/f)
+        return out
     return build
-
-
-def made(make, pattern):
-    """A producer that writes PARENT/<name>-.../FILE."""
-    def build(tmp, out, args):
-        run(*PY, make, tmp)
-        return one(Path(tmp)/pattern)
-    return build
-
-
-def dss(tmp, out, args):
-    run(*PY, 'tools/display-state-shim/display-state-shim', '--out', Path(tmp)/'a')
-    return Path(tmp)/'a/dss_shim.dylib'
-
-
-def slice_guard(tmp, out, args):
-    run(*PY, 'patches/golden-gate-appstore-slices/build/make', tmp)
-    out.mkdir()
-    shutil.copy(one(Path(tmp)/'appstore-slices-*/hao-slice-guard'), out/'hao-slice-guard')
-    return out
-
-
-def hd4000(tmp, out, args):
-    run(*PY, 'patches/golden-gate-hd4000-planes/build/make', tmp)
-    out.mkdir()
-    shutil.copy(one(Path(tmp)/'hd4000-planes-*/libhd4000-planes.dylib'), out/'libhd4000-planes.dylib')
-    return out
 
 
 def store(tmp, out, args):
     out.mkdir()
-    runpy.run_path(str(TOP/'tools/appstore-policy/prepare.py'))['compile_library'](out/'libhao-appstore-policy.dylib')
+    runpy.run_path(str(TOP/'src/shims/store-policy/prepare.py'))['compile_library'](out/'libhao-appstore-policy.dylib')
     return out
 
 
@@ -84,94 +63,71 @@ def codeid(tmp, out, args):
     head = subprocess.run(['git', '-C', str(args.hao_runtime), 'rev-parse', 'HEAD'], capture_output=True, text=True)
     if head.stdout.strip() != HAO_RUNTIME_CODEID:
         sys.exit('asset-build: %s is not hao-runtime %s' % (args.hao_runtime, HAO_RUNTIME_CODEID))
-    run(*PY, 'patches/golden-gate-userspace/src/codeid/make', tmp, '--hao-runtime', args.hao_runtime)
-    shutil.copytree(one(Path(tmp)/'codeid-carrier-*'), out)
-    return out
-
-
-def helloblur(tmp, out, args):
-    run('sh', 'patches/golden-gate-hello/build/make.sh', tmp)
-    return Path(tmp)/'libhelloblur.dylib'
-
-
-
-def selectors(tmp, out, args):
-    run(*PY, 'patches/metalold-selectors/build/make', tmp)
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('codeid', tmp, {'hao-runtime': args.hao_runtime})
     out.mkdir()
-    shutil.copy(one(Path(tmp)/'metalold-selectors-*/libmetalold-selectors.dylib'), out/'libmetalold-selectors.dylib')
-    return out
-
-
-def framebuffer(tmp, out, args):
-    run(*PY, 'patches/golden-gate-metal-framebuffer/build/metal-framebuffer', 'build', Path(tmp)/'fb')
-    out.mkdir()
-    shutil.copy(Path(tmp)/'fb/libmetal-framebuffer.dylib', out/'libmetal-framebuffer.dylib')
-    return out
-
-
-# The wrapper re-exports Apple's iCBE but imports nothing from it: linking against an empty stub with that library's
-# install name and versions gives the same iCBE.dylib. iCBE-real.dylib itself is made on the Mac (release-classes.json).
-ICBE_NAME = '/Library/Caches/com.apple.xbs/Binaries/GPUDriversIntel/install/Symbols/Release-ivb/iCBE.dylib'
-
-
-def argbuf(tmp, out, args):
-    stub = Path(tmp)/'stub'
-    stub.mkdir()
-    (stub/'empty.c').write_text('\n')
-    run('xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=11.7', '-dynamiclib', stub/'empty.c', '-install_name',
-        ICBE_NAME, '-current_version', '0', '-compatibility_version', '0', '-o', stub/'iCBE.dylib')
-    run('tools/metal-argbuf/make', Path(tmp)/'a', '--icbe', stub/'iCBE.dylib')
-    out.mkdir()
-    for n in ('iCBE.dylib', 'libargbuf.dylib'):
-        shutil.copy(Path(tmp)/'a'/n, out/n)
+    for f in ('carrier.o', 'libhao_codeid.a'):
+        shutil.copy(made/f, out/f)
     return out
 
 
 def live_text(sub):
-    """tools/live-text build from the Apple inputs folder `live-text inputs` makes (--live-text-inputs)."""
+    """src/metal/live-text build from the Apple inputs folder `live-text inputs` makes (--live-text-inputs)."""
     def build(tmp, out, args):
         if not args.live_text_inputs:
-            sys.exit('asset-build: %s needs --live-text-inputs DIR (tools/live-text/live-text inputs)' % sub)
-        blur = Path(tmp)/'blur'
-        run('sh', 'patches/golden-gate-hello/build/make.sh', blur)
-        run(*PY, 'tools/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
+            sys.exit('asset-build: %s needs --live-text-inputs DIR (src/metal/live-text/live-text inputs)' % sub)
+        blur = runpy.run_path(str(TOP/'src'/'build'))['make']('helloblur', Path(tmp)/'blur')
+        run(*PY, 'src/metal/live-text/live-text', 'build', '--inputs', args.live_text_inputs, '--startup-library',
             blur/'libhelloblur.dylib', '--output', Path(tmp)/'lt')
         shutil.copytree(Path(tmp)/'lt'/sub, out, symlinks=True)
         return out
     return build
 
 
-def tool(*argv, name):
-    """A pipeline/unpack producer that writes NEW_DIR/NAME and its build.json."""
-    def build(tmp, out, args):
-        extra = ['--upstream', args.oclp_upstream] if args.oclp_upstream and argv[-1] == 'oclp-source-rebuild' else []
-        run(*PY, *argv, Path(tmp)/'a', *extra)
-        return Path(tmp)/'a'/name
-    return build
+def metal27(tmp, out, args):
+    """src/build metal27-installed: needs the 26B131 Rosetta cache (--rosetta-cache) and the row oclp_hardware (MetalOld);
+    the release publishes the compiled files and the cut's check, and the user's Mac makes Metal27 (src/metal/adapter/on-mac)."""
+    if not args.rosetta_cache:
+        sys.exit('asset-build: metal27_installed needs --rosetta-cache DIR (System/Library/dyld of the 26B131 Rosetta cryptex)')
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('metal27-installed', tmp, {'rosetta-cache': args.rosetta_cache})
+    entry = json.load(open(TOP/'pipeline/release-classes.json'))['rows']['metal27_installed']
+    for f in entry['include']:
+        (out/f).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(made/f, out/f)
+    return out
+
+
+def oclp_source(tmp, out, args):
+    """src/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
+    if args.oclp_upstream:
+        run(*PY, 'src/host-tools/oclp-source/oclp-source', 'oclp-source-rebuild', Path(tmp)/'a', '--upstream', args.oclp_upstream)
+        return Path(tmp)/'a'/'oclp-source.tar'
+    return runpy.run_path(str(TOP/'src'/'build'))['make']('oclp-source', tmp)/'oclp-source.tar'
 
 
 ASSETS = {
-    'display_state_shim': dss,
-    'io80211_compat': compiled('patches/golden-gate-userspace/src/io80211/make'),
-    'wifip2p_compat': compiled('patches/golden-gate-userspace/src/wifip2p/make'),
-    'corewifi_compat': compiled('patches/golden-gate-userspace/src/corewifi/make'),
-    'windowserver_filter_shim': made('patches/golden-gate-windowserver-filter/make',
-                                     'windowserver-filter-*/windowserver_filter.dylib'),
-    'corespotlight_compat_shim': made('patches/golden-gate-corespotlight-compat/make',
-                                      'corespotlight-compat-*/corespotlight_compat.dylib'),
+    'display_state_shim': target('display-state', 'dss_shim.dylib'),
+    'io80211_compat': target('io80211', 'io80211_compat.dylib'),
+    'wifip2p_compat': target('wifip2p', 'wifip2p_compat.dylib'),
+    'corewifi_compat': target('corewifi', 'corewifi_compat.dylib'),
+    'windowserver_filter_shim': target('windowserver-filter', 'windowserver_filter.dylib'),
+    'corespotlight_compat_shim': target('corespotlight', 'corespotlight_compat.dylib'),
     'codeid_carrier': codeid,
     'store_service': store,
-    'appstore_slice_guard': slice_guard,
-    'fl': tool('pipeline/unpack/pristine-tools/build-fl', name='fl'),
-    'ripatch': tool('pipeline/unpack/build-tools', 'ripatch', name='ripatch'),
-    'oclp_source': tool('pipeline/unpack/build-tools', 'oclp-source-rebuild', name='oclp-source.tar'),
-    'hd4000_planes': hd4000,
-    'libhelloblur': helloblur,
-    'metalold_selectors': selectors,
-    'metal_framebuffer': framebuffer,
-    'metal_argbuf': argbuf,
+    'appstore_slice_guard': target('slice-guard', 'hao-slice-guard', folder=True),
+    'fl': target('fl', 'fl'),
+    'ripatch': target('ripatch', 'ripatch'),
+    'oclp_source': oclp_source,
+    'hd4000_planes': target('hd4000-planes', 'libhd4000-planes.dylib', folder=True),
+    'libhelloblur': target('helloblur', 'libhelloblur.dylib'),
+    'metalold_selectors': target('metalold-selectors', 'libmetalold-selectors.dylib', folder=True),
+    'metal_framebuffer': target('metal-framebuffer', 'libmetal-framebuffer.dylib', folder=True),
+    'metal_argbuf': target('argbuf', 'iCBE.dylib', 'libargbuf.dylib'),
+    'llvm_disasm': target('llvm-disasm', 'libhao-x86-disasm.dylib'),
+    'shared_cache_builder': target('cache-builder', 'cache-builder.tar.gz'),
+    'swift_metadata_catalog': target('cache-builder', 'swift-catalog.json.gz'),
     'metal_compiler_compat': live_text('compiler-service'),
     'live_text_framework': live_text('framework'),
+    'metal27_installed': metal27,
 }
 
 
@@ -187,8 +143,9 @@ def main(argv=None):
     p.add_argument('row')
     p.add_argument('out', type=Path, nargs='?')
     p.add_argument('--hao-runtime', type=Path)
-    p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of GitHub')
-    p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `tools/live-text/live-text inputs` made')
+    p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of the submodule')
+    p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `src/metal/live-text/live-text inputs` made')
+    p.add_argument('--rosetta-cache', type=Path, help='metal27_installed: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
     args = p.parse_args(argv)
     if args.row == 'list':
         print('\n'.join(ASSETS))

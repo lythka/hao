@@ -1,0 +1,3 @@
+# Automatic installer startup; src/installer/installer-boot/NOTICE.md.
+# 2026-11-30: rebuilt with the pinned llvm_toolchain (LLVM 21.1.8: clang and lld-link through its multi-call binary); the session runs with no window (no Terminal, no foreground helper) and only makes hao available to Install macOS Golden Gate (HaoLoading.efi unchanged).
+132f49bd9a56eb4974bf6ff91370619fca70f74edc9dde9965258d5ecc302f7d store/artifacts/installer-boot-20261130-1d2b4a2731be/installer-boot.tar

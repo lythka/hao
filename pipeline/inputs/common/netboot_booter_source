@@ -1,0 +1,3 @@
+# The NetBoot booter's corresponding source (iPXE v2.0.0, GPL-2.0; src/installer/netboot/NOTICE.md): src/build
+# netboot-booter-source. A release publishes it beside the booter (release-classes.json corresponding_source).
+9a8f85ac8a9da3e9e354150f0af6b21d813855c02218310d38a7e63aaccdf353 store/artifacts/netboot-booter-source-20261130-4583e8de2202/ipxe-v2.0.0-source.tar

@@ -1,42 +1,83 @@
 {"argv": ["sh", "/Volumes/HAO/kit/assembly-source/golden-assemble.sh", "/nonexistent/kit", "/nonexistent/local"], "ev": "backend", "t": 0.0}
-{"ev": "step.start", "index": 1, "of": 7, "step": "Lay out the disk", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  copy the installer's tools and Python", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  copy the installer's tools and Python"}
-{"ev": "task.start", "t": 0.0, "text": "  GPT partition map and an APFS container", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  GPT partition map and an APFS container"}
-{"ev": "step.start", "index": 2, "of": 7, "step": "Copy macOS 27", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  the System volume, from the installer's filesystem image", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  the System volume, from the installer's filesystem image"}
-{"ev": "task.start", "t": 0.0, "text": "  Data, Preboot, Recovery and VM volumes", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  Data, Preboot, Recovery and VM volumes"}
-{"ev": "step.start", "index": 3, "of": 7, "step": "Add Intel support", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  Tahoe's Intel drivers, the Data template and firmlinks", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  Tahoe's Intel drivers, the Data template and firmlinks"}
-{"ev": "task.start", "t": 0.0, "text": "  Intel boot files and the EFI partition", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  Intel boot files and the EFI partition"}
-{"ev": "task.start", "t": 0.0, "text": "  OCLP's legacy hardware support: graphics, Wi-Fi, audio", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  OCLP's legacy hardware support: graphics, Wi-Fi, audio"}
-{"ev": "step.start", "index": 4, "of": 7, "step": "Link the kernel", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  kernel collections linked with Tahoe's kmutil", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  kernel collections linked with Tahoe's kmutil"}
-{"ev": "step.start", "index": 5, "of": 7, "step": "Apply packs", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  base                   build the shared cache (the longest step)", "total": null, "unit": null}
-{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  base                   build the shared cache (the longest step)"}
-{"ev": "task.start", "t": 0.0, "text": "  metal-3802             recipe 2", "total": null, "unit": null}
-{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  metal-3802             recipe 2"}
-{"ev": "task.start", "t": 0.0, "text": "  other fixes            recipe 3", "total": null, "unit": null}
-{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  other fixes            recipe 3"}
-{"bytes": 0, "ev": "pack.applied", "files": 0, "pack": "base", "recipes": ["golden-gate-userspace"], "t": 0.0}
-{"bytes": 0, "ev": "pack.applied", "files": 0, "pack": "metal-3802", "recipes": ["golden-gate-hello"], "t": 0.0}
-{"bytes": 0, "ev": "pack.applied", "files": 0, "pack": "(no pack)", "recipes": ["golden-gate-store"], "t": 0.0}
-{"ev": "step.start", "index": 6, "of": 7, "step": "Seal", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  update Preboot, bless, take the system snapshot", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  update Preboot, bless, take the system snapshot"}
-{"ev": "step.start", "index": 7, "of": 7, "step": "Make it bootable", "t": 0.0}
-{"ev": "task.start", "t": 0.0, "text": "  settings, caches and the OpenCore configuration  recipe 1", "total": null, "unit": null}
-{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  settings, caches and the OpenCore configuration  recipe 1"}
-{"ev": "task.start", "t": 0.0, "text": "  settings, caches and the OpenCore configuration  recipe 2", "total": null, "unit": null}
-{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  settings, caches and the OpenCore configuration  recipe 2"}
-{"ev": "posts.applied", "ok": true, "recipes": ["hao-opencore", "golden-gate-shader-caches"], "t": 0.0, "text": "settings, caches and the OpenCore configuration  2 recipes"}
-{"ev": "task.start", "t": 0.0, "text": "  unmount the new volumes", "total": null, "unit": null}
-{"ev": "task.end", "note": null, "ok": true, "seconds": 0.0, "t": 0.0, "text": "  unmount the new volumes"}
+{"ev": "backend.output", "t": 0.0, "text": "golden-assemble.sh: caffeinate -dimsu keeps this Mac awake until the assembly ends (pid 1241)"}
+{"ev": "backend.output", "t": 0.0, "text": "tar: Could not pack extended attributes: Too many levels of symbolic links"}
+{"ev": "backend.output", "t": 0.0, "text": "STEP layout"}
+{"ev": "step.start", "index": 1, "of": 8, "step": "Partitioning the disk", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Partitioning the disk", "total": null, "unit": null}
+{"ev": "install.activity", "name": "layout", "phase": 1, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "Started partitioning on disk0"}
+{"ev": "backend.output", "t": 0.0, "text": "STEP golden-system"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Partitioning the disk"}
+{"counter": null, "ev": "step.end", "index": 1, "of": 8, "ok": true, "seconds": 0.0, "step": "Partitioning the disk", "t": 0.0}
+{"ev": "step.start", "index": 2, "of": 8, "step": "Copying macOS 27", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Copying macOS 27", "total": null, "unit": null}
+{"ev": "install.activity", "name": "golden-system", "phase": 2, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP golden-system"}
+{"ev": "backend.output", "t": 0.0, "text": "RESULT rc=0"}
+{"ev": "backend.output", "t": 0.0, "text": "STEP group-volumes"}
+{"ev": "install.activity", "name": "group-volumes", "phase": 2, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP golden-finalize"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Copying macOS 27"}
+{"counter": null, "ev": "step.end", "index": 2, "of": 8, "ok": true, "seconds": 0.0, "step": "Copying macOS 27", "t": 0.0}
+{"ev": "step.start", "index": 3, "of": 8, "step": "Adding support for this Mac", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Adding support for this Mac", "total": null, "unit": null}
+{"ev": "install.activity", "name": "golden-finalize", "phase": 3, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP golden-data"}
+{"ev": "install.activity", "name": "golden-data", "phase": 3, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP tahoe-extensions"}
+{"ev": "install.activity", "name": "tahoe-extensions", "phase": 3, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP boot-and-esp"}
+{"ev": "install.activity", "name": "boot-and-esp", "phase": 3, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP hardware"}
+{"ev": "install.activity", "name": "hardware", "phase": 3, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "{\"installed\": [\"AppleIntelHD4000Graphics.kext\"]}"}
+{"ev": "backend.output", "t": 0.0, "text": "STEP recipes"}
+{"ev": "install.activity", "name": "recipes", "phase": 3, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP recipe darwin27-kernel"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Adding support for this Mac"}
+{"counter": null, "ev": "step.end", "index": 3, "of": 8, "ok": true, "seconds": 0.0, "step": "Adding support for this Mac", "t": 0.0}
+{"ev": "step.start", "index": 4, "of": 8, "step": "Building the kernel", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Building the kernel", "total": null, "unit": null}
+{"ev": "install.activity", "name": "recipe darwin27-kernel", "phase": 4, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP recipe golden-gate-userspace"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Building the kernel"}
+{"counter": null, "ev": "step.end", "index": 4, "of": 8, "ok": true, "seconds": 0.0, "step": "Building the kernel", "t": 0.0}
+{"ev": "step.start", "index": 5, "of": 8, "step": "Applying fixes", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Applying fixes", "total": null, "unit": null}
+{"ev": "install.activity", "name": "recipe golden-gate-userspace", "phase": 5, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "@hao {\"ev\": \"progress\", \"done\": 3, \"total\": 4, \"unit\": \"files\"}"}
+{"done": 3, "ev": "install.progress", "files_done": null, "files_total": null, "operation": "", "phase": 5, "rate": 0, "t": 0.0, "total": 4, "unit": "files"}
+{"ev": "backend.output", "t": 0.0, "text": "STEP recipe golden-gate-hello"}
+{"ev": "install.activity", "name": "recipe golden-gate-hello", "phase": 5, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP recipe golden-gate-store"}
+{"ev": "install.activity", "name": "recipe golden-gate-store", "phase": 5, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP cache-build"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Applying fixes"}
+{"counter": {"done": 3, "key": ["files", 4, ""], "rate": 0, "total": 4, "unit": "files"}, "ev": "step.end", "index": 5, "of": 8, "ok": true, "seconds": 0.0, "step": "Applying fixes", "t": 0.0}
+{"ev": "step.start", "index": 6, "of": 8, "step": "Building system libraries", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Building system libraries", "total": null, "unit": null}
+{"ev": "install.activity", "name": "cache-build", "phase": 6, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP cache-install"}
+{"ev": "install.activity", "name": "cache-install", "phase": 6, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP snapshot"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Building system libraries"}
+{"counter": null, "ev": "step.end", "index": 6, "of": 8, "ok": true, "seconds": 0.0, "step": "Building system libraries", "t": 0.0}
+{"ev": "step.start", "index": 7, "of": 8, "step": "Finishing the system", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Finishing the system", "total": null, "unit": null}
+{"ev": "install.activity", "name": "snapshot", "phase": 7, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP posts"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Finishing the system"}
+{"counter": null, "ev": "step.end", "index": 7, "of": 8, "ok": true, "seconds": 0.0, "step": "Finishing the system", "t": 0.0}
+{"ev": "step.start", "index": 8, "of": 8, "step": "Making the disk bootable", "t": 0.0}
+{"ev": "task.start", "t": 0.0, "text": "  Making the disk bootable", "total": null, "unit": null}
+{"ev": "install.activity", "name": "posts", "phase": 8, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP post hao-opencore"}
+{"ev": "install.activity", "name": "post hao-opencore", "phase": 8, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP post golden-gate-shader-caches"}
+{"ev": "install.activity", "name": "post golden-gate-shader-caches", "phase": 8, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "STEP efi-bundle"}
+{"ev": "install.activity", "name": "efi-bundle", "phase": 8, "t": 0.0}
+{"ev": "backend.output", "t": 0.0, "text": "Volume EFI on disk0s1 unmounted"}
+{"ev": "backend.output", "t": 0.0, "text": "RESULT rc=0"}
+{"ev": "task.end", "ok": true, "seconds": 0.0, "shown": false, "t": 0.0, "text": "  Making the disk bootable"}
+{"counter": null, "ev": "step.end", "index": 8, "of": 8, "ok": true, "seconds": 0.0, "step": "Making the disk bootable", "t": 0.0}

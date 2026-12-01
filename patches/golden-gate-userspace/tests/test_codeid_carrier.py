@@ -1,4 +1,4 @@
-"""The code identity carrier (src/codeid_carrier.py, src/codeid/carrier.c).
+"""The code identity carrier (src/codeid_carrier.py, src/shims/codeid/carrier.c).
 
 RunTests link the carrier against this Mac's own x86_64 shared cache (Rosetta's) and run it in an x86_64 process:
 the linker places it in memory beside the mapped cache instead of in the cache's free tail, and the hooks are called
@@ -131,7 +131,7 @@ class RunTests(unittest.TestCase):
         root = cls.root = Path(cls.tmp.name).resolve()
         include = ['-I', runtime/'include']
         objects = []
-        for name, source in (('carrier.o', HERE/'src/codeid/carrier.c'),
+        for name, source in (('carrier.o', HERE.parents[1]/'src/shims/codeid/carrier.c'),
                              ('code_identity.o', runtime/'src/code_identity.c'),
                              ('idlist.o', runtime/'src/idlist.c')):
             clang('-c', '-DHAO_TEST_SWITCHES', *include, source, '-o', root/name)
@@ -237,7 +237,7 @@ class PlanTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='codeid-plan-')
         root = Path(cls.tmp.name)
         objects = []
-        for name, source in (('carrier.o', HERE/'src/codeid/carrier.c'),
+        for name, source in (('carrier.o', HERE.parents[1]/'src/shims/codeid/carrier.c'),
                              ('code_identity.o', runtime/'src/code_identity.c'), ('idlist.o', runtime/'src/idlist.c')):
             clang('-c', '-I', runtime/'include', source, '-o', root/name)
             objects.append(carrier.Object(name, (root/name).read_bytes()))

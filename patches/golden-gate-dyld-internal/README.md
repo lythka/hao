@@ -17,10 +17,14 @@ downloaded (Spotlight listed apps below web results).
 |---|---|---|
 | `dyld4::SyscallDelegate::internalInstall() const` + 9 | `call _csr_check` (E8 rel32) | `xor eax,eax; nop dword [rax]` (31 C0 0F 1F 00) |
 
-`edits/dyld.json` declares it (literal, anchored at the symbol, the call's offset masked); `src/edit_dyld.py` does it in
-the builder (one match in the x86_64 slice, or it refuses), then the hook re-signs ad hoc with hao-runtime's identifier
-`com.apple.darwin.ignition` and installs it root:wheel 0755 `restricted`. hao-opencore r52 refuses an image whose dyld
-lacks the edit, and `hao patch` treats an edited dyld as loading on-disk roots (`tools/hao/src/livepatch.py`).
+`edits/dyld.json` declares it (literal, anchored at the symbol, the call's offset masked; one match or it refuses) and
+an ad-hoc signature with hao-runtime's identifier `com.apple.darwin.ignition`; `patch.json` `files` declares the file.
+`pipeline/materialize.py` makes it on the build Mac (signed there ad hoc), and the image build installs it from the
+overlays at the recipe's turn in set order, checked by sha256, with the declared mode, owner and flags (root:wheel 0755
+`restricted`). The overlay installer refuses the edit if the dyld it finds differs from the one the materialiser
+started from. The shared cache rebuild accepts the host-signed dyld by code identity
+(`pipeline/cache-rebuild/26B131-inputs.json` `code_identity`). hao-opencore r52 refuses an image whose dyld lacks the
+edit, and `hao patch` treats an edited dyld as loading on-disk roots (`tools/hao/src/livepatch.py`).
 
 ## Verify
 ```sh
@@ -35,6 +39,7 @@ Terminal as its top hit.
 Laptop 2026-11-19, a MacBookPro9,2 with image 8305fdd (26B131, built from fb6542df with r4): the boot-args have no `ic_csr_internal`; OCLP's Metal loads (GPU text recognition and the argument-buffer probes pass); mobileassetd used only Apple's public asset hosts (gdmf.apple.com, mesu.apple.com, updates.cdn-apple.com); Spotlight finds Terminal first. On a release-EFI image of the same day (csr-active-config 0x803) a csr_check of CSR_ALLOW_APPLE_INTERNAL from a normal process is refused, as user and as root, so only dyld counts as internal. The "InternalBuild" : "true" that mobileassetd sends on auto-asset requests is Apple's own: it marks every request that allows the same version, and stock macOS 27.2 (26B123) sends it on the same requests (evidence patcher-20261119-stock-26B123-mobileasset-internalbuild: 44 of 44 auto-asset requests that allow the same version, and no other).
 
 ## Revisions
+- r6 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r5 2026-11-19 Validated r4 on hardware (Validation). Nothing it installs changes.
 - r4 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r3 2026-11-17 Declares its scope (`requires`, docs/requires.md): edits the 26B131 runtime's dyld. Nothing it installs changes.

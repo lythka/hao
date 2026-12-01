@@ -19,6 +19,33 @@ RELEASE = {'downloads': [
     'assets': [{'row': 'x', 'size': int(0.5 * GB), 'sha256': 'd' * 64}]}
 
 
+class InstallDisk(unittest.TestCase):
+    def test_assemblies_rebuilding_the_cache_on_the_target_accept_a_120_gb_ssd_and_hold_the_peak(self):
+        # beta.2 asked for 128 GB, refusing the 120 GB SSDs these Macs often have (120,034,123,776 bytes)
+        import json
+        need = space.install_disk()
+        self.assertEqual(need['minimum'], 110)
+        self.assertGreaterEqual(need['minimum'] - need['peak'], need['margin'])
+        top = Path(__file__).resolve().parents[3]
+        found = 0
+        for path in sorted((top / 'pipeline' / 'assemblies').glob('*.json')):
+            a = json.loads(path.read_text())
+            if not a.get('cache_rebuild_hook'):          # the shared cache is rebuilt on the target
+                continue
+            found += 1
+            self.assertEqual(a['size_bytes'], need['minimum'] * GB, path.name)
+            self.assertLessEqual(a['size_bytes'], 120_034_123_776, path.name)
+        self.assertTrue(found)
+
+
+    def test_apples_shared_cache_needs_less(self):
+        # owner 2026-11-30: with Apple's shared cache nothing is rebuilt on the disk
+        rebuilt, stock = space.install_disk(), space.install_disk(rebuild=False)
+        self.assertEqual((rebuilt['minimum'], stock['minimum']), (110, 60))
+        self.assertEqual(stock['peak'], stock['installed'])
+        self.assertEqual(rebuilt['peak'], rebuilt['installed'] + rebuilt['rebuild'])
+
+
 class Plan(unittest.TestCase):
     def test_target_rebuild_is_shown_without_adding_host_scratch(self):
         stock=space.plan(RELEASE); rebuilt=space.plan(dict(RELEASE,install_cache_rebuild=True))

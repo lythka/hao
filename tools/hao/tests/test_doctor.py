@@ -38,7 +38,7 @@ class Python(unittest.TestCase):
     def test_wrong_python_on_a_build_mac_fails(self):
         r = D.check_python('build', P, version=(3, 12, 14), which=lambda n: '/x/' + n)
         self.assertEqual(state(r, 'python'), ['fail', 'ok'])       # the interpreter, then what the pipeline runs
-        self.assertIn('pipeline/ runs /x/python3.14', r[1]['detail'])
+        self.assertIn('the build tools run /x/python3.14', r[1]['detail'])
         self.assertIn('needs 3.14', r[0]['detail'])
 
     def test_kit_python_is_right_on_the_usb_installer(self):
@@ -81,18 +81,14 @@ class Host(unittest.TestCase):
 
 
 class Downloads(unittest.TestCase):
-    def test_only_candidate_hosted_urls_are_exempt(self):
+    def test_only_publishers_urls_are_checked(self):
+        # our own files are in the release's bundle, checked by sha256; before publishing their URLs do not answer
         from unittest import mock
-        hosted = 'https://github.com/lythka/hao-assets/releases/download/unpublished/python.tar.gz'
-        rel = dict(candidate=True, downloads=[dict(name='python', url=hosted),
-                                              dict(name='Apple', url='https://swcdn.apple.com/input')])
+        ours = 'https://github.com/lythka/hao-patcher/releases/download/v0.0.1-beta.2/hao-v0.0.1-beta.2.tar'
+        rel = dict(downloads=[dict(name='ours', url=ours), dict(name='Apple', url='https://swcdn.apple.com/input')])
         with mock.patch.object(D, 'head', return_value=404) as head:
             self.assertEqual(state(D.check_urls(rel, P, False), 'urls'), ['fail'])
             self.assertEqual([c.args[0] for c in head.call_args_list], ['https://swcdn.apple.com/input'])
-            head.reset_mock()
-            rel['candidate'] = False
-            D.check_urls(rel, P, False)
-            self.assertEqual(len(head.call_args_list), 2)
 
     REL = {'downloads': [{'name': 'a.pkg', 'url': 'https://swcdn.apple.com/a', 'mirrors': ['https://m/a']},
                          {'name': 'b.dmg', 'url': 'https://updates.cdn-apple.com/b'}]}
@@ -178,7 +174,7 @@ class AppleMirror(unittest.TestCase):
 
     def test_not_set(self):
         r = self.run_({})
-        self.assertEqual((r[0]['state'], r[0]['detail']), ('skip', 'mirror: not set (downloads go to the origin)'))
+        self.assertEqual((r[0]['state'], r[0]['detail']), ('skip', 'mirror: not set (files download from their publishers)'))
 
     def test_all_held(self):
         r = self.run_({'HAO_MIRROR': 'http://m:8080/'}, opener=self.opener(index={
@@ -218,3 +214,61 @@ class AppleMirror(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class UnsignedNotice(unittest.TestCase):
+    def test_unsigned_signature_shows_notice_without_waiver(self):
+        import os
+        import signing
+        from unittest import mock
+        path = Path('/fixture/release.json')
+        key = os.path.abspath(str(path))
+        with mock.patch.object(signing, 'load_keys', return_value={}), \
+             mock.patch.object(signing, 'verified', return_value=path), \
+             mock.patch.dict(signing._VERIFIED, {key:(None, 'UNSIGNED (owner waiver: private words)', 'sha256 checked')}):
+            rows = D.check_signature(path, 'create-installer')
+        self.assertEqual(rows[0]['detail'],
+                         'This developer preview is not signed. hao checks every file against SHA256SUMS.')
+        self.assertNotIn('waiver', str(rows))
+
+
+class ReleaseView(unittest.TestCase):
+    REL = {'downloads': [{'name': 'a.pkg', 'url': 'https://swcdn.apple.com/a'}]}
+
+    def names(self, checkout, purpose='create-installer', env=None):
+        import os
+        import frontdoor as FD
+        from unittest import mock
+        with mock.patch.object(FD, 'checkout', return_value=checkout), mock.patch.object(D, 'check_disk', return_value=[]), \
+                mock.patch.dict(os.environ, env or {}, clear=False):
+            if not env:
+                os.environ.pop('HAO_MIRROR', None)
+            return [r['name'] for r in D.checks(purpose, 'build', self.REL, '/nonexistent', offline=True, run=runner(),
+                                                signature=[])]
+
+    def test_a_release_shows_the_mirror_rows_only_when_asked(self):
+        self.assertNotIn('mirror', self.names(False))
+        self.assertNotIn('apple-mirror', self.names(False))
+        self.assertIn('apple-mirror', self.names(False, env={'HAO_MIRROR': 'https://mirror.invalid'}))
+        self.assertIn('mirror', self.names(False, purpose='release'))
+        self.assertEqual([n for n in self.names(True) if 'mirror' in n], ['mirror', 'apple-mirror'])
+
+    def test_an_unsigned_release_is_read(self):
+        # a release under an owner waiver has a "warn" signature row, and its release.json still sets the disk and URLs
+        import io
+        import json
+        import types
+        import console_ui as CON
+        import signing
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'release.json'
+            path.write_text(json.dumps(self.REL))
+            seen = []
+            row = dict(name='signature', state='warn', detail='not signed', fix=None, verified=True)
+            with mock.patch.object(D, 'check_signature', return_value=[row]), \
+                    mock.patch.object(signing, 'verified', return_value=path), \
+                    mock.patch.object(D, 'checks', side_effect=lambda *a, **k: seen.append(a[2]) or []):
+                a = types.SimpleNamespace(release=str(path), purpose='create-installer', offline=True, cache=None)
+                D.doctor(a, CON.Console('quiet', out=io.StringIO(), err=io.StringIO(), colour=False))
+        self.assertEqual(seen, [self.REL])

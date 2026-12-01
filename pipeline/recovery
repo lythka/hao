@@ -1,8 +1,8 @@
 #!/bin/zsh
 # recovery TARGET MACOS_BUILD PATCH_SET: the macOS Recovery for TARGET from MACOS_BUILD's BaseSystem and the set's
 # recovery patches, on this Apple silicon Mac, plus the netrec disk the NetBoot server serves.
-#   host: BaseSystem + the set's recovery patches (each make.sh builds its binaries) -> builder VM, root:
-#   stages/recovery.sh (patches, kernel collection) -> host: stages/netrec.sh (the target's OpenCore + the BaseSystem)
+#   host: BaseSystem + the set's recovery patches (each make.sh builds its binaries; stages/rec-files.py lists the
+#   files each declares) -> builder VM, root: stages/recovery.sh (the declared files, kernel collection) -> host: stages/netrec.sh (the target's OpenCore + the BaseSystem)
 # Output OUT (default store/recovery/TARGET-MACOS_BUILD-PATCH_SET): BaseSystem.dmg, http/<model>/{netrec.img,
 # netrec.md5,boot.ipxe} (a NetBoot srv tree), volume/{BaseSystem.dmg (a clone), BaseSystem.chunklist (unsigned,
 # stages/chunklist.py), patches.txt} (what patches/rec-install-volume puts on an image's Recovery volume),
@@ -39,7 +39,7 @@ step inputs
 cp -c $($L path $LOCK unpack)/out/BaseSystem-x86_64.dmg $SH/in/BaseSystem.dmg
 python3 -I $P/patches.py plan $P/sets/$SET.txt $TJ $BUILD > $RUN/plan.txt
 awk '$1 == "recovery"' $RUN/plan.txt > $SH/patches.txt
-python3 -I $P/patches.py revisions $(cut -d' ' -f2 $SH/patches.txt) > $RUN/revisions.txt
+python3 -I $P/patches.py digests $(cut -d' ' -f2 $SH/patches.txt) > $RUN/digests.txt
 row() { if [[ -f $LOCK/$1 ]]; then $L path $LOCK $1; else $L path $COMMON $1; fi; }   # the build's row, else common's
 i=0
 while read -r stage name ins; do
@@ -49,6 +49,7 @@ while read -r stage name ins; do
     for n in ${=ins}; do cp -Rc $(row $n) $d/inputs/$n; done
     [[ ! -f $d/make.sh ]] || sh $recipe/make.sh $d/build   # host build of the patch's binaries
 done < $SH/patches.txt
+python3 -I $P/stages/rec-files.py $SH/patches.txt $SH/rec   # each recipe's declared files, for recovery.sh
 cut -d' ' -f2 $SH/patches.txt | tr '\n' ' '; echo
 
 step system

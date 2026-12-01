@@ -58,7 +58,7 @@ class Planted(unittest.TestCase):
 
     def test_set_that_differs_from_its_profile_fails_sets(self):
         self.planted('pipeline/sets/golden-gate-26B131.txt',
-                     lambda t: ''.join(l for l in t.splitlines(True) if not l.startswith('golden-gate-hello ')))
+                     lambda t: ''.join(l for l in t.splitlines(True) if not l.startswith('golden-gate-metal27')))
         ok, out = CI['check_sets'](self.tree, {})
         self.assertFalse(ok)
         self.assertIn('golden-gate-26B131', out)
@@ -71,7 +71,7 @@ class Planted(unittest.TestCase):
 
     def test_suites_cover_every_test_folder_and_no_store(self):
         found = CI['suites'](self.tree)
-        for d in ('pipeline/tests', 'tools/hao/tests', 'tools/edit-engine/tests', 'cache/metallib/lib'):
+        for d in ('pipeline/tests', 'tools/hao/tests', 'src/host-tools/edit-engine/tests', 'src/cache/metallib/lib'):
             self.assertIn(d, found)
         self.assertFalse([d for d in found if d.startswith('store')])
 
@@ -82,7 +82,7 @@ class Planted(unittest.TestCase):
         folders = {str(Path(f).parent) for f in files if Path(f).name.startswith('test') and f.endswith('.py')}
         missed = sorted(d for d in folders if not any(d == s or d.startswith(s + '/') for s in found))
         self.assertEqual(missed, [])
-        for d in ('tools/metal-wrapper/spec/tests', 'tools/tahoe-donors/cache-dylib/tests'):
+        for d in ('src/metal/wrapper/spec/tests', 'src/host-tools/tahoe-donors/cache-dylib/tests'):
             self.assertIn(d, found)
 
     def test_network_is_closed_but_local_servers_are_not(self):

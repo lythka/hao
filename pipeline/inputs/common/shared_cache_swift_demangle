@@ -1,1 +1,3 @@
-ed7f55178860ed25624c83e374beafd3a7062691826a3fcf421f825b373f36b4 store/artifacts/shared-cache-demangle-20261120-v2/swift-demangle
+# src/build swift-demangle with the LLVM 21 toolchain (row llvm_toolchain) and the SDK row macos_sdk, no Xcode.
+# Was ed7f5517 (Xcode 27): the same text for 99,062 catalog type names, arm64 and x86_64.
+3d5a511882bd6444d5f60eeb406893f256f2f0123d87276aed53cad1a40e89e6 store/artifacts/swift-demangle-20261130-6cb87709b858/swift-demangle

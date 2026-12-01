@@ -1,16 +1,25 @@
 {
- "revision": 7,
  "pack": "base",
  "variant": "cache-catalog",
  "replaces": "hao-runtime-fold",
  "stage": "oclp-hook",
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:hao_runtime_fold_catalog"
+  ],
+  "writes": [
+   "row:hao_runtime_fold_catalog!embed/manifest.json",
+   "usr/lib/hao/install.json",
+   "usr/lib/hao/aot",
+   "private/var/db/hao"
+  ],
+  "why": "Gives each arm64-only program of the target's System that has the recorded source hash an x86_64 stub slice in place (every path the row's embed/manifest.json lists), checks the whole installed System for unbound stubs and writes install.json from that run, with the payload's own hao-install.py steps (src/embed_step.py); the payload's files, usr/lib/dyld's replacement included, are declared and come from the overlays first."
+ },
  "inputs": [
   "hao_runtime_fold_catalog"
  ],
  "status": "product",
- "validated": true,
- "validated_revision": 6,
- "validated_digest": "0e0c68ea624f9b9300a11d9c07787d65149a3ae99326a48e6868cc92ee3a52b3",
  "files": [
   {
    "path": "usr/libexec/hao",
@@ -45,6 +54,18 @@
     "kind": "hao",
     "row": "hao_runtime_fold_catalog",
     "note": "hao code-identity library loaded by the stubs (payload root)"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "usr/lib/hao/libhao_swift_compat.dylib",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold_catalog",
+    "note": "hao Swift compatibility library (payload root)"
    },
    "install": {
     "mode": "0755",
@@ -100,6 +121,30 @@
    }
   },
   {
+   "path": "usr/lib/hao/aot-list",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold_catalog",
+    "note": "the programs `hao --aot` with no FILE caches, one absolute path per line (payload root)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/LaunchDaemons/hao.aot.plist",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold_catalog",
+    "note": "the automatic AOT job: `hao --aot --auto` at load, background priority, log /private/var/log/hao/aot-auto.log (payload root)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
    "path": "usr/lib/hao/if",
    "origin": {
     "kind": "hao",
@@ -145,7 +190,7 @@
    "path": "usr/lib/hao/install.json",
    "origin": {
     "kind": "hao",
-    "note": "the installation record hao-install.py writes last (embedded, already embedded, kept native, missing, replaced, AOT, errors); root:wheel 0644"
+    "note": "the record of the target step (src/embed_step.py: hao-install.py install_record and write_record): what was embedded, kept native, missing, replaced (usr/lib/dyld, from the overlays), the AOT folders and caches"
    },
    "install": {
     "mode": "0644",
@@ -168,5 +213,18 @@
   ],
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "proven_on": [
+  {
+   "model": "MacBookPro9,2",
+   "os": "26B131",
+   "donor": "25G342",
+   "digest": "82ea0076e3a18d47f7d0c3ee252c4b63429796e60d2dbbcfd6ab1c3764e1303b",
+   "output": "97858b655ebc7ba38f29f23cea1e71cd50297a3831c474dbda0744cba003038e",
+   "evidence": "laptop boot 2026-11-22, dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6)"
+  }
+ ],
+ "make_reads": [
+  "patches/hao-runtime/src/embed_step.py"
+ ]
 }

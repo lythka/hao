@@ -1,0 +1,86 @@
+#!/bin/bash
+# argbuf OUT --icbe ORIGINAL_ICBE | --icbe-stub [--runtime STOCK_REPLAY_RUNTIME] [--driver ORIGINAL_MTL_DRIVER] [--diagnostics]
+#
+# --icbe-stub links against an empty stub with Apple's iCBE install name and versions instead of the original (the
+# wrapper imports nothing from it, so the release bytes are the same): what src/build argbuf does.
+# Builds everything in this tool into OUT (new, or an empty folder):
+#   OUT/igil_tool                 host build of the IGIL rewrite (tests, inspecting a rewrite)
+#   OUT/iCBE.dylib                x86_64 wrapper, re-exports iCBE-real.dylib from the GL driver bundle
+#   OUT/iCBE-real.dylib           copy of ORIGINAL_ICBE (the image's repaired iCBE; installed beside the wrapper)
+#   OUT/libargbuf.dylib           x86_64 device side (argument-buffer layout/encoder, draw-time binding)
+#   OUT/probes/probeN             x86_64 GPU test programs (run on the laptop; see README)
+#   OUT/kernels/NAME.metallib     host-harness kernels (AIR air64_v25, readable by the 3802 compiler)
+#   OUT/rt-wrap                   with --runtime: a replay runtime whose dl/iCBE.dylib is the wrapper
+#   OUT/AppleIntelHD4000GraphicsMTLDriver  with --driver: that driver binary plus LC_LOAD_WEAK_DYLIB of libargbuf
+#                                 (installed beside it in the MTL driver bundle's Contents/MacOS)
+# Everything x86_64 is ad hoc signed. Nothing is run. --diagnostics builds a wrapper that also honours the harness
+# switches (ICBE_WRAP_*, ARGBUF_IR_DUMP_DIR, ARGBUF_LLVM_OPTIONS); it is never installed (row metal_argbuf pins the
+# release bytes).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out= icbe= rt= drv= diag=()
+while (($#)); do
+    case $1 in
+    --icbe) icbe=$2; shift 2 ;;
+    --icbe-stub) icbe=stub; shift ;;
+    --runtime) rt=$2; shift 2 ;;
+    --driver) drv=$2; shift 2 ;;
+    --diagnostics) diag=(-DARGBUF_DIAGNOSTICS=1); shift ;;
+    -*) echo "unknown option $1" >&2; exit 2 ;;
+    *) out=$1; shift ;;
+    esac
+done
+[[ -n $out && -n $icbe ]] || { sed -n 2,18p "$0" >&2; exit 2; }
+[[ ! -e $out || -z $(ls -A "$out") ]] || { echo "$out is not empty; give a new folder" >&2; exit 2; }
+mkdir -p "$out/probes" "$out/kernels"; out=$(cd "$out" && pwd)
+if [[ $icbe == stub ]]; then
+    stub=$(mktemp -d); icbe=$stub/iCBE.dylib; printf '\n' > "$stub/empty.c"
+    xcrun clang -arch x86_64 -mmacosx-version-min=11.7 -dynamiclib "$stub/empty.c" -install_name \
+        /Library/Caches/com.apple.xbs/Binaries/GPUDriversIntel/install/Symbols/Release-ivb/iCBE.dylib \
+        -current_version 0 -compatibility_version 0 -o "$icbe"
+fi
+[[ -f $icbe ]] || { echo "no file $icbe" >&2; exit 2; }
+T=/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS
+M=/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS
+X86=(-arch x86_64 -mmacosx-version-min=11.7)
+src=$here/src
+
+clang -O1 -Wall -Wextra "$src/compiler/igil_rewrite.c" "$src/compiler/igil_tool.c" -o "$out/igil_tool"
+
+cp "$icbe" "$out/iCBE-real.dylib"
+clang "${X86[@]}" ${diag[@]+"${diag[@]}"} -O1 -Wall -dynamiclib "$src/compiler/icbe_wrap.c" "$src/compiler/igil_rewrite.c" \
+    "$src/compiler/air_hook.c" "$src/compiler/air_pass.c" \
+    -Wl,-not_for_dyld_shared_cache -Wl,-reexport_library,"$out/iCBE-real.dylib" -install_name "$T/iCBE.dylib" -o "$out/iCBE.dylib"
+old=$(otool -l "$out/iCBE.dylib" | grep -A2 LC_REEXPORT_DYLIB | awk '/name/{print $2}')
+install_name_tool -change "$old" "$T/iCBE-real.dylib" "$out/iCBE.dylib" 2>/dev/null
+codesign -f -s - "$out/iCBE.dylib"
+
+clang "${X86[@]}" -fobjc-arc -O1 -Wall -Wextra -Wno-unused-parameter -Wno-protocol -Wno-mismatched-parameter-types \
+    -Wl,-no_warn_inits -dynamiclib "$src/device/argbuf.m" "$src/device/astc.m" "$src/device/heap.m" "$src/device/argbuf_tramp.s" \
+    -framework Foundation -framework Metal -late -install_name "$M/libargbuf.dylib" -o "$out/libargbuf.dylib"
+codesign -f -s - "$out/libargbuf.dylib"
+
+for p in "$here"/probes/*.m; do
+    n=$(basename "$p" .m)
+    clang "${X86[@]}" -fobjc-arc -O1 -Wall "$p" -framework Foundation -framework Metal -late -o "$out/probes/$n"
+    codesign -f -s - "$out/probes/$n"
+done
+
+for k in "$here"/kernels/*.metal; do
+    n=$(basename "$k" .metal)
+    xcrun -sdk macosx metal -target air64_v25-apple-macosx13.0 -std=metal3.0 -c "$k" -o "$out/kernels/$n.air"
+    xcrun -sdk macosx metallib "$out/kernels/$n.air" -o "$out/kernels/$n.metallib"
+done
+
+if [[ -n $rt ]]; then
+    rt=$(cd "$rt" && pwd -P); w=$out/rt-wrap
+    mkdir -p "$w/dl"
+    for x in bin bundles fw root runtime.json; do ln -s "$rt/$x" "$w/$x"; done
+    for x in "$rt"/dl/*; do [[ $(basename "$x") == iCBE.dylib ]] || ln -s "$x" "$w/dl/"; done
+    cp "$out/iCBE.dylib" "$w/dl/iCBE.dylib"; cp "$out/iCBE-real.dylib" "$w/dl/iCBE-real.dylib"
+fi
+if [[ -n $drv ]]; then
+    python3.14 -I "$here/../../../patches/metalold-selectors/src/add_weak_dylib.py" "$drv" "$out/AppleIntelHD4000GraphicsMTLDriver" "$M/libargbuf.dylib"
+    codesign -f -s - "$out/AppleIntelHD4000GraphicsMTLDriver"
+fi
+echo "built into $out"

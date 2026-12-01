@@ -1,10 +1,10 @@
-"""patch.json "files" lists what apply.sh installs: every declared path is a destination in apply.sh, and every
-file it copies from src/ or builds with make.sh is declared. These recipes edit no bytes, so there is no edit spec
-and no byte-equality test; the text of apply.sh and make.sh is the only reference that can run on the host.
+"""patch.json "files" says what pipeline/recovery installs for this recipe: stages/rec-files.py turns the
+declaration into the lines stages/recovery.sh installs (the recipe runs no script of its own). The one edit, the
+installer button in Utilities.plist, is an edit spec (tests/test_edit.py).
 python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests"""
 import json
 from pathlib import Path
-import re
+import runpy
 import sys
 import unittest
 
@@ -13,35 +13,44 @@ TOP = PATCH.parents[1]
 sys.path.insert(0, str(TOP / 'pipeline'))
 import patches   # noqa: E402
 
-FILES = json.loads((PATCH / 'patch.json').read_text())['files']
-APPLY = (PATCH / 'apply.sh').read_text()
+P = json.loads((PATCH / 'patch.json').read_text())
+FILES = P['files']
+ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
+# what the recipe installs, as rec-files.py lines (action, destination, source, mode); the edit is the edit engine's
+ART = 'inputs/golden_gate_installer_art!Resources/'
+RES = 'Install macOS Tahoe.app/Contents/Resources/'
+LANGS = ['ar', 'bg', 'ca', 'cs', 'da', 'de', 'el', 'en', 'en_AU', 'en_GB', 'es', 'es_419', 'fi', 'fr', 'fr_CA', 'he', 'hi',
+         'hr', 'hu', 'id', 'it', 'ja', 'kk', 'ko', 'lt', 'ms', 'nl', 'no', 'pl', 'pt', 'pt_PT', 'ro', 'ru', 'sk', 'sl', 'sv',
+         'th', 'tr', 'uk', 'vi', 'zh_CN', 'zh_HK', 'zh_TW']   # the licences both Tahoe's and Golden Gate's installer have
+EXPECTED = [
+    ('contents', 'Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', 'inputs/rec_install_assistant', ''),
+    ('contents', RES + 'Assets.car', ART + 'Assets.car', ''),
+    ('contents', RES + 'InstallAssistant.icns', ART + 'InstallAssistant.icns', ''),
+] + [('contents', RES + l + '.lproj/License.rtf', ART + l + '.lproj/License.rtf', '') for l in LANGS] + [
+    ('install', 'usr/local/ssdtools/ssdinstall', 'inputs/ssdinstall', '0755'),
+    ('install', 'usr/local/ssdtools/startup-internal', 'src/startup-internal', '0755'),
+    ('install', 'usr/local/ssdtools/bin/ssdpush-agent', 'inputs/ssdpush_agent_x86_64', '0755'),
+]
 
 
 class Declaration(unittest.TestCase):
     def test_declaration_has_no_problems(self):
-        self.assertEqual(patches.file_problems(str(PATCH), json.loads((PATCH / 'patch.json').read_text())), [])
-        self.assertTrue(all('origin' in f for f in FILES))
+        self.assertEqual(patches.file_problems(str(PATCH), P), [])
+        self.assertTrue(all('origin' in f or 'edits' in f for f in FILES))
 
-    def test_every_declared_file_is_installed_by_apply_sh(self):
+    def test_declaration_gives_the_installed_files(self):
+        self.assertEqual(ENTRIES(P), EXPECTED)
         for f in FILES:
-            if f['path'].startswith('usr/local/ssdtools/bin/'):
-                self.assertIn('$BS/usr/local/ssdtools/bin/', APPLY)
-            elif f['path'].startswith('usr/local/ssdtools/'):
-                self.assertIn('$BS/usr/local/ssdtools/', APPLY)
-                self.assertIn(f['path'].rsplit('/', 1)[1], APPLY)
-            elif f['path'].startswith('System/Library/LaunchDaemons/'):
-                self.assertIn('$BS/' + f['path'], APPLY)
-            elif f['path'].endswith('IO80211.framework'):
-                self.assertIn('t=' + f['path'], APPLY)
+            if 'install' in f and 'mode' in f['install']:
+                self.assertEqual(f['install'].get('owner'), 'root:wheel', f['path'])
 
-    def test_every_copied_or_built_file_is_declared(self):
-        declared = {f['path'].rsplit('/', 1)[1] for f in FILES}
-        installed = set()
-        for m in re.finditer(r'\$P/(?:src|build)/([^\s"]+)', APPLY):
-            installed.add(m.group(1))
-        for name in installed:
-            self.assertIn(name, declared)
-            self.assertTrue((PATCH / 'src' / name).is_file() or (PATCH / 'make.sh').is_file(), name)
+    def test_every_source_is_in_the_recipe(self):
+        make = (PATCH / 'make.sh').read_text() if (PATCH / 'make.sh').is_file() else ''
+        for action, dest, src, mode in ENTRIES(P):
+            if src.startswith('src/'):
+                self.assertTrue((PATCH / src).is_file(), src)
+            elif src.startswith('build/'):
+                self.assertIn(src.split('/', 1)[1], make, src)
 
 
 if __name__ == '__main__':

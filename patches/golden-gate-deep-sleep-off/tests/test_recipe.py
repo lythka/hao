@@ -1,10 +1,9 @@
-"""golden-gate-deep-sleep-off: the daemon apply.sh installs, run on a stand-in Data tree.
+"""golden-gate-deep-sleep-off: the daemon the recipe declares, its script run on a stand-in tree.
 python3.14 -I -B -m unittest discover -s patches/golden-gate-deep-sleep-off/tests"""
-import os
+import json
 import pathlib
 import plistlib
 import shutil
-import stat
 import subprocess
 import tempfile
 import unittest
@@ -48,23 +47,19 @@ class Daemon(unittest.TestCase):
         self.assertEqual((calls, marked), (['-a standby 0 autopoweroff 0 hibernatemode 0'], False))
 
 
-@unittest.skipUnless(shutil.which('plutil'), 'needs plutil (macOS)')
-class Apply(unittest.TestCase):
-    def test_installs_the_daemon_root_644(self):
-        tmp = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, tmp)
-        (tmp / 'bin').mkdir()
-        for tool in ('install',):   # not root here: install without owner flags
-            (tmp / 'bin' / tool).write_text('#!/bin/sh\nwhile [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done\n'
-                                            'exec /usr/bin/install "$@"\n')
-            (tmp / 'bin' / tool).chmod(0o755)
-        data = tmp / 'data'
-        data.mkdir()
-        env = dict(os.environ, PATH='%s:/usr/bin:/bin' % (tmp / 'bin'), DATA=str(data), P=str(PATCH))
-        r = subprocess.run(['sh', '-eu', str(PATCH / 'apply.sh')], env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual((data / REL).read_bytes(), (PATCH / 'src/local.hao.deep-sleep-off.plist').read_bytes())
-        self.assertEqual(stat.S_IMODE((data / REL).stat().st_mode), 0o644)
+class Declaration(unittest.TestCase):
+    def test_declares_the_daemon_from_its_folder_root_644(self):
+        pj = json.loads((PATCH / 'patch.json').read_text())
+        self.assertNotIn('target_step', pj)                  # no script: the overlays install the file
+        self.assertFalse((PATCH / 'apply.sh').exists())
+        self.assertEqual(pj['files'], [{'path': REL, 'origin': dict(pj['files'][0]['origin'], kind='hao',
+                                                                    file='src/local.hao.deep-sleep-off.plist'),
+                                        'install': {'mode': '0644', 'owner': 'root:wheel'}}])
+
+    @unittest.skipUnless(shutil.which('plutil'), 'needs plutil (macOS)')
+    def test_the_daemon_lints(self):
+        subprocess.run(['plutil', '-lint', str(PATCH / 'src/local.hao.deep-sleep-off.plist')], check=True,
+                       capture_output=True)
 
 
 if __name__ == '__main__':

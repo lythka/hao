@@ -1,5 +1,5 @@
-"""edits/driver.json declares what src/add_weak_dylib.py does for this recipe: the engine's output is byte-identical
-to the script's (before the hook's `codesign -f -s -`).
+"""edits/driver.json declares the driver's weak load command: the engine's output is byte-identical to
+patches/metalold-selectors/src/add_weak_dylib.py's for this recipe's dylib (before the spec's ad-hoc signature).
 python3.14 -I -B -m unittest discover -s patches/golden-gate-metal-argbuf/tests
 
 Real input: the driver after golden-gate-metal-framebuffer (sha256 a9f430e2...).
@@ -15,8 +15,8 @@ import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-sys.path.insert(0, str(TOP / 'tools/edit-engine/src'))
-sys.path.insert(0, str(TOP / 'tools/edit-engine/tests'))
+sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
+sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/tests'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 import fixture   # noqa: E402
@@ -29,7 +29,7 @@ DRIVER = 'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Con
 def script_output(data):
     d = Path(tempfile.mkdtemp())
     (d / 'in').write_bytes(data)
-    r = subprocess.run([sys.executable, '-I', str(PATCH / 'src/add_weak_dylib.py'), str(d / 'in'), str(d / 'out'), DYLIB],
+    r = subprocess.run([sys.executable, '-I', str(TOP / 'patches/metalold-selectors/src/add_weak_dylib.py'), str(d / 'in'), str(d / 'out'), DYLIB],
                        capture_output=True, text=True)
     if r.returncode:
         raise AssertionError(r.stderr)
@@ -43,7 +43,7 @@ class Declaration(unittest.TestCase):
         files = json.loads((PATCH / 'patch.json').read_text())['files']
         entry = next(f for f in files if f['path'] == DRIVER)
         self.assertEqual(entry['edits'], 'edits/driver.json')
-        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})   # as the hook installs it
+        self.assertEqual(entry['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
         rows = {f['path'].rsplit('/', 1)[-1]: f for f in files if 'source' in f}
         self.assertEqual(sorted(rows), ['iCBE-real.dylib', 'iCBE.dylib', 'libargbuf.dylib'])
         for name, f in rows.items():
@@ -55,8 +55,8 @@ class Declaration(unittest.TestCase):
     def test_same_bytes_as_add_weak_dylib_on_a_synthetic_driver(self):
         driver = fixture.dylib(size=0x3000, text_at=0x1000, text_size=0x1000,
                                ident=b'/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver')
-        # as the file is when this recipe runs: the selectors and framebuffer recipes' weak load commands are in it
-        driver, _, _ = engine.macho.add_dylib(driver, '/usr/lib/libmetalold-selectors.dylib', weak=True)
+        # as the file is when this recipe runs in the HD 4000 sets: the framebuffer recipe's weak load command is in it
+        # (metalold-selectors' comes before it only on the OCLP fallback)
         driver, _, _ = engine.macho.add_dylib(driver, '/usr/lib/libmetal-framebuffer.dylib', weak=True)
         out, record = engine.apply(SPEC, driver, repo=str(TOP))
         self.assertEqual(out, script_output(driver))

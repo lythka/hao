@@ -1,15 +1,18 @@
 {
- "revision": 5,
  "pack": "recovery",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser",
    "origin": {
     "kind": "hao",
-    "note": "lcwrap, built from src/lcwrap.c by make.sh (x86_64, ad hoc signed); takes the path of the binary it starts"
+    "row": "rec_lcwrap",
+    "note": "lcwrap, built from src/recovery/language-list/lcwrap.c by src/build (x86_64, ad hoc signed); takes the path of the binary it starts; the release asset row rec_lcwrap pins it"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
@@ -17,16 +20,35 @@
    "origin": {
     "kind": "tahoe",
     "name": "Language Chooser",
-    "note": "the Recovery's own binary, moved here unchanged by apply.sh (mv)"
+    "note": "the Recovery's own binary, moved here unchanged by pipeline/recovery (mv)",
+    "moved_from": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser"
    }
   },
   {
    "path": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/lcfast.dylib",
    "origin": {
     "kind": "hao",
-    "note": "built from src/lcfast.m by make.sh (x86_64, ad hoc signed); ends the fake progress so the list shows at once"
+    "row": "rec_lcfast",
+    "note": "built from src/recovery/language-list/lcfast.m by src/build (x86_64, ad hoc signed); ends the fake progress so the list shows at once; the release asset row rec_lcfast pins it"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "inputs": [
+  "rec_lcwrap",
+  "rec_lcfast"
+ ]
 }

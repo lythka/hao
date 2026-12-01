@@ -1,0 +1,805 @@
+"""cache-loop: put a rebuilt x86_64 shared-cache family into an installed dev image's OS cryptex, with no image build.
+
+Developers only. `hao cache install|revert|status` runs it in a hao checkout, and a bundle's own `cache-loop` launcher
+runs it from the NetBoot Recovery; a release has neither command. It refuses any image without the dev pack.
+
+Host (`make swiftmeta pack`, or directly):
+  cacheloop.py pack FAMILY OUT [--source-inputs FILE] [--python TAR] [--previous FAMILY]
+      OUT/family (the family's files as clones, build.json, provider-provenance.json, retired-roots.txt, the runtime
+      recipe sidecars), OUT/code (this module, golden-gate-shared-cache's fold.py and providers.txt,
+      golden-gate-userspace's src, golden-image.py), OUT/cache-loop.json (every file's sha256, the family digest, the
+      source cache the family must come from, the runtime decision) and OUT/cache-loop (the launcher).
+
+Target (root, from the NetBoot Recovery; the internal disk is not booted):
+  cacheloop.py install --bundle OUT [--disk diskN] [--allow-provider-change] [--dry-run]
+  cacheloop.py revert [--disk diskN]           the image's own family back, and the manifests hao verify reads
+  cacheloop.py status [--disk diskN]
+
+install checks, before it writes anything: root; the APFS tools the fold uses; one macOS volume group on the disk with a
+folded image (golden-gate-shared-cache's record on System); the dev pack among the installed manifests; the bundle's
+files against cache-loop.json; the macOS build; the reviewed roots (fold.check_roots) and their bytes against the
+ones the image retired (the System record's providers); the family's input caches against the source inventory; no
+image of the new family on System (fold.gate); 40 GB free in the container. It then keeps the image's os.dmg (a clone
+in Preboot, made once) and the manifests, and builds the new sealed OS cryptex with fold.fold_cryptex, the image
+build's own code, fills its holes with golden-image's allocate_cryptex_images (#90), and updates the manifests'
+cache entries. The record is Data/private/var/db/hao/cache-loop/current.json; its "ledger" line goes into the host's
+swap ledger (pipeline/swaps.py record-cache). revert puts the kept os.dmg and manifests back, which is also the state
+hao-runtime's hao-install.py expects (its payload names the image's cache UUID).
+"""
+import argparse
+import contextlib
+import datetime
+import hashlib
+import json
+import os
+from pathlib import Path
+import plistlib
+import runpy
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+TOP = HERE.parents[2]                     # a checkout, or a bundle's code/ folder: the same layout
+FOLD = TOP / 'patches/golden-gate-shared-cache/src'
+USERSPACE = TOP / 'patches/golden-gate-userspace/src'
+GOLDEN_IMAGE = TOP / 'pipeline/stages/golden-image.py'
+WEAKEN = TOP / 'pipeline/stages/weaken-dylibs.py'   # the kit's x86_64 CPython gets the same edit (inputs.sh)
+# hdiutil refuses a mountpoint on the internal Data volume in the NetBoot Recovery ("Permission denied"): every image
+# and volume is mounted under a folder in the Recovery's own /private/tmp. Large files stay where they are (the new
+# cryptex images in Preboot beside os.dmg, the bundle and the state on Data).
+MOUNT_ROOT = '/private/tmp'
+INVENTORY = TOP / 'pipeline/cache-rebuild/{build}-inputs.json'
+
+BASE = 'dyld_shared_cache_x86_64'
+DYLD = 'System/Library/dyld'
+CRYPTEX_DYLD = 'System/Volumes/Preboot/Cryptexes/OS/' + DYLD + '/'
+LEDGER_PATH = '/' + CRYPTEX_DYLD + BASE + '*'     # the swap ledger's key for the whole family
+SYSTEM_RECORD = 'System/Library/CoreServices/golden-gate-shared-cache.json'
+MANIFESTS = 'private/var/db/hao/manifests'
+STATE = 'private/var/db/hao/cache-loop'
+KEPT = 'hao-cache-loop'                   # Preboot/GROUP/KEPT/os.dmg: the image's own OS cryptex, kept for revert
+INSTALL_JSON = 'usr/lib/hao/install.json'
+BUNDLE_RECORD = 'cache-loop.json'
+METADATA = ('build.json', 'provider-provenance.json', 'retired-roots.txt')
+SPACE = 40_000_000_000                    # golden-gate-shared-cache-install's budget: a new image, its compact copy
+APFS = '/System/Library/Filesystems/apfs.fs/Contents/Resources'
+TOOLS = ('/usr/bin/hdiutil', '/usr/sbin/diskutil', '/usr/bin/ditto', '/bin/cp', '/usr/bin/chflags',
+         APFS + '/newfs_apfs', APFS + '/apfs_prepare_cryptex')
+CODE = (('tools/hao/src/cacheloop.py', None), ('patches/golden-gate-shared-cache/src', ('kc-hook.sh',)),
+        ('patches/golden-gate-userspace/src', ('inputs', 'build', 'kc-hook.sh', 'cryptex-cache-alias.sh')),
+        ('pipeline/stages/golden-image.py', None))
+FLAGS = {0x80000: 'restricted', 0x20000: 'schg', 0x100000: 'sunlnk', 2: 'uchg', 0x8000: 'hidden', 1: 'nodump'}
+LAUNCHER = '''#!/bin/sh
+# cache-loop (developers): BUNDLE/cache-loop install | revert | status [--disk diskN] [--dry-run], as root, from the
+# NetBoot Recovery with the internal disk not booted. Python: the Recovery's hao one, else this bundle's (pack
+# unpacked it and weakened its curses libraries, which a Recovery lacks). Keeps the Mac awake while it runs.
+D=$(cd "$(dirname "$0")" && pwd)
+PY=
+for p in /usr/local/hao/python/bin/python3 "$D/python/bin/python3"; do
+    if [ -x "$p" ]; then PY=$p; break; fi
+done
+if [ -z "$PY" ]; then echo "cache-loop: no Python here and none in $D (pack it with --python)" >&2; exit 5; fi
+export PYTHONDONTWRITEBYTECODE=1
+op=${1:?install, revert or status}; shift
+if [ -x /usr/bin/caffeinate ]; then /usr/bin/caffeinate -dims -w $$ & fi
+exec "$PY" -I -B "$D/code/tools/hao/src/cacheloop.py" "$op" --bundle "$D" "$@"
+'''
+
+
+class Refused(Exception):
+    """A check stopped the loop before or while it wrote. CODE: hao's exit codes (3 space, 4 hash, 5 refused)."""
+    def __init__(self, message, code=5):
+        super().__init__(message)
+        self.code = code
+
+
+def say(text):
+    print('cache-loop: ' + text, flush=True)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for block in iter(lambda: stream.read(1 << 24), b''):
+            h.update(block)
+    return h.hexdigest()
+
+
+def family_digest(files):
+    """The family's identity in the swap ledger: sha256 of its SHA256SUMS ("SHA256  NAME" per cache file, sorted)."""
+    names = sorted(n for n in files if n.startswith(BASE))
+    return hashlib.sha256(''.join('%s  %s\n' % (files[n], n) for n in names).encode()).hexdigest()
+
+
+def cache_uuid(path):
+    """The UUID of the dyld cache file PATH (header bytes 88-104), upper-case with dashes."""
+    import uuid
+    with open(path, 'rb') as stream:
+        header = stream.read(104)
+    if len(header) != 104 or not header.startswith(b'dyld_v1'):
+        raise Refused('%s is not a dyld cache' % path, code=4)
+    return str(uuid.UUID(bytes=header[88:104])).upper()
+
+
+def write_json(path, value):
+    """VALUE as PATH, replaced by rename after an fsync, 0644."""
+    path = Path(path)
+    temporary = path.with_name('.' + path.name + '.new')
+    with temporary.open('w') as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write('\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+
+
+def modules():
+    """fold (golden-gate-shared-cache) and golden-image's functions, from this checkout or bundle."""
+    for folder in (FOLD, USERSPACE):
+        if str(folder) not in sys.path:
+            sys.path.insert(0, str(folder))
+    import fold
+    image = runpy.run_path(str(GOLDEN_IMAGE), run_name='golden_image')
+    return fold, image
+
+
+# Host: pack ---------------------------------------------------------------------------------------------------------
+
+def source_inputs(path=None, build=None):
+    """{cache file name: sha256} of the cache a family must be made from: a JSON object of names, a build.json (its
+    x86_64 OS cryptex inputs) or a cache-rebuild inventory (view os); default the pinned inventory of BUILD."""
+    path = Path(path) if path else Path(str(INVENTORY).format(build=build))
+    value = json.loads(path.read_text())
+    if isinstance(value, dict) and 'files' in value and isinstance(value['files'], list):     # an inventory
+        rows = [(r['path'], r['sha256']) for r in value['files'] if r.get('view') == 'os']
+    elif isinstance(value, dict) and 'inputs' in value:                                         # a build.json
+        rows = [(r['path'], r['sha256']) for r in value['inputs']]
+    elif isinstance(value, dict) and all(isinstance(v, str) for v in value.values()):
+        rows = list(value.items())
+    else:
+        raise Refused('%s: not an inventory, a build.json or {name: sha256}' % path, code=2)
+    out = {}
+    for name, digest in rows:
+        p = Path(name)
+        if p.name.startswith(BASE) and (len(p.parts) == 1 or (p.parent.as_posix().endswith('/' + DYLD)
+                                                              and '/DriverKit/' not in p.as_posix())):
+            out[p.name] = digest
+    if BASE not in out:
+        raise Refused('%s names no %s' % (path, BASE), code=4)
+    return out
+
+
+def clone(source, target):
+    """TARGET as a clone of SOURCE where the file system can (APFS), else a copy."""
+    if subprocess.run(['/bin/cp', '-c', str(source), str(target)], stderr=subprocess.DEVNULL).returncode:
+        shutil.copyfile(source, target)
+
+
+def copy_code(out):
+    """The code the target runs, from this checkout (or bundle), in the same layout under OUT."""
+    def ignore(_, names):
+        return [n for n in names if n in ('__pycache__', 'tests', '.DS_Store')]
+    for rel, skip in CODE:
+        source, target = TOP / rel, Path(out) / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.is_dir():
+            shutil.copytree(source, target, ignore=lambda d, n: ignore(d, n) + [x for x in n if x in (skip or ())])
+        else:
+            shutil.copyfile(source, target)
+
+
+def checkout_identity():
+    try:
+        commit = subprocess.run(['git', '-C', str(TOP), 'rev-parse', 'HEAD'], capture_output=True, text=True,
+                                check=True).stdout.strip()
+        dirty = bool(subprocess.run(['git', '-C', str(TOP), 'status', '--porcelain'], capture_output=True,
+                                    text=True, check=True).stdout.strip())
+        return commit, dirty
+    except (OSError, subprocess.CalledProcessError):
+        return None, None
+
+
+def install_names(directory):
+    """The install paths of the x86_64 family in DIRECTORY (golden-gate-userspace's prespecialization.image_paths)."""
+    modules()
+    import prespecialization
+    return prespecialization.image_paths(Path(directory))
+
+
+def runtime_binding(old, new):
+    """What the hao runtime needs for a family whose images are NEW after OLD (install paths): nothing when no install
+    name is gone (units are looked up by LC_UUID, stubs bind by install name); a fold payload otherwise."""
+    dropped, added = sorted(set(old) - set(new)), sorted(set(new) - set(old))
+    decision = 'fold-payload' if dropped else 'none'
+    return dict(decision=decision, dropped=dropped, added=added,
+                why='stubs that link a removed install name fail to launch: build a fold runtime payload for this '
+                    'family (hao-runtime)' if dropped else 'same install names: libhao needs no new payload')
+
+
+def unpack_python(archive, out):
+    """OUT/python from the python-build-standalone ARCHIVE (row python_x86_64), its interpreter's libedit, libncurses
+    and libpanel loads made weak and the file signed ad hoc (pipeline/stages/weaken-dylibs.py, as for the kit's copy):
+    Tahoe's Recovery has none of the three and dyld stopped python3.12 before it ran. Returns the names weakened."""
+    import tarfile
+    with tarfile.open(archive, 'r:gz') as tar:
+        tar.extractall(out, filter='data')
+    exe = Path(out) / 'python/bin/python3.12'
+    if not exe.is_file():
+        raise Refused('%s has no python/bin/python3.12' % archive, code=4)
+    weaken = runpy.run_path(str(WEAKEN), run_name='weaken_dylibs')
+    with contextlib.redirect_stdout(sys.stderr):
+        weaken['main']([str(exe)])
+    left = weaken['weaken'](exe)          # a second pass finds nothing left to weaken
+    if left:
+        raise Refused('%s still loads %s' % (exe, left), code=4)
+    return [n for n in weaken['NAMES']]
+
+
+def pack(family, out, source=None, python=None, previous=None):
+    """The bundle OUT for the target from the family folder FAMILY (a rebuild's output). Returns cache-loop.json."""
+    fold, _ = modules()
+    family, out = Path(family), Path(out)
+    if out.exists():
+        raise Refused('%s exists; give a new folder' % out, code=2)
+    for name in METADATA:
+        if not (family / name).is_file():
+            raise Refused('%s has no %s: give the family folder of a rebuild' % (family, name), code=2)
+    art = fold.load_artifact(family)
+    fold.check_roots(art['roots'], *fold.reviewed())
+    build = json.loads((family / 'build.json').read_text())
+    want = source_inputs(source, build.get('build'))
+    if art['inputs'] != want:
+        differ = sorted(n for n in set(art['inputs']) | set(want) if art['inputs'].get(n) != want.get(n))
+        raise Refused('the family was made from another cache than the source inventory (%d files differ, first %s)'
+                      % (len(differ), differ[:3]), code=4)
+    out.mkdir(parents=True)
+    (out / 'family').mkdir()
+    files = {}
+    for path in sorted(family.iterdir()):
+        if path.is_file() and not path.is_symlink() and not path.name.startswith('.'):
+            clone(path, out / 'family' / path.name)
+            files[path.name] = sha256(out / 'family' / path.name)
+    copy_code(out / 'code')
+    (out / 'cache-loop').write_text(LAUNCHER)
+    os.chmod(out / 'cache-loop', 0o755)
+    weakened = unpack_python(python, out) if python else None
+    commit, dirty = checkout_identity()
+    record = dict(schema=1, build=build.get('build'), cache_uuid=cache_uuid(family / BASE),
+                  family_digest=family_digest(files), files=files, source_inputs=want,
+                  generator=dict(revision=art['revision'], commit=art['git_commit'], dirty=art['git_dirty']),
+                  code=dict(commit=commit, dirty=dirty),
+                  python=dict(archive=sha256(python), interpreter=sha256(out / 'python/bin/python3.12'),
+                              weakened=weakened) if python else None,
+                  family_from=str(family), packed=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  runtime=runtime_binding(install_names(previous), install_names(family)) if previous else
+                  dict(decision='checked on the target against the installed family'))
+    write_json(out / BUNDLE_RECORD, record)
+    say('packed %s: cache %s, family %s, %d files; runtime: %s' % (
+        out, record['cache_uuid'], record['family_digest'][:12], len(files), record['runtime']['decision']))
+    return record
+
+
+def load_bundle(bundle, verify=True):
+    """cache-loop.json of BUNDLE, its family checked file by file (VERIFY)."""
+    bundle = Path(bundle)
+    try:
+        record = json.loads((bundle / BUNDLE_RECORD).read_text())
+    except (OSError, ValueError) as error:
+        raise Refused('%s is not a cache-loop bundle (%s)' % (bundle, error), code=2)
+    if record.get('schema') != 1 or not isinstance(record.get('files'), dict):
+        raise Refused('%s: unknown cache-loop.json' % bundle, code=4)
+    family = bundle / 'family'
+    found = {p.name for p in family.iterdir() if p.is_file() and not p.name.startswith('.')}
+    if found != set(record['files']):
+        raise Refused('the bundle\'s family differs from cache-loop.json (missing %s, extra %s)' % (
+            sorted(set(record['files']) - found)[:3], sorted(found - set(record['files']))[:3]), code=4)
+    if verify:
+        bad = [n for n, d in sorted(record['files'].items()) if sha256(family / n) != d]
+        if bad:
+            raise Refused('%d bundle files differ from cache-loop.json (copy it again): %s' % (len(bad), bad[:3]),
+                          code=4)
+    if family_digest(record['files']) != record['family_digest']:
+        raise Refused('cache-loop.json\'s family digest is not its files\'', code=4)
+    return record
+
+
+# Target: discovery --------------------------------------------------------------------------------------------------
+
+def plist(*command, run=None):
+    run = run or (lambda c: subprocess.run(c, capture_output=True, check=True).stdout)
+    return plistlib.loads(run([str(x) for x in command]))
+
+
+def discover(disk=None, run=None):
+    """{container, system, data, preboot (devices), group} of the one macOS volume group on DISK (default: on an
+    internal physical disk); refuses when there is not exactly one."""
+    listing = plist('/usr/sbin/diskutil', 'apfs', 'list', '-plist', run=run)
+    found = []
+    for container in listing.get('Containers', []):
+        stores = [s.get('DeviceIdentifier', '') for s in container.get('PhysicalStores', [])]
+        if disk:
+            if not any(s == disk or (s.startswith(disk + 's') and s[len(disk) + 1:].isdigit()) for s in stores):
+                continue
+        elif not stores or not all(plist('/usr/sbin/diskutil', 'info', '-plist', s, run=run).get('Internal')
+                                   for s in stores):
+            continue
+        volumes = container.get('Volumes', [])
+        preboot = [v['DeviceIdentifier'] for v in volumes if 'Preboot' in v.get('Roles', [])]
+        for system in (v for v in volumes if 'System' in v.get('Roles', [])):
+            info = plist('/usr/sbin/diskutil', 'info', '-plist', system['DeviceIdentifier'], run=run)
+            group = info.get('APFSVolumeGroupID')
+            datas = [v['DeviceIdentifier'] for v in volumes if 'Data' in v.get('Roles', [])
+                     and plist('/usr/sbin/diskutil', 'info', '-plist', v['DeviceIdentifier'],
+                               run=run).get('APFSVolumeGroupID') == group]
+            if group and len(datas) == 1 and len(preboot) == 1:
+                found.append(dict(container=container.get('ContainerReference'), system=system['DeviceIdentifier'],
+                                  data=datas[0], preboot=preboot[0], group=group,
+                                  name=system.get('Name')))
+    if len(found) != 1:
+        raise Refused('%d macOS volume groups on %s (want 1): %s; name the disk with --disk' % (
+            len(found), disk or 'the internal disks', [f['name'] for f in found]))
+    return found[0]
+
+
+class Target:
+    """The unbooted install's volumes, mounted: SYSTEM (read), DATA (read-write), PREBOOT; CURRENT is
+    Preboot/GROUP/cryptex1/current."""
+    def __init__(self, system, data, preboot, group):
+        self.system, self.data, self.preboot, self.group = Path(system), Path(data), Path(preboot), group
+        self.current = self.preboot / group / 'cryptex1/current'
+        self.kept = self.preboot / group / KEPT
+        self.state = self.data / STATE
+        self.manifests = self.data / MANIFESTS
+
+
+@contextlib.contextmanager
+def mounted(found, workspace):
+    """The volumes of FOUND (discover) mounted with owners on (golden-gate-userspace's volume_mount)."""
+    modules()
+    from install import volume_mount
+    with contextlib.ExitStack() as stack:
+        mounts = {key: stack.enter_context(volume_mount(found[key], Path(workspace) / key))
+                  for key in ('system', 'data', 'preboot')}
+        yield Target(mounts['system'], mounts['data'], mounts['preboot'], found['group'])
+
+
+# Target: checks -----------------------------------------------------------------------------------------------------
+
+def installed_manifests(target):
+    """{file name: manifest} of the installed manifests hao verify reads (format 1)."""
+    out = {}
+    for path in sorted(target.manifests.glob('*.json')):
+        try:
+            value = json.loads(path.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(value, dict) and value.get('format') == 1 and isinstance(value.get('files'), dict):
+            out[path.name] = value
+    return out
+
+
+def require_dev(manifests):
+    dev = sorted(n for n, m in manifests.items() if m.get('pack') == 'dev')
+    if not dev:
+        raise Refused('this image has no dev pack (no installed manifest of pack "dev"): the cache loop is for dev '
+                      'images only')
+    return dev
+
+
+def image_family(manifests):
+    """{cache file name: sha256} the installed manifests give the OS cryptex's x86_64 family (the image's cache)."""
+    out = {}
+    for m in manifests.values():
+        for path, entry in m['files'].items():
+            if path.startswith(CRYPTEX_DYLD + BASE):
+                out[path[len(CRYPTEX_DYLD):]] = entry.get('sha256')
+    return out
+
+
+def system_record(target):
+    path = target.system / SYSTEM_RECORD
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        raise Refused('/%s is missing: this image has no folded shared cache (a fold or cache-install image is '
+                      'needed)' % SYSTEM_RECORD)
+
+
+def system_build(target):
+    try:
+        return plistlib.loads((target.system / 'System/Library/CoreServices/SystemVersion.plist').read_bytes())[
+            'ProductBuildVersion']
+    except (OSError, ValueError, KeyError):
+        raise Refused('cannot read the System build of the install')
+
+
+def runtime_cache(target):
+    """The x86_64 cache UUID hao-runtime's install.json names (its payload's), or None."""
+    try:
+        value = json.loads((target.system / INSTALL_JSON).read_text())
+    except (OSError, ValueError):
+        return None
+    uuid_ = (value.get('payload') or {}).get('cache_uuid') or value.get('cache_uuid')
+    return str(uuid_).replace('-', '').upper() if uuid_ else None
+
+
+def provider_changes(art, image):
+    """[root] whose bytes in the family differ from those the image retired (the System record's providers)."""
+    have = image.get('providers') or {}
+    roots = set(art['roots']) | set(have)
+    return sorted(r for r in roots if art['providers'].get(r) != have.get(r))
+
+
+def preflight(tools=TOOLS, euid=None):
+    if (os.geteuid() if euid is None else euid) != 0:
+        raise Refused('run it as root (the NetBoot Recovery\'s shell is)')
+    missing = [t for t in tools if not os.access(t, os.X_OK)]
+    if missing:
+        raise Refused('this Recovery lacks %s: the fold cannot build a sealed cryptex here' % ', '.join(missing))
+
+
+def free_bytes(path):
+    st = os.statvfs(str(path))
+    return st.f_bavail * st.f_frsize
+
+
+def plan(target, bundle, record, art, fold, allow_provider_change=False, free=None, names=None):
+    """Every check install makes before it writes; returns the facts the install records."""
+    manifests = installed_manifests(target)
+    dev = require_dev(manifests)
+    image = system_record(target)
+    build = system_build(target)
+    if record.get('build') and build != record['build']:
+        raise Refused('the family is for macOS %s, the install is %s' % (record['build'], build))
+    fold.check_roots(art['roots'], *fold.reviewed())
+    changed = provider_changes(art, image)
+    if changed and not allow_provider_change:
+        raise Refused('%d folded provider(s) differ from the bytes this image retired: %s (rebuild the family from '
+                      'this image, or --allow-provider-change: those images\' runtime units then need re-keying)'
+                      % (len(changed), changed[:5]), code=4)
+    state = load_state(target)
+    reference = state.get('source_inputs') or record['source_inputs']
+    if art['inputs'] != reference:
+        raise Refused('the family was made from another source cache than %s' % (
+            'the first loop install\'s' if state.get('source_inputs') else 'the bundle\'s source inventory'), code=4)
+    if not (target.current / 'os.dmg').is_file():
+        raise Refused('%s/os.dmg is missing' % target.current)
+    left = fold.gate(target.system, names if names is not None else install_names(Path(bundle) / 'family'))
+    free = free_bytes(target.current) if free is None else free
+    if free < SPACE:
+        raise Refused('%d GB free in the container, the fold needs %d GB' % (free // 10**9, SPACE // 10**9), code=3)
+    return dict(dev_manifests=dev, image_record=image, build=build, providers_changed=changed,
+                left_on_disk_not_loaded=left, state=state, manifests=manifests)
+
+
+# Target: state ------------------------------------------------------------------------------------------------------
+
+def load_state(target):
+    path = target.state / 'state.json'
+    return json.loads(path.read_text()) if path.is_file() else {}
+
+
+def save_state(target, state):
+    target.state.mkdir(mode=0o755, parents=True, exist_ok=True)
+    write_json(target.state / 'state.json', state)
+
+
+def keep_image(target, manifests, image_digest, run):
+    """Once per image: its os.dmg as a clone in Preboot/GROUP/KEPT, and the manifests hao verify reads."""
+    target.kept.mkdir(mode=0o755, exist_ok=True)
+    if not (target.kept / 'os.dmg').is_file():
+        temporary = target.kept / '.os.dmg.new'
+        if temporary.exists():
+            temporary.unlink()
+        run(['/bin/cp', '-c', str(target.current / 'os.dmg'), str(temporary)])
+        os.replace(temporary, target.kept / 'os.dmg')
+    folder = target.state / 'image-manifests'
+    if not folder.is_dir():
+        staging = target.state / '.image-manifests'
+        shutil.rmtree(staging, ignore_errors=True)
+        staging.mkdir(mode=0o755, parents=True)
+        for name in manifests:
+            shutil.copy2(target.manifests / name, staging / name)
+        os.replace(staging, folder)
+    return dict(kept=str(target.kept / 'os.dmg'), image_family_digest=image_digest)
+
+
+def entries(dyld, names):
+    """{manifest path: {sha256, mode, owner, flags}} of the family files NAMES installed in DYLD."""
+    out = {}
+    for name in sorted(names):
+        path = Path(dyld) / name
+        st = os.lstat(path)
+        out[CRYPTEX_DYLD + name] = dict(
+            sha256=sha256(path), mode='%04o' % stat.S_IMODE(st.st_mode), owner='%d:%d' % (st.st_uid, st.st_gid),
+            flags=sorted(label for bit, label in FLAGS.items() if getattr(st, 'st_flags', 0) & bit))
+    return out
+
+
+def rewrite_manifests(target, manifests, installed):
+    """Each manifest that lists the x86_64 family gets INSTALLED ({path: entry}) in place of its family entries.
+    Returns the names changed."""
+    changed = []
+    for name, value in sorted(manifests.items()):
+        if not any(p.startswith(CRYPTEX_DYLD + BASE) for p in value['files']):
+            continue
+        files = {p: e for p, e in value['files'].items() if not p.startswith(CRYPTEX_DYLD + BASE)}
+        files.update(installed)
+        write_json(target.manifests / name, dict(value, files=files))
+        changed.append(name)
+    return changed
+
+
+def restore_manifests(target):
+    folder = target.state / 'image-manifests'
+    restored = []
+    for path in sorted(folder.glob('*.json')):
+        temporary = target.manifests / ('.' + path.name + '.revert')
+        shutil.copy2(path, temporary)
+        os.replace(temporary, target.manifests / path.name)
+        restored.append(path.name)
+    return restored
+
+
+def tidy(folder):
+    """Remove the work FOLDER, unless a volume is still mounted below it (then it stays, and is named): a failed
+    detach must never turn into deleting a mounted volume's files."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return
+    for top, dirs, _ in os.walk(folder):
+        for d in dirs:
+            if os.path.ismount(os.path.join(top, d)):
+                say('left %s: %s is still mounted' % (folder, os.path.join(top, d)))
+                return
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+def ledger_line(digest, source, action):
+    return dict(path=LEDGER_PATH, sha256=digest, source='cache-loop %s %s' % (action, source))
+
+
+# Target: install, revert, status ------------------------------------------------------------------------------------
+
+def default_run(command):
+    subprocess.run([str(c) for c in command], check=True)
+
+
+def install(target, bundle, record, allow_provider_change=False, dry_run=False, ops=None):
+    """The loop install on TARGET (mounted) from BUNDLE (load_bundle's RECORD). OPS (tests): fold, image (golden-image's
+    functions), run, image_mount, free, names (the new family's install paths)."""
+    ops = ops or {}
+    started = time.monotonic()
+    fold, image = (ops['fold'], ops['image']) if 'fold' in ops else modules()
+    run = ops.get('run', default_run)
+    family = Path(bundle) / 'family'
+    art = fold.load_artifact(family)
+    names = ops.get('names')
+    if names is None:
+        names = install_names(family)
+    facts = plan(target, bundle, record, art, fold, allow_provider_change, ops.get('free'), names)
+    state, manifests = facts.pop('state'), facts.pop('manifests')
+    listed = image_family(manifests)
+    image_digest = state.get('image_family_digest') or (family_digest(listed) if listed else None)
+    hao_install = runtime_cache(target)
+    say('macOS %s, dev manifests %s; image family %s, installing %s (cache %s)' % (
+        facts['build'], ', '.join(facts['dev_manifests']), (image_digest or 'not listed')[:12],
+        record['family_digest'][:12],
+        record['cache_uuid']))
+    if dry_run:
+        binding = runtime_binding(state['image_names'], names) if state.get('image_names') else None
+        say('dry run: every check passed; nothing was written; runtime: %s' % (
+            binding['decision'] if binding else 'decided at install (the image\'s install names are read then)'))
+        return dict(facts, dry_run=True, runtime=binding)
+    if state.get('phase') == 'installing':
+        raise Refused('an earlier loop install stopped part way: run revert first')
+    if not state:
+        state = dict(image_family_digest=image_digest, source_inputs=record['source_inputs'],
+                     image_cache_uuid=None, installs=[])
+    state.update(keep_image(target, manifests, image_digest, run), phase='installing',
+                 installing=record['family_digest'])
+    save_state(target, state)
+    timings = dict(checks=round(time.monotonic() - started, 1))
+    old_names = []
+    fold_record = dict(artifact=Path(bundle).resolve().name, generator_revision=art['revision'],
+                       generator_commit=art['git_commit'], generator_dirty=art['git_dirty'],
+                       providers={r: art['providers'][r] for r in art['roots']})
+    image_input = facts['image_record'].get('input', 'as-built')
+
+    def check_input(dyld):
+        # the inputs were checked against the source inventory (plan); the image's own fold decided which later edit
+        # groups the source lacked, and the new family relates to that source the same way
+        old_names.extend(install_names(dyld) if 'names_of' not in ops else ops['names_of'](dyld))
+        if state.get('image_cache_uuid') is None:          # the first loop install: dyld is the image's own family
+            state['image_cache_uuid'] = cache_uuid(Path(dyld) / BASE)
+            state['image_names'] = list(old_names)
+            if not state.get('image_family_digest'):        # no manifest lists it: hash it once, for the ledger
+                state['image_family_digest'] = family_digest(
+                    {p.name: sha256(p) for p in Path(dyld).iterdir() if p.name.startswith(BASE)})
+            save_state(target, state)
+        return image_input
+    workspace = Path(tempfile.mkdtemp(prefix='cache-loop-', dir=ops.get('mount_root', MOUNT_ROOT)))   # mountpoints
+    try:
+        t = time.monotonic()
+        new_names = fold.fold_cryptex(target.current, family, art, workspace, fold_record, check_input)
+        timings['fold'] = round(time.monotonic() - t, 1)
+        t = time.monotonic()
+        fold_record['holes_filled'] = image['allocate_cryptex_images'](target.current)
+        timings['holes'] = round(time.monotonic() - t, 1)
+        t = time.monotonic()
+        mount = ops.get('image_mount') or image_mount
+        with mount(target.current / 'os.dmg', workspace / 'installed-os') as installed:
+            files = entries(installed / DYLD, [n for n in art['files']])
+        timings['manifests'] = round(time.monotonic() - t, 1)
+    finally:
+        tidy(workspace)
+    changed = rewrite_manifests(target, manifests, files)
+    # the ledger names what is on the laptop: the installed bytes (the fold re-signs with 4 KiB pages and renames the
+    # model gates when the image needs them), so a family equal to the image's has the image's digest
+    installed = {p[len(CRYPTEX_DYLD):]: e['sha256'] for p, e in files.items()}
+    installed_digest = family_digest(installed)
+    # the runtime payload on the image was built for the image's family: compare with that one's install names
+    binding = runtime_binding(state.get('image_names') or old_names, new_names)
+    binding['previous_dropped'] = sorted(set(old_names) - set(new_names))
+    record_out = dict(
+        action='install', date=datetime.datetime.now(datetime.timezone.utc).isoformat(), bundle=str(bundle),
+        family_digest=record['family_digest'], cache_uuid=record['cache_uuid'],
+        previous_cache_uuid=state.get('current_cache_uuid') or state.get('image_cache_uuid'),
+        image_cache_uuid=state.get('image_cache_uuid'), image_family_digest=state.get('image_family_digest'),
+        installed=installed, installed_digest=installed_digest,
+        manifests_changed=changed, runtime=binding, providers_changed=facts['providers_changed'],
+        hao_install=dict(install_json_cache_uuid=hao_install,
+                         refuses=bool(hao_install) and hao_install != record['cache_uuid'].replace('-', '')),
+        fold=fold_record, timings=dict(timings, total=round(time.monotonic() - started, 1)),
+        ledger=ledger_line(installed_digest, Path(bundle).name, 'install'),
+        left_on_disk_not_loaded=facts['left_on_disk_not_loaded'])
+    state.update(phase='loop', current_family_digest=installed_digest, current_cache_uuid=record['cache_uuid'])
+    state.pop('installing', None)
+    state['installs'] = (state.get('installs') or [])[-19:] + [dict(date=record_out['date'],
+                                                                     family=record['family_digest'],
+                                                                     cache_uuid=record['cache_uuid'])]
+    write_json(target.state / 'current.json', record_out)
+    save_state(target, state)
+    report(record_out)
+    return record_out
+
+
+def report(out):
+    say('%s done in %s s: cache %s (family %s)' % (out['action'], out['timings'].get('total'), out['cache_uuid'],
+                                                    out['family_digest'][:12]))
+    binding = out.get('runtime') or {}
+    if binding.get('dropped'):
+        say('WARNING: %d install names of the installed family are gone (%s ...): stubs that link them fail to '
+            'launch; build a fold runtime payload for this family (hao-runtime), then install its root'
+            % (len(binding['dropped']), ', '.join(binding['dropped'][:3])))
+    if out.get('providers_changed'):
+        say('WARNING: folded providers changed: %s; their runtime units need re-keying (or inference binding)'
+            % ', '.join(out['providers_changed'][:5]))
+    if (out.get('hao_install') or {}).get('refuses'):
+        say('NOTE: hao-runtime\'s install.json names cache %s: hao-install.py (payload, --install-live, --overlay) '
+            'refuses until `cache-loop revert` or a payload built for %s' % (
+                out['hao_install']['install_json_cache_uuid'], out['cache_uuid']))
+    say('ledger: %s %s  (host: pipeline/swaps.py record-cache current.json --laptop NAME)' % (
+        out['ledger']['path'], out['ledger']['sha256'][:12]))
+
+
+@contextlib.contextmanager
+def image_mount(image, folder):
+    modules()
+    from cryptex import image_mount as mount
+    with mount(Path(image), Path(folder)) as path:
+        yield path
+
+
+def revert(target, ops=None):
+    """The image's own OS cryptex and manifests back (what hao verify and hao-install.py expect)."""
+    ops = ops or {}
+    started = time.monotonic()
+    _, image = (ops['fold'], ops['image']) if 'fold' in ops else modules()
+    run = ops.get('run', default_run)
+    state = load_state(target)
+    kept = target.kept / 'os.dmg'
+    if not state or not kept.is_file():
+        raise Refused('nothing to revert: no loop install on this image (no %s)' % kept)
+    temporary = target.current / '.hao-cache-loop-revert.dmg'
+    if temporary.exists():
+        temporary.unlink()
+    run(['/bin/cp', '-c', str(kept), str(temporary)])
+    for name in ('os.clone.dmg', 'os.dmg'):
+        path = target.current / name
+        if path.exists():
+            os.chflags(path, 0)
+            path.unlink()
+    os.replace(temporary, target.current / 'os.dmg')
+    run(['/bin/cp', '-c', str(target.current / 'os.dmg'), str(target.current / 'os.clone.dmg')])
+    holes = image['allocate_cryptex_images'](target.current)
+    restored = restore_manifests(target)
+    digest = state.get('image_family_digest')
+    out = dict(action='revert', date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+               family_digest=digest, cache_uuid=state.get('image_cache_uuid') or '?',
+               manifests_restored=restored, holes_filled=holes,
+               reverted_from=dict(family=state.get('current_family_digest'), cache_uuid=state.get('current_cache_uuid')),
+               timings=dict(total=round(time.monotonic() - started, 1)),
+               ledger=ledger_line(digest, 'image', 'revert'))
+    kept.unlink()
+    shutil.rmtree(target.state / 'image-manifests', ignore_errors=True)
+    history = target.state / 'history'
+    history.mkdir(mode=0o755, exist_ok=True)
+    os.replace(target.state / 'state.json', history / ('state-%s.json' % time.strftime('%Y%m%d-%H%M%S')))
+    write_json(target.state / 'current.json', out)
+    report(out)
+    return out
+
+
+def status(target):
+    state = load_state(target)
+    current = target.state / 'current.json'
+    out = dict(state=state or None, last=json.loads(current.read_text()) if current.is_file() else None,
+               kept=(target.kept / 'os.dmg').is_file())
+    print(json.dumps(out, indent=2, sort_keys=True))
+    return out
+
+
+# Command ------------------------------------------------------------------------------------------------------------
+
+def parser():
+    p = argparse.ArgumentParser(prog='cacheloop.py', description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='op', required=True)
+    q = sub.add_parser('pack', help='host: the bundle for the target')
+    q.add_argument('family', type=Path)
+    q.add_argument('out', type=Path)
+    q.add_argument('--source-inputs', type=Path, help='default: pipeline/cache-rebuild/BUILD-inputs.json')
+    q.add_argument('--python', type=Path, help='the x86_64 CPython archive (row python_x86_64) for a Recovery without')
+    q.add_argument('--previous', type=Path, help='the installed family folder: decide the runtime binding here')
+    for name in ('install', 'revert', 'status'):
+        q = sub.add_parser(name, help='target, as root from its Recovery')
+        q.add_argument('--bundle', type=Path, required=name == 'install')
+        q.add_argument('--disk', help='the internal disk (default: the one macOS volume group on an internal disk)')
+        if name == 'install':
+            q.add_argument('--allow-provider-change', action='store_true')
+            q.add_argument('--dry-run', action='store_true')
+            q.add_argument('--no-verify', action='store_true', help='skip hashing the bundle (it was just checked)')
+    return p
+
+
+def main(argv=None):
+    a = parser().parse_args(argv)
+    try:
+        if a.op == 'pack':
+            pack(a.family, a.out, a.source_inputs, a.python, a.previous)
+            return 0
+        preflight()
+        record = load_bundle(a.bundle, verify=not a.no_verify) if a.op == 'install' else None
+        found = discover(a.disk)
+        say('volume group %s: System %s, Data %s, Preboot %s' % (found['group'], found['system'], found['data'],
+                                                                 found['preboot']))
+        workspace = tempfile.mkdtemp(prefix='cache-loop-', dir=MOUNT_ROOT)        # mountpoints only
+        try:
+            with mounted(found, workspace) as target:
+                if a.op == 'install':
+                    install(target, a.bundle, record, a.allow_provider_change, a.dry_run)
+                elif a.op == 'revert':
+                    revert(target)
+                else:
+                    status(target)
+        finally:
+            tidy(workspace)
+        return 0
+    except Refused as error:
+        print('cache-loop: stopped: %s' % error, file=sys.stderr)
+        return error.code
+    except SystemExit as error:                # fold.Refused
+        if isinstance(error.code, str):
+            print('cache-loop: stopped: %s' % error.code, file=sys.stderr)
+            return 5
+        raise
+
+
+if __name__ == '__main__':
+    sys.exit(main())

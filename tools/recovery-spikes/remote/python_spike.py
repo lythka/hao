@@ -17,7 +17,7 @@ import time
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from spikelib import Spike, main_guard   # noqa: E402
 
-# What the installer's Python imports (pipeline, tools/edit-engine, kc-binder, hao, golden-layout, install.py).
+# What the installer's Python imports (pipeline, src/host-tools/edit-engine, kc-binder, hao, golden-layout, install.py).
 MODULES = ['argparse', 'bz2', 'concurrent.futures', 'contextlib', 'ctypes', 'datetime', 'errno', 'fcntl', 'fnmatch',
            'gzip', 'hashlib', 'importlib.util', 'io', 'json', 'lzma', 'mmap', 'os', 'pathlib', 'plistlib', 're',
            'select', 'shlex', 'shutil', 'signal', 'socket', 'sqlite3', 'ssl', 'stat', 'struct', 'subprocess', 'tarfile',
@@ -28,7 +28,7 @@ MODULES = ['argparse', 'bz2', 'concurrent.futures', 'contextlib', 'ctypes', 'dat
 # hash with Python, so they are reported (tools-other), not required.
 TOOLS_REQUIRED = ['codesign', 'ditto', 'hdiutil', 'diskutil', 'bless', 'tar', 'chflags', 'plutil']
 TOOLS_INFO = ['kmutil', 'rsync', 'perl', 'mkfile', 'nvram', 'csrutil']
-SUITES = ['tools/edit-engine/tests', 'tools/kc-binder/tests', 'tools/hao/tests', 'patches/darwin27-kernel/tests']
+SUITES = ['src/host-tools/edit-engine/tests', 'src/kernel/kc-binder/tests', 'tools/hao/tests', 'patches/darwin27-kernel/tests']
 
 
 def body(s):

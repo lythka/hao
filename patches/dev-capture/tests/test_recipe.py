@@ -1,4 +1,5 @@
-"""dev-capture: apply.sh installs what patch.json declares, and the logging profile persists com.hao's Info lines.
+"""dev-capture: apply.sh makes only the ESP edit, patch.json declares the rest for the overlays, and the logging
+profile persists com.hao's Info lines.
 python3.14 -I -B -m unittest discover -s patches/dev-capture/tests"""
 import json
 import os
@@ -10,6 +11,9 @@ import unittest
 from pathlib import Path
 
 PATCH = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PATCH.parents[1] / 'pipeline'))
+import patches   # noqa: E402
+
 PJ = json.loads((PATCH / 'patch.json').read_text())
 
 
@@ -37,31 +41,47 @@ class Recipe(unittest.TestCase):
     def test_dev_pack_only(self):
         self.assertEqual((PJ['pack'], PJ['status']), ('dev', 'dev'))
 
-    def test_apply_installs_the_declared_files(self):
-        text = (PATCH / 'apply.sh').read_text().replace('install -o root -g wheel ', 'install ') \
-            .replace('install -d -o root -g wheel ', 'install -d ')
+    def test_apply_sets_sip_0x4_only(self):
+        # the target step: the ESP's OpenCore config.plist gets SIP bit 0x4; nothing on the Data volume
         with tempfile.TemporaryDirectory() as d:
-            data, p = Path(d) / 'data', Path(d) / 'p'
-            (p / 'inputs').mkdir(parents=True)
-            (p / 'src').symlink_to(PATCH / 'src')
-            for row in PJ['inputs']:
-                (p / 'inputs' / row).write_bytes(row.encode())
-            (p / 'inputs/hao_capture_plist').write_bytes(plistlib.dumps({'Label': 'local.hao.capture'}))
             esp = Path(d) / 'esp/EFI/OC'
             esp.mkdir(parents=True)
             (esp / 'config.plist').write_bytes(plistlib.dumps(opencore_config()))
-            env = dict(os.environ, DATA=str(data), P=str(p), ESP=str(Path(d) / 'esp'), OCLP_PYTHON=sys.executable)
-            subprocess.run(['/bin/sh', '-eu', '-c', text], env=env, check=True, capture_output=True)
+            env = dict(os.environ, DATA=str(Path(d) / 'data'), ESP=str(Path(d) / 'esp'), OCLP_PYTHON=sys.executable)
+            subprocess.run(['/bin/sh', '-eu', str(PATCH / 'apply.sh')], env=env, check=True, capture_output=True)
             nvram = plistlib.loads((esp / 'config.plist').read_bytes())['NVRAM']['Add'][APPLE]
             self.assertEqual(nvram['boot-args'], SPEC['edits'][0]['args']['value'])   # script and declaration agree
             self.assertEqual(int.from_bytes(nvram['csr-active-config'], 'little'), 0x807)
-            for f in (f for f in PJ['files'] if 'edits' not in f):
-                row = f['origin'].get('row')
-                want = (p / 'inputs' / row) if row else (PATCH / 'src' / Path(f['path']).name)
-                self.assertEqual((data / f['path']).read_bytes(), want.read_bytes(), f['path'])
-            d = str(data)
-            self.assertTrue((Path(d) / 'private/var/db/hao-capture').is_dir())
+            self.assertEqual(sorted(os.listdir(d)), ['esp'])
 
+    def test_target_step_is_the_esp_edit(self):
+        step = PJ['target_step']
+        self.assertNotIn('whole', step)
+        self.assertEqual((step['script'], step['reads'], step['writes']), ('apply.sh', [], ['EFI/OC/config.plist']))
+        self.assertEqual(patches.target_step_problems(str(PATCH), PJ), [])
+
+    def test_the_rest_is_declared_for_the_overlays(self):
+        self.assertEqual(patches.file_problems(str(PATCH), PJ), [])
+        want = {'Library/Preferences/Logging/Subsystems/com.hao.plist': ('src/com.hao.plist', '0644'),
+                'private/var/db/hao-capture': (None, '0755'),
+                'usr/local/libexec/hao-capture/hao-capture': ('row:hao_capture_job', '0755'),
+                'usr/local/libexec/hao-capture/inventory.sh': ('row:hao_capture_inventory', '0755'),
+                'Library/LaunchDaemons/local.hao.capture.plist': ('row:hao_capture_plist', '0644')}
+        declared = {f['path']: f for f in PJ['files'] if 'edits' not in f}
+        self.assertEqual(set(declared), set(want))
+        for path, (source, mode) in want.items():
+            o = declared[path]['origin']
+            self.assertEqual(o['kind'], 'hao', path)
+            self.assertEqual(declared[path]['install'], {'mode': mode, 'owner': 'root:wheel'}, path)
+            if source is None:
+                self.assertIs(o.get('folder'), True, path)
+            elif source.startswith('row:'):
+                self.assertEqual(o['row'], source[4:], path)
+            else:
+                self.assertEqual(o['file'], source, path)
+                self.assertTrue((PATCH / source).is_file(), source)
+        self.assertEqual({o['origin']['row'] for o in declared.values() if 'row' in o['origin']}, set(PJ['inputs']))
+        self.assertEqual([f['edits'] for f in PJ['files'] if 'edits' in f], ['edits/config.json'])
 
 if __name__ == '__main__':
     unittest.main()

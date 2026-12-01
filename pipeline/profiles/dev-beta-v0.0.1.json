@@ -8,5 +8,6 @@
   "cache-fold",
   "cache-catalog",
   "cache-install"
- ]
+ ],
+ "stock_cache": "dev-ssh-alpha-v0.1.0"
 }

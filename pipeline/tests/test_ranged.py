@@ -1,6 +1,6 @@
 """Partial reads are checked against pins: ranged.py (HTTP ranges, member pins), the package TOC (inplace.py) and
 ipsw-stream (streamed and decrypted IPSW members), each failing closed on one flipped byte; and ipsw-stream makes the
-same payload as patches/golden-gate-userspace/build/make from the same IPSW."""
+same payload as src/host-tools/userspace-payload/userspace-payload from the same IPSW."""
 import base64
 import contextlib
 import hashlib
@@ -345,7 +345,7 @@ class IPSWStream(unittest.TestCase):
     def test_streamed_payload_equals_the_userspace_make(self):
         r = self.stream(self.root / 's', '--pins', str(self.pin_file))
         self.assertEqual(r.returncode, 0, r.stderr)
-        m = subprocess.run([sys.executable, '-I', str(TOP / 'patches/golden-gate-userspace/build/make'), '--ipsw',
+        m = subprocess.run([sys.executable, '-I', str(TOP / 'src/host-tools/userspace-payload/userspace-payload'), '--ipsw',
                             str(self.ipsw), '--board', 't1ap', '--out', str(self.root / 'm'), '--ipsw-tool',
                             str(self.tool)], capture_output=True, text=True)
         self.assertEqual(m.returncode, 0, m.stderr)

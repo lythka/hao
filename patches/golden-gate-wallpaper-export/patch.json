@@ -1,23 +1,23 @@
 {
- "revision": 2,
  "pack": "os-extras",
  "stage": "post",
  "inputs": [
   "wallpaper_export_golden_gate"
  ],
  "status": "product",
- "validated": false,
  "optional": "caches",
  "files": [
   {
    "path": "Library/Application Support/PerUserSeed/wallpaper/Metadata.plist",
    "origin": {"kind": "hao", "row": "wallpaper_export_golden_gate", "note": "WallpaperAgent's export metadata of the default wallpaper (root 644); golden-gate-user-seed's seed.zsh places it first"},
-   "source": "wallpaper/Metadata.plist"
+   "source": "wallpaper/Metadata.plist",
+   "install": {"mode": "0644", "owner": "root:wheel"}
   },
   {
    "path": "Library/Application Support/PerUserSeed/wallpaper/Wallpaper.png",
    "origin": {"kind": "hao", "row": "wallpaper_export_golden_gate", "note": "WallpaperAgent's export of the default wallpaper, 3840x2160 (root 644); golden-gate-user-seed's seed.zsh places it after the metadata"},
-   "source": "wallpaper/Wallpaper.png"
+   "source": "wallpaper/Wallpaper.png",
+   "install": {"mode": "0644", "owner": "root:wheel"}
   }
  ],
  "requires": {"os": ["26B131"], "donor": ["25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}

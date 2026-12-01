@@ -3,7 +3,7 @@
 Adapts two native WindowServer rendering paths on Golden Gate (x86_64): the display-inversion query made while
 preparing the Siri bubble's color filter, and deferred backdrop clipping before software rendering. The adapter
 library loads through the display-state shim installed by `golden-gate-userspace` and acts only in WindowServer
-with an x86_64 SkyLight and QuartzCore listed in `src/profiles.h` (26A428 and 26B131).
+with an x86_64 SkyLight and QuartzCore listed in `src/shims/windowserver-filter/profiles.h` (26A428 and 26B131).
 
 ## Root cause
 
@@ -23,9 +23,9 @@ aborts in `CA::OGL::prepare_layers_roi` with the finalized bit clear and a null 
 
 ## How it works
 
-`src/filter_shim.c` interposes `CARenderOGLRenderDisplayWithOptions` and `CARenderUpdateAddedAllContexts`. In
+`src/shims/windowserver-filter/filter_shim.c` interposes `CARenderOGLRenderDisplayWithOptions` and `CARenderUpdateAddedAllContexts`. In
 the WindowServer process (`__SLSERVER,__slserver` marker) it reads the loaded SkyLight and QuartzCore UUIDs and
-looks each up in `src/profiles.h`. Without a match the adapters stay off and the unified log names what is
+looks each up in `src/shims/windowserver-filter/profiles.h`. Without a match the adapters stay off and the unified log names what is
 missing (`windowserver-filter: MISSING: x86_64 SkyLight image` or `windowserver-filter: unsupported: no profile
 for SkyLight UUID ...`); with one it logs `windowserver-filter: adapters enabled for SkyLight BUILD, QuartzCore
 BUILD`. Every other process and caller passes through.
@@ -52,7 +52,7 @@ each against the instruction that uses it, so a new build needs no hand-read off
 python3.14 -I patches/golden-gate-windowserver-filter/src/derive.py --build BUILD --dsc /path/dyld_shared_cache_x86_64
 ```
 
-It prints the two lines to add to `src/profiles.h`, or stops with `MISSING: <what>`.
+It prints the two lines to add to `src/shims/windowserver-filter/profiles.h`, or stops with `MISSING: <what>`.
 
 | Value | Found as | 26A428 | 26B131 |
 |---|---|---|---|
@@ -69,24 +69,26 @@ flag word moved 0x10 bytes (0x540 to 0x550; bits 0 and 2 of its fourth byte keep
 ### Installation
 
 The WindowServer launcher's 48 bytes of load-command padding are already used by `dss_shim.dylib`, so
-`src/kc-hook.sh` adds a dependency on `/usr/lib/windowserver_filter.dylib` to **that dylib**
-(`src/load_shim.py`), re-signs it and installs the filter library. Existing display-state interposition and
-launcher entitlements are preserved. The edit is declared in `edits/dss-shim.json` (one required `LC_LOAD_DYLIB`,
-timestamp 2, versions 1.0.0, then an ad-hoc signature with the shim's own identifier) and the installed library in
-`patch.json` `files`; `tests/test_edits.py` proves the engine writes the same bytes as `load_shim.py`. The hook is
-unchanged. `src/install_dss.py` installs the display-state shim;
+the recipe adds a dependency on `/usr/lib/windowserver_filter.dylib` to **that dylib**, re-signs it and installs the
+filter library. Existing display-state interposition and launcher entitlements are preserved. The edit is declared in
+`edits/dss-shim.json` (one required `LC_LOAD_DYLIB`, timestamp 2, versions 1.0.0, then an ad-hoc signature with the
+shim's own identifier) and the installed library in `patch.json` `files`. `pipeline/materialize.py` makes both on the
+build Mac, and the image build installs them from the overlays at the recipe's turn in set order, checked by sha256,
+with the declared mode, owner and flags; the installer refuses the edit if the shim it finds differs from the one the
+materialiser started from. `tests/test_edits.py` proves the engine writes the same bytes as `src/load_shim.py`, which
+other tools still use. `src/install_dss.py` installs the display-state shim;
 `golden-gate-userspace` uses it through input row `display_install_helper`. Run this patch after `golden-gate-userspace`.
 
 ## Build
 
-`make` builds the shim into a new artifact folder (`windowserver-filter-BUILD-DATE-HASH12/`, BUILD being the last
-profile, with the x86_64 ad-hoc-signed dylib and `build.json`, which lists the supported builds and UUIDs); point
-input row `windowserver_filter_shim` at the dylib. One library serves every build in `src/profiles.h`. The
+`src/build windowserver-filter --artifact PARENT` builds the shim into a new artifact folder
+(`windowserver-filter-DATE-HASH12/`, with the x86_64 ad-hoc-signed dylib and the driver's `build.json`); point
+input row `windowserver_filter_shim` at the dylib. One library serves every build in `src/shims/windowserver-filter/profiles.h`. The
 [display-fixes](../../tools/display-fixes/README.md) tool builds this library together with the display-state shim
 and can prepare and install both outside the image pipeline.
 
 ```sh
-python3.14 patches/golden-gate-windowserver-filter/make /path/to/artifacts
+python3.14 -I src/build windowserver-filter --artifact /path/to/artifacts
 ```
 
 Needs Xcode clang/SDK and codesign. Compiler or linker changes can change the output bytes.
@@ -103,7 +105,7 @@ the false answer, all fourteen callbacks, context writes, restoration, reentry a
 backdrop test covers every flag value at both flag offsets with matching and unmatched callers. Gate tests cover
 the profile table (26A428 keeps its validated values), architecture mismatch and a non-WindowServer process. With
 `WINDOWSERVER_FILTER_DSC="26A428=/path/cache 26B131=/path/cache"` (needs `ipsw`) the profile test re-derives
-every listed build from its own shared cache and requires the lines in `src/profiles.h`.
+every listed build from its own shared cache and requires the lines in `src/shims/windowserver-filter/profiles.h`.
 
 On a built image, `otool -L /usr/lib/dss_shim.dylib` lists `/usr/lib/windowserver_filter.dylib` and
 `codesign --verify --strict` succeeds for both dylibs. On the running system, the unified log contains
@@ -119,6 +121,7 @@ checked statically only: no 26B131 image has run it (OPEN). Correct rendering on
 are not yet proven; restart rendering artifacts after a WindowServer crash are outside this patch.
 
 ## Revisions
+- r11 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r9 2026-11-17 Declares its scope (`requires`, docs/requires.md): profiles for 26A428 and 26B131 in src/profiles.h. `proven_on` records the laptop boot of 2026-11-11. Nothing it installs changes.
 - r8 2026-11-16 Declares its pack (base): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

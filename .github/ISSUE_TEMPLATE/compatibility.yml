@@ -1,0 +1,68 @@
+name: Compatibility report
+description: You tried hao on a Mac or PC; tell us what happened, whether it worked or not.
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every report helps, including "it did not start". Run `hao report` on the Mac you tried (or on the Mac that
+        made the installer, if the other one never started) and paste the file below: it already holds the model,
+        CPU, GPU, Wi-Fi and what hao chose. hao removes serial numbers, user names, network names and addresses;
+        read the file before you paste it.
+  - type: input
+    id: model
+    attributes:
+      label: Mac or PC
+      description: The model identifier (System Information, or the first lines of `hao report`) and, for a PC, its board.
+      placeholder: MacBookPro10,1 / iMac13,2 / a PC with an i5-4590 on an H97 board
+    validations:
+      required: true
+  - type: dropdown
+    id: route
+    attributes:
+      label: How you installed
+      options:
+        - Built on another Mac, installed over an Ethernet cable
+        - USB installer
+        - Built on the Mac itself (one SSD)
+        - Generic image in a virtual machine
+        - Other (say below)
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: How far it got
+      options:
+        - The installer did not start
+        - The install failed
+        - It did not start after installing (Apple logo, black screen or restart)
+        - Setup Assistant
+        - The desktop, with problems
+        - The desktop, most things work
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works
+      options:
+        - label: Accelerated graphics (Maps 3D, smooth animations)
+        - label: Wi-Fi
+        - label: Ethernet
+        - label: Bluetooth
+        - label: Sound
+        - label: Sleep and wake
+        - label: Built-in keyboard and trackpad
+  - type: textarea
+    id: notes
+    attributes:
+      label: What you saw
+      description: Anything else, such as where it stopped, an error on screen, or a photo of it.
+  - type: textarea
+    id: report
+    attributes:
+      label: "`hao report` output"
+      render: text
+    validations:
+      required: true

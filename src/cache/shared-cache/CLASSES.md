@@ -1,0 +1,117 @@
+# Generic classes in the prespecialized table (M5, design)
+
+Can the catalog serve generic class instantiations, as prebuilt bytes in the x86_64 cache, on 26B131's
+runtime? **Yes.** Apple's own table already does: 1,188 of its 2,762 entries are generic classes, and
+Objective-C realizes them lazily in each process. A catalog class record copies that form exactly. FACT
+means read from the stock cache (262FA161), the installed family (31DA2287), libobjc's x86_64 code, the
+pinned Swift source (`third_party/swift`) or a run; INFERRED means reasoned.
+
+## Evidence
+
+- **Apple ships classes (FACT).** Stock table: 1,574 struct keys (values in libswiftPrespecialized
+  `__DATA_CONST,__const`) and 1,188 generic class keys (values in `__DATA,__data`, writable). 31DA2287
+  keeps the same 1,188.
+- **Their form (FACT, all 1,188).** Unrealized: the data word is the class RO data with the Swift bit (2);
+  the class and metaclass caches are `_objc_empty_cache` with mask 0; RO flags 0x80 (metaclass 0x81); both
+  RO names null and the metaclass RO points back at the class (lazy naming); no ivar layouts or
+  protocols; 707 method lists in libswiftCore `__objc_methlist`; 179 ivar lists whose offset pointers
+  name the metadata's field offset slots; layout-string word 0. 209 have another table entry as
+  superclass, with the metaclass superclass equal to that entry's metaclass. No Swift ancestor (2,861
+  links) needs singleton or foreign metadata initialization.
+- **Swift returns them as complete (FACT, source).** `GenericCacheEntry::allocate` returns
+  `getLibPrespecializedMetadata`'s result with `PrivateMetadataState::Complete`: no completion function,
+  no `swift_initClassMetadata2`, no `objc_readClassPair`. The table lookup is gated only by the
+  image-override flag, as for values.
+- **Objective-C accepts unregistered classes (FACT, 26B131 libobjc x86_64 disassembly).**
+  `lookUpImpOrForward` → `realizeAndInitializeIfNeeded_locked` → `realizeClassMaybeSwiftMaybeRelock` →
+  (Swift-stable class without a Swift initializer in its RO) `realizeClassWithoutSwift`. None has a
+  known-class check; the only fatal paths are a realized class whose data is not a malloc block and bits
+  outside the ISA mask.
+- **Used live (FACT, warm Control Center trace on the Intel target):** 49 `swift_getGenericMetadata` calls
+  returned Apple class entries from libswiftPrespecialized `__DATA`.
+- **Dev check (FACT, Rosetta on a 26B131 host with the stock cache; development only):** 26 Apple class
+  entries requested by exact key in a fresh x86_64 process came back from the table unrealized; `+self`
+  realized each, and `class_getSuperclass`, `class_getInstanceSize` and every ivar offset agreed with
+  the Swift metadata. Freshly instantiated generic classes were also still unrealized after Swift
+  completed them: a record in this form is the state Swift itself hands to Objective-C.
+
+## Runtime obligations of a class record
+
+1. **Writable memory, copied per process.** Objective-C writes the data words on realization, fills the
+   caches, may copy the RO data, slides ivar offsets into the field offset vector, and the lazy namer
+   stores the name into the RO data. The `swift_metadata` reservation is a data mapping (rw, no const
+   flag), as Apple's `__DATA,__data` is.
+2. **Unrealized Objective-C state.** isa = the record's metaclass; class data = class RO | 2 (bit 63
+   clear); metaclass data = metaclass RO; both caches `_objc_empty_cache`, 0. RO flags as Swift's
+   pattern made them.
+3. **Lazy name.** Both RO names null and the metaclass RO's non-metaclass pointer = the class. Swift's
+   lazy class namer (`objc_setHook_lazyClassNamer`) makes the `_TtGC…` name on demand; no string is
+   stored.
+4. **Superclass chain complete without accessors.** The superclass is a static class (Objective-C, or
+   Swift without singleton or foreign initialization) or another record in the table; the metaclass
+   superclass is the superclass's metaclass and the metaclass isa its root metaclass. Nothing runs an
+   ancestor's accessor when the table serves the subclass.
+5. **Members as Swift completed them.** Key arguments, every ancestor's vtable slots (code or, for async
+   and callee-allocated coroutine methods, descriptors), field offsets; the ivar list Swift cloned, with
+   each offset pointer at its field offset slot and its name and type strings copied into the record
+   (as Apple copies them into libswiftPrespecialized: in the cache they can lie in coalesced strings
+   that belong to no image section).
+6. **Complete closure.** No completion function runs, so arguments, superclass and witness tables must be
+   complete and canonical, and every class record in a closure (superclasses included) must be in the
+   table under its own key, so a later lookup returns the object the subclass points at.
+7. **One identity per key.** `swift_getCanonicalSpecializedMetadata` handles compiler-emitted static
+   specializations (class flags 8 and 16) and inserts a descriptor's canonical prespecializations on
+   first use. A record must not carry those flags, and a key must not also have a compiler canonical
+   prespecialization.
+
+## Record and generator
+
+`src/dyld_rebuild/swift_class.py`. A record is Swift's allocation (layout-string, destroyer and
+value-witness prefix; header; members; the pattern's extra data: metaclass object, class RO, metaclass
+RO), then the ivar list and its strings; the address point is Swift's (24). Roles come from the class
+descriptor and pattern in the cache (`class_members`, `class_layout`), never from a word's value; a
+nonzero word with no role refuses the record. Normalization resets what Objective-C wrote (caches, data
+words, names) and relocates: in-record pointers as `local`, a generic superclass as `owned`, its metaclass
+as `owned` plus `addend`. `check_record` reads an installed record back against obligations 2 to 7; it
+passes on Apple's 1,178 non-resilient entries in both caches.
+
+Capture: `tools/swift-graph.c` built with `-DSWIFT_CLASS_GRAPH`, the `src/build helpers` output
+`swift-class-graph` (`helper_build.SOURCES`; the `swift-graph` output is built without the macro and is
+unchanged by it). The variant also
+accepts class descriptors in `@generic` constructors and exact keys, and after each class root sends
+`+self` and reports what Objective-C sees (`class_realized` lines).
+
+Witness arguments built at run time (conditional conformances such as `[Int]: Hashable`, imported
+classes' conformances) need the constructor collector: `swift-graph.c` with both `SWIFT_WITNESS_GRAPH` and
+`SWIFT_CLASS_GRAPH` and `swift-witness-graph.cpp` (`witness_graph.compile_fixture(classes=True)`,
+`swift_class.compile_witness_capture`). Its `swift_graph_generic_arguments` reads class generic headers
+through the ABI's per-kind accessors; the witness tables become protocol-witness records and the class's
+argument slots point at them (dependency catalog, schema 4).
+
+Descriptors with compiler canonical prespecializations (`_SetStorage`, `_DictionaryStorage`,
+`_ContiguousArrayStorage`; 707 of Apple's entries) are admitted per key: the capture reads the
+descriptor's list (after the vtable and override table: 588 entries in the 26B131 libraries checked, each
+pointing back at its descriptor) and refuses a key that has a static canonical object. The node then
+carries `canonical_list: checked`, which the generator requires for such descriptors.
+
+Refused for now, each reported per root: resilient superclasses and negative immediate members (bounds
+known only at run time: 10 of Apple's entries), singleton or foreign initialization anywhere in the
+chain, packs and values.
+
+## Pending on the target
+
+- **Capture Control Center's classes.** Recipes from the warm trace against 31DA2287, both checked the same
+  way on the host:
+  - class probe (`helpers/swift-class-graph`): 68 roots (59 exact keys, 9 through 16 constructors);
+  - constructor collector: 160 roots (59 exact keys, 101 through 260 constructors that carry type arguments
+    only; witness keys are rebuilt in the process). Left out: 396 have an argument made outside the trace,
+    15 a guest descriptor.
+
+  On the Intel Mac (or x86_64 QEMU guest) running that family: `./swift-capture < names.tsv > capture.jsonl
+  2> capture.log` (or `./swift-class-graph`). On the host: `python3.14 -I src/cache/shared-cache/make
+  swift-capture FAMILY/dyld_shared_cache_x86_64 recipe.json OUT --captured capture.jsonl --base-catalog
+  CATALOG.json`, with the shipped dependency catalog as the base for the collector's capture.
+- **Installed check.** After a family is built with class records: the exact-key verification recipe
+  (`swift_graph.verification_recipe(catalog, profile)`) run through the same binary; each root must return
+  its installed address and report `class_realized` with `self`, `superclass`, `instance_size` and
+  `ivar_offsets` true.

@@ -10,14 +10,18 @@ pristine_script, kdk_preparer, payload (filesystem/os/app/rosetta.dmg), kernel, 
 donor_tool, donors {native,extensions,boot,driverkit,recovery}, esp (tree),
 hardware {tool,artifact} (or null: the target selects no OCLP patch sets, so
 the step hardware installs nothing), hooks [{name,kc_hook}] in set order, posts
-[{name,script,folder}] in set order, environment (every step, hook and post
+[{name,script,folder}] in set order (kc_hook / script null: a recipe without a
+target step, whose files only come from the overlays), environment (every step, hook and post
 runs with it; golden-run puts the target there: HAO_TARGET_MODEL, the target's
-model, and HAO_TARGET_DATA, the kit's JSON file of its platform_data), and optionally overlays
-{plan,files,installer,livepatch} (golden-run --from-overlays: a recipe the plan
-marks "overlay" has its files installed by golden-overlays.py at its turn in
-set order instead of running its hook or apply.sh), and optionally cryptex_cache
+model, and HAO_TARGET_DATA, the kit's JSON file of its platform_data), overlays
+{plan,files,installer,livepatch} (golden-run: a recipe the plan marks "overlay"
+has its files installed by golden-overlays.py at its turn in set order; a recipe
+with a target step the plan keeps on it runs its kc-hook.sh or apply.sh), and optionally cryptex_cache
 (the share's folder golden-gate-userspace reuses its sealed cryptex images from,
-GOLDEN_CRYPTEX_CACHE in its environment). Staged hook folders already
+GOLDEN_CRYPTEX_CACHE in its environment), optionally cache_family (golden-run's store of verified shared-cache
+families, HAO_CACHE_FAMILY_STORE for the cache rebuild hook's build phase), and optionally finish: the steps (FINISH_KINDS) this Mac leaves to the
+target, which runs them after ssdinstall wrote the image (FINISH.json's "system", tools/hao/src/waydown.py): a build
+Mac's everyday macOS, where SIP and AMFI stay on. build.json's "finish" records what was left (waydown.system_of reads it). Staged hook folders already
 contain their declared input files. The host runner owns input selection/staging,
 source identities and the set-order rules (see pipeline/golden-run).
 
@@ -65,6 +69,29 @@ RESUMABLE = {
     'posts': 'only when no post recipe started: the step remounts System read-only and runs every recipe from the first '
              '(laptop 1, 11-16: the System unmount at its start was refused by a process of the Recovery)',
 }
+# The steps a run that failed after its snapshot continues at with --resume WORK --after-snapshot (golden-run --resume),
+# and why that is safe: the snapshot holds the System, which the posts only read.
+AFTER_SNAPSHOT = ('posts', 'efi-bundle')
+AFTER_SNAPSHOT_WHY = ('after the snapshot the System is only read: the posts write Data, Preboot, Recovery and the ESP and '
+                      'efi-bundle exports the ESP. The post steps the failed run completed are kept; the rest run in set '
+                      'order from the first that did not complete, which runs again over what it left')
+# What a build may leave to the target's finish (FINISH.json's "system", tools/hao/src/waydown.py): the
+# firmlinks (fl needs AMFI relaxed) and the boot snapshot, which must follow them. waydown.finish_system carries them out.
+FINISH_KINDS = ('firmlinks', 'snapshot')
+
+
+def finish_kinds(config):
+    """The configuration's finish kinds, checked: known, and the snapshot deferred whenever the firmlinks are."""
+    kinds = list(config.get('finish') or ())
+    unknown = sorted(set(kinds) - set(FINISH_KINDS))
+    if unknown:
+        raise ValueError('finish: unknown kinds %s (known: %s)' % (', '.join(unknown), ', '.join(FINISH_KINDS)))
+    if 'firmlinks' in kinds and 'snapshot' not in kinds:
+        raise ValueError('finish: firmlinks left to the target need the snapshot left to it too (the boot snapshot '
+                         'must hold them)')
+    return [k for k in FINISH_KINDS if k in kinds]
+
+
 # Attempts of a volume unmount before it is forced: a Recovery's mds or fseventsd may hold a volume for a moment.
 UNMOUNT_TRIES = 4
 UNMOUNT_WAIT = 3
@@ -109,15 +136,41 @@ class Commands:
         log = self.work/f'command-{index:03d}.log'
         row = dict(command=command, log=str(log), started=datetime.now(timezone.utc).isoformat())
         self.entries.append(row)
-        result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        log.write_bytes(result.stdout+b'\n--- stderr ---\n'+result.stderr)
+        if capture:
+            result = subprocess.run(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            log.write_bytes(result.stdout+b'\n--- stderr ---\n'+result.stderr)
+            if result.stderr:
+                print(result.stderr.decode(errors='replace'), end='', file=sys.stderr, flush=True)
+        else:
+            # Relay progress before the child exits; the parent Runner keeps the full output.
+            process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            output = bytearray()
+            try:
+                with log.open('wb') as stream:
+                    for line in iter(process.stdout.readline, b''):
+                        stream.write(line)
+                        stream.flush()
+                        output.extend(line)
+                        print(line.decode(errors='replace'), end='', flush=True)
+                result = subprocess.CompletedProcess(command, process.wait(), bytes(output), b'')
+            except KeyboardInterrupt:
+                # The outer Runner already interrupted the process group. Allow
+                # the frozen cache helper to stop its detached producer (15s).
+                try:
+                    process.wait(timeout=20)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                raise
+            except BaseException:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                raise
         row['returncode'] = result.returncode
-        if not capture:
-            for data in (result.stdout, result.stderr):
-                if data:
-                    print(data.decode(errors='replace'), end='', flush=True)
-        elif result.stderr:
-            print(result.stderr.decode(errors='replace'), end='', file=sys.stderr, flush=True)
         result.check_returncode()
         return result.stdout
 
@@ -218,8 +271,8 @@ class ImageTarget(Target):
 class DiskTarget(Target):
     """A whole disk, erased, for the USB installer on the target Mac or a running Mac installing to another disk.
 
-    prepare() refuses the disk unless it passes the checks tools/ssdpush/ssdinstall.c makes before it erases a
-    disk (disk_check, path_on_disk, the typed confirmation, unmount_disk; the size check is agent.c's), in its
+    prepare() refuses the disk unless it passes the checks src/installer/ssdpush/ssdinstall.c makes before it
+    erases a disk (disk_check, path_on_disk, the typed confirmation, unmount_disk; the size check is agent.c's), in its
     order. They use only diskutil, df and mount reads until the disk is accepted; then it unmounts everything on
     the disk and fails if anything stays mounted. The container fills the disk, so size_bytes is a minimum."""
     kind = 'disk'
@@ -387,12 +440,20 @@ class Assembler:
         self.owners = {}
         self.manifests = {}
         self.plan = None
+        self.finish = finish_kinds(config)
+        self.after_snapshot = False     # a resume after the snapshot (--after-snapshot)
+        self.kept = set()               # post steps ('overlay NAME', 'post NAME') that run completed: not run again
+        self.snapshot_record = None
         if config.get('overlays'):
             self.plan = {s['name']: s for s in json.loads(Path(config['overlays']['plan']).read_text())['steps']}
 
     def from_overlays(self, name):
         """Whether the overlay plan installs NAME's files instead of running its hook."""
         return bool(self.plan) and self.plan.get(name, {}).get('mode') == 'overlay'
+
+    def then_step(self, name):
+        """Whether NAME's target step runs after its overlay files (a step that makes only what the target makes)."""
+        return bool(self.plan) and bool(self.plan.get(name, {}).get('step'))
 
     def install_overlay(self, name):
         o = self.config['overlays']
@@ -445,6 +506,11 @@ class Assembler:
         if key != 'esp':  # FAT has no Unix ownership; diskutil returns -69860.
             self.run('diskutil','enableOwnership',destination)
 
+    def mount_system_readonly(self):
+        self.mounts['system'].mkdir(parents=True, exist_ok=True, mode=0o755)
+        self.run('mount','-o','nobrowse,rdonly','-t','apfs','/dev/'+self.devices['system'],self.mounts['system'])
+        self.mounted.append('system')
+
     def unmount(self, target):
         """diskutil unmount TARGET, again after a pause while a process holds it (diskutil names the dissenter), then
         forced: the callers mount the volume again themselves, so nothing is lost by forcing."""
@@ -492,7 +558,9 @@ class Assembler:
         self.run('sh',c['pristine_script'],'system','--filesystem',Path(c['payload'])/'filesystem.dmg',
                  '--system',self.mounts['system'],'--image',self.target.binding,
                  '--layout-helper',c['layout_helper'],'--python',c['python'],
-                 '--set-id-record',self.work/'set-id.json')
+                 '--set-id-record',self.work/'set-id.json',
+                 *(['--inventory',c['copy_inventory'],'--image-sha256',c['copy_image_sha256']]
+                   if c.get('copy_inventory') else []))
 
     def group_volumes(self):
         c = self.config
@@ -516,10 +584,11 @@ class Assembler:
         values['NAME']=c['name']
         (self.work/'uuids.env').write_text(''.join(key+'='+shlex.quote(value)+'\n' for key,value in values.items()))
 
-    def adopt(self, prior):
+    def adopt(self, prior, readonly_system=False):
         """Instead of layout and group-volumes (golden-image.py --resume): the failed run's disk, its container and
         volumes found again by their VolumeUUIDs (device numbers change across restarts), mounted as group_volumes
-        leaves them, and the environment the later steps read."""
+        leaves them (READONLY_SYSTEM, a resume after the snapshot: the System read-only, as the posts mount it), and
+        the environment the later steps read."""
         values = {key:value for key, _, value in (shlex.split(line)[0].partition('=') for line in
                   (Path(prior['work'])/'uuids.env').read_text().splitlines() if line.strip())}
         self.target.adopt(self.run, self.plist)
@@ -542,16 +611,24 @@ class Assembler:
         self.devices['esp'] = self.target.esp_device()
         self.group = self.environment['GRP'] = values['GRP']
         for key in ('system','data','preboot','recovery','esp'):
-            self.mount(key)
+            if key == 'system' and readonly_system:
+                self.mount_system_readonly()
+            else:
+                self.mount(key)
         (self.work/'uuids.env').write_text((Path(prior['work'])/'uuids.env').read_text())
         (self.work/'set-id.json').write_bytes((Path(prior['work'])/'set-id.json').read_bytes())
+        links = Path(prior['work'])/'finish-firmlinks.tsv'     # golden-finalize's record of the firmlinks it left
+        if links.is_file():
+            (self.work/'finish-firmlinks.tsv').write_bytes(links.read_bytes())
 
     def finalize(self):
         c = self.config
+        links = self.work/'finish-firmlinks.tsv'
         self.run('sh',c['pristine_script'],'finalize','--system',self.mounts['system'],
                  '--data',self.mounts['data'],'--fl',c['fl'],'--kernel',c['kernel'],'--kdk',c['kdk'],
                  '--donor-cli',c['donor_tool'],'--extensions-artifact',c['donors']['extensions'],
-                 '--native-artifact',c['donors']['native'],'--kdk-preparer',c['kdk_preparer'],'--python',c['python'])
+                 '--native-artifact',c['donors']['native'],'--kdk-preparer',c['kdk_preparer'],'--python',c['python'],
+                 *(['--firmlinks-to',links] if 'firmlinks' in self.finish else []))
 
     def bootstrap(self):
         c = self.config
@@ -601,15 +678,16 @@ class Assembler:
             # golden-gate-userspace reuses or stores its sealed cryptex images there (golden-run, cryptex_cache.py)
             environment['GOLDEN_CRYPTEX_CACHE'] = str(c['cryptex_cache'])
         for hook in c['hooks']:
-            if not hook.get('kc_hook'):
-                raise ValueError('set entry has no src/kc-hook.sh: '+hook['name'])
+            if not hook.get('kc_hook') and not self.from_overlays(hook['name']):
+                raise ValueError('set entry has no src/kc-hook.sh and the overlay plan does not install it: '+hook['name'])
         # A Spotlight index the builder may have started on the offline System is not image content;
         # drop it before recipes walk System (snapshot drops it again).
         self.run('rm','-rf',self.mounts['system']/'.Spotlight-V100')
         for hook in self.cache_hooks()[0]:
             if self.from_overlays(hook['name']):
                 self.step('overlay '+hook['name'],lambda h=hook:self.install_overlay(h['name']))
-                continue
+                if not self.then_step(hook['name']):
+                    continue
             self.step('recipe '+hook['name'],lambda h=hook:self.run('sh','-eu',h['kc_hook'],self.mounts['system'],env=environment))
             if hook['name'] == 'darwin27-kernel':
                 # Keep the collection exactly as darwin27-kernel linked it, before later recipes:
@@ -631,7 +709,7 @@ class Assembler:
         if len(matches) != 1:
             raise ValueError('cache rebuild hook must appear exactly once')
         at = matches[0]
-        if at < 2 or self.from_overlays(name):
+        if at < 2 or (self.from_overlays(name) and not self.then_step(name)):
             raise ValueError('cache rebuild must follow source recipes and run its hook')
         return hooks[:at], hooks[at], hooks[at+1:]
 
@@ -643,12 +721,17 @@ class Assembler:
         environment = dict(self.environment, TAHOE_DRIVERKIT_ARTIFACT=str(c['donors']['driverkit']),
                            TAHOE_DONOR_TOOL=str(c['donor_tool']), TAHOE_NATIVE_ARTIFACT=str(c['donors']['native']),
                            HAO_CACHE_PHASE=phase)
+        if phase == 'build' and c.get('cache_family'):
+            # golden-run's store of verified families (the hook's family_store.py): used after the same checks
+            environment['HAO_CACHE_FAMILY_STORE'] = str(c['cache_family'])
         self.step('recipe '+hook['name']+' '+phase,
                   lambda: self.run('sh', '-eu', hook['kc_hook'], self.mounts['system'], env=environment))
         if phase == 'install':
             for later in rest:
                 if self.from_overlays(later['name']):
                     self.step('overlay '+later['name'], lambda h=later: self.install_overlay(h['name']))
+                if self.from_overlays(later['name']) and not self.then_step(later['name']):
+                    continue
                 else:
                     self.step('recipe '+later['name'], lambda h=later: self.run(
                         'sh', '-eu', h['kc_hook'], self.mounts['system'], env=environment))
@@ -692,21 +775,81 @@ class Assembler:
             path.write_text(value);path.chmod(0o644)
         self.unmount(self.mounts['preboot'])
         self.mounted.remove('preboot')
-        self.run(*snapshot_command(system))
+        if 'snapshot' in self.finish:
+            # the target's finish takes it, after the System changes it makes (waydown.finish_system)
+            print('golden-image: the boot snapshot is left to the target\'s finish', flush=True)
+        else:
+            self.run(*snapshot_command(system))
+        self.snapshot_record = self.snapshot_state()
+
+    def snapshot_state(self):
+        """The System volume's snapshots ([name, UUID, XID]) and seal as diskutil reports them: build.json's
+        "snapshot", which a resume after the snapshot must find again."""
+        listed = self.plist('diskutil','apfs','listSnapshots','-plist',self.devices['system'])
+        snapshots = sorted(([s.get('SnapshotName'), s.get('SnapshotUUID'), s.get('SnapshotXID')]
+                            for s in listed.get('Snapshots', [])), key=json.dumps)
+        sealed = self.plist('diskutil','info','-plist',self.devices['system']).get('Sealed')
+        return json.loads(json.dumps(dict(volume_uuid=self.environment.get('SYSU'), snapshots=snapshots,
+                                          sealed=sealed)))
+
+    def check_snapshot(self, prior):
+        """A resume after the snapshot: the System's snapshots are the ones the failed run recorded and it kept its
+        seal (diskutil's "Sealed": not lost, not Broken); a run from before that record: its bless --create-snapshot
+        succeeded and the System has a snapshot. Says how."""
+        now, recorded = self.snapshot_state(), prior.get('snapshot')
+        if now['sealed'] == 'Broken':
+            raise ValueError('the System volume\'s seal is broken (diskutil Sealed: Broken)')
+        if recorded is None:
+            if not now['snapshots']:
+                raise ValueError('the System volume has no snapshot: not the disk of the failed run\'s snapshot')
+            how = 'unrecorded by the failed run; its bless --create-snapshot succeeded and the System has %d' % len(now['snapshots'])
+        elif (now['volume_uuid'], now['snapshots']) != (recorded.get('volume_uuid'), recorded.get('snapshots')) or \
+                (recorded.get('sealed') == 'Yes' and now['sealed'] != 'Yes'):
+            raise ValueError('the System volume\'s snapshots are not the ones the failed run recorded: recorded %s, '
+                             'found %s' % (json.dumps(recorded), json.dumps(now)))
+        else:
+            how = 'the snapshots and seal the failed run recorded'
+        self.snapshot_record = now
+        print('golden-image: System snapshot checked: %s' % how, flush=True)
+        return how
+
+    def finish_record(self):
+        """build.json's "finish": what this build left to the target (waydown.system_of), or None."""
+        if not self.finish:
+            return None
+        record = dict(kinds=self.finish, system_volume=self.environment.get('SYSU'), label=self.config['name'])
+        links = self.work/'finish-firmlinks.tsv'
+        if 'firmlinks' in self.finish and links.is_file():
+            # golden-pristine.sh wrote the lines it checked instead of setting them: the target's finish sets them
+            record['firmlinks'] = [line.split('\t') for line in links.read_text().splitlines() if line]
+        return record
 
     def posts(self):
         self.refresh_mount('preboot')
         # Match post.sh: image post recipes receive read-only System.
         self.unmount(self.mounts['system'])
         self.mounted.remove('system')
-        self.run('mount','-o','nobrowse,rdonly','-t','apfs','/dev/'+self.devices['system'],self.mounts['system'])
-        self.mounted.append('system')
+        self.mount_system_readonly()
+        if self.after_snapshot:
+            writable = self.plist('diskutil','info','-plist',self.devices['system']).get('WritableVolume')
+            if writable is not False:
+                raise RuntimeError('the System volume is not read-only for the posts after the snapshot '
+                                   '(diskutil WritableVolume %r)' % writable)
         environment = dict(self.environment, SYS=str(self.mounts['system']),DATA=str(self.mounts['data']),
                            PRE=str(self.mounts['preboot']),REC=str(self.mounts['recovery']),ESP=str(self.mounts['esp']))
         for post in self.config['posts']:
+            for name in ('overlay '+post['name'], 'post '+post['name']):
+                if name in self.kept:
+                    print('golden-image: kept from the failed run: '+name, flush=True)
             if self.from_overlays(post['name']):
-                self.step('overlay '+post['name'],lambda p=post:self.install_overlay(p['name']))
+                if 'overlay '+post['name'] not in self.kept:
+                    self.step('overlay '+post['name'],lambda p=post:self.install_overlay(p['name']))
+                if not self.then_step(post['name']):
+                    continue
+            if 'post '+post['name'] in self.kept:
                 continue
+            if not post.get('script'):
+                raise ValueError('post recipe has no apply.sh and the overlay plan does not install it: '+post['name'])
             output = self.work/'post'/post['name']
             output.mkdir(mode=0o755,parents=True,exist_ok=True)
             self.step('post '+post['name'],lambda p=post,o=output:self.run('sh','-eu',p['script'],
@@ -936,9 +1079,19 @@ LAYERS = [
 ]
 
 
-def resume_point(config, prior):
+def snapshot_recorded(prior):
+    """Whether the failed run PRIOR recorded its snapshot: build.json's "snapshot", or (a run from before that record)
+    its bless --create-snapshot command with status 0."""
+    if isinstance(prior.get('snapshot'), dict):
+        return True
+    return any(row.get('command', [])[:1] == ['bless'] and '--create-snapshot' in row.get('command', [])
+               and row.get('returncode') == 0 for row in prior.get('commands') or [])
+
+
+def resume_point(config, prior, after_snapshot=False):
     """The step a failed run (its build.json PRIOR) resumes at, or ValueError: the configuration must be the same
-    (paths compared below the LOCAL folder each run has), every step before it complete, the step in RESUMABLE."""
+    (paths compared below the LOCAL folder each run has), every step before it complete, the step in RESUMABLE; with
+    AFTER_SNAPSHOT, the step in AFTER_SNAPSHOT and the snapshot recorded (the post steps it completed are kept)."""
     if prior.get('status') != 'failed':
         raise ValueError('the run to resume did not fail (status %s)' % prior.get('status'))
     old, new = str(Path(prior['configuration']['work']).parent), str(Path(config['work']).parent)
@@ -954,8 +1107,18 @@ def resume_point(config, prior):
     if differ:
         raise ValueError('the kit\'s configuration differs from the failed run\'s (%s): start from an empty disk' % ', '.join(differ))
     done = {row['name'] for row in prior.get('steps',[]) if row.get('complete')}
-    start = next(i for i, (name, _, _) in enumerate(LAYERS) if name not in done)
+    start = next((i for i, (name, _, _) in enumerate(LAYERS) if name not in done), None)
+    if start is None:
+        raise ValueError('every step of the failed run completed (it failed in its cleanup): nothing to resume')
     name = LAYERS[start][0]
+    if after_snapshot:
+        if name not in AFTER_SNAPSHOT:
+            raise ValueError('the failed run stopped in step %s, before its snapshot completed: --after-snapshot '
+                             'continues only a run that stopped in %s' % (name, ' or '.join(AFTER_SNAPSHOT)))
+        if not snapshot_recorded(prior):
+            raise ValueError('the failed run completed step snapshot but recorded no snapshot (no "snapshot", no '
+                             'successful bless --create-snapshot): start from an empty disk')
+        return start
     started = [row['name'] for row in prior.get('steps',[]) if row['name'].startswith(('post ','overlay '))]
     if name == 'posts' and started:
         raise ValueError('the failed run stopped in step posts after %s started, which cannot run again over its own '
@@ -979,8 +1142,8 @@ def write_build_record(work, record):
     finally: os.close(fd)
 
 
-def _assemble(config, commands=None, target=None, prior=None):
-    start = resume_point(config, prior) if prior else 0
+def _assemble(config, commands=None, target=None, prior=None, after_snapshot=False):
+    start = resume_point(config, prior, after_snapshot) if prior else 0
     if prior and 'image' in config:
         config = dict(config, image=prior['configuration']['image'])
     target = target or target_for(config)
@@ -993,7 +1156,8 @@ def _assemble(config, commands=None, target=None, prior=None):
                   source_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                   status='building',validation='BUILD ONLY; boot and complete product acceptance remain untested')
     if prior:
-        record['resumed'] = dict(work=prior['work'],step=LAYERS[start][0],why=RESUMABLE[LAYERS[start][0]])
+        record['resumed'] = dict(work=prior['work'],step=LAYERS[start][0],
+                                 why=AFTER_SNAPSHOT_WHY if after_snapshot else RESUMABLE[LAYERS[start][0]])
     def checkpoint():
         for name in ('uuids.env', 'set-id.json'):
             with (work/name).open('rb') as stream:
@@ -1009,7 +1173,15 @@ def _assemble(config, commands=None, target=None, prior=None):
             print('RESUME at %s: the steps before it completed in %s' % (LAYERS[start][0], prior['work']), flush=True)
             image.steps += [dict(row, reused=True) for row in prior['steps']
                             if row['name'] in {n for n, _, _ in LAYERS[:start]}]
-            image.adopt(prior)
+            if after_snapshot:
+                items = {prefix+post['name'] for post in config['posts'] for prefix in ('overlay ','post ')}
+                kept = [row for row in prior['steps'] if row['name'] in items and row.get('complete')]
+                image.after_snapshot, image.kept = True, {row['name'] for row in kept}
+                image.steps += [dict(row, reused=True) for row in kept]
+                record['resumed'].update(after_snapshot=True, kept=[row['name'] for row in kept])
+            image.adopt(prior, readonly_system=after_snapshot)
+            if after_snapshot:
+                record['resumed']['snapshot'] = image.check_snapshot(prior)
         for name, method, _ in LAYERS[start:]:
             image.step(name,getattr(image,method))
         record['status'] = 'assembled'
@@ -1021,17 +1193,19 @@ def _assemble(config, commands=None, target=None, prior=None):
             record.update(status='failed',cleanup_errors=cleanup)
             if error is None: error=RuntimeError('; '.join(cleanup))
         record.update(volumes=image.devices,group_uuid=image.group,steps=image.steps,commands=commands.entries,
-                      owners_fixed=image.owners, manifests=image.manifests,
+                      owners_fixed=image.owners, manifests=image.manifests, snapshot=image.snapshot_record,
                       attached_device=target.attached,**target.record())
+        if image.finish:        # only a build that left steps to the target records "finish" (a VM build's is unchanged)
+            record['finish'] = image.finish_record()
         write_build_record(work, record)
     if error is not None: raise error
     return record
 
 
-def assemble(config, commands=None, target=None, prior=None):
+def assemble(config, commands=None, target=None, prior=None, after_snapshot=False):
     old_umask=os.umask(0o022)
     try:
-        return _assemble(config,commands,target,prior)
+        return _assemble(config,commands,target,prior,after_snapshot)
     finally:
         os.umask(old_umask)
 
@@ -1041,18 +1215,23 @@ def main():
     parser.add_argument('config',type=Path)
     parser.add_argument('--resume',type=Path,metavar='WORK',
                         help='the work folder of a failed run on the same disk: continue at its failed step (RESUMABLE)')
+    parser.add_argument('--after-snapshot',action='store_true',
+                        help='with --resume: the run failed after its snapshot (AFTER_SNAPSHOT); check the snapshot, '
+                             'keep the post steps it completed and run the rest (golden-run --resume)')
     args = parser.parse_args()
+    if args.after_snapshot and not args.resume:
+        parser.error('--after-snapshot continues a failed run: it needs --resume WORK')
     try:
         config = json.loads(args.config.read_text())
         prior = None
         if args.resume:
             prior = json.loads((args.resume/'build.json').read_text())
             prior['work'] = str(args.resume)
-            resume_point(config, prior)
+            resume_point(config, prior, args.after_snapshot)
             if 'image' in config:
                 config['image'] = prior['configuration']['image']
         target = target_for(config)
-        result = assemble(config,target=target,prior=prior)
+        result = assemble(config,target=target,prior=prior,after_snapshot=args.after_snapshot)
     except BaseException as error:
         traceback.print_exc()
         code=getattr(error,'returncode',1)

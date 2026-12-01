@@ -6,7 +6,7 @@
 --dsc extracts both libraries with `ipsw dyld macho -x` (extracted libraries keep
 their local symbols). Every value is found by symbol name and checked against the
 instruction that uses it; nothing is taken from another build. The output is the
-two lines to add to src/profiles.h. A value that cannot be found stops with
+two lines to add to src/shims/windowserver-filter/profiles.h. A value that cannot be found stops with
 "MISSING: <what>".
 """
 import argparse

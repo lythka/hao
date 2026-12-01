@@ -1,7 +1,6 @@
-# hao runtime payload for the unfolded 26B131 x86_64 cache (A family, 262FA161), from hao-runtime 497f126
-# (integration/v0.0.1-aot-combined: the 90c2b9e release runtime plus the walk memo (4c3675a) and batched lazy AOT
-# copies (e52846a); mapped AOT is built in but dormant, no .aot9 files): libhao 9e318504 (UUID 1205E53A).
-# Laptop A/B 2026-11-20: Maps cold relaunch 60-70 s -> 15-22 s; runs/jobA-497f126-20261120/RESULT.md.
+# hao runtime payload for the unfolded 26B131 x86_64 cache (A family, 262FA161), from hao-runtime 4f4e212 (the v0.0.1
+# stock payload, with the Swift-walk gate): libhao 80a68e6a, libhao_identity e1ba1b18 (unchanged); adds
+# usr/lib/hao/libhao_swift_compat.dylib.
 # hash: without root/usr/lib/hao/aot  # made on the user's Mac after the first boot (made_on_mac_files)
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=1f4e4acff1dcbf4c3488ff6b84b238e31fef77ff5f50e06d6a04a5f2324de0c8
-50b4175ab4353d781339874a68a02903aeefc42616f10815f5b41eef47eb7323 store/artifacts/hao-runtime-26B131-20261120-497f126-stock/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=739ab0ea675e87df2d7a5440ff8c63b237fc7a870e9b773d5a31a3b73c97b93b
+d8a4b349ad216728ed8edd15ff79e3d7f66a5d1b57071c96e3c4ec188b182b9a store/artifacts/hao-runtime-26B131-20261201-4f4e212-stock/payload

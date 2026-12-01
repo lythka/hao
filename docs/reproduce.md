@@ -10,15 +10,22 @@ For anyone checking a release's source: rebuild its files from the public tag an
 - For the hao-runtime archive only: macOS 27 with Xcode 27.2 (a macOS 27 virtual machine is enough). It reproduces
   only there; the rest of the release reproduces on the build Mac.
 
-Download the source archives for the exact hao-patcher and hao-runtime release tags, or use the clones below.
-For v0.0.1-beta.1, `release.json` and the runtime archives' names give hao-runtime commit `497f126`: its ID before the
-2026-11-22 history rewrite, which changed commit messages only. The tag v0.0.1-beta.1 (`a2e29a4`) is the same source
-tree (`5dd9b17f`). hao-patcher IDs from before that rewrite resolve through `pipeline/rewritten-commits.tsv`.
-The release's files of ours are the members of `hao-RELEASE.tar`; unpack it with `tar -xf` to compare them.
-The small `hao-kit-RELEASE.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
+Use the hao-patcher tag of the release and the hao-runtime commit its `release.json` names: hao-runtime has no
+release of its own, it is pinned by commit (`"hao_runtime"`) and by the sha256 of its payload archives
+(`"hao_runtime_archives"`, members of the release's `hao-vX.Y.Z.tar`). To list them:
+
+```sh
+plutil -extract hao_runtime raw -o - release.json
+plutil -extract hao_runtime_archives json -o - release.json
+```
+
+Some files name the commit that built them by its ID from before the 2026-11-22 history rewrite, which changed commit
+messages only; `pipeline/rewritten-commits.tsv` maps each such ID to the public commit with the same source tree.
+The release's files of ours are the members of `hao-vX.Y.Z.tar`; unpack it with `tar -xf` to compare them.
+The small `hao-kit-vX.Y.Z.tar.gz` in it contains installer recipes and helpers; it deliberately omits native build
 sources, so compiling our binaries needs the full source archives. Keep the signed release manifest and checksums
-with them. Rebuilding also needs the Apple inputs named in that manifest and the pinned upstream sources for any
-third-party tools you choose to compile, including LLVM 15.0.7.
+with them. Rebuilding also needs the Apple inputs named in that manifest and the third-party source the clone pins in
+`third_party/` (LLVM 15.0.7 among it), which `third_party/fetch` checks out.
 
 libhao compiles from the committed `.inc` tables. The shared-cache builder uses the release's Swift metadata
 catalog with the pinned Apple cache inputs. Those are separate inputs: the catalog alone is not a substitute for
@@ -29,13 +36,28 @@ libhao's `.inc` tables. Patch recipes and their build sources are in the full ha
 Each of this project's files is rebuilt on its own from a fresh clone of the tag, with nothing else from us:
 
 ```sh
-git clone --branch v0.0.1-beta.1 https://github.com/lythka/hao-patcher && cd hao-patcher
+git clone --branch vX.Y.Z https://github.com/lythka/hao-patcher && cd hao-patcher
+python3.14 -I third_party/fetch                           # the pinned third-party source, shallow and sparse
 python3.14 -I tools/asset-build/asset-build list          # the files you can rebuild
 python3.14 -I tools/asset-build/asset-build ROW OUT       # rebuild one into the new folder OUT
+python3.14 -I src/build all --check                       # or: build everything we compile and compare with src/outputs.lock
 ```
 
-`asset-build` prints the rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
+`asset-build` builds each row's files with `src/build` (the one build driver: `src/targets.json` declares every target,
+`src/outputs.lock` lists the sha256 and size of everything it makes) and compares them with the row.
+
+`third_party/fetch NAME ...` fetches only the submodules a file needs (each `third_party/NAME.sparse` says which
+producer uses it); a producer whose submodule is missing stops and names the fetch command. `asset-build` prints the
+rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
 also needs a clean hao-runtime checkout: add `--hao-runtime CHECKOUT`.
+
+`metal27_installed` (the HD 4000's Metal: our shim, the two MTLCompiler stand-ins and the record of the Metal cut's
+check) is built from the 26B131 Rosetta cache: add `--rosetta-cache ROS/System/Library/dyld` (the IPSW's
+`Cryptex1,RosettaOS` image mounted read-only, steps 1 to 3 below). Its fourth file, Metal27, is Apple's Metal cut from
+that cache with a load command of ours added, so it is not published: hao makes it on the user's Mac from their own
+IPSW download with `src/metal/adapter/on-mac` (Python and `codesign`, no developer tools) and checks it against the
+sha256 in `src/metal/adapter/inputs.json`. To make it next to an unpacked asset folder `ROW`:
+`python3.14 -I src/metal/adapter/on-mac metal ROW --cache ROS/System/Library/dyld`.
 
 hao-runtime's archive is rebuilt in hao-runtime, on macOS 27 with Xcode 27.2, with `tools/hao-runtime-from-source`.
 Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Build inputs](inputs.md)):
@@ -46,7 +68,7 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
    `ipsw fw aea FILE.aea --output DIR`). It gets the key from Apple's public key service.
 3. Mount each image read-only: `hdiutil attach -readonly -nobrowse -mountpoint M IMAGE.dmg`, at `ROOT`, `OSX`, `APPX`
    and `ROS`.
-4. From a clone of hao-runtime at the tag:
+4. From a clone of hao-runtime at the commit `release.json` names:
 
    ```sh
    tools/hao-runtime-from-source --cryptex OS=OSX --cryptex App=APPX ROOT ROS/System/Library/dyld \
@@ -58,13 +80,30 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
 Before each release is published, we run the same rebuild in a clean macOS virtual machine and refuse to publish unless
 every file is identical.
 
+### The USB installer's Recovery
+
+The installer is part of the release, not a release of its own. No Apple file of it is published: it is Tahoe's
+Recovery (the BaseSystem of the Tahoe installer that `release.json` names) with the release's installer patch set
+applied. `release.json` `"installer"` names that set (`pipeline/sets/PATCH_SET.txt`), the Tahoe build, every recipe
+with the digest of what it installs, and the rows it is built from. To check the recipes of a clone of the tag
+against the release:
+
+```sh
+plutil -extract installer json -o - release.json
+python3.14 -I pipeline/patches.py digest RECIPE            # each recipe the installer lists: the same digest
+```
+
+`pipeline/recovery TARGET BUILD PATCH_SET` builds the Recovery from those recipes (each recipe's own build compiles
+its binaries from the tag) and writes the digests it used to `digests.txt` in its run folder. It runs its file
+installation in a macOS virtual machine, as the image build does ([Building](building.md)).
+
 ## What must match
 
 Every file in each release's `SHA256SUMS`, every file `release.json` lists under `assets` (the members of
-`hao-RELEASE.tar`, which is itself a deterministic tar of them in the listed order) and the `release.json`, byte for
-byte, except these four, in a release that ships them:
+`hao-vX.Y.Z.tar`, which is itself a deterministic tar of them in the listed order) or `sources` (`src/build
+netboot-booter-source`) and the `release.json`, byte for byte, except these four, in a release that ships them:
 
-| File in hao-assets | What it is |
+| File in the release | What it is |
 |---|---|
 | `user_template_golden_gate.tar` | Harvested cache: the new-account template |
 | `font_registry_golden_gate.tar` | Harvested cache: the font registry |

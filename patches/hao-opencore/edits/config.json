@@ -13,14 +13,14 @@
    "kind": "op",
    "op": "kc.bind",
    "args": {
-    "tool": "tools/kc-binder",
+    "tool": "src/kernel/kc-binder",
     "kernel_collection": "System/Library/KernelCollections/BootKernelExtensions.kc",
     "reference_row": "kernel_repair_efi",
     "profile_row": "kernel_repair_binding",
     "abi_row": "intel_commpage_abi",
     "add": "IntelCommpage.kext"
    },
-   "reason": "the Darwin 27 kernel starts on Ivy Bridge: the kernel repairs in Kernel.Patch (on 26B131: early VM range initialization, ascending early kernel-map bounds, the bootstrap physical-page alias code and its registration call) and the IntelCommpage.kext Kernel.Add entry, computed by tools/kc-binder from the BootKC this image links",
+   "reason": "the Darwin 27 kernel starts on Ivy Bridge: the kernel repairs in Kernel.Patch (on 26B131: early VM range initialization, ascending early kernel-map bounds, the bootstrap physical-page alias code and its registration call) and the IntelCommpage.kext Kernel.Add entry, computed by src/kernel/kc-binder from the BootKC this image links",
    "evidence": "apply.sh runs src/kc_bind.py on the image's BootKernelExtensions.kc, which refuses unless kc-binder's config.plist is byte-identical to the recorded kernel_repair_efi repairs src/repair_binding.py binds to that BootKC (or, when those refuse it, unless IntelCommpage's compiled addresses hold for it); src/repairs.py installs the result. tests/test_kc_bind.py (HAO_OPENCORE_BOOT_KC and the row variables) proves the bytes on the recorded 26B131 collections"
   },
   {

@@ -1,30 +1,17 @@
 {
- "revision": 15,
  "pack": "metal-3802",
  "stage": "oclp-hook",
  "inputs": [
   "live_text_framework"
  ],
  "status": "product",
- "validated": false,
  "files": [
-  {
-   "path": "usr/lib/libhelloblur.dylib",
-   "edits": "edits/libhelloblur.json",
-   "install": {
-    "mode": "0755",
-    "owner": "root:wheel",
-    "flags": [
-     "restricted"
-    ]
-   }
-  },
   {
    "path": "usr/lib/hao-live-text/LiveText.dylib",
    "origin": {
     "kind": "hao",
     "row": "live_text_framework",
-    "note": "umbrella that loads the helpers; the one load command libhelloblur gains"
+    "note": "umbrella that loads the helpers; golden-gate-metal27's shim weakly loads it in every Metal client"
    },
    "source": "runtime/LiveText.dylib"
   },
@@ -33,7 +20,7 @@
    "origin": {
     "kind": "hao",
     "row": "live_text_framework",
-    "note": "the build's own MPSNDArray library repaired by cache/metallib --legacy-sync-only; Intel HD 4000 devices load it instead of Apple's"
+    "note": "the build's own MPSNDArray library repaired by src/cache/metallib --legacy-sync-only; Intel HD 4000 devices load it instead of Apple's"
    },
    "source": "runtime/MPSNDArray.metallib"
   },
@@ -87,7 +74,7 @@
    "origin": {
     "kind": "hao",
     "row": "live_text_framework",
-    "note": "cache/metallib's GPU-client adapter for translated shaders"
+    "note": "src/cache/metallib's GPU-client adapter for translated shaders"
    },
    "source": "runtime/gpu-client.dylib"
   },

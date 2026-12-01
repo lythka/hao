@@ -1,14 +1,25 @@
 {
- "revision": 10,
  "pack": "base",
  "variant": "cache-fold",
  "replaces": "hao-runtime",
  "stage": "oclp-hook",
+ "target_step": {
+  "script": "src/kc-hook.sh",
+  "reads": [
+   "row:hao_runtime_fold"
+  ],
+  "writes": [
+   "row:hao_runtime_fold!embed/manifest.json",
+   "usr/lib/hao/install.json",
+   "usr/lib/hao/aot",
+   "private/var/db/hao"
+  ],
+  "why": "Gives each arm64-only program of the target's System that has the recorded source hash an x86_64 stub slice in place (every path the row's embed/manifest.json lists), checks the whole installed System for unbound stubs and writes install.json from that run, with the payload's own hao-install.py steps (src/embed_step.py); the payload's files, usr/lib/dyld's replacement included, are declared and come from the overlays first."
+ },
  "inputs": [
   "hao_runtime_fold"
  ],
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/libexec/hao",
@@ -98,6 +109,30 @@
    }
   },
   {
+   "path": "usr/lib/hao/aot-list",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold",
+    "note": "the programs `hao --aot` with no FILE caches, one absolute path per line (payload root)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/LaunchDaemons/hao.aot.plist",
+   "origin": {
+    "kind": "hao",
+    "row": "hao_runtime_fold",
+    "note": "the automatic AOT job: `hao --aot --auto` at load, background priority, log /private/var/log/hao/aot-auto.log (payload root)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
    "path": "usr/lib/hao/if",
    "origin": {
     "kind": "hao",
@@ -143,7 +178,7 @@
    "path": "usr/lib/hao/install.json",
    "origin": {
     "kind": "hao",
-    "note": "the installation record hao-install.py writes last (embedded, already embedded, kept native, missing, replaced, AOT, errors); root:wheel 0644"
+    "note": "the record of the target step (src/embed_step.py: hao-install.py install_record and write_record): what was embedded, kept native, missing, replaced (usr/lib/dyld, from the overlays), the AOT folders and caches"
    },
    "install": {
     "mode": "0644",
@@ -166,5 +201,8 @@
   ],
   "gpu": "any",
   "firmware": "any"
- }
+ },
+ "make_reads": [
+  "patches/hao-runtime/src/embed_step.py"
+ ]
 }

@@ -1,24 +1,44 @@
 {
- "revision": 5,
  "pack": "recovery-mbp92",
  "stage": "recovery",
  "status": "product",
- "validated": false,
  "files": [
   {
    "path": "usr/local/ssdtools/brightkeys",
    "origin": {
     "kind": "hao",
-    "note": "built from src/brightkeys.m by make.sh (x86_64, ad hoc signed with src/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel"
+    "row": "rec_brightkeys",
+    "note": "built from src/recovery/brightkeys/brightkeys.m by src/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel; the release asset row rec_brightkeys pins it"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   },
   {
    "path": "System/Library/LaunchAgents/local.brightkeys.plist",
    "origin": {
     "kind": "hao",
-    "note": "src/local.brightkeys.plist: starts brightkeys in the Recovery GUI session"
+    "note": "src/local.brightkeys.plist: starts brightkeys in the Recovery GUI session",
+    "file": "src/local.brightkeys.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
    }
   }
  ],
- "requires": {"os": "any", "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "inputs": [
+  "rec_brightkeys"
+ ]
 }

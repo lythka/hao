@@ -6,7 +6,7 @@
   "oclp": "fd83bda09",
   "patch_set": "dev-beta-v0.0.1",
   "name": "macOS",
-  "size_bytes": 128000000000,
+  "size_bytes": 110000000000,
   "inputs": {
     "native": "tahoe_native_donors",
     "extensions": "tahoe_extensions_donors",
@@ -18,5 +18,10 @@
   "workspace_size_bytes": 220000000000,
   "repo": "store/images/dev-mbp92-26B131-beta-v0.0.1",
   "cache_rebuild": "pipeline/cache-rebuild/26B131.json",
-  "cache_rebuild_hook": "golden-gate-shared-cache-install"
+  "cache_rebuild_hook": "golden-gate-shared-cache-install",
+  "installer": {
+    "patch_set": "recovery",
+    "build": "25G342",
+    "base": "tahoe_basesystem"
+  }
 }

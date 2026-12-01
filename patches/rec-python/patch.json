@@ -1,0 +1,55 @@
+{
+ "pack": "recovery",
+ "stage": "recovery",
+ "status": "product",
+ "inputs": [
+  "python_x86_64",
+  "fl"
+ ],
+ "files": [
+  {
+   "path": "usr/local/hao/python",
+   "tree": true,
+   "unpack": true,
+   "origin": {
+    "kind": "hao",
+    "row": "python_x86_64",
+    "note": "python-build-standalone CPython 3.12.14 x86_64 (install_only), the kit's own pinned Python: unpacked as tar -xp does, then root:wheel (chown -R 0:0); the Recovery runs hao (the finish, waydown.py, build-image) with it when no installer drive is attached (NetBoot)"
+   },
+   "source": "!python",
+   "install": {
+    "owner": "0:0"
+   }
+  },
+  {
+   "path": "usr/local/hao/python/bin/python3.12",
+   "edits": "edits/python3.12.json",
+   "install": {
+    "mode": "0755",
+    "owner": "0:0"
+   }
+  },
+  {
+   "path": "usr/local/hao/bin/fl",
+   "origin": {
+    "kind": "hao",
+    "row": "fl",
+    "note": "the firmlink tool (src/build fl, universal, signed with its entitlement), unchanged: the finish sets the firmlinks a build on an everyday macOS left to the target"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
+   }
+  }
+ ],
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
+}

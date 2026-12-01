@@ -1,15 +1,17 @@
-"""dev-session: apply.sh layout, the kcpassword encoding, and no fixed secret.
+"""dev-session: the declared layout, the kcpassword encoding, and no fixed secret.
 python3.14 -I -B -m unittest discover -s patches/dev-session/tests"""
-import os
+import json
 import pathlib
+import plistlib
 import re
-import shutil
-import stat
 import subprocess
-import tempfile
+import sys
 import unittest
 
 PATCH = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PATCH.parents[1] / 'pipeline'))
+import patches   # noqa: E402
+
 SCRIPT = (PATCH / 'src/dev-session.zsh').read_text()
 
 
@@ -32,26 +34,35 @@ class Recipe(unittest.TestCase):
         self.assertIn('/dev/urandom', SCRIPT)
         self.assertNotRegex(SCRIPT, r'-password "[^$]')        # every -password takes the generated file
 
-    def test_apply_layout(self):
-        tmp = pathlib.Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, tmp)
-        data = tmp / 'data'; data.mkdir(); (tmp / 'bin').mkdir()
-        for tool in ('install', 'chown'):
-            body = ('#!/bin/sh\nwhile [ "$1" = -o ] || [ "$1" = -g ]; do shift 2; done\nexec /usr/bin/install "$@"\n'
-                    if tool == 'install' else '#!/bin/sh\n:\n')
-            (tmp / 'bin' / tool).write_text(body); (tmp / 'bin' / tool).chmod(0o755)
-        p = tmp / 'recipe'; shutil.copytree(PATCH, p); (p / 'inputs').mkdir(exist_ok=True)
-        (p / 'inputs/dev_session_config').write_text('ACCOUNT=x\nGUI_HELPER=/x\nGUI_HELPER_ID=x\n')
-        env = dict(os.environ, PATH='%s:/usr/bin:/bin' % (tmp / 'bin'), DATA=str(data), P=str(p))
-        r = subprocess.run(['sh', '-eu', str(p / 'apply.sh')], env=env, capture_output=True, text=True)
-        self.assertEqual(r.returncode, 0, r.stderr)
-        mode = lambda p: stat.S_IMODE((data / p).stat().st_mode)
-        self.assertEqual(mode('usr/local/libexec/dev-session'), 0o755)
-        self.assertEqual(mode('Library/LaunchDaemons/dev.hao.session.plist'), 0o644)
-        self.assertTrue((data / 'private/var/db/.AppleSetupDone').is_file())
-        self.assertEqual(mode('private/var/db/hao-dev/session.conf'), 0o600)
+    def test_declared_layout(self):
+        # no script: the overlays make the folder and install each file with its declared mode and owner
+        pj = json.loads((PATCH / 'patch.json').read_text())
+        self.assertFalse((PATCH / 'apply.sh').exists())
+        self.assertNotIn('target_step', pj)
+        self.assertEqual(patches.file_problems(str(PATCH), pj), [])
+        want = {'private/var/db/hao-dev': (None, '0700'),
+                'private/var/db/hao-dev/session.conf': ('row:dev_session_config', '0600'),
+                'usr/local/libexec/dev-session': ('src/dev-session.zsh', '0755'),
+                'Library/LaunchDaemons/dev.hao.session.plist': ('src/dev.hao.session.plist', '0644'),
+                'private/var/db/.AppleSetupDone': ('src/AppleSetupDone', '0644')}
+        declared = {f['path']: f for f in pj['files']}
+        self.assertEqual(set(declared), set(want))
+        for path, (source, mode) in want.items():
+            o = declared[path]['origin']
+            self.assertEqual(o['kind'], 'hao', path)
+            self.assertEqual(declared[path]['install'], {'mode': mode, 'owner': 'root:wheel'}, path)
+            if source is None:
+                self.assertIs(o.get('folder'), True, path)
+            elif source.startswith('row:'):
+                self.assertEqual(o['row'], source[4:], path)
+                self.assertIn(o['row'], pj['inputs'])
+            else:
+                self.assertEqual(o['file'], source, path)
+                self.assertTrue((PATCH / source).is_file(), source)
+        self.assertEqual((PATCH / 'src/AppleSetupDone').read_bytes(), b'')    # the empty marker
+        plistlib.loads((PATCH / 'src/dev.hao.session.plist').read_bytes())     # well formed (was plutil -lint)
 
     def test_dev_pack_only(self):
-        import json
         self.assertEqual(json.loads((PATCH / 'patch.json').read_text())['pack'], 'dev')
 
 

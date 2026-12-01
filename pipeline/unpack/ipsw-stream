@@ -3,7 +3,7 @@
 
   ipsw-stream --ipsw PATH|URL --board BOARD --out DIR [--pins FILE | --trust-local] [--ipsw-tool TOOL] [--spool DIR]
 
-The same payload as patches/golden-gate-userspace/build/make (filesystem, os, app and rosetta .dmg plus
+The same payload as src/host-tools/userspace-payload/userspace-payload (filesystem, os, app and rosetta .dmg plus
 identity.plist, byte for byte; tests/test_ipsw_stream.py and the 1440 run on the real IPSW show it), without the
 download: the IPSW's zip members are read by byte range. An .aea member is first copied whole to a private spool
 folder (--spool, default inside DIR) and checked against its pin; only then does `ipsw fw aea -k` read its first bytes
@@ -27,6 +27,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
@@ -37,7 +38,7 @@ import ranged  # noqa: E402
 UNIT = 'pipeline/unpack/ipsw-stream'
 REVISION = 1
 KEY_PREFIX = 4 << 20          # an AEA's prologue (auth data with the key's URL) is in its first bytes
-MAKE = runpy.run_path(str(TOP / 'patches/golden-gate-userspace/build/make'))   # one identity choice, one tool check
+MAKE = runpy.run_path(str(TOP / 'src/host-tools/userspace-payload/userspace-payload'))   # one identity choice, one tool check
 ROLES = MAKE['ROLES']
 
 
@@ -45,13 +46,31 @@ class Refused(Exception):
     pass
 
 
+PROGRESS_TOTAL = 0
+PROGRESS_DONE = 0
+
+
+def progress(done, total, state):
+    global PROGRESS_DONE
+    PROGRESS_DONE += max(0, done - state[1])
+    state[1] = done
+    now = time.monotonic()
+    if os.environ.get('HAO_EVENTS') == '1' and (now - state[0] >= 1 or done == total):
+        print('@hao ' + json.dumps(dict(ev='progress', done=PROGRESS_DONE if PROGRESS_TOTAL else done,
+                                          total=PROGRESS_TOTAL or total, unit='bytes')), flush=True)
+        state[0] = now
+
+
 def write_image(stream, dest, pin, role):
     """Copy STREAM to DEST, hashing; DEST is removed unless its size and sha256 equal PIN (when given)."""
     h, n = hashlib.sha256(), 0
+    state = [0, 0]
     try:
         with open(dest, 'xb') as o:
             for b in iter(lambda: stream.read(8 << 20), b''):
                 o.write(b); h.update(b); n += len(b)
+                if pin:
+                    progress(n, pin['size'], state)
         if pin is not None and (n != pin['size'] or h.hexdigest() != pin['sha256']):
             raise ranged.PinError('image %s: got %d bytes, sha256 %s; pinned %d, %s' % (
                 role, n, h.hexdigest(), pin['size'], pin['sha256']))
@@ -63,10 +82,14 @@ def write_image(stream, dest, pin, role):
 
 def spool(z, pins, member, dest):
     """MEMBER copied to DEST, a new file; its pin is checked at its end, before anything else reads DEST."""
+    done, state = 0, [0, 0]
+    total = z.getinfo(member).file_size
     try:
         with pins.open(z, member) as s, open(dest, 'xb') as o:
             for b in iter(lambda: s.read(8 << 20), b''):
                 o.write(b)
+                done += len(b)
+                progress(done, total, state)
     except BaseException:
         dest.unlink(missing_ok=True)
         raise
@@ -145,6 +168,12 @@ def main():
         raw = pins.read(z, 'BuildManifest.plist')
         manifest = plistlib.loads(raw)
         identity = MAKE['select_identity'](manifest, a.board)
+        global PROGRESS_TOTAL, PROGRESS_DONE
+        PROGRESS_DONE = 0
+        PROGRESS_TOTAL = sum(image_pins.get(role, {}).get('size', 0) +
+                             (z.getinfo(identity['Manifest'][key]['Info']['Path']).file_size
+                              if identity['Manifest'][key]['Info']['Path'].endswith('.aea') else 0)
+                             for role, key in ROLES.items())
         record['build'], record['version'] = manifest['ProductBuildVersion'], manifest['ProductVersion']
         (payload / 'identity.plist').write_bytes(plistlib.dumps(identity))
         for role, key in ROLES.items():

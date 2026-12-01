@@ -14,7 +14,7 @@ write a new artifact folder; they never touch a disk or the running system.
 
 ## Making the artifact (builder VM and QEMU; not run yet)
 1. Build the image as usual (`pipeline/golden-run`).
-2. Boot it once: `tools/qemu-vm start --image IMAGE --esp ESP`; wait for lsd's "set seeding complete" (and
+2. Boot it once: `src/vm/qemu-vm start --image IMAGE --esp ESP`; wait for lsd's "set seeding complete" (and
    "_LSSessionSave: saved database") in the guest log; stop before Setup makes an account. The schema N is lsd's
    "lsd starting with schema version N" (`bootcost` prints it).
 3. Read-only attach of the run's Data volume (as `qemu-vm logs` does), then

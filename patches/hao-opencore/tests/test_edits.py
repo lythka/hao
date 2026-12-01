@@ -2,7 +2,7 @@
 python3.14 -I -B -m unittest discover -s patches/hao-opencore/tests
 
 edits/config.json declares the kernel repairs and the IntelCommpage Kernel.Add entry as the external op kc.bind
-(src/kc_bind.py with tools/kc-binder, on the target; tests/test_kc_bind.py proves its bytes) and the keys apply.sh's
+(src/kc_bind.py with src/kernel/kc-binder, on the target; tests/test_kc_bind.py proves its bytes) and the keys apply.sh's
 embedded script (the heredoc named PYCONFIG) sets to fixed values. It does not declare the HaoExec entry of Kernel.Add
 (see the spec's origin note and the README). So the tests prove, not byte equality of the whole file, but: every
 declared key holds the value the script writes, and the script's other changes to the config are exactly Kernel.Add.
@@ -28,7 +28,7 @@ import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-sys.path.insert(0, str(TOP / 'tools/edit-engine/src'))
+sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
 import engine   # noqa: E402
 import spec as S   # noqa: E402
 
@@ -172,15 +172,25 @@ def sections(binary, name):
 
 class Kexts(unittest.TestCase):
     def test_declared_as_whole_folders_of_rows_the_recipe_has(self):
+        # HaoExec.kext comes from the overlays (its executable apart); IntelCommpage.kext is the step's: kc_bind.py
+        # writes the row's kext bound to the target's BootKC
         inputs = json.loads((PATCH / 'patch.json').read_text())['inputs']
-        for kext, row in (('IntelCommpage', 'kernel_repair_efi'), ('HaoExec', 'hao_runtime')):
-            entry = FILES['EFI/OC/Kexts/%s.kext' % kext]
-            self.assertTrue(entry['tree'])
-            self.assertEqual(entry['origin']['row'], row)
-            self.assertIn(row, inputs)
+        entry = FILES['EFI/OC/Kexts/HaoExec.kext']
+        self.assertTrue(entry['tree'])
+        self.assertEqual(entry['origin']['row'], 'hao_runtime')
+        self.assertIn('hao_runtime', inputs)
+        entry = FILES['EFI/OC/Kexts/IntelCommpage.kext']
+        self.assertTrue(entry['tree'])
+        self.assertNotIn('row', entry['origin'])
+        self.assertIn('kernel_repair_efi', inputs)
+        step = json.loads((PATCH / 'patch.json').read_text())['target_step']
+        self.assertNotIn('whole', step)
+        self.assertIn('EFI/OC/Kexts/IntelCommpage.kext', step['writes'])
         script = (PATCH / 'apply.sh').read_text()
         self.assertIn('ditto --norsrc --noextattr --noacl "$REPAIR_WORK/bound/EFI/OC/Kexts/IntelCommpage.kext" "$ESP/EFI/OC/Kexts/IntelCommpage.kext"', script)
-        self.assertIn('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext" "$ESP/EFI/OC/Kexts/HaoExec.kext"', script)
+        self.assertNotIn('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext" "$ESP', script)
+        self.assertIn('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext/Contents/MacOS/HaoExec" \\\n'
+                      '    "$ESP/EFI/OC/Kexts/HaoExec.kext/Contents/MacOS/HaoExec"', script)
 
     def test_haoexec_identity_stamp_is_declared_as_a_target_side_op(self):
         """apply.sh stamps the executable after the ditto, against this image's BootKC: the executable is its own
@@ -196,7 +206,7 @@ class Kexts(unittest.TestCase):
         self.assertEqual(edit['args']['kernel_collection'], 'System/Library/KernelCollections/BootKernelExtensions.kc')
         self.assertIsNone(spec['sign'])
         script = (PATCH / 'apply.sh').read_text()
-        ditto = script.index('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext"')
+        ditto = script.index('ditto --norsrc --noextattr --noacl "$P/inputs/hao_runtime/HaoExec.kext/Contents/MacOS/HaoExec"')
         stamp = script.index('"$P/inputs/hao_runtime/stamp_identity.py" \\\n'
                              '    "$SYS/System/Library/KernelCollections/BootKernelExtensions.kc" '
                              '"$ESP/EFI/OC/Kexts/HaoExec.kext"')

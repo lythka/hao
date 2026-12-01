@@ -1,4 +1,4 @@
-"""Host tests for the IO80211 compat library (src/io80211): it exports exactly the 8 functions and re-exports
+"""Host tests for the IO80211 compat library (src/shims/io80211): it exports exactly the 8 functions and re-exports
 IO80211OCLP.dylib; under Rosetta it matches 26B131's x86_64 IO80211 at both ends and the middle of every run of the
 full-range sweep in io80211-expected-26B131-x86_64.txt, and 26A428's except where 26B131 added a code;
 the coverage check's resolution and kind rules; macho.set_install_name changes only LC_ID_DYLIB. With
@@ -17,7 +17,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 SRC = HERE.parent/'src'
-MAKE = runpy.run_path(str(SRC/'io80211/make'))
+SHIMS = HERE.parents[2]/'src'/'shims'
+MAKE = runpy.run_path(str(SHIMS/'io80211/io80211'))
 spec = importlib.util.spec_from_file_location('macho_io80211', SRC/'macho.py')
 macho = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(macho)
@@ -151,7 +152,7 @@ class Library(unittest.TestCase):
                                  name)
 
 
-spec = importlib.util.spec_from_file_location('io80211_coverage', SRC/'io80211/coverage.py')
+spec = importlib.util.spec_from_file_location('io80211_coverage', SHIMS/'io80211/coverage.py')
 coverage = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(coverage)
 

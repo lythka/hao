@@ -18,16 +18,18 @@ Extensions, KDK kexts, OCLP's hardware kexts), then copies the Boot collection t
 Gate's own `/usr/bin/kmutil`. The files are declared in `patch.json` `files`: the kernel as an origin of row `darwin27_kernel`, each collection as a
 `kc.link` spec ([edits/boot-kc.json](edits/boot-kc.json), [edits/system-kc.json](edits/system-kc.json)) naming kmutil's
 inputs as the hook passes them, the member list, and the two Preboot copies; `tests/test_edits.py` checks the specs against
-`src/kc-hook.sh`. The runner keeps a copy of this exact BootKC in the build record
+`src/kc-hook.sh`. Its target step does only what the target makes (the collections and their Preboot copies): the
+build installs the kernel from the overlays first, with the same bytes, mode and owner the base layer gave it, so the
+hook's check still holds. The runner keeps a copy of this exact BootKC in the build record
 (`guest-output/guest/BootKernelExtensions.kc`), from which the `dev-golden-bootstrap` set derives `darwin27_boot_kc`.
 
 The early-boot repairs in [hao-opencore](../hao-opencore/README.md) are bound to the BootKC this recipe produces for
 each build (row `darwin27_boot_kc`: 26A428 sha256 6494d8e3..., 26B131 c8ae8b05...). The recipe, its build path
 `/.darwin27-kc-build` (linked into the BootKC) and the Tahoe `kmutil` must therefore not change without regenerating
-those repairs ([tools/kernel-foundation](../../tools/kernel-foundation/README.md)).
+those repairs ([src/kernel/foundation](../../src/kernel/foundation/README.md)).
 
 ## Inputs
-- `darwin27_kernel`: the kernel file, copied unchanged from the verified IPSW (`tools/kernel-foundation/make kernel`):
+- `darwin27_kernel`: the kernel file, copied unchanged from the verified IPSW (`src/kernel/foundation/kernel-foundation kernel`):
   26A428 sha256 ce09da26..., 26B131 sha256 3c931751... (row in `pipeline/inputs/golden/26B131`).
 - `tahoe_kmutil`: Tahoe's collection linker, used only in builder scratch space.
 - `tahoe_kc_builder`: Tahoe's x86_64 `libKernelCollectionBuilder.dylib`, cut out of its OS cache by
@@ -49,6 +51,7 @@ display drivers.
 Laptop 2026-11-19, image 8305fdd (26B131, built from fb6542df with r15): boots to the desktop with automatic login, no panic. The same day a hands-free install of the fb6542df release kit on a second laptop booted its kernel and brought the network up.
 
 ## Revisions
+- r17 2026-11-27 The target step is no longer whole: the build installs the kernel from the overlays (the base layer's bytes), then runs the hook, which still only checks it and links. The hook is unchanged.
 - r16 2026-11-19 Validated r15 on hardware (Validation). Nothing it installs changes.
 - r15 2026-11-18 README names no model or GPU (S15). Nothing it installs changes.
 - r14 2026-11-17 boot-kc.json's reason names no GPU (GEN1, S15). Declaration only.

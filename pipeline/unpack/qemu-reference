@@ -3,7 +3,7 @@
 
   qemu-reference OUTPUT --opencore ZIP --oclp-source TAR --hfsplus EFI --virtualsmc ZIP [--config PLIST]
 
-The base of pipeline/stages/build-efi.py (base qemu_reference) and tools/kernel-foundation vm_esp.py. OUTPUT (new) gets
+The base of pipeline/stages/build-efi.py (base qemu_reference) and src/kernel/foundation vm_esp.py. OUTPUT (new) gets
 the layout of the tree tested on 2026-10-22, each file from a pinned source:
 
   EFI/BOOT/BOOTx64.efi, EFI/BOOT/.contentVisibility,     row opencore_release (X64/EFI/... of the OpenCore RELEASE zip)

@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Make, on the user's Mac, the Apple-derived files of the row metal27_installed, which a release publishes without them.
+
+  on-mac metal ROW --cache DIR
+      ROW is the placed metal27_installed folder (the release's asset: the shim, the two MTLCompiler stand-ins and
+      the cut's check). DIR is the 26B131 x86_64 dyld cache folder (System/Library/dyld of golden_gate_userspace's
+      rosetta.dmg, mounted read-only). Makes root/System/Library/Frameworks/Metal.framework/Versions/A/Metal
+      (Metal27: 27.2.1's Metal cut from that cache by src/host-tools/cache-dylib, LC_REEXPORT_DYLIB of
+      /usr/lib/libHaoMetalShim.dylib added, signed ad hoc) and work/Metal27.report.json (cache-dylib's report).
+
+Python and macOS's codesign only: no compiler, no developer tools. The same steps as make.py installed (cut_metal),
+without check.py, which reads the result with developer tools: the cut is checked against its pin
+(inputs.json metal27.cut_sha256) and each file made against inputs.json metal27.installed before it is moved into
+ROW; nothing is written on a mismatch. A file already there with the pinned hash is left alone.
+"""
+import argparse
+from pathlib import Path
+import runpy
+import shutil
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+MAKE = runpy.run_path(str(HERE / 'make.py'))
+INPUTS = MAKE['INPUTS']
+SHIM = MAKE['SHIM_INSTALLED']
+METAL = 'root/System/Library/Frameworks/Metal.framework/Versions/A/Metal'
+REPORT = 'work/Metal27.report.json'
+
+
+class Mismatch(SystemExit):
+    pass
+
+
+def cache_uuid(cache):
+    """The UUID in the main cache file's header (dyld_cache_header.uuid, offset 0x58)."""
+    with open(Path(cache) / 'dyld_shared_cache_x86_64', 'rb') as f:
+        head = f.read(0x68)
+    if not head.startswith(b'dyld_v1') or len(head) < 0x68:
+        raise Mismatch('%s: not a dyld shared cache' % cache)
+    return head[0x58:0x68].hex()
+
+
+def check_tools():
+    """cache-dylib is the pinned revision (inputs.json cache_dylib): the cut depends on its code."""
+    cd = MAKE['CACHE_DYLIB']
+    for name, digest in INPUTS['cache_dylib']['files'].items():
+        if not (cd / name).is_file() or MAKE['sha'](cd / name) != digest:
+            raise Mismatch('%s: not cache-dylib %s' % (cd / name, INPUTS['cache_dylib']['revision']))
+    return cd
+
+
+def metal(row, cache):
+    row, cache = Path(row).resolve(), Path(cache).resolve()
+    want = INPUTS['metal27']['installed']
+    if all((row / p).is_file() and MAKE['sha'](row / p) == want[p] for p in (METAL, REPORT)):
+        print('metal27_installed: Metal27 and its report already made')
+        return 0
+    got = cache_uuid(cache)
+    if got != INPUTS['x86_64_cache']['uuid']:
+        raise Mismatch('%s is cache %s, not the 26B131 x86_64 cache %s' % (cache, got, INPUTS['x86_64_cache']['uuid']))
+    cd = check_tools()
+    with tempfile.TemporaryDirectory(prefix='metal27-on-mac-') as tmp:
+        w = Path(tmp)
+        made = w / 'root' / 'Metal'           # codesign names the signature after the file: Metal
+        made.parent.mkdir()
+        MAKE['cut_metal'](cd, cache, w, made, SHIM, check=False)
+        for p, f in ((METAL, made), (REPORT, w / 'Metal27.report.json')):
+            if MAKE['sha'](f) != want[p]:
+                raise Mismatch('%s: made %s, inputs.json pins %s' % (p, MAKE['sha'](f), want[p]))
+        for p, f in ((REPORT, w / 'Metal27.report.json'), (METAL, made)):
+            (row / p).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, row / p)
+            (row / p).chmod(0o644)               # the modes the row's hash records (as make.py writes them)
+    print('metal27_installed: made %s and %s' % (METAL, REPORT))
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest='cmd', required=True)
+    m = sub.add_parser('metal')
+    m.add_argument('row')
+    m.add_argument('--cache', required=True)
+    a = p.parse_args(argv)
+    return metal(a.row, a.cache)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

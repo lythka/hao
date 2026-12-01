@@ -1,53 +1,55 @@
 #!/usr/bin/env python3.14
-"""candidate-cut: one command from a commit to a candidate release and its MacBookPro9,2 USB installer images.
+"""candidate-cut: one command from a commit to its release, cut once, and its USB installer image made the user's way.
 
-  pipeline/candidate-cut COMMIT [--out DIR] [--cache DIR] [--sign-key KEY] [--version vX.Y.Z] [--release NAME]
-                         [--assembly NAME] [--dev-assembly NAME] [--no-dev | --only-dev] [--dev-overlay REV]
-                         [--generic [--generic-assembly NAME]] [--fresh-mac [--mirror URL] [--fresh-mac-vm VMDIR]
-                         [--host-mirror URL] [--mirror-tool TOOL]] [--qemu-boot]
+  pipeline/candidate-cut COMMIT --version vX.Y.Z[-alpha.N|-beta.N] [--channel C] [--out DIR] [--cache DIR]
+                         [--sign-key KEY] [--assembly NAME] [--dev-assembly NAME] [--no-dev | --only-dev]
+                         [--dev-overlay REV] [--generic [--generic-assembly NAME]] [--fresh-mac [--mirror URL]
+                         [--fresh-mac-vm VMDIR] [--host-mirror URL] [--mirror-tool TOOL]] [--qemu-boot]
 
-For the hardware benches' acceptance runs. COMMIT is checked out detached in a new worktree (the cut sees only the
+Run it in Terminal: making the stick asks for the administrator password once. The version is chosen first: what
+this command stages in OUT/release is what is published, byte for byte (docs/versioning.md); a version that fails
+its walkthrough is never cut again. COMMIT is checked out detached in a new worktree (the cut sees only the
 committed tree); there:
-  1. release-cut --candidate --stage OUT/release (release.json "candidate": true; unvalidated recipes listed)
-  2. with --sign-key, `ssh-keygen -Y sign -n hao-release` writes release.json.sig and SHA256SUMS.sig next to them, and
-     KEY.pub goes into the cut's tools/hao/data/candidate-keys.pub (so the USB installer's hao trusts it);
-     without it the image is made with --unsigned (a developer path: say so to whoever boots it)
-  3. hao fetch release.json --assets-from OUT/release (downloads by sha256 into CACHE, kept between cuts)
-  4. hao create-installer --model MacBookPro9,2 --release release.json --image OUT/stick.img
-     (the user's path, on this Mac; an image file instead of a drive, so no root)
-  5. the dev stick, from the same commit, the same way into OUT/dev/: release-cut --candidate --dev with the dev
-     assembly (DEV_ASSEMBLY: the alpha set plus pack dev; release.json "dev": true, never published), signed with the
-     same key, fetched, and hao create-installer --image OUT/dev/stick.img. --no-dev leaves it out; a commit without
-     the dev assembly or release-cut --dev is recorded as skipped, unless --dev-overlay REV gives it REV's dev cut:
-     the changes REV made to DEV_FILES since its merge base with COMMIT are applied in the cut's worktree after the
+  1. release-cut --version VERSION --stage OUT/release: the release's files (hao, release.json, SHA256SUMS,
+     hao-VERSION.tar); unvalidated recipes are listed in release.json, not refused
+  2. with --sign-key, `ssh-keygen -Y sign -n hao-release` writes release.json.sig and SHA256SUMS.sig next to them
+     (the owner's key: the bootstrap and hao trust only the keys the commit carries); without it the release is
+     unsigned, which only a version tools/hao/data/unsigned-releases.json names can be
+  3. pipeline/release-test local OUT/release --image OUT/stick.img --cache CACHE --work OUT/user: the README's
+     command, run against the staged release served on 127.0.0.1, ending in create-installer --image (the user's
+     path on this Mac; an image file instead of a drive). Its record is OUT/user/release-test.json.
+  4. the dev stick, from the same commit, into OUT/dev/: release-cut --dev with the dev assembly (DEV_ASSEMBLY: the
+     release set plus pack dev; release.json "dev": true, never published), signed with the same key, then
+     hao fetch and hao create-installer --image OUT/dev/stick.img from the checkout. --no-dev leaves it out; a
+     commit without the dev assembly is recorded as skipped, unless --dev-overlay REV gives it REV's dev cut: the
+     changes REV made to DEV_FILES since its merge base with COMMIT are applied in the cut's worktree after the
      release stick, the dev set generated there again, and committed there (recorded in candidate.json
      "dev_overlay"). --only-dev makes only the dev stick.
-  6. OUT/stick.img.sha256, OUT/dev/stick.img.sha256 and OUT/candidate.json (also written, with "stick": that
-     stick's entry, into OUT/dev and OUT/generic, the other folders that hold a stick): commit, each stick (path, size, sha256),
-     release.json sha256s, signed or not, each step's seconds and log, create-installer's phases (from its event log
-     in OUT/logs and OUT/dev/logs), and "dev": the dev stick's own record. Exit 0 only when every step passed.
+  5. OUT/stick.img.sha256, OUT/dev/stick.img.sha256 and OUT/candidate.json (also written, with "stick": that
+     stick's entry, into OUT/dev and OUT/generic, the other folders that hold a stick): commit, version, each stick
+     (path, size, sha256), release.json and SHA256SUMS sha256s, signed or not, each step's seconds and log,
+     create-installer's phases, and "dev": the dev stick's own record. Exit 0 only when every step passed.
   --generic: the release is cut with the generic assembly too (release-cut ASSEMBLY GENERIC_ASSEMBLY, one release
      for both profiles), and after the 9,2 stick a second one, hao create-installer --profile generic --image
      OUT/generic/stick.img (OUT/generic/stick.img.sha256), listed in "sticks" as "generic".
-  7. with --qemu-boot, first of the two checks (never at the same time as --fresh-mac: both use a macOS VM):
+  6. with --qemu-boot, first of the two checks (never at the same time as --fresh-mac: both use a macOS VM):
      pipeline/qemu-first-boot --out OUT/qemu-boot builds the commit's dev-lite image (OUT/qemu-boot/image;
      pipeline/qemu-boot.json says which), boots it once in QEMU to the first-boot marker (sshd up, the listed processes
      running, no panic) and writes OUT/qemu-boot/qemu-boot.json. candidate.json "qemu_boot" is "PASS" or "FAIL" and
      "qemu_boot_record" that record (null without --qemu-boot). candidate.json (and each stick folder's copy) is
      written as soon as it finishes, with "fresh_mac" "PENDING" when --fresh-mac follows, so a laptop install can
      start on the QEMU result while the fresh-Mac run goes on; it is written again at the end.
-  8. with --fresh-mac, last: pipeline/fresh-mac-run OUT/release COMMIT --out OUT/fresh-mac (the release stick made
-     again the user's way, `sudo ./hao create-installer` from a git clone on a reset Tahoe VM, every download from the
-     local mirror URL, default http://192.168.64.1:8765, in strict mode; VMDIR default $HAO_FRESH_MAC_VM).
+  7. with --fresh-mac, last: pipeline/fresh-mac-run OUT/release COMMIT --out OUT/fresh-mac (the release stick made
+     again the user's way on a reset Tahoe VM: the README's command against OUT/release served by release-test on
+     the guest's loopback, every other download from the local mirror URL, default http://192.168.64.1:8765, in
+     strict mode; VMDIR default $HAO_FRESH_MAC_VM).
      candidate.json "fresh_mac" is "PASS" or "FAIL" and "fresh_mac_result" its OUT/fresh-mac/fresh-mac.json (null
-     without --fresh-mac); a FAIL makes candidate-cut exit 1, and such a candidate goes to no bench. It checks the
-     MacBookPro9,2 stick only. candidate.json is written for every cut, a failed one too.
+     without --fresh-mac); a FAIL makes candidate-cut exit 1. It checks the MacBookPro9,2 stick only.
      Before it, the mirror fill: every file the release needs (the commit's pipeline/mirror-list) that the mirror
      lacks (asked of HOST_MIRROR, default http://127.0.0.1:8765) and that the cut's own OUT/release holds (same name,
      size and sha256) is added with `TOOL add FILE --name NAME --origin URL --expect SHA256` (TOOL: --mirror-tool,
-     default $HAO_MIRROR_FILL, the mirror's tool), so a new release asset never fails the run as a mirror miss.
-     Recorded as candidate.json "mirror_fill" (added, not_in_release, failed); what is still missing fails
-     fresh-mac-run as before.
+     default $HAO_MIRROR_FILL, the mirror's tool). Recorded as candidate.json "mirror_fill" (added, not_in_release,
+     failed); what is still missing fails fresh-mac-run as before.
      Both checks run even when the other failed; either FAIL makes candidate-cut exit 1.
 OUT defaults to store/artifacts/candidate-COMMIT8; CACHE to store/cache/candidate-fetch. Rows made on this Mac are
 reused by their pins (make-on-mac leaves a row whose sha256 checks), so the dev stick costs about one more kit write.
@@ -175,9 +177,16 @@ def write_records(record, out):
 
 
 def run_step(cmd, cwd, log, env):
+    cmd = [str(c) for c in cmd]
+    if 'pipeline/release-test' in cmd:
+        # the user's path runs on this terminal (its password prompt); its typescript is its own log
+        rc = subprocess.run(cmd, cwd=cwd, env=env).returncode
+        Path(log).write_text('pipeline/release-test exit %d; its terminal: %s\n' % (
+            rc, Path(cmd[cmd.index('--work') + 1]) / 'terminal.log'))
+        return rc
     with open(log, 'w') as f:
-        return subprocess.run([str(c) for c in cmd], cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
-                              stdin=subprocess.DEVNULL, env=env).returncode
+        return subprocess.run(cmd, cwd=cwd, stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                              env=env).returncode
 
 
 def checkout(sha, tree):
@@ -241,8 +250,8 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
     ap.add_argument('--out', type=Path)
     ap.add_argument('--cache', type=Path)
     ap.add_argument('--sign-key')
-    ap.add_argument('--version', default='v0.0.1')
-    ap.add_argument('--release', default='27.2.1-26B131.0')
+    ap.add_argument('--version', required=True, help='the release version, chosen first (docs/versioning.md)')
+    ap.add_argument('--channel', help='release-cut --channel (default: the version\'s alpha or beta label)')
     ap.add_argument('--assembly', default='mbp92-26B131-alpha-v0.1.0')
     ap.add_argument('--dev-assembly', default='dev-26B131-alpha-v0.1.0')
     ap.add_argument('--no-dev', action='store_true', help='make only the release stick')
@@ -281,7 +290,8 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
         sys.exit('candidate-cut: %s exists; remove it or give --out' % out)
     out.mkdir(parents=True)
     cache.mkdir(parents=True, exist_ok=True)
-    record = dict(commit=sha, out=str(out), signed=bool(a.sign_key), steps=[], sticks=[], fresh_mac=None,
+    record = dict(commit=sha, version=a.version, out=str(out), signed=bool(a.sign_key), steps=[], sticks=[],
+                  fresh_mac=None,
                   qemu_boot=None,
                   started=datetime.datetime.now().astimezone().isoformat(timespec='seconds'))
     work = Path(tempfile.mkdtemp(prefix='candidate-cut-'))
@@ -316,10 +326,6 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
     def step(name, cmd, rec, where):
         log = where / ('%d-%s.log' % (len(rec['steps']) + 1, name))
         env = dict(base_env, HAO_LOGS=str(where / 'logs'))     # create-installer's event log, for the phase times
-        if name.startswith('create-installer'):
-            # Also survives the installer's per-profile manifest view in cache/.
-            rel = Path(cmd[cmd.index('--release') + 1])
-            env['HAO_BOOTSTRAP_FILES'] = str(rel.parent)
         t0 = time.time()
         rc = run(cmd, tree, log, env)
         rec['steps'].append(dict(name=name, rc=rc, seconds=round(time.time() - t0), log=str(log.relative_to(out))))
@@ -334,8 +340,8 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
         suffix = '' if kind == 'release' else '-' + kind
         step('release-cut' + suffix, [PY, '-I', 'pipeline/release-cut', '--write', rel,
                                       'pipeline/assemblies/%s.json' % assembly,
-                                      *['pipeline/assemblies/%s.json' % m for m in more], '--release', a.release,
-                                      '--channel', 'dev', '--version', a.version, '--not-prerelease',
+                                      *['pipeline/assemblies/%s.json' % m for m in more], '--version', a.version,
+                                      *(['--channel', a.channel] if a.channel else []),
                                       '--stage', rel.parent] + extra, rec, where)
         unsigned = []
         if a.sign_key:
@@ -343,17 +349,25 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
                                    rel, rel.parent / 'SHA256SUMS'], rec, where)
         else:
             unsigned = ['--unsigned']
-        step('fetch' + suffix, [PY, '-I', 'tools/hao/hao', 'fetch', rel, '--cache', cache, '--assets-from',
-                                rel.parent] + unsigned, rec, where)
         image = where / 'stick.img'
-        step('create-installer' + suffix, [PY, '-I', 'tools/hao/hao', 'create-installer', '--model', MODEL,
-                                           '--release', rel, '--cache', cache, '--image', image] + unsigned,
-             rec, where)
+        if kind == 'release':
+            # the user's path: the README's command against the staged release, served on this Mac
+            user = where / 'user'
+            step('user-path', [PY, '-I', 'pipeline/release-test', 'local', rel.parent, '--image', image,
+                               '--cache', cache, '--work', user], rec, where)
+            rec['user_path'] = str(user / 'release-test.json')
+        else:
+            step('fetch' + suffix, [PY, '-I', 'tools/hao/hao', 'fetch', rel, '--cache', cache, '--assets-from',
+                                    rel.parent] + unsigned, rec, where)
+            step('create-installer' + suffix, [PY, '-I', 'tools/hao/hao', 'create-installer', '--model', MODEL,
+                                               '--release', rel, '--cache', cache, '--image', image] + unsigned,
+                 rec, where)
         digest = sha256(image)
         (where / 'stick.img.sha256').write_text('%s  stick.img\n' % digest)
         entry = dict(kind=kind, name=kind, path=str(image), size=image.stat().st_size, sha256=digest,
-                     release_json_sha256=sha256(rel), assembly=assembly)
-        rec['phases'] = phases(where / 'logs')
+                     release_json_sha256=sha256(rel), sha256sums_sha256=sha256(rel.parent / 'SHA256SUMS'),
+                     assembly=assembly)
+        rec['phases'] = phases(where / 'logs')     # HAO_LOGS: create-installer's event log
         print('candidate-cut: %s %s %s stick %s  sha256 %s' % (sha[:8], 'signed' if a.sign_key else 'UNSIGNED', kind,
                                                                image, digest), flush=True)
         return entry
@@ -375,14 +389,10 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
                     phases=phases(where / 'logs'))
 
     try:
-        # a commit from before release-cut had --candidate cuts as it did then (recorded)
-        candidate = ['--candidate'] if '--candidate' in (tree / 'pipeline/release-cut').read_text() else []
-        record['candidate_flag'] = bool(candidate)
         if a.only_dev:
             record['release_stick'] = dict(skipped='--only-dev')
         else:
-            entry = stick('release', record, out, a.assembly, candidate,
-                          more=[a.generic_assembly] if a.generic else ())
+            entry = stick('release', record, out, a.assembly, [], more=[a.generic_assembly] if a.generic else ())
             record['sticks'].append(entry)
             profiles = json.loads((out / 'release' / 'release.json').read_text()).get('profiles')
             if isinstance(profiles, dict):
@@ -404,7 +414,7 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
         else:
             dev = record['dev'] = dict(assembly=a.dev_assembly, out=str(out / 'dev'), steps=[])
             (out / 'dev').mkdir()
-            dev_entry = stick('dev', dev, out / 'dev', a.dev_assembly, ['--candidate', '--dev'])
+            dev_entry = stick('dev', dev, out / 'dev', a.dev_assembly, ['--dev'])
             dev.update(image=dev_entry['path'], image_size=dev_entry['size'], image_sha256=dev_entry['sha256'],
                        release_json_sha256=dev_entry['release_json_sha256'], passed=True)
             record['sticks'].append(dev_entry)

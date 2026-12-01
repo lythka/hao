@@ -50,7 +50,8 @@
    "requirements",
    "flags",
    "runtime"
-  ]
+  ],
+  "slice": "x86_64"
  },
  "expect": {
   "3432336f72e8d0819498dc972435fc7bae50326b66f2609c0dbc0becb1a22c35": "3a0778c406ba2c329cd38227915e42842e2194eb91fdae4a64243f7d8ee610ab"
