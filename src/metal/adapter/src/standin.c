@@ -1115,42 +1115,50 @@ static void request_log(unsigned type, const char *key, const char *from, double
   (void)type; (void)key; (void)from; (void)ms;
 #endif
 }
+// 27's reply handler is called after the stand-in's lock is released, never under it. In 27's MTLCompilerService
+// the handler takes the service's own lock, which another of its threads holds while it calls into the stand-in
+// (MTLCodeGenServiceCreate): a handler called under the stand-in's lock deadlocked the service, and WindowServer
+// waiting on it (laptop, out-of-process boot, the capture build). Only the compilers' calls are serialized.
+struct held { unsigned st; uint8_t *r; size_t rs; char *err; int seen; };
+static void deliver(struct held *h, reply_t cb) {
+  if (h->seen) cb(h->st, h->r, h->rs, h->err);
+  else cb(1, NULL, 0, "no reply from the legacy compiler adapter");
+  free(h->r); free(h->err);
+}
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  __block struct held h = {0};
+  reply_t keep_reply = ^(unsigned st, const void *rp, size_t rs, const char *e) {
+    if (h.seen++) return;  // the first reply (build delivers one)
+    h.st = st; h.rs = rs; h.r = malloc(rs ? rs : 1); if (rs) memcpy(h.r, rp, rs); h.err = e ? strdup(e) : NULL; };
   lock();
   int mode = cache_mode(), cap = capture_on();
-  if ((!mode && !cap) || passthrough()) { build(s, plugin, type, d, sz, cb); unlock(); return; }
+  if ((!mode && !cap) || passthrough()) { build(s, plugin, type, d, sz, keep_reply); unlock(); deliver(&h, cb); return; }
   uint8_t key[32]; char hx[65] = "-";
   int keyed = !reply_key(s, plugin, type, d, sz, key);
   if (keyed) hao_rc_hex(key, 32, hx);
   unsigned seq = ++gCapSeq;
   if (cap) capture_request(seq, s, plugin, type, d, sz, keyed ? key : NULL);
   uint64_t t0 = now_ns();
-  size_t rn; char *err = NULL; int from = 0;
-  uint8_t *r = keyed && mode ? hao_rc_lookup(key, &rn, &err, &from) : NULL;
-  if (r) {
+  int from = 0;
+  h.r = keyed && mode ? hao_rc_lookup(key, &h.rs, &h.err, &from) : NULL;
+  if (h.r) {
     const char *fw = from == 1 ? "seed" : "cache";
-    say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, rn);
-    dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, rn);
-    cb(0, r, rn, err); free(r); free(err);
+    h.seen = 1; h.st = 0;
+    say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, h.rs);
+    dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, h.rs);
     request_log(type, hx, fw, (now_ns() - t0) / 1e6);
-    unlock(); return;
+    unlock(); deliver(&h, cb); return;
   }
-  __block uint8_t *got = NULL; __block size_t gn = 0; __block unsigned gst = 1; __block char *gerr = NULL;
-  __block int seen = 0;
-  int keep = keyed && (mode & 2);
-  build(s, plugin, type, d, sz, ^(unsigned st, const void *rp, size_t rs, const char *e) {
-    if (!seen++) { gst = st; gn = rs;  // the first reply (build delivers one)
-      if (keep && st == 0) { got = malloc(rs ? rs : 1); if (rs) memcpy(got, rp, rs); gerr = e ? strdup(e) : NULL; } }
-    cb(st, rp, rs, e); });
+  build(s, plugin, type, d, sz, keep_reply);
   double ms = (now_ns() - t0) / 1e6;
-  if (got) {
-    int w = hao_rc_store(key, got, gn, gerr);
-    say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", gn, ms);
+  if (h.seen && h.st == 0 && keyed && (mode & 2)) {
+    int w = hao_rc_store(key, h.r, h.rs, h.err);
+    say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", h.rs, ms);
   }
-  request_log(type, hx, gst ? "compiled, failed" : "compiled", ms);
-  if (cap) cap_line("%05u %s type=%u status=%u reply=%zu ms=%.3f\n", seq, hx, type, gst, gn, ms);
-  free(got); free(gerr);
+  request_log(type, hx, !h.seen || h.st ? "compiled, failed" : "compiled", ms);
+  if (cap) cap_line("%05u %s type=%u status=%u reply=%zu ms=%.3f\n", seq, hx, type, h.seen ? h.st : 1, h.rs, ms);
   unlock();
+  deliver(&h, cb);
 }
 // A compiler's reply, copied. OCLP's 3802 and 31001 run each request on a stack of their own (split_stack_call: an 8 MB
 // mmap, unmapped on return) and call the reply block there, before their BuildRequest returns. MetalOld got its

@@ -171,6 +171,21 @@ class ReplyCache(unittest.TestCase):
                                                               capture_output=True, text=True).stderr)
         self.assertEqual(sorted(p.name for p in cache.iterdir()), [k], 'no temporary file left')
 
+    def test_reply_handler_runs_outside_the_stand_in_lock(self):
+        """27's MTLCompilerService: its reply handler waits for a service lock another thread holds while it enters
+        the stand-in (MTLCodeGenServiceCreate); the handler must not run under the stand-in's lock."""
+        c = cap(self.d / 'a.cap', b'REENTER' * 30)
+        seed = self.d / 'seed'; seed.mkdir()
+        for kw in ({}, {'HAO_REPLY_CACHE': '0'}):   # compiled, and (below) from the seed
+            rc, _, err = self.replay(c, HARNESS_REENTER=1, **kw)
+            self.assertEqual(rc, 0, err)
+            self.assertIn('[harness] reenter ok', err, kw)
+        k = self.key(c)
+        (seed / k).write_bytes(entry(k, b'from-seed'))
+        rc, r, err = self.replay(c, HARNESS_REENTER=1, HAO_REPLY_SEED=seed)
+        self.assertEqual(r, b'from-seed')
+        self.assertIn('[harness] reenter ok', err)
+
     def test_plugin_less_requests_are_kept_too(self):
         c = cap(self.d / 'a.cap', b'SPECIALIZE' * 30, type_=2, bound=False)
         cache = self.d / 'cache'

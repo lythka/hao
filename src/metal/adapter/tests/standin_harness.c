@@ -24,6 +24,8 @@
 //                                                when it is plugin-bound. OUT is the reply. Prints "[harness] key HEX
 //                                                captured HEX|none" and "[harness] compile MS ms status N" (replyseed.py
 //                                                reads them; HAO_STANDIN_REPLY_CACHE_DIR keeps the reply as an entry)
+//                                                (HARNESS_REENTER: the reply handler waits for another thread's
+//                                                MTLCodeGenServiceCreate; prints "[harness] reenter ok|blocked")
 //   standin_harness key CAP OUT                  only the stand-in's key for CAP (hex into OUT; exit 4: no key)
 //   standin_harness describe X OUT               the key's request-independent parts (hao_rc_describe) into OUT
 // Exit 0 and OUT written, or exit 3 when the stand-in would not rewrite (layout refused / no change).
@@ -65,7 +67,14 @@ int main(int argc, char **argv) {
     if (!strcmp(argv[1], "key")) { if (!keyed) return 4; return put(argv[3], kh, 64); }
     uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     __block int st = -1; __block uint8_t *rep = NULL; __block size_t rn = 0;
+    int reenter = getenv("HARNESS_REENTER") != NULL;
     MTLCodeGenServiceBuildRequest(svc, plugin, type, req, (size_t)rq, ^(unsigned s2, const void *d, size_t dn, const char *err) {
+      if (reenter) {  // as 27's MTLCompilerService: another thread enters the stand-in while this handler waits for it
+        dispatch_semaphore_t done = dispatch_semaphore_create(0);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ MTLCodeGenServiceCreate(NULL); dispatch_semaphore_signal(done); });
+        long t = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+        fprintf(stderr, "[harness] reenter %s\n", t ? "blocked" : "ok");
+      }
       if (st >= 0) return;
       st = (int)s2; rn = dn; rep = malloc(dn ? dn : 1); if (dn) memcpy(rep, d, dn);
       if (err) fprintf(stderr, "reply error: %s\n", err); });
