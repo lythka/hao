@@ -757,6 +757,14 @@ class Installer(unittest.TestCase):
     waiver covers it."""
     BETA = TOP / 'pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json'
 
+    def test_the_stock_cache_form_is_cut_with_it(self):
+        # owner 2026-11-30: the shared-cache rebuild is optional; a release carries both forms of the image
+        generic = str(TOP / 'pipeline/assemblies/generic-26B131.json')
+        got = [Path(x).stem for x in R['with_cache_forms']([str(self.BETA), generic])]
+        self.assertEqual(got, ['mbp92-26B131-beta-v0.0.1', 'mbp92-26B131', 'generic-26B131'])
+        stock = str(TOP / 'pipeline/assemblies/mbp92-26B131.json')
+        self.assertEqual(len(R['with_cache_forms']([str(self.BETA), stock])), 2)
+
     def test_entry(self):
         P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
         entry, problems, unvalidated = R['installer_entry'](self.BETA, P, P['load_packs']())

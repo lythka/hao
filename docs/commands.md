@@ -58,6 +58,7 @@ the installation files on `HAO`. It ends with what to do on the Intel Mac.
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
 | `--with-image` | an SSD that holds the installer and, after the Intel Mac builds it there, the macOS 27 image: for installing without a second Mac. Needs a larger drive; `--plan --with-image` shows how large |
+| `--shared-cache rebuilt\|stock` | with `--with-image`: rebuild the shared cache (the default: faster apps; about 55 GB more free space and extra time) or keep Apple's (smaller, quicker to install); asked when not given |
 | `--netboot` | MacBookPro9,2 only: no drive (below) |
 | `--bundle DIR` | an image `hao build-image` made. With `--netboot`: its folder or a folder of them (repeatable); without it the MacBook Pro builds its own. For a drive: one image, put on it instead of the installation files |
 | `--lan` | with `--netboot`: both Macs on the same router instead of a cable between them |
@@ -66,7 +67,8 @@ the installation files on `HAO`. It ends with what to do on the Intel Mac.
 With `--with-image` the Intel Mac, started from the SSD, builds macOS 27 on the SSD itself (the shared cache rebuilt
 and checked there; nothing on the Mac's own disks changes), packages it, then asks which disk to install it on, writes
 and checks every part of it, and restarts. The SSD needs room for the installer, the image and its package: at least
-200 GB for this release (a 256 GB SSD); `--plan --with-image` prints each part.
+200 GB for this release with the shared cache rebuilt, 170 GB with Apple's (a 256 GB SSD either way);
+`--plan --with-image` prints each part.
 
 ### Over an Ethernet cable: `--netboot`
 
@@ -206,6 +208,10 @@ root and the system's services read, so building and removing them needs your pa
 builds them once after the first start-up and again after each runtime update; `hao status` shows how far it is.
 
 ## The shared cache during installation
+
+Rebuilding the shared cache is optional, and the default: `hao build-image` (and `create-installer --with-image`)
+asks, or takes `--shared-cache rebuilt` or `--shared-cache stock` ahead. With Apple's shared cache nothing below
+happens: the internal disk needs 60 GB instead of 110 GB, and the install is quicker; apps start slower.
 
 `hao install` builds this Mac's shared cache before the first start-up (the step **Building system libraries**). It
 needs 55 GB free on the internal disk while it works and 40 GB afterwards; its working files are removed in between.

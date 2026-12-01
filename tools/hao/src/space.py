@@ -80,33 +80,35 @@ def problems(p, mac_free_bytes, drive_bytes=None):
 CACHE_REBUILD = Path(__file__).resolve().parents[3] / 'pipeline' / 'cache-rebuild' / '26B131.json'
 
 
-def install_disk(cache_rebuild=CACHE_REBUILD, data=None):
-    """The internal disk hao install needs, in GB: {installed, peak, margin, minimum}. During the install the disk holds
-    the new system (installed_gb) and the shared-cache rebuild: it refuses to start with less than its spec's
-    space_bytes free, and installs the family (family_gb) only with its inventory's install_space_bytes free. The peak
-    is the system plus the larger of the two; the minimum adds margin_gb and rounds up to 10 GB."""
+def install_disk(cache_rebuild=CACHE_REBUILD, data=None, rebuild=True):
+    """The internal disk hao install needs, in GB: {installed, rebuild, peak, margin, minimum}. During the install the
+    disk holds the new system (installed_gb) and, when the shared cache is rebuilt (REBUILD; hao build-image's
+    question), the rebuild: it refuses to start with less than its spec's space_bytes free, and installs the family
+    (family_gb) only with its inventory's install_space_bytes free. The peak is the system plus the larger of the two
+    (with Apple's shared cache, the system alone); the minimum adds margin_gb and rounds up to 10 GB."""
     d = (data or load())['install_disk']
     installed = sum(d['installed_gb'].values())
     spec = json.loads(Path(cache_rebuild).read_text())
     inputs = json.loads(Path(cache_rebuild).with_name(Path(cache_rebuild).stem + '-inputs.json').read_text())
-    rebuild = max(spec['space_bytes'] / GB, d['family_gb'] + inputs['install_space_bytes'] / GB)
-    peak = installed + rebuild
+    work = max(spec['space_bytes'] / GB, d['family_gb'] + inputs['install_space_bytes'] / GB)
+    peak = installed + (work if rebuild else 0.0)
     minimum = -(-(peak + d['margin_gb']) // 10) * 10
-    return dict(installed=installed, peak=peak, margin=d['margin_gb'], minimum=int(minimum))
+    return dict(installed=installed, rebuild=work, peak=peak, margin=d['margin_gb'], minimum=int(minimum))
 
 
-def build_drive(release=None, image_bytes=None, cache_rebuild=CACHE_REBUILD, data=None):
+def build_drive(release=None, image_bytes=None, cache_rebuild=CACHE_REBUILD, data=None, rebuild=True):
     """The external SSD the installer builds macOS 27 on (create-installer --with-image; the single-laptop way in),
     in GB. The drive holds the USB installer (EFI, the Recovery, hao and the kit: plan()'s drive need, or with no
     release the same measured parts), then during the build, on its HAO volume: the image file the assembly writes
     (golden-image.py's ImageTarget: the assembly's size_bytes, never less than install_disk's minimum, because the
-    shared cache is rebuilt and checked inside it; Mac OS Extended allocates the whole file), the assembler's own
-    copies (measured: local_work_gb) and the bundle made from the image (measured: the beta image's data chunks,
-    uncompressed in the Recovery, whose Python has no zstd). Returns {parts: [(name, GB, what)], on_drive (free space
-    the build needs on HAO when it starts), need, minimum (rounded up to 10 GB), size (the drive size to buy)}."""
+    shared cache is rebuilt and checked inside it unless REBUILD is false; Mac OS Extended allocates the whole file),
+    the assembler's own copies (measured: local_work_gb) and the bundle made from the image (measured: the beta
+    image's data chunks, uncompressed in the Recovery, whose Python has no zstd). Returns {parts: [(name, GB, what)],
+    on_drive (free space the build needs on HAO when it starts), need, minimum (rounded up to 10 GB), size (the drive
+    size to buy)}."""
     d = data or load()
     b = d['build_drive']
-    disk = install_disk(cache_rebuild, d)
+    disk = install_disk(cache_rebuild, d, rebuild)
     image = max((image_bytes or 0) / GB, disk['minimum'])
     if release is not None:
         installer = plan(release, data=d)['drive_need']
@@ -115,7 +117,8 @@ def build_drive(release=None, image_bytes=None, cache_rebuild=CACHE_REBUILD, dat
         installer = 23.7 + m['kit_rest_drive_gb'] + m['hao_folder_gb'] + d['boot_partition_gb']
     parts = [('installer', installer, 'OpenCore, the Recovery, hao and the kit, as on the USB installer'),
              ('efi', b['efi_gb'], 'the EFI partition every GPT disk has'),
-             ('image', image, 'the macOS 27 image built on the drive, with room to rebuild the shared cache in it'),
+             ('image', image, 'the macOS 27 image built on the drive' + (', with room to rebuild the shared cache in it'
+                                                                          if rebuild else '')),
              ('work', b['local_work_gb'], 'the build\'s own copies of its tools'),
              ('bundle', b['bundle_gb'], 'the image packaged for installing, made before the image file is removed')]
     on_drive = image + b['local_work_gb'] + b['bundle_gb'] + b['margin_gb']

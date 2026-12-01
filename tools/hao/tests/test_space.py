@@ -38,6 +38,14 @@ class InstallDisk(unittest.TestCase):
         self.assertTrue(found)
 
 
+    def test_apples_shared_cache_needs_less(self):
+        # owner 2026-11-30: with Apple's shared cache nothing is rebuilt on the disk
+        rebuilt, stock = space.install_disk(), space.install_disk(rebuild=False)
+        self.assertEqual((rebuilt['minimum'], stock['minimum']), (110, 60))
+        self.assertEqual(stock['peak'], stock['installed'])
+        self.assertEqual(rebuilt['peak'], rebuilt['installed'] + rebuilt['rebuild'])
+
+
 class Plan(unittest.TestCase):
     def test_target_rebuild_is_shown_without_adding_host_scratch(self):
         stock=space.plan(RELEASE); rebuilt=space.plan(dict(RELEASE,install_cache_rebuild=True))

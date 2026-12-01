@@ -351,6 +351,83 @@ def assembly(name, profile, golden=None, image=None):
     return found[0]
 
 
+# The shared-cache rebuild is optional, all or nothing; rebuilt is the default (owner, 2026-11-30). The two forms of
+# an image are two profiles (pipeline/profiles: "stock_cache" names the form with Apple's cache; patches.py
+# stock_cache_problems keeps them equal but for the cache variants) and so two assemblies: the choice picks one.
+SHARED_CACHE = ('rebuilt', 'stock')
+CACHE_QUESTION = 'Which shared cache should macOS 27 use?'
+CACHE_REBUILT = ('Rebuild the shared cache (recommended: faster apps; needs about %d GB more free space and extra '
+                 'time)')
+CACHE_STOCK = 'Use Apple\'s shared cache (smaller, quicker to install)'
+
+
+def running_release():
+    """The release.json of the hao that runs (release_of's order: the USB installer's, else the one beside hao), or
+    None in a checkout."""
+    stick = Path(os.environ['HAO_STICK']) if os.environ.get('HAO_STICK') else None
+    for rel in ([stick / 'release.json'] if stick else []) + [TOP / 'tools' / 'hao' / 'release.json']:
+        try:
+            return json.loads(rel.read_text())
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def cache_options(path, asm, release=None):
+    """{'rebuilt': (path, asm), 'stock': (path, asm)}: assembly ASM (at PATH) and its other form, with or without the
+    shared-cache rebuild (its image profile's "stock_cache", or the profile that names it so), else {} (an image with
+    one form, e.g. generic). With RELEASE, only a form the release carries ("profiles"), by the release's assembly."""
+    profiles = image_profiles()
+    name = asm.get('patch_set')
+    stock = (profiles.get(name) or {}).get('stock_cache')
+    other = stock or next((n for n, p in profiles.items() if p.get('stock_cache') == name), None)
+    if other is None:
+        return {}
+    try:
+        if release is not None:
+            entry = (release.get('profiles') or {}).get(other)
+            if entry is None:
+                return {}
+            found = assembly(entry['assembly'], {}, image=other)
+        else:
+            found = assembly(None, {}, golden=asm.get('golden_build'), image=other)
+    except Stopped:
+        return {}
+    return {'rebuilt': (path, asm), 'stock': found} if stock else {'rebuilt': found, 'stock': (path, asm)}
+
+
+def cache_choice(a, c, path, asm, release=None, ask=True):
+    """(path, asm) of the shared cache chosen: --shared-cache, else the question (ASK; the first answer, rebuilt, is
+    the default and is taken without asking when the output is JSON lines: the installer's own window runs
+    build-image that way). Keeps the answer in a.shared_cache and the assembly in a.assembly, so a later resolve (and
+    a --with-image drive's install launcher, which gets --assembly) builds the same."""
+    options = cache_options(path, asm, release)
+    choice = getattr(a, 'shared_cache', None)
+    if not options:
+        has = 'rebuilt' if asm.get('cache_rebuild_hook') else 'stock'
+        if choice not in (None, has):
+            raise Stopped('this image has only %s shared cache' % ('a rebuilt' if has == 'rebuilt' else 'Apple\'s'),
+                          options=['leave out --shared-cache, or give --shared-cache %s' % has],
+                          untouched='nothing was built')
+        return path, asm
+    import space as SPACE
+    extra = round(SPACE.install_disk()['rebuild'])
+    choices = [(CACHE_REBUILT % extra, 'rebuilt'), (CACHE_STOCK, 'stock')]
+    if choice is None and ask and getattr(c, 'level', None) != 'json':
+        from installer import choose
+        choice = choose(c, 'shared-cache', CACHE_QUESTION, choices)
+    elif choice is None:
+        choice = 'rebuilt'
+        c.event('answer', key='shared-cache', choice=1, label=choices[0][0], default=True)
+    a.shared_cache = choice
+    path, asm = options[choice]
+    a.assembly = path.stem
+    if getattr(a, 'image_profile', None):
+        a.image_profile = asm['patch_set']
+    c.event('shared-cache', choice=choice, assembly=path.stem)
+    return path, asm
+
+
 def set_file(patches, name):
     """The set NAME: its image profile in PROFILES, else what patches.py set_path finds (a profile or a set file)."""
     p = PROFILES / (name + '.json')
@@ -463,6 +540,13 @@ def resolve(a, c, command):
         raise Stopped('image profile %s is for target %s, the Mac is %s' % (image, target, profile.get('target')))
     proof_gate(a, c, profile, command)
     path, asm = assembly(getattr(a, 'assembly', None), profile, image=image)
+    asked = (command == 'build-image' and getattr(a, 'out', None) is None) or (
+        command == 'create-installer' and getattr(a, 'build_on_drive', False) and not getattr(a, 'kit', None))
+    if asked or getattr(a, 'shared_cache', None):
+        # asked by the user's build-image (in a terminal, or the installer's own window) and create-installer
+        # --with-image; the rest (build-image REPO, install from the drive's launcher) build what --assembly names,
+        # unless --shared-cache says
+        path, asm = cache_choice(a, c, path, asm, running_release(), ask=asked)
     groups = recipes_by_pack(asm, profile)
     proven = 'proven model %s' % c.ok if profile.get('proven_model') else 'not proven on this model'
     c.banner('hao %s  macOS 27 %s for %s  (%s)' % (command, asm['golden_build'], profile['model'], proven),
@@ -1108,7 +1192,7 @@ def build_on_drive(a, c, host, profile, path, asm, groups, run=subprocess.call):
         a.work = str(kit.parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     import shutil
     import space as SPACE
-    room = SPACE.build_drive(image_bytes=asm['size_bytes'])
+    room = SPACE.build_drive(image_bytes=asm['size_bytes'], rebuild=bool(asm.get('cache_rebuild_hook')))
     free = shutil.disk_usage(kit.parent).free / SPACE.GB
     c.event('space.check', on_drive_gb=round(room['on_drive'], 1), free_gb=round(free, 1))
     if free < room['on_drive'] and not resumed_work(a):

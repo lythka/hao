@@ -57,6 +57,10 @@ def rows(assembly_path, store):
     lock = _lock()
     tables = [(f, lock['rows'](str(f))) for f in folders if f.is_dir()]
     names = [r for r, _ in cut['rows_for'](assembly_path)]
+    import builder as BUILD     # both forms of the image (the shared cache rebuilt or Apple's): build-image asks which
+    for other, _ in BUILD.cache_options(Path(assembly_path), a).values():
+        if Path(other).resolve() != Path(assembly_path).resolve():
+            names += [r for r, _ in cut['rows_for'](str(other))]
     names += list(FIXED) + ['opencore_' + a.get('opencore', 'release')]
     if (Path(store) / 'oclp').exists():
         try:

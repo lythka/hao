@@ -7,5 +7,6 @@
   "cache-catalog",
   "cache-install"
  ],
- "release": true
+ "release": true,
+ "stock_cache": "golden-gate-26B131"
 }

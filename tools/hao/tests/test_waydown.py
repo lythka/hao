@@ -284,6 +284,11 @@ class DriveSize(unittest.TestCase):
         self.assertEqual((p['minimum'], p['size']), (200, 256))
         self.assertGreaterEqual(SPACE.build_drive(image_bytes=10 ** 9)['parts'][2][1], SPACE.install_disk()['minimum'])
         self.assertTrue(any('256 GB SSD' in line for line in SPACE.build_drive_lines(p)))
+        stock = SPACE.build_drive(image_bytes=85_899_345_920, rebuild=False)    # Apple's shared cache: its own image
+        self.assertEqual(dict((n, gb) for n, gb, _ in stock['parts'])['image'], 85.899345920)
+        self.assertEqual((stock['minimum'], stock['size']), (170, 256))
+        self.assertEqual(SPACE.build_drive(image_bytes=10 ** 9, rebuild=False)['parts'][2][1],
+                         SPACE.install_disk(rebuild=False)['minimum'])
 
 
 class Launcher(unittest.TestCase):

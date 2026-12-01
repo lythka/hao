@@ -432,10 +432,52 @@ class ImageProfileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:          # a hao detect file is still one, even named like a profile
             f = Path(d) / 'generic'
             f.write_text(json.dumps(DETECT.for_model('MacBookPro9,2')))
-            a = ns(profile=str(f))
+            a = ns(profile=str(f), shared_cache='stock')
             with GenericTree():
                 self.assertIsNone(BUILD.image_profile(a))
                 self.assertEqual(BUILD.resolve(a, c, 'build-image')[1].stem, 'mbp92-26B131')
+
+    def test_shared_cache_choice_picks_the_assembly(self):
+        # owner 2026-11-30: the shared-cache rebuild is optional, all or nothing, rebuilt by default; the two forms are
+        # two profiles ("stock_cache"), so two assemblies
+        rebuilt = BUILD.assembly('mbp92-26B131-beta-v0.0.1', {})
+        stock = BUILD.assembly('mbp92-26B131', {})
+        for path, asm in (rebuilt, stock):
+            forms = BUILD.cache_options(path, asm)
+            self.assertEqual({k: v[0].stem for k, v in forms.items()},
+                             {'rebuilt': 'mbp92-26B131-beta-v0.0.1', 'stock': 'mbp92-26B131'})
+        self.assertEqual(BUILD.cache_options(*BUILD.assembly('generic-26B131', {})), {})
+        release = {'profiles': {'beta-v0.0.1': {'assembly': 'mbp92-26B131-beta-v0.0.1'}}}
+        self.assertEqual(BUILD.cache_options(*rebuilt, release=release), {})    # a release without the stock image
+        release['profiles']['golden-gate-26B131'] = {'assembly': 'mbp92-26B131'}
+        self.assertEqual(sorted(BUILD.cache_options(*rebuilt, release=release)), ['rebuilt', 'stock'])
+
+    def test_shared_cache_question(self):
+        with mock.patch.object(BUILD, 'running_release', lambda: None):
+            for answer, want in (('', 'mbp92-26B131-beta-v0.0.1'), ('1', 'mbp92-26B131-beta-v0.0.1'),
+                                 ('2', 'mbp92-26B131')):
+                c, out = console('quiet', answer=answer)
+                a = ns(model='MacBookPro9,2')
+                self.assertEqual(BUILD.resolve(a, c, 'build-image')[1].stem, want)
+                self.assertEqual((a.assembly, a.shared_cache), (want, 'stock' if answer == '2' else 'rebuilt'))
+                self.assertIn(BUILD.CACHE_QUESTION, out.getvalue())
+                self.assertIn('needs about 55 GB more free space', out.getvalue())
+            c, out = console('json', answer='2')            # the installer's own window: the default, not asked
+            self.assertEqual(BUILD.resolve(ns(model='MacBookPro9,2'), c, 'build-image')[1].stem,
+                             'mbp92-26B131-beta-v0.0.1')
+            c, out = console('quiet', answer='2')           # answered ahead
+            self.assertEqual(BUILD.resolve(ns(model='MacBookPro9,2', shared_cache='stock'), c, 'build-image')[1].stem,
+                             'mbp92-26B131')
+            self.assertNotIn(BUILD.CACHE_QUESTION, out.getvalue())
+            # build-image REPO (golden-run) and install (the drive's launcher) build what --assembly names
+            for command, extra in (('build-image', dict(out='repo')), ('install', {})):
+                c, out = console('quiet', answer='1')
+                a = ns(model='MacBookPro9,2', assembly='mbp92-26B131', **extra)
+                self.assertEqual(BUILD.resolve(a, c, command)[1].stem, 'mbp92-26B131')
+                self.assertNotIn(BUILD.CACHE_QUESTION, out.getvalue())
+            with GenericTree(), self.assertRaises(CON.Stopped) as x:
+                BUILD.resolve(ns(profile='generic', shared_cache='rebuilt'), console('quiet')[0], 'build-image')
+            self.assertIn('only Apple\'s shared cache', x.exception.what)
 
     def test_assembly_must_build_the_profile(self):
         c, _ = console('quiet')

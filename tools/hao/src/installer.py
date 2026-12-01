@@ -311,15 +311,27 @@ def drive_gb(a):
 
 
 def build_drive_space(a, release):
-    """space.build_drive for the release's assembly (its image size), kept in a.drive_minimum_gb."""
-    size = None
+    """space.build_drive for the release's assembly (its image size; the shared cache rebuilt in it or not), kept in
+    a.drive_minimum_gb."""
+    size, rebuild = None, True
     if getattr(a, 'assembly', None):
         p = BUILD.ASSEMBLIES / (a.assembly + '.json')
         if p.is_file():
-            size = json.loads(p.read_text()).get('size_bytes')
-    room = SPACE.build_drive(release, image_bytes=size)
+            asm = json.loads(p.read_text())
+            size, rebuild = asm.get('size_bytes'), bool(asm.get('cache_rebuild_hook'))
+    room = SPACE.build_drive(release, image_bytes=size, rebuild=rebuild)
     a.drive_minimum_gb = room['minimum']
     return room
+
+
+def choose_cache(a, c, release):
+    """create-installer --with-image: the shared cache of the image built on the drive (builder.cache_choice: asked,
+    or --shared-cache), before the drive's minimum is computed from its assembly, which the drive's launcher then
+    names. Prepared installation files (--kit) were made for one assembly: they decide."""
+    if getattr(a, 'kit', None):
+        return
+    if getattr(a, 'assembly', None) and (BUILD.ASSEMBLIES / (a.assembly + '.json')).is_file():
+        BUILD.cache_choice(a, c, *BUILD.assembly(a.assembly, {}), release=release)
 
 
 WITH_IMAGE = 'Also build macOS Golden Gate on this drive?'
@@ -341,6 +353,8 @@ def ask_with_image(a, c, release, info):
             ('Yes: the Mac builds macOS on this drive first, then installs it from here (no second Mac needed)', True)]):
         return None
     a.build_on_drive = True
+    choose_cache(a, c, release)
+    build_drive_space(a, release)
     return ssdtools(a)
 
 
@@ -749,10 +763,19 @@ def _create_installer(a, c, host, acquire=None):
         if getattr(a, 'build_on_drive', False):
             if not getattr(a, 'assembly', None):
                 a.assembly = release_assembly(release, None)
-            room = build_drive_space(a, release)
-            for line in SPACE.build_drive_lines(room):
-                c.print(line, 'quiet')
-            c.event('space.build_drive', need_gb=round(room['need'], 1), minimum_gb=room['minimum'], size_gb=room['size'])
+            path, asm = BUILD.assembly(a.assembly, {})
+            forms = BUILD.cache_options(path, asm, release) or {'chosen': (path, asm)}
+            for form, (p, _) in forms.items():
+                if getattr(a, 'shared_cache', None) not in (None, form):
+                    continue
+                a.assembly = p.stem
+                room = build_drive_space(a, release)
+                if form != 'chosen':
+                    c.print('with the shared cache %s:' % form, 'quiet')
+                for line in SPACE.build_drive_lines(room):
+                    c.print(line, 'quiet')
+                c.event('space.build_drive', need_gb=round(room['need'], 1), minimum_gb=room['minimum'],
+                        size_gb=room['size'], shared_cache=None if form == 'chosen' else form)
         return 0
     preflight(c, release, cache)
     c.print('hao makes a USB installer for macOS 27 on an Intel Mac. It asks which Mac and which USB drive, then works on '
@@ -790,6 +813,7 @@ def _create_installer(a, c, host, acquire=None):
         a.assembly = kit_assembly(a.kit)
     tools = None
     if getattr(a, 'build_on_drive', False):
+        choose_cache(a, c, release)
         # an external SSD the Intel Mac builds macOS 27 on, then installs from: the same drive as the USB installer
         # (EFI, HAOBOOT, HAO filling the rest), large enough for the build (space.build_drive), with the disk writer
         room = build_drive_space(a, release)

@@ -22,6 +22,26 @@ class RealTree(unittest.TestCase):
     def test_layout_is_clean(self):
         self.assertEqual(P['layout_problems'](), [])
 
+    def test_stock_cache_pairs_differ_only_by_the_cache_variants(self):
+        # owner 2026-11-30: the shared-cache rebuild is optional, all or nothing; its two forms are paired profiles
+        self.assertEqual(json.loads((TOP / 'pipeline/profiles/beta-v0.0.1.json').read_text())['stock_cache'],
+                         'golden-gate-26B131')
+        rebuilt = P['names'](TOP / 'pipeline/sets/beta-v0.0.1.txt')
+        stock = P['names'](TOP / 'pipeline/sets/golden-gate-26B131.txt')
+        self.assertEqual(sorted(set(rebuilt) ^ set(stock)),
+                         ['golden-gate-shared-cache-install', 'hao-runtime', 'hao-runtime-fold-catalog'])
+        with tempfile.TemporaryDirectory() as d:
+            write = lambda n, **p: (Path(d) / (n + '.json')).write_text(json.dumps(dict(target='mbp92', **p)))
+            write('r', variants=list(P['CACHE_VARIANTS']), release=True, stock_cache='s')
+            write('s', release=True)
+            self.assertEqual(P['stock_cache_problems'](d), [])
+            write('s', release=True, recipes=['dev-access'])
+            write('r2', variants=['cache-fold'], stock_cache='s')
+            bad = P['stock_cache_problems'](d)
+            self.assertTrue(any('another recipes' in b for b in bad))
+            self.assertTrue(any('needs every shared-cache variant' in b for b in bad))
+            self.assertTrue(any('at most one' in b for b in bad))
+
     def test_pack_members_come_from_the_recipes(self):
         packs = P['load_packs']()
         self.assertIn('golden-gate-metal-argbuf', packs['intel-hd4000']['recipes'])

@@ -909,6 +909,10 @@ def builder_args(q, disk=True):
                    help='go on with a Mac hao has not proven (an unknown GPU, fixes not proven on it, or the model); without it '
                         'install, build-disk and create-installer stop (exit 5). Kept in the install record')
     q.add_argument('--dry-run', action='store_true', help='ask the questions and show the plan; write nothing')
+    q.add_argument('--shared-cache', choices=BUILD.SHARED_CACHE,
+                   help='rebuilt (the default: faster apps; about 55 GB more free space and extra time) or stock '
+                        '(Apple\'s shared cache: smaller, quicker to install); build-image and create-installer '
+                        '--with-image ask when not given')
     CON.add_level_flags(q)
 
 

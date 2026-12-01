@@ -1011,6 +1011,45 @@ def layout_problems(root=os.path.join(TOP, 'patches'), packs_dir=PACKS, order=OR
                 generate(os.path.join(profiles, f), root)
             except (ValueError, KeyError, OSError) as x:
                 bad.append('profile %s: %s' % (f, x))
+    return bad + stock_cache_problems(profiles)
+
+
+CACHE_VARIANTS = ('cache-fold', 'cache-catalog', 'cache-install')   # the shared-cache rebuild: all of them, or none
+
+
+def stock_cache_problems(profiles=PROFILES):
+    """The shared-cache rebuild is optional, all or nothing (owner, 2026-11-30): a profile with every variant of
+    CACHE_VARIANTS may name its "stock_cache" counterpart, the same image with Apple's shared cache (hao build-image
+    asks which). That profile has the same target, packs, recipes and release flag, and the same variants less
+    CACHE_VARIANTS; at most one profile names it."""
+    if not os.path.isdir(profiles):
+        return []
+    read = {f[:-5]: json.load(open(os.path.join(profiles, f)))
+            for f in sorted(os.listdir(profiles)) if f.endswith('.json')}
+    bad, named = [], {}
+    for name, p in read.items():
+        stock = p.get('stock_cache')
+        if stock is None:
+            continue
+        named.setdefault(stock, []).append(name)
+        other = read.get(stock)
+        if other is None:
+            bad.append('profile %s: stock_cache names no profile %s' % (name, stock))
+            continue
+        if not set(CACHE_VARIANTS) <= set(p.get('variants', [])):
+            bad.append('profile %s: stock_cache needs every shared-cache variant (%s)'
+                       % (name, ', '.join(CACHE_VARIANTS)))
+        for k in ('target', 'packs', 'recipes', 'release'):
+            mine, theirs = p.get(k), other.get(k)
+            if k in ('packs', 'recipes'):
+                mine, theirs = sorted(mine or []), sorted(theirs or [])
+            if mine != theirs:
+                bad.append('profile %s: its stock_cache %s has another %s' % (name, stock, k))
+        if sorted(other.get('variants', [])) != sorted(set(p.get('variants', [])) - set(CACHE_VARIANTS)):
+            bad.append('profile %s: its stock_cache %s must have its variants less %s'
+                       % (name, stock, ', '.join(CACHE_VARIANTS)))
+    bad += ['profile %s is the stock_cache of %s: at most one' % (s, ', '.join(n))
+            for s, n in sorted(named.items()) if len(n) > 1]
     return bad
 
 

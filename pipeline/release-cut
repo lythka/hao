@@ -35,7 +35,8 @@
         dev-layer packs and dev/diagnostic recipes are allowed; release.json says "dev": true. A dev release.json
         is never published.
         Several assemblies (one per profile, e.g. the MacBookPro9,2 image and the generic one) cut one release from
-        one commit: an asset they share is one file, each is listed once in SHA256SUMS, and "profiles" {PATCH_SET:
+        one commit; a profile's "stock_cache" form (the image with Apple's shared cache) is cut with it, unlisted:
+        an asset they share is one file, each is listed once in SHA256SUMS, and "profiles" {PATCH_SET:
         {assembly, target, patch_set, recipes, dev_only_recipes, proven_models, rows, harvested}} says which
         downloads, assets and made-on-Mac rows ("rows") each profile uses. The top-level assembly, target, set and
         recipes are the first assembly's (readers that know no "profiles" see that image).
@@ -844,9 +845,34 @@ def add_builder_assets(rel, stage):
     rel['assets'].append(entry(bootstrap, 'hao_bootstrap', 'bootstrap'))
 
 
+def with_cache_forms(assemblies):
+    """ASSEMBLIES, each followed by the assembly of its profile's "stock_cache" form when not listed: the same image
+    with Apple's shared cache (the rebuild is optional, all or nothing; hao build-image asks which; owner,
+    2026-11-30), so a release carries both forms."""
+    out = [str(a) for a in assemblies]
+    for a in list(out):
+        if not Path(a).is_file():
+            continue
+        asm = json.loads(Path(a).read_text())
+        prof = TOP / 'pipeline/profiles' / (asm['patch_set'] + '.json')
+        stock = json.loads(prof.read_text()).get('stock_cache') if prof.is_file() else None
+        if not stock or any(Path(x).is_file() and json.loads(Path(x).read_text()).get('patch_set') == stock
+                            for x in out):
+            continue
+        found = [str(f) for f in sorted((TOP / 'pipeline/assemblies').glob('*.json'))
+                 if json.loads(f.read_text()).get('patch_set') == stock
+                 and json.loads(f.read_text()).get('golden_build') == asm['golden_build']]
+        if len(found) != 1:
+            raise ValueError('%s: %d assemblies build its stock_cache profile %s' % (Path(a).stem, len(found), stock))
+        out.insert(out.index(a) + 1, found[0])
+    return out
+
+
 def build_releases(assemblies, version, stage=None, **kw):
-    """build_release for each of ASSEMBLIES (one per profile), merged into one release (merge_releases)."""
+    """build_release for each of ASSEMBLIES (one per profile) and their stock_cache forms (with_cache_forms), merged
+    into one release (merge_releases)."""
     import tempfile
+    assemblies = with_cache_forms(assemblies)
     with tempfile.TemporaryDirectory(prefix='hao-cut-') as scratch:
         # the bundle's size and sha256 need its members' bytes: without --stage they are made in a scratch folder
         where = stage if stage is not None else Path(scratch)

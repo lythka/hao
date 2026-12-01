@@ -28,6 +28,12 @@ keep Apple's tables valid for the new image set, and add Swift metadata.
 | Stub elimination, loads-from-constants | off: Apple's builder runs them for arm64 only (`ARM64_BR26`, `adrp`) | off | n/a |
 | Prewarming ranges | none (none in Apple's macOS 27 arm64e cache either) | none | n/a |
 
+Install choice (owner, 2026-11-30): the rebuild is optional and all or nothing, rebuilt by default. `hao
+build-image` asks: the rebuilt family with its fold payload (`golden-gate-shared-cache-install` +
+`hao-runtime-fold-catalog`), or Apple's cache with the stock payload (`hao-runtime`); the two are profiles paired by
+`stock_cache`. Choosing parts of the rebuild (one fold, not another) comes later: it needs the runtime to build its
+cache-bound parts (units, AOT) for the user's own family on the user's Mac.
+
 ## 2. Code every process loads that is not in the cache
 
 dyld opens, maps and binds each of these in every process that loads it, with no prebuilt loader.
