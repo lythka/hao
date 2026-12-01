@@ -4,15 +4,19 @@ An assembly is one buildable image: target model, OS build, donors, OCLP revisio
 Switch OS or model by building another assembly:
 
 ```sh
-python3.14 -I pipeline/build dev-26B131 --latest     # macOS 27.2.1 + hao, newest finished hao payload
-python3.14 -I pipeline/build tahoe-mbp92-25G342      # macOS 26 Tahoe 25G342 + OCLP, no hao
-python3.14 -I pipeline/build NAME --dry-run          # print the command only
+python3.14 -I pipeline/build mbp92-26B131-beta-v0.0.1 --latest   # macOS 27.2.1 + hao, newest finished hao payload
+python3.14 -I pipeline/build tahoe-mbp92-25G342                  # macOS 26 Tahoe 25G342 + OCLP, no hao
+python3.14 -I pipeline/build NAME --dry-run                       # print the command only
 ```
 
 | Assembly | Runner | Image |
 |---|---|---|
-| `dev-26B131.json` | golden | 27.2.1 (26B131) for MacBookPro9,2, dev set (root SSH, hao statistics); the laptop images |
-| `mbp92-26B131.json` | golden | the same without dev recipes (not yet built) |
+| `mbp92-26B131-beta-v0.0.1.json` | golden | the release image: 27.2.1 (26B131) for MacBookPro9,2, shared cache rebuilt on the Mac (set `beta-v0.0.1`) |
+| `dev-mbp92-26B131-beta-v0.0.1.json` | golden | the same plus `dev-access` (root SSH), for test boots (set `dev-beta-v0.0.1`) |
+| `mbp92-26B131.json` | golden | the release image on Apple's shared cache (set `golden-gate-26B131`, the `stock_cache` form of `beta-v0.0.1`) |
+| `mbp92-26B131-dev-ssh-alpha-v0.1.0.json` | golden | the same plus `dev-access` (set `dev-ssh-alpha-v0.1.0`, the `stock_cache` form of `dev-beta-v0.0.1`); the QEMU first-boot image (`pipeline/qemu-boot.json`) |
+| `generic-26B131.json` | golden | the software-graphics image for Intel Macs without their own target (set `generic`) |
+| `dev-26B131-bootstrap.json` | golden | not bootable: the kernel collection row `darwin27_boot_kc` and the repair binding are derived from it (set `dev-golden-bootstrap`) |
 | `tahoe-mbp92-25G342.json` | tahoe | Tahoe 25G342 for MacBookPro9,2 with stock OCLP and root SSH (set `tahoe-dev`), inputs `pipeline/inputs/25G342-tahoe` (full installer unpack) |
 
 `"runner": "golden"` (the default) runs `pipeline/golden-run`; `"runner": "tahoe"` runs the Tahoe-first
@@ -22,10 +26,8 @@ is committed before the image is built.
 
 ## Golden Gate assembly recipe
 
-`mbp92-26B131.json` selects macOS 27.2.1/26B131 for MacBookPro9,2 with Tahoe 25G342 as
-its donor source and the `golden-gate-26B131` set. `dev-26B131.json` is the same build
-with `dev-bs-test` (adds root SSH and hao's diagnostic statistics). Golden Gate System/Data are installed first.
-The laptop tests so far used `dev-26B131.json`; `mbp92-26B131.json` has not been built yet.
+Each golden assembly selects macOS 27.2.1/26B131 for its target with Tahoe 25G342 as its donor source and one set.
+Golden Gate System/Data are installed first.
 
 ```sh
 python3.14 -I pipeline/golden-run pipeline/assemblies/mbp92-26B131.json \
@@ -46,7 +48,7 @@ It changes nothing when the row already names the newest payload; otherwise chec
 |---|---|
 | `target` | Hardware description under `pipeline/targets/` |
 | `golden_build`, `donor_build` | Installed OS and separately selected donor build |
-| `patch_set` | Ordered recipes, run in file order (`pipeline/sets/`): `golden-gate-26B131`, `dev-bs-test` (26B131 with dev recipes), `dev-golden-bootstrap` |
+| `patch_set` | Ordered recipes, run in file order (`pipeline/sets/`): `beta-v0.0.1`, `golden-gate-26B131`, their `dev-*` forms, `generic`, `dev-golden-bootstrap` |
 | `inputs` | Native, extensions, boot, DriverKit, Recovery and hardware artifacts |
 | `size_bytes` | Target raw-image capacity |
 | `workspace_size_bytes` | Separate sparse maintenance-workspace capacity |

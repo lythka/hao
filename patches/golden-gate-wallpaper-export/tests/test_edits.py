@@ -32,10 +32,10 @@ class Declaration(unittest.TestCase):
 class Order(unittest.TestCase):
     def test_after_golden_gate_user_seed_in_every_set(self):
         """seed.zsh (golden-gate-user-seed) places PerUserSeed/wallpaper, and lists PerUserSeed first: the order the
-        old hook refused to break, checked here on the sets."""
+        old hook refused to break, checked here on pipeline/order.txt (every set's order) and on the sets that hold it."""
         sets = TOP / 'pipeline/sets'
         found = 0
-        for s in sorted(sets.glob('*.txt')):
+        for s in [TOP / 'pipeline/order.txt'] + sorted(sets.glob('*.txt')):
             names = [l.split()[0] for l in s.read_text().splitlines() if l.strip() and not l.startswith('#')]
             if PATCH.name in names:
                 found += 1

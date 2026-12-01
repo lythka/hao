@@ -14,7 +14,7 @@
 
 The document is generated from tracked files only, so the pipeline tests can tell when it is stale: patches/*/patch.json
 (status, stage, inputs, "files"; each recipe's digest), the input rows of the dev assembly's builds (pipeline/assemblies/
-dev-26B131.json: inputs/golden/BUILD, inputs/DONOR, inputs/common), pipeline/sets/*.txt, pipeline/reproductions.json,
+dev-mbp92-26B131-beta-v0.0.1.json: inputs/golden/BUILD, inputs/DONOR, inputs/common), pipeline/sets/*.txt, pipeline/reproductions.json,
 pipeline/live-swaps.tsv, and two records this tool writes from the store:
   pipeline/images.json   {ID: {label, repo, built, commit, dirty, set, target, golden_build, donor_build, recipes
                          {patch: DIGEST12} (records made before digests: revisions {patch: N}), rows {row: sha256},
@@ -44,7 +44,7 @@ TOP = Path(__file__).resolve().parents[1]
 IMAGES = TOP / 'pipeline' / 'images.json'
 LAPTOPS = TOP / 'pipeline' / 'laptops.json'
 OUT = TOP / 'docs' / 'MANIFEST.md'
-ASSEMBLY = TOP / 'pipeline' / 'assemblies' / 'dev-26B131.json'
+ASSEMBLY = TOP / 'pipeline' / 'assemblies' / 'dev-mbp92-26B131-beta-v0.0.1.json'
 SETS = TOP / 'pipeline' / 'sets'
 GROUP = 10          # more whole files than this from one origin and folder are one line
 

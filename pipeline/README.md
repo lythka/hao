@@ -34,7 +34,8 @@ comment lines and `SHA256-or-- PATH`; a relative `PATH` is taken from the
 repository root (normally `store/...`). Build-specific rows take precedence over
 `common/`. See [Input rows](../docs/inputs.md#input-rows).
 
-`golden-gate-26B131` is the 27.2.1 image's set; `dev-bs-test` adds dev-only recipes to it.
+`beta-v0.0.1` is the release image's set (the shared cache rebuilt on the Mac) and `golden-gate-26B131` the same on
+Apple's cache; `dev-beta-v0.0.1` and `dev-ssh-alpha-v0.1.0` add `dev-access` to them.
 `recovery` supplies the
 offline installation recipes; `stock` is the patch set of the older Tahoe-first
 builder.

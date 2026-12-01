@@ -104,9 +104,9 @@ class Optional(unittest.TestCase):
         self.assertIn('base', self.plan()[0])
 
     def test_cli_without_harvest_rows(self):
-        # the repository's dev-bs-test set with no rows at all: the cache group is skipped, the rest planned as before
+        # the repository's dev-ssh-alpha-v0.1.0 set with no rows at all: the cache group is skipped, the rest planned as before
         rec = self.d / 'optional.json'; empty = self.d / 'empty'; empty.mkdir()
-        cmd = [sys.executable, '-I', str(TOP / 'pipeline/patches.py'), 'plan', str(TOP / 'pipeline/sets/dev-bs-test.txt'),
+        cmd = [sys.executable, '-I', str(TOP / 'pipeline/patches.py'), 'plan', str(TOP / 'pipeline/sets/dev-ssh-alpha-v0.1.0.txt'),
                str(TOP / 'pipeline/targets/mbp92.json'), '26B131/25G342']
         full = subprocess.run(cmd + ['--locks', str(empty), '--skip-optional', 'none'], capture_output=True, text=True)
         r = subprocess.run(cmd + ['--locks', str(empty), '--record', str(rec)], capture_output=True, text=True)
@@ -269,12 +269,10 @@ class DevPack(unittest.TestCase):
         sets = TOP / 'pipeline/sets'
         dev = patches.load_packs()['dev']
         self.assertTrue(dev['opt_in'])
-        diagnostic = ('golden-gate-appstore-slices',)          # reports only: bench sets keep it, releases do not
-        diagnostic += ('golden-gate-wallpaper-export', 'golden-gate-mobile-assets')  # Apple-derived: dev only until made on the Mac
-        for bench, end_user, extra in (('dev-bs-test', 'golden-gate-26B131', diagnostic),):
+        for bench, end_user in (('dev-ssh-alpha-v0.1.0', 'golden-gate-26B131'), ('dev-beta-v0.0.1', 'beta-v0.0.1')):
             b, e = patches.names(sets / (bench + '.txt')), patches.names(sets / (end_user + '.txt'))
-            self.assertEqual([n for n in b if n not in dev['recipes'] and n not in extra], e, bench)
-            self.assertEqual(sorted(set(b) - set(e) - set(extra)), sorted(dev['recipes']), bench)
+            self.assertEqual([n for n in b if n not in dev['recipes']], e, bench)
+            self.assertEqual(sorted(set(b) - set(e)), ['dev-access'], bench)
         self.assertNotIn('dev', patches.detect_packs(TOP / 'pipeline/targets/mbp92.json'))
 
     def test_the_repository_passes(self):

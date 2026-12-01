@@ -313,39 +313,18 @@ class Recipe(unittest.TestCase):
                            'prespecialization-26B131.json'):
                 self.assertTrue(Path(d, 'build/userspace', module).is_file(), module)
 
-    def test_the_two_fold_sets_are_dev_bs_test_with_their_fold_before_native_identities(self):
+    def test_the_rebuilt_cache_sets_install_it_before_native_identities(self):
+        # the fold and catalog recipes are links of the cache variants (golden-gate-shared-cache-install replaces
+        # them and reads their make.sh and src); no set takes them alone
         sets = {p.name: [l.split()[0] for l in p.read_text().splitlines() if l.strip() and not l.startswith('#')]
                 for p in (TOP/'pipeline/sets').glob('*.txt')}
-        folds = {'dev-bs-test-fold.txt': 'golden-gate-shared-cache',
-                 'dev-bs-test-fold-catalog.txt': 'golden-gate-shared-cache-catalog',
-                 'dev-beta-candidate-fold.txt': 'golden-gate-shared-cache',
-                 'alpha-v0.1.0-fold.txt': 'golden-gate-shared-cache',
-                 'dev-ssh-alpha-v0.1.0-fold-catalog.txt': 'golden-gate-shared-cache-catalog',
-                 'dev-ssh-full-witness.txt': 'golden-gate-shared-cache-catalog'}
-        extra = {'dev-beta-candidate-fold.txt': ['golden-gate-ids', 'golden-gate-store'],
-                 'dev-ssh-full-witness.txt': ['golden-gate-store'],
-                 'alpha-v0.1.0-fold.txt': []}
-        apple_derived = ['golden-gate-wallpaper-export', 'golden-gate-mobile-assets']   # dev profiles only
-        dropped = {'dev-beta-candidate-fold.txt': ['dev-diagnostics', 'dev-keepawake', 'dev-capture', 'dev-session'] + apple_derived,
-                   'alpha-v0.1.0-fold.txt': ['dev-diagnostics', 'dev-keepawake', 'dev-capture', 'dev-session', 'dev-access',
-                                             'golden-gate-appstore-slices'] + apple_derived,
-                   # the release set on the catalog cache plus dev-access alone (observed test boots)
-                   'dev-ssh-alpha-v0.1.0-fold-catalog.txt': ['dev-diagnostics', 'dev-keepawake', 'dev-capture', 'dev-session',
-                                                             'golden-gate-appstore-slices'] + apple_derived,
-                   # the same plus the opt-in dev recipes: one observed boot of every fix awaiting validation
-                   'dev-ssh-full-witness.txt': ['dev-diagnostics', 'dev-keepawake', 'dev-capture', 'dev-session',
-                                                'golden-gate-appstore-slices']}
-        for recipe in set(folds.values()):
-            self.assertEqual(sorted(n for n, s in sets.items() if recipe in s),
-                             sorted(k for k, v in folds.items() if v == recipe))
-        for name, recipe in folds.items():
+        for recipe in ('golden-gate-shared-cache', 'golden-gate-shared-cache-catalog'):
+            self.assertEqual([n for n, s in sets.items() if recipe in s], [], recipe)
+        users = sorted(n for n, s in sets.items() if 'golden-gate-shared-cache-install' in s)
+        self.assertEqual(users, ['beta-v0.0.1.txt', 'dev-beta-v0.0.1.txt'])
+        for name in users:
             b = sets[name]
-            self.assertEqual(b.index(recipe) + 1, b.index('golden-gate-native-identities'), name)
-            self.assertEqual(b[b.index(recipe) - len(extra.get(name, [])):b.index(recipe)], extra.get(name, []), name)
-            runtime = 'hao-runtime-fold-catalog' if recipe == 'golden-gate-shared-cache-catalog' else 'hao-runtime-fold'
-            expect = [runtime if n == 'hao-runtime' else n for n in sets['dev-bs-test.txt']
-                      if n not in dropped.get(name, [])]
-            self.assertEqual([n for n in b if n != recipe and n not in extra.get(name, [])], expect, name)
+            self.assertEqual(b.index('golden-gate-shared-cache-install') + 1, b.index('golden-gate-native-identities'), name)
 
 
 class Compact(unittest.TestCase):

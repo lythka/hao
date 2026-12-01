@@ -1,7 +1,7 @@
-# golden-gate-26B131: macOS 27.2.1 (26B131) image = dev-bs-test without dev-access (no root SSH, no dev diagnostics).
+# golden-gate-26B131: macOS 27.2.1 (26B131) image on Apple's shared cache (the stock_cache form of beta-v0.0.1).
 # Selected by pipeline/assemblies/mbp92-26B131.json. Run order is exactly
 # this file's order, darwin27-kernel then golden-gate-userspace first, every post after every oclp-hook.
-# Keep it equal to dev-bs-test.txt minus its dev-only entries (pipeline/tests/test_golden_run.py checks this).
+# Keep it equal to dev-ssh-alpha-v0.1.0.txt minus dev-access (pipeline/tests/test_golden_run.py checks this).
 #
 # oclp-hook entries (src/kc-hook.sh, System writable, before the snapshot):
 darwin27-kernel                   # Boot/System kernel collections around the 27 x86_64 kernel and the Intel kexts. First: everything after edits on top of them

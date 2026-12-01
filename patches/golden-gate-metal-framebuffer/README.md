@@ -35,7 +35,7 @@ never relabelled.
 
 The `metal_framebuffer` input (rows in `pipeline/inputs/25G332` and `25G342`,
 artifact `metal-framebuffer-26A428-...`) was built and probed for 27.0 (26A428). It is
-not yet checked on 27.2.1 (26B131): the dev-26B131 assembly uses the same artifact,
+not yet checked on 27.2.1 (26B131): the 26B131 assemblies use the same artifact,
 and nobody has rerun the probe matrix against 26B131's RenderBox shaders.
 
 ## Verify

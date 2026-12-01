@@ -1,7 +1,7 @@
 # hao-runtime-fold
 
-[hao-runtime](../hao-runtime/README.md)'s installation for the shared-cache fold-in sets (`dev-bs-test-fold` and the
-release fold sets), in hao-runtime's place. The rebuilt cache family has its own cache UUID, and hao's
+[hao-runtime](../hao-runtime/README.md)'s installation for the shared-cache fold-in, in hao-runtime's place. No set takes
+it alone since its sets were retired: hao-runtime-fold-catalog replaces it in the rebuilt-cache sets. The rebuilt cache family has its own cache UUID, and hao's
 generated data names the UUID it was made for, so these images take a payload built for that family (runtime builds
 it from research's generated lock for the family). The row is separate because `hao_runtime` is the payload of every
 other set (and `pipeline/latest`, `swaps.py` and release-cut read that row by name).
@@ -10,8 +10,7 @@ other set (and `pipeline/latest`, `swaps.py` and release-cut read that row by na
 
 `hao_runtime_fold` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261127-497f126-fold, a payload folder as
 `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 497f126 for family B (cache 31C0215A,
-row `rebuilt_cache`). Its records name that UUID only: the B+catalog family (row `rebuilt_cache_catalog`, set
-`dev-bs-test-fold-catalog`) has another UUID and takes [hao-runtime-fold-catalog](../hao-runtime-fold-catalog/README.md).
+row `rebuilt_cache`). Its records name that UUID only: the B+catalog family (row `rebuilt_cache_catalog`) has another UUID and takes [hao-runtime-fold-catalog](../hao-runtime-fold-catalog/README.md).
 
 ## How it works
 

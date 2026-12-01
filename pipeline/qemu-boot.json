@@ -1,6 +1,6 @@
 {
  "comment": "pipeline/qemu-first-boot: what a candidate's QEMU first boot builds and boots, and what it must show",
- "assembly": "dev-lite-26B131-alpha-v0.1.0",
+ "assembly": "mbp92-26B131-dev-ssh-alpha-v0.1.0",
  "reference_row": "qemu_reference_efi",
  "darwin_major": 27,
  "commpage_kext": "IntelCommpage.kext",

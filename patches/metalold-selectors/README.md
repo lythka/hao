@@ -75,7 +75,7 @@ weak dylib to the same driver binary; that keeps the load-command order of the e
 ## Builds
 
 The `metalold_selectors` input (rows in `pipeline/inputs/25G332` and `25G342`) was built and surveyed for 27.0
-(26A428). It is not yet checked on 27.2.1 (26B131): the dev-26B131 assembly uses the same artifact, and nobody has
+(26A428). It is not yet checked on 27.2.1 (26B131): the 26B131 rows use the same artifact, and nobody has
 re-run the survey against 26B131's Metal clients.
 
 ## Build

@@ -18,9 +18,9 @@ class Build(unittest.TestCase):
                       % (TOP, TOP), out)
 
     def test_golden_assembly_uses_golden_run_with_its_repo(self):
-        rc, out = dry('dev-26B131')
+        rc, out = dry('mbp92-26B131-beta-v0.0.1')
         self.assertEqual(rc, 0, out)
-        self.assertIn('pipeline/golden-run %s/pipeline/assemblies/dev-26B131.json --repo %s/store/images/mbp92-26B131-tested'
+        self.assertIn('pipeline/golden-run %s/pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json --repo %s/store/images/mbp92-26B131-beta-v0.0.1'
                       % (TOP, TOP), out)
 
     def test_repo_flag_overrides_and_latest_is_golden_only(self):

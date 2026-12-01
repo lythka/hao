@@ -413,8 +413,8 @@ class ImageProfileTest(unittest.TestCase):
 
     def test_build_image_profile_of_the_9_2(self):
         with GenericTree():
-            _, _, text = self.build(profile='alpha-v0.1.0')
-        self.assertIn('mbp92-26B131-alpha-v0.1.0.json --repo', text)
+            _, _, text = self.build(profile='beta-v0.0.1')
+        self.assertIn('mbp92-26B131-beta-v0.0.1.json --repo', text)
         self.assertIn('intel-hd4000', text)
 
     def test_default_is_unchanged(self):

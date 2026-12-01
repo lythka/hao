@@ -26,7 +26,7 @@ import unittest
 TOP = Path(__file__).resolve().parents[2]
 STAGES = TOP / 'pipeline' / 'stages'
 LIST = STAGES / 'recovery-commands-25G342.txt'
-SETS = ('golden-gate-26B131', 'dev-bs-test')
+SETS = ('golden-gate-26B131', 'dev-ssh-alpha-v0.1.0', 'beta-v0.0.1')
 STAND_INS = set(runpy.run_path(str(STAGES / 'recovery-tools.py'))['TOOLS'])
 KIT_PYTHON = {'python3', 'python3.12'}
 BUILTIN = set('''. : [ [[ alias bg break builtin case cd command continue declare do done echo elif else esac eval exec

@@ -23,7 +23,7 @@ written for and stays inactive otherwise.
 
 `patch.json` `files` declares the service executable and the library as whole files from the row, and OCLP's 31001
 `libLLVM.dylib` as an edit (`edits/libllvm-31001.json`). `pipeline/materialize.py` makes them on the build Mac, and the
-image build installs them from the overlays at the recipe's turn in set order (after the OCLP overlay; in dev-bs-test
+image build installs them from the overlays at the recipe's turn in set order (after the OCLP overlay; in every HD 4000 set
 before `golden-gate-live-text-shared`), checked by sha256, with the declared mode, owner and flags. The installer
 refuses the libLLVM edit if the file it finds differs from the one the materialiser started from; for the service,
 which is replaced whole, it records a warning if the one it replaces is not the one the materialiser saw. The

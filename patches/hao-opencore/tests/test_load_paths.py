@@ -26,7 +26,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-ASSEMBLY = {'set': 'alpha-v0.1.0', 'target': 'mbp92', 'golden': '26B131', 'donor': '25G342'}
+ASSEMBLY = {'set': 'golden-gate-26B131', 'target': 'mbp92', 'golden': '26B131', 'donor': '25G342'}
 LINKS = {0xc: 'LC_LOAD_DYLIB', 0x80000018: 'LC_LOAD_WEAK_DYLIB', 0x8000001f: 'LC_REEXPORT_DYLIB',
          0x20: 'LC_LAZY_LOAD_DYLIB', 0x80000023: 'LC_LOAD_UPWARD_DYLIB'}
 LC_RPATH, LC_CODE_SIGNATURE = 0x8000001c, 0x1d

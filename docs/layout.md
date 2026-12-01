@@ -82,7 +82,7 @@ replaces a recipe of another pack, a profile that does not generate, and a targe
 
 ## Profiles of a release
 
-A release carries one or more profiles, each its own image: `alpha-v0.1.0` (target `mbp92`: the OS layer plus the
+A release carries one or more profiles, each its own image: `beta-v0.0.1` (target `mbp92`: the OS layer plus the
 9,2's GPU, Wi-Fi, audio and model packs) and `generic` (target `generic`: the same OS layer plus the model pack
 `generic`, software graphics). The generic target has no board id and an OCLP hardware profile whose
 `patchset_order` is an explicit empty list, so detection selects no platform pack; its model pack is opt-in and named
