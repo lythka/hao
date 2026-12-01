@@ -538,8 +538,8 @@
     "installer_boot"
    ],
    "needs": {
-    "clang": "a clang that targets x86_64-pc-windows-msvc (LLVM 22.1.8 made the row)",
-    "lld-link": "LLVM's lld-link (22.1.8)"
+    "clang": "a clang that targets x86_64-pc-windows-msvc: the llvm_toolchain row's bin/llvm named clang (LLVM 21.1.8 made the row)",
+    "lld-link": "LLVM's lld-link: the llvm_toolchain row's bin/llvm named lld-link (21.1.8)"
    },
    "function": "src/installer/installer-boot/installer-boot:build"
   },

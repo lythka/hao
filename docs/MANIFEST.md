@@ -70,7 +70,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-brightness-keys | e14472267c9b | product | recovery | yes | recovery | rec_brightkeys d87ba003 brightkeys |
 | rec-display-ethernet | afb8c6b23517 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-install-volume | 971a96df5ee2 | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
-| rec-installer-startup | f2b78aa39158 | product | recovery | yes | recovery | installer_boot 043998af installer-boot.tar |
+| rec-installer-startup | d0394d02f091 | product | recovery | yes | recovery | installer_boot e400b509 installer-boot.tar |
 | rec-language-list | e2fe7a06d6b8 | product | recovery | yes | recovery | rec_lcwrap f3122d83 lcwrap; rec_lcfast 28dae2ac lcfast.dylib |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
@@ -443,7 +443,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-install-volume** 971a96df5ee2
   - `<volume group UUID>/BaseSystem.dmg`: from hao · BaseSystem.dmg (row enduser_recovery)
   - `<volume group UUID>/BaseSystem.chunklist`: from hao · BaseSystem.chunklist (row enduser_recovery)
-- **rec-installer-startup** f2b78aa39158
+- **rec-installer-startup** d0394d02f091
   - `System/Library/CoreServices/hao-installer/session.sh`: from hao (row installer_boot)
   - `System/Library/CoreServices/hao-installer/start-terminal.sh`: from hao (row installer_boot)
   - `System/Library/CoreServices/hao-installer/foreground`: from hao (row installer_boot)

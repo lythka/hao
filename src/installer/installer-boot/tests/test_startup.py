@@ -261,3 +261,19 @@ class RecoveryOverlay(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SessionSearch(unittest.TestCase):
+    """No installer drive within 60 s: the session takes hao from the Mac this Recovery started from, checked first."""
+
+    def test_order_and_checks(self):
+        text = (ROOT/'src'/'session.sh').read_text()
+        wait, net = text.index('while [ ! -f "$DRIVE/install" ] && [ "$n" -lt 60 ]'), text.index('    if network; then')
+        self.assertLess(wait, net)                                  # the drive first, then the network
+        body = text[text.index('network() {'):text.index('\n}\n', text.index('network() {'))]
+        self.assertLess(body.index('hashlib'), body.index('tar -xf'))     # checked against SHA256SUMS before unpacking
+        for need in ('find-servers', '/files/$f', 'hao-$version.tar', '/usr/local/hao/python/bin/python3.12'):
+            self.assertIn(need, text)
+        self.assertNotIn('ssh-keygen', body)                        # the Recovery has none (pipeline/stages list)
+        r = subprocess.run(['sh', '-n', str(ROOT/'src'/'session.sh')], capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
