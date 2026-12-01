@@ -24,6 +24,12 @@ ORDER = ['System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/
          'usr/lib/libHaoMetalShim.dylib',
          'System/Library/Frameworks/Metal.framework/Versions/A/Metal']
 METAL = ORDER[3]
+# 27.2.1's own MTLCompilerService (Golden Gate's, as it ships, over OCLP's 12.5 build): it dlopens the stand-in
+SERVICE = 'System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/'
+SERVICE_FILES = {SERVICE + 'MacOS/MTLCompilerService': ('b3cd7c6c6c5091f71e57cdc674b0915bc89b1321593c37507b541d58561d02c3', '0755'),
+                 SERVICE + 'Info.plist': ('48b9e5fe43768be0eba0af411c3ce91b7188a5af5d5b439e36155b13113d5ead', '0644'),
+                 SERVICE + 'version.plist': ('e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab', '0644'),
+                 SERVICE + '_CodeSignature/CodeResources': ('54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378', '0644')}
 BUNDLE_METAL = 'e0d38ca0a7191c1636b19feec9d53f8a7aaa75356284644457aba401de5535de'   # laptop runs r2-r4
 
 
@@ -33,11 +39,22 @@ def sha(b):
 
 class Declaration(unittest.TestCase):
     def test_files_are_the_four_the_builder_makes_in_install_order(self):
-        self.assertEqual([f['path'] for f in PATCH['files']], ORDER)
+        built = [f for f in PATCH['files'] if f['path'] not in SERVICE_FILES]
+        self.assertEqual([f['path'] for f in built], ORDER)
         self.assertEqual(sorted(ORDER), sorted(MAKE['INSTALLED']))
-        for f in PATCH['files']:
+        for f in built:
             self.assertEqual(f['origin']['row'], 'metal27_installed')
             self.assertEqual(f['install'], {'mode': '0755', 'owner': 'root:wheel', 'flags': ['restricted']})
+
+    def test_the_service_is_golden_gates_own(self):
+        # compiles run out of process in 27.2.1's MTLCompilerService, which dlopens MTLCompiler 32023/32024 (the
+        # stand-in); its four files are Golden Gate's as they ship, pinned
+        service = {f['path']: f for f in PATCH['files'] if f['path'] in SERVICE_FILES}
+        self.assertEqual(sorted(service), sorted(SERVICE_FILES))
+        for path, (digest, mode) in SERVICE_FILES.items():
+            o = service[path]['origin']
+            self.assertEqual((o['kind'], o['system'], o['sha256']), ('apple', True, digest), path)
+            self.assertEqual(service[path]['install'], {'mode': mode, 'owner': 'root:wheel', 'flags': ['restricted']})
 
     def test_the_metal_of_every_hd4000_image(self):
         # one Metal path: the recipe is in the detected pack metal-3802, so every set of an HD 4000 profile has it

@@ -24,10 +24,11 @@ Metal has the methods they replaced, the 22 `addImp` selectors natively.
 | File on System | What | Replaces |
 |---|---|---|
 | `System/Library/Frameworks/Metal.framework/Versions/A/Metal` | Metal27: 27.2.1's Metal cut from the 26B131 x86_64 cache (pinned `dbb5e8e8…`), plus `LC_REEXPORT_DYLIB /usr/lib/libHaoMetalShim.dylib`, ad hoc signed (the adapter test bundle's file names `@loader_path` instead, `e0d38ca0…`) | OCLP's wrapper, with [golden-gate-hello](../golden-gate-hello/README.md)'s edits |
-| `…/Metal.framework/Versions/A/libHaoMetalShim.dylib` | the shim, installed build: the ivar offsets OCLP's driver and 31001 bind, the three descriptor structs in MetalOld's layout for the driver, the in-process compiler switch (on by default), the weak load of the Live Text runtime | new |
-| `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler`, `…/32024/MTLCompiler` | the stand-in, installed build: 27's in-process compiles routed to OCLP's 31001 (AIR downgrade, frontend) and 3802 + the Intel plugin with compat's repairs bound in, 3802's reflection in 27's layout | new (cache images only) |
+| `…/Metal.framework/Versions/A/libHaoMetalShim.dylib` | the shim, installed build: the ivar offsets OCLP's driver and 31001 bind, the three descriptor structs in MetalOld's layout for the driver, the in-process compiler switch (off: only with `HAO_METAL27_INTERNAL=1`), the weak load of the Live Text runtime | new |
+| `System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler`, `…/32024/MTLCompiler` | the stand-in, installed build, loaded by 27's `MTLCompilerService` (below): 27's compiles routed to OCLP's 31001 (AIR downgrade, frontend) and 3802 + the Intel plugin with compat's repairs bound in, 3802's reflection in 27's layout | new (cache images only) |
+| `…/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/` `MacOS/MTLCompilerService`, `Info.plist`, `version.plist`, `_CodeSignature/CodeResources` | Golden Gate's own service (383.1, with its x86_64 slice), as it ships: origin `{"kind": "apple", "system": true, "sha256"}`, read from the build's Golden Gate system and pinned | OCLP's 12.5 service (263.8), which knows only 3802 and 31001 |
 
-All four come from row `metal27_installed`, a `src/metal/adapter/make.py installed` result whose `build.json`
+The first four come from row `metal27_installed`, a `src/metal/adapter/make.py installed` result whose `build.json`
 names every file's hash, the commit and the inputs. All are root:wheel 0755 `restricted`, as Apple's. A release
 publishes the shim and the stand-ins (and the cut's check record); Metal27 is Apple's, so the user's Mac makes it from
 its own 26B131 download with `src/metal/adapter/on-mac` (Python and codesign; `pipeline/make-on-mac`).
@@ -38,13 +39,20 @@ dyld loads the file at such a path instead of the cache's copy because it counts
 boot argument did this for every process); OCLP's wrapper is loaded the same way today. Metal27 exports what the cache's Metal exports (it is that image), so every cache image
 bound to Metal binds to it; nothing in the cache links MTLCompiler 32023/32024 (27's Metal `dlopen`s them).
 
-**The compiler, for every process.** 27's Metal compiles through `MTLCompilerService` unless
-`MTLEnvVarAggregator::isInternalBuild` and `MTL_MONOLITHIC_COMPILER=1`. The image's service is OCLP's 13.2.1
-build, which knows only 3802 and 31001 and crashes on 27's 32023 requests. So the installed
-shim's constructor, in every process that loads Metal, sets the cached `isInternalBuild` answer and
-`MTL_MONOLITHIC_COMPILER=1` (unless already set) before Metal reads them, and every process compiles in process
-through the stand-in. No launchd environment and no per-process setting is needed; `HAO_METAL27_INTERNAL=0` in a
-process's environment turns it off there (it then gets the XPC path, which fails).
+**The compiler, for every process: out of process, as Apple ships it.** 27's Metal sends every compile over XPC
+to `MTLCompilerService` (a dictionary with `requestType`, the request bytes as `data`, `llvmVersion`, `pluginPath`,
+`targetData`, sandbox extensions for its cache folders). 27.2.1's own service (x86_64 slice, platform binary) picks
+its compiler by that LLVM version (32023 → `MTLCompiler.framework/Versions/32023/MTLCompiler`, 32024 → `32024`,
+anything else aborts), `dlopen`s it, and calls `MTLCodeGenServiceCreate`, `SetPluginPath` and `BuildRequest` with
+the bytes it received: the stand-in, which then loads OCLP's 31001, 3802, the Intel plugin and libIGIL-Metal in the
+service's process, not in the app (in process, WindowServer's compile thread held Metal's
+`com.apple.MTLCompilerConnectionQueue` for an 81 s QuartzCore shader while its main thread waited on it, and watchdogd
+killed it, 2026-12-01). Without a hang timer (`MTL_HANG_TIMER_LENGTH_IN_SECONDS` is read only on internal builds; os_variant
+stays non-internal, [golden-gate-dyld-internal](../golden-gate-dyld-internal/README.md)) a long compile is not
+killed. The service applies `/System/Library/Sandbox/Profiles/com.apple.MTLCompilerService.sb`; on the image that is
+OCLP's (`(allow default)`, the profile MetalOld's service ran under), so OCLP's 2022 compilers load and run as they
+did. OCLP's 12.5 service could not serve 27's Metal (`xpc-*` in the adapter's target run 2), which is why earlier
+builds compiled in process; `HAO_METAL27_INTERNAL=1` in a process's environment still does that there.
 
 Both installed builds are silent (`HAO_SHIM_LOG=1`, `HAO_STANDIN_LOG=1` print to stderr). A shim refusal (another
 Metal, MetalOld loaded, the flip's instruction pattern not where it should be) goes to the unified log, subsystem
@@ -58,7 +66,8 @@ Metal, MetalOld loaded, the flip's instruction pattern not where it should be) g
 | OCLP 31001 MTLCompiler and GPUCompiler (AIR downgrade, frontend) | used as they are (helper preloaded by absolute path) |
 | the driver's weak dylibs (metalold-selectors, metal-framebuffer, metal-argbuf, hd4000-planes) | unchanged; selectors and framebuffer loaded with the driver in the adapter's r4 test, render passed through the framebuffer hook |
 | golden-gate-metal-libraries' metallibs, `runtime.igil64.split`, `iCBE.dylib` | unchanged: the same 31001 → 3802 path compiles them |
-| `MetalOld.dylib`, OCLP's `MTLCompilerService` | stay on disk from the OCLP overlay; nothing loads them (no longer fold providers) |
+| `MetalOld.dylib` | stays on disk from the OCLP overlay; nothing loads it (no longer a fold provider) |
+| OCLP's `MTLCompilerService` | replaced by Golden Gate's own (above); OCLP's sandbox profile stays |
 
 ## Trying it on a running image (`hao patch`)
 

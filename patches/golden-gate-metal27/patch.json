@@ -65,6 +65,70 @@
      "restricted"
     ]
    }
+  },
+  {
+   "path": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService",
+   "origin": {
+    "kind": "apple",
+    "system": true,
+    "sha256": "b3cd7c6c6c5091f71e57cdc674b0915bc89b1321593c37507b541d58561d02c3",
+    "note": "27.2.1's own MTLCompilerService (383.1, x86_64 slice included), over OCLP's 12.5 build: it dlopens MTLCompiler 32023/32024 by the request's LLVM version, i.e. the stand-in, so 27's Metal compiles out of process"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
+  },
+  {
+   "path": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist",
+   "origin": {
+    "kind": "apple",
+    "system": true,
+    "sha256": "48b9e5fe43768be0eba0af411c3ce91b7188a5af5d5b439e36155b13113d5ead",
+    "note": "the service's own Info.plist (its signature seals it)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
+  },
+  {
+   "path": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist",
+   "origin": {
+    "kind": "apple",
+    "system": true,
+    "sha256": "e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab",
+    "note": "the service's own version.plist (sealed by its signature)"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
+  },
+  {
+   "path": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources",
+   "origin": {
+    "kind": "apple",
+    "system": true,
+    "sha256": "54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378",
+    "note": "the service's own sealed resources"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
   }
  ],
  "requires": {
