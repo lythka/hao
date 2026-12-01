@@ -15,6 +15,7 @@ python3.14 -I pipeline/build NAME --dry-run                       # print the co
 | `mbp92-26B131.json` | golden | the release image on Apple's shared cache (set `golden-gate-26B131`, the `stock_cache` form of `beta-v0.0.1`) |
 | `mbp92-26B131-dev-ssh-alpha-v0.1.0.json` | golden | the same plus `dev-access` (set `dev-ssh-alpha-v0.1.0`, the `stock_cache` form of `dev-beta-v0.0.1`); the QEMU first-boot image (`pipeline/qemu-boot.json`) |
 | `generic-26B131.json` | golden | the software-graphics image for Intel Macs without their own target (set `generic`) |
+| `dev-generic-26B131.json` | golden | the same plus `dev-access` (root SSH), for first-boot diagnosis (set `dev-generic`); never released |
 | `blank-26B131.json` | golden | experimental, unproven: the OS layer alone (set `blank`), what every target starts from, never booted alone (`docs/layout.md#blank-image`) |
 | `dev-26B131-bootstrap.json` | golden | not bootable: the kernel collection row `darwin27_boot_kc` and the repair binding are derived from it (set `dev-golden-bootstrap`) |
 
