@@ -65,12 +65,17 @@ installs them. Not booted yet.
      own layout. On 26B131 three pointers landed in 3802: the helper's `SymbolTableListTraits<GlobalVariable>::
      addNodeToList` (32023's) and `Function::getFunctionType` (the helper's own weak definition), and 32023
      `libGPUCompilerImpl`'s `addNodeToList`; `fixIr` then corrupted any module it added a global to (a constant
-     sampler) and 32023's writer faulted. After 31001 is loaded, the stand-in scans every symbol pointer of the
-     helper and of 32023's `libLLVM` and `libGPUCompilerImpl`; one that points into an OCLP compiler image
+     sampler) and 32023's writer faulted. After 31001 is loaded, the stand-in reads every 4-byte-aligned 8-byte value
+     of every section of the `__DATA*` and `__AUTH*` segments of the helper and of 32023's `libLLVM` and
+     `libGPUCompilerImpl` (a bound pointer can be in `__got`, `__data` or `__const`, by chained fixup or bind opcode;
+     4 is the smallest chained-fixup stride). A value at the start of a symbol of an OCLP compiler image
      (`Versions/3802/`, `Versions/31001/`, the helper excepted) is bound to the same name's definition in 32023's
      `libLLVM`, else `libGPUCompilerImpl`, else the helper (`helper_binds`; the name is the target's, by `dladdr`).
-     It logs how many it moved and how many it could not (none on 26B131). `HAO_STANDIN_HELPER_BINDS=0` turns it off
-     (A/B).
+     A value inside an OCLP data segment (a vtable's address point) moves with its offset. A second, independent
+     walk then counts every value still pointing into a loaded OCLP image: at a symbol's start or inside a data
+     segment. Values inside OCLP code but not at a symbol's start are counted apart: data constants that fall in
+     that address range (0 to 95 per run on the host, by where ASLR puts the images; no binding points into the
+     middle of a function). 26B131: 3 moved, 0 left. `HAO_STANDIN_HELPER_BINDS=0` turns it off (A/B).
    - Service creation, destruction, the plugin path and every request run under one lock.
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
@@ -377,7 +382,9 @@ Without Apple binaries (Xcode needed for the compiled parts): inputs and their r
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not
 a section list left alone); `helper_binds` against native fakes (weak names coalesced into a fake 3802 LLVM are
-bound back to the fake 32023 LLVM and to the helper's own definition; `-k helper`; with `METAL_ADAPTER_HOSTRT` and
+bound back to the fake 32023 LLVM and to the helper's own definition, through `__got` and through a function pointer in
+`__data`, natively and for x86_64 with chained fixups and with bind opcodes; the re-walk counts what cannot move;
+`-k HelperBinds`; with `METAL_ADAPTER_HOSTRT` and
 `METAL_ADAPTER_BUNDLE` also `fc-coredisplay` through the real compilers, with and without the binds); `abi.py`'s
 parser, layout (unions, objects, 32-bit bitfield units), field mapping and table output on encodings written in
 the test.

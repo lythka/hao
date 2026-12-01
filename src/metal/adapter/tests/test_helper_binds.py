@@ -14,6 +14,8 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 
+# Fixtures (the review's): the helper reaches `coalesced` through a stored function pointer in __DATA,__data (a chained
+# fixup, or a bind opcode with -no_fixup_chains), and helper_inline through __got.
 # paths as installed: the stand-in tells OCLP's images by Versions/3802/ and Versions/31001/ in their path
 OLD_LLVM, OLD_MTL = 'GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib', 'MTLCompiler.framework/Versions/3802/MTLCompiler'
 HELPER = 'GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib'
@@ -31,8 +33,9 @@ void *MTLCodeGenServiceCreate(void) { return (void *)(long)coalesced(); }""",
     HELPER: r"""
 int coalesced(void);
 __attribute__((weak)) int helper_inline(void) { return 1; }
+int (*volatile stored_function)(void) = coalesced;
 int fixIr(void *data) __asm__("__Z5fixIrP6NSData");
-int fixIr(void *data) { (void)data; return coalesced() * 10 + helper_inline(); }""",
+int fixIr(void *data) { (void)data; return stored_function() * 10 + helper_inline(); }""",
     # 31001: answers every request with what fixIr computed
     MTL31001: r"""
 #include <stddef.h>
@@ -50,8 +53,13 @@ def have_clang():
     return shutil.which('xcrun') and subprocess.run(['xcrun', '--find', 'clang'], capture_output=True).returncode == 0
 
 
-@unittest.skipUnless(have_clang(), 'needs Xcode')
-class HelperBinds(unittest.TestCase):
+def can_run_x86_64():
+    return subprocess.run(['arch', '-x86_64', '/usr/bin/true'], capture_output=True).returncode == 0
+
+
+class HelperBinds:
+    ARCH, HELPER_LDFLAGS = [], []   # the variant: compiler arch flags, the helper's link flags
+
     @classmethod
     def setUpClass(cls):
         cls.tmp = Path(tempfile.mkdtemp()).resolve()   # /private/var: the path dyld reports
@@ -60,10 +68,12 @@ class HelperBinds(unittest.TestCase):
             out.parent.mkdir(parents=True, exist_ok=True)
             c = out.with_name(out.name + '.c')
             c.write_text(src)
-            subprocess.run(['xcrun', 'clang', '-dynamiclib', '-install_name', str(out), str(c), '-o', str(out),
-                            *(str(cls.tmp / l) for l in LINKS.get(rel, []))], check=True)
+            subprocess.run(['xcrun', 'clang', *cls.ARCH, '-dynamiclib', '-install_name', str(out), str(c), '-o', str(out),
+                            *(str(cls.tmp / l) for l in LINKS.get(rel, [])),
+                            *(cls.HELPER_LDFLAGS if rel == HELPER else [])], check=True)
+            subprocess.run(['codesign', '-f', '-s', '-', str(out)], check=True, capture_output=True)
         cls.h = cls.tmp / 'standin_harness'
-        subprocess.run(['xcrun', 'clang', '-O1', '-Wall', '-Wno-unused-function', str(HERE / 'standin_harness.c'),
+        subprocess.run(['xcrun', 'clang', *cls.ARCH, '-O1', '-Wall', '-Wno-unused-function', str(HERE / 'standin_harness.c'),
                         '-o', str(cls.h)], check=True)
         subprocess.run(['codesign', '-f', '-s', '-', str(cls.h)], check=True, capture_output=True)
         (cls.tmp / 'req').write_bytes(bytes(16))
@@ -91,16 +101,42 @@ class HelperBinds(unittest.TestCase):
         got, _ = self.send(binds=False)
         self.assertEqual(got, WRONG)
 
-    def test_helper_imports_bound_to_32023_and_its_own(self):
+    def test_helper_pointers_bound_to_32023_and_its_own(self):
         got, err = self.send()
         self.assertEqual(got, RIGHT)        # coalesced from 32023's LLVM, helper_inline the helper's own
         self.assertIn('2 pointer(s) moved', err)
-        self.assertIn('0 into OCLP images left', err)
+        self.assertIn('re-walk: 0 value(s) still in OCLP images', err)
+
+    def test_rewalk_counts_what_is_left(self):
+        # without 32023's LLVM in reach nothing can move coalesced: the re-walk must say so, not 0
+        out = self.tmp / 'reply'
+        env = {**os.environ, 'HAO_MTLCOMPILER_3802': str(self.tmp / OLD_MTL),
+               'HAO_MTLCOMPILER_31001': str(self.tmp / MTL31001), 'HAO_LLVM_HELPER_31001': str(self.tmp / HELPER),
+               'HAO_GPUCOMPILER_32023': f'{self.tmp / "nowhere"}/', 'HAO_METAL_COMPAT': '0', 'HARNESS_3802': '1'}
+        r = subprocess.run([str(self.h), 'send', '15', str(self.tmp / 'req'), str(out)], capture_output=True,
+                           text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('re-walk: 1 value(s) still in OCLP images', r.stderr)
 
     def test_nothing_to_move_when_3802_is_not_loaded(self):
         got, err = self.send(first_3802=False)
         self.assertEqual(got, RIGHT)
         self.assertIn('0 pointer(s) moved', err)
+
+
+@unittest.skipUnless(have_clang(), 'needs Xcode')
+class HelperBindsNative(HelperBinds, unittest.TestCase):
+    pass
+
+
+@unittest.skipUnless(have_clang() and can_run_x86_64(), 'needs Xcode and x86_64 (an Intel Mac or Rosetta)')
+class HelperBindsChainedX86(HelperBinds, unittest.TestCase):
+    ARCH, HELPER_LDFLAGS = ['-arch', 'x86_64'], ['-Wl,-fixup_chains']
+
+
+@unittest.skipUnless(have_clang() and can_run_x86_64(), 'needs Xcode and x86_64 (an Intel Mac or Rosetta)')
+class HelperBindsOpcodesX86(HelperBinds, unittest.TestCase):
+    ARCH, HELPER_LDFLAGS = ['-arch', 'x86_64'], ['-Wl,-no_fixup_chains']
 
 
 @unittest.skipUnless(os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE'),
@@ -121,8 +157,9 @@ class HostReplayCoreDisplay(unittest.TestCase):
     def test_gpupass_compiles_with_every_pointer_in_32023(self):
         line, log = self.replay('fc-coredisplay')
         self.assertIn('status=COMPILE-OK', line)
-        self.assertRegex(log, r'helper binds: 3 image\(s\) scanned, [1-9][0-9]* pointer\(s\) moved .*, 0 into OCLP images left')
-        self.assertNotRegex(log, r'LLVM import .*no 32023 definition')
+        self.assertRegex(log, r'helper binds: 3 image\(s\) scanned .*, [1-9][0-9]* pointer\(s\) moved .*'
+                              r're-walk: 0 value\(s\) still in OCLP images')
+        self.assertNotRegex(log, r'LLVM pointer .*no 32023 definition')
 
     def test_gpupass_faults_without_the_binds(self):
         line, _ = self.replay('fc-coredisplay-off', 'HAO_STANDIN_HELPER_BINDS=0')

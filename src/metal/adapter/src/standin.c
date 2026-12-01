@@ -209,41 +209,118 @@ static int rebind_import(const void *any, const char *name, void *to) {
 // it back as 31001 bitcode (32023's llvm::air::WriteBitcode31001ToFile); that is how 31001 reads 27's AIR. dyld binds
 // weak definitions by coalescing: the first loaded image that defines the name wins. OCLP's 3802 libLLVM, loaded first
 // (the stand-in creates the 3802 service before any request), defines many of the same LLVM names for its own, older
-// layout, so the helper's coalesced imports landed in 3802, among them SymbolTableListTraits<GlobalVariable>::
+// layout, so the helper's coalesced bindings landed in 3802, among them SymbolTableListTraits<GlobalVariable>::
 // addNodeToList (32023 libLLVM's; fixIr calls it when it adds a global, a constant sampler) and Function::
-// getFunctionType (the helper's own weak definition, reading 32023's layout). fixIr then corrupted the 32023 module
-// and 32023's writer faulted (laptop: WindowServer's first pipeline, CoreDisplay's GPUPass, a type-15 request; host
-// replay: fc-coredisplay). Fix: after 31001 is loaded, every symbol pointer of the helper and of 32023's libLLVM and
-// libGPUCompilerImpl that points into an OCLP compiler image (Versions/3802/ or Versions/31001/, the helper excepted)
-// is bound to the definition of the same name in 32023's libLLVM, else libGPUCompilerImpl, else (the helper's slots)
-// the helper itself. The name is the target's (dladdr), not the slot's: shared-cache images' indirect tables do not
-// name their slots reliably. HAO_STANDIN_HELPER_BINDS=0 leaves them (A/B).
+// getFunctionType (the helper's own weak definition, reading 32023's layout); 32023 libGPUCompilerImpl's
+// addNodeToList too. fixIr then corrupted the 32023 module and 32023's writer faulted (laptop: WindowServer's first
+// pipeline, CoreDisplay's GPUPass, a type-15 request; host replay: fc-coredisplay).
+// Fix: after 31001 is loaded, every bound pointer of the helper and of 32023's libLLVM and libGPUCompilerImpl that
+// points into an OCLP compiler image (Versions/3802/ or Versions/31001/, the helper excepted) is bound to the
+// definition of the same name (the target's, by dladdr) in 32023's libLLVM, else libGPUCompilerImpl, else (the
+// helper's pointers) the helper itself. A bound pointer can be in any section of a __DATA* or __AUTH* segment
+// (__got, but also __data or __const: chained fixups and bind opcodes alike), so every 4-byte-aligned 8-byte value
+// of those segments is read (4: the smallest chained-fixup stride; bind opcodes at other offsets are not covered).
+// The count left is an independent re-walk: every value still inside any loaded OCLP image's mapped range.
+// HAO_STANDIN_HELPER_BINDS=0 leaves them (A/B).
 #define P32023LIBS "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/"
-struct binds32023 { const char *dir, *helper; void *h[3]; int moved, left; };
-static int own_image(void *h, const char *name, void **at, Dl_info *di) {  // NAME's definition found from H
-  *at = dlsym(h, name);
-  return *at && dladdr(*at, di) && di->dli_fname;
-}
+struct range { uintptr_t lo, hi; int data; };  // data: a __DATA* or __AUTH* segment
+struct binds32023 { const char *dir, *helper; void *h[3]; struct range oclp[256]; int noclp, moved, other; };
 static int oclp_image(const char *path, const char *helper) {
   return path && strcmp(path, helper) && (strstr(path, "/Versions/3802/") || strstr(path, "/Versions/31001/"));
 }
-static void *to_32023(const char *slotname, void *cur, void *ctx) {
-  struct binds32023 *b = ctx; Dl_info was;
-  (void)slotname;
-  if (!cur || !dladdr(cur, &was) || !oclp_image(was.dli_fname, b->helper)) return NULL;
-  if (!was.dli_sname || was.dli_saddr != cur) { b->left++; return NULL; }
-  for (int k = 0; k < 3; k++) {
-    void *want; Dl_info di;
-    if (!b->h[k] || !own_image(b->h[k], was.dli_sname, &want, &di)) continue;
-    const char *home = k < 2 ? b->dir : b->helper;
-    if (strncmp(di.dli_fname, home, strlen(home))) continue;  // found in a dependency, not in this library
-    say("[standin] LLVM import %s: %s -> %s\n", was.dli_sname, was.dli_fname, di.dli_fname);
-    b->moved++;
-    return want;
+// 0: not in an OCLP image; 1: in one of its other segments (__TEXT...); 2: in one of its data segments
+static int in_oclp(const struct binds32023 *b, uintptr_t v) {
+  for (int k = 0; k < b->noclp; k++) if (v >= b->oclp[k].lo && v < b->oclp[k].hi) return 1 + b->oclp[k].data;
+  return 0;
+}
+// The mapped segments (but __PAGEZERO) of every loaded OCLP image.
+static void oclp_ranges(struct binds32023 *b) {
+  b->noclp = 0;
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const struct mach_header_64 *mh = (const void *)_dyld_get_image_header(i);
+    if (!mh || mh->magic != MH_MAGIC_64 || !oclp_image(_dyld_get_image_name(i), b->helper)) continue;
+    intptr_t slide = _dyld_get_image_vmaddr_slide(i);
+    const struct load_command *lc = (const void *)(mh + 1);
+    for (uint32_t j = 0; j < mh->ncmds; j++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+      const struct segment_command_64 *g = (const void *)lc;
+      if (lc->cmd != LC_SEGMENT_64 || !g->vmsize || !strcmp(g->segname, SEG_PAGEZERO) || b->noclp == 256) continue;
+      b->oclp[b->noclp++] = (struct range){(uintptr_t)(g->vmaddr + slide), (uintptr_t)(g->vmaddr + slide + g->vmsize),
+                                           !strncmp(g->segname, "__DATA", 6) || !strncmp(g->segname, "__AUTH", 6)};
+    }
   }
-  b->left++;
-  say("[standin] LLVM import %s: %s, no 32023 definition\n", was.dli_sname, was.dli_fname);
+}
+// The 32023 (or helper) definition for a pointer CUR into an OCLP image: the start of a named symbol, or (DATA: CUR is
+// in a data segment, e.g. a vtable's address point) a named data symbol plus the same offset. NULL: not a pointer
+// that can be moved.
+static void *to_32023(struct binds32023 *b, uintptr_t cur, int data) {
+  Dl_info was;
+  if (!dladdr((void *)cur, &was) || !was.dli_sname || !was.dli_saddr) return NULL;
+  uintptr_t addend = cur - (uintptr_t)was.dli_saddr;
+  if (addend && !data) return NULL;
+  for (int k = 0; k < 3; k++) {
+    void *want = b->h[k] ? dlsym(b->h[k], was.dli_sname) : NULL; Dl_info di;
+    if (!want || !dladdr(want, &di) || !di.dli_fname) continue;
+    const char *home = k < 2 ? b->dir : b->helper;
+    if (strncmp(di.dli_fname, home, strlen(home))) continue;  // dlsym found it in a dependency, not this library
+    say("[standin] LLVM pointer %s+%#lx: %s -> %s\n", was.dli_sname, (unsigned long)addend, was.dli_fname, di.dli_fname);
+    return (char *)want + addend;
+  }
+  say("[standin] LLVM pointer %s: %s, no 32023 definition\n", was.dli_sname, was.dli_fname);
   return NULL;
+}
+static int put_word(void *at, void *v) {  // write a pointer-sized value, unaligned, into a possibly read-only page
+  vm_address_t lo = trunc_page((vm_address_t)at), hi = round_page((vm_address_t)at + sizeof v);
+  vm_address_t base = lo; vm_size_t size = 0; vm_region_basic_info_data_64_t info;
+  mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64; mach_port_t obj = MACH_PORT_NULL;
+  if (vm_region_64(mach_task_self(), &base, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj))
+    return -1;
+  int ro = !(info.protection & VM_PROT_WRITE) || base + size < hi;
+  if (ro && vm_protect(mach_task_self(), lo, hi - lo, 0, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) return -1;
+  memcpy(at, &v, sizeof v);
+  if (ro) vm_protect(mach_task_self(), lo, hi - lo, 0, info.protection);
+  return 0;
+}
+// Every 4-byte-aligned 8-byte value in the __DATA* and __AUTH* segments of image MH that lies in an OCLP image. FIX:
+// rebound where to_32023 knows it (moved counted). Returns the count of values left that are pointers: at the start
+// of an OCLP symbol, or inside an OCLP data segment; values inside OCLP code that are not a symbol's start (data
+// constants that fall in its address range: no binding points into the middle of a function) go to b->other. -1 when a
+// write fails.
+static int walk_data(struct binds32023 *b, const struct mach_header_64 *mh, intptr_t slide, int fix) {
+  int found = 0;
+  const struct load_command *lc = (const void *)(mh + 1);
+  for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+    const struct segment_command_64 *g = (const void *)lc;
+    if (lc->cmd != LC_SEGMENT_64 || (strncmp(g->segname, "__DATA", 6) && strncmp(g->segname, "__AUTH", 6))) continue;
+    const struct section_64 *sec = (const void *)(g + 1);
+    for (uint32_t j = 0; j < g->nsects; j++, sec++) {
+      uint32_t type = sec->flags & SECTION_TYPE;
+      if (type == S_ZEROFILL || type == S_GB_ZEROFILL || type == S_THREAD_LOCAL_ZEROFILL || sec->size < 8) continue;
+      uint8_t *p = (uint8_t *)(uintptr_t)(sec->addr + slide), *end = p + sec->size - 8;
+      for (p = (uint8_t *)(((uintptr_t)p + 3) & ~(uintptr_t)3); p <= end; p += 4) {
+        uintptr_t v; memcpy(&v, p, sizeof v);
+        int where = in_oclp(b, v);
+        if (!where) continue;
+        void *to = fix ? to_32023(b, v, where == 2) : NULL;
+        if (!to) {
+          Dl_info t;
+          if (!fix && where == 1 && !(dladdr((void *)v, &t) && t.dli_saddr && (uintptr_t)t.dli_saddr == v)) {
+            b->other++; continue; }
+          found++;
+          if (!fix && verbose()) {
+            Dl_info at, to_; int ka = dladdr(p, &at), kt = dladdr((void *)v, &to_);
+            say("[standin] left: %s %s,%s+%#lx = %#lx -> %s %s+%#lx\n", ka && at.dli_fname ? at.dli_fname : "?",
+                g->segname, sec->sectname, (unsigned long)((uintptr_t)p - (uintptr_t)(sec->addr + slide)), (unsigned long)v,
+                kt && to_.dli_fname ? to_.dli_fname : "?", kt && to_.dli_sname ? to_.dli_sname : "?",
+                (unsigned long)(kt && to_.dli_saddr ? v - (uintptr_t)to_.dli_saddr : 0));
+          }
+          continue;
+        }
+        if (put_word(p, to)) return -1;
+        b->moved++;
+      }
+    }
+  }
+  return found;
 }
 static int helper_binds(void *hh) {
   const char *off = getenv("HAO_STANDIN_HELPER_BINDS");
@@ -251,26 +328,33 @@ static int helper_binds(void *hh) {
   void *fix = hh ? dlsym(hh, "_Z5fixIrP6NSData") : NULL;
   Dl_info hi;
   if (!fix || !dladdr(fix, &hi) || !hi.dli_fname) { say("[standin] helper binds: no fixIr in the helper, left as is\n"); return 0; }
-  struct binds32023 b = {env("HAO_GPUCOMPILER_32023", P32023LIBS), hi.dli_fname, {NULL, NULL, hh}, 0, 0};
+  static struct binds32023 b;  // under the lock; too large for the stack of a compiler thread
+  memset(&b, 0, sizeof b);
+  b.dir = env("HAO_GPUCOMPILER_32023", P32023LIBS); b.helper = hi.dli_fname; b.h[2] = hh;
   char p[1024];
   snprintf(p, sizeof p, "%slibLLVM.dylib", b.dir); b.h[0] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
   snprintf(p, sizeof p, "%slibGPUCompilerImpl.dylib", b.dir); b.h[1] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
-  int err = 0;
-  // the images: the helper, and 32023's libLLVM and libGPUCompilerImpl by their loaded headers
-  const void *imgs[3] = {fix, NULL, NULL};
+  oclp_ranges(&b);
+  // the images: the helper, and 32023's libLLVM and libGPUCompilerImpl
+  const struct mach_header_64 *imgs[3] = {NULL, NULL, NULL}; intptr_t slides[3] = {0, 0, 0};
   for (uint32_t i = 0; i < _dyld_image_count(); i++) {
-    const char *nm = _dyld_get_image_name(i);
-    if (!nm || strncmp(nm, b.dir, strlen(b.dir))) continue;
-    if (!strcmp(nm + strlen(b.dir), "libLLVM.dylib")) imgs[1] = _dyld_get_image_header(i);
-    else if (!strcmp(nm + strlen(b.dir), "libGPUCompilerImpl.dylib")) imgs[2] = _dyld_get_image_header(i);
+    const char *nm = _dyld_get_image_name(i); int k = -1;
+    if (!nm) continue;
+    if (!strcmp(nm, b.helper)) k = 0;
+    else if (!strncmp(nm, b.dir, strlen(b.dir)) && !strcmp(nm + strlen(b.dir), "libLLVM.dylib")) k = 1;
+    else if (!strncmp(nm, b.dir, strlen(b.dir)) && !strcmp(nm + strlen(b.dir), "libGPUCompilerImpl.dylib")) k = 2;
+    if (k >= 0) { imgs[k] = (const void *)_dyld_get_image_header(i); slides[k] = _dyld_get_image_vmaddr_slide(i); }
   }
-  int scanned = 0;
-  for (int k = 0; k < 3; k++) if (imgs[k]) { if (rebind_imports(imgs[k], to_32023, &b) < 0) err = 1; else scanned++; }
-  say("[standin] helper binds: %d image(s) scanned, %d pointer(s) moved to 32023's own definitions, %d into OCLP "
-      "images left%s\n", scanned, b.moved, b.left, err ? ", an image could not be read" : "");
+  int scanned = 0, err = 0, left = 0;
+  for (int k = 0; k < 3; k++) if (imgs[k]) { scanned++; if (walk_data(&b, imgs[k], slides[k], 1) < 0) err = 1; }
+  for (int k = 0; k < 3; k++) if (imgs[k]) { int n = walk_data(&b, imgs[k], slides[k], 0); if (n < 0) err = 1; else left += n; }
+  say("[standin] helper binds: %d image(s) scanned (%d OCLP segments), %d pointer(s) moved to 32023's own "
+      "definitions; re-walk: %d value(s) still in OCLP images (%d constant(s) in OCLP code not at a symbol)%s\n",
+      scanned, b.noclp, b.moved, left, b.other,
+      err ? ", a write failed" : "");
 #ifdef HAO_STANDIN_INSTALLED
-  if (err || b.left) os_log_error(os_log_create("org.hao.metal27", "standin"),
-                                  "31001 helper binds: %d moved, %d left, error %d", b.moved, b.left, err);
+  if (err || left || scanned < 3) os_log_error(os_log_create("org.hao.metal27", "standin"),
+                                  "31001 helper binds: %d images, %d moved, %d left, error %d", scanned, b.moved, left, err);
 #endif
   return err ? -1 : b.moved;
 }
