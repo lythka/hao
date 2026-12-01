@@ -103,6 +103,39 @@ class Workspace(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'does not match'):MODULE['prepare'](SIZE,Path('/Volumes/fixture'),'fixture',path,'a'*64,FakeCommands(wrong_mount=True))
             self.assertEqual('failed',json.loads(path.read_text())['status'])
 
+    def adopt_commands(self, volumes):
+        commands=FakeCommands();commands.apfs_count=1      # the workspace is there from the start
+        run=commands.run
+        def adopted(args):
+            if list(map(str,args))==['diskutil','apfs','list','-plist']:
+                return plistlib.dumps(dict(Containers=[BOOT,dict(ContainerReference='disk11',
+                    PhysicalStores=[dict(DeviceIdentifier='disk8s2')],Volumes=volumes)]))
+            return run(args)
+        commands.run=adopted
+        return commands
+
+    def test_adopt_mounts_the_earlier_workspace_and_never_formats(self):
+        """golden-run --resume: the failed job's workspace volume, found by its UUID, mounted where it was."""
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'workspace.json'
+            commands=self.adopt_commands([dict(DeviceIdentifier='disk11s1',APFSVolumeUUID='WORKSPACE',Name='fixture')])
+            record=MODULE['prepare'](SIZE,Path('/Volumes/unit-fixture'),'fixture',path,'a'*64,commands,adopt='WORKSPACE')
+            calls=[entry['command'] for entry in commands.entries]
+            self.assertEqual(('mounted','WORKSPACE'),(record['status'],record['adopted']))
+            self.assertFalse(any(cmd[:2]==['diskutil','partitionDisk'] for cmd in calls))
+            self.assertIn(['diskutil','mount','-mountOptions','nobrowse','-mountPoint','/Volumes/unit-fixture','disk11s1'],calls)
+
+    def test_adopt_refuses_another_volume(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/'workspace.json'
+            for volumes in ([dict(DeviceIdentifier='disk11s1',APFSVolumeUUID='OTHER',Name='fixture')],
+                            [dict(DeviceIdentifier='disk11s1',APFSVolumeUUID='WORKSPACE',Name='fixture'),
+                             dict(DeviceIdentifier='disk11s2',APFSVolumeUUID='MORE',Name='more')]):
+                commands=self.adopt_commands(volumes)
+                with self.subTest(volumes=volumes),self.assertRaisesRegex(ValueError,'not the workspace to adopt'):
+                    MODULE['prepare'](SIZE,Path('/Volumes/unit-fixture'),'fixture',path,'a'*64,commands,adopt='WORKSPACE')
+                self.assertFalse(any(e['command'][:2] in (['diskutil','partitionDisk'],['diskutil','mount']) for e in commands.entries))
+
     def test_formatter_cannot_run_on_host_without_owned_guest_agent(self):
         with patch.dict(os.environ,{},clear=True),patch('subprocess.run') as command:
             with self.assertRaisesRegex(ValueError,'refusing host execution'):

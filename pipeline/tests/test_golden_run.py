@@ -577,3 +577,61 @@ class StageCopyInventory(unittest.TestCase):
     def test_run_passes_its_command(self):
         text=(TOP/'pipeline/golden-run').read_text()
         self.assertIn('stage_copy_inventory(share,config,command)',text)
+
+
+class Resume(unittest.TestCase):
+    """golden-run --resume (the plan and its refusals are pipeline/tests/test_incremental.py's Resume)."""
+
+    def test_the_resumed_job_adopts_the_workspace_and_continues_after_the_snapshot(self):
+        workspace=dict(size_bytes=160*1024**3,mount='/Volumes/builder-work-x',name='builder-work-x',adopt='VOL-UUID')
+        text=RUN['job_script']('/Volumes/builder-work-x/job-resume-1',workspace=workspace,resume='/Volumes/builder-work-x/job/work')
+        self.assertIn(' --adopt VOL-UUID <<',text)
+        self.assertIn('golden-assemble.sh" "$G" "$W" --owner root:wheel --resume /Volumes/builder-work-x/job/work --after-snapshot',text)
+        plain=RUN['job_script']('/Volumes/builder-work-x/job',workspace=dict(workspace,adopt=None))
+        line=next(l for l in plain.splitlines() if '--size-bytes' in l)
+        self.assertNotIn('--adopt',line);self.assertNotIn('--after-snapshot',plain)
+
+    def test_attempts_are_the_record_then_each_resume_of_the_same_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs=Path(tmp)/'runs';work=Path(tmp)/'tmp/golden-26B131-x'
+            for name,data in [('golden-26B131-x',dict(work=str(work),status='failed')),
+                              ('golden-26B131-x-resume-2',dict(work=str(work),status='failed')),
+                              ('golden-26B131-x-resume-10',dict(work=str(work),status='committed')),
+                              ('golden-26B131-x-resume-3',dict(work='/elsewhere',status='failed'))]:
+                (runs/name).mkdir(parents=True);(runs/name/'build.json').write_text(json.dumps(data))
+            self.assertEqual([f.name for f,_ in RUN['job_attempts'](work,runs)],
+                             ['golden-26B131-x','golden-26B131-x-resume-2','golden-26B131-x-resume-10'])
+
+    def test_restaging_replaces_the_assembler_and_the_changed_post_and_keeps_the_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            share=Path(tmp)/'share';attempt=Path(tmp)/'resume-1';attempt.mkdir()
+            (share/'patches.txt').parent.mkdir(parents=True)
+            (share/'patches.txt').write_text('oclp-hook darwin27-kernel k\noclp-hook golden-gate-userspace u\n'
+                                             'post golden-gate-live-text-service r\n')
+            (share/'hooks/01-darwin27-kernel').mkdir(parents=True);(share/'hooks/01-darwin27-kernel/kc-hook.sh').write_text('')
+            (share/'hooks/02-golden-gate-userspace').mkdir(parents=True);(share/'hooks/02-golden-gate-userspace/kc-hook.sh').write_text('')
+            staged=share/'post/03-golden-gate-live-text-service';(staged/'inputs/r').mkdir(parents=True)
+            (staged/'inputs/r/row').write_text('staged row');(staged/'apply.sh').write_text('old step')
+            (share/'assembly-source').mkdir();(share/'assembly-source/golden-image.py').write_text('old assembler')
+            (share/'assembly-source/fl').write_text('kit tool')
+            recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
+            commands=[]
+            def command(args,**kwargs):
+                commands.append(list(map(str,args)));subprocess.run(list(map(str,args)),check=True)
+            RUN['restage_for_resume'](share,attempt,['golden-gate-live-text-service'],recipe,command)
+            self.assertEqual((share/'assembly-source/golden-image.py').read_bytes(),(TOP/'pipeline/stages/golden-image.py').read_bytes())
+            self.assertEqual('kit tool',(share/'assembly-source/fl').read_text())
+            self.assertEqual('old assembler',(attempt/'assembly-source/golden-image.py').read_text())
+            recipe_folder=TOP/'patches/golden-gate-live-text-service'
+            self.assertEqual((staged/'apply.sh').read_bytes(),(recipe_folder/'apply.sh').read_bytes())
+            self.assertEqual('staged row',(staged/'inputs/r/row').read_text())
+            self.assertEqual('old step',(attempt/'post/03-golden-gate-live-text-service/apply.sh').read_text())
+            self.assertFalse((attempt/'post/03-golden-gate-live-text-service/inputs').exists())
+
+    def test_resume_takes_only_its_workspace(self):
+        for extra in (['--repo','/x'],['assembly.json'],['--capture-record','/x'],['--stage-kit']):
+            result=subprocess.run([sys.executable,'-I',TOP/'pipeline/golden-run','--resume','/nowhere',*extra],
+                                  capture_output=True,text=True)
+            self.assertEqual(result.returncode,2,(extra,result.stderr))
+        result=subprocess.run([sys.executable,'-I',TOP/'pipeline/golden-run','--dry-run'],capture_output=True,text=True)
+        self.assertEqual(result.returncode,2)
