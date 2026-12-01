@@ -16,6 +16,8 @@
   make.py capture OUT
       OUT/root/System/.../MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler   the installed stand-ins' capture
                                   build (every request written with its reply key; the reply cache off)
+  make.py standins OUT
+      the same for the product build of the installed stand-ins alone (what make.py installed puts in root/)
   make.py inputs --cache DIR [--metalold FILE] [--template FILE]
       only check the inputs against inputs.json
 
@@ -218,9 +220,20 @@ def template_inc(path):
                           'static const unsigned char kTemplate[] = {\n  ' + ',\n  '.join(rows) + '\n};\n')
 
 
+STANDIN_SOURCES = ('standin.c', 'replycache.c', 'replycache.h')
+
+
+def standin_source_sha():
+    """The stand-in's identity in its reply-cache key: SHA-256 of STANDIN_SOURCES' bytes, in that order (every build
+    of them carries the same stamp; replyseed.py keys the seed with it)."""
+    h = hashlib.sha256()
+    for name in STANDIN_SOURCES:
+        h.update((SRC / name).read_bytes())
+    return h.hexdigest()
+
+
 def source_stamp():
-    """-D for the stand-in's reply-cache key: the SHA-256 of standin.c (every build of it carries the same stamp)."""
-    return f'-DHAO_STANDIN_SOURCE_SHA256="{sha(SRC / "standin.c")}"'
+    return f'-DHAO_STANDIN_SOURCE_SHA256="{standin_source_sha()}"'
 
 
 def build_standins(dest_of, w=None, installed=False, capture=False):
@@ -362,9 +375,10 @@ def build_installed(out, cache, metalold):
     return record
 
 
-def build_capture(out):
-    """OUT/root: the installed stand-ins' capture build (32023, 32024), ad hoc signed; OUT/capture.json. Needs no
-    Apple input: only standin.c and the template framing in inputs.json."""
+def build_capture(out, capture=True):
+    """OUT/root: the installed stand-ins (32023, 32024), ad hoc signed: the capture build, or (CAPTURE false) the
+    product build alone, as make.py installed makes them; OUT/capture.json. Needs no Apple input: only the stand-in's
+    sources and the template framing in inputs.json."""
     out = Path(out).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
@@ -372,11 +386,12 @@ def build_capture(out):
     w.mkdir(parents=True)
     for p in INSTALLED[:2]:
         (root / p).parent.mkdir(parents=True, exist_ok=True)
-    build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True, capture=True)
+    build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True, capture=capture)
     for p in INSTALLED[:2]:
         run('codesign', '-f', '-s', '-', root / p)
-    record = {'what': 'metal-adapter capture stand-ins: every request of every process written with its reply key',
-              'tool': 'src/metal/adapter/make.py capture', 'commit': git_head(), 'standin_source': sha(SRC / 'standin.c'),
+    record = {'what': 'metal-adapter capture stand-ins: every request of every process written with its reply key'
+              if capture else 'metal-adapter installed stand-ins (the reply cache on)',
+              'tool': 'src/metal/adapter/make.py ' + ('capture' if capture else 'standins'), 'commit': git_head(), 'standin_source': standin_source_sha(),
               'files': {p: sha(root / p) for p in INSTALLED[:2]}}
     (out / 'capture.json').write_text(json.dumps(record, indent=1) + '\n')
     return record
@@ -442,6 +457,8 @@ def main(argv=None):
     n.add_argument('--metalold', required=True)
     c = sub.add_parser('capture')
     c.add_argument('out')
+    c2 = sub.add_parser('standins')
+    c2.add_argument('out')
     i = sub.add_parser('inputs')
     i.add_argument('--cache', required=True)
     i.add_argument('--metalold')
@@ -451,8 +468,8 @@ def main(argv=None):
         build_bundle(a.out, a.cache, a.metalold, a.template, a.tar)
     elif a.cmd == 'installed':
         build_installed(a.out, a.cache, a.metalold)
-    elif a.cmd == 'capture':
-        print(json.dumps(build_capture(a.out), indent=1))
+    elif a.cmd in ('capture', 'standins'):
+        print(json.dumps(build_capture(a.out, a.cmd == 'capture'), indent=1))
     elif a.cmd == 'host-runtime':
         host_runtime(a.out, a.rt, a.laptop_paths)
     else:

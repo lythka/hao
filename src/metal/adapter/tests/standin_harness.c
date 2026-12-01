@@ -25,6 +25,7 @@
 //                                                captured HEX|none" and "[harness] compile MS ms status N" (replyseed.py
 //                                                reads them; HAO_STANDIN_REPLY_CACHE_DIR keeps the reply as an entry)
 //   standin_harness key CAP OUT                  only the stand-in's key for CAP (hex into OUT; exit 4: no key)
+//   standin_harness describe X OUT               the key's request-independent parts (hao_rc_describe) into OUT
 // Exit 0 and OUT written, or exit 3 when the stand-in would not rewrite (layout refused / no change).
 #include "../src/standin.c"
 
@@ -36,6 +37,10 @@ static int put(const char *p, const void *d, size_t n) {
 int main(int argc, char **argv) {
   if (argc < 4) { fprintf(stderr, "usage: see source\n"); return 2; }
   size_t n1, n2, on = 0;
+  if (!strcmp(argv[1], "describe") && argc == 4) {  // the key's parts (replycache's text): format ... stack
+    if (!rc_ready()) { fprintf(stderr, "[harness] no key parts\n"); return 4; }
+    const char *t = hao_rc_describe(); return put(argv[3], t, strlen(t));
+  }
   if ((!strcmp(argv[1], "replay") || !strcmp(argv[1], "key")) && argc == 4) {
     size_t cn; uint8_t *c = readfile(argv[2], &cn);
     if (!c || cn < 112 || memcmp(c, "HAOCAP01", 8)) { fprintf(stderr, "[harness] not a capture record\n"); return 2; }
@@ -52,10 +57,10 @@ int main(int argc, char **argv) {
       else if (MTLCodeGenServiceSetPluginPath(svc, path, td, (size_t)tl)) fprintf(stderr, "[harness] SetPluginPath failed\n");
     }
     static const uint8_t zero[32];
-    char cap[65] = "none"; if (memcmp(c + 24, zero, 32)) hex(c + 24, 32, cap);
+    char cap[65] = "none"; if (memcmp(c + 24, zero, 32)) hao_rc_hex(c + 24, 32, cap);
     uint8_t key[32]; char kh[65] = "none";
     lock(); int keyed = !reply_key(svc, plugin, type, req, (size_t)rq, key); unlock();
-    if (keyed) hex(key, 32, kh);
+    if (keyed) hao_rc_hex(key, 32, kh);
     fprintf(stderr, "[harness] key %s captured %s\n", kh, cap);
     if (!strcmp(argv[1], "key")) { if (!keyed) return 4; return put(argv[3], kh, 64); }
     uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);

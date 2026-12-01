@@ -41,8 +41,6 @@
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <dispatch/dispatch.h>
-#include <CommonCrypto/CommonDigest.h>
-#include <dirent.h>
 #include <sys/mount.h>
 #include <sys/mman.h>
 #include <sys/sysctl.h>
@@ -930,178 +928,32 @@ static uint8_t *reflection27(int i, const uint8_t *r, size_t rs, size_t *os) {
 static int reflection_fix(void) { const char *v = getenv("HAO_STANDIN_REFLECTION"); return !v || strcmp(v, "0"); }
 
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb);
-// Reply cache, and the capture build. With 27's Metal every compile runs in the calling process, one at a time
-// (Metal27's serial compiler queue, the stand-in's lock). A heavy one blocks every other compile of the process:
-// QuartzCore's generic fragment shader (CA::OGL FragmentShaderConfig) takes 81 s in OCLP's IGIL on the HD 4000, on
-// WindowServer's compile thread, while WindowServer's main thread waits for the queue, and the watchdog ends
-// WindowServer (Setup never finishes). MetalOld's requests went to MTLCompilerService and OCLP's on-disk shader
-// caches. So every successful reply is kept under a content key, and a request whose key is known is answered from
-// it without loading a compiler.
-//
-// Key: SHA-256 over
-//   "hao-metal27-reply-key", REPLY_FORMAT, the stand-in's source (HAO_STANDIN_SOURCE_SHA256: SHA-256 of standin.c,
-//   stamped by make.py: every change of what the stand-in sends to a compiler or delivers to 27 is in it), the type-7
-//   downgrade template's SHA-256, the OS build (kern.osversion: Golden Gate's own GPUCompiler 32023 LLVM, which
-//   31001's fixIr uses), the switches that change a reply (reflection27, stitching, helper binds, compat), the
-//   compiler stack's digest (kStack: OCLP's 3802 and 31001 MTLCompiler and GPUCompiler libraries, metal-compiler-
-//   compat, the Intel plugin, libIGIL-Metal and iCBE at both paths the plugin tries, the IGIL runtime bitcode; each by
-//   ident_file), plugin-bound or not, the request type, for a plugin-bound request the plugin path and the target
-//   data 27 gave SetPluginPath, then 27's request bytes.
-//   27's bytes, not the translated ones: the translations are a function of 27's bytes, the stand-in's source, the
-//   template, the switches and (type 1: the AIR downgrade is a 31001 compile) the stack, all in the key, and a hit
-//   must not pay for the downgrade.
-// ident_file: SHA-256 of the strongest CodeDirectory of the file's x86_64 Mach-O (its cdhash: the CodeDirectory holds
-//   the hash of every page and of Info.plist, so any byte change of the signed file changes it; a patched file must be
-//   re-signed to load), else SHA-256 of the whole file (the IGIL bitcode), else "absent". Reading a CodeDirectory is
-//   a few hundred KB, so the stack costs one read per process (the bitcode files: 13 MB).
-// Value: 27's reply as delivered (after reflection27 and the type-15 name check), only for status 0. An entry file
-//   (KEYHEX in the folder): "HAOREPL1", the key, u32 status 0, u32 error length, u64 reply length, SHA-256 of error +
-//   reply, the error text, the reply. Anything that does not check (size, magic, key, status, hash) is ignored and the
-//   request compiles as before.
-// Lookup: (a) the read-only seed /usr/lib/hao/metal27-replies (sealed System volume, readable from every sandbox
-//   that reads /usr/lib; made on the build host by replyseed.py from captured requests), (b) the process's own cache,
-//   DARWIN_USER_CACHE_DIR/org.hao.metal27/replies (WindowServer's sandbox allows it; an app's is in its container),
-//   written atomically (temporary file, rename), at most HAO_STANDIN_REPLY_CACHE_MB (256) MB per folder: no new
-//   entry once full.
-// Switches: HAO_STANDIN_REPLY_CACHE=0 off, =seed only the seed, =cache only the process's cache (A/B).
-//   HAO_STANDIN_REPLY_SEED / HAO_STANDIN_REPLY_CACHE_DIR name the folders (installed build: the seed only "" = none).
-//   The installed build turns the cache off when an environment variable moves a compiler input (HAO_MTLCOMPILER_*,
-//   HAO_LLVM_HELPER_31001, HAO_GPUCOMPILER_32023, HAO_DOWNGRADE_TEMPLATE, HAO_METAL_COMPAT other than 0,
-//   HAO_STANDIN_ROUTE): the stack is measured at its System paths. The test build takes HAO_STANDIN_STACK (the stack
-//   digest of the image's files, computed by replyseed.py) or measures kStack under HAO_STANDIN_STACK_ROOT.
-// Capture build (-DHAO_STANDIN_CAPTURE, make.py capture): the cache is off and every request of every process is
-//   written, with its key, before it compiles: PROG-PID-NNNNN.cap ("HAOCAP01", type, plugin, sequence, pid, key, stack
-//   digest, sizes, program, plugin path, target data, 27's request), one line per request in PROG-PID.caplog (key,
-//   status, reply size, ms) and the key's other parts in PROG-PID.stack. Folder: /private/var/db/hao/metal27-capture
-//   (make it 1777, root-owned), else /private/var/tmp/hao-metal27-capture (WindowServer), else the process's own
-//   temporary folder (DARWIN_USER_TEMP_DIR/hao-metal27-capture: app sandboxes).
-#define REPLY_FORMAT 1u
+// Reply cache (replycache.c: key, seed, the process's own cache, checks) and the capture build. Every request is
+// keyed by the stand-in's own identity (HAO_STANDIN_SOURCE_SHA256: SHA-256 of standin.c, replycache.c and
+// replycache.h, stamped by make.py), its template, its switches, then replycache's parts (OS build, compiler stack,
+// plugin path and target data, 27's request). A hit goes to 27 without loading a compiler; a status-0 reply is kept.
+// The installed build turns the cache off when an environment variable moves a compiler input (HAO_MTLCOMPILER_*,
+// HAO_LLVM_HELPER_31001, HAO_GPUCOMPILER_32023, HAO_DOWNGRADE_TEMPLATE, HAO_METAL_COMPAT other than 0,
+// HAO_STANDIN_ROUTE): replycache measures the stack at its System paths. Switches: replycache.c (HAO_REPLY_*).
+// Capture build (-DHAO_STANDIN_CAPTURE, make.py capture; or HAO_STANDIN_CAPTURE_DIR in the test build): the cache is
+//   off and every request of every process is written, with its key, before it compiles: PROG-PID-NNNNN.cap
+//   ("HAOCAP01", u32 type, plugin, sequence, pid, the key, the stack digest, u64 request and target-data sizes, u32
+//   plugin-path and program lengths, then program, plugin path, target data, 27's request), one line per request in
+//   PROG-PID.caplog (key, status, reply size, ms) and the key's parts in PROG-PID.stack. Folder:
+//   /private/var/db/hao/metal27-capture (make it 1777, root-owned), else /private/var/tmp/hao-metal27-capture
+//   (WindowServer), else the process's own temporary folder (DARWIN_USER_TEMP_DIR/hao-metal27-capture: app sandboxes).
+#ifdef HAO_STANDIN_INSTALLED
+#define HAO_RC_SYSTEM 1
+#endif
+#include "replycache.c"
 #ifndef HAO_STANDIN_SOURCE_SHA256
 #define HAO_STANDIN_SOURCE_SHA256 "unstamped"
 #endif
-#define REPLY_SEED "/usr/lib/hao/metal27-replies"
-#define REPLY_CACHE_SUB "org.hao.metal27/replies"
-#define REPLY_MAX ((uint64_t)256 << 20)  // one reply (the largest seen: 714 KB)
 #ifndef CAPTURE_DIR
 #define CAPTURE_DIR "/private/var/db/hao/metal27-capture"
 #endif
 #define CAPTURE_TMP "/private/var/tmp/hao-metal27-capture"
 
-// The compiler stack (replyseed.py reads this table: one {label, System path} per line between the markers).
-// REPLY-STACK-BEGIN
-static const char *const kStack[][2] = {
-  {"mtlcompiler-3802", "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler"},
-  {"mtlcompiler-3802-helper", "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libMTLCompilerHelper.dylib"},
-  {"mtlcompiler-31001", "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler"},
-  {"mtlcompiler-31001-helper", "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/Libraries/libMTLCompilerHelper.dylib"},
-  {"mtlcompiler-31001-systemshim", "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/Libraries/LibSystemShim.dylib"},
-  {"gpucompiler-3802-llvm", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib"},
-  {"gpucompiler-3802", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompiler.dylib"},
-  {"gpucompiler-3802-impl", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompilerImpl.dylib"},
-  {"gpucompiler-3802-impllazy", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libGPUCompilerImplLazy.dylib"},
-  {"gpucompiler-3802-composefilters", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libComposeFilters.dylib"},
-  {"gpucompiler-31001-llvm", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib"},
-  {"gpucompiler-31001-llvm-real", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_real.dylib"},
-  {"gpucompiler-31001-llvm-helper", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib"},
-  {"gpucompiler-31001", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompiler.dylib"},
-  {"gpucompiler-31001-impl", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerImpl.dylib"},
-  {"gpucompiler-31001-impllazy", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerImplLazy.dylib"},
-  {"gpucompiler-31001-utils", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerUtils.dylib"},
-  {"gpucompiler-31001-flatbuffers", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libllvm-flatbuffers.dylib"},
-  {"gpucompiler-31001-lmdb", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libllvm-lmdb.dylib"},
-  {"gpucompiler-31001-composefilters", "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libComposeFilters.dylib"},
-  {"compat", "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"},
-  {"plugin", "/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libMTLIntelCompilerPlugin.dylib"},
-  {"igil", "/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib"},
-  {"igil-gpubundles", "/Library/GPUBundles/AppleIntelGraphicsShared.bundle/Contents/MacOS/libIGIL-Metal.dylib"},
-  {"icbe", "/System/Library/Extensions/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib"},
-  {"icbe-gpubundles", "/Library/GPUBundles/AppleIntelHD4000GraphicsGLDriver.bundle/Contents/MacOS/iCBE.dylib"},
-  {"igil-runtime-split", "/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split"},
-  {"igil-runtime-split-gpubundles", "/Library/GPUBundles/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split"},
-  {"igil-runtime-bc", "/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.bc"},
-  {"igil-runtime-reduced-bc", "/System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime-reduced.igil64.bc"},
-};
-// REPLY-STACK-END
-#define NSTACK (sizeof kStack / sizeof kStack[0])
-
-static uint32_t be32(const uint8_t *p) { return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3]; }
-static int pread_all(int fd, void *b, size_t n, off_t at) {
-  for (size_t got = 0; got < n; ) { ssize_t r = pread(fd, (uint8_t *)b + got, n - got, at + (off_t)got); if (r <= 0) return -1; got += (size_t)r; }
-  return 0;
-}
-static int sha_fd(int fd, uint8_t out[32]) {
-  CC_SHA256_CTX c; CC_SHA256_Init(&c);
-  static uint8_t buf[1 << 20];  // under the lock
-  off_t at = 0;
-  for (;;) { ssize_t r = pread(fd, buf, sizeof buf, at); if (r < 0) return -1; if (!r) break; CC_SHA256_Update(&c, buf, (CC_LONG)r); at += r; }
-  CC_SHA256_Final(out, &c); return 0;
-}
-// The strongest CodeDirectory of the x86_64 Mach-O in FD (thin, or a slice of a fat file): 1 and its SHA-256, or 0.
-static int cd_hash(int fd, off_t size, uint8_t out[32]) {
-  uint8_t h[32]; off_t base = 0, slen = size;
-  if (size < 32 || pread_all(fd, h, 8, 0)) return 0;
-  if (be32(h) == 0xcafebabeu) {  // fat
-    uint32_t nf = be32(h + 4); int found = 0;
-    if (nf > 64) return 0;
-    for (uint32_t k = 0; k < nf && !found; k++) {
-      uint8_t a[20]; if (pread_all(fd, a, 20, 8 + 20 * (off_t)k)) return 0;
-      if (be32(a) == 0x01000007u) { base = be32(a + 8); slen = be32(a + 12); found = 1; }
-    }
-    if (!found || base + slen > size) return 0;
-  }
-  struct mach_header_64 mh;
-  if (slen < (off_t)sizeof mh || pread_all(fd, &mh, sizeof mh, base) || mh.magic != MH_MAGIC_64 ||
-      mh.sizeofcmds > (1u << 24) || (off_t)(sizeof mh + mh.sizeofcmds) > slen) return 0;
-  uint8_t *lc = malloc(mh.sizeofcmds ? mh.sizeofcmds : 1);
-  if (pread_all(fd, lc, mh.sizeofcmds, base + (off_t)sizeof mh)) { free(lc); return 0; }
-  uint32_t sigoff = 0, sigsz = 0;
-  for (uint32_t k = 0, at = 0; k < mh.ncmds && at + 8 <= mh.sizeofcmds; k++) {
-    struct load_command c; memcpy(&c, lc + at, sizeof c);
-    if (c.cmdsize < 8 || at + c.cmdsize > mh.sizeofcmds) break;
-    if (c.cmd == LC_CODE_SIGNATURE && c.cmdsize >= sizeof(struct linkedit_data_command)) {
-      struct linkedit_data_command l; memcpy(&l, lc + at, sizeof l); sigoff = l.dataoff; sigsz = l.datasize; }
-    at += c.cmdsize;
-  }
-  free(lc);
-  if (!sigsz || sigsz > (64u << 20) || (off_t)sigoff + sigsz > slen) return 0;
-  uint8_t *sb = malloc(sigsz);
-  if (pread_all(fd, sb, sigsz, base + sigoff) || sigsz < 12 || be32(sb) != 0xfade0cc0u) { free(sb); return 0; }
-  uint32_t count = be32(sb + 8); int best = -1; uint32_t bo = 0, bl = 0;
-  for (uint32_t k = 0; k < count && 12 + 8 * (size_t)(k + 1) <= sigsz; k++) {
-    uint32_t type = be32(sb + 12 + 8 * k), off = be32(sb + 16 + 8 * k);
-    if (!(type == 0 || (type >= 0x1000 && type < 0x1005))) continue;
-    if ((size_t)off + 40 > sigsz || be32(sb + off) != 0xfade0c02u) continue;
-    uint32_t len = be32(sb + off + 4); if (len < 40 || (size_t)off + len > sigsz) continue;
-    int ht = sb[off + 37], rank = ht == 2 ? 100 : ht;  // SHA-256 first, else the highest type
-    if (rank > best) { best = rank; bo = off; bl = len; }
-  }
-  if (best >= 0) CC_SHA256(sb + bo, (CC_LONG)bl, out);
-  free(sb);
-  return best >= 0;
-}
-// 0 absent, 1 CodeDirectory, 2 whole file
-static int ident_file(const char *path, uint8_t out[32]) {
-  memset(out, 0, 32);
-  int fd = open(path, O_RDONLY | O_CLOEXEC); if (fd < 0) return 0;
-  struct stat st; int kind = 0;
-  if (!fstat(fd, &st) && S_ISREG(st.st_mode)) {
-    if (cd_hash(fd, st.st_size, out)) kind = 1;
-    else if (!sha_fd(fd, out)) kind = 2;
-  }
-  close(fd);
-  return kind;
-}
-static const char *const kKind[] = {"absent", "cd", "sha256"};
-static void hex(const uint8_t *b, size_t n, char *out) { for (size_t k = 0; k < n; k++) snprintf(out + 2 * k, 3, "%02x", b[k]); }
-__attribute__((unused)) static int unhex(const char *s, uint8_t *b, size_t n) {
-  if (!s || strlen(s) != 2 * n) return -1;
-  for (size_t k = 0; k < n; k++) { unsigned v; if (sscanf(s + 2 * k, "%2x", &v) != 1) return -1; b[k] = (uint8_t)v; }
-  return 0;
-}
-
-// The key's parts that do not depend on the request, once per process (under the lock).
-static struct { int done, ok; uint8_t stack[32], tmpl[32]; char os[64], sw[96]; char *text; } gK;
-static int set_env(const char *k) { const char *v = getenv(k); return v && *v; }
 static int moved_inputs(void) {
 #ifdef HAO_STANDIN_INSTALLED
   static const char *const moved[] = {"HAO_MTLCOMPILER_3802", "HAO_MTLCOMPILER_31001", "HAO_LLVM_HELPER_31001",
@@ -1121,43 +973,20 @@ static int template_sha(uint8_t out[32]) {
 #endif
 }
 static int env_is(const char *k, const char *v) { const char *e = getenv(k); return e && !strcmp(e, v); }
-static void key_parts(void) {
-  if (gK.done) return;
-  gK.done = 1;
-  if (moved_inputs()) { say("[standin] reply cache: a compiler input is moved by the environment; cache off\n"); return; }
-  if (template_sha(gK.tmpl)) { say("[standin] reply cache: no downgrade template; cache off\n"); return; }
-  size_t on = sizeof gK.os; if (sysctlbyname("kern.osversion", gK.os, &on, NULL, 0)) snprintf(gK.os, sizeof gK.os, "?");
-  snprintf(gK.sw, sizeof gK.sw, "reflection=%d stitch=%d binds=%d compat=%d", !env_is("HAO_STANDIN_REFLECTION", "0"),
+// The stand-in's part of the key, once per process (under the lock): 1 when the cache can key requests.
+static int rc_ready(void) {
+  static int tried, on;
+  if (tried) return on;
+  tried = 1;
+  hao_rc_log = say;
+  uint8_t t[32];
+  if (moved_inputs()) { say("[standin] reply cache: a compiler input is moved by the environment; cache off\n"); return 0; }
+  if (template_sha(t)) { say("[standin] reply cache: no downgrade template; cache off\n"); return 0; }
+  char sw[96];
+  snprintf(sw, sizeof sw, "reflection=%d stitch=%d binds=%d compat=%d", !env_is("HAO_STANDIN_REFLECTION", "0"),
            !env_is("HAO_STANDIN_STITCH", "1"), !env_is("HAO_STANDIN_HELPER_BINDS", "0"), !env_is("HAO_METAL_COMPAT", "0"));
-  size_t tn = 4096 + NSTACK * 200; gK.text = calloc(1, tn); size_t at = 0;
-#define ADD(...) at += (size_t)snprintf(gK.text + at, at < tn ? tn - at : 0, __VA_ARGS__)
-  ADD("format %u\nsource %s\nos %s\nswitches %s\n", REPLY_FORMAT, HAO_STANDIN_SOURCE_SHA256, gK.os, gK.sw);
-  char hx[65]; hex(gK.tmpl, 32, hx); ADD("template %s\n", hx);
-#ifndef HAO_STANDIN_INSTALLED
-  if (set_env("HAO_STANDIN_STACK")) {
-    if (unhex(getenv("HAO_STANDIN_STACK"), gK.stack, 32)) { say("[standin] reply cache: HAO_STANDIN_STACK is not 64 hex digits; cache off\n"); return; }
-    ADD("stack %s (given)\n", getenv("HAO_STANDIN_STACK"));
-    gK.ok = 1; return;
-  }
-  const char *root = getenv("HAO_STANDIN_STACK_ROOT"); if (!root) root = "";
-#else
-  const char *root = "";
-#endif
-  CC_SHA256_CTX c; CC_SHA256_Init(&c);
-  CC_SHA256_Update(&c, "hao-metal27-stack-1", 20);
-  uint64_t t0 = now_ns();
-  for (size_t k = 0; k < NSTACK; k++) {
-    char p[PATH_MAX]; snprintf(p, sizeof p, "%s%s", root, kStack[k][1]);
-    uint8_t id[32]; uint8_t kind = (uint8_t)ident_file(p, id);
-    CC_SHA256_Update(&c, kStack[k][0], (CC_LONG)strlen(kStack[k][0]) + 1);
-    CC_SHA256_Update(&c, &kind, 1); CC_SHA256_Update(&c, id, 32);
-    hex(id, 32, hx); ADD("component %s %s %s\n", kStack[k][0], kKind[kind], hx);
-  }
-  CC_SHA256_Final(gK.stack, &c);
-  hex(gK.stack, 32, hx); ADD("stack %s\n", hx);
-#undef ADD
-  say("[standin] reply cache: stack %s measured in %.1f ms\n", hx, (now_ns() - t0) / 1e6);
-  gK.ok = 1;
+  on = !hao_rc_init(HAO_STANDIN_SOURCE_SHA256, t, sw);
+  return on;
 }
 
 // SetPluginPath per service: its plugin path and target data are part of the key of its plugin-bound requests.
@@ -1174,138 +1003,27 @@ static const struct svcplug *service_of(void *s) {
   for (int k = 0; k < 16; k++) if (gSvc[k].svc == s) return &gSvc[k];
   return NULL;
 }
-// 0 and KEY, or -1 (no key: the cache is not used)
+// 0 and KEY, or -1 (not keyed: the cache is not used for it)
 static int reply_key(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, uint8_t key[32]) {
-  key_parts();
-  if (!gK.ok) return -1;
-  uint32_t bound = plugin != 0xffffffffu;
+  if (!rc_ready()) return -1;
+  int bound = plugin != 0xffffffffu;
   const struct svcplug *sp = bound ? service_of(s) : NULL;
-  if (bound && !sp) return -1;  // a plugin-bound request without SetPluginPath: not keyed
-  CC_SHA256_CTX c; CC_SHA256_Init(&c);
-  uint32_t fmt = REPLY_FORMAT;
-  CC_SHA256_Update(&c, "hao-metal27-reply-key", 22); CC_SHA256_Update(&c, &fmt, 4);
-  CC_SHA256_Update(&c, HAO_STANDIN_SOURCE_SHA256, (CC_LONG)strlen(HAO_STANDIN_SOURCE_SHA256) + 1);
-  CC_SHA256_Update(&c, gK.tmpl, 32);
-  CC_SHA256_Update(&c, gK.os, (CC_LONG)strlen(gK.os) + 1);
-  CC_SHA256_Update(&c, gK.sw, (CC_LONG)strlen(gK.sw) + 1);
-  CC_SHA256_Update(&c, gK.stack, 32);
-  uint32_t bt_[2] = {bound, type}; CC_SHA256_Update(&c, bt_, 8);
-  if (bound) {
-    uint64_t tl = sp->tds; uint8_t th[32]; CC_SHA256(sp->td, (CC_LONG)sp->tds, th);
-    CC_SHA256_Update(&c, sp->path, (CC_LONG)strlen(sp->path) + 1); CC_SHA256_Update(&c, &tl, 8); CC_SHA256_Update(&c, th, 32);
-  }
-  uint64_t n64 = sz; CC_SHA256_Update(&c, &n64, 8);
-  for (size_t at = 0; at < sz; at += 1u << 30)
-    CC_SHA256_Update(&c, (const uint8_t *)d + at, (CC_LONG)(sz - at < (1u << 30) ? sz - at : 1u << 30));
-  CC_SHA256_Final(key, &c);
-  return 0;
+  if (bound && !sp) return -1;  // a plugin-bound request without SetPluginPath
+  return hao_rc_key(bound, type, sp ? sp->path : NULL, sp ? sp->td : NULL, sp ? sp->tds : 0, d, sz, key);
 }
 
-// Entries.
-#define ENTRY_HDR 88
-static uint8_t *entry_read(const char *dir, const uint8_t key[32], size_t *len, char **err) {
-  char hx[65], p[PATH_MAX]; hex(key, 32, hx); snprintf(p, sizeof p, "%s/%s", dir, hx);
-  int fd = open(p, O_RDONLY | O_NOFOLLOW | O_CLOEXEC); if (fd < 0) return NULL;
-  struct stat st; uint8_t h[ENTRY_HDR]; uint8_t *b = NULL;
-  uint32_t status, el; uint64_t rl;
-  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size < ENTRY_HDR || pread_all(fd, h, ENTRY_HDR, 0)) goto bad;
-  memcpy(&status, h + 40, 4); memcpy(&el, h + 44, 4); memcpy(&rl, h + 48, 8);
-  if (memcmp(h, "HAOREPL1", 8) || memcmp(h + 8, key, 32) || status || el > 65536 || rl > REPLY_MAX ||
-      (uint64_t)st.st_size != ENTRY_HDR + el + rl) goto bad;
-  b = malloc(el + rl + 1);
-  if (pread_all(fd, b, el + rl, ENTRY_HDR)) goto bad;
-  uint8_t sum[32]; CC_SHA256(b, (CC_LONG)(el + rl), sum);
-  if (memcmp(sum, h + 56, 32)) goto bad;
-  close(fd);
-  *err = el ? strndup((char *)b, el) : NULL;
-  memmove(b, b + el, rl); *len = rl;
-  return b;
-bad:
-  say("[standin] reply cache: entry %s does not check, ignored\n", p);
-  free(b); close(fd); return NULL;
-}
-static void mkdirs(const char *dir, mode_t mode) {
-  char p[PATH_MAX]; snprintf(p, sizeof p, "%s", dir);
-  for (char *s = p + 1; *s; s++) if (*s == '/') { *s = 0; mkdir(p, mode); *s = '/'; }
-  mkdir(p, mode);
-}
-static uint64_t cache_cap(void) {
-  const char *v = getenv("HAO_STANDIN_REPLY_CACHE_MB");
-  long mb = v && *v ? strtol(v, NULL, 10) : 256; if (mb < 0) mb = 0;
-  return (uint64_t)mb << 20;
-}
-static int64_t gCacheBytes = -1;  // the writable folder's size, counted once per process
-static int64_t folder_bytes(const char *dir) {
-  DIR *dd = opendir(dir); if (!dd) return 0;
-  int64_t sum = 0; struct dirent *e;
-  while ((e = readdir(dd))) {
-    if (e->d_name[0] == '.') continue;
-    char p[PATH_MAX]; struct stat st; snprintf(p, sizeof p, "%s/%s", dir, e->d_name);
-    if (!lstat(p, &st) && S_ISREG(st.st_mode)) sum += st.st_size;
-  }
-  closedir(dd); return sum;
-}
-static int entry_write(const char *dir, const uint8_t key[32], const void *r, size_t rs, const char *err) {
-  size_t el = err ? strlen(err) : 0; if (el > 65536) el = 65536;
-  if (rs > REPLY_MAX) return -1;
-  mkdirs(dir, 0700);
-  if (gCacheBytes < 0) gCacheBytes = folder_bytes(dir);
-  if ((uint64_t)gCacheBytes + ENTRY_HDR + el + rs > cache_cap()) { say("[standin] reply cache: %s is full\n", dir); return -1; }
-  char hx[65], p[PATH_MAX], tmp[PATH_MAX]; hex(key, 32, hx);
-  snprintf(p, sizeof p, "%s/%s", dir, hx); snprintf(tmp, sizeof tmp, "%s/.%s.%d.%llu", dir, hx, getpid(), (unsigned long long)tid());
-  int fd = open(tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600); if (fd < 0) return -1;
-  uint8_t h[ENTRY_HDR] = {0}; uint32_t z = 0, el32 = (uint32_t)el; uint64_t n64 = rs;
-  memcpy(h, "HAOREPL1", 8); memcpy(h + 8, key, 32); memcpy(h + 40, &z, 4); memcpy(h + 44, &el32, 4); memcpy(h + 48, &n64, 8);
-  CC_SHA256_CTX c; CC_SHA256_Init(&c); if (el) CC_SHA256_Update(&c, err, (CC_LONG)el); CC_SHA256_Update(&c, r, (CC_LONG)rs);
-  CC_SHA256_Final(h + 56, &c);
-  int ok = write(fd, h, ENTRY_HDR) == ENTRY_HDR;
-  for (size_t at = 0; ok && at < el; ) { ssize_t w = write(fd, err + at, el - at); if (w <= 0) ok = 0; else at += (size_t)w; }
-  for (size_t at = 0; ok && at < rs; ) { ssize_t w = write(fd, (const uint8_t *)r + at, rs - at); if (w <= 0) ok = 0; else at += (size_t)w; }
-  if (close(fd)) ok = 0;
-  if (!ok || rename(tmp, p)) { unlink(tmp); return -1; }
-  gCacheBytes += (int64_t)(ENTRY_HDR + el + rs);
-  return 0;
-}
-// bit 1: the seed, bit 2: the process's own cache
-static int cache_mode(void) {
-#ifdef HAO_STANDIN_CAPTURE
-  return 0;
-#else
-  const char *v = getenv("HAO_STANDIN_REPLY_CACHE");
-  if (!v || !*v || !strcmp(v, "1")) return 3;
-  if (!strcmp(v, "seed")) return 1;
-  if (!strcmp(v, "cache")) return 2;
-  return 0;
-#endif
-}
-static const char *seed_dir(void) {
-  const char *e = getenv("HAO_STANDIN_REPLY_SEED");
-#ifdef HAO_STANDIN_INSTALLED
-  return e && !*e ? NULL : REPLY_SEED;  // the environment may only turn the seed off
-#else
-  return e && *e ? e : NULL;
-#endif
-}
-static const char *cache_dir(void) {
-  static char buf[PATH_MAX];
-  const char *e = getenv("HAO_STANDIN_REPLY_CACHE_DIR");
-  if (e) return *e ? e : NULL;
-#ifdef HAO_STANDIN_INSTALLED
-  char base[PATH_MAX];
-  if (!confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof base) || !*base) return NULL;
-  snprintf(buf, sizeof buf, "%s%s%s", base, base[strlen(base) - 1] == '/' ? "" : "/", REPLY_CACHE_SUB);
-  return buf;
-#else
-  (void)buf; return NULL;
-#endif
-}
-
-// Capture (the capture build, or HAO_STANDIN_CAPTURE_DIR in the test build).
 static int capture_on(void) {
 #ifdef HAO_STANDIN_CAPTURE
   return 1;
 #else
   return set_env("HAO_STANDIN_CAPTURE_DIR");
+#endif
+}
+static int cache_mode(void) {
+#ifdef HAO_STANDIN_CAPTURE
+  return 0;
+#else
+  return hao_rc_mode();
 #endif
 }
 static char gCapDir[PATH_MAX]; static int gCapTried;
@@ -1353,9 +1071,9 @@ static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned typ
   char nm[300];
   if (!stack_written) {
     stack_written = 1;
-    key_parts();
+    rc_ready();
     snprintf(nm, sizeof nm, "%s-%d.stack", getprogname(), getpid());
-    const char *t = gK.text ? gK.text : "no key parts\n";
+    const char *t = hao_rc_describe(); if (!t) t = "no key parts\n";
     const void *p1[] = {t}; size_t l1[] = {strlen(t)}; cap_write(nm, p1, l1, 1);
   }
   const struct svcplug *sp = plugin != 0xffffffffu ? service_of(s) : NULL;
@@ -1364,7 +1082,7 @@ static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned typ
   uint64_t rq = sz, tl = sp ? sp->tds : 0; uint32_t pl = (uint32_t)strlen(pp), gl = (uint32_t)strlen(prog);
   memcpy(h, "HAOCAP01", 8); memcpy(h + 8, u, 16);
   if (key) memcpy(h + 24, key, 32);
-  if (gK.ok) memcpy(h + 56, gK.stack, 32);
+  hao_rc_stack(h + 56);
   memcpy(h + 88, &rq, 8); memcpy(h + 96, &tl, 8); memcpy(h + 104, &pl, 4); memcpy(h + 108, &gl, 4);
   const void *parts[] = {h, prog, pp, sp ? sp->td : (const void *)"", d};
   size_t lens[] = {sizeof h, gl, pl, (size_t)tl, sz};
@@ -1378,33 +1096,32 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
   if ((!mode && !cap) || passthrough()) { build(s, plugin, type, d, sz, cb); unlock(); return; }
   uint8_t key[32]; char hx[65] = "-";
   int keyed = !reply_key(s, plugin, type, d, sz, key);
-  if (keyed) hex(key, 32, hx);
+  if (keyed) hao_rc_hex(key, 32, hx);
   unsigned seq = ++gCapSeq;
   if (cap) capture_request(seq, s, plugin, type, d, sz, keyed ? key : NULL);
   uint64_t t0 = now_ns();
-  const char *dirs[2] = {keyed && (mode & 1) ? seed_dir() : NULL, keyed && (mode & 2) ? cache_dir() : NULL};
-  for (int k = 0; k < 2; k++) {
-    size_t rn; char *err = NULL; uint8_t *r = dirs[k] ? entry_read(dirs[k], key, &rn, &err) : NULL;
-    if (!r) continue;
-    say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, k ? "cache" : "seed", rn);
-    dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, k ? "cache" : "seed", rn);
+  size_t rn; char *err = NULL; int from = 0;
+  uint8_t *r = keyed && mode ? hao_rc_lookup(key, &rn, &err, &from) : NULL;
+  if (r) {
+    const char *fw = from == 1 ? "seed" : "cache";
+    say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, rn);
+    dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, rn);
     cb(0, r, rn, err); free(r); free(err);
-    if (cap) cap_line("%05u %s type=%u from=%s status=0 reply=%zu ms=%.3f\n", seq, hx, type, k ? "cache" : "seed", rn, (now_ns() - t0) / 1e6);
     unlock(); return;
   }
   __block uint8_t *got = NULL; __block size_t gn = 0; __block unsigned gst = 1; __block char *gerr = NULL;
   __block int seen = 0;
-  int keep = dirs[1] != NULL;
-  build(s, plugin, type, d, sz, ^(unsigned st, const void *r, size_t rs, const char *err) {
+  int keep = keyed && (mode & 2);
+  build(s, plugin, type, d, sz, ^(unsigned st, const void *rp, size_t rs, const char *e) {
     if (!seen++) { gst = st; gn = rs;  // the first reply (build delivers one)
-      if (keep && st == 0) { got = malloc(rs ? rs : 1); if (rs) memcpy(got, r, rs); gerr = err ? strdup(err) : NULL; } }
-    cb(st, r, rs, err); });
+      if (keep && st == 0) { got = malloc(rs ? rs : 1); if (rs) memcpy(got, rp, rs); gerr = e ? strdup(e) : NULL; } }
+    cb(st, rp, rs, e); });
   double ms = (now_ns() - t0) / 1e6;
-  if (got && gst == 0) {
-    int w = entry_write(dirs[1], key, got, gn, gerr);
+  if (got) {
+    int w = hao_rc_store(key, got, gn, gerr);
     say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", gn, ms);
   }
-  if (cap) cap_line("%05u %s type=%u from=compile status=%u reply=%zu ms=%.3f\n", seq, hx, type, gst, gn, ms);
+  if (cap) cap_line("%05u %s type=%u status=%u reply=%zu ms=%.3f\n", seq, hx, type, gst, gn, ms);
   free(got); free(gerr);
   unlock();
 }
