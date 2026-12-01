@@ -16,10 +16,12 @@ signature), and the runtime's loader (--defs-check) decides on the rest. Where d
 before it is used:
   release.json "definitions"  the release's own (its baseline), pinned by sha256 in the signed release.json
   the definitions index       definitions/definitions.json (+ .sig) at data/host.json "definitions_index": SSHSIG,
-                              namespace hao-release, the release keys hao carries (src/signing.py), as release.json;
+                              namespace hao-definitions (NAMESPACE), the release keys hao carries (src/signing.py);
                               {"kind": "hao-definitions-index", "format": 1, "definitions": [{build, version, format,
                               sha256, size, url}]}, each entry pinning its file's sha256
-  --from FILE                 FILE.sig, an SSHSIG of the file itself, namespace hao-release
+  --from FILE                 FILE.sig, an SSHSIG of the file itself, namespace hao-definitions
+The owner signs definitions with the release key in their own namespace (`ssh-keygen -Y sign -n hao-definitions`), so
+a release signature never passes for definitions and a definitions signature never passes for a release.
 The newest entry whose build is this Mac's kern.osversion and whose format this runtime reads (`/usr/libexec/hao
 --defs-formats`, one per line; format 1 for a runtime without the option) is taken. A definitions file is installed
 under exactly `<build>-<version>.haodefs` from its header, whatever the downloaded file was called.
@@ -63,6 +65,7 @@ HEADER = re.compile(rb'^hao-defs ([0-9]{1,4}) build=([0-9A-Za-z]{4,16}) version=
 DIGEST = re.compile(rb'^sha256 ([0-9a-f]{64})$')
 HEX = re.compile(r'^[0-9a-f]{64}$')
 PASSWORD = 'Password to install the definitions: '
+NAMESPACE = 'hao-definitions'                   # the SSHSIG namespace of definitions and their index (not hao-release)
 RELAUNCH = 'Quit and reopen the apps that are open to use them; apps started from now on use them already.'
 # an ACL entry that lets someone write: ls -le's permission words
 WRITE_ACL = re.compile(r'\ballow\b.*\b(write|append|add_file|add_subdirectory|delete_child|delete|writeattr|'
@@ -154,7 +157,7 @@ def index_entries(url, keys, opener):
     try:
         if sig is None:
             raise SIGN.SignatureError('it has no signature (%s.sig)' % url)
-        SIGN.verify(data, sig.decode('utf-8', errors='replace'), keys)
+        SIGN.verify(data, sig.decode('utf-8', errors='replace'), keys, NAMESPACE)
     except SIGN.SignatureError as x:
         raise Stopped('the definitions index is not signed by hao: %s' % x, code=4, untouched='nothing was installed',
                       why='hao installs definitions only when hao\'s signing key signed the list that names them')
@@ -336,13 +339,13 @@ def download(e, opener):
 
 
 def local(path, keys):
-    """--from FILE: FILE's bytes, after FILE.sig (namespace hao-release, the release keys)."""
+    """--from FILE: FILE's bytes, after FILE.sig (namespace hao-definitions, the release keys)."""
     import signing as SIGN
     try:
         data = SIGN._read(path, FILE_LIMIT, 'definitions file')
         sig = SIGN._read(SIGN.signature_of(path), SIGN.SIG_LIMIT, 'signature beside %s (%s.sig)' % (
             Path(path).name, Path(path).name))
-        SIGN.verify(data, sig.decode('utf-8', errors='replace'), keys)
+        SIGN.verify(data, sig.decode('utf-8', errors='replace'), keys, NAMESPACE)
     except SIGN.SignatureError as x:
         raise Stopped('%s is not signed by hao: %s' % (path, x), code=4, untouched='nothing was installed',
                       why='hao installs definitions only when hao\'s signing key signed them')
@@ -430,13 +433,16 @@ def describe(using, base):
 
 
 def update(a, c, install=False, release=None, env=None, euid=None, run=subprocess.run,
-           opener=urllib.request.urlopen, keys=None, place=None, authorization=None, baseline=BASELINE, index=None):
+           opener=urllib.request.urlopen, keys=None, place=None, authorization=None, baseline=BASELINE, index=None,
+           launcher=None):
     """hao update (INSTALL false: report only) and hao upgrade (INSTALL true; A.revert, A.from_). RELEASE: the
-    verified release.json copy, or None."""
+    verified release.json copy, or None. LAUNCHER: the runtime whose loader checks the definitions (tests)."""
     import signing as SIGN
     env = os.environ if env is None else env
     euid = os.geteuid() if euid is None else euid
-    launcher = env.get('HAO_LAUNCHER') or LAUNCHER
+    # the runtime whose loader accepts what is installed into root's folder: another one (HAO_LAUNCHER) only in a
+    # checkout, never in a release
+    launcher = launcher or (env.get('HAO_LAUNCHER') if FD.checkout() else None) or LAUNCHER
     if not os.access(launcher, os.X_OK):
         raise Stopped('there is no hao runtime at %s' % launcher, code=5, untouched='nothing was installed',
                       why='definitions are for the runtime that macOS 27 with hao installs')

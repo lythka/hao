@@ -90,6 +90,15 @@ gh release edit vX.Y.Z --repo lythka/hao-patcher --prerelease=false --latest --t
 The repository's immutable-releases setting keeps a published release's tag and files as they were published; its
 title and notes stay editable.
 
+### Definitions between releases
+
+Newer runtime definitions (`hao update`, `hao upgrade`) are published between releases, signed with the same key in
+their own namespace, `hao-definitions`, so a release signature never passes for definitions or the other way round.
+`pipeline/definitions-index OUT FILE.haodefs... [--index CURRENT]` writes the index (`definitions.json`) and the files
+under their header names, refuses a changed file under a published version, and prints the signing command. Publish
+`definitions.json`, its `.sig` and each new file with its `.sig` where `tools/hao/data/host.json`
+`"definitions_index"` points.
+
 ### A failed release
 
 A release that fails its walkthrough stays unannounced. Its title becomes "hao vX.Y.Z (withdrawn: WHY)", its notes say
