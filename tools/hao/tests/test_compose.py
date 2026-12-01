@@ -280,5 +280,80 @@ class Compat(unittest.TestCase):
         self.assertEqual(C.verdict(C.fit(C.compose(model='Macmini6,2')))['missing'], [])
 
 
+class UserPath(unittest.TestCase):
+    """Detection wired into the commands: hao detect's verdict, and hao install checking the Mac it runs on against
+    the composed platform its USB installer was made for."""
+
+    def setUp(self):
+        import argparse
+        import builder as BUILD
+        import console_ui as CON
+        self.BUILD, self.CON = BUILD, CON
+        self.ns = lambda **kw: argparse.Namespace(**dict(dict(model=None, profile=None, assembly=None, dry_run=True,
+                                                               unproven=True, out='REPO'), **kw))   # REPO: no question
+        self.c = CON.Console('steps', out=__import__('io').StringIO(), env={})
+
+    def detected(self, model, board):
+        return DETECT.profile(DETECT.facts(FakeMac(model=model, board=board, devices=LAPTOP_PCI[:1])))
+
+    def test_install_on_the_mac_the_installer_was_made_for(self):
+        a = self.ns(model='Macmini6,2')
+        made = self.BUILD.mac(a)                         # the making Mac: composed from the model alone
+        self.assertEqual(made['target'], 'macmini6-2')
+        on = self.ns(assembly=a.assembly)                # the target: its launcher passes the composed assembly
+        on.profile_data = dict(self.detected('Macmini6,2', b'Mac-F65AE981FFA204ED\0'), target=None)
+        profile, path, asm, _ = self.BUILD.resolve(on, self.c, 'install')
+        self.assertEqual((profile['target'], asm['target'], asm['composed']['overlay']), ('macmini6-2', 'macmini6-2',
+                                                                                          'mbp92'))
+        other = self.ns(assembly=a.assembly)
+        other.profile_data = dict(self.detected('MacBookAir5,2', b'Mac-2E6FAB96566FE58C\0'), target=None)
+        with self.assertRaises(self.CON.Stopped) as x:
+            self.BUILD.resolve(other, self.c, 'install')
+        self.assertIn('this installer was made for Macmini6,2', x.exception.what)
+        self.assertEqual(x.exception.code, 5)
+
+    def test_the_9_2_still_uses_its_reviewed_assembly(self):
+        a = self.ns(model='MacBookPro9,2')
+        profile, path, asm, _ = self.BUILD.resolve(a, self.c, 'build-image')
+        self.assertEqual((profile['target'], path.stem), ('mbp92', 'mbp92-26B131'))
+        self.assertIsNone(a.assembly)
+        self.assertNotIn('composed', profile)
+
+    def test_a_vm_or_pc_is_offered_generic_or_its_opencore(self):
+        a = self.ns(model='MacPro99,1')
+        with self.assertRaises(self.CON.Stopped) as x:
+            self.BUILD.mac(a)
+        self.assertIn('--profile generic', ' '.join(x.exception.options))
+        self.assertIn('--opencore EFI', ' '.join(x.exception.options))
+
+    def test_blank_is_built_not_installed(self):
+        a = self.ns(profile='blank')
+        profile, path, asm, groups = self.BUILD.resolve(a, self.c, 'build-image')
+        self.assertEqual((path.stem, profile['packs']), ('blank-26B131', ['base']))
+        for command in self.BUILD.GATED:
+            with self.assertRaises(self.CON.Stopped) as x:
+                self.BUILD.resolve(self.ns(profile='blank'), self.c, command)
+            self.assertEqual(x.exception.code, 5)
+
+    def test_detect_prints_the_verdict(self):
+        import importlib.machinery
+        import importlib.util
+        loader = importlib.machinery.SourceFileLoader('hao_entry', str(HERE.parent / 'hao'))
+        spec = importlib.util.spec_from_loader('hao_entry', loader)
+        hao = importlib.util.module_from_spec(spec)
+        loader.exec_module(hao)
+        for model, board, want in (('MacBookPro9,2', b'Mac-6F01561E16C75D06\0', 'supported: proven'),
+                                   ('MacBookPro11,3', b'Mac-2BD1B31983FE1663\0', 'with hardware left out'),
+                                   ('MacBook5,1', b'Mac-F42D89C8\0', 'not supported')):
+            out = __import__('io').StringIO()
+            c = self.CON.Console('steps', out=out, env={})
+            p = self.detected(model, board)
+            if model == 'MacBook5,1':
+                p['cpu_features'] = ['SSE3', 'SSSE3', 'SSE4.1']
+            v = hao.show_verdict(c, p)
+            self.assertIn(want, out.getvalue(), model)
+            self.assertEqual(v['line'] in out.getvalue(), True)
+
+
 if __name__ == '__main__':
     unittest.main()

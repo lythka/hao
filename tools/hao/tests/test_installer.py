@@ -329,14 +329,14 @@ class GenericImageTest(AsCheckout):
         self.assertEqual(Path(a.release_view['path']).parent, r.cache / 'releases')
 
     def test_this_unknown_mac_is_asked_and_stops_by_default(self):
-        mini = dict(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0')
+        mini = dict(model='Macmini99,1', board=b'Mac-F65AE981FFA204ED\0')      # not in OCLP's model table
         with TwoProfiles() as r:
             c, out, _ = console(['2', '2', '1'])         # This Mac, yes the generic image, the first stick
             a = ns(release=str(r.path), cache=str(r.cache), unproven=True)     # a Mac: only with --unproven
             self.assertEqual(INST.create_installer(a, c, FakeMac(**mini)), 0)
-            self.assertIn('This Mac (Macmini6,2) is not a model this release can install on', out.getvalue())
+            self.assertIn('This Mac (Macmini99,1) is not a model this release can install on', out.getvalue())
             self.assertEqual((a.image_profile, a.assembly, a.profile_data['model']),
-                             ('generic', 'generic-26B131', 'Macmini6,2'))
+                             ('generic', 'generic-26B131', 'Macmini99,1'))
             c, _, _ = console(['2', ''])                 # This Mac, then Return: the default is to stop
             with self.assertRaises(CON.Stopped) as x:
                 INST.create_installer(ns(release=str(r.path), cache=str(r.cache), unproven=True), c, FakeMac(**mini))
@@ -345,6 +345,33 @@ class GenericImageTest(AsCheckout):
             with self.assertRaises(CON.Stopped) as x:
                 INST.create_installer(ns(release=str(r.path), cache=str(r.cache)), c, FakeMac(**mini))
             self.assertNotIn('Make the generic image', out.getvalue())
+
+    def test_a_mac_in_oclps_table_is_composed(self):
+        """A Mac with no reviewed target but in OCLP's model table: its own composed target and assembly, the release
+        rows of the image whose overlay it shares, and a record that names the composed assembly for the drive."""
+        mini = dict(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0')
+        with TwoProfiles() as r:
+            c, out, _ = console(['2', '1'])              # This Mac, the first stick
+            a = ns(release=str(r.path), cache=str(r.cache), unproven=True)
+            self.assertEqual(INST.create_installer(a, c, FakeMac(**mini)), 0)
+            text = out.getvalue()
+            self.assertIn('Macmini6,2: not proven on this model: hao can build it (try it and report)', text)
+            self.assertIn('intel-hd4000', text)
+            self.assertNotIn('mbp92 ', text.split('Packs', 1)[1].split('\n', 1)[0])
+            self.assertEqual(a.profile_data['target'], 'macmini6-2')
+            self.assertTrue(a.assembly.endswith('macmini6-2/assemblies/macmini6-2-26B131.json'), a.assembly)
+            self.assertEqual(a.release_profile, 'golden-gate-26B131')
+            self.assertEqual(json.loads(Path(a.release_view['path']).read_text())['profile'], 'golden-gate-26B131')
+
+    def test_an_old_cpu_is_refused_before_anything(self):
+        with TwoProfiles() as r:
+            c, out, _ = console([])
+            a = ns(release=str(r.path), cache=str(r.cache), model='MacBook5,1', unproven=True)
+            with self.assertRaises(CON.Stopped) as x:
+                INST.create_installer(a, c, FakeMac())
+            self.assertEqual(x.exception.code, 5)
+            self.assertIn('MacBook5,1 is not supported', x.exception.what)
+            self.assertIn('popcnt', x.exception.why)
 
     def test_a_release_without_the_profile_refuses_it(self):
         with Release() as r, GenericTree():
@@ -537,7 +564,7 @@ class CreateInstallerTest(AsCheckout):
         a = ns(dry_run=True)
         self.assertEqual(INST.create_installer(a, c, FakeMac()), 0)
         self.assertEqual(a.disk, 'disk4')
-        self.assertIn('Type a number from 1 to 4.', out.getvalue())   # 4: this checkout's generic image
+        self.assertIn('Type a number from 1 to 5.', out.getvalue())   # 4: this checkout's generic image, 5: another Mac
         self.assertIn('Type a number from 1 to 1.', out.getvalue())
         self.assertIn('no release.json beside hao', out.getvalue())
 
@@ -810,11 +837,18 @@ class CreateInstallerTest(AsCheckout):
             self.assertEqual(INST.create_installer(a, c, FakeMac(machine='arm64')), 0)
             self.assertNotIn('This Mac (', out.getvalue())
             self.assertEqual(a.profile, str(prof))
-        # an Intel Mac this release has no target for: asked about the checkout's generic image, stops by default
+        # an Intel Mac OCLP's model table does not know: asked about the checkout's generic image, stops by default
         c, _, _ = console(['2', ''])
         with self.assertRaises(CON.Stopped) as x:
-            INST.create_installer(ns(), c, FakeMac(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0'))
+            INST.create_installer(ns(), c, FakeMac(model='Macmini99,1', board=b'Mac-F65AE981FFA204ED\0'))
         self.assertIn('not one this release can install on', x.exception.what)
+        # one it knows is composed (docs/layout.md, Composed targets): unproven, so it stops without --unproven
+        c, _, _ = console(['2', '1'])
+        a = ns()
+        with self.assertRaises(CON.Stopped) as x:
+            INST.create_installer(a, c, FakeMac(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0'))
+        self.assertIn('Macmini6,2 is not a Mac hao has proven', x.exception.what)
+        self.assertEqual((a.profile_data['target'], x.exception.code), ('macmini6-2', 5))
 
     def test_a_release_offers_no_profile_file(self):
         # hao detect is a developer command: in a release (no .git) its profile file is not a choice

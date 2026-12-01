@@ -318,6 +318,10 @@ def hao_files(top):
         cand = 'tools/hao/data/candidate-keys.pub'
         if (top / cand).is_file() and not (top / cand).is_symlink():
             out.append(cand)
+        # the targets hao composed for Macs without a reviewed one (git-ignored): the drive's hao install reads the
+        # assembly its launcher names there (builder.assembly_ref)
+        out += [str(f.relative_to(top)) for f in sorted((top / 'pipeline' / 'composed').rglob('*.json'))
+                if f.is_file() and not f.is_symlink()]
         return sorted(set(out))
     out = []
     for root, dirs, files in os.walk(top):

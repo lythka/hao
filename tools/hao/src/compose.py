@@ -21,6 +21,7 @@ Rules, in order (docs/design/generalize.md):
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import runpy
@@ -277,6 +278,7 @@ def write(result, out):
 ASSEMBLIES = TOP / 'pipeline' / 'assemblies'
 BLANK_ASSEMBLY = 'blank'     # the base of a composed target without an overlay: blank-GOLDEN
 COMPOSED = TOP / 'pipeline' / 'composed'     # where hao writes composed targets (git-ignored; copied with hao)
+COMPOSED_ENV = 'HAO_COMPOSED'                 # another folder for them (tests: never the checkout's)
 
 
 def overlays(targets=TARGETS, profiles=PROFILES):
@@ -343,18 +345,24 @@ def _rebytes(r):
     return r
 
 
-def materialize(result, root=COMPOSED, golden=None, assemblies=ASSEMBLIES, top=TOP):
+def composed_root():
+    """Where materialize writes: $HAO_COMPOSED, else pipeline/composed."""
+    return Path(os.environ[COMPOSED_ENV]) if os.environ.get(COMPOSED_ENV) else COMPOSED
+
+
+def materialize(result, root=None, golden=None, assemblies=ASSEMBLIES, top=TOP, replace=False):
     """Write a fitted composed target where the pipeline reads it (patches.py target_file, oclp_profile):
     ROOT/NAME/{targets,oclp,profiles,assemblies}/... The assembly is the base's (blank-GOLDEN, or the reviewed
     target's TARGET-GOLDEN whose overlay it shares) with this target, its own profile as the set, and no "hardware"
-    input unless it keeps the overlay. Returns the assembly's path. Files already there must say the same."""
+    input unless it keeps the overlay. Returns the assembly's path. Files already there must say the same, unless
+    REPLACE (hao composes again: what it writes now is the current composition)."""
     if result['support'] not in ('composed', 'partial') or 'base' not in result:
         raise ComposeError('only a fitted composed target is written (support %s)' % result['support'])
     name = result['name']
     base_path, base = default_assembly(result['base'], golden, assemblies)
     base_profile = json.loads(Path(_patches()['set_path'](base['patch_set'])).read_text()) \
         if str(_patches()['set_path'](base['patch_set'])).endswith('.json') else {}
-    folder = Path(root) / name
+    folder = Path(root or composed_root()) / name
     profile = {'comment': 'composed by hao for %s: %s plus the packs its OCLP patch sets and board id detect (%s)' % (
                    result['target']['model'], 'blank' if result['base'] == BLANK_ASSEMBLY else
                    'the %s image\'s overlay' % result['base'], ', '.join(result['packs'])),
@@ -373,7 +381,7 @@ def materialize(result, root=COMPOSED, golden=None, assemblies=ASSEMBLIES, top=T
              folder / 'assemblies' / ('%s-%s.json' % (name, base['golden_build'])): (json.dumps(asm, indent=2) +
                                                                                       '\n').encode()}
     for path, data in files.items():
-        if path.exists() and path.read_bytes() != data:
+        if path.exists() and path.read_bytes() != data and not replace:
             raise ComposeError('%s exists with other content: this Mac composes differently from when it was written'
                                % path)
     for path, data in files.items():

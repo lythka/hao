@@ -24,6 +24,9 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 TOOL = HERE.parent
 TOP = TOOL.parents[1]
+# targets hao composes for a Mac without a reviewed one go to a temporary folder, never the checkout's pipeline/composed
+_COMPOSED = tempfile.TemporaryDirectory(prefix='hao-composed-test-')
+os.environ['HAO_COMPOSED'] = _COMPOSED.name
 sys.path.insert(0, str(TOOL / 'src'))
 import console_ui as CON   # noqa: E402
 import detect as DETECT  # noqa: E402

@@ -741,6 +741,7 @@ def cmd_detect(a, c, host=None):
     p = DETECT.profile(DETECT.facts(host or MAC.SystemHost()))
     p['target'] = DETECT.target_for_model(p['model'])[0]
     DETECT.show(c, p)
+    show_verdict(c, p)
     if getattr(a, 'compose', None):
         show_composed(c, COMPOSE.compose(detected=p), a.compose)
     # the profile always goes to a file, named on screen, never printed (owner, 2026-11-13: "Reference the artifact")
@@ -748,6 +749,25 @@ def cmd_detect(a, c, host=None):
     out = REP.write(out, json.dumps(p, indent=1) + '\n', numbered=not a.out)   # the name written (a new file)
     c.done('Profile written to %s  (use it with --profile on the Mac that makes the USB installer)' % out, profile=str(out))
     return 0
+
+
+def show_verdict(c, p):
+    """The compatibility verdict for detected profile P (docs/layout.md, Composed targets): what hao would build for
+    this Mac with this release, what works and what is left out. Nothing is written."""
+    try:
+        r = COMPOSE.fit(COMPOSE.compose(detected=p))
+    except COMPOSE.ComposeError as x:
+        c.note(str(x))
+        return None
+    v = COMPOSE.verdict(r)
+    c.print('Verdict  %s' % c.paint('ok' if v['support'] == 'proven' else 'warn', v['line']))
+    for w in v['works']:
+        c.print('  works    %s' % w, 'files')
+    for m in v['missing']:
+        c.print('  without  %s' % m)
+    c.event('verdict', support=v['support'], target=r['name'], packs=r['packs'], overlay=r.get('overlay'),
+            deferred=r.get('deferred'))
+    return v
 
 
 SUPPORT = {'proven': 'proven: the reviewed target hao is tested on',
@@ -951,7 +971,8 @@ def builder_args(q, disk=True):
         q.add_argument('disk', nargs='?', help='the whole disk, /dev/diskN (asked when left out)')
         q.add_argument('--confirm', help='the typed confirmation, given ahead (scripts)')
     g = q.add_mutually_exclusive_group()
-    g.add_argument('--model', help='the Mac model to build for, e.g. MacBookPro9,2 (a proven model)')
+    g.add_argument('--model', help='the Mac model to build for, e.g. MacBookPro9,2 (a proven model); another Intel '
+                   'Mac in OCLP\'s model table gets a target composed for it (not proven: --unproven)')
     g.add_argument('--profile', help='a profile file from hao detect, for a Mac that is not a proven model; or an '
                    'image by name, e.g. generic: software graphics, a test baseline')
     q.add_argument('--assembly', help=dev('(developers) an assembly in pipeline/assemblies instead of the release\'s'))

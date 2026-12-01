@@ -36,6 +36,7 @@ import tempfile
 
 from console import Stopped, human_size
 import builder as BUILD
+import compose as COMPOSE
 import detect as DETECT
 import disks as DISKS
 import doctor as DOCTOR
@@ -130,6 +131,8 @@ def proven_models(release):
 
 
 GENERIC_LABEL = 'the generic image: software graphics, no GPU acceleration; a test baseline'
+OTHER_LABEL = ('Another Intel Mac, by its Model Identifier (composed from OCLP\'s model data: not proven, try it and '
+               'report)')
 
 
 def ask_mac(a, c, host, release):
@@ -151,15 +154,22 @@ def ask_mac(a, c, host, release):
                         ('profile', None)))
     if a.generic_offer:
         choices.append(('A virtual machine or a non-Apple PC (not a Mac): ' + GENERIC_LABEL, ('generic', a.generic_offer)))
+    choices.append((OTHER_LABEL, ('other', None)))
     kind, model = choose(c, 'mac', 'Which Mac is the installer for?  (its Model Identifier: Apple menu > About This '
                                    'Mac > More Info > System Report)', choices)
     if kind == 'model':
         a.model = model
+    elif kind == 'other':
+        a.model = _answer(c, 'Model Identifier (for example MacBookAir5,2): ')
+        c.event('answer', key='model', model=a.model)
     elif kind == 'generic':
         a.profile = model
     elif kind == 'detect':
         profile = DETECT.profile(DETECT.facts(host))
         profile['target'], _ = DETECT.target_for_model(profile['model'])
+        if not profile['target'] and COMPOSE.compose(detected=profile)['support'] != 'generic':
+            a.profile_data = profile        # a Mac in OCLP's model table: composed (BUILD.mac), or refused there
+            return
         if not profile['target'] and a.generic_offer and getattr(a, 'unproven', False):
             # the generic image is for virtual machines and non-Apple PCs; on a Mac only with --unproven
             pick = choose(c, 'generic', 'This Mac (%s) is not a model this release can install on. Make the generic '
@@ -225,7 +235,8 @@ def profile_release(a, path, release, cache):
     profiles = release.get('profiles') or {}
     if len(profiles) < 2:
         return path, release
-    name = BUILD.image_profile(a) or next((n for n, p in profiles.items() if p.get('assembly') == a.assembly), None)
+    name = BUILD.image_profile(a) or getattr(a, 'release_profile', None) or \
+        next((n for n, p in profiles.items() if p.get('assembly') == a.assembly), None)
     if name is None:
         return path, release
     view = release_view(release, name)
@@ -909,6 +920,8 @@ def _create_installer(a, c, host, acquire=None):
         if release is None and not getattr(a, 'kit', None):
             raise no_release(release_path)
     ask_mac(a, c, host, release)
+    if not BUILD.image_profile(a) and not getattr(a, 'kit', None):
+        BUILD.mac(a)            # a Mac without a reviewed target is composed here: it names its own assembly
     if release and not getattr(a, 'assembly', None):
         a.assembly = release_assembly(release, BUILD.image_profile(a))
     if getattr(a, 'kit', None) and not getattr(a, 'assembly', None):
@@ -1038,7 +1051,7 @@ def _create_installer(a, c, host, acquire=None):
     a.kit_dir = kit
     basesystem, opencore = stick_inputs(a, asm)
     record = dict(created=datetime.datetime.now().isoformat(timespec='seconds'), model=profile['model'],
-                  target=asm['target'], assembly=path.stem, golden_build=asm['golden_build'],
+                  target=asm['target'], assembly=BUILD.assembly_ref(path), golden_build=asm['golden_build'],
                   donor_build=asm['donor_build'], basesystem=Path(basesystem).name,
                   hao_commit=BUILD.release_of()[1],      # the install record names it (a dev drive has no git)
                   unproven=list(getattr(a, 'unproven_reasons', None) or []),   # its install launcher passes --unproven
