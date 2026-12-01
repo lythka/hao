@@ -221,6 +221,95 @@ class BuildImageBundle(unittest.TestCase):
             self.assertEqual([], ran)
 
 
+class FakeAuthorization:
+    """admin.Authorization without sudo: what was asked and checked."""
+    def __init__(self, given=True):
+        self.asked, self.checked, self.given = [], 0, given
+
+    def authorize(self, prompt):
+        self.asked.append(prompt)
+        if not self.given:
+            raise CON.Stopped('Administrator authorization was not given.')
+
+    def check(self):
+        self.checked += 1
+
+
+class BuildImageAsUser(unittest.TestCase):
+    """create-installer's privilege model: hao runs as the user (`curl | sh`), asks the password once (admin.py) and
+    runs its root step, the assembly, through sudo -n."""
+    def build(self, d, authorization, host):
+        out = Path(d) / 'images' / 'macOS27-26B131-mbp92'
+        ran = []
+
+        def run(cmd, env=None):
+            cmd = [str(x) for x in cmd]; ran.append(cmd)
+            if '--stage-kit' in cmd:
+                (Path(cmd[cmd.index('--work') + 1]) / 'share').mkdir(parents=True)
+            if 'golden-assemble.sh' in ' '.join(cmd):
+                local = Path(cmd[cmd.index('sh') + 3]); (local / 'work').mkdir(parents=True)
+                (local / 'target.img').write_bytes(b'img')
+            if cmd[0] == 'rm':
+                os.unlink(cmd[-1])
+            return 0
+        c, _ = console()
+        if authorization is not None:
+            c.authorization = authorization
+        a = mock.Mock(out=str(out), work=d + '/work', bundle=True, model='MacBookPro9,2', deliver='none')
+        path = os.environ.get('PATH')
+        try:
+            BUILD.build_image_here(a, c, host, Path('a.json'), {}, run=run)
+        finally:
+            os.environ['PATH'] = path
+        return ran
+
+    def test_the_assembly_runs_through_sudo_on_the_password_asked_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            auth = FakeAuthorization()
+            ran = self.build(d, auth, FakeHost(uid=501, csr=0, args='-v'))      # an everyday macOS, as the user
+            stage, assemble, chown, collect, bundle, remove = ran
+            self.assertEqual(['sudo', '-n', 'sh'], assemble[:3])
+            self.assertTrue(assemble[3].endswith('golden-assemble.sh'))
+            self.assertEqual(['--finish', 'firmlinks,snapshot'], assemble[-2:])  # SIP on: the target finishes
+            local = Path(assemble[5])
+            self.assertEqual(['sudo', '-n', '/usr/sbin/chown', '%d:%d' % (os.getuid(), os.getgid()), str(local),
+                              str(local / 'target.img')], chown)
+            for step in (stage, collect, bundle, remove):                       # everything else as the user
+                self.assertNotEqual('sudo', step[0])
+            self.assertEqual([BUILD.ADMIN_PROMPT], sorted(set(auth.asked)))
+            self.assertEqual(1, auth.checked)
+
+    def test_as_root_nothing_is_asked_and_without_authorization_a_user_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            auth = FakeAuthorization()
+            ran = self.build(d + '/root', auth, FakeHost(csr=0, args='-v'))
+            self.assertEqual('sh', ran[1][0])
+            self.assertEqual([], auth.asked)
+            self.assertFalse(any('chown' in ' '.join(cmd) for cmd in ran))
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(CON.Stopped) as x:
+            self.build(d, None, FakeHost(uid=501, csr=0, args='-v'))
+        self.assertIn('not running as root', x.exception.what)
+
+    def test_a_password_not_given_stops_before_anything_is_assembled(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(CON.Stopped) as x:
+            self.build(d, FakeAuthorization(given=False), FakeHost(uid=501, csr=0, args='-v'))
+        self.assertIn('authorization', x.exception.what)
+
+    def test_the_user_path_asks_first_and_the_command_holds_an_authorization(self):
+        c, _ = console()
+        auth = FakeAuthorization()
+        c.authorization = auth
+        BUILD.ask_admin(c, FakeHost(uid=501))
+        self.assertEqual([BUILD.ADMIN_PROMPT], auth.asked)
+        BUILD.ask_admin(c, FakeHost())                                         # root: nothing to ask
+        self.assertEqual(1, len(auth.asked))
+        seen = []
+        with mock.patch.object(BUILD, '_build_image', lambda a, c, *x: seen.append(c.authorization) or 0):
+            self.assertEqual(0, BUILD.build_image(mock.Mock(), c))
+        import admin
+        self.assertIsInstance(seen[0], admin.Authorization)
+
+
 class BuildImageAsks(unittest.TestCase):
     def ask(self, answers, **kw):
         import io
