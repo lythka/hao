@@ -35,4 +35,5 @@ golden-gate-icon-caches           # IconServices store and root/Setup indexes ha
 golden-gate-update-policy         # Background Security Improvements (splats) and macOS updates never install on their own: SoftwareUpdate prefs on Data
 golden-gate-deep-sleep-off        # deep sleep (standby, autopoweroff, hibernation) off by default, diag#79: a one-time pmset daemon on Data
 golden-gate-unsupported-daemons   # Apple services this hardware cannot run (Apple Intelligence: modelmanagerd, modelcatalogd) disabled by launchd override on Data, diag#19
+golden-gate-fat-kext-mount        # FAT and exFAT mount with the kernel drivers (DiskArbitration prefs and feature flag overrides on Data)
 hao-command                       # the hao command on the Mac: bundled CPython + tools/hao under /usr/local/lib/hao, /usr/local/bin/hao
