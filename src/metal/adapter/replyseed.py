@@ -461,6 +461,129 @@ def deterministic_tar(folder, members, tar):
                     t.addfile(ti, f)
 
 
+# Families (standin.c family_bytes): a render-stage request's descriptor hash and color pixel format do not change the
+# HD 4000 compile. A family entry is written only when the family's request, compiled with each of FAMILY_FORMATS and
+# with another hash, gives the representative's reply apart from 3802's volatile bytes, and the stand-in gives every
+# such variant the same family key.
+FAMILY_FORMATS = (10, 30, 70, 71, 80, 81, 90, 94, 110, 115, 125)   # R8, RG8, RGBA8(+sRGB), BGRA8(+sRGB), RGB10A2,
+FMT_TAG = bytes([6, 0, 8, 0, 6, 0, 6, 0, 0, 0, 0, 0])               # BGR10A2, RGBA16, RGBA16F, RGBA32F
+
+
+def format_fields(req):
+    """(block u16 offset, AIRP byte offset, format) of a render-stage request, as standin.c family_bytes finds them,
+    or None."""
+    if len(req) < 0x68:
+        return None
+    w = struct.unpack_from('<26I', req)
+    bo, bl, mo, ms = w[4], w[7], w[24], w[25]
+    if bl < 18 or bo < 88 or bo + 18 > len(req) or mo + ms > len(req):
+        return None
+    fmt = struct.unpack_from('<H', req, bo + 16)[0] >> 4
+    if not 0 < fmt <= 255:
+        return None
+    hits = [i for i in range(mo + ms + 12, len(req)) if req[i] == fmt and req[i - 12:i] == FMT_TAG]
+    return (bo + 16, hits[0], fmt) if len(hits) == 1 else None
+
+
+def with_format(req, fmt=None, hash_byte=None):
+    b = bytearray(req)
+    u, at, _ = format_fields(req)
+    if fmt is not None:
+        low = struct.unpack_from('<H', b, u)[0] & 0xf
+        struct.pack_into('<H', b, u, (fmt << 4) | low)
+        b[at] = fmt
+    if hash_byte is not None:
+        b[56:88] = bytes([hash_byte]) * 32
+    return bytes(b)
+
+
+def volatile_equal(a, b):
+    """A and B are the same reply apart from what 3802 writes differently each time (heap pointers, compile time):
+    same size, at most 4 runs of at most 8 differing bytes."""
+    if len(a) != len(b):
+        return False
+    runs, last = [], None
+    for i in (i for i in range(len(a)) if a[i] != b[i]):
+        if last is not None and i - last <= 8:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+        last = i
+    return len(runs) <= 4 and all(e - s < 8 for s, e in runs)
+
+
+def entry_payload(path):
+    b = Path(path).read_bytes()
+    el = struct.unpack_from('<I', b, 44)[0]
+    return b[88:88 + el], b[88 + el:]
+
+
+def entry_bytes(key_hex, reply, err=b''):
+    body = err + reply
+    return (b'HAOREPL1' + bytes.fromhex(key_hex) + struct.pack('<IIQ', 0, len(err), len(reply)) +
+            hashlib.sha256(body).digest() + body)
+
+
+def families(h, env, work, seed_dir, kept, reqfile, jobs):
+    """Validated family entries into SEED_DIR; returns the manifest's "families" list."""
+    def fkey(cap):
+        o = work / 'fk.txt'
+        r = subprocess.run([str(h), 'family', str(cap), str(o)], env=env, capture_output=True, text=True)
+        return o.read_text() if r.returncode == 0 else None
+    fams = {}
+    for key, e in sorted(kept.items()):
+        if e['type'] != 1 or not e['bound']:
+            continue
+        cap = reqfile[key]
+        if format_fields(read_cap(cap)['request']) is None:
+            continue
+        fk = fkey(cap)
+        if fk:
+            fams.setdefault(fk, []).append(key)
+    vdir = work / 'family-variants'
+    vdir.mkdir()
+    off = dict(env, HAO_REPLY_CACHE='0')
+    jobs_list, plan = [], {}
+    for fk, members in sorted(fams.items()):
+        rep = members[0]
+        c = read_cap(reqfile[rep])
+        variants = [(f'f{f}', with_format(c['request'], fmt=f)) for f in FAMILY_FORMATS] + \
+                   [('hash', with_format(c['request'], hash_byte=0x5a))]
+        plan[fk] = []
+        for tag, req in variants:
+            p = vdir / f'{fk[:16]}-{tag}.cap'
+            write_cap(p, dict(c, request=req))
+            plan[fk].append((tag, p))
+            jobs_list.append(p)
+    def compile_one(p):
+        r = subprocess.run([str(h), 'replay', str(p), str(p.with_suffix('.reply'))], env=off, capture_output=True,
+                           text=True, timeout=1800)
+        return p, r.returncode
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count()) as ex:
+        done = dict(ex.map(compile_one, jobs_list))
+    out = []
+    for fk, members in sorted(fams.items()):
+        rep_err, rep_reply = entry_payload(seed_dir / members[0])
+        why = []
+        for m in members[1:]:
+            if not volatile_equal(entry_payload(seed_dir / m)[1], rep_reply):
+                why.append(f'member {m[:12]} differs')
+        for tag, p in plan[fk]:
+            if fkey(p) != fk:
+                why.append(f'{tag}: another family key')
+            elif done[p] != 0 or not p.with_suffix('.reply').is_file():
+                why.append(f'{tag}: compile failed')
+            elif not volatile_equal(p.with_suffix('.reply').read_bytes(), rep_reply):
+                why.append(f'{tag}: another reply')
+        if not why:
+            (seed_dir / fk).write_bytes(entry_bytes(fk, rep_reply, rep_err))
+        out.append({'key': fk, 'members': members, 'checked': [t for t, _ in plan[fk]],
+                    'kept': not why, 'why': why})
+        print(f'replyseed: family {fk[:12]} ({len(members)} seen) {"kept" if not why else "refused: " + "; ".join(why)}',
+              file=sys.stderr)
+    return out
+
+
 def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     out, viewdir, metal27 = Path(out), Path(viewdir), Path(metal27)
     if out.exists():
@@ -520,7 +643,7 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
             print(f'replyseed: {futs[f][:12]} key {str(r["key"])[:12]} status {r["status"]} {r["ms"]} ms', file=sys.stderr)
     seed = work / 'seed'
     (seed / SEED_PATH).mkdir(parents=True)
-    kept, not_kept, timings = {}, [], []
+    kept, not_kept, timings, reqfile = {}, [], [], {}
     for ident in sorted(groups):
         r, cs = results[ident], groups[ident]
         srcs = sorted({(c['process'], c['pid'], c['seq']) for c in cs})
@@ -544,6 +667,8 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
         ent['sources'] = sorted(ent['sources'] + src, key=lambda x: (x['process'], x['pid'], x['seq']))
         ent['device_keys_differ'] = sorted(set(ent['device_keys_differ']) | set(mism))
         shutil.copyfile(e, seed / SEED_PATH / r['key'])
+        reqfile.setdefault(r['key'], reqs / f'{ident}.cap')
+    fam = families(h, env, work, seed / SEED_PATH, kept, reqfile, jobs)
     manifest = {
         'format': FORMAT, 'what': 'Metal27 compile-reply seed (src/metal/adapter/replyseed.py)', 'path': '/' + SEED_PATH,
         'key': {'translator': stamp, 'template_sha256': tmpl_sha, 'os': osb, 'switches': SWITCHES,
@@ -551,6 +676,7 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
         'stack': st['components'],
         'entries': [kept[k] for k in sorted(kept)],
         'not_kept': sorted(not_kept, key=lambda x: x['request_sha256']),
+        'families': fam,
     }
     manifest['key']['template_hex'] = template.read_bytes().hex()
     text = json.dumps(manifest, indent=1, sort_keys=True) + '\n'
@@ -558,14 +684,16 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     (out / 'manifest.json').write_text(text)
     (seed / SEED_PATH / 'stack.txt').write_text(''.join(f"{c['label']} {c['kind']} {c['identity']}\n"
                                                         for c in st['components']))
-    members = [f'{SEED_PATH}/{k}' for k in sorted(kept)] + [f'{SEED_PATH}/manifest.json', f'{SEED_PATH}/stack.txt']
+    members = [f'{SEED_PATH}/{k}' for k in sorted(set(kept) | {f['key'] for f in fam if f['kept']})] + \
+        [f'{SEED_PATH}/manifest.json', f'{SEED_PATH}/stack.txt']
     deterministic_tar(seed, members, out / 'metal27-replies.tar')
     keys = {'format': FORMAT, 'key': manifest['key'],
             'stack': [{k: c[k] for k in ('label', 'path', 'kind', 'identity')} for c in st['components']],
             'entries': [{k: e[k] for k in ('key', 'type', 'bound', 'plugin_path', 'request_sha256', 'request_size',
                                            'sources')} | {'reply_size': struct.unpack_from('<Q', (seed / SEED_PATH / e['key']).read_bytes(), 48)[0]}
                         for e in manifest['entries']],
-            'not_kept': [{k: n[k] for k in ('request_sha256', 'type', 'status', 'sources')} for n in manifest['not_kept']]}
+            'not_kept': [{k: n[k] for k in ('request_sha256', 'type', 'status', 'sources')} for n in manifest['not_kept']],
+            'families': fam}
     (out / 'keys.json').write_text(json.dumps(keys, indent=1, sort_keys=True) + '\n')
     (out / 'timings.json').write_text(json.dumps(sorted(timings, key=lambda x: -(x['ms'] or 0)), indent=1) + '\n')
     record = {'tool': 'src/metal/adapter/replyseed.py build', 'view': json.loads((viewdir / 'view.json').read_text())

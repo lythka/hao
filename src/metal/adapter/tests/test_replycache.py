@@ -197,6 +197,86 @@ class ReplyCache(unittest.TestCase):
         ms = float(err.split('[harness] create during compile ')[1].split()[0])
         self.assertLess(ms, 1000, err[-500:])
 
+    # family keys (render-stage variants: descriptor hash and color pixel format)
+    @staticmethod
+    def stage(fmt=80, hash_byte=0x11, flags=0x500844, tag=True, twice=False):
+        b = bytearray(0x300)
+        w = {1: flags, 4: 0xe0, 7: 18, 22: 0x100, 23: 4, 24: 0x108, 25: 0x80}
+        for k, v in w.items():
+            b[4 * k:4 * k + 4] = v.to_bytes(4, 'little')
+        b[56:88] = bytes([hash_byte]) * 32
+        b[0xe0 + 16:0xe0 + 18] = (fmt << 4).to_bytes(2, 'little')
+        b[0x100:0x104] = b'Xgc\0'
+        b[0x108:0x188] = bytes(range(0x80))
+        for at in ((0x200, 0x240) if twice else (0x200,)):
+            if tag:
+                b[at - 12:at] = SEED['FMT_TAG']
+            b[at] = fmt
+        return bytes(b)
+
+    def family(self, c, h=None, **kw):
+        out = self.d / 'fam.txt'
+        r = subprocess.run([str(h or self.h), 'family', str(c), str(out)], env=self.env(**kw), capture_output=True, text=True)
+        return out.read_text() if r.returncode == 0 else None
+
+    def test_family_key_ignores_hash_and_format_only(self):
+        base = self.family(cap(self.d / 'a.cap', self.stage(), type_=1))
+        self.assertIsNotNone(base)
+        for i, kw in enumerate(({'fmt': 70}, {'fmt': 115}, {'hash_byte': 0x5a})):
+            self.assertEqual(self.family(cap(self.d / f'v{i}.cap', self.stage(**kw), type_=1)), base, kw)
+        self.assertNotEqual(self.family(cap(self.d / 'f.cap', self.stage(flags=0x500845), type_=1)), base)
+        self.assertNotEqual(self.key(cap(self.d / 'k.cap', self.stage(), type_=1)), base, 'not the exact key')
+        for i, kw in enumerate(({'tag': False}, {'twice': True})):
+            self.assertIsNone(self.family(cap(self.d / f'n{i}.cap', self.stage(**kw), type_=1)), kw)
+        self.assertIsNone(self.family(cap(self.d / 'p.cap', self.stage(), type_=1, bound=False)), 'plugin-less')
+        # replyseed.py's view of the same fields
+        req = self.stage(fmt=70)
+        u, at, fmt = SEED['format_fields'](req)
+        self.assertEqual((u, at, fmt), (0xe0 + 16, 0x200, 70))
+        self.assertEqual(self.family(cap(self.d / 'w.cap', SEED['with_format'](req, fmt=94, hash_byte=1), type_=1)), base)
+
+    def test_family_entries_come_from_the_seed_only_after_the_exact_key(self):
+        a = cap(self.d / 'a.cap', self.stage(fmt=80), type_=1)
+        b = cap(self.d / 'b.cap', self.stage(fmt=115, hash_byte=0x22), type_=1)
+        fk = self.family(a)
+        seed, cache = self.d / 'seed', self.d / 'cache'
+        seed.mkdir(); cache.mkdir()
+        (cache / fk).write_bytes(entry(fk, b'family-in-cache'))
+        rc, r, err = self.replay(b, HAO_REPLY_SEED=seed, HAO_REPLY_CACHE_DIR=cache, HAO_STANDIN_LOG=1)
+        self.assertNotEqual(r, b'family-in-cache', 'a family entry counts only in the seed')
+        n = self.compiles()
+        (seed / fk).write_bytes(entry(fk, b'family-reply'))
+        rc, r, err = self.replay(b, HAO_REPLY_SEED=seed, HAO_REPLY_CACHE='seed', HAO_STANDIN_LOG=1)
+        self.assertEqual((rc, r), (0, b'family-reply'), err)
+        self.assertIn('from the family', err)
+        self.assertEqual(self.compiles(), n)
+        kb = self.key(b)
+        (seed / kb).write_bytes(entry(kb, b'exact-reply'))
+        self.assertEqual(self.replay(b, HAO_REPLY_SEED=seed, HAO_REPLY_CACHE='seed')[1], b'exact-reply', 'exact first')
+        other = cap(self.d / 'c.cap', self.stage(flags=0x500845), type_=1)
+        self.assertNotEqual(self.replay(other, HAO_REPLY_SEED=seed, HAO_REPLY_CACHE='seed')[1], b'family-reply')
+
+    def test_capture_log_names_where_each_reply_came_from(self):
+        c = cap(self.d / 'a.cap', b'WHERE' * 40)
+        capdir, cache = self.d / 'captures', self.d / 'cache'
+        capdir.mkdir()
+        self.replay(c, HAO_STANDIN_CAPTURE_DIR=capdir, HAO_REPLY_CACHE_DIR=cache)
+        self.replay(c, HAO_STANDIN_CAPTURE_DIR=capdir, HAO_REPLY_CACHE_DIR=cache)
+        lines = ''.join(p.read_text() for p in capdir.glob('*.caplog'))
+        self.assertIn(' from=compiled status=0 ', lines)
+        self.assertIn(' from=cache status=0 ', lines)
+
+    def test_volatile_equal(self):
+        a = bytes(range(256)) * 4
+        b = bytearray(a); b[10:14] = b'\xff' * 4; b[500] ^= 1
+        self.assertTrue(SEED['volatile_equal'](a, bytes(b)))
+        self.assertFalse(SEED['volatile_equal'](a, a[:-1]))
+        c = bytearray(a); c[100:120] = b'\0' * 20
+        self.assertFalse(SEED['volatile_equal'](a, bytes(c)), 'a 20-byte change is code')
+        d = bytearray(a)
+        for i in range(0, 1000, 100): d[i] ^= 0x80
+        self.assertFalse(SEED['volatile_equal'](a, bytes(d)), 'ten scattered changes')
+
     def test_plugin_less_requests_are_kept_too(self):
         c = cap(self.d / 'a.cap', b'SPECIALIZE' * 30, type_=2, bound=False)
         cache = self.d / 'cache'

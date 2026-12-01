@@ -363,8 +363,11 @@ bad:
   free(b); close(fd); return NULL;
 }
 uint8_t *hao_rc_lookup(const uint8_t key[32], size_t *len, char **err, int *from) {
+  return hao_rc_lookup_in(key, 3, len, err, from);
+}
+uint8_t *hao_rc_lookup_in(const uint8_t key[32], int where, size_t *len, char **err, int *from) {
   if (!gK.ok) return NULL;
-  int mode = hao_rc_mode();
+  int mode = hao_rc_mode() & where;
   const char *dirs[2] = {mode & 1 ? seed_dir() : NULL, mode & 2 ? cache_dir() : NULL};
   for (int k = 0; k < 2; k++) {
     uint8_t *r = dirs[k] ? entry_read(dirs[k], key, len, err) : NULL;

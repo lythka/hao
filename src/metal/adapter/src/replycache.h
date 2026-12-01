@@ -41,6 +41,8 @@ const char *hao_rc_root(void);
 // The reply for KEY (malloc'd, *len; *err malloc'd or NULL; *from 1 seed, 2 cache), or NULL: a miss, or an entry that
 // does not check.
 uint8_t *hao_rc_lookup(const uint8_t key[32], size_t *len, char **err, int *from);
+// The same in the folders WHERE allows (bit 1 the seed, bit 2 the process's cache), within hao_rc_mode().
+uint8_t *hao_rc_lookup_in(const uint8_t key[32], int where, size_t *len, char **err, int *from);
 // Keep a successful reply (status 0) in the process's own cache. 0 kept, -1 not.
 int hao_rc_store(const uint8_t key[32], const void *reply, size_t len, const char *err);
 

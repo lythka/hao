@@ -27,6 +27,7 @@
 //                                                (HARNESS_REENTER: the reply handler waits for another thread's
 //                                                MTLCodeGenServiceCreate; prints "[harness] reenter ok|blocked")
 //   standin_harness key CAP OUT                  only the stand-in's key for CAP (hex into OUT; exit 4: no key)
+//   standin_harness family CAP OUT               the family key of CAP (hex into OUT; exit 4: none)
 //   standin_harness describe X OUT               the key's request-independent parts (hao_rc_describe) into OUT
 // Exit 0 and OUT written, or exit 3 when the stand-in would not rewrite (layout refused / no change).
 #include "../src/standin.c"
@@ -43,7 +44,7 @@ int main(int argc, char **argv) {
     if (!rc_ready()) { fprintf(stderr, "[harness] no key parts\n"); return 4; }
     const char *t = hao_rc_describe(); return put(argv[3], t, strlen(t));
   }
-  if ((!strcmp(argv[1], "replay") || !strcmp(argv[1], "key")) && argc == 4) {
+  if ((!strcmp(argv[1], "replay") || !strcmp(argv[1], "key") || !strcmp(argv[1], "family")) && argc == 4) {
     size_t cn; uint8_t *c = readfile(argv[2], &cn);
     if (!c || cn < 112 || memcmp(c, "HAOCAP01", 8)) { fprintf(stderr, "[harness] not a capture record\n"); return 2; }
     uint32_t u[4]; uint64_t rq, tl; uint32_t pl, gl;
@@ -52,7 +53,7 @@ int main(int argc, char **argv) {
     const uint8_t *pp = c + 112 + gl, *td = pp + pl, *req = td + tl;
     char *path = strndup((const char *)pp, pl);
     unsigned type = u[0], plugin = u[1];
-    int only_key = !strcmp(argv[1], "key");  // no compiler loaded: the key's plugin path and target data directly
+    int only_key = strcmp(argv[1], "replay") != 0;  // no compiler loaded: the key's plugin path and target data directly
     void *svc = only_key ? (void *)&only_key : MTLCodeGenServiceCreate(NULL);  // as 27's Metal does
     if (plugin != 0xffffffffu) {
       if (only_key) service_plugin(svc, path, td, (size_t)tl);
@@ -65,6 +66,11 @@ int main(int argc, char **argv) {
     if (keyed) hao_rc_hex(key, 32, kh);
     fprintf(stderr, "[harness] key %s captured %s\n", kh, cap);
     if (!strcmp(argv[1], "key")) { if (!keyed) return 4; return put(argv[3], kh, 64); }
+    if (!strcmp(argv[1], "family")) {
+      lock(); int fk = !family_key(svc, plugin, type, req, (size_t)rq, key); unlock();
+      if (!fk) return 4;
+      hao_rc_hex(key, 32, kh); return put(argv[3], kh, 64);
+    }
     uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     __block int st = -1; __block uint8_t *rep = NULL; __block size_t rn = 0;
     int reenter = getenv("HARNESS_REENTER") != NULL;

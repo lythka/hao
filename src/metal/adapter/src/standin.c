@@ -1036,6 +1036,42 @@ static int reply_key(void *s, unsigned plugin, unsigned type, const void *d, siz
 // The capture build always captures (its cache off); the installed product build captures while it serves when the
 // root-owned switch file /private/var/db/hao/metal27-capture is there (hits and misses alike); the test build with
 // HAO_STANDIN_CAPTURE_DIR.
+// Family key (v5). A render pipeline stage's request (plugin-bound type 1) carries, besides the function's AIR, Metal27's
+// 32-byte descriptor hash (bytes 0x38-0x57), the color attachment's pixel format twice (the u16 at header block
+// [w4] + 16 holds format << 4; the AIRP pipeline record after the module holds it as a byte after kFmtTag) and flag
+// bits. QuartzCore's FragmentShaderConfig variants differ only there, and only the flag bits change what the HD 4000
+// compiler makes (host: formats 70/80/115 and a zeroed hash give one reply, apart from 3802's heap pointers and
+// compile time). The family key is the reply key of the request with the hash and both format fields zeroed. It is
+// looked up in the seed only, after the exact key: the seed builder writes a family entry only after compiling the
+// family with other formats and another hash and finding the same reply (replyseed.py). A request of another shape
+// has no family key.
+#define FAMILY_TYPE 0x80000000u
+static const uint8_t kFmtTag[12] = {6, 0, 8, 0, 6, 0, 6, 0, 0, 0, 0, 0};
+static uint8_t *family_bytes(unsigned plugin, unsigned type, const uint8_t *d, size_t sz) {
+  if (plugin == 0xffffffffu || type != 1 || sz < 0x68) return NULL;
+  uint32_t w[26]; memcpy(w, d, sizeof w);
+  size_t bo = w[4], bl = w[7], mo = w[24], ms = w[25];
+  if (bl < 18 || bo < 88 || bo + 18 > sz || mo + ms > sz) return NULL;
+  uint16_t f16; memcpy(&f16, d + bo + 16, 2);
+  unsigned fmt = f16 >> 4;
+  if (!fmt || fmt > 255) return NULL;
+  size_t at = 0, hits = 0;
+  for (size_t i = mo + ms + 12; i < sz; i++)
+    if (d[i] == fmt && !memcmp(d + i - 12, kFmtTag, 12)) { at = i; hits++; }
+  if (hits != 1) return NULL;
+  uint8_t *c = malloc(sz); memcpy(c, d, sz);
+  memset(c + 56, 0, 32);
+  uint16_t low = f16 & 0xf; memcpy(c + bo + 16, &low, 2);
+  c[at] = 0;
+  return c;
+}
+static int family_key(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, uint8_t key[32]) {
+  uint8_t *f = family_bytes(plugin, type, d, sz);
+  int r = f ? reply_key(s, plugin, type | FAMILY_TYPE, f, sz, key) : -1;
+  free(f);
+  return r;
+}
+
 static int capture_on(void) {
 #if defined(HAO_STANDIN_CAPTURE)
   return 1;
@@ -1159,14 +1195,20 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
   unsigned seq = ++gCapSeq;
   if (cap) capture_request(seq, s, plugin, type, d, sz, keyed ? key : NULL);
   uint64_t t0 = now_ns();
-  int from = 0;
+  int from = 0; const char *fw = NULL;
   h.r = keyed && mode ? hao_rc_lookup(key, &h.rs, &h.err, &from) : NULL;
+  if (h.r) fw = from == 1 ? "seed" : "cache";
+  else if (keyed && (mode & 1)) {  // the seed's validated family entry
+    uint8_t fk[32];
+    if (!family_key(s, plugin, type, d, sz, fk) && (h.r = hao_rc_lookup_in(fk, 1, &h.rs, &h.err, &from))) fw = "family";
+  }
   if (h.r) {
-    const char *fw = from == 1 ? "seed" : "cache";
     h.seen = 1; h.st = 0;
+    double ms = (now_ns() - t0) / 1e6;
     say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, h.rs);
     dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, h.rs);
-    request_log(type, hx, fw, (now_ns() - t0) / 1e6);
+    request_log(type, hx, fw, ms);
+    if (cap) cap_line("%05u %s type=%u from=%s status=0 reply=%zu ms=%.3f\n", seq, hx, type, fw, h.rs, ms);
     unlock(); deliver(&h, cb); return;
   }
   build(s, plugin, type, d, sz, keep_reply);
@@ -1176,7 +1218,7 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
     say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", h.rs, ms);
   }
   request_log(type, hx, !h.seen || h.st ? "compiled, failed" : "compiled", ms);
-  if (cap) cap_line("%05u %s type=%u status=%u reply=%zu ms=%.3f\n", seq, hx, type, h.seen ? h.st : 1, h.rs, ms);
+  if (cap) cap_line("%05u %s type=%u from=compiled status=%u reply=%zu ms=%.3f\n", seq, hx, type, h.seen ? h.st : 1, h.rs, ms);
   unlock();
   deliver(&h, cb);
 }
