@@ -2,9 +2,10 @@
 python3.14 -I -B -m unittest discover -s patches/golden-gate-launchd-warm/tests
 
 Real inputs, skipped when unset:
-  LAUNCHD_WARM_SYSTEM=PATH   a read-only 26B131 System volume (or a copy of its three files at their paths): the job
-                             plists com.apple.kernelmanager_helper (2de9e533...) and com.apple.mbsystemadministration
-                             (34d524fb...), and the pristine System/Library/xpc/launchd.plist (4b1277b3...); the test
+  LAUNCHD_WARM_SYSTEM=PATH   a read-only 26B131 System volume (or a copy of its four files at their paths): the job
+                             plists com.apple.kernelmanager_helper (2de9e533...), com.apple.mbsystemadministration
+                             (34d524fb...) and com.apple.familycontrols (6248c847...), and the pristine
+                             System/Library/xpc/launchd.plist (4b1277b3...); the test
                              first applies golden-gate-userspace's launchd-job-cache.json, which runs earlier in the set"""
 import json
 import os
@@ -25,10 +26,11 @@ USERSPACE_CACHE_SPEC = S.load(TOP / 'patches/golden-gate-userspace/edits/launchd
 CACHE = 'System/Library/xpc/launchd.plist'
 KM = 'System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist'
 MB = 'System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist'
-JOBS = (KM, MB)
+FC = 'System/Library/LaunchDaemons/com.apple.familycontrols.plist'
+JOBS = (KM, MB, FC)
 
 # Apple's jobs, key for key. kernelmanager_helper: 26B131 and Tahoe 25G332 have the same file (2de9e533...).
-# mbsystemadministration: 26B131 (34d524fb...).
+# mbsystemadministration: 26B131 (34d524fb...). familycontrols: 26B131 (6248c847...).
 APPLE = {
     KM: {'_PanicOnCrash': {'PanicOnConsecutiveCrash': True}, 'EnablePressuredExit': True, 'EnableTransactions': True,
          'Label': 'com.apple.kernelmanager_helper', 'MachServices': {'com.apple.KernelManagementHelperServer': True},
@@ -39,10 +41,16 @@ APPLE = {
          'POSIXSpawnType': 'Adaptive',
          'ProgramArguments': ['/System/Library/CoreServices/Setup Assistant.app/Contents/Resources/mbsystemadministration'],
          'UserName': 'root'},
+    FC: {'EnablePressuredExit': False, 'EnableTransactions': True, 'Label': 'com.apple.familycontrols',
+         'MachServices': {'com.apple.familycontrols': True, 'com.apple.familycontrols.authorizer': True},
+         'ProcessType': 'Adaptive',
+         'ProgramArguments': ['/System/Library/PrivateFrameworks/FamilyControls.framework/Resources/parentalcontrolsd'],
+         'QueueDirectories': ['/Library/Application Support/Apple/ParentalControls/ALRHelperJobs']},
 }
 WARMED = {
     KM: dict(APPLE[KM], RunAtLoad=True, POSIXSpawnType='Interactive'),
     MB: dict(APPLE[MB], KeepAlive={'PathState': {'/private/var/db/.AppleSetupDone': False}}, POSIXSpawnType='Interactive'),
+    FC: dict(APPLE[FC], RunAtLoad=True),
 }
 
 
@@ -52,6 +60,7 @@ def synthetic_cache():
                                                                          'RunAtLoad': True},
         '/' + KM: dict(APPLE[KM]),
         '/' + MB: dict(APPLE[MB]),
+        '/' + FC: dict(APPLE[FC]),
         '/System/Library/LaunchAgents/com.apple.hybridsearchd.plist': {'Label': 'com.apple.hybridsearchd'}},
         'VersionNumber': 1}, fmt=plistlib.FMT_BINARY, sort_keys=False)
 
@@ -78,6 +87,10 @@ class Declaration(unittest.TestCase):
         set_keys = {k[0]: v for k, v in keys(MB)}
         self.assertEqual(set_keys['KeepAlive'], {'PathState': {'/private/var/db/.AppleSetupDone': False}})
         self.assertNotIn('RunAtLoad', set_keys)
+
+    def test_parental_controls_starts_at_load_at_apples_priority(self):
+        set_keys = {k[0]: v for k, v in keys(FC)}
+        self.assertEqual(set_keys, {'RunAtLoad': True})   # ProcessType stays Adaptive: its start does not compete
 
     def apply(self, spec, data):
         return engine.apply(spec, data, repo=str(TOP))
