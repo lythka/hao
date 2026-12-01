@@ -650,7 +650,16 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
         mism = sorted({c['key'] for c in cs if c['key'] != '00' * 32 and c['stack'] == st['digest'] and
                        c['key'] != r['key']})
         e = entries / (r['key'] or '-')
-        if r['rc'] != 0 or r['status'] != 0 or not r['key'] or not e.is_file():
+        source = 'host'
+        if (r['rc'] != 0 or r['status'] != 0 or not e.is_file()) and r['key'] and any(
+                (Path(cd) / 'entries' / r['key']).is_file() and verify_entry(Path(cd) / 'entries' / r['key'], r['key'])
+                for cd in captures):
+            # the host could not compile it; a device compiled it with this stand-in and stack (same key)
+            e = next(Path(cd) / 'entries' / r['key'] for cd in captures if (Path(cd) / 'entries' / r['key']).is_file())
+            source = 'device'
+        elif r['rc'] != 0 or r['status'] != 0:
+            e = Path('-')
+        if not r['key'] or not e.is_file():
             not_kept.append({'request_sha256': hashlib.sha256(c0['request']).hexdigest(), 'type': c0['type'],
                              'rc': r['rc'], 'status': r['status'], 'error': r['error'], 'sources': src,
                              'tail': r['tail'][-400:]})
@@ -659,7 +668,7 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
                                          'plugin_path': c0['plugin_path'] or None,
                                          'request_size': len(c0['request']),
                                          'request_sha256': hashlib.sha256(c0['request']).hexdigest(),
-                                         'entry_size': e.stat().st_size, 'entry_sha256': sha256(e),
+                                         'entry_size': e.stat().st_size, 'entry_sha256': sha256(e), 'source': source,
                                          'sources': [], 'device_keys_differ': []})
         ent['sources'] = sorted(ent['sources'] + src, key=lambda x: (x['process'], x['pid'], x['seq']))
         ent['device_keys_differ'] = sorted(set(ent['device_keys_differ']) | set(mism))
@@ -687,7 +696,7 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     keys = {'format': FORMAT, 'key': manifest['key'],
             'stack': [{k: c[k] for k in ('label', 'path', 'kind', 'identity')} for c in st['components']],
             'entries': [{k: e[k] for k in ('key', 'type', 'bound', 'plugin_path', 'request_sha256', 'request_size',
-                                           'sources')} | {'reply_size': struct.unpack_from('<Q', (seed / SEED_PATH / e['key']).read_bytes(), 48)[0]}
+                                           'sources', 'source')} | {'reply_size': struct.unpack_from('<Q', (seed / SEED_PATH / e['key']).read_bytes(), 48)[0]}
                         for e in manifest['entries']],
             'not_kept': [{k: n[k] for k in ('request_sha256', 'type', 'status', 'sources')} for n in manifest['not_kept']],
             'families': fam}
@@ -704,7 +713,18 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
     return record
 
 
-def captures(out, caps=(), dumps=()):
+def verify_entry(path, key=None):
+    """PATH is a checked reply entry (HAOREPL1, its own key, status 0, the reply's SHA-256), under KEY if given."""
+    b = Path(path).read_bytes()
+    if len(b) < 88 or b[:8] != b'HAOREPL1':
+        return False
+    k = b[8:40].hex()
+    status, el, rl = struct.unpack_from('<IIQ', b, 40)
+    return (status == 0 and len(b) == 88 + el + rl and hashlib.sha256(b[88:]).digest() == b[56:88] and
+            k == Path(path).name and (key is None or k == key))
+
+
+def captures(out, caps=(), dumps=(), entries=()):
     """A capture-set folder OUT: each distinct record of CAPS (folders of .cap) and DUMPS (older dump folders) as
     PROCESS-PID-SEQ.cap, and index.json."""
     out = Path(out)
@@ -731,6 +751,16 @@ def captures(out, caps=(), dumps=()):
         write_cap(out / name, c)
         index.append({'file': name, 'type': c['type'], 'bound': c['plugin'] != 0xffffffff, 'size': len(c['request']),
                       'request_sha256': hashlib.sha256(c['request']).hexdigest()})
+    # replies the devices kept (their writable caches) for records whose device key this checkout's stand-in makes:
+    # the seed takes one when the host cannot compile the request itself
+    keys = {c['key'] for c in recs} - {'00' * 32}
+    took = []
+    for d in entries:
+        for f in sorted(Path(d).rglob('*')):
+            if f.is_file() and f.name in keys and f.name not in took and verify_entry(f):
+                (out / 'entries').mkdir(exist_ok=True)
+                shutil.copyfile(f, out / 'entries' / f.name)
+                took.append(f.name)
     (out / 'index.json').write_text(json.dumps(index, indent=1) + '\n')
     return index
 
@@ -785,7 +815,7 @@ def main(argv=None):
     b.add_argument('--hostrt', help='a runtime hostrt made from the same view (reused)')
     c = sub.add_parser('check'); c.add_argument('manifest'); c.add_argument('root')
     k = sub.add_parser('captures'); k.add_argument('out'); k.add_argument('--captures', nargs='*', default=[])
-    k.add_argument('--dumps', nargs='*', default=[])
+    k.add_argument('--dumps', nargs='*', default=[]); k.add_argument('--entries', nargs='*', default=[])
     a = ap.parse_args(argv)
     if a.cmd == 'view':
         print(json.dumps(view(a.out, a.set, a.target, a.build, a.golden), indent=1))
@@ -796,7 +826,7 @@ def main(argv=None):
     elif a.cmd == 'build':
         build(a.out, a.view, a.metal27, a.captures, a.dumps, a.jobs, a.hostrt)
     elif a.cmd == 'captures':
-        print(len(captures(a.out, a.captures, a.dumps)), 'records', file=sys.stderr)
+        print(len(captures(a.out, a.captures, a.dumps, a.entries)), 'records', file=sys.stderr)
     elif a.cmd == 'check':
         bad = check(json.loads(Path(a.manifest).read_text()), a.root)
         print('\n'.join(bad) or 'stack matches the seed')

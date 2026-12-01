@@ -266,6 +266,21 @@ class ReplyCache(unittest.TestCase):
         self.assertIn(' from=compiled status=0 ', lines)
         self.assertIn(' from=cache status=0 ', lines)
 
+    def test_device_entries_are_checked(self):
+        k = 'ab' * 32
+        good = self.d / k
+        good.write_bytes(entry(k, b'reply'))
+        self.assertTrue(SEED['verify_entry'](good, k))
+        self.assertFalse(SEED['verify_entry'](good, 'cd' * 32))
+        for name, data in (('ab' * 32 + 'x', entry(k, b'reply')), (k, entry(k, b'reply')[:-1]), (k, entry(k, b'r', status=1))):
+            f = self.d / 'bad' / name
+            f.parent.mkdir(exist_ok=True)
+            f.write_bytes(data)
+            self.assertFalse(SEED['verify_entry'](f), name)
+        renamed = self.d / ('cd' * 32)
+        renamed.write_bytes(entry(k, b'reply'))
+        self.assertFalse(SEED['verify_entry'](renamed), 'an entry under another key')
+
     def test_volatile_equal(self):
         a = bytes(range(256)) * 4
         b = bytearray(a); b[10:14] = b'\xff' * 4; b[500] ^= 1
