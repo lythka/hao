@@ -10,7 +10,7 @@ runs today and what stops it on an Intel Mac. **FACT** = run or read for this au
 | stage | command | runs where | needs | Intel 26B131 ok? | gap |
 | --- | --- | --- | --- | --- | --- |
 | request generation (static scan, type trees, cache view) | `make metadata-expand --binary/--inventory/--dependencies`, `make swift-cache-resolve`, `swift-analysis/lib` | host | `src/build swift-static-toolchain`: universal tools linked against static LLVM 21 libraries (the `llvm-disasm` build); they load only libSystem and libc++ | **yes** (FACT: arm64 and x86_64 slices under Rosetta give the bottle build's bytes for scan, reflection dump and type graph on a fixture; INFERRED for Intel hardware) | closed: G3 |
-| request merge for 722085c0 | a one-off script over three unpinned request sources and the metadata library list | host | the static toolchain's `swift-type-graph-json` | tool: yes (G3 closed); inputs: no | G6 |
+| request merge for 722085c0 | a one-off script over three unpinned request sources and the metadata library list | host | the static toolchain's `swift-type-graph-json` | tool: yes (G3 closed); its output is pinned (row `swift_catalog_requests`) | closed: G6 (the output, not the merge) |
 | expansion host part (normalize, bind, catalog, allocation, verification bundle) | `make metadata-expand --request-graph R --saved-capture C` | host | Python 3.14; pinned `swift_table_writer`, `witness_graph`, `dependency_replay`, `llvm_disasm` | **yes** (FACT: same bytes under arm64 and x86_64 Python; INFERRED for Intel hardware, whose Python is the same x86_64 build) | closed: G2 |
 | native constructor capture | `metadata-expand --runner R` phase `capture` (`swift-capture < names.tsv`) | target, x86_64, stock cache 262FA161 | pinned `shared_cache_witness_graph` (x86_64, links only libSystem, libc++, libresolv) | **yes** (FACT: 11-20 capture ran on the MBP9,2 over SSH, not Rosetta) | closed: G1 |
 | native replay verification | phase `verify` (`dependency-replay candidate.bin loads.txt`) | target, as above | pinned `shared_cache_dependency_replay` (x86_64) | **yes** (FACT: the 11-20 replay ran on the MBP9,2) | closed: G1 |
@@ -64,9 +64,10 @@ rows need no Xcode on an Intel Mac. Only the producers of the rows do.
   now holds the LLVM 21 headers and generated Config headers of the `llvm-disasm` build; no bottle. FACT:
   `swift-demangle` from the pinned toolchain prints the same text as the 11-20 row for 99,062 catalog type names,
   arm64 and x86_64.
-- **G6 (open).** The request graph of 722085c0 came from unpinned inputs and a script outside the repository, and
-  its `inputs` field was set afterwards to the inventory's identity. Either pin `requests.json` (a03c51e1) as a raw
-  input, or pin its sources and make the merge a `make` subcommand.
+- **G6 (closed: pinned as a raw input).** The request graph of 722085c0 came from unpinned inputs and a script
+  outside the repository, and its `inputs` field was set afterwards to the inventory's identity. `requests.json`
+  (a03c51e1) is the row `swift_catalog_requests`; its sources and the merge stay unpinned (a new request graph would
+  need them as a `make` subcommand).
 - **G7 (open).** `make --swift-recipe ... --swift-runner` and `make swift-capture --runner` use the one-argument
   runner contract (`RUNNER BINARY`, names on stdin); the target runner speaks `RUNNER PHASE BUNDLE`. The shipped
   rebuild uses `--swift-catalog`, so this path is not on the release path.
@@ -127,17 +128,17 @@ verification bundle (`swift_catalog_allocation`) -> native replay (`swift_catalo
 
 | piece | sha256 | kind | status (2026-11-30) |
 | --- | --- | --- | --- |
-| request graph `requests.json` | a03c51e1 | host, arm64 only (G3) | FACT: re-made byte for byte from its four sources (static requests a004b253, 25G332 key map 3b6d8c4e, metadata list a53a07d0, empty catalog 03810323) once `inputs` is set to the inventory identity (b9cdffc8) |
+| request graph `requests.json` | a03c51e1 | host, arm64 only (G3); row `swift_catalog_requests` | FACT: re-made byte for byte from its four sources (static requests a004b253, 25G332 key map 3b6d8c4e, metadata list a53a07d0, empty catalog 03810323) once `inputs` is set to the inventory identity (b9cdffc8) |
 | capture request `names.tsv` | 402daf51 | host | FACT: re-made byte for byte by metadata-expand |
-| raw capture `capture.jsonl` | 8dff0928 | native | not reproducible by nature: absolute addresses (cache slide, heap). Must be pinned as a raw input with its worker identity (11-20 worker d5bcffc6, a developer build; the pinned `witness_graph` is 548c41cd) and its one attempt (exit 0) |
+| raw capture `capture.jsonl` | 8dff0928 | native | not reproducible by nature: absolute addresses (cache slide, heap). Pinned as a raw input, row `swift_catalog_capture`, with its worker identity (11-20 worker d5bcffc6, a developer build; the pinned `witness_graph` is 548c41cd) and its one attempt (exit 0) |
 | catalog `expanded-catalog.json` | 722085c0 | host | FACT: re-made byte for byte from the pinned-to-be capture, arm64 and x86_64 Python, 55 s |
 | allocation `allocation.json` | 7b281194 | host | FACT: re-made byte for byte (also `payload.bin` 66b621a5, `candidate.bin` 1c175b0f, `loads.txt` 6cb6407b) |
 | replay `replay.jsonl` | bcc4ea9d | native | contains no addresses (largest integer is a record index), so a re-run may give the same bytes: pending on the target. 11-20 ran a developer build (a2565b65) with `REPLAY_CONTINUE=1`; the pinned `dependency_replay` is b4bd815b |
 | filtered catalog | d803b828 (uncompressed `swift_metadata_catalog`) | host | FACT: `make swift-filter` re-makes it (18 identity failures, 18 dropped) |
 
-So the chain is reproducible from an Intel Mac once `requests.json` (or its sources, G6) and `capture.jsonl` are
-pinned: every other piece is a deterministic host step or a native replay whose output has no addresses. A fresh
-capture gives a new raw file; whether it normalizes to the same catalog is the open native check below.
+So the chain is reproducible from an Intel Mac from pinned inputs (`swift_catalog_requests`, G6, and
+`swift_catalog_capture`): every other piece is a deterministic host step or a native replay whose output has no
+addresses. A fresh capture gives a new raw file; whether it normalizes to the same catalog is the open native check below.
 
 Pending on the target (stock-cache 26B131, x86_64), with the packets metadata-expand prepared:
 
