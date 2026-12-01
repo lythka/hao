@@ -102,6 +102,7 @@ NEEDS VALIDATION: never booted as the system's Metal; the A/B against the OCLP-w
 (src/metal/adapter r4); the installed builds passed the host replay (same requests as r4, silent).
 
 ## Revisions
+- r9 2026-11-30 Row metal27-installed-20261130-79c6ecb5d700: the published `work/Metal27.check.json` counts check.py's decoding artifacts instead of listing their disassembly (Apple's code); the installed files are unchanged.
 - r8 2026-11-30 The one Metal path: pack metal-3802 (detected), status product, in every HD 4000 set after golden-gate-live-text-shared. The shim is `/usr/lib/libHaoMetalShim.dylib` (absolute, for the shared-cache fold) and weakly loads the Live Text runtime; the stand-ins bind compat's repairs into 3802; precondition: compat's library. Row metal27-installed-20261130-3a3ceebc38a5 (Metal27 now re-exports the shim by that path). Pack metal27-trial, set dev-metal27 and its assembly are gone.
 - r7 2026-11-27 The hook, `src/install.py` and `src/bases.json` are gone; the four files install from the overlays (the materialiser makes `build.json`'s hashes). The installer's refusals go with it: the overlay installer checks each file's sha256, and the OCLP 3802/31001 stack it required comes with the gpu this recipe requires (intel-ivb).
 - r6 2026-11-17 `requires`: os 26B131, donor 25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`.

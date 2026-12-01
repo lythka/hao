@@ -157,12 +157,23 @@ def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE, check=True):
     print('Metal27 uuid', uuid, file=sys.stderr)
     if not check:
         return uuid
-    with open(w / 'Metal27.check.json', 'w') as f:
+    with open(w / 'Metal27.check-full.json', 'w') as f:   # check.py's own record: stays in work/, never an output
         run(sys.executable, '-I', cd / 'check.py', dest, w / 'Metal27.report.json', stdout=f)
-    errors = json.loads((w / 'Metal27.check.json').read_text())['errors']
+    checked = (w / 'Metal27.check-full.json').read_text()
+    (w / 'Metal27.check.json').write_text(check_record(checked))
+    errors = json.loads(checked)['errors']
     if errors:
         raise SystemExit(f'check.py: {len(errors)} errors in the Metal cut')
     return uuid
+
+
+def check_record(checked):
+    """check.py's record as the row keeps it and a release publishes it: the counts and errors, with the list of
+    disassembly lines of Apple's code (decoding_artifacts) replaced by its length."""
+    record = json.loads(checked)
+    if isinstance(record.get('decoding_artifacts'), list):
+        record['decoding_artifacts'] = len(record['decoding_artifacts'])
+    return json.dumps(record, indent=2) + '\n'
 
 
 # The installed shim's weak loads: the Live Text runtime (patches/golden-gate-live-text-shared) attaches to every

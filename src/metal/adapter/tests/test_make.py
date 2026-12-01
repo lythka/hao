@@ -84,6 +84,15 @@ class AddReexport(unittest.TestCase):
                 ADD_REEXPORT['main'](str(out), str(Path(t, 'x')), '@loader_path/y.dylib')
 
 
+class CheckRecord(unittest.TestCase):
+    def test_disassembly_is_counted_not_kept(self):
+        checked = json.dumps({'rip_operands': 3, 'decoding_artifacts': ['7ff8:  ljmpl *0x4(%rip)', '7ff9:  lcalll'],
+                              'errors': []}, indent=2)
+        record = json.loads(MAKE['check_record'](checked))
+        self.assertEqual(record, {'rip_operands': 3, 'decoding_artifacts': 2, 'errors': []})
+        self.assertNotIn('%rip', MAKE['check_record'](checked))
+
+
 class Runner(unittest.TestCase):
     @unittest.skipUnless(Path('/bin/zsh').exists(), 'needs zsh')
     def test_run_sh_parses(self):
