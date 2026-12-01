@@ -1,3 +1,5 @@
 # src/build helpers with the LLVM 21 toolchain (row llvm_toolchain) and the SDK row macos_sdk, no Xcode.
 # Was d056d4f1 (Xcode 27); the 31DA2287 rebuild gives the same family with either.
-12667ec5863d1ddcd0e28338fe6afd4e6a76978ae8a8e032e70c0bf75d561899 store/artifacts/helpers-20261130-a9a860ca3a66/objc-writer
+# 20261201 (src/build helpers at 97c3bdf9): adds the APSL 2.0 notice of the dyld code it links in
+# __TEXT,__apsl_notice (licenses/dyld-APSL-NOTICE.txt); was 12667ec5.
+3ee631fb9d488849bbaff1cc1c67673d945a65fb3d7ee9d49b02152c8db227cc store/artifacts/helpers-20261201-a1d48e56f145/objc-writer
