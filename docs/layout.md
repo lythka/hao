@@ -93,7 +93,8 @@ between them; see [building](building.md#choosing-a-profile).
 ## Blank image
 
 **Blank** (`pipeline/profiles/blank.json`, set `blank`, assembly `blank-26B131`; experimental in v0.0.1:
-never built or booted, not a release image) is the OS layer alone: Golden Gate's System and Data, the Tahoe donors (every Intel kext and native root Tahoe has, the same for every machine), the Darwin
+never built or booted, listed in the release as unproven) is the OS layer alone: Golden Gate's System and Data,
+the Tahoe donors (every Intel kext and native root Tahoe has, the same for every machine), the Darwin
 27 kernel with the collections linked over them, and the recipes of pack `base`. It has no platform pack, no OCLP
 hardware overlay and no model OpenCore. Every image is blank plus one platform:
 

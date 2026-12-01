@@ -40,7 +40,8 @@ class Blank(unittest.TestCase):
                 not json.loads((TOP / 'patches' / n / 'patch.json').read_text()).get('variant')]
         self.assertEqual(got, want)
         self.assertEqual(got, P['names'](str(TOP / 'pipeline/sets/blank.txt')))
-        self.assertFalse(json.loads(BLANK.read_text()).get('release'), 'blank never boots alone: never released')
+        # listed in the release as experimental and unproven (as generic); install and create-installer refuse it
+        self.assertIs(json.loads(BLANK.read_text()).get('release'), True)
 
     def test_every_image_profile_has_exactly_blanks_os_layer(self):
         blank = json.loads(BLANK.read_text())
