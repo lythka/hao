@@ -7,12 +7,16 @@
    "path": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",
    "origin": {
     "kind": "hao",
-    "note": "replaces Tahoe's whole InstallAssistant (the button's Path in Utilities.plist; measured on 25G342), owner and mode kept; built by make.sh (src/build) from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed)",
+    "note": "replaces Tahoe's whole InstallAssistant (the installer button's Path in Utilities.plist; measured on 25G342), owner and mode kept: the installer's pages around the image pulled from a drive or the NetBoot server, built by make.sh (src/build) from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed)",
     "build": "InstallAssistant"
    },
    "install": {
     "keep": true
    }
+  },
+  {
+   "path": "System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist",
+   "edits": "edits/Utilities.plist.json"
   },
   {
    "path": "usr/local/ssdtools/ssdinstall",

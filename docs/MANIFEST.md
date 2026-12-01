@@ -73,7 +73,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-language-list | e60cf4c91ac8 | product | recovery | yes | recovery | - |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
-| rec-reinstall | 90491c1a9a22 | product | recovery | yes | recovery | - |
+| rec-reinstall | cb2639eca4ce | product | recovery | yes | recovery | - |
 | rec-startup-guard | 34c4c1cfd784 | product | recovery | yes | recovery | - |
 | rec-wifi | eac84d048b64 | product | recovery | yes | recovery | - |
 | rec-wifi-autojoin | 1ae3f0b5a28a | product | recovery | yes | recovery | - |
@@ -451,8 +451,9 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-progress-phase** 959194e2fec9
   - `usr/local/ssdtools/iasphase.sh`: from hao
   - `System/Library/LaunchDaemons/local.iasphase.plist`: from hao
-- **rec-reinstall** 90491c1a9a22
+- **rec-reinstall** cb2639eca4ce
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao
+  - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
   - `usr/local/ssdtools/ssdinstall`: from hao
   - `usr/local/ssdtools/startup-internal`: from hao
   - `usr/local/ssdtools/bin/ssdpush-agent`: from hao
