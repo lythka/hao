@@ -33,11 +33,13 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   with that disk), and the page says the disk is erased. From a server, ssdinstall first shows the handshake code
   that the build Mac's user confirms there. On battery it asks first, with Apple's wording. Then the progress and
   a 10 s restart countdown. There is no unattended mode.
-- With the installer drive's kit attached (`DRIVE/kit/py-x86_64` and `DRIVE/hao`, the drive `hao create-installer`
-  makes), an image on a drive goes down through hao's one way down, `waydown.py install BUNDLE /dev/diskN --confirm
-  ERASE` (the same ssdinstall, then the finish the bundle's `FINISH.json` asks for), whose JSON events drive the same
-  pages; `waydown.py sources` adds its bundles to the list. An image from a server goes through ssdinstall alone.
-- With that kit the choose step's source list has one more choice, building the image on a drive: the drives take
+- With hao found, an attached installer drive's (`DRIVE/hao` with `DRIVE/kit/py-x86_64`) or else the release the
+  installer session fetched from the NetBoot server (`/private/var/tmp/hao`) with the Recovery's own Python
+  (`/usr/local/hao/python`, [rec-python](../rec-python/README.md)), the image, a drive's or a server's, goes down
+  through hao's one way down, `waydown.py install SOURCE /dev/diskN --confirm ERASE` (the same ssdinstall, then the
+  finish the bundle's `FINISH.json` asks for), whose JSON events drive the same pages; `waydown.py sources` adds its
+  bundles to the list. Without hao, ssdinstall alone. `tests/test_kit_lookup.py` checks the lookup.
+- With hao found the choose step's source list has one more choice, building the image on a drive: the drives take
   the disks' place, Continue runs the kit's `hao build-image --target T --to DRIVE --log json` (T: `mbp92` on a
   MacBookPro9,2, the one model NetBoot starts, else `generic`), the progress page follows, and the choose step comes
   back with the new image selected.
