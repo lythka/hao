@@ -18,6 +18,13 @@
 //                                                plugin-less request of TYPE; OUT is the reply (exit 1: status != 0);
 //                                                prints "[harness] reply thread=same|other stack=caller|other": 27's
 //                                                handler must run on the calling thread's own stack
+//   standin_harness replay CAP OUT               a captured request (CAP: a .cap record of the capture build) through
+//                                                the stand-in's MTLCodeGenServiceBuildRequest, as 27's Metal sends it:
+//                                                a service, SetPluginPath with the captured plugin path and target data
+//                                                when it is plugin-bound. OUT is the reply. Prints "[harness] key HEX
+//                                                captured HEX|none" and "[harness] compile MS ms status N" (replyseed.py
+//                                                reads them; HAO_STANDIN_REPLY_CACHE_DIR keeps the reply as an entry)
+//   standin_harness key CAP OUT                  only the stand-in's key for CAP (hex into OUT; exit 4: no key)
 // Exit 0 and OUT written, or exit 3 when the stand-in would not rewrite (layout refused / no change).
 #include "../src/standin.c"
 
@@ -29,6 +36,39 @@ static int put(const char *p, const void *d, size_t n) {
 int main(int argc, char **argv) {
   if (argc < 4) { fprintf(stderr, "usage: see source\n"); return 2; }
   size_t n1, n2, on = 0;
+  if ((!strcmp(argv[1], "replay") || !strcmp(argv[1], "key")) && argc == 4) {
+    size_t cn; uint8_t *c = readfile(argv[2], &cn);
+    if (!c || cn < 112 || memcmp(c, "HAOCAP01", 8)) { fprintf(stderr, "[harness] not a capture record\n"); return 2; }
+    uint32_t u[4]; uint64_t rq, tl; uint32_t pl, gl;
+    memcpy(u, c + 8, 16); memcpy(&rq, c + 88, 8); memcpy(&tl, c + 96, 8); memcpy(&pl, c + 104, 4); memcpy(&gl, c + 108, 4);
+    if (112 + (uint64_t)gl + pl + tl + rq != cn) { fprintf(stderr, "[harness] capture record size does not check\n"); return 2; }
+    const uint8_t *pp = c + 112 + gl, *td = pp + pl, *req = td + tl;
+    char *path = strndup((const char *)pp, pl);
+    unsigned type = u[0], plugin = u[1];
+    int only_key = !strcmp(argv[1], "key");  // no compiler loaded: the key's plugin path and target data directly
+    void *svc = only_key ? (void *)&only_key : MTLCodeGenServiceCreate(NULL);  // as 27's Metal does
+    if (plugin != 0xffffffffu) {
+      if (only_key) service_plugin(svc, path, td, (size_t)tl);
+      else if (MTLCodeGenServiceSetPluginPath(svc, path, td, (size_t)tl)) fprintf(stderr, "[harness] SetPluginPath failed\n");
+    }
+    static const uint8_t zero[32];
+    char cap[65] = "none"; if (memcmp(c + 24, zero, 32)) hex(c + 24, 32, cap);
+    uint8_t key[32]; char kh[65] = "none";
+    lock(); int keyed = !reply_key(svc, plugin, type, req, (size_t)rq, key); unlock();
+    if (keyed) hex(key, 32, kh);
+    fprintf(stderr, "[harness] key %s captured %s\n", kh, cap);
+    if (!strcmp(argv[1], "key")) { if (!keyed) return 4; return put(argv[3], kh, 64); }
+    uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    __block int st = -1; __block uint8_t *rep = NULL; __block size_t rn = 0;
+    MTLCodeGenServiceBuildRequest(svc, plugin, type, req, (size_t)rq, ^(unsigned s2, const void *d, size_t dn, const char *err) {
+      if (st >= 0) return;
+      st = (int)s2; rn = dn; rep = malloc(dn ? dn : 1); if (dn) memcpy(rep, d, dn);
+      if (err) fprintf(stderr, "reply error: %s\n", err); });
+    fprintf(stderr, "[harness] compile %.3f ms status %d reply %zu\n", (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1e6, st, rn);
+    if (st < 0) return 3;
+    if (put(argv[3], rep, rn)) return 2;
+    return st ? 1 : 0;
+  }
   if (!strcmp(argv[1], "send") && argc == 5) {
     uint8_t *r = readfile(argv[3], &n2); if (!r) return 2;
     void *svc = NULL; unsigned plugin = 0xffffffffu;

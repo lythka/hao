@@ -13,6 +13,9 @@
                                   stand-in at MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler
       OUT/build.json              inputs, toolchain, every file's sha256 and Metal27's UUID
       OUT/work/                   intermediates, as for bundle
+  make.py capture OUT
+      OUT/root/System/.../MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler   the installed stand-ins' capture
+                                  build (every request written with its reply key; the reply cache off)
   make.py inputs --cache DIR [--metalold FILE] [--template FILE]
       only check the inputs against inputs.json
 
@@ -215,13 +218,21 @@ def template_inc(path):
                           'static const unsigned char kTemplate[] = {\n  ' + ',\n  '.join(rows) + '\n};\n')
 
 
-def build_standins(dest_of, w=None, installed=False):
+def source_stamp():
+    """-D for the stand-in's reply-cache key: the SHA-256 of standin.c (every build of it carries the same stamp)."""
+    return f'-DHAO_STANDIN_SOURCE_SHA256="{sha(SRC / "standin.c")}"'
+
+
+def build_standins(dest_of, w=None, installed=False, capture=False):
     """The MTLCompiler stand-in at the two paths 27's Metal dlopens (DEST_OF(version) -> file). INSTALLED: silent
-    unless HAO_STANDIN_LOG=1, with the template built in (template.inc in W)."""
-    flags = []
+    unless HAO_STANDIN_LOG=1, with the template built in (template.inc in W). CAPTURE (installed only): the capture
+    build (every request written with its key, the reply cache off; see standin.c)."""
+    flags = [source_stamp()]
     if installed:
         template_inc(w / 'template.inc')
-        flags = ['-DHAO_STANDIN_INSTALLED', f'-DHAO_TEMPLATE_INC="{w / "template.inc"}"']
+        flags += ['-DHAO_STANDIN_INSTALLED', f'-DHAO_TEMPLATE_INC="{w / "template.inc"}"']
+        if capture:
+            flags.append('-DHAO_STANDIN_CAPTURE')
     for v in (32023, 32024):
         run(*CC, '-dynamiclib', '-install_name', f'{MTLCOMPILER}/{v}/MTLCompiler', *flags, SRC / 'standin.c', '-o',
             dest_of(v))
@@ -351,6 +362,26 @@ def build_installed(out, cache, metalold):
     return record
 
 
+def build_capture(out):
+    """OUT/root: the installed stand-ins' capture build (32023, 32024), ad hoc signed; OUT/capture.json. Needs no
+    Apple input: only standin.c and the template framing in inputs.json."""
+    out = Path(out).resolve()
+    if out.exists():
+        raise SystemExit(f'{out} exists; give a new folder')
+    w, root = out / 'work', out / 'root'
+    w.mkdir(parents=True)
+    for p in INSTALLED[:2]:
+        (root / p).parent.mkdir(parents=True, exist_ok=True)
+    build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True, capture=True)
+    for p in INSTALLED[:2]:
+        run('codesign', '-f', '-s', '-', root / p)
+    record = {'what': 'metal-adapter capture stand-ins: every request of every process written with its reply key',
+              'tool': 'src/metal/adapter/make.py capture', 'commit': git_head(), 'standin_source': sha(SRC / 'standin.c'),
+              'files': {p: sha(root / p) for p in INSTALLED[:2]}}
+    (out / 'capture.json').write_text(json.dumps(record, indent=1) + '\n')
+    return record
+
+
 def macho(p):
     if p.is_symlink() or not p.is_file():
         return False
@@ -409,6 +440,8 @@ def main(argv=None):
     n.add_argument('out')
     n.add_argument('--cache', required=True)
     n.add_argument('--metalold', required=True)
+    c = sub.add_parser('capture')
+    c.add_argument('out')
     i = sub.add_parser('inputs')
     i.add_argument('--cache', required=True)
     i.add_argument('--metalold')
@@ -418,6 +451,8 @@ def main(argv=None):
         build_bundle(a.out, a.cache, a.metalold, a.template, a.tar)
     elif a.cmd == 'installed':
         build_installed(a.out, a.cache, a.metalold)
+    elif a.cmd == 'capture':
+        print(json.dumps(build_capture(a.out), indent=1))
     elif a.cmd == 'host-runtime':
         host_runtime(a.out, a.rt, a.laptop_paths)
     else:
