@@ -28,12 +28,14 @@ EPERM for the daemon's exact path when the value contains `media`.
   `debug=0x100`, `startup_debug=1`; adds `-lilubetaall`, `amfi_get_out_of_my_way=1`, ...) but never sets `revblock`,
   and OCLP puts `revblock` only in NVRAM/Add (26B131 image adfd15a: boot-args without `revblock`).
 
-It refuses unless the image's System has an intact runtime in `/usr/lib/hao-live-text` and `libhelloblur` loads
-it (`golden-gate-live-text-shared`): without the runtime the daemon would run Vision on the HD 4000 without the
-repairs. In a fold-in image (`golden-gate-shared-cache` moved both libraries into the rebuilt shared cache and
-removed the files), it accepts that recipe's record `/System/Library/CoreServices/golden-gate-shared-cache.json`
-instead: its `providers` must list `libhelloblur` and `LiveText.dylib`, the latter with the runtime manifest's hash
-(the fold checked those bytes on disk before removing them). Exactly one of the two on disk is refused.
+It refuses unless the image's System has an intact runtime in `/usr/lib/hao-live-text` and a startup library loads
+it (`golden-gate-live-text-shared`): `libhelloblur` on OCLP's Metal path (`golden-gate-hello`), or Metal27's shim
+`libHaoMetalShim` with the opt-in pack `metal27` (`golden-gate-metal27`), whichever the set installs; each one on
+disk must load it. Without the runtime the daemon would run Vision on the HD 4000 without the repairs. In a fold-in
+image (`golden-gate-shared-cache` moved the libraries into the rebuilt shared cache and removed the files), it accepts
+that recipe's record `/System/Library/CoreServices/golden-gate-shared-cache.json` instead: its `providers` must list
+a startup library and `LiveText.dylib`, the latter with the runtime manifest's hash (the fold checked those bytes on
+disk before removing them). The runtime folded while its startup library is only on disk is refused.
 
 Why not `"disable_mediaanalysisd": false` in the target: that changes the EFI of every MacBookPro9,2 image built from
 this target (the golden-gate set and the Recovery too), including images without the runtime; this recipe unblocks
@@ -63,6 +65,7 @@ after the first boot of the image: `nvram 4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:r
 Laptop 2026-11-19, a MacBookPro9,2 with image 8305fdd (26B131, built from fb6542df with r7): `nvram 4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:revblock` prints `none`, and mediaanalysisd runs with no crash report. On the release-EFI image 8acc07f the boot log has no `Operation not permitted` for mediaanalysisd. Background analysis load on the HD 4000 is unmeasured.
 
 ## Revisions
+- r10 2026-12-01 Either startup library: libhelloblur (OCLP's Metal) or libHaoMetalShim (opt-in Metal27), on disk or folded; the step reads both.
 - r9 2026-11-27 Its script is a target step that does only target work (the EFI config is made on the target); the target step's declaration names what it reads. Nothing it installs changes.
 - r8 2026-11-19 Validated r7 on hardware (Validation). Nothing it installs changes.
 - r7 2026-11-17 `requires`: os 26B131, donor 25G332/25G342, gpu intel-ivb (the HD 4000), cpu and firmware any; replaces `applies`. status product: it ships in the release profiles (what it installs is unchanged; `validated` stays false until the re-cut's laptop boots prove it).
