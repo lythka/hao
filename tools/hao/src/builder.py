@@ -925,7 +925,11 @@ def build_bundle(a, c, host, profile, path, asm, groups, run=subprocess.call, st
     c.step(steps[1])
     bundle = work / 'bundle'
     finish = work / 'finish.json'
-    m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, None, a.kit))
+    try:
+        left = json.loads((assembly_local(a) / 'work' / 'build.json').read_text()).get('finish')
+    except (OSError, ValueError):
+        left = None
+    m = finish_manifest(profile, install_record(a, c, profile, path, asm, groups, None, a.kit), left)
     finish.write_bytes(WD.encode(m))
     cmd = [sys.executable, '-I', '-B', '-c', SSDIMG[0], SSDIMG[1], 'bundle', str(bundle), '--image', str(image),
            '--finish', str(finish), '--name', 'macOS 27 %s for %s' % (asm['golden_build'], profile['model']),
@@ -1011,7 +1015,8 @@ def start_up(c, host, profile, disk):
     return WD.finish(c, host, disk, finish_manifest(profile, None))
 
 
-def finish_manifest(profile, record):
+def finish_manifest(profile, record, build_finish=None):
     """The finish manifest (waydown.py) of an image made for PROFILE: the one finish, for the direct install and for a
-    bundle alike."""
-    return WD.manifest(profile, record, firmware=is_generic_target(profile.get('target')))
+    bundle alike. BUILD_FINISH: golden-image.py build.json's "finish" (what a build left to the target)."""
+    return WD.manifest(profile, record, firmware=is_generic_target(profile.get('target')),
+                       system=WD.system_of(build_finish))

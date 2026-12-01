@@ -3,7 +3,8 @@
  "stage": "recovery",
  "status": "product",
  "inputs": [
-  "python_x86_64"
+  "python_x86_64",
+  "fl"
  ],
  "files": [
   {
@@ -18,6 +19,18 @@
    "source": "!python",
    "install": {
     "owner": "0:0"
+   }
+  },
+  {
+   "path": "usr/local/hao/bin/fl",
+   "origin": {
+    "kind": "hao",
+    "row": "fl",
+    "note": "the firmlink tool (src/build fl, universal, signed with its entitlement), unchanged: the finish sets the firmlinks a build on an everyday macOS left to the target"
+   },
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel"
    }
   }
  ],

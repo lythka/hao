@@ -16,10 +16,11 @@ P = json.loads((PATCH / 'patch.json').read_text())
 class Declaration(unittest.TestCase):
     def test_declaration(self):
         self.assertEqual(patches.file_problems(str(PATCH), P), [])
-        (f,) = P['files']
+        f, fl = P['files']
+        self.assertEqual((fl['path'], fl['origin']['row'], fl['install']['mode']), ('usr/local/hao/bin/fl', 'fl', '0755'))
         self.assertEqual((f['path'], f['origin']['row'], f['source'], f['install']['owner']),
                          ('usr/local/hao/python', 'python_x86_64', '!python', '0:0'))
-        self.assertEqual(P['inputs'], ['python_x86_64'])
+        self.assertEqual(P['inputs'], ['python_x86_64', 'fl'])
 
 
 if __name__ == '__main__':

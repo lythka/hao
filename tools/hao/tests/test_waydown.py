@@ -320,3 +320,67 @@ class WithImageQuestion(unittest.TestCase):
         self.assertFalse(getattr(a, 'build_on_drive', False))
         self.assertEqual(self.ask(128 * 10 ** 9, '2')[2], [])        # too small to build on: not asked
         self.assertEqual(self.ask(1000 * 10 ** 9, '2', confirm='disk5')[2], [])   # answers given ahead
+
+
+class SystemFinish(unittest.TestCase):
+    """What a build on an everyday macOS left to the target (install-buildmac): firmlinks and the boot snapshot."""
+    UUID = '11111111-2222-3333-4444-555555555555'
+
+    def test_schema(self):
+        good = WD.system_of({'kinds': ['firmlinks', 'snapshot'], 'system_volume': self.UUID,
+                             'firmlinks': [['/Applications', 'Applications'], ['/Users', 'Users']]})
+        self.assertEqual(good, {'volume': self.UUID, 'snapshot': True,
+                                'firmlinks': [['/Applications', 'Applications'], ['/Users', 'Users']]})
+        m = WD.manifest({'model': 'MacBookPro9,2'}, None, system=good)
+        self.assertEqual(WD.problems(m), [])
+        self.assertNotIn('system', WD.manifest({'model': 'MacBookPro9,2'}, None))      # optional
+        self.assertIsNone(WD.system_of(None))
+        for bad, why in ((dict(good, snapshot=False), 'need the snapshot'),
+                         (dict(good, firmlinks=[['Applications', 'Applications']]), 'firmlink'),
+                         (dict(good, firmlinks=[['/a', '../b']]), 'firmlink'),
+                         (dict(good, volume='disk1s1'), 'volume'), ({'volume': self.UUID}, 'system:')):
+            self.assertTrue(any(why in p for p in WD.problems(dict(m, system=bad))), (bad, WD.problems(dict(m, system=bad))))
+
+    def test_runs_firmlinks_then_snapshot(self):
+        import plistlib
+        calls = []
+
+        class Host:
+            def run(self, argv, check=True, timeout=120):
+                argv = [str(x) for x in argv]
+                calls.append(argv)
+                out = plistlib.dumps({'DeviceIdentifier': 'disk3s1'}) if argv[:3] == ['diskutil', 'info', '-plist'] else b''
+                return subprocess.CompletedProcess(argv, 0, out, b'')
+        c, _ = console('files')
+        sysm = {'volume': self.UUID, 'snapshot': True, 'firmlinks': [['/Applications', 'Applications']]}
+        WD.finish_system(c, Host(), sysm, fl='/x/fl')
+        mount = calls[1][-1]
+        self.assertEqual(calls[1][:5], ['mount', '-t', 'apfs', '-o', 'nobrowse'])
+        self.assertEqual(calls[2], ['/x/fl', 'set', mount + '/Applications', 'Applications'])
+        self.assertEqual(calls[3], ['bless', '--folder', mount + '/System/Library/CoreServices', '--bootefi',
+                                    '--create-snapshot'])
+        self.assertEqual(calls[4], ['umount', mount])
+
+
+class EfiSplit(unittest.TestCase):
+    """The recovery recipes' EFI files (the kexts OpenCore adds) leave the BaseSystem overlay for one of their own."""
+
+    def test_split(self):
+        import installer as INST
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)
+            pack = out / 'recovery-mbp92'
+            for rel in ('EFI/OC/Kexts/A.kext/Contents/Info.plist', 'usr/local/ssdtools/x'):
+                (pack / 'files' / rel).parent.mkdir(parents=True, exist_ok=True)
+                (pack / 'files' / rel).write_bytes(b'x')
+            meta = dict(sha256=hashlib.sha256(b'x').hexdigest(), mode='0644', owner='root:wheel', flags=[])
+            (pack / 'manifest.json').write_text(json.dumps(dict(format=1, pack='recovery-mbp92', phase='installer', files={
+                'EFI/OC/Kexts/A.kext/Contents/Info.plist': meta, 'usr/local/ssdtools/x': meta})))
+            overlays, esp, order = INST.split_efi(out)
+            self.assertEqual(overlays, [str(pack)])
+            self.assertEqual(list(json.loads((pack / 'manifest.json').read_text())['files']), ['usr/local/ssdtools/x'])
+            self.assertEqual(list(json.loads((Path(esp) / 'manifest.json').read_text())['files']),
+                             ['EFI/OC/Kexts/A.kext/Contents/Info.plist'])
+            self.assertTrue((Path(esp) / 'files/EFI/OC/Kexts/A.kext/Contents/Info.plist').is_file())
+            self.assertIn('com.apple.iokit.AppleBCM5701Ethernet', order)          # the recovery set's kexts.txt order
+            self.assertLess(order.index('com.apple.iokit.IOAudioFamily'), order.index('com.apple.driver.AppleHDA'))

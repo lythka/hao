@@ -18,7 +18,11 @@ server the IMAGE, and so this file, is the one the handshake code covers). One J
      "fallback": "EFI/BOOT/BOOTX64.EFI",  blessed instead when the Bootstrap is not there
      "install_record": {...} | null,      written to Data's private/var/db/hao/install-record.json with "disk" set to
                                           the disk written (hao status, verify, update read it)
-     "restart": true}                     restart after a 10 s countdown any key cancels (never when startup failed)
+     "restart": true,                     restart after a 10 s countdown any key cancels (never when startup failed)
+     "system": null | {"volume": UUID,    what a build on an everyday macOS (SIP and AMFI on) left to the target, from
+        "firmlinks": [[SRC, TARGET]...],  golden-image.py build.json "finish": the System volume (APFS volume UUID),
+        "snapshot": true}                 its firmlinks (fl set SYSTEM+SRC TARGET, as golden-pristine.sh sets them) and
+                                          the boot snapshot that must hold them (bless --create-snapshot); optional
 
 What the finish does not need to do (the bundle carries it, block for block): the EFI partition with OpenCore (the
 image's own ESP, partition 1), the APFS volume group and its UUIDs, Preboot and the cryptexes keyed by them, the sealed
@@ -61,6 +65,8 @@ KIND = 'hao-finish'
 SCHEMA = 1
 STARTUP = ('opencore', 'firmware')
 KEYS = {'schema', 'kind', 'model', 'target', 'startup', 'bootstrap', 'fallback', 'install_record', 'restart'}
+OPTIONAL = {'system'}
+FL_PLACES = ('/usr/local/hao/bin/fl',)        # the firmlink tool: in the Recovery (rec-python), else HAO_FL
 BOOTSTRAP = 'System/Library/CoreServices/boot.efi'     # OpenCore's Bootstrap on the EFI partition (as OCLP installs it)
 FALLBACK = 'EFI/BOOT/BOOTX64.EFI'
 RECORD = Path('private/var/db/hao/install-record.json')     # on the installed Data volume; hao status, verify, update
@@ -72,19 +78,33 @@ TOOL_PLACES = ('/usr/local/ssdtools/ssdinstall',)
 
 # -- the manifest
 
-def manifest(profile, record=None, firmware=False):
+def manifest(profile, record=None, firmware=False, system=None):
     """The finish manifest for an image made for PROFILE (hao detect's), with the install RECORD (builder.install_record)
-    to write; FIRMWARE: the generic image (no bless)."""
-    return dict(schema=SCHEMA, kind=KIND, model=None if firmware else profile.get('model'),
-                target=profile.get('target'), startup='firmware' if firmware else 'opencore', bootstrap=BOOTSTRAP,
-                fallback=FALLBACK, install_record=record, restart=True)
+    to write; FIRMWARE: the generic image (no bless); SYSTEM: what the build left to the target (system_of)."""
+    m = dict(schema=SCHEMA, kind=KIND, model=None if firmware else profile.get('model'),
+             target=profile.get('target'), startup='firmware' if firmware else 'opencore', bootstrap=BOOTSTRAP,
+             fallback=FALLBACK, install_record=record, restart=True)
+    if system:
+        m['system'] = system
+    return m
+
+
+def system_of(build_finish):
+    """The manifest's "system" from golden-image.py build.json's "finish" record ({kinds, system_volume, firmlinks}),
+    or None when the build left nothing to the target."""
+    if not build_finish:
+        return None
+    kinds = build_finish.get('kinds') or []
+    return dict(volume=build_finish.get('system_volume'),
+                firmlinks=[list(x) for x in build_finish.get('firmlinks') or []] if 'firmlinks' in kinds else [],
+                snapshot='snapshot' in kinds)
 
 
 def problems(m):
     """Why M is not a finish manifest this hao can carry out ([] when it is)."""
     if not isinstance(m, dict):
         return ['not a JSON object']
-    out = ['unknown key %s' % k for k in sorted(set(m) - KEYS)]
+    out = ['unknown key %s' % k for k in sorted(set(m) - KEYS - OPTIONAL)]
     out += ['missing key %s' % k for k in sorted(KEYS - set(m))]
     if m.get('schema') != SCHEMA or m.get('kind') != KIND:
         out.append('schema %r kind %r: this hao reads schema %d %s' % (m.get('schema'), m.get('kind'), SCHEMA, KIND))
@@ -101,6 +121,31 @@ def problems(m):
     for key in ('model', 'target'):
         if m.get(key) is not None and not isinstance(m.get(key), str):
             out.append('%s: a string or null' % key)
+    out += system_problems(m.get('system'))
+    return out
+
+
+def system_problems(sysm):
+    if sysm is None:
+        return []
+    if not isinstance(sysm, dict) or set(sysm) != {'volume', 'firmlinks', 'snapshot'}:
+        return ['system: {"volume", "firmlinks", "snapshot"} or null']
+    out = []
+    if not isinstance(sysm['volume'], str) or len(sysm['volume']) != 36:
+        out.append('system volume %r: an APFS volume UUID' % sysm['volume'])
+    if not isinstance(sysm['snapshot'], bool):
+        out.append('system snapshot: true or false')
+    links = sysm['firmlinks']
+    if not isinstance(links, list):
+        return out + ['system firmlinks: a list']
+    for row in links:
+        ok = isinstance(row, list) and len(row) == 2 and all(isinstance(x, str) for x in row)
+        src, dst = (row if ok else ('', ''))
+        if not ok or not src.startswith('/') or src == '/' or '..' in src.split('/') or not dst or \
+                dst.startswith('/') or '..' in dst.split('/'):
+            out.append('system firmlink %r: ["/absolute/in/System", "relative/in/Data"]' % (row,))
+    if links and sysm['snapshot'] is not True:
+        out.append('system: firmlinks need the snapshot (the boot snapshot must hold them)')
     return out
 
 
@@ -155,12 +200,61 @@ def finish(c, host, disk, m):
     """What only the target does once DISK holds the system: the install record, then the startup disk. M is the
     finish manifest (None: bless OpenCore, no record). Returns True when the Mac will start DISK."""
     m = m or manifest({}, None)
+    if m.get('system'):
+        finish_system(c, host, m['system'])
     if m.get('install_record') is not None:
         write_install_record(c, host, disk, dict(m['install_record'], disk=disk))
     if m['startup'] == 'firmware':
         c.item('start-up disk  the firmware starts %s (no bless on a VM or PC)' % m['fallback'], 'files', ok=True)
         return True
     return set_startup_disk(c, host, disk, m['bootstrap'], m['fallback'])
+
+
+def find_fl():
+    """The firmlink tool for a finish that sets firmlinks: the Recovery's (rec-python), else HAO_FL."""
+    return next((p for p in [os.environ.get('HAO_FL')] + list(FL_PLACES) if p and os.access(p, os.X_OK)), None)
+
+
+def snapshot_command(system):
+    """golden-image.py snapshot_command for x86_64 (the target's Recovery): bless's Intel form, which snapshots SYSTEM
+    and makes the snapshot the boot root."""
+    return ['bless', '--folder', '%s/System/Library/CoreServices' % system, '--bootefi', '--create-snapshot']
+
+
+def finish_system(c, host, sysm, fl=None):
+    """What the build left to the target: the System volume (by its UUID) mounted read-write, each firmlink set with
+    fl as golden-pristine.sh sets it, then the boot snapshot; unmounted. Stops on any failure: the disk is written but
+    would not start as built."""
+    import tempfile
+    try:
+        dev = plistlib.loads(host.run(['diskutil', 'info', '-plist', sysm['volume']], check=False).stdout or b'{}'
+                             ).get('DeviceIdentifier')
+    except ValueError:
+        dev = None
+    if not dev:
+        raise Stopped('the new System volume was not found', cause=sysm['volume'],
+                      why='The disk is written but its last steps did not run.', options=[REPORT_WORDS])
+    mount = tempfile.mkdtemp(prefix='hao-system-')
+    if host.run(['mount', '-t', 'apfs', '-o', 'nobrowse', '/dev/' + dev, mount], check=False).returncode:
+        raise Stopped('the new System volume could not be opened', why='The disk is written but its last steps did '
+                      'not run.', options=[REPORT_WORDS])
+    try:
+        if sysm['firmlinks']:
+            fl = fl or find_fl()
+            if not fl:
+                raise Stopped('this installer has no firmlink tool', options=[REPORT_WORDS])
+            for src, dst in sysm['firmlinks']:
+                if host.run([fl, 'set', mount + src, dst], check=False).returncode:
+                    raise Stopped('a system link could not be set (%s)' % src, options=[REPORT_WORDS])
+            c.item('system links  %d set' % len(sysm['firmlinks']), 'files', ok=True)
+        if sysm['snapshot'] and host.run(snapshot_command(mount), check=False).returncode:
+            raise Stopped('the start-up snapshot could not be made', options=[REPORT_WORDS])
+        c.event('finish.system', volume=sysm['volume'], firmlinks=len(sysm['firmlinks']), snapshot=sysm['snapshot'])
+    finally:
+        host.run(['umount', mount], check=False)
+
+
+REPORT_WORDS = 'Start the installer again; if it stops here again, save a report for developers.'
 
 
 def data_volume(host, disk):
@@ -457,6 +551,9 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     if not tool:
         raise Stopped('this installer has no disk writer', why='macOS 27 is written to the disk by ssdinstall, which '
                       'this installer does not carry', untouched='nothing was written',
+                      options=['make the installer again with the same hao release'])
+    if (m or {}).get('system') and m['system']['firmlinks'] and not find_fl():
+        raise Stopped('this installer has no firmlink tool, which this image needs', untouched='nothing was written',
                       options=['make the installer again with the same hao release'])
     need = int(kv.get('min_target_size') or 0)
     sources = [str(s) for s in [bundle, *sources] if s]
