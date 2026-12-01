@@ -750,6 +750,8 @@ static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
 #endif
   if (!dir || !*dir || rsz < 16) return NULL;
   uint64_t sl, ol; memcpy(&sl, r, 8); memcpy(&ol, r + 8, 8);
+  // the options length is the low 32 bits; 27 sets flags in the high ones (Photo Booth: 2), which are kept
+  uint64_t ohi = ol & 0xffffffff00000000ull; ol &= 0xffffffffull;
   // the options start at the source's end padded to 8, or to 4 (laptop, Setup Assistant's AvatarUI requests)
   size_t oo = (16 + sl + 7) & ~(size_t)7;
   if (sl <= rsz && ol <= rsz && oo + ol != rsz && ((16 + sl + 3) & ~(size_t)3) + ol == rsz) oo = (16 + sl + 3) & ~(size_t)3;
@@ -762,7 +764,7 @@ static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
   const char *v = k + strlen(key), *q = strchr(v, '"'); if (!q) return NULL;
   size_t pre = (size_t)(v - o), dl = strlen(dir), post = ol - (size_t)(q - o);  // post includes the quote and NUL
   size_t nol = pre + dl + post; *osz = oo + nol;
-  uint8_t *n = calloc(1, *osz); memcpy(n, r, oo); memcpy(n + 8, &(uint64_t){nol}, 8);
+  uint8_t *n = calloc(1, *osz); memcpy(n, r, oo); memcpy(n + 8, &(uint64_t){nol | ohi}, 8);
   memcpy(n + oo, o, pre); memcpy(n + oo + pre, dir, dl); memcpy(n + oo + pre + dl, q, post);
   say("[standin] #%d module cache %.*s -> %s (%zu -> %zu B)\n", i, (int)(q - v), v, dir, rsz, *osz);
   return n;

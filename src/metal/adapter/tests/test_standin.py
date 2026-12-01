@@ -158,6 +158,19 @@ class Standin(Harness):
         self.assertNotIn(b'/var/folders', s)
         self.assertEqual(s[:16 + len(src)], struct.pack('<QQ', len(src), struct.unpack_from('<Q', s, 8)[0]) + src)
 
+    def test_req13_options_length_with_flags(self):
+        """Photo Booth (laptop): the options-length word carries flags in its high 32 bits (2); they are kept."""
+        src = b'#include <metal_stdlib>\nkernel void k() {}\n'
+        o = b'-fmodules-cache-path="/var/folders/xx/C/com.apple.PhotoBooth//com.apple.metalfe" \0'
+        pad = (16 + len(src) + 7) & ~7
+        req = struct.pack('<QQ', len(src), len(o) | (2 << 32)) + src + bytes(pad - 16 - len(src)) + o
+        rc, s, err = self.run_h('req13', self.put('pb.req13', req), env={'HAO_FE_MODULE_CACHE': '/tmp/run/metalfe'})
+        self.assertEqual(rc, 0, err)
+        self.assertIn(b'-fmodules-cache-path="/tmp/run/metalfe"', s)
+        sl, ol = struct.unpack_from('<QQ', s)
+        self.assertEqual(ol >> 32, 2)
+        self.assertEqual(pad + (ol & 0xffffffff), len(s))
+
     def test_req13_language_versions_above_3_0_become_3_0(self):
         opts = '-std=metal3.2 -x -std=metal4.0 -std=metal3.0 -std=macos-metal2.4 -std=metal2.4 -std=metal3.10 -O2'
         r = self.put('f.req13', self.req13(opts))
