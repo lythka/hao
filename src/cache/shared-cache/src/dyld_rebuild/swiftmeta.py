@@ -9,6 +9,9 @@
     rebuild    catalog + System views -> cache family (make), checked against an expected UUID and file hashes
     use        family -> runtime probes for the target (runtime-probes with the family's witness runtime recipe),
                the summary of their trace (summarize-runtime), and with --census the process's census (census)
+    pack       family -> the cache-loop bundle for a dev image (tools/hao/src/cacheloop.py pack: the family as
+               clones, the fold code, cache-loop.json) with the census capture bundle for it (capture-plan) in
+               capture/; the target installs it from its Recovery (BUNDLE/cache-loop install), no image build
     check      run a manifest's stage again into a new folder and compare every output byte for byte
 
 Every stage writes NEW_OUTPUT/swiftmeta.json: the stage, its command, the date, the tool (this folder's source
@@ -33,9 +36,10 @@ from .exports import Refusal, require
 from .swift_metadata import provenance
 
 MAKE = Path(__file__).resolve().parents[2] / 'make'
+CACHELOOP = MAKE.parents[3] / 'tools/hao/src/cacheloop.py'
 MANIFEST = 'swiftmeta.json'
 BASE = 'dyld_shared_cache_x86_64'
-STAGES = ('capture', 'normalize', 'library', 'generate', 'rebuild', 'use')
+STAGES = ('capture', 'normalize', 'library', 'generate', 'rebuild', 'use', 'pack')
 CAPTURE_KINDS = ('trace', 'trace-stderr', 'constructions', 'reflection', 'swift-keys', 'inventory', 'vmmap',
                  'images', 'meta', 'graph-profile', 'hao-log')
 # What capture --run takes from a capture.sh output folder: file -> record kind.
@@ -403,6 +407,56 @@ def use(a, argv):
     return stage.output
 
 
+def pack(a, argv, run=subprocess.run):
+    """The cache-loop bundle: cacheloop.py pack (one format for host and target) into OUTPUT, the census capture
+    bundle for the family into OUTPUT/capture. The family's files are inputs; cache-loop.json lists their clones."""
+    require(bool(a.rebuild) != bool(a.family), 'swiftmeta pack: give --rebuild DIR (a rebuild output) or --family DIR')
+    family = Path(a.family) if a.family else Path(a.rebuild) / 'family'
+    require((family / BASE).is_file(), f'swiftmeta pack: {family} has no {BASE}')
+    stage = Stage('pack', a.output, argv, deterministic=False)
+    stage.skip.update(('family', 'code'))       # cache-loop.json lists every family file by sha256
+    if a.rebuild:
+        stage.input('rebuild', Path(a.rebuild) / MANIFEST)
+    for name in sorted(p.name for p in family.iterdir() if p.is_file() and not p.name.startswith('.')):
+        stage.input('family', family / name)
+    if a.source_inputs:
+        stage.input('source-inputs', a.source_inputs)
+    if a.python:
+        stage.input('python', a.python)
+    staging = stage.output / 'bundle'
+    command = [sys.executable, '-I', '-B', str(CACHELOOP), 'pack', str(family), str(staging)]
+    for flag, value in (('--source-inputs', a.source_inputs), ('--python', a.python), ('--previous', a.previous)):
+        if value:
+            command += [flag, str(value)]
+    logs = stage.output / 'logs'
+    logs.mkdir()
+    started = time.monotonic()
+    with (logs / 'cacheloop-pack.log').open('w') as log:
+        result = run(command, stdout=log, stderr=subprocess.STDOUT)
+    stage.steps.append(dict(label='cacheloop-pack', subcommand='cacheloop pack', argv=command[3:],
+                            returncode=result.returncode, seconds=round(time.monotonic() - started, 3)))
+    if result.returncode:
+        stage.write(verdict='FAIL')
+        raise Refusal(f'swiftmeta pack: cacheloop.py pack failed (exit {result.returncode}); see '
+                      f'{logs / "cacheloop-pack.log"}')
+    for name in sorted(p.name for p in staging.iterdir()):      # the bundle is OUTPUT itself
+        os.replace(staging / name, stage.output / name)
+    staging.rmdir()
+    if not a.no_capture:
+        command = ['capture-plan', stage.output / 'family' / BASE, stage.output / 'capture']
+        recipe = stage.output / 'family' / 'swift-runtime-recipe.json'
+        if recipe.is_file():
+            command += ['--runtime-recipe', recipe]
+        if a.seconds:
+            command += ['--seconds', a.seconds]
+        stage.make('capture-plan', *command)
+    record = json.loads((stage.output / 'cache-loop.json').read_text())
+    stage.write(cache_uuid=record['cache_uuid'], family_digest=record['family_digest'], runtime=record['runtime'],
+                capture=not a.no_capture,
+                pending='copy OUTPUT to the dev image, then OUTPUT/cache-loop install from its Recovery (as root)')
+    return stage.output
+
+
 def check(a, argv):
     """Run MANIFEST's stage again into a new OUTPUT and require the same inputs and products."""
     manifest = json.loads(Path(a.manifest).read_text())
@@ -485,6 +539,19 @@ def parser():
     s.add_argument('--census-images', type=Path, help='its image list (default: the vmmap)')
     s.add_argument('--stock', type=Path, help="Apple's family of the same build, for the census")
 
+    s = sub.add_parser('pack', help='family -> the cache-loop bundle for a dev image (and its census bundle)')
+    s.add_argument('--output', type=Path, required=True)
+    s.add_argument('--rebuild', type=Path, help='a rebuild stage output (its family/)')
+    s.add_argument('--family', type=Path, help='a family folder (with build.json, retired-roots.txt, '
+                                              'provider-provenance.json)')
+    s.add_argument('--source-inputs', type=Path, help='the cache the family must come from (default: '
+                                                     'pipeline/cache-rebuild/BUILD-inputs.json)')
+    s.add_argument('--python', type=Path, help='the x86_64 CPython archive (row python_x86_64), for a Recovery '
+                                              'without Python')
+    s.add_argument('--previous', type=Path, help='the installed family: decide the runtime binding on the host')
+    s.add_argument('--seconds', help='the census capture\'s trace length')
+    s.add_argument('--no-capture', action='store_true', help='no census capture bundle')
+
     s = sub.add_parser('check', help='run a manifest\'s stage again and compare its products')
     s.add_argument('manifest', type=Path)
     s.add_argument('--output', type=Path, required=True)
@@ -505,7 +572,7 @@ def main(argv):
     a = parser().parse_args(argv)
     absolute = [absolute_argument(x, p) for p, x in zip([None, *argv], argv)]
     action = dict(capture=capture, normalize=normalize, library=library, generate=generate, rebuild=rebuild,
-                  use=use, check=check)[a.stage]
+                  use=use, pack=pack, check=check)[a.stage]
     try:
         output = action(a, absolute)
     except Refusal as error:

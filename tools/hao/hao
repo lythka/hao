@@ -893,6 +893,19 @@ def cmd_verify_release(a, c, opener=None):
     return 0
 
 
+def cache_loop(a):
+    """hao cache install|revert|status: src/cacheloop.py (developers; it refuses an image without the dev pack)."""
+    import cacheloop
+    argv = [a.operation] + (['--disk', a.disk] if a.disk else [])
+    if a.operation == 'install':
+        if not a.family:
+            print('hao cache install: give --family BUNDLE (make swiftmeta pack)', file=sys.stderr)
+            return 2
+        argv += ['--bundle', a.family] + [f for f, on in (('--dry-run', a.dry_run), ('--no-verify', a.no_verify),
+                                                          ('--allow-provider-change', a.allow_provider_change)) if on]
+    return cacheloop.main(argv)
+
+
 def dev(text):
     """An option's help in a checkout; hidden in a release (argparse.SUPPRESS, as --link-on-target), where the
     option still works but is not listed: developer options are not for users."""
@@ -1053,13 +1066,24 @@ def main():
     q.add_argument('--all', action='store_true', help='also the developer commands')
     q.set_defaults(fn=cmd_help)
     q = sub.add_parser('cache', help=FD.line('cache'))
-    q.add_argument('operation', choices=['build'])
+    # install, revert and status (developers, a checkout only): src/cacheloop.py, the cache loop on a dev image's
+    # internal disk from its Recovery; a release has only build
+    loop = ('install', 'revert', 'status') if FD.checkout(REPO) else ()
+    q.add_argument('operation', choices=['build', *loop])
     q.add_argument('--release', default=str(HERE / 'release.json'))
     q.add_argument('--work', default='/private/var/db/hao/cache-build')
     q.add_argument('--assets-from')
     q.add_argument('--dry-run', action='store_true')
+    if loop:
+        q.add_argument('--family', help='(developers) install: a cache-loop bundle (make swiftmeta pack)')
+        q.add_argument('--disk', help='(developers) install, revert, status: the internal disk (default: the one '
+                                      'macOS volume group on an internal disk)')
+        q.add_argument('--allow-provider-change', action='store_true', help='(developers) install: fold providers '
+                       'whose bytes differ from those the image retired')
+        q.add_argument('--no-verify', action='store_true', help='(developers) install: skip hashing the bundle')
     signed_args(q)
-    q.set_defaults(fn=guarded(lambda a, c: CACHEBUILD.command(a, c, signed_release(a, c, a.release)), log='cache'))
+    build = guarded(lambda a, c: CACHEBUILD.command(a, c, signed_release(a, c, a.release)), log='cache')
+    q.set_defaults(fn=lambda a: build(a) if a.operation == 'build' else cache_loop(a))
     q = sub.add_parser('patch', help=FD.line('patch'))
     q.add_argument('overlays', nargs='*')
     q.add_argument('--root'); q.add_argument('--state'); q.add_argument('--id'); q.add_argument('--deferred')

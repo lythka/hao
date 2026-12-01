@@ -165,6 +165,19 @@ passes the internal `--build-on-drive` (hidden; `hao build-image` takes it over)
 repository, no git; under the kit's Python 3.12 the chunks are stored zstd frames of raw blocks) and `bundle-check`,
 removes the image file, then calls the way down. `--from-bundle FOLDER` runs the way down alone.
 
+### hao cache install, revert, status (developers: a checkout, or a cache-loop bundle)
+
+A rebuilt shared-cache family onto a dev image's internal disk without an image build (`src/cacheloop.py`). On the
+host, `make swiftmeta pack` (src/cache/shared-cache) makes the bundle; on the laptop, as root from its NetBoot
+Recovery, `BUNDLE/cache-loop install` (or `hao cache install --family BUNDLE` in a checkout) checks the image (the dev
+pack, the folded cache's record, the provider bytes it retired, the source cache, space), keeps the image's os.dmg
+once (a Preboot clone) and its manifests, builds the new sealed OS cryptex with golden-gate-shared-cache's
+`fold_cryptex`, fills its holes (golden-image's `allocate_cryptex_images`) and rewrites the cache entries of the
+manifests `hao verify` reads. Its record, `Data/private/var/db/hao/cache-loop/current.json`, goes into the swap ledger
+(`pipeline/swaps.py record-cache`). It warns when the family drops an install name of the image's family (the runtime
+payload must then be rebuilt) and when hao-runtime's install.json names another cache (hao-install.py refuses until
+`revert`). `revert` puts the image's os.dmg and manifests back. A release has neither the command nor the bundle.
+
 ### hao patch
 
 Applies pack overlays (one pack's final files + `manifest.json` with each file's sha256, mode, owner and flags) to

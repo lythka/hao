@@ -280,8 +280,6 @@ def gate(system, image_paths, allowed=None):
 
 
 def install(system, artifact):   # pragma: no cover - builder VM only (APFS images, Preboot)
-    from cryptex import (CRYPTEX_KEEP, built_path, compact_image, image_mount, logical_size, new_image, remove,
-                         replace_tree, run, seal_image)
     from cache_pages import resign_file
     from install import volume_mount
     system, artifact = Path(system), Path(artifact)
@@ -296,46 +294,9 @@ def install(system, artifact):   # pragma: no cover - builder VM only (APFS imag
                   generator_commit=art['git_commit'], generator_dirty=art['git_dirty'], providers=providers)
     with ExitStack() as stack:
         preboot = stack.enter_context(volume_mount(preboot_device, workspace/'preboot'))
-        current = preboot/group/'cryptex1/current'
-        work = current/'.golden-gate-shared-cache-os.dmg'
-        remove(work)
-        remove(built_path(work))   # compact_image's first image, if an earlier run stopped
-        with image_mount(current/'os.dmg', workspace/'built-os') as built:
-            record['input'] = match_input(built/DYLD, art['inputs'], workspace, resign_file,
-                                          later_edits(built/DYLD, artifact))
-            size = logical_size(built) + sum((artifact/n).stat().st_size for n in art['files']) + (2 << 30)
-            new_image(work, size, built)
-            metadata = built.stat()
-            with image_mount(work, workspace/'folded-os', writable=True) as mount:
-                replace_tree(built, mount, CRYPTEX_KEEP)
-                record['removed'], record['installed'] = replace_cache(mount/DYLD, artifact, art['files'])
-                # The image's cache had the model gates and the artifact predates them: rename them in the new family.
-                regate = isinstance(record['input'], list) and 'model-gates' in record['input']
-                gates = model_gate_edits(mount/DYLD) if regate else {}
-                if regate and not gates:
-                    raise Refused('the image has the model gates but the rebuilt family does not list this Mac')
-                for name, changes in gates.items():
-                    apply_edits(mount/DYLD/name, changes)
-                    resign_file(mount/DYLD/name, force=True)
-                record['model_gates'] = {n: [r for *_, r in c] for n, c in gates.items()}
-                record['resigned_4k'] = [n for n in art['files'] if not n.endswith(('.map', '.atlas'))
-                                         and n not in gates and resign_file(mount/DYLD/n)] + sorted(gates)
-                images, totals, issues = swift_refs.verify(mount/DYLD, 'x86_64')
-                if issues:
-                    raise Refused(f'{len(issues)} bad Swift metadata references, first: {issues[0]}')
-                record['swift_references_x86_64'] = dict(images=images, **totals, bad=0)
-                image_paths = prespecialization.image_paths(mount/DYLD)
-                record['images'] = len(image_paths)
-                os.chmod(mount, metadata.st_mode & 0o7777)
-                os.chflags(mount, metadata.st_flags)
-        # The image above is made at the files' logical size, but most are stored compressed, and the golden-image
-        # guard allocates the whole image (#90): copy the volume into one sized to what it holds, then seal that.
-        record['image_size'] = compact_image(work, workspace, metadata)
-        record['seal'] = seal_image(work)
-        remove(current/'os.clone.dmg')
-        remove(current/'os.dmg')
-        os.replace(work, current/'os.dmg')
-        run('cp', '-c', current/'os.dmg', current/'os.clone.dmg')
+        image_paths = fold_cryptex(preboot/group/'cryptex1/current', artifact, art, workspace, record,
+                                   lambda dyld: match_input(dyld, art['inputs'], workspace, resign_file,
+                                                            later_edits(dyld, artifact)))
     retire(system, art['roots'])
     record['left_on_disk_not_loaded'] = gate(system, image_paths)
     record['seconds'] = round(time.monotonic() - started, 1)
@@ -344,6 +305,57 @@ def install(system, artifact):   # pragma: no cover - builder VM only (APFS imag
     os.chmod(out, 0o644)
     print('golden-gate-shared-cache:', json.dumps({k: v for k, v in record.items() if k != 'providers'}), flush=True)
     shutil.rmtree(workspace)
+
+
+def fold_cryptex(current, artifact, art, workspace, record, check_input):   # pragma: no cover - APFS images
+    """Steps 3 and 4 in Preboot's cryptex folder CURRENT (GROUP/cryptex1/current): CHECK_INPUT(the installed family's
+    dyld folder) gives record['input'] ('as-built' or the later edit groups taken out, as match_input) or refuses;
+    then a new sealed os.dmg (and its os.clone.dmg) with the x86_64 family replaced by ARTIFACT's (ART:
+    load_artifact). Fills RECORD and returns the new family's image install paths. install() runs it in the builder
+    VM; tools/hao/src/cacheloop.py on an installed dev image, from its Recovery."""
+    from cryptex import (CRYPTEX_KEEP, built_path, compact_image, image_mount, logical_size, new_image, remove,
+                         replace_tree, run, seal_image)
+    from cache_pages import resign_file
+    current, artifact = Path(current), Path(artifact)
+    work = current/'.golden-gate-shared-cache-os.dmg'
+    remove(work)
+    remove(built_path(work))   # compact_image's first image, if an earlier run stopped
+    with image_mount(current/'os.dmg', workspace/'built-os') as built:
+        record['input'] = check_input(built/DYLD)
+        size = logical_size(built) + sum((artifact/n).stat().st_size for n in art['files']) + (2 << 30)
+        new_image(work, size, built)
+        metadata = built.stat()
+        with image_mount(work, workspace/'folded-os', writable=True) as mount:
+            replace_tree(built, mount, CRYPTEX_KEEP)
+            record['removed'], record['installed'] = replace_cache(mount/DYLD, artifact, art['files'])
+            # The image's cache had the model gates and the artifact predates them: rename them in the new family.
+            regate = isinstance(record['input'], list) and 'model-gates' in record['input']
+            gates = model_gate_edits(mount/DYLD) if regate else {}
+            if regate and not gates:
+                raise Refused('the image has the model gates but the rebuilt family does not list this Mac')
+            for name, changes in gates.items():
+                apply_edits(mount/DYLD/name, changes)
+                resign_file(mount/DYLD/name, force=True)
+            record['model_gates'] = {n: [r for *_, r in c] for n, c in gates.items()}
+            record['resigned_4k'] = [n for n in art['files'] if not n.endswith(('.map', '.atlas'))
+                                     and n not in gates and resign_file(mount/DYLD/n)] + sorted(gates)
+            images, totals, issues = swift_refs.verify(mount/DYLD, 'x86_64')
+            if issues:
+                raise Refused(f'{len(issues)} bad Swift metadata references, first: {issues[0]}')
+            record['swift_references_x86_64'] = dict(images=images, **totals, bad=0)
+            image_paths = prespecialization.image_paths(mount/DYLD)
+            record['images'] = len(image_paths)
+            os.chmod(mount, metadata.st_mode & 0o7777)
+            os.chflags(mount, metadata.st_flags)
+    # The image above is made at the files' logical size, but most are stored compressed, and the golden-image
+    # guard allocates the whole image (#90): copy the volume into one sized to what it holds, then seal that.
+    record['image_size'] = compact_image(work, workspace, metadata)
+    record['seal'] = seal_image(work)
+    remove(current/'os.clone.dmg')
+    remove(current/'os.dmg')
+    os.replace(work, current/'os.dmg')
+    run('cp', '-c', current/'os.dmg', current/'os.clone.dmg')
+    return image_paths
 
 
 def main(argv=None):
