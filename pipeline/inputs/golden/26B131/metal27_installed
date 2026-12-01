@@ -21,4 +21,6 @@
 # 27.2.1's own MTLCompilerService (golden-gate-metal27), which loads the stand-ins; Metal27 and the stand-ins are unchanged.
 # 20261201 (metal27/selectors): the shim adds to the driver's classes the selectors 27's Metal sends that the 11.7.10
 # driver does not answer (src/metal/adapter/src/selectors.m); Metal27 and the stand-ins are unchanged.
-a848b47b36419aedea2cb342cbd061eff45951dad0ebb8b2717f0028a0fba862 store/artifacts/metal27-installed-20261201-b2beac1df8fa
+# 20261201 (v6): the stand-ins answer request types 6 and 11 as 27's own compiler does, refuse 10/16/17/19, give type 3
+# type 13's rewrite, and move the module cache of type-13 options aligned to 4; with family keys (v5). Shim unchanged.
+dda4ae14cb4cd67fe2394469dcc6356666fb4d395b9a1aec3644cac976ad5f1d store/artifacts/metal27-installed-20261201-2d45fbe054bc
