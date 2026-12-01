@@ -31,6 +31,7 @@
 #include <execinfo.h>
 #include <fcntl.h>
 #include <mach/mach.h>
+#include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <pthread.h>
@@ -50,9 +51,9 @@
 // HAO_STANDIN_LOG=1, and sends a fatal error to the unified log too (subsystem org.hao.metal27).
 static int verbose(void) {
 #ifdef HAO_STANDIN_INSTALLED
-  static int v = -1;
-  if (v < 0) { const char *e = getenv("HAO_STANDIN_LOG"); v = e && !strcmp(e, "1"); }
-  return v;
+  static int v = -1;  // racing first calls compute and store the same value
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG"); __atomic_store_n(&v, e && !strcmp(e, "1"), __ATOMIC_RELAXED); }
+  return __atomic_load_n(&v, __ATOMIC_RELAXED);
 #else
   return 1;
 #endif
@@ -126,9 +127,10 @@ static void *open_or_die(const char *what, const char *path) {
   if (!h) fatal("cannot load %s", what);
   return h;
 }
-// Walk every import (indirect symbol pointers: __got, __la_symbol_ptr) of the image holding ANY: CB gets the symbol's
-// C name (no leading underscore) and the slot's current value and returns the new value, or NULL to leave it. Returns
-// the number of slots written, or -1 when the image's tables cannot be read or a slot cannot be written.
+// Walk every symbol pointer (__got, __la_symbol_ptr) of the image holding ANY: CB gets the symbol's C name from the
+// indirect symbol table (no leading underscore; NULL when the image has none for that slot) and the slot's current
+// value, and returns the new value, or NULL to leave it. Returns the number of slots written, or -1 when the image's
+// tables cannot be read or a slot cannot be written.
 typedef void *(*import_cb)(const char *name, void *cur, void *ctx);
 static int rebind_imports(const void *any, import_cb cb, void *ctx) {
   Dl_info di;
@@ -147,12 +149,13 @@ static int rebind_imports(const void *any, import_cb cb, void *ctx) {
       else if (!strcmp(g->segname, SEG_LINKEDIT)) linkedit = g;
     }
   }
-  if (!st || !dst || !text || !linkedit || !dst->nindirectsyms) return -1;
+  if (!text) return -1;
   intptr_t slide = (intptr_t)mh - (intptr_t)text->vmaddr;
-  const char *le = (const char *)(linkedit->vmaddr + slide - linkedit->fileoff);
-  const struct nlist_64 *syms = (const void *)(le + st->symoff);
-  const char *strs = le + st->stroff;
-  const uint32_t *ind = (const void *)(le + dst->indirectsymoff);
+  int named = st && dst && linkedit && dst->nindirectsyms;
+  const char *le = named ? (const char *)(linkedit->vmaddr + slide - linkedit->fileoff) : NULL;
+  const struct nlist_64 *syms = named ? (const void *)(le + st->symoff) : NULL;
+  const char *strs = named ? le + st->stroff : NULL;
+  const uint32_t *ind = named ? (const void *)(le + dst->indirectsymoff) : NULL;
   int bound = 0;
   lc = (const void *)(mh + 1);
   for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
@@ -164,12 +167,16 @@ static int rebind_imports(const void *any, import_cb cb, void *ctx) {
       if (type != S_NON_LAZY_SYMBOL_POINTERS && type != S_LAZY_SYMBOL_POINTERS) continue;
       void **slot = (void **)(sec->addr + slide);
       for (uint64_t k = 0; k < sec->size / sizeof(void *); k++) {
-        if (sec->reserved1 + k >= dst->nindirectsyms) return -1;
-        uint32_t si = ind[sec->reserved1 + k];
-        if (si & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS) || si >= st->nsyms) continue;
-        const char *sn = strs + syms[si].n_un.n_strx;
-        void *to;
-        if (sn[0] != '_' || !(to = cb(sn + 1, slot[k], ctx))) continue;
+        const char *name = NULL;
+        if (named && sec->reserved1 + k < dst->nindirectsyms) {
+          uint32_t si = ind[sec->reserved1 + k];
+          if (!(si & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS)) && si < st->nsyms) {
+            const char *sn = strs + syms[si].n_un.n_strx;
+            if (sn[0] == '_') name = sn + 1;
+          }
+        }
+        void *to = cb(name, slot[k], ctx);
+        if (!to) continue;
         vm_address_t a = (vm_address_t)&slot[k], base = a;
         vm_size_t size = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
         mach_port_t obj = MACH_PORT_NULL;
@@ -190,7 +197,7 @@ static int rebind_imports(const void *any, import_cb cb, void *ctx) {
 struct one_import { const char *name; void *to; };
 static void *one_import_cb(const char *name, void *cur, void *ctx) {
   const struct one_import *o = ctx; (void)cur;
-  return strcmp(name, o->name) ? NULL : o->to;
+  return !name || strcmp(name, o->name) ? NULL : o->to;
 }
 static int rebind_import(const void *any, const char *name, void *to) {
   struct one_import o = {name, to};
@@ -199,42 +206,73 @@ static int rebind_import(const void *any, const char *name, void *to) {
 
 // OCLP's 31001 libLLVM.dylib hands every module 31001 reads (getLazyBitcodeModule) to its libLLVM_helper's fixIr,
 // which parses it with the system's own LLVM (GPUCompiler 32023: libLLVM, libGPUCompilerImpl), repairs it and writes
-// it back as 31001 bitcode (32023's llvm::air::WriteBitcode31001ToFile); that is how 31001 reads 27's AIR. The helper
-// imports some of 32023 libLLVM's weak definitions by weak-definition coalescing (bound to the first loaded image that
-// defines the name), among them llvm::SymbolTableListTraits<GlobalVariable>::addNodeToList, which fixIr calls when it
-// adds a global (air.sampler_states, for a constant sampler). OCLP's 3802 libLLVM, loaded first (the stand-in creates
-// the 3802 service before any request), defines the same names for its own, older layout, so those imports land in
-// 3802: fixIr then corrupts the 32023 module and 32023's writer faults (laptop: WindowServer's first pipeline,
-// CoreDisplay's GPUPass, a type-15 request; host replay: fc-coredisplay). Fix: once the helper is loaded, every helper
-// import that 32023 libLLVM or libGPUCompilerImpl itself defines is bound to that definition.
+// it back as 31001 bitcode (32023's llvm::air::WriteBitcode31001ToFile); that is how 31001 reads 27's AIR. dyld binds
+// weak definitions by coalescing: the first loaded image that defines the name wins. OCLP's 3802 libLLVM, loaded first
+// (the stand-in creates the 3802 service before any request), defines many of the same LLVM names for its own, older
+// layout, so the helper's coalesced imports landed in 3802, among them SymbolTableListTraits<GlobalVariable>::
+// addNodeToList (32023 libLLVM's; fixIr calls it when it adds a global, a constant sampler) and Function::
+// getFunctionType (the helper's own weak definition, reading 32023's layout). fixIr then corrupted the 32023 module
+// and 32023's writer faulted (laptop: WindowServer's first pipeline, CoreDisplay's GPUPass, a type-15 request; host
+// replay: fc-coredisplay). Fix: after 31001 is loaded, every symbol pointer of the helper and of 32023's libLLVM and
+// libGPUCompilerImpl that points into an OCLP compiler image (Versions/3802/ or Versions/31001/, the helper excepted)
+// is bound to the definition of the same name in 32023's libLLVM, else libGPUCompilerImpl, else (the helper's slots)
+// the helper itself. The name is the target's (dladdr), not the slot's: shared-cache images' indirect tables do not
+// name their slots reliably. HAO_STANDIN_HELPER_BINDS=0 leaves them (A/B).
 #define P32023LIBS "/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/32023/Libraries/"
-struct libs32023 { const char *dir; void *h[2]; };
-static void *to_32023(const char *name, void *cur, void *ctx) {
-  const struct libs32023 *l = ctx;
-  for (int k = 0; k < 2; k++) {
-    void *want = l->h[k] ? dlsym(l->h[k], name) : NULL;
-    Dl_info di;
-    if (!want || want == cur || !dladdr(want, &di) || !di.dli_fname || strncmp(di.dli_fname, l->dir, strlen(l->dir)))
-      continue;  // not defined in 32023's own libraries, or already bound there
-    Dl_info was; int w = dladdr(cur, &was);
-    say("[standin] helper import %s: %s -> %s\n", name, w && was.dli_fname ? was.dli_fname : "?", di.dli_fname);
+struct binds32023 { const char *dir, *helper; void *h[3]; int moved, left; };
+static int own_image(void *h, const char *name, void **at, Dl_info *di) {  // NAME's definition found from H
+  *at = dlsym(h, name);
+  return *at && dladdr(*at, di) && di->dli_fname;
+}
+static int oclp_image(const char *path, const char *helper) {
+  return path && strcmp(path, helper) && (strstr(path, "/Versions/3802/") || strstr(path, "/Versions/31001/"));
+}
+static void *to_32023(const char *slotname, void *cur, void *ctx) {
+  struct binds32023 *b = ctx; Dl_info was;
+  (void)slotname;
+  if (!cur || !dladdr(cur, &was) || !oclp_image(was.dli_fname, b->helper)) return NULL;
+  if (!was.dli_sname || was.dli_saddr != cur) { b->left++; return NULL; }
+  for (int k = 0; k < 3; k++) {
+    void *want; Dl_info di;
+    if (!b->h[k] || !own_image(b->h[k], was.dli_sname, &want, &di)) continue;
+    const char *home = k < 2 ? b->dir : b->helper;
+    if (strncmp(di.dli_fname, home, strlen(home))) continue;  // found in a dependency, not in this library
+    say("[standin] LLVM import %s: %s -> %s\n", was.dli_sname, was.dli_fname, di.dli_fname);
+    b->moved++;
     return want;
   }
+  b->left++;
+  say("[standin] LLVM import %s: %s, no 32023 definition\n", was.dli_sname, was.dli_fname);
   return NULL;
 }
 static int helper_binds(void *hh) {
+  const char *off = getenv("HAO_STANDIN_HELPER_BINDS");
+  if (off && !strcmp(off, "0")) { say("[standin] helper binds: off (HAO_STANDIN_HELPER_BINDS=0)\n"); return 0; }
   void *fix = hh ? dlsym(hh, "_Z5fixIrP6NSData") : NULL;
-  if (!fix) { say("[standin] helper binds: no fixIr in the helper, left as is\n"); return 0; }
-  struct libs32023 l = {env("HAO_GPUCOMPILER_32023", P32023LIBS), {NULL, NULL}};  // env: the native test's fakes
+  Dl_info hi;
+  if (!fix || !dladdr(fix, &hi) || !hi.dli_fname) { say("[standin] helper binds: no fixIr in the helper, left as is\n"); return 0; }
+  struct binds32023 b = {env("HAO_GPUCOMPILER_32023", P32023LIBS), hi.dli_fname, {NULL, NULL, hh}, 0, 0};
   char p[1024];
-  snprintf(p, sizeof p, "%slibLLVM.dylib", l.dir); l.h[0] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
-  snprintf(p, sizeof p, "%slibGPUCompilerImpl.dylib", l.dir); l.h[1] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
-  int n = l.h[0] || l.h[1] ? rebind_imports(fix, to_32023, &l) : -1;
-  say("[standin] helper binds: %d import(s) moved to 32023's own definitions\n", n);
+  snprintf(p, sizeof p, "%slibLLVM.dylib", b.dir); b.h[0] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
+  snprintf(p, sizeof p, "%slibGPUCompilerImpl.dylib", b.dir); b.h[1] = dlopen(p, RTLD_NOW | RTLD_NOLOAD);
+  int err = 0;
+  // the images: the helper, and 32023's libLLVM and libGPUCompilerImpl by their loaded headers
+  const void *imgs[3] = {fix, NULL, NULL};
+  for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+    const char *nm = _dyld_get_image_name(i);
+    if (!nm || strncmp(nm, b.dir, strlen(b.dir))) continue;
+    if (!strcmp(nm + strlen(b.dir), "libLLVM.dylib")) imgs[1] = _dyld_get_image_header(i);
+    else if (!strcmp(nm + strlen(b.dir), "libGPUCompilerImpl.dylib")) imgs[2] = _dyld_get_image_header(i);
+  }
+  int scanned = 0;
+  for (int k = 0; k < 3; k++) if (imgs[k]) { if (rebind_imports(imgs[k], to_32023, &b) < 0) err = 1; else scanned++; }
+  say("[standin] helper binds: %d image(s) scanned, %d pointer(s) moved to 32023's own definitions, %d into OCLP "
+      "images left%s\n", scanned, b.moved, b.left, err ? ", an image could not be read" : "");
 #ifdef HAO_STANDIN_INSTALLED
-  if (n < 0) os_log_error(os_log_create("org.hao.metal27", "standin"), "31001 helper imports not checked");
+  if (err || b.left) os_log_error(os_log_create("org.hao.metal27", "standin"),
+                                  "31001 helper binds: %d moved, %d left, error %d", b.moved, b.left, err);
 #endif
-  return n;
+  return err ? -1 : b.moved;
 }
 
 // Shader repairs (patches/metal-compiler-compat): src/cache/metallib's compat library repairs the AIR of every module
@@ -294,20 +332,39 @@ static void *svc31001(void) {
   return gsvc31001;
 }
 
+// One call at a time (requests, and service creation, destruction and plugin path, which load and bind the
+// compilers): 27's Metal compiles from several threads (pipeline creation, async completion handlers), and
+// OCLP's 3802 and 31001 services were written for MTLCompilerService, which serializes. Recursive, in case a reply
+// handler starts another compile on the same thread.
+static pthread_mutex_t gLock;
+static pthread_once_t gLockOnce = PTHREAD_ONCE_INIT;
+static void lock_init(void) {
+  pthread_mutexattr_t a; pthread_mutexattr_init(&a); pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+  pthread_mutex_init(&gLock, &a); pthread_mutexattr_destroy(&a);
+}
+static void lock(void) { pthread_once(&gLockOnce, lock_init); pthread_mutex_lock(&gLock); }
+static void unlock(void) { pthread_mutex_unlock(&gLock); }
+
 __attribute__((visibility("default"))) void *MTLCodeGenServiceCreate(void *processName) {
   say("[standin] MTLCodeGenServiceCreate(%p) from:\n", processName); bt();
+  lock();
   void *r = ((create_t)S3802("MTLCodeGenServiceCreate"))();  // 3802's Create takes no argument
+  unlock();
   say("[standin] -> 3802 service %p\n", r);
   return r;
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   say("[standin] MTLCodeGenServiceDestroy(%p)\n", s);
+  lock();
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
+  unlock();
 }
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
+  lock();
   int r = ((setpath_t)S3802("MTLCodeGenServiceSetPluginPath"))(s, p, td, tds);
+  unlock();
   say("[standin] SetPluginPath -> %d\n", r);
   return r;
 }
@@ -482,21 +539,11 @@ static uint8_t *reflection27(int i, const uint8_t *r, size_t rs, size_t *os) {
 }
 static int reflection_fix(void) { const char *v = getenv("HAO_STANDIN_REFLECTION"); return !v || strcmp(v, "0"); }
 
-// One request at a time: 27's Metal compiles from several threads (pipeline creation, async completion handlers), and
-// OCLP's 3802 and 31001 services were written for MTLCompilerService, which serializes. Recursive, in case a reply
-// handler starts another compile on the same thread.
-static pthread_mutex_t gLock;
-static pthread_once_t gLockOnce = PTHREAD_ONCE_INIT;
-static void lock_init(void) {
-  pthread_mutexattr_t a; pthread_mutexattr_init(&a); pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
-  pthread_mutex_init(&gLock, &a); pthread_mutexattr_destroy(&a);
-}
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb);
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
-  pthread_once(&gLockOnce, lock_init);
-  pthread_mutex_lock(&gLock);
+  lock();
   build(s, plugin, type, d, sz, cb);
-  pthread_mutex_unlock(&gLock);
+  unlock();
 }
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   int i = ++n;

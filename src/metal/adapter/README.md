@@ -60,12 +60,18 @@ installs them. Not booted yet.
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
      `fixIr`, which parses it with GPUCompiler 32023's LLVM, repairs it and writes it as 31001 bitcode (32023's
-     `llvm::air::WriteBitcode31001ToFile`). The helper imports some of 32023 libLLVM's weak definitions by
-     weak-definition coalescing, and OCLP's 3802 `libLLVM.dylib`, loaded first, defines the same names:
-     `SymbolTableListTraits<GlobalVariable>::addNodeToList` landed in 3802, so `fixIr` corrupted any module it added a
-     global to (a constant sampler) and 32023's writer faulted. Once the helper is loaded, the stand-in binds each
-     of its imports that 32023's `libLLVM` or `libGPUCompilerImpl` defines to that definition (`helper_binds`; one
-     slot on 26B131).
+     `llvm::air::WriteBitcode31001ToFile`). dyld binds weak definitions by coalescing (the first loaded image that
+     defines the name), and OCLP's 3802 `libLLVM.dylib`, loaded first, defines many of the same LLVM names for its
+     own layout. On 26B131 three pointers landed in 3802: the helper's `SymbolTableListTraits<GlobalVariable>::
+     addNodeToList` (32023's) and `Function::getFunctionType` (the helper's own weak definition), and 32023
+     `libGPUCompilerImpl`'s `addNodeToList`; `fixIr` then corrupted any module it added a global to (a constant
+     sampler) and 32023's writer faulted. After 31001 is loaded, the stand-in scans every symbol pointer of the
+     helper and of 32023's `libLLVM` and `libGPUCompilerImpl`; one that points into an OCLP compiler image
+     (`Versions/3802/`, `Versions/31001/`, the helper excepted) is bound to the same name's definition in 32023's
+     `libLLVM`, else `libGPUCompilerImpl`, else the helper (`helper_binds`; the name is the target's, by `dladdr`).
+     It logs how many it moved and how many it could not (none on 26B131). `HAO_STANDIN_HELPER_BINDS=0` turns it off
+     (A/B).
+   - Service creation, destruction, the plugin path and every request run under one lock.
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
 3. **Descriptor structs (render).** The driver asks a descriptor for its private struct (`-_descriptorPrivate`,
@@ -349,10 +355,11 @@ first pipeline (`CoreDisplay::MetalDevice::GetGPUPassRenderPipelineState`): a ty
 `WriteBitcode31001ToFile` under the helper's `fixIr`. The host replay reproduces it with the system's own CoreDisplay
 metallib (`fc-coredisplay`: `ViewportToNDC` + `GPUPass` specialized with its two uint constants): SIGSEGV on the type-15
 request for each of four constant pairs, and the same request sent alone faults only when 3802 was loaded first.
-With `helper_binds` all four give `MTLIGRenderPipelineState` (type 15, then two type-1 requests through the
+With `helper_binds` (3 pointers moved, none left in an OCLP image) all four give `MTLIGRenderPipelineState` (type 15, then two type-1 requests through the
 downgrade, reflection asked for), and the type-15 reply equals the reply without 3802 loaded. `fc-compute` and
 `fc-render` (27.2 and 11.0 targets) give their pipelines before and after; the other cases' requests are
-byte-identical to before the change, 3802's replies differ in the few process-specific bytes.
+byte-identical to before the change. 3802's replies differ between any two runs, with or without the change and
+under MetalOld too, in 1 to 6 bytes at the same offsets, same size (not identified; a per-process value).
 
 ## Verify
 
@@ -369,8 +376,9 @@ Without Apple binaries (Xcode needed for the compiled parts): inputs and their r
 `add_reexport` on a dylib built here; `run.sh`'s syntax; the stand-in's type-7 build, module splice, refusal of an
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not
-a section list left alone); `helper_binds` against native fakes (a weak name coalesced into a fake 3802 LLVM is
-bound back to the fake 32023 LLVM; `-k helper`); `abi.py`'s
+a section list left alone); `helper_binds` against native fakes (weak names coalesced into a fake 3802 LLVM are
+bound back to the fake 32023 LLVM and to the helper's own definition; `-k helper`; with `METAL_ADAPTER_HOSTRT` and
+`METAL_ADAPTER_BUNDLE` also `fc-coredisplay` through the real compilers, with and without the binds); `abi.py`'s
 parser, layout (unions, objects, 32-bit bitfield units), field mapping and table output on encodings written in
 the test.
 

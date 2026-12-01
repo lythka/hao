@@ -14,31 +14,36 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 
+# paths as installed: the stand-in tells OCLP's images by Versions/3802/ and Versions/31001/ in their path
+OLD_LLVM, OLD_MTL = 'GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib', 'MTLCompiler.framework/Versions/3802/MTLCompiler'
+HELPER = 'GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib'
+MTL31001, NEW_LLVM = 'MTLCompiler.framework/Versions/31001/MTLCompiler', 'new/libLLVM.dylib'
 SOURCES = {
-    # OCLP 3802's LLVM: defines the shared weak name for its own layout; 3802 links it, so it loads with 3802
-    'old/libLLVM.dylib': r'__attribute__((weak)) int coalesced(void) { return 3802; }',
-    'old/MTLCompiler': r'''
+    # OCLP 3802's LLVM: defines both shared weak names for its own layout; 3802 links it, so it loads with 3802
+    OLD_LLVM: r"""__attribute__((weak)) int coalesced(void) { return 3802; }
+__attribute__((weak)) int helper_inline(void) { return 7; }""",
+    OLD_MTL: r"""
 int coalesced(void);
-void *MTLCodeGenServiceCreate(void) { return (void *)(long)coalesced(); }''',
-    # GPUCompiler 32023's LLVM: the definition the helper was linked against
-    'new/libLLVM.dylib': r'__attribute__((weak)) int coalesced(void) { return 32023; }',
-    # the helper: links 32023's LLVM, has weak definitions of its own (as the real one: inline LLVM functions)
-    'helper/libLLVM_helper.dylib': r'''
+void *MTLCodeGenServiceCreate(void) { return (void *)(long)coalesced(); }""",
+    # GPUCompiler 32023's LLVM: the definition the helper was linked against (as addNodeToList)
+    NEW_LLVM: r'__attribute__((weak)) int coalesced(void) { return 32023; }',
+    # the helper: links 32023's LLVM and has a weak definition of its own (as Function::getFunctionType)
+    HELPER: r"""
 int coalesced(void);
 __attribute__((weak)) int helper_inline(void) { return 1; }
 int fixIr(void *data) __asm__("__Z5fixIrP6NSData");
-int fixIr(void *data) { (void)data; return coalesced() * helper_inline(); }''',
+int fixIr(void *data) { (void)data; return coalesced() * 10 + helper_inline(); }""",
     # 31001: answers every request with what fixIr computed
-    'c31001/MTLCompiler': r'''
+    MTL31001: r"""
 #include <stddef.h>
 int fixIr(void *data) __asm__("__Z5fixIrP6NSData");
 void *MTLCodeGenServiceCreate(void) { return (void *)2; }
 void MTLCodeGenServiceBuildRequest(void *s, unsigned p, unsigned t, const void *d, size_t n,
                                    void (^cb)(unsigned, const void *, size_t, const char *)) {
-  int v = fixIr(0); cb(0, &v, sizeof v, 0); }''',
+  int v = fixIr(0); cb(0, &v, sizeof v, 0); }""",
 }
-LINKS = {'old/MTLCompiler': ['old/libLLVM.dylib'], 'helper/libLLVM_helper.dylib': ['new/libLLVM.dylib'],
-         'c31001/MTLCompiler': ['helper/libLLVM_helper.dylib']}
+LINKS = {OLD_MTL: [OLD_LLVM], HELPER: [NEW_LLVM], MTL31001: [HELPER]}
+RIGHT, WRONG = 32023 * 10 + 1, 3802 * 10 + 7
 
 
 def have_clang():
@@ -67,35 +72,61 @@ class HelperBinds(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def send(self, new_dir, first_3802=True):
+    def send(self, first_3802=True, binds=True):
         out = self.tmp / 'reply'
         out.unlink(missing_ok=True)
-        env = {**os.environ, 'HAO_MTLCOMPILER_3802': str(self.tmp / 'old/MTLCompiler'),
-               'HAO_MTLCOMPILER_31001': str(self.tmp / 'c31001/MTLCompiler'),
-               'HAO_LLVM_HELPER_31001': str(self.tmp / 'helper/libLLVM_helper.dylib'),
-               'HAO_GPUCOMPILER_32023': f'{new_dir}/', 'HAO_METAL_COMPAT': '0'}
+        env = {**os.environ, 'HAO_MTLCOMPILER_3802': str(self.tmp / OLD_MTL),
+               'HAO_MTLCOMPILER_31001': str(self.tmp / MTL31001), 'HAO_LLVM_HELPER_31001': str(self.tmp / HELPER),
+               'HAO_GPUCOMPILER_32023': f'{self.tmp / "new"}/', 'HAO_METAL_COMPAT': '0'}
         if first_3802:
             env['HARNESS_3802'] = '1'
+        if not binds:
+            env['HAO_STANDIN_HELPER_BINDS'] = '0'
         r = subprocess.run([str(self.h), 'send', '15', str(self.tmp / 'req'), str(out)], capture_output=True,
                            text=True, env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         return struct.unpack('<i', out.read_bytes())[0], r.stderr
 
-    def test_coalesced_import_lands_in_3802_without_the_fix(self):
-        # the fix looks for 32023's libraries in an empty folder: the helper keeps the coalesced binding
-        (self.tmp / 'empty').mkdir(exist_ok=True)
-        got, _ = self.send(self.tmp / 'empty')
-        self.assertEqual(got, 3802)
+    def test_coalesced_imports_land_in_3802_without_the_fix(self):
+        got, _ = self.send(binds=False)
+        self.assertEqual(got, WRONG)
 
-    def test_helper_import_bound_to_32023(self):
-        got, err = self.send(self.tmp / 'new')
-        self.assertEqual(got, 32023)
-        self.assertIn('helper binds: 1 import(s) moved', err)
+    def test_helper_imports_bound_to_32023_and_its_own(self):
+        got, err = self.send()
+        self.assertEqual(got, RIGHT)        # coalesced from 32023's LLVM, helper_inline the helper's own
+        self.assertIn('2 pointer(s) moved', err)
+        self.assertIn('0 into OCLP images left', err)
 
     def test_nothing_to_move_when_3802_is_not_loaded(self):
-        got, err = self.send(self.tmp / 'new', first_3802=False)
-        self.assertEqual(got, 32023)
-        self.assertIn('helper binds: 0 import(s) moved', err)
+        got, err = self.send(first_3802=False)
+        self.assertEqual(got, RIGHT)
+        self.assertIn('0 pointer(s) moved', err)
+
+
+@unittest.skipUnless(os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE'),
+                     'set METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE')
+class HostReplayCoreDisplay(unittest.TestCase):
+    """The real compilers under Rosetta (host-replay.sh): WindowServer's first pipeline, CoreDisplay's GPUPass
+    specialized; no pointer of the helper or of 32023's libraries may be left in an OCLP image."""
+    def replay(self, name, *env):
+        out = Path(tempfile.mkdtemp())
+        try:
+            r = subprocess.run([str(HERE.parent / 'host-replay.sh'), os.environ['METAL_ADAPTER_HOSTRT'],
+                                os.environ['METAL_ADAPTER_BUNDLE'], str(out), name, 'fc-coredisplay',
+                                'coredisplay.metallib', 'HAO_REFLECTION=1', *env], capture_output=True, text=True)
+            return r.stdout, (out / name / 'log.txt').read_text(errors='replace')
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+
+    def test_gpupass_compiles_with_every_pointer_in_32023(self):
+        line, log = self.replay('fc-coredisplay')
+        self.assertIn('status=COMPILE-OK', line)
+        self.assertRegex(log, r'helper binds: 3 image\(s\) scanned, [1-9][0-9]* pointer\(s\) moved .*, 0 into OCLP images left')
+        self.assertNotRegex(log, r'LLVM import .*no 32023 definition')
+
+    def test_gpupass_faults_without_the_binds(self):
+        line, _ = self.replay('fc-coredisplay-off', 'HAO_STANDIN_HELPER_BINDS=0')
+        self.assertIn('status=CRASH', line)
 
 
 if __name__ == '__main__':
