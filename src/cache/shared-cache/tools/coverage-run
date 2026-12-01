@@ -1,0 +1,468 @@
+#!/usr/bin/env python3.14
+"""Grow the Swift metadata catalog from census captures, with the kinds the catalog already builds (structs and
+enums), and rebuild the family with it. One run folder holds every step; run it again to resume.
+
+    coverage-run all --run RUN --family FAMILY --stock STOCK [--views SYSTEM OS APP DATA] [--ssh "ssh -i KEY root@ADDR"]
+    coverage-run census-after --run RUN --family NEW_FAMILY --stock STOCK
+    coverage-run pin --run RUN --family FAMILY --stock STOCK [--date YYYYMMDD]   the rows of the expansion (after the gate)
+
+RUN/captures-before/NAME are capture.sh output folders taken on FAMILY (the installed family's host copy). Steps,
+each skipped when its output exists:
+
+  census-before  make census per capture                                    RUN/census-before/NAME/census.{json,txt}
+  requests       make census-requests: built struct/enum keys whose whole closure is in the cache, as constructors
+                 of Apple's stock cache                                      RUN/requests/requests.json
+  expand         make metadata-expand: the base catalog (row swift_catalog_expanded) plus the requests, constructed
+                 and replayed natively on the x86_64 target against the stock cache (tools/metadata-target-runner).
+                 Without --ssh the packets wait in RUN/exchange (exit 75; RUNBOOK L2), and the next run replays them
+                                                                             RUN/expand-N/
+  generate       make swiftmeta generate (make swift-filter): drop what the replay changed   RUN/generate/
+  gate           the correctness gate (below)                                RUN/gate.json
+  builder        package-user-inputs: the builder bundle of this checkout with the new catalog   RUN/builder/
+  rebuild        with --views: that bundle's make on the views, as the user path runs it (git_commit none), then
+                 the candidate spec RUN/rebuild/26B131.json and verify_family against it      RUN/rebuild/
+  coverage       per process: built struct/enum keys before, and how many the new catalog serves   RUN/coverage.*
+
+The gate (a record of the 11-20 expansion that its replay dropped and this replay passes is counted as
+readmitted, not as a problem): (1) every record and witness of the pinned catalog (swift_metadata_catalog) is in the new one unchanged;
+(2) the replay ran to its end on an x86_64 Mac (not Rosetta, unless COVERAGE_ALLOW_ROSETTA=1 for development), against
+the stock cache; (3) every added record was constructed natively by the target runtime (metadata-expand's capture)
+and its replay entry passed (not an identity failure; swift-filter drops those and everything that refers to them).
+The stock cache is mapped on the target with COVERAGE_TARGET_ENV (default: DYLD_SHARED_CACHE_DIR=
+/private/var/db/hao/coverage/stock-262fa161; add DYLD_SHARED_REGION=private if the RUNBOOK check needs it).
+"""
+import argparse
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+import uuid
+
+HERE = Path(__file__).resolve().parent
+SHARED = HERE.parent
+REPO = SHARED.parents[2]
+MAKE = SHARED / 'make'
+STOCK_UUID = '262fa161-f25b-34f2-b18b-c7ed4369d620'
+TARGET_ENV = 'DYLD_SHARED_CACHE_DIR=/private/var/db/hao/coverage/stock-262fa161 REPLAY_CONTINUE=1'
+PENDING = 75
+
+
+def say(text):
+    print('coverage-run: ' + text, flush=True)
+
+
+def sha256(path):
+    with Path(path).open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def row(name, folder='common'):
+    out = subprocess.run([sys.executable, '-I', str(REPO / 'pipeline/lock.py'), 'path',
+                          str(REPO / 'pipeline/inputs' / folder), name], capture_output=True, text=True)
+    if out.returncode:
+        raise SystemExit(f'coverage-run: row {name}: {out.stderr.strip()}')
+    return Path(out.stdout.strip())
+
+
+def make(*arguments, log=None, env=None):
+    command = [sys.executable, '-I', '-B', str(MAKE), *map(str, arguments)]
+    if log is None:
+        return subprocess.run(command, env=env).returncode
+    with Path(log).open('w') as stream:
+        return subprocess.run(command, stdout=stream, stderr=subprocess.STDOUT, env=env).returncode
+
+
+def captures(folder):
+    return sorted(p for p in Path(folder).iterdir() if p.is_dir() and
+                  ((p / 'trace.txt').is_file() or (p / 'trace.json').is_file()))
+
+
+def census(run, family, stock, which):
+    out = run / f'census-{which}'
+    for capture in captures(run / f'captures-{which}'):
+        target = out / capture.name / 'census.json'
+        if target.is_file():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        code = make('census', '--capture', capture, '--family', family / 'dyld_shared_cache_x86_64',
+                    '--stock', stock / 'dyld_shared_cache_x86_64', '--output', target,
+                    log=target.with_suffix('.log'))
+        say(f'census {which} {capture.name}: exit {code} (problems are listed in {target.with_suffix(".txt")})')
+    return out
+
+
+def requests(run, family, stock):
+    out = run / 'requests'
+    if not (out / 'requests.json').is_file():
+        code = make('census-requests', '--family', family / 'dyld_shared_cache_x86_64', '--stock',
+                    stock / 'dyld_shared_cache_x86_64', '--output', out, *captures(run / 'captures-before'))
+        if code:
+            raise SystemExit(f'coverage-run: census-requests failed (exit {code})')
+    say((out / 'report.txt').read_text().splitlines()[0])
+    return out
+
+
+def expand_done(folder):
+    return all((folder / p).exists() for p in ('catalog.json', 'graph.json', 'verification.jsonl',
+                                               'verification/allocation.json'))
+
+
+def expand(run, stock, ssh):
+    done = sorted((p for p in run.glob('expand-*') if expand_done(p)), key=lambda p: int(p.name.split('-')[1]))
+    if done:
+        return done[-1]
+    number = 1 + max([int(p.name.split('-')[1]) for p in run.glob('expand-*')] or [0])
+    out = run / f'expand-{number}'
+    env = dict(os.environ, METADATA_TARGET_ENV=os.environ.get('COVERAGE_TARGET_ENV', TARGET_ENV))
+    if ssh:
+        env['METADATA_TARGET_SSH'] = ssh
+    else:
+        env['METADATA_TARGET_EXCHANGE'] = str(run / 'exchange')
+    runner = os.environ.get('COVERAGE_RUNNER', str(HERE / 'metadata-target-runner'))
+    arguments = ['metadata-expand', '--cache', stock / 'dyld_shared_cache_x86_64',
+                 '--catalog', row('swift_catalog_expanded'), '--inventory', run / 'requests/observed.json',
+                 '--request-graph', run / 'requests/requests.json', '--runner', runner, '--output', out]
+    if os.environ.get('COVERAGE_ALLOW_ROSETTA') == '1':
+        arguments.append('--allow-rosetta')
+    say(f'metadata-expand into {out.name} (the base catalog is 600 MB: a few minutes)')
+    code = make(*arguments, log=run / f'{out.name}.log', env=env)
+    if expand_done(out):
+        return out
+    text = (run / f'{out.name}.log').read_text(errors='replace')
+    if 'pending on the target' in text:
+        pending = sorted(p.name for p in (run / 'exchange').iterdir()
+                         if p.is_dir() and not p.name.endswith('.result') and not (run / 'exchange' / (p.name + '.result')).exists())
+        say('native step pending on the target (RUNBOOK L2): run ' + ', '.join(pending) +
+            f' from {run / "exchange"}, bring each NAME.result back there, then run coverage-run again')
+        raise SystemExit(PENDING)
+    raise SystemExit(f'coverage-run: metadata-expand failed (exit {code}); see {run / (out.name + ".log")}')
+
+
+def generate(run, expanded):
+    out = run / 'generate'
+    if not (out / 'swift-catalog.json.gz').is_file():
+        code = make('swiftmeta', 'generate', '--output', out, '--expanded', expanded / 'catalog.json',
+                    '--allocation', expanded / 'verification/allocation.json',
+                    '--replay', expanded / 'verification.jsonl', log=run / 'generate.log')
+        if code:
+            raise SystemExit(f'coverage-run: generate failed; see {run / "generate.log"}')
+    return out
+
+
+def by_id(rows):
+    return {r['id']: r for r in rows}
+
+
+def gate(run, expanded, generated):
+    """The correctness gate; RUN/gate.json. Raises when any check fails."""
+    base_path = row('swift_metadata_catalog')
+    with gzip.open(base_path, 'rt') as stream:
+        base = json.load(stream)
+    new = json.loads((generated / 'filter/catalog.json').read_text())
+    problems = []
+    added = {}
+    for field in ('records', 'witnesses'):
+        old, now = by_id(base[field]), by_id(new[field])
+        changed = sorted(i for i in old if i in now and old[i] != now[i])
+        missing = sorted(i for i in old if i not in now)
+        if changed or missing:
+            problems.append(f'{field}: {len(missing)} pinned entries missing, {len(changed)} changed '
+                            f'(first: {(missing + changed)[:3]})')
+        added[field] = sorted(i for i in now if i not in old)
+    if {k: v for k, v in base.items() if k not in ('records', 'witnesses', 'loads')} != \
+            {k: v for k, v in new.items() if k not in ('records', 'witnesses', 'loads')}:
+        problems.append('catalog header differs from the pinned one')
+    if str(uuid.UUID(new['source_cache_uuid'])) != STOCK_UUID:
+        problems.append('catalog is not for the stock cache')
+    # (2) where the replay ran, and that it ran to its end
+    lines = [json.loads(l) for l in (expanded / 'verification.jsonl').read_text().splitlines() if l.strip()]
+    host = json.loads((expanded / 'verification/runner.json').read_text())
+    rosetta = host.get('arm64_hardware') == '1' or host.get('translated') == '1' or host.get('machine') != 'x86_64'
+    if rosetta and os.environ.get('COVERAGE_ALLOW_ROSETTA') != '1':
+        problems.append(f'the replay did not run on the x86_64 target: {host}')
+    if not any(l.get('complete') for l in lines if isinstance(l, dict)):
+        problems.append('the replay did not run to its end (no complete line)')
+    # (3) every added record: constructed natively (capture), replay entry present and not an identity failure
+    layout = json.loads((expanded / 'verification/allocation.json').read_text())
+    index = {r['id']: i for i, r in enumerate(layout['records'])}
+    failed = {l['identity_failure'] for l in lines if isinstance(l, dict) and 'identity_failure' in l}
+    results = {l['record']: l for l in lines if isinstance(l, dict) and 'record' in l}
+    graph = json.loads((expanded / 'graph.json').read_text())
+    generated_ids = {k for k, v in graph['objects'].items() if 'generated' in v.get('facts', [])}
+    retained_ids = {k for k, v in graph['objects'].items() if 'retained' in v.get('facts', [])}
+    capture_host = graph['evidence'].get('execution', {})
+    readmitted = []
+    for field in ('records', 'witnesses'):
+        for i in added[field]:
+            if i in retained_ids and i not in generated_ids:
+                readmitted.append(i)    # in the 11-20 expansion, dropped by its replay, passed by this one
+            elif i not in generated_ids:
+                problems.append(f'added {field[:-1]} {i} was not constructed by the target runtime')
+            if i not in index:
+                problems.append(f'added {field[:-1]} {i} is not in the replayed layout')
+            elif index[i] in failed or results.get(index[i], {}).get('direct') is not True:
+                problems.append(f'added {field[:-1]} {i} has no passing replay entry (the runtime\'s own '
+                                'construction of its key did not return this record)')
+    result = dict(schema=1, kind='swift-coverage-gate', verdict='FAIL' if problems else 'PASS', problems=problems,
+                  base=dict(row='swift_metadata_catalog', sha256=sha256(base_path), records=len(base['records']),
+                            witnesses=len(base['witnesses'])),
+                  new=dict(sha256=sha256(generated / 'swift-catalog.json.gz'),
+                           catalog_json_sha256=sha256(generated / 'filter/catalog.json'),
+                           records=len(new['records']), witnesses=len(new['witnesses'])),
+                  added=dict(records=len(added['records']), witnesses=len(added['witnesses']),
+                             readmitted=readmitted),
+                  replay=dict(lines=len(lines), identity_failures=len(failed), host=host,
+                              dropped=json.loads((generated / 'filter/dropped.json').read_text())),
+                  capture=dict(execution=capture_host))
+    (run / 'gate.json').write_text(json.dumps(result, indent=1, sort_keys=True) + '\n')
+    say(f'gate {result["verdict"]}: +{len(added["records"])} records, +{len(added["witnesses"])} witnesses; '
+        f'{len(problems)} problems')
+    if problems:
+        for p in problems[:20]:
+            say('  ' + p)
+        raise SystemExit(1)
+    return result
+
+
+def dyld_license(out):
+    """dyld's licence as the pinned builder carries it (third_party/dyld when it is fetched)."""
+    local = REPO / 'third_party/dyld/APPLE_LICENSE'
+    if local.is_file():
+        return local
+    with tarfile.open(row('shared_cache_builder'), 'r:gz') as tar:
+        data = tar.extractfile('licenses/dyld-APPLE_LICENSE').read()
+    path = out / 'dyld-APPLE_LICENSE'
+    path.write_bytes(data)
+    return path
+
+
+def builder(run, generated):
+    out = run / 'builder'
+    if not (out / 'cache-builder.tar.gz').is_file():
+        dirty = subprocess.run(['git', '-C', str(REPO), 'status', '--porcelain', '--', 'src/cache/shared-cache'],
+                               capture_output=True, text=True).stdout.strip()
+        if dirty and os.environ.get('COVERAGE_ALLOW_DIRTY') != '1':
+            raise SystemExit('coverage-run: src/cache/shared-cache has uncommitted changes; the builder bundle is '
+                             'its tracked files: commit first')
+        scratch = run / 'builder-license'
+        scratch.mkdir(exist_ok=True)
+        code = subprocess.run([sys.executable, '-I', '-B', str(SHARED / 'package-user-inputs'), '--output', str(out),
+                               '--catalog', str(generated / 'filter/catalog.json'),
+                               '--dyld-license', str(dyld_license(scratch))]).returncode
+        if code:
+            raise SystemExit('coverage-run: package-user-inputs failed')
+    if sha256(out / 'swift-catalog.json.gz') != sha256(generated / 'swift-catalog.json.gz'):
+        raise SystemExit('coverage-run: the bundle\'s catalog differs from generate\'s')
+    say(f'builder {sha256(out / "cache-builder.tar.gz")[:8]}, catalog {sha256(out / "swift-catalog.json.gz")[:8]}')
+    return out
+
+
+def audit_views(system, os_root):
+    """The views against this checkout's cache source inventory (pipeline/cache-rebuild/26B131-inputs.json, the
+    then-current stand-ins and providers): every file by sha256, or by code identity where the row gives one."""
+    sys.path.insert(0, str(REPO / 'src/host-tools/edit-engine/src'))
+    import signing
+    inventory = json.loads((REPO / 'pipeline/cache-rebuild/26B131-inputs.json').read_text())
+    roots = dict(system=Path(system).resolve(), os=Path(os_root).resolve())
+    problems = []
+    for entry in inventory['files']:
+        path = roots[entry['view']] / entry['path'].lstrip('/')
+        if not path.is_file():
+            problems.append('missing ' + entry['path'])
+        elif path.stat().st_size != entry['size'] or sha256(path) != entry['sha256']:
+            if not entry.get('code_identity') or signing.code_identity(path.read_bytes()) != entry['code_identity']:
+                problems.append('differs ' + entry['path'])
+    if problems:
+        raise SystemExit(f'coverage-run: the views differ from 26B131-inputs.json ({len(problems)}): ' +
+                         '; '.join(problems[:5]))
+    say(f'views match 26B131-inputs.json ({len(inventory["files"])} files)')
+
+
+def rebuild(run, bundle, views):
+    """The pinned-builder path of tools/hao cachebuild.build, for a family whose hashes are not known yet."""
+    sys.path.insert(0, str(REPO / 'tools/hao/src'))
+    import cachebuild
+    out = run / 'rebuild'
+    family = out / 'family'
+    spec_path = REPO / 'pipeline/cache-rebuild/26B131.json'
+    pinned = json.loads(spec_path.read_text())
+    if not (family / 'dyld_shared_cache_x86_64').is_file():
+        if out.exists():
+            raise SystemExit(f'coverage-run: {out} exists without a family (a stopped rebuild); give a new RUN '
+                             'or move it aside')
+        out.mkdir()
+        (out / 'producer').parent.mkdir(exist_ok=True)
+        cachebuild.extract(bundle / 'cache-builder.tar.gz', out / 'producer')
+        catalog = out / 'catalog.json'
+        with gzip.open(bundle / 'swift-catalog.json.gz', 'rb') as src, catalog.open('xb') as dst:
+            shutil.copyfileobj(src, dst)
+        system, os_root, app, data = views
+        audit_views(system, os_root)
+        command = [sys.executable, '-I', '-B', str(cachebuild.builder_entry(out / 'producer')),
+                   '--system', system, '--os', os_root, '--app', app, '--data', data,
+                   '--features', pinned['features'], '--swift-catalog', str(catalog),
+                   '--work', str(out / 'build'), '--output', str(family)]
+        env = {k: v for k, v in os.environ.items() if not k.startswith(('SHARED_CACHE_', 'CACHE_TOOLCHAIN'))}
+        env.update(DEVELOPER_DIR=str(out / 'no-developer-tools'), PATH='/usr/bin:/bin:/usr/sbin:/sbin')
+        say(f'rebuilding the family (about 7 min); log {out / "build.log"}')
+        with (out / 'build.log').open('w') as log:
+            code = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT).returncode
+        if code:
+            raise SystemExit(f'coverage-run: rebuild failed; see {out / "build.log"}')
+        shutil.rmtree(out / 'build', ignore_errors=True)
+        catalog.unlink()
+    build = json.loads((family / 'build.json').read_text())
+    files = {p.name: sha256(p) for p in sorted(family.glob('dyld_shared_cache_x86_64*'))}
+    spec = dict(pinned, cache_uuid=str(uuid.UUID(bytes=(family / 'dyld_shared_cache_x86_64').read_bytes()[88:104])),
+                files=files)
+    (out / '26B131.json').write_text(json.dumps(spec, indent=2) + '\n')
+    cachebuild.verify_family(family, cachebuild.configuration({'cache_rebuild': spec}))
+    say(f'family {spec["cache_uuid"]}: {len(files)} files; git_commit {build.get("git_commit")}; '
+        f'candidate spec {out / "26B131.json"}')
+    return family
+
+
+def coverage(run, which='before', after=None):
+    """Per process: the built struct/enum keys, and how many the new catalog serves (predicted from the expansion,
+    or, with AFTER, measured by the census on the new family)."""
+    observed = json.loads((run / 'requests/observed.json').read_text())['keys']
+    expanded = max((p for p in run.glob('expand-*') if expand_done(p)), key=lambda p: int(p.name.split('-')[1]))
+    graph = json.loads((expanded / 'graph.json').read_text())
+    gate_ = json.loads((run / 'gate.json').read_text())
+    dropped = set(gate_['replay']['dropped'].get('dropped', []))
+    outcome = {r['constructor']: r.get('outcome', {}) for r in graph['requests'] if 'constructor' in r}
+    rows = {}
+    for key in observed:
+        p = rows.setdefault(key['process'], dict(built_value_keys=0, requested=0, included=0, compiler_static=0,
+                                                 unsupported=0, dropped_by_replay=0, not_portable=0))
+        p['built_value_keys'] += 1
+        if key['state'] != 'requested':
+            p['not_portable'] += 1
+            continue
+        p['requested'] += 1
+        o = outcome.get(key['constructor'], {})
+        if o.get('status') == 'included':
+            if o.get('record_id') in dropped:
+                p['dropped_by_replay'] += 1
+            else:
+                p['included'] += 1
+        elif o.get('status') == 'compiler_static':
+            p['compiler_static'] += 1
+        else:
+            p['unsupported'] += 1
+    before = {}
+    for path in sorted((run / 'census-before').glob('*/census.json')):
+        c = json.loads(path.read_text())
+        name = (c.get('capture') or {}).get('process') or path.parent.name
+        before[name] = c['classes']
+    measured = {}
+    if after:
+        for path in sorted((run / 'census-after').glob('*/census.json')):
+            c = json.loads(path.read_text())
+            measured[(c.get('capture') or {}).get('process') or path.parent.name] = c['classes']
+    result = dict(schema=1, kind='swift-coverage', processes=rows, census_before=before, census_after=measured)
+    (run / 'coverage.json').write_text(json.dumps(result, indent=1, sort_keys=True) + '\n')
+    lines = [f'{"process":22} {"served cat":>10} {"built s/e":>9} {"new":>5} {"static":>6} {"unsup":>5} '
+             f'{"replay":>6} {"other":>5}' + ('  after: served cat, built s/e' if measured else '')]
+    for name in sorted(set(rows) | set(before)):
+        r, b = rows.get(name, {}), before.get(name, {})
+        line = (f'{name:22} {b.get("served: table, catalog entry", 0):10} {b.get("built: all-cache struct or enum", 0):9}'
+                f' {r.get("included", 0):5} {r.get("compiler_static", 0):6} {r.get("unsupported", 0):5}'
+                f' {r.get("dropped_by_replay", 0):6} {r.get("not_portable", 0):5}')
+        if measured:
+            m = measured.get(name, {})
+            line += f'  {m.get("served: table, catalog entry", 0):10} {m.get("built: all-cache struct or enum", 0):9}'
+        lines.append(line)
+    text = '\n'.join(lines) + '\n'
+    (run / 'coverage.txt').write_text(text)
+    print(text, end='')
+    return result
+
+
+PINS = (  # row, file in the run, artifact name, comment
+    ('swift_catalog_expanded', 'EXPAND/catalog.json', 'expanded-catalog.json',
+     'The Swift metadata catalog make metadata-expand wrote for the 26B131 cache: the 11-20 expansion (a03c51e1\'s\n'
+     '# catalog 722085c0, retained byte for byte) plus the census requests (swift_catalog_census_requests), constructed\n'
+     '# natively (swift_catalog_census_capture). src/build cache-builder filters it into swift_metadata_catalog.'),
+    ('swift_catalog_allocation', 'EXPAND/verification/allocation.json', 'allocation.json',
+     'The verification layout of swift_catalog_expanded: the records the replay\'s identity_failure lines index.'),
+    ('swift_catalog_replay', 'EXPAND/verification.jsonl', 'replay.jsonl',
+     'That layout\'s native replay against the stock 26B131 cache 262FA161 on an x86_64 Mac, run to the end\n'
+     '# (REPLAY_CONTINUE); make swift-filter drops its identity failures and everything that refers to them.'),
+    ('swift_catalog_census_requests', 'requests/requests.json', 'census-requests.json',
+     'The census request graph (make census-requests, src/cache/shared-cache/tools/coverage-run): struct and enum\n'
+     '# keys the census captures from launch saw built at run time with the whole closure in the cache, as stock-cache\n'
+     '# constructors. Its inputs field names swift_catalog_census_observed.'),
+    ('swift_catalog_census_observed', 'requests/observed.json', 'census-observed.json',
+     'Every root key of the census captures, per process, and what became of it (make census-requests).'),
+    ('swift_catalog_census_capture', 'EXPAND/capture.jsonl', 'census-capture.jsonl',
+     'The native construction of swift_catalog_census_requests on an x86_64 Mac against the stock cache 262FA161\n'
+     '# (pinned shared_cache_witness_graph). Raw input: it holds absolute addresses.'),
+)
+
+
+def pin(run, date):
+    """Copy the expansion's products into store/artifacts and point the rows at them (hashes computed here)."""
+    expanded = max((p for p in run.glob('expand-*') if expand_done(p)), key=lambda p: int(p.name.split('-')[1]))
+    gate_ = json.loads((run / 'gate.json').read_text())
+    if gate_['verdict'] != 'PASS':
+        raise SystemExit('coverage-run: the gate did not pass')
+    folder = Path('store/artifacts') / f'swift-catalog-inputs-26B131-{date}'
+    target = REPO / folder
+    target.mkdir(parents=True, exist_ok=True)
+    for name, source, artifact, comment in PINS:
+        source = Path(str(source).replace('EXPAND', str(expanded))) if 'EXPAND' in source else run / source
+        destination = target / artifact
+        if not destination.exists():
+            shutil.copyfile(source, destination)
+        digest = sha256(destination)
+        if digest != sha256(source):
+            raise SystemExit(f'coverage-run: {destination} exists with other bytes')
+        (REPO / 'pipeline/inputs/common' / name).write_text(f'# {comment}\n{digest} {folder / artifact}\n')
+        say(f'{name} {digest[:8]} {folder / artifact}')
+
+
+def main(argv):
+    p = argparse.ArgumentParser(prog='coverage-run', description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('step', choices=('all', 'census-after', 'pin'))
+    p.add_argument('--date', help='pin: the artifact folder\'s date (YYYYMMDD)')
+    p.add_argument('--run', type=Path, required=True)
+    p.add_argument('--family', type=Path, required=True, help='host copy of the family the captures ran on')
+    p.add_argument('--stock', type=Path, required=True, help="Apple's x86_64 cache family of 26B131 (262FA161)")
+    p.add_argument('--views', nargs=4, metavar=('SYSTEM', 'OS', 'APP', 'DATA'),
+                   help='the rebuild views (as for the pinned family); without them the run stops before rebuild')
+    p.add_argument('--ssh', help='run the native packets now over this command prefix (else: RUN/exchange)')
+    a = p.parse_args(argv)
+    run = a.run.resolve()
+    family = a.family.resolve()
+    if a.step == 'pin':
+        pin(run, a.date or __import__('time').strftime('%Y%m%d'))
+        return 0
+    if a.step == 'census-after':
+        census(run, family, a.stock, 'after')
+        coverage(run, after=True)
+        return 0
+    census(run, family, a.stock, 'before')
+    requests(run, family, a.stock)
+    expanded = expand(run, a.stock, a.ssh)
+    generated = generate(run, expanded)
+    gate(run, expanded, generated)
+    coverage(run)
+    bundle = builder(run, generated)
+    if not a.views:
+        say('no --views: stopping before the rebuild')
+        return 0
+    rebuild(run, bundle, a.views)
+    say('next: re-pin the rows (README of this run) and pack: make swiftmeta pack --family '
+        f'{run / "rebuild/family"} --output {run / "pack"}')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

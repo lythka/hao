@@ -35,6 +35,9 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='swiftmeta':
         from dyld_rebuild.swiftmeta import main as swiftmeta_main
         return swiftmeta_main(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='census-requests':
+        from dyld_rebuild.census_requests import main as census_requests_main
+        return census_requests_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='swift-conformance':
         from dyld_rebuild.swift_conformance import main as conformance_main
         return conformance_main(sys.argv[2:])

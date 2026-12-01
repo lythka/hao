@@ -148,9 +148,18 @@ class DriverTests(unittest.TestCase):
             subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--bind-only', '--template', str(other),
                             '--out', str(d / 'probes')], check=True, env=env, capture_output=True)
             self.assertEqual((d / 'probes/runtime.d').read_text(), 'pid$target::-:7ff810004000\n{ x=1; }\n')
-            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Control Center',
+            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Control;Center',
                                       '--out', str(d / 'x')], env=env, capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
+            subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'System Settings', '--out',
+                            str(d / 'spaced'), '--bind-only'], check=True, env=env, capture_output=True)
+            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Safari', '--open',
+                                      'Safari', '--out', str(d / 'z')], env=env, capture_output=True, text=True)
+            self.assertIn('--open needs --user', refused.stderr)
+            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Safari', '--open',
+                                      'Safari', '--relaunch', 'gui/501/x', '--user', '501', '--out', str(d / 'w')],
+                                     env=env, capture_output=True, text=True)
+            self.assertIn('not both', refused.stderr)
             refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'ControlCenter',
                                       '--hao-env', 'HAO_INTERP', '--user', '501', '--out', str(d / 'y')],
                                      env=env, capture_output=True, text=True)
