@@ -135,6 +135,57 @@ class Donors(unittest.TestCase):
         bm=plistlib.loads((self.root/'out/payload/preboot/cryptex1/current/BuildManifest.plist').read_bytes())
         self.assertEqual(len(bm['BuildIdentities']),1)
 
+    def tree_boot(self, listed, host):
+        """A boot role with one file read from the extracted tree: LISTED its xattrs in the installer's metadata, HOST
+        the ones the host's copy carries."""
+        args = self.boot()
+        name = 'System/Library/Templates/Data/Library/Preferences/SystemConfiguration/com.apple.Boot.plist'
+        source = self.tree/name; source.parent.mkdir(parents=True); source.write_bytes(b'<plist/>')
+        (args.unpack/'lists').mkdir()
+        (args.unpack/'lists/sys.tsv').write_text(name+'\tF\t0\t80\t644\t80000\t12\t0\t'+listed+'\n')
+        with args.map.open('a') as m:
+            m.write('\t'.join(['preboot', 'GROUP/Library/Preferences/SystemConfiguration/com.apple.Boot.plist',
+                               str(source.stat().st_size), tool.sha(source), 'matched', 'tree/'+name])+'\n')
+        real = tool.host_xattrs
+        with mock.patch.object(tool, 'host_xattrs', side_effect=lambda p: dict(host) if Path(p) == source else real(p)):
+            manifest = tool.package(args)
+        return {r['path']: r for r in manifest['entries']}
+
+    def test_rootless_comes_from_the_installers_metadata_not_the_host(self):
+        path = 'Library/Preferences/SystemConfiguration/com.apple.Boot.plist'
+        for host in ({}, {'com.apple.rootless': ''}):       # a host with SIP on drops it on extraction, off keeps it
+            self.tearDown_out()
+            rows = self.tree_boot('com.apple.rootless=', host)
+            self.assertEqual(rows[path]['xattrs'], {'com.apple.rootless': ''})
+            self.tearDown_out()
+            rows = self.tree_boot('-', host)
+            self.assertEqual(rows[path]['xattrs'], {})
+
+    def test_rootless_on_a_host_copy_outside_the_tree_is_dropped(self):
+        real = tool.host_xattrs
+        with mock.patch.object(tool, 'host_xattrs', side_effect=lambda p: dict(real(p), **{'com.apple.rootless': ''})):
+            manifest = tool.package(self.boot())
+        mapped = [r for r in manifest['entries'] if 'mapped_source' in r]
+        self.assertEqual([(r['path'], r['xattrs']) for r in mapped], [('boot/System/Library/CoreServices/boot.efi', {})])
+
+    def test_a_tree_file_needs_the_installers_metadata(self):
+        args = self.boot()
+        name = 'System/Library/CoreServices/x.plist'
+        source = self.tree/name; source.parent.mkdir(parents=True); source.write_bytes(b'x')
+        with args.map.open('a') as m:
+            m.write('\t'.join(['preboot', 'GROUP/x.plist', '1', tool.sha(source), 'matched', 'tree/'+name])+'\n')
+        with self.assertRaisesRegex(ValueError, 'installer metadata missing'):
+            tool.package(args)
+        shutil.rmtree(args.output)
+        (args.unpack/'lists').mkdir(); (args.unpack/'lists/sys.tsv').write_text('')
+        with self.assertRaisesRegex(ValueError, 'required installer metadata is absent'):
+            tool.package(args)
+
+    def tearDown_out(self):
+        shutil.rmtree(self.root/'out', ignore_errors=True)
+        shutil.rmtree(self.root/'unpack', ignore_errors=True)
+        shutil.rmtree(self.tree/'System', ignore_errors=True)
+
     def test_changed_mapped_donor_fails(self):
         with self.assertRaisesRegex(ValueError,'mapped donor source differs'):
             tool.package(self.boot('0'*64))
