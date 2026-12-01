@@ -551,7 +551,8 @@ def summarize_capture(text, stderr, profile):
             if e is None:
                 errors.append(f'unknown entry {p[1]}')
                 continue
-            fields = dict(zip(e['fields'], (int(v, 16) for v in p[5:8])))
+            fields = {('field_' + k if k in ('count', 'entry', 'symbol', 'wall', 'result', 'state', 'metadata') else k): v
+                      for k, v in zip(e['fields'], (int(v, 16) for v in p[5:8]))}     # fixed-array's 'count'
             row = dict(entry=e['kind'], symbol=e['symbol'], wall=int(p[4]), count=int(p[8]),
                        result=int(p[9], 16), **fields)
             row['state'] = int(p[10]) if e['result'] == 'response' else 0

@@ -329,7 +329,11 @@ def run(captures, installed_path, stock_path, kinds='value'):
             for i, request in enumerate(requests):
                 if request['entry'] not in ('generic', 'prespecialized'):
                     continue
-                if census.classify(i) not in (ALL_CLASSES if kinds == 'all' else (ROOT_CLASS,)):
+                cls = census.classify(i)
+                # A witness-table argument is not part of the worker's constructor (it rebuilds the witness keys
+                # by conformance lookup), so a key blocked only by one is a struct or enum key like the others.
+                witness_only = cls == 'built: other entry points' and census.blockers(i) <= {'made:witness'}
+                if cls not in (ALL_CLASSES if kinds == 'all' else (ROOT_CLASS,)) and not witness_only:
                     continue
                 key = census.key(request)
                 if key in seen:
