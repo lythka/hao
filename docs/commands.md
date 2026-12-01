@@ -37,13 +37,13 @@ any other command below with the same tools (`sh hao COMMAND` with the file save
 its work folder directly is not supported: it lacks those tools and stops.
 
 A signed release carries `release.json.sig` and `SHA256SUMS.sig`, checked against the release key
-`SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. v0.0.1-beta.2, this preview, is not signed: `hao` says so,
-and the checksums are the only check.
+`SHA256:HPvLz28RozOa/bJ+7bJ0ha4s27LBEjQ/B3TxSqQCdek`. A release that is not signed has no signature files: `hao`
+says so, and the checksums are the only check.
 
 Asks which Mac the installer is for (a proven model, or a profile file from `hao detect`) and which USB drive to use,
 and needs its name typed before erasing it. Then it downloads what the release pins (each file checked against its
-sha256), prepares the packs and the kit, and writes the USB drive: OpenCore and the Recovery on `HAOBOOT`, hao and the
-kit on `HAO`. It ends with what to do on the Intel Mac.
+sha256), prepares the fixes for that Mac, and writes the USB drive: OpenCore and the Recovery on `HAOBOOT`, hao and
+the installation files on `HAO`. It ends with what to do on the Intel Mac.
 
 | Option | |
 |---|---|
@@ -56,7 +56,7 @@ kit on `HAO`. It ends with what to do on the Intel Mac.
 | `--release FILE` | the release.json to download from (default: the one beside hao) |
 | `--cache DIR` | where downloads are kept |
 | `--minimum-bytes N` | the smallest USB drive accepted |
-| `--keep-kit` | keep the staged kit on this Mac (default: removed once the USB installer is written and checked) |
+| `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
 
 ## hao verify-release
 
@@ -65,7 +65,7 @@ hao verify-release [vX.Y.Z | FOLDER]
 ```
 
 Checks that the release files are the ones the project published: the signatures on `SHA256SUMS` and `release.json`
-against the keys hao carries (for the unsigned v0.0.1-beta.2, `release.json` against the published `SHA256SUMS`),
+against the keys hao carries (for a release that is not signed, `release.json` against the published `SHA256SUMS`),
 every file present against its sha256 (with the downloads in `~/Library/Caches/hao`), and that the public tag is the
 commit `release.json` names. With `vX.Y.Z` it downloads that release's `release.json`, `SHA256SUMS` and their
 signatures from hao-patcher's GitHub release first, and checks that `SHA256SUMS` lists `hao` and `hao-vX.Y.Z.tar`; with a folder it checks
@@ -102,9 +102,8 @@ version and a mirror for every download.
 ```
 
 Run in Terminal in the USB installer's Recovery. Checks this Mac against the release, asks which disk, and needs
-`ERASE` typed. Then it installs in seven steps: lay out the disk, copy macOS 27, add Intel support, link the kernel,
-apply the packs, seal, and make it bootable. It ends with a summary: the time it took, the files and edits the packs
-brought, the kernel repairs, and the log.
+`ERASE` typed. Then it installs in the eight steps the [install guide](install.md#during-installation) lists, and ends
+with the time it took and the log.
 
 | Option | |
 |---|---|
@@ -131,8 +130,8 @@ hao report [--output FILE]
 ```
 
 Writes one text file for a GitHub issue: hao's version, this Mac, its `hao detect` profile, the last command's log and
-the install record. Serial numbers, hardware UUIDs, computer, user and Wi-Fi names, e-mail and hardware addresses are
-removed before it is written. From the USB installer, choose R in the hao installer window after a stop (it runs
+the install record. Serial numbers, hardware UUIDs, computer, user, Wi-Fi and disk volume names, e-mail, IP and
+hardware addresses are removed before it is written. From the USB installer, choose R in the hao installer window after a stop (it runs
 `/Volumes/HAO/report`), which writes into the drive's `reports` folder.
 
 ## hao verify
@@ -149,7 +148,7 @@ Checks every installed pack file against its manifest and lists the ones that di
 hao explain [PATH | NAME | RECIPE]
 ```
 
-Where a file comes from (Apple, OCLP, a Tahoe donor or hao) and every edit made to it, with its bytes and its reason.
+Where a file comes from (Apple, OCLP, macOS 26 Tahoe or hao) and every edit made to it, with its bytes and its reason.
 
 ## hao run
 
@@ -174,16 +173,15 @@ The runtime's ahead-of-time caches make ARM programs start faster. They are in `
 root and the system's services read, so building and removing them needs your password. A start-up job (`hao.aot`)
 builds them once after the first start-up and again after each runtime update; `hao status` shows how far it is.
 
-## Installer cache rebuild
+## The shared cache during installation
 
-The `beta-v0.0.1` candidate profile builds the cache on the target during `hao install`, before first boot.
-It needs 55 GB free for the build and 40 GB free afterward for cryptex installation. Intermediates are removed before
-that second check. Allow roughly 25–60 additional minutes on Ivy Bridge; this is an estimate from host runs.
+`hao install` builds this Mac's shared cache before the first start-up (the step **Building system libraries**). It
+needs 55 GB free on the internal disk while it works and 40 GB afterwards; its working files are removed in between.
+The step can take hours.
 
-A failed `cache-build` stage can use the installer's `--resume` option. A saved family is checked again before reuse.
-Once `cache-install` starts, an interrupted install requires a fresh install. A mismatch stops; it never selects the
-stock cache silently. The existing alpha profile remains the stock-cache option. This candidate still needs boot and
-hardware validation before release.
+If the install stops while the cache is being built, `--resume` continues it, and a cache already built is checked
+again before it is used. Once the cache is being installed, a stopped install starts again from an empty disk. A cache
+that does not match stops the install; hao never falls back to another cache without saying so.
 
 ## hao cache build
 
@@ -198,12 +196,11 @@ The release supplies the offline builder and compressed Swift catalog (about 27 
 The command reads Apple binaries from this Mac, requires the exact release build and 55 GB free,
 keeps the Mac awake, and checks the resulting UUID and every cache file's SHA256. Xcode is not needed.
 `--work DIR` chooses a root-owned workspace; each attempt gets a separate folder and a `build.log`.
-A failed attempt can be restarted with the same command. A successful attempt prints the verified
-family's path and saves `result.json` in its workspace. Duration on an MBP9,2 has not yet been measured.
+A failed attempt can be restarted with the same command. A successful attempt prints where the
+checked cache is and saves `result.json` in its workspace.
 
-This command currently **builds only**. It does not activate the cache or change the running system.
-Automatic cache/runtime activation and revert still require a verified cryptex transition.
-Do not copy the output over the running cache by hand.
+This command **builds and checks only**. It does not activate the cache or change the running system.
+Do not copy its output over the running cache.
 
 ## Output
 
@@ -213,7 +210,7 @@ Every command takes the same detail levels:
 |---|---|
 | `--quiet` | progress and the questions only |
 | (none) | each step and its check |
-| `-v` | one line per file or recipe |
+| `-v` | one line per file or fix |
 | `--show-edits` | every edit, with its origin, bytes and reason, and the hardware detection |
 | `--log json` | one JSON event per line and nothing else |
 

@@ -291,7 +291,7 @@ class StickTest(unittest.TestCase):
     def test_rewrite_boot_takes_opencore_from_the_kit_on_the_drive(self):
         host = FakeHost(self.mnt)
         esp, boot, top = self.written(host)
-        with self.assertRaisesRegex(STICK.StickError, 'has no ESP'):
+        with self.assertRaisesRegex(STICK.StickError, 'have no OpenCore files'):
             STICK.rewrite_boot(host, 'disk4', None)
         kit_esp = top / STICK.KIT_ESP
         for rel, data in (('EFI/OC/OpenCore.efi', b'MZ kit opencore'), ('EFI/OC/config.plist', plistlib.dumps(oclp_config())),

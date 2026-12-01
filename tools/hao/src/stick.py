@@ -212,7 +212,8 @@ def opencore_files(tar_path, esp, log=False, boot_assets=None):
         removable.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(bootstrap, removable)
     elif not _found(esp / 'EFI' / 'BOOT', 'BOOTX64.EFI'):   # the generic layout (VMs, PCs) has only EFI/BOOT/BOOTx64.efi
-        raise StickError('%s has no Bootstrap (System/Library/CoreServices/boot.efi or EFI/BOOT/BOOTx64.efi)' % tar_path)
+        raise StickError('the OpenCore files %s have no Bootstrap (System/Library/CoreServices/boot.efi or '
+                         'EFI/BOOT/BOOTx64.efi)' % tar_path)
     p = oc / 'config.plist'
     c = opencore_config(plistlib.loads(p.read_bytes()))
     c['Misc']['Boot'].update(ShowPicker=True, Timeout=PICKER_TIMEOUT)
@@ -230,7 +231,7 @@ def opencore_files(tar_path, esp, log=False, boot_assets=None):
                                ('hao.icns', esp / '.VolumeIcon.icns')):
                 member = assets.getmember(name)
                 if not member.isfile() or member.size > MB:
-                    raise StickError('invalid installer startup asset')
+                    raise StickError('the installer startup files are damaged')
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 dest.write_bytes(assets.extractfile(member).read())
     for tool in c['Misc'].get('Tools', []):        # the Recovery is the one entry (HideAuxiliary cannot do it: OpenCore
@@ -554,7 +555,7 @@ def verify_kit(kit, copy, skip=('.DS_Store', '__pycache__'), skip_paths=KIT_LEFT
                 bad.append(str(p.relative_to(kit)))
             checked += 1
     if bad:
-        raise StickError('the kit on the drive differs from the staged one: %d files (%s)'
+        raise StickError('the installation files on the USB drive differ from the ones prepared on this Mac: %d files (%s)'
                          % (len(bad), ', '.join(bad[:3])))
     return checked
 
@@ -644,7 +645,7 @@ def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None):
     (BUILD_DIR, linked from the kit) are moved into the kit, then BUILD_DIR is removed."""
     mount, kit = Path(mount), Path(kit)
     if not (kit / 'kit.json').is_file():
-        raise StickError('%s is no kit (no kit.json)' % kit)
+        raise StickError('%s holds no installation files (no kit.json)' % kit)
     copy_hao(hao_top, mount / 'hao')
     linked = []
     copy_tree(kit, mount / 'kit', skip={'.DS_Store', '__pycache__'}, linked=linked, skip_paths=KIT_LEFT_OUT)
@@ -861,7 +862,8 @@ def rewrite_boot(host, disk, opencore_tar=None, basesystem=None, log=False, on_s
         raise StickError('/dev/%s is not a hao USB installer: %s has no stick.json' % (disk, KIT_NAME))
     if opencore_tar is None:
         if not (top / KIT_ESP / 'EFI' / 'OC' / 'config.plist').is_file():
-            raise StickError("the kit on %s has no ESP (%s): name the target's ESP tar" % (KIT_NAME, KIT_ESP))
+            raise StickError("the installation files on %s have no OpenCore files (%s): name them with --opencore"
+                             % (KIT_NAME, KIT_ESP))
         import tempfile
         with tempfile.TemporaryDirectory() as work:
             return rewrite_boot(host, disk, esp_tar_of(top / KIT_ESP, Path(work) / 'kit-esp.tar'), basesystem, log,

@@ -167,7 +167,7 @@ def file_checks(folder, sums, release, cache):
             out.append(check('files', 'FAIL', '%s (%s) differs from %s (sha256 %s, pinned %s)' % (
                 name, where, source, have[:16], digest[:16]), file=name))
     if absent:
-        out.append(check('files', 'SKIP', '%d pinned files are not here (download them with hao fetch to check them)'
+        out.append(check('files', 'SKIP', '%d pinned files are not downloaded here, so they were not checked'
                          % absent, absent=absent))
     return out
 

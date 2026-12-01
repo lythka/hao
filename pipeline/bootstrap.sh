@@ -33,21 +33,21 @@ fi
 [ "$(id -u)" != 0 ] || fail 'run hao as your normal account; it asks for a password when needed'
 case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x86_64;; *) fail 'unsupported host architecture';; esac
 work="$PWD/hao-$version"
-[ ! -L "$work" ] || fail 'work folder is a symbolic link'
+[ ! -L "$work" ] || fail "the folder hao-$version is a link; move it away and run the command again"
 mkdir -p "$work"
-[ "$(stat -f %u "$work")" = "$(id -u)" ] || fail 'work folder belongs to another account'
+[ "$(stat -f %u "$work")" = "$(id -u)" ] || fail "the folder hao-$version belongs to another account; run the command in a folder of yours"
 chmod 700 "$work"
 # The work folder keeps others out. Inside it files get their usual permissions: an input's checksum covers its
 # permission bits, so a kit unpacked with a private mask makes inputs that never match the release.
 umask 022
 cd "$work"
 for managed in kit runtime metal downloads store; do
-    [ ! -L "$managed" ] || fail "managed folder is a symbolic link: $managed"
+    [ ! -L "$managed" ] || fail "hao-$version/$managed is a link; move the folder hao-$version away and run the command again"
 done
 lock="$work/.lock"
 mkdir "$lock" 2>/dev/null || fail "another hao run owns $lock; after an interrupted run remove that empty folder"
 mkdir -p downloads
-scratch=$(mktemp -d "$work/.verify.XXXXXXXX") || fail 'cannot create verification folder'
+scratch=$(mktemp -d "$work/.verify.XXXXXXXX") || fail "cannot make a working folder in hao-$version"
 trap 'rm -rf "$scratch"; rmdir "$lock"' EXIT
 trap 'exit 4' HUP INT TERM
 cat > "$scratch/allowed" <<'KEY'
@@ -79,31 +79,41 @@ for name in release.json SHA256SUMS; do
 done
 hash() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 # Read only authenticated JSON, with macOS's JSON parser (no Python needed yet).
-field() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || fail "missing release field: $1"; }
+field() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || fail "release.json is incomplete ($1); run the same command again"; }
 [ "$(field version)" = "$version" ] || fail 'wrong release'
 expected=$(awk '$2 == "release.json" {print $1}' "$scratch/SHA256SUMS")
 [ "$(hash "$scratch/release.json")" = "$expected" ] || fail 'release.json checksum mismatch'
 plain_name() {
     case "$1" in ''|.*|-*|*/*|*[!A-Za-z0-9._+-]*) fail "invalid file name in release.json: $1";; esac
 }
+# what LABEL: a release.json name (bundle, kit, metal, python_ARCH) in a user's words
+what() {
+    case "$1" in
+        bundle) echo 'the release archive';;
+        kit) echo 'the installer files';;
+        metal) echo 'the Metal shader tools';;
+        python_*) echo 'Python';;
+        *) echo 'the tools';;
+    esac
+}
 # pinned LABEL URL SIZE SHA256 [FILE]: the file in downloads/SHA256, fetched unless already there and intact.
 pinned() {
-    case "$3" in *[!0-9]*|'') fail 'invalid asset size';; esac
-    case "$4" in *[!0-9a-f]*|'') fail 'invalid SHA256';; esac
-    [ "${#4}" = 64 ] || fail 'invalid SHA256 length'
-    case "$2" in https://*) ;; *) fail 'asset URL must be HTTPS';; esac
+    case "$3" in *[!0-9]*|'') fail "release.json is damaged (the size of $(what "$1"))";; esac
+    case "$4" in *[!0-9a-f]*|'') fail "release.json is damaged (the SHA256 of $(what "$1"))";; esac
+    [ "${#4}" = 64 ] || fail "release.json is damaged (the SHA256 of $(what "$1"))"
+    case "$2" in https://*) ;; *) fail "release.json is damaged (the address of $(what "$1") is not HTTPS)";; esac
     asset="$work/downloads/$4"
-    [ ! -L "$asset" ] || fail 'download is a symbolic link'
+    [ ! -L "$asset" ] || fail "hao-$version/downloads/$4 is a link; move the folder hao-$version away and run the command again"
     if [ ! -f "$asset" ] || [ "$(hash "$asset")" != "$4" ]; then
         case "$1" in
             bundle|kit) label='the release';;
             python_*) label='Python';;
-            *) label='builder tools';;
+            *) label='tools';;
         esac
         printf 'Downloading %s (%s MB)\n' "$label" "$(( ($3 + 1048575) / 1048576 ))" >&2
         fetch "$2" "$scratch/download" "${5:-}" archive
-        [ "$(hash "$scratch/download")" = "$4" ] || fail "SHA256 mismatch: $1"
-        [ "$(stat -f %z "$scratch/download")" = "$3" ] || fail "size mismatch: $1"
+        [ "$(hash "$scratch/download")" = "$4" ] || fail "a download did not match the release: $(what "$1"); run the same command again"
+        [ "$(stat -f %z "$scratch/download")" = "$3" ] || fail "a download did not match the release: $(what "$1"); run the same command again"
         mv "$scratch/download" "$asset"
     fi
 }
@@ -130,7 +140,7 @@ member() {
     tar -xf "$bundle" -C "$scratch/members" "$file" || fail "the release archive lacks $file"
     asset="$scratch/members/$file"
     [ -f "$asset" ] && [ ! -L "$asset" ] || fail "not a file in the release archive: $file"
-    [ "$(hash "$asset")" = "$digest" ] || fail "SHA256 mismatch: $1"
+    [ "$(hash "$asset")" = "$digest" ] || fail "a file did not match the release: $(what "$1"); run the same command again"
 }
 if [ -n "$bundle" ]; then member kit; else get_asset kit; fi
 kit_asset=$asset
@@ -143,21 +153,21 @@ get_asset "python_$arch"
 python_asset=$asset
 # Re-extract verified archives; an interrupted or locally edited tree is never reused.
 mkdir "$scratch/kit" "$scratch/runtime" "$scratch/metal"
-tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack builder kit'
-tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack pinned Python'
+tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack the release files; run the same command again'
+tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack Python; run the same command again'
 if [ -n "$metal_asset" ]; then
-    tar -xf "$metal_asset" -C "$scratch/metal" || fail 'cannot unpack pinned LLVM'
+    tar -xf "$metal_asset" -C "$scratch/metal" || fail 'cannot unpack the Metal shader tools; run the same command again'
 fi
 py="$scratch/runtime/python/bin/python3.12"
-[ -x "$py" ] || fail 'pinned Python archive has no interpreter'
+[ -x "$py" ] || fail 'the Python download has no interpreter; run the same command again'
 "$py" -I -S -c 'import platform,sys; sys.exit(platform.machine()!=sys.argv[1])' "$arch" || fail 'wrong Python architecture'
 # The store lives outside both the replaceable kit and disposable scratch folder.
 # Migrate an earlier kit only to this persistent location; never delete it on failure.
 if [ -L kit/store ]; then
-    [ "$(readlink kit/store)" = ../store ] || fail 'kit store has an unexpected symbolic link'
+    [ "$(readlink kit/store)" = ../store ] || fail "hao-$version/kit/store is not as hao left it; move the folder hao-$version away and run the command again"
 elif [ -e kit/store ]; then
-    [ ! -e store ] || fail 'both old and new stores exist; preserve them before retrying'
-    mv kit/store store || fail 'cannot preserve existing store'
+    [ ! -e store ] || fail "hao-$version holds prepared files twice (kit/store and store); move one away and run the command again"
+    mv kit/store store || fail "cannot move hao-$version/kit/store to hao-$version/store; run the command again"
 fi
 mkdir -p store
 ln -s ../store "$scratch/kit/store"

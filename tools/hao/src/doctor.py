@@ -63,10 +63,10 @@ def check_python(where, p, version=None, which=shutil.which):
         # what the pipeline's `env python3.14` will run: this run's PATH (as root, the launcher's verified interpreter)
         found = which('python%s' % want)
         if not found:
-            out.append(check('python', 'fail', 'python%s is not on PATH (pipeline/ runs python%s -I)' % (want, want),
+            out.append(check('python', 'fail', 'python%s is not on PATH (the build tools run it)' % want,
                              'install Python %s from python.org' % want))
         else:
-            out.append(check('python', 'ok', 'pipeline/ runs %s' % found))
+            out.append(check('python', 'ok', 'the build tools run %s' % found))
     return out
 
 
@@ -199,8 +199,9 @@ def check_signature(release, purpose, keys_path=None):
     except SIGN.SignatureError as x:
         return [check('signature', 'fail', 'release.json: %s' % x, 'download the release again from its GitHub page')]
     if SIGN.is_unsigned(kid):
-        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.', reason=SIGN.unsigned_reason(release))]
-    return [check('signature', 'ok', 'release.json signed (key %s, %s)' % (kid, hashed))]
+        return [check('signature', 'warn', 'This developer preview is not signed. hao checks every file against SHA256SUMS.',
+                      reason=SIGN.unsigned_reason(release), verified=True)]
+    return [check('signature', 'ok', 'release.json signed (key %s, %s)' % (kid, hashed), verified=True)]
 
 
 def check_disk(release, cache):
@@ -273,7 +274,7 @@ def check_hao_mirror(release, p, offline, env=None, opener=None, release_path=No
     env = os.environ if env is None else env
     url = (env.get('HAO_MIRROR') or '').rstrip('/')
     if not url:
-        return [check('apple-mirror', 'skip', 'mirror: not set (downloads go to the origin)')]
+        return [check('apple-mirror', 'skip', 'mirror: not set (files download from their publishers)')]
     if not re.match(r'https?://[^\s/]+', url):
         return [check('apple-mirror', 'fail', 'HAO_MIRROR is not an http(s) URL: %s' % SAFE.text(url)[:80],
                       'set HAO_MIRROR=https://HOST[:PORT] or unset it')]
@@ -323,7 +324,7 @@ def check_urls(release, p, offline, opener=None):
         if not (isinstance(status, int) and status < 400):
             bad.append('%s (%s)' % (r['name'], status))
     if bad:
-        fix = 'check the network; a URL Apple moved needs a new release.json'
+        fix = 'check the internet connection and run it again; if it still fails, report it'
         if any('CERTIFICATE_VERIFY_FAILED' in b for b in bad):
             fix = ('this Python has no CA certificates: run "Install Certificates.command" in /Applications/Python 3.14, '
                    'or set SSL_CERT_FILE=/etc/ssl/cert.pem')
@@ -341,7 +342,7 @@ def check_mirror(release, purpose):
         return [check('mirror', 'fail' if purpose == 'release' else 'warn',
                       '%d of %d downloads have no mirror besides their one URL: %s' % (
                           len(without), len(rows), ', '.join(without[:3]) + (' …' if len(without) > 3 else '')),
-                      'a release names a hao-held copy of each Apple input in "mirrors"')]
+                      'nothing to do: they download from their publishers')]
     return [check('mirror', 'ok', 'every download has a mirror')]
 
 
@@ -366,16 +367,21 @@ def checks(purpose='create-installer', where='build', release=None, cache=None, 
             good = all((folder/name).is_file() and os.access(folder/name, os.X_OK)
                        for name in ('llvm-as', 'llvm-dis', 'opt', 'assemble'))
             out.append(check('llvm', 'ok' if good else 'fail',
-                             'pinned LLVM builder tools' if good else 'pinned LLVM tools are missing',
-                             None if good else 'run this release through sh hao'))
+                             'Metal shader tools' if good else 'the Metal shader tools are missing',
+                             None if good else 'run the install command again'))
     else:
         out += check_xcode(purpose, p, run)
     out += check_macos(p, mac)
     if purpose != 'ci':
         out += signature if signature is not None else ([] if purpose == 'create-installer' else check_signature(None, purpose))
         out += check_disk(release, cache or Path.home() / 'Library' / 'Caches' / 'hao')
-        out += check_urls(release, p, offline, opener) + check_mirror(release, purpose)
-        out += check_hao_mirror(release, p, offline, opener=opener, release_path=release_path)
+        out += check_urls(release, p, offline, opener)
+        # the mirror rows are for developers and release proofs; in a release a user sees a mirror only when they set one
+        import frontdoor as FD
+        if FD.checkout(TOP) or purpose == 'release':
+            out += check_mirror(release, purpose)
+        if FD.checkout(TOP) or purpose == 'release' or os.environ.get('HAO_MIRROR'):
+            out += check_hao_mirror(release, p, offline, opener=opener, release_path=release_path)
     return out
 
 
@@ -416,7 +422,7 @@ def doctor(a, c, release_path=None):
     release = None
     path = Path(getattr(a, 'release', None) or release_path or HERE / 'release.json')
     signature = check_signature(path if os.path.lexists(path) else None, a.purpose)
-    if signature and signature[0]['state'] == 'ok':
+    if signature and signature[0].get('verified'):          # signed, or unsigned under an owner waiver
         import signing as SIGN
         release = json.loads(SIGN.verified(path).read_bytes())  # the copy check_signature verified, not the path
     verified = None
@@ -428,7 +434,7 @@ def doctor(a, c, release_path=None):
     if failed:
         raise Stopped('%d check%s failed: %s' % (len(failed), '' if len(failed) == 1 else 's',
                                                  ', '.join(r['name'] for r in failed)),
-                      why='hao %s would stop or make different bytes on this Mac' % a.purpose,
+                      why='hao %s cannot run on this Mac until this is fixed' % a.purpose,
                       untouched='nothing was changed', options=[r['fix'] for r in failed if r['fix']], code=5)
     c.done('this Mac is ready for %s' % a.purpose)
     return 0

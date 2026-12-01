@@ -66,6 +66,25 @@ def redact(value):
 
 
 MAC_ADDRESS = re.compile(r'\b[0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}\b')
+IPV4 = re.compile(r'(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])')
+IPV6 = re.compile(r'(?<![\w:.])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}(?:%[\w.]+)?(?![\w:])')
+KEEP_IP = {'127.0.0.1', '0.0.0.0', '::1', '::'}
+# a volume's name in a path: the erased disk's old volumes can be named after their owner; the USB installer's are hao's
+VOLUME = re.compile(r'/Volumes/(?!(?:HAO|HAOBOOT)(?=[/"\'\s,;)\]]|$))[^/"\n,;()\[\]]+', re.M)
+
+
+def _ip(m):
+    """An IPv4 or IPv6 address is replaced (loopback and unspecified kept); anything else that only looks like one
+    (a time, a version, a C++ name) stays."""
+    import ipaddress
+    text = m.group(0)
+    try:
+        ipaddress.ip_address(text.split('%')[0])
+    except ValueError:
+        return text
+    if text in KEEP_IP or (':' in text and not re.search(r'\d', text)):
+        return text
+    return '[ip address]'
 
 
 def log_dir(env=None, euid=None):
@@ -247,8 +266,9 @@ def secrets(host, env):
 
 
 def scrub(text, private):
-    """TEXT with PRIVATE's strings ({text: replacement}) and every labelled serial, UUID, Wi-Fi name, e-mail and
-    hardware address replaced; the name of each home folder becomes USER."""
+    """TEXT with PRIVATE's strings ({text: replacement}) and every labelled serial, UUID, Wi-Fi name, e-mail,
+    hardware and IP address and volume name (but the USB installer's HAO and HAOBOOT) replaced; the name of each home
+    folder becomes USER."""
     text = HOME.sub(lambda m: m.group(1) + USER, text)
     for pattern, label in LABELLED:
         text = pattern.sub(lambda m: m.group(1) + label, text)
@@ -260,6 +280,9 @@ def scrub(text, private):
     text = URL_QUERY.sub(lambda m: m.group(1) + '?[query]', text)             # tokens in query strings
     text = EMAIL.sub('[email]', text)
     text = MAC_ADDRESS.sub('[hardware address]', text)
+    text = IPV4.sub(_ip, text)
+    text = IPV6.sub(_ip, text)
+    text = VOLUME.sub('/Volumes/[volume]', text)
     for secret in sorted(private, key=len, reverse=True):
         text = re.sub(r'(?<![A-Za-z0-9])%s(?![A-Za-z0-9])' % re.escape(secret), private[secret], text)
     return text
@@ -284,8 +307,8 @@ def collect(host, env=None, folders=None, state=STATE, ver=None, now=None):
     when = now or datetime.datetime.now()
     parts = ['hao report  %s' % when.strftime('%Y-%m-%d %H:%M:%S'),
              'For a GitHub issue. Removed before writing: serial number, hardware UUID, computer name, user names, '
-             'Wi-Fi names, e-mail and hardware addresses, credentials and query strings in URLs. Read it before you '
-             'share it: messages from programs can hold other details.']
+             'Wi-Fi names, disk volume names, e-mail, IP and hardware addresses, credentials and query strings in URLs. '
+             'Read it before you share it: messages from programs can hold other details.']
 
     def section(title, body):
         parts.extend(['', '== ' + title, body.rstrip() or '(none)'])

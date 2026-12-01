@@ -26,6 +26,10 @@ The user commands of the hao builder (workflow plan, step 9a on): `hao patch` (l
 `hao inspect`, `hao report`, and the builder and installer commands below (`detect`, `fetch`, `verify`,
 `build-image`, `build-disk`, `create-installer`, `install`).
 
+In a release (no `.git`: the downloaded kit, the USB installer, the installed Mac) the developer options are left
+out of `--help` (`argparse.SUPPRESS`, `frontdoor.checkout`), and so are `hao doctor`'s mirror rows, `hao status`'s
+Update row and pack names, and create-installer's profile-file choice; the options still work.
+
 Every command has the five detail levels of the console mockups (`src/console_ui.py`): `--quiet` (progress and the one
 question), default (one line per step with its check), `--show` (one line per file or repair), `--show-edits` (origin
 and reason of each change), `--log json` (every event as a JSON line). A failed check stops the command with what
@@ -116,8 +120,8 @@ hao report [--output FILE]                      # one text file for a GitHub iss
   sudo it belongs to the user who ran sudo): hao's release and commit, `sw_vers`, model, CPU, memory, SIP and boot
   arguments, the `hao detect` profile, the last command log, the install record
   (`/private/var/db/hao/install-record.json`) and the live patch records. Removed first: the serial number and
-  hardware UUID, computer and host names, login and full names (home folders become `USER`), Wi-Fi names, e-mail
-  and hardware addresses. create-installer, build-disk and install keep their console events, and any crash, as
+  hardware UUID, computer and host names, login and full names (home folders become `USER`), Wi-Fi names, e-mail,
+  IP and hardware addresses, and volume names in `/Volumes` paths but the USB installer's `HAO` and `HAOBOOT`. create-installer, build-disk and install keep their console events, and any crash, as
   `COMMAND-DATE.json` in `/Library/Logs/hao` (as root) or `~/Library/Logs/hao` (`HAO_LOGS` overrides; the newest 30
   are kept); a stop of theirs points to `./hao report`.
 

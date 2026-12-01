@@ -27,7 +27,7 @@ COMMANDS = (
     ('run', ('installed',), 'an ARM program through hao, with diagnostics (-v, --stats, --interp)'),
     ('cache', ('installed',), 'build and verify the release shared cache (sudo; activation is separate)'),
     ('aot', ('installed',), 'the ahead-of-time caches: build (sudo), --status, --background, --clear'),
-    ('doctor', ('build',), 'is this Mac ready to make the USB installer: Python, Xcode, disk, downloads'),
+    ('doctor', ('build',), 'is this Mac ready to make the USB installer: Python, macOS, disk space, downloads'),
     ('status', ('build', 'installer', 'installed'), 'hao on this Mac: release, macOS, SIP, install, caches, last stop'),
     ('report', ('build', 'installer', 'installed'), 'one file with what a developer needs, for a GitHub issue'),
 )
@@ -42,6 +42,13 @@ DEVELOPER = (
 )
 # where each place's own command is, for "runs from X; here, run Y"
 INSTEAD = {'build': 'hao create-installer', 'installer': '/Volumes/HAO/install', 'installed': 'hao verify'}
+
+
+def checkout(top=None):
+    """True when hao runs from a git checkout (developers); False in a release: the downloaded kit, the USB installer
+    and the installed Mac carry no .git. Developer options and rows are shown only in a checkout."""
+    top = Path(top) if top else Path(__file__).resolve().parents[3]
+    return (top / '.git').exists()
 
 
 def translated():

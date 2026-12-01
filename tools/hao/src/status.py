@@ -75,8 +75,9 @@ def gather(host, env=None, state=REP.STATE, folders=None, aot_dirs=AOT_DIRS):
     record = Path(state) / 'install-record.json'
     try:
         rec = json.loads(record.read_text())
-        d['installed'] = '%s · %s · %s' % (rec.get('date') or rec.get('created') or '?', rec.get('release') or '?',
-                                            ', '.join(rec.get('packs', [])) or 'packs not recorded')
+        d['installed'] = '%s · %s' % (rec.get('date') or rec.get('created') or '?', rec.get('release') or '?')
+        if FD.checkout():                   # the packs are for developers
+            d['installed'] += ' · %s' % (', '.join(rec.get('packs', [])) or 'packs not recorded')
     except (OSError, ValueError):
         d['installed'] = 'no install record' if d['where'] != 'installed' else \
             'no install record (this install did not write one)'
@@ -105,13 +106,17 @@ ROWS = (('hao', 'hao'), ('Runs on', 'where'), ('macOS', 'macos'), ('Mac', 'mac')
         ('AOT caches', 'aot'), ('Update', 'update'), ('Last stop', 'last_stop'), ('Logs', 'logs'))
 
 
+DEVELOPER_ROWS = ('update',)        # shown in a checkout only: there is no update check yet
+
+
 def show(c, d):
     """The status on console C: a panel on a Rich terminal, else labelled lines; --log json gets the event only."""
     c.event('status', **d)
     d = dict(d, where=FD.PLACES.get(d['where'], d['where']))
     import safety as SAFE
     d = SAFE.clean(d)                       # values come from files and other programs: shown as text
-    plain = ['%-13s%s' % (label, d[key]) for label, key in ROWS]
+    rows = ROWS if FD.checkout() else [r for r in ROWS if r[1] not in DEVELOPER_ROWS]
+    plain = ['%-13s%s' % (label, d[key]) for label, key in rows]
 
     def panel():
         from rich.panel import Panel
@@ -120,7 +125,7 @@ def show(c, d):
         grid = Table.grid(padding=(0, 3))
         grid.add_column(style=c.style('dim'), no_wrap=True)
         grid.add_column(overflow='fold')
-        for label, key in ROWS:
+        for label, key in rows:
             value = d[key]
             style = c.style('warn') if key == 'last_stop' and value != 'none' else None
             grid.add_row(label, Text(value, style=style or ''))

@@ -11,8 +11,7 @@ Gate's ARM-only programs on the Intel CPU.
 
 ![macOS 27.2.1 on a 2012 MacBook Pro: About This Mac, Control Center and widgets](docs/images/desktop-intel.jpg)
 
-[Gallery](docs/gallery.md) · [Progress](docs/progress.md) · [Building](docs/building.md) ·
-[Buy me a coffee](https://buymeacoffee.com/lythka)
+[Gallery](docs/gallery.md) · [Buy me a coffee](https://buymeacoffee.com/lythka)
 
 ### Accelerated Metal on the Intel HD 4000
 
@@ -48,7 +47,7 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | ARM-only programs | macOS 27's ARM-only programs run on the Intel CPU through hao-runtime |
 
 **Releases:** [Releases](https://github.com/lythka/hao-patcher/releases) lists every version (each links its known issues); planned versions are the
-[milestones](https://github.com/lythka/hao-patcher/milestones). [Progress](docs/progress.md) has the detailed lists and every fix.
+[milestones](https://github.com/lythka/hao-patcher/milestones).
 
 ## Risks
 
@@ -85,21 +84,6 @@ Boot the MacBook Pro from **EFI Boot**. The installer opens automatically.
 For a problem, run `hao report` on the installed Mac, or the same line ending in `sh -s -- report` on the build Mac.
 [Requirements and steps](docs/install.md).
 
-## Building
-
-For developers: [Building an image](docs/building.md) covers the inputs, what the build does and testing in QEMU;
-[architecture](docs/architecture.md) explains how the pieces fit, and [CONTRIBUTING.md](CONTRIBUTING.md) the tests
-and conventions. To change a fix, follow its
-[worked example](CONTRIBUTING.md#worked-example-one-recipe-change-clone-to-pull-request), which goes from a clean clone to a pull request.
-
-| Path | Contents |
-|---|---|
-| `pipeline/` | Image assembly, input rows, targets and patch sets |
-| `patches/` | Installation recipes, one folder per fix ([format](patches/README.md)) |
-| `src/` | Everything we compile, grouped by what it is (shims, metal, kernel, cache, recovery, installer, host-tools, vm), and its one build driver `src/build` ([src/README.md](src/README.md)) |
-| `tools/` | The commands people run (`hao`, `hao-contract`, `acquire`, `asset-build`, the `ssdimg` launcher) and Python helpers that are not compiled |
-| `docs/` | Status, architecture, inputs and build guide |
-
 ## Credits
 
 Built on [OpenCore Legacy Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher),
@@ -117,3 +101,18 @@ Patcher contributors.
 
 Original code is available under the [MIT license](LICENSE). Third-party code and
 Apple components keep their own terms; see [NOTICE.md](NOTICE.md).
+
+## For developers
+
+[Progress](docs/progress.md) has the detailed lists and every fix. [Building an image](docs/building.md) covers the inputs, what the build does and testing in QEMU;
+[architecture](docs/architecture.md) explains how the pieces fit, and [CONTRIBUTING.md](CONTRIBUTING.md) the tests
+and conventions. To change a fix, follow its
+[worked example](CONTRIBUTING.md#worked-example-one-recipe-change-clone-to-pull-request), which goes from a clean clone to a pull request.
+
+| Path | Contents |
+|---|---|
+| `pipeline/` | Image assembly, input rows, targets and patch sets |
+| `patches/` | Installation recipes, one folder per fix ([format](patches/README.md)) |
+| `src/` | Everything we compile, grouped by what it is (shims, metal, kernel, cache, recovery, installer, host-tools, vm), and its one build driver `src/build` ([src/README.md](src/README.md)) |
+| `tools/` | The commands people run (`hao`, `hao-contract`, `acquire`, `asset-build`, the `ssdimg` launcher) and Python helpers that are not compiled |
+| `docs/` | Status, architecture, inputs and build guide |

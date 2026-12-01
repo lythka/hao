@@ -350,7 +350,7 @@ class VerifyTest(unittest.TestCase):
                            env=dict(os.environ, HAO_LOGS=self.tmp.name, HAO_ANYWHERE='1'))
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('changed as expected: Metal compiles append to it on first GPU use', ' '.join((r.stdout + r.stderr).split()))
-        self.assertIn('1 seed changed as expected', r.stdout + r.stderr)
+        self.assertIn('1 changed after installation, as expected', r.stdout + r.stderr)
 
     def test_installed_manifests_default(self):
         inst = self.root / VERIFY.INSTALLED
@@ -552,6 +552,16 @@ class BuilderTest(unittest.TestCase):
             self.assertIn(why, x.exception.what)
             self.assertIn('nothing was written', x.exception.untouched)
             self.assertEqual(ran, [])
+
+    def test_install_outside_the_installer_says_where_it_runs(self):
+        host = FakeMac(root_device='disk9s1', **dict(self.RELAXED, csr=0))
+        with self.assertRaises(CON.Stopped) as x:
+            BUILD.assemble_onto(ns(disk='disk0', kit=None), console('quiet')[0], host, Path('/x'), {}, 'internal',
+                                run=lambda cmd: self.fail(cmd))
+        self.assertEqual((x.exception.what, x.exception.code),
+                         ('macOS 27 can be installed only from the USB installer', 5))
+        self.assertIn('filesystem protection', x.exception.cause)
+        self.assertNotIn('build-image', ' '.join(x.exception.options))
 
     def fake_run(self, rc=0):
         ran = []
@@ -868,7 +878,7 @@ class BuilderTest(unittest.TestCase):
             (failed / 'build.json').write_text(json.dumps(dict(status='failed', steps=steps + [dict(name='recipes')])))
             with self.assertRaises(CON.Stopped) as x:
                 BUILD.install(ns(disk='disk0', dry_run=False, confirm='RESUME', kit=str(kit), resume=str(failed)), c, host, run=run)
-            self.assertIn('stopped in recipes', x.exception.what)
+            self.assertIn('stopped at "Applying fixes"', x.exception.what)
 
     def test_failed_install_names_its_step_and_the_resume(self):
         host = FakeMac(root_device='disk9s1', **self.RELAXED)
@@ -1081,6 +1091,15 @@ class BuilderTest(unittest.TestCase):
         text = REP.scrub('fetch https://user:pw@example.invalid/a.dmg?X-Amz-Signature=abc&t=1 ok', {})
         self.assertNotIn('pw', text); self.assertNotIn('abc', text)
         self.assertIn('https://[credentials]@example.invalid/a.dmg?[query] ok', text)
+        # IP addresses and the volume names of other disks (an erased disk's can name its owner); HAO and HAOBOOT stay
+        text = REP.scrub('en0 192.168.1.118 gw 10.0.0.1:22 lo 127.0.0.1 v6 fe80::1c2b:3a4d%en0 2001:db8::7 at 18:04:00 '
+                         'v27.2.1 IOService::start\n/Volumes/Jane\'s Macintosh HD/Users x\n"/Volumes/Untitled"\n'
+                         '/Volumes/HAO/kit /Volumes/HAOBOOT', {})
+        for gone in ('192.168', '10.0.0.1', 'fe80', '2001:db8', 'Jane', 'Untitled'):
+            self.assertNotIn(gone, text)
+        for kept in ('127.0.0.1', '18:04:00', 'v27.2.1', 'IOService::start', '/Volumes/HAO/kit', '/Volumes/HAOBOOT',
+                     '/Volumes/[volume]/Users'):
+            self.assertIn(kept, text)
 
     def test_last_lines_take_the_backends_lines_and_the_new_install_text(self):
         hao = __import__('runpy').run_path(str(TOOL / 'hao'), run_name='hao_module')
