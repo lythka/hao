@@ -255,6 +255,22 @@ def target_data(name):
         return {}
 
 
+def composed_paths(asm, path):
+    """ASM (an assembly read from PATH) with a composed target's "target_file" and a profile-file "patch_set", both
+    relative to the assembly's folder (compose.materialize writes them so), made absolute: golden-run does the same."""
+    out = dict(asm)
+    if out.get('target_file'):
+        out['target_file'] = str((Path(path).parent / out['target_file']).resolve())
+    if str(out.get('patch_set', '')).endswith('.json'):
+        out['patch_set'] = str((Path(path).parent / out['patch_set']).resolve())
+    return out
+
+
+def target_file(asm):
+    """The target file of assembly ASM: pipeline/targets/TARGET.json, or a composed target's ("target_file")."""
+    return Path(asm['target_file']) if asm.get('target_file') else TARGETS / (asm['target'] + '.json')
+
+
 def is_generic_target(target):
     """Whether TARGET is the generic one (software graphics, "generic": true): the image for Macs without their own."""
     return bool(target_data(target).get('generic'))
@@ -342,7 +358,7 @@ def assembly(name, profile, golden=None, image=None):
         if not p.is_file():
             raise Stopped('no assembly %s' % name, options=['one of: ' + ', '.join(sorted(x.stem for x in
                                                                                          ASSEMBLIES.glob('*.json')))])
-        a = json.loads(p.read_text())
+        a = composed_paths(json.loads(p.read_text()), p)
         if profile.get('target') and a.get('target') != profile['target']:
             raise Stopped('assembly %s builds for target %s, the Mac is %s' % (p.stem, a.get('target'),
                                                                                profile['target']))
@@ -460,7 +476,7 @@ def recipes_by_pack(asm, profile):
     defs = patches['load_packs']()
     owner = {r: n for n, d in defs.items() for r in d.get('recipes', [])}
     rows = _quiet(lambda: list(patches['plan'](set_file(patches, asm['patch_set']),
-                                               TOP / 'pipeline/targets' / (asm['target'] + '.json'),
+                                               target_file(asm),
                                                '%s/%s' % (asm['golden_build'], asm['donor_build']),
                                                packs=profile['packs'])))
     out = {n: [] for n in profile['packs']}
@@ -1044,7 +1060,7 @@ def _build_image(a, c, run=subprocess.call, host=None, acquire=None):
             return 0
         return build_image_here(a, c, host or MAC.SystemHost(), path, groups, run, profile=profile, asm=asm)
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
-    full = _quiet(patches['detect_packs'], str(TOP / 'pipeline/targets' / (asm['target'] + '.json')))
+    full = _quiet(patches['detect_packs'], str(target_file(asm)))
     if sorted(full) != sorted(profile['packs']):
         raise Stopped('golden-run builds every pack its target detects (%s), not %s' % (
             ', '.join(full), ', '.join(profile['packs'])), why='choosing packs per build is not wired into golden-run',

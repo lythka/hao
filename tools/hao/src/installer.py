@@ -512,7 +512,7 @@ def recovery_overlay(c, asm, source, work, host=None):
                           untouched=NOT_TOUCHED)
         kdk = expand_kdk(asm, Path(work) / 'kdk')
         with contextlib.redirect_stdout(__import__('io').StringIO()):
-            target = TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')
+            target = BUILD.target_file(asm)
             packs = recovery_packs(target)
             report, _ = mat['run'](str(recovery_set(packs, Path(work) / 'recovery-set.txt')), str(target),
                                    asm['donor_build'], str(out), packs=packs, base_root=str(base),
@@ -1167,7 +1167,7 @@ def opencore_input(a, asm):
     if getattr(a, 'opencore', None):
         return Path(a.opencore).expanduser().resolve()
     try:
-        return lock_path(TOP / 'pipeline' / 'targets' / (asm['target'] + '.json'), 'esp')
+        return lock_path(BUILD.target_file(asm), 'esp')
     except Stopped:
         return None
 

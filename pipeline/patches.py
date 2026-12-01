@@ -336,9 +336,20 @@ ASSEMBLIES = os.path.join(TOP, 'pipeline', 'assemblies')
 
 def set_path(name, top=TOP):
     """The set NAME: its profile (pipeline/profiles/NAME.json, generated) when there is one, else pipeline/sets/NAME.txt
-    (the hand sets: legacy runners, the bootstrap and 26A428 sets)."""
+    (the hand sets: legacy runners, the bootstrap and 26A428 sets). NAME may also be the path of a profile file (a
+    composed target's, written by hao's compose into its own folder: docs/layout.md, Composed targets)."""
+    if name.endswith('.json') and os.sep in name and os.path.isfile(name):
+        return name
     profile = os.path.join(str(top), 'pipeline', 'profiles', name + '.json')
     return profile if os.path.isfile(profile) else os.path.join(str(top), 'pipeline', 'sets', name + '.txt')
+
+
+def target_file(spec, base=None, targets=None):
+    """The target file of SPEC (an assembly or a profile, parsed): its "target_file", a composed target's file relative
+    to BASE (the folder SPEC was read from), or else TARGETS/TARGET.json (pipeline/targets)."""
+    if spec.get('target_file'):
+        return os.path.normpath(os.path.join(str(base or TOP), spec['target_file']))
+    return os.path.join(targets or TARGETS, spec['target'] + '.json')
 
 
 def order_names(path=ORDER):
@@ -352,9 +363,14 @@ def generate(profile, root=os.path.join(TOP, 'patches'), packs=None, order=ORDER
     profile's variants, each replacing the recipe it names ("replaces"). A set is not build-specific: plan() leaves out,
     at build time, recipes whose applies exclude the model and build. {"target": T, "packs": [...], "recipes": [...],
     "variants": [...]}"""
-    prof = json.load(open(profile)) if isinstance(profile, (str, os.PathLike)) else profile
+    if isinstance(profile, (str, os.PathLike)):
+        with open(profile) as f:
+            prof = json.load(f)
+        base = os.path.dirname(os.path.abspath(str(profile)))
+    else:
+        prof, base = profile, None
     packs = load_packs(root=root) if packs is None else packs
-    target = os.path.join(targets or TARGETS, prof['target'] + '.json')
+    target = target_file(prof, base, targets)
     if not os.path.isfile(target):
         raise ValueError('profile names unknown target %s (no %s)' % (prof['target'], os.path.relpath(target, TOP)))
     selected = set(detect_packs(target, packs)) | set(prof.get('packs', []))
@@ -414,8 +430,14 @@ def detect_packs(target, packs=None):
 
 
 def oclp_profile(target):
-    """src/host-tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json)."""
-    return os.path.join(OCLP_PROFILES, os.path.splitext(os.path.basename(str(target)))[0] + '.json')
+    """src/host-tools/oclp-hardware/profiles/NAME.json of TARGET (pipeline/targets/NAME.json); for a composed target
+    (FOLDER/targets/NAME.json outside pipeline/targets, as hao's compose writes it) FOLDER/oclp/NAME.json beside it."""
+    name = os.path.splitext(os.path.basename(str(target)))[0] + '.json'
+    folder = os.path.dirname(os.path.abspath(str(target)))
+    composed = os.path.join(os.path.dirname(folder), 'oclp', name)
+    if os.path.basename(folder) == 'targets' and folder != os.path.abspath(TARGETS) and os.path.isfile(composed):
+        return composed
+    return os.path.join(OCLP_PROFILES, name)
 
 
 def oclp_patchsets(target):

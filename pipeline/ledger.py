@@ -41,8 +41,7 @@ def read_json(path):
 
 def layers(target):
     """(oclp entries [(destination, operation, patchset)], tahoe roots [path]) for TARGET (a targets/*.json path)."""
-    name = os.path.splitext(os.path.basename(target))[0]
-    profile = os.path.join(TOP, 'src', 'host-tools', 'oclp-hardware', 'profiles', name + '.json')
+    profile = runpy.run_path(os.path.join(TOP, 'pipeline', 'patches.py'))['oclp_profile'](target)
     oclp = []
     if os.path.isfile(profile):
         for e in read_json(profile).get('entries', []):
