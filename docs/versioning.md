@@ -63,8 +63,9 @@ curl -fsSL https://github.com/lythka/hao-patcher/releases/download/vX.Y.Z/hao | 
    reads.
 4. **Sign it** (when it is signed): the owner signs `release.json` and `SHA256SUMS` with the offline key. The signatures
    are separate files: the signed bytes do not change.
-5. **Publish it** as an immutable prerelease titled "testing, not yet recommended". GitHub's `latest` skips a
-   prerelease, so the README's line keeps giving the last announced release.
+5. **Publish it** as an immutable prerelease titled "testing, not yet recommended": first as a draft, which the
+   publish checks read, then published from that draft. GitHub's `latest` skips a prerelease, so the README's line
+   keeps giving the last announced release.
 6. **Check what was published.** `pipeline/release-test published vX.Y.Z DIR`: the published `SHA256SUMS` is the staged
    one, byte for byte. It lists every other file.
 7. **Walk it through on hardware.** The owner installs it on the target Mac from the published page. The record is
@@ -75,10 +76,19 @@ No tag moves and no file is replaced under a published name.
 
 ### Publishing and announcing
 
-Publish (the files of the staged folder; add the two `.sig` files when signed):
+Upload a draft (the files of the staged folder; add the two `.sig` files when signed):
 
 ```sh
-gh release create vX.Y.Z --repo lythka/hao-patcher --target COMMIT --prerelease --latest=false --title "hao vX.Y.Z (testing, not yet recommended)" --notes-file NOTES.md DIR/hao DIR/release.json DIR/SHA256SUMS DIR/hao-vX.Y.Z.tar DIR/ipxe-v2.0.0-source.tar
+gh release create vX.Y.Z --repo lythka/hao-patcher --draft --target COMMIT --prerelease --latest=false --title "hao vX.Y.Z (testing, not yet recommended)" --notes-file NOTES.md DIR/hao DIR/release.json DIR/SHA256SUMS DIR/hao-vX.Y.Z.tar DIR/ipxe-v2.0.0-source.tar
+```
+
+Run the publish checks on the draft: the draft must hold exactly the tested stage's files, its signatures must verify,
+and every file must rebuild from the release commit (except those
+[Reproduce](reproduce.md#what-must-match) lists). Only when they pass, and with the owner's go, publish the draft
+(it stays a prerelease):
+
+```sh
+gh release edit vX.Y.Z --repo lythka/hao-patcher --draft=false
 ```
 
 Announce, after the owner's walkthrough:

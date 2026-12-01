@@ -219,6 +219,14 @@ class Archive(unittest.TestCase):
         for name in ('../escape','/absolute','a/b',''):
             self.assertTrue(R['make_asset']('fold',hit,dict(entry,file=name))[3])
 
+    def test_file_variant_names_the_archive_from_its_source(self):
+        d = self.folder(); source = d / 'hao-runtime-26B131-5277488223ff-public.tar.gz'
+        source.write_bytes(b'archive')
+        hit = (TOP, (R['sha256_file'](source), str(source)))
+        name, _, _, bad = R['make_asset']('fold', hit, {'publish': 'file', 'file_variant': 'fold-8ff27903'})
+        self.assertEqual((name, bad), ('hao-runtime-26B131-5277488223ff-fold-8ff27903-public.tar.gz', []))
+        self.assertTrue(R['make_asset']('fold', hit, {'publish': 'file', 'file_variant': '../x'})[3])
+
     def test_check_stage_with_a_bundle(self):
         KIT = runpy.run_path(str(TOP / 'pipeline' / 'builder-kit.py'))
         stage = Path(tempfile.mkdtemp())

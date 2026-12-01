@@ -718,7 +718,7 @@
      "from_row": "golden_gate_userspace"
     }
    ],
-   "file": "hao-runtime-26B131-89546b4002b7-fold-witness-public.tar.gz"
+   "file_variant": "fold-8ff27903"
   },
   "metal_llvm": {
    "class": "ours",
