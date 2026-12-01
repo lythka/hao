@@ -1,6 +1,6 @@
 # hao-patcher
 
-For owners of a 2012 13-inch MacBook Pro: run **macOS 27 (Golden Gate)** on it, installed from a USB installer you make on any Mac.
+For owners of a 2012 13-inch MacBook Pro: run **macOS 27 (Golden Gate)** on it, installed from another Mac over an Ethernet cable or from a USB installer.
 
 macOS 27.2.1 (26B131). Developer preview, for a test Mac only.
 
@@ -65,31 +65,53 @@ Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
 ## Install
 
+### Recommended: build on another Mac, install over an Ethernet cable
+
+Not yet tested on hardware.
+
+| You need | |
+|---|---|
+| A Mac to build on | Intel or Apple silicon, macOS 13 or newer; not one already running hao |
+| An Ethernet cable | between the two Macs (an Ethernet adapter works) |
+| The MacBook Pro | 13-inch, Mid 2012 (MacBookPro9,2), an internal disk of 110 GB or more; it is erased |
+
+1. In Terminal on the build Mac, run one command. No clone, Xcode or Python installation is needed: the release
+   supplies its own tools.
+
+   ```sh
+   curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh -s -- build-image
+   ```
+
+   Choose MacBookPro9,2, where the image goes, and **Yes** to install it over the cable; then enter your password
+   once. `hao` downloads what the release names (each file checked against its checksum) and builds the image,
+   rebuilding the shared cache for the MacBook Pro; this takes several hours.
+2. When it says so, connect the cable, restart the MacBook Pro holding **N**, choose **Install macOS Golden Gate**,
+   the image and the internal disk, and click Install. When the MacBook Pro shows a code, check the build Mac shows
+   the same one and type `yes` there.
+3. The MacBook Pro writes and checks the image, then restarts into Setup Assistant. The build Mac stops serving by
+   itself.
+
+### Or: a USB installer
+
 | You need | |
 |---|---|
 | A Mac to make the installer | Intel or Apple silicon, macOS 13 or newer, about 26 GB free; not one already running hao |
 | A USB drive | 64 GB or larger; it is erased |
-| The MacBook Pro | 13-inch, Mid 2012 (MacBookPro9,2), an internal disk of 110 GB or more; it is erased |
 
-1. In Terminal, run one command. No clone, Xcode or Python installation is needed: the release supplies its own tools.
-
-   ```sh
-   curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh
-   ```
-
-   Choose the MacBook Pro and the USB drive, confirm, and enter your password once. Making the installer takes about
-   25 minutes after the downloads (more than 20 GB). `hao` checks every file against the release's checksums; a
-   release that is not signed says so.
+1. In Terminal, run `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh`. Choose the
+   MacBook Pro and the USB drive, confirm, and enter your password once. Making the installer takes about 25 minutes
+   after the downloads (more than 20 GB).
 2. Plug the USB drive into the MacBook Pro, hold Option while it starts, and choose **EFI Boot**. The installer opens
    automatically.
 3. Choose the internal disk and confirm. Installing, including rebuilding the shared cache for this Mac, takes several
    hours; the Mac then restarts into Setup Assistant.
-4. For a problem, run `hao report` on the installed Mac, or the same line ending in `sh -s -- report` on the Mac that
-   made the installer, and attach the file to an [issue](https://github.com/lythka/hao-patcher/issues/new/choose).
+
+For a problem, run `hao report` on the installed Mac, or the same line ending in `sh -s -- report` on the build Mac,
+and attach the file to an [issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
 The line gives the newest announced release; a release still in testing runs the same way with its version in place
-of `latest` (`.../releases/download/vX.Y.Z/hao`). [Requirements and steps](docs/install.md). Other ways to install,
-from one SSD or over an Ethernet cable, are in [Commands](docs/commands.md); they are not yet tested on hardware.
+of `latest` (`.../releases/download/vX.Y.Z/hao`). [Requirements and steps](docs/install.md). Building on the
+MacBook Pro itself, from one SSD, is in [Commands](docs/commands.md); it is not yet tested on hardware.
 
 ## Credits
 

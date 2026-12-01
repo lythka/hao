@@ -60,7 +60,15 @@ class Listing(unittest.TestCase):
         out = Pipe()
         FD.listing(CON.Console('steps', out=out, env={}), 'build', all_=True)
         self.assertIn('Developer commands', out.getvalue())
-        self.assertIn('  build-image ', out.getvalue())
+        self.assertIn('  build-disk ', out.getvalue())
+
+    def test_build_image_is_a_user_command_on_the_build_mac_and_the_installer(self):
+        for here in ('build', 'installer'):
+            out = Pipe()
+            FD.listing(CON.Console('steps', out=out, env={}), here)
+            self.assertIn('  build-image ', out.getvalue().split('Developer commands')[0])
+            self.assertIn('recommended', out.getvalue())
+        self.assertIsNotNone(FD.wrong_place('build-image', 'installed'))
 
 
 class Codes(unittest.TestCase):

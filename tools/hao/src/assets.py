@@ -109,7 +109,7 @@ def check(assembly_path, store, here=False):
         where = Path(store) / below
         if not where.exists():
             problems.append('%s: missing (%s)' % (name, below))
-        elif sha != '-' and lock['row_sha256'](str(where)) != sha:
+        elif sha != '-' and lock['row_hash'](str(folder), name, str(where)) != sha:   # its `# hash:` scope too
             problems.append('%s: %s is not %s' % (name, below, sha))
     if not here:
         for tool in TOOLS:

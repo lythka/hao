@@ -19,6 +19,8 @@ THERE = {'build': 'any Mac on its own macOS (the build Mac)', 'installer': 'the 
          'installed': 'a Mac running macOS 27 with hao'}
 # name, where it runs, one line. Developer commands are listed by `hao help --all` only.
 COMMANDS = (
+    ('build-image', ('build', 'installer'), 'build the macOS 27 image, then install it over an Ethernet cable '
+                                            '(recommended; not yet tested on hardware)'),
     ('create-installer', ('build',), 'make the USB installer for an Intel Mac'),
     ('install', ('installer',), 'install macOS 27 on this Mac'),
     ('verify', ('installed',), 'check every installed file against its manifest'),
@@ -34,7 +36,6 @@ COMMANDS = (
 DEVELOPER = (
     ('detect', 'this Mac\'s hardware, OCLP patch sets and packs, as a profile file'),
     ('fetch', 'download or check every file a release pins'),
-    ('build-image', 'build the macOS 27 image: asks the patch set, the shared cache and where it goes'),
     ('build-disk', 'build macOS 27 onto an external SSD (sudo)'),
     ('assets', 'the assets folder a fresh clone builds from'),
     ('inspect', 'original and patched files side by side'),

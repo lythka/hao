@@ -58,7 +58,7 @@ class Assets(unittest.TestCase):
 
             def path(folder, name):
                 raise SystemExit('%s: wrong sha256' % name)
-            lock = {'path': path, 'row_sha256': lambda p: '0' * 64}
+            lock = {'path': path, 'row_hash': lambda folder, name, p: '0' * 64}
             with mock.patch.object(ASSETS, '_lock', return_value=lock):
                 problems = ASSETS.check('assembly.json', store)
             self.assertIn('a_folder: missing (artifacts/b)', problems)
@@ -221,6 +221,95 @@ class BuildImageBundle(unittest.TestCase):
             self.assertEqual([], ran)
 
 
+class FakeAuthorization:
+    """admin.Authorization without sudo: what was asked and checked."""
+    def __init__(self, given=True):
+        self.asked, self.checked, self.given = [], 0, given
+
+    def authorize(self, prompt):
+        self.asked.append(prompt)
+        if not self.given:
+            raise CON.Stopped('Administrator authorization was not given.')
+
+    def check(self):
+        self.checked += 1
+
+
+class BuildImageAsUser(unittest.TestCase):
+    """create-installer's privilege model: hao runs as the user (`curl | sh`), asks the password once (admin.py) and
+    runs its root step, the assembly, through sudo -n."""
+    def build(self, d, authorization, host):
+        out = Path(d) / 'images' / 'macOS27-26B131-mbp92'
+        ran = []
+
+        def run(cmd, env=None):
+            cmd = [str(x) for x in cmd]; ran.append(cmd)
+            if '--stage-kit' in cmd:
+                (Path(cmd[cmd.index('--work') + 1]) / 'share').mkdir(parents=True)
+            if 'golden-assemble.sh' in ' '.join(cmd):
+                local = Path(cmd[cmd.index('sh') + 3]); (local / 'work').mkdir(parents=True)
+                (local / 'target.img').write_bytes(b'img')
+            if cmd[0] == 'rm':
+                os.unlink(cmd[-1])
+            return 0
+        c, _ = console()
+        if authorization is not None:
+            c.authorization = authorization
+        a = mock.Mock(out=str(out), work=d + '/work', bundle=True, model='MacBookPro9,2', deliver='none')
+        path = os.environ.get('PATH')
+        try:
+            BUILD.build_image_here(a, c, host, Path('a.json'), {}, run=run)
+        finally:
+            os.environ['PATH'] = path
+        return ran
+
+    def test_the_assembly_runs_through_sudo_on_the_password_asked_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            auth = FakeAuthorization()
+            ran = self.build(d, auth, FakeHost(uid=501, csr=0, args='-v'))      # an everyday macOS, as the user
+            stage, assemble, chown, collect, bundle, remove = ran
+            self.assertEqual(['sudo', '-n', 'sh'], assemble[:3])
+            self.assertTrue(assemble[3].endswith('golden-assemble.sh'))
+            self.assertEqual(['--finish', 'firmlinks,snapshot'], assemble[-2:])  # SIP on: the target finishes
+            local = Path(assemble[5])
+            self.assertEqual(['sudo', '-n', '/usr/sbin/chown', '%d:%d' % (os.getuid(), os.getgid()), str(local),
+                              str(local / 'target.img')], chown)
+            for step in (stage, collect, bundle, remove):                       # everything else as the user
+                self.assertNotEqual('sudo', step[0])
+            self.assertEqual([BUILD.ADMIN_PROMPT], sorted(set(auth.asked)))
+            self.assertEqual(1, auth.checked)
+
+    def test_as_root_nothing_is_asked_and_without_authorization_a_user_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            auth = FakeAuthorization()
+            ran = self.build(d + '/root', auth, FakeHost(csr=0, args='-v'))
+            self.assertEqual('sh', ran[1][0])
+            self.assertEqual([], auth.asked)
+            self.assertFalse(any('chown' in ' '.join(cmd) for cmd in ran))
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(CON.Stopped) as x:
+            self.build(d, None, FakeHost(uid=501, csr=0, args='-v'))
+        self.assertIn('not running as root', x.exception.what)
+
+    def test_a_password_not_given_stops_before_anything_is_assembled(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(CON.Stopped) as x:
+            self.build(d, FakeAuthorization(given=False), FakeHost(uid=501, csr=0, args='-v'))
+        self.assertIn('authorization', x.exception.what)
+
+    def test_the_user_path_asks_first_and_the_command_holds_an_authorization(self):
+        c, _ = console()
+        auth = FakeAuthorization()
+        c.authorization = auth
+        BUILD.ask_admin(c, FakeHost(uid=501))
+        self.assertEqual([BUILD.ADMIN_PROMPT], auth.asked)
+        BUILD.ask_admin(c, FakeHost())                                         # root: nothing to ask
+        self.assertEqual(1, len(auth.asked))
+        seen = []
+        with mock.patch.object(BUILD, '_build_image', lambda a, c, *x: seen.append(c.authorization) or 0):
+            self.assertEqual(0, BUILD.build_image(mock.Mock(), c))
+        import admin
+        self.assertIsInstance(seen[0], admin.Authorization)
+
+
 class BuildImageAsks(unittest.TestCase):
     def ask(self, answers, **kw):
         import io
@@ -347,6 +436,65 @@ class InputsFromAServer(unittest.TestCase):
                               fetch=lambda *x: (_ for _ in ()).throw(OSError('refused')))
 
 
+class InputsFromTheRelease(unittest.TestCase):
+    """build-image from a release download (no checkout, no --inputs-from): create-installer's own steps."""
+    RELEASE = dict(release='v0.0.0-test', assembly='mbp92-x',
+                   downloads=[dict(row='kdk', name='KDK.dmg', url='https://example.invalid/KDK.dmg', size=3,
+                                   sha256='a' * 64)],
+                   assets=[dict(row='fl', file='fl', url='https://example.invalid/hao.tar', size=2, sha256='b' * 64)],
+                   made_on_mac=[dict(row='darwin27_kernel', producer='src/kernel/foundation/kernel-foundation kernel'),
+                                dict(row='tahoe_kmutil', from_row='tahoe_donors')])
+
+    def acquire(self, fetched):
+        class Failed(Exception):
+            pass
+        rows = [dict(name='KDK.dmg', size=3, kind='download'), dict(name='fl', size=2, kind='asset')]
+        return {'load': lambda path, **kw: rows, 'fetch': lambda rows, cache, on_event: fetched.append((rows, cache)),
+                'final_path': lambda cache, r: Path(cache) / r['name'], 'AcquireError': Failed}
+
+    def run_inputs(self, d, to, dry_run=False):
+        import installer as INST
+        top = Path(d) / 'kit'; (top / 'tools/hao').mkdir(parents=True)
+        release = top / 'tools/hao/release.json'; release.write_text(json.dumps(self.RELEASE))
+        os.chmod(d, 0o755)
+        a = mock.Mock(to=to, dry_run=dry_run, cache=None, work=str(to / 'hao-build-1'), image_profile=None)
+        out = io.StringIO()
+        c = CON.Console('files', out=out, ask=lambda q: '')
+        fetched, ran = [], []
+        with mock.patch.object(INST, 'TOP', top):
+            path, rel = BUILD.user_release(mock.Mock(inputs_from=None, assets=None, release=str(release)))
+            BUILD.release_inputs(a, c, path, rel, self.acquire(fetched),
+                                 run=lambda cmd, env=None: ran.append([str(x) for x in cmd]) or 0)
+        return fetched, ran, out.getvalue()
+
+    def test_a_release_download_fetches_then_makes_the_rest_on_this_mac(self):
+        with tempfile.TemporaryDirectory() as d:
+            to = Path(d) / 'Ext'
+            fetched, ran, text = self.run_inputs(d, to)
+            self.assertEqual(to / 'hao-downloads', fetched[0][1])           # a drive keeps the downloads
+            self.assertEqual(['place', 'make-on-mac', 'place'], [Path(cmd[2]).name for cmd in ran])
+            make = ran[1]
+            self.assertEqual(str(to / 'hao-build-1' / 'userspace'), make[make.index('--userspace-on') + 1])
+            self.assertIn('2 made on this Mac', text)
+
+    def test_this_macs_disk_keeps_the_userspace_in_the_store_and_a_dry_run_fetches_nothing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(BUILD, 'HOME_IMAGES', Path(d) / 'hao-images'):
+            fetched, ran, _ = self.run_inputs(d, Path(d) / 'hao-images')
+            self.assertEqual(BUILD.BUILDS.parent, fetched[0][1])
+            self.assertNotIn('--userspace-on', ran[1])
+            fetched, ran, text = self.run_inputs(d + '/again', Path(d) / 'hao-images', dry_run=True)
+            self.assertEqual(([], []), (fetched, ran))
+            self.assertIn('darwin27_kernel', text)
+            self.assertIn('from tahoe_donors', text)
+
+    def test_a_checkout_or_named_inputs_take_nothing_from_a_release(self):
+        self.assertEqual((None, None), BUILD.user_release(mock.Mock(inputs_from=None, assets=None, release=None)))
+        self.assertEqual((None, None), BUILD.user_release(mock.Mock(inputs_from='http://x/a', assets=None,
+                                                                    release='release.json')))
+        self.assertEqual((None, None), BUILD.user_release(mock.Mock(inputs_from=None, assets='/Volumes/A',
+                                                                    release='release.json')))
+
+
 class OclpSource(unittest.TestCase):
     def test_oclp_source_is_the_pinned_row_and_here_needs_no_vm(self):
         # a Mac without git builds from the oclp_source row (its hash checked like every row), not an unpinned archive
@@ -386,12 +534,33 @@ class CheckAFolder(unittest.TestCase):
 
             def rows(*_):
                 return [('a_file', Path('/lock'), good, 'store/artifacts/a/a.dylib')]
-            lock = {'row_sha256': lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest(),
+            lock = {'row_hash': lambda folder, name, p: hashlib.sha256(Path(p).read_bytes()).hexdigest(),
                     'path': lambda *a: (_ for _ in ()).throw(AssertionError('must not read this checkout'))}
             with mock.patch.object(ASSETS, 'rows', rows), mock.patch.object(ASSETS, '_lock', return_value=lock):
                 self.assertEqual([], ASSETS.check('a.json', store))
                 (store / 'artifacts/a/a.dylib').write_bytes(b'y')
                 self.assertEqual(['a_file: artifacts/a/a.dylib is not %s' % good], ASSETS.check('a.json', store))
+
+    def test_a_rows_hash_scope_is_lock_pys(self):
+        # `# hash: without build.json` (the producer's record): lock.py leaves it out of the folder's sha256, and so
+        # does check; a different build.json is not a different row
+        with tempfile.TemporaryDirectory() as d:
+            store, locks = Path(d) / 'assets', Path(d) / 'inputs'
+            row = store / 'artifacts/carrier'; row.mkdir(parents=True); locks.mkdir()
+            (row / 'payload').write_bytes(b'p'); (row / 'build.json').write_text('{"commit": "a"}')
+            for tool in ASSETS.TOOLS:
+                (store / tool).mkdir(parents=True)
+            lock = ASSETS._lock()
+            sha = lock['content_sha256'](str(row), None, ['build.json'])
+            (locks / 'carrier').write_text('# hash: without build.json\n%s store/artifacts/carrier\n' % sha)
+
+            def rows(*_):
+                return [('carrier', locks, sha, 'store/artifacts/carrier')]
+            with mock.patch.object(ASSETS, 'rows', rows):
+                (row / 'build.json').write_text('{"commit": "b"}')
+                self.assertEqual([], ASSETS.check('a.json', store))
+                (row / 'payload').write_bytes(b'q')
+                self.assertEqual(['carrier: artifacts/carrier is not %s' % sha], ASSETS.check('a.json', store))
 
 
 if __name__ == '__main__':
