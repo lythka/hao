@@ -163,7 +163,9 @@ class InstalledPayload(unittest.TestCase):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def probe(self, **env):
+        # the installed Metal re-exports the shim by its absolute path: DYLD_LIBRARY_PATH finds the copy by leaf name
         return subprocess.run(['/usr/bin/env', f'DYLD_FRAMEWORK_PATH={self.tmp / "fw"}',
+                               f'DYLD_LIBRARY_PATH={self.tmp / "fw/Metal.framework/Versions/A"}',
                                *[f'{k}={v}' for k, v in env.items()], str(self.tmp / 'probe')],
                               capture_output=True, text=True, timeout=120)
 
@@ -175,10 +177,14 @@ class InstalledPayload(unittest.TestCase):
         found = sorted(str(p.relative_to(self.root)) for p in self.root.rglob('*') if p.is_file())
         self.assertEqual(found, sorted(MAKE['INSTALLED']))
 
-    @unittest.skipUnless(os.environ.get('METAL_ADAPTER_BUNDLE'), 'set METAL_ADAPTER_BUNDLE too')
-    def test_metal_is_the_bundles(self):
-        b = Path(os.environ['METAL_ADAPTER_BUNDLE']) / 'fw/Metal.framework/Versions/A/Metal'
-        self.assertEqual(MAKE['sha'](b), self.record['files']['System/Library/Frameworks/Metal.framework/Versions/A/Metal'])
+    def test_shim_by_absolute_path(self):
+        # the shared-cache fold takes Metal and the shim in: install names and dependencies are absolute paths
+        metal = self.root / 'System/Library/Frameworks/Metal.framework/Versions/A/Metal'
+        shim = self.root / 'System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib'
+        lm = subprocess.run(['xcrun', 'otool', '-l', str(metal)], capture_output=True, text=True, check=True).stdout
+        self.assertIn(MAKE['SHIM_INSTALLED'], lm.split('LC_REEXPORT_DYLIB', 1)[1].split('Load command', 1)[0])
+        ls = subprocess.run(['xcrun', 'otool', '-D', str(shim)], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(ls.splitlines()[-1], MAKE['SHIM_INSTALLED'])
 
     @unittest.skipUnless(rosetta(), 'needs Rosetta')
     def test_in_process_compiler_by_default_and_silent(self):

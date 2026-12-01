@@ -9,7 +9,7 @@
       a host replay runtime for the adapter, derived from a src/cache/shaders replay runtime RT (see README)
   make.py installed OUT --cache DIR --metalold FILE
       OUT/root/System/...         the files an installed trial puts on the System volume (patches/golden-gate-metal27):
-                                  Metal27 (the bundle's, byte for byte), the installed shim beside it, the installed
+                                  Metal27 (the bundle's cut, re-exporting the shim by its absolute path), the installed shim, the installed
                                   stand-in at MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler
       OUT/build.json              inputs, toolchain, every file's sha256 and Metal27's UUID
       OUT/work/                   intermediates, as for bundle
@@ -105,9 +105,16 @@ def template_bytes():
     return bytes.fromhex(t['framing_hex']) + bytes(t['placeholder_module_size'])
 
 
-def cut_metal(cd, cache, w, dest):
+# The shim's name: beside Metal for the test bundle (DYLD_FRAMEWORK_PATH); its absolute install path for the installed
+# build, whose Metal and shim the shared-cache fold takes in (a cache image's install name and its dependencies are
+# absolute paths).
+SHIM_BUNDLE = '@loader_path/libHaoMetalShim.dylib'
+SHIM_INSTALLED = METAL + '/libHaoMetalShim.dylib'
+
+
+def cut_metal(cd, cache, w, dest, shim=SHIM_BUNDLE):
     """27.2.1's own x86_64 Metal, cut from the cache under its own install name, + LC_REEXPORT_DYLIB of the shim
-    (beside it, @loader_path), signed ad hoc, at DEST. Refuses a cut other than the pinned one or any check.py error.
+    (SHIM), signed ad hoc, at DEST. Refuses a cut other than the pinned one or any check.py error.
     Returns its UUID."""
     run(sys.executable, '-I', cd / 'cache_dylib.py', 'extract', cache, 'x86_64', f'{METAL}/Metal', w / 'Metal27.cut',
         '--report', w / 'Metal27.report.json')
@@ -116,7 +123,7 @@ def cut_metal(cd, cache, w, dest):
     (w / 'Metal27.report.json').write_text(json.dumps(report, indent=2) + '\n')
     if sha(w / 'Metal27.cut') != INPUTS['metal27']['cut_sha256']:
         raise SystemExit(f'Metal cut {sha(w / "Metal27.cut")} differs from the pinned cut; cache-dylib changed?')
-    run(sys.executable, '-I', SRC / 'add_reexport.py', w / 'Metal27.cut', dest, '@loader_path/libHaoMetalShim.dylib')
+    run(sys.executable, '-I', SRC / 'add_reexport.py', w / 'Metal27.cut', dest, shim)
     run('codesign', '-f', '-s', '-', dest)
     uuid = run('xcrun', 'dwarfdump', '--uuid', dest, capture_output=True, text=True).stdout.split()[1]
     print('Metal27 uuid', uuid, file=sys.stderr)
@@ -150,7 +157,7 @@ def build_shim(metalold, w, uuid, dest, installed=False):
     WEAK_LOADS."""
     if not (w / 'layouts.inc').exists():
         run(sys.executable, '-I', HERE / 'abi.py', 'layouts', metalold, w / 'Metal27.cut', '--out', w / 'layouts.inc')
-    run(*CC, '-dynamiclib', '-install_name', '@loader_path/libHaoMetalShim.dylib', '-compatibility_version', '1.0',
+    run(*CC, '-dynamiclib', '-install_name', SHIM_INSTALLED if installed else SHIM_BUNDLE, '-compatibility_version', '1.0',
         '-current_version', '1.0', f'-DMETAL27_UUID="{uuid}"', *(['-DHAO_METAL27_INSTALLED'] if installed else []),
         f'-I{w}', f'-I{SRC}', SRC / 'shim.c', '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
         *(weak_stubs(w) if installed else []))
@@ -258,9 +265,9 @@ def git_head():
 
 
 def build_installed(out, cache, metalold):
-    """OUT/root: the System files of the installed trial; OUT/build.json. Metal27 is the bundle's file byte for byte
-    (same cut, same re-export, ad hoc signature of the same bytes); the shim and the stand-ins are their installed
-    builds (shim.c, standin.c)."""
+    """OUT/root: the System files of the installed build; OUT/build.json. Metal27 is the bundle's cut with the shim
+    re-exported by its absolute path (SHIM_INSTALLED; the bundle's says @loader_path), ad hoc signed; the shim (install
+    name SHIM_INSTALLED) and the stand-ins are their installed builds (shim.c, standin.c)."""
     out = Path(out).resolve()
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
@@ -270,7 +277,7 @@ def build_installed(out, cache, metalold):
     for p in INSTALLED:
         (root / p).parent.mkdir(parents=True, exist_ok=True)
     metal, shim = root / INSTALLED[3], root / INSTALLED[2]
-    uuid = cut_metal(cd, cache, w, metal)
+    uuid = cut_metal(cd, cache, w, metal, SHIM_INSTALLED)
     build_shim(metalold, w, uuid, shim, installed=True)
     build_standins(lambda v: root / INSTALLED[0 if v == 32023 else 1], w, installed=True)
     for p in INSTALLED[:3]:
