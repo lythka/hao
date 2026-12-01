@@ -764,8 +764,17 @@ class ReportTest(unittest.TestCase):
         # a secret is replaced as a whole word only
         self.assertEqual(REP.scrub('bob bobcat', {'bob': 'USER'}), 'USER bobcat')
 
+    def test_installer_logs(self):
+        session, window = self.d / 'hao-installer-session.log', self.d / 'hao-installer.log'
+        session.write_text(''.join('line %d\n' % i for i in range(REP.TAIL + 5)) + 'serial %s\n' % SERIAL)
+        text = REP.collect(FakeMac(), dict(self.ENV), [self.logs], self.state, ver={},
+                           installer_logs=(session, window))
+        self.assertIn('== Installer log (hao-installer-session.log)\n(6 earlier lines left out)\nline 6\n', text)
+        self.assertNotIn('hao-installer.log', text)                  # not there: no section
+        self.assertNotIn(SERIAL, text)
+
     def test_no_logs(self):
-        text = REP.collect(FakeMac(), dict(self.ENV), [self.d / 'none'], self.d / 'nostate', ver={})
+        text = REP.collect(FakeMac(), dict(self.ENV), [self.d / 'none'], self.d / 'nostate', ver={}, installer_logs=())
         self.assertIn('no hao command log', text)
         self.assertIn('Install record\nnone', text)
         self.assertIn('version unknown', text)

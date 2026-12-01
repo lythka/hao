@@ -22,6 +22,14 @@
    }
   },
   {
+   "path": "usr/local/hao/python/bin/python3.12",
+   "edits": "edits/python3.12.json",
+   "install": {
+    "mode": "0755",
+    "owner": "0:0"
+   }
+  },
+  {
    "path": "usr/local/hao/bin/fl",
    "origin": {
     "kind": "hao",

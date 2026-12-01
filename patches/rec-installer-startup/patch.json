@@ -11,7 +11,7 @@
    "origin": {
     "kind": "hao",
     "row": "installer_boot",
-    "note": "member session.sh of the installer startup tar (src/build installer-boot): the installer window's session: waits for the drive, runs install, offers report"
+    "note": "member session.sh of the installer startup tar (src/build installer-boot): the installer's session, with no window: finds hao on the installer drive or fetches it from the NetBoot server for Install macOS Golden Gate, and logs to /private/var/log/hao-installer-session.log"
    },
    "source": "!session.sh",
    "install": {
@@ -20,50 +20,11 @@
    }
   },
   {
-   "path": "System/Library/CoreServices/hao-installer/start-terminal.sh",
-   "origin": {
-    "kind": "hao",
-    "row": "installer_boot",
-    "note": "member start-terminal.sh of the installer startup tar (src/build installer-boot): imports the Terminal profile and starts Terminal with the session"
-   },
-   "source": "!start-terminal.sh",
-   "install": {
-    "mode": "0755",
-    "owner": "root:wheel"
-   }
-  },
-  {
-   "path": "System/Library/CoreServices/hao-installer/foreground",
-   "origin": {
-    "kind": "hao",
-    "row": "installer_boot",
-    "note": "member foreground of the installer startup tar (src/build installer-boot): brings Terminal above the Recovery's utilities window (x86_64, ad hoc signed)"
-   },
-   "source": "!foreground",
-   "install": {
-    "mode": "0755",
-    "owner": "root:wheel"
-   }
-  },
-  {
-   "path": "System/Library/CoreServices/hao-installer/Terminal.plist",
-   "origin": {
-    "kind": "hao",
-    "row": "installer_boot",
-    "note": "member Terminal.plist of the installer startup tar (src/build installer-boot): the installer window's Terminal profile"
-   },
-   "source": "!Terminal.plist",
-   "install": {
-    "mode": "0644",
-    "owner": "root:wheel"
-   }
-  },
-  {
    "path": "System/Library/LaunchAgents/org.hao.installer.plist",
    "origin": {
     "kind": "hao",
     "row": "installer_boot",
-    "note": "member org.hao.installer.plist of the installer startup tar (src/build installer-boot): the Aqua launch agent that opens the installer window"
+    "note": "member org.hao.installer.plist of the installer startup tar (src/build installer-boot): the Aqua launch agent that runs the session once, with no window"
    },
    "source": "!org.hao.installer.plist",
    "install": {

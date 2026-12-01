@@ -3,7 +3,8 @@
 It holds: hao's release and commit, this Mac (sw_vers, model, CPU, memory, SIP, boot arguments), the `hao detect`
 profile, the log of the last hao command (create-installer, build-disk and install keep their console events in
 LOGS: /Library/Logs/hao when run as root, else ~/Library/Logs/hao), the install record
-(/private/var/db/hao/install-record.json) and the live patch records, when there are any.
+(/private/var/db/hao/install-record.json), the live patch records and, in the installer's Recovery, the logs of its
+session and of Install macOS Golden Gate, when there are any.
 
 No private data: the serial number and hardware UUID, the computer and host names, user names (home folders become
 USER), Wi-Fi network names, e-mail and hardware (MAC) addresses are replaced before anything is written.
@@ -24,6 +25,9 @@ TOP = Path(__file__).resolve().parents[3]
 SYSTEM_LOGS = Path('/Library/Logs/hao')
 STATE = Path('/private/var/db/hao')
 KEEP = 30                                     # command logs kept per folder
+# the installer's Recovery: its session (rec-installer-startup) and Install macOS Golden Gate (rec-reinstall) log here
+INSTALLER_LOGS = (Path('/private/var/log/hao-installer-session.log'), Path('/private/var/log/hao-installer.log'))
+TAIL = 300                                    # lines of each installer log
 USER = 'USER'
 HOME = re.compile(r'(/Users/)(?!Shared\b)([^/\s"\'\\]+)')
 LABELLED = [
@@ -300,8 +304,21 @@ def _json(path, env=None):
         return 'unreadable: %s' % x
 
 
-def collect(host, env=None, folders=None, state=STATE, ver=None, now=None):
-    """The report's text, scrubbed."""
+def installer_log(path):
+    """The last TAIL lines of an installer log PATH (a plain file, not a link), or None."""
+    path = Path(path)
+    if path.is_symlink() or not path.is_file():
+        return None
+    try:
+        lines = path.read_text(errors='replace').splitlines()
+    except OSError as x:
+        return 'unreadable: %s' % x
+    return '\n'.join((['(%d earlier lines left out)' % (len(lines) - TAIL)] if len(lines) > TAIL else [])
+                     + lines[-TAIL:])
+
+
+def collect(host, env=None, folders=None, state=STATE, ver=None, now=None, installer_logs=INSTALLER_LOGS):
+    """The report's text, scrubbed. INSTALLER_LOGS: the installer Recovery's logs, each included when it is there."""
     env = dict(os.environ) if env is None else env
     folders = log_dirs(env) if folders is None else folders
     when = now or datetime.datetime.now()
@@ -342,6 +359,10 @@ def collect(host, env=None, folders=None, state=STATE, ver=None, now=None):
     others = [p.name for _, p in candidates(folders, env) if p != log]
     if others:
         section('Earlier command logs', '\n'.join(others[:KEEP]))
+    for path in installer_logs:
+        text = installer_log(path)
+        if text is not None:
+            section('Installer log (%s)' % Path(path).name, text)
     record = Path(state) / 'install-record.json'
     section('Install record', _json(record) if record.is_file() else 'none (%s)' % record)
     try:

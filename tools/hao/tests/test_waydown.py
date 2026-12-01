@@ -195,6 +195,34 @@ class WayDown(unittest.TestCase):
                 self.assertIn(what, x.exception.what)
                 self.assertEqual(fake.argv, [])
 
+    def test_disks_lists_every_disk_with_why_it_is_refused(self):
+        # the installer's choose page shows each physical disk; one the image cannot go on is dimmed with this reason
+        import plistlib
+
+        class Host(FakeMac):
+            def answer(self, argv):
+                if argv[:3] == ['diskutil', 'list', '-plist'] and argv[4:] == ['physical']:
+                    return plistlib.dumps({'WholeDisks': {'internal': ['disk0'], 'external': ['disk4', 'disk5']}[argv[3]]})
+                if argv[:3] == ['diskutil', 'list', '-plist']:
+                    return plistlib.dumps({'AllDisksAndPartitions': [{'Partitions': [
+                        {'Content': 'EFI', 'VolumeName': 'EFI'}, {'Content': 'Apple_HFS', 'VolumeName': 'HAO'}]}]})
+                return super().answer(argv)
+        m = WD.manifest({'model': 'MacBookPro9,2'}, None)
+        with tempfile.TemporaryDirectory() as d:
+            b = bundle_dir(d, m)
+            host = Host(root_device='disk9s1')
+            host.df[str(b)] = 'disk5s2'                          # the image is on disk5
+            rows = {r['disk']: r for r in WD.disks(host, str(b))}
+        self.assertEqual(sorted(rows), ['disk0', 'disk4', 'disk5'])
+        self.assertEqual((rows['disk0']['kind'], rows['disk0']['refused'], rows['disk0']['names']), ('internal', None, ['HAO']))
+        self.assertIn('too small', rows['disk4']['refused'])                    # 32 GB for a 110 GB image
+        self.assertEqual(rows['disk5']['refused'], 'this is the drive the installer is running from')
+        # an image on a NetBoot server: no IMAGE here, its minimum size given
+        rows = {r['disk']: r for r in WD.disks(Host(root_device='disk9s1'), 'http://10.0.2.2:8080/v1/images/a',
+                                               need=600 * 10 ** 9)}
+        self.assertIn('too small', rows['disk0']['refused'])
+        self.assertEqual(rows['disk5']['kind'], 'external')
+
     def test_sources_lists_bundles(self):
         with tempfile.TemporaryDirectory() as d:
             bundle_dir(d, WD.manifest({'model': 'MacBookPro9,2'}, None))

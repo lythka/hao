@@ -42,5 +42,30 @@ class Edit(unittest.TestCase):
         plistlib.dumps(data)
 
 
+class Names(unittest.TestCase):
+    """edits/Info.plist.json and edits/InfoPlist.strings/LANG.json: the installer bundle's names (menu bar, Dock, About)
+    say Golden Gate in every language Tahoe's bundle has, by plist.set through the patch engine."""
+
+    def test_every_name_says_golden_gate(self):
+        P = json.loads((PATCH / 'patch.json').read_text())
+        declared = {f['path']: f['edits'] for f in P['files'] if 'edits' in f}
+        specs = sorted((PATCH / 'edits' / 'InfoPlist.strings').glob('*.json'))
+        self.assertEqual(len(specs), 40)
+        for f in [PATCH / 'edits' / 'Info.plist.json'] + specs:
+            spec = json.loads(f.read_text())
+            self.assertEqual(S['validate'](spec), [], f.name)
+            self.assertEqual(declared[spec['path']], str(f.relative_to(PATCH)))
+            self.assertEqual(len(spec['expect']), 1)
+            for e in spec['edits']:
+                self.assertEqual(e['op'], 'plist.set')
+                self.assertIn('Golden Gate', e['args']['value'])
+                self.assertNotIn('Tahoe', e['args']['value'])
+        en = json.loads((PATCH / 'edits' / 'InfoPlist.strings' / 'en.json').read_text())
+        self.assertEqual({e['args']['key'][0]: e['args']['value'] for e in en['edits']}['CFBundleName'],
+                         'Install macOS Golden Gate')          # the menu bar's name
+        info = json.loads((PATCH / 'edits' / 'Info.plist.json').read_text())
+        self.assertEqual(info['edits'][0]['args'], {'key': ['CFBundleDisplayName'], 'value': 'Install macOS Golden Gate'})
+
+
 if __name__ == '__main__':
     unittest.main()
