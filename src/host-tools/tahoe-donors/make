@@ -151,9 +151,10 @@ def describe(source, destination, role, path, overrides=None):
 
 def verified_record(path, table=None):
     """check.py's record for PATH when these exact bytes (sha256) were verified when the row was pinned
-    (cache-dylib/verified.json), else None. check.py needs developer tools (otool, dyld_info, llvm-objdump) that a
-    user's Mac does not have; the cut is deterministic and the made row is checked against its pinned sha256 anyway."""
-    table = Path(table or CACHE_DYLIB/'verified.json')
+    (cache-dylib-verified.json, beside the pinned copy, not in it), else None. check.py needs developer tools (otool,
+    dyld_info, llvm-objdump) that a user's Mac does not have; the cut is deterministic and the made row is checked
+    against its pinned sha256 anyway."""
+    table = Path(table or UNIT/'cache-dylib-verified.json')
     if not table.is_file() or not Path(path).is_file():
         return None
     entry = json.loads(table.read_text()).get('images', {}).get(sha(path))

@@ -1,5 +1,5 @@
 """A cut cache image a developer verified when the row was pinned is not checked again: a user's Mac has no developer
-tools for check.py, and the same bytes give the same record (cache-dylib/verified.json)."""
+tools for check.py, and the same bytes give the same record (cache-dylib-verified.json)."""
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -29,8 +29,9 @@ class Verified(unittest.TestCase):
             self.assertIsNone(tool.verified_record(dylib, Path(d) / 'missing.json'))
 
     def test_the_table_holds_the_pinned_rows_record(self):
-        """verified.json's CoreWiFi entry is the record row tahoe_native_donors (r15) carries in cache-images.json."""
-        doc = json.loads((UNIT / 'cache-dylib' / 'verified.json').read_text())
+        """cache-dylib-verified.json's CoreWiFi entry is the record row tahoe_native_donors (r15) carries in
+        cache-images.json."""
+        doc = json.loads((UNIT / 'cache-dylib-verified.json').read_text())
         self.assertIn('7d8694dd20f714e2f182afbd06296053d220fa6183355b2380dd557a0e64ef08', doc['images'])
         for entry in doc['images'].values():
             self.assertEqual(entry['verification']['errors'], [])
