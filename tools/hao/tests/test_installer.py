@@ -125,6 +125,31 @@ class FakeAcquire:
             on_event({'ev': 'ok', 'name': r['name'], 'sha256': r['sha256']})
 
 
+class RecoveryPacks(unittest.TestCase):
+    """The installer's Recovery takes the packs its target's detect rules select: the MacBookPro9,2 its drivers,
+    the generic image only the common recipes (an Ivy Bridge driver's requirement would stop it)."""
+
+    def test_each_target_gets_the_packs_it_detects(self):
+        targets = INST.TOP / 'pipeline' / 'targets'
+        self.assertEqual(INST.recovery_packs(targets / 'mbp92.json'), 'recovery,recovery-mbp92')
+        self.assertEqual(INST.recovery_packs(targets / 'generic.json'), 'recovery')
+
+    def test_the_set_keeps_its_order_and_only_those_packs(self):
+        with tempfile.TemporaryDirectory() as d:
+            names = INST.recovery_set('recovery', Path(d) / 'set.txt').read_text().split()
+            full = INST.recovery_set('recovery,recovery-mbp92', Path(d) / 'all.txt').read_text().split()
+        self.assertNotIn('rec-display-ethernet', names)
+        self.assertIn('rec-reinstall', names)
+        self.assertEqual(names, [n for n in full if n in names])
+        self.assertIn('rec-display-ethernet', full)
+
+    def test_the_generic_recovery_set_meets_every_requirement(self):
+        ledger = __import__('runpy').run_path(str(INST.TOP / 'pipeline' / 'ledger.py'))
+        with tempfile.TemporaryDirectory() as d:
+            s = INST.recovery_set('recovery', Path(d) / 'set.txt')
+            ledger['build'](str(s), str(INST.TOP / 'pipeline/targets/generic.json'), '25G342')   # no ValueError
+
+
 class FakeWriter:
     """Stands in for the kit staging, the input lookup and stick.write: records the call, writes nothing."""
 

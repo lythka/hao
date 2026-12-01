@@ -430,7 +430,7 @@ def administrator(c, host, disk, run=subprocess.run):
 
 
 RECOVERY_SET = 'recovery'          # pipeline/sets/recovery.txt: the installer's own patch set (the rec-* recipes)
-RECOVERY_PACKS = 'recovery,recovery-mbp92'
+RECOVERY_PACKS = 'recovery,recovery-mbp92'   # opt-in packs; each is used for a target its detect rule selects
 RECOVERY_GROW = '3200m'            # the BaseSystem grown to hold the overlay (the Python), as pipeline/recovery grows it
 
 
@@ -457,6 +457,28 @@ def expand_kdk(asm, dest):
     ext.rename(Path(dest) / 'System' / 'Library' / 'Extensions')
     shutil.rmtree(expanded, ignore_errors=True)
     return Path(dest)
+
+
+def recovery_packs(target):
+    """The RECOVERY_PACKS TARGET (pipeline/targets/NAME.json) takes, by each pack's detect rule (any Intel Mac, its
+    board id): the generic target gets the common Recovery recipes, not the MacBookPro9,2's drivers."""
+    board = json.loads(Path(target).read_text()).get('board_id')
+    out = []
+    for name in RECOVERY_PACKS.split(','):
+        d = json.loads((TOP / 'packs' / (name + '.json')).read_text()).get('detect', {})
+        if d.get('any_intel') or board in d.get('board_ids', []):
+            out.append(name)
+    return ','.join(out)
+
+
+def recovery_set(packs, out):
+    """The recovery set's recipes in its order, only those of PACKS (recovery_packs), written to OUT: the recipes of
+    a pack the target does not take are left out before their requirements (an Ivy Bridge GPU) are checked."""
+    patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+    keep = [n for n in patches['names'](str(TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')))
+            if json.loads((TOP / 'patches' / n / 'patch.json').read_text()).get('pack') in packs.split(',')]
+    Path(out).write_text(''.join(n + '\n' for n in keep))
+    return out
 
 
 def recovery_overlay(c, asm, source, work, host=None):
@@ -489,9 +511,11 @@ def recovery_overlay(c, asm, source, work, host=None):
                           untouched='the USB drive was not touched')
         kdk = expand_kdk(asm, Path(work) / 'kdk')
         with contextlib.redirect_stdout(__import__('io').StringIO()):
-            report, _ = mat['run'](str(TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')),
-                                   str(TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')), asm['donor_build'],
-                                   str(out), packs=RECOVERY_PACKS, base_root=str(base), expanded={'kdk': str(kdk)})
+            target = TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')
+            packs = recovery_packs(target)
+            report, _ = mat['run'](str(recovery_set(packs, Path(work) / 'recovery-set.txt')), str(target),
+                                   asm['donor_build'], str(out), packs=packs, base_root=str(base),
+                                   expanded={'kdk': str(kdk)})
     finally:
         subprocess.run(['diskutil', 'unmount', str(base)], capture_output=True)
         if whole:
