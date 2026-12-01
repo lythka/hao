@@ -128,6 +128,40 @@ class HelperBinds:
         self.assertEqual(got, RIGHT)
         self.assertIn('0 pointer(s) moved', err)
 
+    def test_trigger_folder_dump(self):
+        """The installed build's dump without an environment variable: a folder owned by TRIGGER_UID (root on the
+        system; this user here), not writable by others unless sticky."""
+        trig = self.tmp / 'trigger'
+        h = self.tmp / 'harness-trigger'
+        subprocess.run(['xcrun', 'clang', *self.ARCH, '-O1', '-Wall', '-Wno-unused-function', '-DHAO_STANDIN_INSTALLED',
+                        f'-DTRIGGER="{trig}"', f'-DTRIGGER_UID={os.getuid()}', str(HERE / 'standin_harness.c'),
+                        '-o', str(h)], check=True)
+        subprocess.run(['codesign', '-f', '-s', '-', str(h)], check=True, capture_output=True)
+        env = {**os.environ, 'HAO_MTLCOMPILER_3802': str(self.tmp / OLD_MTL),
+               'HAO_MTLCOMPILER_31001': str(self.tmp / MTL31001), 'HAO_LLVM_HELPER_31001': str(self.tmp / HELPER),
+               'HAO_GPUCOMPILER_32023': f'{self.tmp / "new"}/', 'HAO_METAL_COMPAT': '0', 'HARNESS_3802': '1'}
+        env.pop('HAO_STANDIN_DUMP', None)
+        def run(mode):
+            shutil.rmtree(trig, ignore_errors=True)
+            if mode is not None:
+                trig.mkdir()
+                os.chmod(trig, mode)
+            r = subprocess.run([str(h), 'send', '15', str(self.tmp / 'req'), str(self.tmp / 'reply')],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(r.stderr.count('[standin]'), 0)            # the installed build stays silent
+            return sorted(p.name for p in trig.iterdir()) if trig.exists() else None
+        names = run(0o755)
+        self.assertTrue(any(n.endswith('-001.req15') for n in names), names)
+        self.assertTrue(any(n.endswith('-001.reply') for n in names), names)
+        log = next(trig.glob('harness-trigger-*.log')).read_text()
+        self.assertIn('#1 start type=15', log)
+        self.assertRegex(log, r'#1 31001 type=15 .* reply_on_caller_stack=0 status=0 .*call_ms=')
+        self.assertIn('#1 delivered to 27', log)
+        self.assertTrue(run(0o1777))                                   # sticky: allowed
+        self.assertEqual(run(0o777), [])                               # writable by others, not sticky: off
+        self.assertIsNone(run(None))                                   # no folder: off
+
     def test_reply_on_the_callers_thread_and_stack(self):
         _, err = self.send()
         self.assertIn('31001 replied on another thread', err)       # the fake compiler's own thread

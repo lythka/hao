@@ -20,7 +20,10 @@
 //                         helper_binds; the native test's fakes)
 //   HAO_DOWNGRADE_TEMPLATE  the type-7 template (required by the test bundle; the installed build carries its own)
 //   HAO_STANDIN_LOG=1       installed build only: log to stderr (the test bundle always does)
-//   HAO_STANDIN_DUMP        optional directory: every request/reply is written there
+//   HAO_STANDIN_DUMP        optional directory: every request/reply is written there, and log.txt (one line each)
+//   /private/var/db/hao/metal27-dump  without the variable (WindowServer inherits none): when this directory exists,
+//                           is owned by root and is not writable by others (unless sticky), the first 200 requests
+//                           of each process are written there as PROG-PID-NNN.TAG, with PROG-PID.log (see dumpdir)
 //   HAO_FE_MODULE_CACHE     optional (test harness): directory for the 31001 frontend's module cache (see modcache)
 //   HAO_STANDIN_ROUTE=3802  capture only (see passthrough)
 //   HAO_STANDIN_REFLECTION=0  A/B: 3802's reflection to 27 unchanged (see reflection27)
@@ -35,6 +38,8 @@
 #include <mach-o/loader.h>
 #include <mach-o/nlist.h>
 #include <dispatch/dispatch.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -400,11 +405,54 @@ static int n;
 // HAO_STANDIN_ROUTE=3802: every request to OCLP's 3802 unchanged, only logged and dumped. For capturing what MetalOld
 // itself sends (host control: the r38 replay runtime's MetalOld calls these entry points), never for 27's Metal.
 static int passthrough(void) { const char *r = getenv("HAO_STANDIN_ROUTE"); return r && !strcmp(r, "3802"); }
-static void dump(const char *tag, int i, const void *p, size_t sz) {
-  const char *o = getenv("HAO_STANDIN_DUMP"); if (!o || !p) return;
-  char fn[1024]; snprintf(fn, sizeof fn, "%s/%03d.%s", o, i, tag);
-  FILE *f = fopen(fn, "wb"); if (f) { fwrite(p, 1, sz, f); fclose(f); }
+// Where requests are dumped: HAO_STANDIN_DUMP (as before: NNN.TAG, no cap), else the trigger directory TRIGGER
+// (PROG-PID-NNN.TAG, the first DUMP_CAP requests). Decided once per process. The trigger directory must be a real
+// directory owned by root and not writable by others, or sticky (1777); files are created with O_EXCL|O_NOFOLLOW.
+#ifndef TRIGGER
+#define TRIGGER "/private/var/db/hao/metal27-dump"
+#endif
+#ifndef TRIGGER_UID
+#define TRIGGER_UID 0  // root; the native test builds with its own folder and uid
+#endif
+#define DUMP_CAP 200
+static const char *gDumpDir; static int gDumpTrigger; static char gDumpPrefix[256];
+static pthread_once_t gDumpOnce = PTHREAD_ONCE_INIT;
+static void dump_init(void) {
+  const char *o = getenv("HAO_STANDIN_DUMP");
+  if (o && *o) { gDumpDir = o; gDumpPrefix[0] = 0; return; }
+  struct stat st;
+  if (lstat(TRIGGER, &st) || !S_ISDIR(st.st_mode) || st.st_uid != TRIGGER_UID || ((st.st_mode & S_IWOTH) && !(st.st_mode & S_ISVTX)))
+    return;
+  gDumpDir = TRIGGER; gDumpTrigger = 1;
+  snprintf(gDumpPrefix, sizeof gDumpPrefix, "%s-%d-", getprogname(), getpid());
 }
+static const char *dumpdir(int i) {
+  pthread_once(&gDumpOnce, dump_init);
+  return gDumpDir && (!gDumpTrigger || i <= DUMP_CAP) ? gDumpDir : NULL;
+}
+static void dump(const char *tag, int i, const void *p, size_t sz) {
+  const char *o = dumpdir(i); if (!o || !p) return;
+  char fn[1024]; snprintf(fn, sizeof fn, "%s/%s%03d.%s", o, gDumpPrefix, i, tag);
+  int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC | (gDumpTrigger ? O_EXCL : 0), 0644);
+  if (fd < 0) return;
+  for (size_t done = 0; done < sz; ) { ssize_t w = write(fd, (const char *)p + done, sz - done); if (w <= 0) break; done += (size_t)w; }
+  close(fd);
+}
+// One line per request into DIR/log.txt (HAO_STANDIN_DUMP) or DIR/PROG-PID.log (trigger).
+__attribute__((format(printf, 2, 3))) static void dumplog(int i, const char *fmt, ...) {
+  const char *o = dumpdir(i); if (!o) return;
+  char fn[1024], line[1024];
+  if (gDumpTrigger) snprintf(fn, sizeof fn, "%s/%s-%d.log", o, getprogname(), getpid());
+  else snprintf(fn, sizeof fn, "%s/log.txt", o);
+  va_list a; va_start(a, fmt); int n1 = vsnprintf(line, sizeof line, fmt, a); va_end(a);
+  if (n1 < 0) return;
+  int fd = open(fn, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0) return;
+  (void)!write(fd, line, (size_t)n1 < sizeof line ? (size_t)n1 : sizeof line - 1);
+  close(fd);
+}
+static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static uint64_t tid(void) { uint64_t t = 0; pthread_threadid_np(NULL, &t); return t; }
 static void bt(void) {
   if (!verbose()) return;
   void *a[32]; int k = backtrace(a, 32); char **s = backtrace_symbols(a, k);
@@ -507,6 +555,8 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
   ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), 0xffffffffu, 7, q, qn,
     ^(unsigned st, const void *r, size_t rs, const char *err) {
       say("[standin] #%d downgrade reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
+      dumplog(i, "#%d downgrade type=7 to 31001 size=%zu thread=%#llx status=%u reply=%zu err=%s\n", i, qn,
+              (unsigned long long)tid(), st, rs, err ? err : "-");
       dump("reply7", i, r, rs);
       if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0; });
   *mod = m; *ms = mn; return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
@@ -643,8 +693,14 @@ static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, 
   struct reply *rp = calloc(1, sizeof *rp);
   rp->sem = dispatch_semaphore_create(0);
   pthread_t caller = pthread_self();
+  uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(caller), bottom = top - pthread_get_stacksize_np(caller);
+  uint64_t t0 = now_ns(), caller_tid = tid();
+  __block uint64_t reply_tid = 0, t_reply = 0; __block uintptr_t reply_sp = 0;
   f(svc, plugin, type, d, sz, ^(unsigned st, const void *r, size_t rs, const char *err) {
-    if (__atomic_load_n(&rp->done, __ATOMIC_ACQUIRE)) { say("[standin] #%d %s: a second reply, dropped\n", i, who); return; }
+    volatile int here = 0;
+    if (!reply_tid) { reply_tid = tid(); reply_sp = (uintptr_t)&here; t_reply = now_ns(); }
+    if (__atomic_load_n(&rp->done, __ATOMIC_ACQUIRE)) { say("[standin] #%d %s: a second reply, dropped\n", i, who);
+      dumplog(i, "#%d %s second reply dropped\n", i, who); return; }
     rp->st = st; rp->rs = rs; rp->r = malloc(rs ? rs : 1); if (rs) memcpy(rp->r, r, rs);
     rp->err = err ? strdup(err) : NULL;
     if (!pthread_equal(pthread_self(), caller)) say("[standin] #%d %s replied on another thread\n", i, who);
@@ -654,8 +710,14 @@ static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, 
     say("[standin] #%d %s: no reply on return, waiting\n", i, who);
     dispatch_semaphore_wait(rp->sem, DISPATCH_TIME_FOREVER);
   }
+  uint64_t t1 = now_ns();
   say("[standin] #%d %s reply status=%u size=%zu err=%s\n", i, who, rp->st, rp->rs, rp->err ? rp->err : "-");
   dump("reply", i, rp->r, rp->rs);
+  dumplog(i, "#%d %s type=%u plugin=%d size=%zu thread=%#llx stack=%#lx-%#lx reply_thread=%#llx reply_sp=%#lx "
+          "reply_on_caller_stack=%d status=%u reply=%zu reply_ms=%.3f call_ms=%.3f err=%s\n", i, who, type, (int)plugin, sz,
+          (unsigned long long)caller_tid, (unsigned long)bottom, (unsigned long)top, (unsigned long long)reply_tid,
+          (unsigned long)reply_sp, reply_sp > bottom && reply_sp < top, rp->st, rp->rs,
+          t_reply ? (t_reply - t0) / 1e6 : -1.0, (t1 - t0) / 1e6, rp->err ? rp->err : "-");
   return rp;
 }
 static void reply_free(struct reply *rp) { free(rp->r); free(rp->err); dispatch_release(rp->sem); free(rp); }
@@ -664,11 +726,13 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
   int i = ++n;
   say("[standin] #%d BuildRequest service=%p plugin=%d type=%u size=%zu\n", i, s, (int)plugin, type, sz);
   char tag[32]; snprintf(tag, sizeof tag, "req%u", type); dump(tag, i, d, sz);
+  dumplog(i, "#%d start type=%u plugin=%d size=%zu thread=%#llx\n", i, type, (int)plugin, sz, (unsigned long long)tid());
   if (i == 1) { say("[standin] first BuildRequest from:\n"); bt(); }
   struct reply *rp;
   if (passthrough()) {  // capture only: MetalOld's own requests (host control), to 3802 unchanged
     rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802 (passthrough)");
     cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
+    dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
@@ -676,6 +740,7 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     say("[standin] #%d type %u to 31001 as is\n", i, type);
     rp = call((build_t)S31001("MTLCodeGenServiceBuildRequest"), svc31001(), plugin, type, d, sz, i, "31001");
     cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
+    dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
   uint8_t *sent = NULL;
@@ -691,5 +756,6 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
   if (fixed) { dump("reply27", i, fixed, ns); cb(rp->st, fixed, ns, rp->err); free(fixed); }
   else cb(rp->st, rp->r, rp->rs, rp->err);
   reply_free(rp);  // like the compilers' own buffers, valid only during the reply: 27 copies what it keeps
+  dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
   say("[standin] #%d BuildRequest returned\n", i);
 }

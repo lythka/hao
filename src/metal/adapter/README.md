@@ -77,6 +77,13 @@ installs them. Not booted yet.
      that address range (0 to 95 per run on the host, by where ASLR puts the images; no binding points into the
      middle of a function). 26B131: 3 moved, 0 left. `HAO_STANDIN_HELPER_BINDS=0` turns it off (A/B).
    - Service creation, destruction, the plugin path and every request run under one lock.
+   - Dumps without an environment variable (WindowServer inherits none): when `/private/var/db/hao/metal27-dump`
+     exists, is a directory owned by root and is not writable by others (or is sticky), every process writes its
+     first 200 requests and replies there as `PROG-PID-NNN.TAG` and one line per step to `PROG-PID.log`: start
+     (type, thread), the compiler's reply (thread, caller's stack range, the reply's stack pointer and whether it is
+     on the caller's stack, status, timings), delivery to 27. For WindowServer (`_windowserver`), make it group
+     writable: `mkdir -m 0770 DIR; chgrp _windowserver DIR`. Absent: nothing is written. `HAO_STANDIN_DUMP` keeps
+     its own layout (`NNN.TAG`, `log.txt`, no cap).
    - OCLP's 3802 and 31001 run each request on a stack of their own (`split_stack_call`: an 8 MB `mmap`, unmapped
      when the call returns) and call the reply block there. MetalOld got its replies over XPC. The stand-in takes
      each reply with its own block, copies it, and calls 27's reply handler after the compiler returned, on the
