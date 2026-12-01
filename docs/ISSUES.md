@@ -9006,3 +9006,60 @@ perf/budgets (new `cfuncmasked`).
 Limits: hao code that reads arguments inside such a native handler without
 entering a segment would read with the mask of the segment it interrupted;
 the argument scans run only in segments.
+
+## Swift object and walk-plan lookups took a process-wide lock per use (2026-12-01)
+
+Several per-call or per-value lookups held a process-wide mutex around a
+read, and two searched a linked list under it:
+
+- swiftobjects.c `prepare`, for x0-x7 and x20 of every native call once a
+  guest object holding a closure is registered: a hit (the object itself
+  passed to native code, as at every `swift_retain`/`swift_release` of it)
+  took `lock` to read its size and recipe and asked malloc
+  (`malloc_zone_from_ptr` and the zone's size) whether it was still live.
+  The entry is now read without the lock (a reused address may pair one
+  object's size with another's recipe; the recipe is checked against the
+  object's metadata before its fields are read, and its offsets lie inside
+  every object of its type), and malloc is asked only before a field is
+  written, which a field already holding its entry does not need.
+  `recipe_for` (every guest allocation of a recorded type, every View
+  modifier call) read a map whose entries are never rewritten under the
+  same lock; it reads it without.
+- swiftvalue.c `prepare` (each `hao_swift_value_begin`) searched the list of
+  every type's plan under the walk's `lock`; plans are now also in a map
+  keyed by (type, image epoch), read without the lock. `reported` and
+  `first_report` (each refused value of an already reported type) scanned up
+  to 1024 (type, reason) pairs under the same lock; a map now answers.
+- NativeLeaf.c `hao_sv_native_resilient_enum` (each resilient String enum
+  value) searched its list under its lock; a map keyed by (type, image list)
+  answers now.
+- The argument scan called `pthread_once` per word read (blocks.c
+  `heap_candidate`, signals.c `hao_probe_addr_ok`) and per thread-state
+  lookup (`hao_current_peek`): each now tests a flag first.
+
+Measured on the host (TEST_SWITCHES build, JIT): a guest object with a
+closure field retained and released through the native runtime 655-673 ->
+500-564 ns per iteration (tests/perf/swift_bench.swift `boxretain`, a new
+budget); `State.wrappedValue` 532 -> 439 ns. The plan, report and resilient
+enum maps were not timed on the host (no host shape reaches them with many
+types). Tests: the Swift value suite and the bridge, block, callback, ObjC,
+gencall, dyncast and key-path entries (62 entries).
+
+Limits: the maps fall back to their lists when they cannot grow (no
+memory). `prepare` still reads the object's fields at every hit, since guest
+code may store a new closure in a `var` field.
+
+## One guarded reader for memory hao cannot vouch for (2026-12-01)
+
+The readers that remained on `mach_vm_read_overwrite` for every read (objc.c
+`rd_guarded`, the bare-IMP and enum-argument checks; runtime.c `probe_read`;
+swiftschema.c and NativeLeaf.c `read_at`; Facts.c `peek`; blocks.c
+`hao_native_block_sig`, which typed a native block invoke at every call
+whose plan carries no signature) now use `hao_read_guarded` (blocks.c), the
+argument scan's reader: fault-tolerant loads where the thread may take a
+fault and Mach elsewhere, with the same answer. A Mach read cost about 500 ns
+on the host against 10-20 ns for the load. The trace prints (-vv), the
+dying-process reports and the start-up copy keep Mach. Tests: as above.
+
+Limits: where the guarded load is not allowed (inside a signal handler hao
+runs, or a segment entered with SIGSEGV blocked) the reads are Mach calls.

@@ -40,7 +40,10 @@ typedef struct recipe {
     uint32_t n;
     uint32_t offsets[MAX_FIELDS];
 } recipe;
-/* Under `lock`, readers too; both grow with use (hao/gmap.h). */
+/* Both grow with use (hao/gmap.h); writers hold `lock`. A recipe entry is never rewritten, so its
+ * readers take no lock. An object entry's size and recipe are rewritten when its address is reused;
+ * prepare reads them without the lock and checks the object's metadata against the recipe it read
+ * before using either (recipes are never freed). */
 static hao_gmap recipes = HAO_GMAP_INIT(2, 1, 8, 13);             /* metadata -> recipe * (4096 at most, as before) */
 static hao_gmap objects = HAO_GMAP_INIT_LOAD(3, 1, 7, 16, 512);   /* object -> size, recipe *: 32768 at most, as before */
 typedef struct { uint64_t object, size; const recipe *fields; } object_info;
@@ -99,9 +102,7 @@ static void fields_of(recipe *r, const void *type, uint64_t base, unsigned depth
 
 static const recipe *recipe_for(uint64_t metadata)
 {
-    pthread_mutex_lock(&lock);
-    const uint64_t *e = hao_gmap_get1(&recipes, metadata);
-    pthread_mutex_unlock(&lock);
+    const uint64_t *e = hao_gmap_get1(&recipes, metadata);   /* never rewritten: no lock */
     if (e) return (const recipe *)(uintptr_t)e[1];
     if (hao_current()->swift_objects_building) return NULL;                      /* reflection can run guest accessors */
     hao_current()->swift_objects_building++;
@@ -210,26 +211,18 @@ static void prepare(hao_thread *t, uint64_t a)
     /* No malloc or reflection while executing a guest signal handler. */
     if (t->swift_objects_building || t->sig_nest) return;
     /* Keys are atomically published and never removed; grown tables remain
-     * mapped. A miss needs no mutable payload. Hits still repeat the lookup
-     * under the lock: native allocation/reentry may have replaced the object
-     * size and recipe at the same address. */
-    if (!hao_gmap_get1(&objects, a)) return;
-    object_info found = {0};
-    pthread_mutex_lock(&lock);
+     * mapped. The size and recipe are read without the lock: a reused
+     * address may have been given another object's meanwhile (or the
+     * reader probes an older copy of the table), and the pair read may mix
+     * the two. The recipe is checked against the object's metadata before
+     * its fields are read, and a recipe's offsets lie inside every object of
+     * its type, so a mixed pair only skips the object or bounds the same
+     * offsets. */
     const uint64_t *p = hao_gmap_get1(&objects, a);
-    if (p) found = (object_info){p[0], p[1], (const recipe *)(uintptr_t)p[2]};
-    pthread_mutex_unlock(&lock);
-    if (!found.object) return;
-    /* The zone lookup asks zones for A's size, and a program may install its
-     * own zone functions (an allocator shim replacing the default zone's).
-     * Those are guest code: their callback boundary prepares its arguments,
-     * A among them, and would query the zone again without end. Inside the
-     * query nothing is prepared, as while reflection runs guest accessors. */
-    t->swift_objects_building++;
-    malloc_zone_t *zone = malloc_zone_from_ptr((const void *)(uintptr_t)a);
-    size_t live_size = zone ? zone->size(zone, (const void *)(uintptr_t)a) : 0;
-    t->swift_objects_building--;
-    if (live_size < found.size) return;
+    if (!p) return;
+    object_info found = {a, __atomic_load_n(&p[1], __ATOMIC_RELAXED),
+                         (const recipe *)(uintptr_t)__atomic_load_n(&p[2], __ATOMIC_RELAXED)};
+    if (!found.fields || found.size < 16) return;
     /* This snapshot belongs only to this invocation. Coalesce metadata and
      * bounded closure-code reads without retaining object contents between
      * calls. Large/sparse recipes and failed snapshots keep the old read path. */
@@ -250,11 +243,29 @@ static void prepare(hao_thread *t, uint64_t a)
     if (captured) metadata = snapshot[0];
     else if (!read_memory(t, a, &metadata, 8)) return;
     if (metadata != found.fields->metadata) return;
+    /* A field is written only while the address is still a live allocation
+     * of the object's size: asked of malloc once, before the first write
+     * (a field already holding its entry, the usual case, needs none). */
+    int live = -1;
     for (uint32_t k = 0; k < found.fields->n; k++) {
         uint64_t offset = found.fields->offsets[k], fn;
         if (offset > found.size - 16) continue;
         if (captured) memcpy(&fn, (const char *)snapshot + offset, sizeof fn);
         else if (!read_memory(t, a + offset, &fn, sizeof fn)) continue;
+        if (!hao_is_guest_function(fn)) continue;
+        if (live < 0) {
+            /* The zone lookup asks zones for A's size, and a program may install
+             * its own zone functions (an allocator shim replacing the default
+             * zone's). Those are guest code: their callback boundary prepares its
+             * arguments, A among them, and would query the zone again without
+             * end. Inside the query nothing is prepared, as while reflection runs
+             * guest accessors. */
+            t->swift_objects_building++;
+            malloc_zone_t *zone = malloc_zone_from_ptr((const void *)(uintptr_t)a);
+            live = zone && zone->size(zone, (const void *)(uintptr_t)a) >= found.size;
+            t->swift_objects_building--;
+        }
+        if (!live) return;
         prepare_field(a + offset, fn);
     }
 }

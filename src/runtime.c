@@ -146,6 +146,7 @@ static void threads_child(void)
     hao_thread_registry_fork_child(t);
 }
 
+static bool thread_keys_made;   /* thread_key_init ran: lookups skip pthread_once's call */
 static void thread_key_init(void)
 {
     pthread_key_create(&thread_key, thread_key_dtor);
@@ -153,6 +154,7 @@ static void thread_key_init(void)
     pthread_key_create(&mapped_dependency_key, NULL);
     prev_hook = pthread_introspection_hook_install(thread_hook);
     pthread_atfork(NULL, NULL, threads_child);
+    __atomic_store_n(&thread_keys_made, true, __ATOMIC_RELEASE);
 }
 __attribute__((constructor)) static void keys_ctor(void) { pthread_once(&thread_once, thread_key_init); }
 
@@ -192,7 +194,7 @@ void *hao_dlsym_miss(void **site, uint64_t *none, const char *name)
 /* This thread's guest state, or NULL; never allocates (crash and watchdog paths). */
 hao_thread *hao_current_peek(void)
 {
-    pthread_once(&thread_once, thread_key_init);
+    if (!__atomic_load_n(&thread_keys_made, __ATOMIC_ACQUIRE)) pthread_once(&thread_once, thread_key_init);
     return pthread_getspecific(thread_key);
 }
 
@@ -3634,10 +3636,7 @@ static bool sigtramp_ud2(uint64_t rip, uint64_t *callee)
 /* N bytes at A into BUF, without touching A: false if any is unreadable */
 static bool probe_read(uint64_t a, void *buf, size_t n)
 {
-    mach_vm_size_t got = 0;
-    return a >= 4096 &&
-           mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)buf, &got) == KERN_SUCCESS &&
-           got == n;
+    return a >= 4096 && hao_read_guarded(a, buf, n);
 }
 
 static const char *errno_name(int e)

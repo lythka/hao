@@ -2211,10 +2211,7 @@ bool hao_objc_interpose(const char *name, uint64_t *addr)
  * method call at all; an IMP that does not match is no answer. */
 static bool rd_guarded(uint64_t a, void *buf, size_t n)
 {
-    mach_vm_size_t got = 0;
-    return a >= 0x1000 && a < 0x0000800000000000ull &&
-           mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)buf, &got) == KERN_SUCCESS &&
-           got == n;
+    return a >= 0x1000 && a < 0x0000800000000000ull && hao_read_guarded(a, buf, n);
 }
 
 /* a readable NUL-terminated string within 256 bytes at a */

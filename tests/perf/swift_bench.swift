@@ -11,6 +11,7 @@ final class C { let n: Int; init(_ n: Int) { self.n = n } }
 struct G { var n: Int; var c: C? }
 struct K { var a: Int; var b: String }
 enum E { case a(Int), b(C), c }
+final class Box { let f: (Int) -> Int; init(_ f: @escaping (Int) -> Int) { self.f = f } }
 
 @_semantics("optimize.sil.specialize.generic.never") @inline(never)
 func copied<T>(_ v: T) -> T { let w = v; return w }
@@ -69,6 +70,13 @@ func ns(_ t0: UInt64, _ t1: UInt64, _ n: Int) -> String { String(format: "%.1f",
         shape("keypath") { let k = K(a: 2, b: "x"); var acc = 0; for i in 0..<n { let p = (i & 1) == 0 ? \K.a : \K.b.count; acc += k[keyPath: p] }; return acc }
         // a native View modifier on a guest-built view (no rendering)
         shape("modifier") { var acc = 0; for i in 0..<n { let v = Text("v").padding(CGFloat(i & 3)); acc += MemoryLayout.size(ofValue: v) & 1 + 1 }; return acc }
+        // a guest object holding a closure, retained and released by the native runtime (both see it as an argument)
+        shape("boxretain") {
+            let b = Box { $0 + 1 }
+            var acc = 0
+            for i in 0..<n { let u = Unmanaged.passUnretained(b).retain(); acc += u.takeUnretainedValue().f(i & 1); u.release() }
+            return acc
+        }
         // String interpolation and comparison
         shape("string") { var acc = 0; for i in 0..<n { let s = "v\(i & 255)-\(i % 7)"; acc += s.utf8.count + (s < "v5" ? 1 : 0) }; return acc }
     }

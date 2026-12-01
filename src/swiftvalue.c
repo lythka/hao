@@ -135,13 +135,29 @@ static void refuse(const void *type, const char *why, const char *kind)
 #define SEEN_LIMIT 1024
 static struct { const void *type; const char *why; } seen[SEEN_LIMIT];
 static unsigned nseen;
+/* (type, why) of seen[], read without the lock (a refused value of a reported type asks at every value) */
+static hao_gmap seen_map = HAO_GMAP_INIT(3, 2, 6, 12);
+static bool seen_map_short;   /* a pair could not be added (no memory): reported() scans seen[] */
+static bool seen_has(const void *type, const char *why)
+{
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, (uint64_t)(uintptr_t)why};
+    return type && hao_gmap_get(&seen_map,key);
+}
 static bool first_report(const void *type, const char *why)
 {
+    if (seen_has(type,why)) return false;
     bool first = true, full = false;
     hao_crit_enter(); pthread_mutex_lock(&lock);
     for (unsigned i = 0; i < nseen && first; ++i) first = seen[i].type != type || seen[i].why != why;
     if (first) {
-        if (nseen < SEEN_LIMIT) { seen[nseen].type = type; seen[nseen].why = why; nseen++; full = nseen == SEEN_LIMIT; }
+        if (nseen < SEEN_LIMIT) {
+            seen[nseen].type = type; seen[nseen].why = why; nseen++; full = nseen == SEEN_LIMIT;
+            uint64_t key[2] = {(uint64_t)(uintptr_t)type, (uint64_t)(uintptr_t)why};
+            bool fresh;
+            uint64_t *slot = type ? hao_gmap_claim(&seen_map,key,&fresh) : NULL;
+            if (slot && fresh) { slot[2] = 1; hao_gmap_publish(&seen_map,slot,key); }
+            else if (!slot) __atomic_store_n(&seen_map_short, true, __ATOMIC_RELEASE);
+        }
         else first = false;
     }
     pthread_mutex_unlock(&lock); hao_crit_leave();
@@ -151,6 +167,9 @@ static bool first_report(const void *type, const char *why)
 /* Whether (TYPE, WHY) was reported before, without recording it. */
 static bool reported(const void *type, const char *why)
 {
+    if (seen_has(type,why)) return true;
+    /* every non-null pair of seen[] is in the map, published before the lock is left */
+    if (type && !__atomic_load_n(&seen_map_short, __ATOMIC_ACQUIRE)) return false;
     bool found = false;
     hao_crit_enter(); pthread_mutex_lock(&lock);
     for (unsigned i = 0; i < nseen && !found; ++i) found = seen[i].type == type && seen[i].why == why;

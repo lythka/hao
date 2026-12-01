@@ -28,7 +28,6 @@ callee_stackuse dladdr unreviewed
 callee_stackuse pthread_mutex_lock unreviewed
 cf_fix_chars free unreviewed
 cf_fix_chars malloc unreviewed
-class_seen mach_vm_read_overwrite memo-miss
 class_seen pthread_mutex_lock memo-miss
 collect free unreviewed
 collect malloc unreviewed
@@ -47,7 +46,6 @@ const_make malloc unreviewed
 consume fprintf unreviewed
 consume free unreviewed
 consume pthread_mutex_lock unreviewed
-context_name mach_vm_read_overwrite unreviewed
 convert swift_getTypeByMangledNameInEnvironment unreviewed
 cx_type dladdr unreviewed
 cx_type dyld_image_header_containing_address unreviewed
@@ -73,7 +71,6 @@ edge fprintf unreviewed
 eh_terminate fprintf unreviewed
 entry_for_invoke pthread_mutex_lock unreviewed
 enum_cases_boxed swift_getTypeByMangledNameInContext2 unreviewed
-enum_convert mach_vm_read_overwrite unreviewed
 enum_convert malloc unreviewed
 extra_listed pthread_mutex_lock unreviewed
 extra_listed realloc unreviewed
@@ -92,7 +89,6 @@ load_guest_fixture_slow strdup cold only under the test switch HAO_SWIFT_GUEST_F
 unhex free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
 unhex malloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
 fact_lookup free unreviewed
-fact_lookup mach_vm_read_overwrite memo-miss
 fact_lookup malloc unreviewed
 fact_lookup pthread_mutex_lock memo-miss
 fact_lookup realloc unreviewed
@@ -131,18 +127,13 @@ graph free unreviewed
 graph malloc unreviewed
 graph pthread_mutex_lock unreviewed
 graph realloc unreviewed
-guest_args_are mach_vm_read_overwrite unreviewed
 guest_args_are swift_getMangledTypeName unreviewed
-guest_collision mach_vm_read_overwrite unreviewed
-guest_complete mach_vm_read_overwrite unreviewed
 guest_complete swift_reflectionMirror_recursiveChildMetadata unreviewed
 guest_complete swift_reflectionMirror_recursiveCount unreviewed
 guest_entry_for_sig pthread_mutex_lock unreviewed
 guest_field_is dladdr unreviewed
-guest_field_is mach_vm_read_overwrite unreviewed
 guest_field_is snprintf unreviewed
 guest_field_is swift_getMangledTypeName unreviewed
-guest_identity mach_vm_read_overwrite memo-miss
 guest_key swift_getMangledTypeName unreviewed
 hao_aot_dir_ok snprintf unreviewed
 hao_aot_literal_ok snprintf unreviewed
@@ -218,14 +209,12 @@ hao_log_line vsnprintf unreviewed
 hao_machexc_raise mach_msg unreviewed
 hao_machexc_raise mach_msg_destroy unreviewed
 hao_macho_check_cmds snprintf unreviewed
-hao_native_block_sig mach_vm_read_overwrite unreviewed
 hao_not_host_code dladdr cold
 hao_not_host_code mach_vm_region_recurse cold
 hao_objc_enum_args class_copyMethodList cold
 hao_objc_enum_args free cold
 hao_objc_imp_types class_copyMethodList memo-miss
 hao_objc_imp_types free memo-miss
-hao_objc_imp_types mach_vm_read_overwrite memo-miss
 hao_objc_imp_types method_getTypeEncoding memo-miss
 hao_on_fault dladdr unreviewed
 hao_on_fault snprintf unreviewed
@@ -250,7 +239,6 @@ hao_sv_guest_owned_type swift_reflectionMirror_recursiveChildOffset unreviewed
 hao_sv_guest_owned_type swift_reflectionMirror_recursiveCount unreviewed
 hao_sv_holds_archdiff_remember pthread_mutex_lock unreviewed
 hao_sv_native_resilient_enum dladdr unreviewed
-hao_sv_native_resilient_enum mach_vm_read_overwrite unreviewed
 hao_sv_native_resilient_enum malloc unreviewed
 hao_sv_native_resilient_enum pthread_mutex_lock unreviewed
 hao_sv_native_resilient_type pthread_mutex_lock unreviewed
@@ -273,7 +261,6 @@ hao_sv_translated_nil_type swift_reflectionMirror_recursiveChildMetadata unrevie
 hao_sv_translated_nil_type swift_reflectionMirror_recursiveChildOffset unreviewed
 hao_sv_translated_nil_type swift_reflectionMirror_recursiveCount unreviewed
 hao_sv_walk_fact_mangled swift_getMangledTypeName unreviewed
-hao_sv_walk_fact_payload mach_vm_read_overwrite unreviewed
 hao_sv_walk_fact_payload swift_getTypeByMangledNameInContext2 unreviewed
 hao_sv_xi_native_owned swift_reflectionMirror_recursiveChildMetadata unreviewed
 hao_sv_xi_native_owned swift_reflectionMirror_recursiveChildOffset unreviewed
@@ -312,7 +299,6 @@ hao_swift_objects_interpose dlsym unreviewed
 hao_swift_objects_result mach_vm_read_overwrite unreviewed
 hao_swift_result_prepare fprintf unreviewed
 hao_swift_schema_dump fprintf unreviewed
-hao_swift_schema_dump mach_vm_read_overwrite unreviewed
 hao_swift_schema_dump swift_getTypeByMangledNameInContext2 unreviewed
 hao_swift_schema_dump swift_getTypeName unreviewed
 hao_swift_schema_dump swift_reflectionMirror_recursiveChildMetadata unreviewed
@@ -385,7 +371,6 @@ json_text fprintf unreviewed
 json_uuid fprintf unreviewed
 key_met dladdr memo-miss
 key_met fprintf memo-miss
-key_met mach_vm_read_overwrite memo-miss
 key_met pthread_mutex_lock memo-miss
 labels_at dlopen unreviewed
 labels_at dlsym unreviewed
@@ -422,11 +407,8 @@ native_empty_case free unreviewed
 native_empty_case posix_memalign unreviewed
 native_frozen pthread_mutex_lock unreviewed
 native_frozen swift_getTypeName unreviewed
-native_generic mach_vm_read_overwrite unreviewed
 native_generic swift_conformsToProtocol unreviewed
-native_identity mach_vm_read_overwrite unreviewed
 native_plain dladdr unreviewed
-native_plain mach_vm_read_overwrite unreviewed
 native_step dladdr unreviewed
 native_step fprintf unreviewed
 native_step mach_vm_read_overwrite unreviewed
@@ -449,7 +431,6 @@ objcva_note dladdr unreviewed
 oid_to_guest_l calloc unreviewed
 owner dladdr unreviewed
 owner fprintf unreviewed
-owner mach_vm_read_overwrite unreviewed
 parse_type calloc unreviewed
 parse_type free unreviewed
 parse_type malloc unreviewed
@@ -462,12 +443,9 @@ pm_slot calloc unreviewed
 pm_slot free unreviewed
 pointer_xi_optional free unreviewed
 pointer_xi_optional posix_memalign unreviewed
-prepare pthread_mutex_lock unreviewed
 publish pthread_mutex_lock unreviewed
 quoted fprintf unreviewed
-quoted mach_vm_read_overwrite unreviewed
 reached dladdr unreviewed
-read_at mach_vm_read_overwrite unreviewed
 read_memory mach_vm_read_overwrite unreviewed
 read_words mach_vm_read_overwrite unreviewed
 receiver_empty_bits free memo-miss noinline, only from receiver_bits for a (metadata, offset, consumed, facts generation) key not yet in receivers, or under the test switch HAO_SV_PRUNE_CHECK (noprune asks the witness afresh)
@@ -486,9 +464,6 @@ reflection swift_reflectionMirror_recursiveChildOffset unreviewed
 reflection swift_reflectionMirror_recursiveCount unreviewed
 refuse fprintf unreviewed
 refuse vsnprintf unreviewed
-rel32 mach_vm_read_overwrite unreviewed
-relative mach_vm_read_overwrite unreviewed
-resilient_cases mach_vm_read_overwrite unreviewed
 resilient_cases snprintf unreviewed
 resilient_cases swift_demangle unreviewed
 resolve_target fprintf unreviewed
@@ -501,7 +476,6 @@ rows_of dladdr unreviewed
 rows_of pthread_mutex_lock unreviewed
 run_cfa fprintf unreviewed
 run_loop.cold.1 fprintf unreviewed
-same_xi_optional mach_vm_read_overwrite memo-miss
 scalar_only free unreviewed
 scalar_only malloc unreviewed
 scalar_only pthread_mutex_lock cold once per (metadata, facts generation): the answer is kept (reflect_remember), then only looked up
@@ -535,7 +509,6 @@ table_applies pthread_mutex_lock memo-miss
 transfer free unreviewed
 translate mach_vm_map unreviewed
 translate_insn realloc unreviewed
-u32_at mach_vm_read_overwrite unreviewed
 walk_page calloc unreviewed
 walk_page free unreviewed
 walk_page malloc unreviewed
