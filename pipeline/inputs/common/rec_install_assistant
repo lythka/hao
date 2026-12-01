@@ -1,2 +1,2 @@
 # InstallAssistant (src/build install-assistant, x86_64, ad hoc signed; src/outputs.lock install-assistant/InstallAssistant): the installer the Recovery button starts (rec-reinstall)
-2dbde0a033df8537d11c4e6d509fcc140cde07cc44c34ddc3f2fed286ae4d516 store/artifacts/install-assistant-20261130-5f99c26451d4/InstallAssistant
+a2c9b76e95409a50caf25c7c66db02bcb8e9b66218b31a9a7422da633363ac4c store/artifacts/install-assistant-20261130-cbd4e9745226/InstallAssistant

@@ -91,12 +91,25 @@ static NSString *count(double n) {
     return [NSNumberFormatter localizedStringFromNumber:@((long long)n) numberStyle:NSNumberFormatterDecimalStyle];
 }
 
-/* the bundle's icon (Apple's installer icon); run as a bare binary (tests) a system icon */
+/* Apple's installer window (Tahoe): no title bar, the macOS artwork at the top of every page (larger on the
+ * introduction), the page's text under it, its buttons centred at the bottom */
+static const CGFloat WIDTH = 800, HEIGHT = 630, ART = 152, INTRO_ART = 256;
+
+/* the bundle's icon (Apple's installer icon: CFBundleIconName in its Assets.car, else CFBundleIconFile); run as a
+ * bare binary (tests) a system icon */
 static NSImage *appIcon(CGFloat size) {
     NSString *bundle = NSBundle.mainBundle.bundlePath;
     NSImage *i = [bundle.pathExtension isEqual:@"app"] ? [NSWorkspace.sharedWorkspace iconForFile:bundle]
                                                        : [NSImage imageNamed:NSImageNameComputer];
     i = [i copy];
+    i.size = NSMakeSize(size, size);
+    return i;
+}
+
+/* the macOS artwork of the installer's pages: OSBadge of the bundle's Assets.car (rec-reinstall installs Golden Gate's),
+ * in the window's appearance; else the bundle's icon */
+static NSImage *artwork(CGFloat size) {
+    NSImage *i = [[NSImage imageNamed:@"OSBadge"] copy] ?: appIcon(size);
     i.size = NSMakeSize(size, size);
     return i;
 }
@@ -311,66 +324,81 @@ static NSDictionary *findKitIn(NSString *root) {
 
 - (NSButton *)button:(NSString *)title action:(SEL)a {
     NSButton *b = [NSButton buttonWithTitle:title target:self action:a];
-    [b.widthAnchor constraintGreaterThanOrEqualToConstant:96].active = YES;
+    [b.widthAnchor constraintGreaterThanOrEqualToConstant:84].active = YES;
     return b;
 }
 
-/* Apple's installer page: content centered in the window, the buttons at the bottom right; DEFAULT is Return's */
+/* Apple's installer page in the one fixed window: VIEWS stacked from TOP points below the window's top, centred, the
+ * BUTTONS centred at the bottom; the layout is complete before the page is shown. DEFAULT is Return's (none: no key). */
 - (void)showPage:(NSArray<NSView *> *)views buttons:(NSArray<NSButton *> *)buttons default:(NSButton *)def {
+    [self showPage:views buttons:buttons default:def top:88];
+}
+
+- (void)showPage:(NSArray<NSView *> *)views buttons:(NSArray<NSButton *> *)buttons default:(NSButton *)def top:(CGFloat)top {
     [self.page removeFromSuperview];
     NSView *c = self.window.contentView;
+    NSView *page = [NSView new];
+    page.translatesAutoresizingMaskIntoConstraints = NO;
     NSStackView *col = [NSStackView stackViewWithViews:views];
     col.orientation = NSUserInterfaceLayoutOrientationVertical;
     col.alignment = NSLayoutAttributeCenterX;
-    col.spacing = 12;
-    for (NSView *v in views)
-        if ([v isKindOfClass:NSTextField.class] || [v isKindOfClass:NSProgressIndicator.class] ||
-            [v isKindOfClass:NSScrollView.class] || [v isKindOfClass:NSPopUpButton.class])
-            [v.widthAnchor constraintEqualToConstant:520].active = YES;
-    NSView *spacer = [NSView new];
-    [spacer setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationHorizontal];
-    NSStackView *row = [NSStackView stackViewWithViews:[@[spacer] arrayByAddingObjectsFromArray:buttons]];
-    row.spacing = 12;
-    NSBox *line = [NSBox new];
-    line.boxType = NSBoxSeparator;
-    NSStackView *page = [NSStackView stackViewWithViews:@[col, line, row]];
-    page.orientation = NSUserInterfaceLayoutOrientationVertical;
-    page.alignment = NSLayoutAttributeCenterX;
-    page.spacing = 16;
-    page.edgeInsets = NSEdgeInsetsMake(32, 40, 20, 20);
-    page.translatesAutoresizingMaskIntoConstraints = NO;
-    [col setContentHuggingPriority:1 forOrientation:NSLayoutConstraintOrientationVertical];
+    col.spacing = 14;
+    col.translatesAutoresizingMaskIntoConstraints = NO;
+    for (NSView *v in views) {
+        if ([v isKindOfClass:NSTextField.class]) {
+            [v.widthAnchor constraintEqualToConstant:600].active = YES;
+            ((NSTextField *)v).preferredMaxLayoutWidth = 600;
+        }
+        if ([v isKindOfClass:NSImageView.class]) [col setCustomSpacing:22 afterView:v];
+    }
+    NSStackView *row = [NSStackView stackViewWithViews:buttons];
+    row.spacing = 10;
+    row.translatesAutoresizingMaskIntoConstraints = NO;
+    [page addSubview:col];
+    [page addSubview:row];
     [c addSubview:page];
     [NSLayoutConstraint activateConstraints:@[
         [page.leadingAnchor constraintEqualToAnchor:c.leadingAnchor], [page.trailingAnchor constraintEqualToAnchor:c.trailingAnchor],
         [page.topAnchor constraintEqualToAnchor:c.topAnchor], [page.bottomAnchor constraintEqualToAnchor:c.bottomAnchor],
-        [line.widthAnchor constraintEqualToAnchor:page.widthAnchor],
-        [row.trailingAnchor constraintEqualToAnchor:page.trailingAnchor constant:-20],
-        [row.leadingAnchor constraintEqualToAnchor:page.leadingAnchor constant:20]]];
+        [col.topAnchor constraintEqualToAnchor:page.topAnchor constant:top],
+        [col.centerXAnchor constraintEqualToAnchor:page.centerXAnchor],
+        [col.widthAnchor constraintLessThanOrEqualToAnchor:page.widthAnchor constant:-80],
+        [col.bottomAnchor constraintLessThanOrEqualToAnchor:row.topAnchor constant:-16],
+        [row.centerXAnchor constraintEqualToAnchor:page.centerXAnchor],
+        [row.bottomAnchor constraintEqualToAnchor:page.bottomAnchor constant:-34]]];
     self.page = page;
     for (NSButton *b in buttons) b.keyEquivalent = @"";
     def.keyEquivalent = @"\r";
+    [c layoutSubtreeIfNeeded];
 }
 
 - (NSImageView *)iconView:(CGFloat)size {
-    NSImageView *v = [NSImageView imageViewWithImage:appIcon(size)];
+    NSImageView *v = [NSImageView imageViewWithImage:artwork(size)];
     v.imageScaling = NSImageScaleProportionallyUpOrDown;
     [v.widthAnchor constraintEqualToConstant:size].active = YES;
     [v.heightAnchor constraintEqualToConstant:size].active = YES;
     return v;
 }
 
+/* the page's heading: the macOS the image holds, as Apple's pages name theirs */
+- (NSTextField *)heading { return [self label:product() size:24 weight:NSFontWeightBold]; }
+
 /* ------------------------------------------------------------------ 1. intro */
 - (void)applicationDidFinishLaunching:(NSNotification *)n {
     NSArray *args = NSProcessInfo.processInfo.arguments;
     NSUInteger s = [args indexOfObject:@"--simulate"];
     if (s != NSNotFound && s + 1 < args.count) self.simulate = args[s + 1];
-    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 680, 520)
-                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskClosable |
-                                                        NSWindowStyleMaskMiniaturizable
+    self.window = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, WIDTH, HEIGHT)
+                                              styleMask:NSWindowStyleMaskTitled | NSWindowStyleMaskFullSizeContentView
                                                 backing:NSBackingStoreBuffered defer:NO];
-    self.window.title = displayName();
+    self.window.title = displayName();                 /* not shown: the Window menu and the Dock name it */
+    self.window.titleVisibility = NSWindowTitleHidden;
+    self.window.titlebarAppearsTransparent = YES;
+    self.window.movable = NO;
+    for (NSWindowButton b = NSWindowCloseButton; b <= NSWindowZoomButton; b++)
+        [self.window standardWindowButton:b].hidden = YES;
     self.window.delegate = self;
+    NSApp.applicationIconImage = appIcon(512);          /* the alerts' icon, as Apple's sheets show it */
     [self.window center];
     [self.window makeKeyAndOrderFront:nil];
     [NSApp activateIgnoringOtherApps:YES];
@@ -382,10 +410,10 @@ static NSDictionary *findKitIn(NSString *root) {
 
 - (void)intro:(id)sender {
     NSButton *go = [self button:L(@"Continue") action:@selector(license:)];
-    [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold],
+    [self showPage:@[[self iconView:INTRO_ART], [self heading],
                      [self label:fmt1(@"To set up the installation of %@, click Continue.", product()) size:13
                           weight:NSFontWeightRegular]]
-           buttons:@[go] default:go];
+           buttons:@[go] default:go top:136];
 }
 
 - (void)search {
@@ -433,7 +461,7 @@ static NSDictionary *findKitIn(NSString *root) {
     NSButton *back = [self button:L(@"Back") action:@selector(license:)];
     if (!self.tool) {
         NSButton *quit = [self button:L(@"Quit") action:@selector(quit:)];
-        [self showPage:@[[self iconView:96], [self label:@"The installer tool (ssdinstall) is missing from this Recovery."
+        [self showPage:@[[self iconView:ART], [self label:@"The installer tool (ssdinstall) is missing from this Recovery."
                                                      size:13 weight:NSFontWeightRegular]]
                buttons:@[quit] default:quit];
         return;
@@ -442,7 +470,7 @@ static NSDictionary *findKitIn(NSString *root) {
         NSProgressIndicator *spin = [NSProgressIndicator new];
         spin.style = NSProgressIndicatorStyleSpinning;
         [spin startAnimation:nil];
-        [self showPage:@[[self iconView:96], [self label:@"Looking for the macOS image on the attached drives and on the network…"
+        [self showPage:@[[self iconView:ART], [self label:@"Looking for the macOS image on the attached drives and on the network…"
                                                      size:13 weight:NSFontWeightRegular], spin]
                buttons:@[back] default:nil];
         self.page.identifier = @"choose";
@@ -455,7 +483,7 @@ static NSDictionary *findKitIn(NSString *root) {
         NSString *why = !self.disks.count ? @"No internal disk was found to install on."
             : [NSString stringWithFormat:@"No %@ image was found. Connect the drive that holds the image, or start "
                "this Mac from your build Mac's NetBoot server, then click %@.", product(), L(@"Try Again")];
-        [self showPage:@[[self iconView:96], [self label:why size:13 weight:NSFontWeightRegular]]
+        [self showPage:@[[self iconView:ART], [self label:why size:13 weight:NSFontWeightRegular]]
                buttons:@[back, again] default:again];
         return;
     }
@@ -560,7 +588,7 @@ static NSDictionary *findKitIn(NSString *root) {
     NSTextField *c = [self label:code size:44 weight:NSFontWeightBold];
     c.font = [NSFont monospacedDigitSystemFontOfSize:44 weight:NSFontWeightBold];
     NSButton *cancel = [self button:L(@"Cancel") action:@selector(cancel:)];
-    [self showPage:@[[self iconView:96], [self label:@"Confirm on your build Mac" size:20 weight:NSFontWeightSemibold],
+    [self showPage:@[[self iconView:ART], [self label:@"Confirm on your build Mac" size:20 weight:NSFontWeightSemibold],
                      [self label:[NSString stringWithFormat:@"Your build Mac (%@) asks whether to send the image to this "
                                   "Mac. Check that it shows this code, then confirm there:", self.image[@"server"] ?: @"the server"]
                            size:13 weight:NSFontWeightRegular], c,
@@ -581,9 +609,10 @@ static NSDictionary *findKitIn(NSString *root) {
     self.bar = [NSProgressIndicator new];
     self.bar.indeterminate = YES;
     self.bar.minValue = 0; self.bar.maxValue = 100;
+    [self.bar.widthAnchor constraintEqualToConstant:300].active = YES;     /* Apple's bar */
     [self.bar startAnimation:nil];
     NSArray *b = self.erasing ? @[] : @[[self button:L(@"Cancel") action:@selector(cancel:)]];   /* nothing erased yet */
-    [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold],
+    [self showPage:@[[self iconView:ART], [self heading],
                      self.bar, self.status, self.detail]
            buttons:b default:nil];
 }
@@ -805,7 +834,7 @@ static NSDictionary *findKitIn(NSString *root) {
     if (status) { [self failed:self.lastError ?: [NSString stringWithFormat:@"The installer stopped (status %d).", status]]; return; }
     if (self.simulate) {
         NSButton *quit = [self button:L(@"Quit") action:@selector(quit:)];
-        [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold],
+        [self showPage:@[[self iconView:ART], [self heading],
                          [self label:@"Simulation complete: the image was written to the file and verified." size:13
                               weight:NSFontWeightRegular]]
                buttons:@[quit] default:quit];
@@ -816,7 +845,7 @@ static NSDictionary *findKitIn(NSString *root) {
     NSTextField *note = [self note:self.startupNote ?: @" "];
     NSButton *restart = [self button:L(@"Restart") action:@selector(restart:)];
     NSButton *stay = [self button:L(@"Cancel") action:@selector(stay:)];
-    [self showPage:@[[self iconView:128], [self label:product() size:26 weight:NSFontWeightSemibold], self.status, note]
+    [self showPage:@[[self iconView:ART], [self heading], self.status, note]
            buttons:@[stay, restart] default:restart];
     [self tick:nil];
     self.timer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick:) userInfo:nil repeats:YES];
@@ -845,7 +874,7 @@ static NSDictionary *findKitIn(NSString *root) {
     [buttons addObject:again];
     self.reportNote = [self note:@"Your Mac may not start up from its internal disk until an installation completes. "
                                   "You can try again, or quit to use the other recovery tools."];
-    [self showPage:@[[self iconView:96], [self label:@"The installation failed" size:20 weight:NSFontWeightSemibold],
+    [self showPage:@[[self iconView:ART], [self label:@"The installation failed" size:20 weight:NSFontWeightSemibold],
                      [self label:why size:13 weight:NSFontWeightRegular], self.reportNote]
            buttons:buttons default:again];
 }
@@ -925,7 +954,17 @@ int main(int argc, char **argv) {
         top.submenu = app;
         [bar addItem:top];
         [app addItemWithTitle:L(@"Quit") action:@selector(terminate:) keyEquivalent:@"q"];
+        NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"], *window = [[NSMenu alloc] initWithTitle:@"Window"];
+        [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+        [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+        [window addItemWithTitle:@"Minimize" action:@selector(performMiniaturize:) keyEquivalent:@"m"];
+        for (NSMenu *m in @[edit, window]) {
+            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:m.title action:nil keyEquivalent:@""];
+            item.submenu = m;
+            [bar addItem:item];
+        }
         NSApp.mainMenu = bar;
+        NSApp.windowsMenu = window;
         Installer *i = [Installer new];
         NSApp.delegate = i;
         [NSApp run];
