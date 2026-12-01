@@ -228,9 +228,9 @@
     "strip": 1,
     "into": "parent"
    },
-   "source": "../hao-runtime-26B131-4f4e21245bfe-public.tar.gz",
-   "source_sha256": "9b6a13312a13d4c99dc4e224ef5c7996dab8a79f7de1bb75f7fd8048f685e0fa",
-   "reason": "hao-runtime's public archive of the 4f4e212 payload (v0.0.1) (its make-public-archive.py, deterministic): hao's own binaries (hao, libhao, libhao_identity, libhao_swift_compat, libhao_async_contract, HaoExec.kext unstamped), install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md. What is made from Apple binaries is not in it: see completed_on_mac",
+   "source": "../hao-runtime-26B131-5277488223ff-public.tar.gz",
+   "source_sha256": "62b5144f1f881d5f688ec5b60e9c5de9e074c49578610ef07fbca0b247c50a92",
+   "reason": "hao-runtime's public archive of the 5277488 payload (v0.0.1) (its make-public-archive.py, deterministic): hao's own binaries (hao, libhao, libhao_identity, libhao_swift_compat, libhao_async_contract, HaoExec.kext unstamped), install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md. What is made from Apple binaries is not in it: see completed_on_mac",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
