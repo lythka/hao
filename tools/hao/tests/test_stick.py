@@ -592,3 +592,45 @@ class StickTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RecoveryKexts(unittest.TestCase):
+    """The Recovery's kexts are on the installer's EFI partition and OpenCore adds them, in kexts.txt order."""
+
+    def overlay(self, root):
+        files = Path(root) / 'files' / 'EFI/OC/Kexts'
+        def kext(rel, ident, exe=None):
+            c = files / rel / 'Contents'
+            c.mkdir(parents=True)
+            info = {'CFBundleIdentifier': ident}
+            if exe:
+                info['CFBundleExecutable'] = exe
+                (c / 'MacOS').mkdir()
+                (c / 'MacOS' / exe).write_bytes(b'\xcf\xfa\xed\xfe')
+            (c / 'Info.plist').write_bytes(plistlib.dumps(info))
+        kext('AppleHDA.kext', 'com.apple.driver.AppleHDA', 'AppleHDA')
+        kext('AppleHDA.kext/Contents/PlugIns/IOHDAFamily.kext', 'com.apple.iokit.IOHDAFamily', 'IOHDAFamily')
+        kext('IOHIDEventDriver.kext', 'com.apple.iokit.IOHIDEventDriver')          # codeless
+        return Path(root)
+
+    def test_entries_in_order_and_config(self):
+        with tempfile.TemporaryDirectory() as d:
+            ov = self.overlay(Path(d) / 'ov')
+            order = ['com.apple.iokit.IOHDAFamily', 'com.apple.driver.AppleHDA', 'com.apple.iokit.IOHIDEventDriver']
+            entries = STICK.recovery_kexts(ov, order)
+            self.assertEqual([e['BundlePath'] for e in entries],
+                             ['AppleHDA.kext/Contents/PlugIns/IOHDAFamily.kext', 'AppleHDA.kext', 'IOHIDEventDriver.kext'])
+            self.assertEqual([e['ExecutablePath'] for e in entries],
+                             ['Contents/MacOS/IOHDAFamily', 'Contents/MacOS/AppleHDA', ''])
+            with self.assertRaises(STICK.StickError):
+                STICK.recovery_kexts(ov, order + ['com.apple.missing'])
+            esp = Path(d) / 'esp'
+            c = {'Kernel': {'Add': [{'BundlePath': 'Lilu.kext'}]}}
+            STICK.add_kexts(c, esp, ov, entries)
+            self.assertTrue((esp / 'EFI/OC/Kexts/AppleHDA.kext/Contents/PlugIns/IOHDAFamily.kext/Contents/Info.plist').is_file())
+            added = c['Kernel']['Add'][1:]
+            self.assertEqual([k['BundlePath'] for k in added], [e['BundlePath'] for e in entries])
+            self.assertTrue(all(k['Enabled'] and k['Arch'] == 'x86_64' and k['PlistPath'] == 'Contents/Info.plist'
+                                for k in added))
+            with self.assertRaises(STICK.StickError):                   # never twice
+                STICK.add_kexts(c, esp, ov, entries[:1])

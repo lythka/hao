@@ -405,6 +405,31 @@ RECOVERY_PACKS = 'recovery,recovery-mbp92'
 RECOVERY_GROW = '3200m'            # the BaseSystem grown to hold the overlay (the Python), as pipeline/recovery grows it
 
 
+def expand_kdk(asm, dest):
+    """The donor build's KDK (row kdk, hash-checked) expanded as stages/inputs.sh expands it: the dmg attached read
+    only, its KernelDebugKit.pkg expanded (pkgutil, no administrator access), the payload's System/Library/Extensions
+    kept at DEST/System/Library/Extensions: the Tahoe kexts with their executables, which the Recovery's OpenCore adds.
+    Returns DEST."""
+    dmg = lock_path(TOP / 'pipeline' / 'inputs' / asm['donor_build'], 'kdk')
+    mount, expanded = Path(dest).parent / 'kdk-mount', Path(dest).parent / 'kdk-expanded'
+    mount.mkdir(parents=True)
+    if subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noverify', '-mountpoint', str(mount), str(dmg)],
+                      capture_output=True).returncode:
+        raise Stopped('the Kernel Debug Kit could not be read', untouched='the USB drive was not touched')
+    try:
+        r = subprocess.run(['pkgutil', '--expand-full', str(mount / 'KernelDebugKit.pkg'), str(expanded)],
+                           capture_output=True)
+    finally:
+        subprocess.run(['hdiutil', 'detach', str(mount)], capture_output=True)
+    ext = expanded / 'KDK.pkg' / 'Payload' / 'System' / 'Library' / 'Extensions'
+    if r.returncode or not ext.is_dir():
+        raise Stopped('the Kernel Debug Kit could not be expanded', untouched='the USB drive was not touched')
+    (Path(dest) / 'System' / 'Library').mkdir(parents=True)
+    ext.rename(Path(dest) / 'System' / 'Library' / 'Extensions')
+    shutil.rmtree(expanded, ignore_errors=True)
+    return Path(dest)
+
+
 def recovery_overlay(c, asm, source, work, host=None):
     """The Recovery's overlays (pipeline/materialize.py over the recovery set, through the edit engine and signing, as
     for every image recipe), made as this user: SOURCE (the stock BaseSystem) is attached read only for the files a
@@ -433,10 +458,11 @@ def recovery_overlay(c, asm, source, work, host=None):
                                         capture_output=True).returncode:
             raise Stopped('the Recovery could not be read (no macOS Base System volume)',
                           untouched='the USB drive was not touched')
+        kdk = expand_kdk(asm, Path(work) / 'kdk')
         with contextlib.redirect_stdout(__import__('io').StringIO()):
             report, _ = mat['run'](str(TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')),
                                    str(TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')), asm['donor_build'],
-                                   str(out), packs=RECOVERY_PACKS, base_root=str(base))
+                                   str(out), packs=RECOVERY_PACKS, base_root=str(base), expanded={'kdk': str(kdk)})
     finally:
         subprocess.run(['diskutil', 'unmount', str(base)], capture_output=True)
         if whole:
@@ -448,14 +474,47 @@ def recovery_overlay(c, asm, source, work, host=None):
     if bad:
         raise Stopped('the installer\'s Recovery files could not be made', cause='%s: %s' % (bad[0]['path'],
                       bad[0].get('reason')), options=[REPORT], untouched='the USB drive was not touched')
-    return sorted(str(m.parent) for m in out.glob('*/manifest.json'))
+    return split_efi(out)
+
+
+def split_efi(out):
+    """(BaseSystem overlays, the EFI overlay or None, kext order) of materialize's OUT: the recipes' EFI/ files (the
+    Recovery's kexts, which OpenCore adds) move to their own overlay OUT/recovery-esp, written onto the installer's EFI
+    partition, never into the BaseSystem. The order is the recipes' kexts.txt in the recovery set's order."""
+    esp = Path(out) / 'recovery-esp'
+    moved = {}
+    for manifest in sorted(Path(out).glob('*/manifest.json')):
+        m = json.loads(manifest.read_text())
+        efi = {k: v for k, v in m['files'].items() if k.startswith('EFI/')}
+        if not efi:
+            continue
+        for rel, meta in efi.items():
+            dest = esp / 'files' / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            (manifest.parent / 'files' / rel).rename(dest)
+            moved[rel] = meta
+        m['files'] = {k: v for k, v in m['files'].items() if k not in efi}
+        m['dirs'] = {k: v for k, v in (m.get('dirs') or {}).items() if not k.startswith('EFI')}
+        manifest.write_text(json.dumps(m, indent=1, sort_keys=True) + '\n')
+    if moved:
+        (esp / 'manifest.json').write_text(json.dumps(dict(format=1, pack='recovery-esp', phase='installer',
+                                                           files=moved), indent=1, sort_keys=True) + '\n')
+    order = []
+    for line in (TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')).read_text().splitlines():
+        name = line.split('#')[0].strip()
+        k = TOP / 'patches' / name / 'kexts.txt' if name else None
+        if k and k.is_file():
+            order += [l.strip() for l in k.read_text().splitlines() if l.strip() and not l.startswith('#')]
+    overlays = sorted(str(m.parent) for m in Path(out).glob('*/manifest.json') if m.parent != esp)
+    return overlays, (str(esp) if moved else None), order
 
 
 @contextlib.contextmanager
 def installer_recovery(c, host, source, asm=None):
     """The installer's Recovery: the recovery set's overlay (recovery_overlay) installed into a private copy of the
     stock BaseSystem by installer-boot/prepare, as root; the pinned Apple input stays unchanged. One Recovery build for
-    the stick, the SSD and NetBoot. Yields (the prepared BaseSystem.dmg, the installer_boot tar for the EFI loader)."""
+    the stick, the SSD and NetBoot. Yields (the prepared BaseSystem.dmg, the installer_boot tar for the EFI loader, the Recovery's kexts for
+    OpenCore: (EFI overlay, Kernel Add entries) or None)."""
     import progress
     try:
         assets = lock_path(TOP / 'pipeline/inputs/common', 'installer_boot')
@@ -478,7 +537,8 @@ def installer_recovery(c, host, source, asm=None):
         c.build_task.total = None
         c.build_task.update(tail='preparing automatic installer startup')
         runner = progress.Runner(c, 'create-installer')
-        overlays = recovery_overlay(c, asm, source, work) if asm else []
+        overlays, esp_overlay, order = recovery_overlay(c, asm, source, work) if asm else ([], None, [])
+        kexts = (esp_overlay, STICK.recovery_kexts(esp_overlay, order)) if esp_overlay else None
         command = prefix + [sys.executable, '-I', str(TOP / 'src/installer/installer-boot/prepare'),
                             str(source), str(output), '--control-stdin', '--grow', RECOVERY_GROW] + [
                             x for o in overlays for x in ('--overlay', o)]
@@ -490,7 +550,7 @@ def installer_recovery(c, host, source, asm=None):
                 prepared_sha256=STICK.sha256(output), assets_sha256=STICK.sha256(assets),
                 prepared_bytes=output.stat().st_size, seconds=round(c.clock() - started, 3))
         c.build_task.update(tail='writing and checking the USB installer')
-        yield output, assets
+        yield output, assets, kexts
     finally:
         if prepared:
             shutil.rmtree(work)
@@ -835,11 +895,11 @@ def _create_installer(a, c, host, acquire=None):
         c.build_task.total = None
         c.build_task.update(tail='writing and checking the USB installer')
     try:
-        with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets):
+        with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets, kexts):
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
                               record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),
-                              parts=parts, boot_assets=boot_assets, ssdtools=tools)
+                              parts=parts, boot_assets=boot_assets, ssdtools=tools, kexts=kexts)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
                       why='the USB drive is erased and incomplete; it will not start',

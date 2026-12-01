@@ -116,6 +116,22 @@ class Materialize(unittest.TestCase):
                                   platform_data=platform_data)
         return {r['path']: r for r in report}, out
 
+    def test_a_tree_keeps_its_links(self):
+        # a framework from a folder row (rec-wifi's IO80211): its Versions/Current and top-level links go to "links"
+        fw = self.d / 'rows' / 'fwrow' / 'X.framework'
+        (fw / 'Versions/A').mkdir(parents=True)
+        (fw / 'Versions/A/X').write_bytes(b'\xcf\xfa\xed\xfe x')
+        (fw / 'Versions/Current').symlink_to('A')
+        (fw / 'X').symlink_to('Versions/Current/X')
+        self.sources.rows['fwrow'] = str(self.d / 'rows' / 'fwrow')
+        self.recipe('fw', [{'path': 'System/Library/PrivateFrameworks/X.framework', 'tree': True,
+                            'origin': {'kind': 'oclp', 'row': 'fwrow'}, 'source': 'X.framework'}])
+        report, out = self.run_all()
+        m = json.loads((out / 'base/manifest.json').read_text())
+        self.assertIn('System/Library/PrivateFrameworks/X.framework/Versions/A/X', m['files'])
+        self.assertEqual(m['links']['System/Library/PrivateFrameworks/X.framework/Versions/Current']['target'], 'A')
+        self.assertEqual(m['links']['System/Library/PrivateFrameworks/X.framework/X']['target'], 'Versions/Current/X')
+
     def test_a_moved_file_keeps_its_bytes_from_the_base_root(self):
         # a recovery recipe moving the Recovery's own file aside (rec-language-list): the volume's bytes, new path
         base = self.d / 'base' / 'Apps/X.app/Contents/MacOS'; base.mkdir(parents=True)

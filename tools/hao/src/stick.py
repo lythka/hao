@@ -182,7 +182,50 @@ PICKER_TIMEOUT = 5
 RECOVERY_LABEL = 'hao Installer'
 
 
-def opencore_files(tar_path, esp, log=False, boot_assets=None):
+KEXTS_DIR = 'EFI/OC/Kexts'
+
+
+def recovery_kexts(overlay, order):
+    """The Recovery's kexts OpenCore adds (Kernel Add), from OVERLAY (the recovery recipes' EFI files, an overlay folder
+    made by pipeline/materialize.py) in ORDER (bundle ids, the recipes' kexts.txt in set order: dependencies first).
+    Returns [{'id', 'BundlePath', 'ExecutablePath', 'PlistPath'}]; a bundle id not in the overlay is an error."""
+    files = Path(overlay) / 'files' / KEXTS_DIR
+    found = {}
+    for info in sorted(files.rglob('Contents/Info.plist')) if files.is_dir() else []:
+        bundle = info.parent.parent
+        if bundle.suffix != '.kext':
+            continue
+        p = plistlib.loads(info.read_bytes())
+        exe = p.get('CFBundleExecutable')
+        found[p['CFBundleIdentifier']] = dict(
+            id=p['CFBundleIdentifier'], BundlePath=str(bundle.relative_to(files)), PlistPath='Contents/Info.plist',
+            ExecutablePath='Contents/MacOS/%s' % exe if exe and (bundle / 'Contents/MacOS' / exe).is_file() else '')
+    missing = [i for i in order if i not in found]
+    if missing:
+        raise StickError('the Recovery kexts %s are not in %s' % (', '.join(missing), overlay))
+    return [found[i] for i in order]
+
+
+def add_kexts(c, esp, overlay, entries):
+    """OVERLAY's EFI files onto the EFI partition ESP (bytes only: FAT) and ENTRIES appended to the config's Kernel Add
+    (enabled, x86_64, any kernel), so OpenCore loads them into the Recovery it starts."""
+    root = Path(overlay) / 'files'
+    for f in sorted(root.rglob('*')):
+        if f.is_file() and not f.is_symlink():
+            out = Path(esp) / f.relative_to(root)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, out)
+    have = {k.get('BundlePath') for k in c['Kernel']['Add']}
+    for e in entries:
+        if e['BundlePath'] in have:
+            raise StickError('OpenCore already adds %s' % e['BundlePath'])
+        c['Kernel']['Add'].append(dict(Arch='x86_64', BundlePath=e['BundlePath'], Comment='hao Recovery: %s' % e['id'],
+                                       Enabled=True, ExecutablePath=e['ExecutablePath'], MaxKernel='', MinKernel='',
+                                       PlistPath=e['PlistPath']))
+    return c
+
+
+def opencore_files(tar_path, esp, log=False, boot_assets=None, kexts=None):
     """The ESP row's tree, as OCLP installs it, onto the stick's EFI partition ESP: EFI/OC (OpenCore.efi, config.plist,
     drivers, kexts, resources), System/Library/CoreServices/boot.efi (OpenCore's Bootstrap: what a Mac's firmware
     starts from an EFI partition, and what then loads EFI/OC/OpenCore.efi), .VolumeIcon.icns; plus the same Bootstrap
@@ -239,6 +282,8 @@ def opencore_files(tar_path, esp, log=False, boot_assets=None):
         if str(driver.get('Path', '')).endswith('ResetNvramEntry.efi'):
             driver['Enabled'] = False
     c['Misc'].setdefault('Debug', {})['Target'] = LOG_TARGET if log else 0
+    if kexts:                                       # (overlay, entries): the Recovery's kexts (recovery_kexts)
+        add_kexts(c, esp, *kexts)
     p.write_bytes(plistlib.dumps(c))
     return c
 
@@ -567,11 +612,11 @@ def _found(folder, name):
         return None
 
 
-def write_boot(esp, mount, basesystem, opencore_tar, log=False, boot_assets=None):
+def write_boot(esp, mount, basesystem, opencore_tar, log=False, boot_assets=None, kexts=None):
     """OpenCore onto the EFI partition ESP, the Recovery onto HAOBOOT (MOUNT; not copied again when the same
     BaseSystem.dmg is already there). Returns what stick.json records."""
     esp, mount = Path(esp), Path(mount)
-    c = opencore_files(opencore_tar, esp, log=log, boot_assets=boot_assets)
+    c = opencore_files(opencore_tar, esp, log=log, boot_assets=boot_assets, kexts=kexts)
     for p in esp.rglob('._*'):
         p.unlink()
     rec = mount / 'com.apple.recovery.boot'
@@ -823,7 +868,7 @@ def prepare(host, disk, opencore_tar, basesystem=None, on_step=None, expect=None
 
 
 def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, record=None, on_step=None, parts=None,
-          boot_assets=None, ssdtools=None):
+          boot_assets=None, ssdtools=None, kexts=None):
     """The whole stick on DISK (PARTS: already erased by prepare()). ON_STEP(text) is told each part once it is done
     and checked. Returns stick.json's content."""
     step = on_step or (lambda text: None)
@@ -835,7 +880,8 @@ def write(host, disk, basesystem, opencore_tar, kit, hao_top, release=None, reco
         check_mounts(host, disk, parts)
         step('/dev/%s was erased first: %s and %s' % (disk, BOOT_NAME, KIT_NAME))
     rec = dict(record or {})
-    rec.update(write_boot(parts['EFI'][1], parts[BOOT_NAME][1], basesystem, opencore_tar, boot_assets=boot_assets))
+    rec.update(write_boot(parts['EFI'][1], parts[BOOT_NAME][1], basesystem, opencore_tar, boot_assets=boot_assets,
+                          kexts=kexts))
     step('EFI      OpenCore, as OCLP installs it (Bootstrap + EFI/OC)')
     step('%s  the Recovery (BaseSystem.dmg), sha256 checked' % BOOT_NAME)
     check_mounts(host, disk, parts)

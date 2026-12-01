@@ -229,7 +229,7 @@ class Sources:
         return {name.rstrip('/'): member_meta(m) for name, m in sorted(members.items())
                 if m.isdir() and name.rstrip('/') not in ('', '.')}
 
-    def row_tree(self, row, path, source=None):
+    def _tree_root(self, row, path, source=None):
         src = self.rows.get(row)
         if not src or not Path(src).is_dir():
             raise Unresolved('row %s is not a folder' % row)
@@ -237,9 +237,20 @@ class Sources:
         for cand in ([Path(src) / source] if source else
                      [Path(src) / path, Path(src) / 'root' / path, Path(src) / os.path.basename(path)]):
             if cand.is_dir() and any(cand.rglob('*')):
-                return {str(Path(path, f.relative_to(cand))): f.read_bytes()
-                        for f in sorted(cand.rglob('*')) if f.is_file() and not f.is_symlink()}
+                return cand
         raise Unresolved('row %s has no folder for %s' % (row, path))
+
+    def row_tree(self, row, path, source=None):
+        cand = self._tree_root(row, path, source)
+        return {str(Path(path, f.relative_to(cand))): f.read_bytes()
+                for f in sorted(cand.rglob('*')) if f.is_file() and not f.is_symlink()}
+
+    def row_tree_links(self, row, path, source=None):
+        """{path: link attributes} of the symbolic links in the tree row_tree reads (a framework's Versions/Current
+        and its top-level links), as the overlay installs them (manifest "links")."""
+        cand = self._tree_root(row, path, source)
+        return {str(Path(path, f.relative_to(cand))): {'target': os.readlink(f), 'mode': '0755', 'owner': 'root:wheel'}
+                for f in sorted(cand.rglob('*')) if f.is_symlink()}
 
 
     def archive(self, row, archive):
@@ -598,6 +609,9 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
                 facts['archive'] = {'files': meta, 'dirs': dirs, 'links': links}
                 return files
             if w.get('tree'):
+                links = sources.row_tree_links(o['row'], entry['path'], w.get('source'))
+                if links:
+                    facts['links'] = links
                 return sources.row_tree(o['row'], entry['path'], w.get('source'))
             data = sources.row_file(o['row'], entry['path'], w.get('source'))
             original, signing = None, None     # a whole file replaces what earlier writers made, signature included
@@ -760,7 +774,7 @@ def _materialize(ledger, root, sources, out, store_dir, pack_of, phase_of, repo,
                 m['files'][p]['mtime'] = member['mtime']       # as `tar -x` leaves it
         for d, attrs in dirs.items():
             m.setdefault('dirs', {})[d] = attrs
-        for p, attrs in (unpacked or {}).get('links', {}).items():
+        for p, attrs in list((unpacked or {}).get('links', {}).items()) + list(facts.get('links', {}).items()):
             m.setdefault('links', {})[p] = attrs
         r = {'path': path, 'outcome': 'made', 'files': len(files), 'pack': pack, 'recipe': last,
              'writers': [w['recipe'] for w in entry['writers']], 'paths': sorted(files)}
@@ -864,8 +878,26 @@ def make_outputs(folder, given=None):
     return lookup
 
 
+class Expanded(Mapping):
+    """ROWS with some rows read from a folder made from them at build time (EXPANDED: {row: folder}), e.g. the KDK
+    dmg's System/Library/Extensions, expanded read only from the hash-checked row (as stages/inputs.sh expands it for
+    the builder VM)."""
+
+    def __init__(self, rows, expanded):
+        self.rows, self.expanded = rows, dict(expanded)
+
+    def __getitem__(self, key):
+        return self.expanded[key] if key in self.expanded else self.rows[key]
+
+    def __iter__(self):
+        return iter(set(self.rows) | set(self.expanded))
+
+    def __len__(self):
+        return len(set(self.rows) | set(self.expanded))
+
+
 def run(setfile, target, build, out, store=None, system=None, packs='auto', only=None, golden=None, builds=None,
-        base_root=None):
+        base_root=None, expanded=None):
     """(report, ledger) of materialising SET for TARGET and BUILD into OUT, as the command line does. BUILDS:
     {recipe: its staged make.sh output} (make_outputs)."""
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
@@ -877,6 +909,8 @@ def run(setfile, target, build, out, store=None, system=None, packs='auto', only
     private = LOCK['private_dir'](str(out))      # the run's checked row copies, removed when it is done
     try:
         rows = CheckedRows(repo_locks(build, golden), private)
+        if expanded:
+            rows = Expanded(rows, expanded)
         member = {r: n for n, d in defs.items() for r in d.get('recipes', [])}
         pack_of = lambda recipe: member.get(recipe) if member.get(recipe) in selected else None
         phase_of = lambda pack: defs[pack]['phase']

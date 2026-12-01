@@ -26,6 +26,11 @@ def entries(p):
         path, origin, inst = f['path'], f.get('origin'), f.get('install') or {}
         if 'edits' in f:
             continue                                   # the kernel collection, rebuilt by recovery.sh
+        if path.startswith('EFI/'):
+            continue                                   # the installer's EFI partition (OpenCore adds the kexts), not the BaseSystem
+        if f.get('tree') and origin.get('row') and not f.get('unpack'):   # a folder of a row, merged (ditto) at DEST
+            rest.append(('tree', path, 'inputs/%s/%s' % (origin['row'], f.get('source') or ''), ''))
+            continue
         if f.get('unpack') and origin.get('row'):       # a tar row unpacked at DEST (rec-python), root:wheel
             rest.append(('untar', path, 'inputs/' + origin['row'] + (f.get('source') or '!'), ''))
             continue
@@ -73,6 +78,8 @@ def main(argv):
         for action, dest, src, mode in rows:
             if any('|' in x or '\n' in x for x in (dest, src)):
                 raise SystemExit('rec-files.py: %s: a path with | or a newline: %s' % (name, dest))
+            if action == 'tree' and not os.path.isdir(os.path.join(folder, src)):
+                raise SystemExit('rec-files.py: %s: %s is not in the staged recipe (%s)' % (name, src, dest))
             if action in ('install', 'contents', 'untar') and not os.path.isfile(os.path.join(folder, src.split('!')[0])):   # a move's src is in the BaseSystem
                 raise SystemExit('rec-files.py: %s: %s is not in the staged recipe (%s)' % (name, src, dest))
         with open(os.path.join(folder, 'files.txt'), 'w') as out:

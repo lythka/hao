@@ -4,40 +4,64 @@
  "status": "product",
  "files": [
   {
-   "path": "System/Library/Extensions/AppleHIDKeyboard.kext",
+   "path": "EFI/OC/Kexts/IOHIDEventDriver.kext",
+   "tree": true,
    "origin": {
     "kind": "tahoe",
-    "name": "Tahoe AppleHIDKeyboard.kext",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); external keyboards",
-    "system": true
-   }
+    "row": "kdk",
+    "note": "Tahoe's (the build's KDK, with its executable) IOHIDEventDriver (an IOHIDFamily plug-in); on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt"
+   },
+   "source": "System/Library/Extensions/IOHIDFamily.kext/Contents/PlugIns/IOHIDEventDriver.kext"
   },
   {
-   "path": "System/Library/Extensions/AppleHIDMouse.kext",
+   "path": "EFI/OC/Kexts/AppleHIDKeyboard.kext",
+   "tree": true,
    "origin": {
     "kind": "tahoe",
-    "name": "Tahoe AppleHIDMouse.kext",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); external mice",
-    "system": true
-   }
+    "row": "kdk",
+    "note": "external keyboards; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+   },
+   "source": "System/Library/Extensions/AppleHIDKeyboard.kext"
   },
   {
-   "path": "System/Library/Extensions/IOBluetoothHIDDriver.kext",
+   "path": "EFI/OC/Kexts/AppleHIDMouse.kext",
+   "tree": true,
    "origin": {
     "kind": "tahoe",
-    "name": "Tahoe IOBluetoothHIDDriver.kext",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); Bluetooth HID",
-    "system": true
-   }
+    "row": "kdk",
+    "note": "external mice; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+   },
+   "source": "System/Library/Extensions/AppleHIDMouse.kext"
   },
   {
-   "path": "System/Library/Extensions/AppleBluetoothMultitouch.kext",
+   "path": "EFI/OC/Kexts/IOBluetoothHIDDriver.kext",
+   "tree": true,
    "origin": {
     "kind": "tahoe",
-    "name": "Tahoe AppleBluetoothMultitouch.kext",
-    "note": "bundle copied whole from the root-patched System by pipeline/recovery (ditto); Bluetooth trackpads",
-    "system": true
-   }
+    "row": "kdk",
+    "note": "Bluetooth HID; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+   },
+   "source": "System/Library/Extensions/IOBluetoothHIDDriver.kext"
+  },
+  {
+   "path": "EFI/OC/Kexts/AppleMultitouchDriver.kext",
+   "tree": true,
+   "origin": {
+    "kind": "tahoe",
+    "row": "kdk",
+    "note": "multitouch; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+   },
+   "source": "System/Library/Extensions/AppleMultitouchDriver.kext"
+  },
+  {
+   "path": "EFI/OC/Kexts/AppleBluetoothMultitouch.kext",
+   "tree": true,
+   "origin": {
+    "kind": "tahoe",
+    "row": "kdk",
+    "note": "Bluetooth trackpads; on the installer's EFI partition, loaded by OpenCore (Kernel Add, in kexts.txt order) into the Recovery it starts, so the Recovery kernel collection is not rebuilt (from the build's KDK, with its executable)"
+   },
+   "source": "System/Library/Extensions/AppleBluetoothMultitouch.kext"
   },
   {
    "path": "usr/local/ssdtools/btpower",
@@ -62,10 +86,6 @@
     "mode": "0644",
     "owner": "root:wheel"
    }
-  },
-  {
-   "path": "System/Library/KernelCollections/BaseSystemKernelExtensions.kc",
-   "edits": "edits/kc.json"
   }
  ],
  "requires": {
@@ -79,6 +99,7 @@
   "firmware": "any"
  },
  "inputs": [
-  "rec_btpower"
+  "rec_btpower",
+  "kdk"
  ]
 }

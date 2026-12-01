@@ -1,49 +1,60 @@
-"""Declaration check for rec-audio: patch.json `files` says what pipeline/recovery puts on the Recovery's
-BaseSystem (paths relative to its root): stages/rec-files.py turns it into the lines stages/recovery.sh installs
-(the recipe runs no script of its own), and those lines are the operations the former apply.sh ran. edits/ specs
-follow the edit-engine format. The recipe edits no bytes of a file (whole files and bundles are copied or built),
-so there is no byte-equality test and no real-input variable.
-python3.14 -I -B -m unittest discover -s patches/rec-audio/tests"""
+"""The Recovery's kexts are files on the installer's EFI partition, taken whole from their rows (OCLP's payload or the
+the build's KDK, expanded), and OpenCore adds them (Kernel Add) in kexts.txt's order: no Recovery kernel collection is
+rebuilt. Every bundle id in kexts.txt is a declared kext or a plug-in inside one (checked against the rows when this
+checkout's store has them).
+python3.14 -I -B -m unittest discover -s patches/NAME/tests"""
 import json
 from pathlib import Path
-import runpy
+import plistlib
+import subprocess
 import sys
 import unittest
 
 PATCH = Path(__file__).resolve().parents[1]
 TOP = PATCH.parents[1]
-sys.path.insert(0, str(TOP / 'src/host-tools/edit-engine/src'))
-import spec as S   # noqa: E402
+sys.path.insert(0, str(TOP / 'pipeline'))
+import patches   # noqa: E402
 
-FILES = json.loads((PATCH / 'patch.json').read_text())['files']
-PATHS = [f['path'] for f in FILES]
-ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
+P = json.loads((PATCH / 'patch.json').read_text())
+KEXTS = [f for f in P['files'] if f['path'].startswith('EFI/')]
+ORDER = [l.strip() for l in (PATCH / 'kexts.txt').read_text().splitlines() if l.strip() and not l.startswith('#')]
+
+
+def row(name):
+    if name == 'kdk':           # the KDK dmg, expanded at build time (installer.recovery_overlay): an expanded copy
+        import os
+        given = os.environ.get('HAO_TEST_KDK_EXPANDED')
+        return Path(given) if given else None
+    for folder in ('25G342', 'common'):
+        r = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/lock.py'), 'path',
+                            str(TOP / 'pipeline/inputs' / folder), name], capture_output=True, text=True)
+        if r.returncode == 0:
+            return Path(r.stdout.strip())
+    return None
 
 
 class Declaration(unittest.TestCase):
-    def test_every_spec_follows_the_format(self):
-        for f in FILES:
-            if 'edits' in f:
-                spec = S.load(PATCH / f['edits'])
-                self.assertEqual(S.validate(spec), [])
-                self.assertEqual(spec['path'], f['path'])
-        declared = {f['edits'] for f in FILES if 'edits' in f}
-        self.assertEqual({'edits/' + p.name for p in (PATCH / 'edits').glob('*.json')} if (PATCH / 'edits').is_dir() else set(), declared)
+    def test_declaration_has_no_problems(self):
+        self.assertEqual(patches.file_problems(str(PATCH), P), [])
 
-    def test_kernel_collection_spec_lists_kexts_txt(self):
-        spec = S.load(PATCH / 'edits/kc.json')
-        ids = (PATCH / 'kexts.txt').read_text().split()
-        self.assertEqual(spec['edits'][0]['op'], 'kc.link')
-        self.assertEqual(spec['edits'][0]['args']['bundles'], ids)
-        self.assertEqual(spec['path'], 'System/Library/KernelCollections/BaseSystemKernelExtensions.kc')
+    def test_kexts_are_efi_trees_from_rows(self):
+        self.assertTrue(KEXTS)
+        for f in KEXTS:
+            self.assertTrue(f['path'].startswith('EFI/OC/Kexts/') and f['path'].endswith('.kext'), f['path'])
+            self.assertTrue(f.get('tree') and f['origin'].get('row') in P['inputs'], f['path'])
+            self.assertTrue(f['source'].endswith('/' + f['path'].rsplit('/', 1)[1]), f['source'])
+        self.assertFalse([f for f in P['files'] if (f.get('origin') or {}).get('system') or 'edits' in f])
 
-    def test_declaration_gives_what_apply_sh_did(self):
-        # the former apply.sh's operations, as rec-files.py lines (action, destination, source, mode)
-        self.assertEqual(ENTRIES(json.loads((PATCH / 'patch.json').read_text())), [
-            ('system', 'System/Library/Extensions/AppleHDA.kext', '', ''),
-            ('system', 'System/Library/Extensions/IOAudioFamily.kext', '', ''),
-            ('system', 'System/Library/Extensions/AppleGFXHDA.kext', '', ''),
-        ])
+    def test_kexts_txt_names_the_declared_bundles(self):
+        found = {}
+        for f in KEXTS:
+            src = row(f['origin']['row'])
+            if src is None:
+                self.skipTest('row %s is not in this checkout\'s store' % f['origin']['row'])
+            bundle = src / f['source']
+            for info in [bundle / 'Contents/Info.plist'] + sorted(bundle.glob('Contents/PlugIns/*.kext/Contents/Info.plist')):
+                found[plistlib.loads(info.read_bytes())['CFBundleIdentifier']] = info
+        self.assertEqual([i for i in ORDER if i not in found], [])
 
 
 if __name__ == '__main__':
