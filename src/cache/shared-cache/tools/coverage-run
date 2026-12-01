@@ -421,6 +421,15 @@ def summary(run, tag):
     text += ('\nselectors/classes/protocols: results inside the cache (preoptimized) / made at run time; dyld_*: '
              'calls into the cache\'s tables (0 with Swift calls means the tables are not consulted); launch_set: '
              'the program has a prebuilt loader set in the cache; override: a cache image mapped from disk\n')
+    panes = run / f'logs-{tag}' / 'settings-panes.tsv'
+    if panes.is_file():
+        rows_ = [line.split('\t') for line in panes.read_text().splitlines()[1:] if line.count('\t') >= 5]
+        ready = sorted(int(r[4]) for r in rows_ if int(r[4]) >= 0)
+        median = ready[len(ready) // 2] if ready else None
+        text += (f'\nSystem Settings panes (URL open -> pane process spawned / idle 1 s), {len(rows_)} panes, median '
+                 f'ready {median} ms, slowest first:\n')
+        for r in sorted(rows_, key=lambda r: -int(r[4])):
+            text += f'  {r[0].split(":", 1)[-1]:52} {r[1][:40]:40} spawn {r[3]:>6} ms  ready {r[4]:>6} ms\n'
     (run / f'summary-{tag}.txt').write_text(text)
     print(text, end='')
 
