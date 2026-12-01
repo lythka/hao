@@ -38,7 +38,8 @@ void *MTLCodeGenServiceCreate(void) { return (void *)0x1000; }
 void MTLCodeGenServiceDestroy(void *s) { (void)s; }
 int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *t, size_t n) { (void)s; (void)p; (void)t; (void)n; return 0; }
 void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t n, reply_t cb) {
-  (void)s; count("compile");
+  (void)s; char what[32]; snprintf(what, sizeof what, "compile %u", type); count(what);
+  if (type == 7 && memmem(d, n, "FAIL7", 5)) { cb(2, NULL, 0, "error: unresolved visible function reference: f"); return; }
   if (n >= 4 && !memcmp(d, "FAIL", 4)) { cb(1, NULL, 0, "fake failure"); return; }
   if (n >= 4 && !memcmp(d, "SLOW", 4)) usleep(2000000);
   size_t rn = n + 16; unsigned char *r = malloc(rn);
@@ -255,6 +256,19 @@ class ReplyCache(unittest.TestCase):
         self.assertEqual(self.replay(b, HAO_REPLY_SEED=seed, HAO_REPLY_CACHE='seed')[1], b'exact-reply', 'exact first')
         other = cap(self.d / 'c.cap', self.stage(flags=0x500845), type_=1)
         self.assertNotEqual(self.replay(other, HAO_REPLY_SEED=seed, HAO_REPLY_CACHE='seed')[1], b'family-reply')
+
+    def test_type_1_is_never_sent_undowngraded(self):
+        """3802's old LLVM aborts its process on 27's AIR (app sweep: MPSNDArray kernels calling visible functions,
+        whose downgrade fails); such a request gets a failed compile and never reaches 3802."""
+        req = bytearray(self.stage())
+        req[0x108:0x10d] = b'FAIL7'
+        c = cap(self.d / 'a.cap', bytes(req), type_=1)
+        rc, r, err = self.replay(c, HAO_REPLY_CACHE='0')
+        self.assertEqual(rc, 1, err)
+        self.assertIn('reply error: the legacy compiler cannot read this function: error: unresolved visible function', err)
+        log = self.log.read_text().split()
+        self.assertIn('7', log)
+        self.assertNotIn('1', [x for x in log if x != 'compile'], 'nothing sent to 3802')
 
     def test_capture_log_names_where_each_reply_came_from(self):
         c = cap(self.d / 'a.cap', b'WHERE' * 40)

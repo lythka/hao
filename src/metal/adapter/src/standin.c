@@ -710,7 +710,7 @@ static uint8_t *reply7_module(const void *r, size_t rs, uint32_t *mn) {
   uint8_t *m = malloc(bl); memcpy(m, (const uint8_t *)r + bo + 4, bl); *mn = bl;
   return m;
 }
-static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *ms) {
+static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *ms, char **why) {
   const char *tp = getenv("HAO_DOWNGRADE_TEMPLATE");
   if (tp && !*tp) tp = NULL;
   size_t tn; uint8_t *t = tp ? readfile(tp, &tn) : NULL;
@@ -723,15 +723,16 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
   free(t); if (!q) return -1;
   dump("req7", i, q, qn);
   say("[standin] #%d downgrade: type 7 to 31001, %zu B, module %u B, name %.*s\n", i, qn, w[25], (int)w[23], (const char *)d + w[22]);
-  __block int ok = -1; __block uint8_t *m = NULL; __block uint32_t mn = 0;
+  __block int ok = -1; __block uint8_t *m = NULL; __block uint32_t mn = 0; __block char *e7 = NULL;
   ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), 0xffffffffu, 7, q, qn,
     ^(unsigned st, const void *r, size_t rs, const char *err) {
       say("[standin] #%d downgrade reply status=%u size=%zu err=%s\n", i, st, rs, err ? err : "-");
       dumplog(i, "#%d downgrade type=7 to 31001 size=%zu thread=%#llx status=%u reply=%zu err=%s\n", i, qn,
               (unsigned long long)tid(), st, rs, err ? err : "-");
       dump("reply7", i, r, rs);
-      if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0; });
-  *mod = m; *ms = mn; return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
+      if (st == 0 && (m = reply7_module(r, rs, &mn))) ok = 0;
+      else if (!e7) e7 = strdup(err && *err ? err : "the AIR downgrade gave no module"); });
+  *mod = m; *ms = mn; if (why) *why = e7; else free(e7); return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
 }
 
 // The test harness sets HAO_FE_MODULE_CACHE; the installed build uses hao_rc_root()'s metalfe/. 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
@@ -1337,13 +1338,28 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
+  // Type 1: 3802's LLVM cannot read 27's AIR, and on a module it cannot parse its default diagnostic handler aborts
+  // the process (27's MTLCompilerService: 25 crashes in an app sweep, MPSNDArray's ndArrayConvolution2D and another
+  // kernel that call visible functions, which the type-7 downgrade cannot resolve: "unresolved visible function
+  // reference"). So a request whose module was not downgraded is never sent: 27 gets a failed compile with 31001's
+  // reason (status 2, as 27's own compiler answers a request it cannot serve).
   uint8_t *sent = NULL;
   if (type == 1) {
-    uint8_t *m; uint32_t mn;
-    if (downgrade(i, d, sz, &m, &mn)) say("[standin] #%d downgrade FAILED, sending 27's module as is\n", i);
-    else { size_t on; sent = resplice(d, sz, NULL, 0, m, mn, &on); free(m);
-      if (sent) { say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
-        d = sent; sz = on; dump("sent", i, d, sz); } }
+    uint8_t *m = NULL; uint32_t mn = 0; char *why = NULL; size_t on = 0;
+    if (!downgrade(i, d, sz, &m, &mn, &why)) { sent = resplice(d, sz, NULL, 0, m, mn, &on); free(m); }
+    if (!sent) {
+      note("#%d type 1 (%zu B) not sent to 3802: its AIR could not be downgraded: %.300s", i, sz,
+           why ? why : "the downgraded module could not be spliced in");
+      char msg[600]; snprintf(msg, sizeof msg, "the legacy compiler cannot read this function: %s",
+                              why ? why : "the downgraded module could not be spliced in");
+      free(why);
+      cb(2, NULL, 0, msg);
+      dumplog(i, "#%d delivered to 27 (type 1, not downgraded)\n", i);
+      return;
+    }
+    free(why);
+    say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
+    d = sent; sz = on; dump("sent", i, d, sz);
   }
   rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");
   size_t ns; uint8_t *fixed = rp->st == 0 && type == 1 && reflection_fix() ? reflection27(i, rp->r, rp->rs, &ns) : NULL;
