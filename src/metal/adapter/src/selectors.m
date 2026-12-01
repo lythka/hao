@@ -110,6 +110,26 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelDevice @end
   if (slice != 0 || !answers(self, @selector(newTextureWithDescriptor:iosurface:plane:))) return nil;
   return [FWD(self) newTextureWithDescriptor:descriptor iosurface:iosurface plane:plane];
 }
+// 27's -[_MTLDevice targetDeviceArchitecture] is nil unless the driver overrides it (11.7.10 does not), and 27's
+// +[MTLLoader sliceIDForDevice:legacyDriverVersion:airntDriverVersion:] asserts on nil ("Target device architecture is
+// nil"): every load or serialization of a binary archive ends the process (RenderBox's archive.metallib in
+// iconservicesagent, the Dock's extra service and Siri). OCLP's MetalOld has that assert's branch replaced by nops, so
+// its slice ID is 0 (messages to nil) and the archive loads without a slice for this GPU. The same answer without a
+// code patch: an architecture of zeros. Every other reader in 27 takes cpuType, subType or versionCombined from it
+// (0, as from nil); the two that test it for nil are below.
+- (id)targetDeviceArchitecture {
+  static id arch;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    Class c = objc_getClass("MTLTargetDeviceArchitecture");
+    if (c) arch = ((id (*)(id, SEL))objc_msgSend)(((id (*)(id, SEL))objc_msgSend)((id)c, sel_registerName("alloc")), sel_registerName("init"));
+  });
+  return arch;
+}
+// 27 looks an archive's URL up in, and records it to, the per-application stores of archives recompiled for this
+// GPU's architecture, when the device has one. It has none to name: as with nil, no lookup and no record.
+- (id)lookupRecompiledBinaryArchive:(id)url { (void)url; return nil; }
+- (void)recordBinaryArchiveUsage:(id)url { (void)url; }
 // metalold-selectors' answers for the device SPI nobody answers under 27 (object kinds this stack does not have)
 - (id)newLibraryWithCIFiltersForComputePipeline:(id)pipeline imageFilterFunctionInfo:(id)info error:(id *)error { (void)pipeline; (void)info; return unsupported(error, _cmd); }
 - (id)newLibraryWithGraphs:(id)graphs functions:(id)functions error:(id *)error { (void)graphs; (void)functions; return unsupported(error, _cmd); }

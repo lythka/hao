@@ -65,6 +65,8 @@ int main(int argc, char **argv) {
                         @[@"FakeIGAccelRenderCommandEncoder", @"setDepthTestMinBound:maxBound:"], @[@"FakeIGAccelTexture", @"newTextureViewWithDescriptor:"],
                         @[@"FakeIGAccelBuffer", @"sparseBufferTier"], @[@"FakeIGAccelDevice", @"newBufferWithDescriptor:"],
                         @[@"FakeIGAccelParallelRenderCommandEncoder", @"barrierAfterQueueStages:beforeStages:"],
+                        @[@"FakeIGAccelDevice", @"targetDeviceArchitecture"], @[@"FakeIGAccelDevice", @"lookupRecompiledBinaryArchive:"],
+                        @[@"FakeIGAccelDevice", @"recordBinaryArchiveUsage:"],
                         @[@"FakeIGComputePipelineState", @"forwardProgressUsage"]];
     NSMutableDictionary *before = [NSMutableDictionary new];
     for (NSArray *c in checks) before[[c componentsJoinedByString:@" "]] = where(objc_getClass([c[0] UTF8String]), [c[1] UTF8String]);
@@ -185,6 +187,17 @@ int main(int argc, char **argv) {
       ts2 = ((MTLSize (*)(id, SEL, NSInteger, NSUInteger, NSUInteger, NSUInteger))objc_msgSend_stret)(d,
           sel_registerName("tileSizeWithSparsePageSize:textureType:pixelFormat:sampleCount:"), 101, 2, 70, 1); }), takeLog()];
     dv[@"tile sizes"] = @[@[@(ts.width), @(ts.height), @(ts.depth)], @[@(ts2.width), @(ts2.height), @(ts2.depth)]];
+    // the architecture of zeros (27's slice-ID assert), one object per process; no recompiled-archive lookup or record
+    __block id arch = nil, arch2 = nil, found = @"x";
+    __block int cpu = -1, sub = -1, combined = -1; __block unsigned long long driver = 1;
+    NSURL *au = [NSURL fileURLWithPath:@"/nonexistent/archive.metallib"];
+    dv[@"architecture"] = attempt(^{
+      arch = SEND(id, d, "targetDeviceArchitecture"); arch2 = SEND(id, d, "targetDeviceArchitecture");
+      cpu = SEND(int, arch, "cpuType"); sub = SEND(int, arch, "subType"); combined = SEND(int, arch, "versionCombined");
+      driver = SEND(unsigned long long, arch, "driverVersion");
+      found = SEND(id, d, "lookupRecompiledBinaryArchive:", au); SEND(void, d, "recordBinaryArchiveUsage:", au); });
+    dv[@"architecture values"] = @[arch ? NSStringFromClass([arch class]) : @"nil", @(arch == arch2), @(cpu), @(sub), @(combined),
+                                   @(driver), @(found == nil)];
     R[@"device"] = dv;
     R[@"calls"] = calls;
     printf("%s\n", [[[NSString alloc] initWithData:[NSJSONSerialization dataWithJSONObject:R options:NSJSONWritingSortedKeys error:nil]

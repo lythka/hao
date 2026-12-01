@@ -171,7 +171,7 @@ installs them. Not booted yet.
    load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
    outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
    outside 27's Metal (the driver's own method, or another fix: libargbuf's `useHeap(s):` hooks, metalold-selectors).
-   On the host replay with the real driver: 52 methods on 10 classes. `HAO_METAL27_SELECTORS=0` turns it off.
+   On the host replay with the real driver: 55 methods on 10 classes. `HAO_METAL27_SELECTORS=0` turns it off.
 
    | Class (27 base) | Selectors | Answer |
    |---|---|---|
@@ -189,6 +189,7 @@ installs them. Not booted yet.
    | compute pipeline state | `forwardProgressUsage` | automatic (0) |
    | device | `copyIOSurfaceSharedTextureProperties:` | nil: 27's `newSharedTextureWithDescriptor:` sends it to the device, unguarded, for a private-storage descriptor, and returns nil without properties |
    | device | `newTextureWithDescriptor:iosurface:plane:slice:` | the plane call for slice 0, else nil |
+   | device | `targetDeviceArchitecture`, `lookupRecompiledBinaryArchive:`, `recordBinaryArchiveUsage:` | an architecture of zeros (`MTLTargetDeviceArchitecture`: cpuType, subType, version, driverVersion 0); no lookup, no record. 27's base answers nil and `+[MTLLoader sliceIDForDevice:…]` asserts on nil ("Target device architecture is nil") whenever a binary archive is loaded or serialized: RenderBox's `archive.metallib` in iconservicesagent, the Dock's extra service and Siri. OCLP's MetalOld has that assert's branch replaced by nops, so its slice ID is 0; zeros give 27 the same. Every other reader in 27 only takes the fields (0, as from nil); the two that test for nil keep the nil behaviour |
    | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, the two sparse tile sizes, `newCompressedTextureViewWithPixelFormat:…`) | metalold-selectors' answers |
 
    `supportsDynamicAttributeStride` (and `supportsFamily:MTLGPUFamilyMac2`) is NO for the HD 4000 under 27: 27 computes
@@ -261,7 +262,7 @@ then runs each case as its own process under `sandbox-exec`, with every file wri
 `results/<timestamp>/`, and a 120 s watchdog; after two timeouts it skips the rest. `DYLD_*` go through
 `/usr/bin/env`'s argv (SIP-protected binaries drop them from their own environment). Afterwards
 `rm -rf ~/metal27-adapter-test*` removes everything; nothing outside the results folder is written, which
-`writes-check.txt` shows for Metal's user cache dir. No root. 28 processes, about 2–4 minutes.
+`writes-check.txt` shows for Metal's user cache dir. No root. 43 processes, a few minutes.
 
 On the image, OCLP's HD 4000 driver carries two weak dylibs (`/usr/lib/libmetal-framebuffer.dylib` from
 [golden-gate-metal-framebuffer](../../../patches/golden-gate-metal-framebuffer/README.md), `libmetalold-selectors.dylib`
@@ -297,6 +298,8 @@ Cases (`KERNEL` argument of the test program):
 | `fc-render` | `fc_vertex` + `fc_fragment`, both specialized; the colour is a function constant | as `render-color` |
 | `fc-coredisplay` | the system's CoreDisplay `default.metallib` (`lib/coredisplay.metallib` links to it): `ViewportToNDC` + `GPUPass` specialized with `HAO_FC_AVAILABLE`, `HAO_FC_OPTIONAL` (default 0) | pipeline only |
 | `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
+| `binary-archive` | `-newBinaryArchiveWithDescriptor:error:` with METALLIB as the archive's URL (`lib/renderbox-archive.metallib` links to RenderBox's own); with `HAO_ARCHIVE_KERNELS=LIB`, then `add1`'s compute pipeline with that archive in `binaryArchives`, and the pipeline added to a new archive that is serialized into `TMPDIR` | an archive or nil with an error, and the pipeline; add and serialize are reported only |
+| `device-info` | `supportsFamily:` for every GPU family, the capability getters that gate paths the driver has no code for, a few limits | every answer printed (`[test] family`, `capability`, `value`); nothing raised |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
 (M4 Max), through the system Metal and through Metal27 + shim (27's XPC compiler), all three render cases PASS with
@@ -496,6 +499,18 @@ downgrade, reflection asked for), and the type-15 reply equals the reply without
 byte-identical to before the change. 3802's replies differ between any two runs, with or without the change and
 under MetalOld too, in 1 to 6 bytes at the same offsets, same size (not identified; a per-process value).
 
+**Host replay, binary archives and the device's answers (2026-12-01).** In an app sweep on the target, iconservicesagent
+(6 reports), the Dock's extra service (5) and Siri (1) aborted in `RB::FunctionLibrary` → `-[_MTLBinaryArchive
+initWithOptions:device:url:error:]` → `+[MTLLoader sliceIDForDevice:…]` ("Target device architecture is nil"). The host
+replay reproduces it (`binary-archive` with RenderBox's archive: CRASH signal 6, the same assertion). Under MetalOld
+(`host-control.sh`) the same call gives an archive, a pipeline that names it compiles, a new archive takes the pipeline
+and `serializeToURL:` fails with an error. With the shim's architecture of zeros 27's Metal gives exactly that
+(`url=1 archive=1 error=-/0 pipeline=1 new=1 add=1 serialize=0`; `HAO_METAL27_SELECTORS=0`: the abort). Not run on the
+target yet. `device-info` gives the same answers under MetalOld and under 27's Metal on the replay device: families
+Mac1, Common1, Common2 (no Mac2, no Metal3); function pointers, binary function pointers, dynamic libraries, ray
+tracing, mesh shaders and indirect command buffers NO; binary archives and pipeline libraries YES. The one difference:
+`supportsDynamicAttributeStride` is unanswered under MetalOld and NO under 27.
+
 ## Verify
 
 ```sh
@@ -511,7 +526,8 @@ Without Apple binaries (Xcode needed for the compiled parts): the selector table
 the installed shim and a fake driver image, classes placed like the HD 4000 driver's under the host's own x86_64 27
 Metal in Rosetta; before, 27's stubs raise or nothing answers; after a device of the fake driver is made, every
 selector answers from the shim with the answers above, forwarded arguments checked, the driver's and another image's
-answers kept, a second attach adds nothing, `HAO_METAL27_SELECTORS=0` adds nothing); inputs and their refusal; the template's framing;
+answers kept, a second attach adds nothing, `HAO_METAL27_SELECTORS=0` adds nothing; with `METAL_ADAPTER_HOSTRT` and
+`METAL_ADAPTER_BUNDLE` also `binary-archive` on RenderBox's archive through the real driver, with and without the table); inputs and their refusal; the template's framing;
 `add_reexport` on a dylib built here; `run.sh`'s syntax; the stand-in's type-7 build, module splice, refusal of an
 unknown layout and type-13 rewriting, on synthetic requests, built natively from `src/standin.c`; its reflection cut
 on synthetic replies (vertex and compute cut; fragment, newer versions, a wrong table count and a reply that is not

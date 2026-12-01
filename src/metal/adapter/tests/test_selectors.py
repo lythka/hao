@@ -14,10 +14,12 @@ raising: residency sets no-ops, newResidencySetWithDescriptor: and the other uns
 NSCocoaErrorDomain/NSFeatureUnsupportedError, the stride setters forwarded to the static calls with their arguments,
 barriers on every encoder kind, compute useHeap(s), depth bounds, texture views from a descriptor (format, type, ranges,
 swizzle), sparse tiers none, firstMipmapInTail/tailSizeInBytes, forwardProgressUsage, the metalold-selectors device
-answers (stret tile sizes, newBufferWithDescriptor:), the IOSurface slice rule; the driver's own answer and another
+answers (stret tile sizes, newBufferWithDescriptor:), the IOSurface slice rule, the target architecture of zeros (and
+no recompiled-archive lookup or record); the driver's own answer and another
 image's answer (libargbuf's hook) are kept, a subclass inherits, a class without a table entry is untouched, a second
 attach adds nothing, HAO_METAL27_SELECTORS=0 adds nothing; the shim links neither Foundation nor Metal."""
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
@@ -110,6 +112,16 @@ class Selectors(unittest.TestCase):
         self.assertEqual(d['buffer descriptor'].split('\n')[1:], ['newBufferWithLength:options: 4096 32', ''])
         self.assertEqual(d['tile sizes'], [[11, 22, 33], [11, 22, 33]])
 
+    def test_target_architecture(self):
+        """27 answers nil for the device's target architecture and asserts on that when it loads or writes a binary
+        archive; the shim's is all zeros (what MetalOld's patched-out assert left), and the two readers that test it
+        for nil keep the nil answer."""
+        self.assertEqual(self.on['before']['FakeIGAccelDevice targetDeviceArchitecture'], 'metal')
+        d = self.on['device']
+        self.assertEqual(d['architecture'], 'ok')
+        self.assertEqual(d['architecture values'], ['MTLTargetDeviceArchitecture', 1, 0, 0, 0, 0, 1])
+        self.assertEqual(self.off['after']['FakeIGAccelDevice targetDeviceArchitecture'], 'metal')
+
     def test_kept_inherited_and_untouched(self):
         a = self.on['after']
         self.assertEqual(a['FakeIGAccelRenderCommandEncoder useResidencySet:'], 'driver')
@@ -130,6 +142,35 @@ class Selectors(unittest.TestCase):
         libs = subprocess.run(['otool', '-L', str(self.shim)], capture_output=True, text=True, check=True).stdout
         self.assertNotIn('/Foundation.framework', libs)
         self.assertNotIn('/Metal.framework', libs)
+
+
+@unittest.skipUnless(os.environ.get('METAL_ADAPTER_HOSTRT') and os.environ.get('METAL_ADAPTER_BUNDLE') and
+                     Path(MAKE['RENDERBOX_ARCHIVE']).is_file(),
+                     'set METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (macOS 27 host)')
+class HostReplayBinaryArchive(unittest.TestCase):
+    """The real driver under Rosetta (host-replay.sh), 27's Metal and the bundle's shim: RenderBox's own
+    archive.metallib through -newBinaryArchiveWithDescriptor:error:, as iconservicesagent, the Dock's extra service and
+    Siri load it; then a compute pipeline that names the archive."""
+    def replay(self, name, *env):
+        out = Path(tempfile.mkdtemp())
+        try:
+            r = subprocess.run([str(TOOL / 'host-replay.sh'), os.environ['METAL_ADAPTER_HOSTRT'],
+                                os.environ['METAL_ADAPTER_BUNDLE'], str(out), name, 'binary-archive',
+                                'renderbox-archive.metallib', 'HAO_ARCHIVE_KERNELS=lib/kernels-27.metallib', *env],
+                               capture_output=True, text=True)
+            return r.stdout, (out / name / 'log.txt').read_text(errors='replace')
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+
+    def test_archive_loads_and_a_pipeline_names_it(self):
+        line, log = self.replay('archive')
+        self.assertIn('status=PASS', line, log[-2000:])
+        self.assertIn('url=1 archive=1 error=-/0 architecture=1 pipeline=1', line)   # MetalOld's answer (host-control.sh)
+
+    def test_without_the_table_27_asserts(self):
+        line, log = self.replay('archive-off', 'HAO_METAL27_SELECTORS=0')
+        self.assertIn('status=CRASH signal=6', line)
+        self.assertIn('Target device architecture is nil', log)
 
 
 if __name__ == '__main__':

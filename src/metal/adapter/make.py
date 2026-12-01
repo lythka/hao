@@ -56,6 +56,7 @@ MTLCOMPILER = '/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions'
 BUNDLE = 'metal27-adapter-test'
 CORE_DISPLAY_METALLIB = '/System/Library/Frameworks/CoreDisplay.framework/Versions/A/Resources/default.metallib'
 QUARTZ_CORE_METALLIB = '/System/Library/Frameworks/QuartzCore.framework/Versions/A/Resources/default.metallib'
+RENDERBOX_ARCHIVE = '/System/Library/PrivateFrameworks/RenderBox.framework/Versions/A/Resources/archive.metallib'
 CC = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-Wall']
 SIGNED = ['bin/metal-adapter-test', 'bin/q2log.dylib', 'fw/Metal.framework/Versions/A/libHaoMetalShim.dylib',
           'fw/MTLCompiler.framework/Versions/32023/MTLCompiler', 'fw/MTLCompiler.framework/Versions/32024/MTLCompiler']
@@ -306,6 +307,7 @@ def build_bundle(out, cache, metalold, template=None, tar=False):
     #    the fc-coredisplay case reads the running system's own CoreDisplay metallib (WindowServer's first pipeline)
     (b / 'lib/coredisplay.metallib').symlink_to(CORE_DISPLAY_METALLIB)
     (b / 'lib/quartzcore.metallib').symlink_to(QUARTZ_CORE_METALLIB)   # fc-all: WindowServer's other specializations
+    (b / 'lib/renderbox-archive.metallib').symlink_to(RENDERBOX_ARCHIVE)   # binary-archive: RenderBox's own archive
     # 8. runner, README, sources, manifest
     shutil.copyfile(HERE / 'run.sh', b / 'run.sh')
     os.chmod(b / 'run.sh', 0o755)

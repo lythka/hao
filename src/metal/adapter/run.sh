@@ -110,6 +110,8 @@ run_case control-reflect-add1    add1            kernels-27.metallib HAO_EXPECT=
 run_case control-reflect-render-texture render-texture render-27.metallib HAO_EXPECT=control HAO_REFLECTION=1
 run_case control-fc-compute      fc-compute      constants-27.metallib HAO_EXPECT=control
 run_case control-fc-render       fc-render       constants-27.metallib HAO_EXPECT=control
+run_case control-binary-archive  binary-archive  renderbox-archive.metallib HAO_EXPECT=control HAO_ARCHIVE_KERNELS=$B/lib/kernels-27.metallib
+run_case control-device-info     device-info     kernels-27.metallib HAO_EXPECT=control
 if (( missing )) && [[ -z ${HAO_RUN_ALL:-} ]]; then  # HAO_RUN_ALL=1: host plumbing test only
   say "adapter runs SKIPPED: an OCLP file they use is missing (see above)"
 else
@@ -139,6 +141,9 @@ else
   run_case adapter-stitch         stitch         stitch-27.metallib    $ADAPTER $FLIP
   run_case adapter-stitch-kernel  stitch-kernel  stitch-27.metallib    $ADAPTER $FLIP
   run_case adapter-coreimage      coreimage      stitch-27.metallib    $ADAPTER $FLIP
+  say "---- adapter, RenderBox's binary archive (no slice for this GPU), a pipeline that names it; the device's answers"
+  run_case adapter-binary-archive binary-archive renderbox-archive.metallib $ADAPTER $FLIP HAO_ARCHIVE_KERNELS=$B/lib/kernels-27.metallib
+  run_case adapter-device-info    device-info    kernels-27.metallib        $ADAPTER $FLIP
   say "---- A/B: render without the descriptor translation (expected: the driver misreads 27's structs, CRASH)"
   run_case adapter-nolayouts-render-color render-color render-27.metallib $ADAPTER $FLIP HAO_METAL27_LAYOUTS=0
   say "---- A/B: 3802's reflection unchanged (expected: CRASH in 27's reflection reader, as every r3 render run)"
@@ -184,6 +189,9 @@ for f in $(find $HOME/Library/Logs/DiagnosticReports -newer $R/.start -type f 2>
   same_refl() { pass control-reflect-$1 && pass adapter-reflect-$1 && [[ -n "$(refl control-reflect-$1)" ]] &&
                 [[ "$(refl control-reflect-$1)" == "$(refl adapter-reflect-$1)" ]]; }
   if same_refl add1 && same_refl render-texture; then rfl=PASS; else rfl=FAIL; fi
+  if pass adapter-binary-archive; then arc=PASS; else arc=FAIL; fi
+  info() { grep -E '^\[test\] (family|capability|value) ' $R/$1/log.txt 2>/dev/null; }
+  inf=$(diff <(info control-device-info) <(info adapter-device-info) | grep -c '^>')
   print "control (system Metal = OCLP wrapper + MetalOld): $ctl"
   print "adapter (27.2.1 Metal, in-process OCLP 31001 + 3802): $ad"
   print "xpc variant (27.2.1 Metal, system MTLCompilerService, no flip): $xpc"
@@ -191,6 +199,8 @@ for f in $(find $HOME/Library/Logs/DiagnosticReports -newer $R/.start -type f 2>
   print "render adapter (27.2.1 Metal): $rad"
   print "reflection (adapter PASS, argument reflection identical to the control's): $rfl"
   print "function constants adapter (compute and draw PASS, CoreDisplay's GPUPass pipeline COMPILE-OK): $fcad"
+  print "binary archive adapter (RenderBox's archive loads or fails with an error, a pipeline naming it compiles): $arc"
+  print "device answers (families, capabilities): $inf line(s) differ from the control's (adapter-device-info/log.txt)"
   case "$ctl/$ad" in
     PASS/PASS) print "=> YES: macOS 27's own Metal ran both kernels on the HD 4000 with correct results (compute).";;
     PASS/PASS-MANUAL) print "=> YES with a hand-made device: compile and execution work; MTLCreateSystemDefaultDevice did not give the device (see adapter-add1).";;
