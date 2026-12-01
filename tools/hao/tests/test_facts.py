@@ -28,9 +28,14 @@ import signing as SIGN      # noqa: E402
 SECRET = bytes(range(32))
 OTHER = bytes(range(1, 33))
 BUILD = '26B131'
-# the runtime's loader, faked: refuses a pack whose body says REFUSE, else accepts with row counts
+# the runtime's loader, faked: --facts-formats prints $FORMATS (none: an older runtime); --facts-check refuses a
+# name (dot and .part aside) that disagrees with the header, or a body saying REFUSE, else accepts with row counts
 CHECKER = '''#!/bin/sh
+if [ "$1" = --facts-formats ]; then [ -n "$FORMATS" ] && printf "$FORMATS" && exit 0; echo "unknown option" >&2; exit 2; fi
 [ "$1" = --facts-check ] || exit 2
+name=$(/usr/bin/basename "$2" .part); name=${name#.}
+want=$(/usr/bin/head -1 "$2" | /usr/bin/sed -E 's/^hao-facts [0-9]+ build=([^ ]+) version=([0-9]+)$/\\1-\\2.haofacts/')
+[ "$name" = "$want" ] || { echo "refused: the name $name disagrees with its header ($want)"; exit 1; }
 if /usr/bin/grep -q REFUSE "$2"; then echo "refused: objc-enum line 3: unknown kind"; exit 1; fi
 echo "accepted: 2 Swift walk facts, 1 call map row, 0 ObjC enum conversions, 1 interface unit"
 '''
@@ -123,6 +128,7 @@ class Facts(unittest.TestCase):
         self.c = CON.Console('steps', out=self.out, err=self.out, env={})
         self.commands = []
         self.acl = {}
+        self.formats = ''          # the fake runtime has no --facts-formats unless set
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -131,6 +137,8 @@ class Facts(unittest.TestCase):
         self.commands.append(list(argv))
         if argv[:2] == ['/usr/sbin/sysctl', '-n']:
             return subprocess.CompletedProcess(argv, 0, BUILD + '\n', '')
+        if argv[1:2] == ['--facts-formats']:
+            kw = dict(kw, env=dict(os.environ, FORMATS=self.formats))
         return subprocess.run(argv, **kw)
 
     def place(self):
@@ -184,7 +192,8 @@ class Facts(unittest.TestCase):
         self.assertIn('need a newer hao runtime', text)
         self.assertFalse(self.folder.exists())
         self.assertNotIn(row(p2, 2)['url'], web.asked)
-        self.assertFalse([cmd for cmd in self.commands if cmd[:1] != ['/usr/sbin/sysctl']])
+        self.assertFalse([cmd for cmd in self.commands if cmd[:1] != ['/usr/sbin/sysctl']
+                          and cmd[1:] != ['--facts-formats']])
 
     def test_release_entry_and_baseline(self):
         p1 = pack(1)
@@ -196,6 +205,27 @@ class Facts(unittest.TestCase):
         (self.baseline / '26B131-1.haofacts').unlink()
         self.assertEqual(self.update(Web({row(p1, 1)['url']: p1}), release=rel), 0)
         self.assertEqual(self.installed(), ['26B131-1.haofacts'])
+
+    def test_formats_from_the_runtime(self):
+        p5 = pack(5, fmt=2)
+        self.formats = '1\\n2\\n'
+        web = Web(index(row(p5, 5, fmt=2), extra={row(p5, 5, fmt=2)['url']: p5}))
+        self.assertEqual(self.update(web), 0)
+        self.assertEqual(self.installed(), ['26B131-5.haofacts'])
+        self.assertNotIn('format 1 assumed', self.out.getvalue())
+
+    def test_formats_fallback_said_at_show(self):
+        self.c = CON.Console('files', out=self.out, err=self.out, env={})
+        self.assertEqual(self.update(install=False), 0)
+        self.assertIn('no --facts-formats', self.out.getvalue())
+
+    def test_formats_fallback_quiet_by_default(self):
+        self.assertEqual(self.update(install=False), 0)
+        self.assertNotIn('no --facts-formats', self.out.getvalue())
+
+    def test_installed_under_the_header_name(self):
+        self.assertEqual(self.update(from_=self.from_file(pack(4), name='download (1).haofacts')), 0)
+        self.assertEqual(self.installed(), ['26B131-4.haofacts'])
 
     def test_newer_format_only(self):
         p5 = pack(5, fmt=2)

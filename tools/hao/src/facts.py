@@ -17,7 +17,9 @@ runtime's loader (--facts-check) decides on the rest. Where packs come from, eac
   the facts index        facts.json (+ facts.json.sig) at data/host.json "facts_index": SSHSIG, namespace hao-release,
                          the release keys hao carries (src/signing.py), as release.json; entries pin each pack's sha256
   --from FILE            FILE.sig, an SSHSIG of the pack itself, namespace hao-release
-The newest entry whose build is this Mac's kern.osversion and whose format this runtime reads is taken.
+The newest entry whose build is this Mac's kern.osversion and whose format this runtime reads (`/usr/libexec/hao
+--facts-formats`, one per line; format 1 for a runtime without the option) is taken. A pack is installed under
+exactly `<build>-<version>.haofacts` from its header, whatever the downloaded file was called.
 
 Installed in /Library/Application Support/hao/facts, which libhao trusts by who can write it: that folder and every
 folder above it are root's, not writable by group or others, carry no ACL that grants writing and are not links; a pack
@@ -49,7 +51,7 @@ FACTS = Path('/Library/Application Support/hao/facts')
 BASELINE = Path('/usr/lib/hao/facts')           # the runtime payload's own pack, on the System volume (when it has one)
 PREVIOUS = 'previous'
 SUFFIX = '.haofacts'
-FORMATS = (1,)                                  # the pack formats the v0.0.1 runtime reads (its frozen consumer set)
+FALLBACK_FORMATS = (1,)                         # a runtime without --facts-formats (older than the option) reads format 1
 PACK_LIMIT = 64 << 20
 INDEX_LIMIT = 1 << 20
 NAME = re.compile(r'^([0-9A-Za-z]{4,16})-([0-9]{1,9})\.haofacts$')
@@ -290,12 +292,27 @@ def running_build(run=subprocess.run):
         return None
 
 
-def choose(entries, build, above):
+def formats(c, launcher, run=subprocess.run):
+    """The pack formats this runtime reads: `LAUNCHER --facts-formats` prints one per line (exit 0); a runtime without
+    the option reads format 1 (said at -v)."""
+    try:
+        r = run([launcher, '--facts-formats'], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+        found = [l.strip() for l in (r.stdout or '').splitlines() if l.strip()]
+        if r.returncode == 0 and found and all(re.match(r'^[0-9]{1,4}$', l) for l in found):
+            return tuple(sorted({int(l) for l in found}))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    c.item('the runtime does not list its definition formats (no --facts-formats): format %s assumed'
+           % ', '.join(map(str, FALLBACK_FORMATS)), 'files', ev='facts.formats', fallback=True)
+    return FALLBACK_FORMATS
+
+
+def choose(entries, build, above, readable_formats=FALLBACK_FORMATS):
     """(newest entry for BUILD of a readable format above version ABOVE, whether a newer one needs a newer runtime)."""
     mine = [e for e in entries if e['build'] == build and e['version'] > above]
-    readable = [e for e in mine if e['format'] in FORMATS]
+    readable = [e for e in mine if e['format'] in readable_formats]
     best = max(readable, key=lambda e: e['version']) if readable else None
-    newer = any(e['format'] not in FORMATS and (best is None or e['version'] > best['version']) for e in mine)
+    newer = any(e['format'] not in readable_formats and (best is None or e['version'] > best['version']) for e in mine)
     return best, newer
 
 
@@ -436,6 +453,7 @@ def update(a, c, install=False, release=None, env=None, euid=None, run=subproces
         kept=max(kept) if kept else None)
     if install and getattr(a, 'revert', False):
         return revert(c, place, build, launcher, authorize, run)
+    readable = formats(c, launcher, run)
     if keys is None:
         try:
             keys = SIGN.load_keys()
@@ -450,7 +468,7 @@ def update(a, c, install=False, release=None, env=None, euid=None, run=subproces
         if pack.build != build:
             raise Stopped('these definitions are for macOS build %s; this Mac runs %s' % (pack.build, build), code=5,
                           untouched='nothing was installed')
-        if pack.format not in FORMATS:
+        if pack.format not in readable:
             raise Stopped('these definitions need a newer hao runtime (format %d)' % pack.format, code=5,
                           untouched='nothing was installed', options=['install a newer hao release first'])
         if pack.version <= max(using, base):
@@ -464,7 +482,7 @@ def update(a, c, install=False, release=None, env=None, euid=None, run=subproces
     if rel:
         entries.append(rel)
     entries += index_entries(index_url() if index is None else index, keys, opener)
-    best, newer = choose(entries, build, max(using, base))
+    best, newer = choose(entries, build, max(using, base), readable)
     if best is None:
         more = ['newer definitions need a newer hao runtime: install a newer hao release first'] if newer else []
         c.done('no newer definitions are available (in use: %s)' % describe(using, base), more=more, available=None)
