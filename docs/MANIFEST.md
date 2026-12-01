@@ -59,26 +59,26 @@ Undeclared: opencore-generic, opencore-mbp92.
 | hao-opencore | 65a6b576c5ef | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131, golden-gate | hao_runtime 5391a5f3 payload; kernel_repair_efi acc92dff kernel-repairs-26B131-r44; kernel_repair_binding f455351f binding (hao-patcher 97ffe711); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 0792aabf92e8 | product | oclp-hook | yes | alpha-v0.1.0, dev-alpha-v0.1.0, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131, golden-gate | hao_runtime 5391a5f3 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | hao_runtime_fold ecb04933 payload |
-| hao-runtime-fold-catalog | e335d0e2a654 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-full-witness | hao_runtime_fold_catalog 36cb3707 payload |
+| hao-runtime-fold-catalog | 2bf6d1f2fd24 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-full-witness | hao_runtime_fold_catalog 8d2a4336 payload |
 | metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
 | metal-metalold | de68dca27574 | unfinished | oclp-hook | yes | - | metalold_22d68 46fba581 MetalOld.dylib |
 | metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 66849840b56e | product | post | undeclared | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-metal27, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, golden-gate-26B131, golden-gate | - |
 | rec-audio | f9c3721c5461 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-bluetooth-input | dfc9cc3dd191 | product | recovery | yes | recovery | rec_btpower 461e3044 btpower; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-brightness-keys | e14472267c9b | product | recovery | yes | recovery | rec_brightkeys d87ba003 brightkeys |
+| rec-bluetooth-input | dfc9cc3dd191 | product | recovery | yes | recovery | rec_btpower 461e3044 btpower (hao-patcher e593a6a9); kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
+| rec-brightness-keys | e14472267c9b | product | recovery | yes | recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
 | rec-display-ethernet | afb8c6b23517 | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
 | rec-install-volume | 971a96df5ee2 | product | post | no: row enduser_recovery | - | enduser_recovery ? ? |
-| rec-installer-startup | 7e9c9a50994e | product | recovery | yes | recovery | installer_boot 132f49bd installer-boot.tar |
-| rec-language-list | e2fe7a06d6b8 | product | recovery | yes | recovery | rec_lcwrap f3122d83 lcwrap; rec_lcfast 28dae2ac lcfast.dylib |
+| rec-installer-startup | 7e9c9a50994e | product | recovery | yes | recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
+| rec-language-list | e2fe7a06d6b8 | product | recovery | yes | recovery | rec_lcwrap f3122d83 lcwrap (hao-patcher e593a6a9); rec_lcfast 28dae2ac lcfast.dylib (hao-patcher e593a6a9) |
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
 | rec-python | 230342a9708d | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | c4738143bea1 | product | recovery | yes | recovery | rec_install_assistant 63298204 InstallAssistant; ssdinstall dfc191bc ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
-| rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
+| rec-reinstall | c4738143bea1 | product | recovery | yes | recovery | rec_install_assistant 63298204 InstallAssistant (hao-patcher 8aeb7a95); ssdinstall dfc191bc ssdinstall (hao-patcher e593a6a9); ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64 (hao-patcher e593a6a9); golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard (hao-patcher e593a6a9) |
 | rec-wifi | 953a8ab65aeb | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122 |
-| rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
+| rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib (hao-patcher e593a6a9) |
 
 ### Files each patch installs
 
@@ -396,7 +396,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao/aot`/ (folder): from every file under it from hao (row hao_runtime_fold)
   - `usr/lib/dyld`: from hao (row hao_runtime_fold)
   - `usr/lib/hao/install.json`: from hao
-- **hao-runtime-fold-catalog** e335d0e2a654
+- **hao-runtime-fold-catalog** 2bf6d1f2fd24
   - `usr/libexec/hao`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/libhao.dylib`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/libhao_identity.dylib`: from hao (row hao_runtime_fold_catalog)
