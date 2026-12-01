@@ -559,6 +559,7 @@ W F (FBox,Bool)?? word 0x100000002 source=2 walk 0
 W F (FBox,Bool)?? live source=2 walk 0
 W F (FBox,Int8)?? live (an empty case no bit proves) source=2 refused
 W F (FBox,UInt8)?? live (a stale x86_64 mask) source=2 refused
+W F (FBox,Bool)?? word 2 source=0 refused
 W F settled Int8 (REFUSE row) 0 UInt8 (no row) 1
 EOF
 grep '^[WRT] ' "$OUT/x86_64" >"$OUT/walk" || true

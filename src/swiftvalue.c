@@ -43,6 +43,7 @@ typedef struct { const void *type; bool affected; } node;
 typedef struct { uint64_t pc; const void *type; unsigned slots; } entry;
 typedef struct hao_swift_value_plan {
     const void *type;
+    uint64_t image_epoch;
     bool uncertifiable;   /* the type graph is past the walk's bounds: every value of it is refused */
     bool invalid;         /* its metadata is invalid (builder invalid): refused even where uncertified values pass */
     unsigned count;
@@ -751,8 +752,10 @@ static int entry_order(const void *a, const void *b)
 /* The plan of TYPE (cached), NULL only when it cannot be built at all. */
 static const plan *prepare(const void *type)
 {
+retry:;
+    uint64_t epoch = walk_facts_epoch();
     hao_crit_enter(); pthread_mutex_lock(&lock);
-    for (plan *p = plans; p; p = p->next) if (p->type == type) {
+    for (plan *p = plans; p; p = p->next) if (p->type == type && p->image_epoch == epoch) {
         pthread_mutex_unlock(&lock); hao_crit_leave(); return p;
     }
     pthread_mutex_unlock(&lock); hao_crit_leave();
@@ -767,6 +770,7 @@ static const plan *prepare(const void *type)
     plan *p = calloc(1,sizeof *p);
     if (!p) { free(b); return NULL; }
     p->type = type;
+    p->image_epoch = epoch;
     p->uncertifiable = !syms || b->failed;
     p->invalid = !syms || b->invalid;
     if (!p->uncertifiable && affected && b->nentry) {
@@ -778,7 +782,11 @@ static const plan *prepare(const void *type)
     }
     free(b);
     hao_crit_enter(); pthread_mutex_lock(&lock);
-    for (plan *old = plans; old; old = old->next) if (old->type == type) {
+    if (epoch != walk_facts_epoch()) {
+        pthread_mutex_unlock(&lock); hao_crit_leave();
+        free(p->entries); free(p); goto retry;
+    }
+    for (plan *old = plans; old; old = old->next) if (old->type == type && old->image_epoch == epoch) {
         pthread_mutex_unlock(&lock); hao_crit_leave();
         free(p->entries); free(p); return old;
     }
@@ -998,7 +1006,7 @@ static hao_gmap witness_pcs = HAO_GMAP_INIT(2, 1, 8, 16);
 static bool witness_ready;
 static unsigned witness_entries, witness_dropped;
 uint64_t hao_swift_witness_lo = 1, hao_swift_witness_hi = 0;   /* empty until set up; hi read relaxed after lo */
-static hao_gmap witness_types = HAO_GMAP_INIT(2, 1, 6, 14);       /* metadata -> 1 affected, 2 not */
+static hao_gmap witness_types = HAO_GMAP_INIT(3, 2, 6, 14);       /* metadata -> 1 affected, 2 not */
 typedef struct { const void *metadata; uintptr_t state; } SWIFT_RESPONSE;
 typedef SWIFT_RESPONSE SWIFT optional_accessor(uintptr_t, const void *);
 static optional_accessor *optional_metadata;
@@ -1208,8 +1216,10 @@ static const char *state_refusal(int state)
 }
 static int witness_state(const void *type)
 {
-    const uint64_t *e = hao_gmap_get1(&witness_types,(uint64_t)(uintptr_t)type);
-    if (e) return (int)e[1];
+retry:;
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, walk_facts_epoch()};
+    const uint64_t *e = hao_gmap_get(&witness_types,key);
+    if (e) return (int)e[2];
     builder *b = calloc(1,sizeof *b);
     if (!b) return WITNESS_INVALID;   /* not cached: a later call tries again */
     b->existentials = true;
@@ -1224,8 +1234,11 @@ static int witness_state(const void *type)
     free(b);
     hao_crit_enter(); pthread_mutex_lock(&lock);
     bool fresh;
-    uint64_t *slot = hao_gmap_claim1(&witness_types,(uint64_t)(uintptr_t)type,&fresh);
-    if (slot && fresh) { slot[1] = (uint64_t)state; hao_gmap_publish1(&witness_types,slot,(uint64_t)(uintptr_t)type); }
+    if (key[1] != walk_facts_epoch()) {
+        pthread_mutex_unlock(&lock); hao_crit_leave(); goto retry;
+    }
+    uint64_t *slot = hao_gmap_claim(&witness_types,key,&fresh);
+    if (slot && fresh) { slot[2] = (uint64_t)state; hao_gmap_publish(&witness_types,slot,key); }
     pthread_mutex_unlock(&lock); hao_crit_leave();
     return state;
 }

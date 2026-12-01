@@ -4,6 +4,7 @@
  * looked up first, in any process, with no layout check: one row a line,
  *   type KEY VERDICT [XI-CLASS XI-OFFSET [UNCHECKED]]   (SAME, DYNAMIC, CONVERT or REFUSE; NONE, SAME, POINTER,
  *        OTHER; UNCHECKED: a SAME row on a type with guest parts, which no generated row names)
+ *   require KEY INSTALL-NAME UUID  (optional single loaded-image requirement for a fixture row)
  *   image KEY CASE ARM64-IMAGE ARM64-MASK X86_64-IMAGE X86_64-MASK   (hex, as SWIFTWALK_IMAGES)
  * ("#" starts a comment; tests/guest/svfacts.facts). Its call and value
  * lines are the Swift call map's (swiftcall.c). */
@@ -19,6 +20,7 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <mach-o/loader.h>
+#include <mach-o/dyld.h>
 #include <pthread.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -58,13 +60,24 @@ static const struct { int32_t type, which; const char *arm, *arm_mask, *x86, *x8
 };
 #define NTYPES (sizeof types / sizeof *types - 1)
 #define NIMAGES (sizeof images / sizeof *images - 1)
-/* The x86_64 shared cache the table was derived from (generated.lock's
- * cache_uuid for src/swiftwalk_gen.inc), until the table states it itself. */
-#ifndef SWIFTWALK_X86_CACHE_UUID
-#define SWIFTWALK_X86_CACHE_UUID "954AA5DE1C5D3D479921AF7AF681D333"
-#endif
+/* Requirements are per row; their bit positions name loaded native images. */
+static const struct { const char *path, *uuid; } libraries[] = {
+#define SWIFTWALK_LIBRARIES
+#include "swiftwalk_gen.inc"
+#undef SWIFTWALK_LIBRARIES
+    {NULL, NULL},
+};
+static const uint64_t requirements[] = {
+#define SWIFTWALK_REQUIREMENTS
+#include "swiftwalk_gen.inc"
+#undef SWIFTWALK_REQUIREMENTS
+    0,
+};
+#define NLIBRARIES (sizeof libraries / sizeof *libraries - 1)
+_Static_assert(NLIBRARIES < 64, "walk image mask overflow");
+_Static_assert(sizeof requirements / sizeof *requirements == NTYPES + 1, "walk row requirements");
 
-typedef struct { char verdict; char *key; unsigned first_image, nimages; char xi_class; int xi_offset; bool unchecked; } fixture_type;
+typedef struct { char verdict; char *key; unsigned first_image, nimages; char xi_class; int xi_offset; bool unchecked; char *path, *uuid; } fixture_type;
 typedef struct { unsigned which; unsigned char *arm, *arm_mask, *x86, *x86_mask; size_t n; } fixture_image;
 static fixture_type *ftypes;
 static fixture_image *fimages;
@@ -75,25 +88,82 @@ static hao_gmap by_type = HAO_GMAP_INIT(2, 1, 6, 14);   /* metadata -> row + 1 (
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 void walk_facts_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 
-/* Whether this process's x86_64 shared cache is the table's. */
-static bool table_applies(void)
+/* dyld serializes these callbacks and owns the header for their duration.
+ * Readers use copied UUID words, never pointers into unloadable images. An
+ * odd sequence means an update is in progress: conservatively use no row.
+ * Registration replays already loaded images before guest execution starts. */
+static struct { uint64_t sequence, uuid[2]; bool loaded; } native_images[NLIBRARIES];
+static uint64_t image_epoch = 2;
+uint64_t walk_facts_epoch(void) { return __atomic_load_n(&image_epoch, __ATOMIC_SEQ_CST); }
+static void image_changed(const struct mach_header *header, bool loaded)
 {
-    static int state;   /* 0 unknown, 1 yes, 2 no */
-    int s = __atomic_load_n(&state, __ATOMIC_ACQUIRE);
-    if (!s) {
-        extern bool _dyld_get_shared_cache_uuid(unsigned char uuid[16]);
-        unsigned char uuid[16];
+    const struct mach_header_64 *h = (const void *)header;
+    if (h->magic != MH_MAGIC_64 || h->sizeofcmds > (1u << 24)) return;
+    const unsigned char *p = (const void *)(h + 1), *end = p + h->sizeofcmds;
+    const char *name = NULL;
+    uint64_t uuid[2] = {0};
+    bool has_uuid = false;
+    for (uint32_t n = 0; n < h->ncmds && (size_t)(end - p) >= sizeof(struct load_command); ++n) {
+        const struct load_command *lc = (const void *)p;
+        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (size_t)(end - p)) return;
+        if (lc->cmd == LC_UUID && lc->cmdsize >= sizeof(struct uuid_command)) {
+            memcpy(uuid, ((const struct uuid_command *)(const void *)lc)->uuid, 16);
+            has_uuid = true;
+        }
+        if (lc->cmd == LC_ID_DYLIB && lc->cmdsize >= sizeof(struct dylib_command)) {
+            uint32_t off = ((const struct dylib_command *)(const void *)lc)->dylib.name.offset;
+            if (off >= sizeof(struct dylib_command) && off < lc->cmdsize && memchr(p + off, 0, lc->cmdsize - off))
+                name = (const char *)p + off;
+        }
+        p += lc->cmdsize;
+    }
+    if (!name || !has_uuid) return;
+    for (unsigned i = 0; i < NLIBRARIES; ++i) if (!strcmp(name, libraries[i].path)) {
+        __atomic_add_fetch(&image_epoch, 1, __ATOMIC_SEQ_CST);
+        __atomic_add_fetch(&native_images[i].sequence, 1, __ATOMIC_SEQ_CST);
+        __atomic_store_n(&native_images[i].loaded, loaded, __ATOMIC_SEQ_CST);
+        __atomic_store_n(&native_images[i].uuid[0], uuid[0], __ATOMIC_SEQ_CST);
+        __atomic_store_n(&native_images[i].uuid[1], uuid[1], __ATOMIC_SEQ_CST);
+        __atomic_add_fetch(&native_images[i].sequence, 1, __ATOMIC_SEQ_CST);
+        __atomic_add_fetch(&image_epoch, 1, __ATOMIC_SEQ_CST);
+    }
+}
+static void image_added(const struct mach_header *h, intptr_t slide) { image_changed(h, true); }
+static void image_removed(const struct mach_header *h, intptr_t slide) { image_changed(h, false); }
+__attribute__((constructor)) static void facts_images_init(void)
+{
+    _dyld_register_func_for_remove_image(image_removed);
+    _dyld_register_func_for_add_image(image_added);
+}
+static bool image_applies(const char *path, const char *uuid)
+{
+    if (!path || !uuid || strlen(uuid) != 32) return false;
+    for (unsigned i = 0; i < NLIBRARIES; ++i) if (!strcmp(path, libraries[i].path)) {
+        uint64_t before = __atomic_load_n(&native_images[i].sequence, __ATOMIC_SEQ_CST), words[2];
+        if (!before || (before & 1) || !__atomic_load_n(&native_images[i].loaded, __ATOMIC_SEQ_CST)) return false;
+        words[0] = __atomic_load_n(&native_images[i].uuid[0], __ATOMIC_SEQ_CST);
+        words[1] = __atomic_load_n(&native_images[i].uuid[1], __ATOMIC_SEQ_CST);
+        if (before != __atomic_load_n(&native_images[i].sequence, __ATOMIC_SEQ_CST)) return false;
+        const unsigned char *u = (const void *)words;
         char text[33];
         static const char digits[] = "0123456789ABCDEF";
-        s = 2;
-        if (NTYPES && _dyld_get_shared_cache_uuid(uuid)) {
-            for (unsigned k = 0; k < 16; ++k) { text[2 * k] = digits[uuid[k] >> 4]; text[2 * k + 1] = digits[uuid[k] & 15]; }
-            text[32] = 0;
-            if (!strcasecmp(text, SWIFTWALK_X86_CACHE_UUID)) s = 1;
-        }
-        __atomic_store_n(&state, s, __ATOMIC_RELEASE);
+        for (unsigned k = 0; k < 16; ++k) { text[2*k] = digits[u[k] >> 4]; text[2*k+1] = digits[u[k] & 15]; }
+        text[32] = 0;
+        return !strcasecmp(text, uuid);
     }
-    return s == 1;
+    return false;
+}
+static bool table_applies(uint64_t mask)
+{
+    uint64_t epoch = walk_facts_epoch();
+    if ((epoch & 1) || !mask || mask >> NLIBRARIES) return false;
+    for (unsigned i = 0; i < NLIBRARIES; ++i)
+        if ((mask & (UINT64_C(1) << i)) && !image_applies(libraries[i].path, libraries[i].uuid)) return false;
+    return epoch == walk_facts_epoch();
+}
+static bool fixture_applies(unsigned i)
+{
+    return !ftypes[i].path || (!(walk_facts_epoch() & 1) && image_applies(ftypes[i].path, ftypes[i].uuid));
 }
 
 static unsigned char *unhex(const char *t, size_t *n)
@@ -143,7 +213,12 @@ static void load_fixture_from(const char *path)
                          !strcmp(verdict, "CONVERT") ? WALK_FACT_CONVERT : WALK_FACT_REFUSE;
                 char c = !strcmp(xi, "SAME") ? WALK_XI_SAME : !strcmp(xi, "POINTER") ? WALK_XI_POINTER :
                          !strcmp(xi, "OTHER") ? WALK_XI_OTHER : WALK_XI_NONE;
-                ftypes[nftypes++] = (fixture_type){v, strdup(key), 0, 0, c, xi_offset, !strcmp(mark, "UNCHECKED")};
+                ftypes[nftypes++] = (fixture_type){v, strdup(key), 0, 0, c, xi_offset, !strcmp(mark, "UNCHECKED"), NULL, NULL};
+            } else if (sscanf(line, "require %2047s %299s %299s", key, a, b) == 3) {
+                for (unsigned i = 0; i < nftypes; ++i) if (!strcmp(ftypes[i].key, key)) {
+                    free(ftypes[i].path); free(ftypes[i].uuid);
+                    ftypes[i].path = strdup(a); ftypes[i].uuid = strdup(b);
+                }
             } else if (sscanf(line, "image %2047s %u %299s %299s %299s %299s", key, &which, a, c, b, d) == 6) {
                 size_t na = 0, nb = 0, nc = 0, nd = 0;
                 unsigned char *arm = unhex(a, &na), *x86 = unhex(b, &nb), *am = unhex(c, &nc), *xm = unhex(d, &nd);
@@ -609,7 +684,7 @@ static long guest_identity(const void *type, guest_proof *p)
     uint64_t offset = m[1] - img->base;
     for (long i = 0; i < (long)(NGTYPES + nfgtypes); ++i) {
         const guest_type *g = grow(i);
-        if (i < (long)NGTYPES && !table_applies()) { i = (long)NGTYPES - 1; continue; }
+        if (i < (long)NGTYPES && !table_applies((UINT64_C(1) << NLIBRARIES) - 1)) { i = (long)NGTYPES - 1; continue; }
         if (!g || g->offset != offset || strcasecmp(g->uuid, uuid) || !g->cdhash || strcasecmp(g->cdhash, cdhash) ||
             v.size != g->size || v.stride != g->stride || v.flags != g->flags || v.extra != g->arm_xi ||
             g->init != (int)(dflags >> 16 & 3)) continue;
@@ -799,7 +874,7 @@ static const char *const walk_key_rows[WALK_KEY_NROWS] = {
     [WALK_KEY_SAME] = "same", [WALK_KEY_DYNAMIC] = "dynamic", [WALK_KEY_CONVERT] = "convert", [WALK_KEY_REFUSE] = "refuse",
     [WALK_KEY_GUEST] = "guest", [WALK_KEY_GUEST_INCOMPLETE] = "guest-incomplete", [WALK_KEY_GUEST_OPTIONAL] = "guest-optional",
     [WALK_KEY_NONE] = "none", [WALK_KEY_LAYOUT] = "layout", [WALK_KEY_IDENTITY] = "identity",
-    [WALK_KEY_OTHER_CACHE] = "other-cache",
+    [WALK_KEY_OTHER_IMAGE] = "other-image",
 };
 static hao_gmap keys_seen = HAO_GMAP_INIT(1, 1, 6, 18);   /* the metadata already met */
 static uint64_t key_rows[WALK_KEY_NROWS], key_where[3], keys_dropped;
@@ -919,13 +994,11 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
     if (!type) return 0;
     load_fixture();
     load_guest_fixture();
-    bool table = table_applies();
-    if (!table && !nftypes && !nfgtypes) {   /* no row for this process: nothing to look up */
-        key_met(type, NULL, WALK_KEY_OTHER_CACHE);
-        return 0;
-    }
     const uint64_t *e = hao_gmap_get1(&by_type, (uint64_t)(uintptr_t)type);
     uint64_t found = e ? e[1] : 0;
+    /* The metadata cache holds facts, not permission to use unloaded images. */
+    if (e && !(found >> 32) && found && !table_applies(requirements[found - 1])) return 0;
+    if (e && (found >> 32) == 1 && !fixture_applies((unsigned)(found & 0xffffffffu) - 1)) return 0;
     if (!e) {
         uint64_t n, vwt = 0;
         struct { uint64_t size, stride; uint32_t flags, extra; } v = {0};
@@ -934,16 +1007,21 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
         const char *name = readable ? walk_fact_mangled(type, &n) : NULL;
         char key[4096];
         found = UINT64_C(1) << 63;
-        int met = table ? WALK_KEY_NONE : WALK_KEY_OTHER_CACHE;   /* the answer key_met records */
+        int met = WALK_KEY_NONE;   /* the answer key_met records */
         bool named = name && walk_fact_key(name, n, key, sizeof key);
         if (named) {
             for (unsigned i = 0; i < nftypes; ++i)
-                if (!strcmp(ftypes[i].key, key)) { found = (UINT64_C(1) << 32) + i + 1; break; }
-            for (long lo = 0, hi = (long)NTYPES - 1; table && found >> 63 && lo <= hi;) {   /* sorted by key */
+                if (!strcmp(ftypes[i].key, key) && !fixture_applies(i)) {
+                    key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0;
+                }
+            for (unsigned i = 0; i < nftypes; ++i)
+                if (!strcmp(ftypes[i].key, key) && fixture_applies(i)) { found = (UINT64_C(1) << 32) + i + 1; break; }
+            for (long lo = 0, hi = (long)NTYPES - 1; found >> 63 && lo <= hi;) {   /* sorted by key */
                 long mid = (lo + hi) / 2;
                 int c = strcmp(key, types[mid].key);
                 if (!c) {
                     /* The row describes this type only while its live layout is the row's. */
+                    if (!table_applies(requirements[mid])) { key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0; }
                     if (v.size == types[mid].size && v.stride == types[mid].stride && v.flags == types[mid].flags &&
                         v.extra == types[mid].x86_xi) found = (uint64_t)mid + 1;
                     else met = WALK_KEY_LAYOUT;
@@ -973,21 +1051,16 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
             }
         }
         key_met(type, named ? key : NULL, met);
-        hao_crit_enter(); pthread_mutex_lock(&lock);
-        bool fresh;
-        uint64_t *slot = hao_gmap_claim1(&by_type, (uint64_t)(uintptr_t)type, &fresh);
-        if (slot && fresh) { slot[1] = found; hao_gmap_publish1(&by_type, slot, (uint64_t)(uintptr_t)type); }
-        pthread_mutex_unlock(&lock); hao_crit_leave();
+        /* Retry missing and guest-dependent facts after a native image arrives. */
+        if ((found >> 32) <= 1) {
+            hao_crit_enter(); pthread_mutex_lock(&lock);
+            bool fresh;
+            uint64_t *slot = hao_gmap_claim1(&by_type, (uint64_t)(uintptr_t)type, &fresh);
+            if (slot && fresh) { slot[1] = found; hao_gmap_publish1(&by_type, slot, (uint64_t)(uintptr_t)type); }
+            pthread_mutex_unlock(&lock); hao_crit_leave();
+        }
     }
     if (found >> 63) return 0;
-    if (e && guests && (found >> 32 & 0xff) >= 2) {
-        /* A guest image can go and its metadata is writable: a remembered guest row holds only while the
-         * type's identity and live layout are still the row's. */
-        guest_proof proof = {{0}, 0, 0, 0};
-        long row = (long)(found & 0xffffffffu) - 1;
-        if ((found >> 32 & 0xff) == 3 ? !same_xi_optional(type, &proof) :
-            guest_identity(type, &proof) != row || (!(found >> 40 & 1) && !guest_complete(type, row, &proof))) return 0;
-    }
     if ((found >> 32 & 0xff) == 3) {   /* an Optional of a guest row's type whose XIs are the same */
         if (!guests) return 0;
         *out = (walk_fact){WALK_FACT_SAME, WALK_XI_SAME, -1, 0, 0, 0, 0};

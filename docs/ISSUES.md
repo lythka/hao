@@ -6669,3 +6669,45 @@ Limits:
   and IMP, finds the old record.
 - Memory: 64 KB of buckets, then 72 KB per 1,024 records mapped as needed,
   at most 4.5 MB per process; dirty memory not measured on the target.
+
+
+
+## Swift walk facts require their defining images (2026-11-30)
+
+The walk and guest-fact consumers previously required one whole x86_64
+shared-cache UUID. Rebuilt caches with unchanged defining libraries therefore
+lost all walk facts. The walk table now carries nine library identities and a
+required-image mask per row. Every required LC_ID_DYLIB/LC_UUID pair must be
+loaded; an absent or changed image takes the existing no-fact path. Type layouts,
+child rows and conversion images are unchanged. Generic or incomplete image
+provenance conservatively requires all nine libraries (standard Optional may
+use its explicitly recorded single payload closure); this can leave usable
+rows disabled until unrelated libraries load. The generated guest table is
+currently empty; its gate conservatively requires the complete native set.
+
+Dyld callbacks copy image identities into atomic snapshots, without retaining
+pointers into unloadable images. Native facts are rechecked on lookup; missing
+and guest-dependent facts are retried. Witness-state and value-plan caches are
+keyed by the image generation. A generation change during graph construction
+retries the graph. An interrupted callback's odd generation disables image-bound
+facts, including in a fork child, instead of spinning on its absent writer.
+Old plans remain allocated for active scopes. Multiple loaded images declaring
+the same install name can conservatively disable a row; identity matching is
+not code authentication.
+
+Directed guest validation: matching, mismatched and absent image requirements
+with native ARM reference results in JIT, interpreter and AOT. The generated
+Int row is used on the stock cache with its matching libswiftCore image UUID,
+without requiring the other eight images. The host layout fixture now supplies the known native/guest source for Data
+nils: the enabled conversion row refuses ambiguous unknown-source bytes, as
+its contract requires. Exact conversion-byte expectations are unchanged and
+a separate unknown-source conversion fixture must refuse. `make check` passed
+on 2ff8903: 180 passed, zero failed and three expected skips. An earlier
+overlapping parallel gate observed one of 300 fork-stress children hung in
+`thunk_for` (no bad results); the isolated rerun and final serial gate each
+passed all 300. The transient hang is recorded, with cause unestablished.
+Concurrent load/unload and interrupted-callback schedules have been reviewed
+but are not established by a dedicated stress test. Target performance,
+application acceptance and QEMU remain untested. Laptop A/B (2026-12-01, 26B131,
+24 applications, 20 s each): every application stayed up with and without the
+gate and none refused a value; report-only survey lines fell from 243 to 178.

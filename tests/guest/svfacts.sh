@@ -48,6 +48,76 @@ for part in same convert refuse; do
         case $r in SAME|REFUSED) ;; *) tail -4 "$OUT/$mode.$part.err" | cut -c1-300 | sed 's/^/    /' ;; esac
     done
 done
+# The same row is usable only with its required loaded image's LC_UUID.
+cat >"$OUT/image_uuid.c" <<'C'
+#include <dlfcn.h>
+#include <mach-o/dyld.h>
+#include <mach-o/loader.h>
+#include <stdio.h>
+#include <string.h>
+int main(void) {
+    const char *path = "/usr/lib/swift/libswiftCore.dylib";
+    if (!dlopen(path, RTLD_NOW)) return 1;
+    for (unsigned i = 0; i < _dyld_image_count(); ++i) {
+        const char *name = _dyld_get_image_name(i);
+        if (!name || strcmp(name, path)) continue;
+        const struct mach_header_64 *h = (const void *)_dyld_get_image_header(i);
+        const struct load_command *lc = (const void *)(h + 1);
+        for (unsigned k = 0; k < h->ncmds; ++k) {
+            if (lc->cmd == LC_UUID) {
+                const unsigned char *u = ((const struct uuid_command *)lc)->uuid;
+                for (unsigned j = 0; j < 16; ++j) printf("%02x", u[j]);
+                puts(""); return 0;
+            }
+            lc = (const void *)((const char *)lc + lc->cmdsize);
+        }
+    }
+    return 1;
+}
+C
+clang -arch x86_64 -o "$OUT/image_uuid" "$OUT/image_uuid.c" || exit 2
+codesign -s - -f "$OUT/image_uuid" 2>/dev/null || exit 2
+uuid=$(timeout -s KILL "$T" "$OUT/image_uuid") || exit 2
+for identity in match mismatch missing; do
+    required_uuid=$uuid
+    required_path=/usr/lib/swift/libswiftCore.dylib
+    case $identity in
+        mismatch) required_uuid=00000000000000000000000000000000 ;;
+        missing) required_path=/usr/lib/swift/libhao_missing_image.dylib ;;
+    esac
+    cp "$facts" "$OUT/$identity.facts"
+    printf 'require s11InlineArrayVy$1_SiG %s %s\n' "$required_path" "$required_uuid" >>"$OUT/$identity.facts"
+    for mode in jit interp aot; do
+        case $mode in
+            jit) set -- env HAO_NO_AOT=1 "$HAO" ;;
+            interp) set -- env HAO_NO_AOT=1 "$HAO" --interp ;;
+            aot) set -- env HAO_CACHE="$OUT/aot" "$HAO" ;;
+        esac
+        HAO_SWIFT_WALK_FACTS="$OUT/$identity.facts" HAO_SWIFT_KEYS=1 \
+            timeout -s KILL "$T" "$@" "$OUT/svfacts.arm64e" same \
+            >"$OUT/$identity.$mode.out" 2>"$OUT/$identity.$mode.err"; rc=$?
+        if [ "$identity" = match ]; then
+            if [ "$rc" = 0 ] && cmp -s "$OUT/native.same.out" "$OUT/$identity.$mode.out" &&
+               grep -q '"row":"same"' "$OUT/$identity.$mode.err"; then r=USED
+            else r=FAIL; fail=1; fi
+        else
+            if [ "$rc" != 0 ] && grep -q 'Swift value boundary refused:' "$OUT/$identity.$mode.err" &&
+               grep -q '"row":"other-image"' "$OUT/$identity.$mode.err"; then r=SKIPPED
+            else r=FAIL; fail=1; fi
+        fi
+        echo "image $identity $mode rc=$rc $r"
+    done
+done
+# Also observe a production row. Int's closure requires only libswiftCore;
+# unrelated frameworks need not be loaded, and the whole-cache UUID is irrelevant.
+expected_uuid=$(awk -F '\"' '/^    \{"\/usr\/lib\/swift\/libswiftCore.dylib",/ { print $4 }' "$repo/src/swiftwalk_gen.inc")
+if [ "$(printf '%s' "$uuid" | tr 'a-f' 'A-F')" = "$expected_uuid" ]; then expected_row=same
+else expected_row=other-image; fi
+for mode in jit interp aot; do
+    if grep -q '\"key\":\"Si\",\"row\":\"'"$expected_row"'\"' "$OUT/match.$mode.err"; then
+        echo "generated Int $mode $expected_row"
+    else echo "generated Int $mode FAIL"; fail=1; fi
+done
 # Without the fixture, the rules alone refuse the InlineArray.
 timeout -s KILL "$T" env HAO_NO_AOT=1 "$HAO" "$OUT/svfacts.arm64e" same >"$OUT/nofacts.out" 2>"$OUT/nofacts.err"; rc=$?
 if [ $rc != 0 ] && grep -q 'Swift value boundary refused: ' "$OUT/nofacts.err"; then r=REFUSED; else r=NOT-REFUSED; fail=1; fi
@@ -70,8 +140,9 @@ timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_SWIFT_WALK_FACTS="$facts" HAO_SWIFT_KE
 n=$(grep -cE '^hao-swift-key \{"v":1,"process":"svfacts.arm64e","key":"s11InlineArrayVy\$1_SiG","row":"same","where":"(cache|heap)",' "$OUT/keys.err")
 d=$(grep '^hao-swift-key ' "$OUT/keys.err" | sed 's/"x86_cache":"[0-9A-F]*"//' | sort | uniq -d | wc -l | tr -d ' ')
 grep '^hao-swift-key ' "$OUT/keys.err" | grep -qE '0x|/' && n=0
+same_count=$(grep -c '^hao-swift-key .*"row":"same"' "$OUT/keys.err")
 if [ $rc = 0 ] && cmp -s "$OUT/native.same.out" "$OUT/keys.out" && [ "$n" = 1 ] && [ "$d" = 0 ] &&
-   grep -qE '^hao-swift-keys: met=[0-9]+ same=1 ' "$OUT/keys.err"; then r=RECORDED; else r=NOT-RECORDED; fail=1; fi
+   grep -qE "^hao-swift-keys: met=[0-9]+ same=$same_count " "$OUT/keys.err"; then r=RECORDED; else r=NOT-RECORDED; fail=1; fi
 echo "same     keys    rc=$rc $r"
 [ $r = RECORDED ] || grep -a 'hao-swift-key' "$OUT/keys.err" | head -4 | cut -c1-300 | sed 's/^/    /'
 # A release build (REL, default build/hao) ignores the audit and the strict switch, says so once, and

@@ -148,10 +148,11 @@ var walker: Walk? = nil
 var surveyor: Walk? = nil
 let patches = UnsafeMutableRawPointer.allocate(byteCount: 64 * 40, alignment: 8)
 func name(_ m: UnsafeRawPointer) -> String { String(describing: unsafeBitCast(m, to: Any.Type.self)) }
-func walkRaw(_ label: String, _ type: UnsafeRawPointer, _ p: UnsafeRawPointer) {
+func walkRaw(_ label: String, _ type: UnsafeRawPointer, _ p: UnsafeRawPointer, source: Int32 = 0) {
     guard let walk = walker else { return }
     var unresolved: UnsafeRawPointer? = nil
-    let n = walk(type, p, patches, 64, &unresolved)
+    let n = source == 0 ? walk(type, p, patches, 64, &unresolved) :
+        valueWalker!(type, p, patches, 64, &unresolved, source, nil, nil)
     if n < 0 { print("W \(label) refused \(unresolved.map(name) ?? "?")"); return }
     var line = "W \(label) walk \(n)"
     for i in 0..<Int(n) {
@@ -163,9 +164,9 @@ func walkRaw(_ label: String, _ type: UnsafeRawPointer, _ p: UnsafeRawPointer) {
     }
     print(line)
 }
-func walk<T>(_ label: String, _ v: T) {
+func walk<T>(_ label: String, _ v: T, source: Int32 = 0) {
     var copy = v
-    withUnsafePointer(to: &copy) { walkRaw(label, meta(T.self), UnsafeRawPointer($0)) }
+    withUnsafePointer(to: &copy) { walkRaw(label, meta(T.self), UnsafeRawPointer($0), source: source) }
 }
 // A copy of an enum's metadata with its value witness table's size or xi changed: the C rule must
 // refuse a layout that does not match.
@@ -267,6 +268,7 @@ typealias Sourced = @convention(c) (UnsafeRawPointer, UnsafeRawPointer, UnsafeMu
                                     UnsafeMutablePointer<UnsafeRawPointer?>, Int32, UnsafeRawPointer?,
                                     UnsafeMutablePointer<UInt32>?) -> Int32
 typealias Settled = @convention(c) (UnsafeRawPointer, UnsafeMutablePointer<Int32>) -> Int32
+var valueWalker: Sourced? = nil
 var sourced: Sourced? = nil
 var settled: Settled? = nil
 
@@ -274,6 +276,8 @@ if CommandLine.arguments.count > 1 {
     guard let lib = dlopen(CommandLine.arguments[1], RTLD_NOW),
           let sym = dlsym(lib, "hao_sv_collect_empty_patches_detail") else { print("no libhao walker"); exit(2) }
     walker = unsafeBitCast(sym, to: Walk.self)
+    guard let valueSym = dlsym(lib, "hao_sv_collect_value_patches") else { exit(2) }
+    valueWalker = unsafeBitCast(valueSym, to: Sourced.self)
     if let s = dlsym(lib, "hao_sv_collect_survey_patches") { surveyor = unsafeBitCast(s, to: Walk.self) }
     // Section F's fixture rows, before the first table lookup (a test build only: else F is skipped).
     let facts = NSTemporaryDirectory() + "swiftlayout-\(getpid()).facts"
@@ -655,11 +659,11 @@ for (label, t) in pointerWord {
     cases("Optional<\(label)>", o, 2, 0xa5)
 }
 // Each Optional's nil and its Optional's inner and outer nils, made by native generic code.
-@inline(never) func nils<T>(_ label: String, _ some: T) {
-    walk("N Optional<\(label)> nil", T?.none)
-    walk("N Optional<\(label)> some", T?.some(some))
-    walk("N Optional<Optional<\(label)>> outer nil", T??.none)
-    walk("N Optional<Optional<\(label)>> inner nil", T??.some(nil))
+@inline(never) func nils<T>(_ label: String, _ some: T, source: Int32 = 0) {
+    walk("N Optional<\(label)> nil", T?.none, source: source)
+    walk("N Optional<\(label)> some", T?.some(some), source: source)
+    walk("N Optional<Optional<\(label)>> outer nil", T??.none, source: source)
+    walk("N Optional<Optional<\(label)>> inner nil", T??.some(nil), source: source)
 }
 let kvo = NSObject().observe(\.description) { _, _ in }
 let raw = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 8)
@@ -683,8 +687,10 @@ nils("OpaquePointer", OpaquePointer(raw))
 nils("Selector", #selector(NSObject.description))
 nils("ObjectIdentifier", ObjectIdentifier(Box.self))
 nils("IndexPath", IndexPath(indexes: [1, 2, 3]))
-nils("Data", Data([1, 2, 3]))   // its nil differs (word 1 f000... against ff00...): translated (N2)
+nils("Data", Data([1, 2, 3]), source: 4)   // its nil differs (word 1 f000... against ff00...): translated (N2)
 
+// Data conversion rows require a known source when the two encodings differ.
+// Pass native=4 for constructed values and guest=2 for injected ARM bytes.
 // N2. Data's nils translated from the mpenum table's masks of Data._Representation (x86_64 spare byte
 // 15 ff, arm64 f0): XI k on both, a nil in either encoding patched, the arm64 one beside it (~).
 struct DataBox { var d: Data?; var n: Int }
@@ -692,16 +698,16 @@ layout("Optional<Optional<Data>>", Data??.self)
 cases("Optional<Optional<Data>>", Data??.self, 2, 0xa5)
 layout("DataBox", DataBox.self)
 inhabitants("DataBox", DataBox.self, 2)
-walk("N2 DataBox nil", DataBox(d: nil, n: 1))
-walk("N2 DataBox some", DataBox(d: Data([4]), n: 1))
-walk("N2 Optional<DataBox> nil", DataBox?.none)
+walk("N2 DataBox nil", DataBox(d: nil, n: 1), source: 4)
+walk("N2 DataBox some", DataBox(d: Data([4]), n: 1), source: 4)
+walk("N2 Optional<DataBox> nil", DataBox?.none, source: 4)
 do {   // guest-made (arm64) nils: XI 0 and 1 of the arm64 layout
     for (label, t, word) in [("N2 Optional<Data> arm64 nil", Data?.self as Any.Type, UInt64(0xf000_0000_0000_0000)),
                              ("N2 Optional<Optional<Data>> arm64 outer nil", Data??.self, 0xb000_0000_0000_0000),
                              ("N2 Optional<Optional<Data>> arm64 inner nil", Data??.self, 0xf000_0000_0000_0000)] {
         let p = storage(meta(t), 0)
         p.storeBytes(of: word, toByteOffset: 8, as: UInt64.self)
-        walkRaw(label, meta(t), p)
+        walkRaw(label, meta(t), p, source: 2)
         p.deallocate()
     }
     // Thirteen Optionals: the outermost nil is XI 12, past arm64's 12 (refused: no arm64 encoding).
@@ -802,6 +808,7 @@ if sourced == nil { print("T F none") } else {
         walkSourced("(FBox,Int8)?? live (an empty case no bit proves)", (FBox, Int8)??.self, le(live, [0]), source)
         walkSourced("(FBox,UInt8)?? live (a stale x86_64 mask)", (FBox, UInt8)??.self, le(live, [0]), source)
     }
+    walkSourced("(FBox,Bool)?? word 2", (FBox, Bool)??.self, le(2, [0x5a]), 0)
     if let st = settled {
         var whole: Int32 = 0
         print("W F settled Int8 (REFUSE row) \(st(meta(Int8.self), &whole)) UInt8 (no row) \(st(meta(UInt8.self), &whole))")
