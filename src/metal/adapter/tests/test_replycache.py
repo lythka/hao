@@ -269,6 +269,26 @@ class ReplyCache(unittest.TestCase):
         self.assertEqual(self.compiles(), 1)
         self.assertFalse(cache.exists())
 
+    def test_switch_files(self):
+        c = cap(self.d / 'a.cap', b'FLAGS' * 40)
+        k = self.key(c)
+        seed, flags = self.d / 'seed', self.d / 'flags'
+        seed.mkdir(); flags.mkdir()
+        (seed / k).write_bytes(entry(k, b'from-seed'))
+        root = self.d / 'root'
+        self.assertEqual(self.replay(c, HAO_REPLY_SEED=seed, HAO_REPLY_FLAGS=flags)[1], b'from-seed')
+        (flags / 'metal27-replies-off').write_text('')
+        self.assertNotEqual(self.replay(c, HAO_REPLY_SEED=seed, HAO_REPLY_FLAGS=flags, HAO_REPLY_ROOT=root)[1], b'from-seed')
+        self.assertFalse(root.exists(), 'off: nothing written')
+        (flags / 'metal27-replies-off').unlink()
+        (flags / 'metal27-replies-cache-only').write_text('')
+        self.assertNotEqual(self.replay(c, HAO_REPLY_SEED=seed, HAO_REPLY_FLAGS=flags, HAO_REPLY_ROOT=root)[1], b'from-seed')
+        self.assertTrue((root / 'replies' / k).is_file(), 'the writable root\'s replies/')
+        (flags / 'metal27-replies-cache-only').unlink()
+        (self.d / 'elsewhere').write_text('')
+        (flags / 'metal27-replies-off').symlink_to(self.d / 'elsewhere')
+        self.assertEqual(self.replay(c, HAO_REPLY_SEED=seed, HAO_REPLY_FLAGS=flags)[1], b'from-seed', 'a link is no switch')
+
     def test_seed_only_writes_nothing_and_size_cap(self):
         c = cap(self.d / 'a.cap', b'CAP' * 40)
         cache = self.d / 'cache'
@@ -447,7 +467,7 @@ class HostReplay(unittest.TestCase):
         e = [e for e in m['entries'] if any(s['process'] == 'WindowServer' and s['seq'] == 30 for s in e['sources'])][0]
         caps = [p for p in (out / 'work/requests').glob('*.cap')
                 if hashlib.sha256(SEED['read_cap'](p)['request']).hexdigest() == e['request_sha256']]
-        seed = out / 'work/seed/usr/lib/hao/metal27-replies'
+        seed = out / 'work/seed' / SEED['SEED_PATH']
         rt = Path(os.environ.get('REPLYSEED_HOSTRT') or out / 'work/hostrt')
         env = SEED['run_env'](rt, out / 'work/downgrade-template.req7', m['key']['stack'], out / 'work/none',
                               out / 'work/module-cache')

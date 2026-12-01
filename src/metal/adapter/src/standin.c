@@ -58,14 +58,17 @@
 #ifdef HAO_STANDIN_INSTALLED
 #include <os/log.h>
 #endif
+#include "replycache.h"
 
 // Logging. The test bundle (default build) logs every step to stderr. The installed build (-DHAO_STANDIN_INSTALLED,
 // make.py installed: every Metal client on the system compiles through it, WindowServer included) is silent unless
-// HAO_STANDIN_LOG=1, and sends a fatal error to the unified log too (subsystem org.hao.metal27).
+// HAO_STANDIN_LOG=1 or the switch file /private/var/db/hao/metal27-log is there (root-owned: a compiler service gets
+// none of its client's environment), and sends a fatal error to the unified log too (subsystem org.hao.metal27).
 static int verbose(void) {
 #ifdef HAO_STANDIN_INSTALLED
   static int v = -1;  // racing first calls compute and store the same value
-  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG"); __atomic_store_n(&v, e && !strcmp(e, "1"), __ATOMIC_RELAXED); }
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LOG");
+    __atomic_store_n(&v, (e && !strcmp(e, "1")) || hao_rc_flag("log"), __ATOMIC_RELAXED); }
   return __atomic_load_n(&v, __ATOMIC_RELAXED);
 #else
   return 1;
@@ -723,13 +726,20 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
   *mod = m; *ms = mn; return ok;  // q is not freed: the compiler may keep it (replies were synchronous on the host)
 }
 
-// Test harness only (run.sh sets HAO_FE_MODULE_CACHE): 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
+// The test harness sets HAO_FE_MODULE_CACHE; the installed build uses hao_rc_root()'s metalfe/. 27 puts -fmodules-cache-path="<user cache>/com.apple.metalfe"
 // into a source (type 13) request, and OCLP's 31001 frontend writes its monolithic_metal .pcm there. run.sh's sandbox
 // denies that write ("unable to open output file ... monolithic_metal-*.pcm", host replay of the laptop's own req13),
 // so the path is moved into the run's own folder. Type-13 framing (27, accepted by 31001 as is): u64 source size,
 // u64 options size, source, pad to 8, options (NUL-terminated). Only a request with exactly that layout is rewritten.
+static void mkdirs(const char *dir, mode_t mode);
 static uint8_t *modcache(int i, const uint8_t *r, size_t rsz, size_t *osz) {
-  const char *dir = getenv("HAO_FE_MODULE_CACHE"); if (!dir || !*dir || rsz < 16) return NULL;
+  const char *dir = getenv("HAO_FE_MODULE_CACHE");
+#ifdef HAO_STANDIN_INSTALLED
+  // installed: the writable root's metalfe/ (a compiler service may not write its client's own cache folder)
+  static char fe[1024];
+  if (!dir || !*dir) { const char *root = hao_rc_root(); if (root) { snprintf(fe, sizeof fe, "%smetalfe", root); mkdirs(fe, 0700); dir = fe; } }
+#endif
+  if (!dir || !*dir || rsz < 16) return NULL;
   uint64_t sl, ol; memcpy(&sl, r, 8); memcpy(&ol, r + 8, 8);
   size_t oo = (16 + sl + 7) & ~(size_t)7;
   if (sl > rsz || ol > rsz || oo + ol != rsz || !ol || r[rsz - 1]) {
@@ -940,8 +950,9 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
 //   ("HAOCAP01", u32 type, plugin, sequence, pid, the key, the stack digest, u64 request and target-data sizes, u32
 //   plugin-path and program lengths, then program, plugin path, target data, 27's request), one line per request in
 //   PROG-PID.caplog (key, status, reply size, ms) and the key's parts in PROG-PID.stack. Folder:
-//   /private/var/db/hao/metal27-capture (make it 1777, root-owned), else /private/var/tmp/hao-metal27-capture
-//   (WindowServer), else the process's own temporary folder (DARWIN_USER_TEMP_DIR/hao-metal27-capture: app sandboxes).
+//   /private/var/db/hao/metal27-capture (make it 1777, root-owned), else hao_rc_root()'s capture/
+//   (DARWIN_USER_CACHE_DIR/org.hao.metal27/capture: WindowServer, app sandboxes, a compiler service instance). In a
+//   compiler service PROG-PID is the service instance's, not the client's (the request does not name it).
 #ifdef HAO_STANDIN_INSTALLED
 #define HAO_RC_SYSTEM 1
 #endif
@@ -952,7 +963,6 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
 #ifndef CAPTURE_DIR
 #define CAPTURE_DIR "/private/var/db/hao/metal27-capture"
 #endif
-#define CAPTURE_TMP "/private/var/tmp/hao-metal27-capture"
 
 static int moved_inputs(void) {
 #ifdef HAO_STANDIN_INSTALLED
@@ -1029,23 +1039,27 @@ static int cache_mode(void) {
 static char gCapDir[PATH_MAX]; static int gCapTried;
 static int cap_open(const char *name, int flags) {
   char p[PATH_MAX];
-  if (gCapDir[0]) { snprintf(p, sizeof p, "%s/%s", gCapDir, name); int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644); if (fd >= 0 || gCapTried > 2) return fd; }
-  char cands[3][PATH_MAX]; int nc = 0;
+  if (gCapDir[0]) { snprintf(p, sizeof p, "%s/%s", gCapDir, name); int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644); if (fd >= 0 || gCapTried > 1) return fd; }
+  char cands[2][PATH_MAX]; int nc = 0;
+#ifdef HAO_STANDIN_INSTALLED
+  const char *e = NULL;
+#else
   const char *e = getenv("HAO_STANDIN_CAPTURE_DIR");
+#endif
   if (e && *e) snprintf(cands[nc++], PATH_MAX, "%s", e);
   else {
     snprintf(cands[nc++], PATH_MAX, "%s", CAPTURE_DIR);
-    snprintf(cands[nc++], PATH_MAX, "%s", CAPTURE_TMP);
-    char t[PATH_MAX];
-    if (confstr(_CS_DARWIN_USER_TEMP_DIR, t, sizeof t) && *t) snprintf(cands[nc++], PATH_MAX, "%s%shao-metal27-capture", t, t[strlen(t) - 1] == '/' ? "" : "/");
+    const char *root = hao_rc_root();
+    if (root) snprintf(cands[nc++], PATH_MAX, "%scapture", root);
   }
   for (int k = gCapTried; k < nc; k++) {
-    if (k > 0 || (e && *e)) { if (!mkdir(cands[k], 01777)) chmod(cands[k], 01777); }
+    if (k > 0) mkdirs(cands[k], 0700);
+    else if (e && *e && !mkdir(cands[k], 01777)) chmod(cands[k], 01777);
     snprintf(p, sizeof p, "%s/%s", cands[k], name);
     int fd = open(p, flags | O_NOFOLLOW | O_CLOEXEC, 0644);
     if (fd >= 0) { snprintf(gCapDir, sizeof gCapDir, "%s", cands[k]); gCapTried = k; return fd; }
   }
-  gCapTried = 3;
+  gCapTried = 2;
   return -1;
 }
 static void cap_write(const char *name, const void *const *parts, const size_t *lens, int n) {
@@ -1090,6 +1104,17 @@ static void capture_request(unsigned seq, void *s, unsigned plugin, unsigned typ
   cap_write(nm, parts, lens, 5);
 }
 
+// One info line per request in the unified log (installed build: org.hao.metal27 "replies"): this process's pid (in a
+// compiler service, the instance's: the request does not name its client), the type, the key, where the reply came
+// from and how long it took.
+static void request_log(unsigned type, const char *key, const char *from, double ms) {
+#ifdef HAO_STANDIN_INSTALLED
+  static os_log_t log; if (!log) log = os_log_create("org.hao.metal27", "replies");
+  os_log_info(log, "pid %d type %u key %{public}s %{public}s %.1f ms", getpid(), type, key, from, ms);
+#else
+  (void)type; (void)key; (void)from; (void)ms;
+#endif
+}
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
   lock();
   int mode = cache_mode(), cap = capture_on();
@@ -1107,6 +1132,7 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
     say("[standin] type %u plugin %d: reply %s from the %s (%zu B)\n", type, (int)plugin, hx, fw, rn);
     dumplog(n, "reply cache: type=%u plugin=%d key=%s from=%s reply=%zu\n", type, (int)plugin, hx, fw, rn);
     cb(0, r, rn, err); free(r); free(err);
+    request_log(type, hx, fw, (now_ns() - t0) / 1e6);
     unlock(); return;
   }
   __block uint8_t *got = NULL; __block size_t gn = 0; __block unsigned gst = 1; __block char *gerr = NULL;
@@ -1121,6 +1147,7 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
     int w = hao_rc_store(key, got, gn, gerr);
     say("[standin] type %u plugin %d: reply %s %s (%zu B, %.1f ms)\n", type, (int)plugin, hx, w ? "not kept" : "kept", gn, ms);
   }
+  request_log(type, hx, gst ? "compiled, failed" : "compiled", ms);
   if (cap) cap_line("%05u %s type=%u status=%u reply=%zu ms=%.3f\n", seq, hx, type, gst, gn, ms);
   free(got); free(gerr);
   unlock();

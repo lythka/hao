@@ -21,13 +21,14 @@
 //   SHA-256 of error + reply, the error text, the reply. Anything that does not check (type, size, magic, key, status,
 //   hash) is ignored: the caller compiles as before. Only status-0 replies are kept.
 // Folders: (1) the seed HAO_RC_SEED, read-only (sealed System volume, readable from every sandbox that reads
-//   /usr/lib; made on the build host by replyseed.py), (2) the process's own cache DARWIN_USER_CACHE_DIR/
-//   HAO_RC_CACHE_SUB (WindowServer's sandbox allows it, an app's is in its container, a service has its own), written
-//   atomically (temporary file, rename), at most HAO_REPLY_CACHE_MB (256) MB: no new entry once full.
-// Environment: HAO_REPLY_CACHE=0 | seed | cache (A/B). HAO_REPLY_CACHE_DIR names the writable folder ("" none). The
-//   system build (-DHAO_RC_SYSTEM) takes HAO_REPLY_SEED="" only (seed off); the test build reads folders only from
-//   HAO_REPLY_SEED / HAO_REPLY_CACHE_DIR and takes the stack digest from HAO_REPLY_STACK (64 hex digits: replyseed.py's
-//   digest of the image's files) or measures kStack under the prefix HAO_REPLY_STACK_ROOT.
+//   /System; made on the build host by replyseed.py), (2) the process's own cache hao_rc_root() + "replies"
+//   (DARWIN_USER_CACHE_DIR/org.hao.metal27/replies: WindowServer's sandbox allows it, an app's is in its container, a
+//   compiler service instance has its client user's), written atomically (temporary file named by pid and thread,
+//   rename: instances of one user share it), at most 256 MB: no new entry once full.
+// Switches (system build): root-owned files in HAO_RC_FLAGS (hao_rc_mode); no environment variable is read. The
+//   test build reads HAO_REPLY_CACHE, HAO_REPLY_SEED, HAO_REPLY_CACHE_DIR, HAO_REPLY_ROOT, HAO_REPLY_CACHE_MB,
+//   HAO_REPLY_FLAGS, and takes the stack digest from HAO_REPLY_STACK (64 hex digits: replyseed.py's digest of the
+//   image's files) or measures kStack under the prefix HAO_REPLY_STACK_ROOT.
 #include "replycache.h"
 #include <CommonCrypto/CommonDigest.h>
 #include <dirent.h>
@@ -281,33 +282,62 @@ int hao_rc_key(int bound, unsigned type, const char *plugin_path, const void *td
   return 0;
 }
 
+int hao_rc_flag(const char *name) {
+#ifdef HAO_RC_SYSTEM
+  const char *dir = HAO_RC_FLAGS; uid_t owner = 0;
+#else
+  const char *dir = getenv("HAO_REPLY_FLAGS"); uid_t owner = getuid();
+  if (!dir || !*dir) return 0;
+#endif
+  char p[PATH_MAX]; struct stat st;
+  snprintf(p, sizeof p, "%s/metal27-%s", dir, name);
+  return !lstat(p, &st) && (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)) && st.st_uid == owner;
+}
 int hao_rc_mode(void) {
+  if (hao_rc_flag("replies-off")) return 0;
+  if (hao_rc_flag("replies-seed-only")) return 1;
+  if (hao_rc_flag("replies-cache-only")) return 2;
+#ifdef HAO_RC_SYSTEM
+  return 3;
+#else
   const char *v = getenv("HAO_REPLY_CACHE");
   if (!v || !*v || !strcmp(v, "1")) return 3;
   if (!strcmp(v, "seed")) return 1;
   if (!strcmp(v, "cache")) return 2;
   return 0;
+#endif
 }
 static const char *seed_dir(void) {
-  const char *e = getenv("HAO_REPLY_SEED");
 #ifdef HAO_RC_SYSTEM
-  return e && !*e ? NULL : HAO_RC_SEED;  // the environment may only turn the seed off
+  return HAO_RC_SEED;
 #else
+  const char *e = getenv("HAO_REPLY_SEED");
   return e && *e ? e : NULL;
+#endif
+}
+const char *hao_rc_root(void) {
+  static char buf[PATH_MAX];
+#ifdef HAO_RC_SYSTEM
+  char base[PATH_MAX];
+  if (!confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof base) || !*base) return NULL;
+  snprintf(buf, sizeof buf, "%s%s%s", base, base[strlen(base) - 1] == '/' ? "" : "/", HAO_RC_ROOT_SUB);
+  return buf;
+#else
+  const char *e = getenv("HAO_REPLY_ROOT");
+  if (!e || !*e) return NULL;
+  snprintf(buf, sizeof buf, "%s%s", e, e[strlen(e) - 1] == '/' ? "" : "/");
+  return buf;
 #endif
 }
 static const char *cache_dir(void) {
   static char buf[PATH_MAX];
+#ifndef HAO_RC_SYSTEM
   const char *e = getenv("HAO_REPLY_CACHE_DIR");
   if (e) return *e ? e : NULL;
-#ifdef HAO_RC_SYSTEM
-  char base[PATH_MAX];
-  if (!confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof base) || !*base) return NULL;
-  snprintf(buf, sizeof buf, "%s%s%s", base, base[strlen(base) - 1] == '/' ? "" : "/", HAO_RC_CACHE_SUB);
-  return buf;
-#else
-  (void)buf; return NULL;
 #endif
+  const char *r = hao_rc_root(); if (!r) return NULL;
+  snprintf(buf, sizeof buf, "%sreplies", r);
+  return buf;
 }
 
 #define ENTRY_HDR 88
@@ -349,7 +379,11 @@ static void mkdirs(const char *dir, mode_t mode) {
   mkdir(p, mode);
 }
 static uint64_t cache_cap(void) {
+#ifdef HAO_RC_SYSTEM
+  const char *v = NULL;
+#else
   const char *v = getenv("HAO_REPLY_CACHE_MB");
+#endif
   long mb = v && *v ? strtol(v, NULL, 10) : 256; if (mb < 0) mb = 0;
   return (uint64_t)mb << 20;
 }

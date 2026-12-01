@@ -14,7 +14,7 @@
       (Metal27 and its shim): the image's own compiler stack, run under Rosetta
   replyseed.py build OUT --view VIEW --metal27 DIR --captures DIR [DIR...] [--dumps DIR...] [--jobs N]
       replays every captured request through the stand-in (tests/standin_harness.c, built here with the stand-in's
-      stamp) and the host runtime, and writes OUT/metal27-replies.tar (usr/lib/hao/metal27-replies: one entry per
+      stamp) and the host runtime, and writes OUT/metal27-replies.tar (System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies: one entry per
       key and manifest.json), OUT/manifest.json (the same file), OUT/keys.json (the key parts, the stack and every
       entry's key, request and reply size: no reply bytes), OUT/timings.json (host compile times; not in the tar),
       OUT/replyseed.json (inputs and counts)
@@ -51,7 +51,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
-SEED_PATH = 'usr/lib/hao/metal27-replies'
+SEED_PATH = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies'
 FORMAT = 1
 TREES = ['System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802',
          'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001',

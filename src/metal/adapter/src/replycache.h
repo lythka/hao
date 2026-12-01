@@ -8,8 +8,10 @@
 #include <stdint.h>
 
 #define HAO_RC_FORMAT 1u
-#define HAO_RC_SEED "/usr/lib/hao/metal27-replies"   // read-only, on the sealed System volume
-#define HAO_RC_CACHE_SUB "org.hao.metal27/replies"     // under the process's DARWIN_USER_CACHE_DIR
+// read-only, on the sealed System volume (not /System/Library/Caches: a firmlink to the Data volume)
+#define HAO_RC_SEED "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies"
+#define HAO_RC_ROOT_SUB "org.hao.metal27/"             // the writable root, under the process's DARWIN_USER_CACHE_DIR
+#define HAO_RC_FLAGS "/private/var/db/hao"              // switches: root-owned files named metal27-SWITCH
 
 // The request-independent part of the key, given once per process before any other call:
 //   translator    what turns 27's request into the compilers' and their reply into 27's (the stand-in: the SHA-256
@@ -24,8 +26,18 @@ int hao_rc_init(const char *translator, const uint8_t template_sha[32], const ch
 int hao_rc_key(int bound, unsigned type, const char *plugin_path, const void *target_data, size_t target_size,
                const void *request, size_t size, uint8_t key[32]);
 
-// Which folders: bit 1 the seed, bit 2 the process's own cache (HAO_REPLY_CACHE: unset or 1 both, seed, cache, 0 none)
+// Which folders: bit 1 the seed, bit 2 the process's own cache. System build: both, unless a switch file says
+// otherwise (HAO_RC_FLAGS/metal27-replies-off: none, metal27-replies-seed-only, metal27-replies-cache-only); no
+// environment variable is read (a compiler service gets none of its client's). Test build: HAO_REPLY_CACHE (unset or
+// 1 both, seed, cache, 0 none).
 int hao_rc_mode(void);
+// A switch: HAO_RC_FLAGS/metal27-NAME exists (a file or folder, not a link) and belongs to root (the test build:
+// HAO_REPLY_FLAGS names the folder, owned by the caller).
+int hao_rc_flag(const char *name);
+// The writable root, with a trailing slash: DARWIN_USER_CACHE_DIR + HAO_RC_ROOT_SUB of whoever runs this (an app
+// in its container, WindowServer, a compiler service instance as its client's user); the reply cache is its
+// "replies/", the capture build writes "capture/". Test build: HAO_REPLY_ROOT. NULL: none.
+const char *hao_rc_root(void);
 // The reply for KEY (malloc'd, *len; *err malloc'd or NULL; *from 1 seed, 2 cache), or NULL: a miss, or an entry that
 // does not check.
 uint8_t *hao_rc_lookup(const uint8_t key[32], size_t *len, char **err, int *from);
