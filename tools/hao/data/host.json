@@ -3,5 +3,6 @@
  "python": {"build": "3.14", "kit": "3.12"},
  "xcode": "27.2",
  "host_macos_tested": "26.0",
- "head_timeout_s": 10
+ "head_timeout_s": 10,
+ "facts_index": "https://raw.githubusercontent.com/lythka/hao-assets/main/facts/facts.json"
 }

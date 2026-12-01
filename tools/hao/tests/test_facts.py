@@ -1,0 +1,311 @@
+"""src/facts.py: hao update (reports) and hao upgrade (installs). Packs come from release.json, a signed index or --from FILE (+ .sig); each is
+checked by signature or sha256 pin, header build and format (hao does not read the body), copied under a temporary name, checked by the runtime's --facts-check
+(a fake launcher here) and renamed; the one it replaces is kept for --revert. The folder rules refuse links, folders
+others can write and write ACLs. Root steps run without sudo here (prefix empty, the test's own user and group)."""
+import base64
+import grp
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import pwd
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+import urllib.error
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / 'src'))
+import console_ui as CON    # noqa: E402
+from console import Stopped  # noqa: E402
+import facts as F           # noqa: E402
+import signing as SIGN      # noqa: E402
+
+SECRET = bytes(range(32))
+OTHER = bytes(range(1, 33))
+BUILD = '26B131'
+# the runtime's loader, faked: refuses a pack whose body says REFUSE, else accepts with row counts
+CHECKER = '''#!/bin/sh
+[ "$1" = --facts-check ] || exit 2
+if /usr/bin/grep -q REFUSE "$2"; then echo "refused: objc-enum line 3: unknown kind"; exit 1; fi
+echo "accepted: 2 Swift walk facts, 1 call map row, 0 ObjC enum conversions, 1 interface unit"
+'''
+
+
+def ssh_string(b):
+    return len(b).to_bytes(4, 'big') + b
+
+
+def sign(secret, data, namespace='hao-release'):
+    """(public key line, armored SSHSIG) of DATA by SECRET, as ssh-keygen -Y sign writes it."""
+    pub = SIGN.secret_to_public(secret)
+    key_blob = ssh_string(b'ssh-ed25519') + ssh_string(pub)
+    sig = SIGN.sign(secret, SIGN.signed_data(namespace, 'sha512', data))
+    blob = (b'SSHSIG' + (1).to_bytes(4, 'big') + ssh_string(key_blob) + ssh_string(namespace.encode())
+            + ssh_string(b'') + ssh_string(b'sha512') + ssh_string(ssh_string(b'ssh-ed25519') + ssh_string(sig)))
+    b64 = base64.b64encode(blob).decode()
+    armor = '\n'.join([SIGN.BEGIN] + [b64[k:k + 70] for k in range(0, len(b64), 70)] + [SIGN.END]) + '\n'
+    return 'ssh-ed25519 %s test\n' % base64.b64encode(key_blob).decode(), armor
+
+
+KEYS = SIGN.parse_keys(sign(SECRET, b'')[0])
+
+
+def pack(version, build=BUILD, fmt=1, body=None):
+    body = body if body is not None else ('type Foo require /usr/lib/libFoo.dylib %s\nifunit %s AAAA\n' % (
+        'A' * 32, 'B' * 32)).encode()
+    return b'hao-facts %d build=%s version=%d\nsha256 %s\n' % (fmt, build.encode(), version,
+                                                             hashlib.sha256(body).hexdigest().encode()) + body
+
+
+def row(data, version, build=BUILD, fmt=1, url=None):
+    return dict(build=build, version=version, format=fmt, sha256=hashlib.sha256(data).hexdigest(), size=len(data),
+                url=url or 'https://example.invalid/%s-%d.haofacts' % (build, version))
+
+
+class Response(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.close()
+
+
+class Web:
+    """A fake opener: URL -> bytes; anything else 404."""
+
+    def __init__(self, files):
+        self.files, self.asked = files, []
+
+    def __call__(self, req, timeout=None):
+        url = req.full_url
+        self.asked.append(url)
+        if url not in self.files:
+            raise urllib.error.HTTPError(url, 404, 'not found', None, None)
+        return Response(self.files[url])
+
+
+INDEX = 'https://example.invalid/facts/facts.json'
+
+
+def index(*rows, secret=SECRET, extra=None):
+    data = json.dumps(dict(kind='hao-facts-index', format=1, packs=list(rows))).encode()
+    files = {INDEX: data, INDEX + '.sig': sign(secret, data)[1].encode()}
+    files.update(extra or {})
+    return files
+
+
+class Pipe(io.StringIO):
+    encoding = 'utf-8'
+
+    def isatty(self):
+        return False
+
+
+class Facts(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.top = Path(self.tmp.name).resolve()
+        (self.top / 'AS').mkdir()
+        os.chmod(self.top, 0o755)
+        os.chmod(self.top / 'AS', 0o755)
+        self.folder = self.top / 'AS' / 'hao' / 'facts'
+        self.baseline = self.top / 'baseline'
+        self.baseline.mkdir()
+        self.launcher = self.top / 'launcher'
+        self.launcher.write_text(CHECKER)
+        self.launcher.chmod(0o755)
+        self.out = Pipe()
+        self.c = CON.Console('steps', out=self.out, err=self.out, env={})
+        self.commands = []
+        self.acl = {}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_(self, argv, **kw):
+        self.commands.append(list(argv))
+        if argv[:2] == ['/usr/sbin/sysctl', '-n']:
+            return subprocess.CompletedProcess(argv, 0, BUILD + '\n', '')
+        return subprocess.run(argv, **kw)
+
+    def place(self):
+        return F.Place(self.folder, prefix=(), owner=os.getuid(), run=self.run_,
+                       acl=lambda p: self.acl.get(Path(p), []),
+                       ids=(pwd.getpwuid(os.getuid()).pw_name, grp.getgrgid(os.getgid()).gr_name))
+
+    def update(self, web=None, release=None, install=True, **a):
+        a = types.SimpleNamespace(**dict(dict(revert=False, from_=None), **a))
+        return F.update(a, self.c, install=install, release=release, env={'HAO_LAUNCHER': str(self.launcher)}, euid=501,
+                        run=self.run_, opener=web or Web({}), keys=KEYS, place=self.place(), baseline=self.baseline,
+                        index=INDEX)
+
+    def installed(self, sub=''):
+        d = self.folder / sub if sub else self.folder
+        return sorted(p.name for p in d.iterdir() if p.is_file()) if d.is_dir() else []
+
+    def test_nothing_published(self):
+        self.assertEqual(self.update(), 0)
+        self.assertIn('no newer definitions are available', self.out.getvalue())
+        self.assertFalse(self.folder.exists())
+
+    def test_installs_newest_for_this_build(self):
+        p2, p3, other, fmt2 = pack(2), pack(3), pack(9, build='26C5'), pack(8, fmt=2)
+        web = Web(index(row(p2, 2), row(p3, 3), row(other, 9, build='26C5'), row(fmt2, 8, fmt=2),
+                        extra={row(p3, 3)['url']: p3}))
+        self.assertEqual(self.update(web), 0)
+        self.assertEqual(self.installed(), ['26B131-3.haofacts'])
+        f = self.folder / '26B131-3.haofacts'
+        self.assertEqual(f.read_bytes(), p3)
+        self.assertEqual(oct(f.stat().st_mode & 0o7777), '0o644')
+        text = self.out.getvalue()
+        self.assertIn('definitions version 3 installed', text)
+        self.assertIn('Quit and reopen the apps', text)
+        self.assertIn('accepted: 2 Swift walk facts', text)
+        # copied under a temporary name, checked there, then renamed
+        temp = str(self.folder / '.26B131-3.haofacts.part')
+        check = [n for n, cmd in enumerate(self.commands) if cmd[1:2] == ['--facts-check']]
+        mv = [n for n, cmd in enumerate(self.commands) if cmd[:1] == ['/bin/mv'] and cmd[3] == str(f)]
+        self.assertEqual(self.commands[check[0]][2], temp)
+        self.assertEqual(self.commands[mv[0]][2], temp)
+        self.assertLess(check[0], mv[0])
+        self.assertNotIn(row(fmt2, 8, fmt=2)['url'], web.asked)
+
+    def test_update_reports_and_changes_nothing(self):
+        p2, p5 = pack(2), pack(5, fmt=2)
+        web = Web(index(row(p2, 2), row(p5, 5, fmt=2), extra={row(p2, 2)['url']: p2}))
+        self.assertEqual(self.update(web, install=False), 0)
+        text = self.out.getvalue()
+        self.assertIn('definitions version 2 are available; hao upgrade installs them', text)
+        self.assertIn('need a newer hao runtime', text)
+        self.assertFalse(self.folder.exists())
+        self.assertNotIn(row(p2, 2)['url'], web.asked)
+        self.assertFalse([cmd for cmd in self.commands if cmd[:1] != ['/usr/sbin/sysctl']])
+
+    def test_release_entry_and_baseline(self):
+        p1 = pack(1)
+        rel = self.top / 'release.json'
+        rel.write_text(json.dumps({'version': 'v0.0.1', 'facts': row(p1, 1)}))
+        (self.baseline / '26B131-1.haofacts').write_bytes(p1)       # the payload carries it already
+        self.assertEqual(self.update(release=rel), 0)
+        self.assertIn('no newer definitions are available (in use: version 1 (the release\'s))', self.out.getvalue())
+        (self.baseline / '26B131-1.haofacts').unlink()
+        self.assertEqual(self.update(Web({row(p1, 1)['url']: p1}), release=rel), 0)
+        self.assertEqual(self.installed(), ['26B131-1.haofacts'])
+
+    def test_newer_format_only(self):
+        p5 = pack(5, fmt=2)
+        self.assertEqual(self.update(Web(index(row(p5, 5, fmt=2)))), 0)
+        self.assertIn('need a newer hao runtime', self.out.getvalue())
+        self.assertFalse(self.folder.exists())
+
+    def test_bad_index_signature(self):
+        p2 = pack(2)
+        with self.assertRaises(Stopped) as x:
+            self.update(Web(index(row(p2, 2), secret=OTHER)))
+        self.assertEqual(x.exception.code, 4)
+        self.assertIn('not signed by hao', x.exception.what)
+        self.assertFalse(self.folder.exists())
+
+    def test_wrong_sha256(self):
+        p2 = pack(2)
+        web = Web(index(row(p2, 2), extra={row(p2, 2)['url']: p2.replace(b'Foo', b'Bar')}))
+        with self.assertRaises(Stopped) as x:
+            self.update(web)
+        self.assertEqual(x.exception.code, 4)
+        self.assertFalse(self.folder.exists())
+
+    def test_runtime_refuses(self):
+        bad = pack(2, body=b'objc-enum A b 0 REFUSE\n')
+        with self.assertRaises(Stopped) as x:
+            self.update(Web(index(row(bad, 2), extra={row(bad, 2)['url']: bad})))
+        self.assertEqual(x.exception.code, 5)
+        self.assertIn('refused: objc-enum line 3', x.exception.cause)
+        self.assertEqual(self.installed(), [])       # the temporary file is gone
+
+    def from_file(self, data, secret=SECRET, name='26B131-4.haofacts'):
+        f = self.top / name
+        f.write_bytes(data)
+        (self.top / (name + '.sig')).write_text(sign(secret, data)[1])
+        return str(f)
+
+    def test_from_file_and_revert(self):
+        self.assertEqual(self.update(from_=self.from_file(pack(4))), 0)
+        self.assertEqual(self.update(from_=self.from_file(pack(6), name='26B131-6.haofacts')), 0)
+        self.assertEqual(self.installed(), ['26B131-6.haofacts'])
+        self.assertEqual(self.installed('previous'), ['26B131-4.haofacts'])
+        self.assertEqual(self.update(from_=self.from_file(pack(7), name='26B131-7.haofacts')), 0)
+        self.assertEqual(self.installed('previous'), ['26B131-6.haofacts'])     # exactly one kept
+        self.assertEqual(self.update(revert=True), 0)
+        self.assertEqual(self.installed(), ['26B131-6.haofacts'])
+        self.assertEqual(self.installed('previous'), ['26B131-7.haofacts'])
+        self.assertIn('definitions version 6 are in use again', self.out.getvalue())
+
+    def test_revert_without_previous_goes_back_to_the_release(self):
+        self.assertEqual(self.update(from_=self.from_file(pack(4))), 0)
+        self.assertEqual(self.update(revert=True), 0)
+        self.assertEqual(self.installed(), [])
+        self.assertIn('the release\'s are in use again', self.out.getvalue())
+
+    def test_from_wrong_build_or_format_or_signature(self):
+        for data, secret, code, words in ((pack(4, build='26C5'), SECRET, 5, 'for macOS build 26C5'),
+                                          (pack(4, fmt=2), SECRET, 5, 'need a newer hao runtime'),
+                                          (pack(4), OTHER, 4, 'not signed by hao')):
+            with self.assertRaises(Stopped) as x:
+                self.update(from_=self.from_file(data, secret))
+            self.assertEqual(x.exception.code, code)
+            self.assertIn(words, x.exception.what)
+        self.assertFalse(self.folder.exists())
+
+    def test_not_a_pack(self):
+        with self.assertRaises(Stopped) as x:
+            self.update(from_=self.from_file(b'PK\x03\x04 not a pack\n'))
+        self.assertIn('not a hao definitions file', x.exception.what)
+
+    def test_folder_rules(self):
+        self.folder.mkdir(parents=True)
+        os.chmod(self.folder, 0o775)
+        with self.assertRaises(Stopped) as x:
+            self.update(from_=self.from_file(pack(4)))
+        self.assertIn('can be written by others', x.exception.what)
+        os.chmod(self.folder, 0o755)
+        self.acl[self.folder] = [' 0: group:staff allow add_file,search']
+        with self.assertRaises(Stopped) as x:
+            self.update(from_=self.from_file(pack(4)))
+        self.assertIn('ACL', x.exception.what)
+        self.acl.clear()
+        shutil.rmtree(self.folder)
+        real = self.top / 'elsewhere'
+        real.mkdir()
+        os.chmod(real, 0o755)
+        self.folder.symlink_to(real)
+        with self.assertRaises(Stopped) as x:
+            self.update(from_=self.from_file(pack(4)))
+        self.assertIn('is a link', x.exception.what)
+        self.assertEqual(list(real.iterdir()), [])
+
+    def test_no_runtime(self):
+        self.launcher.unlink()
+        with self.assertRaises(Stopped) as x:
+            self.update()
+        self.assertEqual(x.exception.code, 5)
+
+    def test_parse(self):
+        p = F.parse(pack(3))
+        self.assertEqual((p.format, p.build, p.version, p.name), (1, BUILD, 3, '26B131-3.haofacts'))
+        for bad in (b'', b'hao-facts 1 build=26B131 version=3\n', b'not a pack\nsha256 00\n',
+                    b'hao-facts 1 build=26B131 version=3\nsha256 xyz\n'):
+            with self.assertRaises(ValueError):
+                F.parse(bad)
+
+    def test_index_entry_must_be_https(self):
+        with self.assertRaises(ValueError):
+            F.entry(row(pack(2), 2, url='http://example.invalid/x'), 'entry')
+
+
+if __name__ == '__main__':
+    unittest.main()
