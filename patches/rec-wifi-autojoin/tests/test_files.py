@@ -19,7 +19,7 @@ FILES = P['files']
 ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
 # what the former apply.sh did, as rec-files.py lines (action, destination, source, mode)
 EXPECTED = [
-    ('install', 'usr/local/ssdtools/wifijoin.dylib', 'build/wifijoin.dylib', '0755'),
+    ('install', 'usr/local/ssdtools/wifijoin.dylib', 'inputs/rec_wifijoin', '0755'),
     ('install', 'usr/local/ssdtools/wifijoin.sh', 'src/wifijoin.sh', '0755'),
     ('install', 'System/Library/LaunchDaemons/local.wifijoin.plist', 'src/local.wifijoin.plist', '0644'),
 ]

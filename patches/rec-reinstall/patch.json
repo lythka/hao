@@ -7,8 +7,8 @@
    "path": "Install macOS Tahoe.app/Contents/MacOS/InstallAssistant",
    "origin": {
     "kind": "hao",
-    "note": "replaces Tahoe's whole InstallAssistant (the button's Path in Utilities.plist; measured on 25G342), owner and mode kept; built by make.sh (src/build) from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed)",
-    "build": "InstallAssistant"
+    "row": "rec_install_assistant",
+    "note": "replaces Tahoe's whole InstallAssistant (the button's Path in Utilities.plist; measured on 25G342), owner and mode kept; built by src/build from src/recovery/install-assistant/Reinstall.m (x86_64, ad hoc signed); the release asset row rec_install_assistant pins it"
    },
    "install": {
     "keep": true
@@ -18,8 +18,8 @@
    "path": "usr/local/ssdtools/ssdinstall",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh (src/build) from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed)",
-    "build": "ssdinstall"
+    "row": "ssdinstall",
+    "note": "new file built by src/build from src/installer/ssdpush/ssdinstall.c (x86_64, ad hoc signed); the release asset row ssdinstall pins it"
    },
    "install": {
     "mode": "0755",
@@ -42,8 +42,8 @@
    "path": "usr/local/ssdtools/bin/ssdpush-agent",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh through src/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64)",
-    "build": "ssdpush-agent"
+    "row": "ssdpush_agent_x86_64",
+    "note": "new file built by src/build ssdpush-agent (agent.c with zstd 1.5.7, x86_64); the release asset row ssdpush_agent_x86_64 pins it"
    },
    "install": {
     "mode": "0755",
@@ -61,12 +61,9 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/install-assistant",
-  "src/installer/ssdpush",
-  "src/build",
-  "src/targets.json#install-assistant",
-  "src/targets.json#ssdinstall",
-  "src/targets.json#ssdpush-agent"
+ "inputs": [
+  "rec_install_assistant",
+  "ssdinstall",
+  "ssdpush_agent_x86_64"
  ]
 }

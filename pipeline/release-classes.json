@@ -719,6 +719,48 @@
    "producer": "src/build ssdinstall",
    "reason": "x86_64 tool compiled from src/installer/ssdpush/ssdinstall.c (our source), ad hoc signed: the installer's disk writer"
   },
+  "rec_brightkeys": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build brightkeys",
+   "reason": "x86_64 tool compiled from src/recovery/brightkeys (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_lcwrap": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build language-list",
+   "reason": "x86_64 tool compiled from src/recovery/language-list (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_lcfast": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build language-list",
+   "reason": "x86_64 tool compiled from src/recovery/language-list (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_install_assistant": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build install-assistant",
+   "reason": "x86_64 tool compiled from src/recovery/install-assistant (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_bootguard": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build bootguard",
+   "reason": "x86_64 tool compiled from src/recovery/bootguard (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_wifijoin": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build wifijoin",
+   "reason": "x86_64 tool compiled from src/recovery/wifijoin (our source), ad hoc signed: installed in the installer's Recovery"
+  },
+  "rec_btpower": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build btpower",
+   "reason": "x86_64 tool compiled from src/recovery/btpower (our source), ad hoc signed: installed in the installer's Recovery"
+  },
   "ssdpush_agent_x86_64": {
    "class": "ours",
    "publish": "file",

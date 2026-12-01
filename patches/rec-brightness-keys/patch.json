@@ -7,8 +7,8 @@
    "path": "usr/local/ssdtools/brightkeys",
    "origin": {
     "kind": "hao",
-    "note": "built from src/recovery/brightkeys/brightkeys.m by make.sh through src/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel",
-    "build": "brightkeys"
+    "row": "rec_brightkeys",
+    "note": "built from src/recovery/brightkeys/brightkeys.m by src/build (x86_64, ad hoc signed with src/recovery/brightkeys/brightkeys.entitlements); acts on the brightness, keyboard-light and volume keys and draws the bezel; the release asset row rec_brightkeys pins it"
    },
    "install": {
     "mode": "0755",
@@ -38,9 +38,7 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/brightkeys",
-  "src/build",
-  "src/targets.json#brightkeys"
+ "inputs": [
+  "rec_brightkeys"
  ]
 }

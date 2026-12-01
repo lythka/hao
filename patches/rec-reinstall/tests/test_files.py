@@ -19,10 +19,10 @@ FILES = P['files']
 ENTRIES = runpy.run_path(str(TOP / 'pipeline/stages/rec-files.py'))['entries']
 # what the former apply.sh did, as rec-files.py lines (action, destination, source, mode)
 EXPECTED = [
-    ('contents', 'Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', 'build/InstallAssistant', ''),
-    ('install', 'usr/local/ssdtools/ssdinstall', 'build/ssdinstall', '0755'),
+    ('contents', 'Install macOS Tahoe.app/Contents/MacOS/InstallAssistant', 'inputs/rec_install_assistant', ''),
+    ('install', 'usr/local/ssdtools/ssdinstall', 'inputs/ssdinstall', '0755'),
     ('install', 'usr/local/ssdtools/startup-internal', 'src/startup-internal', '0755'),
-    ('install', 'usr/local/ssdtools/bin/ssdpush-agent', 'build/ssdpush-agent', '0755'),
+    ('install', 'usr/local/ssdtools/bin/ssdpush-agent', 'inputs/ssdpush_agent_x86_64', '0755'),
 ]
 
 

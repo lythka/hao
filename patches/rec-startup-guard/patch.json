@@ -7,8 +7,8 @@
    "path": "usr/local/ssdtools/bootguard",
    "origin": {
     "kind": "hao",
-    "note": "new file built by make.sh (src/build) from src/recovery/bootguard/bootguard.c (x86_64, ad hoc signed)",
-    "build": "bootguard"
+    "row": "rec_bootguard",
+    "note": "new file built by src/build from src/recovery/bootguard/bootguard.c (x86_64, ad hoc signed); the release asset row rec_bootguard pins it"
    },
    "install": {
     "mode": "0755",
@@ -62,9 +62,7 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/bootguard",
-  "src/build",
-  "src/targets.json#bootguard"
+ "inputs": [
+  "rec_bootguard"
  ]
 }

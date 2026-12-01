@@ -43,8 +43,8 @@
    "path": "usr/local/ssdtools/btpower",
    "origin": {
     "kind": "hao",
-    "note": "built from src/recovery/btpower/btpower.c by make.sh through src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot",
-    "build": "btpower"
+    "row": "rec_btpower",
+    "note": "built from src/recovery/btpower/btpower.c by src/build (x86_64, ad hoc signed with src/recovery/btpower/bt.entitlements); turns the Bluetooth controller on at boot; the release asset row rec_btpower pins it"
    },
    "install": {
     "mode": "0755",
@@ -78,9 +78,7 @@
   "gpu": "any",
   "firmware": "any"
  },
- "make_reads": [
-  "src/recovery/btpower",
-  "src/build",
-  "src/targets.json#btpower"
+ "inputs": [
+  "rec_btpower"
  ]
 }
