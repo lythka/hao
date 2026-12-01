@@ -26,4 +26,8 @@
 # 20261201 (v7): a type-1 request whose AIR the 31001 downgrade does not take (visible functions: MPSNDArray) gets a
 # failed compile instead of reaching 3802, whose LLVM aborted the compiler service on it (app sweep); the module cache
 # of type-13 requests whose options-length word carries flags (Photo Booth) is moved too.
-f6b2d29cb0b95e76a25f09f8b872faf3e91cfef769dc894e2e6e80b637868b54 store/artifacts/metal27-installed-20261201-f5d2bc1dcfc1
+# 20261201 (selectors 2): the shim answers the device's target architecture with zeros (27 asserts on nil when a binary
+# archive is loaded or written: RenderBox in iconservicesagent, the Dock's extra service, Siri), makes no indirect
+# command buffer, and answers the object/mesh stage setters, function tables and handles, counters, insertSplit and
+# commitWithDeadline: that 27's base classes raise for. Metal27 and the stand-ins are unchanged (v7).
+ce25d1b1b6af950b193a9657948b47c037f6d34d62b1b8b757e01ed5c9e74a6b store/artifacts/metal27-installed-20261201-68c5c3f2b04e

@@ -144,15 +144,16 @@ b3cd7c6c6c5091f71e57cdc674b0915bc89b1321593c37507b541d58561d02c3	/System/Library
 48b9e5fe43768be0eba0af411c3ce91b7188a5af5d5b439e36155b13113d5ead	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/Info.plist	recipe golden-gate-metal27
 e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/version.plist	recipe golden-gate-metal27
 54c07b4c0c0587dc53fa4b37dec98526993eb4eae392938164f42157b4e90378	/System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/_CodeSignature/CodeResources	recipe golden-gate-metal27
-dbe014245dd927d0ec281e23c83e811ae773be714fa1010b0b8302cb0adbf6c7	/usr/lib/libHaoMetalShim.dylib	row metal27_installed
+dbe014245dd927d0ec281e23c83e811ae773be714fa1010b0b8302cb0adbf6c7	/usr/lib/libHaoMetalShim.dylib	dropped: an earlier build of the shim, superseded by row metal27_installed
 8b598efdd70363f557812eee6408e2b094e0ac12bc46d58188d50c0138def886	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
 9abc99024bd3937402c00628d082d44547fd1571ce3b50e2488d2181e1cb8e19	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
 310875bb2ff09ec4d9854537866fd6c24568d0fe5596549459b9dce69a2a65fe	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
 b0f0675069842567226a9e364d51fdbb04d02803a808c5ac261cf46c0e23e4dd	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
-2c321e4bbfa73523b35b3da3b58180744823a16f1e4fbdffefb6cc2e61e15a2c	/usr/lib/libHaoMetalShim.dylib	row metal27_installed
+2c321e4bbfa73523b35b3da3b58180744823a16f1e4fbdffefb6cc2e61e15a2c	/usr/lib/libHaoMetalShim.dylib	dropped: an earlier build of the shim, superseded by row metal27_installed
 b1d52c31f806c382fd8aace38ffdf4d32bd5b2d4a09aeddd3612c56a7d65c768	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
 b3123e9b30adadfa62929670c3532d2b02f96927ea0bdbd727e68814fe30ae71	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: an earlier build of the stand-in, superseded by row metal27_installed
 5a99ae23173a0b66ad5a27b45ddce89a8837f77d64071d9399bde1829fac818c	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
 a487ba10c1aa7f2e85109e855c4da8f7085e1d275d8c6d43e2823441d1122f57	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: the capture build (src/metal/adapter make.py capture), diagnostic; the product stand-in is row metal27_installed
 8de91e9548d8f2a43f3daf429fae463ba2d17c77cb568540235c59432e735742	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	row metal27_installed
 973fd281ae21bdb41a62ab910e22c34b33bf294c2e4a231aec7a71e09f38893c	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	row metal27_installed
+ceb2efdc628b359227a23bc6af5fc6277a9fa8a5d3d93bafbb6808856171610a	/usr/lib/libHaoMetalShim.dylib	row metal27_installed

@@ -13,5 +13,8 @@
 # f60029d7: the wrapper's IGIL rewrite reads constant pointers through the inline constant buffer (C0) when the program
 # has program-scope constants (#26, RealityKit lit materials black); a full make at f60029d7. Only iCBE.dylib changes
 # (f18394a2); libargbuf and iCBE-real are the 546fe915 bytes.
+# 9a13c112: a real heap on a compute encoder whose useHeap(s): is the framework's abstract stub (MetalOld's and
+# 27's base class) is a no-op instead of ending the process; src/build argbuf at 9a13c112. Only libargbuf changes
+# (2dece0a2); iCBE.dylib and iCBE-real are the f60029d7 bytes.
 # hash: release-files  (lock.py scope(): the published files plus the made-on-Mac ones, release-classes.json)
-3b7d403238bab0979798b8ebece175f1c08c32719bb8f3c42d7cb52c6b74d3b6 store/artifacts/metal-argbuf-26B131-20261120-f60029d7
+2f68da7c2d6545a1b78afc0b3201031ce5f58aba5cae9cdd2b142751f2a9191b store/artifacts/metal-argbuf-26B131-20261201-9a13c112

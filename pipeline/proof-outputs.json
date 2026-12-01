@@ -79,8 +79,8 @@
    "output": "4bde8f99c35b4675a6e1bf0d2a42118aa66ed03212523bd55fa01ce192914d51"
   },
   "golden-gate-metal-argbuf": {
-   "digest": "2cb866a634a7a00d481907deba0a75af246e2bc870fe6f9779d78badeb3616bc",
-   "output": "a455f5b4b7cf029835e0f236b0f5776597cf2e6a88365156ce9fa71f33ffcec0"
+   "digest": "47ce7d3344284caf3d81860f2cb6ff613058c15c9e3182bd50d96d26962c6351",
+   "output": "c99d5708b5088770b03e3880585e01a9b34d2d0a7b0a200baef5ebaf90bbc322"
   },
   "golden-gate-metal-framebuffer": {
    "digest": "16430181f05489fb2c61b7967ca99bb3a1b0b6384bbbb65e7e55e38fc06ecf0f",
@@ -91,8 +91,8 @@
    "output": "725e9c665367d8249727cc4e53266a48f8b58c0dd608f9baa9535e0980129a8b"
   },
   "golden-gate-metal27": {
-   "digest": "b79bb7f20a501204c96e72ba98450f5f01618ebbe39f7e8060b1ce2775353a55",
-   "output": "3062fe213a2f90b24a7640cf8c2940fe020bf8763f8a90fe5943bc5459247591"
+   "digest": "d6cfafc5b93e0be23f7d6fee8217f476861130c5e97b7b5989fc942872507de7",
+   "output": "ec0a5962f4546c2cbf01519708df0df8860b9e2ecc29e23ec32cc55e0730ecaa"
   },
   "golden-gate-metal27-replies": {
    "digest": "b15ea949e7c562fc0332a5089d086bd414fc182c519a03453b111a80d88d2047",
