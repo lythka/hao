@@ -57,14 +57,14 @@ fi
 # SHA256SUMS is not checked here; hao checks release.json's signature itself before it reads it.
 PY=/usr/local/hao/python/bin/python3.12
 SSD=/usr/local/ssdtools/ssdinstall
-NET=/private/var/tmp/hao            # hao's own folder (tools/hao/hao), where the installer's screens look for it
-REL=/private/var/tmp/hao-release    # release.json, SHA256SUMS (+ .sig) and hao-VERSION.tar as the server gave them
+NET=/private/var/tmp/hao/hao        # hao's own folder (tools/hao/hao), where Install macOS Golden Gate looks for it
+REL=/private/var/tmp/hao/release    # release.json, SHA256SUMS (+ .sig) and hao-VERSION.tar as the server gave them
 network() {
     [ -x "$PY" ] && [ -x "$SSD" ] || return 1
     printf 'Looking for the Mac this installer started from...\n'
     server=$("$SSD" find-servers --wait 10 2>/dev/null | awk -F'\t' '$1 == "SERVER" {print $2; exit}')
     [ -n "$server" ] || return 1
-    rm -rf "$NET" "$REL" "$NET.unpack" && mkdir -p "$REL" || return 1
+    rm -rf /private/var/tmp/hao && mkdir -p "$REL" || return 1
     for f in release.json SHA256SUMS; do
         curl -fsS -o "$REL/$f" "$server/files/$f" || return 1
     done
