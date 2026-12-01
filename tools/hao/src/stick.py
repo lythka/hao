@@ -1001,7 +1001,10 @@ def mounted_parts(host, disk, when=None, admin=None):
         if name in ('EFI', BOOT_NAME, KIT_NAME):
             info = _plist(host, 'diskutil', 'info', '-plist', part['DeviceIdentifier'])
             if not info.get('MountPoint'):
-                host.run(admin + ['diskutil', 'mount', part['DeviceIdentifier']])
+                # an EFI partition this user mounts (an image of its own) comes up owned by no one, mode 700, unless
+                # mounted noowners (FAT keeps no owners anyway): then the user can write OpenCore onto it
+                owners = ['-mountOptions', 'noowners'] if name == 'EFI' and not admin else []
+                host.run(admin + ['diskutil', 'mount'] + owners + [part['DeviceIdentifier']])
                 info = _plist(host, 'diskutil', 'info', '-plist', part['DeviceIdentifier'])
             found[name] = (part['DeviceIdentifier'], info.get('MountPoint'), info.get('VolumeUUID') or info.get('DiskUUID'))
     missing = [n for n in ('EFI', BOOT_NAME, KIT_NAME) if not (found.get(n) or (None, None))[1]]

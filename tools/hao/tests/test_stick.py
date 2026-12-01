@@ -75,9 +75,9 @@ class FakeHost:
                           {'DeviceIdentifier': 'disk4s3', 'VolumeName': 'HAO'}]
             out = plistlib.dumps({'AllDisksAndPartitions': [{'DeviceIdentifier': 'disk4', 'Partitions': parts}]})
         elif argv[:2] == ['diskutil', 'mount']:
-            if self.calls[-1][:2] != ['sudo', '-n'] and self.efi_needs_root and argv[2] == 'disk4s1':
+            if self.calls[-1][:2] != ['sudo', '-n'] and self.efi_needs_root and argv[-1] == 'disk4s1':
                 return subprocess.CompletedProcess(argv, 1, b'', b'Volume on disk4s1 failed to mount')
-            self.unmounted.discard(argv[2])
+            self.unmounted.discard(argv[-1])
         elif argv[:3] == ['diskutil', 'info', '-plist']:
             devs = {'disk4s1': 'EFI', 'disk4s2': 'HAOBOOT', 'disk4s3': 'HAO'}
             if argv[3] in self.unmounted:
@@ -220,7 +220,8 @@ class StickTest(unittest.TestCase):
             host.unmounted = {'disk4s1'}
             with mock.patch.object(STICK, 'own_device', lambda disk: True):   # an image this user attached
                 STICK.partition(host, 'disk4', 1900)
-            self.assertIn(['diskutil', 'mount', 'disk4s1'], host.calls)       # its own device: no sudo
+            # its own device: no sudo, and noowners, or the EFI comes up owned by no one, mode 700 (Tahoe's fskit msdos)
+            self.assertIn(['diskutil', 'mount', '-mountOptions', 'noowners', 'disk4s1'], host.calls)
             self.assertFalse([x for x in host.calls if x[0] == 'sudo'])
 
     def test_writes_both_partitions(self):
