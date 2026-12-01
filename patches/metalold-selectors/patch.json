@@ -1,5 +1,5 @@
 {
- "pack": "intel-hd4000",
+ "pack": "metal-3802-extras",
  "stage": "oclp-hook",
  "inputs": [
   "metalold_selectors"

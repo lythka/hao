@@ -42,7 +42,7 @@ installer installs macOS 27 on the Intel Mac. Development images are still built
 | Downloads | Pinned, resumable, content-addressed downloads; a host capability matrix | [`tools/acquire`](../tools/acquire/README.md) |
 | Release cut | Classifies every input by content (ours, made on the Mac, download, harvested; `pipeline/release-classes.json`, a reason per row) and by build record; writes `release.json` (the contract's release schema) and stages our assets (files as they are, folders as one deterministic tar each) as the members of one archive, `hao-vX.Y.Z.tar`, beside the bootstrap `hao` | `pipeline/release-cut` |
 | Contract | Shared checker for the interfaces between the hao repositories, including `release.json`; other repositories vendor a pinned copy | [`tools/hao-contract`](../tools/hao-contract/README.md) |
-| Metal | Our own legacy-Metal wrapper and MetalOld, generated or extracted and declared | [`src/metal/wrapper`](../src/metal/wrapper/README.md), `patches/metal-metalold` |
+| Metal | 27.2.1's own Metal on the HD 4000 (Metal27), OCLP's wrapper path as the opt-in fallback | [`src/metal/adapter`](../src/metal/adapter/README.md), `patches/golden-gate-metal27` |
 
 A recipe is identified by the digest of what it installs (`patches.py digest`); a boot test's proof names that
 digest, so a document change keeps it and any change to the installed bytes, a moved input row included, drops it.
@@ -114,8 +114,8 @@ This currently saves a verified artifact only; cache/runtime activation and reve
   makes only what the target can (kernel collections, `kc.bind`, stamps, cryptexes, native identities, hao's stub
   slices in the target's own programs). One step is still `whole`: `hao-runtime-fold`, whose payload row's
   installer has no separate steps (re-pinning the row lets it be cut as `hao-runtime` is).
-- **Recovery recipes.** The offline Recovery build runs each `rec-*` recipe's `apply.sh`; it installs nothing from
-  overlays.
+- **Recovery recipes.** Done: each `rec-*` recipe is its declared files, made into overlays and installed into the
+  USB installer's Recovery by `hao create-installer`.
 - **On the laptop:** the live patch's snapshot and revert (`tools/hao/laptop/run-9a.sh`).
 
 ## Verify

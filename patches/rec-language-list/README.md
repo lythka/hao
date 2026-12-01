@@ -16,7 +16,7 @@ Shows the Recovery's language list as soon as it is ready instead of after a 60-
   does. It then hides Installer Progress so the list accepts clicks (see the source).
 - `make.sh` builds both for x86_64 and signs them ad hoc.
 
-Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: `lcwrap` at the Language Chooser's path, Apple's binary as `Language Chooser.real`, and `lcfast.dylib`, all whole files); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: Apple's binary moved first, then `lcwrap` and `lcfast.dylib` from make.sh's `build/`, 0755 root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists. No byte edits, so no real-input test.
+Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: `lcwrap` at the Language Chooser's path, Apple's binary as `Language Chooser.real`, and `lcfast.dylib`, all whole files); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order: Apple's binary moved first, then `lcwrap` and `lcfast.dylib` from make.sh's `build/`, 0755 root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists. No byte edits, so no real-input test.
 
 ## Verify
 Reset NVRAM and boot the Recovery: the language list is clickable about 24 s after the kernel starts.

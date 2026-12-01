@@ -17,8 +17,12 @@ import subprocess
 PLACES = {'build': 'this Mac (the build Mac)', 'installer': 'the USB installer', 'installed': 'this Mac (macOS 27 with hao)'}
 THERE = {'build': 'any Mac on its own macOS (the build Mac)', 'installer': 'the USB installer',
          'installed': 'a Mac running macOS 27 with hao'}
+# the definitions commands (src/definitions.py): named here and in hao's parser, so a rename is one line
+UPDATE, UPGRADE = 'update', 'upgrade'
 # name, where it runs, one line. Developer commands are listed by `hao help --all` only.
 COMMANDS = (
+    ('build-image', ('build', 'installer'), 'build the macOS 27 image, then install it over an Ethernet cable '
+                                            '(recommended; not yet tested on hardware)'),
     ('create-installer', ('build',), 'make the USB installer for an Intel Mac'),
     ('install', ('installer',), 'install macOS 27 on this Mac'),
     ('verify', ('installed',), 'check every installed file against its manifest'),
@@ -27,6 +31,8 @@ COMMANDS = (
     ('run', ('installed',), 'an ARM program through hao, with diagnostics (-v, --stats, --interp)'),
     ('cache', ('installed',), 'build and verify the release shared cache (sudo; activation is separate)'),
     ('aot', ('installed',), 'the ahead-of-time caches: build (sudo), --status, --background, --clear'),
+    (UPDATE, ('installed',), 'are newer definitions available for the runtime (changes nothing)'),
+    (UPGRADE, ('installed',), 'install the newest definitions without reinstalling macOS (--revert, --from FILE)'),
     ('doctor', ('build',), 'is this Mac ready to make the USB installer: Python, macOS, disk space, downloads'),
     ('status', ('build', 'installer', 'installed'), 'hao on this Mac: release, macOS, SIP, install, caches, last stop'),
     ('report', ('build', 'installer', 'installed'), 'one file with what a developer needs, for a GitHub issue'),
@@ -34,7 +40,6 @@ COMMANDS = (
 DEVELOPER = (
     ('detect', 'this Mac\'s hardware, OCLP patch sets and packs, as a profile file'),
     ('fetch', 'download or check every file a release pins'),
-    ('build-image', 'build the macOS 27 image: asks the patch set, the shared cache and where it goes'),
     ('build-disk', 'build macOS 27 onto an external SSD (sudo)'),
     ('assets', 'the assets folder a fresh clone builds from'),
     ('inspect', 'original and patched files side by side'),

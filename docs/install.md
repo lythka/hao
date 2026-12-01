@@ -46,11 +46,10 @@ file on it before it installs.
 2. A **hao installer** loading message appears, followed by the Apple logo and its
    progress bar. Reading the installer can take a few minutes on a slow USB connection.
    There is no second boot picker. For diagnosis, hold Escape just after selecting EFI Boot.
-3. Recovery opens a window titled **hao installer** automatically. You do not need
-   to open Terminal or type a command. It briefly waits for the USB drive, checks
-   its files, then asks which internal disk to use.
-4. Choose the internal disk and confirm. Leave the Mac connected to power while
-   installation and the shared-cache rebuild finish, then follow the restart instructions.
+3. Recovery opens. Choose **Install macOS Golden Gate** and click Continue. You do not need
+   to open Terminal or type a command.
+4. Agree to the licence, choose the internal disk and click Install. Leave the Mac connected to power
+   until the installation finishes, then follow the restart instructions.
 
 ## During installation
 
@@ -71,8 +70,8 @@ A completed step stays on screen with its elapsed time. At the end, a ten-second
 press any key to remain in Recovery. After restarting, follow Setup Assistant.
 
 If installation stops or you cancel it, the internal disk may be incomplete. Start from the USB installer again.
-The failure panel names the log. For failures that allow continuing, choose C in the window and use the saved work
-folder recorded in that log:
+The failure panel names the log. For failures that allow continuing, open Utilities > Terminal and use the saved
+work folder recorded in that log:
 
 ```sh
 /Volumes/HAO/install --resume WORK
@@ -84,12 +83,11 @@ Without `--resume`, another attempt starts from an empty disk. Never erase the U
 ## Report a problem
 
 On the build Mac, run the install line again with `sh -s -- report` in place of `sh`. In the installer's
-Recovery, when installation stops, press R and Return in the hao installer window: the report is saved in the USB
+Recovery, when installation stops, click Save Report on the installer's failure page: the report is saved in the USB
 installer's `reports` folder. On the installed Mac, run `hao report`. Attach the report to a
 [GitHub issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
 To inspect the build Mac's readiness, end the line with `sh -s -- doctor`.
 
-Recovery has no separate Terminal: Utilities > Terminal brings back the hao installer window. For
-troubleshooting only, press C and Return there after a stop to open a command line (type `exit` to come back).
-The manual installer command is `/Volumes/HAO/install`; it is not part of normal startup.
+For troubleshooting only, Utilities > Terminal in the Recovery opens a command line. The manual installer command
+is `/Volumes/HAO/install`; it is not part of normal startup.

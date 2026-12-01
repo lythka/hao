@@ -16,8 +16,8 @@ import unittest
 TOP = Path(__file__).resolve().parents[2]
 R = runpy.run_path(str(TOP / 'pipeline' / 'release-cut'))
 ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131.json'
-ALPHA_ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json'
-DEV_ASSEMBLY = TOP / 'pipeline/assemblies/dev-26B131-alpha-v0.1.0.json'
+RELEASE_ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json'
+DEV_ASSEMBLY = TOP / 'pipeline/assemblies/dev-mbp92-26B131-beta-v0.0.1.json'
 CONTENT = {'ours', 'made-on-mac', 'download', 'harvested', 'in-checkout', 'dev-local', 'pending'}
 STORE = (TOP / 'store/artifacts').is_dir()
 
@@ -66,10 +66,10 @@ class ReleaseCut(unittest.TestCase):
         self.assertNotIn('hao-runtime',recipes)
 
     def test_cache_rebuild_is_an_explicit_post_install_input(self):
-        config = R['cache_rebuild_config'](ALPHA_ASSEMBLY)
-        rows = dict(R['release_rows'](ALPHA_ASSEMBLY))
+        config = R['cache_rebuild_config'](RELEASE_ASSEMBLY)
+        rows = dict(R['release_rows'](RELEASE_ASSEMBLY))
         self.assertEqual(config['build'], '26B131')
-        self.assertEqual(len(config['files']), 35)      # the Metal27 family 3BF5765F: one subcache fewer than 31DA2287
+        self.assertEqual(len(config['files']), 36)      # the pinned family E2C465A6 (OCLP's Metal) until the Metal27 one is pinned
         for row in config['rows'].values():
             self.assertIn(row, rows)
             self.assertEqual(R['classes']()[row]['class'], 'ours')
@@ -422,13 +422,13 @@ class Write(unittest.TestCase):
     def test_only_release_profiles_are_cut(self):
         with tempfile.TemporaryDirectory() as d:
             a = Path(d) / 'a.json'
-            a.write_text(json.dumps(dict(json.loads(ASSEMBLY.read_text()), patch_set='dev-bs-test')))
+            a.write_text(json.dumps(dict(json.loads(ASSEMBLY.read_text()), patch_set='dev-beta-v0.0.1')))
             rel, problems = R['build_release'](a, 'v0.1.0-alpha.1')
-        self.assertIn('profile dev-bs-test: not marked "release": true', problems)
+        self.assertIn('profile dev-beta-v0.0.1: not marked "release": true', problems)
 
     def test_dev_refuses_a_release_profile(self):
-        rel, problems = R['build_release'](ALPHA_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
-        self.assertIn('profile alpha-v0.1.0: a release profile is cut without --dev', problems)
+        rel, problems = R['build_release'](RELEASE_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
+        self.assertIn('profile beta-v0.0.1: a release profile is cut without --dev', problems)
 
     def test_a_dev_cut_is_marked_and_allows_the_dev_pack(self):
         rel, problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1', dev=True)
@@ -443,7 +443,7 @@ class Write(unittest.TestCase):
         plain, plain_problems = R['build_release'](DEV_ASSEMBLY, 'v0.1.0-alpha.1')
         self.assertNotIn('dev', plain)
         self.assertNotIn('dev_local', plain)
-        self.assertIn('profile dev-alpha-v0.1.0: not marked "release": true', plain_problems)
+        self.assertIn('profile dev-beta-v0.0.1: not marked "release": true', plain_problems)
         self.assertIn('test_host_key: dev-local, cut only into a dev release.json (--dev)', plain_problems)
         self.assertNotIn('test_host_key', [x['row'] for x in plain['assets'] + rel['assets']])
 
@@ -659,7 +659,7 @@ class Profiles(unittest.TestCase):
 
     def test_cache_rebuild_survives_merge_and_conflicts_refuse(self):
         cuts = two_profiles()
-        config = R['cache_rebuild_config'](ALPHA_ASSEMBLY)
+        config = R['cache_rebuild_config'](RELEASE_ASSEMBLY)
         cuts[1][0]['cache_rebuild'] = config
         result, _ = R['merge_releases'](cuts)
         self.assertEqual(result['cache_rebuild'], config)

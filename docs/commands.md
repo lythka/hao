@@ -25,6 +25,7 @@ the network; **installed Mac** is the Intel Mac running macOS 27 with hao.
 
 | Command | Runs on | What it does |
 |---|---|---|
+| [`build-image`](#hao-build-image) | build Mac, installer | build the macOS 27 image, then install it over an Ethernet cable (recommended; not yet tested on hardware) |
 | [`create-installer`](#hao-create-installer) | build Mac | make the USB installer for an Intel Mac |
 | [`install`](#hao-install) | installer | install macOS 27 on this Mac |
 | [`verify`](#hao-verify) | installed Mac | check every installed file against its manifest |
@@ -33,6 +34,8 @@ the network; **installed Mac** is the Intel Mac running macOS 27 with hao.
 | [`run`](#hao-run) | installed Mac | an ARM program through hao, with diagnostics (-v, --stats, --interp) |
 | [`cache`](#hao-cache-build) | installed Mac | build and verify the release shared cache (sudo; activation is separate) |
 | [`aot`](#hao-aot) | installed Mac | the ahead-of-time caches: build (sudo), --status, --background, --clear |
+| [`update`](#hao-update) | installed Mac | are newer definitions available for the runtime (changes nothing) |
+| [`upgrade`](#hao-upgrade) | installed Mac | install the newest definitions without reinstalling macOS (--revert, --from FILE) |
 | [`doctor`](#hao-doctor) | build Mac | is this Mac ready to make the USB installer: Python, macOS, disk space, downloads |
 | [`status`](#hao-status) | build Mac, installer, installed Mac | hao on this Mac: release, macOS, SIP, install, caches, last stop |
 | [`report`](#hao-report) | build Mac, installer, installed Mac | one file with what a developer needs, for a GitHub issue |
@@ -43,7 +46,6 @@ the network; **installed Mac** is the Intel Mac running macOS 27 with hao.
 |---|---|
 | [`detect`](#hao-detect) | this Mac's hardware, OCLP patch sets and packs, as a profile file |
 | [`fetch`](#hao-fetch) | download or check every file a release pins |
-| [`build-image`](#hao-build-image) | build the macOS 27 image: asks the patch set, the shared cache and where it goes |
 | [`build-disk`](#hao-build-disk) | build macOS 27 onto an external SSD (sudo) |
 | [`assets`](#hao-assets) | the assets folder a fresh clone builds from |
 | [`inspect`](#hao-inspect) | original and patched files side by side |
@@ -53,6 +55,64 @@ A command started where it doesn't belong stops and says where it runs (exit cod
 
 **Not yet tested on hardware:** `create-installer --with-image`, `create-installer --netboot` (with and without an
 image), `build-image`, `build-disk`, `install --from-bundle` and `patch --live`.
+
+## Recommended: build the image, install over a cable
+
+Not yet tested on hardware. For a MacBook Pro (MacBookPro9,2) and a second Mac with an Ethernet cable (an adapter
+works): `hao build-image` builds the macOS 27 image on the build Mac; when it is done, the build Mac serves the
+installer and the image for this one install (the same server as
+[`create-installer --netboot`](#over-an-ethernet-cable---netboot)); you restart the MacBook Pro holding N, and it
+pulls the image and installs it. The USB installer ([`create-installer`](#hao-create-installer)) and building on the
+Intel Mac itself (`--with-image`, or `build-image` in the installer) are the alternatives.
+
+```sh
+curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh -s -- build-image
+```
+
+### hao build-image
+
+Runs on: the build Mac, or the installer (its window offers it).
+
+```sh
+hao build-image [--target mbp92|generic] [--shared-cache rebuilt|stock] [--to FOLDER] [--deliver netboot|none] [--dry-run]
+```
+
+Not yet tested on hardware. Builds the macOS 27 image (the shared cache rebuilt and checked, when chosen) and packages
+it as an image bundle, the one format every way of installing reads: a drive, or the network. Run it as yourself, as
+for `create-installer`: it asks for your password once, before the long work, and uses it only for the step that needs
+it (assembling the image); everything else runs as you. It asks first:
+
+1. Which patch set: MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012) or generic (software graphics, for other Intel
+   Macs).
+2. Where the image goes: this Mac's disk (the `hao-images` folder in your home folder), a mounted external drive,
+   or, in the installer, the installer's own drive. On a drive, its working files and downloads go on that drive too.
+3. For MacBookPro9,2 on a build Mac: whether to install it on the MacBook Pro over an Ethernet cable when it is built
+   (recommended). Yes runs `create-installer --netboot --bundle` with the new image: it serves one install and stops
+   when the MacBook Pro reports it is done.
+4. Which shared cache, for MacBookPro9,2 ([the shared cache](#the-shared-cache)); then your password.
+
+Its files come from the release, as `create-installer`'s do: every file `release.json` pins is downloaded and checked
+against its sha256, and the rest is made on this Mac from Apple's downloads. In the installer's Recovery it builds the
+whole image. On a build Mac's everyday macOS it builds all but two parts, which macOS allows only in the installer's
+Recovery (the system's firmlinks and the start-up snapshot): the image records them, and the Intel Mac makes them after
+it writes the image.
+
+| Option | |
+|---|---|
+| `--target mbp92 \| generic` | the patch set (asked when not given) |
+| `--shared-cache rebuilt \| stock` | the shared cache (asked when not given) |
+| `--to FOLDER` | where the image bundle goes (asked when not given) |
+| `--deliver netboot \| none` | MacBookPro9,2 only: serve the bundle over the network when it is built, or not (asked when not given) |
+| `--release FILE` | the release.json to take the files from (default: the one beside hao) |
+| `--cache DIR` | where downloads are kept (default `~/Library/Caches/hao`; with `--to` a drive, `hao-downloads` on it) |
+| `--inputs-from DIR \| URL` | the build's inputs from an assets folder, or a server offering one (the build Mac's NetBoot server), instead of the release's downloads |
+| `--dry-run` | ask the questions and show the plan (each download, each file made on this Mac); build nothing |
+
+For developers, `hao build-image REPO` builds in the arm64 builder VM and commits the image to the image repository
+REPO (`--model`, `--profile NAME`, `--assembly`, `--assets DIR`, `--export FILE`); `--here` builds on this Mac
+without the VM, and `--here --bundle` makes the bundle folder REPO. See [Building an image](building.md).
+
+Example: `curl -fsSL https://github.com/lythka/hao-patcher/releases/latest/download/hao | sh -s -- build-image --target mbp92 --dry-run`
 
 ## Make the installer
 
@@ -195,44 +255,6 @@ or installed on this Mac.
 
 Example, in the `hao-images` folder of your home folder: `hao create-installer --netboot --bundle macOS27-26B131-mbp92`
 
-### hao build-image
-
-Runs on: the build Mac, or the installer (its window offers it). Listed by `hao help --all`.
-
-```sh
-sudo hao build-image [--target mbp92|generic] [--shared-cache rebuilt|stock] [--to FOLDER] [--deliver netboot|none] [--inputs-from DIR|URL] [--dry-run]
-```
-
-Not yet tested on hardware. Builds the macOS 27 image (the shared cache rebuilt and checked, when chosen) and packages
-it as an image bundle, the one format every way of installing reads: a drive, or the network. It asks:
-
-1. Which patch set: MacBookPro9,2 (MacBook Pro 13-inch, Mid 2012) or generic (software graphics, for other Intel
-   Macs).
-2. Which shared cache, for MacBookPro9,2 ([the shared cache](#the-shared-cache)).
-3. Where the image goes: this Mac's disk (the `hao-images` folder in your home folder), a mounted external drive,
-   or, in the installer, the installer's own drive. On a drive, its working files go on that drive too.
-4. For MacBookPro9,2 on a build Mac: whether to install it on the MacBook Pro now, over an Ethernet cable (it then
-   runs `create-installer --netboot --bundle` with the new image).
-
-It needs root. In the installer it builds the whole image. On a build Mac's everyday macOS it builds all but two
-parts, which macOS allows only in the installer's Recovery (the system's firmlinks and the start-up snapshot): the
-image records them, and the Intel Mac makes them after it writes the image.
-
-| Option | |
-|---|---|
-| `--target mbp92 \| generic` | the patch set (asked when not given) |
-| `--shared-cache rebuilt \| stock` | the shared cache (asked when not given) |
-| `--to FOLDER` | where the image bundle goes (asked when not given) |
-| `--deliver netboot \| none` | MacBookPro9,2 only: serve the bundle over the network at once, or not (asked when not given) |
-| `--inputs-from DIR \| URL` | the build's inputs: an assets folder, or a server offering one (the build Mac's NetBoot server) |
-| `--dry-run` | ask the questions and show the plan; build nothing |
-
-For developers, `hao build-image REPO` builds in the arm64 builder VM and commits the image to the image repository
-REPO (`--model`, `--profile NAME`, `--assembly`, `--assets DIR`, `--export FILE`); `--here` builds on this Mac
-without the VM, and `--here --bundle` makes the bundle folder REPO. See [Building an image](building.md).
-
-Example: `sudo hao build-image --target mbp92 --dry-run`
-
 ## Install
 
 ### hao install
@@ -311,9 +333,9 @@ hao report [--output FILE]
 
 Writes one text file for a GitHub issue: hao's version, this Mac, its `hao detect` profile, the last command's log and
 the install record. Serial numbers, hardware UUIDs, computer, user, Wi-Fi and disk volume names, e-mail, IP and
-hardware addresses are removed before it is written; read it before you share it. From the installer, choose R in
-the hao installer window after a stop (it runs `/Volumes/HAO/report`), which writes into the drive's `reports`
-folder.
+hardware addresses are removed before it is written; read it before you share it. From the installer, click Save Report on
+the installer's failure page, which writes into the drive's `reports` folder; in that Recovery the report also
+holds the installer's own logs.
 
 | Option | |
 |---|---|
@@ -363,6 +385,41 @@ sudo hao aot --clear         # remove the caches; the start-up job builds them a
 The runtime's ahead-of-time caches make ARM programs start faster. They are in `/private/var/db/hao`, which every user,
 root and the system's services read, so building and removing them needs your password. A start-up job (`hao.aot`)
 builds them once after the first start-up and again after each runtime update; `hao status` shows how far it is.
+
+### hao update
+
+Runs on: the installed Mac.
+
+```sh
+hao update                   # what is in use, and whether newer definitions exist for this Mac; changes nothing
+```
+
+The runtime's definitions describe macOS 27's programs and libraries to hao-runtime. Newer ones come out between
+releases. `hao update` reads the signed list of them and the release's own `release.json`, and says which definitions
+are in use, which are kept for `--revert`, and the newest ones for this Mac's macOS build and this runtime. It asks
+for no password. When there are some, it says "new definitions available" and their version; when there are none,
+"no newer definitions are available".
+
+### hao upgrade
+
+Runs on: the installed Mac.
+
+```sh
+hao upgrade                  # install the newest definitions; asks for your password once
+hao upgrade --revert         # put the previous definitions back
+hao upgrade --from FILE      # definitions downloaded on another Mac: FILE and FILE.sig side by side, no network
+```
+
+Installs newer definitions without reinstalling macOS. Run it as yourself, not with sudo: it asks for your password
+once, to write `/Library/Application Support/hao/definitions`. Before installing, hao checks the file (a
+`<build>-<version>.haodefs`) against its signature or the sha256 the signed list gives, checks that it is for this
+Mac's macOS build, and has the runtime check it (`/usr/libexec/hao --defs-check`). It then shows what the runtime
+accepted and says "definitions installed". The definitions they replace are kept, one set only, for
+`hao upgrade --revert`. Quit and reopen open apps to use the new definitions; apps started afterwards
+use them already. No restart is needed.
+
+`hao upgrade` installs definitions only; it never replaces the runtime. Definitions that need a newer runtime are
+reported and not installed: install a newer hao release first.
 
 ### hao cache build
 

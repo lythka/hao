@@ -15,6 +15,16 @@ which set entries changed since the build that committed PREVIOUS, and the saved
 The plan is recorded in build.json ("incremental"); until the builder can start from a saved point the build then runs
 in full. Every build records its fingerprints and the keys of the points its assembly's "checkpoints" names.
 
+--resume WORK continues a build that failed at or after its snapshot, from its workspace WORK (store/tmp/golden-...):
+pipeline/incremental.py resume_plan checks the failed build's records (the guest's record of the snapshot and of the
+post steps that completed) and refuses when anything before the posts is not what this checkout would build (the
+assembly, the set, the input rows, an oclp-hook recipe's digest, the staging and base-layer code), or when a changed
+post recipe already ran or changed its overlay files. It then replaces the kit's assembler and the changed post
+recipes with this checkout's, starts the same builder clone on the same workspace disk (adopted by its volume UUID,
+never formatted), runs golden-image.py --resume --after-snapshot (the System snapshot checked against the record, the
+remaining posts, efi-bundle) and commits the image as a build does, recorded in store/runs/JOB-resume-N ("resumed").
+--dry-run prints the plan or the refusal and starts nothing.
+
 golden-gate-userspace's sealed cryptex images are kept in store/cache/cryptex, keyed on everything that decides their
 bytes (its src/cryptex_cache.py), and copied instead of rebuilt when a build has the same key; --no-cryptex-cache
 always builds them.
@@ -107,7 +117,7 @@ def digest(path):
 @contextmanager
 def builder_lock(path, owner):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.mkdir()  # The builder lock shared with pipeline/run; never steal a held lock.
+    path.mkdir()  # The builder lock shared with qemu-first-boot; never steal a held lock.
     try:
         (path/'owner').write_text(owner+'\n')
         yield
@@ -117,7 +127,7 @@ def builder_lock(path, owner):
 
 
 def lane_lock(store, lane=None):
-    """The builder lock for LANE: store/tmp/builder.lock (the one shared with pipeline/run and qemu-first-boot) when
+    """The builder lock for LANE: store/tmp/builder.lock (the one shared with qemu-first-boot) when
     LANE is None, else store/tmp/builder-LANE.lock, so two lanes build side by side (each clone has its own VM and MAC,
     and the shared caches are written by rename)."""
     if lane is None:
@@ -125,6 +135,11 @@ def lane_lock(store, lane=None):
     if not re.fullmatch('[a-z0-9][a-z0-9-]{0,31}',lane):
         raise ValueError('lane names are lowercase letters, digits and dashes: '+repr(lane))
     return Path(store)/'tmp'/('builder-'+lane+'.lock')
+
+
+# The assembler's files golden-run copies from pipeline/stages into the kit's assembly-source.
+ASSEMBLY_STAGES = ('golden-image.py','golden-layout.py','golden-pristine.sh','golden-workspace.py','recovery-tools.py',
+                   'copy-hooks.py','golden-assemble.sh')
 
 
 def create_workspace_image(path, size_bytes):
@@ -609,8 +624,10 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
                 pinned_paths=sorted(pinned))
 
 
-def job_script(local, share=GUEST, owner='root:wheel', workspace=None, recovery_commands=False):
-    """Execute source locally, retain logs even on failure, and publish completion last."""
+def job_script(local, share=GUEST, owner='root:wheel', workspace=None, recovery_commands=False, resume=None):
+    """Execute source locally, retain logs even on failure, and publish completion last. WORKSPACE "adopt" (a
+    VolumeUUID): mount that workspace volume an earlier job made instead of formatting the disk. RESUME: the failed
+    job's guest work folder, continued after its snapshot (golden-run --resume)."""
     workspace_script=''
     if workspace:
         helper=(TOP/'pipeline/stages/golden-workspace.py').read_text()
@@ -618,6 +635,7 @@ def job_script(local, share=GUEST, owner='root:wheel', workspace=None, recovery_
         workspace_script=('"$G/py/bin/python3.12" -I - --size-bytes '+str(workspace['size_bytes'])+
                           ' --mount '+q(workspace['mount'])+' --name '+q(workspace['name'])+
                           ' --record "$G/out-golden/workspace.json" --source-sha256 '+hashlib.sha256(helper.encode()).hexdigest()+
+                          (' --adopt '+q(workspace['adopt']) if workspace.get('adopt') else '')+
                           " <<'"+marker+"'\n"+helper+'\n'+marker+'\n')
     return '''set -u
 set -o pipefail
@@ -635,7 +653,7 @@ echo "Maintenance storage before assembly:"
 df -k "$W"
 # The same assembly an Intel Mac or the target's Recovery runs from a kit (hao build-disk, hao install).
 if [ "$rc" = 0 ]; then
-    %ssh "$G/assembly-source/golden-assemble.sh" "$G" "$W" --owner %s
+    %ssh "$G/assembly-source/golden-assemble.sh" "$G" "$W" --owner %s%s
     rc=$?
 fi
 # Never infer completion from nested pristine/hook RESULT lines.
@@ -652,7 +670,7 @@ printf '%%s\\n' "$rc" > "$G/out-golden/result.new"
 mv "$G/out-golden/result.new" "$G/out-golden/result"
 ''' % (q(share),q(local),workspace_script or ':',
        'HAO_RECOVERY_COMMANDS="$G/assembly-source/recovery-commands.txt" ' if recovery_commands else '',
-       q(owner),'workspace' if workspace else 'legacy')
+       q(owner),' --resume '+q(resume)+' --after-snapshot' if resume else '','workspace' if workspace else 'legacy')
 
 
 EXEC_UNDELIVERED=75   # pipeline/vm/vmctl exec: the guest never took the command and it was withdrawn
@@ -695,6 +713,36 @@ def wait_job(output, timeout, poll=5):
         if time.monotonic() >= deadline:
             raise TimeoutError('Golden guest has no final completion; logs: '+str(output))
         time.sleep(poll)
+
+
+def guest_job(vm, share, workspace_image, script, record, state, timeout, env, command):
+    """Start the builder clone VM with SHARE and the workspace disk WORKSPACE_IMAGE, run SCRIPT as its guest job (kept
+    in RECORD/guest-job.sh), wait for it and return SHARE/out-golden holding an assembled, detached image. The caller
+    stops the VM."""
+    pipeline=TOP/'pipeline'
+    command([sys.executable,'-I',pipeline/'vm/clones.py','start',vm,share,'--usb',workspace_image])
+    (record/'guest-job.sh').write_text(script)
+    submission='(\n'+script+'\n) >/dev/null 2>&1 </dev/null & echo started'
+    subprocess.run([str(pipeline/'vm/vmctl'),str(vm),'endpoint'],env=env)   # logged: the agent's port and bridge
+    print('+ '+shlex.join([str(pipeline/'vm/vmctl'),str(vm),'exec','<guest job>']),flush=True)
+    submit_job(lambda a:subprocess.run(a,env=env,capture_output=True,text=True),pipeline/'vm/vmctl',vm,
+               submission,share/'out-golden')
+    state['status']='assembling';write(record/'build.json',state)
+    output=share/'out-golden';rc=wait_job(output,timeout)
+    if rc:raise RuntimeError('Golden guest failed with status '+str(rc)+'; inspect '+str(output))
+    assembled(output)
+    return output
+
+
+def keep_guest_output(share, record):
+    """Copy the guest job's output (logs, the guest's record; never the image) into RECORD/guest-output."""
+    output=share/'out-golden'
+    if output.exists():
+        record_output=record/'guest-output';record_output.mkdir(exist_ok=True)
+        for item in output.iterdir():
+            if item.name=='target.img':continue
+            if item.is_dir():shutil.copytree(item,record_output/item.name,dirs_exist_ok=True,symlinks=True)
+            else:shutil.copy2(item,record_output/item.name)
 
 
 def assembled(output):
@@ -766,6 +814,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
     env=dict(os.environ,VMBIN=os.environ.get('VMBIN',str(store/'vm/bin')),VMCTL=str(pipeline/'vm/vmctl'),
              GOLDEN_LOCK=str(pipeline/'inputs/golden'/recipe['golden_build']),SKIP_OPTIONAL=' '.join(skip))
     state=dict(unit='pipeline',operation='golden-first',recipe=recipe,recipe_sha256=digest(recipe_path),
+               recipe_path=str(recipe_path),lane=lane,
                workspace=str(TOP),work=str(work),repository=str(repository) if repository else None,guest_local=local,
                guest_workspace=dict(workspace,image=str(workspace_image)),
                **source_identity(),
@@ -819,10 +868,8 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                 lockrows['stage'](str(lock_of(row)),row,str(extras/role),'ditto');sources[role]=dict(row=row,path=str(source))
                 if (extras/role/'build.json').exists():shutil.copy2(extras/role/'build.json',record/(role+'-input.json'))
             source=share/'assembly-source';source.mkdir(mode=0o755)
-            for name in ('golden-image.py','golden-layout.py','golden-pristine.sh','golden-workspace.py','recovery-tools.py'):
+            for name in ASSEMBLY_STAGES:
                 shutil.copy2(pipeline/'stages'/name,source/name)
-            shutil.copy2(pipeline/'stages/copy-hooks.py',source/'copy-hooks.py')
-            shutil.copy2(pipeline/'stages/golden-assemble.sh',source/'golden-assemble.sh')
             # The Recovery's command list of the donor build (HAO_RECOVERY_COMMANDS, --recovery-commands)
             commands=pipeline/'stages'/('recovery-commands-%s.txt'%recipe['donor_build'])
             if commands.is_file():shutil.copy2(commands,source/'recovery-commands.txt')
@@ -903,18 +950,9 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             vm=Path(json.loads(clone.stdout)['vm']);state['vm']=str(vm);write(record/'build.json',state)
             create_workspace_image(workspace_image,workspace['size_bytes'])
             started=True
-            command([sys.executable,'-I',pipeline/'vm/clones.py','start',vm,share,'--usb',workspace_image])
-            script=job_script(local,workspace=workspace,recovery_commands=recovery_commands)
-            (record/'guest-job.sh').write_text(script)
-            submission='(\n'+script+'\n) >/dev/null 2>&1 </dev/null & echo started'
-            subprocess.run([str(pipeline/'vm/vmctl'),str(vm),'endpoint'],env=env)   # logged: the agent's port and bridge
-            print('+ '+shlex.join([str(pipeline/'vm/vmctl'),str(vm),'exec','<guest job>']),flush=True)
-            submit_job(lambda a:subprocess.run(a,env=env,capture_output=True,text=True),pipeline/'vm/vmctl',vm,
-                       submission,share/'out-golden')
-            state['status']='assembling';write(record/'build.json',state)
-            output=share/'out-golden';rc=wait_job(output,timeout)
-            if rc:raise RuntimeError('Golden guest failed with status '+str(rc)+'; inspect '+str(output))
-            assembled(output);stop()
+            output=guest_job(vm,share,workspace_image,job_script(local,workspace=workspace,recovery_commands=recovery_commands),
+                             record,state,timeout,env,command)
+            stop()
             if host_thread:host_thread.join()
             if (output/'guest/kc').is_dir():
                 PRELINKED['store_entry'](store/'cache/kc',state['prelinked_kc']['key'],kc_lines,output/'guest/kc',
@@ -939,13 +977,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             result=share/'cache-family/result.json'
             if 'cache_family' in state and 'result' not in state['cache_family'] and result.is_file():
                 state['cache_family']['result']=json.loads(result.read_text())    # failed build: nothing is stored
-            output=share/'out-golden'
-            if output.exists():
-                record_output=record/'guest-output';record_output.mkdir(exist_ok=True)
-                for item in output.iterdir():
-                    if item.name=='target.img':continue
-                    if item.is_dir():shutil.copytree(item,record_output/item.name,dirs_exist_ok=True,symlinks=True)
-                    else:shutil.copy2(item,record_output/item.name)
+            keep_guest_output(share,record)
             write(record/'build.json',state)
     print('Golden image committed: '+str(repository),flush=True)
     print('Record: '+str(record),flush=True)
@@ -1001,7 +1033,8 @@ def commit_image(state,image,prepared,command):
     if not (repository/'image.json').exists():command([ssdimg,'init',repository])
     command([ssdimg,'-C',repository,'capture','--force',image])
     command([ssdimg,'-C',repository,'fsck'])
-    command([ssdimg,'-C',repository,'commit','-m','Golden Gate '+state['recipe']['golden_build']+'; '+state['commit']])
+    resumed=' (resumed after the snapshot of a build of %s)'%state['resumed']['from_commit'] if state.get('resumed') else ''
+    command([ssdimg,'-C',repository,'commit','-m','Golden Gate '+state['recipe']['golden_build']+'; '+state['commit']+resumed])
     # The image's revision in the repository: an incremental build names the image it started from by it.
     state['image_revision']=subprocess.run(['git','-c','safe.directory='+str(repository),'-C',str(repository),
                                             'rev-parse','HEAD'],capture_output=True,
@@ -1080,6 +1113,251 @@ def capture_record(record):
     print('Golden image committed: '+state['repository'],flush=True)
 
 
+DISK_RESUME_GB = 30    # a resume: the image commit (~23 GB) and the posts staged again
+# Checkout code that made what the steps before the posts installed, beside the assembly source (resume_plan's
+# BEFORE_POSTS_SOURCES) and the staging (incremental.STAGING): the base ESP and every overlay.
+BEFORE_POSTS_PATHS = ('pipeline/stages/build-efi.py','pipeline/materialize.py','pipeline/overlays.py',
+                      'pipeline/ledger.py','src/host-tools/edit-engine')
+# patch.json keys whose change a resume cannot stage again (they decide the plan, the overlays or the inputs).
+POST_FIXED_KEYS = ('stage','applies','inputs','input_reads','pack','variant','replaces','requires','optional',
+                   'needs_any','make_reads','files')
+
+
+def git(*args, check=True):
+    return subprocess.run(['git','-c','safe.directory='+str(TOP),'-C',str(TOP),*args],capture_output=True,text=True,
+                          check=check)
+
+
+def job_attempts(work, runs):
+    """[(record folder, build.json)] of the job whose workspace is WORK: its record RUNS/JOB, then each resume of it
+    (RUNS/JOB-resume-N), oldest first; only those whose "work" is WORK."""
+    found=[]
+    for folder in [Path(runs)/work.name]+sorted(Path(runs).glob(work.name+'-resume-*'),
+                                                 key=lambda f:int(f.name.rsplit('-',1)[1]) if f.name.rsplit('-',1)[1].isdigit() else -1):
+        try:data=json.loads((folder/'build.json').read_text())
+        except (OSError,ValueError):continue
+        if data.get('work')==str(work):found.append((folder,data))
+    return found
+
+
+def assembly_source_files(recipe):
+    """{assembly-source path: checkout file} of what run() copies into the kit's assembly-source from this checkout."""
+    out={name:TOP/'pipeline/stages'/name for name in ASSEMBLY_STAGES}
+    out['kit.py']=TOP/'pipeline/kit.py'
+    commands=TOP/'pipeline/stages'/('recovery-commands-%s.txt'%recipe['donor_build'])
+    if commands.is_file():out['recovery-commands.txt']=commands
+    donors=TOP/'src/host-tools/tahoe-donors'
+    for path in sorted(donors.rglob('*')):
+        if path.is_file() and not path.is_symlink() and '__pycache__' not in path.parts:
+            out['tahoe-donors/'+str(path.relative_to(donors))]=path
+    return out
+
+
+def planned_set(recipe, skip):
+    """The patches.txt lines this checkout would stage for the assembly RECIPE (inputs.sh: patches.py plan, recovery
+    lines left out), the optional groups SKIP left out."""
+    inputs=TOP/'pipeline/inputs';golden=inputs/'golden'/recipe['golden_build']
+    with tempfile.TemporaryDirectory(prefix='golden-resume-plan-') as folder:
+        out=subprocess.run([sys.executable,'-I',TOP/'pipeline/patches.py','plan',
+                            runpy.run_path(str(TOP/'pipeline/patches.py'))['set_path'](recipe['patch_set']),
+                            TOP/'pipeline/targets'/(recipe['target']+'.json'),
+                            '%s/%s'%(recipe['golden_build'],recipe['donor_build']),
+                            '--locks','%s:%s:%s'%(golden,inputs/recipe['donor_build'],inputs/'common'),
+                            *[a for g in skip for a in ('--skip-optional',g)],'--record',Path(folder)/'optional.json'],
+                           capture_output=True,text=True,check=True).stdout
+    return [line for line in out.splitlines() if line.strip() and line.split()[0]!='recovery']
+
+
+def post_change_problems(name, commit, step):
+    """Why the post recipe NAME, changed since COMMIT (the failed build's), cannot simply be staged again for a resume
+    ([] when it can): a change to what its overlay files or the plan were made from. STEP is its overlay-plan step."""
+    if not git('cat-file','-e',commit+'^{commit}',check=False).returncode==0:
+        return ['the failed build\'s commit %s is not in this repository: its change cannot be read'%commit]
+    P=runpy.run_path(str(TOP/'pipeline/patches.py'))
+    folder=Path(P['directory'](name,str(TOP/'patches'))).resolve().relative_to(TOP)
+    changed=[l for l in git('diff','--name-only',commit,'--',str(folder)).stdout.splitlines()]
+    changed+=[l for l in git('ls-files','--others','--exclude-standard','--',str(folder)).stdout.splitlines()]
+    if not changed:
+        return ['its digest changed outside its folder (an input row or a make_reads source), which a resume does not '
+                'stage again']
+    overlay=any((step or {}).get(k) for k in ('files','dirs','folders','links'))
+    problems=[]
+    for path in sorted(set(changed)):
+        rel=str(Path(path).relative_to(folder))
+        if rel=='patch.json':
+            shown=git('show','%s:%s'%(commit,path),check=False)
+            old=json.loads(shown.stdout) if shown.returncode==0 else {}
+            new=json.loads((TOP/path).read_text()) if (TOP/path).is_file() else {}
+            problems+=['patch.json "%s" changed'%k for k in POST_FIXED_KEYS if old.get(k)!=new.get(k)]
+            a,b=old.get('target_step') or {},new.get('target_step') or {}
+            if (a.get('script'),a.get('whole'))!=(b.get('script'),b.get('whole')):
+                problems.append('its target step\'s script or "whole" changed (the overlay plan was made from them)')
+        elif overlay and rel.startswith('edits/'):
+            problems.append('%s changed: its overlay files were made from the old spec'%rel)
+        elif overlay and rel=='make.sh':
+            problems.append('make.sh changed: overlay files built by it were made by the old one')
+    return problems
+
+
+def resume_inputs(work, failed, folder):
+    """(old, now) of resume_plan (pipeline/incremental.py) for the failed build FAILED of WORK, recorded in FOLDER."""
+    share=work/'share';recipe=failed['recipe']
+    lockrows=runpy.run_path(str(TOP/'pipeline/lock.py'))
+    inputs=TOP/'pipeline/inputs'
+    locks=(inputs/'golden'/recipe['golden_build'],inputs/recipe['donor_build'],inputs/'common')
+    previous=(failed.get('resumed') or {}).get('digests')    # a resume of a resume: the digests the last one staged
+    def where(path, top):
+        """A row's path as the same file from any checkout: below TOP by its relative name, else resolved."""
+        path=Path(path)
+        return 'TOP/'+str(path.relative_to(top)) if path.is_relative_to(top) and not path.is_relative_to(Path(top)/'store') \
+            else os.path.realpath(path)
+    old=dict(set=(share/'patches.txt').read_text().splitlines(),
+             digests=previous or INCREMENTAL['manifest_digests']((share/'MANIFEST.txt').read_text()),
+             rows={r:dict(sha256=v['sha256'],path=where(v['path'],failed.get('workspace') or TOP)) for r,v in
+                   json.loads((Path(folder)/'inputs.json').read_text()).items()})
+    rows={}
+    for row in old['rows']:
+        lock=next((l for l in locks if (l/row).is_file()),None)
+        if lock is not None:
+            sha,path=lockrows['rows'](str(lock))[row][:2];rows[row]=dict(sha256=sha,path=where(path,TOP))
+    P=runpy.run_path(str(TOP/'pipeline/patches.py'))
+    digests={}
+    for _,name in (l.split()[:2] for l in old['set'] if l.strip()):
+        try:digests[name]=P['recipe_digest'](name)[:12]
+        except (OSError,ValueError) as error:digests[name]='missing (%s)'%error
+    recipe_path=Path(failed.get('recipe_path') or '')
+    candidates=[recipe_path] if failed.get('recipe_path') else sorted((TOP/'pipeline/assemblies').glob('*.json'))
+    assembly=next((digest(c) for c in candidates if c.is_file() and digest(c)==failed.get('recipe_sha256')),
+                  digest(recipe_path) if recipe_path.is_file() else None)
+    skip=(failed.get('optional') or {}).get('skip_optional',[])
+    commit=failed.get('commit')
+    if failed.get('dirty') is not False or not commit or git('cat-file','-e',str(commit)+'^{commit}',check=False).returncode:
+        before=['the failed build\'s source (commit %s, dirty %s) cannot be compared with this checkout'%(commit,failed.get('dirty'))]
+    else:
+        before=git('diff','--name-only',commit,'--',*BEFORE_POSTS_PATHS).stdout.split()
+    now=dict(assembly_sha256=assembly,set=planned_set(recipe,skip),digests=digests,rows=rows,
+             sources={rel:digest(path) for rel,path in assembly_source_files(recipe).items()},
+             staging={p:digest(TOP/p) for p in INCREMENTAL['STAGING'] if (TOP/p).is_file()},
+             before_posts_changed=before,post_problems={})
+    changed=[n for _,n in (l.split()[:2] for l in old['set'] if l.strip()) if old['digests'].get(n)!=digests.get(n)]
+    posts=[n for st,n in (l.split()[:2] for l in old['set'] if l.strip()) if st=='post' and n in changed]
+    if posts:
+        plan={st['name']:st for st in json.loads((share/'overlay-plan.json').read_text())['steps']} \
+            if (share/'overlay-plan.json').is_file() else {}
+        for name in posts:
+            now['post_problems'][name]=(['the failed build\'s checkout had uncommitted changes'] if failed.get('dirty') is not False
+                                        else post_change_problems(name,commit,plan.get(name)))
+    return old,now
+
+
+def restage_for_resume(share, attempt, changed_posts, recipe, command):
+    """Replace the kit's assembler (SHARE/assembly-source) with this checkout's, the old one kept in
+    ATTEMPT/assembly-source, and stage each post recipe of CHANGED_POSTS again as inputs.sh does (patches/NAME, its
+    make.sh output in build/), its staged inputs/ moved over and the old folder kept in ATTEMPT/post."""
+    source=share/'assembly-source'
+    subprocess.run(['cp','-cR',str(source),str(attempt/'assembly-source')],check=True)
+    for rel,path in assembly_source_files(recipe).items():
+        (source/rel).parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,source/rel)
+    folders={name:folder for stage,name,folder in set_order(share) if stage=='post'}
+    P=runpy.run_path(str(TOP/'pipeline/patches.py'))
+    for name in changed_posts:
+        recipe_folder=Path(P['directory'](name,str(TOP/'patches')))
+        staged=share/'post'/folders[name];new=staged.with_name(staged.name+'.resume')
+        command(['ditto',recipe_folder,new])
+        if (new/'inputs').exists():raise RuntimeError('%s has an inputs/ folder of its own'%recipe_folder)
+        if (staged/'inputs').exists():os.rename(staged/'inputs',new/'inputs')
+        else:(new/'inputs').mkdir()
+        if (recipe_folder/'make.sh').is_file():command(['sh',recipe_folder/'make.sh',new/'build'])
+        (attempt/'post').mkdir(exist_ok=True)
+        os.rename(staged,attempt/'post'/staged.name);os.rename(new,staged)
+
+
+def resume(work, lane=None, timeout=14400, record=None, dry_run=False):
+    """Continue the build whose workspace WORK failed at or after its snapshot (pipeline/incremental.py resume_plan):
+    the same builder clone and workspace disk, this checkout's assembler and changed post recipes, the guest's
+    golden-image.py --resume --after-snapshot, then the cache stores and the image commit of a normal build, recorded in
+    RUNS/JOB-resume-N. RECORD: the failed build's record when it is not RUNS/JOB. DRY_RUN prints the plan only."""
+    work=Path(work).resolve();store=(TOP/'store').resolve();runs=store/'runs'
+    attempts=[(Path(record).resolve(),json.loads((Path(record).resolve()/'build.json').read_text()))] if record \
+        else job_attempts(work,runs)
+    if not attempts:
+        raise INCREMENTAL['Refused']('no build record under %s names the workspace %s'%(runs,work))
+    folder,failed=attempts[-1]
+    if failed.get('work')!=str(work):
+        raise INCREMENTAL['Refused']('the record %s is of the workspace %s, not %s'%(folder,failed.get('work'),work))
+    share=work/'share';output=share/'out-golden'
+    guest=json.loads((output/'guest/build.json').read_text()) if (output/'guest/build.json').is_file() else None
+    log=output/'golden.log'
+    steps=INCREMENTAL['log_steps'](log.read_text(errors='replace')) if log.is_file() else []
+    layers=[n for n,_,_ in runpy.run_path(str(TOP/'pipeline/stages/golden-image.py'))['LAYERS']]
+    print('golden-run: resume %s (record %s)'%(work,folder),flush=True)
+    posts=[l.split()[1] for l in (share/'patches.txt').read_text().splitlines() if l.split()[:1]==['post']]
+    INCREMENTAL['resume_state'](failed,guest,steps,layers,posts)     # refuse a build that stopped before its snapshot first
+    old,now=resume_inputs(work,failed,folder)
+    plan=INCREMENTAL['resume_plan'](failed,guest,steps,layers,old,now)
+    print(INCREMENTAL['render_resume'](plan),flush=True)
+    if dry_run:
+        return plan
+    try:DISK['check'](DISK_RESUME_GB,'golden-run --resume',work.name,str(store))
+    except DISK['Refused'] as x:raise SystemExit('golden-run: %s'%x)
+    vm=Path(failed['vm']);workspace=failed['guest_workspace'];workspace_image=Path(workspace['image'])
+    if not workspace_image.is_file() or not vm.is_dir():
+        raise INCREMENTAL['Refused']('the failed build\'s workspace disk %s or builder clone %s is gone'%(workspace_image,vm))
+    adopt=json.loads((output/'workspace.json').read_text())['volume']['APFSVolumeUUID']
+    number=1+max([0]+[int(f.name.rsplit('-',1)[1]) for f,_ in attempts if f.name.startswith(work.name+'-resume-')])
+    attempt=work/('resume-%d'%number);record=runs/('%s-resume-%d'%(work.name,number))
+    env=dict(os.environ,VMBIN=os.environ.get('VMBIN',str(store/'vm/bin')),VMCTL=str(TOP/'pipeline/vm/vmctl'))
+    started=False
+    def command(args,**kwargs):
+        print('+ '+shlex.join(map(str,args)),flush=True)
+        return subprocess.run(list(map(str,args)),env=env,check=True,**kwargs)
+    def stop():
+        nonlocal started
+        if started:command(['zsh',TOP/'pipeline/vm/stop.sh',vm]);started=False
+    lane=lane if lane is not None else failed.get('lane')
+    with builder_lock(lane_lock(store,lane),'%s resume %d pid=%d'%(work.name,number,os.getpid())):
+        attempt.mkdir();record.mkdir()
+        for item in folder.iterdir():      # the failed build's record (inputs, kit, plans), not its outcome
+            if item.is_file() and item.name not in ('build.json','guest-job.sh'):shutil.copy2(item,record/item.name)
+        state={k:v for k,v in failed.items() if k not in ('error','stop_error','resumed','image_revision','boot_efi')}
+        state.update(**source_identity(),status='resuming',resume_local=workspace['mount']+'/job-resume-%d'%number,
+                     resumed=dict(plan,record=str(folder),work=str(work),attempt=number,from_commit=failed.get('commit'),
+                                  failed_status=failed.get('status'),failed_error=failed.get('error'),
+                                  guest_work=guest['configuration']['work'],digests=now['digests'],
+                                  previous=failed.get('resumed')))
+        write(record/'build.json',state)
+        try:
+            os.rename(output,attempt/'out-golden')   # the failed attempt's output (also in its record's guest-output)
+            restage_for_resume(share,attempt,plan['changed_posts'],state['recipe'],command)
+            source=share/'assembly-source'
+            state['source_files']={str(p.relative_to(source)):digest(p) for p in source.rglob('*') if p.is_file() and not p.is_symlink()}
+            input_records=json.loads((record/'inputs.json').read_text())
+            state['fingerprints']=INCREMENTAL['fingerprints'](share,input_records,state['recipe'],local=state['guest_local'],store=store)
+            state['points']=INCREMENTAL['points'](state['fingerprints'],state['recipe'])
+            write(record/'build.json',state)
+            script=job_script(state['resume_local'],workspace=dict(workspace,adopt=adopt),resume=guest['configuration']['work'])
+            started=True
+            output=guest_job(vm,share,workspace_image,script,record,state,timeout,env,command)
+            stop()
+            if 'cryptex_cache' in state:
+                collect_cryptex_cache(share,store/'cache/cryptex',state['cryptex_cache']);write(record/'build.json',state)
+            if 'cache_family' in state:
+                collect_cache_family(state['recipe'],share,store/'cache/shared-cache',state['cache_family']);write(record/'build.json',state)
+            state['status']='capturing';write(record/'build.json',state)
+            capture_workspace(state,output,command)
+        except BaseException as error:
+            state.update(status='failed',error=str(error))
+            raise
+        finally:
+            try:stop()
+            except Exception as error:state['stop_error']=str(error)
+            keep_guest_output(share,record)
+            write(record/'build.json',state)
+    print('Golden image committed: '+str(state['repository']),flush=True)
+    print('Record: '+str(record),flush=True)
+    return state
+
+
 def main():
     # git trusts this checkout in every program below (a user's checkout, run under sudo by create-installer)
     os.environ.update(runpy.run_path(str(TOP/'pipeline/source_commit.py'))['git_env'](os.environ,TOP))
@@ -1125,6 +1403,11 @@ def main():
     parser.add_argument('--from',dest='previous',type=Path,metavar='PREVIOUS',
                         help='plan the build incrementally from PREVIOUS (an image repository, or a build record): '
                              'what changed since it and the saved point to start from (pipeline/incremental.py)')
+    parser.add_argument('--resume',type=Path,metavar='WORK',
+                        help='continue the build whose workspace WORK (store/tmp/golden-...) failed at or after its '
+                             'snapshot: its remaining posts with this checkout\'s post code, then the commit; refused '
+                             'when anything before the posts changed (pipeline/incremental.py resume_plan)')
+    parser.add_argument('--dry-run',action='store_true',help='with --resume: print the plan or the refusal, start nothing')
     parser.add_argument('--recovery-commands',action='store_true',
                         help='assemble with only the commands of the donor build\'s Recovery on PATH '
                              '(pipeline/stages/recovery-commands-BUILD.txt), as the stick\'s install runs')
@@ -1137,7 +1420,18 @@ def main():
         try:previous=INCREMENTAL['previous_record'](args.previous)
         except INCREMENTAL['Refused'] as x:parser.error('--from: %s'%x)
     signal.signal(signal.SIGTERM,lambda *_:(_ for _ in ()).throw(KeyboardInterrupt('terminated')))
-    if args.capture_kit:
+    if args.dry_run and not args.resume:parser.error('--dry-run goes with --resume')
+    if args.resume:
+        if args.recipe or args.repo or args.previous or args.capture_kit or args.collect_kit or args.capture_record or args.stage_kit:
+            parser.error('--resume takes the failed build\'s workspace (and --record, --lane, --timeout, --dry-run) only')
+        if not args.dry_run:
+            refusal=runpy.run_path(str(Path(__file__).resolve().parent/'swaps.py'))['gate']()
+            if refusal:
+                print('golden-run: refused: '+'\n'.join(refusal),file=sys.stderr);sys.exit(3)
+        try:resume(args.resume,args.lane,args.timeout,args.record,args.dry_run)
+        except INCREMENTAL['Refused'] as x:
+            print('golden-run: --resume refused: %s'%x,file=sys.stderr);sys.exit(5)
+    elif args.capture_kit:
         if args.recipe or not args.repo or not args.local:parser.error('--capture-kit takes the record, --local and --repo')
         capture_kit(args.capture_kit,args.local,args.repo)
     elif args.collect_kit:

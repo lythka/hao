@@ -70,6 +70,9 @@ class KitLookup(unittest.TestCase):
                 self.assertEqual(k['hao'], str(top / 'tools/hao/hao'))
                 self.assertEqual(k['waydown'], str(top / 'tools/hao/src/waydown.py'))
                 self.assertEqual(k['drive'], '')
+                self.assertNotIn('server', k)
+                (root / 'private/var/tmp/hao/server').write_text('http://10.0.2.2:8080\n')     # session.sh's record
+                self.assertEqual(self.lookup(root)['server'], 'http://10.0.2.2:8080')     # HAO_SERVER, HAO_MIRROR
 
     def test_an_attached_drive_comes_first(self):
         with tempfile.TemporaryDirectory() as t:
@@ -79,6 +82,15 @@ class KitLookup(unittest.TestCase):
             k = self.lookup(root)
             self.assertEqual((k['from'], k['drive']), ('drive', str(d)))
             self.assertEqual(k['python'], str(d / 'kit/py-x86_64/bin/python3.12'))
+
+    def test_the_failure_page_saves_a_report(self):
+        # no Terminal in the Recovery (rec-installer-startup): hao report is reached from the installer's failure page
+        text = SRC.read_text()
+        page = text[text.index('- (void)failed:'):text.index('- (void)quit:')]
+        self.assertIn('@"Save Report" action:@selector(saveReport:)', page)
+        self.assertIn('@[@"report", @"--output", out', page)
+        self.assertIn('/private/var/log/hao-installer.log', text)          # the tasks' output: hao report reads it
+        self.assertNotIn('fprintf(stderr', text)
 
     def test_no_python_no_kit(self):
         with tempfile.TemporaryDirectory() as t:

@@ -1,0 +1,27 @@
+{
+ "format": 1,
+ "path": "Install macOS Tahoe.app/Contents/Info.plist",
+ "origin": {
+  "kind": "tahoe",
+  "name": "25G342 BaseSystem (the Recovery's installer bundle)"
+ },
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "display-name",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {
+    "key": [
+     "CFBundleDisplayName"
+    ],
+    "value": "Install macOS Golden Gate"
+   },
+   "reason": "the installer runs as this bundle (rec-reinstall replaces its InstallAssistant); its CFBundleDisplayName names the macOS it installs, in the menu bar and the Dock: macOS Golden Gate, not Tahoe"
+  }
+ ],
+ "sign": null,
+ "expect": {
+  "791748a823ce04a5a82e0a2ce2cf1d8331f24c9b3fde3be94a2b9dbcdd5aeb4e": "de1ad01a76d7f950bb055907d80c9b6355800ec4dbc05e4cfedf7744ff017716"
+ }
+}

@@ -8,7 +8,7 @@ phase is still "Boot 1", so the bar drops from 82 % to 48 %.
 `src/iasphase.sh` (LaunchDaemon `local.iasphase`, once at boot) moves `IASCurrentInstallPhase` from "Boot 1" to
 "Language Chooser" before the window reads it. Any other phase (a normal boot) is left alone. Stage `recovery`.
 
-Both installed files are new and declared in `patch.json` `files`, with paths in the Recovery BaseSystem root: `usr/local/ssdtools/iasphase.sh` and `System/Library/LaunchDaemons/local.iasphase.plist`; [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order, both from `src/`, root:wheel (the script 0755, the plist 0644); `tests/test_files.py` checks the lines it lists.
+Both installed files are new and declared in `patch.json` `files`, with paths in the Recovery BaseSystem root: `usr/local/ssdtools/iasphase.sh` and `System/Library/LaunchDaemons/local.iasphase.plist`; [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order, both from `src/`, root:wheel (the script 0755, the plist 0644); `tests/test_files.py` checks the lines it lists.
 
 ## Verify
 `/var/log/iasphase.log` in a NetBooted Recovery reads `phase Boot 1 -> Language Chooser`, and the bar continues

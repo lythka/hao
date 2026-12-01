@@ -60,7 +60,7 @@
    "work": "/Volumes/builder-work-X/job/work"
   },
   "kit": {
-   "assembly": "mbp92-26B131-alpha-v0.1.0",
+   "assembly": "mbp92-26B131",
    "config": {
     "cryptex_cache": "${KIT}/cryptex-cache",
     "declared": "${KIT}/declared.json",
@@ -193,7 +193,7 @@
    "work": "/Volumes/builder-work-X/job/work"
   },
   "kit": {
-   "assembly": "mbp92-26B131-alpha-v0.1.0",
+   "assembly": "mbp92-26B131",
    "config": {
     "cryptex_cache": "${KIT}/cryptex-cache",
     "declared": "${KIT}/declared.json",
@@ -325,7 +325,7 @@
    "work": "/Volumes/builder-work-X/job/work"
   },
   "kit": {
-   "assembly": "mbp92-26B131-alpha-v0.1.0",
+   "assembly": "mbp92-26B131",
    "config": {
     "declared": "${KIT}/declared.json",
     "donor_tool": "${LOCAL}/source/tahoe-donors/make",

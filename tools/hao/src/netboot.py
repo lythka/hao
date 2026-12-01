@@ -9,8 +9,7 @@ this Mac, and then serves one install:
 
   SRV/tftp/snponly.efi             the NetBoot booter (iPXE), input row netboot_booter (src/build netboot-booter):
                                    pinned and downloaded like every release file, never built on a user's Mac
-  SRV/http/<model>/netrec.img      the Recovery, made by stick.write_netrec (the one writer pipeline/stages/netrec.sh
-                                   uses too) from the USB installer's own pieces: the target's OpenCore (installer.
+  SRV/http/<model>/netrec.img      the Recovery, made by stick.write_netrec (its one writer) from the USB installer's own pieces: the target's OpenCore (installer.
                                    stick_inputs) and the Recovery with the installer's startup (installer.
                                    installer_recovery)
   SRV/images/<id> -> DIR           each image, what the Recovery's installer lists and pulls, read-only, after the

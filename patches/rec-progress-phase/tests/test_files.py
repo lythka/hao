@@ -1,5 +1,5 @@
-"""patch.json "files" says what pipeline/recovery installs for this recipe: stages/rec-files.py turns the
-declaration into the lines stages/recovery.sh installs (the recipe runs no script of its own), and those lines are
+"""patch.json "files" says what the installer's Recovery gets from this recipe: stages/rec-files.py turns the
+declaration into the lines it lists (the recipe runs no script of its own), and those lines are
 the operations the recipe's former apply.sh ran. These recipes edit no bytes, so there is no edit spec and no
 byte-equality test.
 python3.14 -I -B -m unittest discover -s patches/rec-progress-phase/tests"""

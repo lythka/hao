@@ -27,7 +27,7 @@ Check each download with `shasum -a 256 FILE`. Use these exact versions: other
 builds can have the same file names but different contents. The builder extracts
 the IPSW; it is never restored onto the Intel Mac. No Golden Gate KDK is needed.
 
-The older 27.0 build (`mbp92-golden-first.json`, no longer maintained) used the
+The older 27.0 build (its assembly is retired) used the
 26A428 IPSW (`2a5d3c695d501022b7fad9adaffcf2627bcb867d993fb5662dcd41bac99a2836`), the
 26.7.2 (25G332) installer (`e7d52c10b58b199ea0060e14ad5c74417514d3a2b19cb9ca39422bc53103196b`)
 and the 25G330 KDK (`621eb51de4e5b48f1e5db0708297f8b9491a4cd171a4d55c4506f525fce86ab1`);

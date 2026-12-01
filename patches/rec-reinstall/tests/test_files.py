@@ -1,5 +1,5 @@
-"""patch.json "files" says what pipeline/recovery installs for this recipe: stages/rec-files.py turns the
-declaration into the lines stages/recovery.sh installs (the recipe runs no script of its own). The one edit, the
+"""patch.json "files" says what the installer's Recovery gets from this recipe: stages/rec-files.py turns the
+declaration into the lines it lists (the recipe runs no script of its own). The one edit, the
 installer button in Utilities.plist, is an edit spec (tests/test_edit.py).
 python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests"""
 import json

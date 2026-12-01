@@ -19,7 +19,12 @@ ROOTS = ('pipeline/', 'packs/', 'patches/', 'tools/hao/', 'tools/acquire/',
          'tools/first-boot-seeds/', 'src/host-tools/cache-dylib/', 'tools/gg-recovery/', 'src/cache/metallib/',
          'src/installer/installer-boot/')
 ROOTS += ('tools/audiomxd-fix/', 'tools/metal-fixes/', 'src/metal/adapter/')
-FILES = ('LICENSE', 'NOTICE.md', 'src/kernel/fixes/profiles/26B131/kc-recipe.json')
+# what the user's Mac runs from src/: the userspace producer (make-on-mac, unpack/ipsw-stream), the bundle format
+# (build-image's ssdimg bundle), the kernel fixes kernel-foundation and kc-binder load, src/build for the rows
+# make-on-mac builds (its table, lock and compiler record), and the NetBoot server (create-installer --netboot)
+ROOTS += ('src/host-tools/userspace-payload/', 'src/installer/ssdimg/', 'src/kernel/fixes/')
+FILES = ('LICENSE', 'NOTICE.md', 'src/build', 'src/targets.json', 'src/outputs.lock',
+         'src/host-tools/llvm-toolchain/compilers.py', 'src/installer/netboot/netboot-server.py')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
 
 

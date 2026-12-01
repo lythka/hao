@@ -8,8 +8,7 @@ attached drive (USB stick or SSD) and the NetBoot server it started from
 ([src/installer/netboot](../../src/installer/netboot/README.md), read-only over HTTP). It writes the image to the
 disk the user chooses, verifies it, grows the APFS container to fill the disk and makes the internal OpenCore the
 startup disk. The rest of the Recovery stays stock. Stage `recovery`, any model; needs
-[rec-startup-guard](../rec-startup-guard/README.md) in the same set. The Recovery reaches the image's own Recovery
-volume through [rec-install-volume](../rec-install-volume/README.md).
+[rec-startup-guard](../rec-startup-guard/README.md) in the same set.
 
 ## How it works
 - Recovery Springboard reads `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`
@@ -24,7 +23,9 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   the icon (`Assets.car`, `InstallAssistant.icns`) and the licence (`LANG.lproj/License.rtf`, 43 languages) with
   macOS 27 Golden Gate's own, from row `golden_gate_installer_art` (made from the user's 27.2.1 BaseSystem by
   [pipeline/unpack/installer-art](../../pipeline/unpack/installer-art); no Apple bytes in git); owners and modes kept.
-  Info.plist and the localized strings stay Tahoe's.
+  [edits/Info.plist.json](edits/Info.plist.json) and [edits/InfoPlist.strings/](edits/InfoPlist.strings) (40
+  languages, `plist.set`) put Golden Gate in the bundle's names where Tahoe's said Tahoe: the menu bar, the Dock and
+  the About window.
 - `InstallAssistant` (`src/recovery/install-assistant/Reinstall.m`, AppKit) reads Apple's localized strings, license
   and icon from that bundle at run time, so the stock words appear in the user's language with the name from
   `--name`. Ours, in English: the image source on the choose step, the transfer line and errors. The source list is

@@ -8,8 +8,8 @@ pipeline/stages/recovery-commands-25G342.txt (the Recovery's /bin, /sbin, /usr/b
   literal opening a subprocess argument list, or an absolute /bin, /sbin, /usr/... path) must be in the Recovery,
   a recovery-tools stand-in, the kit's CPython, a shell builtin or function, or in ALLOWED with its reason;
 - by running golden-assemble.sh on a stub kit with HAO_RECOVERY_COMMANDS (PATH = the Recovery's commands only).
-The recovery set's recipes (rec-*) run no script while the Recovery is built: pipeline/recovery installs their
-declared files (stages/rec-files.py). The shell scripts they install run in that 25G342 Recovery, where no
+The recovery set's recipes (rec-*) run no script while the Recovery is built: hao create-installer installs
+their declared files (stages/rec-files.py). The shell scripts they install run in that 25G342 Recovery, where no
 recovery-tools stand-in is on PATH, so each command of those must be in the Recovery itself.
 """
 import json
@@ -26,7 +26,7 @@ import unittest
 TOP = Path(__file__).resolve().parents[2]
 STAGES = TOP / 'pipeline' / 'stages'
 LIST = STAGES / 'recovery-commands-25G342.txt'
-SETS = ('golden-gate-26B131', 'dev-bs-test')
+SETS = ('golden-gate-26B131', 'dev-ssh-alpha-v0.1.0', 'beta-v0.0.1')
 STAND_INS = set(runpy.run_path(str(STAGES / 'recovery-tools.py'))['TOOLS'])
 KIT_PYTHON = {'python3', 'python3.12'}
 BUILTIN = set('''. : [ [[ alias bg break builtin case cd command continue declare do done echo elif else esac eval exec

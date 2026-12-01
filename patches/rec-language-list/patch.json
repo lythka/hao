@@ -20,7 +20,7 @@
    "origin": {
     "kind": "tahoe",
     "name": "Language Chooser",
-    "note": "the Recovery's own binary, moved here unchanged by pipeline/recovery (mv)",
+    "note": "the Recovery's own binary, moved here unchanged (rec-files.py move)",
     "moved_from": "System/Library/CoreServices/Language Chooser.app/Contents/MacOS/Language Chooser"
    }
   },

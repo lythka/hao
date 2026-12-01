@@ -354,5 +354,139 @@ class GoldenRunFrom(unittest.TestCase):
                 self.assertIn(why, err.getvalue())
 
 
+LAYERS = ['layout', 'golden-system', 'group-volumes', 'golden-finalize', 'boot-and-esp', 'hardware', 'recipes',
+          'cache-build', 'cache-install', 'snapshot', 'posts', 'efi-bundle']
+SET_LINES = ['oclp-hook darwin27-kernel kernel', 'oclp-hook golden-gate-userspace payload',
+             'post opencore-mbp92', 'post golden-gate-live-text-service', 'post dev-access key']
+DIGESTS = {'darwin27-kernel': 'a' * 12, 'golden-gate-userspace': 'b' * 12, 'opencore-mbp92': 'c' * 12,
+           'golden-gate-live-text-service': 'd' * 12, 'dev-access': 'e' * 12}
+ROWS = {'kernel': dict(sha256='1' * 64, path='/store/kernel'), 'payload': dict(sha256='2' * 64, path='/store/p'),
+        'key': dict(sha256='3' * 64, path='/store/key')}
+SOURCES = {'golden-image.py': 'i' * 64, 'golden-pristine.sh': 'p' * 64, 'tahoe-donors/make': 't' * 64}
+
+
+class Resume(unittest.TestCase):
+    """golden-run --resume: which failed builds continue after their snapshot, and with what (resume_plan)."""
+
+    def failed(self):
+        return dict(status='failed', recipe_sha256='r' * 64, source_files=dict(SOURCES, **{'esp/boot.efi': 'e' * 64}),
+                    fingerprints=dict(base=dict(staging={'pipeline/stages/inputs.sh': 's' * 64})))
+
+    def guest(self, stopped='post golden-gate-live-text-service', snapshot=True):
+        """The guest's record of a build that stopped in STOPPED (a layer, or a post step after the snapshot)."""
+        steps, layers = [], iter(LAYERS)
+        for name in layers:
+            if name == stopped:
+                steps.append(dict(name=name)); break
+            if name == 'recipes':
+                steps += [dict(name='recipes', complete=True), dict(name='overlay darwin27-kernel', complete=True)]
+                continue
+            if name == 'posts' and stopped.startswith(('post ', 'overlay ')):
+                steps.append(dict(name='posts'))
+                for item in ['overlay opencore-mbp92', 'post opencore-mbp92', 'overlay golden-gate-live-text-service',
+                             'post golden-gate-live-text-service', 'overlay dev-access']:
+                    steps.append(dict(name=item, **({} if item == stopped else dict(complete=True))))
+                    if item == stopped:
+                        break
+                break
+            steps.append(dict(name=name, complete=True))
+        return dict(status='failed', steps=steps, commands=[],
+                    snapshot=dict(volume_uuid='S', snapshots=[['n', 'u', 1]], sealed=None) if snapshot else None)
+
+    def old(self):
+        return dict(set=list(SET_LINES), digests=dict(DIGESTS), rows=copy.deepcopy(ROWS))
+
+    def now(self, **change):
+        now = dict(assembly_sha256='r' * 64, set=list(SET_LINES), digests=dict(DIGESTS), rows=copy.deepcopy(ROWS),
+                   sources=dict(SOURCES), staging={'pipeline/stages/inputs.sh': 's' * 64}, before_posts_changed=[],
+                   post_problems={})
+        now.update(change)
+        return now
+
+    def plan(self, guest=None, now=None, failed=None, log=()):
+        return I['resume_plan'](failed or self.failed(), self.guest() if guest is None else guest, list(log), LAYERS,
+                                self.old(), now or self.now())
+
+    def refused(self, why, **kwargs):
+        with self.assertRaisesRegex(I['Refused'], why):
+            self.plan(**kwargs)
+
+    def test_a_job_stopped_in_the_cache_build_is_refused_from_its_log(self):
+        """The stopped workspace golden-26B131-20261130-220959-b141c2: no exported record, its log in cache-build."""
+        log = I['log_steps']('STEP layout\nSTEP recipes\nSTEP overlay golden-gate-metal27\nSTEP cache-build\n'
+                             'STEP recipe golden-gate-shared-cache-install build\nShared cache: Still rebuilding\n')
+        self.assertEqual(log[-1], 'recipe golden-gate-shared-cache-install build')
+        with self.assertRaisesRegex(I['Refused'], 'stops in step cache-build .*before the snapshot'):
+            I['resume_state'](self.failed(), None, log, LAYERS, ['dev-access'])
+
+    def test_a_record_that_stopped_before_the_snapshot_is_refused(self):
+        for stopped in ('recipes', 'cache-install', 'snapshot'):
+            with self.subTest(stopped=stopped):
+                self.refused('stopped in step %s, before its snapshot completed' % stopped, guest=self.guest(stopped))
+
+    def test_a_snapshot_must_be_recorded(self):
+        self.refused('recorded no snapshot', guest=self.guest(snapshot=False))
+        guest = self.guest(snapshot=False)
+        guest['commands'] = [dict(command=['bless', '--mount', '/m', '--create-snapshot'], returncode=0)]
+        self.assertEqual(self.plan(guest=guest)['resume_at'], 'posts')
+
+    def test_a_build_that_did_not_fail_or_a_job_that_did_not_end_is_refused(self):
+        self.refused('did not fail', failed=dict(self.failed(), status='committed'))
+        with self.assertRaisesRegex(I['Refused'], 'did not end .*interrupted in step posts'):
+            I['resume_state'](self.failed(), None, ['snapshot', 'posts', 'post dev-access'], LAYERS, ['dev-access'])
+
+    def test_the_failed_post_and_every_later_one_run_with_the_fixed_post(self):
+        now = self.now(digests=dict(DIGESTS, **{'golden-gate-live-text-service': 'f' * 12}),
+                       sources=dict(SOURCES, **{'golden-image.py': 'j' * 64}),
+                       post_problems={'golden-gate-live-text-service': []})
+        plan = self.plan(now=now)
+        self.assertEqual(plan['resume_at'], 'posts')
+        self.assertEqual(plan['failed_step'], 'post golden-gate-live-text-service')
+        self.assertEqual(plan['kept'], ['overlay opencore-mbp92', 'post opencore-mbp92',
+                                        'overlay golden-gate-live-text-service'])
+        self.assertEqual(plan['runs'], ['golden-gate-live-text-service', 'dev-access', 'efi-bundle'])
+        self.assertEqual(plan['changed_posts'], ['golden-gate-live-text-service'])
+        self.assertEqual(plan['replaced_sources'], {'golden-image.py': ['i' * 64, 'j' * 64]})
+        self.assertIn('kept:    overlay opencore-mbp92', I['render_resume'](plan))
+
+    def test_a_failure_in_the_efi_bundle_runs_only_the_efi_bundle(self):
+        guest = self.guest('efi-bundle')
+        guest['steps'][-1:-1] = [dict(name='post dev-access', complete=True)]
+        plan = self.plan(guest=guest)
+        self.assertEqual((plan['resume_at'], plan['runs']), ('efi-bundle', ['efi-bundle']))
+
+    def test_anything_before_the_posts_that_changed_is_refused(self):
+        cases = [
+            ('oclp-hook recipe golden-gate-userspace changed', dict(digests=dict(DIGESTS, **{'golden-gate-userspace': 'x' * 12}))),
+            ('input row payload changed', dict(rows=dict(ROWS, payload=dict(sha256='9' * 64, path='/store/p')))),
+            ('input row key changed', dict(rows={k: v for k, v in ROWS.items() if k != 'key'})),
+            ('the set changed', dict(set=SET_LINES[:-1])),
+            ('the set changed', dict(set=SET_LINES[:-1] + ['post dev-access key other'])),
+            ('the assembly changed', dict(assembly_sha256='q' * 64)),
+            ('golden-pristine.sh changed, which runs before the posts', dict(sources=dict(SOURCES, **{'golden-pristine.sh': 'z' * 64}))),
+            ('tahoe-donors/make changed', dict(sources=dict(SOURCES, **{'tahoe-donors/make': 'z' * 64}))),
+            ('staging code pipeline/stages/inputs.sh changed', dict(staging={'pipeline/stages/inputs.sh': 'z' * 64})),
+            ('pipeline/materialize.py changed since', dict(before_posts_changed=['pipeline/materialize.py'])),
+        ]
+        for why, change in cases:
+            with self.subTest(why=why):
+                self.refused(why, now=self.now(**change))
+
+    def test_a_changed_post_that_ran_or_cannot_be_staged_again_is_refused(self):
+        ran = self.now(digests=dict(DIGESTS, **{'opencore-mbp92': 'x' * 12}), post_problems={'opencore-mbp92': []})
+        self.refused('post opencore-mbp92 changed .* but ran in the failed build', now=ran)
+        overlay = self.now(digests=dict(DIGESTS, **{'dev-access': 'x' * 12}),
+                           post_problems={'dev-access': ['edits/x.json changed: its overlay files were made from the old spec']})
+        self.refused('post dev-access: edits/x.json changed', now=overlay)
+        unchecked = self.now(digests=dict(DIGESTS, **{'dev-access': 'x' * 12}))
+        self.refused('post dev-access: its change was not checked', now=unchecked)
+
+    def test_manifest_digests(self):
+        text = 'oclp x\nset dev: darwin27-kernel b7d4faf42d49 hao-command b09c485a71b0\nfoundation golden-first\n'
+        self.assertEqual(I['manifest_digests'](text), {'darwin27-kernel': 'b7d4faf42d49', 'hao-command': 'b09c485a71b0'})
+        with self.assertRaises(I['Refused']):
+            I['manifest_digests']('oclp x\n')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -171,6 +171,7 @@ import status as STATUS  # noqa: E402
 import run as RUN        # noqa: E402
 import cachebuild_ui as CACHEBUILD  # noqa: E402
 import aot as AOT        # noqa: E402
+import definitions as DEFS  # noqa: E402
 import netboot as NETBOOT  # noqa: E402
 import doctor as DOCTOR  # noqa: E402
 import signing as SIGN   # noqa: E402
@@ -992,6 +993,20 @@ def signed_release(a, c, path, required=True):
     return copy
 
 
+def definitions_release(a, c):
+    """The release beside hao, verified (its "definitions" entry is the release's own), or None without one."""
+    return signed_release(a, c, HERE / 'release.json', required=False)
+
+
+def cmd_upgrade(a, c):
+    """hao upgrade (src/definitions.py): run as the user; the password is asked once, before the first root step
+    (admin.py), as create-installer does."""
+    from admin import Authorization
+    release = None if a.revert or a.from_ else definitions_release(a, c)
+    with Authorization() as authorization:
+        return DEFS.update(a, c, install=True, release=release, authorization=authorization)
+
+
 def signed_create(a, c):
     """create-installer: the release beside hao (or --release) verified first; a --kit build may have none."""
     path = Path(a.release) if a.release else HERE / 'release.json'
@@ -1004,6 +1019,16 @@ def signed_create(a, c):
         # cannot exist (a new empty private folder), so a release.json put beside hao after this check is never read
         import tempfile
         a.release = str(Path(tempfile.mkdtemp(prefix='hao-no-release-')) / 'release.json')
+    return a
+
+
+def signed_build(a, c):
+    """build-image: the release beside hao (or --release) verified when the user's build takes its inputs from it (no
+    REPO, --inputs-from or --assets); from a checkout every input is a hash-checked row of its store."""
+    if a.out is None and not a.inputs_from and not a.assets:
+        path = Path(a.release) if a.release else HERE / 'release.json'
+        if os.path.lexists(path):
+            a.release = str(signed_release(a, c, path))
     return a
 
 
@@ -1130,7 +1155,13 @@ def main():
                         'asked when not given')
     q.add_argument('--inputs-from', metavar='DIR|URL',
                    help='the build\'s inputs: an assets folder, or a server offering one (its assets.json; the build '
-                        'Mac\'s NetBoot server). Default: --assets, or this checkout\'s store')
+                        'Mac\'s NetBoot server). Default: --assets; else, from a release, the files release.json pins '
+                        '(downloaded and checked, the rest made on this Mac, as create-installer does); in a checkout, '
+                        'its store')
+    q.add_argument('--release', help='the release.json to take the inputs from (default: beside hao)')
+    q.add_argument('--cache', type=Path, help='where downloads are kept (default %s; with --to a drive, '
+                   'hao-downloads on it)' % CACHE)
+    signed_args(q)
     q.add_argument('--overlay-system'); q.add_argument('--overlay-store')
     q.add_argument('--allow-unresolved-swaps', action='store_true', help='build although live swaps are unresolved')
     q.add_argument('--assets', help='the assets folder (every input, laid out as the store); a fresh clone builds from it')
@@ -1142,7 +1173,7 @@ def main():
     q.add_argument('--bundle', action='store_true',
                    help='--here on an everyday macOS (root only): REPO is the new image bundle folder; the steps the '
                         'Mac cannot run (firmlinks, the boot snapshot) go into its finish, run by the target')
-    q.set_defaults(fn=guarded(lambda a, c: BUILD.build_image(a, c, host=MAC.SystemHost())))
+    q.set_defaults(fn=guarded(lambda a, c: BUILD.build_image(signed_build(a, c), c, host=MAC.SystemHost())))
     q = sub.add_parser('assets', help=FD.line('assets'))
     q.add_argument('op', choices=['make', 'check', 'index']); q.add_argument('folder')
     q.add_argument('--store', help='make: the store to take the inputs from (default this checkout\'s)')
@@ -1220,6 +1251,17 @@ def main():
     g.add_argument('--clear', action='store_true', help='remove the caches in /private/var/db/hao (sudo)')
     CON.add_level_flags(q)
     q.set_defaults(fn=guarded(lambda a, c: AOT.aot(a, c), log='aot'))
+    q = sub.add_parser(FD.UPDATE, help=FD.line(FD.UPDATE))
+    CON.add_level_flags(q)
+    q.set_defaults(fn=guarded(lambda a, c: DEFS.update(a, c, release=definitions_release(a, c)),
+                              log=FD.UPDATE))
+    q = sub.add_parser(FD.UPGRADE, help=FD.line(FD.UPGRADE))
+    g = q.add_mutually_exclusive_group()
+    g.add_argument('--revert', action='store_true', help='put the previous definitions back')
+    g.add_argument('--from', dest='from_', metavar='FILE',
+                   help='definitions downloaded elsewhere, with FILE.sig beside them')
+    CON.add_level_flags(q)
+    q.set_defaults(fn=guarded(cmd_upgrade, log=FD.UPGRADE))
     q = sub.add_parser('verify-release', help=FD.line('verify-release'))
     q.add_argument('target', nargs='?', help='vX.Y.Z (downloads its signed files), a folder of release files, or a '
                    'USB installer (e.g. /Volumes/HAO); default: the release beside hao, or this USB installer')

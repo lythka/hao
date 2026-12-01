@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Identify and format the one declared scratch USB inside a maintenance guest."""
+"""Identify and format the one declared scratch USB inside a maintenance guest; with --adopt VOLUME_UUID (golden-run
+--resume) find the volume an earlier job made on it again and mount it, without formatting."""
 import argparse
 import datetime
 import json
@@ -61,7 +62,9 @@ class Commands:
         return result.stdout
 
 
-def prepare(size, mount, name, record_path, source_sha256, commands=None):
+def prepare(size, mount, name, record_path, source_sha256, commands=None, adopt=None):
+    """Format the scratch USB disk of SIZE bytes as one APFS volume NAME and mount it at MOUNT; ADOPT (a VolumeUUID):
+    instead mount that volume, which must be the disk's only one and named NAME (an earlier job's workspace)."""
     if commands is None and not re.fullmatch(r'[a-f0-9]{32}',os.environ.get('SSDVM_AGENT_ID','')):
         raise ValueError('workspace formatting requires the owned SSDVM guest agent; refusing host execution')
     commands = commands or Commands()
@@ -78,14 +81,26 @@ def prepare(size, mount, name, record_path, source_sha256, commands=None):
         record.update(physical=physical,root=root,apfs_before=containers,disk_information=information)
         disk = select_disk(physical,information,root,containers,size)
         record['device'] = disk
-        commands.run(['diskutil','partitionDisk','/dev/'+disk,'GPT','APFS',name,'100%'])
+        if adopt:
+            record['adopted'] = adopt
+        else:
+            commands.run(['diskutil','partitionDisk','/dev/'+disk,'GPT','APFS',name,'100%'])
         after = plist('diskutil','apfs','list','-plist')
         matching = [container for container in after['Containers']
                     if any(whole_disk(store['DeviceIdentifier']) == disk for store in container['PhysicalStores'])]
+        if adopt and len(matching) != 1:
+            raise ValueError('/dev/%s holds %d APFS containers, not the one workspace volume %s' % (disk, len(matching), adopt))
         container, = matching
+        if adopt and [(v.get('APFSVolumeUUID'), v.get('Name')) for v in container['Volumes']] != [(adopt, name)]:
+            raise ValueError('/dev/%s is not the workspace to adopt: its volumes are %s, expected only %s (%s)'
+                             % (disk, [(v.get('Name'), v.get('APFSVolumeUUID')) for v in container['Volumes']], name, adopt))
         volume, = container['Volumes']
         device = volume['DeviceIdentifier']
-        commands.run(['diskutil','unmount',device])
+        if adopt:
+            if plist('diskutil','info','-plist',device).get('MountPoint'):
+                commands.run(['diskutil','unmount',device])
+        else:
+            commands.run(['diskutil','unmount',device])
         commands.run(['install','-d','-m','755',mount])
         commands.run(['diskutil','mount','-mountOptions','nobrowse','-mountPoint',mount,device])
         commands.run(['diskutil','enableOwnership',mount])
@@ -93,7 +108,7 @@ def prepare(size, mount, name, record_path, source_sha256, commands=None):
         commands.run(['chown','root:wheel',mount])
         mounted = plist('diskutil','info','-plist',mount)
         if mounted['DeviceIdentifier'] != device or mounted['VolumeUUID'] != volume['APFSVolumeUUID']:
-            raise ValueError('mounted workspace does not match the freshly created volume')
+            raise ValueError('mounted workspace does not match the %s volume' % ('adopted' if adopt else 'freshly created'))
         record.update(status='mounted',volume=volume,mounted=mounted,apfs_after=after)
     except BaseException as error:
         record.update(status='failed',error=str(error))
@@ -112,8 +127,9 @@ def main():
     parser.add_argument('--name',required=True)
     parser.add_argument('--record',type=Path,required=True)
     parser.add_argument('--source-sha256',required=True)
+    parser.add_argument('--adopt',metavar='VOLUME_UUID',help='mount the workspace volume an earlier job made; never format')
     args=parser.parse_args()
-    prepare(args.size_bytes,args.mount,args.name,args.record,args.source_sha256)
+    prepare(args.size_bytes,args.mount,args.name,args.record,args.source_sha256,adopt=args.adopt)
 
 
 if __name__=='__main__':main()

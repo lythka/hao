@@ -10,7 +10,8 @@ write a new artifact folder; they never touch a disk or the running system.
 | `rootls collect DATA_ROOT --build B --schema N` | From the Data volume of an image that booted once in the builder (no account yet): root's `com.apple.LaunchServices.dv/*.csstore` and `private/var/db/auth.db` (WAL folded in), into `root-launchservices-B-DATE-HASH12/` with `build.json` and `SHA256SUMS`; runs `check`; prints the row. Reads nothing else of that boot (its system keychain, Local KDC, logs and hardware state must not ship). |
 | `rootls check ARTIFACT --build B [--schema N] [--deny S]... [--dump]` | Refuses stores without lsd's `bdsl` magic, of another or mixed schema, without the main store, or naming an account home, a `/Volumes/` mount outside `/System/Volumes`, the dev test harness or a `--deny` string; `auth.db` must pass `integrity_check` with config version 2 and rules. `--dump` has this Mac's `lsregister -dump` read the store and requires its header to name build B (lsregister dumps the running system's own database when it cannot read the file's schema). |
 
-`patches/golden-gate-root-launchservices` installs the artifact.
+No recipe installs the artifact: golden-gate-root-launchservices was retired (it needed a builder boot of each
+image, which an image built on the user's Mac does not have).
 
 ## Making the artifact (builder VM and QEMU; not run yet)
 1. Build the image as usual (`pipeline/golden-run`).
@@ -19,8 +20,7 @@ write a new artifact folder; they never touch a disk or the running system.
    "lsd starting with schema version N" (`bootcost` prints it).
 3. Read-only attach of the run's Data volume (as `qemu-vm logs` does), then
    `rootls collect DATA --build 26B131 --schema 35651614 --source RUN --out store/artifacts`.
-4. Point the `root_launchservices_golden_gate` row (`pipeline/inputs/golden/26B131/`) at the folder and run the
-   posts of the same image again with the patch in the set. The store holds that image's file and volume IDs, so it
+4. Installing it took the retired recipe and its row (git history) and a rerun of the same image's posts. The store holds that image's file and volume IDs, so it
    is valid for that image only; any rebuild needs a new boot.
 
 ## Target warm-up (releases)

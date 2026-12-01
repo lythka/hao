@@ -602,14 +602,6 @@ class StickTest(unittest.TestCase):
         with self.assertRaises(STICK.StickError):
             STICK.attach_image(host, img, 10)
 
-    def test_netrec_sh_uses_the_one_writer(self):
-        """pipeline/stages/netrec.sh makes the NetBoot Recovery through stick.py netrec (write_netrec), the same
-        function create-installer --netboot calls, and has no OpenCore change of its own to drift from the stick's."""
-        text = (REPO / 'pipeline/stages/netrec.sh').read_text()
-        self.assertIn('tools/hao/src/stick.py netrec $ESPTAR $DMG $M', text)
-        for own in ('plistlib', "sec['DmgLoading']", 'hdiutil create'):
-            self.assertNotIn(own, text)
-
     def test_write_netrec_layout(self):
         """One FAT32 Basic Data partition (hdiutil's EFI partition removed) with EFI/BOOT = OpenCore as BOOTX64.EFI and
         the stick's config change, the Recovery, the raw image and its md5."""

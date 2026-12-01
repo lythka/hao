@@ -1,15 +1,13 @@
 #!/usr/bin/env python3.14
-"""build: build the image an assembly describes, with whichever runner it names. Flip OS or model by picking another
-assembly; every choice (target, OS build, donors, OCLP, set, image repository) lives in the assembly file.
+"""build: build the image an assembly describes. Flip OS or model by picking another assembly; every choice (target,
+OS build, donors, OCLP, set, image repository) lives in the assembly file.
 
   pipeline/build ASSEMBLY [--latest] [--repo DIR] [--dry-run] [--allow-unresolved-swaps]
 
-ASSEMBLY is pipeline/assemblies/NAME.json or a path. Its "runner" picks the pipeline:
-  golden (default)  pipeline/golden-run ASSEMBLY --repo REPO: a Golden Gate (macOS 27) image with hao
-  tahoe             pipeline/run TARGET OS_BUILD OCLP PATCH_SET with REPO: a Tahoe image, OCLP only, no hao
-                    (keys: target, os_build = a pipeline/inputs folder, oclp, patch_set)
+ASSEMBLY is pipeline/assemblies/NAME.json or a path; it runs pipeline/golden-run ASSEMBLY --repo REPO (a Golden Gate,
+macOS 27, image with hao). Its "runner", when present, must be "golden".
 REPO is --repo, else the assembly's "repo" (relative to the checkout, e.g. store/images/NAME).
---latest (golden only): run `pipeline/latest hao_runtime GOLDEN_BUILD` first. When that changes the row, the build
+--latest: run `pipeline/latest hao_runtime GOLDEN_BUILD` first. When that changes the row, the build
 stops so the change can be checked and committed (CLAUDE.md); run again afterwards.
 --dry-run prints the command without running it.
 Before building, pipeline/swaps.py check: a fix proven only by a live swap on the laptop (the swap ledger) must
@@ -33,11 +31,6 @@ def command(path, a, repo):
     if not repo:
         sys.exit('build: no image repository (--repo, or "repo" in %s)' % os.path.basename(path))
     repo = repo if os.path.isabs(repo) else os.path.join(TOP, repo)
-    if runner == 'tahoe':
-        for k in ('target', 'os_build', 'oclp', 'patch_set'):
-            if k not in a:
-                sys.exit('build: tahoe assembly %s has no "%s"' % (os.path.basename(path), k))
-        return ['zsh', os.path.join(P, 'run'), a['target'], a['os_build'], a['oclp'], a['patch_set']], {'REPO': repo}
     if runner == 'golden':
         return [sys.executable, '-I', os.path.join(P, 'golden-run'), path, '--repo', repo], {}
     sys.exit('build: unknown runner %r in %s' % (runner, os.path.basename(path)))
@@ -56,8 +49,6 @@ def main(argv):
     path, a = load(rest[0])
     cmd, env = command(path, a, repo or a.get('repo'))
     if '--latest' in flags:
-        if a.get('runner', 'golden') != 'golden':
-            sys.exit('build: --latest is for golden assemblies (a Tahoe image has no hao)')
         latest = [sys.executable, '-I', os.path.join(P, 'latest'), 'hao_runtime', a['golden_build']]
         if '--dry-run' in flags:
             print(' '.join(latest + ['--dry-run']), flush=True)

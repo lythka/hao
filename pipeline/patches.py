@@ -50,7 +50,7 @@ patches/NAME/patch.json: {"stage": "oclp-hook" | "post" | "recovery", "applies":
 shipped image), dev (test access and instrumentation), diagnostic (capture for an investigation), experiment,
 unfinished, deprecated. The README (how it works, how to verify it, what was tested) is a document: check asks only
 that it exists, and nothing in it is part of the recipe's identity.
-pipeline/run takes the oclp-hook and post patches, pipeline/recovery the recovery ones. A key left out of applies
+golden-run takes the oclp-hook and post patches, hao create-installer the recovery ones. A key left out of applies
 matches every value. A patch that does not apply is skipped with a note on stderr; a missing or unknown stage or applies
 key stops.
 
@@ -614,7 +614,7 @@ def matrix_text(cells):
     return '\n'.join(out)
 
 
-TRACKED_SETS = ('golden-gate-26B131', 'golden-gate', 'recovery', 'stock')
+TRACKED_SETS = ('golden-gate-26B131', 'recovery')
 
 
 def proof_text(p, digest, name=None, root=os.path.join(TOP, 'patches')):
@@ -804,7 +804,7 @@ def waives(w, digest, root=os.path.join(TOP, 'patches')):
 
 def installer_sets(assemblies=ASSEMBLIES, profiles=PROFILES):
     """{installer patch set: [assembly names]}: the "installer" {"patch_set", "build"} of every assembly whose profile
-    is a release profile (the USB installer's Recovery is part of that release, built by pipeline/recovery)."""
+    is a release profile (the USB installer's Recovery is part of that release, built by hao create-installer)."""
     out = {}
     for f in sorted(glob.glob(os.path.join(assemblies, '*.json'))):
         a = read_json(f)
@@ -1290,7 +1290,7 @@ def diff(a, b, top=TOP):
 
 # --- target steps: what only the target can do, one declared script per recipe ---
 
-# The script each stage runs a recipe's target step with (golden-image.py, post.sh, pipeline/recovery).
+# The script of each stage's target step (golden-image.py runs them; a recovery recipe may not have one).
 TARGET_STEP_SCRIPT = {'oclp-hook': 'src/kc-hook.sh', 'post': 'apply.sh', 'recovery': 'apply.sh'}
 TARGET_STEP_KEYS = {'script', 'reads', 'writes', 'why'}
 
@@ -1325,8 +1325,8 @@ def target_step_problems(d, p):
                 return ['recovery files: %s' % e]
         return []
     if stage == 'recovery':
-        return ['a recovery recipe has no target step: pipeline/recovery installs its declared files '
-                '(stages/rec-files.py) and rebuilds the kernel collection from kexts.txt']
+        return ['a recovery recipe has no target step: the installer installs its declared files '
+                '(stages/rec-files.py) and its kexts from kexts.txt']
     if not isinstance(step, dict) or set(step) - {'whole'} != TARGET_STEP_KEYS or step.get('whole', True) is not True:
         return ['target_step is {"script", "reads", "writes", "why"} and, for a step that still installs every file '
                 'the recipe declares itself, "whole": true']

@@ -37,7 +37,9 @@ and clicked Install (pull: the erase is confirmed on this Mac):
     waydown.py sources [DIR...]          JSON list: {path, name, model, macos_version, macos_build, size, data_bytes,
                                          min_target_size, finish}; default every volume's top level and
                                          hao-install-*/bundle
-    waydown.py disks BUNDLE              JSON list: {disk, label, size, kind: internal|external, refused: why|null}
+    waydown.py disks BUNDLE [--need N]   JSON list: {disk, label, size, kind: internal|external, refused: why|null,
+                                         names, media}: every physical whole disk, a refused one with disks.py's reason (the
+                                         installer dims it); BUNDLE may be an image URL, with --need its minimum size
     waydown.py install SOURCE /dev/diskN --confirm ERASE [--restart]   SOURCE: a bundle folder, or a NetBoot
                                          server's http://HOST:PORT/v1/images/ID (ssdinstall's handshake; its CODE line
                                          comes as write.output {text: "CODE ddd ddd"})
@@ -629,12 +631,28 @@ def sources(dirs=None):
     return out
 
 
-def disks(host, bundle):
-    """[{disk, label, size, kind, refused}] of this Mac's physical whole disks for BUNDLE (kind internal or external):
-    refused says why one may not be erased (too small for the image, holds the image, ...), or null."""
-    need = int(image_keys(bundle).get('min_target_size') or 0)
+def volume_names(host, disk):
+    """The names of DISK's volumes as diskutil lists its partitions (HAO, HAOBOOT, EFI left out), for the user."""
+    r = host.run(['diskutil', 'list', '-plist', disk], check=False)
+    try:
+        parts = (plistlib.loads(r.stdout).get('AllDisksAndPartitions') or [{}])[0].get('Partitions', []) \
+            if r.returncode == 0 else []
+    except (ValueError, AttributeError, IndexError):
+        parts = []
+    return [p['VolumeName'] for p in parts if p.get('VolumeName') and p.get('Content') != 'EFI']
+
+
+def disks(host, bundle, need=None):
+    """[{disk, label, size, kind, refused, names, media}] of this Mac's physical whole disks for BUNDLE (kind internal or
+    external): refused says why one may not be erased (too small for the image, holds the image, ...), or null; names
+    are its volumes' names. BUNDLE is a bundle folder, or a NetBoot server's image URL with NEED its minimum disk size
+    (the source list's min_target_size)."""
+    remote = str(bundle).startswith('http://')
+    if need is None:
+        need = 0 if remote else int(image_keys(bundle).get('min_target_size') or 0)
     return [dict(disk=disk, label=DISKS.label(info), size=info.get('TotalSize') or info.get('Size'), kind=kind,
-                 refused=why) for disk, info, kind, why in candidates(host, need, [str(bundle)])]
+                 refused=why, names=volume_names(host, disk), media=(info.get('MediaName') or '').strip())
+            for disk, info, kind, why in candidates(host, int(need), [] if remote else [str(bundle)])]
 
 
 def main(argv=None):
@@ -648,6 +666,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest='op', required=True)
     q = sub.add_parser('sources'); q.add_argument('dirs', nargs='*')
     q = sub.add_parser('disks'); q.add_argument('bundle')
+    q.add_argument('--need', type=int, help='the image\'s minimum disk size in bytes (an image URL has no IMAGE here)')
     for name in ('install', 'finish'):
         q = sub.add_parser(name); q.add_argument('bundle'); q.add_argument('disk')
         if name == 'install':
@@ -660,7 +679,7 @@ def main(argv=None):
         return 0
     host = MAC.SystemHost()
     if a.op == 'disks':
-        print(json.dumps(disks(host, a.bundle), indent=1))
+        print(json.dumps(disks(host, a.bundle, a.need), indent=1))
         return 0
     c = CON.Console('json')
     try:

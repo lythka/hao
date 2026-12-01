@@ -86,7 +86,7 @@
      "rows": {"type": "array", "items": {"type": "string"}, "description": "the downloads, assets and made_on_mac rows this profile uses"},
      "harvested": {"type": "array", "items": {"type": "string"}, "description": "harvested rows this profile does not ship"}}}},
   "installer": {"type": "object", "required": ["patch_set", "build", "recipes", "inputs"],
-   "description": "the USB installer's Recovery, part of this release: pipeline/recovery applies the patch set (pipeline/sets/<patch_set>.txt) to the user's own Tahoe BaseSystem of build",
+   "description": "the USB installer's Recovery, part of this release: hao create-installer applies the patch set (pipeline/sets/<patch_set>.txt) to the user's own Tahoe BaseSystem of build",
    "properties": {
     "patch_set": {"type": "string"}, "build": {"type": "string"}, "target": {"type": "string"},
     "producer": {"type": "string"}, "base": {"type": "string"},

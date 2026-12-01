@@ -1,8 +1,7 @@
-# golden-gate-26B131: macOS 27.2.1 (26B131) image = dev-bs-test without dev-access (no root SSH, no dev diagnostics).
-# Selected by pipeline/assemblies/mbp92-26B131.json. Same rules and base layers as golden-gate.txt: run order is exactly
+# golden-gate-26B131: macOS 27.2.1 (26B131) image on Apple's shared cache (the stock_cache form of beta-v0.0.1).
+# Selected by pipeline/assemblies/mbp92-26B131.json. Run order is exactly
 # this file's order, darwin27-kernel then golden-gate-userspace first, every post after every oclp-hook.
-# Keep it equal to dev-bs-test.txt minus its dev-only entries (pipeline/tests/test_golden_run.py checks this).
-# Not here: darwin27-sandbox-disk-space (26B131's system.sb already has the vfs.disk-space rule).
+# Keep it equal to dev-ssh-alpha-v0.1.0.txt minus dev-access (pipeline/tests/test_golden_run.py checks this).
 #
 # oclp-hook entries (src/kc-hook.sh, System writable, before the snapshot):
 darwin27-kernel                   # Boot/System kernel collections around the 27 x86_64 kernel and the Intel kexts. First: everything after edits on top of them
@@ -16,7 +15,6 @@ golden-gate-av1-encoder-x86       # VideoToolbox offers the AV1 software encoder
 golden-gate-metal-libraries       # the build's own RenderBox/Tungsten/MPS/MetalFX/CoreRE metallibs repaired for the HD 4000 compiler; deliberately supersedes OCLP's Tahoe RenderBox/Tungsten copies
 golden-gate-windowserver-filter   # two WindowServer rendering paths (Siri bubble filter, backdrop clipping); loads through golden-gate-userspace's display shim
 golden-gate-corespotlight-compat  # the CoreSpotlight getter 27's corespotlightd/managedcorespotlightd call on every query
-metalold-selectors                # Metal selectors OCLP's MetalOld does not answer, via a weak dylib in the HD 4000 Metal driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-framebuffer     # framebuffer reads for RenderBox symbols, a second weak dylib in the same driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-argbuf          # Metal argument buffers + ASTC textures (src/shims/argbuf): iCBE wrapper and a third weak dylib in the HD 4000 Metal driver; after metal-libraries (its iCBE) and metal-framebuffer; 26B131 only
 golden-gate-hd4000-planes         # HD 4000 plane textures (diag#0025 Photos zoom, diag#0024 bands): a fourth weak dylib in the HD 4000 Metal driver gives planes whose pitch differs from plane 0's a shadow texture; after golden-gate-metal-argbuf (previous weak dylib); 25G342 donor (26B131) only

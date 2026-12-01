@@ -2410,7 +2410,7 @@
   {"view":"system","path":"/usr/lib/hao-live-text/libLiveTextLibrary.dylib","sha256":"3709fac0264228d40c0309df0ededf551549a0f9b190bd88f04c2a2f58d899ad","size":19968},
   {"view":"system","path":"/usr/lib/hao-live-text/libLiveTextPolicy.dylib","sha256":"fecdc12103f84f1080812b6f30509680ca0a580a448a7cb8f8e0e997afea54f8","size":29104},
   {"view":"system","path":"/usr/lib/hao-live-text/libhao_input_coherence.dylib","sha256":"c8aab651aedbdec0ef37bb81f5cd1817e332abc21e5c7d7b08eddb42d5e0d440","size":68768},
-  {"view":"system","path":"/usr/lib/hao/libhao.dylib","sha256":"c21458e39a1c66eeea3b5d8d4dd4dc2c872d494bface8b3c732d4100b5a47c04","size":4499504},
+  {"view":"system","path":"/usr/lib/hao/libhao.dylib","sha256":"80a68e6ac2a681c081321878d83348c1a94a027e5e6333c3cb601544f6369df9","size":4504496},
   {"view":"system","path":"/usr/lib/hao/libhao_identity.dylib","sha256":"e1ba1b183734c5aa660a3eabca24aeca859a3fa2ee91b0b65875045eb8457e9b","size":48832},
   {"view":"system","path":"/usr/lib/libHaoMetalShim.dylib","sha256":"b068871c30a87488f48e4669d005397aff4f89da99f5c04e864f4db8303016e4","size":43056},
   {"view":"system","path":"/usr/lib/system/libsystem_kernel.dylib","sha256":"6e484aaee033c8016657ca8fcb9930865a1ce7e01684ce6c6c52c8d94a1bdcbe","size":1856656},

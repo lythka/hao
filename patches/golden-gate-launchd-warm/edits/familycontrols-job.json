@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "path": "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+ "origin": {"kind": "apple", "name": "Golden Gate System volume"},
+ "applied_by": "installer",
+ "edits": [
+  {
+   "id": "parental-controls-run-at-load",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {"key": ["RunAtLoad"], "value": true},
+   "reason": "parentalcontrolsd starts with launchd, so it is running when the first login turns on Screen Time's app launch checks (mcxalr) and answers the first check, instead of starting then (on demand, under the first login's load) and missing mcxalr's deadline, which denies the program (the Home widget) and shows 'You don't have permission to use the application'; it keeps Apple's ProcessType (Adaptive), so its start does not compete with the boot"
+  }
+ ],
+ "sign": null,
+ "expect": {"6248c847c7e3b746205810468e572dfc59bf0345f94c552068c730ac08254472": "95bfa0b78a6a754dffc2acbaa57ff8782cbb11f77d37d5d51a732ca463bb88ce"}
+}

@@ -22,7 +22,7 @@ password prompt) with `--once --plain --log`, in the foreground, never in launch
 | SRV | The one piece it comes from |
 |---|---|
 | `tftp/snponly.efi` | input row `netboot_booter` (`src/build netboot-booter`, below), a release asset: no user builds it |
-| `http/MacBookPro9,2/netrec.img` | `tools/hao/src/stick.py` `write_netrec`, which `pipeline/stages/netrec.sh` calls too, from the USB installer's OpenCore (`installer.stick_inputs`) and Recovery (`installer.installer_recovery`) |
+| `http/MacBookPro9,2/netrec.img` | `tools/hao/src/stick.py` `write_netrec`, from the USB installer's OpenCore (`installer.stick_inputs`) and Recovery (`installer.installer_recovery`) |
 | `images/<id>` | a link to each `ssdimg bundle` folder `hao build-image` made for the model, unchanged (`FINISH.json` included) |
 | `files/` (no `--bundle`; `--files`) | `hao.tar` (hao's files, `stick.hao_files`), `release.json` and its checksums and signatures, `mirror/sha256` -> the download cache after `installer.download`; the installer fetches them from `http://SERVER:PORT/files/` and sets `HAO_MIRROR=http://SERVER:PORT/files/mirror` (each file checked by its sha256); a row the release streams still comes from the internet |
 

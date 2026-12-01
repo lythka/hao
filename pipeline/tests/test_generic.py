@@ -52,9 +52,9 @@ class GenericProfile(unittest.TestCase):
             pack = self.packs[owner[name]]
             self.assertFalse(pack.get('layer') == 'platform' and pack.get('kind') in PLATFORM_KINDS, name)
             self.assertFalse(pack.get('kind') == 'model' and owner[name] != 'generic', name)
-        # the OS layer exactly as the 9,2 alpha image has it
-        alpha = P['generate'](str(TOP / 'pipeline' / 'profiles' / 'alpha-v0.1.0.json'))
-        os_layer = [n for n in alpha if self.packs[owner[n]].get('layer') == 'os']
+        # the OS layer exactly as the 9,2 image on Apple's shared cache has it
+        nine = P['generate'](str(TOP / 'pipeline' / 'profiles' / 'golden-gate-26B131.json'))
+        os_layer = [n for n in nine if self.packs[owner[n]].get('layer') == 'os']
         self.assertEqual([n for n in got if owner[n] != 'generic'], os_layer)
 
     def test_the_set_is_the_generated_profile(self):

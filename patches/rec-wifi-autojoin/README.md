@@ -13,7 +13,7 @@ because the legacy Broadcom driver keeps reporting the last SSID while disassoci
   DYLD_INSERT_LIBRARIES=...` followed by `kickstart -k`. If `airportd` restarts later it runs unmodified.
 - `make.sh` builds the dylib for x86_64 and signs it ad hoc (the Recovery boots with `amfi=0x80`).
 
-The three installed files are new and declared in `patch.json` `files`, with paths in the Recovery BaseSystem root (`usr/local/ssdtools/wifijoin.dylib`, `wifijoin.sh` and `System/Library/LaunchDaemons/local.wifijoin.plist`); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: the dylib from make.sh's `build/` and the script from `src/` (0755), the plist (0644), root:wheel; `tests/test_files.py` checks the lines it lists and that make.sh builds the dylib.
+The three installed files are new and declared in `patch.json` `files`, with paths in the Recovery BaseSystem root (`usr/local/ssdtools/wifijoin.dylib`, `wifijoin.sh` and `System/Library/LaunchDaemons/local.wifijoin.plist`); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order: the dylib from make.sh's `build/` and the script from `src/` (0755), the plist (0644), root:wheel; `tests/test_files.py` checks the lines it lists and that make.sh builds the dylib.
 
 ## Verify
 Join a network in the Recovery and reboot: it rejoins without asking for the password. `/var/log/wifijoin.log`

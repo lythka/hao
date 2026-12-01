@@ -3,7 +3,7 @@ restricted, hardened program (MTLCompilerService runs with CS_RESTRICT|CS_RUNTIM
 makes dyld refuse relative load paths there).
 python3.14 -I -B -m unittest discover -s tools/metal-fixes/tests -p test_load_paths.py
 
-The files are the installed bytes of the release assembly (mbp92-26B131-alpha-v0.1.0, set alpha-v0.1.0): OCLP's
+The files are the installed bytes of the release's Apple-cache assembly (mbp92-26B131, set golden-gate-26B131): OCLP's
 hardware overlay row (oclp_hardware, its install map) under the Metal, MTLCompiler and GPUCompiler frameworks (the
 compiler service included) and the HD 4000 driver bundles, with every path a recipe of the set declares there made by
 pipeline/materialize.py (whole files from rows, edit specs applied). Each LC_LOAD_DYLIB, LC_LOAD_WEAK_DYLIB,
@@ -19,7 +19,7 @@ import tempfile
 import unittest
 
 TOP = Path(__file__).resolve().parents[3]
-ASSEMBLY = {'set': 'alpha-v0.1.0', 'target': 'mbp92', 'golden': '26B131', 'donor': '25G342'}
+ASSEMBLY = {'set': 'golden-gate-26B131', 'target': 'mbp92', 'golden': '26B131', 'donor': '25G342'}
 SCOPE = (
     'System/Library/Frameworks/Metal.framework/',
     'System/Library/PrivateFrameworks/MTLCompiler.framework/',

@@ -14,7 +14,7 @@
         commit), carried in the bundle: hao-runtime has no release of its own.
         "installer" is the USB installer's Recovery, part of the release (no release of its own): an assembly's
         "installer" {"patch_set", "build", "base"} names the Recovery set (pipeline/sets/PATCH_SET.txt) that
-        pipeline/recovery applies to the user's own Tahoe BaseSystem of BUILD; release.json lists each recipe with
+        hao create-installer applies to the user's own Tahoe BaseSystem of BUILD; release.json lists each recipe with
         its digest, the rows it reads and its unvalidated recipes, which are also in "unvalidated". Its recipes are
         gated as the image's are; an owner waiver for one names "installer": PATCH_SET instead of a profile.
         With --stage, the release's files are written into DIR (new or empty): `hao` (the bootstrap), release.json
@@ -260,8 +260,7 @@ def cache_rebuild_config(assembly):
 
 def installer_plan(assembly):
     """[(stage, recipe, inputs)] of the assembly's USB installer Recovery ("installer": {"patch_set", "build",
-    "base"}: pipeline/sets/PATCH_SET.txt planned for its target and the Tahoe build whose Recovery it patches, as
-    pipeline/recovery plans it), or [] when the assembly names no installer."""
+    "base"}: pipeline/sets/PATCH_SET.txt planned for its target and the Tahoe build whose Recovery it patches), or [] when the assembly names no installer."""
     a = json.loads(Path(assembly).read_text())
     inst = a.get('installer')
     if not inst:
@@ -302,7 +301,7 @@ def installer_entry(assembly, patches, packs, dev=False):
     problems += ['installer %s: %s does not apply to %s on %s' % (inst['patch_set'], n, a['target'], inst['build'])
                  for n in listed if n not in planned]
     entry = {'patch_set': inst['patch_set'], 'build': inst['build'], 'target': a['target'],
-             'producer': 'pipeline/recovery', 'base': inst.get('base'),
+             'producer': 'hao create-installer', 'base': inst.get('base'),
              'recipes': {n: patches['recipe_digest'](n) for n in planned},
              'inputs': installer_rows(assembly), 'unvalidated': unvalidated}
     esp, why = installer_esp(a['target'])

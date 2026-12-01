@@ -111,6 +111,18 @@ class Schedule(unittest.TestCase):
         with self.assertRaisesRegex(O['PlanError'], 'no hook to fall back on: fix'):
             self.plan(ledger, report, manifest(), split={'fix', 'identities'}, no_hook={'later'})
 
+    def test_a_split_step_makes_a_deferred_path_a_later_no_hook_recipe_edits(self):
+        """Apple's shared cache (no fold): golden-gate-userspace's step builds the cryptex cache, and
+        golden-gate-model-gates-mbp92 (no step) declares the last edit of one subcache, which that build applies.
+        Neither falls back to a hook; the stock-cache dev set planned 'no hook to fall back on' before."""
+        ledger = {'lib/a': entry('lib/a', writer('fix')),
+                  'cache.01': entry('cache.01', writer('identities', 'edits'), writer('later', 'edits'))}
+        report = [made('lib/a', 'fix'),
+                  {'path': 'cache.01', 'outcome': 'deferred', 'recipe': 'later', 'reason': 'cryptex', 'after': []}]
+        plan = self.plan(ledger, report, manifest('lib/a'), split={'fix', 'identities'}, no_hook={'later'})
+        modes = {s['name']: s['mode'] for s in plan['steps']}
+        self.assertEqual((modes['identities'], modes['later']), ('overlay', 'overlay'))
+
     def test_an_overlay_writer_never_precedes_a_hook_writer(self):
         # fix edits lib/a first, then later (on its hook: it also writes a deferred file) edits it again: the overlay
         # only has the final file, so fix must run its hook too. userspace (hook) before fix (overlay) is fine.

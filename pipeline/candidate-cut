@@ -33,7 +33,7 @@ committed tree); there:
      for both profiles), and after the 9,2 stick a second one, hao create-installer --profile generic --image
      OUT/generic/stick.img (OUT/generic/stick.img.sha256), listed in "sticks" as "generic".
   6. with --qemu-boot, first of the two checks (never at the same time as --fresh-mac: both use a macOS VM):
-     pipeline/qemu-first-boot --out OUT/qemu-boot builds the commit's dev-lite image (OUT/qemu-boot/image;
+     pipeline/qemu-first-boot --out OUT/qemu-boot builds the commit's QEMU image (OUT/qemu-boot/image;
      pipeline/qemu-boot.json says which), boots it once in QEMU to the first-boot marker (sshd up, the listed processes
      running, no panic) and writes OUT/qemu-boot/qemu-boot.json. candidate.json "qemu_boot" is "PASS" or "FAIL" and
      "qemu_boot_record" that record (null without --qemu-boot). candidate.json (and each stick folder's copy) is
@@ -198,8 +198,8 @@ def remove_checkout(tree):
 
 
 DEV_FILES = ['pipeline/release-cut', 'pipeline/patches.py', 'pipeline/release-classes.json',
-             'pipeline/profiles/dev-alpha-v0.1.0.json', 'pipeline/sets/dev-alpha-v0.1.0.txt',
-             'pipeline/assemblies/dev-26B131-alpha-v0.1.0.json']
+             'pipeline/profiles/dev-beta-v0.0.1.json', 'pipeline/sets/dev-beta-v0.0.1.txt',
+             'pipeline/assemblies/dev-mbp92-26B131-beta-v0.0.1.json']
 
 
 def git(*args, cwd=TOP, **kw):
@@ -217,10 +217,10 @@ def dev_overlay(tree, sha, rev, repo=TOP):
         raise RuntimeError('%s changes none of the dev cut files since %s' % (rev, base[:8]))
     subprocess.run(['git', 'apply', '--3way', '--index'], cwd=tree, input=patch, text=True, check=True,
                    capture_output=True)
-    profile = 'pipeline/profiles/dev-alpha-v0.1.0.json'
+    profile = 'pipeline/profiles/dev-beta-v0.0.1.json'
     generated = subprocess.run([PY, '-I', 'pipeline/patches.py', 'set', profile], cwd=tree, capture_output=True,
                                text=True, check=True).stdout
-    set_file = tree / 'pipeline/sets/dev-alpha-v0.1.0.txt'
+    set_file = tree / 'pipeline/sets/dev-beta-v0.0.1.txt'
     names = lambda t: [l.split('#')[0].strip() for l in t.splitlines() if l.split('#')[0].strip()]
     regenerated = names(generated) != names(set_file.read_text())
     if regenerated:
@@ -252,8 +252,8 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
     ap.add_argument('--sign-key')
     ap.add_argument('--version', required=True, help='the release version, chosen first (docs/versioning.md)')
     ap.add_argument('--channel', help='release-cut --channel (default: the version\'s alpha or beta label)')
-    ap.add_argument('--assembly', default='mbp92-26B131-alpha-v0.1.0')
-    ap.add_argument('--dev-assembly', default='dev-26B131-alpha-v0.1.0')
+    ap.add_argument('--assembly', default='mbp92-26B131-beta-v0.0.1')
+    ap.add_argument('--dev-assembly', default='dev-mbp92-26B131-beta-v0.0.1')
     ap.add_argument('--no-dev', action='store_true', help='make only the release stick')
     ap.add_argument('--only-dev', action='store_true', help='make only the dev stick')
     ap.add_argument('--dev-overlay', metavar='REV', help='a commit without the dev cut gets it from REV (dev stick only)')
@@ -268,7 +268,7 @@ def main(argv=None, store=None, run=run_step, worktree=(checkout, remove_checkou
     ap.add_argument('--mirror-tool', default=os.environ.get('HAO_MIRROR_FILL'), metavar='TOOL',
                     help='--fresh-mac: the mirror\'s tool, to add the release assets it lacks (default $HAO_MIRROR_FILL)')
     ap.add_argument('--qemu-boot', action='store_true',
-                    help='last: the commit\'s dev-lite image built and booted once in QEMU to the first-boot marker')
+                    help='last: the commit\'s QEMU image (pipeline/qemu-boot.json) built and booted once in QEMU to the first-boot marker')
     a = ap.parse_args(argv)
     if a.no_dev and (a.only_dev or a.dev_overlay):
         ap.error('--no-dev excludes --only-dev and --dev-overlay')

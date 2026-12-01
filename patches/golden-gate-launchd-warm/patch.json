@@ -14,6 +14,11 @@
    "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}
   },
   {
+   "path": "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+   "edits": "edits/familycontrols-job.json",
+   "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}
+  },
+  {
    "path": "System/Library/xpc/launchd.plist",
    "edits": "edits/launchd-job-cache.json",
    "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}

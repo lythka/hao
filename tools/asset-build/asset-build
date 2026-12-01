@@ -51,12 +51,6 @@ def target(name, *files, folder=False):
     return build
 
 
-def store(tmp, out, args):
-    out.mkdir()
-    runpy.run_path(str(TOP/'src/shims/store-policy/prepare.py'))['compile_library'](out/'libhao-appstore-policy.dylib')
-    return out
-
-
 def codeid(tmp, out, args):
     if not args.hao_runtime:
         sys.exit('asset-build: codeid_carrier needs --hao-runtime CHECKOUT (hao-runtime %s)' % HAO_RUNTIME_CODEID)
@@ -112,7 +106,6 @@ ASSETS = {
     'windowserver_filter_shim': target('windowserver-filter', 'windowserver_filter.dylib'),
     'corespotlight_compat_shim': target('corespotlight', 'corespotlight_compat.dylib'),
     'codeid_carrier': codeid,
-    'store_service': store,
     'appstore_slice_guard': target('slice-guard', 'hao-slice-guard', folder=True),
     'fl': target('fl', 'fl'),
     'ripatch': target('ripatch', 'ripatch'),

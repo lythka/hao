@@ -93,7 +93,6 @@ Other subcommands (each takes `--help`):
 | `sandbox-layout`, `iosurface-layout` | regenerate those profile definitions from new Apple inputs |
 | `repair-binding profile`, `repair-binding bind` | rebind the repairs to a freshly linked collection (below) |
 | `early-kexts SYSTEM ESP ROOTS_FILE` | inject Tahoe display and network kexts missing from the collections ([`patches/hao-opencore`](../../../patches/hao-opencore)) |
-| `sandbox-rule SYSTEM_SB OUTPUT_SB` | add the disk-space Sandbox rule ([`patches/darwin27-sandbox-disk-space`](../../../patches/darwin27-sandbox-disk-space)) |
 
 ## Per-image collection binding
 

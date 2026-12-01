@@ -1,7 +1,6 @@
 # Building an image
 
-The base is macOS 27.2.1 (26B131), with Tahoe 25G342 as the donor; the 27.0 (26A428) assembly
-`mbp92-golden-first.json` is older and no longer maintained. Tahoe supplies only the donor files
+The base is macOS 27.2.1 (26B131), with Tahoe 25G342 as the donor. Tahoe supplies only the donor files
 the inputs list.
 
 ## Requirements
@@ -100,7 +99,8 @@ builds, image sizes, donor rows and the patch set.
 
 ### Choosing a profile
 
-An image is named by its profile ([layout](layout.md)): `alpha-v0.1.0` is the MacBookPro9,2 image, `generic` the
+An image is named by its profile ([layout](layout.md)): `beta-v0.0.1` is the MacBookPro9,2 image (its form on Apple's
+shared cache is `golden-gate-26B131`), `generic` the
 software-graphics image for Intel hardware without its own target (target `generic`: model iMac20,1, no board id, no
 GPU, Ivy Bridge CPU flags, an OCLP profile with no patch sets; first proof an x86_64 QEMU VM run with
 `-cpu IvyBridge`). `hao build-image REPO --profile NAME` builds the one assembly whose `patch_set` is NAME
@@ -179,6 +179,16 @@ volumes again by their UUIDs, refuses a kit whose configuration differs (set, ta
 kit carries are not compared), and skips nothing that did not complete. The record's `resumed`
 names the run it continued.
 
+A builder VM build that failed at or after its snapshot (in a post recipe, or in `efi-bundle`) continues with
+`golden-run --resume store/tmp/golden-BUILD-STAMP` (`--dry-run` first: it prints the plan or the refusal). The
+current checkout's assembler and post recipes are used, so a fixed post runs; it refuses when anything before the
+posts differs from what the checkout would build (assembly, set, input rows, an `oclp-hook` recipe's digest, staging
+or base-layer code), when a changed post already ran, or when its overlay files changed. The same builder clone
+starts on the same workspace disk (mounted by its volume UUID, not formatted); `golden-image.py --resume WORK
+--after-snapshot` checks the System snapshot against the failed run's record (`build.json` `snapshot`), keeps the
+post steps that completed, mounts System read-only and runs the remaining posts and `efi-bundle`. The image is
+committed as a build's, with its record in `store/runs/JOB-resume-N` (`resumed`: the failed record, commit and step).
+
 ### Layer order
 
 Defined by `LAYERS` in [`golden-image.py`](../pipeline/stages/golden-image.py). Each layer goes
@@ -256,7 +266,7 @@ from checked, mode, owner and flags (and a tar member's mtime) as the manifest s
 folders get their extended attributes and mtimes too, its links are made, each of its folders gets its attributes
 even when it is already there (as `tar -xp`), and a file archived compressed is stored compressed
 ([patches/README.md](../patches/README.md#unpacked-archives)). An edit spec's `sign` may name `"slice": "x86_64"`:
-that slice of a universal file is signed alone and every other slice kept byte for byte, as stub-edit does. A file
+that slice of a universal file is signed alone and every other slice kept byte for byte. A file
 from a `make.sh` output (origin `build`) is the build's own `build/` (golden-run passes it; the command line runs
 `make.sh` itself). The build record keeps
 `overlay-plan.json`, `overlay-report.json` and the timings (`build.json` `overlays`).
@@ -287,10 +297,10 @@ Boot the image in [QEMU](../src/vm/qemu-vm/README.md) before installing it on ha
 
 ## Recovery
 
-`pipeline/recovery TARGET BUILD recovery` builds the offline Recovery from the Tahoe BaseSystem
-and a root-patched System; the `rec-*` recipes add hardware support and the installer. The
-System comes from a `stock` image, which only the legacy Tahoe-first runner `pipeline/run`
-builds. That is the only reason the legacy runner is kept.
+The USB installer's Recovery is made on the user's Mac by `hao create-installer`: the `recovery` set's `rec-*`
+recipes become overlays (`pipeline/materialize.py`, as for every image recipe), installed into a private copy of
+the Tahoe BaseSystem by `src/installer/installer-boot/prepare`; their kexts go on the installer's EFI partition,
+where OpenCore adds them. The same Recovery serves the stick, the SSD and NetBoot.
 
 ## Tests
 

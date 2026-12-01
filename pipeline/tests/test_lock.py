@@ -1,4 +1,4 @@
-"""Behaviour of pipeline/lock.py (inputs locks, target files) and pipeline/run's arguments. python3 -m unittest discover -s pipeline/tests"""
+"""Behaviour of pipeline/lock.py (inputs locks, target files). python3 -m unittest discover -s pipeline/tests"""
 import hashlib, json, os, subprocess, sys, tempfile, unittest
 from pathlib import Path
 
@@ -477,10 +477,6 @@ class Repo(unittest.TestCase):
             # configuration come with its model pack
             want = {'model', 'facts'} if j.get('generic') else {'model', 'board_id', 'esp', 'oclp_hardware_profile'}
             self.assertTrue(want <= set(j), t.name)
-
-    def test_run_needs_four_arguments(self):
-        r = subprocess.run(['zsh', str(TOP / 'pipeline/run'), 'mbp92', '25G332'], capture_output=True, text=True)
-        self.assertNotEqual(r.returncode, 0); self.assertIn('OCLP', r.stderr)
 
 
 if __name__ == '__main__':

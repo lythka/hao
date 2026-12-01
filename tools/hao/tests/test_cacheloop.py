@@ -116,10 +116,13 @@ class Fixture(unittest.TestCase):
         if not image_dyld.is_dir():
             image_dyld.mkdir()
             (image_dyld / L.BASE).write_bytes(cache_file(UUID_IMAGE, b'image'))
-        self.calls = []
+        self.calls, self.workspaces = [], []
+        self.mount_root = self.root / 'recovery-tmp'
+        self.mount_root.mkdir(exist_ok=True)
 
         def fold_cryptex(current, artifact, art, workspace, record, check_input):
             self.calls.append(('fold', Path(current), Path(artifact)))
+            self.workspaces.append(Path(workspace))
             record['input'] = check_input(image_dyld)
             record.update(removed=[L.BASE], installed=list(art['files']))
             (Path(current) / 'os.dmg').write_bytes(b'new os ' + Path(artifact).parent.name.encode())
@@ -142,6 +145,7 @@ class Fixture(unittest.TestCase):
         fake = types.SimpleNamespace(**{k: getattr(fold, k) for k in dir(fold) if not k.startswith('__')})
         fake.fold_cryptex = fold_cryptex
         ops = dict(fold=fake, image=dict(allocate_cryptex_images=lambda current: {}), run=run,
+                   mount_root=str(self.mount_root),
                    image_mount=image_mount, free=10 ** 12, names=list(NEW_NAMES), names_of=lambda d: list(OLD_NAMES))
         ops.update(extra)
         return ops
@@ -227,10 +231,19 @@ class Pack(Fixture):
         out = self.root / 'bundle'
         with contextlib.redirect_stdout(io.StringIO()):
             L.pack(self.family, out, self.root / 'source.json', python=tar)
+        exe = out / 'python/bin/python3.12'
+        weaken = __import__('runpy').run_path(str(TOP / 'pipeline/stages/weaken-dylibs.py'))
+        self.assertEqual(weaken['weaken'](exe), [])        # libedit, libncurses, libpanel already weak
+        self.assertEqual(subprocess.run(['codesign', '-v', str(exe)], capture_output=True).returncode, 0)
+        record = json.loads((out / L.BUNDLE_RECORD).read_text())
+        self.assertEqual(record['python']['interpreter'], L.sha256(exe))
+        self.assertFalse((out / 'python.tar.gz').exists())
         result = subprocess.run([str(out / 'cache-loop'), 'status'], capture_output=True, text=True, timeout=120)
         self.assertEqual(result.returncode, 5, result.stderr)          # not root: refused before anything is read
         self.assertIn('run it as root', result.stderr)
-        self.assertTrue((out / 'python/bin/python3').is_file())
+        probe = subprocess.run([str(out / 'python/bin/python3'), '-I', '-c', 'import json, ssl, hashlib'],
+                               capture_output=True, text=True, timeout=120)
+        self.assertEqual(probe.returncode, 0, probe.stderr)
 
     def test_the_runtime_binding(self):
         self.assertEqual(L.runtime_binding(OLD_NAMES[:1], NEW_NAMES)['decision'], 'none')
@@ -279,6 +292,10 @@ class Install(Fixture):
         self.assertEqual((self.preboot / GROUP / L.KEPT / 'os.dmg').read_bytes(), b'image os')
         self.assertEqual(self.calls[1], ('fold', self.current, bundle / 'family'))
         self.assertEqual((self.current / 'os.dmg').read_bytes(), b'new os bundle')
+        # hdiutil refuses mountpoints on the internal Data volume in the Recovery: the fold mounts under its tmp
+        self.assertEqual(self.workspaces[0].parent, self.mount_root)
+        self.assertFalse(self.workspaces[0].exists())        # tidied
+        self.assertEqual(L.MOUNT_ROOT, '/private/tmp')
         m = json.loads((self.data / L.MANIFESTS / 'golden-gate-shared-cache-install.json').read_text())
         record = L.load_bundle(bundle)
         want = {L.CRYPTEX_DYLD + n: record['files'][n] for n in record['files'] if n.startswith(L.BASE)}

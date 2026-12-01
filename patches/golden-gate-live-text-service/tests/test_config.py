@@ -52,55 +52,73 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             m.edit({'NVRAM': {'Add': {m.APPLE: {'boot-args': 'revblock=media revblock=pci'}}}})
 
+    def runtime(self, system):
+        runtime = system/m.RUNTIME
+        runtime.mkdir(parents=True)
+        want = hashlib.sha256(b'umbrella').hexdigest()
+        (runtime/'build.json').write_text(json.dumps(dict(
+            unit='src/metal/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
+            files={m.UMBRELLA: want})))
+        return runtime, want
+
     def test_requires_the_installed_runtime(self):
         with tempfile.TemporaryDirectory() as tmp:
             system = Path(tmp).resolve()
             with self.assertRaisesRegex(ValueError, 'MISSING'):
                 m.installed_runtime(system)
-            runtime = system/m.RUNTIME
-            runtime.mkdir(parents=True)
-            (runtime/m.UMBRELLA).write_bytes(b'umbrella')
-            (runtime/'build.json').write_text(json.dumps(dict(
-                unit='src/metal/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
-                files={m.UMBRELLA: hashlib.sha256(b'umbrella').hexdigest()})))
-            (system/m.STARTUP).write_bytes(b'mach-o without the load command')
-            with self.assertRaisesRegex(ValueError, 'does not load'):
-                m.installed_runtime(system)
-            (system/m.STARTUP).write_bytes(b'header ' + UMBRELLA.encode() + b'\0 tail')
-            self.assertEqual(m.installed_runtime(system), '/' + m.RUNTIME)
-            (runtime/m.UMBRELLA).write_bytes(b'changed')
-            with self.assertRaisesRegex(ValueError, 'differs'):
-                m.installed_runtime(system)
 
-    def test_runtime_folded_into_the_shared_cache(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            system = Path(tmp).resolve()
-            runtime = system/m.RUNTIME
-            runtime.mkdir(parents=True)
-            want = hashlib.sha256(b'umbrella').hexdigest()
-            (runtime/'build.json').write_text(json.dumps(dict(
-                unit='src/metal/live-text', compiler_mode='shared', install_root='/' + m.RUNTIME, load_paths=[UMBRELLA],
-                files={m.UMBRELLA: want})))
-            (system/m.STARTUP).parent.mkdir(parents=True, exist_ok=True)
-            with self.assertRaisesRegex(ValueError, 'neither on disk nor folded with'):
-                m.installed_runtime(system)
-            record = system/m.FOLD_RECORD
-            record.parent.mkdir(parents=True)
-            providers = {UMBRELLA.lstrip('/'): want}
-            record.write_text(json.dumps(dict(providers=providers)))
-            with self.assertRaisesRegex(ValueError, 'libHaoMetalShim.dylib is neither'):
-                m.installed_runtime(system)
-            providers[m.STARTUP] = '0' * 64
-            record.write_text(json.dumps(dict(providers=providers)))
-            self.assertEqual(m.installed_runtime(system), '/' + m.RUNTIME)
-            providers[UMBRELLA.lstrip('/')] = '1' * 64
-            record.write_text(json.dumps(dict(providers=providers)))
-            with self.assertRaisesRegex(ValueError, 'folded with its manifest bytes'):
-                m.installed_runtime(system)
-            (system/m.STARTUP).write_bytes(b'header ' + UMBRELLA.encode() + b'\0 tail')
-            with self.assertRaisesRegex(ValueError, 'only /usr/lib/libHaoMetalShim.dylib is on disk'):
-                m.installed_runtime(system)
+    def test_either_startup_library_on_disk(self):
+        # OCLP's wrapper path (libhelloblur) and the opt-in Metal27 path (libHaoMetalShim), one at a time and both
+        self.assertEqual(m.STARTUPS, ('usr/lib/libhelloblur.dylib', 'usr/lib/libHaoMetalShim.dylib'))
+        for installed in ([m.STARTUPS[0]], [m.STARTUPS[1]], list(m.STARTUPS)):
+            with self.subTest(installed=installed), tempfile.TemporaryDirectory() as tmp:
+                system = Path(tmp).resolve()
+                runtime, _ = self.runtime(system)
+                (runtime/m.UMBRELLA).write_bytes(b'umbrella')
+                (system/'usr/lib').mkdir(parents=True, exist_ok=True)
+                with self.assertRaisesRegex(ValueError, 'no startup library'):
+                    m.installed_runtime(system)
+                for p in installed:
+                    (system/p).write_bytes(b'mach-o without the load command')
+                with self.assertRaisesRegex(ValueError, '/%s does not load' % installed[0]):
+                    m.installed_runtime(system)
+                for p in installed:
+                    (system/p).write_bytes(b'header ' + UMBRELLA.encode() + b'\0 tail')
+                self.assertEqual(m.installed_runtime(system), '/' + m.RUNTIME)
+                (runtime/m.UMBRELLA).write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'differs'):
+                    m.installed_runtime(system)
 
+    def test_either_startup_library_folded_into_the_shared_cache(self):
+        for startup in m.STARTUPS:
+            with self.subTest(startup=startup), tempfile.TemporaryDirectory() as tmp:
+                system = Path(tmp).resolve()
+                _, want = self.runtime(system)
+                (system/'usr/lib').mkdir(parents=True, exist_ok=True)
+                with self.assertRaisesRegex(ValueError, 'neither on disk nor folded with'):
+                    m.installed_runtime(system)
+                record = system/m.FOLD_RECORD
+                record.parent.mkdir(parents=True)
+                providers = {UMBRELLA.lstrip('/'): want}
+                record.write_text(json.dumps(dict(providers=providers)))
+                with self.assertRaisesRegex(ValueError, 'no startup library .* is on disk or folded'):
+                    m.installed_runtime(system)
+                providers[startup] = '0' * 64
+                record.write_text(json.dumps(dict(providers=providers)))
+                self.assertEqual(m.installed_runtime(system), '/' + m.RUNTIME)
+                other = next(p for p in m.STARTUPS if p != startup)
+                (system/other).write_bytes(b'not loaded: the other path\'s library, left on disk by its fold')
+                self.assertEqual(m.installed_runtime(system), '/' + m.RUNTIME)
+                (system/other).unlink()
+                providers[UMBRELLA.lstrip('/')] = '1' * 64
+                record.write_text(json.dumps(dict(providers=providers)))
+                with self.assertRaisesRegex(ValueError, 'folded with its manifest bytes'):
+                    m.installed_runtime(system)
+                del providers[startup]
+                record.write_text(json.dumps(dict(providers=providers)))
+                (system/startup).write_bytes(b'header ' + UMBRELLA.encode() + b'\0 tail')
+                with self.assertRaisesRegex(ValueError, 'only /%s is on disk' % startup):
+                    m.installed_runtime(system)
 
 if __name__ == '__main__':
     unittest.main()

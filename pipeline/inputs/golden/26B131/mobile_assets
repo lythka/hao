@@ -1,4 +1,0 @@
-# MobileAssets pack for 26B131: src/cache/mobile-assets/mobile-assets from a harvest after a first login (Apple bytes; store only).
-# Folder row: the sha256 is the folder's content hash (lock.py content_sha256), as inputs.sh requires.
-# Producer: src/build mobile-assets --with raw=RAW. Its raw harvest mobile-assets-26B131-raw-20261118-d5fc7e8 is gone, so this row is not remade; a new laptop harvest is needed.
-b52693548ed2267ad2a273b6ab0903c4fe0a235a2cbae083f569f6792508a7d1  store/artifacts/mobile-assets-26B131-9940eab52729

@@ -75,13 +75,14 @@ FINISH = ('firmlinks', 'snapshot')
 BUNDLE_NAME = re.compile(r'^[A-Za-z0-9._,+-]+$')
 
 
-def environment_refusal(host, finish=False):
+def environment_refusal(host, finish=False, elevated=False):
     """Why this Mac cannot assemble onto a disk, or None. The assembly formats APFS, makes firmlinks with an ad hoc
     entitled tool and sets restricted flags, as it does in the builder VM: root, SIP's filesystem protection off
     (CSR_ALLOW_UNRESTRICTED_FS) and AMFI relaxed (amfi_get_out_of_my_way=1, or the NetBoot Recovery's amfi=0x80).
     FINISH: an image the target finishes (FINISH): root only. What else an everyday macOS refuses is the Phase 0
-    spike's question (pipeline/buildmac-split.json); the assembly stops at the first refusal and names its step."""
-    if host.euid() != 0:
+    spike's question (pipeline/buildmac-split.json); the assembly stops at the first refusal and names its step.
+    ELEVATED: hao runs as the user and its root steps run through sudo -n, with the password asked once (admin.py)."""
+    if host.euid() != 0 and not elevated:
         return 'not running as root'
     if finish:
         return None
@@ -638,6 +639,23 @@ def export_image(a, c, repo, run=subprocess.call):
     c.item('raw image  %s' % out, 'steps', ok=True)
 
 
+ADMIN_PROMPT = 'Password to build the macOS 27 image: '
+
+
+def elevated(c, host):
+    """Whether this build runs its root steps through sudo -n: hao runs as the user (the release's `curl | sh` never
+    runs it as root) and the command holds an admin.Authorization, as create-installer does. As root: no."""
+    return host.euid() != 0 and getattr(c, 'authorization', None) is not None
+
+
+def ask_admin(c, host):
+    """The password, once, before the long work: admin.Authorization keeps it current until the command ends."""
+    if not elevated(c, host):
+        return
+    c.item('Administrator access is needed to assemble the image. Enter your password once.', 'quiet', ev='admin.ask')
+    c.authorization.authorize(ADMIN_PROMPT)
+
+
 def build_image_here(a, c, host, path, groups, run=subprocess.call, profile=None, asm=None):
     """build-image --here: no builder VM. Stage the kit, assemble it on this Mac into a raw image file, keep the sealed
     cryptex images for the next build; the image file is the result (REPO is then the .img path). The Mac needs what
@@ -653,8 +671,9 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call, profile=None
                       options=['name the bundle folder without spaces'], untouched='nothing was built')
     # the installer's Recovery (or any Mac with SIP and AMFI relaxed) makes the whole image; an everyday macOS leaves
     # FINISH to the target (pipeline/buildmac-split.json)
-    deferred = bundle and environment_refusal(host) is not None
-    why = environment_refusal(host, finish=deferred)
+    admin = elevated(c, host)
+    deferred = bundle and environment_refusal(host, elevated=admin) is not None
+    why = environment_refusal(host, finish=deferred, elevated=admin)
     if why:
         raise Stopped('this Mac cannot assemble an image: %s' % why,
                       why='the build formats APFS and makes firmlinks, which macOS allows only with System Integrity '
@@ -686,13 +705,25 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call, profile=None
         raise Stopped('not enough disk space to assemble the image: %s' % x,
                       options=['free space on this Mac, then build again'], untouched='nothing was assembled')
     c.step(steps[1])
-    cmd = ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)] + (
+    prefix = []
+    if admin:       # the assembly is the root step: through sudo -n, on the password asked at the start (ask_admin)
+        c.authorization.authorize(ADMIN_PROMPT)
+        c.authorization.check()
+        prefix = ['sudo', '-n']
+    cmd = prefix + ['sh', str(kit / 'assembly-source' / 'golden-assemble.sh'), str(kit), str(local)] + (
            ['--finish', ','.join(FINISH)] if deferred else [])
     c.event('command', argv=cmd)
     rc = run(cmd)
     if rc:
         raise Stopped('assembling the image failed (exit %d)' % rc,
                       options=['the assembler\'s record and logs: %s' % (local / 'work')])
+    if admin:       # the image and its folder back to the user, who bundles and moves it
+        cmd = ['sudo', '-n', '/usr/sbin/chown', '%d:%d' % (os.getuid(), os.getgid()), str(local),
+               str(local / 'target.img')]
+        c.event('command', argv=cmd)
+        if run(cmd):
+            raise Stopped('the image could not be handed back to your account', options=[
+                'it is at %s' % (local / 'target.img')])
     c.step(steps[2])
     if run([sys.executable, '-I', golden, '--collect-kit', str(record)]):
         c.warning('the sealed cryptex images were not kept for reuse; the next build makes them again')
@@ -768,8 +799,8 @@ def deliver_netboot(a, c):
     if getattr(a, 'out_given', True):        # a developer build with REPO: never asks
         return False
     from installer import choose
-    return choose(c, 'delivery', 'Install it on the MacBook Pro now, over an Ethernet cable?', [
-        ('Yes: serve it now; then connect the cable and restart the MacBook Pro holding N', True),
+    return choose(c, 'delivery', 'When the image is built, install it on the MacBook Pro over an Ethernet cable?', [
+        ('Yes (recommended): this Mac then serves it; connect the cable and restart the MacBook Pro holding N', True),
         ('No: keep the image here', False)]) is True
 
 
@@ -836,7 +867,8 @@ def inputs_from(a, c, fetch=None):
     """--inputs-from SOURCE: where the build's inputs come from. A folder is an assets folder (--assets); an http(s)
     URL is a server offering one with its assets.json (the build Mac's NetBoot server, for an installer booted over
     the network with nothing on a local drive): fetched first, every file checked, into hao-inputs on the
-    destination's volume. Without it: --assets, or this checkout's store."""
+    destination's volume. Without it: --assets, a release download's own inputs (release_inputs), or this checkout's
+    store."""
     source = getattr(a, 'inputs_from', None)
     if not isinstance(source, str):
         return
@@ -855,10 +887,19 @@ def inputs_from(a, c, fetch=None):
     a.assets = str(folder)
 
 
-def build_image_user(a, c, host, run=subprocess.call):
-    """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle."""
+def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=None):
+    """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle. Its inputs:
+    --inputs-from or --assets, else a release download's own (release_inputs), else (a checkout) the checkout's
+    store."""
     ask_image(a, c, host)
     a.out_given = False
+    # the recommended install (MacBookPro9,2): asked with the other questions, before the hours of work; once the
+    # bundle is made, create-installer --netboot serves it for one install (bundle_image)
+    a.deliver = 'netboot' if deliver_netboot(a, c) else getattr(a, 'deliver', None) or 'none'
+    release_path, release = user_release(a)
+    if release and not isinstance(getattr(a, 'assembly', None), str):
+        import installer as INST
+        a.assembly = INST.release_assembly(release, image_profile(a))     # as create-installer: the release's image
     profile, path, asm, groups = resolve(a, c, 'build-image')
     inputs_from(a, c)
     if isinstance(getattr(a, 'assets', None), str):
@@ -867,6 +908,10 @@ def build_image_user(a, c, host, run=subprocess.call):
     a.here, a.bundle = True, True
     if not getattr(a, 'work', None) and a.to != HOME_IMAGES:
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
+    if not a.dry_run:
+        ask_admin(c, host)
+    if release:
+        release_inputs(a, c, release_path, release, acquire, make_run)
     if a.dry_run:
         show_steps(c, 'build-image-bundle', groups)
         c.done('dry run: nothing built; the bundle would be %s' % a.out)
@@ -875,9 +920,70 @@ def build_image_user(a, c, host, run=subprocess.call):
     return build_image_here(a, c, host, path, groups, run, profile=profile, asm=asm)
 
 
-def build_image(a, c, run=subprocess.call, host=None):
+def user_release(a):
+    """(path, release) the user's build-image takes its inputs from: a.release, the verified copy of the release.json
+    beside hao (or --release) that hao's signed_build sets for a release download. (None, None) in a checkout (no
+    release.json beside hao) and when --inputs-from or --assets names the inputs."""
+    if isinstance(getattr(a, 'inputs_from', None), str) or isinstance(getattr(a, 'assets', None), str):
+        return None, None
+    release = getattr(a, 'release', None)
+    if not isinstance(release, (str, Path)):
+        return None, None
+    path = Path(release)
+    try:
+        return path, json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None, None
+
+
+def release_inputs(a, c, release_path, release, acquire=None, run=None):
+    """build-image from a release (no --inputs-from, no --assets): its inputs come as create-installer's do, by the
+    same steps: the release's view for the chosen image (installer.profile_release), every file it pins downloaded
+    and checked by size and sha256 (installer.download: tools/acquire), then the rows made on this Mac from Apple's
+    downloads (installer.make_rows: pipeline/place, make-on-mac, place, each row checked by its sha256). Every row
+    lands in this hao's store/, where the kit's staging (golden-run --stage-kit) reads and checks it again. A drive
+    destination also holds the downloads and the userspace images (make-on-mac --userspace-on), off this Mac's disk."""
+    import installer as INST
+    away = a.to != HOME_IMAGES
+    given = getattr(a, 'cache', None)
+    cache = Path(given) if isinstance(given, (str, Path)) else (a.to / 'hao-downloads' if away else BUILDS.parent)
+    release_path, release = INST.profile_release(a, release_path, release, cache)
+    made = release.get('made_on_mac') or []
+    c.item('inputs  release %s: %d downloads, %d of our files, %d made on this Mac' % (
+        release.get('version') or release.get('release'), len(release.get('downloads') or []),
+        len(release.get('assets') or []), len(made)), 'steps', ev='inputs.release', release=str(release_path),
+        cache=str(cache), made_on_mac=len(made))
+    if not a.dry_run:
+        cache.mkdir(parents=True, exist_ok=True)
+    INST.download(c, release_path, cache, acquire or runpy.run_path(str(INST.ACQUIRE)), a.dry_run,
+                  label='Download', untouched='nothing was built')
+    if a.dry_run:
+        for row in made:
+            c.item('make  %-34s %s' % (row['row'], row.get('producer') or 'from %s' % row.get('from_row')), 'files',
+                   ev='inputs.make', row=row['row'])
+        return
+    userspace = Path(a.work) / 'userspace' if away and isinstance(getattr(a, 'work', None), str) else None
+    if userspace:
+        userspace.mkdir(parents=True, exist_ok=True)
+    INST.make_rows(a, c, release_path, cache, userspace, run=run, untouched='nothing was built')
+    c.item('inputs  every row downloaded, placed or made here, and checked by sha256', 'steps', ok=True)
+
+
+def build_image(a, c, run=subprocess.call, host=None, acquire=None):
+    """hao build-image, holding an admin.Authorization (create-installer's privilege model): started as the user, it
+    asks the password once and runs its root step (the assembly) through sudo -n."""
+    from admin import Authorization
+    with Authorization() as authorization:
+        c.authorization = authorization
+        try:
+            return _build_image(a, c, run, host, acquire)
+        finally:
+            del c.authorization
+
+
+def _build_image(a, c, run=subprocess.call, host=None, acquire=None):
     if getattr(a, 'out', None) is None:
-        return build_image_user(a, c, host or MAC.SystemHost(), run)
+        return build_image_user(a, c, host or MAC.SystemHost(), run, acquire=acquire)
     profile, path, asm, groups = resolve(a, c, 'build-image')
     if getattr(a, 'assets', None):
         use_assets(a, c, path)

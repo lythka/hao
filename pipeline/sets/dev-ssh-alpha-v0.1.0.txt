@@ -10,7 +10,6 @@ golden-gate-av1-encoder-x86
 golden-gate-metal-libraries
 golden-gate-windowserver-filter
 golden-gate-corespotlight-compat
-metalold-selectors
 golden-gate-metal-framebuffer
 golden-gate-metal-argbuf
 golden-gate-hd4000-planes

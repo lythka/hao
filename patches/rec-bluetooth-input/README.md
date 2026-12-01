@@ -14,7 +14,7 @@ Stage `recovery`.
   `amfi=0x80`). Pairing is Apple's cable pairing: connect the Magic Keyboard, Mouse or Trackpad once by cable.
 - `make.sh` builds `btpower` for x86_64 at every Recovery build and signs it with the entitlements.
 
-Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: the four kext bundles, `btpower` and its LaunchDaemon plist as whole files, and the kernel collection in [`edits/kc.json`](edits/kc.json), a `kc.link` declaration); [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: the kexts copied whole from the root-patched System, `btpower` from make.sh's `build/` (0755) and the plist from `src/` (0644), root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists and the kernel collection against `kexts.txt`. No byte edits, so no real-input test.
+Declared in `patch.json` `files` (paths relative to the Recovery BaseSystem's root: the four kext bundles, `btpower` and its LaunchDaemon plist as whole files, and the kernel collection in [`edits/kc.json`](edits/kc.json), a `kc.link` declaration); [stages/rec-files.py](../../pipeline/stages/rec-files.py) lists them and `hao create-installer` installs them in set order: the kexts copied whole from the root-patched System, `btpower` from make.sh's `build/` (0755) and the plist from `src/` (0644), root:wheel; [`tests/test_edits.py`](tests/test_edits.py) checks the lines it lists and the kernel collection against `kexts.txt`. No byte edits, so no real-input test.
 
 ## Verify
 `/var/log/btpower.log` in the Recovery reads `btpower: controller on`; a Magic Keyboard connected by cable pairs.

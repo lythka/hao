@@ -132,7 +132,7 @@ class Ledger(unittest.TestCase):
         self.assertEqual((e['chain'], e['problems'], e['own_tree']['tree']), (None, [], kext))
 
 
-# The files the 26B131 baseline image (dev-bs-test) holds with the `restricted` flag, among the declared ones: each
+# The files the 26B131 baseline image (golden-gate-26B131) holds with the `restricted` flag, among the declared ones: each
 # recipe's hook runs `chflags restricted` (or keeps the flag of the file it replaces).
 RESTRICTED = [
     'System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver',
@@ -153,7 +153,7 @@ RESTRICTED = [
     'System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib',
     'System/Library/xpc/launchd.plist',
     'usr/lib/corespotlight_compat.dylib', 'usr/lib/dss_shim.dylib', 'usr/lib/dyld',
-    'usr/lib/libmetal-framebuffer.dylib', 'usr/lib/libmetalold-selectors.dylib', 'usr/lib/windowserver_filter.dylib',
+    'usr/lib/libmetal-framebuffer.dylib', 'usr/lib/windowserver_filter.dylib',
     'usr/libexec/hao']
 
 
@@ -161,7 +161,7 @@ class Repository(unittest.TestCase):
     def test_install_attributes_the_baseline_image_has_are_declared(self):
         led = L['build'](TOP / 'pipeline/sets/golden-gate-26B131.txt', TOP / 'pipeline/targets/mbp92.json', '26B131/25G342')
         install = lambda p: next((w['install'] for w in reversed(led[p]['writers']) if w.get('install')), {})
-        self.assertEqual(len(RESTRICTED), 24)
+        self.assertEqual(len(RESTRICTED), 23)
         for p in RESTRICTED:
             self.assertEqual(install(p).get('flags'), ['restricted'], p)
         self.assertEqual(install('System/Library/Kernels/kernel')['mode'], '0644')     # golden-pristine.sh -m 644
@@ -172,8 +172,8 @@ class Repository(unittest.TestCase):
 
     def test_shipped_sets_have_only_expected_chains(self):
         # a new chain, or a listed one that was collapsed, means: update pipeline/ledger-expected.json on purpose.
-        # dev-bs-test (golden-gate-26B131 + pack dev) has the same chains, dev-diagnostics appended to config.plist's
-        for name in ('golden-gate-26B131', 'dev-bs-test'):
+        # the dev twins (their end-user set + dev-access) have the same chains
+        for name in ('golden-gate-26B131', 'dev-ssh-alpha-v0.1.0'):
             setfile = TOP / 'pipeline/sets' / (name + '.txt')
             led = L['build'](setfile, TOP / 'pipeline/targets/mbp92.json', '26B131/25G342')
             self.assertEqual(L['lint'](led, L['expected_for'](name)), [], name)

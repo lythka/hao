@@ -60,7 +60,8 @@ instead of 7.4 GB (6,500 executables, 4 compared), with the same rows and the sa
 
 On the 26B131 inputs the expected rows are the programs in `src/programs.txt` that the set's recipes re-sign:
 WindowServer (original: Tahoe's, from the native donors), `corespotlightd` and `managedcorespotlightd` (originals:
-27.2.1's universal programs), and two more with golden-gate-store. A host simulation of the WindowServer and
+27.2.1's universal programs). Its App Store daemon lines (appstored, appstoreagent) are skipped: no current set installs
+the policy library they insert. A host simulation of the WindowServer and
 `corespotlightd` edits against those inputs gave both rows (307/317 and 1501/1501 pieces unchanged).
 
 Trust: the list sits on the sealed System volume; hao-runtime reads it only when root owns it and every directory up

@@ -1,8 +1,0 @@
-{
- "pack": "os-extras",
- "stage": "oclp-hook",
- "status": "experiment",
- "files": [{"path": "System/Library/Sandbox/Profiles/system.sb", "edits": "edits/system-sb.json",
-            "install": {"mode": "0644", "owner": "root:wheel", "flags": ["restricted"]}}],
- "requires": {"os": ["26A428"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"}
-}

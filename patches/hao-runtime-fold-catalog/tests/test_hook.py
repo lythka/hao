@@ -22,7 +22,7 @@ class Recipe(unittest.TestCase):
         sets = PATCH.parents[1]/'pipeline/sets'
         names = lambda p: [l.split()[0] for l in p.read_text().splitlines() if l.strip() and not l.startswith('#')]
         users = sorted(p.name for p in sets.glob('*.txt') if 'hao-runtime-fold-catalog' in names(p))
-        self.assertEqual(users, ['beta-v0.0.1.txt', 'dev-beta-v0.0.1.txt', 'dev-bs-test-fold-catalog.txt', 'dev-ssh-alpha-v0.1.0-fold-catalog.txt', 'dev-ssh-full-witness.txt'])
+        self.assertEqual(users, ['beta-v0.0.1.txt', 'dev-beta-v0.0.1.txt'])
         for user in users:
             self.assertNotIn('hao-runtime', names(sets/user), user)
             self.assertNotIn('hao-runtime-fold', names(sets/user), user)

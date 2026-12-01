@@ -81,7 +81,7 @@ container metadata that does not follow the rule. OPEN: no 26B131 artifact yet; 
 `src/cache/seeds/collect-template.sh` on the laptop (src/cache/seeds README). Until that row exists the patch is
 `unfinished` and in no set. Then: the row `pipeline/inputs/golden/26B131/user_template_golden_gate` as
 `src/cache/seeds/template` prints it, `status` `experiment`, the next revision, and the line
-`golden-gate-user-template` after `golden-gate-icon-caches` in `pipeline/sets/dev-bs-test.txt`.
+`golden-gate-user-template` after `golden-gate-icon-caches` in `pipeline/order.txt`.
 
 ## Limits
 - Every account made from the template starts with the harvest's container UUIDs and Reminders store UUIDs (Tahoe

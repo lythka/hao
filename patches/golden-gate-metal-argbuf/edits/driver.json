@@ -2,7 +2,7 @@
  "format": 1,
  "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
  "arch": "x86_64",
- "origin": {"kind": "oclp", "name": "AppleIntelHD4000GraphicsMTLDriver", "note": "after golden-gate-metal-framebuffer: OCLP's HD 4000 Metal driver with metalold-selectors' and that recipe's weak load commands already added"},
+ "origin": {"kind": "oclp", "name": "AppleIntelHD4000GraphicsMTLDriver", "note": "after golden-gate-metal-framebuffer: OCLP's HD 4000 Metal driver with that recipe's weak load command already added (and metalold-selectors' before it on the OCLP fallback)"},
  "applied_by": "installer",
  "edits": [
   {"id": "weak-load-libargbuf", "kind": "op", "op": "macho.add-dylib",
@@ -10,5 +10,6 @@
    "reason": "the driver loads libargbuf, so argument buffers, ASTC textures and the render-target adaptations work on the HD 4000; weak, so the driver still loads without the library"}
  ],
  "sign": {"mode": "adhoc", "identifier": "AppleIntelHD4000GraphicsMTLDriver"},
- "expect": {"a9f430e2f4140149e0a36316012005c051d90e2b22534ced956c0608ff6fce7e": "9f1da327787151fb5ff22336a76108cc73bb470445f8d88f0a57afa5b988421b"}
+ "expect": {"e9206f49bd0e5e31ae7f501e44ede5c1cdc79ff0343ebafa7b331eef70fdc8ab": "bc149ff2842fb717f2e2cdf78cb2a96e434475c2d55e62fce27703564e1f4209",
+            "a9f430e2f4140149e0a36316012005c051d90e2b22534ced956c0608ff6fce7e": "9f1da327787151fb5ff22336a76108cc73bb470445f8d88f0a57afa5b988421b"}
 }

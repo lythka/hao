@@ -8,6 +8,7 @@ edits; the jobs are the ones `patch.json` declares, each with its spec in `edits
 |---|---|---|
 | `com.apple.kernelmanager_helper` | `RunAtLoad=true`, `POSIXSpawnType=Interactive` | kernelmanagerd, for the load report of each kext OpenCore injects |
 | `com.apple.mbsystemadministration` | `KeepAlive={PathState: {/private/var/db/.AppleSetupDone: false}}`, `POSIXSpawnType=Interactive` | loginwindow, before Setup Assistant's first pane |
+| `com.apple.familycontrols` (parentalcontrolsd) | `RunAtLoad=true` | mcxalr's app launch check, from the first login on |
 
 Every other key stays Apple's. Formerly `golden-gate-kernelmanager-helper-warm` (r1); the kernelmanager_helper part
 follows an earlier Tahoe recipe of the same kind and pairs with
@@ -56,13 +57,39 @@ not start it once it exists. Apple uses the same shape for 26B131's cryptexd (`/
 false, with Mach services) and configureLocalKDC (`/var/db/.configureLocalKDC` false). After Setup it is started on
 demand as before (per-user Setup after the first login still reaches it through its Mach service).
 
+### familycontrols (parentalcontrolsd)
+
+Measured (laptop test 2026-12-01, a v0.0.1 release candidate image (26B131), first login after a push; log times):
+- At the first login Screen Time installs its per-user profile "ManagedSettings User Settings" (one payload,
+  `com.apple.familycontrols.contentfilter`; 4 installs 02:23:05-37). That turns on the MCX app launch check for the
+  user: kext `mcxalr` "Management ENABLED for uid: 501" at 02:23:55, after ManagedClient waited 15 s for it. From then
+  on the kernel asks before each exec of that user; the user-space `mcxalr` asks parentalcontrolsd
+  (`_FCMIGAppCanLaunch`), and on no answer in time it denies.
+- 02:24:07.66 chronod launches the Home widget (`HomeWidget.appex`, a default desktop widget). parentalcontrolsd
+  was not running: launchd spawned it on demand at 02:24:12.3 (job `com.apple.familycontrols`, no `RunAtLoad`,
+  `ProcessType Adaptive`). At 02:24:13.989 `mcxalr`: "FCIsAppAllowedToLaunchExt -- _FCMIGAppCanLaunch timed out.
+  Returning false."; the kernel: "mcxalr{5} ** Denying execute for uid=501 path=.../HomeWidget"; launchd:
+  "posix_spawn ... Permission denied". ParentalControls.app (`com.apple.familycontrols.useragent`) then showed
+  "You don't have permission to use the application "HomeWidget."" with Always Allow / Allow Once / OK, the first
+  thing on the desktop after Setup. The same launch at 02:24:41 succeeded; Screen Time restricts no app.
+- On a later boot of the same image (no profile install) launchd spawned parentalcontrolsd "because ipc" at login
+  (2.3 min after the kernel) and it stayed up (12 min later: 0.38 s of CPU in all). It does not exit when idle
+  (`EnablePressuredExit false`).
+
+So the job gets `RunAtLoad`: started with launchd it is running minutes before the first login turns the check on,
+and answers the first one. It keeps Apple's `ProcessType Adaptive` (background priority until a client's request
+raises it), so its start does not compete with the boot. A Setup-only condition (`PathState` on
+`.AppleSetupDone`, as mbsystemadministration) does not cover it: the first login can come after Setup has written
+the file (that image: `.AppleSetupDone` 02:17, boot 02:20, login 02:21). 26B131's job: sha256 6248c847...
+
 ## How it works
 
 The recipe edits each job plist and launchd's job cache `System/Library/xpc/launchd.plist` (binary; each job's entry is
 keyed by its plist path and carries the same keys). The edits are declared as `plist.set` in
 [edits/kernelmanager-helper-job.json](edits/kernelmanager-helper-job.json),
-[edits/mbsystemadministration-job.json](edits/mbsystemadministration-job.json) and
-[edits/launchd-job-cache.json](edits/launchd-job-cache.json), and `patch.json` declares the three files root:wheel
+[edits/mbsystemadministration-job.json](edits/mbsystemadministration-job.json),
+[edits/familycontrols-job.json](edits/familycontrols-job.json) and
+[edits/launchd-job-cache.json](edits/launchd-job-cache.json), and `patch.json` declares the four files root:wheel
 0644 `restricted`, as [golden-gate-userspace](../golden-gate-userspace/README.md) installs its disabled hybridsearchd
 job. `pipeline/materialize.py` makes them on the build Mac, and the image build installs them from the overlays at the
 recipe's turn in set order, checked by sha256, with the declared mode, owner and flags. It must come after
@@ -76,7 +103,9 @@ to `patch.json` `files` with a spec, and its edits to the cache spec.
 - mbsystemadministration under `KeepAlive`: if it exits while Setup is not done (its last client went away), launchd
   starts it again (after its 10 s throttle) instead of on the next request; with no client it then stays up, so this
   does not loop. Once `.AppleSetupDone` exists an exit is final until the next request.
-- Cost: both starts move to launchd start, into the busiest part of the boot, on 4 logical CPUs. On Tahoe
+- parentalcontrolsd under `RunAtLoad`: on a set-up system it was started at each login anyway and stays up, so
+  the cost is its start moving from login to boot, at background priority.
+- Cost: the first two starts move to launchd start, into the busiest part of the boot, on 4 logical CPUs. On Tahoe
   kernelmanagerd's Aux activation came 0.8 s later with the helper started this way. mbsystemadministration's start (4.2 s under
   hao at 66.90) then overlaps the rest of the boot instead of the idle screen before Setup; on a set-up system it
   costs nothing.
@@ -85,8 +114,9 @@ to `patch.json` `files` with a spec, and its edits to the cache spec.
 
 - `python3.14 -I -B -m unittest discover -s patches/golden-gate-launchd-warm/tests`; with `LAUNCHD_WARM_SYSTEM`
   set to a read-only 26B131 System volume, the real-input test checks the recorded outputs (kernelmanager_helper job
-  9c54029c..., mbsystemadministration job 1e78a418..., cache after golden-gate-userspace e4433c0a...).
-- `hao verify` on the image checks the three installed files against the manifest.
+  9c54029c..., mbsystemadministration job 1e78a418..., familycontrols job 95bfa0b7..., cache after
+  golden-gate-userspace 3431d2b0...).
+- `hao verify` on the image checks the four installed files against the manifest.
 - On the laptop: `plutil -p` of each job plist shows its keys. In the boot log launchd spawns kernelmanager_helper
   near kernelmanagerd's start (not "because ipc" at the first load report); the helper is listening before
   kernelmanagerd's "Received kext load notification: as.vit9696.Lilu", and the 9 "Did not find identifier" answers
@@ -98,11 +128,16 @@ to `patch.json` `files` with a spec, and its edits to the cache spec.
 - After Setup (`/private/var/db/.AppleSetupDone` present): no mbsystemadministration process after boot
   (`pgrep -fl mbsystemadministration` empty) until something asks for it.
 
+- First login after a push (fresh account): launchd spawns parentalcontrolsd at its bootstrap (not "because ipc"),
+  before the login; no "_FCMIGAppCanLaunch timed out" and no "mcxalr ... Denying execute" line; no
+  "You don't have permission to use the application" dialog on the desktop.
+
 ## Validation
 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r9 2026-12-01 Adds com.apple.familycontrols (parentalcontrolsd) `RunAtLoad`: at the first login mcxalr's app launch check timed out on its on-demand start and denied the Home widget.
 - r8 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r7 2026-11-22 Validated r6 on hardware (Validation). Nothing it installs changes.
 - r6 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.

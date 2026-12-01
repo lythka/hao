@@ -48,10 +48,6 @@
    "publish": "file",
    "reason": "x86_64 dylib compiled from src/shims/corewifi (our source), ad hoc signed"
   },
-  "ids_service": {
-   "class": "pending",
-   "reason": "pending"
-  },
   "io80211_compat": {
    "class": "ours",
    "publish": "file",
@@ -131,10 +127,6 @@
     "profile.json"
    ],
    "reason": "profile.json (src/kernel/fixes binding profile: hashes, offsets and the repairs' find/replace byte patterns) and metadata-review.json; build.json is left out (home-folder paths; no recipe reads it)"
-  },
-  "edit_engine": {
-   "class": "in-checkout",
-   "reason": "src/host-tools/edit-engine, tracked files of hao-patcher at the release commit (stub-edit for recipe hooks)"
   },
   "display_install_helper": {
    "class": "in-checkout",
@@ -228,9 +220,9 @@
     "strip": 1,
     "into": "parent"
    },
-   "source": "../hao-runtime-26B131-3c5826934ab0-public.tar.gz",
-   "source_sha256": "eed9c0ab2381c9e9969dfe9b4b414e26edc14feaa8e180aa8979f9ff33348997",
-   "reason": "hao-runtime's public archive of the 3c582693 payload (v0.0.1) (its make-public-archive.py, deterministic): hao's own binaries (hao, libhao, libhao_identity, libhao_swift_compat, libhao_async_contract, HaoExec.kext unstamped), install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md. What is made from Apple binaries is not in it: see completed_on_mac",
+   "source": "../hao-runtime-26B131-4f4e21245bfe-public.tar.gz",
+   "source_sha256": "9b6a13312a13d4c99dc4e224ef5c7996dab8a79f7de1bb75f7fd8048f685e0fa",
+   "reason": "hao-runtime's public archive of the 4f4e212 payload (v0.0.1) (its make-public-archive.py, deterministic): hao's own binaries (hao, libhao, libhao_identity, libhao_swift_compat, libhao_async_contract, HaoExec.kext unstamped), install helpers, interface units and thunk libraries, the async provider, trusted cdhashes and stub identities (hashes), the stub skeletons (Apple bytes zeroed), the generators and GENERATE.md. What is made from Apple binaries is not in it: see completed_on_mac",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
@@ -403,14 +395,6 @@
     "pipeline/unpack/donor-inputs {installer} {work}/donor-inputs --requirements src/host-tools/tahoe-donors/recipes/intel-donors.json --kdk {kdk} --ripatch {ripatch} --target-system <that mount> --target-cache-images {work}/gg-cache-images.txt",
     "src/host-tools/tahoe-donors/make (the row's role) from {work}/donor-inputs"
    ]
-  },
-  "store_service": {
-   "class": "ours",
-   "publish": "tar",
-   "include": [
-    "libhao-appstore-policy.dylib"
-   ],
-   "reason": "built by src/shims/store-policy/prepare.py from src/store_policy.m"
   },
   "tahoe_boot_donors": {
    "class": "made-on-mac",
@@ -598,14 +582,6 @@
    "class": "harvested",
    "reason": "icon caches harvested from the running laptop"
   },
-  "mobile_assets": {
-   "class": "harvested",
-   "reason": "Apple's MobileAssets copied from the running laptop after a first login, cut by src/cache/mobile-assets/mobile-assets"
-  },
-  "wallpaper_export_golden_gate": {
-   "class": "harvested",
-   "reason": "WallpaperAgent's export of the default wallpaper, copied from the running laptop"
-  },
   "shader_caches_golden_gate": {
    "class": "harvested",
    "reason": "Metal shader caches harvested from the running laptop"
@@ -722,9 +698,9 @@
     "strip": 1,
     "into": "parent"
    },
-   "source": "../hao-runtime-26B131-89546b4002b7-public.tar.gz",
-   "source_sha256": "f4304a16a9a9c13f70130ae1968cb31c0fb48d6c8c1488d642f5f4b475b362dd",
-   "reason": "The 89546b4 (v0.0.1) runtime public archive for the 3BF5765F cache (the Metal27 fold). Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+   "source": "../hao-runtime-26B131-3c5826934ab0-public.tar.gz",
+   "source_sha256": "527311ecdf991575ca43c80ed88691acf30961edd63deb9074ceddf0166331ff",
+   "reason": "The 3c582693 (v0.0.1) runtime public archive for the E2C465A6 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
@@ -742,7 +718,7 @@
      "from_row": "golden_gate_userspace"
     }
    ],
-   "file": "hao-runtime-26B131-89546b4002b7-fold-metal27-public.tar.gz"
+   "file": "hao-runtime-26B131-89546b4002b7-fold-witness-public.tar.gz"
   },
   "metal_llvm": {
    "class": "ours",

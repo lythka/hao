@@ -202,9 +202,9 @@ class Fixture(unittest.TestCase):
 
     def test_real_release_profiles_are_clean_and_marked(self):
         self.assertEqual(P['release_profile_problems'](), [])
-        for name in ('alpha-v0.1.0', 'alpha-v0.1.0-fold', 'golden-gate-26B131'):
+        for name in ('beta-v0.0.1', 'golden-gate-26B131', 'generic'):
             self.assertEqual(P['release_problems'](name, gate=False), [], name)
-        self.assertTrue(P['release_problems']('dev-bs-test'))
+        self.assertTrue(P['release_problems']('dev-beta-v0.0.1'))
 
 
 if __name__ == '__main__':

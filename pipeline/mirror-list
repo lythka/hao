@@ -23,7 +23,7 @@ import runpy
 import sys
 
 TOP = Path(__file__).resolve().parents[1]
-DEFAULT_ASSEMBLY = TOP / 'pipeline' / 'assemblies' / 'mbp92-26B131-alpha-v0.1.0.json'   # release v0.0.1's
+DEFAULT_ASSEMBLY = TOP / 'pipeline' / 'assemblies' / 'mbp92-26B131-beta-v0.0.1.json'   # release v0.0.1's
 
 
 def cut():

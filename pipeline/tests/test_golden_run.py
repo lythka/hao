@@ -315,7 +315,7 @@ class GoldenRun(unittest.TestCase):
 
     def mbp92_configs(self):
         """The fixture share of fixtures/golden-run/mbp92-guest-config.json, configured as there."""
-        recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('oclp-hook','later-fix'),('post','post-one')]
         kit=runpy.run_path(str(TOP/'pipeline/kit.py'))
         out={}
@@ -323,7 +323,7 @@ class GoldenRun(unittest.TestCase):
             share=self.share(folder,rows)
             for name,kw in (('plain',{}),('cryptex',dict(cryptex_cache=True)),('overlays',dict(overlays=True,cryptex_cache=True))):
                 c=RUN['guest_config'](recipe,share,'/Volumes/builder-work-X/job',**kw)
-                out[name]=dict(config=c,kit=kit['template'](c,'mbp92-26B131-alpha-v0.1.0',RUN['GUEST'],'/Volumes/builder-work-X/job'))
+                out[name]=dict(config=c,kit=kit['template'](c,'mbp92-26B131',RUN['GUEST'],'/Volumes/builder-work-X/job'))
         return out
 
     def test_the_9_2_guest_config_is_unchanged(self):
@@ -339,7 +339,7 @@ class GoldenRun(unittest.TestCase):
         self.assertNotIn('hardware',recipe['inputs'])
         self.assertNotIn('esp',json.loads((TOP/'pipeline/targets/generic.json').read_text()))
         self.assertFalse(RUN['hardware_overlay'](recipe))
-        nine_recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        nine_recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('post','opencore-generic'),('post','hao-opencore')]
         with tempfile.TemporaryDirectory() as folder:
             share=self.share(folder,rows)
@@ -355,7 +355,7 @@ class GoldenRun(unittest.TestCase):
                          {k:v for k,v in nine.items() if k not in ('hardware','environment')})
 
     def test_a_hardware_input_must_match_the_targets_patch_sets(self):
-        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         self.assertTrue(RUN['hardware_overlay'](nine))
         self.assertTrue(RUN['hardware_overlay']({}))                 # no target (fixtures): as before
         without=dict(nine,inputs={k:v for k,v in nine['inputs'].items() if k!='hardware'})
@@ -365,7 +365,7 @@ class GoldenRun(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'selects no OCLP patch sets.*oclp_hardware'):RUN['hardware_overlay'](extra)
 
     def test_the_esp_comes_from_the_targets_efi_build_only(self):
-        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-alpha-v0.1.0.json').read_text())
+        nine=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
         self.assertEqual(RUN['efi_build_of'](nine),json.loads((TOP/'pipeline/targets/mbp92.json').read_text())['efi_build'])
         build=runpy.run_path(str(TOP/'pipeline/stages/build-efi.py'))
         with tempfile.TemporaryDirectory() as folder:
@@ -416,7 +416,7 @@ class GoldenRun(unittest.TestCase):
         import importlib.util
         spec=importlib.util.spec_from_file_location('patches_module',TOP/'pipeline/patches.py')
         patches=importlib.util.module_from_spec(spec);spec.loader.exec_module(patches)
-        for name in ('golden-gate-26B131','dev-bs-test','dev-golden-bootstrap'):
+        for name in ('golden-gate-26B131','dev-ssh-alpha-v0.1.0','beta-v0.0.1','dev-golden-bootstrap'):
             rows=[(stage,patch) for stage,patch,_ in patches.plan(str(TOP/'pipeline/sets'/(name+'.txt')),
                                                                   str(TOP/'pipeline/targets/mbp92.json'),'26B131/25G342')]
             with self.subTest(set=name),tempfile.TemporaryDirectory() as folder:
@@ -436,10 +436,9 @@ class GoldenRun(unittest.TestCase):
                     if l.split('#',1)[0].strip()]
         def dev(name):
             return json.loads((TOP/'patches'/name/'patch.json').read_text()).get('status') in ('dev','diagnostic')
-        apple_derived=('golden-gate-wallpaper-export','golden-gate-mobile-assets')   # dev profiles only (pack os-extras)
-        self.assertEqual([n for n in names('dev-bs-test') if not dev(n) and n not in apple_derived],names('golden-gate-26B131'))
+        self.assertEqual([n for n in names('dev-ssh-alpha-v0.1.0') if not dev(n)],names('golden-gate-26B131'))
         assembly=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
-        developer=json.loads((TOP/'pipeline/assemblies/dev-26B131.json').read_text())
+        developer=json.loads((TOP/'pipeline/assemblies/mbp92-26B131-dev-ssh-alpha-v0.1.0.json').read_text())
         self.assertEqual('golden-gate-26B131',assembly.pop('patch_set'));developer.pop('patch_set')
         assembly.pop('repo',None);developer.pop('repo',None)   # each keeps its own image repository
         self.assertEqual(developer,assembly)
@@ -448,7 +447,7 @@ class GoldenRun(unittest.TestCase):
         def names(name):
             return [l.split('#',1)[0].strip() for l in (TOP/'pipeline/sets'/(name+'.txt')).read_text().splitlines()
                     if l.split('#',1)[0].strip()]
-        for name in ('dev-bs-test','golden-gate-26B131','beta-v0.0.1','dev-beta-v0.0.1'):
+        for name in ('dev-ssh-alpha-v0.1.0','golden-gate-26B131','beta-v0.0.1','dev-beta-v0.0.1'):
             s=names(name)
             self.assertNotIn('golden-gate-hello',s,name)
             self.assertLess(s.index('metal-compiler-compat'),s.index('golden-gate-metal27'),name)
@@ -579,3 +578,61 @@ class StageCopyInventory(unittest.TestCase):
     def test_run_passes_its_command(self):
         text=(TOP/'pipeline/golden-run').read_text()
         self.assertIn('stage_copy_inventory(share,config,command)',text)
+
+
+class Resume(unittest.TestCase):
+    """golden-run --resume (the plan and its refusals are pipeline/tests/test_incremental.py's Resume)."""
+
+    def test_the_resumed_job_adopts_the_workspace_and_continues_after_the_snapshot(self):
+        workspace=dict(size_bytes=160*1024**3,mount='/Volumes/builder-work-x',name='builder-work-x',adopt='VOL-UUID')
+        text=RUN['job_script']('/Volumes/builder-work-x/job-resume-1',workspace=workspace,resume='/Volumes/builder-work-x/job/work')
+        self.assertIn(' --adopt VOL-UUID <<',text)
+        self.assertIn('golden-assemble.sh" "$G" "$W" --owner root:wheel --resume /Volumes/builder-work-x/job/work --after-snapshot',text)
+        plain=RUN['job_script']('/Volumes/builder-work-x/job',workspace=dict(workspace,adopt=None))
+        line=next(l for l in plain.splitlines() if '--size-bytes' in l)
+        self.assertNotIn('--adopt',line);self.assertNotIn('--after-snapshot',plain)
+
+    def test_attempts_are_the_record_then_each_resume_of_the_same_workspace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runs=Path(tmp)/'runs';work=Path(tmp)/'tmp/golden-26B131-x'
+            for name,data in [('golden-26B131-x',dict(work=str(work),status='failed')),
+                              ('golden-26B131-x-resume-2',dict(work=str(work),status='failed')),
+                              ('golden-26B131-x-resume-10',dict(work=str(work),status='committed')),
+                              ('golden-26B131-x-resume-3',dict(work='/elsewhere',status='failed'))]:
+                (runs/name).mkdir(parents=True);(runs/name/'build.json').write_text(json.dumps(data))
+            self.assertEqual([f.name for f,_ in RUN['job_attempts'](work,runs)],
+                             ['golden-26B131-x','golden-26B131-x-resume-2','golden-26B131-x-resume-10'])
+
+    def test_restaging_replaces_the_assembler_and_the_changed_post_and_keeps_the_old(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            share=Path(tmp)/'share';attempt=Path(tmp)/'resume-1';attempt.mkdir()
+            (share/'patches.txt').parent.mkdir(parents=True)
+            (share/'patches.txt').write_text('oclp-hook darwin27-kernel k\noclp-hook golden-gate-userspace u\n'
+                                             'post golden-gate-live-text-service r\n')
+            (share/'hooks/01-darwin27-kernel').mkdir(parents=True);(share/'hooks/01-darwin27-kernel/kc-hook.sh').write_text('')
+            (share/'hooks/02-golden-gate-userspace').mkdir(parents=True);(share/'hooks/02-golden-gate-userspace/kc-hook.sh').write_text('')
+            staged=share/'post/03-golden-gate-live-text-service';(staged/'inputs/r').mkdir(parents=True)
+            (staged/'inputs/r/row').write_text('staged row');(staged/'apply.sh').write_text('old step')
+            (share/'assembly-source').mkdir();(share/'assembly-source/golden-image.py').write_text('old assembler')
+            (share/'assembly-source/fl').write_text('kit tool')
+            recipe=json.loads((TOP/'pipeline/assemblies/mbp92-26B131.json').read_text())
+            commands=[]
+            def command(args,**kwargs):
+                commands.append(list(map(str,args)));subprocess.run(list(map(str,args)),check=True)
+            RUN['restage_for_resume'](share,attempt,['golden-gate-live-text-service'],recipe,command)
+            self.assertEqual((share/'assembly-source/golden-image.py').read_bytes(),(TOP/'pipeline/stages/golden-image.py').read_bytes())
+            self.assertEqual('kit tool',(share/'assembly-source/fl').read_text())
+            self.assertEqual('old assembler',(attempt/'assembly-source/golden-image.py').read_text())
+            recipe_folder=TOP/'patches/golden-gate-live-text-service'
+            self.assertEqual((staged/'apply.sh').read_bytes(),(recipe_folder/'apply.sh').read_bytes())
+            self.assertEqual('staged row',(staged/'inputs/r/row').read_text())
+            self.assertEqual('old step',(attempt/'post/03-golden-gate-live-text-service/apply.sh').read_text())
+            self.assertFalse((attempt/'post/03-golden-gate-live-text-service/inputs').exists())
+
+    def test_resume_takes_only_its_workspace(self):
+        for extra in (['--repo','/x'],['assembly.json'],['--capture-record','/x'],['--stage-kit']):
+            result=subprocess.run([sys.executable,'-I',TOP/'pipeline/golden-run','--resume','/nowhere',*extra],
+                                  capture_output=True,text=True)
+            self.assertEqual(result.returncode,2,(extra,result.stderr))
+        result=subprocess.run([sys.executable,'-I',TOP/'pipeline/golden-run','--dry-run'],capture_output=True,text=True)
+        self.assertEqual(result.returncode,2)

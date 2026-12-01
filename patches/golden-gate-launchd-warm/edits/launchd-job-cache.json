@@ -31,8 +31,15 @@
    "op": "plist.set",
    "args": {"key": ["LaunchDaemons", "/System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist", "POSIXSpawnType"], "value": "Interactive"},
    "reason": "the service starts at the priority of the loginwindow that waits for it, not at background priority; launchd's job cache carries the same entry as the job plist"
+  },
+  {
+   "id": "parental-controls-run-at-load",
+   "kind": "op",
+   "op": "plist.set",
+   "args": {"key": ["LaunchDaemons", "/System/Library/LaunchDaemons/com.apple.familycontrols.plist", "RunAtLoad"], "value": true},
+   "reason": "parentalcontrolsd starts with launchd, so it is running when the first login turns on Screen Time's app launch checks (mcxalr) and answers the first check, instead of starting then (on demand, under the first login's load) and missing mcxalr's deadline, which denies the program (the Home widget) and shows 'You don't have permission to use the application'; it keeps Apple's ProcessType (Adaptive), so its start does not compete with the boot; launchd's job cache carries the same entry as the job plist"
   }
  ],
  "sign": null,
- "expect": {"5c0e3b840669b2881a1a204a978e4b6616c64e63e86ed6ae2f7af5e1acf0fd28": "e4433c0a568ac20e321248a1c5d8dfc21e9a71808f5bacf5f3385be72176570e"}
+ "expect": {"5c0e3b840669b2881a1a204a978e4b6616c64e63e86ed6ae2f7af5e1acf0fd28": "3431d2b01a664ed8e7981e9051a2e79dc10fc9019951be44228e1cde71d5ef97"}
 }
