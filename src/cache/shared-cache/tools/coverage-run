@@ -515,18 +515,42 @@ def pin_helpers():
         relative = found[-1].resolve().relative_to((REPO / 'store').resolve())
         write_row(rowname, f'{rowname}: the toolchain build with the metadata kinds (KINDS.md), which ran coverage '
                   'B\'s native construction and replay', sha256(found[-1]), Path('store') / relative)
-    code = subprocess.run([sys.executable, '-I', str(REPO / 'src/build'), 'runtime-helpers', '--check', '--artifact',
-                           str(REPO / 'store/artifacts')], capture_output=True, text=True, env=toolchain_env())
-    if code.returncode:
-        raise SystemExit('coverage-run: src/build runtime-helpers --check failed:\n' + code.stdout[-2000:] + code.stderr[-2000:])
-    made = [p for p in sorted((REPO / 'store/artifacts').glob('runtime-helpers-*/runtime.o'),
-                              key=lambda p: p.stat().st_mtime) if locked(p)]
-    if not made:
-        raise SystemExit('coverage-run: src/build runtime-helpers made no locked runtime.o artifact')
-    target = made[-1]
+    target = built('runtime-helpers', 'runtime-helpers-*/runtime.o', ['--check'])
     write_row('shared_cache_runtime_object', 'src/build runtime-helpers: the witness runtime object with the '
               'redirects of the metadata kinds (KINDS.md)', sha256(target),
               Path('store') / target.resolve().relative_to((REPO / 'store').resolve()))
+    # The template places that object (KINDS.md section 7): made from it with Xcode's linker, the lock line updated.
+    runtime = sha256(target)
+    template = built('witness-template', 'witness-template-*/witness-template.json',
+                     ['--update-lock', '--with', f'runtime-toolchain={target.parent}'],
+                     lambda p: json.loads(p.read_text())['object_sha256'] == runtime,
+                     env={k: v for k, v in os.environ.items() if k != 'HAO_LLVM_TOOLCHAIN'})   # ld64's -segaddr
+    write_row('shared_cache_witness_template', 'src/build witness-template: where the linked witness runtime '
+              f'(runtime.o {runtime[:8]}) holds code and data addresses', sha256(template),
+              Path('store') / template.resolve().relative_to((REPO / 'store').resolve()))
+
+
+def built(name, pattern, flags, valid=lambda p: True, env=None):
+    """The newest locked artifact of src/build NAME matching PATTERN (and VALID), built into store/artifacts first
+    when there is none (in a temporary folder, so a second run is not stopped by an earlier build/NAME)."""
+    import tempfile
+    from dyld_rebuild.artifacts import locked
+
+    def found():
+        return [p for p in sorted((REPO / 'store/artifacts').glob(pattern), key=lambda p: p.stat().st_mtime)
+                if locked(p) and valid(p)]
+    if not found():
+        out = tempfile.mkdtemp(prefix=f'coverage-{name}-')
+        code = subprocess.run([sys.executable, '-I', str(REPO / 'src/build'), name, *flags, '--out', out,
+                               '--artifact', str(REPO / 'store/artifacts')], capture_output=True, text=True,
+                              env=env or toolchain_env())
+        shutil.rmtree(out, ignore_errors=True)
+        if code.returncode:
+            raise SystemExit(f'coverage-run: src/build {name} failed:\n' + code.stdout[-2000:] + code.stderr[-2000:])
+    made = found()
+    if not made:
+        raise SystemExit(f'coverage-run: src/build {name} made no locked artifact ({pattern})')
+    return made[-1]
 
 
 def toolchain_env():
@@ -540,9 +564,12 @@ def family_step(run, views, date):
     them (its rows shared_cache_builder and swift_metadata_catalog), the family from that bundle on VIEWS, and
     pipeline/cache-rebuild/26B131.json. Then commit and run ci."""
     pin(run, date)
+    import tempfile
+    out = tempfile.mkdtemp(prefix='coverage-cache-builder-')
     result = subprocess.run([sys.executable, '-I', str(REPO / 'src/build'), 'cache-builder', '--update-lock',
-                             '--artifact', str(REPO / 'store/artifacts')], capture_output=True, text=True,
-                            env=toolchain_env())
+                             '--out', out, '--artifact', str(REPO / 'store/artifacts')], capture_output=True,
+                            text=True, env=toolchain_env())
+    shutil.rmtree(out, ignore_errors=True)
     if result.returncode:
         raise SystemExit('coverage-run: src/build cache-builder failed:\n' + result.stdout[-2000:] + result.stderr[-2000:])
     sys.path.insert(0, str(SHARED / 'src'))
