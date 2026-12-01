@@ -120,7 +120,8 @@ def produce(devkit,output):
     vendor=frida_gum()
     relocate=ROOT/'tools/swift-witness-relocate.c'
     runtime=ROOT/'tools/swift-witness-runtime.c'
-    flags=['xcrun','clang','-arch','x86_64','-mmacosx-version-min=14.0','-O2','-Wall','-Wextra','-Werror']
+    from .compilers import c
+    flags=[*c(),'-arch','x86_64','-mmacosx-version-min=14.0','-O2','-Wall','-Wextra','-Werror']
     commands=[flags+['-Wl,-reproducible','-ffile-prefix-map='+str(output)+'=/build','-I',str(gum),'-I',str(vendor),str(relocate),'-L',str(gum),'-lfrida-gum','-lresolv','-o',str(output/'relocate')],
         ['codesign','-s','-',str(output/'relocate')],
         flags+['-ffreestanding','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fvisibility=hidden',
@@ -145,7 +146,8 @@ def link(toolchain,code_address,data_address,output):
 def developer_link(toolchain,code_address,data_address,output):
     """Let the platform linker resolve all code-to-configuration references."""
     binary=output/'runtime.dylib'
-    command=['xcrun','clang','-arch','x86_64','-dynamiclib','-mmacosx-version-min=14.0',
+    from .compilers import c
+    command=[*c(),'-arch','x86_64','-dynamiclib','-mmacosx-version-min=14.0',
              '-Wl,-no_fixup_chains','-Wl,-no_uuid',f'-Wl,-segaddr,__TEXT,{code_address:#x}',
              f'-Wl,-segaddr,__DATA,{data_address:#x}','-Wl,-install_name,/swift-witness-runtime',
              str(toolchain/'runtime.o'),'-o',str(binary)]

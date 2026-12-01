@@ -1005,16 +1005,41 @@
    ],
    "function": "src/metal/llvm/metal-llvm:build"
   },
+  "llvm-toolchain": {
+   "group": "host-tools",
+   "dir": "src/host-tools/llvm-toolchain",
+   "arch": "arm64 and x86_64",
+   "note": "clang, lld and the binary tools of LLVM 21.1.8 (third_party/llvm-project-21, CMake) as one multicall binary, and clang's resource headers: every producer that compiles takes this folder as HAO_LLVM_TOOLCHAIN (compilers.py) instead of Xcode; built by the row itself, so any Mac gives the lock lines",
+   "sources": [
+    "llvm-toolchain",
+    "compilers.py",
+    "/third_party/llvm-project-21.sparse",
+    "/third_party/patches/llvm-project-21"
+   ],
+   "outputs": [
+    "bin/llvm",
+    "clang-resource-headers.tar",
+    "LICENSE.TXT"
+   ],
+   "records": [
+    "llvm-toolchain.json"
+   ],
+   "function": "src/host-tools/llvm-toolchain/llvm-toolchain:target",
+   "rows": [
+    "llvm_toolchain"
+   ]
+  },
   "llvm-disasm": {
    "group": "cache",
    "dir": "src/cache/shared-cache/llvm-disasm",
    "arch": "arm64 and x86_64",
-   "note": "libhao-x86-disasm.dylib, the LLVM 21 X86 decoder the cache builder uses (third_party/llvm-project-21, CMake); the lock lines are the llvm_disasm row's files, which the third-party handoff's rebuild matched",
+   "note": "libhao-x86-disasm.dylib, the LLVM 21 X86 decoder the cache builder uses, and in the same LLVM build (work/) the static LLVM libraries the Swift static toolchain, swift-demangle and consumer-helpers compile against (third_party/llvm-project-21, CMake; compilers.py's compiler and SDK)",
    "sources": [
     "CMakeLists.txt",
     "initialize.cpp",
     "exports.txt",
-    "LICENSE.TXT"
+    "LICENSE.TXT",
+    "/src/host-tools/llvm-toolchain/compilers.py"
    ],
    "outputs": [
     "libhao-x86-disasm.dylib",
@@ -1630,14 +1655,15 @@
   "swift-static-toolchain": {
    "group": "cache",
    "dir": "src/cache/swift-analysis",
-   "arch": "the build Mac's",
-   "note": "Swift Static Mirror, Remote Inspection and the demangler (third_party/swift with third_party/patches/swift) against the llvm_22 bottle; consumer-helpers and swift-demangle compile against this folder (--with swift-toolchain=OUT/swift-static-toolchain)",
+   "arch": "arm64 and x86_64",
+   "note": "Swift Static Mirror, Remote Inspection and the demangler (third_party/swift with third_party/patches/swift), universal, linked against the static LLVM 21 libraries of the llvm-disasm build (no LLVM is loaded at run time); consumer-helpers and swift-demangle compile against this folder (--with swift-toolchain=OUT/swift-static-toolchain), whose llvm/ holds the LLVM headers",
    "sources": [
     "swift-toolchain",
     "lib",
     "static-mirror",
     "/third_party/swift.sparse",
-    "/third_party/patches/swift"
+    "/third_party/patches/swift",
+    "/src/host-tools/llvm-toolchain/compilers.py"
    ],
    "outputs": [
     "build/swift-static-scan",
@@ -1650,20 +1676,26 @@
     "build/include/swift/Config.h",
     "build/include/swift/Runtime/CMakeConfig.h"
    ],
-   "function": "src/cache/swift-analysis/swift-toolchain:build"
+   "function": "src/cache/swift-analysis/swift-toolchain:build",
+   "needs": {
+    "llvm-disasm": "a src/build llvm-disasm folder (its work/ holds the LLVM build)"
+   }
   },
   "dyld-toolchain-arm64": {
    "group": "cache",
    "dir": "src/cache/shared-cache/toolchain",
    "arch": "arm64",
-   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions (xcodebuild); helpers compiles and links against this folder (--with arm-toolchain=OUT/dyld-toolchain-arm64); objects.sha256 lists every object and header it uses",
+   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions, built by replaying plan.json (what xcodebuild runs, recorded by xcode-plan) with compilers.py's compiler and SDK, no Xcode; helpers compiles and links against this folder (--with arm-toolchain=OUT/dyld-toolchain-arm64); objects.sha256 lists every object and header it uses",
    "sources": [
     "toolchain",
     "source.patch",
     "added-source",
     "project-semantic-changes.json",
     "/third_party/dyld.sparse",
-    "/third_party/AvailabilityVersions.sparse"
+    "/third_party/AvailabilityVersions.sparse",
+    "plan.json",
+    "xcode-plan",
+    "/src/host-tools/llvm-toolchain/compilers.py"
    ],
    "outputs": [
     "products/Release/slc_builder.dylib",
@@ -1678,14 +1710,17 @@
    "group": "cache",
    "dir": "src/cache/shared-cache/toolchain",
    "arch": "x86_64",
-   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions (xcodebuild); helpers compiles and links against this folder (--with x86-toolchain=OUT/dyld-toolchain-x86); objects.sha256 lists every object and header it uses",
+   "note": "Apple's cache builder (libslc_builder, SharedCacheLinker) from third_party/dyld with source.patch and added-source, VersionMap.h from third_party/AvailabilityVersions, built by replaying plan.json (what xcodebuild runs, recorded by xcode-plan) with compilers.py's compiler and SDK, no Xcode; helpers compiles and links against this folder (--with x86-toolchain=OUT/dyld-toolchain-x86); objects.sha256 lists every object and header it uses",
    "sources": [
     "toolchain",
     "source.patch",
     "added-source",
     "project-semantic-changes.json",
     "/third_party/dyld.sparse",
-    "/third_party/AvailabilityVersions.sparse"
+    "/third_party/AvailabilityVersions.sparse",
+    "plan.json",
+    "xcode-plan",
+    "/src/host-tools/llvm-toolchain/compilers.py"
    ],
    "outputs": [
     "products/Release/slc_builder.dylib",
@@ -1724,7 +1759,7 @@
    "group": "cache",
    "dir": "src/cache/shared-cache/helpers",
    "arch": "arm64 and x86_64 (serializers, generator, reflection reader), x86_64 (target probes)",
-   "note": "the host serializers and loader generator, linked against the dyld toolchains, the target probes and the witness template",
+   "note": "the host serializers and loader generator, linked against the dyld toolchains, and the target probes, with compilers.py's compiler and SDK",
    "sources": [
     "helpers",
     "/src/cache/shared-cache/tools",
@@ -1747,8 +1782,7 @@
     "swift-capture",
     "swift-graph",
     "swift-class-graph",
-    "swift-reflection-reader",
-    "witness-template.json"
+    "swift-reflection-reader"
    ],
    "rows": [
     "shared_cache_generator",
@@ -1763,21 +1797,40 @@
     "shared_cache_swift_conformance_probe",
     "shared_cache_swift_capture",
     "shared_cache_swift_graph",
-    "shared_cache_swift_reflection_reader",
-    "shared_cache_witness_template"
+    "shared_cache_swift_reflection_reader"
    ],
    "needs": {
     "arm-toolchain": "a src/build dyld-toolchain-arm64 folder",
-    "x86-toolchain": "a src/build dyld-toolchain-x86 folder",
-    "runtime-toolchain": "a src/build runtime-helpers folder"
+    "x86-toolchain": "a src/build dyld-toolchain-x86 folder"
    },
    "function": "src/cache/shared-cache/helpers/helpers:target"
+  },
+  "witness-template": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/helpers",
+   "arch": "none (JSON)",
+   "note": "where the linked witness runtime (runtime-helpers' runtime.o) holds code and data addresses: links runtime.o at two fixed segment addresses with ld64's -segaddr, which lld does not implement, so it needs Xcode's linker; runtime.o itself is the same bytes from the LLVM toolchain",
+   "sources": [
+    "helpers",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_template.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py"
+   ],
+   "outputs": [
+    "witness-template.json"
+   ],
+   "rows": [
+    "shared_cache_witness_template"
+   ],
+   "needs": {
+    "runtime-toolchain": "a src/build runtime-helpers folder"
+   },
+   "function": "src/cache/shared-cache/helpers/helpers:template"
   },
   "consumer-helpers": {
    "group": "cache",
    "dir": "src/cache/shared-cache/consumer-helpers",
    "arch": "x86_64",
-   "note": "the Swift witness consumer, the constructor collector and the dependency replays, against the Swift static toolchain (and its llvm@22) and the runtime object",
+   "note": "the constructor collector and the dependency replays, against the Swift static toolchain (its LLVM 21 headers) and the runtime object, with compilers.py's compiler and SDK",
    "sources": [
     "consumer-helpers",
     "/src/cache/shared-cache/tools",
@@ -1787,14 +1840,12 @@
     "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py"
    ],
    "outputs": [
-    "witness-consumer",
     "witness-graph",
     "dependency-replay/dependency-replay",
     "dependency-installed/dependency-replay",
     "dependency-runtime/dependency-replay"
    ],
    "rows": [
-    "shared_cache_witness_consumer",
     "shared_cache_witness_graph",
     "shared_cache_dependency_replay",
     "shared_cache_dependency_installed",
@@ -1805,6 +1856,29 @@
     "runtime-helpers": "a src/build runtime-helpers folder"
    },
    "function": "src/cache/shared-cache/consumer-helpers/consumer-helpers:target"
+  },
+  "witness-consumer": {
+   "group": "cache",
+   "dir": "src/cache/shared-cache/consumer-helpers",
+   "arch": "x86_64",
+   "note": "the two-node Swift witness consumer fixture (make swift-witness), against the Swift static toolchain; it compiles a Swift object, so it needs Xcode's swiftc; nothing the rebuild or the metadata pipeline runs uses it",
+   "sources": [
+    "consumer-helpers",
+    "/src/cache/shared-cache/tools",
+    "/src/cache/shared-cache/tests/swift-witness-values.swift",
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_consumer.py",
+    "/src/cache/shared-cache/src/dyld_rebuild/helper_sign.py"
+   ],
+   "outputs": [
+    "witness-consumer"
+   ],
+   "rows": [
+    "shared_cache_witness_consumer"
+   ],
+   "needs": {
+    "swift-toolchain": "a src/build swift-static-toolchain folder"
+   },
+   "function": "src/cache/shared-cache/consumer-helpers/consumer-helpers:consumer"
   },
   "swift-demangle": {
    "group": "cache",

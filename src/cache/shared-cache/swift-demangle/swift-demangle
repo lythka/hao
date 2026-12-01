@@ -1,5 +1,9 @@
 #!/usr/bin/env python3.14
-"""Build a universal simplified Swift demangler from the pinned Swift/LLVM sources."""
+"""Build a universal simplified Swift demangler from the pinned Swift/LLVM sources.
+
+Swift's Demangling sources come from the Swift static toolchain folder, LLVM's headers and its LLVMSupport and
+LLVMDemangle from the llvm-disasm build (third_party/llvm-project-21); the compiler and SDK are
+src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else Xcode)."""
 import argparse
 import hashlib
 import json
@@ -9,6 +13,8 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parents[2] / 'host-tools/llvm-toolchain'))
+import compilers
 SOURCES = 'Ownership Demangler Context ManglingUtils NodeDumper NodePrinter OldDemangler OldRemangler Punycode Remangler DemanglingErrorHandling'.split()
 
 
@@ -19,7 +25,7 @@ def build(a):
     llbuild = a.llvm_decoder / 'work/build/llvm'
     sources = [HERE/'main.cpp', *[swift/'lib/Demangling'/(name+'.cpp') for name in SOURCES]]
     binary = a.output/'swift-demangle'
-    command = ['xcrun','clang++','-arch','arm64','-arch','x86_64','-std=c++17','-O2','-g0',
+    command = [*compilers.cplusplus(),'-arch','arm64','-arch','x86_64','-std=c++17','-O2','-g0',
                '-Wl,-reproducible','-ffile-prefix-map='+str(swift)+'=/swift',
                '-ffile-prefix-map='+str(HERE)+'=/producer',
                '-DLLVM_DISABLE_ABI_BREAKING_CHECKS_ENFORCING=1','-DSWIFT_SUPPORT_OLD_MANGLING=1',

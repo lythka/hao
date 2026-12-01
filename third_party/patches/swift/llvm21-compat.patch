@@ -1,0 +1,26 @@
+--- a/include/swift/Basic/Defer.h
++++ b/include/swift/Basic/Defer.h
+@@ -25,8 +25,8 @@
+     struct DeferTask {};
+     template <typename F>
+     auto operator+(DeferTask, F &&fn)
+-        -> decltype(llvm::scope_exit(std::forward<F>(fn))) {
+-      return llvm::scope_exit(std::forward<F>(fn));
++        -> decltype(llvm::make_scope_exit(std::forward<F>(fn))) {
++      return llvm::make_scope_exit(std::forward<F>(fn));
+     }
+   }
+ } // end namespace swift
+--- a/include/swift/Demangling/TypeDecoder.h
++++ b/include/swift/Demangling/TypeDecoder.h
+@@ -589,8 +589,8 @@
+               .Case("D", LayoutConstraintKind::NativeClass)
+               .Case("T", LayoutConstraintKind::Trivial)
+               .Case("B", LayoutConstraintKind::BridgeObject)
+-              .Cases({"E", "e"}, LayoutConstraintKind::TrivialOfExactSize)
+-              .Cases({"M", "m"}, LayoutConstraintKind::TrivialOfAtMostSize)
++              .Cases("E", "e", LayoutConstraintKind::TrivialOfExactSize)
++              .Cases("M", "m", LayoutConstraintKind::TrivialOfAtMostSize)
+               .Case("S", LayoutConstraintKind::TrivialStride)
+               .Default(std::nullopt);
+ 

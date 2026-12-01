@@ -18,6 +18,7 @@ SOURCES = {
 
 
 def compile_probe(name, destination):
+    from .compilers import c, sdk
     source, extra = SOURCES[name]
     destination = Path(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -26,10 +27,9 @@ def compile_probe(name, destination):
     if name == 'swift-reflection-reader':
         from .third_party import swift_remote_mirror
         extra = ['-I' + str(swift_remote_mirror()), *extra]
-        sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
-        extra = [*extra, '-L' + sdk + '/usr/lib/swift']
+        extra = [*extra, '-L' + sdk() + '/usr/lib/swift']
     arches = ['-arch', 'arm64', '-arch', 'x86_64'] if name == 'swift-reflection-reader' else ['-arch', 'x86_64']
-    subprocess.run(['xcrun', 'clang', *arches, '-mmacosx-version-min=15.0',
+    subprocess.run([*c(), *arches, '-mmacosx-version-min=15.0',
                     '-O2', '-g0', '-Wall', '-Wextra', '-Werror', '-Wl,-reproducible',
                     '-ffile-prefix-map=' + str(ROOT) + '=/source', *extra,
                     str(ROOT / 'tools' / source), '-o', str(destination)], check=True)
