@@ -34,6 +34,7 @@ import datetime
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
@@ -143,6 +144,38 @@ def inputs(a):
     return basesystem, opencore, INST.lock_path(TOP / 'pipeline' / 'inputs' / 'common', BOOTER_ROW)
 
 
+def make_inputs(a, c, inputs_of=None, download=None, make_rows=None):
+    """inputs(A), made first when this hao folder has not made them yet (a fresh release download: the Recovery's
+    BaseSystem is a row made on this Mac from Apple's Tahoe installer). The steps are create-installer's own: every file
+    the release pins downloaded and checked (installer.download), then the rows made on this Mac (installer.make_rows).
+    Returns inputs(A), or None in a dry run that would have to make them."""
+    inputs_of = inputs_of or inputs
+    try:
+        return inputs_of(a)
+    except Stopped:
+        release_path = Path(getattr(a, 'release', None) or TOP / 'tools' / 'hao' / 'release.json')
+        release = INST.load_release(release_path)
+        if release is None:
+            raise
+    cache = Path(getattr(a, 'cache', None) or BUILD.BUILDS.parent)
+    if not getattr(a, 'assembly', None):
+        a.assembly = INST.release_assembly(release, BUILD.image_profile(a))
+    release_path, release = INST.profile_release(a, release_path, release, cache)
+    c.item('the installer\'s files are made first, from the release and Apple\'s downloads', 'quiet')
+    if not a.dry_run:
+        cache.mkdir(parents=True, exist_ok=True)
+    (download or INST.download)(c, release_path, cache, runpy.run_path(str(INST.ACQUIRE)), a.dry_run,
+                                label='Download', untouched='nothing was served')
+    if a.dry_run:
+        return None
+    c.build_task = c.task('Preparing the installer\'s files', 'quiet')
+    try:
+        (make_rows or INST.make_rows)(a, c, release_path, cache, None, untouched='nothing was served')
+    finally:
+        c.build_task.end(True)
+    return inputs_of(a)
+
+
 RELEASE_FILES = ('release.json', 'release.json.sig', 'SHA256SUMS', 'SHA256SUMS.sig')
 
 
@@ -224,7 +257,7 @@ def command(a, c, host, run=subprocess.call):
         c.item('Image  %s (%s, macOS %s %s)' % (kv.get('name') or ident, human_size(bundle_bytes(folder)),
                                                 kv.get('macos_version', '27'), kv.get('macos_build', '')), 'quiet')
     if a.dry_run:
-        for what, path in zip(('Recovery', 'OpenCore', 'booter'), inputs(a)):
+        for what, path in zip(('Recovery', 'OpenCore', 'booter'), make_inputs(a, c) or ()):
             c.item('%-9s %s' % (what, path), 'files', ok=True)
         c.item('would prepare the installer for %s as a NetBoot image and serve it %s' % (
             model, 'for one install' if images else 'with hao and the release\'s downloads'), 'quiet')
@@ -241,6 +274,7 @@ def command(a, c, host, run=subprocess.call):
         try:
             if host.euid() != 0:
                 authorization.authorize(PASSWORD)
+            make_inputs(a, c)          # a fresh release download: the Recovery's files are made here first
             srv = prepare_srv(a, c, host, work, model, images)
             files = None if images else (prepare_files(a, c, srv), srv / 'files')[1]
             c.close()
