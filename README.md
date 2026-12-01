@@ -46,6 +46,19 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | Accounts | Apple Account sign-in in Setup Assistant |
 | ARM-only programs | macOS 27's ARM-only programs run on the Intel CPU through hao-runtime |
 
+### Will it work on my Mac?
+
+| Mac | Status |
+|---|---|
+| MacBook Pro 13-inch, Mid 2012 (MacBookPro9,2) | Proven: hao is developed and tested on it |
+| Any Intel machine with software graphics (the `generic` image) | Preliminary: tested in a QEMU virtual machine only |
+| Other Intel Macs and PCs (hackintoshes) | Untested: try it on a Mac you can erase, and tell us what happened |
+
+A Mac needs an Intel CPU with SSE4.2 and POPCNT (Core i, 2008 and later): Core 2 Duo Macs cannot run hao-runtime. If
+you try another Mac, run `hao report` and attach the file to a
+[compatibility report](https://github.com/lythka/hao-patcher/issues/new?template=compatibility.yml), whether it worked
+or not.
+
 **Releases:** [Releases](https://github.com/lythka/hao-patcher/releases) lists every version (each links its known issues); planned versions are the
 [milestones](https://github.com/lythka/hao-patcher/milestones). Coming in a later release: macOS 27's own Metal (Metal27) for
 every app, in place of OpenCore Legacy Patcher's Metal.
