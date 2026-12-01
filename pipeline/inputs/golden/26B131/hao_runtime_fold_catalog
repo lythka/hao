@@ -1,5 +1,5 @@
-# Runtime 89546b4 (v0.0.1) for the verified 31DA2287 rebuilt cache: libhao 806c7d2d, 1892 of 1892 interface units
-# for 31DA2287; adds usr/lib/hao/libhao_swift_compat.dylib.
+# Runtime 89546b4 (v0.0.1) for the verified 3BF5765F rebuilt cache (Metal27 fold): the same runtime and interface
+# units as for 31DA2287, plus Metal27's unit 0a0f6749; adds usr/lib/hao/libhao_swift_compat.dylib.
 # hash: without root/usr/lib/hao/aot
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=8d49d11a97df15656e64f54953a2358a1ade2006c14fd688d7584de19b891b15
-36cb370799ae0707bda665b3598385b6eef1d27bb7c531e0faed08644d937ee6 store/artifacts/hao-runtime-26B131-20261130-89546b4-fold-witness-31da2287/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=2ce6ba7a6f9da3bf68127e992f8e820bb635b0305eb5b2f3e07caeae4ddaecb1
+6e70dcb7d7b3eeb7c760eba93f4b86f172bc0130bc14eaffb270106e6ec286f2 store/artifacts/hao-runtime-26B131-20261130-89546b4-fold-metal27-3bf5765f/payload
