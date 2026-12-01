@@ -2,6 +2,18 @@
  "format": 1,
  "note": "Rows rebuilt on the host from a clean commit and compared with the stored file (2026-11-12). release-cut accepts an entry whose artifact the row still names. 'identical': byte-identical; 'except': only the named stamp differs.",
  "rows": {
+  "metal27_installed": {
+   "artifact": "metal27-installed-20261130-79c6ecb5d700",
+   "repo": "hao-patcher",
+   "commit": "b98a0d65",
+   "result": "identical"
+  },
+  "netboot_booter_source": {
+   "artifact": "netboot-booter-source-20261130-4583e8de2202",
+   "repo": "hao-patcher",
+   "commit": "b98a0d65",
+   "result": "identical"
+  },
   "io80211_compat": {
    "artifact": "io80211-compat-26B131-20261111-c0558983229b",
    "repo": "hao-patcher",
