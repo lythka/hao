@@ -15,7 +15,8 @@
 //   2 sha256) and the identity: the code identity of a signed x86_64 Mach-O (code_ident: its load commands and its
 //   signature's page hashes, but the signature's own size; a patched file must be re-signed to load), else the
 //   SHA-256 of the whole file (the IGIL bitcode). Measured once per process at the System paths: the headers and
-//   CodeDirectories, and 13 MB of bitcode.
+//   CodeDirectories, and 13 MB of bitcode. A file that is not on disk but in the dyld shared cache (an image whose
+//   shared-cache fold took it) counts with the identity the seed's stack.txt records for it (folded_ident).
 // Entry (the file KEYHEX in a folder): "HAOREPL1", the key, u32 status (0), u32 error length, u64 reply length,
 //   SHA-256 of error + reply, the error text, the reply. Anything that does not check (type, size, magic, key, status,
 //   hash) is ignored: the caller compiles as before. Only status-0 replies are kept.
@@ -32,6 +33,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -191,6 +193,26 @@ static int unhex(const char *s, uint8_t *b, size_t n) {
 }
 #endif
 
+static const char *seed_dir(void);
+// A stack file folded into the dyld shared cache (the image's shared-cache fold removes its providers from System):
+// its identity as the seed recorded it, SEED/stack.txt ("LABEL code HEX" per line, replyseed.py). The seed sits on
+// the sealed System volume, golden-gate-metal27-replies checked those identities against the image's files before the
+// fold, and the fold checks the bytes it folds. 0, or -1 (not recorded: the component counts as absent).
+static int folded_ident(const char *label, uint8_t out[32]) {
+  const char *dir = seed_dir(); if (!dir) return -1;
+  char p[PATH_MAX]; snprintf(p, sizeof p, "%s/stack.txt", dir);
+  FILE *f = fopen(p, "r"); if (!f) return -1;
+  char line[256], l[128], kind[16], hx[80]; int found = -1;
+  while (found && fgets(line, sizeof line, f))
+    if (sscanf(line, "%127s %15s %79s", l, kind, hx) == 3 && !strcmp(l, label) && !strcmp(kind, "code") &&
+        strlen(hx) == 64) {
+      found = 0;
+      for (int k = 0; k < 32 && !found; k++) { unsigned v; if (sscanf(hx + 2 * k, "%2x", &v) != 1) found = -1; else out[k] = (uint8_t)v; }
+    }
+  fclose(f);
+  return found;
+}
+
 static struct { int ok; uint8_t stack[32], tmpl[32]; char os[64], *translator, *sw, *text; } gK;
 
 int hao_rc_init(const char *translator, const uint8_t template_sha[32], const char *switches) {
@@ -217,10 +239,13 @@ int hao_rc_init(const char *translator, const uint8_t template_sha[32], const ch
   CC_SHA256_Update(&c, "hao-metal27-stack-2", 20);
   for (size_t k = 0; k < NSTACK; k++) {
     char p[PATH_MAX]; snprintf(p, sizeof p, "%s%s", root, kStack[k][1]);
-    uint8_t id[32]; uint8_t kind = (uint8_t)ident_file(p, id);
+    uint8_t id[32]; uint8_t kind = (uint8_t)ident_file(p, id); int folded = 0;
+    if (!kind && !*root && _dyld_shared_cache_contains_path(kStack[k][1]) && !folded_ident(kStack[k][0], id)) {
+      kind = 1; folded = 1;
+    }
     CC_SHA256_Update(&c, kStack[k][0], (CC_LONG)strlen(kStack[k][0]) + 1);
     CC_SHA256_Update(&c, &kind, 1); CC_SHA256_Update(&c, id, 32);
-    hao_rc_hex(id, 32, hx); ADD("component %s %s %s\n", kStack[k][0], kKind[kind], hx);
+    hao_rc_hex(id, 32, hx); ADD("component %s %s %s%s\n", kStack[k][0], kKind[kind], hx, folded ? " folded" : "");
   }
   CC_SHA256_Final(gK.stack, &c);
   hao_rc_hex(gK.stack, 32, hx); ADD("stack %s\n", hx);

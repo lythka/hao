@@ -15,11 +15,15 @@
   replyseed.py build OUT --view VIEW --metal27 DIR --captures DIR [DIR...] [--dumps DIR...] [--jobs N]
       replays every captured request through the stand-in (tests/standin_harness.c, built here with the stand-in's
       stamp) and the host runtime, and writes OUT/metal27-replies.tar (usr/lib/hao/metal27-replies: one entry per
-      key and manifest.json), OUT/manifest.json (the same file), OUT/timings.json (host compile times; not in the
-      tar), OUT/build.json
+      key and manifest.json), OUT/manifest.json (the same file), OUT/keys.json (the key parts, the stack and every
+      entry's key, request and reply size: no reply bytes), OUT/timings.json (host compile times; not in the tar),
+      OUT/replyseed.json (inputs and counts)
+  replyseed.py captures OUT [--captures DIR...] [--dumps DIR...]
+      a capture set (a row): every record once, named PROCESS-PID-SEQ.cap, and index.json
 
 The seed's key parts (manifest.json "key"): the stand-in's source stamp (make.py standin_source_sha), the template,
-the OS build (the host's kern.osversion: it must be the image's), the switches, and the stack digest of VIEW. A seed
+the OS build (the host's kern.osversion: it must be the image's), the switches, and the stack digest of VIEW (keys.json: the deterministic part, what src/build locks; 3802's replies carry heap
+pointers and the compile time, so the entries' bytes differ from run to run). A seed
 answers only requests whose key matches all of them, so it must be remade whenever one changes: the stand-in's
 sources, the template, OCLP's compilers, metal-compiler-compat, the plugin, libIGIL-Metal, iCBE, the IGIL runtime.
 patches/golden-gate-metal27-replies refuses an image whose stack differs from the manifest's.
@@ -251,7 +255,7 @@ def view(out, setfile=None, target=None, build='25G342', golden='26B131'):
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     rec = {'set': os.path.relpath(setfile, REPO), 'target': os.path.relpath(target, REPO), 'build': build,
-           'golden': golden, 'oclp_hardware': str(oclp), 'overlays': made}
+           'golden': golden, 'oclp_hardware': oclp.name, 'overlays': made}
     if bad:
         raise SystemExit(f'materialize did not make {bad}')
     (out / 'view.json').write_text(json.dumps(rec, indent=1, sort_keys=True) + '\n')
@@ -548,20 +552,73 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
         'entries': [kept[k] for k in sorted(kept)],
         'not_kept': sorted(not_kept, key=lambda x: x['request_sha256']),
     }
+    manifest['key']['template_hex'] = template.read_bytes().hex()
     text = json.dumps(manifest, indent=1, sort_keys=True) + '\n'
     (seed / SEED_PATH / 'manifest.json').write_text(text)
     (out / 'manifest.json').write_text(text)
-    members = [f'{SEED_PATH}/{k}' for k in sorted(kept)] + [f'{SEED_PATH}/manifest.json']
+    (seed / SEED_PATH / 'stack.txt').write_text(''.join(f"{c['label']} {c['kind']} {c['identity']}\n"
+                                                        for c in st['components']))
+    members = [f'{SEED_PATH}/{k}' for k in sorted(kept)] + [f'{SEED_PATH}/manifest.json', f'{SEED_PATH}/stack.txt']
     deterministic_tar(seed, members, out / 'metal27-replies.tar')
+    keys = {'format': FORMAT, 'key': manifest['key'],
+            'stack': [{k: c[k] for k in ('label', 'path', 'kind', 'identity')} for c in st['components']],
+            'entries': [{k: e[k] for k in ('key', 'type', 'bound', 'plugin_path', 'request_sha256', 'request_size',
+                                           'sources')} | {'reply_size': struct.unpack_from('<Q', (seed / SEED_PATH / e['key']).read_bytes(), 48)[0]}
+                        for e in manifest['entries']],
+            'not_kept': [{k: n[k] for k in ('request_sha256', 'type', 'status', 'sources')} for n in manifest['not_kept']]}
+    (out / 'keys.json').write_text(json.dumps(keys, indent=1, sort_keys=True) + '\n')
     (out / 'timings.json').write_text(json.dumps(sorted(timings, key=lambda x: -(x['ms'] or 0)), indent=1) + '\n')
     record = {'tool': 'src/metal/adapter/replyseed.py build', 'view': json.loads((viewdir / 'view.json').read_text())
               if (viewdir / 'view.json').is_file() else None,
-              'metal27_installed': str(metal27), 'captures': [str(c) for c in captures], 'dumps': [str(d) for d in dumps],
+              'metal27_installed': metal27.name, 'captures': [Path(c).name for c in captures],
+              'dumps': [Path(d).name for d in dumps],
               'requests': len(caps), 'distinct': len(groups), 'kept': len(kept), 'not_kept': len(not_kept),
               'tar_sha256': sha256(out / 'metal27-replies.tar')}
-    (out / 'build.json').write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
+    (out / 'replyseed.json').write_text(json.dumps(record, indent=1, sort_keys=True) + '\n')
     print(json.dumps({k: record[k] for k in ('requests', 'distinct', 'kept', 'not_kept', 'tar_sha256')}), file=sys.stderr)
     return record
+
+
+def captures(out, caps=(), dumps=()):
+    """A capture-set folder OUT: each distinct record of CAPS (folders of .cap) and DUMPS (older dump folders) as
+    PROCESS-PID-SEQ.cap, and index.json."""
+    out = Path(out)
+    if out.exists():
+        raise SystemExit(f'{out} exists; give a new folder')
+    out.mkdir(parents=True)
+    recs = []
+    for c in caps:
+        recs += [read_cap(p) for p in sorted(Path(c).rglob('*.cap'))]
+    for d in dumps:
+        recs += from_dumps(d)
+    index, seen = [], set()
+    for c in sorted(recs, key=lambda c: (c['process'], c['pid'], c['seq'])):
+        name = f"{re.sub(r'[^A-Za-z0-9._-]', '_', c['process'])}-{c['pid']}-{c['seq']:05d}.cap"
+        if name in seen:
+            raise SystemExit(f'{name} twice')
+        seen.add(name)
+        write_cap(out / name, c)
+        index.append({'file': name, 'type': c['type'], 'bound': c['plugin'] != 0xffffffff, 'size': len(c['request']),
+                      'request_sha256': hashlib.sha256(c['request']).hexdigest()})
+    (out / 'index.json').write_text(json.dumps(index, indent=1) + '\n')
+    return index
+
+
+def target(out):
+    """src/build metal27-replies: the seed from the pinned rows metal27_capture_set (the requests) and
+    metal27_installed (Metal27 and its shim for the host runtime), with the image view of the set golden-gate-26B131
+    (rows through pipeline/materialize.py) and this checkout's stand-in sources."""
+    B = runpy.run_path(str(REPO / 'src' / 'build'))
+    caps, metal27 = Path(B['row']('metal27_capture_set')), Path(B['row']('metal27_installed'))
+    work = Path(tempfile.mkdtemp(prefix='replyseed-'))
+    try:
+        view(work / 'view')
+        build(work / 'seed', work / 'view', metal27, captures=[caps])
+        for name in ('keys.json', 'metal27-replies.tar', 'manifest.json', 'timings.json', 'replyseed.json'):
+            shutil.copyfile(work / 'seed' / name, Path(out) / name)
+        shutil.copyfile(work / 'view' / 'view.json', Path(out) / 'view.json')
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 def check(manifest, root):
@@ -596,6 +653,8 @@ def main(argv=None):
     b.add_argument('--dumps', nargs='*', default=[]); b.add_argument('--jobs', type=int)
     b.add_argument('--hostrt', help='a runtime hostrt made from the same view (reused)')
     c = sub.add_parser('check'); c.add_argument('manifest'); c.add_argument('root')
+    k = sub.add_parser('captures'); k.add_argument('out'); k.add_argument('--captures', nargs='*', default=[])
+    k.add_argument('--dumps', nargs='*', default=[])
     a = ap.parse_args(argv)
     if a.cmd == 'view':
         print(json.dumps(view(a.out, a.set, a.target, a.build, a.golden), indent=1))
@@ -605,6 +664,8 @@ def main(argv=None):
         hostrt(a.out, a.view, a.metal27)
     elif a.cmd == 'build':
         build(a.out, a.view, a.metal27, a.captures, a.dumps, a.jobs, a.hostrt)
+    elif a.cmd == 'captures':
+        print(len(captures(a.out, a.captures, a.dumps)), 'records', file=sys.stderr)
     elif a.cmd == 'check':
         bad = check(json.loads(Path(a.manifest).read_text()), a.root)
         print('\n'.join(bad) or 'stack matches the seed')
