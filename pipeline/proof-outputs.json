@@ -71,8 +71,8 @@
    "output": "e4a86bd5aeea0fed212e1564acbd2665e8c76d34db03091cd78dd711da192f69"
   },
   "golden-gate-launchd-warm": {
-   "digest": "c997aafd1c280d1a18f1dc1714eb9dd384882c31866807cf2b7ce42337dee7c0",
-   "output": "d95ab5e0d2502ed60bf99e76333900c5e6377d8a8c07a8a2342c5b30207caa8f"
+   "digest": "d53c04265bff56edbc6549b902e6aab8b500699c3db6cef1a0db39483568f320",
+   "output": "b3db61ed0d08d8337102f3dda9726cd8149aa75290b3ba4e59544a7fdccfe578"
   },
   "golden-gate-live-text-service": {
    "digest": "b7c9698ed62621c1fe48b7354a3c9fab7e0c386b5adb36130b82c3007bf545ce",
