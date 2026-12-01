@@ -377,7 +377,8 @@ def read_cap(path):
 
 def write_cap(path, c):
     prog, pp = c['process'].encode(), c['plugin_path'].encode()
-    h = b'HAOCAP01' + struct.pack('<IIII', c['type'], c['plugin'], c['seq'], c['pid']) + bytes(64) + \
+    keys = bytes.fromhex(c.get('key') or '00' * 32) + bytes.fromhex(c.get('stack') or '00' * 32)   # the device's
+    h = b'HAOCAP01' + struct.pack('<IIII', c['type'], c['plugin'], c['seq'], c['pid']) + keys + \
         struct.pack('<QQII', len(c['request']), len(c['target_data']), len(pp), len(prog))
     Path(path).write_bytes(h + prog + pp + c['target_data'] + c['request'])
 
@@ -645,7 +646,9 @@ def build(out, viewdir, metal27, captures=(), dumps=(), jobs=None, rt=None):
         c0 = cs[0]
         timings.append({'key': r['key'], 'ms': r['ms'], 'status': r['status'], 'type': c0['type'],
                         'request_size': len(c0['request']), 'sources': src})
-        mism = sorted({c['key'] for c in cs if c['key'] != '00' * 32 and c['key'] != r['key']})
+        # a device key made with the same stand-in and stack (another stand-in's keys differ by design)
+        mism = sorted({c['key'] for c in cs if c['key'] != '00' * 32 and c['stack'] == st['digest'] and
+                       c['key'] != r['key']})
         e = entries / (r['key'] or '-')
         if r['rc'] != 0 or r['status'] != 0 or not r['key'] or not e.is_file():
             not_kept.append({'request_sha256': hashlib.sha256(c0['request']).hexdigest(), 'type': c0['type'],
@@ -708,9 +711,15 @@ def captures(out, caps=(), dumps=()):
     if out.exists():
         raise SystemExit(f'{out} exists; give a new folder')
     out.mkdir(parents=True)
-    recs = []
+    recs, stamp = [], make()['standin_source_sha']()
     for c in caps:
-        recs += [read_cap(p) for p in sorted(Path(c).rglob('*.cap'))]
+        for p in sorted(Path(c).rglob('*.cap')):
+            r = read_cap(p)
+            # the device key stays only when the stand-in that made it is this checkout's (PROG-PID.stack)
+            st = p.with_name(p.stem.rsplit('-', 1)[0] + '.stack')
+            if not (st.is_file() and f'translator {stamp}\n' in st.read_text()):
+                r['key'] = r['stack'] = '00' * 32
+            recs.append(r)
     for d in dumps:
         recs += from_dumps(d)
     index, seen = [], set()
