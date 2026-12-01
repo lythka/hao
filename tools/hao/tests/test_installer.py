@@ -153,6 +153,8 @@ class RecoveryPacks(unittest.TestCase):
         self.assertEqual(names, [n for n in full if n in names])
         self.assertIn('rec-display-ethernet', full)
 
+    @unittest.skipUnless((INST.TOP / 'src/host-tools/tahoe-donors/recipes').is_dir(),
+                         'no donor recipes: a staged copy of tools/hao without src/')
     def test_the_generic_recovery_set_meets_every_requirement(self):
         ledger = __import__('runpy').run_path(str(INST.TOP / 'pipeline' / 'ledger.py'))
         with tempfile.TemporaryDirectory() as d:
