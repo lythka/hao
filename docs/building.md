@@ -179,6 +179,16 @@ volumes again by their UUIDs, refuses a kit whose configuration differs (set, ta
 kit carries are not compared), and skips nothing that did not complete. The record's `resumed`
 names the run it continued.
 
+A builder VM build that failed at or after its snapshot (in a post recipe, or in `efi-bundle`) continues with
+`golden-run --resume store/tmp/golden-BUILD-STAMP` (`--dry-run` first: it prints the plan or the refusal). The
+current checkout's assembler and post recipes are used, so a fixed post runs; it refuses when anything before the
+posts differs from what the checkout would build (assembly, set, input rows, an `oclp-hook` recipe's digest, staging
+or base-layer code), when a changed post already ran, or when its overlay files changed. The same builder clone
+starts on the same workspace disk (mounted by its volume UUID, not formatted); `golden-image.py --resume WORK
+--after-snapshot` checks the System snapshot against the failed run's record (`build.json` `snapshot`), keeps the
+post steps that completed, mounts System read-only and runs the remaining posts and `efi-bundle`. The image is
+committed as a build's, with its record in `store/runs/JOB-resume-N` (`resumed`: the failed record, commit and step).
+
 ### Layer order
 
 Defined by `LAYERS` in [`golden-image.py`](../pipeline/stages/golden-image.py). Each layer goes

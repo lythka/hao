@@ -4,6 +4,9 @@
   incremental.py plan PREVIOUS NEW [--points DIR] [--json]
   incremental.py show RECORD
 
+resume_state and resume_plan (below) decide whether golden-run --resume may continue a build that failed at or after
+its snapshot, and with what.
+
 PREVIOUS is the earlier build: its record folder (store/runs/golden-*), its build.json, or the image repository it
 committed (the newest committed record that names that repository, under store/runs). NEW is the record of the build
 to make (a staged kit's record will do: golden-run --stage-kit records the same fingerprints). DIR holds the saved
@@ -354,6 +357,155 @@ def plan(previous, fps, saved=()):
     out['runs'] = hooks[at:] + [SNAPSHOT] + [r['name'] for r in b if r['stage'] == 'post']
     out['reasons'].append('first change %s; starts from the saved point before %s' % (out['first_changed'], out['point']))
     return out
+
+
+# golden-image.py's AFTER_SNAPSHOT: the steps a build that failed after its snapshot continues at (golden-run --resume).
+AFTER_SNAPSHOT = ('posts', 'efi-bundle')
+# Assembly source files (golden-run's assembly-source) that only the steps before the posts run: a resume refuses when
+# they changed. The rest of the assembler is replaced by this checkout's (a fixed post or posts() is what runs).
+BEFORE_POSTS_SOURCES = ('golden-layout.py', 'golden-pristine.sh', 'tahoe-donors/')
+POST_STEP = ('overlay ', 'post ')
+
+
+def manifest_digests(text):
+    """{recipe: digest prefix} of a kit's MANIFEST.txt line "set NAME: RECIPE DIGEST ..." (inputs.sh)."""
+    line = next((l for l in text.splitlines() if l.startswith('set ') and ': ' in l), None)
+    if line is None:
+        raise Refused('the kit\'s MANIFEST.txt has no "set" line with the recipes\' digests')
+    words = line.split(': ', 1)[1].split()
+    if len(words) % 2:
+        raise Refused('the kit\'s MANIFEST.txt "set" line is not RECIPE DIGEST pairs')
+    return dict(zip(words[::2], words[1::2]))
+
+
+def log_steps(text):
+    """The STEP names of a guest golden.log, in order."""
+    return [line[5:].strip() for line in text.splitlines() if line.startswith('STEP ')]
+
+
+def _set_rows(lines):
+    return [line.split()[:2] for line in lines if line.strip()]
+
+
+def resume_state(failed, guest, steps_in_log, layers, posts):
+    """Where the failed build FAILED (its build.json) stopped, when it can resume: {resume_at (an AFTER_SNAPSHOT step),
+    failed_step (the post step, or the step, that did not complete), kept (the post steps that did)}; else Refused.
+    GUEST is the guest's record (the job's work/build.json, exported when the job ended; None when it did not),
+    STEPS_IN_LOG the STEP names of its golden.log, LAYERS golden-image.py's step names in order, POSTS the set's post
+    recipes (an oclp-hook recipe's files are an "overlay NAME" step too)."""
+    if failed.get('status') != 'failed':
+        raise Refused('the build did not fail (status %r): nothing to resume' % failed.get('status'))
+    base = [s for s in steps_in_log if s in layers]
+    if guest is None:
+        last = base[-1] if base else None
+        if last is None or layers.index(last) < layers.index('snapshot'):
+            raise Refused('the guest job did not end, so its record was not exported; its log stops in step %s '
+                          '(last: %s), before the snapshot. --resume continues only a build that failed at or after '
+                          'its snapshot: build it again' % (last, steps_in_log[-1] if steps_in_log else 'none'))
+        raise Refused('the guest job did not end (stopped or interrupted in step %s), so its record of the snapshot and '
+                      'the posts was not exported: nothing to check a resume against' % last)
+    if guest.get('status') != 'failed':
+        raise Refused('the guest\'s record says %r, not failed' % guest.get('status'))
+    steps = guest.get('steps') or []
+    done = {row['name'] for row in steps if row.get('complete')}
+    first = next((name for name in layers if name not in done), None)
+    if first is None:
+        raise Refused('every step completed (the guest failed in its cleanup): capture it with --capture-record')
+    if first not in AFTER_SNAPSHOT:
+        raise Refused('the build stopped in step %s, before its snapshot completed; --resume continues only a build '
+                      'that failed at or after its snapshot (in %s): build it again'
+                      % (first, ' or '.join(AFTER_SNAPSHOT)))
+    commands = guest.get('commands') or []
+    if not isinstance(guest.get('snapshot'), dict) and not any(
+            c.get('command', [])[:1] == ['bless'] and '--create-snapshot' in c.get('command', [])
+            and c.get('returncode') == 0 for c in commands):
+        raise Refused('the guest completed step snapshot but recorded no snapshot')
+    items = {prefix + name for name in posts for prefix in POST_STEP}
+    kept = [row['name'] for row in steps if row['name'] in items and row.get('complete')]
+    started = [row['name'] for row in steps if row['name'] in items and not row.get('complete')]
+    return dict(resume_at=first, failed_step=started[0] if started else first, kept=kept)
+
+
+def resume_plan(failed, guest, steps_in_log, layers, old, now):
+    """How golden-run --resume continues the failed build FAILED, or Refused with every reason. FAILED, GUEST,
+    STEPS_IN_LOG and LAYERS as for resume_state. OLD is what the failed build staged: set (its patches.txt lines),
+    digests ({recipe: digest prefix}: MANIFEST.txt's, or what the resume it continues staged), rows (inputs.json:
+    {row: {sha256, path}}). NOW is what this checkout would stage: assembly_sha256 (None when the assembly is not in
+    it), set, digests, rows ({row: {sha256, path}}, a missing row absent), sources ({assembly-source path: sha256} of
+    the files this checkout makes), staging ({path: sha256}, STAGING), before_posts_changed (checkout paths that made
+    what the steps before the posts installed and changed since the failed build's commit) and post_problems ({post
+    recipe: [why its change cannot be staged again]}, for each post whose digest changed).
+
+    A build resumes only when it stopped at or after the snapshot (resume_state) and everything before the posts is
+    what this checkout would build: the assembly, the set, every input row, every oclp-hook recipe's digest, the
+    staging code, BEFORE_POSTS_SOURCES and before_posts_changed. A post recipe may have changed when it did not
+    complete in the failed run and its change can be staged again. Returns {resume_at, failed_step, kept, runs
+    (the posts that run, then efi-bundle), changed_posts, replaced_sources ({assembly-source path: [old, new]})}."""
+    old_set = _set_rows(old['set'])
+    where = resume_state(failed, guest, steps_in_log, layers, [n for st, n in old_set if st == 'post'])
+    first, failed_step, kept = where['resume_at'], where['failed_step'], where['kept']
+    problems = []
+    for path in now.get('before_posts_changed', []):
+        problems.append('%s changed since the failed build\'s commit; it made what the steps before the posts installed'
+                        % path)
+    if now.get('assembly_sha256') != failed.get('recipe_sha256'):
+        problems.append('the assembly changed (or this checkout has no assembly file with its sha256 %s)'
+                        % failed.get('recipe_sha256'))
+    new_set = _set_rows(now['set'])
+    if old_set != new_set or [l for l in old['set'] if l.strip()] != [l for l in now['set'] if l.strip()]:
+        problems.append('the set changed: the failed build staged %s; this checkout plans %s'
+                        % (' '.join(n for _, n in old_set), ' '.join(n for _, n in new_set)))
+    for row in sorted(set(old['rows']) | set(now['rows'])):
+        a, b = old['rows'].get(row) or {}, now['rows'].get(row) or {}
+        if (a.get('sha256'), a.get('path')) != (b.get('sha256'), b.get('path')):
+            problems.append('input row %s changed' % row)
+    old_staging = ((failed.get('fingerprints') or {}).get('base') or {}).get('staging') or {}
+    for path in sorted(set(old_staging) | set(now.get('staging', {}))):
+        if old_staging.get(path) != now.get('staging', {}).get(path):
+            problems.append('staging code %s changed' % path)
+    recorded = failed.get('source_files') or {}
+    replaced = {}
+    for rel in sorted(set(recorded) | set(now['sources'])):
+        if rel not in now['sources']:
+            continue        # not made from this checkout (the ESP, the hardware tools, fl): kept as staged
+        a, b = recorded.get(rel), now['sources'][rel]
+        if a == b:
+            continue
+        if rel.startswith(BEFORE_POSTS_SOURCES):
+            problems.append('%s changed, which runs before the posts' % rel)
+        else:
+            replaced[rel] = [a, b]
+    stage = {n: st for st, n in old_set}
+    changed = [n for _, n in old_set if old['digests'].get(n) != now['digests'].get(n)]
+    for name in changed:
+        why = 'digest %s -> %s' % (old['digests'].get(name), now['digests'].get(name))
+        if stage[name] != 'post':
+            problems.append('%s recipe %s changed (%s): it runs before the posts' % (stage[name], name, why))
+        elif POST_STEP[1] + name in kept or (POST_STEP[0] + name in kept and failed_step != POST_STEP[1] + name):
+            # only the failed post's own step runs again; its overlay files, kept, are checked by post_problems
+            problems.append('post %s changed (%s) but ran in the failed build, whose result is kept' % (name, why))
+        else:
+            problems += ['post %s: %s' % (name, p) for p in now['post_problems'].get(name, ['its change was not checked'])]
+    if problems:
+        raise Refused('this checkout would not build what the failed build made before its posts:\n  '
+                      + '\n  '.join(problems))
+    posts = [n for st, n in old_set if st == 'post']
+    if first == 'efi-bundle':
+        remaining = []
+    elif failed_step.startswith(POST_STEP):     # the post that stopped, then every one after it
+        remaining = posts[posts.index(failed_step.split(' ', 1)[1]):]
+    else:
+        remaining = posts
+    return dict(resume_at=first, failed_step=failed_step, kept=kept, runs=remaining + ['efi-bundle'],
+                changed_posts=[n for n in changed if stage[n] == 'post'], replaced_sources=replaced)
+
+
+def render_resume(plan):
+    return '\n'.join(['resume plan: continue at %s (the failed build stopped in %s)' % (plan['resume_at'], plan['failed_step']),
+                      '  kept:    %s' % (', '.join(plan['kept']) or '(no post step)'),
+                      '  runs:    %s' % ', '.join(plan['runs']),
+                      '  changed: %s' % (', '.join(plan['changed_posts']) or '(no post recipe)'),
+                      '  replaced assembler files: %s' % (', '.join(sorted(plan['replaced_sources'])) or '(none)')])
 
 
 def read_record(path):
