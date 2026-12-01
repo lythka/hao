@@ -2,7 +2,7 @@
 """Deterministic builder source snapshot, read exclusively from a Git commit.
 
 The kit holds what the build reads, never documents: Markdown files stay out (except licence and notice files, which
-the kit must carry), and the commit it names is its content's (content_commit), so a commit that changes only
+the kit must carry, and the READ_DOCS the build reads), and the commit it names is its content's (content_commit), so a commit that changes only
 documents gives the same kit, byte for byte."""
 import gzip
 import io
@@ -26,6 +26,8 @@ ROOTS += ('src/host-tools/userspace-payload/', 'src/installer/ssdimg/', 'src/ker
 FILES = ('LICENSE', 'NOTICE.md', 'src/build', 'src/targets.json', 'src/outputs.lock',
          'src/host-tools/llvm-toolchain/compilers.py', 'src/installer/netboot/netboot-server.py')
 LICENCE = re.compile(r'(LICEN[CS]E|NOTICE|COPYING)', re.I)    # documents the kit carries: licences and notices
+# documents the build reads: metallib's and the shared cache's revision (their Revisions list), the adapter's copy
+READ_DOCS = ('src/cache/metallib/README.md', 'src/cache/shared-cache/README.md', 'src/metal/adapter/README.md')
 
 
 def selected(name):
@@ -34,8 +36,10 @@ def selected(name):
         return False
     if any(p in ('tests', '__pycache__', '.DS_Store') for p in parts):
         return False
+    if name in READ_DOCS:
+        return True
     if name.endswith('.md') and not LICENCE.match(parts[-1]):
-        return False   # a document: nothing the build runs reads one
+        return False   # a document: nothing the build runs reads one (but READ_DOCS)
     if name == 'src/cache/metallib/shader-runtime-helpers/assemble.c':
         return True  # runtime-build records its prebuilt assembler's source hash
     if name.endswith(('.c', '.h', '.cpp', '.m', '.mm', '.swift', '.o', '.S')):
