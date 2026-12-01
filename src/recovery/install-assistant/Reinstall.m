@@ -435,22 +435,37 @@ static NSDictionary *findKitIn(NSString *root) {
     NSScrollView *sv = [NSTextView scrollableTextView];
     NSTextView *tv = sv.documentView;
     tv.editable = NO;
+    tv.usesAdaptiveColorMappingForDarkAppearance = YES;     /* the RTF's black text, light on the dark window */
+    tv.drawsBackground = NO;
+    tv.textContainerInset = NSMakeSize(12, 10);
     NSURL *rtf = [NSBundle.mainBundle URLForResource:@"License" withExtension:@"rtf"];
     NSAttributedString *text = rtf ? [[NSAttributedString alloc] initWithURL:rtf options:@{} documentAttributes:nil error:nil] : nil;
     if (text) [tv.textStorage setAttributedString:text];
     else tv.string = @"";
-    sv.borderType = NSBezelBorder;
-    [sv.heightAnchor constraintEqualToConstant:330].active = YES;
-    NSButton *back = [self button:L(@"Back") action:@selector(intro:)];
+    sv.drawsBackground = NO;
+    sv.borderType = NSNoBorder;
+    sv.wantsLayer = YES;
+    sv.layer.cornerRadius = 6;
+    sv.layer.borderWidth = 1;
+    sv.layer.borderColor = NSColor.separatorColor.CGColor;
+    [sv.widthAnchor constraintEqualToConstant:580].active = YES;
+    [sv.heightAnchor constraintEqualToConstant:160].active = YES;
+    NSButton *disagree = [self button:L(@"Disagree") action:@selector(intro:)];
     NSButton *agree = [self button:L(@"Agree") action:@selector(agree:)];
-    [self showPage:@[sv] buttons:@[back, agree] default:agree];
+    [self showPage:@[[self iconView:ART], [self heading],
+                     [self label:L(@"To continue installing the software, you must agree to the terms of the software "
+                                   "license agreement.") size:13 weight:NSFontWeightRegular], sv]
+           buttons:@[disagree, agree] default:nil];
+    [tv scrollToBeginningOfDocument:nil];
 }
 
 - (void)agree:(id)sender {
     NSAlert *a = [NSAlert new];
     a.messageText = L(@"I have read and agree to the terms of the software license agreement.");
+    a.icon = appIcon(64);
     [a addButtonWithTitle:L(@"Agree")];
     [a addButtonWithTitle:L(@"Disagree")];
+    a.buttons[0].keyEquivalent = @"";                  /* as Apple's sheet: neither answer is Return's */
     [a beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse r) {
         if (r == NSAlertFirstButtonReturn) [self choose:nil];
     }];

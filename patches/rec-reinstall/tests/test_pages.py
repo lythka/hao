@@ -53,6 +53,16 @@ class Window(unittest.TestCase):
         self.assertIn('buttons:@[go] default:go top:', intro)
         self.assertIn('[NSImage imageNamed:@"OSBadge"]', SRC)
 
+    def test_license_reads_as_apples(self):
+        page = body('- (void)license:', '\n}\n')
+        self.assertIn('usesAdaptiveColorMappingForDarkAppearance = YES', page)   # the RTF's black text made light
+        self.assertIn('[self iconView:ART], [self heading]', page)
+        self.assertIn('L(@"To continue installing the software, you must agree to the terms of the software "\n'
+                      '                                   "license agreement.")', page)
+        self.assertIn('buttons:@[disagree, agree] default:nil', page)            # Disagree, Agree; no Return key
+        sheet = body('- (void)agree:', '\n}\n')
+        self.assertIn('a.icon = appIcon(64)', sheet)
+
     @unittest.skipUnless(art_row() and shutil.which('assetutil'), 'needs the golden_gate_installer_art row and assetutil')
     def test_the_artwork_and_icon_are_in_golden_gates_assets(self):
         with tempfile.TemporaryDirectory() as d, tarfile.open(art_row()) as t:
