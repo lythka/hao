@@ -305,9 +305,13 @@ def run(captures, installed_path, stock_path, kinds='value'):
         builder.ibase = view.base
         entries, _ = pointer_entries(family)
         builder.table = {values[0]: key for key, values in entries.items() if len(values) == 1}
-        roots, observed, reasons = {}, [], Counter()
+        roots, observed, reasons, skipped = {}, [], Counter(), []
         for capture in captures:
             capture = Path(capture)
+            if not ((capture / 'trace.txt').is_file() or (capture / 'trace.json').is_file()) \
+                    or not (capture / 'vmmap.txt').is_file():
+                skipped.append(capture.name)        # no trace, or the process was gone before its map was read
+                continue
             meta = json.loads((capture / 'meta.json').read_text()) if (capture / 'meta.json').is_file() else {}
             process = meta.get('process') or capture.name
             if (capture / 'trace.txt').is_file():
@@ -376,7 +380,7 @@ def run(captures, installed_path, stock_path, kinds='value'):
         graph.document['loads'] = sorted(builder.loads)
         graph.document['evidence']['frontend'] = dict(
             kind='census', family=view.uuid, captures=[str(Path(c).name) for c in captures],
-            observed=len(observed), requested=len(roots), dropped=dict(reasons),
+            observed=len(observed), requested=len(roots), dropped=dict(reasons), skipped=skipped,
             scope='Struct and enum keys a process built at run time with the whole closure in the cache.')
         return graph, observed
     finally:
