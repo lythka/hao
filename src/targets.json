@@ -772,7 +772,7 @@
    "group": "recovery",
    "dir": "src/recovery/install-assistant",
    "arch": "x86_64",
-   "note": "the Recovery's Reinstall macOS (InstallAssistant): installs the image from a drive or the build Mac (recipe rec-reinstall, made by its make.sh)",
+   "note": "the Recovery's Install macOS (InstallAssistant): Apple's installer pages around the image pulled from a drive or the NetBoot server (recipe rec-reinstall, made by its make.sh)",
    "sources": [
     "Reinstall.m"
    ],

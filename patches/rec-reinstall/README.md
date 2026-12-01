@@ -1,27 +1,46 @@
 # rec-reinstall
 
-Turns the Recovery's **Reinstall macOS** entry into an installer for a hao-patcher image on a USB disk, or from the
-build Mac's NetBoot server ([src/installer/netboot](../../src/installer/netboot/README.md)). The entry keeps its name, icon and
-place, but instead of downloading stock macOS (which does not start on this Mac) it writes the image to the internal
-disk, verifies it, grows the APFS container to fill the disk and makes the internal
-OpenCore the startup disk. Stage `recovery`, any model and build; needs
+Turns the Recovery's **Reinstall macOS Tahoe** entry into **Install macOS Golden Gate**, an installer with the stock
+installer's flow and words: intro, license, choose the disk, Install, progress, restart. Where Apple shows the time
+remaining, the progress shows the transfer: bytes copied of the total and the rate, then chunks verified of the
+total. It installs a hao-patcher image that this Mac pulls from one list of sources: an image bundle on any
+attached drive (USB stick or SSD) and the NetBoot server it started from
+([src/installer/netboot](../../src/installer/netboot/README.md), read-only over HTTP). It writes the image to the
+disk the user chooses, verifies it, grows the APFS container to fill the disk and makes the internal OpenCore the
+startup disk. The rest of the Recovery stays stock. Stage `recovery`, any model; needs
 [rec-startup-guard](../rec-startup-guard/README.md) in the same set. The Recovery reaches the image's own Recovery
 volume through [rec-install-volume](../rec-install-volume/README.md).
 
 ## How it works
 - Recovery Springboard reads `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`
-  and starts the button marked `IsInstallAssistant` by its `Path` (for 25G332,
+  and starts the button marked `IsInstallAssistant` by its `Path` (on 25G342
   `/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant -RunInOSIEnv`) without a signature or bundle-ID check.
-  The recipe declares that path (its value on 25G342's BaseSystem, read from `Utilities.plist`:
-  `/Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`) and replaces only that file, keeping its owner and mode;
-  the Recovery build stops when that file is not there. Apple's Info.plist and icon stay, so the menu looks the same.
-- The replacement `InstallAssistant` (`src/Reinstall.m`, AppKit) lists image bundles on attached volumes and, with
-  none, the images of a server `ssdinstall list-images --find` finds on the network; then the internal disks. It
-  runs `ssdinstall install BUNDLE|URL /dev/diskN --startup`. From a server it first shows the handshake code, which
-  the build Mac's user must see and confirm there. Then, for either source, the same screens: the erase confirmation
-  at ssdinstall's `ASK erase` (nothing is written before it; from a server the sheet repeats the code), a progress
-  bar, Restart. It warns when not on AC power. Without an image it explains how to attach one or start the server,
-  and offers Try Again; it never offers Apple's downloader.
+  With no `TitleKey` it titles that button "Reinstall %@" with "macOS Tahoe", a name compiled into Springboard; with
+  `TitleKey` and `DescriptionKey` it shows those keys from its own `Localizable.strings`, and the key text itself
+  where it has none (every language today).
+- [edits/Utilities.plist.json](edits/Utilities.plist.json) (the edit engine's `plist.set`) gives that button
+  `TitleKey` "Install macOS Golden Gate", a `DescriptionKey`, and `--name "macOS Golden Gate"` after its
+  `-RunInOSIEnv`. The recipe replaces the button's program (`InstallAssistant`) and, in Apple's bundle around it,
+  the icon (`Assets.car`, `InstallAssistant.icns`) and the licence (`LANG.lproj/License.rtf`, 43 languages) with
+  macOS 27 Golden Gate's own, from row `golden_gate_installer_art` (made from the user's 27.2.1 BaseSystem by
+  [pipeline/unpack/installer-art](../../pipeline/unpack/installer-art); no Apple bytes in git); owners and modes kept.
+  Info.plist and the localized strings stay Tahoe's.
+- `InstallAssistant` (`src/recovery/install-assistant/Reinstall.m`, AppKit) reads Apple's localized strings, license
+  and icon from that bundle at run time, so the stock words appear in the user's language with the name from
+  `--name`. Ours, in English: the image source on the choose step, the transfer line and errors. The source list is
+  `ssdinstall list-images --all` (drives, then every server found, the server this Mac started from first). The
+  user chooses the disk and clicks Install: that is the erase confirmation (ssdinstall's `ASK erase` is answered
+  with that disk), and the page says the disk is erased. From a server, ssdinstall first shows the handshake code
+  that the build Mac's user confirms there. On battery it asks first, with Apple's wording. Then the progress and
+  a 10 s restart countdown. There is no unattended mode.
+- With the installer drive's kit attached (`DRIVE/kit/py-x86_64` and `DRIVE/hao`, the drive `hao create-installer`
+  makes), an image on a drive goes down through hao's one way down, `waydown.py install BUNDLE /dev/diskN --confirm
+  ERASE` (the same ssdinstall, then the finish the bundle's `FINISH.json` asks for), whose JSON events drive the same
+  pages; `waydown.py sources` adds its bundles to the list. An image from a server goes through ssdinstall alone.
+- With that kit the choose step's source list has one more choice, building the image on a drive: the drives take
+  the disks' place, Continue runs the kit's `hao build-image --target T --to DRIVE --log json` (T: `mbp92` on a
+  MacBookPro9,2, the one model NetBoot starts, else `generic`), the progress page follows, and the choose step comes
+  back with the new image selected.
 - `ssdinstall` ([src/installer/ssdpush](../../src/installer/ssdpush/README.md)) checks the bundle's hashes (from a server, also
   that its `IMAGE` is the one the code was computed from), streams its frames (over HTTP, resuming a dropped
   connection at the frame it stopped on) into
@@ -33,18 +52,23 @@ volume through [rec-install-volume](../rec-install-volume/README.md).
   `efi-boot-device` back.
 
 ## Build
-`make.sh OUT` (run by [pipeline/recovery](../../pipeline/recovery)) builds `InstallAssistant` and `ssdinstall` for
-x86_64 and signs them ad hoc, and builds `ssdpush-agent` with `src/build ssdpush-agent` (zstd source from
-`third_party/zstd`, fetched by `third_party/fetch zstd`, or `$ZSTD`). Installed files:
+The installed files are release rows: `rec_install_assistant` (`src/build install-assistant`, x86_64, ad hoc signed;
+after a change `src/build install-assistant --update-lock --artifact store/artifacts` and the row line), `ssdinstall`
+and `ssdpush_agent_x86_64` (`src/build ssdinstall`, `src/build ssdpush-agent`, zstd 1.5.7 from `third_party/zstd`),
+and `golden_gate_installer_art`:
 
 | Path in the BaseSystem | Source |
 |---|---|
-| the installer button's `Path` | `src/recovery/install-assistant/Reinstall.m` |
-| `usr/local/ssdtools/ssdinstall` | `src/installer/ssdpush/ssdinstall.c` |
+| the installer button's `Path` | row `rec_install_assistant` (`src/recovery/install-assistant/Reinstall.m`) |
+| that bundle's `Resources/Assets.car`, `InstallAssistant.icns`, `LANG.lproj/License.rtf` | row `golden_gate_installer_art` |
+| Springboard's `Resources/Utilities.plist` | edited: [edits/Utilities.plist.json](edits/Utilities.plist.json) |
+| `usr/local/ssdtools/ssdinstall` | row `ssdinstall` (`src/installer/ssdpush/ssdinstall.c`) |
 | `usr/local/ssdtools/startup-internal` | `src/startup-internal` |
-| `usr/local/ssdtools/bin/ssdpush-agent` | `src/installer/ssdpush/agent.c` with zstd 1.5.7 (BSD/GPLv2 dual license) |
+| `usr/local/ssdtools/bin/ssdpush-agent` | row `ssdpush_agent_x86_64` (`agent.c` with zstd 1.5.7, BSD/GPLv2 dual license) |
 
-The installed files are declared in `patch.json` `files` as whole files (nothing is byte-edited), with paths in the Recovery BaseSystem root. [pipeline/recovery](../../pipeline/recovery) lists them ([stages/rec-files.py](../../pipeline/stages/rec-files.py)) and [stages/recovery.sh](../../pipeline/stages/recovery.sh) installs them in set order: the first, the installer button's path (`Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`, the value of the `IsInstallAssistant` button's `Path` in 25G342's `Utilities.plist`), is written over Apple's file from make.sh's `build/` with its owner and mode kept, and the Recovery build stops when that file is not there; the others are installed 0755 root:wheel from `build/` and `src/`. `tests/test_files.py` checks the lines it lists and that make.sh builds each `build/` file.
+They are declared in `patch.json` `files`, with paths in the Recovery BaseSystem root, and installed from the
+recovery pack's overlay (`pipeline/materialize.py` with the stock BaseSystem as `--base-root`, which is also the
+edit's input). `tests/test_files.py` checks the lines `stages/rec-files.py` gives; `tests/test_edit.py` the edit.
 
 ## The USB disk
 Any FAT32, exFAT, APFS or HFS+ volume with a bundle folder at its top level (`/Volumes/<USB>/<bundle>/IMAGE`).
@@ -52,7 +76,7 @@ Write one from an image repository:
 
 ```sh
 tools/bin/ssdimg -C /path/to/image-repository bundle "/Volumes/USB/<name>" \
-    --name "<name shown in Reinstall macOS>" --model MacBookPro9,2 --macos-version VERSION --macos-build BUILD
+    --name "<name shown in the installer>" --model MacBookPro9,2 --macos-version VERSION --macos-build BUILD
 tools/bin/ssdimg bundle-check "/Volumes/USB/<name>"
 ```
 
@@ -70,14 +94,15 @@ A bundle holds `IMAGE` (key=value metadata and hashes), `index.bin` (64 bytes pe
   `sh /Volumes/USB/recovery-check.sh /Volumes/USB/<test bundle>` in Terminal. It lists disks and images, installs
   into a file in RAM with verify and delta passes, checks that the USB disk is refused, and prints the `bootguard`
   state and `efi-boot-device`.
-- Full test: Reinstall macOS with a real bundle; the internal disk boots the image to Setup Assistant.
-- Host: `python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests` checks the declared files and the lines they give.
+- Full test: Install macOS Golden Gate with a real bundle; the internal disk boots the image to Setup Assistant.
+- Host: `python3.14 -I -B -m unittest discover -s patches/rec-reinstall/tests` checks the declared files, the lines
+  they give and the edit spec on a fixture button list.
 - Host, the network path: `python3.14 -I -B -m unittest discover -s src/installer/netboot/tests` installs from the server over
   HTTP into a file (byte-equal to the folder install), resumes dropped connections and refuses a wrong code or a
   bundle changed after the handshake. `src/recovery-check.sh` also lists what a running server offers.
 
 ## Safety
-Reinstall erases the internal disk the user picks and confirms. Only internal fixed whole disks are offered, the disk
+The installer erases the internal disk the user chooses before clicking Install. Only internal fixed whole disks are offered, the disk
 holding the bundle is refused, the bundle index is hash-checked before any write, every chunk is hashed before
 writing and re-read at the end, and the exit status is 0 only when everything verified. Bundles are not signed:
 anyone who can put a bundle on a USB disk can have it installed once the user confirms the erase. From a server the
@@ -86,8 +111,8 @@ image is the one whose code the build Mac's user confirmed; what an attacker on 
 patch, drop it from the set; Apple's InstallAssistant returns with the next Recovery build.
 
 ## Validation
-NEEDS VALIDATION: `test.sh` passes on the build Mac and `apply.sh` finds and replaces 25G332's installer; a full
-Reinstall from the Recovery menu on a MacBookPro9,2 has not been run, from a USB disk or from a server.
+NEEDS VALIDATION: `test.sh` passes on the build Mac; the installer's pages have not been seen in a Recovery, and a
+full install from the Recovery menu on a MacBookPro9,2 has not been run, from a USB disk or from a server.
 
 ## Revisions
 - r9 2026-11-27 apply.sh is gone; pipeline/recovery installs the declared files.

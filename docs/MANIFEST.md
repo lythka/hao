@@ -75,7 +75,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
 | rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
 | rec-python | 5b81df1704ef | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | 8a2fab808267 | product | recovery | yes | recovery | rec_install_assistant 1d930efd InstallAssistant; ssdinstall 70710386 ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64 |
+| rec-reinstall | ccad97cbee28 | product | recovery | yes | recovery | rec_install_assistant 15f28595 InstallAssistant; ssdinstall 70710386 ssdinstall; ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64; golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
 | rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard |
 | rec-wifi | 953a8ab65aeb | product | recovery | yes | recovery | oclp_hardware 04474ea3 oclp-hardware-frozen-20261122 |
 | rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib |
@@ -462,8 +462,54 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **rec-python** 5b81df1704ef
   - `usr/local/hao/python`/ (folder): from every file under it from hao (row python_x86_64)
   - `usr/local/hao/bin/fl`: from hao (row fl)
-- **rec-reinstall** 8a2fab808267
+- **rec-reinstall** ccad97cbee28
   - `Install macOS Tahoe.app/Contents/MacOS/InstallAssistant`: from hao (row rec_install_assistant)
+  - `System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist`: edited (3 edits) from Tahoe donor · 25G342 BaseSystem (Recovery Springboard's button list)
+  - `Install macOS Tahoe.app/Contents/Resources/Assets.car`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/InstallAssistant.icns`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ar.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/bg.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ca.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/cs.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/da.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/de.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/el.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/en.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/en_AU.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/en_GB.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/es.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/es_419.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/fi.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/fr.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/fr_CA.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/he.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/hi.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/hr.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/hu.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/id.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/it.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ja.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/kk.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ko.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/lt.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ms.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/nl.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/no.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/pl.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/pt.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/pt_PT.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ro.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/ru.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/sk.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/sl.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/sv.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/th.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/tr.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/uk.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/vi.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_CN.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_HK.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
+  - `Install macOS Tahoe.app/Contents/Resources/zh_TW.lproj/License.rtf`: from Apple (row golden_gate_installer_art)
   - `usr/local/ssdtools/ssdinstall`: from hao (row ssdinstall)
   - `usr/local/ssdtools/startup-internal`: from hao
   - `usr/local/ssdtools/bin/ssdpush-agent`: from hao (row ssdpush_agent_x86_64)

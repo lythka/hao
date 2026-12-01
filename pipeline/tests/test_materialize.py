@@ -151,6 +151,16 @@ class Materialize(unittest.TestCase):
         self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X.real').read_bytes(), b'the Recovery\'s own X')
         self.assertEqual((out / 'base/files/Apps/X.app/Contents/MacOS/X').read_bytes(), b'\xcf\xfa\xed\xfe one')
 
+    def test_an_edit_reads_its_file_from_the_base_root(self):
+        # a recovery recipe's edit spec (rec-reinstall's Utilities.plist): the input is the Recovery's own file
+        (self.d / 'base' / METAL).parent.mkdir(parents=True)
+        (self.d / 'base' / METAL).write_bytes(b'\x07\x01base')
+        self.recipe('editor', [{'path': METAL, 'edits': 'edits/e.json'}], {'e.json': literal('own', '0x1', '01', 'AA')})
+        self.sources.base_root = str(self.d / 'base')
+        report, out = self.run_all()
+        self.assertEqual(report[METAL]['outcome'], 'made')
+        self.assertEqual((out / 'base/files' / METAL).read_bytes(), b'\x07\xaabase')
+
     def test_sources_edits_chain_and_manifest(self):
         self.recipe('hello', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('one', '0x0', '01', 'AA')})
         self.recipe('more', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': literal('two', '0x1', '02', 'BB')})

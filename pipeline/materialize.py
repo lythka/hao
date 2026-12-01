@@ -133,6 +133,11 @@ class Sources:
                    base_root)
 
     def base(self, path, kind):
+        if self.base_root:                         # a Recovery overlay: an edited file's bytes are the BaseSystem's own
+            p = Path(self.base_root, path)
+            if p.is_file() and not p.is_symlink():
+                return p.read_bytes()
+            raise Unresolved('%s is not in %s' % (path, self.base_root))
         if kind == 'oclp':
             if path.startswith('EFI/'):
                 raise Deferred('the EFI partition is built on the target (OpenCore config from build-efi)')
