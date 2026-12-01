@@ -316,6 +316,8 @@ tests/guest/blocks2.m
 tests/guest/blocks2.sh
 tests/guest/bridgefix.m
 tests/guest/bridgefix.sh
+tests/guest/bridgeroutes.m
+tests/guest/bridgeroutes.sh
 tests/guest/bridgehelper.c
 tests/guest/bridgehelper.h
 tests/guest/bridgeunit.sh
@@ -467,6 +469,7 @@ tests/guest/fusedstub.mm
 tests/guest/fusedstub.sh
 tests/guest/fusedstub_rebind.c
 tests/guest/fusedswift.swift
+tests/guest/gap/aggunknown.c
 tests/guest/gap/complexf.c
 tests/guest/gap/encodeld.m
 tests/guest/gap/excport.c

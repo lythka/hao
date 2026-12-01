@@ -344,6 +344,7 @@ void hao_crit_leave(void)
 #define TRAP_SLOTS 65536
 static uint8_t *trap_base;
 static struct { const char *name; hao_trap_fn fn; uint64_t arg; } traps[TRAP_SLOTS];
+static uint8_t trap_routed[TRAP_SLOTS];   /* HAO_BRIDGE_ROUTES: each trap's first call named once */
 static hao_gmap trap_index = HAO_GMAP_INIT(3, 2, 7, 17);   /* (fn, arg) -> slot */
 static uint32_t ntraps;
 static pthread_mutex_t trap_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -417,6 +418,9 @@ static void run_trap(hao_thread *t, uint64_t pc)
     int k = (int)((pc - (uint64_t)(uintptr_t)trap_base) / 16);
     t->traps++;
     if (hao_verbose > 1) fprintf(stderr, "hao: trap %s\n", traps[k].name);
+    if (__builtin_expect(hao_opt.bridge_routes, 0) && !hao_bridge_in_signal_handler(t) &&
+        !__atomic_exchange_n(&trap_routed[k], 1, __ATOMIC_RELAXED))
+        HAO_LOG(0, "bridge: ROUTE TRAP hao %s\n", traps[k].name);
     t->cpu.pc = t->cpu.x[30];  /* default: return to caller; handlers may override */
     traps[k].fn(t, traps[k].arg);
 }

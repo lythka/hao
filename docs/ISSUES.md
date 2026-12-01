@@ -327,6 +327,35 @@ the number of directory opens fell from two to one. Disabling thunk libraries
 kept one scan, and disabling interface units skipped it. The target union
 mount's retained memory has not been remeasured.
 
+## Aggregates on routes no unit types
+
+A native C function that no interface unit, generated table or trap types
+binds UNKNOWN, and its call is passed register for register (x0-x7 to the SysV
+integer registers, v0-v7 to xmm0-xmm7, x0/x1 and v0-v3 back). That is right
+for integer, pointer and floating-point scalars, and wrong wherever the two
+ABIs place an aggregate differently: a 16-byte struct of integers and a double
+(x0/x1 on arm64, an integer register and xmm0 on x86_64), a struct over 16
+bytes passed by reference on arm64 and on the stack on x86_64, and a result
+over 16 bytes through x8 on arm64 and through a hidden first argument on
+x86_64. The value is silently wrong; nothing is refused, because without a
+prototype hao cannot tell an aggregate from scalars.
+
+Measured with hao-coverage boundary-diff on 2026-12-01 (26B131, the 5277488
+payload's units): of 1,441 libSystem, CoreFoundation, Foundation, CoreGraphics
+geometry and Accelerate APIs called natively and under hao, 540 were bound
+UNKNOWN and 3 of those take or return such an aggregate:
+CFGregorianDateIsValid, CFAbsoluteTimeGetDifferenceAsGregorianUnits and
+CGAffineTransformMakeWithComponents, all wrong in every mode
+(tests/guest/gap/aggunknown.c, xfail). The same signatures with a unit
+(CFAbsoluteTimeGetGregorianDate, CFAbsoluteTimeAddGregorianUnits,
+CGAffineTransformConcat) are correct. The fix is a unit row for every native
+export with an aggregate in its prototype (coverage item C9); a runtime rule
+cannot recover the prototype.
+
+`HAO_BRIDGE_ROUTES=1` (open processes; prints only) names each import's route
+at load (`bridge: BIND CLASS SOURCE NAME`) and each entry point's and trap's
+first call (`bridge: ROUTE`); boundary-diff reads these lines.
+
 ## Signatureless callback arguments
 
 A plain callback has no arity, so hao can't tell how many argument registers

@@ -63,7 +63,7 @@ int main(void)
         static const char *dev[] = {"no_msgsend", "no_closures", "no_swiftreg", "no_block_thunks", "no_fixup_thunks",
                                     "no_struct_thunks", "bridge_check", "no_varsniff", "no_ifunits", "no_swift_thunks",
                                     "no_swift_values", "native_libcxx", "no_thunks", "sigreturn_kernel", "no_probe", NULL};
-        static const char *never[] = {"no_libval", "aot_learn", "no_jit_memory", "bridge_abort", "sigreturn_user", "code_alias", "fork_noexec",
+        static const char *never[] = {"no_libval", "aot_learn", "no_jit_memory", "bridge_abort", "bridge_routes", "sigreturn_user", "code_alias", "fork_noexec",
                                       "libval_user", "swift_value_passthrough", "swift_value_strict", "interp", "stats", "allow_unsigned", "watchdog", "cache", "guest_root",
                                       "if_dir", "trust_list", "diag_dir", "async_contract_library", "aot_limit_kb",
                                       "jit_cache_mb", "swift_pop", "cpu_features", "aot_free_mb", "swift_walk_facts", "swift_value_list",

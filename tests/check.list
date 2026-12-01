@@ -14,6 +14,7 @@ guest/cfbundlefn	120	par	tests/guest/cfbundlefn.sh
 guest/callback-routes	300	par	tests/guest/callback-routes.sh
 guest/callbacks	300	par	tests/guest/callbacks.sh
 guest/cfnull	300	par	tests/guest/cfnull.sh
+guest/bridgeroutes	120	par	tests/guest/bridgeroutes.sh
 guest/dlsym-default	120	par	tests/guest/dlsym_default.sh
 guest/tsansync	120	par	tests/guest/tsansync.sh
 guest/tsanpc	120	par	tests/guest/tsanpc.sh
@@ -239,3 +240,4 @@ guest/stackpair	300	par	tests/guest/stackpair.sh
 host/svroutes	180	par	tests/host/svroutes.sh
 host/bare-witness	60	par	tests/host/bare-witness.sh
 guest/cached-access	600	par	tests/guest/cached_access.sh
+guest/gap-aggunknown	300	xfail	tests/guest/gapfixture.sh aggunknown

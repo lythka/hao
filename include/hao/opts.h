@@ -61,6 +61,11 @@ typedef struct {
                                     test build */
          aot_use,                /* HAO_AOT_USE (guarded too) / boot argument hao_aot_use=1: AOT use records to the
                                     unified log (aot_use.c, tools/hao-aot-use) */
+         bridge_routes,          /* HAO_BRIDGE_ROUTES (open tier, no boot argument): a "bridge: BIND" line per bound
+                                    import and a "bridge: ROUTE" line at the first call of each native entry point and
+                                    each trap, naming the route class and where its type came from (bridge.c
+                                    hao_bridge_bind, hao_bridge_count; runtime.c run_trap); prints only, for
+                                    hao-coverage boundary-diff */
          swift_keys,             /* HAO_SWIFT_KEYS, boot argument hao_swift_keys=1 (every process): one
                                     machine-readable "hao-swift-key" record per Swift type the value walk looks up
                                     in its facts table (swiftvalue/Facts.c key_met); prints only */

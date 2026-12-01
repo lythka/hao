@@ -49,6 +49,7 @@ static const struct { const char *name; size_t off; int boot; } knobs[] = {
     {"no_jit_memory", offsetof(hao_opts_t, no_jit_memory), BOOT_NO},
     {"bridge_check", offsetof(hao_opts_t, bridge_check), BOOT_DEV},
     {"bridge_abort", offsetof(hao_opts_t, bridge_abort), BOOT_NO},
+    {"bridge_routes", offsetof(hao_opts_t, bridge_routes), BOOT_NO},
     {"no_varsniff", offsetof(hao_opts_t, no_varsniff), BOOT_DEV},
     {"no_libval", offsetof(hao_opts_t, no_libval), BOOT_NO},
     {"bridge_stats", offsetof(hao_opts_t, bridge_stats), BOOT_YES},

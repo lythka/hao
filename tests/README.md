@@ -91,6 +91,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/callback-routes | PASS | 2 | |
 | guest/callbacks | PASS | 10 | |
 | guest/cfnull | PASS | 1 | |
+| guest/bridgeroutes | PASS | 3 | `HAO_BRIDGE_ROUTES=1` (JIT and `--interp`): one `bridge: BIND CLASS SOURCE NAME` line per import hao binds (a C function, a struct-typed one, an alias at another name's address, the objc_msgSend trap) and one `bridge: ROUTE` line at the first call of each entry point and trap, none at the second and none without the switch; output equal to native arm64 either way |
 | guest/dlsym-default | PASS | 1 | guest `dlsym(RTLD_DEFAULT)` from a library finds functions and data of the main executable and of load-time libraries (as dyld does; IndexStoreDB finds libIndexStore so), and not an image opened `RTLD_LOCAL`; native arm64 vs JIT, `--interp` and AOT |
 | guest/diagtime | PASS | 1 | |
 | guest/dyncast | PASS | 2 | `swift_dynamicCast` from guest code (`src/swiftvalue.c` hao_swift_dyncast_*): `String??`, `C??` and `Int??` boxed in Any, NSString and NSNull cast to nested Optionals, results printed and read inline, built `-O` and `-Onone`: equal to native arm64 under JIT, `--interp` and AOT; crashed at the first cast before |
@@ -235,6 +236,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 
 | guest/gap-simdobjc | PASS | <60 | ObjC methods with SIMD matrix/quaternion types (SCNNode simdTransform, simdOrientation): their encodings carry no vector types; the full ones come from `src/vecmeth_gen.inc` (`src/vecsig.c`) |
 | guest/gap-varcb | PASS | <60 | native libxml2 calls a guest variadic error handler (xmlSetGenericErrorFunc; xmlSchemaSetParserErrors with two handlers): the SysV caller passes the variadic arguments in registers, the arm64 callee reads stack slots; placed by the format (`src/varcb_gen.inc`, abi.c) |
+| guest/gap-aggunknown | XFAIL | <60 | native C functions no interface unit or table types (UNKNOWN route) with an aggregate the ABIs place differently: CFGregorianDateIsValid (16-byte int/double struct: x0/x1 on arm64, rdi and xmm0 on x86_64), CFAbsoluteTimeGetDifferenceAsGregorianUnits (32-byte result: x8 against a hidden rdi), CGAffineTransformMakeWithComponents (48-byte argument by reference against the stack, 48-byte result); silently wrong values in every mode (docs/ISSUES.md "Aggregates on routes no unit types") |
 | guest/refuse | PASS | 3 | a call or callback whose signature cannot be placed stops with `bridge: REFUSED` (with HAO_NO_CLOSURES at registration); a callback's result without a buffer goes to hao's own area, not over the guest stack, and one larger than the area faults in its guard; each refusal leaves one `hao-refusal v1` record, checked in its exact form, once per key (raw thread system calls), and for a start-up refusal |
 | guest/run-async | PASS | 9 | |
 | guest/keypath-identity | PASS | 2 | |
@@ -330,8 +332,8 @@ process.
 
 The `guest/gap-*` entries each run one minimal program (`tests/guest/gap/NAME.c` or `.m`) through
 `tests/guest/gapfixture.sh`: built for arm64 (native reference) and arm64e (hao: JIT, `--interp`, AOT), outputs
-compared. Each was a difference between arm64 and x86_64 macOS the runtime did not handle; all twelve are handled now
-and run as `par` regression tests. A new gap fixture starts as `xfail` until the runtime handles it (it then reports
+compared. Each was a difference between arm64 and x86_64 macOS the runtime did not handle; the first twelve are handled
+now and run as `par` regression tests; `gap-aggunknown` (found by hao-coverage boundary-diff) is `xfail`. A new gap fixture starts as `xfail` until the runtime handles it (it then reports
 `XPASS`: remove the mark and keep the name).
 
 `guest/xinhab` keeps the program and its universal Swift helper in the ARM

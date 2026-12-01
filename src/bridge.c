@@ -698,7 +698,7 @@ static void init_once(void)
         }
     }
     identity_original = (const void *(*)(const void *))dlsym(RTLD_DEFAULT, "hao_identity_original");
-    hao_bridge_counting = hao_opt.bridge_stats || hao_opt.bridge_check || hao_strict_on();
+    hao_bridge_counting = hao_opt.bridge_stats || hao_opt.bridge_check || hao_opt.bridge_routes || hao_strict_on();
     L();
     hao_plan_tab = tab_new(TAB_MIN_BITS);
     U();
@@ -1007,6 +1007,15 @@ static const char *cls_name(int c)
     static const char *const n[] = {"UNKNOWN", "EXACT", "TYPED", "REFUSED"};
     return c >= 0 && c < HAO_BR_NCLASS ? n[c] : "?";
 }
+
+/* HAO_BRIDGE_ROUTES: where a plan's type came from (hao/bridge.h HAO_BRS_*) */
+static const char *src_name(int s)
+{
+    static const char *const n[HAO_BRS_N] = {"none", "unit", "stackargs", "sigdb", "narrowret", "swiftasync", "blocksig",
+                                             "trap", "varsniff", "thisret", "thunk", "swiftabi", "objcimp", "cxxstr"};
+    return s >= 0 && s < HAO_BRS_N ? n[s] : "?";
+}
+_Static_assert(HAO_BRS_N == 14, "src_name lists every HAO_BRS_* source");
 
 /* A plan for `native` from the unit record r (if typed) or the tables. */
 /* A Swift async function: Swift emits an async function pointer record
@@ -1617,6 +1626,12 @@ int hao_bridge_bind(const char *gname, const char *nname, uint64_t native)
     note_async_entry(gname, native);
     if (tmp.kind == HAO_KIND_SITEPACK) hao_swift_note_dispatch_thunk(nname ? nname : gname, native);
     int cls = p ? p->cls : HAO_BR_UNKNOWN;
+    if (hao_opt.bridge_routes) {
+        /* the route of this import: its plan's (another name of the same address shares the plan) */
+        const char *pn = p && p->name ? p->name : NULL;
+        HAO_LOG(0, "bridge: BIND %s %s %s%s%s\n", cls_name(p ? p->cls : tmp.cls), src_name(p ? p->src : tmp.src), gname,
+                pn && strcmp(pn, gname) ? " plan " : "", pn && strcmp(pn, gname) ? pn : "");
+    }
     __atomic_fetch_add(&st_bind_cls[tmp.cls], 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&st_bind_src[tmp.src], 1, __ATOMIC_RELAXED);
     return cls;
@@ -1624,7 +1639,7 @@ int hao_bridge_bind(const char *gname, const char *nname, uint64_t native)
 
 void hao_bridge_bind_trap(const char *name, int src)
 {
-    (void)name;
+    if (hao_opt.bridge_routes) HAO_LOG(0, "bridge: BIND TYPED %s %s\n", src_name(src < HAO_BRS_N ? src : HAO_BRS_TRAP), name);
     __atomic_fetch_add(&st_bind_cls[HAO_BR_TYPED], 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&st_bind_src[src < HAO_BRS_N ? src : HAO_BRS_TRAP], 1, __ATOMIC_RELAXED);
 }
@@ -2027,8 +2042,15 @@ const hao_plan *hao_bridge_plan_for_call(hao_thread *t, uint64_t pc)
 
 void hao_bridge_count(hao_thread *t, const hao_plan *p, uint64_t pc)
 {
-    if (!p) return;
+    if (!p) {
+        if (hao_opt.bridge_routes && !in_signal_handler(t))
+            HAO_LOG(0, "bridge: ROUTE NONE - %#llx (no plan)\n", (unsigned long long)pc);
+        return;
+    }
     uint64_t n = __atomic_fetch_add(&((hao_plan *)p)->calls, 1, __ATOMIC_RELAXED);
+    if (!n && hao_opt.bridge_routes && !in_signal_handler(t))
+        HAO_LOG(0, "bridge: ROUTE %s %s %s%s%s\n", cls_name(p->cls), src_name(p->src), p->name ? p->name : "?",
+                p->kind ? " kind " : "", p->kind ? (char[2]){p->kind, 0} : "");
     if (n || !(hao_opt.bridge_check || hao_strict_on()) || p->cls != HAO_BR_UNKNOWN || in_signal_handler(t)) return;
     if (__atomic_exchange_n(&((hao_plan *)p)->reported, 1, __ATOMIC_RELAXED)) return;
     char where[1100];
