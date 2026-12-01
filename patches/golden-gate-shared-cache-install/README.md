@@ -9,6 +9,20 @@ build retry on target Data. The install phase uses the existing fold recipe befo
 
 Stock profiles continue to use the stock cache. This recipe does not enable live cache activation.
 
+## Builder builds keep the family
+
+A builder build (golden-run) keeps the family its build phase made and verified in `store/cache/shared-cache/KEY`
+(`src/family_store.py`). KEY covers the spec (`pipeline/cache-rebuild/BUILD.json`), the source inventory and the
+builder and catalog pins. The next builder build with the same key gets that family on its share. The build phase
+copies it to the target's Data only after the source inventory audit. It then checks the copy exactly as a family it
+built: the UUID, every pinned hash, and the producer records. A family that fails any check is discarded with a log
+line, and the build phase builds it. The outcome is in the build record (`cache_family`).
+`golden-run --no-cache-family` always builds.
+
+`family_store.py seed FAMILY STORE CONFIG` stores a family that the pinned builder archive built on the host. It refuses
+a family whose `build.json` names a git commit, because such a family was built from a checkout. A user's install sets
+no store, so it always builds the family.
+
 ## Verify
 
 Run the recipe tests and the pipeline assembler resume tests. Image, Recovery and hardware proofs are separate.

@@ -374,6 +374,18 @@ class ResumeTests(unittest.TestCase):
         self.assertFalse(any(self.first['hooks'][1]['kc_hook'] in r['command'] for r in self.fake.entries))
         self.assertEqual(record['status'],'assembled')
 
+    def test_the_family_store_reaches_only_the_build_phase(self):
+        """cache_family (golden-run's store of verified families): HAO_CACHE_FAMILY_STORE for the build phase only;
+        without it (a kit, a user's install) neither phase has one."""
+        hook=self.cache_setup()
+        golden.assemble(dict(self.first,cache_family='/share/cache-family'),self.fake)
+        calls=[r['environment'] for r in self.fake.entries if hook['kc_hook'] in r['command']]
+        self.assertEqual([(e['HAO_CACHE_PHASE'],e.get('HAO_CACHE_FAMILY_STORE')) for e in calls],
+                         [('build','/share/cache-family'),('install',None)])
+        c=self.second();self.fake.entries=[]
+        golden.assemble(c,self.fake)
+        self.assertFalse(any('HAO_CACHE_FAMILY_STORE' in r['environment'] for r in self.fake.entries))
+
     def test_cache_resume_preserves_set_id_gate(self):
         hook=self.cache_setup();prior=self.fail_at(lambda a:hook['kc_hook'] in a)
         source=Path(self.first['work'])/'mnt/system/System/Library/KernelCollections/BootKernelExtensions.kc'

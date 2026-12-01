@@ -19,6 +19,12 @@ golden-gate-userspace's sealed cryptex images are kept in store/cache/cryptex, k
 bytes (its src/cryptex_cache.py), and copied instead of rebuilt when a build has the same key; --no-cryptex-cache
 always builds them.
 
+The assembly's cache rebuild hook (golden-gate-shared-cache-install) keeps the shared-cache family it built and verified
+in store/cache/shared-cache, keyed on the spec, the source inventory and the builder and catalog pins (its
+src/family_store.py); a later builder build with the same key gets it, and its build phase uses it only after the
+target's source audit and the same UUID and hash checks as a family it built. --no-cache-family always builds it. A
+kit (--stage-kit: a user's install) carries no store and builds.
+
 Every hook and post (in the VM, and wherever the kit is assembled) gets the assembly's target in its environment:
 HAO_TARGET_MODEL (pipeline/targets/TARGET.json "model") and HAO_TARGET_DATA (the kit's target-data.json, the
 target's "platform_data", {} when it has none)."""
@@ -234,6 +240,67 @@ def collect_cryptex_cache(share, store, record, keep=CRYPTEX_CACHE_KEEP):
     return record
 
 
+CACHE_FAMILY_KEEP = 2   # entries kept in store/cache/shared-cache (about 7 GB each), the newest first
+
+
+def cache_family_tool(recipe, share):
+    """(staged hook folder, its family_store.py) of the assembly's cache rebuild hook, or None when it has none."""
+    hook=recipe.get('cache_rebuild_hook')
+    folder=next((f for _,n,f in set_order(share) if n==hook),None) if hook else None
+    if folder is None or not (share/'hooks'/folder/'family_store.py').is_file():
+        return None
+    return share/'hooks'/folder,runpy.run_path(str(share/'hooks'/folder/'family_store.py'))
+
+
+def prepare_cache_family(recipe, share, store):
+    """Make SHARE/cache-family/in/ and clone into it the stored family (STORE, store/cache/shared-cache) whose key is
+    the staged hook's (its build/cache folder: spec, inventory, pins). Returns the record for build.json, or None for
+    an assembly without a cache rebuild hook."""
+    found=cache_family_tool(recipe,share)
+    if found is None:
+        return None
+    folder,tool=found
+    key=tool['config_key'](folder/'build/cache')
+    out=share/'cache-family';(out/'in').mkdir(parents=True)
+    staged=[]
+    if (Path(store)/key/'entry.json').is_file():
+        # APFS clones: free, and the guest's copy can never write into the store
+        subprocess.run(['cp','-cR',str(Path(store)/key),str(out/'in'/key)],check=True)
+        staged.append(key)
+    print('golden-run: shared-cache family %s: %s'%(key,'staged from the store' if staged else 'not stored: the build '
+          'phase builds it'),flush=True)
+    return dict(key=key,staged=staged,store=str(store))
+
+
+def collect_cache_family(recipe, share, store, record, keep=CACHE_FAMILY_KEEP):
+    """Read the guest's SHARE/cache-family/result.json into RECORD; check a family it offered (out/KEY/: every file's
+    sha256 against its record, the cache files against the spec's pins and UUID) and move it into STORE, or discard it
+    with the reason; keep the KEEP newest entries."""
+    out=share/'cache-family'
+    if (out/'result.json').is_file():record['result']=json.loads((out/'result.json').read_text())
+    folder,tool=cache_family_tool(recipe,share)
+    spec=json.loads((folder/'build/cache/config.json').read_text())
+    for entry in sorted((out/'out').glob('*/entry.json')) if (out/'out').is_dir() else []:
+        started=time.monotonic()
+        try:tool['check_entry'](entry.parent,spec,record['key'])
+        except (tool['Refused'],OSError,ValueError,KeyError) as error:
+            record['refused']=dict(key=entry.parent.name,reason=str(error))
+            print('golden-run: shared-cache family %s not kept: %s'%(entry.parent.name,error),flush=True)
+            shutil.rmtree(entry.parent);continue
+        Path(store).mkdir(parents=True,exist_ok=True)
+        target=Path(store)/entry.parent.name
+        if target.exists():shutil.rmtree(target)
+        os.rename(entry.parent,target);os.utime(target/'entry.json')
+        record['stored']=dict(key=target.name,check_seconds=round(time.monotonic()-started,1))
+    used=record.get('result',{}).get('key') if record.get('result',{}).get('outcome')=='hit' else None
+    if used and (Path(store)/used/'entry.json').is_file():os.utime(Path(store)/used/'entry.json')   # newest: just used
+    entries=sorted(Path(store).glob('*/entry.json'),key=lambda p:-p.stat().st_mtime) if Path(store).is_dir() else []
+    record['pruned']=[]
+    for entry in entries[keep:]:
+        shutil.rmtree(entry.parent);record['pruned'].append(entry.parent.name)
+    return record
+
+
 TARGET_DATA='target-data.json'     # in the kit: the target's platform_data, which hooks read at HAO_TARGET_DATA
 
 
@@ -307,7 +374,7 @@ def target_environment(recipe, kit_root):
     return dict(HAO_TARGET_MODEL=target_of(recipe)[0],HAO_TARGET_DATA=kit_root+'/'+TARGET_DATA)
 
 
-def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_root=GUEST):
+def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_root=GUEST, cache_family=False):
     """The assembler configuration for the kit staged in SHARE, seen at KIT_ROOT by the Mac that assembles, with its
     local copies in LOCAL. golden-run's guest sees the kit at GUEST; kit.json has it with pipeline/kit.py's
     placeholders."""
@@ -343,7 +410,9 @@ def guest_config(recipe, share, local, overlays=False, cryptex_cache=False, kit_
                                       installer=local+'/source/golden-overlays.py',
                                       livepatch=local+'/source/livepatch.py')) if overlays else {}),
                 **(dict(cache_rebuild_hook=recipe['cache_rebuild_hook']) if recipe.get('cache_rebuild_hook') else {}),
-                **(dict(cryptex_cache=GUEST+'/cryptex-cache') if cryptex_cache else {}))
+                **(dict(cryptex_cache=GUEST+'/cryptex-cache') if cryptex_cache else {}),
+                # a builder build's store of verified shared-cache families (prepare_cache_family); never in a kit
+                **(dict(cache_family=GUEST+'/cache-family') if cache_family else {}))
 
 
 def stage_copy_inventory(share, config, command):
@@ -618,7 +687,8 @@ def incremental_record(state, share, input_records, recipe, local, store, previo
 
 
 def run(recipe_path, repository, work=None, record=None, base=None, timeout=14400, skip_optional=(), overlays=None,
-        cryptex_cache=True, kit_only=False, recovery_commands=False, link_on_target=False, previous=None, lane=None):
+        cryptex_cache=True, kit_only=False, recovery_commands=False, link_on_target=False, previous=None, lane=None,
+        cache_family=True):
     """Stage the kit (WORK/share) and assemble it in a builder VM clone; KIT_ONLY stops after staging (no VM, no
     builder lock, no repository): the kit is then assembled by pipeline/stages/golden-assemble.sh elsewhere. PREVIOUS:
     (record folder, build.json) of the build to plan incrementally from (golden-run --from)."""
@@ -735,8 +805,12 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             if cryptex_cache:
                 state['cryptex_cache']=prepare_cryptex_cache(recipe,share,store/'cache/cryptex',lockrows,
                                                              (golden_lock,build_lock,common));write(record/'build.json',state)
+            if cache_family and not kit_only:
+                found=prepare_cache_family(recipe,share,store/'cache/shared-cache')
+                if found:state['cache_family']=found;write(record/'build.json',state)
+            family=bool(state.get('cache_family'))
             stage_target(recipe,share)   # HAO_TARGET_DATA of every hook and post
-            config=guest_config(recipe,share,local,overlays=bool(overlays),cryptex_cache=cryptex_cache)
+            config=guest_config(recipe,share,local,overlays=bool(overlays),cryptex_cache=cryptex_cache,cache_family=family)
             copy_digest=stage_copy_inventory(share,config,command)
             config.update(copy_inventory=GUEST+'/copy-inventory.json',copy_image_sha256=copy_digest)
             write(share/'declared.json',declared_files(share))   # what golden-image records per recipe (hao verify)
@@ -745,7 +819,7 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             # The same configuration with the kit and local roots as placeholders: what golden-assemble.sh renders
             # in the guest (equal to guest-config.json there), on an Intel Mac or in the target's Recovery.
             write(share/'kit.json',KIT['template'](guest_config(recipe,share,local,overlays=bool(overlays),
-                                                               cryptex_cache=cryptex_cache),
+                                                               cryptex_cache=cryptex_cache,cache_family=family),
                                                   recipe_path.stem,GUEST,local))
             shutil.copy2(share/'kit.json',record/'kit.json')
             for name in ('patches.txt','MANIFEST.txt','profile.json',TARGET_DATA):
@@ -797,6 +871,8 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
                 state['prelinked_kc']['stored']=True;write(record/'build.json',state)
             if cryptex_cache:
                 collect_cryptex_cache(share,store/'cache/cryptex',state['cryptex_cache']);write(record/'build.json',state)
+            if 'cache_family' in state:
+                collect_cache_family(recipe,share,store/'cache/shared-cache',state['cache_family']);write(record/'build.json',state)
             state['status']='capturing';write(record/'build.json',state)
             capture_workspace(state,output,command)
         except BaseException as error:
@@ -808,6 +884,9 @@ def run(recipe_path, repository, work=None, record=None, base=None, timeout=1440
             result=share/'cryptex-cache/result.json'
             if cryptex_cache and 'cryptex_cache' in state and 'result' not in state['cryptex_cache'] and result.is_file():
                 state['cryptex_cache']['result']=json.loads(result.read_text())   # failed build: nothing is stored
+            result=share/'cache-family/result.json'
+            if 'cache_family' in state and 'result' not in state['cache_family'] and result.is_file():
+                state['cache_family']['result']=json.loads(result.read_text())    # failed build: nothing is stored
             output=share/'out-golden'
             if output.exists():
                 record_output=record/'guest-output';record_output.mkdir(exist_ok=True)
@@ -983,6 +1062,9 @@ def main():
     parser.add_argument('--no-cryptex-cache',action='store_true',
                         help='build golden-gate-userspace\'s sealed cryptex images even when store/cache/cryptex has '
                              'them for the same inputs, code and builder tools (and store nothing)')
+    parser.add_argument('--no-cache-family',action='store_true',
+                        help='build the shared-cache family in the builder even when store/cache/shared-cache has a '
+                             'verified one for the same spec, inventory and pins (and store nothing)')
     parser.add_argument('--from',dest='previous',type=Path,metavar='PREVIOUS',
                         help='plan the build incrementally from PREVIOUS (an image repository, or a build record): '
                              'what changed since it and the saved point to start from (pipeline/incremental.py)')
@@ -1017,7 +1099,7 @@ def main():
             print('golden-run: refused: '+'\n'.join(refusal),file=sys.stderr);sys.exit(3)
         run(args.recipe,args.repo,args.work,args.record,args.base,args.timeout,args.skip_optional,overlays,
             cryptex_cache=not args.no_cryptex_cache,kit_only=args.stage_kit,recovery_commands=args.recovery_commands,
-            link_on_target=args.link_on_target,previous=previous,lane=args.lane)
+            link_on_target=args.link_on_target,previous=previous,lane=args.lane,cache_family=not args.no_cache_family)
 
 
 if __name__=='__main__':main()
