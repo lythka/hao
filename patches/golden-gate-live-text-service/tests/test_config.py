@@ -88,7 +88,7 @@ class ConfigTests(unittest.TestCase):
             record.parent.mkdir(parents=True)
             providers = {UMBRELLA.lstrip('/'): want}
             record.write_text(json.dumps(dict(providers=providers)))
-            with self.assertRaisesRegex(ValueError, 'libhelloblur.dylib is neither'):
+            with self.assertRaisesRegex(ValueError, 'libHaoMetalShim.dylib is neither'):
                 m.installed_runtime(system)
             providers[m.STARTUP] = '0' * 64
             record.write_text(json.dumps(dict(providers=providers)))
@@ -98,7 +98,7 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'folded with its manifest bytes'):
                 m.installed_runtime(system)
             (system/m.STARTUP).write_bytes(b'header ' + UMBRELLA.encode() + b'\0 tail')
-            with self.assertRaisesRegex(ValueError, 'only /usr/lib/libhelloblur.dylib is on disk'):
+            with self.assertRaisesRegex(ValueError, 'only /usr/lib/libHaoMetalShim.dylib is on disk'):
                 m.installed_runtime(system)
 
 
