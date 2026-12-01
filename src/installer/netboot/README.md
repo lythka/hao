@@ -156,6 +156,10 @@ netboot-booter [--check]` runs the script below; the same source and compiler gi
 Apple-silicon build Mac, 2026-11-30: sha256 000c5940...e1a both times). Homebrew's `x86_64-elf-gcc` is a cross
 compiler for Intel and Apple-silicon Macs alike, so either can rebuild it; users download the pinned file.
 
+Its corresponding source (GPL-2.0) is the row `netboot_booter_source`: `python3.14 -I src/build netboot-booter-source`
+runs `ipxe/source-tar.py`, a deterministic `ipxe-v2.0.0-source.tar` of every file of iPXE at the pinned commit, with
+`NOTICE.md` and `ipxe/`. A release publishes it beside the booter (release.json `"sources"`, `SHA256SUMS`).
+
 `sh src/installer/netboot/ipxe/build-ipxe.sh [OUT]` (default `src/installer/netboot/build/tftp`) builds `snponly.efi`: iPXE v2.0.0
 (commit `12798ec2`, cloned into `store/inputs/ipxe-src/ipxe` or `IPXE_SRC` if missing) as `snponly.efi`, which uses
 the firmware's own network driver, with `embedded.ipxe` built in (DHCP only, no IPv6 wait; syslog to the server;

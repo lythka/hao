@@ -100,8 +100,8 @@ installation in a macOS virtual machine, as the image build does ([Building](bui
 ## What must match
 
 Every file in each release's `SHA256SUMS`, every file `release.json` lists under `assets` (the members of
-`hao-vX.Y.Z.tar`, which is itself a deterministic tar of them in the listed order) and the `release.json`, byte for
-byte, except these four, in a release that ships them:
+`hao-vX.Y.Z.tar`, which is itself a deterministic tar of them in the listed order) or `sources` (`src/build
+netboot-booter-source`) and the `release.json`, byte for byte, except these four, in a release that ships them:
 
 | File in the release | What it is |
 |---|---|

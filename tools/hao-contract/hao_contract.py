@@ -451,6 +451,30 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
             inside.add(e['file'])
         elif e['url'] != want:
             bad.append('release: asset %s url %s is not %s' % (e['row'], e['url'], want))
+    # "sources": the corresponding source of a published GPL program (optional), its own file on the release page
+    sources = r.get('sources', [])
+    if not isinstance(sources, list):
+        bad.append('release: sources is not a list')
+        sources = []
+    asset_rows = {e.get('row') for e in r['assets']}
+    for e in sources:
+        if not isinstance(e, dict):
+            bad.append('release: a sources entry is not an object')
+            continue
+        b = pinned('source', e, ('row', 'for', 'file', 'url', 'size', 'sha256'))
+        bad += b
+        if b:
+            continue
+        if e['for'] not in asset_rows:
+            bad.append('release: source %s is for %s, which is not one of the release\'s assets' % (e['row'], e['for']))
+        if '/' in e['file'] or e['file'] in ('.', '..'):
+            bad.append('release: source %s file %r is not a plain file name' % (e['row'], e['file']))
+        if e['file'] in files:
+            bad.append('release: asset file %s is listed twice' % e['file'])
+        files.add(e['file'])
+        want = '%s/%s/%s' % (url_prefix.rstrip('/'), name, e['file'])
+        if e['url'] != want:
+            bad.append('release: source %s url %s is not %s' % (e['row'], e['url'], want))
     if bundle is not None:
         bad += ['release: bundle member %s is not an asset that names the bundle' % m
                 for m in bundle['members'] if m not in inside]
@@ -477,7 +501,7 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
         bad.append('release: expected must map each step to a sha256')
     if stage is not None:
         stage = Path(stage)
-        for e in r['assets']:
+        for e in r['assets'] + [s for s in sources if isinstance(s, dict)]:
             if e.get('file') in inside:
                 continue
             f = stage / str(e.get('file', ''))

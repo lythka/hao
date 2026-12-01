@@ -13,7 +13,9 @@ source. `ipxe/quiet-banner.patch` modifies iPXE source and
 is distributed under the same license; `ipxe/embedded.ipxe` and `ipxe/local-console.h` are built into the booter.
 iPXE's source is not in this repository: the build script clones the pinned tag and checks the commit. Whoever
 distributes the built booter must also offer that iPXE source, these patches and the build script. A release that
-publishes the booter (input row `netboot_booter`) offers them with it.
+publishes the booter (input row `netboot_booter`) publishes them beside it as `ipxe-v2.0.0-source.tar` (input row
+`netboot_booter_source`, made by `ipxe/source-tar.py`: every file of iPXE at the pinned commit, this notice and
+`ipxe/`), listed in its release.json "sources" and SHA256SUMS.
 
 ## musl `elf.h` (MIT), a build input only
 

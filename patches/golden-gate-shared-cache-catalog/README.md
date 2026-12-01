@@ -39,6 +39,7 @@ the row's artifact (UUID 31DA2287); `prespecialization-adoption.py judge` PASS (
 and Optional<UUID> resolve to the generated metadata.
 
 ## Revisions
+- r11 2026-11-30 `target_step.writes` names the providers of fold-in-metal27-26B131 (golden-gate-shared-cache src/providers.txt): Metal's shim libHaoMetalShim and the MTLCompiler 32023/32024 stand-ins in, MetalOld, libhelloblur and the two GPUCompiler 31001 libraries out. A declaration only: what the step does is unchanged.
 - r10 2026-11-27 The cache files are declared as made on the target (the fold writes them into the OS cryptex it seals there) and the target step does only that (no "whole"); the overlays no longer copy the row's family. Nothing it installs changes.
 - r9 2026-11-20 Verify adds the on-target adoption check (src/cache/shared-cache prespecialization-adoption.py); r8's
   family validated on hardware (a0bae56). Nothing it installs changes.

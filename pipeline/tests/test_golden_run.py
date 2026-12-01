@@ -184,7 +184,8 @@ class GoldenRun(unittest.TestCase):
     def test_cache_family_stages_the_keyed_entry_and_keeps_checked_ones(self):
         """prepare_cache_family: the key from the staged hook's build/cache (spec, inventory, pins); only that entry is
         cloned into in/. collect_cache_family: an offered family checked against its record and the spec's pins is
-        kept, one that does not check is discarded (never fails the build), and the store keeps the newest."""
+        kept, one that does not check is discarded (never fails the build), and the store's older entries are listed as
+        prunable, never deleted."""
         import hashlib,uuid
         rows=[('oclp-hook','darwin27-kernel'),('oclp-hook','golden-gate-userspace'),('oclp-hook','cache-hook')]
         header=b'dyld_v1'.ljust(88,b'\0')+uuid.UUID(int=2).bytes
@@ -210,7 +211,7 @@ class GoldenRun(unittest.TestCase):
             offer(record['key'])
             (share/'cache-family/result.json').write_text(json.dumps(dict(key=record['key'],outcome='stored')))
             done=RUN['collect_cache_family'](recipe,share,store,dict(record))
-            self.assertEqual((done['stored']['key'],done['pruned']),(record['key'],[]))
+            self.assertEqual((done['stored']['key'],done['prunable']),(record['key'],[]))
             # the next build stages it
             shutil.rmtree(share/'cache-family')
             self.assertEqual(RUN['prepare_cache_family'](recipe,share,store)['staged'],[record['key']])
@@ -221,9 +222,10 @@ class GoldenRun(unittest.TestCase):
             self.assertIn('differs from the spec',done['refused']['reason'])
             self.assertFalse((share/'cache-family/out'/record['key']).exists())
             self.assertEqual((store/record['key']/'dyld_shared_cache_x86_64').read_bytes(),header)
-            # keep the newest
+            # older entries are reported, never deleted
             old=store/'k0';old.mkdir();(old/'entry.json').write_text('{}');os.utime(old/'entry.json',(1,1))
-            self.assertEqual(RUN['collect_cache_family'](recipe,share,store,dict(record),keep=1)['pruned'],['k0'])
+            self.assertEqual(RUN['collect_cache_family'](recipe,share,store,dict(record),keep=1)['prunable'],['k0'])
+            self.assertTrue((old/'entry.json').is_file())
             config=RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job',cache_family=True)
             self.assertEqual(config['cache_family'],'/private/var/ssdshare/cache-family')
             self.assertNotIn('cache_family',RUN['guest_config'](dict(size_bytes=80,name='GG'),share,'/guest/job'))

@@ -18,8 +18,9 @@
         its digest, the rows it reads and its unvalidated recipes, which are also in "unvalidated". Its recipes are
         gated as the image's are; an owner waiver for one names "installer": PATCH_SET instead of a profile.
         With --stage, the release's files are written into DIR (new or empty): `hao` (the bootstrap), release.json
-        (when OUT.json is in DIR), SHA256SUMS and hao-VERSION.tar (every file of ours); checked against
-        release.json after; the patch tracker and catalog (patches.py tracker, catalog) go to DIR.docs beside it.
+        (when OUT.json is in DIR), SHA256SUMS, hao-VERSION.tar (every file of ours) and the corresponding source of
+        each GPL program it publishes (release.json "sources": an ours row's release-classes.json
+        "corresponding_source", e.g. the iPXE source beside the NetBoot booter); checked against release.json after; the patch tracker and catalog (patches.py tracker, catalog) go to DIR.docs beside it.
         Those are the files of the GitHub release, byte for byte: the release.json that is tested
         is the one published (cut once; there is no candidate cut and no second cut).
         Refused while the release is incomplete (a pending row, an ours row without a clean producer, a row with no
@@ -526,7 +527,8 @@ def make_asset(row, hit, entry, stage=None):
 
 
 # The one release place: hao-patcher's GitHub release VERSION holds hao, release.json, SHA256SUMS (and their .sig
-# when signed) and hao-VERSION.tar. Only the README's command asks for releases/latest; nothing a release holds does.
+# when signed), hao-VERSION.tar and the corresponding sources ("sources"). Only the README's command asks for
+# releases/latest; nothing a release holds does.
 RELEASES = 'https://github.com/lythka/hao-patcher/releases'
 ASSET_URL = RELEASES + '/download/%s/%s'
 RECORDS = TOP / 'docs' / 'releases'          # docs/releases/VERSION.md: a release's record and walkthrough
@@ -583,6 +585,7 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
     problems += installer_bad
     unvalidated += installer_unvalidated
     downloads, assets, made, harvested, in_checkout, pending, dev_local = [], [], [], [], [], [], []
+    source_of, sources = [], []
     runtime_commit = None
     runtime_rows = {'hao-runtime':'hao_runtime', 'hao-runtime-fold':'hao_runtime_fold',
                     'hao-runtime-fold-catalog':'hao_runtime_fold_catalog'}
@@ -667,9 +670,16 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             if entry.get('made_on_mac_files'):
                 item['completed_on_mac'] = entry['made_on_mac_files']
             assets.append(item)
+            if entry.get('corresponding_source'):
+                source_of.append((row, entry['corresponding_source']))
         else:
             problems.append('%s: unknown class %r' % (row, kind))
-    files = [x['file'] for x in assets]
+    for row, src in source_of:
+        item, bad = source_item(a, row, src, data.get(src), name, stage, notes)
+        problems += bad
+        if item:
+            sources.append(item)
+    files = [x['file'] for x in assets + sources]
     problems += ['asset file %s is made by two rows' % f for f in sorted({f for f in files if files.count(f) > 1})]
     head = subprocess.run(['git', '-C', str(TOP), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
     dirty = bool(subprocess.run(['git', '-C', str(TOP), 'status', '--porcelain', '--untracked-files=no'],
@@ -688,7 +698,8 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
            'oclp': a['oclp'], 'hao_patcher': head, 'hao_runtime': runtime_commit or '',
            'hao_runtime_archives': [{k: x[k] for k in ('row', 'file', 'size', 'sha256', 'commit')}
                                     for x in assets if x.get('repo') == 'hao-runtime'],
-           'downloads': downloads, 'assets': assets, 'made_on_mac': made, 'harvested': sorted(harvested),
+           'downloads': downloads, 'assets': assets, 'sources': sources, 'made_on_mac': made,
+           'harvested': sorted(harvested),
            'expected': {},
            'state': 'complete' if not problems else 'incomplete',
            'unproven': True,
@@ -710,6 +721,31 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
     if refs:
         problems.append('release.json names %s: reword the row or its class' % ', '.join(refs))
     return rel, problems
+
+
+def source_item(a, row, src, entry, version, stage, notes):
+    """(release.json "sources" entry, problems) for SRC, the corresponding source of the published row ROW (a GPL
+    program: release-classes.json "corresponding_source"). It is its own file on the release page, beside the bundle
+    and listed in SHA256SUMS; never fetched or placed by hao (no build reads it). SRC is an ours row of its own,
+    resolved as release_rows resolves a row (the golden build, the donor build, then common)."""
+    if not entry or entry.get('class') != 'ours' or entry.get('publish') != 'file':
+        return None, ['%s: the corresponding source of %s needs an ours file class in release-classes.json' % (src, row)]
+    lock = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
+    folders = [TOP / 'pipeline/inputs/golden' / a['golden_build'], TOP / 'pipeline/inputs' / a['donor_build'],
+               TOP / 'pipeline/inputs/common']
+    hit = next(((f, t[src]) for f, t in ((f, lock['rows'](str(f))) for f in folders if f.is_dir()) if src in t), None)
+    record, detail = classify(src, hit)
+    if record not in ('reproducible', 'reproducible-except'):
+        return None, ['%s: ours, but %s (%s)' % (src, record, detail)]
+    repo, commit = public_provenance(src, *producer_of(src, hit), notes)
+    file, size, digest, bad = make_asset(src, hit, entry, stage)
+    if bad:
+        return None, bad
+    item = {'row': src, 'for': row, 'file': file, 'url': ASSET_URL % (version, file), 'size': size, 'sha256': digest,
+            'commit': commit, 'repo': repo, 'licence': entry.get('licence', ''), 'reason': entry['reason']}
+    if repo is None:
+        del item['repo']
+    return item, []
 
 
 PLACED = ('downloads', 'assets', 'made_on_mac')      # the entries a profile's "rows" name (each has a "row")
@@ -756,7 +792,7 @@ def merge_releases(cuts):
             if name in rel['profiles']:
                 raise ValueError('profile %s is cut twice' % name)
         rel['profiles'].update(other.get('profiles', {}))
-        for k in PLACED + ('in_checkout', 'pending', 'dev_local'):
+        for k in PLACED + ('sources', 'in_checkout', 'pending', 'dev_local'):
             have = {x['row']: x for x in rel.get(k, [])}
             for x in other.get(k, []):
                 if x['row'] not in have:
@@ -778,7 +814,7 @@ def merge_releases(cuts):
     # a row one profile ships (e.g. a harvested cache as an asset for its target) and another leaves harvested is
     # listed once, as placed; that profile's own "harvested" still names it
     rel['harvested'] = sorted(set(rel.get('harvested', [])) - placed)
-    files = [x['file'] for x in rel.get('assets', [])]
+    files = [x['file'] for x in rel.get('assets', []) + rel.get('sources', [])]
     problems += ['asset file %s is made by two rows' % f for f in sorted({f for f in files if files.count(f) > 1})]
     problems = list(dict.fromkeys(problems))
     if 'state' in rel:
@@ -1016,11 +1052,11 @@ def write_docs(stage):
 
 def check_stage(rel, stage):
     """Problems: the bundle staged with every asset that names it inside (bundle_problems), every other asset staged
-    with its size and sha256, nothing else staged but release.json, SHA256SUMS, their signatures (SIGNATURES) and
-    dotfiles."""
+    with its size and sha256 (and every corresponding source, "sources"), nothing else staged but release.json,
+    SHA256SUMS, their signatures (SIGNATURES) and dotfiles."""
     stage = Path(stage)
     bad = bundle_problems(rel, stage)
-    loose = [x for x in rel['assets'] if not x.get('bundle')]
+    loose = [x for x in rel['assets'] if not x.get('bundle')] + list(rel.get('sources', []))
     names = {x['file'] for x in loose}
     for x in loose:
         f = stage / x['file']
@@ -1131,7 +1167,7 @@ def main(argv):
             for p in blocked:
                 print('  ' + p, file=sys.stderr)
             if stage is not None:
-                for x in rel['assets']:
+                for x in rel['assets'] + rel.get('sources', []):
                     (stage / x['file']).unlink(missing_ok=True)
                 if rel.get('bundle'):
                     (stage / rel['bundle']['file']).unlink(missing_ok=True)

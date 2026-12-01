@@ -6,5 +6,6 @@
 # import to metal-compiler-compat's library (one compile path, in process).
 # A release publishes the shim, the stand-ins and the cut's check (release-classes.json include); the user's Mac makes
 # Metal27 and the cut's report from its own 26B131 Rosetta cache (src/metal/adapter/on-mac, Python and codesign).
+# The check keeps check.py's counts and errors; its decoding_artifacts (lines of Apple's disassembly) is a count only.
 # hash: without build.json  # the build record: a remake of the same outputs matches
-c28c0e3a7be4b03b3a79641c537b4eeca65a61397312507047513748ec057a63 store/artifacts/metal27-installed-20261130-3a3ceebc38a5
+430ccdb33ec77e789742f86ea996f90920f931bd6fb756a05dc912cb33351103 store/artifacts/metal27-installed-20261130-79c6ecb5d700

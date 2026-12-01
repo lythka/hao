@@ -565,6 +565,30 @@
     ]
    ]
   },
+  "netboot-booter-source": {
+   "group": "installer",
+   "dir": "src/installer/netboot",
+   "arch": "source (tar)",
+   "note": "the NetBoot booter's corresponding source (GPL-2.0): every file of iPXE at the commit build-ipxe.sh pins, with NOTICE.md and ipxe/ (patches, embedded script, build script); a deterministic tar a release publishes beside the booter",
+   "sources": [
+    "NOTICE.md",
+    "ipxe"
+   ],
+   "outputs": [
+    "ipxe-v2.0.0-source.tar"
+   ],
+   "rows": [
+    "netboot_booter_source"
+   ],
+   "steps": [
+    [
+     "python3.14",
+     "-I",
+     "{dir}/ipxe/source-tar.py",
+     "{out}"
+    ]
+   ]
+  },
   "btpower": {
    "group": "recovery",
    "dir": "src/recovery/btpower",
