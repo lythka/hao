@@ -82,6 +82,29 @@ class Composed(unittest.TestCase):
         self.assertEqual(G['composed_paths'](recipe, path), recipe)
         self.assertEqual(G['target_path'](recipe), TOP / 'pipeline/targets/mbp92.json')
 
+    def test_an_unreviewed_base_esp_gets_reasons_and_provenance_named_for_its_source(self):
+        import plistlib
+        path = self.root / 'assemblies' / 'macbookpro15-1-26B131.json'
+        recipe = G['composed_paths'](json.loads(path.read_text()), path)
+        esp = Path(self.tmp.name) / 'esp'
+        kext = esp / 'EFI/OC/Kexts/USB-Map.kext/Contents'
+        kext.mkdir(parents=True)
+        (kext / 'Info.plist').write_bytes(b'map')
+        config = {'Kernel': {'Add': [{'BundlePath': 'USB-Map.kext', 'Enabled': True},
+                                     {'BundlePath': 'Lilu.kext', 'Enabled': True}], 'Quirks': {'ThirdPartyDrives': True}},
+                  'DeviceProperties': {'Add': {'PciRoot(0x0)/Pci(0x2,0x0)': {}}}, 'Misc': {'Security': {}},
+                  'NVRAM': {'Add': {}, 'Delete': {}, 'WriteFlash': True}}
+        (esp / 'EFI/OC/config.plist').write_bytes(plistlib.dumps(config))
+        data = G['unreviewed_base'](recipe, esp)
+        R = runpy.run_path(str(TOP / 'patches/hao-opencore/src/config_reasons.py'))
+        self.assertEqual(R['missing'](config, R['load_reasons'](data=data), data), [])
+        self.assertIn('OCLP\'s OpenCore build for MacBookPro15,1', data['opencore_reasons']['kext:USB-Map.kext'])
+        self.assertEqual(data['kext_provenance']['USB-Map.kext']['files']['Contents/Info.plist'],
+                         __import__('hashlib').sha256(b'map').hexdigest())
+        self.assertNotIn('Lilu.kext', data['kext_provenance'])            # pinned already: its own check applies
+        nine = json.loads((TOP / 'pipeline/assemblies/mbp92-26B131.json').read_text())
+        self.assertEqual(G['unreviewed_base'](nine, esp), {})                # a reviewed target: reviewed reasons only
+
 
 if __name__ == '__main__':
     unittest.main()
