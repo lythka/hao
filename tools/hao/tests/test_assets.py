@@ -347,6 +347,65 @@ class InputsFromAServer(unittest.TestCase):
                               fetch=lambda *x: (_ for _ in ()).throw(OSError('refused')))
 
 
+class InputsFromTheRelease(unittest.TestCase):
+    """build-image from a release download (no checkout, no --inputs-from): create-installer's own steps."""
+    RELEASE = dict(release='v0.0.0-test', assembly='mbp92-x',
+                   downloads=[dict(row='kdk', name='KDK.dmg', url='https://example.invalid/KDK.dmg', size=3,
+                                   sha256='a' * 64)],
+                   assets=[dict(row='fl', file='fl', url='https://example.invalid/hao.tar', size=2, sha256='b' * 64)],
+                   made_on_mac=[dict(row='darwin27_kernel', producer='src/kernel/foundation/kernel-foundation kernel'),
+                                dict(row='tahoe_kmutil', from_row='tahoe_donors')])
+
+    def acquire(self, fetched):
+        class Failed(Exception):
+            pass
+        rows = [dict(name='KDK.dmg', size=3, kind='download'), dict(name='fl', size=2, kind='asset')]
+        return {'load': lambda path, **kw: rows, 'fetch': lambda rows, cache, on_event: fetched.append((rows, cache)),
+                'final_path': lambda cache, r: Path(cache) / r['name'], 'AcquireError': Failed}
+
+    def run_inputs(self, d, to, dry_run=False):
+        import installer as INST
+        top = Path(d) / 'kit'; (top / 'tools/hao').mkdir(parents=True)
+        release = top / 'tools/hao/release.json'; release.write_text(json.dumps(self.RELEASE))
+        os.chmod(d, 0o755)
+        a = mock.Mock(to=to, dry_run=dry_run, cache=None, work=str(to / 'hao-build-1'), image_profile=None)
+        out = io.StringIO()
+        c = CON.Console('files', out=out, ask=lambda q: '')
+        fetched, ran = [], []
+        with mock.patch.object(INST, 'TOP', top):
+            path, rel = BUILD.user_release(mock.Mock(inputs_from=None, assets=None, release=str(release)))
+            BUILD.release_inputs(a, c, path, rel, self.acquire(fetched),
+                                 run=lambda cmd, env=None: ran.append([str(x) for x in cmd]) or 0)
+        return fetched, ran, out.getvalue()
+
+    def test_a_release_download_fetches_then_makes_the_rest_on_this_mac(self):
+        with tempfile.TemporaryDirectory() as d:
+            to = Path(d) / 'Ext'
+            fetched, ran, text = self.run_inputs(d, to)
+            self.assertEqual(to / 'hao-downloads', fetched[0][1])           # a drive keeps the downloads
+            self.assertEqual(['place', 'make-on-mac', 'place'], [Path(cmd[2]).name for cmd in ran])
+            make = ran[1]
+            self.assertEqual(str(to / 'hao-build-1' / 'userspace'), make[make.index('--userspace-on') + 1])
+            self.assertIn('2 made on this Mac', text)
+
+    def test_this_macs_disk_keeps_the_userspace_in_the_store_and_a_dry_run_fetches_nothing(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(BUILD, 'HOME_IMAGES', Path(d) / 'hao-images'):
+            fetched, ran, _ = self.run_inputs(d, Path(d) / 'hao-images')
+            self.assertEqual(BUILD.BUILDS.parent, fetched[0][1])
+            self.assertNotIn('--userspace-on', ran[1])
+            fetched, ran, text = self.run_inputs(d + '/again', Path(d) / 'hao-images', dry_run=True)
+            self.assertEqual(([], []), (fetched, ran))
+            self.assertIn('darwin27_kernel', text)
+            self.assertIn('from tahoe_donors', text)
+
+    def test_a_checkout_or_named_inputs_take_nothing_from_a_release(self):
+        self.assertEqual((None, None), BUILD.user_release(mock.Mock(inputs_from=None, assets=None, release=None)))
+        self.assertEqual((None, None), BUILD.user_release(mock.Mock(inputs_from='http://x/a', assets=None,
+                                                                    release='release.json')))
+        self.assertEqual((None, None), BUILD.user_release(mock.Mock(inputs_from=None, assets='/Volumes/A',
+                                                                    release='release.json')))
+
+
 class OclpSource(unittest.TestCase):
     def test_oclp_source_is_the_pinned_row_and_here_needs_no_vm(self):
         # a Mac without git builds from the oclp_source row (its hash checked like every row), not an unpinned archive

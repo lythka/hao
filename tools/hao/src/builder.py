@@ -836,7 +836,8 @@ def inputs_from(a, c, fetch=None):
     """--inputs-from SOURCE: where the build's inputs come from. A folder is an assets folder (--assets); an http(s)
     URL is a server offering one with its assets.json (the build Mac's NetBoot server, for an installer booted over
     the network with nothing on a local drive): fetched first, every file checked, into hao-inputs on the
-    destination's volume. Without it: --assets, or this checkout's store."""
+    destination's volume. Without it: --assets, a release download's own inputs (release_inputs), or this checkout's
+    store."""
     source = getattr(a, 'inputs_from', None)
     if not isinstance(source, str):
         return
@@ -855,10 +856,16 @@ def inputs_from(a, c, fetch=None):
     a.assets = str(folder)
 
 
-def build_image_user(a, c, host, run=subprocess.call):
-    """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle."""
+def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=None):
+    """build-image without REPO: ask (ask_image), then build here into DESTINATION/NAME as a bundle. Its inputs:
+    --inputs-from or --assets, else a release download's own (release_inputs), else (a checkout) the checkout's
+    store."""
     ask_image(a, c, host)
     a.out_given = False
+    release_path, release = user_release(a)
+    if release and not isinstance(getattr(a, 'assembly', None), str):
+        import installer as INST
+        a.assembly = INST.release_assembly(release, image_profile(a))     # as create-installer: the release's image
     profile, path, asm, groups = resolve(a, c, 'build-image')
     inputs_from(a, c)
     if isinstance(getattr(a, 'assets', None), str):
@@ -867,6 +874,8 @@ def build_image_user(a, c, host, run=subprocess.call):
     a.here, a.bundle = True, True
     if not getattr(a, 'work', None) and a.to != HOME_IMAGES:
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
+    if release:
+        release_inputs(a, c, release_path, release, acquire, make_run)
     if a.dry_run:
         show_steps(c, 'build-image-bundle', groups)
         c.done('dry run: nothing built; the bundle would be %s' % a.out)
@@ -875,9 +884,58 @@ def build_image_user(a, c, host, run=subprocess.call):
     return build_image_here(a, c, host, path, groups, run, profile=profile, asm=asm)
 
 
-def build_image(a, c, run=subprocess.call, host=None):
+def user_release(a):
+    """(path, release) the user's build-image takes its inputs from: a.release, the verified copy of the release.json
+    beside hao (or --release) that hao's signed_build sets for a release download. (None, None) in a checkout (no
+    release.json beside hao) and when --inputs-from or --assets names the inputs."""
+    if isinstance(getattr(a, 'inputs_from', None), str) or isinstance(getattr(a, 'assets', None), str):
+        return None, None
+    release = getattr(a, 'release', None)
+    if not isinstance(release, (str, Path)):
+        return None, None
+    path = Path(release)
+    try:
+        return path, json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None, None
+
+
+def release_inputs(a, c, release_path, release, acquire=None, run=None):
+    """build-image from a release (no --inputs-from, no --assets): its inputs come as create-installer's do, by the
+    same steps: the release's view for the chosen image (installer.profile_release), every file it pins downloaded
+    and checked by size and sha256 (installer.download: tools/acquire), then the rows made on this Mac from Apple's
+    downloads (installer.make_rows: pipeline/place, make-on-mac, place, each row checked by its sha256). Every row
+    lands in this hao's store/, where the kit's staging (golden-run --stage-kit) reads and checks it again. A drive
+    destination also holds the downloads and the userspace images (make-on-mac --userspace-on), off this Mac's disk."""
+    import installer as INST
+    away = a.to != HOME_IMAGES
+    given = getattr(a, 'cache', None)
+    cache = Path(given) if isinstance(given, (str, Path)) else (a.to / 'hao-downloads' if away else BUILDS.parent)
+    release_path, release = INST.profile_release(a, release_path, release, cache)
+    made = release.get('made_on_mac') or []
+    c.item('inputs  release %s: %d downloads, %d of our files, %d made on this Mac' % (
+        release.get('version') or release.get('release'), len(release.get('downloads') or []),
+        len(release.get('assets') or []), len(made)), 'steps', ev='inputs.release', release=str(release_path),
+        cache=str(cache), made_on_mac=len(made))
+    if not a.dry_run:
+        cache.mkdir(parents=True, exist_ok=True)
+    INST.download(c, release_path, cache, acquire or runpy.run_path(str(INST.ACQUIRE)), a.dry_run,
+                  label='Download', untouched='nothing was built')
+    if a.dry_run:
+        for row in made:
+            c.item('make  %-34s %s' % (row['row'], row.get('producer') or 'from %s' % row.get('from_row')), 'files',
+                   ev='inputs.make', row=row['row'])
+        return
+    userspace = Path(a.work) / 'userspace' if away and isinstance(getattr(a, 'work', None), str) else None
+    if userspace:
+        userspace.mkdir(parents=True, exist_ok=True)
+    INST.make_rows(a, c, release_path, cache, userspace, run=run, untouched='nothing was built')
+    c.item('inputs  every row downloaded, placed or made here, and checked by sha256', 'steps', ok=True)
+
+
+def build_image(a, c, run=subprocess.call, host=None, acquire=None):
     if getattr(a, 'out', None) is None:
-        return build_image_user(a, c, host or MAC.SystemHost(), run)
+        return build_image_user(a, c, host or MAC.SystemHost(), run, acquire=acquire)
     profile, path, asm, groups = resolve(a, c, 'build-image')
     if getattr(a, 'assets', None):
         use_assets(a, c, path)

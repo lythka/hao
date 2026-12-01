@@ -991,6 +991,16 @@ def signed_create(a, c):
     return a
 
 
+def signed_build(a, c):
+    """build-image: the release beside hao (or --release) verified when the user's build takes its inputs from it (no
+    REPO, --inputs-from or --assets); from a checkout every input is a hash-checked row of its store."""
+    if a.out is None and not a.inputs_from and not a.assets:
+        path = Path(a.release) if a.release else HERE / 'release.json'
+        if os.path.lexists(path):
+            a.release = str(signed_release(a, c, path))
+    return a
+
+
 def signed_netboot(a, c):
     """create-installer --netboot: the release beside hao (or --release) verified when there is one; from a checkout
     every input is a hash-checked row."""
@@ -1103,7 +1113,13 @@ def main():
                         'asked when not given')
     q.add_argument('--inputs-from', metavar='DIR|URL',
                    help='the build\'s inputs: an assets folder, or a server offering one (its assets.json; the build '
-                        'Mac\'s NetBoot server). Default: --assets, or this checkout\'s store')
+                        'Mac\'s NetBoot server). Default: --assets; else, from a release, the files release.json pins '
+                        '(downloaded and checked, the rest made on this Mac, as create-installer does); in a checkout, '
+                        'its store')
+    q.add_argument('--release', help='the release.json to take the inputs from (default: beside hao)')
+    q.add_argument('--cache', type=Path, help='where downloads are kept (default %s; with --to a drive, '
+                   'hao-downloads on it)' % CACHE)
+    signed_args(q)
     q.add_argument('--overlay-system'); q.add_argument('--overlay-store')
     q.add_argument('--allow-unresolved-swaps', action='store_true', help='build although live swaps are unresolved')
     q.add_argument('--assets', help='the assets folder (every input, laid out as the store); a fresh clone builds from it')
@@ -1115,7 +1131,7 @@ def main():
     q.add_argument('--bundle', action='store_true',
                    help='--here on an everyday macOS (root only): REPO is the new image bundle folder; the steps the '
                         'Mac cannot run (firmlinks, the boot snapshot) go into its finish, run by the target')
-    q.set_defaults(fn=guarded(lambda a, c: BUILD.build_image(a, c, host=MAC.SystemHost())))
+    q.set_defaults(fn=guarded(lambda a, c: BUILD.build_image(signed_build(a, c), c, host=MAC.SystemHost())))
     q = sub.add_parser('assets', help='the assets folder a fresh clone builds from')
     q.add_argument('op', choices=['make', 'check', 'index']); q.add_argument('folder')
     q.add_argument('--store', help='make: the store to take the inputs from (default this checkout\'s)')

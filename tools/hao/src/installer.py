@@ -611,8 +611,12 @@ def origin_of(row):
     return ''
 
 
-def download(c, release_path, cache, acquire, dry_run, assets_from=None):
-    """Step 1: every file release.json pins, into the cache, each checked by size and sha256."""
+UNTOUCHED = 'the USB drive is erased and holds no installer yet'    # create-installer's state when these steps fail
+
+
+def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='[1/3] Download', untouched=UNTOUCHED):
+    """Step 1: every file release.json pins, into the cache, each checked by size and sha256. build-image from a
+    release runs it too (builder.release_inputs), with its own LABEL and UNTOUCHED wording."""
     try:
         rows = acquire['load'](release_path, **({'assets_from': assets_from} if assets_from else {}))
     except acquire['AcquireError'] as x:
@@ -629,7 +633,7 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None):
         return rows
     done = {}
     by_name = {r['name']: r for r in rows}
-    task = c.task('[1/3] Download', 'quiet', total=total, unit='bytes')
+    task = c.task(label, 'quiet', total=total, unit='bytes')
 
     def on(ev):
         k = ev['ev']
@@ -658,12 +662,12 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None):
                       why='hao uses only the exact files the release pins',
                       options=['check the internet connection and run the same command again: finished files are '
                                'kept and a partial one resumes', REPORT],
-                      untouched='the USB drive is erased and holds no installer yet')
+                      untouched=untouched)
     except BaseException:
         task.end(False)
         raise
     task.total = None
-    task.update(text='[1/3] Download  %d files, %s' % (len(rows), human_size(total)))
+    task.update(text='%s  %d files, %s' % (label, len(rows), human_size(total)))
     task.end(True)
     c.event('download.done', files=len(rows), bytes=total)
     return rows
@@ -697,10 +701,11 @@ def check_space(c, release, cache, drive_bytes):
     return p
 
 
-def make_rows(a, c, release_path, cache, userspace_on, run=None):
+def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOUCHED):
     """place + make-on-mac: the rows the release does not ship, made here from Apple's files (the IPSW and the
-    installer read by range), the userspace images straight onto the drive. The plan's check has run, so the
-    maintainers' disk floor (pipeline/diskguard.py) is not applied."""
+    installer read by range), the userspace images straight onto the drive (USERSPACE_ON; None: in the store). The
+    plan's check has run, so the maintainers' disk floor (pipeline/diskguard.py) is not applied. build-image from a
+    release runs it too (builder.release_inputs)."""
     if run is None:
         import progress
         run = getattr(c, 'run', None) or progress.Runner(c, 'create-installer')
@@ -711,17 +716,18 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None):
         why = SAFE.others_can_change(where)
         if why:
             raise Stopped('the macOS files were not prepared: %s' % why,
-                          untouched='the USB drive is erased and holds no installer yet',
+                          untouched=untouched,
                           options=['make that folder yours and not writable by others (chmod go-w), or use another'])
     place = [sys.executable, '-I', str(TOP / 'pipeline' / 'place'), str(release_path), str(cache)]
     # place again after the producers: it completes the rows that are plain copies out of rows made here
-    for cmd in (place, [sys.executable, '-I', str(TOP / 'pipeline' / 'make-on-mac'), str(release_path),
-                        '--userspace-on', str(userspace_on), '--cache', str(cache)], place):
+    make = [sys.executable, '-I', str(TOP / 'pipeline' / 'make-on-mac'), str(release_path)] + (
+        ['--userspace-on', str(userspace_on)] if userspace_on else []) + ['--cache', str(cache)]
+    for cmd in (place, make, place):
         c.event('command', argv=cmd)
         if run(cmd, env=env):
             raise Stopped('preparing the macOS files failed',
                           options=['Run the same command again: the files already prepared are kept.', REPORT],
-                          untouched='the USB drive is erased and holds no installer yet')
+                          untouched=untouched)
     c.event('inputs.checked', ok=True)
 
 
