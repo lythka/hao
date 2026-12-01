@@ -360,6 +360,61 @@ class Protocol(Base):
         time.sleep(0.3)
         self.assertTrue(any("pull only" in l for l in s.lines), "".join(s.lines))
 
+    def test_one_list_volumes_then_servers(self):
+        """list-images --all: the installer's one source list, a bundle folder (source=volume) then the server's."""
+        s = self.server()
+        r = self.ssdinstall("list-images", "--all", os.path.join(TMP, "bundles", "test-image"), "--to", "127.0.0.1",
+                            "--find-port", str(s.find), "--model", MODEL, "--wait", "1")
+        lines = [l.split("\t") for l in r.stdout.splitlines()]
+        self.assertEqual(len(lines), 2, r.stdout + r.stderr)
+        self.assertTrue(lines[0][0].endswith("/test-image") and lines[0][-1] == "source=volume", lines[0])
+        self.assertEqual(lines[1][0], f"{s.url}v1/images/test-image")
+        self.assertIn("source=network", lines[1])
+
+    def test_plain_view(self):
+        """--plain (create-installer --netboot): no log lines on the terminal, the question in plain words, the log in --log."""
+        log = os.path.join(self.dir, "server.log")
+        s = self.server(None, "--plain", "--log", log)
+        a = self.post(s.url + "v1/request", f"model={MODEL}\nimage=test-image\n")
+        b = self.post(s.url + "v1/nonce", f"session={a['session']}\nnonce={'55' * 32}\n")
+        code = s.codes.get(timeout=10)
+        self.assertEqual(code, sas(bytes.fromhex(a["digest"]), b"\x55" * 32, bytes.fromhex(b["reveal"])))
+        s.answer("yes")
+        time.sleep(0.3)
+        text = "".join(s.lines)
+        self.assertIn(f"{MODEL} asks for macOS 27. Its screen shows a code.", text)
+        self.assertNotRegex(text, r"(?m)^\d\d:\d\d:\d\d ")
+        with open(log) as f:
+            self.assertIn("REQUEST", f.read())
+
+    def test_files_read_only(self):
+        """--files (create-installer --netboot without an image): the installer's own files, read-only, with Range;
+        the search is answered for any model then; nothing hidden, no listing, no way out of the folder."""
+        files = os.path.join(self.dir, "files")
+        cache = os.path.join(self.dir, "cache", "sha256")
+        os.makedirs(cache)
+        os.makedirs(os.path.join(files, "mirror"))
+        with open(os.path.join(cache, "ab" * 32), "wb") as f:
+            f.write(b"0123456789")
+        os.symlink(cache, os.path.join(files, "mirror", "sha256"))
+        with open(os.path.join(files, "release.json"), "w") as f:
+            f.write("{}")
+        with open(os.path.join(files, ".hidden"), "w") as f:
+            f.write("x")
+        empty = os.path.join(self.dir, "images")
+        os.makedirs(empty)
+        s = self.server(empty, "--files", files)
+        req = urllib.request.Request(f"{s.url}files/mirror/sha256/{'ab' * 32}", headers={"Range": "bytes=2-4"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual((r.status, r.read()), (206, b"234"))
+        self.assertEqual(status(f"{s.url}files/release.json"), 200)
+        for bad in ("files/.hidden", "files/", "files/mirror", "files/../netboot-server.py", "files/mirror/%2e%2e/x"):
+            self.assertEqual(status(s.url + bad), 404, bad)
+        self.assertEqual(status(s.url + "files/release.json", "x=1"), 405)
+        r = self.ssdinstall("find-servers", "--to", "127.0.0.1", "--find-port", str(s.find), "--model", "Other1,1",
+                            "--wait", "1")
+        self.assertIn(f"SERVER\t{s.url}\t", r.stdout)
+
     def test_request_for_another_model_refused(self):
         s = self.server()
         self.assertEqual(status(s.url + "v1/request", "model=Other1,1\nimage=test-image\n"), 409)

@@ -57,6 +57,30 @@ kit on `HAO`. It ends with what to do on the Intel Mac.
 | `--cache DIR` | where downloads are kept |
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the staged kit on this Mac (default: removed once the USB installer is written and checked) |
+| `--netboot` | MacBookPro9,2 only: no drive (below) |
+| `--bundle DIR` | with `--netboot`: an image `hao build-image` made, or a folder of them (repeatable); without it the MacBook Pro builds its own |
+| `--lan` | with `--netboot`: both Macs on the same router instead of a cable between them |
+| `--allow-mac MAC` | with `--netboot --lan`: only this Ethernet address may start from this Mac (repeatable) |
+
+### Over an Ethernet cable: `--netboot`
+
+```sh
+hao create-installer --netboot [--bundle DIR]... [--lan [--allow-mac MAC]...] [--dry-run]
+```
+
+For a MacBook Pro (MacBookPro9,2; the generic image is never offered this way), from the Mac that built its image.
+No drive is written: hao asks for your password once, makes the same installer as a network start-up image on this
+Mac, and then waits for the MacBook Pro with the images `--bundle` names. It tells you what to do: connect an Ethernet
+cable from this Mac to the MacBook Pro (an Ethernet adapter works), restart the MacBook Pro holding N, choose Install
+macOS Golden Gate, the image and the disk there and click Install. When the MacBook Pro shows a code, check this Mac
+shows the same code and type `yes`. This Mac only offers the images, read-only: the MacBook Pro takes one and checks
+every part it writes. hao stops by itself when the MacBook Pro reports the install is done (Ctrl-C stops it
+sooner); nothing stays running or installed on this Mac.
+
+Without `--bundle` this Mac serves the installer only, and the MacBook Pro builds its image itself (`hao build-image`
+in the installer). hao first downloads every file the release names (as `create-installer` does for a drive) and
+offers them with hao and `release.json`, read-only; the MacBook Pro checks each file's sha256, so the cable is all it
+needs. It serves until you press Ctrl-C.
 
 ## hao verify-release
 

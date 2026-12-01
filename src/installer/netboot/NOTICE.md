@@ -12,7 +12,8 @@ under iPXE's Unmodified Binary Distribution Licence), see `COPYING`, `COPYING.GP
 source. `ipxe/quiet-banner.patch` modifies iPXE source and
 is distributed under the same license; `ipxe/embedded.ipxe` and `ipxe/local-console.h` are built into the booter.
 iPXE's source is not in this repository: the build script clones the pinned tag and checks the commit. Whoever
-distributes the built booter must also offer that iPXE source, these patches and the build script.
+distributes the built booter must also offer that iPXE source, these patches and the build script. A release that
+publishes the booter (input row `netboot_booter`) offers them with it.
 
 ## musl `elf.h` (MIT), a build input only
 

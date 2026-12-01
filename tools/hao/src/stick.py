@@ -17,7 +17,8 @@ proven; which BaseSystem.dmg (stock, or the end-user Recovery `pipeline/recovery
 Nothing here formats APFS. A dev host writes a stick image file (`--image FILE`): a raw disk attached with hdiutil,
 written exactly as a stick, then detached.
 
-    python3 stick.py opencore-config IN.plist OUT.plist      the config change alone (tests compare it with netrec.sh)
+    python3 stick.py opencore-config IN.plist OUT.plist      the config change alone
+    python3 stick.py netrec ESP.tar BaseSystem.dmg OUT        OUT/netrec.img, the NetBoot Recovery (pipeline/stages/netrec.sh)
     sudo python3 stick.py rewrite-boot diskN [--opencore-log]  only EFI and HAOBOOT of a USB installer, again
 """
 import datetime
@@ -182,13 +183,9 @@ PICKER_TIMEOUT = 5
 RECOVERY_LABEL = 'hao Installer'
 
 
-def opencore_files(tar_path, esp, log=False, boot_assets=None):
-    """The ESP row's tree, as OCLP installs it, onto the stick's EFI partition ESP: EFI/OC (OpenCore.efi, config.plist,
-    drivers, kexts, resources), System/Library/CoreServices/boot.efi (OpenCore's Bootstrap: what a Mac's firmware
-    starts from an EFI partition, and what then loads EFI/OC/OpenCore.efi), .VolumeIcon.icns; plus the same Bootstrap
-    as EFI/BOOT/BOOTX64.EFI (the removable-media path). The config is changed as netrec.sh changes it, and logs to
-    a file only when LOG. Starting OpenCore.efi itself as BOOTX64.EFI from a Basic Data partition, as the first sticks did, left the
-    Mac's boot picker hanging (owner, two MacBookPro9,2, 2026-11-13); that layout only ever ran under iPXE."""
+def extract_esp(tar_path, esp):
+    """The ESP row's tar (or a kit's ESP as a tar) into the folder ESP: folders and regular files only, no absolute
+    paths or .., no owners or modes."""
     esp = Path(esp)
     with tarfile.open(tar_path) as t:
         members = [m for m in t.getmembers() if not os.path.isabs(m.name) and '..' not in Path(m.name).parts]
@@ -203,6 +200,17 @@ def opencore_files(tar_path, esp, log=False, boot_assets=None):
                 out.parent.mkdir(parents=True, exist_ok=True)
                 with t.extractfile(m) as src, open(out, 'wb') as f:
                     shutil.copyfileobj(src, f)
+
+
+def opencore_files(tar_path, esp, log=False, boot_assets=None):
+    """The ESP row's tree, as OCLP installs it, onto the stick's EFI partition ESP: EFI/OC (OpenCore.efi, config.plist,
+    drivers, kexts, resources), System/Library/CoreServices/boot.efi (OpenCore's Bootstrap: what a Mac's firmware
+    starts from an EFI partition, and what then loads EFI/OC/OpenCore.efi), .VolumeIcon.icns; plus the same Bootstrap
+    as EFI/BOOT/BOOTX64.EFI (the removable-media path). The config is changed as netrec.sh changes it, and logs to
+    a file only when LOG. Starting OpenCore.efi itself as BOOTX64.EFI from a Basic Data partition, as the first sticks did, left the
+    Mac's boot picker hanging (owner, two MacBookPro9,2, 2026-11-13); that layout only ever ran under iPXE."""
+    esp = Path(esp)
+    extract_esp(tar_path, esp)
     oc, bootstrap = esp / 'EFI' / 'OC', esp / 'System' / 'Library' / 'CoreServices' / 'boot.efi'
     removable = esp / 'EFI' / 'BOOT' / 'BOOTX64.EFI'
     for need in (oc / 'OpenCore.efi', oc / 'config.plist'):
@@ -601,6 +609,108 @@ def write_boot(esp, mount, basesystem, opencore_tar, log=False, boot_assets=None
                 automatic_startup=bool(boot_assets))
 
 
+# -- the NetBoot Recovery (netrec.img): the stick's OpenCore and Recovery as one FAT32 disk image, for iPXE's sanboot
+
+NETREC_NAME = 'NETREC'
+NV_BOOT = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
+
+
+def netrec_tree(tar_path, dest):
+    """The NetBoot Recovery's OpenCore in DEST/EFI/BOOT: the ESP row's EFI/OC with OpenCore.efi as BOOTX64.EFI (iPXE's
+    sanboot starts \\EFI\\BOOT\\BOOTX64.EFI, and OpenCore takes that folder as its root; the Bootstrap layout the stick
+    uses is for a firmware's own boot picker), the config changed by opencore_config(). OCLP's picker flags (.content*) are left out. Returns the config."""
+    work = Path(dest) / '.esp'
+    extract_esp(tar_path, work)
+    oc, boot = work / 'EFI' / 'OC', Path(dest) / 'EFI' / 'BOOT'
+    for need in (oc / 'OpenCore.efi', oc / 'config.plist'):
+        if not need.is_file():
+            raise StickError('%s has no %s' % (tar_path, need.relative_to(work)))
+    boot.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(oc), str(boot))
+    shutil.rmtree(work)
+    (boot / 'OpenCore.efi').rename(boot / 'BOOTX64.EFI')
+    for p in list(boot.glob('.content*')) + list(boot.rglob('._*')):
+        p.unlink()
+    c = opencore_config(plistlib.loads((boot / 'config.plist').read_bytes()))
+    (boot / 'config.plist').write_bytes(plistlib.dumps(c))
+    return c
+
+
+def copy_plain(src, dest):
+    """SRC's folder tree into DEST without extended attributes or resource forks (a FAT volume would get ._ files)."""
+    for p in sorted(Path(src).rglob('*')):
+        q = Path(dest) / p.relative_to(src)
+        if p.is_dir():
+            q.mkdir(parents=True, exist_ok=True)
+        elif p.is_file():
+            q.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p, q)
+
+
+def write_netrec(host, out, basesystem, opencore_tar, work=None):
+    """OUT/netrec.img (+ netrec.md5): the disk netboot-server.py serves at SRV/http/<model>/netrec.img, made on this
+    Mac without root: a raw GPT disk with one FAT32 partition (Microsoft Basic Data; the EFI partition hdiutil adds past
+    2 GB is removed) holding EFI/BOOT (netrec_tree) and com.apple.recovery.boot/BaseSystem.dmg, the same Recovery
+    the stick carries on HAOBOOT. pipeline/stages/netrec.sh and create-installer --netboot both call this. Returns what was made."""
+    import hashlib as _h
+    import tempfile
+    out = Path(out)
+    out.mkdir(parents=True, exist_ok=True)
+    w = Path(tempfile.mkdtemp(prefix='netrec-', dir=work))
+    disk = None
+    try:
+        tree = w / 'tree'
+        c = netrec_tree(opencore_tar, tree)
+        mb = boot_mb(Path(basesystem).stat().st_size, tree_bytes(tree))
+        host.run(['hdiutil', 'create', '-quiet', '-size', '%dm' % mb, '-fs', 'MS-DOS FAT32', '-volname', NETREC_NAME,
+                  '-layout', 'GPTSPUD', str(w / 'netrec.dmg')], timeout=1200)
+        r = host.run(['hdiutil', 'attach', '-nobrowse', '-noverify', '-nomount', '-plist', str(w / 'netrec.dmg')],
+                     timeout=300)
+        for e in plistlib.loads(r.stdout).get('system-entities', []):
+            dev = e.get('dev-entry', '')
+            if dev.startswith('/dev/disk') and 's' not in dev[len('/dev/disk'):]:
+                disk = dev[len('/dev/'):]
+        if not disk:
+            raise StickError('hdiutil attached the NetBoot Recovery image as no whole disk')
+        data = None
+        for part in _plist(host, 'diskutil', 'list', '-plist', disk).get('AllDisksAndPartitions', [{}])[0].get('Partitions', []):
+            if part.get('Content') == 'EFI':
+                host.run(['diskutil', 'eraseVolume', 'Free Space', '%noformat%', part['DeviceIdentifier']], timeout=300)
+            elif part.get('Content') == 'Microsoft Basic Data':
+                data = part['DeviceIdentifier']
+        if not data:
+            raise StickError('the NetBoot Recovery image has no FAT32 partition')
+        mnt = w / 'mnt'
+        mnt.mkdir()
+        host.run(['diskutil', 'mount', '-mountOptions', 'nobrowse', '-mountPoint', str(mnt), data], timeout=300)
+        copy_plain(tree / 'EFI', mnt / 'EFI')
+        rec = mnt / 'com.apple.recovery.boot'
+        rec.mkdir(exist_ok=True)
+        shutil.copyfile(basesystem, rec / 'BaseSystem.dmg')
+        for p in mnt.rglob('._*'):
+            p.unlink()
+        want = sha256(basesystem)
+        if sha256(rec / 'BaseSystem.dmg') != want:
+            raise StickError('BaseSystem.dmg in the NetBoot Recovery image differs from %s' % basesystem)
+        host.run(['diskutil', 'unmount', str(mnt)], timeout=300)
+        host.run(['hdiutil', 'detach', '-quiet', '/dev/' + disk], timeout=300)
+        disk = None
+        host.run(['hdiutil', 'convert', '-quiet', '-format', 'UDTO', '-o', str(w / 'netrec'), str(w / 'netrec.dmg')],
+                 timeout=1800)
+        os.replace(w / 'netrec.cdr', out / 'netrec.img')
+        md5 = _h.md5(usedforsecurity=False)
+        with open(out / 'netrec.img', 'rb') as f:
+            for b in iter(lambda: f.read(1 << 20), b''):
+                md5.update(b)
+        (out / 'netrec.md5').write_text(md5.hexdigest() + '\n')
+        return dict(size=(out / 'netrec.img').stat().st_size, md5=md5.hexdigest(), basesystem_sha256=want, mb=mb,
+                    boot_args=c['NVRAM']['Add'][NV_BOOT]['boot-args'])
+    finally:
+        if disk:
+            host.run(['hdiutil', 'detach', '-quiet', '-force', '/dev/' + disk], check=False, timeout=300)
+        shutil.rmtree(w, ignore_errors=True)
+
+
 BUILD_DIR = '.hao-build'     # on HAO: what create-installer makes straight onto the drive (the userspace images)
 
 
@@ -912,6 +1022,12 @@ def main(argv):
     if len(argv) == 3 and argv[0] == 'opencore-config':
         c = opencore_config(plistlib.loads(Path(argv[1]).read_bytes()))
         Path(argv[2]).write_bytes(plistlib.dumps(c))
+        return 0
+    if len(argv) == 4 and argv[0] == 'netrec':
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from macos import SystemHost
+        r = write_netrec(SystemHost(), argv[3], argv[2], argv[1])
+        print('netrec: %d MB FAT32, boot-args %r -> %s/netrec.img (md5 %s)' % (r['mb'], r['boot_args'], argv[3], r['md5']))
         return 0
     if argv[:1] == ['rewrite-boot']:
         return rewrite_boot_main(argv[1:])
