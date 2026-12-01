@@ -132,3 +132,17 @@ class LayoutTests(unittest.TestCase):
 
 
 if __name__=='__main__':unittest.main()
+
+
+class SparseFloor(unittest.TestCase):
+    """A provider cut from a dyld cache spans the cache's segment spread; it is placed from 4 GiB above the region's
+    start so its holes leave the low gaps to the fresh metadata region (golden-gate-metal27's Metal: 715 MB)."""
+    def test_floor(self):
+        from dyld_rebuild.run_prepare import placement_floor, SPARSE_FLOOR
+        start, scratch = 0x7ff800000000, 0x7ff800040000
+        compact = {'mappings': [{'relative_address': 0, 'size': 0x96000}, {'relative_address': 0x96000, 'size': 0x1000}]}
+        sparse = {'mappings': [{'relative_address': 0, 'size': 0x340000},
+                               {'relative_address': 0x2cab0000, 'size': 0x70000}]}
+        self.assertEqual(placement_floor(compact, scratch, start), scratch)
+        self.assertEqual(placement_floor(sparse, scratch, start), start + SPARSE_FLOOR)
+        self.assertEqual(placement_floor(sparse, start + (5 << 30), start), start + (5 << 30))

@@ -446,6 +446,16 @@ def project_ivar_growth(info, final_superclass_size):
             'ivar_offsets': {x['name']: x['offset'] + delta for x in info['ivars']}}
 
 
+def superclass_reference(reader, info, provider):
+    """The superclass reference of the replacement class INFO: as bound (a symbol), or, for a superclass inside the
+    provider itself referenced by address (a rebase, as in a cut of a cache image: golden-gate-metal27's Metal), named
+    by that class and owned by PROVIDER."""
+    ref = info['superclass']
+    if 'symbol' in ref or 'address' not in ref:
+        return ref
+    return dict(ref, symbol='_OBJC_CLASS_$_' + reader.class_info(int(ref['address'], 16))['name'], provider=provider)
+
+
 def inspect(family, providers, provider_readers, targets):
     source = CachedReader(family)
     inventory = []
@@ -580,7 +590,7 @@ def inspect(family, providers, provider_readers, targets):
             'changed_ivars': [{'source': old_ivars[n], 'replacement': new_ivars[n]}
                               for n in sorted(old_ivars.keys() & new_ivars.keys()) if old_ivars[n] != new_ivars[n]]}
         superclass = source.class_info(int(original['superclass']['address'], 16))
-        dest_super = dest['superclass']
+        dest_super = superclass_reference(dest_reader, dest, resolution['provider'])
         require(dest_super.get('symbol') == '_OBJC_CLASS_$_' + superclass['name'],
                 'replacement superclass identity differs from source')
         super_size = superclass['instance_size']

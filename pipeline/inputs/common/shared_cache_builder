@@ -2,6 +2,4 @@
 # files of src/cache/shared-cache, and since then they moved from tools/shared-cache, its vendored headers became
 # third_party submodules, the producers became src/build targets with make swift-filter added, and the bundled
 # llvm_disasm and four serializer rows were re-pinned (same code, path-independent bytes).
-# src/build cache-builder at 223e1150: the same bundle plus features/fold-in-metal27-26B131.json (golden-gate-metal27's
-# fold) and its README paragraph; nothing else changed. Was d57be3dc (cache-builder-20261127-98f20e2dcf35).
-b2e79e0e629e10586945a321486375eb4566d3017b4b53bffb3348058ac40987 store/artifacts/cache-builder-20261130-5b153d58d86b/cache-builder.tar.gz
+d57be3dc6e8ff1714ff98dcfc1725d521071b25a715cf958345d7df16277b080 store/artifacts/cache-builder-20261127-98f20e2dcf35/cache-builder.tar.gz
