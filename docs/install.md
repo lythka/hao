@@ -1,6 +1,6 @@
 # Install
 
-For installing hao on a MacBook Pro (13-inch, Mid 2012) from a hao release.
+For installing hao on a MacBook Pro (13-inch, Mid 2012) from a release.
 
 > [!WARNING]
 > Developer preview. Installation erases the target Mac's internal disk and uses reduced security. Keep a backup and use a Mac that holds nothing you need to protect.
@@ -16,8 +16,8 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a hao release.
 
 The release supplies its own Python and builder tools. A release is the GitHub release `vX.Y.Z` of hao-patcher; it
 holds `hao`, `hao-vX.Y.Z.tar`, `release.json`, `SHA256SUMS` and, when signed, both signatures
-([what each file is](verify.md#what-a-release-holds)). A release that is not signed has no
-signature files, and hao says so when it runs.
+([what each file is](verify.md#what-a-release-holds)). A release that is not signed has no signature files, and
+`hao` says so when it runs.
 
 ## Make the USB installer
 

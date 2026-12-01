@@ -383,3 +383,27 @@ class Schemas(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Installer(unittest.TestCase):
+    """release.json "installer": the USB installer's Recovery set, each recipe by digest, built from placed rows."""
+
+    def release(self, **installer):
+        inst = dict(patch_set='recovery', build='25G342', recipes={'rec-a': 'a' * 64}, inputs=['tahoe_basesystem'],
+                    unvalidated=['installer recovery: rec-a aaaaaaaaaaaa is unproven'])
+        inst.update(installer)
+        return {'installer': inst, 'unvalidated': ['installer recovery: rec-a aaaaaaaaaaaa is unproven']}
+
+    def test_good_and_absent(self):
+        rows = {'tahoe_basesystem': ['made_on_mac']}
+        self.assertEqual(C['check_installer'](self.release(), rows), [])
+        self.assertEqual(C['check_installer']({}, rows), [])
+
+    def test_refused(self):
+        rows = {'tahoe_basesystem': ['made_on_mac'], 'cache': ['harvested']}
+        check = lambda **k: ' '.join(C['check_installer'](self.release(**k), rows))
+        self.assertIn('digest is not 64', check(recipes={'rec-a': 'abc'}))
+        self.assertIn('needs_row is not placed', check(inputs=['needs_row']))
+        self.assertIn('cache is not placed', check(inputs=['cache']))
+        self.assertIn('not in the release', check(unvalidated=['installer recovery: rec-b']))
+        self.assertIn('lacks recipes', check(recipes={}))

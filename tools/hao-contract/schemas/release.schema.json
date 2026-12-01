@@ -74,6 +74,14 @@
      "proven_models": {"type": "array", "items": {"type": "string"}},
      "rows": {"type": "array", "items": {"type": "string"}, "description": "the downloads, assets and made_on_mac rows this profile uses"},
      "harvested": {"type": "array", "items": {"type": "string"}, "description": "harvested rows this profile does not ship"}}}},
+  "installer": {"type": "object", "required": ["patch_set", "build", "recipes", "inputs"],
+   "description": "the USB installer's Recovery, part of this release: pipeline/recovery applies the patch set (pipeline/sets/<patch_set>.txt) to the user's own Tahoe BaseSystem of build",
+   "properties": {
+    "patch_set": {"type": "string"}, "build": {"type": "string"}, "target": {"type": "string"},
+    "producer": {"type": "string"}, "base": {"type": "string"},
+    "recipes": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+    "inputs": {"type": "array", "items": {"type": "string"}, "description": "rows the Recovery is built from, each placed by the release"},
+    "unvalidated": {"type": "array", "items": {"type": "string"}}}},
   "expected": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
  }
 }

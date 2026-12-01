@@ -510,3 +510,21 @@ class Command(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Installer(unittest.TestCase):
+    """The installer check: release.json's USB installer Recovery set, pinned by digest, from rows the release
+    places; SKIP for a release that names none."""
+
+    def test_states(self):
+        rel = {'made_on_mac': [{'row': 'tahoe_basesystem'}],
+               'installer': {'patch_set': 'recovery', 'build': '25G342', 'recipes': {'rec-a': 'a' * 64},
+                             'inputs': ['tahoe_basesystem'], 'unvalidated': ['installer recovery: rec-a']}}
+        [c] = RC.installer_checks(rel)
+        self.assertEqual(c['state'], 'PASS')
+        self.assertIn('1 not yet proven', c['detail'])
+        self.assertEqual(RC.installer_checks({})[0]['state'], 'SKIP')
+        rel['installer']['inputs'] = ['elsewhere']
+        self.assertEqual(RC.installer_checks(rel)[0]['state'], 'FAIL')
+        rel['installer']['recipes'] = {}
+        self.assertEqual(RC.installer_checks(rel)[0]['state'], 'FAIL')

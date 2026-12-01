@@ -106,21 +106,21 @@
    "toolchain": "Xcode 27.2 (27B52), python3.14 -I"
   },
   "live_text_framework": {
-   "artifact": "live-text-26B131-20261116-f479d6c7",
+   "artifact": "live-text-26B131-20261127-0360c10e",
    "repo": "hao-patcher",
-   "commit": "f479d6c7",
+   "commit": "97ffe711",
    "result": "identical",
-   "command": "tools/live-text/live-text build --inputs LIVE_TEXT_INPUTS --startup-library LIBHELLOBLUR --output OUT (framework/)",
-   "toolchain": "Xcode 27.2 (27B52), python3.14 -I",
-   "note": "built twice in two folders: every published file identical"
+   "command": "src/build live-text --check",
+   "toolchain": "Xcode 27.2, python3.14 -I",
+   "note": "all 19 outputs identical to src/outputs.lock"
   },
   "metal_compiler_compat": {
-   "artifact": "live-text-26B131-20261116-f479d6c7",
+   "artifact": "live-text-26B131-20261127-0360c10e",
    "repo": "hao-patcher",
-   "commit": "f479d6c7",
+   "commit": "97ffe711",
    "result": "identical",
    "command": "same build as live_text_framework (compiler-service/)",
-   "toolchain": "Xcode 27.2 (27B52), python3.14 -I"
+   "toolchain": "Xcode 27.2, python3.14 -I"
   },
   "metal_framebuffer": {
    "artifact": "metal-framebuffer-26B131-20261117-be8c1574",
@@ -143,6 +143,15 @@
    "commit": "9327e059",
    "result": "harvested",
    "note": "not a rebuild: cut from a first-login harvest by cache/mobile-assets/make at this commit (INFO)"
+  },
+  "kernel_repair_binding": {
+   "artifact": "kernel-repair-binding-20261127-a7eb32cfd742",
+   "repo": "hao-patcher",
+   "commit": "97ffe711",
+   "result": "identical",
+   "command": "src/build kernel-repair-binding --check",
+   "toolchain": "python3.14 -I",
+   "note": "profile.json and metadata-review.json identical to src/outputs.lock; the stored artifact was built from a dirty tree"
   }
  }
 }

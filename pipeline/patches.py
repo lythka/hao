@@ -26,7 +26,9 @@
                                      whether each release profile (default: every one) may ship: release_problems with
                                      the gate, no recipe unproven (no proven_on entry names its digest) or of status
                                      experiment unless pipeline/release-waivers.json holds an owner waiver for that
-                                     profile, recipe and digest; exit 1 on any problem
+                                     profile, recipe and digest; with no PROFILE also the USB installer's Recovery
+                                     set each release assembly names ("installer"; waivers name "installer": SET);
+                                     exit 1 on any problem
   patches.py proofs NAME             every proven_on entry of NAME: current (proves its digest), carried (proves its
                                      installed output) or archived (history; entries are never deleted)
   patches.py outputs --overlays DIR... [--write] [--backfill-from COMMIT]
@@ -799,6 +801,56 @@ def waives(w, digest, root=os.path.join(TOP, 'patches')):
         str(w.get('recipe')), digest, root)
 
 
+def installer_sets(assemblies=ASSEMBLIES, profiles=PROFILES):
+    """{installer patch set: [assembly names]}: the "installer" {"patch_set", "build"} of every assembly whose profile
+    is a release profile (the USB installer's Recovery is part of that release, built by pipeline/recovery)."""
+    out = {}
+    for f in sorted(glob.glob(os.path.join(assemblies, '*.json'))):
+        a = read_json(f)
+        inst = a.get('installer') if isinstance(a, dict) else None
+        prof = os.path.join(profiles, '%s.json' % (a.get('patch_set') if isinstance(a, dict) else ''))
+        if isinstance(inst, dict) and os.path.isfile(prof) and read_json(prof).get('release') is True:
+            out.setdefault(inst.get('patch_set'), []).append(os.path.basename(f)[:-5])
+    return out
+
+
+def installer_problems(name, root=os.path.join(TOP, 'patches'), packs=None, gate=True, waivers=None, dev=False):
+    """Why the installer patch set NAME (pipeline/sets/NAME.txt: the USB installer's Recovery recipes) may not ship
+    with a release, as release_problems for an image profile: every recipe is a recovery-stage recipe of an
+    installer-phase pack, none from a dev-layer pack or of a refused status, and with gate none unproven or of a
+    gated status unless a waiver names "installer": NAME, that recipe and its digest (or carries its output)."""
+    f = os.path.join(TOP, 'pipeline', 'sets', name + '.txt')
+    if not os.path.isfile(f):
+        return ['installer %s: no pipeline/sets/%s.txt' % (name, name)]
+    packs = packs if packs is not None else load_packs(root=root)
+    waivers = load_waivers() if waivers is None else waivers
+    of = {r: pk for pk in packs.values() for r in pk.get('recipes', [])}
+    bad = []
+    for r in names(f):
+        pj = os.path.join(directory(r, root), 'patch.json')
+        if not os.path.isfile(pj):
+            bad.append('installer %s: no recipe %s' % (name, r))
+            continue
+        p = json.load(open(pj))
+        status, pack = p.get('status'), of.get(r) or {}
+        if p.get('stage') != 'recovery' or pack.get('phase') != 'installer':
+            bad.append('installer %s: %s is not a recovery recipe of an installer pack' % (name, r))
+        if pack.get('layer') == 'dev' and not dev:
+            bad.append('installer %s: %s is in a dev-layer pack' % (name, r))
+        if status in RELEASE_REFUSED_STATUSES and not dev:
+            bad.append('installer %s: %s has status %s' % (name, r, status))
+        if not gate:
+            continue
+        digest = recipe_digest(r, root)
+        why = (['unproven'] if not proven(p, digest, output=current_output(r, digest, root)) else []) + \
+              (['status %s' % status] if status in RELEASE_GATED_STATUSES else [])
+        if why and not any(w.get('installer') == name and w.get('recipe') == r and waives(w, digest, root)
+                           for w in waivers):
+            bad.append('installer %s: %s %s is %s (no owner waiver in pipeline/release-waivers.json)'
+                       % (name, r, digest[:12], ' and '.join(why)))
+    return bad
+
+
 def waiver_problems(root=os.path.join(TOP, 'patches'), packs=None, profiles=PROFILES, order=ORDER, waivers=None):
     """pipeline/release-waivers.json: each waiver names a release profile, a recipe of it and that recipe's current
     digest, or carries its installed output over as proofs do (waives()); other bytes need a new waiver, and a stale
@@ -812,19 +864,36 @@ def waiver_problems(root=os.path.join(TOP, 'patches'), packs=None, profiles=PROF
         if not isinstance(w, dict):
             bad.append('waiver %d: not an object' % i)
             continue
-        label = 'waiver %d (%s/%s)' % (i, w.get('profile'), w.get('recipe'))
-        missing = [k for k in ('profile', 'recipe', 'digest', 'reason', 'decided') if k not in w]
+        scope = 'installer' if 'installer' in w and 'profile' not in w else 'profile'
+        label = 'waiver %d (%s/%s)' % (i, w.get(scope), w.get('recipe'))
+        missing = [k for k in (scope, 'recipe', 'digest', 'reason', 'decided') if k not in w]
         if missing:
             bad.append('%s: has no %s' % (label, ', '.join(missing)))
             continue
-        if (w['profile'], w['recipe']) in seen:
+        if (scope, w[scope], w['recipe']) in seen:
             bad.append('%s: named twice' % label)
-        seen.add((w['profile'], w['recipe']))
+        seen.add((scope, w[scope], w['recipe']))
         if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(w['decided'])):
             bad.append('%s: decided %r is not YYYY-MM-DD' % (label, w['decided']))
         m = WAIVER_REASON.search(str(w['reason']))
         if not m or m.group(1) != w['decided']:
             bad.append('%s: reason must be the owner\'s decision with its date ("owner %s: ...")' % (label, w['decided']))
+        if scope == 'installer':
+            # the USB installer's Recovery set of a release assembly (installer_sets): the same rules as a profile's
+            setfile = os.path.join(TOP, 'pipeline', 'sets', str(w['installer']) + '.txt')
+            pj = os.path.join(directory(str(w['recipe']), root), 'patch.json')
+            if w['installer'] not in installer_sets(profiles=profiles):
+                bad.append('%s: %s is no release assembly\'s installer set' % (label, w['installer']))
+            elif not os.path.isfile(pj) or w['recipe'] not in names(setfile):
+                bad.append('%s: %s is not in installer set %s' % (label, w['recipe'], w['installer']))
+            else:
+                digest = recipe_digest(str(w['recipe']), root)
+                if not waives(w, digest, root):
+                    bad.append('%s: waives %s but the recipe is %s (stale: remove it, or the owner waives %s)'
+                               % (label, str(w['digest'])[:12], digest[:12], digest[:12]))
+                elif proven(json.load(open(pj)), digest, output=current_output(str(w['recipe']), digest, root)):
+                    bad.append('%s: %s is proven; the waiver is not needed' % (label, digest[:12]))
+            continue
         f = os.path.join(profiles, str(w['profile']) + '.json')
         if not os.path.isfile(f) or json.load(open(f)).get('release') is not True:
             bad.append('%s: %s is not a release profile' % (label, w['profile']))
@@ -854,11 +923,16 @@ def release_profile_problems(root=os.path.join(TOP, 'patches'), packs=None, prof
     """release_problems of every profile marked "release": true (or of NAMES); patches.py check runs it without the
     proof/experiment gate, patches.py release-gate with it."""
     out = []
-    if names is None:
+    every = names is None
+    if every:
         names = [os.path.basename(f)[:-5] for f in sorted(glob.glob(os.path.join(profiles, '*.json')))
                  if json.load(open(f)).get('release') is True]
     for n in names:
         out += release_problems(n, root, packs, profiles, order, gate=gate, waivers=waivers)
+    if every and profiles == PROFILES:
+        # the USB installer's Recovery set each release assembly names is part of that release
+        for s in sorted(installer_sets()):
+            out += installer_problems(s, root, packs, gate=gate, waivers=waivers)
     return out
 
 

@@ -14,6 +14,9 @@ Checks, each PASS, FAIL or SKIP (not made, with the reason; SKIP never hides a F
               checkout hao runs from (network for the tag; SKIP offline)
   drive       a USB installer: its release.json is signed, its manifest names that release.json, and every file on
               the drive matches the manifest (stick.check_manifest)
+  installer   the USB installer's Recovery is part of the release: release.json names its patch set, the Tahoe build
+              it patches, each recipe by digest and the rows it is built from, each placed by the release; recipes
+              not yet proven are listed (SKIP for a release that names no installer)
 
 Only bytes whose signature held are used for the later checks. Exit 4 on any FAIL.
 """
@@ -246,6 +249,31 @@ def tag_checks(release, tag, opener, offline, here=None):
     return out
 
 
+HEX64 = re.compile(r'^[0-9a-f]{64}$')
+
+
+def installer_checks(release):
+    """release.json "installer": the USB installer's Recovery set, pinned by recipe digest, built from rows the
+    release places (a download, an asset or made on the user's Mac)."""
+    inst = release.get('installer')
+    if inst is None:
+        return [check('installer', 'SKIP', 'release.json names no installer patch set (a release cut before it did)')]
+    if not isinstance(inst, dict) or not isinstance(inst.get('recipes'), dict) or not inst['recipes']:
+        return [check('installer', 'FAIL', 'release.json "installer" names no recipes')]
+    placed = {e.get('row') for k in ('downloads', 'assets', 'made_on_mac') for e in release.get(k) or []
+              if isinstance(e, dict)}
+    bad = ['%s has no digest' % n for n, d in sorted(inst['recipes'].items()) if not HEX64.match(str(d))]
+    bad += ['row %s is not placed by the release' % r for r in inst.get('inputs') or [] if r not in placed]
+    if bad:
+        return [check('installer', 'FAIL', 'installer %s: %s' % (_text(str(inst.get('patch_set'))), _text(x)))
+                for x in bad[:20]]
+    left = len(inst.get('unvalidated') or [])
+    return [check('installer', 'PASS', 'installer %s for %s: %d recipes pinned by digest, built from %s%s' % (
+        _text(str(inst.get('patch_set'))), _text(str(inst.get('build'))), len(inst['recipes']),
+        ', '.join(_text(str(r)) for r in inst.get('inputs') or []) or 'no rows',
+        '; %d not yet proven (listed in release.json)' % left if left else ''))]
+
+
 def check_folder(folder, keys, cache=None, tag=None, opener=None, offline=False, here=None):
     folder = Path(folder)
     out = []
@@ -277,6 +305,7 @@ def check_folder(folder, keys, cache=None, tag=None, opener=None, offline=False,
                 'is the file listed in' if same else 'differs from the one listed in')))
     out += file_checks(folder, sums, release, cache)
     if release is not None:
+        out += installer_checks(release)
         out += tag_checks(release, tag, opener, offline, here)
     elif tag:
         out.append(check('tag', 'FAIL', 'no signed release.json here to compare with %s' % tag))

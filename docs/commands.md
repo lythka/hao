@@ -66,8 +66,9 @@ hao verify-release [vX.Y.Z | FOLDER]
 
 Checks that the release files are the ones the project published: the signatures on `SHA256SUMS` and `release.json`
 against the keys hao carries (for a release that is not signed, `release.json` against the published `SHA256SUMS`),
-every file present against its sha256 (with the downloads in `~/Library/Caches/hao`), and that the public tag is the
-commit `release.json` names. With `vX.Y.Z` it downloads that release's `release.json`, `SHA256SUMS` and their
+every file present against its sha256 (with the downloads in `~/Library/Caches/hao`), that `release.json` names the
+USB installer's Recovery patch set (each recipe by digest, built from rows the release pins), and that the public tag
+is the commit `release.json` names. With `vX.Y.Z` it downloads that release's `release.json`, `SHA256SUMS` and their
 signatures from hao-patcher's GitHub release first, and checks that `SHA256SUMS` lists `hao` and `hao-vX.Y.Z.tar`; with a folder it checks
 the files there, or a USB installer (`/Volumes/HAO`). On the USB installer, plain `hao verify-release` checks that
 drive. One line per check: PASS, FAIL, or SKIP with the reason (SKIP means not checked). Any FAIL exits 4: don't go on.
