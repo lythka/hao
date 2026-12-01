@@ -984,10 +984,11 @@ def stream_pins(kind, path, digest, rows):
         meta = json.loads((Path(hit[1][1]) / 'userspace.json').read_text())
         pins = dict(pins, ipsw_sha256=digest, images={role: {'size': c['size'], 'sha256': c['sha256']}
                                                       for role, c in meta['components'].items()})
-        base = rows.get('golden_gate_basesystem')
-        if base and os.path.isfile(base[1][1]):
-            # the BaseSystem ipsw-stream --roles basesystem decodes for make-on-mac (installer art): its row's file
-            pins['images']['basesystem'] = {'size': os.path.getsize(base[1][1]), 'sha256': base[1][0]}
+        # the BaseSystem ipsw-stream --roles basesystem decodes for make-on-mac (the installer art): the row beside
+        # golden_gate_userspace's, whether or not this profile reads it, so every profile pins the IPSW alike
+        base = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))['rows'](str(hit[0])).get('golden_gate_basesystem')
+        if base and base[0] != '-' and os.path.isfile(TOP / base[1]):
+            pins['images']['basesystem'] = {'size': os.path.getsize(TOP / base[1]), 'sha256': base[0]}
     return pins
 
 

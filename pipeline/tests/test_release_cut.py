@@ -119,6 +119,24 @@ class Classes(unittest.TestCase):
                 self.assertIn('golden_gate_installer_art', made)
             self.assertEqual([r for r in made if R['no_step'](r)], [], assembly.name)
 
+    def test_the_ipsw_pins_name_the_basesystem_image_beside_the_userspace_row(self):
+        import hashlib
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'pipeline').symlink_to(TOP / 'pipeline')
+            (d / 'store/cache/pins').mkdir(parents=True)
+            (d / 'store/cache/pins/D.json').write_text(json.dumps({'members': {}}))
+            lock, payload, bs = d / 'lock', d / 'payload', d / 'bs.dmg'
+            lock.mkdir(); payload.mkdir(); bs.write_bytes(b'base system')
+            (payload / 'userspace.json').write_text(json.dumps({'components': {'os': {'size': 1, 'sha256': 'a'}}}))
+            want = hashlib.sha256(b'base system').hexdigest()
+            (lock / 'golden_gate_basesystem').write_text('%s %s\n' % (want, bs))
+            with mock.patch.dict(R['stream_pins'].__globals__, TOP=d):
+                pins = R['stream_pins']('ipsw', None, 'D', {'golden_gate_userspace': (lock, ('-', str(payload)))})
+            self.assertEqual(pins['images'], {'os': {'size': 1, 'sha256': 'a'},
+                                              'basesystem': {'size': 11, 'sha256': want}})
+
     def test_every_row_of_the_assembly_is_classified(self):
         data = R['classes']()
         self.assertEqual([r for r, _ in R['release_rows'](ASSEMBLY) if r not in data], [])
