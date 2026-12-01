@@ -78,6 +78,21 @@ installs them. Not booted yet.
      graph), `stitch-kernel` (CoreImage's form: a kernel graph with the thread position, a texture and an early
      return; run and read back on the target) and `coreimage` (a CIContext render; target only: the host replay's
      device has no command queue): on the host the first two abort before and compile after.
+   - Request types by 27.2.1's `MTLBuildRequestType` (32023's `MTLBuildRequestTypeToString` and `buildRequest`):
+     3 `MTLBuildLibraryFromSource` is 13 (`…ToArchive`) without the archive, one handler and layout in 32023: it gets
+     type 13's option rewrite. 6 `MTLSpecializeFunction` and 11 `MTLStitchFunctionDagRequest` are answered by 27's own
+     compiler only with "request type is deprecated, use …ToArchive" (status 2), so 27's Metal sends 15 and 14; the
+     stand-in gives the same answer and sends nothing. 10 `MTLStatelessBackendCompileRequest`, 16 `MTLGenerateMachO`,
+     17 `MTLGenerateBinaryArchiveID` and 19 `MTLBuildOpaqueRequestWithAIRNT` (never seen from 27's Metal; OCLP's
+     compilers know no 19 and none of 27's layouts of the others) are answered as a failed compile (status 2, as
+     32023 answers what it cannot serve), never sent. The candidate for a real translation is 10: 32023 parses it with
+     type 1's `BinaryRequestData`, so type 1's downgrade may apply; it needs a captured request. `HAO_STANDIN_TYPES=1`
+     sends them as before (A/B).
+   - Language version: 31001's frontend knows `-std=` up to `metal3.0` (its option table; its headers test
+     `__METAL_VERSION__` up to 300), so a request above 3.0 is clamped to 3.0. A source that only names a newer version
+     compiles as 3.0 (`#if __METAL_VERSION__ >= 310` branches fall back); one that uses a construct of 3.1 or later
+     (`bfloat` types, 3.2's and 4.x's additions, tensors) gets a compile error from 31001, a failed compile for the
+     caller, not a crash. 31001 cannot accept 3.1 constructs: neither its frontend nor its headers have them.
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
