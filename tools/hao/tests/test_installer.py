@@ -125,6 +125,16 @@ class FakeAcquire:
             on_event({'ev': 'ok', 'name': r['name'], 'sha256': r['sha256']})
 
 
+class ReleaseView(unittest.TestCase):
+    def test_every_profile_gets_the_installers_rows(self):
+        release = {'profiles': {'generic': {'rows': ['a'], 'assembly': 'g'}, 'mbp92': {'rows': ['a', 'r'], 'assembly': 'm'}},
+                   'installer': {'inputs': ['r']},
+                   'downloads': [{'row': 'a'}], 'assets': [{'row': 'r'}, {'row': 'x'}], 'made_on_mac': []}
+        view = INST.release_view(release, 'generic')
+        self.assertEqual([x['row'] for x in view['assets']], ['r'])
+        self.assertEqual([x['row'] for x in view['downloads']], ['a'])
+
+
 class RecoveryPacks(unittest.TestCase):
     """The installer's Recovery takes the packs its target's detect rules select: the MacBookPro9,2 its drivers,
     the generic image only the common recipes (an Ivy Bridge driver's requirement would stop it)."""

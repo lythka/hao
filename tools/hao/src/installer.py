@@ -199,9 +199,10 @@ PROFILE_FIELDS = ('assembly', 'target', 'patch_set', 'recipes', 'dev_only_recipe
 
 def release_view(release, name):
     """RELEASE as one image profile NAME sees it: the profile's assembly, target, set and recipes at the top, only the
-    downloads, assets and made-on-Mac rows it uses ("profiles"[NAME]["rows"]) and its own harvested rows."""
+    downloads, assets and made-on-Mac rows it uses ("profiles"[NAME]["rows"]) and its own harvested rows. The rows of
+    the release's one installer Recovery ("installer" "inputs") are every profile's: each USB installer carries it."""
     entry = release['profiles'][name]
-    rows = set(entry['rows'])
+    rows = set(entry['rows']) | set((release.get('installer') or {}).get('inputs') or [])
     out = {k: v for k, v in release.items() if k != 'profiles'}
     out.update({k: entry[k] for k in PROFILE_FIELDS if k in entry}, profile=name,
                harvested=list(entry.get('harvested', release.get('harvested', []))))
