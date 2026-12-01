@@ -3,7 +3,7 @@ that starts with TODO(v0.0.1) and delete it (including this one), then pass the 
 
 **Developer preview, in testing: not yet recommended.** Installing erases the MacBook Pro's internal disk and lowers its security: use a Mac that holds nothing you need.
 
-hao v0.0.1 runs **macOS 27.2.1 (26B131)** on the 13-inch MacBook Pro, Mid 2012 (MacBookPro9,2), an Intel x86_64 Mac. You make a USB installer on another Mac with one command, then install from it.
+hao v0.0.1 runs **macOS 27.2.1 (26B131)** on the 13-inch MacBook Pro, Mid 2012 (MacBookPro9,2), an Intel x86_64 Mac. You build it on another Mac with one command and install it over an Ethernet cable, or from a USB installer.
 
 <img src="https://github.com/lythka/hao-patcher/raw/v0.0.1/docs/images/desktop-intel.jpg" alt="macOS 27.2.1 on a 2012 MacBook Pro: About This Mac, Control Center and widgets" width="512" />
 
@@ -12,8 +12,29 @@ hao v0.0.1 runs **macOS 27.2.1 (26B131)** on the 13-inch MacBook Pro, Mid 2012 (
 
 ## Install
 
-You need another Mac (Intel or Apple silicon, macOS 13 or newer, about 26 GB free, not one already running hao) and a
-USB drive of at least 64 GB. Both the USB drive and the MacBook Pro's internal disk are erased.
+### Recommended (not yet tested on hardware): build on another Mac, install over an Ethernet cable
+
+You need another Mac (Intel or Apple silicon, macOS 13 or newer, not one already running hao) and an Ethernet cable
+between the two Macs. The MacBook Pro's internal disk (110 GB or more) is erased.
+
+1. In Terminal on the other Mac, run:
+
+   ```sh
+   curl -fsSL https://github.com/lythka/hao-patcher/releases/download/v0.0.1/hao | sh -s -- build-image
+   ```
+
+   Choose MacBookPro9,2, where the image goes, and **Yes** to install it over the cable; enter your password once.
+   hao checks the release's signatures and every download, then builds the image, rebuilding the shared cache for the
+   MacBook Pro; this takes several hours.
+2. When it says so, connect the cable, restart the MacBook Pro holding **N**, choose **Install macOS Golden Gate**, the
+   image and the internal disk, and click Install. When the MacBook Pro shows a code, check that the other Mac shows
+   the same one and type `yes` there.
+3. The MacBook Pro writes and checks the image, then restarts into Setup Assistant.
+
+### Or: a USB installer
+
+You need another Mac (as above, with about 26 GB free) and a USB drive of at least 64 GB. Both the USB drive and the
+MacBook Pro's internal disk are erased.
 
 1. In Terminal on the other Mac, run:
 
@@ -28,8 +49,12 @@ USB drive of at least 64 GB. Both the USB drive and the MacBook Pro's internal d
 3. The installer opens by itself. Choose **Install macOS Golden Gate**, agree to the licence, choose the internal disk
    and click Install. Keep the Mac on power: installing, including rebuilding the system's shared cache for this Mac,
    takes several hours. The Mac then restarts into Setup Assistant.
-4. If something goes wrong, run `hao report` on the installed Mac (or click Save Report on the installer's failure
-   page), read the file, and attach it to a [new issue](https://github.com/lythka/hao-patcher/issues/new/choose).
+
+### If something goes wrong
+
+Run `hao report` on the installed Mac (or click Save Report on the installer's failure page; on the Mac that built the
+image, run the line above with `sh -s -- report`), read the file, and attach it to a
+[new issue](https://github.com/lythka/hao-patcher/issues/new/choose).
 
 [Install guide](https://github.com/lythka/hao-patcher/blob/v0.0.1/docs/install.md) ·
 [Every command](https://github.com/lythka/hao-patcher/blob/v0.0.1/docs/commands.md)
@@ -73,7 +98,8 @@ Broader preliminary support for other Intel Macs and PCs is planned for v0.0.2.
 
 These are in this release, but no one has used them on a real Mac yet:
 
-- Building the image on another Mac and installing it over an Ethernet cable (`hao build-image`)
+- The recommended route: building the image on another Mac and installing it over an Ethernet cable
+  (`hao build-image`)
 - One SSD that holds both the installer and the built system (`create-installer --with-image`)
 - Building the image on the MacBook Pro itself (`hao build-disk`), and installing a built image again
   (`/Volumes/HAO/install --from-bundle`)

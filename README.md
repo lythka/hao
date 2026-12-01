@@ -84,9 +84,7 @@ Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
 ## Install
 
-### Recommended: build on another Mac, install over an Ethernet cable
-
-Not yet tested on hardware.
+### Recommended (not yet tested on hardware): build on another Mac, install over an Ethernet cable
 
 | You need | |
 |---|---|

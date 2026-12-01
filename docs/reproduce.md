@@ -89,6 +89,10 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
 
    It prints `identical` and exits 0. The rebuild takes about 5 minutes after the download.
 
+The second archive, `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` (row `hao_runtime_fold_catalog`), is the
+same runtime built for the shared cache that the installer rebuilds for the MacBook Pro (cache 8FF27903). It rebuilds the
+same way, with that rebuilt cache's folder in place of `ROS/System/Library/dyld`.
+
 Before each release is published, we run the same rebuild in a clean macOS virtual machine and refuse to publish unless
 every file is identical.
 
@@ -113,7 +117,7 @@ them into a private copy of the Tahoe BaseSystem ([Building](building.md#recover
 
 Every file in each release's `SHA256SUMS`, every file `release.json` lists under `assets` (the members of
 `hao-vX.Y.Z.tar`, which is itself a deterministic tar of them in the listed order) or `sources` (`src/build
-netboot-booter-source`) and the `release.json`, byte for byte, except these four, in a release that ships them:
+netboot-booter-source`) and the `release.json`, byte for byte, except these, in a release that ships them:
 
 | File in the release | What it is |
 |---|---|
@@ -121,9 +125,10 @@ netboot-booter-source`) and the `release.json`, byte for byte, except these four
 | `font_registry_golden_gate.tar` | Harvested cache: the font registry |
 | `shader_caches_golden_gate.tar` | Harvested cache: the HD 4000 shader caches |
 | `icon_caches_golden_gate.tar` | Harvested cache: the icon caches |
+| `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` | v0.0.1 only: hao-runtime for the rebuilt shared cache. It was rebuilt identical against that cache, but our clean virtual machine check does not make the rebuilt cache yet (planned for v0.0.2) |
 
-Nothing else may differ. You can check all four against `SHA256SUMS` ([Verify this release](verify.md)), but not
-rebuild them.
+Nothing else may differ. You can check all of them against `SHA256SUMS` ([Verify this release](verify.md)), but not
+rebuild the harvested caches.
 
 ### The harvested caches
 

@@ -83,7 +83,8 @@ gh release create vX.Y.Z --repo lythka/hao-patcher --draft --target COMMIT --pre
 ```
 
 Run the publish checks on the draft: the draft must hold exactly the tested stage's files, its signatures must verify,
-and every file must rebuild from the release commit. Only when they pass, and with the owner's go, publish the draft
+and every file must rebuild from the release commit (except those
+[Reproduce](reproduce.md#what-must-match) lists). Only when they pass, and with the owner's go, publish the draft
 (it stays a prerelease):
 
 ```sh
