@@ -26,6 +26,7 @@ golden-gate-metal-gva              # opt-in (metal-3802-extras), unfolded images
 metal-compiler-compat              # Live Text 1/3: src/cache/metallib's compat library (runtime-generated shaders) and the 31001 libLLVM helper path; golden-gate-metal27's stand-in binds it into 3802
 golden-gate-live-text-shared       # Live Text 2/3: Vision text recognition runtime in /usr/lib/hao-live-text, which golden-gate-metal27's shim weakly loads; 26B131 only (refuses another MPSNDArray library)
 golden-gate-metal27                # the system's Metal: 27.2.1's own (Metal27 + its shim in place of OCLP's wrapper, the MTLCompiler 32023/32024 stand-in in every process); after metal-compiler-compat (its precondition), before the shared-cache fold (its files are providers)
+golden-gate-metal27-replies        # the compile-reply seed for golden-gate-metal27's stand-in, and its check: after golden-gate-metal27 and every recipe that installs a compiler-stack file (metal-libraries, argbuf, metal-compiler-compat), before the shared-cache fold (it checks the files on disk)
 golden-gate-ids                    #
 golden-gate-store                  #
 golden-gate-shared-cache           # B image only: the OS cryptex x86_64 cache becomes the rebuilt family (row rebuilt_cache) that holds the on-disk providers, which leave System; after every recipe that changes a provider, before golden-gate-native-identities

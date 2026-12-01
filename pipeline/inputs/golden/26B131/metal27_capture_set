@@ -1,0 +1,9 @@
+# Metal27's first-boot compile requests, the seed's input (src/build metal27-replies): capture records (HAOCAP01:
+# type, plugin, target data and 27's request bytes), one per request, named PROCESS-PID-SEQ.cap, with index.json;
+# made by src/metal/adapter/replyseed.py captures from the capture build's folders (make.py capture) or older dumps.
+# 20261201: WindowServer's requests from a laptop boot of the specialized-name stand-ins (pids 106 and 152, the
+# metal27-dump trigger folder's dumps converted), QuartzCore's generic fragment shader (#30, 81.5 s on the HD 4000)
+# among them; plus the capture build's records (make.py capture at 4654c213) of an in-process laptop boot with the
+# IGIL filter: WindowServer (5, the same shader 45.4 s) and Language Chooser (1). Extend with the capture of a whole
+# first boot (Setup, loginwindow, the apps).
+70ae3040457c36ca70204e6c45e32b49c095b2d79e62d05866e0ba359f9de698 store/artifacts/metal27-captures-26B131-20261201-70ae3040457c

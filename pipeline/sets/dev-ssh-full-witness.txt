@@ -18,6 +18,7 @@ golden-gate-igil-filter
 metal-compiler-compat
 golden-gate-live-text-shared
 golden-gate-metal27
+golden-gate-metal27-replies       # the compile-reply seed for the stand-in (first-boot shaders answered without compiling), checked against this image's compiler stack
 golden-gate-store
 golden-gate-shared-cache-catalog
 golden-gate-native-identities

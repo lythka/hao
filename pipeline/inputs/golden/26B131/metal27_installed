@@ -14,4 +14,7 @@
 # The stand-ins give 31001 the specialized name of a type-15 request (QuartzCore's shaders; the abort's cause), and
 # drop 27's per-module hash records from a type-14 (function stitching) request (CoreImage; Language Chooser).
 # hash: without build.json  # the build record: a remake of the same outputs matches
-83a18c544be314e428a35c2382400fe14ea14d515152340c77285d0130b8691c store/artifacts/metal27-installed-20261201-0c000aac7677
+# 20261201 (metal27/cache): the stand-ins call 27's reply handler outside their lock (27's MTLCompilerService), answer from the compile-reply cache (src/replycache.c: the seed of
+# golden-gate-metal27-replies, then the process's own cache) and keep it for a compiler service (switch files, one
+# writable root); Metal27 and the shim are unchanged.
+feb83208d7ff1a7a9885058dd34a30a8733acfe4adfaa0412af718e8ec4edc43 store/artifacts/metal27-installed-20261201-172f41f45533

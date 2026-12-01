@@ -2012,6 +2012,38 @@
     "swift_metadata_catalog"
    ],
    "function": "src/cache/shared-cache/package-user-inputs:target"
+  },
+  "metal27-replies": {
+   "group": "metal",
+   "dir": "src/metal/adapter",
+   "arch": "none (compiler replies)",
+   "note": "the Metal27 compile-reply seed (recipe golden-gate-metal27-replies): every request of the row metal27_capture_set replayed through the stand-in and the image's own compiler stack (the set golden-gate-26B131's rows through pipeline/materialize.py, run under Rosetta); keys.json is locked (3802's reply bytes carry heap pointers and compile times), the tar is the row's",
+   "sources": [
+    "replyseed.py",
+    "make.py",
+    "inputs.json",
+    "src/standin.c",
+    "src/replycache.c",
+    "src/replycache.h",
+    "tests/standin_harness.c",
+    "/src/cache/shaders/src/interpose.c",
+    "/src/cache/shaders/src/IOAccelerator.tbd",
+    "/src/cache/shaders/lib/prepare.py"
+   ],
+   "outputs": [
+    "keys.json"
+   ],
+   "records": [
+    "metal27-replies.tar",
+    "manifest.json",
+    "timings.json",
+    "replyseed.json",
+    "view.json"
+   ],
+   "rows": [
+    "metal27_replies"
+   ],
+   "function": "src/metal/adapter/replyseed.py:target"
   }
  }
 }

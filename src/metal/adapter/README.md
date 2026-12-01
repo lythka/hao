@@ -316,6 +316,47 @@ empty, so the built-in template): `add1`, `saxpy_long_name`, `source`, `render-c
 spliced and 31001 reply dump byte-identical to r4's (type 13 differs only in the run's folder paths); reflection
 lines identical.
 
+## Compile-reply cache and seed
+
+With 27's Metal every compile runs in the calling process (or, later, in one compiler service instance per client),
+one at a time. QuartzCore's generic fragment shader takes 81.5 s in OCLP's IGIL on the HD 4000 (45.4 s with the IGIL
+filter), which blocks WindowServer until its watchdog ends it. [src/replycache.c](src/replycache.c) (C API in
+[src/replycache.h](src/replycache.h), included by the stand-in, usable in a compiler service) answers a request from a
+reply kept under a content key:
+
+- **Key**: SHA-256 over the format, the stand-in's source stamp (`make.py standin_source_sha`: `standin.c`,
+  `replycache.c`, `replycache.h`), the type-7 template, the OS build, the switches that change a reply, the compiler
+  stack's digest, plugin-bound or not, the type, the plugin path and target data, and 27's request bytes. 27's
+  bytes, not the translated ones: every translation is a function of what the key holds, and a hit must not pay for
+  the type-1 AIR downgrade (a 31001 compile).
+- **Stack**: `kStack` in `replycache.c` (OCLP's 3802/31001 MTLCompiler and GPUCompiler libraries,
+  metal-compiler-compat, the Intel plugin, libIGIL-Metal, iCBE and iCBE-real, the IGIL runtime bitcode). A signed
+  Mach-O counts by its code identity (load commands and page hashes, without the signature's size: a file signed in
+  the builder VM and on the host agree), any other file by its SHA-256. A file the shared-cache fold took off disk
+  counts with the seed's `stack.txt` identity.
+- **Lookup**: the read-only seed (`/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/
+  org.hao.metal27.replies`, recipe [golden-gate-metal27-replies](../../../patches/golden-gate-metal27-replies/README.md)),
+  then the process's own cache, `DARWIN_USER_CACHE_DIR/org.hao.metal27/replies` (written atomically, 256 MB at
+  most). An entry carries its key and the SHA-256 of its bytes; one that does not check is ignored. Only status-0
+  replies are kept.
+- **Switches**: root-owned files in `/private/var/db/hao` (a compiler service gets no client environment):
+  `metal27-replies-off`, `metal27-replies-seed-only`, `metal27-replies-cache-only`, `metal27-log`. The test build
+  reads `HAO_REPLY_*` instead.
+- **Capture** (`make.py capture`): the installed stand-ins with the cache off that write every request with its key
+  (`PROG-PID-NNNNN.cap`, `.caplog`, `.stack`) to `/private/var/db/hao/metal27-capture` (1777, root-owned), else to
+  `DARWIN_USER_CACHE_DIR/org.hao.metal27/capture`. `make.py standins` builds the product stand-ins alone.
+- **Seed**: [replyseed.py](replyseed.py) (`src/build metal27-replies`, row `metal27_replies`) builds the image's
+  stack from the set's rows (`view`: OCLP's install map, then `pipeline/materialize.py` for the declared files), a
+  Rosetta runtime of it (`hostrt`: relinked, ad hoc signed, checked section by section against the view), and replays
+  every request of the row `metal27_capture_set` through the stand-in (`tests/standin_harness.c replay`).
+  `keys.json` is the locked part; the replies themselves differ from run to run in a few bytes (3802 writes heap
+  pointers and the compile time into them). Remake it whenever the stand-in's sources, the capture set or a stack
+  file changes; the recipe's check refuses an image the seed was not made for.
+
+Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts, hit and miss, seed then
+cache, damaged entries, switches, capture records, the C and Python identities, the manifest check;
+`REPLYSEED_BUILD=DIR` also replays WindowServer's request #30 from a seed on the host's Rosetta runtime).
+
 ## Host replay
 
 The host (Apple silicon, x86_64 under Rosetta) has no HD 4000. src/cache/shaders' replay interposer (`ip.dylib`) fakes
