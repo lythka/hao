@@ -6,4 +6,4 @@
 # Remake it whenever the stand-in's sources, the capture set or any compiler-stack file changes (the recipe's step
 # refuses an image whose stack differs from manifest.json).
 # hash: without build.json
-069f36155402bcf640be28b88fb29e196f64b48968510b1dc0e5a92b34fe51db store/artifacts/metal27-replies-20261201-7a8bbc85b5fc
+8f5bef095c5772fbaabb35226623cab1ccef19b83fa02cb43096f5a05c1c4e92 store/artifacts/metal27-replies-20261201-29efd514d47f

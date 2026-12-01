@@ -5,6 +5,7 @@
   "metal27_replies"
  ],
  "status": "product",
+ "optional": "caches",
  "target_step": {
   "script": "src/kc-hook.sh",
   "reads": [

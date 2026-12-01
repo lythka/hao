@@ -629,6 +629,10 @@
    "class": "harvested",
    "reason": "Metal shader caches harvested from the running laptop"
   },
+  "metal27_replies": {
+   "class": "harvested",
+   "reason": "Metal27 compile replies: Apple's legacy Metal compilers' output for first-boot requests captured on the running laptop, replayed on the build host (src/build metal27-replies)"
+  },
   "user_template_golden_gate": {
    "class": "harvested",
    "reason": "user template harvested from the running laptop"
