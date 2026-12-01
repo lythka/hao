@@ -264,6 +264,20 @@ class HostReplayCoreDisplay(unittest.TestCase):
         line, _ = self.replay('fc-coredisplay-off', 'HAO_STANDIN_HELPER_BINDS=0')
         self.assertIn('status=CRASH', line)
 
+    def test_quartzcore_specialized_names(self):
+        """QuartzCore's load_shader_function: every QuartzCore function with constants, specialized through a
+        descriptor with a specializedName; 27's reply handler aborted on each before translate15."""
+        out = Path(tempfile.mkdtemp())
+        try:
+            r = subprocess.run([str(HERE.parent / 'host-replay.sh'), os.environ['METAL_ADAPTER_HOSTRT'],
+                                os.environ['METAL_ADAPTER_BUNDLE'], str(out), 'qc', 'fc-all', 'quartzcore.metallib',
+                                'HAO_FC_SPECIALIZED=1'], capture_output=True, text=True)
+            log = (out / 'qc' / 'log.txt').read_text(errors='replace')
+        finally:
+            shutil.rmtree(out, ignore_errors=True)
+        self.assertRegex(r.stdout, r'status=COMPILE-OK .*specialized=[1-9][0-9]* failed=0')
+        self.assertIn('type 15: specialized name ', log)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -3,6 +3,7 @@
 //   standin_harness splice REQ MODULE OUT        REQ with its module replaced (what goes to 3802 after the downgrade)
 //   standin_harness req13 REQ13 OUT              the type-13 request after option translation and module-cache move
 //                                                (HAO_FE_MODULE_CACHE from the environment)
+//   standin_harness req15 REQ15 OUT              the type-15 request with 27's specialized name in 31001's slot
 //   standin_harness reply27 REPLY OUT            a 3802 type-1 reply with its reflection in 27's layout (reflection27)
 //   standin_harness template X OUT               the built-in template (installed build, HAO_TEMPLATE_INC), else exit 3
 //   standin_harness compat FAKE3802 OUT          loads 3802 (HAO_MTLCOMPILER_3802) as the stand-in does and writes
@@ -53,6 +54,8 @@ int main(int argc, char **argv) {
     o = reflection27(0, a, n1, &on);
   } else if (!strcmp(argv[1], "req13") && argc == 4) {
     int mv; o = translate13(0, a, n1, &on, &mv); (void)mv;
+  } else if (!strcmp(argv[1], "req15") && argc == 4) {
+    o = translate15(0, a, n1); on = n1;
   } else if (!strcmp(argv[1], "template") && argc == 4) {
 #ifdef HAO_TEMPLATE_INC
     o = (uint8_t *)kTemplate; on = sizeof kTemplate;

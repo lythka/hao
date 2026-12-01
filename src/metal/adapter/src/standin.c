@@ -642,6 +642,32 @@ static uint8_t *translate13(int i, const void *d, size_t sz, size_t *osz, int *m
   *osz = sz; return copy;
 }
 
+// Type 15 (specialization) for OCLP's 31001: the specialized name. A request header holds u32 (offset, size) pairs
+// into the request. 27 puts MTLFunctionDescriptor.specializedName (NUL-terminated) at the pair at 0xa8; 31001
+// (MTLCompilerObject::getReadParametersFromRequest) reads it from the pair at 0x88, which 27 leaves 0. Unmoved,
+// 31001 returns the function under its own name, 27's reply handler does not find the specialized name in it, frees
+// the function's library object while holding its lock, and aborts ("Unlock of an os_unfair_lock not owned by
+// current thread": WindowServer at first boot, QuartzCore's load_shader_function). The pair is copied to 0x88 only
+// when 0x88 is empty and the name lies inside the request; returns a new buffer, or NULL when nothing changes.
+enum { SPEC27 = 0xa8, SPEC13 = 0x88 };
+static const char *spec_name(const uint8_t *d, size_t sz, unsigned at) {
+  uint32_t o, l;
+  if (sz < SPEC27 + 8) return NULL;
+  memcpy(&o, d + at, 4); memcpy(&l, d + at + 4, 4);
+  if (!l || o < SPEC27 + 8 || o > sz || l > sz - o || !memchr(d + o, 0, l)) return NULL;
+  return (const char *)d + o;
+}
+static uint8_t *translate15(int i, const uint8_t *d, size_t sz) {
+  const char *nm = spec_name(d, sz, SPEC27);
+  if (!nm) return NULL;
+  static const uint8_t zero[8];
+  if (memcmp(d + SPEC13, zero, 8)) {
+    say("[standin] #%d type 15: 31001's name slot is in use, specialized name %s not moved\n", i, nm); return NULL; }
+  uint8_t *c = malloc(sz); memcpy(c, d, sz); memcpy(c + SPEC13, d + SPEC27, 8);
+  say("[standin] #%d type 15: specialized name %s\n", i, nm);
+  return c;
+}
+
 // 3802's reflection, in 27's layout. A plugin-bound (type 1) reply is a list of sections: u64 count, then per
 // section u64 type, u64 size, the data, padding to 8. Type 2 is the stage's reflection, "MTLPSBIN" + u32 version,
 // which 27's Metal parses only when the pipeline asks for reflection (MTLPipelineOptionArgumentInfo; the image's
@@ -707,11 +733,9 @@ __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *
 }
 // A compiler's reply, copied. OCLP's 3802 and 31001 run each request on a stack of their own (split_stack_call: an 8 MB
 // mmap, unmapped on return) and call the reply block there, before their BuildRequest returns. MetalOld got its
-// replies over XPC, on its own stack. 27's Metal's reply handler takes and releases its own locks; run on 31001's
-// stack it aborted WindowServer at first boot ("Unlock of an os_unfair_lock not owned by current thread", type 15,
-// QuartzCore's shaders). So the stand-in takes the reply with a block of its own, copies it, and calls 27's handler
-// itself after the compiler returned, on the calling thread and stack. A reply that arrives later (none seen) is
-// waited for.
+// replies over XPC, on its own stack. The stand-in takes the reply with a block of its own, copies it, and calls 27's
+// handler itself after the compiler returned, on the calling thread and stack. A reply that arrives later (none seen)
+// is waited for. (WindowServer's first-boot abort in 27's handler was the specialized name: see translate15.)
 struct reply { unsigned st; uint8_t *r; size_t rs; char *err; int done; dispatch_semaphore_t sem; };
 static struct reply *call(build_t f, void *svc, unsigned plugin, unsigned type, const void *d, size_t sz, int i,
                           const char *who) {
@@ -762,8 +786,16 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
   }
   if (plugin == 0xffffffffu) {  // plugin-less: frontend 13, specialization 15, ... -> 31001 as MetalOld does
     if (type == 13) { size_t nsz; int mv; d = translate13(i, d, sz, &nsz, &mv); sz = nsz; if (mv) dump("sent", i, d, sz); }
-    say("[standin] #%d type %u to 31001 as is\n", i, type);
+    const char *spec = NULL;  // type 15: the specialized name, moved to 31001's slot (translate15)
+    if (type == 15) { uint8_t *t = translate15(i, d, sz); if (t) { d = t; dump("sent", i, d, sz); spec = spec_name(d, sz, SPEC13); } }
+    say("[standin] #%d type %u to 31001\n", i, type);
     rp = call((build_t)S31001("MTLCodeGenServiceBuildRequest"), svc31001(), plugin, type, d, sz, i, "31001");
+    // 27's handler aborts on a reply without the specialized name: report that as a failed compile instead
+    if (spec && rp->st == 0 && !memmem(rp->r, rp->rs, spec, strlen(spec) + 1)) {
+      say("[standin] #%d type 15: %s not in 31001's reply, reported as an error\n", i, spec);
+      dumplog(i, "#%d type 15: specialized name not in the reply, reported as an error\n", i);
+      free(rp->err); rp->err = strdup("specialized function name not in the compiler's reply"); rp->st = 1;
+    }
     cb(rp->st, rp->r, rp->rs, rp->err); reply_free(rp);
     dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;

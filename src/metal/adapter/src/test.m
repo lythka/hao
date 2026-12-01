@@ -5,6 +5,7 @@
 //                                                  | fc-coredisplay (METALLIB = CoreDisplay's default.metallib)
 //                                                  | fc-all (every function of METALLIB with function constants,
 //                                                    specialized with all constants 0; compile only)
+//      fc-*: HAO_FC_SPECIALIZED=1 specializes with a specializedName, as QuartzCore does (new_specialized)
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
 // pipeline (threadExecutionWidth, maxTotalThreadsPerThreadgroup) and one line
@@ -203,6 +204,24 @@ static void texel(unsigned x, unsigned y, uint8_t out[4]) {
   out[0] = (uint8_t)(20 + 60 * x); out[1] = (uint8_t)(20 + 60 * y); out[2] = (uint8_t)(200 - 25 * (x + y)); out[3] = 255;
 }
 
+// HAO_FC_SPECIALIZED=1: specialize through an MTLFunctionDescriptor with a specializedName (NAME_hao_spec), as
+// QuartzCore's load_shader_function does, and require the function to carry that name; else newFunctionWithName:
+// constantValues:error:.
+static id<MTLFunction> new_specialized(id<MTLLibrary> lib, NSString *name, MTLFunctionConstantValues *cv, NSError **e) {
+  const char *sp = getenv("HAO_FC_SPECIALIZED");
+  if (!sp || strcmp(sp, "1")) return [lib newFunctionWithName:name constantValues:cv error:e];
+  MTLFunctionDescriptor *d = [MTLFunctionDescriptor functionDescriptor];
+  d.name = name;
+  d.specializedName = [name stringByAppendingString:@"_hao_spec"];
+  d.constantValues = cv;
+  id<MTLFunction> f = [lib newFunctionWithDescriptor:d error:e];
+  if (f && ![f.name isEqualToString:d.specializedName]) {
+    fprintf(stderr, "[test] %s specialized as %s, not %s\n", name.UTF8String, f.name.UTF8String, d.specializedName.UTF8String);
+    return nil;
+  }
+  return f;
+}
+
 // fc-compute, fc-render: the functions of constants.metal specialized with these values (fc_add 3, fc_flag true,
 // fc_scale 1, fc_color render-color's colour), so fc-compute gives a[i] = i + 3 and fc-render render-color's pixels.
 static id<MTLFunction> specialized(id<MTLLibrary> lib, NSString *name) {
@@ -213,7 +232,7 @@ static id<MTLFunction> specialized(id<MTLLibrary> lib, NSString *name) {
   [cv setConstantValue:&scale type:MTLDataTypeFloat atIndex:2];
   [cv setConstantValue:color type:MTLDataTypeFloat4 atIndex:3];
   NSError *e = nil;
-  id<MTLFunction> f = [lib newFunctionWithName:name constantValues:cv error:&e];
+  id<MTLFunction> f = new_specialized(lib, name, cv, &e);
   fprintf(stderr, "[test] specialized %s %s error=%s\n", name.UTF8String, f ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
   return f;
 }
@@ -229,7 +248,7 @@ static id<MTLFunction> gpupass(id<MTLLibrary> lib) {
   [cv setConstantValue:&av type:MTLDataTypeUInt atIndex:0];
   [cv setConstantValue:&op type:MTLDataTypeUInt atIndex:1];
   NSError *e = nil;
-  id<MTLFunction> f = [lib newFunctionWithName:@"GPUPass" constantValues:cv error:&e];
+  id<MTLFunction> f = new_specialized(lib, @"GPUPass", cv, &e);
   fprintf(stderr, "[test] specialized GPUPass available=%#x optional=%#x %s error=%s\n", av, op, f ? "OK" : "FAIL",
           e ? e.localizedDescription.UTF8String : "-");
   return f;
@@ -353,7 +372,7 @@ static int run_fc_all(id<MTLDevice> dev, NSString *how, char **argv) {
     MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
     for (MTLFunctionConstant *c in fcs.allValues) [cv setConstantValue:zero type:c.type atIndex:c.index];
     e = nil;
-    id<MTLFunction> f = [lib newFunctionWithName:n constantValues:cv error:&e];
+    id<MTLFunction> f = new_specialized(lib, n, cv, &e);
     if (f) ok++; else { fail++; fprintf(stderr, "[test] fc-all %s FAIL %s\n", n.UTF8String, e.localizedDescription.UTF8String); }
   }
   NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ specialized=%lu failed=%lu", dev.name, how,

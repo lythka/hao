@@ -55,7 +55,15 @@ installs them. Not booted yet.
      `HAO_STANDIN_REFLECTION=0` turns it off (A/B).
    - plugin-less requests (13 frontend, 15 specialization, …) → OCLP 31001 as they are. Type 13 gets three 27
      options rewritten (`-fmetal-math-mode=fast`, `-fmetal-math-fp32-functions=fast`, `-std=metal4.1`) and, with
-     `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir).
+     `HAO_FE_MODULE_CACHE`, its module cache moved (the sandbox denies the user cache dir). Type 15 gets its
+     specialized name (`MTLFunctionDescriptor.specializedName`, QuartzCore's shaders) moved: 27 puts the name's
+     (offset, size) pair at header 0xa8, 31001 reads it at 0x88 (`getReadParametersFromRequest`), which 27 leaves 0.
+     Without it 31001 returns the function under its own name, 27's reply handler does not find the specialized
+     name, releases the function's library object while holding the object's lock, and aborts ("Unlock of an
+     os_unfair_lock not owned by current thread": WindowServer at first boot). A type-15 reply that still lacks the
+     name goes to 27 as a failed compile, not as a reply it would abort on. The test program's `HAO_FC_SPECIALIZED=1`
+     specializes the `fc-*` cases that way (host: QuartzCore's 9 functions, CoreDisplay's GPUPass, the constants
+     compute and render pipelines crash before, compile after).
    - 31001's `libLLVM.dylib` links `libLLVM_helper.dylib` by a relative path. The stand-in loads the helper by its
      absolute path first, and retries the 31001 `dlopen` once with cwd `/` if that is not enough.
    - 31001 reads 27's AIR in every request type itself: its `getLazyBitcodeModule` hands the module to the helper's
@@ -90,10 +98,8 @@ installs them. Not booted yet.
    - OCLP's 3802 and 31001 run each request on a stack of their own (`split_stack_call`: an 8 MB `mmap`, unmapped
      when the call returns) and call the reply block there. MetalOld got its replies over XPC. The stand-in takes
      each reply with its own block, copies it, and calls 27's reply handler after the compiler returned, on the
-     calling thread and its own stack (and waits if a reply has not arrived; none seen). On the laptop 27's handler,
-     run on 31001's stack, aborted WindowServer once at first boot ("Unlock of an os_unfair_lock not owned by current
-     thread", type 15 from QuartzCore). On the host the reply ran on the caller's thread but another stack, and runs
-     on the caller's stack with the change (`standin_harness send`, real 31001).
+     calling thread and its own stack (and waits if a reply has not arrived; none seen; `standin_harness send`,
+     real 31001). This did not change WindowServer's first-boot abort, which was the specialized name (above).
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
 3. **Descriptor structs (render).** The driver asks a descriptor for its private struct (`-_descriptorPrivate`,
