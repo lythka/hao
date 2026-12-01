@@ -8923,3 +8923,86 @@ records over packs on the target with an observer capture, in an app, or in
 a release image. Pack records are produced only on request (`make
 guest-region --pack-records`); native pack records, classes over packs and
 value generics are refused.
+## Shared-cache stub calls took a process-wide lock per call (2026-12-01)
+A guest image from the arm64e shared cache calls another cache library
+through a stub island or an objc_msgSend stub; run_loop asks the redirect
+table (dsc.c `hao_dsc_redirect`, under the process-wide `dsc_lock`) where it
+leads, and remembers the stub in the thread's native-target cache only when
+the chain ends in an address that has no entry of its own. A native function
+the guest also calls directly (objc_retain, swift_retain, CF and libSystem
+functions that every guest image imports) has its own entry, so its stub
+was never remembered: every call through it took `dsc_lock` and searched
+the redirect table. With several threads calling at once they serialized
+on that mutex. A chain that reaches an address with a cache entry is now
+remembered under its first address too, with the same target, x1 and plan
+(redirects are never forgotten, and the entry carries the generation the
+chain started in).
+The same measurement showed native calls not scaling across threads for a
+second reason: `hao_image_for_code` kept one process-wide hint (the image
+of the last lookup) and rewrote it at every lookup that missed it, which is
+every call between two images (the argument scan looks up each register's
+image). Threads running in different images rewrote one cache line on every
+call. The hint is now one of 16 slots on separate cache lines, chosen by the
+calling thread's stack address (no thread-local storage), and written only
+when it changes.
+Measured on the host (TEST_SWITCHES build, JIT; tests/perf/dscbench.c:
+`strcount` of the ARM-only libccan calling `strstr`, which the main image
+also calls): one thread 362-438 -> 317-356 ns per call; four threads at once
+(wall time per call of one thread) 765-1158 -> 440-520 ns. In a four-thread
+run `hao_dsc_redirect` was 19.5 % of the main thread's samples (most of it
+waiting for `dsc_lock`) and is now absent. Tests: guest/dsc, guest/dscswift,
+host/dscselhoist, host/chain, host/runtime, perf/budgets (new `dscbench`
+shapes).
+Limits: measured with the host's arm64e cache and one ARM-only library, not
+with a folded cache on the target. A thread whose stack shares a hint slot
+with another's (16 slots), or a signal handler on an alternate stack, still
+misses the hint and pays the indexed lookup.
+## A HAO_DLSYM miss is kept while no loaded image exports the name (2026-12-01)
+`HAO_DLSYM` (hao/dlsym_once.h) asked `dlsym(RTLD_DEFAULT)` again after every
+miss. `hao_swift_dyncast_before` looks up `swift_dynamicCast` that way at
+every guest call of a native function whose plan is not a Swift one, so in a
+process without libswiftCore loaded (C tools and daemons) every such call
+walked every image's export trie: 6.2-7.4 us per call on the host. An
+earlier memo kept the miss until dyld added another image, but a library
+already loaded RTLD_LOCAL becomes visible to RTLD_GLOBAL lookups by a later
+dlopen RTLD_GLOBAL without a new image, and the memo hid it for up to 1023
+calls (it was removed again).
+A miss is now kept (with dyld's image-add count, read before the lookup)
+only when no image dyld has loaded has the name in its export trie, in any
+visibility (runtime.c `hao_dlsym_miss`, bridge.c `hao_native_exported`; an
+image whose export information cannot be read counts as exporting it). Then
+only a new image can make the name visible, and every image add moves the
+count before dlopen returns. A name some loaded image exports without
+`dlsym` finding it (an RTLD_LOCAL library) is looked up on every call, as
+before. Measured on the host (TEST_SWITCHES build): a C guest's call of a
+native function through a pointer 6,191-7,407 -> 68-71 ns; a kept miss
+costs 1.9 ns. host/dlsym-promotion checks that a symbol is found on the
+first lookup after RTLD_GLOBAL promotion and after a new library loads (a
+miss kept by image count alone fails both). Tests: host/dlsym-promotion,
+guest/dlsym-default, guest/dyncast, dyncast-late, dyncast-late-miss,
+perf/budgets.
+Limits: the proof is redone on the first miss after each image add, a
+lookup in each loaded image's trie (about the cost of one `dlsym` miss).
+## Argument reads used Mach for the whole process once a native handler blocked SIGSEGV (2026-12-01)
+hao reads argument values it cannot vouch for with a fault-tolerant load,
+which needs SIGSEGV and SIGBUS deliverable (xnu re-executes a fault whose
+signal is blocked forever). A native handler of any signal whose sa_mask
+holds them (crash reporters install their handlers with `sigfillset`) blocks
+them while it runs, without a mask call hao would see, so its installation
+turned the loads off for the whole process: every argument word of every
+native call was then a `mach_vm_read_overwrite`. hao code runs inside such
+a handler only when the handler calls guest code, which enters a segment
+(hao_run). Now the first read in each segment, once such a handler exists,
+asks the kernel for the thread's mask (one `pthread_sigmask` query per
+segment that reads), and the loads are off only in a segment that runs with
+the signals blocked; a guest longjmp back into a segment asks again.
+Measured on the host (TEST_SWITCHES build, JIT, an inserted library that
+installs such a handler): a native C call 745 -> 82-93 ns, a bare IMP
+782 -> 107 ns, an NSArray block enumeration 536 -> 261 ns per element.
+guest/maskhandler runs guest code called by such a handler with unreadable
+arguments (a build that probes there hangs). Tests: guest/maskhandler,
+guest/heapprobe, guest/nativesig, guest/signals, host/diagsig,
+perf/budgets (new `cfuncmasked`).
+Limits: hao code that reads arguments inside such a native handler without
+entering a segment would read with the mask of the segment it interrupted;
+the argument scans run only in segments.

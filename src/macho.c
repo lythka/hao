@@ -496,17 +496,31 @@ bool hao_identity_guest_symbol(const void *address, const char **name, const voi
     return false;
 }
 
-/* The image the last lookup found: one process-wide hint, never a
- * thread-local variable. This runs in signal handlers on native threads
- * (signals.c), and dyld allocates a thread's TLV block on its first access,
- * which deadlocks or traps when the signal interrupted malloc. An image is
- * never freed once it was on the list (release_image), so a stale hint
- * fails the range check at worst. */
-static hao_image *last_code_img;
+/* The image the last lookup found, one hint per slot of a small table
+ * chosen by the calling thread's stack (secondary threads' stacks are 512 KB
+ * apart; a signal stack or a collision only costs a miss), never a
+ * thread-local variable.
+ * This runs in signal handlers on native threads (signals.c), and dyld
+ * allocates a thread's TLV block on its first access, which deadlocks or
+ * traps when the signal interrupted malloc. One process-wide hint made
+ * threads that run in different images rewrite the same cache line on
+ * every lookup (each call between two images misses it), so concurrent
+ * native calls stopped scaling; a slot is written only when it changes. An
+ * image is never freed once it was on the list (release_image), so a stale
+ * hint fails the range check at worst. */
+#define CODE_HINTS 16
+static struct { hao_image *img; char pad[64 - sizeof(hao_image *)]; } code_hint[CODE_HINTS] __attribute__((aligned(64)));
+
+static inline unsigned code_hint_slot(void)
+{
+    uint64_t sp = (uint64_t)(uintptr_t)__builtin_frame_address(0);
+    return (unsigned)(((sp >> 19) * 0x9E3779B97F4A7C15ull) >> 60) & (CODE_HINTS - 1);
+}
 
 static hao_image *image_for_code(uint64_t a, bool hint)
 {
-    hao_image *last = __atomic_load_n(&last_code_img, __ATOMIC_ACQUIRE);
+    unsigned slot = code_hint_slot();
+    hao_image *last = __atomic_load_n(&code_hint[slot].img, __ATOMIC_ACQUIRE);
     if (last) {
         int n = __atomic_load_n(&last->ncode, __ATOMIC_ACQUIRE);
         for (int k = 0; k < n; k++) if (a >= last->code_lo[k] && a < last->code_hi[k]) return last;
@@ -516,14 +530,14 @@ static hao_image *image_for_code(uint64_t a, bool hint)
     if (!ranges_envelope_maybe(ranges, a) || !ranges_maybe(ranges, a)) return NULL;
     hao_image *indexed;
     if (image_index_lookup(first, a, true, &indexed)) {
-        if (hint && indexed) __atomic_store_n(&last_code_img, indexed, __ATOMIC_RELEASE);
+        if (hint && indexed && indexed != last) __atomic_store_n(&code_hint[slot].img, indexed, __ATOMIC_RELEASE);
         return indexed;
     }
     for (hao_image *im = first; im; im = hao_images_next(im)) {
         int n = __atomic_load_n(&im->ncode, __ATOMIC_ACQUIRE);
         for (int k = 0; k < n; k++)
             if (a >= im->code_lo[k] && a < im->code_hi[k]) {
-                if (hint) __atomic_store_n(&last_code_img, im, __ATOMIC_RELEASE);
+                if (hint && im != last) __atomic_store_n(&code_hint[slot].img, im, __ATOMIC_RELEASE);
                 return im;
             }
     }
@@ -1063,8 +1077,10 @@ static void release_image(hao_image *img, bool keep_range)
         if (im->loader == img) im->loader = img->loader;
         for (int k = 0; k < im->ndeps; k++) if (im->dep_image[k] == img) im->dep_image[k] = NULL;
     }
-    hao_image *hint = img;
-    __atomic_compare_exchange_n(&last_code_img, &hint, NULL, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    for (unsigned k = 0; k < CODE_HINTS; k++) {
+        hao_image *hint = img;
+        __atomic_compare_exchange_n(&code_hint[k].img, &hint, NULL, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+    }
     hao_ncache_invalidate();
     __atomic_add_fetch(&hao_image_gen, 1, __ATOMIC_ACQ_REL);
     hao_code_release(img, keep_range);

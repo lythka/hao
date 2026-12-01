@@ -993,6 +993,8 @@ tests/oracle/fma16_cases.h
 tests/perf/boundary_bench.m
 tests/perf/budgets.txt
 tests/perf/cbench.c
+tests/perf/dscbench.c
+tests/perf/maskedhandler.c
 tests/perf/run.sh
 tests/perf/sampler.c
 tests/perf/svbench.swift
@@ -1072,6 +1074,8 @@ tests/guest/execfd.c
 tests/guest/withfd.c
 tests/image/launchd-scan.sh
 tests/host/companions.py
+tests/host/dlsym_promotion.c
+tests/host/dlsym_promotion.sh
 tests/host/jit-arena.c
 tests/host/jit-arena.sh
 tests/host/jit-arena-map.c
@@ -1084,6 +1088,9 @@ tests/guest/generated-vm.sh
 tests/guest/dylibs/alias.c
 tests/guest/arm-app.c
 tests/guest/arm-app.py
+tests/guest/maskhandler.c
+tests/guest/maskhandler.sh
+tests/guest/maskhandler_lib.c
 tests/loader/test_app_policy.c
 include/hao/aot_mapped.h
 include/hao/aot_mapped_vm.h

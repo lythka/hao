@@ -156,6 +156,39 @@ static void thread_key_init(void)
 }
 __attribute__((constructor)) static void keys_ctor(void) { pthread_once(&thread_once, thread_key_init); }
 
+/* HAO_DLSYM's slow side (hao/dlsym_once.h). A miss is kept only with the
+ * image-add count it was proven at, and only when no loaded image's export
+ * trie names the symbol (hao_native_exported): then only a new image can
+ * make dlsym(RTLD_DEFAULT) find it, and dyld counts every add here before
+ * dlopen returns. The count is read before the lookup and the proof, so an
+ * image added meanwhile leaves the kept miss stale. A symbol some loaded
+ * image exports without dlsym finding it (an RTLD_LOCAL library, which a
+ * later dlopen RTLD_GLOBAL promotes without a new image) is looked up again
+ * on every call. */
+static uint64_t dlsym_images;
+static void dlsym_image_added(const struct mach_header *h, intptr_t slide)
+{
+    (void)h; (void)slide;
+    __atomic_add_fetch(&dlsym_images, 1, __ATOMIC_RELEASE);
+}
+__attribute__((constructor)) static void dlsym_images_ctor(void) { _dyld_register_func_for_add_image(dlsym_image_added); }
+
+void *hao_dlsym_miss(void **site, uint64_t *none, const char *name)
+{
+    uint64_t g = __atomic_load_n(&dlsym_images, __ATOMIC_ACQUIRE) + 1;
+    if (__atomic_load_n(none, __ATOMIC_RELAXED) == g) return NULL;
+    /* A lookup nested in one on this thread answers NULL and records nothing
+     * (hao_dlsym, below): it is not a miss. */
+    hao_thread *t = hao_current_peek();
+    if (t && t->dlsym_depth) return NULL;
+    if (t) t->dlsym_depth++;
+    void *v = dlsym(RTLD_DEFAULT, name);
+    if (v) __atomic_store_n(site, v, __ATOMIC_RELAXED);
+    else if (!hao_native_exported(name)) __atomic_store_n(none, g, __ATOMIC_RELAXED);
+    if (t) t->dlsym_depth--;
+    return v;
+}
+
 /* This thread's guest state, or NULL; never allocates (crash and watchdog paths). */
 hao_thread *hao_current_peek(void)
 {
@@ -1162,6 +1195,9 @@ static void run_loop(void *arg)
         seg->nc_hit = false;
         seg->nc_key = 0;
         if (ncache_get(t, pc, &target, &x1, &plan)) {   /* what the classification below found last time */
+            /* a redirect chain that reached an address with its own entry: the chain's start leads to
+             * the same target (the redirect table never forgets), so it is remembered too */
+            if (chain_from) ncache_put(t, chain_gen, chain_from, target, x1 ? x1 : chain_x1, plan);
             if (x1) c->x[1] = x1;
             c->pc = target;
             seg->nc_hit = true;
@@ -1276,6 +1312,7 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
     tsan_seg_enter(&seg);
     seg.swift_values_at_entry = t->swift_values;
     seg.cpu_saves_at_entry = t->cpu_saves_n;
+    seg.sync_state = HAO_SYNC_UNKNOWN;   /* a native handler that blocks SIGSEGV may have called in */
     t->seg = &seg;
     /* Re-entry point for a guest longjmp from an inner segment
      * (hao_longjmp_segment) and for a guest signal handler that moved pc
@@ -1283,6 +1320,7 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
     if (_setjmp(seg.jb)) {
         seg.async_target = 0;
         seg.async_resume = false;
+        seg.sync_state = HAO_SYNC_UNKNOWN;   /* a jump out of a native handler keeps its mask */
         t->swift_values = seg.swift_values_at_entry;
         t->cpu_saves_n = seg.cpu_saves_at_entry;   /* saves of the skipped native-to-guest calls */
         /* frames above this hao_run are gone, among them an interrupted cache store at this depth or deeper */

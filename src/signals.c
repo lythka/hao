@@ -1144,10 +1144,16 @@ static int hao_native_sigaction(int sig, const struct sigaction *act, struct sig
  * the signal handlers hao runs (tramp, hao_signal_forward: the kernel adds
  * sa_mask, which may hold them) never probe. A native handler of another
  * signal whose sa_mask holds SIGSEGV or SIGBUS (libhao_identity's sigaction
- * reports it) turns the reads off for the process, and so does a process
- * without libhao_identity's hooks or with HAO_NO_PROBE=1. Callers then use
- * mach_vm_read_overwrite, which never faults. */
+ * reports it) blocks them while it runs without a mask call; hao code runs
+ * inside it only when it calls guest code, which enters a segment
+ * (hao_run). Once such a handler exists, the first read in a segment (and
+ * after its re-entry by a guest longjmp) asks the kernel for the thread's
+ * mask, and the reads are off inside a segment that runs with them
+ * blocked. A process without libhao_identity's hooks or with
+ * HAO_NO_PROBE=1 has them off. Callers then use mach_vm_read_overwrite,
+ * which never faults. */
 static int probe_off = 1;   /* until the hooks are registered */
+static int handler_masks;   /* a native handler with SIGSEGV or SIGBUS in its sa_mask was installed */
 uint64_t hao_probe_faults;
 const uint64_t *hao_vm_gen;
 
@@ -1157,11 +1163,21 @@ static void mask_changed(int blocked)
     if (t) t->sync_masked = blocked;
 }
 
-static void handler_mask_sync(void) { __atomic_store_n(&probe_off, 1, __ATOMIC_RELAXED); }
+static void handler_mask_sync(void) { __atomic_store_n(&handler_masks, 1, __ATOMIC_SEQ_CST); }
 
 bool hao_probe_safe(const hao_thread *t)
 {
-    return t && !t->sig_nest && !t->sync_masked && !__atomic_load_n(&probe_off, __ATOMIC_RELAXED);
+    if (!t || t->sig_nest || t->sync_masked || __atomic_load_n(&probe_off, __ATOMIC_RELAXED)) return false;
+    if (!__atomic_load_n(&handler_masks, __ATOMIC_RELAXED)) return true;
+    /* the segment's mask, asked of the kernel at its first read (a mask call cannot fail with a NULL set) */
+    hao_seg *seg = t->seg;
+    if (!seg) return false;
+    if (seg->sync_state == HAO_SYNC_UNKNOWN) {
+        sigset_t cur;
+        bool blocked = pthread_sigmask(SIG_BLOCK, NULL, &cur) || sigismember(&cur, SIGSEGV) == 1 || sigismember(&cur, SIGBUS) == 1;
+        seg->sync_state = blocked ? HAO_SYNC_BLOCKED : HAO_SYNC_OPEN;
+    }
+    return seg->sync_state == HAO_SYNC_OPEN;
 }
 
 /* xnu's handle_ux_exception (bsd/uxkern/ux_exception.c): a KERN_PROTECTION_FAILURE whose address lies in
@@ -1225,5 +1241,7 @@ void hao_signals_hook(void)
     int (*mreg)(void (*)(int), void (*)(void)) = (int (*)(void (*)(int), void (*)(void)))dlsym(RTLD_DEFAULT, "hao_identity_mask_hook");
     const uint64_t *(*vg)(void) = (const uint64_t *(*)(void))dlsym(RTLD_DEFAULT, "hao_identity_vm_gen");
     if (vg) hao_vm_gen = vg();
-    if (mreg && !mreg(mask_changed, handler_mask_sync) && !hao_opt.no_probe) __atomic_store_n(&probe_off, 0, __ATOMIC_RELAXED);
+    if (!mreg || hao_opt.no_probe) return;
+    if (mreg(mask_changed, handler_mask_sync)) handler_mask_sync();
+    __atomic_store_n(&probe_off, 0, __ATOMIC_RELAXED);
 }

@@ -333,6 +333,27 @@ static bool trie_of(const struct mach_header_64 *h, trie_t *t)
     return true;
 }
 
+/* Whether the image has export information at all: a trie with a nonzero
+ * size, or external symbols in a classic symbol table (which dyld searches
+ * when there is no trie). One without exports nothing to dlsym. */
+static bool export_info_present(const struct mach_header_64 *h)
+{
+    if (h->sizeofcmds > (1u << 24)) return true;
+    const uint8_t *p = (const uint8_t *)(h + 1), *end = p + h->sizeofcmds;
+    for (uint32_t k = 0; k < h->ncmds && p + sizeof(struct load_command) <= end; k++) {
+        const struct load_command *lc = (const void *)p;
+        if (lc->cmdsize < sizeof *lc || lc->cmdsize > (uint64_t)(end - p)) return true;
+        if (lc->cmd == LC_DYLD_EXPORTS_TRIE && lc->cmdsize >= sizeof(struct linkedit_data_command) &&
+            ((const struct linkedit_data_command *)lc)->datasize) return true;
+        if ((lc->cmd == LC_DYLD_INFO || lc->cmd == LC_DYLD_INFO_ONLY) && lc->cmdsize >= sizeof(struct dyld_info_command) &&
+            ((const struct dyld_info_command *)lc)->export_size) return true;
+        if (lc->cmd == LC_DYSYMTAB && lc->cmdsize >= sizeof(struct dysymtab_command) &&
+            ((const struct dysymtab_command *)lc)->nextdefsym) return true;
+        p += lc->cmdsize;
+    }
+    return false;
+}
+
 /* A terminal's export info: REGULAR or re-export/resolver (the latter two
  * need dyld to resolve). */
 enum { EX_NONE, EX_ADDR, EX_INDIRECT };
@@ -383,6 +404,61 @@ static bool trie_visit(const trie_t *t, const uint8_t *node, char name[4096],
             !trie_visit(t,t->start + child,name,length + len,base,visit,context,budget,depth + 1)) return false;
     }
     return true;
+}
+
+/* Whether trie t has a terminal for name (any export kind). -1: the trie
+ * ended or looped before an answer. */
+static int trie_has(const trie_t *t, const char *name)
+{
+    const uint8_t *node = t->start;
+    for (unsigned steps = 0; steps < 4096 && node < t->end; steps++) {
+        bool ok = true;
+        const uint8_t *q = node;
+        uint64_t term = trie_uleb(&q, t->end, &ok);
+        if (!ok || term > (uint64_t)(t->end - q)) return -1;
+        if (!*name) return term != 0;
+        const uint8_t *c = q + term;
+        if (c >= t->end) return -1;
+        unsigned n = *c++;
+        const uint8_t *next = NULL;
+        for (unsigned k = 0; k < n; k++) {
+            const char *e = (const char *)c;
+            size_t el = strnlen(e, (size_t)(t->end - c));
+            if (el == (size_t)(t->end - c)) return -1;
+            c += el + 1;
+            uint64_t child = trie_uleb(&c, t->end, &ok);
+            if (!ok || child >= (uint64_t)(t->end - t->start)) return -1;
+            if (el && !strncmp(name, e, el)) { name += el; next = t->start + child; break; }
+        }
+        if (!next) return 0;
+        node = next;
+    }
+    return -1;
+}
+
+/* Whether any image dyld has loaded exports name (_name in the trie), in
+ * any mode and visibility, re-exports and resolvers included. An image
+ * whose exports cannot be read counts as exporting it. Reads mapped
+ * __LINKEDIT only; no dyld lookup. */
+bool hao_native_exported(const char *name)
+{
+    char mangled[512];
+    size_t len = strlen(name);
+    if (len + 2 > sizeof mangled) return true;
+    mangled[0] = '_';
+    memcpy(mangled + 1, name, len + 1);
+    uint32_t n = _dyld_image_count();
+    for (uint32_t k = 0; k < n; k++) {
+        const struct mach_header *h = _dyld_get_image_header(k);
+        if (!h) continue;   /* removed meanwhile */
+        trie_t t;
+        if (h->magic != MH_MAGIC_64 || !trie_of((const struct mach_header_64 *)h, &t)) {
+            if (h->magic == MH_MAGIC_64 && !export_info_present((const struct mach_header_64 *)h)) continue;
+            return true;
+        }
+        if (trie_has(&t, mangled) != 0) return true;
+    }
+    return false;
 }
 
 bool hao_bridge_native_exports(const void *address, hao_native_export_visitor visit, void *context)
