@@ -712,6 +712,12 @@
    "publish": "file",
    "producer": "src/build installer-boot",
    "reason": "Our installer startup driver, scripts, Terminal profile and icon. OpenCore protocol ABI is BSD-3-Clause; NOTICE included. No Apple files."
+  },
+  "netboot_booter": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "src/build netboot-booter",
+   "reason": "The NetBoot booter for hao create-installer --netboot: iPXE v2.0.0 (GPL-2.0) built from its pinned tag with our embedded script and patches (src/installer/netboot/ipxe, NOTICE.md). No Apple files."
   }
  }
 }

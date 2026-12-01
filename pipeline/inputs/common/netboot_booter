@@ -1,0 +1,2 @@
+# The NetBoot booter (iPXE v2.0.0, GPL-2.0; src/installer/netboot/NOTICE.md): src/build netboot-booter.
+000c59401387ff0df313d210a23ca486cd74278864248d2185cb532668673e1a store/artifacts/netboot-booter-20261130-24d60bc8d0ef/snponly.efi

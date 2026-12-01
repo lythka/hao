@@ -543,6 +543,28 @@
    },
    "function": "src/installer/installer-boot/installer-boot:build"
   },
+  "netboot-booter": {
+   "group": "installer",
+   "dir": "src/installer/netboot",
+   "arch": "x86_64 (EFI)",
+   "note": "the NetBoot booter snponly.efi: iPXE v2.0.0 (cloned at its tag, commit checked) with our embedded script and patches; Homebrew's x86_64-elf-gcc; the build timestamp and id are fixed",
+   "sources": [
+    "ipxe"
+   ],
+   "outputs": [
+    "snponly.efi"
+   ],
+   "rows": [
+    "netboot_booter"
+   ],
+   "steps": [
+    [
+     "sh",
+     "{dir}/ipxe/build-ipxe.sh",
+     "{out}"
+    ]
+   ]
+  },
   "btpower": {
    "group": "recovery",
    "dir": "src/recovery/btpower",
