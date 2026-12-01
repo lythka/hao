@@ -1018,13 +1018,17 @@ def attach_image(host, image, size_bytes):
     image.parent.mkdir(parents=True, exist_ok=True)
     with open(image, 'xb') as f:          # exclusive: never truncates a file or follows a link put there meanwhile
         f.truncate(size_bytes)
-    r = host.run(['hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage', '-nomount', '-plist', str(image)],
-                 timeout=300)
-    for e in plistlib.loads(r.stdout).get('system-entities', []):
-        dev = e.get('dev-entry', '')
-        if dev.startswith('/dev/disk') and 's' not in dev[len('/dev/disk'):]:
-            return dev[len('/dev/'):]
-    raise StickError('hdiutil attached %s as no whole disk' % image)
+    try:
+        r = host.run(['hdiutil', 'attach', '-imagekey', 'diskimage-class=CRawDiskImage', '-nomount', '-plist',
+                      str(image)], timeout=300)
+        for e in plistlib.loads(r.stdout).get('system-entities', []):
+            dev = e.get('dev-entry', '')
+            if dev.startswith('/dev/disk') and 's' not in dev[len('/dev/disk'):]:
+                return dev[len('/dev/'):]
+        raise StickError('hdiutil attached %s as no whole disk' % image)
+    except BaseException:
+        image.unlink()                    # the file made just above: nothing is left behind
+        raise
 
 
 OPENCORE_MAX_BYTES = 64 * MB        # OpenCore's ESP (about 20 MB): before the kit has built it

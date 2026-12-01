@@ -236,7 +236,11 @@ class GenericImageTest(AsCheckout):
         self.assertEqual((a.image_profile, a.assembly), ('generic', 'generic-26B131'))
         self.assertEqual(a.release_view['profile'], 'generic')
         self.assertIn('2 files, 13 B', text)             # the shared download and the generic asset, not the 9,2's
-        self.assertTrue(a.unproven_reasons[0].startswith('the generic image generic'))
+        self.assertEqual(a.unproven_reasons, ['the generic image (software graphics) for virtual machines and '
+                                              'non-Apple PCs, not a proven Mac',
+                                              'the generic image is an unsupported testing baseline'])
+        self.assertNotIn('iMac20,1', text)               # the target's SMBIOS names no machine the user has
+        self.assertIn('virtual machines and non-Apple PCs', text)
         self.assertEqual(writes(host), [])
 
     def test_selected_profile_owns_its_cache_rebuild_plan(self):
@@ -635,6 +639,72 @@ class CreateInstallerTest(AsCheckout):
         self.assertEqual(w.calls[0][0][0], 'disk9')
         self.assertIsNone(w.calls[0][1]['release'])
         self.assertIn(['hdiutil', 'detach', '/dev/disk9'], host.calls)
+
+    def test_an_existing_image_file_stops_before_anything_with_its_name(self):
+        host = FakeMac(uid=501)
+        with FakeWriter() as w, tempfile.TemporaryDirectory() as d:
+            img = Path(d) / 'stick.img'
+            img.write_bytes(b'mine')
+            c, _, asked = console([])
+            a = ns(dry_run=False, model='MacBookPro9,2', release='/nonexistent/release.json', image=str(img),
+                   image_size=64 * GB)
+            with self.assertRaises(CON.Stopped) as x:
+                INST.create_installer(a, c, host)
+            self.assertEqual(img.read_bytes(), b'mine')
+        self.assertEqual(x.exception.what, '%s exists: choose a new name' % img)
+        self.assertEqual((w.attached, w.prepared, asked), ([], [], []))
+
+    def test_a_stopped_image_run_detaches_and_removes_its_image(self):
+        from unittest import mock
+        host = FakeMac(uid=501)
+        with Release() as r, FakeWriter() as w, tempfile.TemporaryDirectory() as d, \
+             mock.patch('admin.Authorization.authorize'):
+            img = Path(d) / 'stick.img'
+
+            def attach(host, image, size):
+                image.write_bytes(b'')            # what stick.attach_image makes
+                return 'disk9'
+            INST.STICK.attach_image = attach
+            c, _, _ = console([])
+            a = ns(dry_run=False, model='MacBookPro9,2', release=str(r.path), cache=str(r.cache), image=str(img),
+                   image_size=64 * GB)
+            with self.assertRaises(CON.Stopped) as x:
+                INST.create_installer(a, c, host, acquire=FakeAcquire(fail='x.ipsw: no source').api)
+            self.assertFalse(img.exists())
+        self.assertEqual(x.exception.what, 'a download failed')
+        self.assertIn(['hdiutil', 'detach', '-force', '/dev/disk9'], host.calls)
+
+    def test_a_written_image_is_kept(self):
+        from unittest import mock
+        host = FakeMac(uid=501)
+        with FakeWriter() as w, tempfile.TemporaryDirectory() as d, mock.patch('admin.Authorization.authorize'):
+            img = Path(d) / 'stick.img'
+            INST.STICK.attach_image = lambda host, image, size: image.write_bytes(b'') or 'disk9'
+            c, _, _ = console([])
+            a = ns(dry_run=False, model='MacBookPro9,2', release='/nonexistent/release.json', image=str(img),
+                   image_size=64 * GB)
+            self.assertEqual(INST.create_installer(a, c, host), 0)
+            self.assertTrue(img.exists())
+        self.assertNotIn(['hdiutil', 'detach', '-force', '/dev/disk9'], host.calls)
+
+    def test_a_work_folder_others_can_change_stops_before_the_erase(self):
+        from unittest import mock
+        host = FakeMac(uid=0)
+        with Release() as r, FakeWriter() as w:
+            release = json.loads(r.path.read_text())
+            r.path.write_text(json.dumps(dict(release, made_on_mac=[{'row': 'x'}])))
+            refused = CON.Stopped('the macOS files were not prepared: /Volumes/X lets any user of this Mac change its '
+                                  'files')
+            c, _, _ = console([])
+            a = ns(dry_run=False, model='MacBookPro9,2', disk='/dev/disk4', confirm='disk4', release=str(r.path),
+                   cache=str(r.cache))
+            with mock.patch.object(INST, 'check_space'), \
+                 mock.patch.object(INST, 'check_private', side_effect=refused) as check:
+                with self.assertRaises(CON.Stopped) as x:
+                    INST.create_installer(a, c, host, acquire=FakeAcquire().api)
+        self.assertIs(x.exception, refused)
+        self.assertEqual(check.call_args.args[1], 'nothing was downloaded or written')
+        self.assertEqual(w.prepared, [])                 # the drive was not erased
 
     def test_a_given_kit_needs_no_release_and_downloads_nothing(self):
         host = FakeMac(uid=0)

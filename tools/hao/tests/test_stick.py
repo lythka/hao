@@ -605,6 +605,15 @@ class StickTest(unittest.TestCase):
         with self.assertRaises(STICK.StickError):
             STICK.attach_image(host, img, 10)
 
+    def test_attach_image_that_fails_leaves_no_file(self):
+        class Refuses(FakeHost):
+            def run(self, argv, check=True, timeout=120):
+                raise subprocess.CalledProcessError(1, argv)
+        img = self.d / 'stick.img'
+        with self.assertRaises(subprocess.CalledProcessError):
+            STICK.attach_image(Refuses(self.mnt), img, 10 ** 6)
+        self.assertFalse(img.exists())
+
     def test_netrec_sh_uses_the_one_writer(self):
         """pipeline/stages/netrec.sh makes the NetBoot Recovery through stick.py netrec (write_netrec), the same
         function create-installer --netboot calls, and has no OpenCore change of its own to drift from the stick's."""

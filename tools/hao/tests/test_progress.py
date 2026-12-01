@@ -454,9 +454,10 @@ class Live(unittest.TestCase):
 
     def test_theme_from_the_terminals_answer(self):
         del CON._THEME[:]
-        self.assertEqual(CON.theme({}, ask=lambda: (1.0, 1.0, 1.0)), 'light')
+        terminal = {'TERM_PROGRAM': 'Apple_Terminal'}
+        self.assertEqual(CON.theme(terminal, ask=lambda: (1.0, 1.0, 1.0)), 'light')
         del CON._THEME[:]
-        self.assertEqual(CON.theme({}, ask=lambda: None), 'dark')
+        self.assertEqual(CON.theme(terminal, ask=lambda: None), 'dark')
         del CON._THEME[:]
 
     def test_spinner_is_the_mockups(self):

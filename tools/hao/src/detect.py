@@ -200,12 +200,15 @@ def load(path):
     return p
 
 
-def show(c, p):
-    """Print a profile on console C at its level (the mockup's detection table at --show-edits)."""
+def show(c, p, who=None):
+    """Print a profile on console C at its level (the mockup's detection table at --show-edits). WHO: the machines an
+    image is for, in place of the Mac line (the generic image chosen by name: no Mac)."""
     c.event('detect', profile=p)
     gpu = ', '.join(d.get('name') or d['device'] for d in p['gpu']) or p.get('gpu_name') or 'GPU unknown'
-    c.print('Mac    %s  %s  board %s' % (p['model'], gpu,
-                                         p.get('board_id')))
+    if who:
+        c.print('For    %s  %s' % (who, gpu))
+    else:
+        c.print('Mac    %s  %s  board %s' % (p['model'], gpu, p.get('board_id')))
     c.print('Packs  %s' % ' · '.join(c.paint('bold', x) for x in p['packs']))
     for m in p.get('matched', []):
         c.print('  %-6s %-10s -> %-34s -> %s' % (m['role'], m['device'], m['family'],

@@ -492,7 +492,8 @@ class ImageProfileTest(unittest.TestCase):
                 a = ns(profile='generic')
                 profile, path, asm, groups = BUILD.resolve(a, c, command)     # no stop: the choice is the consent
                 self.assertEqual((path.stem, profile['target']), ('generic-26B131', 'generic'))
-                self.assertTrue(a.unproven_reasons[0].startswith('the generic image generic'), a.unproven_reasons)
+                self.assertTrue(a.unproven_reasons[0].startswith('the generic image (software graphics) for '),
+                                        a.unproven_reasons)
             # a Mac this release does not know, detected, making the generic image: the image's packs, not the Mac's
             a = ns(profile='generic')
             a.profile_data = dict(DETECT.profile(DETECT.facts(FakeMac(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0'))),

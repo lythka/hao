@@ -710,6 +710,20 @@ def private_folder_advice(why):
     return ['make that folder yours and not writable by others (chmod go-w), or use another']
 
 
+def check_private(release_path, untouched=UNTOUCHED):
+    """Stop unless what root unpacks and runs from (the store, the release) is no one else's to change. The download
+    cache is not among them: nothing is used from it in place. pipeline/place clones each file into a private folder in
+    the store and checks that copy's sha256 before moving it in, and make-on-mac's archive_tool hashes the very bytes it
+    extracts into a private folder; so the cache may sit on a drive any user can change (an external drive that ignores
+    ownership). create-installer runs it before it erases the drive too, so a refusal leaves the drive as it was."""
+    import safety as SAFE
+    for where in (TOP / 'store', release_path):
+        why = SAFE.others_can_change(where)
+        if why:
+            raise Stopped('the macOS files were not prepared: %s' % why,
+                          untouched=untouched, options=private_folder_advice(why))
+
+
 def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOUCHED):
     """place + make-on-mac: the rows the release does not ship, made here from Apple's files (the IPSW and the
     installer read by range), the userspace images straight onto the drive (USERSPACE_ON; None: in the store). The
@@ -720,16 +734,7 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOU
         run = getattr(c, 'run', None) or progress.Runner(c, 'create-installer')
     env = dict(os.environ, HAO_DISK_FLOOR_GB=os.environ.get('HAO_DISK_FLOOR_GB', '1'))
     (TOP / 'store').mkdir(exist_ok=True)
-    import safety as SAFE
-    # what root unpacks and runs from: no one else's to change. The download cache is not among them: nothing is used
-    # from it in place. pipeline/place clones each file into a private folder in the store and checks that copy's
-    # sha256 before moving it in, and make-on-mac's archive_tool hashes the very bytes it extracts into a private
-    # folder; so the cache may sit on a drive any user can change (an external drive that ignores ownership).
-    for where in (TOP / 'store', release_path):
-        why = SAFE.others_can_change(where)
-        if why:
-            raise Stopped('the macOS files were not prepared: %s' % why,
-                          untouched=untouched, options=private_folder_advice(why))
+    check_private(release_path, untouched)
     place = [sys.executable, '-I', str(TOP / 'pipeline' / 'place'), str(release_path), str(cache)]
     # place again after the producers: it completes the rows that are plain copies out of rows made here
     make = [sys.executable, '-I', str(TOP / 'pipeline' / 'make-on-mac'), str(release_path)] + (
@@ -765,8 +770,27 @@ def create_installer(a, c, host, acquire=None):
         c.authorization = authorization
         try:
             return _create_installer(a, c, host, acquire)
+        except BaseException:
+            drop_image(a, host)
+            raise
         finally:
             del c.authorization
+
+
+def drop_image(a, host):
+    """A stopped --image run: detach the image it attached and remove the file it made, which holds no installer, so
+    the same command can run again and no "HAO 1" is left mounted beside the next run's drive."""
+    made = getattr(a, 'image_made', None)
+    if not made:
+        return
+    image, disk = made
+    a.image_made = None
+    if disk:
+        host.run(['hdiutil', 'detach', '-force', '/dev/' + disk], check=False, timeout=300)
+    try:
+        Path(image).unlink()
+    except OSError:
+        pass
 
 
 def _create_installer(a, c, host, acquire=None):
@@ -799,6 +823,9 @@ def _create_installer(a, c, host, acquire=None):
     c.print('hao makes a USB installer for macOS 27 on an Intel Mac. It asks which Mac and which USB drive, then works on '
             'its own.', 'quiet')
     image = getattr(a, 'image', None)
+    if image and not a.dry_run and os.path.lexists(Path(image).expanduser()):
+        raise Stopped('%s exists: choose a new name' % image, untouched='nothing was downloaded or written',
+                      options=['name a new file: --image FILE', 'or move that file away first'])
     bundle = getattr(a, 'bundle', None)
     if isinstance(bundle, list):        # --bundle is repeatable for --netboot; a drive carries one image
         if len(bundle) > 1:
@@ -878,6 +905,7 @@ def _create_installer(a, c, host, acquire=None):
     make_here = bool(release and release.get('made_on_mac') and not getattr(a, 'kit', None) and bundle is None)
     if make_here and not a.dry_run:
         check_space(c, release, cache, info.get('TotalSize') or info.get('Size'))
+        check_private(release_path, 'nothing was downloaded or written')    # before the erase, not after it
     parts = None
     if not a.dry_run and folder is not None:
         (folder / STICK.BUILD_DIR).mkdir(parents=True, exist_ok=True)
@@ -886,7 +914,13 @@ def _create_installer(a, c, host, acquire=None):
         # erase the drive first: the userspace images are made straight onto it
         opencore = opencore_input(a, asm)
         if image:
-            disk = STICK.attach_image(host, Path(image).expanduser().resolve(), a.image_size)
+            made = Path(image).expanduser().resolve()
+            try:
+                disk = STICK.attach_image(host, made, a.image_size)
+            except STICK.StickError as x:
+                raise Stopped(str(x).splitlines()[0], untouched='nothing was downloaded or written',
+                              options=['name a new file: --image FILE'])
+            a.image_made = (made, disk)
             c.item('USB installer image %s attached as /dev/%s' % (image, disk), 'files')
         if image or not STICK.own_device(disk):
             administrator(c, host, disk)
@@ -916,7 +950,7 @@ def _create_installer(a, c, host, acquire=None):
         c.step(STEPS[1], plan=True)
     else:
         c.event('step.start', step=STEPS[1], index=2, of=3)
-    prepared = '%d fixes for %s' % (sum(len(v) for v in groups.values()), profile['model'])
+    prepared = '%d fixes for %s' % (sum(len(v) for v in groups.values()), BUILD.shown_model(profile))
     c.event('packs', text=prepared, ok=not a.dry_run, packs=profile['packs'])
     if a.dry_run:
         c.item(prepared)
@@ -993,6 +1027,7 @@ def _create_installer(a, c, host, acquire=None):
     finally:
         if image:
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
+    a.image_made = None          # written: the image is the user's now
     c.event('stick.written', stick=rec)
     left = (finish_kit(a, c, kit) if kit is not None else []) + [STICK.CUSTODY]
     c.build_task.on_tick = None
