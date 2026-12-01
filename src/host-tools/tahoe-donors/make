@@ -17,7 +17,7 @@ import sys
 UNIT = Path(__file__).resolve().parent
 sys.path.insert(0, str(UNIT))
 import adhoc_signature  # noqa: E402
-REVISION = 16
+REVISION = 17
 # cache-dylib r3 (hao-patcher 8727b717), pinned: the tahoe_native_donors row's CoreWiFi was cut with it
 CACHE_DYLIB = UNIT/'cache-dylib'
 
@@ -45,8 +45,27 @@ def write(path, data):
 HOST_XATTRS = frozenset(('com.apple.provenance', 'com.apple.quarantine', 'com.apple.macl'))
 
 
+# Attributes the host keeps on extraction only with SIP off (SIP on refuses to set them): a boot or recovery file read
+# from the extracted tree takes them from the installer's own metadata (lists/sys.tsv), never from the host's copy.
+SIP_XATTRS = frozenset(('com.apple.rootless',))
+
+
 def xattrs(path):
     return {n: v for n, v in host_xattrs(path).items() if n not in HOST_XATTRS}
+
+
+def installer_xattrs(listing, wanted):
+    """{path: xattrs} from the installer's metadata LISTING (sys.tsv) for the tree paths WANTED."""
+    found = {}
+    with Path(listing).open() as rows:
+        for line in rows:
+            name, _, attrs = line.rstrip('\n').partition('\t')
+            if name not in wanted:
+                continue
+            attrs = attrs.rsplit('\t', 1)[-1]
+            found[name] = {} if attrs == '-' else {n: v for n, v in (x.split('=', 1) for x in attrs.split(','))
+                                                   if n not in HOST_XATTRS}
+    return found
 
 
 def host_xattrs(path):
@@ -269,6 +288,7 @@ def package(args):
         inputs.extend(getattr(args,'source_image',None) or [])
     elif args.command in ('boot', 'recovery'):
         inputs.append(args.map)
+        selected = []
         for line in args.map.read_text().splitlines():
             volume, path, size, digest, kind, sources = line.split('\t')
             if volume != ('preboot' if args.command == 'boot' else 'recovery') or kind != 'matched':
@@ -276,11 +296,26 @@ def package(args):
             rel = Path(*relative(path).parts[1:])  # Volume group is selected at install time.
             if args.command == 'boot' and (rel.as_posix() in recipe['preboot_exclude'] or 'KernelCollections' in rel.parts):
                 continue
-            origin = relative(sources.split(';')[0])
+            selected.append((path, rel, int(size), digest, sources, relative(sources.split(';')[0])))
+        in_tree = {Path(*o.parts[1:]).as_posix() for *_, o in selected if o.parts[0] == 'tree'}
+        listing = args.unpack/'lists/sys.tsv'
+        if in_tree and not listing.is_file():
+            raise ValueError('installer metadata missing: '+str(listing))
+        apple = installer_xattrs(listing, in_tree) if in_tree else {}
+        if in_tree:
+            inputs.append(listing)
+        for path, rel, size, digest, sources, origin in selected:
             source = (args.tree/Path(*origin.parts[1:])) if origin.parts[0] == 'tree' else args.unpack/origin
-            if source.stat().st_size != int(size) or sha(source) != digest:
+            if source.stat().st_size != size or sha(source) != digest:
                 raise ValueError('mapped donor source differs: '+str(source))
             add(source, 'preboot' if args.command == 'boot' else 'recovery', rel)
+            kept = {n: v for n, v in rows[-1]['xattrs'].items() if n not in SIP_XATTRS}
+            if origin.parts[0] == 'tree':
+                name = Path(*origin.parts[1:]).as_posix()
+                if name not in apple:
+                    raise ValueError('required installer metadata is absent: '+name)
+                kept.update({n: v for n, v in apple[name].items() if n in SIP_XATTRS})
+            rows[-1]['xattrs'] = kept
             rows[-1]['original_map_path'] = path
             rows[-1]['mapped_source'] = sources
             rows[-1]['metadata_source'] = 'source-lstat-map'
