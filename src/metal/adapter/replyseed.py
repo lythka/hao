@@ -732,9 +732,10 @@ def captures(out, caps=(), dumps=(), entries=()):
         raise SystemExit(f'{out} exists; give a new folder')
     out.mkdir(parents=True)
     recs, stamp = [], make()['standin_source_sha']()
-    for c in caps:
+    for n, c in enumerate(caps):
         for p in sorted(Path(c).rglob('*.cap')):
             r = read_cap(p)
+            r['boot'] = f'c{n:02d}-'   # pids repeat across boots: each capture folder is its own name space
             # the device key stays only when the stand-in that made it is this checkout's (PROG-PID.stack)
             st = p.with_name(p.stem.rsplit('-', 1)[0] + '.stack')
             if not (st.is_file() and f'translator {stamp}\n' in st.read_text()):
@@ -743,8 +744,8 @@ def captures(out, caps=(), dumps=(), entries=()):
     for d in dumps:
         recs += from_dumps(d)
     index, seen = [], set()
-    for c in sorted(recs, key=lambda c: (c['process'], c['pid'], c['seq'])):
-        name = f"{re.sub(r'[^A-Za-z0-9._-]', '_', c['process'])}-{c['pid']}-{c['seq']:05d}.cap"
+    for c in sorted(recs, key=lambda c: (c.get('boot', ''), c['process'], c['pid'], c['seq'])):
+        name = f"{c.get('boot', '')}{re.sub(r'[^A-Za-z0-9._-]', '_', c['process'])}-{c['pid']}-{c['seq']:05d}.cap"
         if name in seen:
             raise SystemExit(f'{name} twice')
         seen.add(name)
