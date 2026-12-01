@@ -128,14 +128,32 @@ def cut_metal(cd, cache, w, dest):
     return uuid
 
 
+# The installed shim's weak loads: the Live Text runtime (patches/golden-gate-live-text-shared) attaches to every
+# Metal client here, in its initial closure (its interposers need that), as it did through the wrapper's libhelloblur.
+WEAK_LOADS = ['/usr/lib/hao-live-text/LiveText.dylib']
+
+
+def weak_stubs(w):
+    """Linker stubs for WEAK_LOADS (empty dylibs under each install name): the shim records only the load command."""
+    flags = []
+    for i, name in enumerate(WEAK_LOADS):
+        stub = w / f'weak-stub-{i}.dylib'
+        (w / 'empty.c').write_text('')
+        run(*CC, '-dynamiclib', '-install_name', name, w / 'empty.c', '-o', stub)
+        flags.append(f'-Wl,-weak_library,{stub}')
+    return flags
+
+
 def build_shim(metalold, w, uuid, dest, installed=False):
     """The shim (re-exported by Metal27; does not link Metal), with the descriptor layout table generated from
-    MetalOld and the Metal cut (abi.py). INSTALLED: the build every process on the system loads (shim.c)."""
+    MetalOld and the Metal cut (abi.py). INSTALLED: the build every process on the system loads (shim.c), with
+    WEAK_LOADS."""
     if not (w / 'layouts.inc').exists():
         run(sys.executable, '-I', HERE / 'abi.py', 'layouts', metalold, w / 'Metal27.cut', '--out', w / 'layouts.inc')
     run(*CC, '-dynamiclib', '-install_name', '@loader_path/libHaoMetalShim.dylib', '-compatibility_version', '1.0',
         '-current_version', '1.0', f'-DMETAL27_UUID="{uuid}"', *(['-DHAO_METAL27_INSTALLED'] if installed else []),
-        f'-I{w}', f'-I{SRC}', SRC / 'shim.c', '-o', dest, '-lobjc', '-framework', 'CoreFoundation')
+        f'-I{w}', f'-I{SRC}', SRC / 'shim.c', '-o', dest, '-lobjc', '-framework', 'CoreFoundation',
+        *(weak_stubs(w) if installed else []))
 
 
 def template_inc(path):

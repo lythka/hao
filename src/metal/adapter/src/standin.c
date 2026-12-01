@@ -20,11 +20,15 @@
 //   HAO_FE_MODULE_CACHE     optional (test harness): directory for the 31001 frontend's module cache (see modcache)
 //   HAO_STANDIN_ROUTE=3802  capture only (see passthrough)
 //   HAO_STANDIN_REFLECTION=0  A/B: 3802's reflection to 27 unchanged (see reflection27)
+//   HAO_METAL_COMPAT       the shader repair library bound into 3802 (see attach_compat); "0" leaves 3802 unbound (A/B)
 // Render: 27 sends each stage of a render pipeline (vertex, fragment) as its own plugin-bound type-1 request, the
 // same framing as compute, so the same downgrade + splice serves them (host replay, r3).
 #include <dlfcn.h>
 #include <execinfo.h>
 #include <fcntl.h>
+#include <mach/mach.h>
+#include <mach-o/loader.h>
+#include <mach-o/nlist.h>
 #include <pthread.h>
 #include <unistd.h>
 #include <stdint.h>
@@ -116,9 +120,93 @@ static void *open_or_die(const char *what, const char *path) {
   if (!h) fatal("cannot load %s", what);
   return h;
 }
+// Bind every import of symbol NAME (indirect symbol pointers: __got, __la_symbol_ptr) in the image holding ANY to TO.
+// Returns the number of slots bound, or -1 when the image's tables cannot be read or a slot cannot be written.
+static int rebind_import(const void *any, const char *name, void *to) {
+  Dl_info di;
+  if (!dladdr(any, &di) || !di.dli_fbase) return -1;
+  const struct mach_header_64 *mh = di.dli_fbase;
+  if (mh->magic != MH_MAGIC_64) return -1;
+  const struct symtab_command *st = NULL; const struct dysymtab_command *dst = NULL;
+  const struct segment_command_64 *text = NULL, *linkedit = NULL;
+  const struct load_command *lc = (const void *)(mh + 1);
+  for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+    if (lc->cmd == LC_SYMTAB) st = (const void *)lc;
+    else if (lc->cmd == LC_DYSYMTAB) dst = (const void *)lc;
+    else if (lc->cmd == LC_SEGMENT_64) {
+      const struct segment_command_64 *g = (const void *)lc;
+      if (!strcmp(g->segname, SEG_TEXT)) text = g;
+      else if (!strcmp(g->segname, SEG_LINKEDIT)) linkedit = g;
+    }
+  }
+  if (!st || !dst || !text || !linkedit || !dst->nindirectsyms) return -1;
+  intptr_t slide = (intptr_t)mh - (intptr_t)text->vmaddr;
+  const char *le = (const char *)(linkedit->vmaddr + slide - linkedit->fileoff);
+  const struct nlist_64 *syms = (const void *)(le + st->symoff);
+  const char *strs = le + st->stroff;
+  const uint32_t *ind = (const void *)(le + dst->indirectsymoff);
+  int bound = 0;
+  lc = (const void *)(mh + 1);
+  for (uint32_t i = 0; i < mh->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+    if (lc->cmd != LC_SEGMENT_64) continue;
+    const struct segment_command_64 *g = (const void *)lc;
+    const struct section_64 *sec = (const void *)(g + 1);
+    for (uint32_t j = 0; j < g->nsects; j++, sec++) {
+      uint32_t type = sec->flags & SECTION_TYPE;
+      if (type != S_NON_LAZY_SYMBOL_POINTERS && type != S_LAZY_SYMBOL_POINTERS) continue;
+      void **slot = (void **)(sec->addr + slide);
+      for (uint64_t k = 0; k < sec->size / sizeof(void *); k++) {
+        if (sec->reserved1 + k >= dst->nindirectsyms) return -1;
+        uint32_t si = ind[sec->reserved1 + k];
+        if (si & (INDIRECT_SYMBOL_LOCAL | INDIRECT_SYMBOL_ABS) || si >= st->nsyms) continue;
+        const char *sn = strs + syms[si].n_un.n_strx;
+        if (sn[0] != '_' || strcmp(sn + 1, name)) continue;
+        vm_address_t a = (vm_address_t)&slot[k], base = a;
+        vm_size_t size = 0; vm_region_basic_info_data_64_t info; mach_msg_type_number_t cnt = VM_REGION_BASIC_INFO_COUNT_64;
+        mach_port_t obj = MACH_PORT_NULL;
+        if (vm_region_64(mach_task_self(), &base, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &cnt, &obj))
+          return -1;
+        vm_address_t page = trunc_page(a);
+        if (!(info.protection & VM_PROT_WRITE) &&
+            vm_protect(mach_task_self(), page, vm_page_size, 0, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY))
+          return -1;
+        slot[k] = to; bound++;
+        if (!(info.protection & VM_PROT_WRITE)) vm_protect(mach_task_self(), page, vm_page_size, 0, info.protection);
+      }
+    }
+  }
+  return bound;
+}
+
+// Shader repairs (patches/metal-compiler-compat): src/cache/metallib's compat library repairs the AIR of every module
+// 3802's Intel plugin compiles (runtime-generated shaders too: MPSGraph and Espresso for Live Text). Its dlsym
+// interposer hands 3802 the repaired plugin entry. A library loaded this late does not interpose, so the stand-in
+// loads it and binds 3802's own dlsym import to its compat_dlsym, the same code, before 3802 resolves the plugin
+// entry. compat keeps its own checks (the plugin and LLVM images it was written for, else the real entry).
+#define PCOMPAT "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib"
+static void compat_note(const char *m) {
+  say("[standin] compat: %s\n", m);
+#ifdef HAO_STANDIN_INSTALLED
+  os_log_error(os_log_create("org.hao.metal27", "standin"), "compat not attached: %{public}s", m);
+#endif
+}
+static int attach_compat(void *h3802) {
+  const char *p = env("HAO_METAL_COMPAT", PCOMPAT);
+  if (!strcmp(p, "0")) { say("[standin] compat: off (HAO_METAL_COMPAT=0)\n"); return 0; }
+  void *c = dlopen(p, RTLD_NOW | RTLD_LOCAL);
+  if (!c) { compat_note(dlerror()); return -1; }
+  void *f = dlsym(c, "compat_dlsym");
+  void *any = dlsym(h3802, "MTLCodeGenServiceCreate");
+  if (!f || !any) { compat_note("compat_dlsym or 3802's MTLCodeGenServiceCreate missing"); return -1; }
+  int bound = rebind_import(any, "dlsym", f);
+  if (bound <= 0) { compat_note("no dlsym import bound in 3802"); return -1; }
+  say("[standin] compat: %s bound to %d dlsym import(s) of 3802\n", p, bound);
+  return bound;
+}
+
 static void *g3802, *g31001, *gsvc31001;
 static void *sym(void **h, const char *what, const char *path, const char *s) {
-  if (!*h) *h = open_or_die(what, path);
+  if (!*h) { *h = open_or_die(what, path); if (!strcmp(what, "3802")) attach_compat(*h); }
   void *f = dlsym(*h, s);
   if (!f) fatal("%s lacks %s", what, s);
   return f;
