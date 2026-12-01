@@ -147,6 +147,21 @@ class FeatureTests(unittest.TestCase):
         self.assertIn('printa("F\\t%d\\t%d\\t%@d\\n",@cf)', script)
 
 
+class FieldNameTests(unittest.TestCase):
+    def test_a_field_named_like_a_row_key_is_kept_apart(self):
+        uuid_words = struct.unpack('<QQ', bytes.fromhex('11111111222233334444555555555555'))
+        p = profile()
+        p['entries'] = [dict(id=1, kind='fixed-array', symbol='swift_getFixedArrayTypeMetadata', address=0x7ff800005000,
+                             fields=['count', 'request'], sources={}, inline=['RDX'], array=None, result='response',
+                             returns=[0x7ff800005040])]
+        lines = ['B\t11111111-2222-3333-4444-555555555555\t1', f'I\t{uuid_words[0]:x}\t{uuid_words[1]:x}\t2',
+                 'G\t1\t9\t1\t100\t4\t0\t0\t1\t600000001000\t0', 'A\t9\t1\t0\t7ff8000b0000', 'E']
+        result = summarize_capture('\n'.join(lines), '', p)
+        self.assertTrue(result['complete'], result['errors'])
+        row = result['requests'][0]
+        self.assertEqual((row['field_count'], row['count'], row['arguments']), (4, 1, [0x7ff8000b0000]))
+
+
 class DriverTests(unittest.TestCase):
     def test_binder_needs_only_sh_sed_and_vmmap(self):
         with tempfile.TemporaryDirectory() as d:
