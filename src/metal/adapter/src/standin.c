@@ -23,7 +23,9 @@
 //   HAO_STANDIN_DUMP        optional directory: every request/reply is written there, and log.txt (one line each)
 //   /private/var/db/hao/metal27-dump  without the variable (WindowServer inherits none): when this directory exists,
 //                           is owned by root and is not writable by others (unless sticky), the first 200 requests
-//                           of each process are written there as PROG-PID-NNN.TAG, with PROG-PID.log (see dumpdir)
+//                           of each process are written there as PROG-PID-NNN.TAG, with PROG-PID.log (see dumpdir);
+//                           a process that may not write there (WindowServer's sandbox) writes to /private/var/tmp
+//                           as hao-metal27-PROG-PID-..., and the log lines also go to the unified log
 //   HAO_FE_MODULE_CACHE     optional (test harness): directory for the 31001 frontend's module cache (see modcache)
 //   HAO_STANDIN_ROUTE=3802  capture only (see passthrough)
 //   HAO_STANDIN_REFLECTION=0  A/B: 3802's reflection to 27 unchanged (see reflection27)
@@ -31,6 +33,7 @@
 // Render: 27 sends each stage of a render pipeline (vertex, fragment) as its own plugin-bound type-1 request, the
 // same framing as compute, so the same downgrade + splice serves them (host replay, r3).
 #include <dlfcn.h>
+#include <errno.h>
 #include <execinfo.h>
 #include <fcntl.h>
 #include <mach/mach.h>
@@ -411,11 +414,14 @@ static int passthrough(void) { const char *r = getenv("HAO_STANDIN_ROUTE"); retu
 #ifndef TRIGGER
 #define TRIGGER "/private/var/db/hao/metal27-dump"
 #endif
+#ifndef DUMP_FALLBACK
+#define DUMP_FALLBACK "/private/var/tmp"  // WindowServer's sandbox lets it write only temporary folders
+#endif
 #ifndef TRIGGER_UID
 #define TRIGGER_UID 0  // root; the native test builds with its own folder and uid
 #endif
 #define DUMP_CAP 200
-static const char *gDumpDir; static int gDumpTrigger; static char gDumpPrefix[256];
+static const char *gDumpDir; static int gDumpTrigger, gDumpFellBack; static char gDumpPrefix[256];
 static pthread_once_t gDumpOnce = PTHREAD_ONCE_INIT;
 static void dump_init(void) {
   const char *o = getenv("HAO_STANDIN_DUMP");
@@ -430,10 +436,26 @@ static const char *dumpdir(int i) {
   pthread_once(&gDumpOnce, dump_init);
   return gDumpDir && (!gDumpTrigger || i <= DUMP_CAP) ? gDumpDir : NULL;
 }
+// Open NAME (made by FMT) in the dump folder. The trigger folder may exist and still be closed to this process
+// (WindowServer's sandbox: no writes outside temporary folders): then, once per process, everything goes to
+// DUMP_FALLBACK with "hao-metal27-" before each name, and the unified log says where.
+static int dump_open(int flags, const char *name) {
+  char fn[1024]; snprintf(fn, sizeof fn, "%s/%s%s", gDumpDir, gDumpFellBack ? "hao-metal27-" : "", name);
+  int fd = open(fn, flags | O_NOFOLLOW | O_CLOEXEC, 0644);
+  if (fd < 0 && gDumpTrigger && !gDumpFellBack && (errno == EPERM || errno == EACCES || errno == EROFS)) {
+    gDumpFellBack = 1; gDumpDir = DUMP_FALLBACK;
+#ifdef HAO_STANDIN_INSTALLED
+    os_log_error(os_log_create("org.hao.metal27", "dump"), "dump folder closed to this process; writing to %{public}s",
+                 DUMP_FALLBACK);
+#endif
+    return dump_open(flags, name);
+  }
+  return fd;
+}
 static void dump(const char *tag, int i, const void *p, size_t sz) {
   const char *o = dumpdir(i); if (!o || !p) return;
-  char fn[1024]; snprintf(fn, sizeof fn, "%s/%s%03d.%s", o, gDumpPrefix, i, tag);
-  int fd = open(fn, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC | (gDumpTrigger ? O_EXCL : 0), 0644);
+  char nm[512]; snprintf(nm, sizeof nm, "%s%03d.%s", gDumpPrefix, i, tag);
+  int fd = dump_open(O_WRONLY | O_CREAT | O_TRUNC | (gDumpTrigger ? O_EXCL : 0), nm);
   if (fd < 0) return;
   for (size_t done = 0; done < sz; ) { ssize_t w = write(fd, (const char *)p + done, sz - done); if (w <= 0) break; done += (size_t)w; }
   close(fd);
@@ -441,12 +463,15 @@ static void dump(const char *tag, int i, const void *p, size_t sz) {
 // One line per request into DIR/log.txt (HAO_STANDIN_DUMP) or DIR/PROG-PID.log (trigger).
 __attribute__((format(printf, 2, 3))) static void dumplog(int i, const char *fmt, ...) {
   const char *o = dumpdir(i); if (!o) return;
-  char fn[1024], line[1024];
-  if (gDumpTrigger) snprintf(fn, sizeof fn, "%s/%s-%d.log", o, getprogname(), getpid());
-  else snprintf(fn, sizeof fn, "%s/log.txt", o);
+  char nm[512], line[1024];
+  if (gDumpTrigger) snprintf(nm, sizeof nm, "%s-%d.log", getprogname(), getpid());
+  else snprintf(nm, sizeof nm, "log.txt");
   va_list a; va_start(a, fmt); int n1 = vsnprintf(line, sizeof line, fmt, a); va_end(a);
   if (n1 < 0) return;
-  int fd = open(fn, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW | O_CLOEXEC, 0644);
+#ifdef HAO_STANDIN_INSTALLED
+  if (gDumpTrigger) os_log(os_log_create("org.hao.metal27", "dump"), "%{public}s", line);  // even if no file can be written
+#endif
+  int fd = dump_open(O_WRONLY | O_CREAT | O_APPEND, nm);
   if (fd < 0) return;
   (void)!write(fd, line, (size_t)n1 < sizeof line ? (size_t)n1 : sizeof line - 1);
   close(fd);

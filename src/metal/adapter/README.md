@@ -83,7 +83,10 @@ installs them. Not booted yet.
      (type, thread), the compiler's reply (thread, caller's stack range, the reply's stack pointer and whether it is
      on the caller's stack, status, timings), delivery to 27. For WindowServer (`_windowserver`), make it group
      writable: `mkdir -m 0770 DIR; chgrp _windowserver DIR`. Absent: nothing is written. `HAO_STANDIN_DUMP` keeps
-     its own layout (`NNN.TAG`, `log.txt`, no cap).
+     its own layout (`NNN.TAG`, `log.txt`, no cap). WindowServer's sandbox (`com.apple.WindowServer.sb`) lets it read
+     the folder's metadata but write only temporary folders: a process that cannot write there writes to
+     `/private/var/tmp/hao-metal27-PROG-PID-…` instead, and every log line also goes to the unified log
+     (`log show --predicate 'subsystem == "org.hao.metal27"'`).
    - OCLP's 3802 and 31001 run each request on a stack of their own (`split_stack_call`: an 8 MB `mmap`, unmapped
      when the call returns) and call the reply block there. MetalOld got its replies over XPC. The stand-in takes
      each reply with its own block, copies it, and calls 27's reply handler after the compiler returned, on the

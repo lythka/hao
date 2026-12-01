@@ -161,6 +161,25 @@ class HelperBinds:
         self.assertTrue(run(0o1777))                                   # sticky: allowed
         self.assertEqual(run(0o777), [])                               # writable by others, not sticky: off
         self.assertIsNone(run(None))                                   # no folder: off
+        # present but closed to the process (WindowServer's sandbox): the fallback folder gets the files
+        fb = self.tmp / 'fallback'
+        shutil.rmtree(fb, ignore_errors=True); fb.mkdir()
+        h2 = self.tmp / 'harness-fallback'
+        subprocess.run(['xcrun', 'clang', *self.ARCH, '-O1', '-Wall', '-Wno-unused-function', '-DHAO_STANDIN_INSTALLED',
+                        f'-DTRIGGER="{trig}"', f'-DTRIGGER_UID={os.getuid()}', f'-DDUMP_FALLBACK="{fb}"',
+                        str(HERE / 'standin_harness.c'), '-o', str(h2)], check=True)
+        subprocess.run(['codesign', '-f', '-s', '-', str(h2)], check=True, capture_output=True)
+        shutil.rmtree(trig, ignore_errors=True); trig.mkdir(); os.chmod(trig, 0o555)
+        try:
+            r = subprocess.run([str(h2), 'send', '15', str(self.tmp / 'req'), str(self.tmp / 'reply')],
+                               capture_output=True, text=True, env=env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(list(trig.iterdir()), [])
+            names = sorted(p.name for p in fb.iterdir())
+            self.assertTrue(any(n.startswith('hao-metal27-harness-fallback-') and n.endswith('-001.req15') for n in names), names)
+            self.assertTrue(any(n.endswith('.log') for n in names), names)
+        finally:
+            os.chmod(trig, 0o755)
 
     def test_reply_on_the_callers_thread_and_stack(self):
         _, err = self.send()
