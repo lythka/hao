@@ -16,7 +16,7 @@
  *   ssdinstall pull URL [--model M]           the handshake, then every frame read from the server and checked
  *                                              against the index, nothing written: the network's rate
  *   ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup]
- *                                   [--model M] [--confirm-timeout S]
+ *                                   [--model M] [--confirm-timeout S] [--external]
  *       BUNDLE  a bundle folder, or a server's http://HOST:PORT/v1/images/ID (list-images --find prints them): the
  *               handshake first (CODE line; the build Mac's user confirms), then the same install from HTTP. A
  *               dropped connection resumes at the frame it stopped on. No SSH and no key on this Mac.
@@ -25,6 +25,8 @@
  *               disk's name, or the file's path) from stdin before anything is written.
  *       --startup  afterwards make the installed disk's OpenCore the firmware default (startup-internal; a NetBoot
  *                  default is kept and the new disk starts once)
+ *       --external TARGET is an external disk (USB, Thunderbolt), never the Mac's own internal fixed disk: the rule
+ *                  of tools/hao/src/disks.py's "external" policy; without it only internal fixed disks are accepted
  *   A disk target: refused when it holds the bundle itself; afterwards the APFS container is grown to the disk
  *   (the image is smaller than most disks), as `ssdimg push` does.
  *
@@ -825,7 +827,9 @@ static int containers_of(const char *disk, char out[][32], int max) {
     return n;
 }
 
-/* 0 = eligible; else why not. desc gets "size<TAB>model<TAB>volume names" */
+/* 0 = eligible; else why not. desc gets "size<TAB>model<TAB>volume names". external: tools/hao disks.py's
+ * "external" policy (any physical whole disk but an internal fixed one), else its "internal" policy. */
+static int external_target;
 static const char *disk_check(const char *disk, char *desc, size_t dn) {
     if (!valid_disk_name(disk)) return "not a whole disk name (diskN)";
     char cmd[128]; snprintf(cmd, sizeof cmd, "/usr/sbin/diskutil info -plist %s", disk);
@@ -835,10 +839,12 @@ static const char *disk_check(const char *disk, char *desc, size_t dn) {
     dstr(i, "MediaName", model, sizeof model); dstr(i, "VirtualOrPhysical", vp, sizeof vp); dstr(i, "BusProtocol", bus, sizeof bus);
     uint64_t size = dnum(i, "TotalSize") ? dnum(i, "TotalSize") : dnum(i, "Size");
     const char *why = NULL;
+    int removable = dbool(i, "Removable") || dbool(i, "RemovableMedia") || dbool(i, "Ejectable");
     if (!dbool(i, "WholeDisk")) why = "not a whole disk";
-    else if (!dbool(i, "Internal")) why = "not internal";
     else if (!strcmp(vp, "Virtual")) why = "virtual (disk image / RAM disk)";
-    else if (dbool(i, "Removable") || dbool(i, "RemovableMedia") || dbool(i, "Ejectable")) why = "removable";
+    else if (external_target) { if (dbool(i, "Internal") && !removable) why = "internal: --external writes only to an external disk"; }
+    else if (!dbool(i, "Internal")) why = "not internal";
+    else if (removable) why = "removable";
     else if (!strcmp(bus, "USB")) why = "USB";
     CFRelease(i);
     /* volume names, for the user: what is on it now */
@@ -1044,12 +1050,14 @@ static int cmd_install(int argc, char **argv, const char *argv0) {
         else if (!strcmp(argv[i], "--no-verify")) noverify = 1;
         else if (!strcmp(argv[i], "--file")) file = 1;
         else if (!strcmp(argv[i], "--startup")) startup = 1;
+        else if (!strcmp(argv[i], "--external")) external_target = 1;
         else if (!strcmp(argv[i], "--agent") && i + 1 < argc) agent = argv[++i];
         else if (!dir) dir = argv[i];
         else if (!target) target = argv[i];
         else fail("unexpected argument %s", argv[i]);
     }
-    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S]");
+    if (!dir || !target) fail("usage: ssdinstall install BUNDLE TARGET [--yes] [--delta] [--no-verify] [--file] [--agent PATH] [--startup] [--model M] [--confirm-timeout S] [--external]");
+    if (external_target && startup) fail("--startup makes an internal disk the startup default; not with --external");
     double t0 = t_start = now();
     if (!strncmp(dir, "http://", 7)) {
         char path[512];
