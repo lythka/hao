@@ -633,7 +633,11 @@ def compose(entry, root, sources, store, repo, facts=None, platform_data=None):
         if data is None:
             inp, own = w.get('input'), entry.get('own_tree')
             if own and not inp:                       # the file the recipe's own tree installs
-                tree = sources.row_tree(own['row'], own['tree'], own.get('source')) if own.get('row') else {}
+                if own.get('unpack'):                 # a member of the archive the recipe unpacks (rec-python)
+                    tree = sources.archive_tree(own['row'], own['tree'], own['source'], own.get('install'),
+                                                own.get('exclude') or ())[0]
+                else:
+                    tree = sources.row_tree(own['row'], own['tree'], own.get('source')) if own.get('row') else {}
                 if entry['path'] not in tree:
                     raise Unresolved('%s: not in %s tree %s' % (entry['path'], own['recipe'], own['tree']))
                 data = tree[entry['path']]

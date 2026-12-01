@@ -555,6 +555,31 @@ class Unpacked(unittest.TestCase):
         self.assertEqual({m['owner'] for m in list(meta.values()) + list(links.values())}, {'root:wheel'})
         self.assertEqual(dirs, {})                       # no folder entries: made 0755 root:wheel above the files
 
+    def test_an_edit_of_a_member_of_the_recipes_own_unpacked_archive(self):
+        # rec-python: the interpreter of the CPython archive it unpacks, edited (its curses libraries made weak)
+        root = self.d / 'patches'; (root / 'py' / 'edits').mkdir(parents=True)
+        exe = 'usr/local/hao/python/bin/python3.12'
+        (root / 'py' / 'patch.json').write_text(json.dumps({'stage': 'recovery', 'applies': 'any', 'files': [
+            {'path': 'usr/local/hao/python', 'tree': True, 'unpack': True, 'origin': {'kind': 'hao', 'row': 'python'},
+             'source': '!python', 'install': {'owner': '0:0'}},
+            {'path': exe, 'edits': 'edits/python3.12.json', 'install': {'mode': '0755', 'owner': '0:0'}}]}))
+        (root / 'py' / 'edits' / 'python3.12.json').write_text(json.dumps({
+            'format': 1, 'path': exe, 'origin': {'kind': 'hao', 'row': 'python'}, 'sign': None,
+            'edits': [{'id': 'weak', 'kind': 'literal', 'at': '0x0', 'find': '70 79', 'replace': '50 59', 'reason': 'x'}]}))
+        s = self.d / 'set.txt'; s.write_text('py\n')
+        t = self.d / 'mbp92.json'; t.write_text(json.dumps({'model': 'MacBookPro9,2'}))
+        led = L['build'](s, t, '25G342', root=root, layer_data=(OCLP, []))
+        self.assertEqual((led[exe]['own_tree']['unpack'], led[exe]['chain'], led[exe]['problems']), (True, None, []))
+        out = self.d / 'out'
+        report = {r['path']: r for r in M['materialize'](led, root, self.sources, out, self.d / 'store',
+                                                          lambda r: 'recovery', lambda p: 'installer', repo=self.d)}
+        self.assertEqual(report['usr/local/hao/python']['declared_separately'], [exe])
+        self.assertEqual(report[exe]['outcome'], 'made')
+        self.assertEqual((out / 'recovery/files' / exe).read_bytes(), b'PY')
+        m = json.loads((out / 'recovery/manifest.json').read_text())
+        self.assertEqual((m['files'][exe]['mode'], m['files'][exe]['owner']), ('0755', '0:0'))
+        self.assertIn('usr/local/hao/python/lib/os.py', m['files'])
+
     def test_a_ditto_cpio_gives_its_appledouble_attributes(self):
         T = 'Library/User Template/Non_localized/Library/'
         files, meta, dirs, links = self.sources.archive_tree(

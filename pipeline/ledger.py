@@ -127,6 +127,8 @@ def classify(e, oclp, own_tree=None):
     if own_tree:
         tree, tw = own_tree
         e['own_tree'] = {'tree': tree, 'recipe': tw['recipe'], 'row': tw['origin'].get('row'), 'source': tw.get('source')}
+        if tw.get('unpack'):                         # an archive the recipe unpacks: its member, as tar -x leaves it
+            e['own_tree'].update(unpack=True, install=tw.get('install'), exclude=tw.get('exclude'))
         current, current_kind = tw['recipe'], 'hao'
     edited_by_other = False
     for w in writers:
