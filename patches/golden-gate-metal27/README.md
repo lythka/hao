@@ -22,7 +22,7 @@ recipes move to the opt-in OCLP fallback pack `metal-3802-extras` (none is delet
 | [golden-gate-hello](../golden-gate-hello/README.md) (recipe) | its edits un-skip hello inside OCLP's wrapper (27's Metal does not skip it); its `libhelloblur` is loaded by nothing. Hello's repaired shader is golden-gate-metal-libraries' |
 | [golden-gate-shader-caches](../golden-gate-shader-caches/README.md) (recipe) | MetalOld's cache records (`com.apple.metal/31001`, keyed by MetalOld): every one a miss under 27's Metal |
 | [metalold-selectors](../metalold-selectors/README.md) (recipe) | adds to MetalOld's base classes the selectors Metal 373+ clients send; 27's Metal (383) answers them itself |
-| [golden-gate-metal-gva](../golden-gate-metal-gva/README.md), [metal-metalold](../metal-metalold/README.md) (recipes) | already opt-in in that pack (Photos' JPEG strip; our MetalOld) |
+| golden-gate-metal-gva, metal-metalold (recipes) | were opt-in in that pack and in no set (Photos' JPEG strip; our MetalOld); retired 2026-12-01 |
 | metal-compiler-compat's edited `MTLCompilerService` (file) | no process compiles through OCLP's service: the stand-in binds compat's library into 3802 in process |
 | golden-gate-live-text-shared's `libhelloblur` edit (file) | the shim loads the Live Text runtime directly |
 

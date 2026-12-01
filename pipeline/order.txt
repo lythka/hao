@@ -15,12 +15,10 @@ golden-gate-metal-libraries        # the build's own RenderBox/Tungsten/MPS/Meta
 golden-gate-hello                  # fallback (metal-3802-extras): un-skip and libhelloblur in OCLP's Metal wrapper, which golden-gate-metal27 replaces; its hello library moved to golden-gate-metal-libraries
 golden-gate-windowserver-filter    # two WindowServer rendering paths (Siri bubble filter, backdrop clipping); loads through golden-gate-userspace's display shim
 golden-gate-corespotlight-compat   # the CoreSpotlight getter 27's corespotlightd/managedcorespotlightd call on every query
-metal-metalold                     # OCLP MetalOld for the 26B131 build (in no current set): before metalold-selectors, which answers its selectors
 metalold-selectors                 # fallback (metal-3802-extras): Metal selectors OCLP's MetalOld does not answer, via a weak dylib in the HD 4000 Metal driver; golden-gate-metal27's Metal answers them itself
 golden-gate-metal-framebuffer      # framebuffer reads for RenderBox symbols, a second weak dylib in the same driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-argbuf           # Metal argument buffers + ASTC textures (src/shims/argbuf): iCBE wrapper and a third weak dylib in the HD 4000 Metal driver; after metal-libraries (its iCBE) and metal-framebuffer; 26B131 only
 golden-gate-hd4000-planes          # HD 4000 plane textures (diag#0025 Photos zoom, diag#0024 bands): a fourth weak dylib in the HD 4000 Metal driver gives planes whose pitch differs from plane 0's a shadow texture; after golden-gate-metal-argbuf (previous weak dylib); 25G342 donor (26B131) only
-golden-gate-metal-gva              # opt-in (metal-3802-extras), unfolded images only: OCLP's AppleGVA reports Intel hardware JPEG decode unavailable (diag#0025 strip); after the OCLP overlay, before golden-gate-shared-cache (which refuses a changed provider)
 metal-compiler-compat              # Live Text 1/3: src/cache/metallib's compat library (runtime-generated shaders) and the 31001 libLLVM helper path; golden-gate-metal27's stand-in binds it into 3802
 golden-gate-live-text-shared       # Live Text 2/3: Vision text recognition runtime in /usr/lib/hao-live-text, which golden-gate-metal27's shim weakly loads; 26B131 only (refuses another MPSNDArray library)
 golden-gate-metal27                # the system's Metal: 27.2.1's own (Metal27 + its shim in place of OCLP's wrapper, the MTLCompiler 32023/32024 stand-in in every process); after metal-compiler-compat (its precondition), before the shared-cache fold (its files are providers)
@@ -41,7 +39,6 @@ golden-gate-shader-caches          # opt-in (metal-3802-extras), unfinished: Met
 golden-gate-icon-caches            # IconServices store and root/Setup indexes harvested from this build; user index into PerUserSeed/is
 golden-gate-wallpaper-export       # WallpaperAgent's export of this build's default wallpaper into PerUserSeed/wallpaper; after golden-gate-user-seed, which places it
 golden-gate-mobile-assets          # Apple's MobileAssets harvested after a first login of this build, so the first login does not download them
-golden-gate-root-launchservices    # root's LaunchServices seed (in no current set): with the other posts that seed caches
 golden-gate-update-policy          # Background Security Improvements (splats) and macOS updates never install on their own: SoftwareUpdate prefs on Data, any post before hao-command
 golden-gate-deep-sleep-off         # deep sleep (standby, autopoweroff, hibernation) off by default, diag#79: a one-time pmset daemon on Data, any post before hao-command
 golden-gate-unsupported-daemons    # Apple services this hardware cannot run (Apple Intelligence: modelmanagerd, modelcatalogd) disabled by launchd override on Data, diag#19, any post before hao-command

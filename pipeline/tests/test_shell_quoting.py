@@ -23,7 +23,7 @@ import shellquote   # noqa: E402
 # Metal's recipes (CLAUDE.md lanes table): their scripts are metal's to change. Pending metal: each listed hit is a
 # mode argument ("-m $1") in a put() helper, a single value, not a path (none left).
 METAL = ('golden-gate-metal-*', 'golden-gate-metal27', 'golden-gate-hello', 'golden-gate-live-text-*',
-         'golden-gate-shader-caches', 'metal-compiler-compat', 'metal-metalold', 'metalold-selectors')
+         'golden-gate-shader-caches', 'metal-compiler-compat', 'metalold-selectors')
 PENDING_METAL = set()
 # Deliberate splits: (script, token) -> why the expansion is unquoted.
 INTENTIONAL = {

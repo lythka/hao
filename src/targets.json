@@ -1385,31 +1385,6 @@
    ],
    "function": "pipeline/unpack/kc-builder:target"
   },
-  "metalold": {
-   "group": "host-tools",
-   "dir": "src/host-tools/cache-dylib",
-   "arch": "x86_64 (Apple binary, cut)",
-   "note": "macOS 13.2.1 (22D68) Metal cut as MetalOld.dylib for the recipe metal-metalold",
-   "sources": [
-    "metalold.py",
-    "cache_dylib.py",
-    "check.py",
-    "dsc.py"
-   ],
-   "outputs": [
-    "MetalOld.dylib",
-    "report.json",
-    "check.json",
-    "cache.json"
-   ],
-   "rows": [
-    "metalold_22d68"
-   ],
-   "needs": {
-    "ventura-cache": "the 22D68 UniversalMac IPSW's dyld_shared_cache_x86_64 family (ipsw download ipsw --device MacBookAir10,1 --build 22D68 --dyld --dyld-arch x86_64)"
-   },
-   "function": "src/host-tools/cache-dylib/metalold.py:build"
-  },
   "metal27-installed": {
    "group": "metal",
    "dir": "src/metal/adapter",
