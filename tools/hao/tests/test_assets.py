@@ -58,7 +58,7 @@ class Assets(unittest.TestCase):
 
             def path(folder, name):
                 raise SystemExit('%s: wrong sha256' % name)
-            lock = {'path': path, 'row_sha256': lambda p: '0' * 64}
+            lock = {'path': path, 'row_hash': lambda folder, name, p: '0' * 64}
             with mock.patch.object(ASSETS, '_lock', return_value=lock):
                 problems = ASSETS.check('assembly.json', store)
             self.assertIn('a_folder: missing (artifacts/b)', problems)
@@ -445,12 +445,33 @@ class CheckAFolder(unittest.TestCase):
 
             def rows(*_):
                 return [('a_file', Path('/lock'), good, 'store/artifacts/a/a.dylib')]
-            lock = {'row_sha256': lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest(),
+            lock = {'row_hash': lambda folder, name, p: hashlib.sha256(Path(p).read_bytes()).hexdigest(),
                     'path': lambda *a: (_ for _ in ()).throw(AssertionError('must not read this checkout'))}
             with mock.patch.object(ASSETS, 'rows', rows), mock.patch.object(ASSETS, '_lock', return_value=lock):
                 self.assertEqual([], ASSETS.check('a.json', store))
                 (store / 'artifacts/a/a.dylib').write_bytes(b'y')
                 self.assertEqual(['a_file: artifacts/a/a.dylib is not %s' % good], ASSETS.check('a.json', store))
+
+    def test_a_rows_hash_scope_is_lock_pys(self):
+        # `# hash: without build.json` (the producer's record): lock.py leaves it out of the folder's sha256, and so
+        # does check; a different build.json is not a different row
+        with tempfile.TemporaryDirectory() as d:
+            store, locks = Path(d) / 'assets', Path(d) / 'inputs'
+            row = store / 'artifacts/carrier'; row.mkdir(parents=True); locks.mkdir()
+            (row / 'payload').write_bytes(b'p'); (row / 'build.json').write_text('{"commit": "a"}')
+            for tool in ASSETS.TOOLS:
+                (store / tool).mkdir(parents=True)
+            lock = ASSETS._lock()
+            sha = lock['content_sha256'](str(row), None, ['build.json'])
+            (locks / 'carrier').write_text('# hash: without build.json\n%s store/artifacts/carrier\n' % sha)
+
+            def rows(*_):
+                return [('carrier', locks, sha, 'store/artifacts/carrier')]
+            with mock.patch.object(ASSETS, 'rows', rows):
+                (row / 'build.json').write_text('{"commit": "b"}')
+                self.assertEqual([], ASSETS.check('a.json', store))
+                (row / 'payload').write_bytes(b'q')
+                self.assertEqual(['carrier: artifacts/carrier is not %s' % sha], ASSETS.check('a.json', store))
 
 
 if __name__ == '__main__':
