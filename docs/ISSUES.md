@@ -8957,3 +8957,23 @@ in another, unread image is still left to its own image. This path runs only
 where such images run as guest code: on the development host the iOSSupport
 frameworks come from the arm64e cache; a target with native x86_64 iOSSupport
 libraries does not load them as guest code.
+
+## A category on a class of an image read later was never attached (2026-12-01)
+
+Cause: a guest category whose class belongs to a guest image not read yet
+is kept in the pending list (`defer_category`), but only the Swift
+class-realization hooks attached pending categories. An ObjC class that hao
+registers from its image's class list never got them: UIKitCore's
+`UITextServiceSession` category on ShareSheet's `UIActivityViewController`
+(Mac Catalyst; UIKitCore is read before ShareSheet) was lost, so
+`dismissCompletionHandler` and `setDismissCompletionHandler:` were
+unrecognized selectors.
+
+Fix: `register_class` attaches the class's pending categories once the class
+is registered (`attach_pending`; nothing is done while the list is empty).
+Test: guest/catstart compares both classes' full instance method lists with
+native arm64 under JIT, `--interp` and AOT.
+
+Limits: native arm64 also has `+[UIActivity streamActivitiesWithCompletion:]`,
+from a ReplayKit category; hao does not load ReplayKit in that program, so
+the method is missing (a library-load difference, not a method-list one).

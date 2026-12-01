@@ -3,10 +3,13 @@
 // images; DocumentManager's classes subclass these two, and DocumentManager is read before ShareSheet, so
 // registering a subclass realizes the superclass from ShareSheet's shared-cache class data: its methods must then
 // carry their own selectors, type encodings and implementations, and class registration must not read a
-// selector that is not one.
+// selector that is not one. A UIKitCore category on UIActivityViewController waits for ShareSheet's class and
+// is attached when the class is registered.
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 @interface CatActivity : UIActivity
 @end
@@ -20,6 +23,25 @@ static void method(Class c, SEL s, BOOL meta)
     Method m = meta ? class_getClassMethod(c, s) : class_getInstanceMethod(c, s);
     const char *t = m ? method_getTypeEncoding(m) : NULL;
     printf("%s[%s %s]: %s\n", meta ? "+" : "-", class_getName(c), sel_getName(s), m ? (t ? t : "(no types)") : "(missing)");
+}
+
+static int by_name(const void *a, const void *b) { return strcmp(*(char *const *)a, *(char *const *)b); }
+
+/* every instance method of a class, sorted: selector and type encoding */
+static void instance_methods(Class c)
+{
+    unsigned n = 0;
+    Method *ms = class_copyMethodList(c, &n);
+    char **v = calloc(n + 1, sizeof *v);
+    for (unsigned j = 0; j < n; j++) {
+        const char *t = method_getTypeEncoding(ms[j]);
+        asprintf(&v[j], "%s %s", sel_getName(method_getName(ms[j])), t ? t : "(no types)");
+    }
+    qsort(v, n, sizeof *v, by_name);
+    printf("%s: %u instance methods\n", class_getName(c), n);
+    for (unsigned j = 0; j < n; j++) { printf("  %s\n", v[j]); free(v[j]); }
+    free(v);
+    free(ms);
 }
 
 int main(void)
@@ -50,6 +72,11 @@ int main(void)
         printf("-[CatActivity activityTitle]: %s\n", cat.activityTitle.UTF8String);
         printf("UIActivityViewController instancesRespondTo excludedActivityTypes: %d\n",
                [UIActivityViewController instancesRespondToSelector:@selector(excludedActivityTypes)]);
+        /* a UIKitCore category on UIActivityViewController, read before ShareSheet */
+        printf("UIActivityViewController instancesRespondTo setDismissCompletionHandler: %d\n",
+               [UIActivityViewController instancesRespondToSelector:NSSelectorFromString(@"setDismissCompletionHandler:")]);
+        instance_methods([UIActivity class]);
+        instance_methods([UIActivityViewController class]);
     }
     return 0;
 }

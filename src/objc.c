@@ -689,6 +689,8 @@ static void bind_guest_imps(Class c)
     }
 }
 
+static void attach_pending(Class c);
+
 static void register_class(class_t *cls, class_ro_t *ro, const struct objc_image_info *info)
 {
     /* a superclass the runtime refused while this class was pending */
@@ -731,6 +733,7 @@ static void register_class(class_t *cls, class_ro_t *ro, const struct objc_image
         return;
     }
     bind_guest_imps(c);
+    attach_pending(c);
     HAO_LOG(2, "objc class %s registered\n", class_getName(c));
 }
 
@@ -853,9 +856,43 @@ static void defer_category(const category_t *cat, bool class_props)
     pthread_mutex_unlock(&pend_lock);
     hao_crit_leave();
     __atomic_fetch_add(&st_deferred, 1, __ATOMIC_RELAXED);
-    HAO_LOG(1, "objc category %s on %s deferred until the Swift runtime realizes the class\n",
+    HAO_LOG(1, "objc category %s on %s deferred until the class is registered or the Swift runtime realizes it\n",
                 cat->name ? (const char *)(uintptr_t)cat->name : "?",
                 is_stub_class(cat->cls) ? "a Swift class stub" : class_getName((Class)(uintptr_t)cat->cls));
+}
+
+/* the pending categories of class c (or of its stub), taken from the list; pend_lock held */
+static pending_cat *take_pending_locked(uint64_t c, uint64_t stub, size_t *count)
+{
+    pending_cat *mine = NULL;
+    size_t n = 0;
+    for (size_t k = 0; k < npend_cats; k++) {
+        if ((pend_cats[k].cls != c && (!stub || pend_cats[k].cls != stub)) || !pend_cats[k].cat) continue;
+        mine = hao_alloc_check(realloc(mine, (n + 1) * sizeof *mine), "ObjC pending categories");
+        mine[n++] = pend_cats[k];
+        pend_cats[k].cat = NULL;
+    }
+    __atomic_fetch_sub(&npend_live, n, __ATOMIC_RELEASE);
+    *count = n;
+    return mine;
+}
+
+/* A category whose class was in an image not read yet (images that link
+ * each other: a category in UIKitCore on ShareSheet's UIActivityViewController)
+ * waits in the pending list; natively the runtime attaches it once the class
+ * is read. Attach it when hao registers the class. */
+static void attach_pending(Class c)
+{
+    if (!__atomic_load_n(&npend_live, __ATOMIC_ACQUIRE)) return;
+    size_t n = 0;
+    hao_crit_enter();
+    pthread_mutex_lock(&pend_lock);
+    pending_cat *mine = take_pending_locked((uint64_t)(uintptr_t)c, 0, &n);
+    pthread_mutex_unlock(&pend_lock);
+    hao_crit_leave();
+    for (size_t k = 0; k < n; k++) attach_category(mine[k].cat, c, mine[k].class_props);
+    free(mine);
+    if (n) HAO_LOG(1, "objc class %s registered: %zu deferred categories attached\n", class_getName(c), n);
 }
 
 /* After the native runtime may have realized guest class c (force: c's
@@ -870,18 +907,10 @@ static void class_realized(uint64_t c, bool force)
     hao_crit_enter();
     pthread_mutex_lock(&pend_lock);
     bool fresh = set_add(&late_classes, c);
-    pending_cat *mine = NULL;
     size_t n = 0;
     /* categories kept under the class's ObjC stub too (Description: word 8 of stable Swift class metadata) */
     uint64_t stub = (((const class_t *)(uintptr_t)c)->data & FAST_IS_SWIFT_STABLE) ? hao_swift_class_stub(((const uint64_t *)(uintptr_t)c)[8]) : 0;
-    for (size_t k = 0; fresh && k < npend_cats; k++) {
-        if ((pend_cats[k].cls != c && (!stub || pend_cats[k].cls != stub)) || !pend_cats[k].cat) continue;
-        pending_cat *m = hao_alloc_check(realloc(mine, (n + 1) * sizeof *mine), "ObjC pending categories");
-        mine = m;
-        mine[n++] = pend_cats[k];
-        pend_cats[k].cat = NULL;
-    }
-    __atomic_fetch_sub(&npend_live, n, __ATOMIC_RELEASE);
+    pending_cat *mine = fresh ? take_pending_locked(c, stub, &n) : NULL;
     pthread_mutex_unlock(&pend_lock);
     hao_crit_leave();
     if (!fresh) { free(mine); return; }
