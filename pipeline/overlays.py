@@ -418,8 +418,12 @@ def _derived(path, a, b):
 
 
 def _signature_only(a, b):
-    sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
-    import signing
+    # the edit engine's signing.py by its path (hao's own `signing` module may be loaded in this process)
+    import importlib.util
+    found = importlib.util.spec_from_file_location(
+        'edit_engine_signing', TOP / 'src' / 'host-tools' / 'edit-engine' / 'src' / 'signing.py')
+    signing = importlib.util.module_from_spec(found)
+    found.loader.exec_module(signing)
     try:
         r = signing.compare(a, b)
     except Exception as x:                                  # not Mach-O, or unreadable as one

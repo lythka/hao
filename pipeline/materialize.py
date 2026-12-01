@@ -69,9 +69,22 @@ import tarfile
 TOP = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOP / 'src' / 'host-tools' / 'edit-engine' / 'src'))
 import engine as ENGINE     # noqa: E402
-import signing as SIGNING   # noqa: E402
 import spec as SPEC         # noqa: E402
 import store as STORE       # noqa: E402
+
+
+def _edit_engine_signing():
+    """The edit engine's signing.py by its path: tools/hao has a signing module of its own (release signatures), and
+    in hao's process `import signing` gives that one (create-installer runs this module in process)."""
+    import importlib.util
+    path = TOP / 'src' / 'host-tools' / 'edit-engine' / 'src' / 'signing.py'
+    spec = importlib.util.spec_from_file_location('edit_engine_signing', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+SIGNING = _edit_engine_signing()
 
 MACHO = (b'\xcf\xfa\xed\xfe', b'\xca\xfe\xba\xbe', b'\xca\xfe\xba\xbf')
 OVERLAYS = 'overlays'      # an "after" entry: every overlay file of the build installed first

@@ -27,6 +27,23 @@ def literal(eid, at, find, replace, kind='oclp', sign=None):
             'sign': sign}
 
 
+class EditEngineSigning(unittest.TestCase):
+    def test_the_edit_engines_signing_even_where_another_signing_module_is_loaded(self):
+        """hao (tools/hao/src/signing.py, release signatures) runs this module in its own process."""
+        import types
+        saved = sys.modules.get('signing')
+        sys.modules['signing'] = types.ModuleType('signing')
+        try:
+            m = runpy.run_path(str(TOP / 'pipeline' / 'materialize.py'))
+        finally:
+            if saved is None:
+                sys.modules.pop('signing', None)
+            else:
+                sys.modules['signing'] = saved
+        self.assertEqual(Path(m['SIGNING'].__file__), TOP / 'src/host-tools/edit-engine/src/signing.py')
+        self.assertTrue(hasattr(m['SIGNING'], 'compare'))
+
+
 class RowCopies(unittest.TestCase):
     """The rows the materialiser reads are checked copies in a private folder of the run, as the build's are."""
 
