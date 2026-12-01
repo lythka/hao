@@ -314,6 +314,25 @@ void hao_diag_prefix(FILE *f);            /* "hao[prog:pid]: " */
  * KEY and REASON are names and policy text, never addresses or guest data. */
 void hao_refusal_record(const char *kind, const char *key, const char *reason);
 void hao_refusal_log_init(void);          /* the process ends next: its records wait (2 s at most) to be logged */
+/* Strict canaries (a HAO_TEST_SWITCHES build only, HAO_STRICT=1|/abs/file; runtime.c). A report hao makes and
+ * then continues past also counts as a strict failure: after its own line, once per (KIND, KEY, REASON) in a
+ * process, the line "hao-strict v1 kind=KIND process=\"P\" key=\"K\" reason=\"R\"" among hao's diagnostics
+ * (with a path, also appended to that file with pid= and exe=), and the process then ends with status
+ * HAO_STRICT_EXIT through exit() (an atexit handler: a process that ends through _exit or a signal keeps its
+ * own status, its lines still count). KIND: swift-value (an uncertified Swift value or call map row, reported
+ * and passed as found), unknown-route (the first call of a route inferred from guest code), bridge-check (a
+ * mismatch HAO_BRIDGE_CHECK=1 finds). Async-signal-safe (fixed buffers, atomics, open/write). A build without
+ * HAO_TEST_SWITCHES has none of it: hao_strict_on() is false and the calls are empty. */
+#ifdef HAO_TEST_SWITCHES
+#define HAO_STRICT_EXIT 86
+#define hao_strict_on() (hao_opt.strict[0] != 0)
+void hao_strict_failure(const char *kind, const char *key, const char *reason);
+void hao_strict_init(void);               /* once, after the switch snapshot (trust.c opts_init) */
+#else
+#define hao_strict_on() false
+static inline void hao_strict_failure(const char *kind, const char *key, const char *reason) { (void)kind, (void)key, (void)reason; }
+static inline void hao_strict_init(void) {}
+#endif
 /* hao's diagnostic line: HAO_LOG(level, fmt, ...) writes "hao[prog:pid]: "
  * and the message to HAO_DIAG (stderr, or the console and hao_crash's log)
  * in one write, when level <= hao_verbose: 0 always, 1 under -v, 2 under

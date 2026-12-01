@@ -450,6 +450,20 @@ static void audit_record(const void *type, const char *key, const char *why, uin
     if (t && t->callback_guest) json_callback(f,t->callback_guest);
     fprintf(f,"}\n");
     funlockfile(f);
+    if (hao_strict_on()) {
+        /* each audit record is a strict failure (hao/runtime.h), by its type's key; a type without one (a builtin)
+         * by its nearest named parent, as tools/hao_sv_reportlist.py reads the record */
+        char k[2048] = "";
+        const void *named = type;
+        for (unsigned d = chain ? (depth < HAO_SV_AUDIT_CHAIN ? depth : HAO_SV_AUDIT_CHAIN) : 0; ; named = chain[--d]) {
+            uint64_t n = 0;
+            const char *m = named ? walk_fact_mangled(named,&n) : NULL;
+            if (!m || !walk_fact_key(m,n,k,sizeof k)) k[0] = 0;
+            if (k[0] || !d) break;
+        }
+        if (!type && key) strlcpy(k,key,sizeof k);
+        hao_strict_failure("swift-value",k,why);
+    }
 }
 static void audit(const void *type, const char *why, const void *walked, const void *value, int existentials,
                   const void *root, uint64_t lr, uint64_t pc, bool once)
@@ -701,6 +715,7 @@ void hao_swift_call_refused(const void *type, const char *key, const char *why, 
         pass ? "passed through unconverted (HAO_SWIFT_VALUE_PASSTHROUGH)" :
         report_only ? "not converted, passed as found (report-only)" : "refused",why,symbol ? symbol : "?",
         key ? " type=" : "",key ? key : "",(unsigned long long)lr);
+    if (report_only) hao_strict_failure("swift-value",key ? key : symbol ? symbol : "?",why);
     if (!pass && !report_only) abort();
 }
 

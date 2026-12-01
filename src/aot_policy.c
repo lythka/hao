@@ -198,7 +198,8 @@ static const char *const diag_switches[] = {"HAO_VERBOSE", "HAO_CRASH_TRACE", "H
 static const char *const test_switches[] = {"HAO_LIBVAL_USER", "HAO_SIGRETURN_USER", "HAO_AOT_LIMIT_KB", "HAO_BRIDGE_ABORT",
                                             "HAO_NO_JIT_MEMORY", "HAO_AOT_MAPPED", "HAO_CODE_ALIAS", "HAO_FORK_NOEXEC", "HAO_AOT_LIST_DIR", "HAO_NATIVE_CPU_DIR", "HAO_ARM_APP_HOST", "HAO_CPU_FEATURES",
                                             "HAO_AOT_FREE_MB", "HAO_CRASH", "HAO_SWIFT_WALK_FACTS", "HAO_SWIFT_GUEST_FACTS",
-                                            "HAO_SWIFT_VALUE_STRICT", "HAO_SWIFT_VALUE_LIST", "HAO_DEFS_DIR", "HAO_OBJC_ENUM_HIDE", NULL};
+                                            "HAO_SWIFT_VALUE_STRICT", "HAO_SWIFT_VALUE_LIST", "HAO_DEFS_DIR", "HAO_OBJC_ENUM_HIDE",
+                                            "HAO_STRICT", NULL};
 
 static bool listed(const char *const *l, const char *name)
 {

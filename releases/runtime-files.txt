@@ -609,6 +609,10 @@ tests/guest/task_info.c
 tests/guest/task_info.sh
 tests/guest/viewselfnil.sh
 tests/guest/viewselfnil.swift
+tests/guest/strict.c
+tests/guest/strict.sh
+tests/guest/strict.swift
+tests/guest/strict_lib.c
 tests/guest/stripview.sh
 tests/guest/stripview.swift
 tests/guest/viewbuffer.sh

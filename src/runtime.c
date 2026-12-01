@@ -1429,6 +1429,10 @@ void hao_bridge_unbalanced(hao_cpu *c, uint64_t rsp, uint64_t rbp)
             (unsigned long long)fn, (unsigned long long)want_rsp, (unsigned long long)rsp, (long long)(rsp - want_rsp),
             (unsigned long long)want_rbp, (unsigned long long)rbp, (unsigned long long)c->x[22], (unsigned long long)c->x[30],
             c->native_pop ? " (guest tail call)" : "");
+    /* a swifttailcc callee's own pop (rbp kept, rsp up by its argument area) is expected, not a mismatch */
+    int64_t pop = (int64_t)(rsp - want_rsp);
+    if (hao_strict_on() && !(rbp == want_rbp && pop >= 8 && pop <= 4096 && (pop & 15) == 8))
+        hao_strict_failure("bridge-check", sn, "native callee returned with another rsp or rbp than its call site");
     if (hao_opt.bridge_abort) abort();
 }
 
@@ -1582,6 +1586,11 @@ static void pop_disagrees(const hao_cb_frame *f, int64_t sig, const char *swhy, 
                      (unsigned long long)(im ? f->target - im->base : 0), (unsigned long long)(im ? f->target - im->slide : 0), swhy, (long long)sig,
                      (unsigned long long)fr, sn);
     if (n > 0) hao_diag_write(b, (size_t)n < sizeof b ? (size_t)n : sizeof b - 1);
+    if (hao_strict_on()) {
+        char key[300];
+        snprintf(key, sizeof key, "%s+%#llx", in, (unsigned long long)(im ? f->target - im->base : 0));
+        hao_strict_failure("bridge-check", key, "swifttailcc pop: the signature and the caller frame disagree");
+    }
 }
 
 /* noinline: its diagnostics' buffer would otherwise sit in callback_plain's frame for the whole guest call */
@@ -2440,6 +2449,119 @@ void hao_refusal_record(const char *kind, const char *key, const char *reason)
     hao_crit_leave();
     errno = e;
 }
+
+#ifdef HAO_TEST_SWITCHES
+/* Strict canaries (hao/runtime.h): a test build's count of the reports hao continues past. */
+#define STRICT_KEYS 1024
+static uint64_t strict_seen[STRICT_KEYS];
+static unsigned strict_count;
+
+/* Once per (kind, key, reason); a full table counts every further one. */
+static bool strict_first(const char *kind, const char *key, const char *reason)
+{
+    uint64_t h = 14695981039346656037ull;
+    const char *part[3] = {kind, key, reason};
+    for (int k = 0; k < 3; k++) {
+        for (const char *p = part[k]; *p; p++) h = (h ^ (uint8_t)*p) * 1099511628211ull;
+        h = (h ^ 0xff) * 1099511628211ull;
+    }
+    if (!h) h = 1;
+    for (unsigned i = 0; i < STRICT_KEYS; i++) {
+        uint64_t *slot = &strict_seen[(h + i) % STRICT_KEYS], cur = __atomic_load_n(slot, __ATOMIC_ACQUIRE);
+        if (cur == h) return false;
+        if (cur) continue;
+        if (__atomic_compare_exchange_n(slot, &cur, h, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return true;
+        if (cur == h) return false;
+    }
+    return true;
+}
+
+void hao_strict_failure(const char *kind, const char *key, const char *reason)
+{
+    if (!hao_strict_on()) return;
+    if (!kind) kind = "?";
+    if (!key) key = "";
+    if (!reason) reason = "";
+    if (!strict_first(kind, key, reason)) return;
+    __atomic_fetch_add(&strict_count, 1, __ATOMIC_RELAXED);
+    int e = errno;
+    char b[1100];
+    size_t at = refusal_put(b, 0, sizeof b, "hao-strict v1 kind=", 64, false);
+    at = refusal_put(b, at, sizeof b, kind, 32, false);
+    at = refusal_put(b, at, sizeof b, " process=\"", 16, false);
+    at = refusal_put(b, at, sizeof b, getprogname(), 64, true);
+    at = refusal_put(b, at, sizeof b, "\" key=\"", 16, false);
+    at = refusal_put(b, at, sizeof b, key, 480, true);
+    at = refusal_put(b, at, sizeof b, "\" reason=\"", 16, false);
+    at = refusal_put(b, at, sizeof b, reason, 320, true);
+    at = refusal_put(b, at, sizeof b, "\"", 1, false);
+    char d[1200];
+    size_t k = refusal_put(d, 0, sizeof d, "hao[", 4, false);
+    k = refusal_put(d, k, sizeof d, getprogname(), 64, false);
+    k = refusal_put(d, k, sizeof d, ":", 1, false);
+    k += hao_diag_fmt_u64(d + k, (uint64_t)getpid(), 10);
+    k = refusal_put(d, k, sizeof d, "]: ", 3, false);
+    memcpy(d + k, b, at);
+    k += at;
+    d[k++] = '\n';
+    hao_diag_write(d, k);
+    /* a path: the same record, with the process and its guest, appended in one write */
+    if (hao_opt.strict[0] == '/') {
+        extern char hao_guest_image_path[1024];
+        char f[1700];
+        memcpy(f, b, at);
+        size_t n = refusal_put(f, at, sizeof f, " pid=", 8, false);
+        n += hao_diag_fmt_u64(f + n, (uint64_t)getpid(), 10);
+        n = refusal_put(f, n, sizeof f, " exe=\"", 8, false);
+        n = refusal_put(f, n, sizeof f, hao_guest_image_path, 512, true);
+        n = refusal_put(f, n, sizeof f, "\"", 1, false);
+        f[n++] = '\n';
+        int fd = open(hao_opt.strict, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0600);
+        if (fd >= 0) {
+            (void)!write(fd, f, n);
+            close(fd);
+        }
+    }
+    errno = e;
+}
+
+/* exit(): every other atexit handler has run (this one was registered first); the guest's buffered output is
+ * flushed, then the strict status replaces the process's own. */
+static void strict_exit(void)
+{
+    unsigned n = __atomic_load_n(&strict_count, __ATOMIC_ACQUIRE);
+    if (!n) return;
+    char d[200];
+    size_t k = refusal_put(d, 0, sizeof d, "hao[", 4, false);
+    k = refusal_put(d, k, sizeof d, getprogname(), 64, false);
+    k = refusal_put(d, k, sizeof d, ":", 1, false);
+    k += hao_diag_fmt_u64(d + k, (uint64_t)getpid(), 10);
+    k = refusal_put(d, k, sizeof d, "]: hao-strict v1 failures=", 32, false);
+    k += hao_diag_fmt_u64(d + k, n, 10);
+    k = refusal_put(d, k, sizeof d, " exit=", 8, false);
+    k += hao_diag_fmt_u64(d + k, HAO_STRICT_EXIT, 10);
+    d[k++] = '\n';
+    fflush(NULL);
+    hao_diag_write(d, k);
+    _exit(HAO_STRICT_EXIT);
+}
+
+/* A fork child counts its own failures. */
+static void strict_fork_child(void)
+{
+    memset(strict_seen, 0, sizeof strict_seen);
+    strict_count = 0;
+}
+
+void hao_strict_init(void)
+{
+    static bool done;
+    if (!hao_strict_on() || done) return;
+    done = true;
+    atexit(strict_exit);
+    pthread_atfork(NULL, NULL, strict_fork_child);
+}
+#endif
 
 static void uni_fork_child(void)
 {

@@ -88,6 +88,11 @@ typedef struct {
                                     swiftvalue.c report_listed) */
     char swift_guest_facts[1024]; /* HAO_SWIFT_GUEST_FACTS: a fixture of the guest-type rows (tests; Facts.c) */
     char swift_pop[16];         /* HAO_SWIFT_POP: "signature" or "frame" ("" = both; runtime.c callee_pop) */
+    char strict[1024];          /* HAO_STRICT=1|/abs/file (tests; a HAO_TEST_SWITCHES build only): every report hao makes
+                                   and continues past (an uncertified Swift value, an UNKNOWN route's first call, a
+                                   HAO_BRIDGE_CHECK mismatch) also counts as a strict failure: a hao-strict line, and
+                                   exit status HAO_STRICT_EXIT (runtime.c hao_strict_failure); a path also gets each line
+                                   appended ("" = off) */
     char ignored[512];          /* comma-separated switches the tier ignored */
     bool ready;
 } hao_opts_t;
@@ -112,7 +117,7 @@ extern hao_opts_t hao_opt;
  * flags and the environment are filtered by hao_env_switch_allowed(). The
  * test switches (HAO_LIBVAL_USER, HAO_SIGRETURN_USER, HAO_AOT_LIMIT_KB,
  * HAO_BRIDGE_ABORT, HAO_NO_JIT_MEMORY, HAO_CODE_ALIAS, HAO_FORK_NOEXEC, HAO_CPU_FEATURES,
- * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT, HAO_DEFS_DIR, HAO_OBJC_ENUM_HIDE) are read only by a
+ * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT, HAO_DEFS_DIR, HAO_OBJC_ENUM_HIDE, HAO_STRICT) are read only by a
  * HAO_TEST_SWITCHES build, from an open-tier environment. */
 void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *bootargs, bool pid1, int tier);
 /* Runtime (src/trust.c): once per process, from environ and kern.bootargs. */

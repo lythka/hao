@@ -72,7 +72,7 @@ static void test_tiers(void)
     static const char *guarded[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", "HAO_VERBOSE",
                                     "HAO_CRASH_TRACE", "HAO_NX_STATS", "HAO_BRIDGE_STATS", "HAO_DIAG_TIME", "HAO_AOT_USE", NULL};
     static const char *test_only[] = {"HAO_LIBVAL_USER", "HAO_SIGRETURN_USER", "HAO_AOT_LIMIT_KB", "HAO_BRIDGE_ABORT",
-                                      "HAO_NO_JIT_MEMORY", "HAO_CODE_ALIAS", NULL};
+                                      "HAO_NO_JIT_MEMORY", "HAO_CODE_ALIAS", "HAO_STRICT", NULL};
     for (const char **s = open_only; *s; s++) {
         CHECK(hao_env_switch_allowed(*s, HAO_ENV_OPEN), "%s allowed when OPEN", *s);
         CHECK(!hao_env_switch_allowed(*s, HAO_ENV_GUARDED), "%s ignored when GUARDED", *s);

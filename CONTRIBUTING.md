@@ -72,8 +72,11 @@ image works; those are tested on the target system.
 - The scripts that use a test switch (`HAO_LIBVAL_USER`, `HAO_SIGRETURN_USER`,
   `HAO_AOT_LIMIT_KB`, `HAO_BRIDGE_ABORT`, `HAO_NO_JIT_MEMORY`,
   `HAO_CODE_ALIAS`, `HAO_FORK_NOEXEC`, `HAO_AOT_LIST_DIR`, `HAO_AOT_FREE_MB`, `HAO_CRASH`,
-  `HAO_SWIFT_WALK_FACTS`) need a build compiled with `-DHAO_TEST_SWITCHES`; a
-  release build ignores them.
+  `HAO_SWIFT_WALK_FACTS`, `HAO_STRICT`) need a build compiled with
+  `-DHAO_TEST_SWITCHES`; a release build ignores them. `HAO_STRICT=1` turns
+  every report hao continues past (uncertified Swift values, UNKNOWN routes,
+  `HAO_BRIDGE_CHECK` mismatches) into a `hao-strict v1` line and exit status
+  86 (`docs/security-model.md`).
 - `HAO_BRIDGE_CHECK=1` reports native-boundary mismatches, such as unbalanced
   native frames and results that differ from the signature. `HAO_NX_STATS=1`
   groups, by native caller and guest target, the native-to-guest calls that

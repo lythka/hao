@@ -698,7 +698,7 @@ static void init_once(void)
         }
     }
     identity_original = (const void *(*)(const void *))dlsym(RTLD_DEFAULT, "hao_identity_original");
-    hao_bridge_counting = hao_opt.bridge_stats || hao_opt.bridge_check;
+    hao_bridge_counting = hao_opt.bridge_stats || hao_opt.bridge_check || hao_strict_on();
     L();
     hao_plan_tab = tab_new(TAB_MIN_BITS);
     U();
@@ -1089,6 +1089,7 @@ static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao
                 HAO_LOG(0, "bridge: %s: unit says %s kind %c, the compiled-in table kind %c%s%s\n", gname,
                         cls_name(r->cls), p->kind ? p->kind : '-',
                         tkind ? tkind : '-', tenc ? " " : "", tenc ? tenc : "");
+                hao_strict_failure("bridge-check", gname, "interface unit and compiled-in table disagree");
             }
         }
     } else if (tsrc) {
@@ -2028,12 +2029,13 @@ void hao_bridge_count(hao_thread *t, const hao_plan *p, uint64_t pc)
 {
     if (!p) return;
     uint64_t n = __atomic_fetch_add(&((hao_plan *)p)->calls, 1, __ATOMIC_RELAXED);
-    if (n || !hao_opt.bridge_check || p->cls != HAO_BR_UNKNOWN || in_signal_handler(t)) return;
+    if (n || !(hao_opt.bridge_check || hao_strict_on()) || p->cls != HAO_BR_UNKNOWN || in_signal_handler(t)) return;
     if (__atomic_exchange_n(&((hao_plan *)p)->reported, 1, __ATOMIC_RELAXED)) return;
     char where[1100];
     HAO_LOG(0, "bridge: UNKNOWN %s (%#llx)%s%s first call, lr=%#llx%s\n", p->name ? p->name : "?", (unsigned long long)pc,
             p->why ? ": " : "", p->why ? p->why : "", (unsigned long long)t->cpu.x[30],
             hao_diag_guest_where(t->cpu.x[30], where, sizeof where));
+    hao_strict_failure("unknown-route", p->name ? p->name : "?", p->why ? p->why : "route inferred from guest code");
 }
 
 void hao_bridge_check_mask(hao_thread *t, const hao_plan *p)
@@ -2044,6 +2046,7 @@ void hao_bridge_check_mask(hao_thread *t, const hao_plan *p)
     HAO_LOG(0, "bridge: CHECK %s: argument slots %#x hold guest code addresses the plan's mask %#x skips, lr=%#llx%s\n",
             p->name ? p->name : "?", skipped, p->argmask, (unsigned long long)t->cpu.x[30],
             hao_diag_guest_where(t->cpu.x[30], where, sizeof where));
+    hao_strict_failure("bridge-check", p->name ? p->name : "?", "argument slots hold guest code addresses the plan's mask skips");
     if (hao_opt.bridge_abort) abort();
 }
 

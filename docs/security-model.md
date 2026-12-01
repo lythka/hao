@@ -407,9 +407,17 @@ never for a release image. It also reads the test switches
 requires library validation, `HAO_SIGRETURN_USER`, `HAO_AOT_LIMIT_KB`,
 `HAO_BRIDGE_ABORT`, `HAO_NO_JIT_MEMORY`, `HAO_CODE_ALIAS`, `HAO_FORK_NOEXEC`, `HAO_AOT_LIST_DIR`,
 `HAO_AOT_FREE_MB`, `HAO_CRASH`, `HAO_CPU_FEATURES`, `HAO_ARM_APP_HOST`, `HAO_SWIFT_WALK_FACTS`,
-`HAO_SWIFT_GUEST_FACTS`) from an open
+`HAO_SWIFT_GUEST_FACTS`, `HAO_STRICT`) from an open
 process's environment, and the bridging and signal bring-up knobs as boot
-arguments. `HAO_DISTRUST_ENV=1|2` is read by every build: it can only lower a
+arguments. `HAO_STRICT=1` (or an absolute file path) makes each report hao
+otherwise continues past a strict failure: an uncertified Swift value or
+call-map row passed as found, the first call of a route inferred from guest
+code (UNKNOWN), or a mismatch `HAO_BRIDGE_CHECK=1` finds. Each is printed as
+before, then once per kind, key and reason as
+`hao-strict v1 kind=KIND process="NAME" key="KEY" reason="REASON"` (with a
+path, also appended to that file with the pid and the guest's path), and a
+process that ends through `exit()` ends with status 86. A build without
+`HAO_TEST_SWITCHES` names the switch as ignored and has no strict code. `HAO_DISTRUST_ENV=1|2` is read by every build: it can only lower a
 process to the guarded or set-ID rules.
 
 With `hao_crash=1`, root processes log to `/private/var/log/hao/console.log`

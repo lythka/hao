@@ -72,6 +72,7 @@ guest/stripview	300	par	tests/guest/stripview.sh
 guest/viewbuffer	300	par	tests/guest/viewbuffer.sh
 guest/svreport	300	par	tests/guest/svreport.sh
 guest/svpolicy	300	par	tests/guest/svpolicy.sh
+guest/strict	300	par	tests/guest/strict.sh
 guest/svcarriers	300	par	tests/guest/svcarriers.sh
 guest/poddestroy	300	par	tests/guest/poddestroy.sh
 guest/carrierdestroy	300	par	tests/guest/carrierdestroy.sh

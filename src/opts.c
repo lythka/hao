@@ -193,6 +193,7 @@ void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *b
     if ((v = env_get(o, envp, "HAO_TRUST_LIST", tier))) snprintf(o->trust_list, sizeof o->trust_list, "%s", v);
     if ((v = env_get(o, envp, "HAO_DIAG_DIR", tier))) snprintf(o->diag_dir, sizeof o->diag_dir, "%s", v);
     if ((v = env_get(o, envp, "HAO_SWIFT_POP", tier))) snprintf(o->swift_pop, sizeof o->swift_pop, "%s", v);
+    if ((v = env_get(o, envp, "HAO_STRICT", tier)) && v[0] && strcmp(v, "0")) snprintf(o->strict, sizeof o->strict, "%s", v);
     o->ready = true;
 }
 

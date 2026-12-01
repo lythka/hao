@@ -66,7 +66,8 @@ int main(void)
         static const char *never[] = {"no_libval", "aot_learn", "no_jit_memory", "bridge_abort", "sigreturn_user", "code_alias", "fork_noexec",
                                       "libval_user", "swift_value_passthrough", "swift_value_strict", "interp", "stats", "allow_unsigned", "watchdog", "cache", "guest_root",
                                       "if_dir", "trust_list", "diag_dir", "async_contract_library", "aot_limit_kb",
-                                      "jit_cache_mb", "swift_pop", "cpu_features", "aot_free_mb", "swift_walk_facts", "swift_value_list", NULL};
+                                      "jit_cache_mb", "swift_pop", "cpu_features", "aot_free_mb", "swift_walk_facts", "swift_value_list",
+                                      "strict", NULL};
         /* boot argument in every tier, environment open only (opts.c BOOT_SURVEY) */
         static const char *survey[] = {"swift_value_audit", NULL};
         /* boot argument in every tier and build, environment open only (opts.c BOOT_ANY) */
@@ -108,20 +109,29 @@ int main(void)
     {
         char *et[] = {"HAO_LIBVAL_USER=1", "HAO_SIGRETURN_USER=1", "HAO_AOT_LIMIT_KB=64", "HAO_BRIDGE_ABORT=1",
                       "HAO_NO_JIT_MEMORY=1", "HAO_CODE_ALIAS=1", "HAO_FORK_NOEXEC=1", "HAO_CPU_FEATURES=1", "HAO_AOT_FREE_MB=5,6", "HAO_CRASH=1",
-                      "HAO_SWIFT_VALUE_STRICT=1", "HAO_SWIFT_VALUE_LIST=/l", NULL};
+                      "HAO_SWIFT_VALUE_STRICT=1", "HAO_SWIFT_VALUE_LIST=/l", "HAO_STRICT=/s", NULL};
         hao_opts_parse(&o, et, NULL, NULL, false, HAO_ENV_OPEN);
         bool all = o.libval_user && o.sigreturn_user && o.aot_limit_kb == 64 && o.bridge_abort && o.no_jit_memory && o.code_alias && o.fork_noexec &&
                    o.cpu_clear == (HAO_CPU_ALL & ~HAO_CPU_AES) && !strcmp(o.aot_free_mb, "5,6") && o.crash &&
-                   o.swift_value_strict && !strcmp(o.swift_value_list, "/l");
+                   o.swift_value_strict && !strcmp(o.swift_value_list, "/l") && !strcmp(o.strict, "/s");
         bool any = o.libval_user || o.sigreturn_user || o.aot_limit_kb || o.bridge_abort || o.no_jit_memory || o.code_alias || o.fork_noexec || o.cpu_clear ||
-                   o.aot_free_mb[0] || o.crash || o.swift_value_strict || o.swift_value_list[0];
+                   o.aot_free_mb[0] || o.crash || o.swift_value_strict || o.swift_value_list[0] || o.strict[0];
         if (hao_test_switches) CHECK(all, "test switches read in a test build (open)");
-        else CHECK(!any && strstr(o.ignored, "HAO_CODE_ALIAS") && strstr(o.ignored, "HAO_LIBVAL_USER"),
+        else CHECK(!any && strstr(o.ignored, "HAO_CODE_ALIAS") && strstr(o.ignored, "HAO_LIBVAL_USER") &&
+                   strstr(o.ignored, "HAO_STRICT"),
                    "test switches not read by a build without HAO_TEST_SWITCHES (ignored: %s)", o.ignored);
         hao_opts_parse(&o, et, NULL, NULL, false, HAO_ENV_GUARDED);
         any = o.libval_user || o.sigreturn_user || o.aot_limit_kb || o.bridge_abort || o.no_jit_memory || o.code_alias || o.fork_noexec || o.cpu_clear ||
-              o.aot_free_mb[0] || o.crash || o.swift_value_strict || o.swift_value_list[0];
+              o.aot_free_mb[0] || o.crash || o.swift_value_strict || o.swift_value_list[0] || o.strict[0];
         CHECK(!any, "test switches never read in a guarded process");
+        /* HAO_STRICT: off when empty or 0, as an on/off switch */
+        char *e0[] = {"HAO_STRICT=0", NULL}, *e1[] = {"HAO_STRICT=", NULL}, *e2[] = {"HAO_STRICT=1", NULL};
+        hao_opts_parse(&o, e0, NULL, NULL, false, HAO_ENV_OPEN);
+        CHECK(!o.strict[0], "HAO_STRICT=0 is off");
+        hao_opts_parse(&o, e1, NULL, NULL, false, HAO_ENV_OPEN);
+        CHECK(!o.strict[0], "HAO_STRICT= is off");
+        hao_opts_parse(&o, e2, NULL, NULL, false, HAO_ENV_OPEN);
+        CHECK(!strcmp(o.strict, hao_test_switches ? "1" : ""), "HAO_STRICT=1 read by a test build only (%s)", o.strict);
         /* HAO_CPU_FEATURES only clears: a mask, baseline, host; anything else clears every optional feature */
         static const struct { const char *v; uint64_t clear; } cf[] = {
             {"HAO_CPU_FEATURES=0", HAO_CPU_ALL}, {"HAO_CPU_FEATURES=0x3", HAO_CPU_ALL & ~3ull},
