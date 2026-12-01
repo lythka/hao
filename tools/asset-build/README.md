@@ -6,7 +6,7 @@ can make every "ours" asset from the tagged source instead of downloading it.
 ```sh
 python3.14 -I tools/asset-build/asset-build list
 python3.14 -I tools/asset-build/asset-build ROW OUT [--hao-runtime CHECKOUT] [--oclp-upstream URL_OR_CLONE] [--live-text-inputs DIR]
-    [--rosetta-cache DIR]
+    [--rosetta-cache DIR] [--with KEY=PATH]
 ```
 
 `OUT` is a new folder (a file asset is written as `OUT/NAME`). The command prints `SHA256 ROW`, the sha256 as the
@@ -34,6 +34,12 @@ with the row's copy in the store; without a store it exits 3 (built, not compare
 | llvm_disasm | src/build llvm-disasm (third_party/llvm-project-21) | the dylib |
 | shared_cache_builder, swift_metadata_catalog | src/build cache-builder (third_party/dyld; the catalog from the store rows swift_catalog_expanded, swift_catalog_allocation, swift_catalog_replay) | cache-builder.tar.gz, swift-catalog.json.gz |
 | metal_compiler_compat, live_text_framework | src/metal/live-text/live-text build (needs `--live-text-inputs`, the folder `live-text inputs` makes from Apple's System and OCLP's compiler service) | the row's release files |
+| installer_boot | src/build installer-boot (clang and lld-link: the llvm_toolchain row's bin/llvm, or `--with clang=PATH --with lld-link=PATH`; third_party/edk2) | installer-boot.tar |
+| netboot_booter, netboot_booter_source | src/build netboot-booter, netboot-booter-source (iPXE v2.0.0, cloned at its pinned commit) | snponly.efi, ipxe-v2.0.0-source.tar |
+| ssdinstall, ssdpush_agent_x86_64 | src/build ssdinstall, ssdpush-agent (third_party/zstd) | ssdinstall, ssdpush-agent-macos-x86_64 |
+| rec_btpower, rec_wifijoin, rec_brightkeys, rec_bootguard, rec_install_assistant | src/build btpower, wifijoin, brightkeys, bootguard, install-assistant | the binary or dylib |
+| rec_lcwrap, rec_lcfast | src/build language-list | lcwrap, lcfast.dylib |
+| metal_llvm | src/build metal-llvm (third_party/llvm-project-15; CMake; about an hour; a clean committed tree) | the payload folder (llvm-as, llvm-dis, opt, assemble, LICENSE.TXT, SHA256SUMS) |
 | metal27_installed | src/build metal27-installed (needs `--rosetta-cache`, System/Library/dyld of the 26B131 Rosetta cryptex, and the store row oclp_hardware for MetalOld) | the shim, both stand-ins, the cut's check.json (with the store, each against the row's copy; Metal27 and the report are made on the Mac) |
 
 The compiled rows were made with Xcode 27.2 (27B52: Apple clang 21.0.0 clang-2100.4.1.1, ld-27106.1, SDK 27.2);
@@ -44,9 +50,11 @@ the pinned fd83bda09's, and archives it at fd83bda09's committer time with fd83b
 git 2.54.0 (Apple Git-157), with no user or system git configuration.
 
 The Wi-Fi libraries' coverage checks need the build's Apple files and are a maintainer gate, not part of the asset.
-The kernel repairs (`kernel_repair_efi`, `kernel_repair_binding`, `intel_commpage_abi`) are not here yet: they
-rebuild identically from src/kernel/foundation and src/kernel/fixes given their recorded inputs, some of which
-are not yet rows a user's Mac can make.
+The kernel repairs (`kernel_repair_efi`, `kernel_repair_binding`, `intel_commpage_abi`) are not here yet: their
+rows were made by an earlier version of src/kernel/foundation and src/kernel/fixes, and the current targets
+(src/build intel-commpage, kernel-repairs, kernel-repair-binding) make the 26B131 versions, which are not yet the rows.
+`metal27_replies` is a harvested row: `src/build metal27-replies --check` remakes its keys.json from the row
+metal27_capture_set; the replies themselves carry the compile time and heap addresses.
 
 Tests: `python3.14 -I -B -m unittest discover -s tools/asset-build/tests` (`ASSET_BUILD_COMPILE=1` compiles,
 `ASSET_BUILD_OCLP=URL_OR_CLONE` rebuilds oclp_source). test_from_archive.py builds from `git archive HEAD`

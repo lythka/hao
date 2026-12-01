@@ -51,6 +51,16 @@ producer uses it); a producer whose submodule is missing stops and names the fet
 rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
 also needs a clean hao-runtime checkout: add `--hao-runtime CHECKOUT`.
 
+The USB installer's own files rebuild the same way: its startup driver `installer_boot` (`src/build installer-boot`,
+with the clang and lld-link of LLVM 21.1.8 that `src/build llvm-toolchain` makes; `asset-build` uses that build's row
+when the store has it, or add `--with clang=PATH --with lld-link=PATH`), the NetBoot booter `netboot_booter` and its
+source `netboot_booter_source` (`src/build netboot-booter`, `netboot-booter-source`: iPXE v2.0.0, cloned at its pinned
+commit), the disk writer `ssdinstall` and its agent `ssdpush_agent_x86_64` (`src/build ssdinstall`, `ssdpush-agent`),
+and the Recovery's tools `rec_btpower`, `rec_wifijoin`, `rec_brightkeys`, `rec_lcwrap`, `rec_lcfast`, `rec_bootguard`
+and `rec_install_assistant` (`src/build btpower`, `wifijoin`, `brightkeys`, `language-list`, `bootguard`,
+`install-assistant`). `metal_llvm`, LLVM 15.0.7's AIR tools (`src/build metal-llvm`, from `third_party/llvm-project-15`),
+also needs CMake and takes about an hour.
+
 `metal27_installed` (the experimental Metal27 path, which no v0.0.1 image installs: our shim, the two MTLCompiler
 stand-ins and the record of the Metal cut's check) is built from the 26B131 Rosetta cache: add
 `--rosetta-cache ROS/System/Library/dyld` (the IPSW's `Cryptex1,RosettaOS` image mounted read-only, steps 1 to 3 below). Its fourth file, Metal27, is Apple's Metal cut from
