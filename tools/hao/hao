@@ -1208,8 +1208,10 @@ def main():
                                       '~/Library/Caches/hao/builds/DATE)'))
     q.add_argument('--basesystem', help=dev('(developers) the Recovery BaseSystem.dmg (default: the release\'s macOS 26 '
                                             'Recovery)'))
-    q.add_argument('--opencore', help=dev('(developers) the EFI partition\'s OpenCore files as a tar (default: the '
-                                          'release\'s, for this Mac)'))
+    q.add_argument('--opencore', help='your own OpenCore EFI folder (a PC or a Mac with its own OpenCore): shows what '
+                   'hao would merge into it, keeping your ACPI, SSDTs, device properties and SMBIOS (with --dry-run)'
+                   + ('; (developers) or a tar of the EFI partition\'s OpenCore files instead of the release\'s'
+                      if FD.checkout(REPO) else ''))
     q.add_argument('--folder', help=dev('(developers) write only the USB installer\'s HAO contents (hao, the kit, install, '
                    'report, manifest) into a new folder, for a volume made elsewhere; no root, no drive'))
     q.add_argument('--image', help=dev('(developers) write a raw USB installer image FILE instead of a drive; no root '

@@ -205,6 +205,7 @@ what to do on the Intel Mac.
 | `--cache DIR` | where downloads are kept (default `~/Library/Caches/hao`) |
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
+| `--opencore EFI` | your own OpenCore EFI folder (a PC, or a Mac with its own OpenCore): with `--dry-run`, shows what hao would add to it (kexts, boot arguments, SIP, two settings) and that your ACPI, SSDTs, device properties, SMBIOS, Booter and UEFI sections stay as they are; writing it is not yet supported ([design](design/generalize.md#2-bring-your-own-opencore)) |
 | `--with-image` | an SSD that holds the installer and the macOS 27 image (below) |
 | `--shared-cache rebuilt\|stock` | with `--with-image`: [which shared cache](#the-shared-cache); asked when not given |
 | `--bundle DIR` | an image `hao build-image` made: put on the drive instead of the installation files; with `--netboot`, below |

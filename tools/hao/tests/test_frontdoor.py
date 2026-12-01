@@ -103,10 +103,10 @@ class Checkout(unittest.TestCase):
                 hao['main']()
             return out.getvalue()
         for command, hidden, kept in (
-                ('create-installer', ('--assembly', '--kit', '--work', '--basesystem', '--opencore', '--folder', '--image',
+                ('create-installer', ('--assembly', '--kit', '--work', '--basesystem', '--folder', '--image',
                                       '--prelinked', '--image-size', '--unsigned'),
                  ('--model', '--profile', '--unproven', '--dry-run', '--confirm', '--release', '--cache', '--keep-kit',
-                  '--plan', '--minimum-bytes')),
+                  '--plan', '--minimum-bytes', '--opencore')),     # --opencore EFI: a user's own OpenCore
                 ('install', ('--assembly', '--kit', '--work', '--local', '--unsigned'),
                  ('--resume', '--no-restart', '--dry-run', '--model')),
                 ('verify-release', ('--keys',), ('--offline', '--cache'))):
