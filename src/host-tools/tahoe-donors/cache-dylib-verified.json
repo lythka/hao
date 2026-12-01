@@ -29,6 +29,28 @@
     "rip_operands": 124612,
     "swift_relative_pointers": 3453
    }
+  },
+  "a8653d9b46c5fb90bca8625565558406549f3097d171c566ccb23ff0ba3c69ef": {
+   "image": "/usr/lib/libKernelCollectionBuilder.dylib",
+   "row": "tahoe_kc_builder (tahoe-kc-builder-25G342-93a3b5bc), made by pipeline/unpack/kc-builder",
+   "verification": {
+    "rip_operands": 2566,
+    "got_slots_used": 107,
+    "fixups": 978,
+    "swift_relative_pointers": 0,
+    "decoding_artifacts": [
+     "7ffa07149adb:  \tdecl\t0xdfffffc(%rip)         ## 0x7ffa15149add",
+     "7ffa07149afb:  \tpushq\t-0x7000003(%rip)        ## 0x7ffa00149afe",
+     "7ffa07149b07:  \tdecl\t0xdfffffc(%rip)         ## 0x7ffa15149b09",
+     "7ffa07166a0b:  \tlcalll\t*-0x7d000004(%rip)      ## 0x7ff98a166a0d",
+     "7ffa07178c6f:  \tcallq\t*-0x6b00001c(%rip)      ## 0x7ff99c178c59",
+     "7ffa07178c77:  \tincl\t0x46ffffe3(%rip)        ## 0x7ffa4e178c60",
+     "7ffa0717bbcf:  \tlcalll\t*-0x6300001c(%rip)      ## 0x7ff9a417bbb9",
+     "7ffa0717bbd7:  \tdecl\t0x4effffe3(%rip)        ## 0x7ffa5617bbc0",
+     "7ffa0718d4c3:  \tljmpl\t*0x55fffffc(%rip)       ## 0x7ffa5d18d4c5"
+    ],
+    "errors": []
+   }
   }
  }
 }
