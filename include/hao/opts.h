@@ -80,7 +80,8 @@ typedef struct {
     char aot_free_mb[128];      /* HAO_AOT_FREE_MB=N[,N...]: free megabytes hao --aot --auto measures, one value per
                                    measurement, the last repeated (tests; "" = statfs; main.c aot_space) */
     char if_dir[1024];          /* HAO_IF_DIR: interface units (hao/bridge.h) instead of /usr/lib/hao/if ("" = unset) */
-    char objc_enum_hide[256];   /* HAO_OBJC_ENUM_HIDE: leave the compiled ObjC enum rows of this class out (tests;
+    char objc_enum_hide[256];   /* HAO_OBJC_ENUM_HIDE: leave the compiled ObjC enum rows of these classes out (a
+                                   comma-separated list; tests;
                                    objc.c enum_init; "" = unset) */
     char defs_dir[1024];        /* HAO_DEFS_DIR: definitions files from DIR/base and DIR/update, owned by the user, instead of
                                    the system directories (tests; hao/defs.h; "" = unset) */

@@ -82,6 +82,7 @@ src/cxxstr.c
 src/cxxstr_gen.inc
 src/defs.c
 src/dsc.c
+src/enumabi_gen.inc
 src/fmtattr_gen.inc
 src/fmtfamily_gen.inc
 src/ffi_bridge.c
@@ -350,6 +351,8 @@ tests/guest/catstart.m
 tests/guest/catstart.sh
 tests/guest/labelalign.m
 tests/guest/labelalign.sh
+tests/guest/enumabi.m
+tests/guest/enumabi.sh
 tests/guest/sealedstorage.s
 tests/guest/sealedstorage.sh
 tests/guest/sealedstorage.swift

@@ -41,6 +41,15 @@
       ]
     },
     {
+      "path": "src/enumabi_gen.inc",
+      "sha256": "b4f81bc44e89fd14ce8fb265a5f7551a44d5ebf84a9484203a281a4dc38be16d",
+      "format": 1,
+      "input_kind": "cache",
+      "export_id": "5fde0c6684cd2d10",
+      "os_build": "26B131",
+      "cache_uuid": "262FA161F25B34F2B18BC7ED4369D620"
+    },
+    {
       "path": "src/fmtattr_gen.inc",
       "sha256": "c5dac3d3888fe69077fc9bb4f23a2ccc5c61c423c46eb4772ba1e53737afe7b6",
       "format": 1,

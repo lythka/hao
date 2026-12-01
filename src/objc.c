@@ -1259,10 +1259,9 @@ enum { VA_ARRAY = 1, VA_DICT, VA_FORMAT_ARGS, VA_FORMAT_LAST };
  * stack slots (varsniff.c VS_MIN); NSAlert's informativeTextWithFormat: is
  * AppKit's and is not exercised on a development host (no GUI), so its
  * recipe is kept until a target-system test shows varsniff's equal.
- * (enum_methods below and callbacks.c's tables are hand-written too; both
- * encode SDK declarations, the methods typed NSTextAlignment or
- * NSImageResizingMode and the structs of callback pointers an API takes,
- * so a scan of the SDK headers could generate them as fmtattr_gen.inc is.) */
+ * (callbacks.c's tables are hand-written too: they encode SDK declarations,
+ * the structs of callback pointers an API takes, so a scan of the SDK
+ * headers could generate them as fmtattr_gen.inc and enumabi_gen.inc are.) */
 static const struct { const char *sel; int kind; const char *vsel; const char *owner; bool class_method; } va_sels[] = {
     {"arrayWithObjects:", VA_ARRAY, "arrayWithObjects:count:", "NSArray", true},
     {"initWithObjects:", VA_ARRAY, "initWithObjects:count:", "NSArray", false},
@@ -2329,6 +2328,7 @@ static bool rd_word(uint64_t a, uint64_t *w)
  * (class, selector) converts by. Written under memo_lock, read without a lock. */
 static hao_gmap classes_seen = HAO_GMAP_INIT(1, 1, 6, 16);
 static hao_gmap enum_rows = HAO_GMAP_INIT(3, 2, 6, 14);   /* (class, selector) -> row + 1, or 1 << 32: none */
+static hao_gmap enum_callees = HAO_GMAP_INIT(4, 2, 6, 14);   /* (class, selector) -> guest target, the receiver's method? */
 static pthread_mutex_t memo_lock = PTHREAD_MUTEX_INITIALIZER;
 static void memo_put(hao_gmap *m, const uint64_t *key, const uint64_t *value, unsigned n)
 {
@@ -2352,11 +2352,16 @@ static bool class_seen(uint64_t k)
 
 /* NSText.h and NSImage.h deliberately assign different *meanings* to the
  * same NSInteger on ARM and Intel. ObjC encodings erase the enum typedef.
- * Match the SDK-declared class and selector, never an arbitrary integer or
- * every method named alignment (NSStackView's is NSLayoutAttribute).
- * The two maps are involutions, so native callbacks use the same conversion.
+ * The rows are generated (enumabi_gen.inc) from the arm64e and x86_64 caches:
+ * the methods the SDK declares with NSTextAlignment or NSImageResizingMode
+ * and the ones whose x86_64 code hands such an argument or result on to a
+ * typed one (MapKit's _MKUILabel to NSTextField's alignment, MKMultiPartLabel
+ * to its paragraph style). A row matches its owner class and every subclass,
+ * never an arbitrary integer or every method named alignment (NSStackView's is
+ * NSLayoutAttribute). The two maps are involutions, so native callbacks use
+ * the same conversion.
  *
- * Kind 3 is an ObjC type-encoding string a guest passes to NSUnarchiver's
+ * Kind 3 (hand-written: no enum) is an ObjC type-encoding string a guest passes to NSUnarchiver's
  * decoders. @encode(BOOL) is "B" on arm64 and "c" on x86_64, and each
  * Foundation accepts only its own direction of that legacy mismatch: arm64's
  * NSUnarchiver decodes an archived 'c' where "B" is asked for, x86_64's throws
@@ -2367,37 +2372,28 @@ static bool class_seen(uint64_t k)
  * either on both and are not listed. Guest to native only.
  *
  * A definitions file (hao/defs.h) adds rows, "objc-enum OWNER SELECTOR SLOT KIND",
- * after these: for a class and selector both list, this table's row is
- * found first. enum_init publishes the rows of both with enum_ready. Under
- * the test switch HAO_OBJC_ENUM_HIDE=OWNER (a TEST_SWITCHES build) this
- * table's rows of class OWNER are left out, so a definitions file can supply them
+ * after these. A message converts by the row of the nearest class up the
+ * receiver's chain that owns one for its selector; for a class and selector
+ * both list, this table's row is found first. enum_init publishes the rows of
+ * both, and the selector index, with enum_ready. Under the test switch
+ * HAO_OBJC_ENUM_HIDE=OWNER[,OWNER...] (a TEST_SWITCHES build) this table's rows
+ * of those classes are left out, so a definitions file can supply them
  * (tests/guest/defs.sh). */
+#include "hao/gen_stamp.h"
 static struct enum_method {
     const char *owner, *name;
     unsigned slot, kind;       /* slot 0: result; otherwise ARM argument register */
     SEL sel;
+    unsigned next;             /* the next row of the same selector + 1 (enum_init), 0: none */
 } enum_methods[] = {
-#define ALIGN(C) {C,"alignment",0,1,0}, {C,"setAlignment:",2,1,0}
-    ALIGN("NSControl"), ALIGN("NSCell"), ALIGN("NSText"), ALIGN("NSParagraphStyle"),
-    {"NSTextTab","alignment",0,1,0},
-    {"NSTextTab","initWithTextAlignment:location:options:",2,1,0},
-    {"NSForm","setTitleAlignment:",2,1,0}, {"NSForm","setTextAlignment:",2,1,0},
-    {"NSFormCell","titleAlignment",0,1,0}, {"NSFormCell","setTitleAlignment:",2,1,0},
-    {"NSSegmentedControl","setAlignment:forSegment:",2,1,0},
-    {"NSSegmentedControl","alignmentForSegment:",0,1,0},
-    {"NSTextView","setAlignment:range:",2,1,0},
-    {"NSMutableAttributedString","setAlignment:range:",2,1,0},
-    /* Not in the SDK headers, measured (tests/guest/labelalign): MapKit's UILabel stand-in hands its
-     * textAlignment to NSTextField's alignment, MKMultiPartLabel to its text view's paragraph style. */
-    {"_MKUILabel","textAlignment",0,1,0}, {"_MKUILabel","setTextAlignment:",2,1,0},
-    {"MKMultiPartLabel","textAlignment",0,1,0}, {"MKMultiPartLabel","setTextAlignment:",2,1,0},
-    ALIGN("PDFAnnotation"),   /* PDFAnnotationUtilities.h; FreeText and TextWidget declare it too */
-    {"NSImage","resizingMode",0,2,0}, {"NSImage","setResizingMode:",2,2,0},
-    {"NSUnarchiver","decodeValueOfObjCType:at:",2,3,0},
-    {"NSUnarchiver","decodeValueOfObjCType:at:size:",2,3,0},
-    {"NSUnarchiver","decodeValuesOfObjCTypes:",2,3,0},
-    {"NSUnarchiver","decodeArrayOfObjCType:count:at:",2,3,0},
-#undef ALIGN
+#define ENUMABI(owner, selector, slot, kind) {owner, selector, slot, kind, 0, 0},
+#include "enumabi_gen.inc"
+#undef ENUMABI
+#undef ENUMABI_FN
+    {"NSUnarchiver","decodeValueOfObjCType:at:",2,3,0,0},
+    {"NSUnarchiver","decodeValueOfObjCType:at:size:",2,3,0,0},
+    {"NSUnarchiver","decodeValuesOfObjCTypes:",2,3,0,0},
+    {"NSUnarchiver","decodeArrayOfObjCType:count:at:",2,3,0,0},
 };
 #define NENUM_METHODS (sizeof enum_methods / sizeof *enum_methods)
 static pthread_once_t enum_once = PTHREAD_ONCE_INIT;
@@ -2415,6 +2411,31 @@ static inline unsigned enum_sel_bit(SEL sel)
 static void enum_sel_note(SEL sel)
 {
     if (sel) enum_sel_bits[enum_sel_bit(sel) >> 6] |= 1ull << (enum_sel_bit(sel) & 63);
+}
+/* selector -> its first row + 1, open-addressed, made by enum_init and read-only after (one probe per message
+ * or callback where the rows were a scan) */
+static struct enum_sel { SEL sel; unsigned head, tail; } *enum_sels;
+static unsigned enum_sels_mask;
+static struct enum_method *enum_row(unsigned i)   /* 0-based: this table's rows, then the definitions file's */
+{
+    return i < NENUM_METHODS ? &enum_methods[i] : &defs_enums[i - NENUM_METHODS];
+}
+static struct enum_sel *enum_sel_slot(SEL sel)
+{
+    uint64_t h = (uint64_t)(uintptr_t)sel * 0x9E3779B97F4A7C15ull;
+    for (unsigned i = (unsigned)(h >> 32) & enum_sels_mask;; i = (i + 1) & enum_sels_mask)
+        if (enum_sels[i].sel == sel || !enum_sels[i].sel) return &enum_sels[i];
+}
+/* HAO_OBJC_ENUM_HIDE names owner (a comma-separated list) */
+static bool enum_hidden(const char *owner)
+{
+    size_t n = strlen(owner);
+    for (const char *p = hao_opt.objc_enum_hide; *p;) {
+        size_t k = strcspn(p, ",");
+        if (k == n && !memcmp(p, owner, n)) return true;
+        p += k + (p[k] == ',');
+    }
+    return false;
 }
 /* A definitions file's objc-enum lines: checked, and with OUT made into rows (names copied). */
 static int enum_defs_rows(const hao_defs_src *s, struct enum_method *out, unsigned *count, char *why, size_t n)
@@ -2436,7 +2457,7 @@ static int enum_defs_rows(const hao_defs_src *s, struct enum_method *out, unsign
         else if (kind == 3 && !slot) bad = "objc-enum: kind 3 converts an argument, not a result";
         if (bad) { snprintf(why, n, "line %u: %s", it.line, bad); return -1; }
         if (out) {
-            out[k] = (struct enum_method){hao_defs_dup(&tok[1]), hao_defs_dup(&tok[2]), (unsigned)slot, (unsigned)kind, 0};
+            out[k] = (struct enum_method){hao_defs_dup(&tok[1]), hao_defs_dup(&tok[2]), (unsigned)slot, (unsigned)kind, 0, 0};
             if (!out[k].owner || !out[k].name) hao_oom("ObjC enum methods");
         }
         k++;
@@ -2451,7 +2472,7 @@ int hao_objc_enum_defs_parse(const hao_defs_src *s, unsigned *rows, char *why, s
 static void enum_init(void)
 {
     for (unsigned i = 0; i < NENUM_METHODS; i++)
-        if (!hao_test_switches || strcmp(enum_methods[i].owner, hao_opt.objc_enum_hide))
+        if (!hao_test_switches || !enum_hidden(enum_methods[i].owner))
             enum_methods[i].sel = sel_registerName(enum_methods[i].name);   /* a hidden row keeps no selector */
     const hao_defs_src *defs = hao_defs_source(HAO_DEFS_OBJC_ENUM);
     unsigned count = 0;
@@ -2465,6 +2486,17 @@ static void enum_init(void)
     }
     for (unsigned i = 0; i < NENUM_METHODS; i++) enum_sel_note(enum_methods[i].sel);
     for (unsigned i = 0; i < ndefs_enums; i++) enum_sel_note(defs_enums[i].sel);
+    unsigned size = 64;
+    while (size < 2 * (NENUM_METHODS + ndefs_enums)) size *= 2;
+    enum_sels = hao_alloc_check(calloc(size, sizeof *enum_sels), "ObjC enum selectors");
+    enum_sels_mask = size - 1;
+    for (unsigned i = 0; i < NENUM_METHODS + ndefs_enums; i++) {   /* each selector's rows in table order */
+        struct enum_method *m = enum_row(i);
+        if (!m->sel) continue;
+        struct enum_sel *e = enum_sel_slot(m->sel);
+        if (!e->sel) *e = (struct enum_sel){m->sel, i + 1, i + 1};
+        else { enum_row(e->tail - 1)->next = i + 1; e->tail = i + 1; }
+    }
     __atomic_store_n(&enum_ready, true, __ATOMIC_RELEASE);
 }
 /* A guest type-encoding string with its BOOL codes ('B') as x86_64's ('c'):
@@ -2573,11 +2605,7 @@ static bool enum_candidate(SEL sel)
     if (!sel) return false;   /* a hidden row's selector (enum_init) */
     unsigned b = enum_sel_bit(sel);
     if (!(enum_sel_bits[b >> 6] & (1ull << (b & 63)))) return false;
-    for (unsigned i = 0; i < NENUM_METHODS; i++)
-        if (sel == enum_methods[i].sel) return true;
-    for (unsigned i = 0; i < ndefs_enums; i++)
-        if (sel == defs_enums[i].sel) return true;
-    return false;
+    return enum_sel_slot(sel)->sel != NULL;
 }
 /* SEL is one an enum conversion row names (runtime.c: a leaf callback with it takes the ordinary path) */
 bool hao_objc_enum_selector(uint64_t sel) { return enum_candidate((SEL)(uintptr_t)sel); }
@@ -2588,39 +2616,48 @@ unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
     uint64_t isa;
     if ((c->x[0] & 7) || !rd_word(c->x[0], &isa) || !class_seen(isa & X86_ISA_MASK)) return 0;
     Class cls = object_getClass((id)(uintptr_t)c->x[0]);
+    uint64_t key[2] = {(uint64_t)(uintptr_t)cls, (uint64_t)(uintptr_t)sel};
     if (callback) {
+        /* the guest target is the receiver's method for the selector, or one up its chain (a native super
+         * call may target an overridden guest method below the most-derived one): kept per (class,
+         * selector) for the first target asked about, as imp_types is (it copied every method list up the
+         * chain at each callback) */
+        const uint64_t *e = cls ? hao_gmap_get(&enum_callees, key) : NULL;
         bool found = false;
-        /* Include super implementations: a native super call may target an
-         * overridden guest method below the receiver's most-derived method. */
-        for (Class k = cls; k && !found; k = class_getSuperclass(k)) {
-            unsigned n = 0;
-            Method *methods = class_copyMethodList(k, &n);
-            for (unsigned j = 0; j < n; j++) {
-                if (method_getName(methods[j]) != sel) continue;
-                uint64_t imp = (uint64_t)(uintptr_t)method_getImplementation(methods[j]);
-                if (imp == target || hao_guest_of_entry(imp) == target) found = true;
+        if (e && e[2] == target) found = e[3];
+        else {
+            for (Class k = cls; k && !found; k = class_getSuperclass(k)) {
+                unsigned n = 0;
+                Method *methods = class_copyMethodList(k, &n);
+                for (unsigned j = 0; j < n; j++) {
+                    if (method_getName(methods[j]) != sel) continue;
+                    uint64_t imp = (uint64_t)(uintptr_t)method_getImplementation(methods[j]);
+                    if (imp == target || hao_guest_of_entry(imp) == target) found = true;
+                }
+                free(methods);
             }
-            free(methods);
+            hao_thread *t = hao_current_peek();
+            uint64_t value[2] = {target, found};
+            if (cls && !e && (!t || !hao_bridge_in_signal_handler(t))) memo_put(&enum_callees, key, value, 2);
         }
         if (!found) return 0;
     } else if (target && !hao_objc_imp_types(c->x[0], c->x[1], target)) return 0;
-    /* the first row for the selector whose owner is the class or a superclass: kept per (class, selector),
+    /* the row of the nearest class up the chain that owns one for the selector: kept per (class, selector),
      * it compared class names up the chain at every message */
-    uint64_t key[2] = {(uint64_t)(uintptr_t)cls, (uint64_t)(uintptr_t)sel};
     const uint64_t *e = cls ? hao_gmap_get(&enum_rows, key) : NULL;
     uint64_t row = e ? e[2] : 0;
     if (!e) {
         row = UINT64_C(1) << 32;
-        for (unsigned i = 0; i < NENUM_METHODS + ndefs_enums && row >> 32; i++) {
-            const struct enum_method *m = i < NENUM_METHODS ? &enum_methods[i] : &defs_enums[i - NENUM_METHODS];
-            if (m->sel != sel) continue;
-            for (Class k = cls; k; k = class_getSuperclass(k))
-                if (!strcmp(class_getName(k), m->owner)) { row = i + 1; break; }
+        unsigned head = enum_sel_slot(sel)->head;
+        for (Class k = cls; k && row >> 32; k = class_getSuperclass(k)) {
+            const char *name = class_getName(k);
+            for (unsigned i = head; i; i = enum_row(i - 1)->next)
+                if (!strcmp(enum_row(i - 1)->owner, name)) { row = i; break; }
         }
         if (cls) memo_put(&enum_rows, key, &row, 1);
     }
     if (row >> 32) return 0;
-    const struct enum_method *m = row - 1 < NENUM_METHODS ? &enum_methods[row - 1] : &defs_enums[row - 1 - NENUM_METHODS];
+    const struct enum_method *m = enum_row((unsigned)row - 1);
     if (!m->slot) return m->kind;
     if (m->kind == 3 && callback) return 0;
     c->x[m->slot] = enum_convert(c->x[m->slot], m->kind);

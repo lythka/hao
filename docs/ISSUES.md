@@ -9196,3 +9196,54 @@ and one expected Rosetta sandbox skip, performance budgets, hot-path lint,
 and mapped-AOT admission, differential and combined-path checks. The
 candidate does not include the diagnostic counter commits. Application
 and release-image acceptance remain separate and were not established.
+
+## Enum rows generated from both caches; C functions and overrides (2026-12-01)
+
+`NSTextAlignment` (Center and Right 1 and 2 on arm64, 2 and 1 on x86_64) and
+`NSImageResizingMode` (Tile and Stretch swapped) were converted for a
+hand-written list of 26 class-and-selector rows (objc.c `enum_methods`),
+extended one class at a time as an application showed a swap (MapKit's
+labels, PDFKit's annotations). The rows now come from `src/enumabi_gen.inc`,
+generated from the 26B131 arm64e and x86_64 caches: 132 rows, from SDK
+declarations and from methods whose x86_64 code hands the value on to a
+typed one (56 of them in Mac Catalyst images only). 25 of the hand rows are
+rows of their own there; `-[NSParagraphStyle setAlignment:]` is
+`NSMutableParagraphStyle`'s row, the class that declares it. The four
+NSUnarchiver type-string rows stay hand-written (no enum). A message now
+converts by the row of the nearest class up the receiver's chain that owns
+one (before: the first row whose owner was anywhere in the chain), and
+whether a selector has rows is one hash probe, not a scan of the rows.
+
+The generated table also lists the exported C functions
+`NSTextAlignmentToCTTextAlignment` (argument) and
+`NSTextAlignmentFromCTTextAlignment` (result). Both were passed as they came,
+so a guest's center became right; their bridge plans now convert the value,
+as a Swift signature's `NSTextAlignment` is converted, imported or called
+through a `dlsym` pointer.
+
+Native code calling a guest override with such a selector (a guest cell's
+`alignment` under NSControl, a guest paragraph style's `alignment` read by
+`mutableCopy`) was already converted; the check that the guest code is the
+receiver's method copied every method list up the chain at each call. It is
+kept per (class, selector) for the first target, as the bare-IMP encoding
+is. Measured on the host (shipped build, ns per call): a native call of a
+guest override with a result to convert (`enumcb`, new budget) 330 -> 265;
+an enum-converting message (`enumsel`) unchanged at about 100.
+
+Tests: `guest/enumabi` (new: the SDK rows set and read back through another
+native path, both C functions, three override shapes; native arm64 output
+under JIT, `--interp` and AOT; before, the two functions swapped center and
+right), `guest/labelalign`, `guest/defs` (`HAO_OBJC_ENUM_HIDE` takes a list:
+`_MKUILabel` now inherits NSTextField's generated rows), perf budgets and
+the hot-path lint.
+
+Limits: the rows describe the 26B131 caches; a method another build adds
+converts only once the table is generated for it. Methods the analysis
+reaches only by selector (68 candidates, receiver class unknown) are not
+listed. A guest override called by native code on a class with no row up its
+chain is passed the value as is (traced in the 26B131 code: 178 such send
+sites, 11 selectors, most of them other enums of the same name, such as
+AVCaption's `textAlignment`). Values inside objects (an `NSNumber` in an
+accessibility attribute, an archive) are not converted. C function rows of
+another enum kind would need a plan field of their own (a build-time check
+refuses them).

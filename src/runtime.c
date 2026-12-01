@@ -1040,7 +1040,7 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
     if (swiftfn) swift_stack_args(t, pc, p, mask);
     t->native_calls++;
     unsigned objc_enum_result = p && p->src == HAO_BRS_OBJCIMP ? hao_objc_enum_args(c, pc, false) : 0;
-    unsigned swift_enum = p ? __atomic_load_n(&p->swift_enum, __ATOMIC_RELAXED) : 0;   /* NSTextAlignment in a Swift signature (swiftcc.c) */
+    unsigned swift_enum = p ? __atomic_load_n(&p->swift_enum, __ATOMIC_RELAXED) : 0;   /* NSTextAlignment in a Swift signature (swiftcc.c) or a generated C function row */
     if (swift_enum & HAO_SWIFT_ENUM_PENDING) {
         swift_enum = p->name ? hao_swift_textalign(p->name, true) : 0;
         __atomic_store_n(&((hao_plan *)p)->swift_enum, (uint16_t)swift_enum, __ATOMIC_RELAXED);

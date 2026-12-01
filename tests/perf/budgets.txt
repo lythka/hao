@@ -10,6 +10,7 @@ boundary applier      hao 2000
 boundary enumblock    hao 3000
 boundary dispatchsync hao 5000
 boundary enumsel      hao 1200    # [2737: four Mach reads per message]
+boundary enumcb       hao 2000    # [330: class_copyMethodList per callback]
 boundary formatsel    hao 3000
 boundary nativeblock  hao 4000
 cbench   import       hao 1500

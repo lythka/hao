@@ -1032,6 +1032,31 @@ static bool swift_async(const char *gname)
     return dlsym(RTLD_DEFAULT, afp) != NULL;
 }
 
+/* Exported C functions whose integer argument or result is NSTextAlignment (enumabi_gen.inc, generated from both
+ * caches: NSTextAlignmentToCTTextAlignment's argument, NSTextAlignmentFromCTTextAlignment's result). Their
+ * plans convert the value as a Swift signature's are converted (swift_enum, swiftcc.c): bits 0-7 the argument
+ * registers, HAO_SWIFT_ENUM_RESULT the result. */
+static const struct enum_fn { const char *name; int slot; } enum_fns[] = {
+#define ENUMABI_FN(symbol, slot, kind) {"_" symbol, slot},
+#include "enumabi_gen.inc"
+#undef ENUMABI_FN
+#undef ENUMABI
+};
+enum { ENUM_FNS_TEXTALIGN = 1   /* every row is kind 1, the conversion swift_enum makes, in x0-x7 or the result */
+#define ENUMABI_FN(symbol, slot, kind) && (kind) == 1 && (slot) >= -1 && (slot) < 8
+#include "enumabi_gen.inc"
+#undef ENUMABI_FN
+#undef ENUMABI
+};
+_Static_assert(ENUM_FNS_TEXTALIGN, "enumabi_gen.inc has a C function row plans do not convert (kind or register)");
+static uint16_t enum_fn_regs(const char *gname)
+{
+    for (size_t i = 0; i < sizeof enum_fns / sizeof *enum_fns; i++)
+        if (!strcmp(gname, enum_fns[i].name))
+            return enum_fns[i].slot < 0 ? HAO_SWIFT_ENUM_RESULT : (uint16_t)(1u << enum_fns[i].slot);
+    return 0;
+}
+
 static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao_if_view *v, const hao_if_rec *r, int tsrc,
                       char tkind, const char *tenc)
 {
@@ -1043,7 +1068,7 @@ static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao
     if (hao_swift_async_param(gname)) p->flags |= HAO_PLAN_ASYNCARG;
     if (hao_swift_genres_bind(native, gname, p->flags & HAO_PLAN_SWIFTASYNC)) p->flags |= HAO_PLAN_GENRESULT;
     if (hao_swift_viewself_bind(native, gname)) p->flags |= HAO_PLAN_VIEWSELF;
-    if (!(p->flags & HAO_PLAN_SWIFTASYNC)) p->swift_enum = hao_swift_textalign(gname, false);
+    if (!(p->flags & HAO_PLAN_SWIFTASYNC)) p->swift_enum = p->swiftfn ? hao_swift_textalign(gname, false) : enum_fn_regs(gname);
     p->swiftcall = hao_swiftcall_bind(native);   /* the Swift call map's row (swiftcall.c) */
     uint64_t gh = 0, nh = 0;
     bool thunk = r && (r->flags & HAO_IFR_THUNK) && !hao_opt.no_thunks && hao_thunks_pair(v->str + r->thunk, &gh, &nh);

@@ -194,6 +194,7 @@ guest/stubcat	300	par	tests/guest/stubcat.sh
 guest/unarchbool	300	par	tests/guest/unarchbool.sh
 guest/labelalign	300	par	tests/guest/labelalign.sh
 guest/catstart	300	par	tests/guest/catstart.sh
+guest/enumabi	300	par	tests/guest/enumabi.sh
 guest/defs	600	par	tests/guest/defs.sh
 aot/integer-mutations	600	par	tests/aot/integer_mutations.sh
 aot/fp-coverage-mutations	600	par	tests/aot/fp_coverage_mutations.sh
