@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Add hao's startup files, and the recovery recipes' declared files (--recipes), to a private copy of Recovery.
-Requires root.
+"""Open a private copy of Recovery, install the Recovery's overlays into it (the recovery recipes' declared files,
+made by pipeline/materialize.py; the one overlay installer, tools/hao livepatch), close it. Requires root. prepare does
+no file work of its own.
 
 Only the disk image created in this invocation is mounted writable. Never
 accepts a device or a mount as input. Run agent validation in the builder VM.
@@ -11,7 +12,6 @@ from pathlib import Path
 import plistlib
 import shutil
 import subprocess
-import tarfile
 import tempfile
 import contextlib
 import sys
@@ -132,100 +132,28 @@ def workspace(parent):
             shutil.rmtree(work)
 
 
-UTILITIES = 'System/Installation/CDIS/Recovery Springboard.app/Contents/Resources/Utilities.plist'
+HAO_SRC = Path(__file__).resolve().parents[3] / 'tools' / 'hao' / 'src'    # livepatch: the one overlay installer
 
 
-def hide_reinstall(utilities):
-    """Drop Recovery's Reinstall macOS button (the one marked IsInstallAssistant) from its utilities list: on this
-    installer it would download a stock macOS that does not start on these Macs. Edited in place (owner and mode
-    kept), in the plist's own format. Returns the number of buttons removed; a Recovery without the file has none."""
-    utilities = Path(utilities)
-    if not utilities.is_file():
-        return 0
-    raw = utilities.read_bytes()
-    data = plistlib.loads(raw)
-    buttons = data.get('Buttons', [])
-    kept = [b for b in buttons if not (isinstance(b, dict) and b.get('IsInstallAssistant'))]
-    if len(kept) == len(buttons):
-        return 0
-    data['Buttons'] = kept
-    fmt = plistlib.FMT_BINARY if raw.startswith(b'bplist') else plistlib.FMT_XML
-    with utilities.open('r+b') as f:
-        f.write(plistlib.dumps(data, fmt=fmt))
-        f.truncate()
-    return len(buttons) - len(kept)
+def install_overlays(mount, overlays, state):
+    """The Recovery's overlays (pipeline/materialize.py's pack folders: files/ + manifest.json) into the mounted
+    BaseSystem MOUNT, by the one overlay installer (tools/hao livepatch.apply, as `hao patch --installer --root`):
+    every file written and checked against its manifest sha256, with its mode, owner and flags, folders made with the
+    manifest's attributes. STATE (outside the image) keeps the patch record. Returns the record."""
+    sys.path.insert(0, str(HAO_SRC))
+    import livepatch as LP
+    loaded = [LP.load_overlay(o) for o in overlays]
+    events = []
+    record = LP.apply(loaded, mount, state, mode='installer', on_event=events.append)
+    problems = [f['path'] for f in (record or {}).get('files', []) if f.get('not_set')]
+    if problems:
+        raise RuntimeError('owners or flags were not set on %d Recovery files (not root?)' % len(problems))
+    return record
 
 
-# The recovery recipes' declared files (pipeline/stages/rec-files.py writes each staged recipe's files.txt): what
-# pipeline/stages/recovery.sh installs in the builder VM, installed here into the BaseSystem this already opens.
-# move, install and contents need nothing but the mounted volume and root. system (a file of the root-patched
-# System) and kexts.txt (a rebuilt BaseSystem kernel collection, which mounts over /System/Library/Extensions and so
-# needs SIP off) are not done here: such a recipe is refused, and the caller leaves it out of the set it stages.
-
-
-def inside(mount, rel):
-    """MOUNT/REL, refusing a path that leaves the volume (absolute, .., or through a link)."""
-    if not rel or rel.startswith('/') or '..' in rel.split('/'):
-        raise ValueError('a recipe path leaves the Recovery volume: %r' % rel)
-    path = mount/rel
-    if not path.parent.resolve().is_relative_to(mount.resolve()):
-        raise ValueError('a recipe path leaves the Recovery volume: %r' % rel)
-    return path
-
-
-def install_recipes(mount, staged, chown=os.chown):
-    """Each staged recipe (STAGED/NN-NAME/files.txt, in name order) into the mounted BaseSystem MOUNT, as
-    recovery.sh's install_files: moves first as files.txt lists them, then install (root:wheel, MODE, missing parents
-    root:wheel 0755) and contents (over the existing file, its owner and mode kept). Returns the recipe names."""
-    mount, staged = Path(mount), Path(staged)
-    names = []
-    for folder in sorted(d for d in staged.iterdir() if d.is_dir()):
-        if (folder/'kexts.txt').exists():
-            raise ValueError('%s adds kexts to the Recovery kernel collection, which this build does not rebuild'
-                             % folder.name)
-        for line in (folder/'files.txt').read_text().splitlines():
-            if not line:
-                continue
-            action, dest, src, mode = (line.split('|') + ['', '', ''])[:4]
-            target = inside(mount, dest)
-            if action == 'move':
-                origin = inside(mount, src)
-                if not origin.exists():
-                    raise ValueError('%s: no %s to move' % (folder.name, src))
-                os.rename(origin, target)
-            elif action == 'install':
-                parent = mount
-                for part in Path(dest).parent.parts:
-                    parent = parent/part
-                    if not parent.is_dir():
-                        parent.mkdir(mode=0o755)
-                        chown(parent, 0, 0)
-                given = folder/src
-                if given.is_symlink() or not given.is_file():
-                    raise ValueError('%s: %s is not a file' % (folder.name, src))
-                if target.is_symlink():
-                    target.unlink()
-                with given.open('rb') as f, open(target, 'wb') as out:
-                    shutil.copyfileobj(f, out)
-                os.chmod(target, int(mode, 8))
-                chown(target, 0, 0)
-            elif action == 'contents':
-                if target.is_symlink() or not target.is_file():
-                    raise ValueError('%s: no %s to replace' % (folder.name, dest))
-                with (folder/src).open('rb') as f, target.open('r+b') as out:
-                    shutil.copyfileobj(f, out)
-                    out.truncate()
-            elif action == 'system':
-                raise ValueError('%s needs %s from the root-patched System, which this build does not have'
-                                 % (folder.name, dest))
-            else:
-                raise ValueError('%s: files.txt: unknown action %s' % (folder.name, action))
-        names.append(folder.name.split('-', 1)[-1])
-    return names
-
-
-def prepare(source, assets, output, recipes=None):
-    source, assets, output = map(lambda p: Path(p).absolute(), (source, assets, output))
+def prepare(source, overlays, output, grow=None):
+    source, output = Path(source).absolute(), Path(output).absolute()
+    overlays = [Path(o).absolute() for o in overlays or ()]
     if os.geteuid() != 0:
         raise RuntimeError('preparing installer startup needs administrator access')
     if not source.is_file() or source.is_symlink() or str(source).startswith('/dev/'):
@@ -237,6 +165,8 @@ def prepare(source, assets, output, recipes=None):
         writable, mount = work/'writable.dmg', work/'mount'
         mount.mkdir()
         run('/usr/bin/hdiutil', 'convert', str(source), '-format', 'UDRW', '-o', str(writable))
+        if grow:
+            run('/usr/bin/hdiutil', 'resize', '-size', grow, '-imageonly', str(writable))
         with attached_image(writable) as entities:
             system = None
             for entity in entities:
@@ -250,31 +180,12 @@ def prepare(source, assets, output, recipes=None):
                     system = dev
             if system is None:
                 raise ValueError('Recovery system volume is missing')
+            if grow:            # the container fills the grown image (its physical store, the image's slice 1)
+                whole = next(e['dev-entry'] for e in entities if e.get('dev-entry', '')[9:].isdigit())
+                run('/usr/sbin/diskutil', 'apfs', 'resizeContainer', whole + 's1', '0')
             try:
                 run('/sbin/mount', '-t', 'apfs', '-o', 'nobrowse', system, str(mount))
-                home = mount/'System/Library/CoreServices/hao-installer'
-                agents = mount/'System/Library/LaunchAgents'
-                terminal = mount/'System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal'
-                utilities = mount/UTILITIES
-                if any(not p.resolve().is_relative_to(mount.resolve()) for p in (home, agents, terminal, utilities)):
-                    raise ValueError('Recovery startup paths escape the mounted image')
-                if not terminal.is_file() or not agents.is_dir():
-                    raise ValueError('this Recovery does not provide the installer window')
-                home.mkdir(mode=0o755)
-                os.chown(home, 0, 0)
-                with tarfile.open(assets) as tar:
-                    for name in ('session.sh', 'start-terminal.sh', 'foreground', 'Terminal.plist', 'org.hao.installer.plist'):
-                        member = tar.getmember(name)
-                        if not member.isfile() or member.size > 1024*1024:
-                            raise ValueError('invalid startup asset')
-                        target = agents/name if name == 'org.hao.installer.plist' else home/name
-                        with target.open('xb') as f:
-                            shutil.copyfileobj(tar.extractfile(member), f)
-                        os.chmod(target, 0o755 if name.endswith('.sh') or name == 'foreground' else 0o644)
-                        os.chown(target, 0, 0)
-                installed = install_recipes(mount, recipes) if recipes else []
-                if 'rec-reinstall' not in installed:
-                    hide_reinstall(utilities)   # with rec-reinstall the button installs macOS 27 instead
+                install_overlays(mount, overlays, work/'state')
                 run('/bin/sync')
             finally:
                 if mount.is_mount():
@@ -292,9 +203,10 @@ def prepare(source, assets, output, recipes=None):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('source', type=Path)
-    p.add_argument('assets', type=Path)
     p.add_argument('output', type=Path)
-    p.add_argument('--recipes', type=Path, help='staged recovery recipes (NN-NAME/files.txt, pipeline/stages/rec-files.py)')
+    p.add_argument('--overlay', type=Path, action='append', default=[],
+                   help='an overlay folder of the Recovery (pipeline/materialize.py: files/ + manifest.json); repeatable')
+    p.add_argument('--grow', help='make the image this large first (hdiutil size, e.g. 3200m): room for the overlay')
     p.add_argument('--control-stdin', action='store_true',
                    help='cancel when the calling process closes its private input pipe')
     a = p.parse_args()
@@ -307,6 +219,6 @@ if __name__ == '__main__':
             if not os.read(sys.stdin.fileno(), 1):
                 CANCELLED.set()
         threading.Thread(target=cancel_on_eof, daemon=True).start()
-    prepare(a.source, a.assets, a.output, a.recipes)
+    prepare(a.source, a.overlay, a.output, a.grow)
     if CANCELLED.is_set():
         raise KeyboardInterrupt

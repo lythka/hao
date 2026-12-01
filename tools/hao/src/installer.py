@@ -401,66 +401,61 @@ def administrator(c, host, disk, run=subprocess.run):
 
 
 RECOVERY_SET = 'recovery'          # pipeline/sets/recovery.txt: the installer's own patch set (the rec-* recipes)
+RECOVERY_PACKS = 'recovery,recovery-mbp92'
+RECOVERY_GROW = '3200m'            # the BaseSystem grown to hold the overlay (the Python), as pipeline/recovery grows it
 
 
-def recovery_recipes(asm):
-    """[(name, reason or None)] of the recovery set's recipes for ASSEMBLY's target and donor build, in set order;
-    reason says why the host build leaves one out: it needs the root-patched System's files or a rebuilt Recovery
-    kernel collection (pipeline/recovery does those in the builder VM; installer-boot/prepare does not)."""
-    patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
-    with contextlib.redirect_stderr(__import__('io').StringIO()):
-        plan = patches['plan'](patches['set_path'](RECOVERY_SET), TOP / 'pipeline/targets' / (asm['target'] + '.json'),
-                               asm['donor_build'])
-    out = []
-    for stage, name, _ in plan:
-        if stage != 'recovery':
-            continue
-        folder = TOP / 'patches' / name
-        declared = json.loads((folder / 'patch.json').read_text())
-        if (folder / 'kexts.txt').exists():
-            out.append((name, 'adds kexts to the Recovery kernel collection'))
-        elif any((f.get('origin') or {}).get('system') for f in declared.get('files', [])):
-            out.append((name, 'needs files of the root-patched System'))
-        else:
-            out.append((name, None))
-    return out
-
-
-def stage_recovery(c, asm, work, run=subprocess.call):
-    """The recovery recipes the host build installs, staged as pipeline/recovery stages them (each recipe folder,
-    its make.sh outputs in build/, rec-files.py's files.txt) under WORK/rec; returns that folder."""
-    rec = Path(work) / 'rec'
-    rec.mkdir(parents=True)
-    kept = []
-    for name, reason in recovery_recipes(asm):
-        if reason:
-            c.event('recovery.recipe', name=name, installed=False, reason=reason)
-            continue
-        folder = rec / ('%02d-%s' % (len(kept) + 1, name))
-        shutil.copytree(TOP / 'patches' / name, folder, ignore=shutil.ignore_patterns('tests', '__pycache__', '.DS_Store'))
-        if (folder / 'make.sh').is_file():
-            if run(['sh', str(TOP / 'patches' / name / 'make.sh'), str(folder / 'build')]):
-                raise Stopped('the installer\'s Recovery tools could not be built (%s)' % name,
-                              why='they are compiled on this Mac, which needs Apple\'s command line developer tools',
-                              options=['install them with xcode-select --install, then run the same command again', REPORT],
-                              untouched='the USB drive was not touched')
-        kept.append(name)
-        c.event('recovery.recipe', name=name, installed=True)
-    (rec / 'patches.txt').write_text(''.join('recovery %s\n' % n for n in kept))
-    flat = Path(work) / 'rec-staged'
-    rec.rename(flat)
-    flat.joinpath('patches.txt').rename(Path(work) / 'patches.txt')
-    if run([sys.executable, '-I', str(TOP / 'pipeline' / 'stages' / 'rec-files.py'), str(Path(work) / 'patches.txt'),
-            str(flat)]):
-        raise Stopped('the installer\'s Recovery files could not be listed', options=[REPORT],
+def recovery_overlay(c, asm, source, work, host=None):
+    """The Recovery's overlays (pipeline/materialize.py over the recovery set, through the edit engine and signing, as
+    for every image recipe), made as this user: SOURCE (the stock BaseSystem) is attached read only for the files a
+    recipe moves aside. Returns the overlay folders. A path that is deferred (the kexts and IO80211 the root-patched
+    System gives, the Recovery kernel collection: not made on this Mac) is reported and left out; an unresolved one
+    stops."""
+    mat = runpy.run_path(str(TOP / 'pipeline' / 'materialize.py'))
+    base = Path(work) / 'base'
+    base.mkdir()
+    out = Path(work) / 'overlay'
+    attached = subprocess.run(['hdiutil', 'attach', '-readonly', '-nomount', '-noverify', '-plist', str(source)],
+                              capture_output=True)
+    if attached.returncode:
+        raise Stopped('the Recovery could not be read', cause=attached.stderr.decode(errors='replace')[:300],
                       untouched='the USB drive was not touched')
-    return flat
+    entities = plistlib.loads(attached.stdout).get('system-entities', [])
+    whole = next((e['dev-entry'] for e in entities if e.get('dev-entry', '')[9:].isdigit()), None)
+    try:
+        volume = None
+        for e in entities:
+            dev = e.get('dev-entry')
+            info = subprocess.run(['diskutil', 'info', '-plist', dev], capture_output=True).stdout if dev else b''
+            if info and plistlib.loads(info).get('VolumeName') == 'macOS Base System':
+                volume = dev
+        if not volume or subprocess.run(['diskutil', 'mount', 'readOnly', '-mountPoint', str(base), volume],
+                                        capture_output=True).returncode:
+            raise Stopped('the Recovery could not be read (no macOS Base System volume)',
+                          untouched='the USB drive was not touched')
+        with contextlib.redirect_stdout(__import__('io').StringIO()):
+            report, _ = mat['run'](str(TOP / 'pipeline' / 'sets' / (RECOVERY_SET + '.txt')),
+                                   str(TOP / 'pipeline' / 'targets' / (asm['target'] + '.json')), asm['donor_build'],
+                                   str(out), packs=RECOVERY_PACKS, base_root=str(base))
+    finally:
+        subprocess.run(['diskutil', 'unmount', str(base)], capture_output=True)
+        if whole:
+            subprocess.run(['hdiutil', 'detach', whole], capture_output=True)
+    for r in report:
+        if r['outcome'] != 'made':
+            c.event('recovery.path', path=r['path'], outcome=r['outcome'], reason=r.get('reason'))
+    bad = [r for r in report if r['outcome'] not in ('made', 'deferred')]
+    if bad:
+        raise Stopped('the installer\'s Recovery files could not be made', cause='%s: %s' % (bad[0]['path'],
+                      bad[0].get('reason')), options=[REPORT], untouched='the USB drive was not touched')
+    return sorted(str(m.parent) for m in out.glob('*/manifest.json'))
 
 
 @contextlib.contextmanager
 def installer_recovery(c, host, source, asm=None):
-    """Private, root-owned startup additions and the recovery recipes' files (prepare --recipes); the pinned Apple input
-    stays unchanged. One Recovery build for the stick, the SSD and NetBoot."""
+    """The installer's Recovery: the recovery set's overlay (recovery_overlay) installed into a private copy of the
+    stock BaseSystem by installer-boot/prepare, as root; the pinned Apple input stays unchanged. One Recovery build for
+    the stick, the SSD and NetBoot. Yields (the prepared BaseSystem.dmg, the installer_boot tar for the EFI loader)."""
     import progress
     try:
         assets = lock_path(TOP / 'pipeline/inputs/common', 'installer_boot')
@@ -483,10 +478,10 @@ def installer_recovery(c, host, source, asm=None):
         c.build_task.total = None
         c.build_task.update(tail='preparing automatic installer startup')
         runner = progress.Runner(c, 'create-installer')
-        staged = stage_recovery(c, asm, work) if asm else None
+        overlays = recovery_overlay(c, asm, source, work) if asm else []
         command = prefix + [sys.executable, '-I', str(TOP / 'src/installer/installer-boot/prepare'),
-                            str(source), str(assets), str(output), '--control-stdin'] + (
-                            ['--recipes', str(staged)] if staged else [])
+                            str(source), str(output), '--control-stdin', '--grow', RECOVERY_GROW] + [
+                            x for o in overlays for x in ('--overlay', o)]
         if runner(command, cancel_stdin=True) or not output.is_file():
             raise Stopped('installer startup could not be prepared',
                           options=['Run the same command again. The downloads are kept.', REPORT])
