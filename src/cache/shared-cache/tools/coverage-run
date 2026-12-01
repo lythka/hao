@@ -4,6 +4,8 @@ enums), and rebuild the family with it. One run folder holds every step; run it 
 
     coverage-run all --run RUN --family FAMILY --stock STOCK [--views SYSTEM OS APP DATA] [--ssh "ssh -i KEY root@ADDR"]
     coverage-run census-after --run RUN --family NEW_FAMILY --stock STOCK
+    coverage-run summary --run RUN --family FAMILY --stock STOCK [--tag TAG]   census + cache features of
+                                                        every capture in RUN/captures-TAG, one table
     coverage-run pin --run RUN --family FAMILY --stock STOCK [--date YYYYMMDD]   the rows of the expansion (after the gate)
 
 RUN/captures-before/NAME are capture.sh output folders taken on FAMILY (the installed family's host copy). Steps,
@@ -384,6 +386,45 @@ def coverage(run, which='before', after=None):
     return result
 
 
+def summary(run, tag):
+    """One table for the morning: per traced process, the Swift metadata census and the cache features."""
+    rows = []
+    for path in sorted((run / f'census-{tag}').glob('*/census.json')):
+        c = json.loads(path.read_text())
+        f, k = c.get('features', {}), c['classes']
+        t = f.get('tables', {})
+        def where(name):
+            r = t.get(name, {})
+            return f'{r.get("cache", 0)}/{r.get("runtime", 0)}' if r else '-'
+        d = f.get('dyld', {})
+        rows.append(dict(
+            capture=path.parent.name, process=(c.get('capture') or {}).get('process') or path.parent.name,
+            problems=len(c.get('problems', [])), generic=c['generic_results'],
+            served=c['served'], catalog=k.get('served: table, catalog entry', 0),
+            apple=k.get('served: table, Apple entry', 0), static=k.get('served: static', 0),
+            built_value=k.get('built: all-cache struct or enum', 0), built_class=k.get('built: all-cache class', 0),
+            built_unknown=k.get('built: unknown heap', 0) + k.get('built: unknown heap, class', 0),
+            built_guest=k.get('built: guest', 0), launch_set=d.get('launch_set'),
+            disk_images=len(d.get('images_from_disk', [])), override=d.get('override_flag_inferred'),
+            selectors=where('objc-selector'), classes=where('objc-getClass'), protocols=where('objc-getProtocol'),
+            dyld_conformance=t.get('dyld-swift-conformance-table', {}).get('calls', '-'),
+            dyld_prespecialized=t.get('dyld-swift-prespecialized-table', {}).get('calls', '-'),
+            dyld_selector=t.get('dyld-objc-selector-table', {}).get('calls', '-'),
+            conformance_queries=f.get('swift_conformance', {}).get('calls', '-'),
+            refusals=f.get('refusals', {}).get('count', 0)))
+    (run / f'summary-{tag}.json').write_text(json.dumps(rows, indent=1) + '\n')
+    head = ('capture', 'generic', 'served', 'catalog', 'apple', 'static', 'built_value', 'built_class',
+            'built_unknown', 'built_guest', 'launch_set', 'disk_images', 'override', 'selectors', 'classes',
+            'protocols', 'dyld_selector', 'dyld_conformance', 'dyld_prespecialized', 'conformance_queries',
+            'refusals', 'problems')
+    text = '\t'.join(head) + '\n' + ''.join('\t'.join(str(r[h]) for h in head) + '\n' for r in rows)
+    text += ('\nselectors/classes/protocols: results inside the cache (preoptimized) / made at run time; dyld_*: '
+             'calls into the cache\'s tables (0 with Swift calls means the tables are not consulted); launch_set: '
+             'the program has a prebuilt loader set in the cache; override: a cache image mapped from disk\n')
+    (run / f'summary-{tag}.txt').write_text(text)
+    print(text, end='')
+
+
 PINS = (  # row, file in the run, artifact name, comment
     ('swift_catalog_expanded', 'EXPAND/catalog.json', 'expanded-catalog.json',
      'The Swift metadata catalog make metadata-expand wrote for the 26B131 cache: the 11-20 expansion (a03c51e1\'s\n'
@@ -430,7 +471,8 @@ def pin(run, date):
 def main(argv):
     p = argparse.ArgumentParser(prog='coverage-run', description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('step', choices=('all', 'census-after', 'pin'))
+    p.add_argument('step', choices=('all', 'census-after', 'pin', 'summary'))
+    p.add_argument('--tag', default='before', help='summary: the captures-TAG folder')
     p.add_argument('--date', help='pin: the artifact folder\'s date (YYYYMMDD)')
     p.add_argument('--run', type=Path, required=True)
     p.add_argument('--family', type=Path, required=True, help='host copy of the family the captures ran on')
@@ -441,6 +483,10 @@ def main(argv):
     a = p.parse_args(argv)
     run = a.run.resolve()
     family = a.family.resolve()
+    if a.step == 'summary':
+        census(run, family, a.stock, a.tag)
+        summary(run, a.tag)
+        return 0
     if a.step == 'pin':
         pin(run, a.date or __import__('time').strftime('%Y%m%d'))
         return 0

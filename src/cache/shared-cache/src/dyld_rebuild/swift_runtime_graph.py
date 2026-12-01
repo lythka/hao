@@ -197,6 +197,29 @@ CONSTRUCTORS = ('generic', 'prespecialized', 'tuple', 'function', 'existential',
                 'canonical-specialized')
 MAX_ARGUMENTS = 63
 ANCHOR = '/usr/lib/libobjc.A.dylib'
+# Cache features beside the Swift trace (F lines): what dyld's shared-cache tables serve in this process.
+# calls: entries counted (libdyld's exports tail-jump into dyld, so their results are not readable here; a call
+# shows the caller consulted that cache table). where: each result classed as null, inside the mapped cache
+# (preoptimized: a selector string, class or protocol the cache holds) or outside it (made by the runtime).
+LIBDYLD, LIBOBJC = '/usr/lib/system/libdyld.dylib', '/usr/lib/libobjc.A.dylib'
+FEATURES = (
+    ('dyld-objc-selector-table', LIBDYLD, '__dyld_get_objc_selector', 'calls'),
+    ('dyld-objc-class-table', LIBDYLD, '__dyld_for_each_objc_class', 'calls'),
+    ('dyld-objc-protocol-table', LIBDYLD, '__dyld_for_each_objc_protocol', 'calls'),
+    ('dyld-objc-constant', LIBDYLD, '__dyld_is_objc_constant', 'calls'),
+    ('dyld-swift-conformance-table', LIBDYLD, '__dyld_find_protocol_conformance', 'calls'),
+    ('dyld-swift-foreign-conformance-table', LIBDYLD, '__dyld_find_foreign_type_protocol_conformance', 'calls'),
+    ('dyld-swift-prespecialized-table', LIBDYLD, '__dyld_find_pointer_hash_table_entry', 'calls'),
+    ('dyld-override-flag-read', LIBDYLD, '_dyld_shared_cache_some_image_overridden', 'calls'),
+    ('dyld-dlopen', LIBDYLD, '_dlopen', 'calls'),
+    ('objc-selector', LIBOBJC, '__ZL18__sel_registerNamePKcbb', 'where'),
+    ('objc-getClass', LIBOBJC, '_objc_getClass', 'where'),
+    ('objc-lookUpClass', LIBOBJC, '_objc_lookUpClass', 'where'),
+    ('objc-getProtocol', LIBOBJC, '_objc_getProtocol', 'where'),
+    ('objc-allocateClassPair', LIBOBJC, '_objc_allocateClassPair', 'calls'),
+    ('objc-readClassPair', LIBOBJC, '_objc_readClassPair', 'calls'),
+    ('objc-addMethod', LIBOBJC, '_class_addMethod', 'calls'),
+)
 
 
 def image_code(family, path):
@@ -365,12 +388,34 @@ def capture_profile(cache, runtime_recipe=None):
                     identity_address=base + 88, anchor=dict(path=ANCHOR, segment='__TEXT',
                                                             address=dict(family.images)[ANCHOR]),
                     entries=entries, absent=absent, untraced_entries=untraced,
+                    features=feature_probes(family, dis, extra=()),
+                    cache_end=max(m.address + m.size for f in family.files for m in f.mappings),
                     scope='Every result of the listed entry points at the entry depth, deduplicated by entry, '
                           'result, state, first two fields and first argument. Calls that leave through an '
                           'untraced tail jump are counted (K) but have no result.')
     finally:
         dis.close()
         family.close()
+
+
+def feature_probes(family, dis, extra=()):
+    """The FEATURES this family has, with their entry address and (for `where`) return sites."""
+    from .runtime_probes import cached_symbols
+    rows, symbols, codes = [], {}, {}
+    for index, (name, image, symbol, mode) in enumerate(FEATURES, 1):
+        if image not in dict(family.images):
+            continue
+        table = symbols.setdefault(image, cached_symbols(family, image))
+        if symbol not in table:
+            continue
+        row = dict(id=index, name=name, image=image, symbol=symbol, mode=mode, address=table[symbol], returns=[])
+        if mode == 'where':
+            code = codes.setdefault(image, image_code(family, image))
+            row['returns'] = capture_returns(dis, family.read, row['address'], code, frozenset(), extra)['returns']
+            if not row['returns']:
+                row['mode'] = 'calls'
+        rows.append(row)
+    return rows
 
 
 def _source(src):
@@ -452,10 +497,24 @@ def generate_capture(profile, seconds=30):
                ' cg_f0[tid,this->sp]=0; cg_f1[tid,this->sp]=0; cg_f2[tid,this->sp]=0;')
     rows.append(',\n'.join(f'pid$target::-:{addr(a)}' for a in sites) + '\n/cg_kind[tid,uregs[R_RSP]]/\n{\n'
                 + '\n'.join(ret) + '\n}')
+    features = profile.get('features', [])
+    if features:
+        lo, hi = addr(profile['cache_base']), addr(profile['cache_end'])
+        for f in features:
+            body = [f' @cf[{f["id"]},-1]=count();']
+            if f['mode'] == 'where':
+                body.append(f' cf_on[tid,uregs[R_RSP]]={f["id"]};')
+            rows.append(f'pid$target::-:{addr(f["address"])}\n{{\n' + '\n'.join(body) + '\n}')
+            if f['mode'] == 'where':
+                rows.append(',\n'.join(f'pid$target::-:{addr(a)}' for a in f['returns']) +
+                            f'\n/cf_on[tid,uregs[R_RSP]]=={f["id"]}/\n{{\n'
+                            ' this->v=(uint64_t)uregs[R_RAX];\n'
+                            f' @cf[{f["id"]},this->v==0?0:(this->v>=0x{lo} && this->v<0x{hi})?1:2]=count();\n'
+                            ' cf_on[tid,uregs[R_RSP]]=0;\n}')
     rows.append(f'tick-1s {{ cg_seconds++; if(cg_seconds>={seconds}) exit(0); }}')
     rows.append('dtrace:::ERROR { printf("ERROR\\t%d\\t%d\\t%llx\\n",arg3,arg4,(uint64_t)arg5); }')
     rows.append('dtrace:::END { printa("K\\t%d\\t%@d\\n",@cg_calls); printa("T\\t%d\\t%@d\\n",@cg_rets); '
-                'printf("E\\n"); }')
+                + ('printa("F\\t%d\\t%d\\t%@d\\n",@cf); ' if features else '') + 'printf("E\\n"); }')
     return '\n\n'.join(rows) + '\n'
 
 
@@ -469,7 +528,7 @@ def summarize_capture(text, stderr, profile):
     """Requests per entry point, with their results; lines in any per-CPU order."""
     entries = {e['id']: e for e in profile['entries']}
     requests, arguments, errors, begin, ident = {}, {}, [], [], []
-    calls, returns, ended = Counter(), Counter(), False
+    calls, returns, ended, observed = Counter(), Counter(), False, []
     for line in text.splitlines():
         p = line.split('\t')
         if p[0] == 'B':
@@ -480,6 +539,8 @@ def summarize_capture(text, stderr, profile):
             ended = True
         elif p[0] == 'P':
             pass
+        elif p[0] == 'F':
+            observed.append((int(p[1]), int(p[2]), int(p[3])))
         elif p[0] in ('K', 'T'):
             (calls if p[0] == 'K' else returns)[int(p[1])] += int(p[2])
         elif p[0] == 'G':
@@ -530,10 +591,26 @@ def summarize_capture(text, stderr, profile):
         per_entry[e['symbol']] = dict(kind=e['kind'], calls=calls[e['id']], returns=returns[e['id']],
                                       results=sum(r['symbol'] == e['symbol'] for r in requests.values()))
     ordered = [r for _, r in sorted(requests.items(), key=lambda kv: (kv[1]['wall'], kv[0]))]
+    features = {}
+    for f in profile.get('features', []):
+        row = features[f['name']] = dict(symbol=f['symbol'], mode=f['mode'], calls=0)
+        if f['mode'] == 'where':
+            row.update(null=0, cache=0, runtime=0)
+    names = {f['id']: f['name'] for f in profile.get('features', [])}
+    for fid, where, n in observed:
+        if fid not in names:
+            errors.append(f'unknown feature {fid}')
+            continue
+        row = features[names[fid]]
+        if where == -1:
+            row['calls'] += n
+        elif row['mode'] == 'where':
+            row[('null', 'cache', 'runtime')[where]] += n
     return dict(schema=2, cache_uuid=profile['cache_uuid'], complete=not errors, errors=errors,
                 totals=dict(calls=sum(calls.values()), returns=sum(returns.values())),
                 unique_results=len(requests), truncated_keys=truncated, entries=per_entry,
-                requests=ordered, absent_entry_points=profile.get('absent', []), scope=profile['scope'])
+                requests=ordered, absent_entry_points=profile.get('absent', []), features=features,
+                scope=profile['scope'])
 
 
 TARGET_DRIVER = Path(__file__).resolve().parents[2] / 'tools/swiftmeta-capture.sh'
