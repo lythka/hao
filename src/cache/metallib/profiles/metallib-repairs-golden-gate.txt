@@ -11,3 +11,6 @@ golden-gate System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Reso
 golden-gate System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib
 golden-gate System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib
 golden-gate System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib
+golden-gate System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib
+golden-gate System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib

@@ -1,7 +1,7 @@
 # golden-gate-metal-libraries
 
 Installs Golden Gate's own MPSImage, MPSNeuralNetwork, RenderBox, MetalFX, CoreRE,
-Tungsten, VectorKit (with its AlloyCommon library), VFX and SceneKit (macOS and iOSSupport) shader libraries, repaired for the HD 4000 compiler, plus an extended Intel
+Tungsten, VectorKit (with its AlloyCommon library), VFX (macOS and iOSSupport), SceneKit (macOS and iOSSupport), CoreImage (`default.metallib`) and HDRProcessing shader libraries, repaired for the HD 4000 compiler, plus an extended Intel
 shader runtime. Every exported Apple function is preserved. This is a partial
 compatibility repair, not full Metal 4.1 support.
 

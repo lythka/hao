@@ -1538,7 +1538,10 @@
     "payload/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/metal_libraries/AlloyCommonLibrary.metallib",
     "payload/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib",
     "payload/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
-    "payload/System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib"
+    "payload/System/iOSSupport/System/Library/Frameworks/SceneKit.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/Frameworks/CoreImage.framework/Versions/A/Resources/default.metallib",
+    "payload/System/Library/PrivateFrameworks/HDRProcessing.framework/Versions/A/Resources/default.metallib",
+    "payload/System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework/Versions/A/Resources/default.metallib"
    ],
    "records": [
     "payload/build.json"

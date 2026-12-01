@@ -3,4 +3,8 @@
 # Remade 2026-11-27 by src/build metallib-repairs at aa416413 (from-image, filesystem.dmg read-only): every payload file byte for byte; tools: the metal_llvm row's llvm-as cf28ddfd, llvm-dis 93fa1f36, opt 98306759 (this artifact's build.json hashes arch wrapper scripts instead).
 # Remade again 2026-11-27 by src/build metallib-repairs at 731fe472, now a function target (needs default to the rows):
 # every payload file byte for byte.
-c7d8d3aa9f120702be75d84d84bbfd96790c8140c020573ad232a1f5e2f0fab2 store/artifacts/metallib-repairs-llvm15-20261122
+# 20261201: three more libraries (profile lines added): CoreImage's default.metallib (compute3DCoefficients and two
+# more kernels), HDRProcessing (7 kernels) and the iOSSupport VFX library (32 kernels): reads the 31001 downgrader
+# or the 3802 backend aborted on (under Metal27 that ends the compiler service). The eleven earlier libraries are
+# byte for byte the 20261122 artifact's.
+3a97f88f036d0cd58a2c6939da75f88475d85e6ef71d021197079556e1c311ba store/artifacts/metallib-repairs-20261201-a6f86138a462/payload
