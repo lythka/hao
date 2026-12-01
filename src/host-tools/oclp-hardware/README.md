@@ -48,11 +48,32 @@ their file operations in order. `lib/` holds OCLP's own volume and file-operatio
 code, ported with local imports (`provenance.json` names the upstream files and
 their hashes). Another model or support package needs its own reviewed profile.
 
+## Model table (models.json)
+
+`models.json` is OCLP's model data for every Intel Mac (124 models from `datasets/smbios_data.py`: board id, CPU
+generation, stock GPUs, Wi-Fi, Bluetooth) and, per model, the hardware items and patch sets OCLP's own
+`sys_patch` detection selects for that stock hardware on the donor build (Darwin 25.6, 25G332), with each patch set's
+file operations. `oclp-models` makes it with OCLP's Python on the pinned source; nothing in it is written by hand:
+
+```sh
+PY -I src/host-tools/oclp-hardware/oclp-models --source OCLP_SOURCE --site SITE \
+  --revision fd83bda09bdebc6d128287f5c599b5e0d679b8de --out src/host-tools/oclp-hardware/models.json \
+  --check-profile pipeline/targets/mbp92.json
+```
+
+`--check-profile` also runs the detection on the MacBookPro9,2's recorded hardware (its target's
+`oclp_hardware_profile`) and stops unless both it and the stock row select `profiles/mbp92.json`'s nine patch sets in
+order. `hao detect --compose` (`tools/hao/src/compose.py`) composes a target for any model from this table; see
+[docs/design/generalize.md](../../../docs/design/generalize.md).
+
 ## Verify
 
 ```sh
 python3.14 -I -B -m unittest discover -s src/host-tools/oclp-hardware/tests
 ```
+
+`tests/test_models.py` checks `models.json`; with `OCLP_SOURCE`, `OCLP_PYTHON` and `OCLP_SITE` set it extracts the
+table again and requires the same bytes.
 
 The fixtures cover input hashes, file semantics, application order and use of the
 standalone installer.

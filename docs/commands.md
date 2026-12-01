@@ -417,12 +417,19 @@ These are listed by `hao help --all` and run anywhere; most of them read a hao c
 ### hao detect
 
 ```sh
-hao detect [--out FILE]
+hao detect [--out FILE] [--compose DIR]
+hao detect --model MODEL --compose DIR
 ```
 
 Read only. Run on the Intel Mac (in its installer or an installed macOS): its model, board id and devices, the OCLP
 patch sets they need and the packs that follow, written as a profile file (default `hao-profile-MODEL-DATE.json` in
 this folder) for `--profile` on the Mac that makes the installer.
+
+`--compose DIR` also writes this Mac's build target, `DIR/targets/NAME.json` and its OCLP profile `DIR/oclp/NAME.json`,
+composed from OCLP's model table (`src/host-tools/oclp-hardware/models.json`) and the packs it detects, and says how
+far hao supports it: proven (the MacBookPro9,2: its reviewed target, byte for byte), composed, partial (hardware no
+pack covers is left out: a GPU then runs in software, Wi-Fi stays off), generic (a PC or VM) or unsupported (a CPU
+without SSE4.2 and POPCNT). `--model MODEL` composes without the Mac. [Design](design/generalize.md).
 
 ### hao fetch
 
