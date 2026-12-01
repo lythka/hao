@@ -63,7 +63,9 @@ for mode,args,policy in [
     (OUT/(mode+'.out')).write_bytes(p.stdout)
     (OUT/(mode+'.err')).write_bytes(p.stderr)
     loads=sum(b'AOT cache ' in line and b' loaded' in line for line in p.stderr.splitlines())
-    ok=p.stdout==reference and (mode!='aot' or loads==3)
+    # lazy-binding stubs import dyld_stub_binder: bound eagerly, never reported missing
+    quiet=b'unresolved import' not in p.stderr
+    ok=p.stdout==reference and (mode!='aot' or loads==3) and quiet
     rows.append(dict(mode=mode,matches=ok,aot_loaded=loads if mode=='aot' else None))
     print(mode,'PASS' if ok else 'FAIL',flush=True)
 (OUT/'results.json').write_text(json.dumps(rows,indent=2)+'\n')

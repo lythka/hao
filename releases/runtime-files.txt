@@ -1121,3 +1121,8 @@ tests/target/README.md
 tests/target/swmd_hold.c
 tests/target/swmd_identity.swift
 tests/target/swmd_interleave.swift
+tests/guest/gap/fficlosure.c
+tests/guest/gap/libmulp.c
+tests/guest/gap/stackguard.c
+tests/guest/gap/maskedthread.c
+tests/guest/gap/ffivarguest.c

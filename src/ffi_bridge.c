@@ -254,10 +254,13 @@ static void closure_dispatch(ffi_cif *cif, void *result, void **args, void *ctx)
 
 static uint64_t allocate_closure(size_t n, void **code)
 {
-    if (!code || n < sizeof(arm_closure)) return 0;
+    /* arm64 libffi allocates whatever size it is asked for (CPython's _ctypes
+     * asks for sizeof(void *) once at import, to warm the allocator); the
+     * buffer always gets room for the closure prepare_closure writes. */
+    if (!code) return 0;
     closure_entry *e = calloc(1, sizeof *e);
     if (!e) return 0;
-    e->guest = calloc(1, n);
+    e->guest = calloc(1, n > sizeof(arm_closure) ? n : sizeof(arm_closure));
     if (e->guest) e->native = ffi_closure_alloc(sizeof *e->native, &e->code);
     if (!e->native) { free(e->guest); free(e); return 0; }
     lock_registry();

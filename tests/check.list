@@ -241,3 +241,8 @@ host/svroutes	180	par	tests/host/svroutes.sh
 host/bare-witness	60	par	tests/host/bare-witness.sh
 guest/cached-access	600	par	tests/guest/cached_access.sh
 guest/gap-aggunknown	300	xfail	tests/guest/gapfixture.sh aggunknown
+guest/gap-fficlosure	300	par	tests/guest/gapfixture.sh fficlosure
+guest/gap-stackguard	300	par	tests/guest/gapfixture.sh stackguard
+guest/gap-libmulp	300	xfail	tests/guest/gapfixture.sh libmulp
+guest/gap-maskedthread	300	xfail	tests/guest/gapfixture.sh maskedthread
+guest/gap-ffivarguest	300	xfail	tests/guest/gapfixture.sh ffivarguest

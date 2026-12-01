@@ -336,6 +336,14 @@ compared. Each was a difference between arm64 and x86_64 macOS the runtime did n
 now and run as `par` regression tests; `gap-aggunknown` (found by hao-coverage boundary-diff) is `xfail`. A new gap fixture starts as `xfail` until the runtime handles it (it then reports
 `XPASS`: remove the mark and keep the name).
 
+`guest/gap-libmulp` (xfail): double-precision results of native libm differ from arm64 libm in the last bits
+(sin, cos, tan, exp, exp2, expm1, log2, atan, asin, acos, sinh, cosh, tanh, cbrt, erf, lgamma, tgamma; log and
+sqrt agree): docs/ISSUES.md "Results of native libm". `guest/gap-maskedthread` (xfail): a thread created while every
+signal is blocked, with a start routine hao finds no function start for, never runs: docs/ISSUES.md "Threads that enter
+guest code with SIGBUS blocked". `guest/gap-ffivarguest` (xfail): `ffi_call` of a guest variadic function
+stops the process: docs/ISSUES.md "libffi calls of guest variadic functions". `guest/gap-fficlosure` and `guest/gap-stackguard` pass:
+ffi_closure_alloc of any size, and native calls made while a page of the guest's stack is inaccessible.
+
 `guest/xinhab` keeps the program and its universal Swift helper in the ARM
 representation domain. With `HAO_NATIVE_APP_LIBS=1`, a second run in each
 mode checks the known mismatches from passing Swift enums through untyped

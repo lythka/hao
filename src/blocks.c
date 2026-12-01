@@ -75,6 +75,17 @@ static bool on_guest_stack(const hao_thread *t, uint64_t a, uint64_t n)
     return a >= lo && a < hi && hi - a >= n;
 }
 
+/* An argument value that points at a live object on this thread's guest stack: at or above the guest's
+ * stack pointer less the 128-byte red zone. Memory further down is dead and may be made inaccessible
+ * by the guest (a guard page at the stack's low end, as language runtimes install), so a register that
+ * merely holds such an address is not read. */
+enum { GUEST_RED_ZONE = 128 };
+static bool on_live_guest_stack(const hao_thread *t, uint64_t a, uint64_t n)
+{
+    uint64_t sp = t->cpu.x[31];
+    return on_guest_stack(t, a, n) && a >= (sp > GUEST_RED_ZONE ? sp - GUEST_RED_ZONE : 0);
+}
+
 /* Replace the guest function at *slot with its entry point; true if this call did it. */
 static bool patch(uint64_t *slot, uint64_t guest, uint64_t entry)
 {
@@ -362,7 +373,7 @@ static uint64_t first_word(const uint64_t *b, bool stack)
 static void prepare_arg_in(hao_thread *t, uint64_t a, bool image)
 {
     if (!a || (a & 7)) return;
-    bool stack = on_guest_stack(t, a, 48);
+    bool stack = on_live_guest_stack(t, a, 48);
     if (!stack && !(image && in_guest_image(a, 32)) && !heap_guest_block(t, a)) return;
     uint64_t *b = (uint64_t *)(uintptr_t)a;
     if (is_block_isa(first_word(b, stack))) { prepare_block(b); return; }
@@ -440,7 +451,7 @@ uint64_t hao_bridge_code_arg(uint64_t a, const char *enc)
 static bool code_object(hao_thread *t, uint64_t a)
 {
     if (!a || (a & 7)) return false;
-    bool stack = on_guest_stack(t, a, 48);
+    bool stack = on_live_guest_stack(t, a, 48);
     if (!stack && !in_guest_image(a, 32) && !heap_guest_block(t, a)) return false;
     const uint64_t *b = (const uint64_t *)(uintptr_t)a;
     if (is_block_isa(first_word(b, stack))) return true;
@@ -473,7 +484,7 @@ bool hao_blocks_heal(uint64_t a0, uint64_t target)
 {
     if (!enabled() || !a0 || (a0 & 7)) return false;
     hao_thread *t = hao_current();
-    bool stack = on_guest_stack(t, a0, 48), heap = false;
+    bool stack = on_live_guest_stack(t, a0, 48), heap = false;
     uint64_t w[6];
     unsigned nw = 0;   /* words of a heap a0 known readable */
     if (!stack && !in_guest_image(a0, 32)) {

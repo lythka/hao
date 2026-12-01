@@ -9006,3 +9006,91 @@ native arm64 under JIT, `--interp` and AOT.
 Limits: native arm64 also has `+[UIActivity streamActivitiesWithCompletion:]`,
 from a ReplayKit category; hao does not load ReplayKit in that program, so
 the method is missing (a library-load difference, not a method-list one).
+
+## libffi closures smaller than a closure (2026-12-01)
+
+arm64 libffi's `ffi_closure_alloc` allocates whatever size it is asked for.
+CPython 3.13.2 and later ask for `sizeof(void *)` once when `_ctypes` is
+imported (to initialize the allocator) and raise `MemoryError` on NULL. hao's
+closure bridge refused any size below its 40-byte arm64 closure, so `import
+ctypes` failed in every such Python under hao. The guest buffer now gets
+the requested size or a closure's size, whichever is larger; preparation
+writes no more than a closure.
+
+Validation: `guest/gap-fficlosure` (sizes 1-43, then a closure prepared,
+called and freed) matches native arm64 under JIT, `--interp` and AOT; CPython
+3.14.10's `import ctypes` and a `CFUNCTYPE` callback work.
+
+## Native calls while part of the guest stack is inaccessible (2026-12-01)
+
+At an untyped native call hao looks at every argument register for a block
+or `__block` byref to prepare, and read any of them that pointed inside the thread's
+guest stack. A guest may make low pages of its own stack inaccessible: Rust's
+standard library installs a guard page before calling `sigaltstack`, with the
+page's address left in unused registers. The read raised SIGBUS and the
+process died (every Rust program built for arm64, at startup). Only
+addresses at or above the guest stack pointer less the 128-byte red zone are
+read as stack objects now: a live block or byref an argument points at is
+never below it.
+
+Validation: `guest/gap-stackguard` (guard page, then `sigaltstack` with its
+address in x2-x4) matches native arm64 under JIT, `--interp` and AOT; it
+died with SIGBUS in every mode before. ripgrep 16 runs.
+
+## Unresolved import of dyld_stub_binder (2026-12-01)
+
+Images with classic lazy binding (the legacy dyld streams: older deployment
+targets, `-undefined dynamic_lookup` bundles such as Python extension
+modules) import `dyld_stub_binder`. hao binds lazy pointers eagerly, so
+nothing calls it, but each such image printed `hao: unresolved import
+dyld_stub_binder` on the program's stderr. It is bound to a trap without the
+message now.
+
+Validation: `make legacy-dyld-test` also requires no `unresolved import`
+line on stderr under JIT, `--interp` and AOT.
+
+## Results of native libm (open)
+
+Double-precision libm functions a guest imports run the x86_64 libm, a
+different implementation from arm64's. Both meet their error bounds, but
+the last bits differ. Over 20,000 inputs in [-3, 11.6]: sin differs for 16 %,
+cos 20 %, tan 8 % (up to 3 ulp), lgamma 37 % (up to 768 ulp near its poles),
+exp, exp2, expm1, log2, atan, asin, acos, sinh, cosh, tanh, cbrt, erf and tgamma
+for under 1.5 % (1-2 ulp); log, log10 and sqrt agree. Programs that print
+full precision (Python's `random.gauss`, a JavaScript `Math.sin` sum) print
+other digits than on arm64. Matching needs the arm64 algorithms (the arm64
+libm run as guest code, or a correctly rounded implementation where arm64's
+is one).
+
+Validation: `guest/gap-libmulp` (xfail) prints the bits of one differing
+input per function.
+
+## Threads that enter guest code with SIGBUS blocked (open)
+
+Native code that calls a guest address hao has no entry point for (an
+address that is not a function start: images without LC_FUNCTION_STARTS,
+such as every Go binary) enters guest code through the NX fault on the guest
+page, which needs SIGBUS deliverable. A thread created while its creator
+blocks every signal (Go's runtime does this around each `pthread_create`)
+starts with SIGBUS blocked; xnu re-executes the blocked fault forever and
+the thread spins without running. Every Go program built for arm64 hangs at
+startup: its main goroutine waits for goroutines that need a second thread.
+Threads whose start routine is a known function start get a thunk and are
+not affected.
+
+Validation: `guest/gap-maskedthread` (xfail; built with
+`-Wl,-no_function_starts`) waits 5 s for such a thread.
+
+## libffi calls of guest variadic functions (open)
+
+`ffi_call` with a guest function as the target goes through a guest entry
+made for the call interface's exact signature. For an interface from
+`ffi_prep_cif_var` there is none (arm64 passes the variadic arguments on the
+stack, the native libffi in registers), and hao stops the process with
+"libffi: no exact guest call entry". CPython's ctypes makes such calls for
+any C function called with more arguments than its `argtypes` (its own test
+suite calls `PyBytes_FromFormat` this way). Calls of native variadic
+functions (`snprintf`) work.
+
+Validation: `guest/gap-ffivarguest` (xfail) calls a guest `long vsum(int,
+...)` through `ffi_prep_cif_var`.

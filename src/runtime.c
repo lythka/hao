@@ -5608,6 +5608,9 @@ unresolved:
     *found = false;
     unlock_loads();
     if (weak) return 0;
+    /* Legacy lazy-binding stubs import dyld_stub_binder; hao binds lazy
+     * pointers eagerly (macho.c), so nothing calls it and it is not missing. */
+    if (!strcmp(name, "dyld_stub_binder")) return unresolved_trap(name);
     fprintf(stderr, "hao: unresolved import %s (ordinal %d) in %s\n", name, ordinal, img->path);
     /* A missing class is nil, as for a missing weak import: guest messages to
      * it return zero, and the ObjC registration ignores the image's classes
