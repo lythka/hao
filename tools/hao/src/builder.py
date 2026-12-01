@@ -684,6 +684,14 @@ def build_image_here(a, c, host, path, groups, run=subprocess.call, profile=None
     steps = STEPS['build-image-bundle'] if bundle else HERE_STEPS
     c.steps(len(steps))
     work = Path(getattr(a, 'work', None) or BUILDS / datetime.datetime.now().strftime('%Y%m%d-%H%M%S')).resolve()
+    # root runs the scripts staged in WORK and reads this kit's store: no one else's to change (on the USB installer
+    # only root runs, so there only the mode bits count)
+    for where in (work, TOP / 'store'):
+        why = SAFE.others_can_change(where, owners=not os.environ.get('HAO_STICK'))
+        if why:
+            from installer import private_folder_advice
+            raise Stopped('the image was not built: %s' % why, options=private_folder_advice(why),
+                          untouched='nothing was built')
     # the build's scripts call python3: this Python (the bundled CPython on a Mac without developer tools)
     os.environ['PATH'] = str(Path(sys.executable).parent) + os.pathsep + os.environ.get('PATH', '')
     record = work / 'record'
@@ -910,6 +918,12 @@ def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=Non
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     if not a.dry_run:
         ask_admin(c, host)
+        # the build's work folder goes on the destination, and root runs its staged scripts: a drive that ignores
+        # ownership is turned into one that keeps it, or the build stops (asked once, before the hours of work)
+        offer_ownership(c, host, a.to)
+    elif SAFE.volume_ignores_ownership(a.to):
+        c.item('%s lets any user of this Mac change its files: hao will offer to turn on ownership for it'
+               % SAFE.volume_ignores_ownership(a.to), 'steps')
     if release:
         release_inputs(a, c, release_path, release, acquire, make_run)
     if a.dry_run:
@@ -1131,6 +1145,43 @@ def kit_ownership(c, host, place, owner=None, euid=os.geteuid):
         raise Stopped('the USB drive cannot keep the file permissions needed for installation',
                       options=['Make the USB installer again, then retry.'], untouched='nothing was erased')
     c.item('ownership on for %s (the install checks who owns its working copies)' % mount, 'files', ok=True)
+    return True
+
+
+OWNERSHIP_QUESTION = ('This drive lets any user of this Mac change its files. hao can turn on ownership for it '
+                      '(other files keep working). Turn it on? [Y/n] ')
+
+
+def offer_ownership(c, host, place, run=subprocess.run, ignores=None):
+    """A drive the user chose for the build (--to) that ignores ownership: any user of this Mac could change the
+    scripts hao later runs as root there (safety.volume_ignores_ownership). Asked once; yes turns ownership on with the
+    password the command already holds (sudo -n) and takes write access to the drive's top folder from other users
+    (its own files keep their permissions); no stops with the plain advice. Returns True when it turned ownership on."""
+    ignores = ignores or SAFE.volume_ignores_ownership
+    mount = ignores(place)
+    if not mount:
+        return False
+    from installer import _answer, private_folder_advice
+    c.event('question', key='ownership', question=OWNERSHIP_QUESTION.strip(), mount=mount)
+    answer = _answer(c, OWNERSHIP_QUESTION).strip().lower()
+    c.event('answer', key='ownership', answer=answer)
+    why = '%s lets any user of this Mac change its files' % mount
+    if answer not in ('', 'y', 'yes'):
+        raise Stopped('the image was not built: %s' % why, options=private_folder_advice(why),
+                      untouched='nothing was built')
+    prefix = []
+    if host.euid() != 0:
+        c.authorization.authorize(ADMIN_PROMPT)
+        c.authorization.check()
+        prefix = ['sudo', '-n']
+    r = run(prefix + ['/usr/sbin/diskutil', 'enableOwnership', mount], capture_output=True, text=True)
+    if r.returncode == 0 and os.stat(mount).st_mode & 0o022:
+        r = run(prefix + ['/bin/chmod', 'go-w', mount], capture_output=True, text=True)
+    c.event('ownership.enabled', mount=mount, rc=r.returncode)
+    if r.returncode != 0 or ignores(place):
+        raise Stopped('ownership could not be turned on for %s' % mount, options=private_folder_advice(why),
+                      untouched='nothing was built')
+    c.item('ownership turned on for %s' % mount, 'steps', ok=True)
     return True
 
 

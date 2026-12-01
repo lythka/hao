@@ -191,6 +191,8 @@ class StickTest(unittest.TestCase):
             self.assertEqual(erase[0][:2], ['sudo', '-n'])
             self.assertTrue(all(x[:2] != ['sudo', '-n'] or x[2] in ('diskutil', 'chown') for x in host.calls))
             self.assertEqual(set(parts), {'EFI', 'HAOBOOT', 'HAO'})
+            # a drive hao erases keeps ownership: no other user of this Mac can change the kit on it
+            self.assertIn(['sudo', '-n', 'diskutil', 'enableOwnership', str(parts['HAO'][1])], host.calls)
             host = FakeHost(d + '/root'); Path(d + '/root').mkdir()
             host.euid = lambda: 0
             STICK.partition(host, 'disk4', 1900)
@@ -201,6 +203,7 @@ class StickTest(unittest.TestCase):
             with mock.patch.object(STICK, 'own_device', lambda disk: True):   # an image this user attached
                 STICK.partition(host, 'disk4', 1900)
             self.assertFalse([x for x in host.calls if x[0] == 'sudo'])      # its own device: no sudo
+            self.assertFalse([x for x in host.calls if 'enableOwnership' in x])   # nor ownership: an image of its own
 
     def test_a_user_mounts_the_erased_drives_efi_through_sudo(self):
         # issue 97: on a real drive the erase leaves EFI unmounted, and macOS mounts it only for root

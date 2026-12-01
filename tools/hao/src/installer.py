@@ -701,6 +701,15 @@ def check_space(c, release, cache, drive_bytes):
     return p
 
 
+def private_folder_advice(why):
+    """What the user can do about a folder safety.others_can_change refused, in its words (WHY)."""
+    if 'lets any user of this Mac change its files' in why:
+        return ['run the command from a folder on this Mac\'s own disk',
+                'or turn on ownership for that drive: select it in the Finder, choose File > Get Info, and turn off '
+                '"Ignore ownership on this volume"']
+    return ['make that folder yours and not writable by others (chmod go-w), or use another']
+
+
 def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOUCHED):
     """place + make-on-mac: the rows the release does not ship, made here from Apple's files (the IPSW and the
     installer read by range), the userspace images straight onto the drive (USERSPACE_ON; None: in the store). The
@@ -712,12 +721,15 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOU
     env = dict(os.environ, HAO_DISK_FLOOR_GB=os.environ.get('HAO_DISK_FLOOR_GB', '1'))
     (TOP / 'store').mkdir(exist_ok=True)
     import safety as SAFE
-    for where in (cache, TOP / 'store', release_path):   # what root unpacks and runs from: no one else's to change
+    # what root unpacks and runs from: no one else's to change. The download cache is not among them: nothing is used
+    # from it in place. pipeline/place clones each file into a private folder in the store and checks that copy's
+    # sha256 before moving it in, and make-on-mac's archive_tool hashes the very bytes it extracts into a private
+    # folder; so the cache may sit on a drive any user can change (an external drive that ignores ownership).
+    for where in (TOP / 'store', release_path):
         why = SAFE.others_can_change(where)
         if why:
             raise Stopped('the macOS files were not prepared: %s' % why,
-                          untouched=untouched,
-                          options=['make that folder yours and not writable by others (chmod go-w), or use another'])
+                          untouched=untouched, options=private_folder_advice(why))
     place = [sys.executable, '-I', str(TOP / 'pipeline' / 'place'), str(release_path), str(cache)]
     # place again after the producers: it completes the rows that are plain copies out of rows made here
     make = [sys.executable, '-I', str(TOP / 'pipeline' / 'make-on-mac'), str(release_path)] + (
