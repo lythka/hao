@@ -467,7 +467,9 @@ guest benchmarks of native C calls, bare IMPs, callbacks, blocks, enum and
 format selectors (boundary_bench.m; a native C call again with an inserted
 library whose signal handler blocks SIGSEGV, maskedhandler.c), native calls in
 a libSystem-only process (cbench.c), calls from a guest library of the arm64e
-shared cache into native ones on one and four threads (dscbench.c), Swift values through native witnesses, SwiftUI wrappers, key
+shared cache into native ones on one and four threads (dscbench.c), generic
+functions of a native library whose results hao converts (genres_bench.swift,
+genres_lib.swift), Swift values through native witnesses, SwiftUI wrappers, key
 paths and modifiers (swift_bench.swift), each run twice under the JIT with
 results equal to native arm64, and the value walk alone in a host process
 (svbench.swift). A shape over its budget in tests/perf/budgets.txt fails;

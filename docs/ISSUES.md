@@ -9063,3 +9063,29 @@ dying-process reports and the start-up copy keep Mach. Tests: as above.
 
 Limits: where the guarded load is not allowed (inside a signal handler hao
 runs, or a segment entered with SIGSEGV blocked) the reads are Mach calls.
+
+## Native generic results resolved their types by mangled name at every call (2026-12-01)
+
+A guest call of a native generic function whose result hao converts
+(swiftcc.c genres) found the result's metadata at every call: an Optional
+result or parameter (`T?`, `A.Assoc?`) through
+`swift_getTypeByMangledNameInEnvironment("xSg")`, a module-level function's
+free result and a generic type's `A.Assoc` through a demangling lookup
+(after an `snprintf` of the name), and the (function, Self) answers of
+`genres_result_type` and `genres_thunk_type` from a list of up to 4096
+entries searched under the process-wide `genres_lock`. The (function, Self)
+answers are now in a map read without the lock; `T?` is resolved once per
+`T`, and a module-level function's result and a context's `A.Assoc` once per
+(function, argument) when one generic argument is the whole key. Metadata
+are never freed; a failed resolution is not kept.
+
+Measured on the host (TEST_SWITCHES build, JIT; tests/perf/genres_bench.swift
+calling tests/perf/genres_lib.swift's x86_64 slice): `emptyOne(C?.self)`
+(a `T?` result) 1,344-2,070 -> 465-637 ns per call; `same(C??)` (a free
+result) 1,870-2,048 -> 1,518-1,728 ns, the rest being the value walk and the
+borrowed copy. Tests: guest/genpair, gencall, gencall-self, swiftcallres,
+swiftcallcb, asyncnil, run-async, associatedvalue, svguest, svfacts,
+swiftthunks, swift-object-callbacks, perf/budgets (new `genbench` shapes).
+
+Limits: functions with several generic arguments, and contexts with several
+key arguments, still resolve their result by name at every call.

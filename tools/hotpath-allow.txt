@@ -120,8 +120,9 @@ genres_lend fprintf unreviewed
 genres_lend free unreviewed
 genres_lend malloc unreviewed
 genres_mangle snprintf unreviewed
-genres_param_type snprintf unreviewed
+genres_name_put pthread_mutex_lock memo-miss genres_names writer, once per (key, argument)
 genres_self swift_getTypeName unreviewed
+genres_type_put pthread_mutex_lock memo-miss genres_types writer, once per (function, Self)
 graph calloc unreviewed
 graph free unreviewed
 graph malloc unreviewed

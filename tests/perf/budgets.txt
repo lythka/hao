@@ -28,6 +28,8 @@ swiftbench keypath    hao 12000
 swiftbench modifier   hao 10000
 swiftbench string     hao 12000
 swiftbench boxretain  hao 3000    # [655: a mutex and a malloc zone search per hit, pthread_once per read]
+genbench same         hao 10000   # [1870-2048]
+genbench optional     hao 4000    # [1344-2070: a mangled-name lookup per call]
 svbench  optclass     walk 2000   # [10863]
 svbench  optopt       walk 3000   # [30233]
 svbench  tuple        walk 3000   # [18714]

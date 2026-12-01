@@ -994,6 +994,8 @@ tests/perf/boundary_bench.m
 tests/perf/budgets.txt
 tests/perf/cbench.c
 tests/perf/dscbench.c
+tests/perf/genres_bench.swift
+tests/perf/genres_lib.swift
 tests/perf/maskedhandler.c
 tests/perf/run.sh
 tests/perf/sampler.c

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Host per-call budgets (tests/perf/): the guest benchmarks boundary_bench.m (native C calls, bare IMPs,
 # callbacks, blocks, enum and format selectors), cbench.c (native calls in a libSystem-only process),
-# dscbench.c (calls from a guest library of the arm64e shared cache into native ones, one and four threads) and
-# swift_bench.swift (values through native witnesses, SwiftUI wrappers, key paths, modifiers), built for
+# dscbench.c (calls from a guest library of the arm64e shared cache into native ones, one and four threads),
+# genres_bench.swift (generic functions of a native library, genres_lib.swift) and swift_bench.swift (values through native witnesses, SwiftUI wrappers, key paths, modifiers), built for
 # arm64 (reference) and arm64e (run under hao); and svbench.swift, the value walk alone in a host process.
 # Each guest's output must equal native arm64's. Each shape's ns per operation is checked against
 # tests/perf/budgets.txt: a shape over its budget fails (the regression this gate exists for: a symbol
@@ -29,23 +29,37 @@ for a in arm64 arm64e; do
         "$here/swift_bench.swift" 2>"$OUT/swiftc.$a.err" || { cat "$OUT/swiftc.$a.err"; exit 2; }
     for p in boundary cbench dscbench swiftbench; do codesign -s - -f "$OUT/$p.$a" 2>/dev/null; done
 done
+# genbench: a guest calling generic functions of a native library (its x86_64 slice runs natively)
+for t in x86_64 arm64 arm64e; do
+    xcrun swiftc -target $t-apple-macos14 -O -parse-as-library -emit-library -module-name GRLib -enable-library-evolution \
+        -emit-module -emit-module-path "$OUT/grmod-$t/GRLib.swiftmodule" -Xlinker -install_name -Xlinker "$OUT/libGRLib.dylib" \
+        -o "$OUT/grlib-$t.dylib" "$here/genres_lib.swift" 2>"$OUT/swiftc.gr.err" || { cat "$OUT/swiftc.gr.err"; exit 2; }
+done
+lipo -create "$OUT/grlib-x86_64.dylib" "$OUT/grlib-arm64.dylib" "$OUT/grlib-arm64e.dylib" -output "$OUT/libGRLib.dylib" || exit 2
+codesign -s - -f "$OUT/libGRLib.dylib" 2>/dev/null
+for a in arm64 arm64e; do
+    xcrun swiftc -target $a-apple-macos14 -O -parse-as-library -I "$OUT/grmod-$a" -L"$OUT" -lGRLib -o "$OUT/genbench.$a" \
+        "$here/genres_bench.swift" 2>"$OUT/swiftc.gr.err" || { cat "$OUT/swiftc.gr.err"; exit 2; }
+    codesign -s - -f "$OUT/genbench.$a" 2>/dev/null
+done
 xcrun swiftc -O -target x86_64-apple-macos27.0 -o "$OUT/svbench" "$here/svbench.swift" 2>"$OUT/swiftc.host.err" ||
     { cat "$OUT/swiftc.host.err"; exit 2; }
 codesign -s - -f "$OUT/svbench" 2>/dev/null
 clang -arch x86_64 -O1 -dynamiclib -o "$OUT/sampler.dylib" "$here/sampler.c" && codesign -s - -f "$OUT/sampler.dylib" 2>/dev/null
 : >"$OUT/results.txt"
-for p in "boundary 100000 all" "cbench 200000" "dscbench 100000" "swiftbench 20000"; do
+for p in "boundary 100000 all" "cbench 200000" "dscbench 100000" "swiftbench 20000" "genbench 20000"; do
     # shellcheck disable=SC2086
     set -- $p
     name=$1; shift
+    libs=X=1; [ "$name" = genbench ] && libs=HAO_NATIVE_APP_LIBS=1   # its library's x86_64 slice runs natively
     timeout -s KILL "$T" "$OUT/$name.arm64" "$@" >"$OUT/$name.native.out" 2>"$OUT/$name.native.err"
-    grep -E '^(boundary|cbench|dsc|swift) ' "$OUT/$name.native.err" | awk -v p="$name" '{sub("ns=","",$3); print p, $2, "native", $3}' >>"$OUT/results.txt"
+    grep -E '^(boundary|cbench|dsc|swift|gen) ' "$OUT/$name.native.err" | awk -v p="$name" '{sub("ns=","",$3); print p, $2, "native", $3}' >>"$OUT/results.txt"
     for run in 1 2; do
-        timeout -s KILL "$T" env HAO_NO_AOT=1 "$HAO" "$OUT/$name.arm64e" "$@" >"$OUT/$name.hao$run.out" 2>"$OUT/$name.hao$run.err"; rc=$?
+        timeout -s KILL "$T" env HAO_NO_AOT=1 $libs "$HAO" "$OUT/$name.arm64e" "$@" >"$OUT/$name.hao$run.out" 2>"$OUT/$name.hao$run.err"; rc=$?
         if [ $rc = 0 ] && cmp -s "$OUT/$name.native.out" "$OUT/$name.hao$run.out"; then echo "$name: output SAME"
         else echo "$name: output DIFF rc=$rc"; fail=1; fi
     done
-    cat "$OUT/$name.hao1.err" "$OUT/$name.hao2.err" | grep -E '^(boundary|cbench|dsc|swift) ' |
+    cat "$OUT/$name.hao1.err" "$OUT/$name.hao2.err" | grep -E '^(boundary|cbench|dsc|swift|gen) ' |
         awk -v p="$name" '{sub("ns=","",$3); if (!($2 in m) || $3 + 0 < m[$2] + 0) m[$2] = $3} END {for (k in m) print p, k, "hao", m[k]}' >>"$OUT/results.txt"
 done
 # the same native call in a process where native code installed a handler that blocks SIGSEGV (crash reporters)
@@ -69,8 +83,8 @@ while read -r prog shape mode max _; do
     if awk -v g="$got" -v m="$max" 'BEGIN { exit !(g > m) }'; then
         echo "FAIL $prog $shape $mode: $got ns > budget $max"; fail=1
         if [ "${SAMPLE:-0}" = 1 ] && [ "$mode" = hao ]; then
-            arg=$shape; case $prog in cbench|dscbench) arg= ;; esac
-            timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_SAMPLE_TOP=30 DYLD_INSERT_LIBRARIES="$OUT/sampler.dylib" "$HAO" \
+            arg=$shape; case $prog in cbench|dscbench|genbench) arg= ;; esac
+            timeout -s KILL "$T" env HAO_NO_AOT=1 HAO_NATIVE_APP_LIBS=1 HAO_SAMPLE_TOP=30 DYLD_INSERT_LIBRARIES="$OUT/sampler.dylib" "$HAO" \
                 "$OUT/$prog.arm64e" 200000 $arg >/dev/null 2>"$OUT/profile.$prog.$shape.txt"
         fi
     else echo "ok   $prog $shape $mode: $got ns (budget $max)"; fi
