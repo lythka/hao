@@ -35,6 +35,10 @@ python3.14 -I -B src/cache/shared-cache/make \
   --work NEW_WORK --output NEW_FAMILY
 ```
 
+`features/fold-in-metal27-26B131.json` is the same fold for an image whose Metal is 27.2.1's own
+(golden-gate-metal27): Metal27, its shim and the MTLCompiler 32023/32024 stand-ins instead of OCLP's wrapper, MetalOld
+and libhelloblur (25 providers); the release's `pipeline/cache-rebuild/26B131.json` names it.
+
 `SYSTEM`, `OS_CRYPTEX`, `APP_CRYPTEX` and `DATA` are the mount points of the image's System, OS cryptex, App
 cryptex and Data volume. Instead of the four, `make IMAGE` mounts a disk image (`IMAGE` a `.img`, or a folder with
 `target.img`) read-only itself; an image repository (a folder with `image.json`) is exported first with

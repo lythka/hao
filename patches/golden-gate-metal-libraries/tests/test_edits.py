@@ -31,6 +31,7 @@ PATCH_JSON = json.loads((PATCH/'patch.json').read_text())
 FILES = {f['path']: f for f in PATCH_JSON['files']}
 RUNTIME = [p for p, f in FILES.items() if f['origin']['row'] == 'metal_quad_runtime_golden_gate']
 LIBRARIES = {p for p, f in FILES.items() if f['origin']['row'] == 'metallib_repairs_golden_gate'}
+HELLO = [p for p, f in FILES.items() if f['origin']['row'] == 'hello_metallib_golden_gate']
 
 
 def sha(data):
@@ -54,7 +55,11 @@ class Declaration(unittest.TestCase):
     def test_runtime_files_and_libraries_are_all_the_files(self):
         self.assertEqual(len(RUNTIME), 2)
         self.assertIn(compiler_mask.RELATIVE, RUNTIME)
-        self.assertEqual(LIBRARIES | set(RUNTIME), set(FILES))
+        # hello's SetupAssistantSupportUI library (moved from golden-gate-hello): its fragment shaders still go to 3802
+        self.assertEqual(HELLO, ['System/Library/PrivateFrameworks/SetupAssistantSupportUI.framework/Versions/A/'
+                                 'Resources/default.metallib'])
+        self.assertEqual(FILES[HELLO[0]]['install'], {'mode': '0644', 'owner': 'root:wheel', 'flags': ['restricted']})
+        self.assertEqual(LIBRARIES | set(RUNTIME) | set(HELLO), set(FILES))
 
 
 @unittest.skipUnless(os.environ.get('METALLIB_REPAIRS_ROW'), 'set METALLIB_REPAIRS_ROW')

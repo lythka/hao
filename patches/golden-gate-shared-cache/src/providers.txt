@@ -8,15 +8,17 @@
 R usr/lib/system/libsystem_kernel.dylib
 R usr/lib/system/libsystem_platform.dylib
 R usr/lib/system/libsystem_pthread.dylib
-# metal: OCLP's Metal wrapper and legacy Metal, the GPUCompiler 31001 libraries MetalOld loads
+# metal (golden-gate-metal27): 27.2.1's own Metal with its shim, and the MTLCompiler stand-ins 27's Metal dlopens.
+# OCLP's MetalOld and the 31001 libraries only it loaded stay on disk unloaded: nothing links them under Metal27.
+# The stand-ins are cache images too, but C: golden-gate-userspace counts its overridden set before golden-gate-metal27
+# installs them, and they carry no Swift metadata, so the prespecialization edits do not depend on them.
 R System/Library/Frameworks/Metal.framework/Versions/A/Metal
-C System/Library/Frameworks/Metal.framework/Versions/A/MetalOld.dylib
-C System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libllvm-flatbuffers.dylib
-C System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libGPUCompilerUtils.dylib
-# metal: golden-gate-hello's weak load in the Metal wrapper, and golden-gate-live-text-shared's LiveText closure under it
-# (the .dylib files only; the rest of /usr/lib/hao-live-text is data opened by path and stays). Not MTLCompiler 3802 or
-# libMTLIntelCompilerPlugin: they override nothing, and metal-argbuf's compiler hook needs libIGIL-Metal's local symbols.
-C usr/lib/libhelloblur.dylib
+C System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib
+C System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler
+C System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler
+# metal: golden-gate-live-text-shared's LiveText closure, which the shim weakly loads (the .dylib files only; the rest
+# of /usr/lib/hao-live-text is data opened by path and stays). Not MTLCompiler 3802 or libMTLIntelCompilerPlugin:
+# they override nothing, and metal-argbuf's compiler hook needs libIGIL-Metal's local symbols.
 C usr/lib/hao-live-text/LiveText.dylib
 C usr/lib/hao-live-text/libLiveTextConfig.dylib
 C usr/lib/hao-live-text/gpu-client.dylib

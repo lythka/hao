@@ -63,8 +63,8 @@ class StandIn(unittest.TestCase):
             (a/name).write_bytes(b'folded ' + name.encode())
         (a/'retired-roots.txt').write_text(''.join(r + '\n' for r in roots))
         # the generator's format (schema 1): provider name -> install path, origin, where it read the bytes, sha256
-        sources = {Path(r).name: dict(install_path='/' + r, origin='system', path=f'{SYSTEM_AT}/{r}',
-                                      sha256=sha((self.system/r).read_bytes()) if (self.system/r).exists() else '0' * 64)
+        sources = {r: dict(install_path='/' + r, origin='system', path=f'{SYSTEM_AT}/{r}',
+                           sha256=sha((self.system/r).read_bytes()) if (self.system/r).exists() else '0' * 64)
                    for r in roots} if providers is None else providers
         (a/'provider-provenance.json').write_text(json.dumps(dict(build='26B131', schema=1, provider_sources=sources)))
         inputs = [dict(path=f'/Volumes/OS/System/Library/dyld/{n}', sha256=h, size=1) for n, h in self.inputs.items()]
@@ -95,14 +95,19 @@ class StandIn(unittest.TestCase):
         self.assertEqual(REQUIRED, {p.lstrip('/') for p in data['overridden']})
         self.assertFalse(REQUIRED & COMPANIONS)
 
-    def test_every_library_hello_and_live_text_install_is_a_reviewed_root(self):
-        # golden-gate-hello weak-loads libhelloblur from the Metal wrapper; live-text-shared hangs LiveText's dylibs off it
-        for name in ('golden-gate-hello', 'golden-gate-live-text-shared'):
+    def test_every_library_metal27_and_live_text_install_is_a_reviewed_root(self):
+        # golden-gate-metal27's Metal, shim and stand-ins; its shim weakly loads live-text-shared's LiveText dylibs
+        for name in ('golden-gate-metal27', 'golden-gate-live-text-shared'):
             pj = json.loads((TOP/'patches'/name/'patch.json').read_text())
-            libs = {f['path'] for f in pj['files'] if f['path'].endswith('.dylib') or f['path'].endswith('/Metal')}
+            libs = {f['path'] for f in pj['files'] if f['path'].endswith(('.dylib', '/Metal', '/MTLCompiler'))}
             self.assertTrue(libs)
             self.assertLessEqual(libs, REQUIRED | COMPANIONS, name)
-        self.assertFalse({r for r in REQUIRED | COMPANIONS if 'MTLCompiler' in r or 'libMTLIntelCompilerPlugin' in r})
+        # OCLP's 3802 compiler and the Intel plugin stay on disk (metal-argbuf's hook reads libIGIL-Metal's locals)
+        self.assertFalse({r for r in REQUIRED | COMPANIONS if '/3802/' in r or 'libMTLIntelCompilerPlugin' in r})
+
+    def test_the_reviewed_roots_are_the_cache_feature(self):
+        feature = json.loads((TOP/'src/cache/shared-cache/features/fold-in-metal27-26B131.json').read_text())
+        self.assertEqual({p.lstrip('/') for p in feature['providers'].values()}, REQUIRED | COMPANIONS)
 
     # 2. provider bytes
     def test_a_new_hello_or_live_text_revision_is_refused_until_the_artifact_is_rebuilt(self):
@@ -133,13 +138,13 @@ class StandIn(unittest.TestCase):
 
     def test_a_file_provider_is_keyed_by_its_install_path(self):
         root = self.roots[-1]
-        sources = {Path(r).name: dict(install_path='/' + r, origin='system', path=f'{SYSTEM_AT}/{r}',
-                                      sha256=sha((self.system/r).read_bytes())) for r in self.roots}
-        sources[Path(root).name] = dict(install_path='/' + root, origin='file', path='/artifacts/live-text/' + root,
+        sources = {r: dict(install_path='/' + r, origin='system', path=f'{SYSTEM_AT}/{r}',
+                           sha256=sha((self.system/r).read_bytes())) for r in self.roots}
+        sources[root] = dict(install_path='/' + root, origin='file', path='/artifacts/live-text/' + root,
                                         sha256=sha((self.system/root).read_bytes()))
         art = self.make_artifact(providers=sources)
         self.assertEqual(fold.check_providers(self.system, art['roots'], art['providers']), art['providers'])
-        sources['y'] = dict(sources[Path(root).name], origin='download')
+        sources['y'] = dict(sources[root], origin='download')
         with self.assertRaisesRegex(SystemExit, 'unknown origin'):
             self.make_artifact(providers=sources)
 
@@ -282,7 +287,9 @@ class Format(unittest.TestCase):
             found += 1
             art = fold.load_artifact(folder)
             required, companions = fold.reviewed()
-            fold.check_roots(art['roots'], required, companions)
+            # families made with OCLP's Metal wrapper (MetalOld and its companions): a Metal27 image refuses them
+            with self.assertRaisesRegex(SystemExit, 'not reviewed: .*MetalOld.dylib'):
+                fold.check_roots(art['roots'], required, companions)
             self.assertEqual(set(art['roots']), set(art['providers']))
             self.assertEqual(len(art['roots']), 26)
             self.assertIn('dyld_shared_cache_x86_64.map', art['inputs'])

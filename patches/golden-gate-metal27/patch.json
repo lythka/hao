@@ -1,10 +1,10 @@
 {
- "pack": "metal27-trial",
+ "pack": "metal-3802",
  "stage": "oclp-hook",
  "inputs": [
   "metal27_installed"
  ],
- "status": "dev",
+ "status": "product",
  "files": [
   {
    "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
@@ -100,6 +100,11 @@
    "path": "System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver",
    "present": true,
    "why": "the stand-ins route to OCLP's Metal 3802/31001 stack, which the hardware layer installs"
+  },
+  {
+   "path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib",
+   "present": true,
+   "why": "the stand-ins bind 3802's dlsym import to this library (metal-compiler-compat), so its AIR repairs run in process"
   }
  ]
 }
