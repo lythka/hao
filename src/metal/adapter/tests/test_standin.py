@@ -160,6 +160,41 @@ class Standin(Harness):
         self.assertIn(b'-std=metal3.0', s)
         self.assertIn(b'/x/com.apple.metalfe', s)
 
+    def req15(self, name=b'', at=0xa8, slot13=(0, 0)):
+        """A type-15 request in 27's framing: 0x128-byte header, constants, module, then the specialized name (NUL,
+        padded to 16) with its (offset, size) pair at AT; 31001's pair at 0x88 holds SLOT13."""
+        body = bytearray(0x128) + bytes(range(256)) * 4
+        w = [0] * (0x128 // 4)
+        w[0], w[1], w[2], w[3] = 0x6800000, 0x100840, 0x128, 0xf4
+        w[0x88 // 4], w[0x8c // 4] = slot13
+        if name:
+            n = name + b'\0' + bytes(-(len(name) + 1) % 16)
+            w[at // 4], w[at // 4 + 1] = len(body), len(n)
+            body += n
+        w[0x114 // 4] = len(body)
+        struct.pack_into('<%dI' % len(w), body, 0, *w)
+        return bytes(body)
+
+    def test_req15_specialized_name_moves_to_31001s_slot(self):
+        q = self.req15(b'fill_rect_spec')
+        rc, s, err = self.run_h('req15', self.put('a.req15', q))
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(len(s), len(q))
+        o, n = struct.unpack_from('<II', s, 0x88)
+        self.assertEqual((o, n), struct.unpack_from('<II', q, 0xa8))
+        self.assertEqual(s[o:o + n].split(b'\0')[0], b'fill_rect_spec')
+        self.assertEqual(s[:0x88] + s[0x90:], q[:0x88] + q[0x90:])   # nothing else changes
+
+    def test_req15_left_alone(self):
+        cases = {'no specialized name': self.req15(),
+                 "31001's slot in use": self.req15(b'x_spec', slot13=(0x128, 4)),
+                 'name past the end': self.req15(b'x_spec')[:-8],
+                 'no NUL in the name': self.req15(b'abcdefghijklmno')[:-1] + b'p'}
+        for why, q in cases.items():
+            with self.subTest(why):
+                rc, _, err = self.run_h('req15', self.put('b.req15', q))
+                self.assertEqual(rc, 3, err)
+
 
 def section(kind, data):
     return struct.pack('<QQ', kind, len(data)) + data + bytes(-len(data) % 8)
