@@ -625,6 +625,10 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             else:
                 problems.append('%s: dev-local, cut only into a dev release.json (--dev)' % row)
         elif kind == 'made-on-mac':
+            bad = no_step(row)
+            if bad:
+                problems.append(bad)
+                continue
             made.append({'row': row, 'producer': entry['producer'], 'inputs': entry.get('inputs', []),
                          'reason': entry['reason']})
         elif kind == 'pending':
@@ -922,6 +926,21 @@ def origin_holds(entry, sha256):
     return entry.get('sha256') in (None, sha256)
 
 
+def made_steps():
+    """The rows pipeline/make-on-mac has a step for (its step_rows), read once."""
+    if not hasattr(made_steps, 'rows'):
+        made_steps.rows = runpy.run_path(str(TOP / 'pipeline' / 'make-on-mac'))['step_rows']()
+    return made_steps.rows
+
+
+def no_step(row, steps=None):
+    """The problem of made-on-mac row ROW when pipeline/make-on-mac has no step that makes it (no user's Mac could
+    make it: create-installer would stop there), else None."""
+    if row in (made_steps() if steps is None else steps):
+        return None
+    return '%s: made-on-mac, but pipeline/make-on-mac has no step that makes it' % row
+
+
 def download_item(row, hit, entry):
     """(release.json downloads entry without its pins, problem): a download row's name, url, size (of the file here)
     and sha256 (its input row's). A class entry's own "sha256" is the file its url holds: a row pinning another file
@@ -937,8 +956,8 @@ def download_item(row, hit, entry):
 
 def stream_pins(kind, path, digest, rows):
     """The pins of a download read by byte range (release-classes "stream"), cached in store/cache/pins/DIGEST.json:
-    ipsw: every zip member's size and sha256, and the images golden_gate_userspace decodes from them (its payload's
-    userspace.json); installer: the package TOC's sha256 and every asset zip member's size and sha256."""
+    ipsw: every zip member's size and sha256, the images golden_gate_userspace decodes from them (its payload's
+    userspace.json) and golden_gate_basesystem's image when the release has that row; installer: the package TOC's sha256 and every asset zip member's size and sha256."""
     sys.path.insert(0, str(TOP / 'pipeline' / 'unpack'))
     import ranged, inplace
     cache = TOP / 'store' / 'cache' / 'pins' / (digest + '.json')
@@ -965,6 +984,10 @@ def stream_pins(kind, path, digest, rows):
         meta = json.loads((Path(hit[1][1]) / 'userspace.json').read_text())
         pins = dict(pins, ipsw_sha256=digest, images={role: {'size': c['size'], 'sha256': c['sha256']}
                                                       for role, c in meta['components'].items()})
+        base = rows.get('golden_gate_basesystem')
+        if base and os.path.isfile(base[1][1]):
+            # the BaseSystem ipsw-stream --roles basesystem decodes for make-on-mac (installer art): its row's file
+            pins['images']['basesystem'] = {'size': os.path.getsize(base[1][1]), 'sha256': base[1][0]}
     return pins
 
 

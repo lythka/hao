@@ -503,6 +503,13 @@ DONOR_ROWS = ['tahoe_kmutil', 'tahoe_os_cache_x86_64h', 'tahoe_basesystem', 'tah
               'tahoe_extensions_donors', 'tahoe_driverkit_donors', 'tahoe_boot_donors', 'tahoe_recovery_donors']
 
 
+def step_rows():
+    """Every row a step of steps() makes (release-cut refuses a made-on-Mac row that no step makes)."""
+    import types
+    stub = types.SimpleNamespace(input=None, dry=True)
+    return {row for rows, _ in steps(stub, [], {'golden_build': '', 'donor_build': ''}) for row in rows}
+
+
 def steps(r, fs, a):
     """[(rows it makes, function)] in dependency order."""
     P = lambda row: path(fs, row)
@@ -530,6 +537,25 @@ def steps(r, fs, a):
         if made != out and not r.dry:
             out.parent.mkdir(parents=True, exist_ok=True)
             out.symlink_to(made)
+
+    def gg_basesystem():
+        # the same streamed, pinned path as the userspace images (one decrypt path: ipsw fw aea -k, /usr/bin/aea)
+        out = P('golden_gate_basesystem')
+        ipsw, extra = r.stream('ipsw_27_0')
+        made = Path(tempfile.mkdtemp(prefix='basesystem-', dir=r.work)) / 'out' if not r.dry else r.work / 'basesystem'
+        r.sh(*PY, 'pipeline/unpack/ipsw-stream', '--ipsw', ipsw, '--board', 'j293ap', '--out', made,
+             '--roles', 'basesystem', *(extra or ['--trust-local']))
+        if not r.dry:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.unlink(missing_ok=True)
+            shutil.move(made / 'payload' / 'basesystem.dmg', out)
+            shutil.rmtree(made.parent)
+
+    def installer_art():
+        out = P('golden_gate_installer_art')
+        if not r.dry:
+            out.parent.mkdir(parents=True, exist_ok=True)
+        r.sh(*PY, 'pipeline/unpack/installer-art', I('golden_gate_basesystem'), out)
 
     def kernel():
         out = P('darwin27_kernel').parents[1]
@@ -707,7 +733,8 @@ def steps(r, fs, a):
         completions += [(['live_text_framework'], live_text), (['metal_compiler_compat'], compiler_service)]
     if (TOP / 'src/metal/adapter/on-mac').is_file():
         completions += [(['metal27_installed'], metal27)]
-    return [(['golden_gate_userspace'], gg_userspace), (['darwin27_kernel'], kernel), (['python_site'], python_site),
+    return [(['golden_gate_userspace'], gg_userspace), (['golden_gate_basesystem'], gg_basesystem),
+            (['golden_gate_installer_art'], installer_art), (['darwin27_kernel'], kernel), (['python_site'], python_site),
             (['oclp_hardware'], oclp_hardware), (['qemu_reference_efi'], qemu_reference), (DONOR_ROWS, donors), (['tahoe_kc_builder'], kc_builder),
             (['hello_metallib_golden_gate', 'metallib_repairs_golden_gate'], metallibs),
             (['metal_quad_runtime_golden_gate'], quad)] + completions

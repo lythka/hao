@@ -268,6 +268,38 @@ class MakeOnMac(unittest.TestCase):
     def test_a_failed_producer_stops_the_rest(self):
         self.assertEqual(self.steps(b'a', b_fails=True), (['a', 'b'], ['b']))
 
+    def test_the_installer_art_is_made_from_the_basesystem_the_ipsw_stream_decodes(self):
+        import types
+        calls = []
+        r = types.SimpleNamespace(input=lambda row: self.d / ('input-' + row), work=self.work, dry=True,
+                                  stream=lambda row: ('ipsw-of-' + row, ['--pins', 'p.json']),
+                                  sh=lambda *cmd, **k: calls.append([str(c) for c in cmd]))
+        self.row('golden_gate_basesystem', self.d / 'bs.dmg', None)
+        self.row('golden_gate_installer_art', self.d / 'art.tar', None)
+        todo = M['steps'](r, [self.lock], {'golden_build': 'G', 'donor_build': 'D'})
+        order = [rows[0] for rows, _ in todo]
+        self.assertLess(order.index('golden_gate_basesystem'), order.index('golden_gate_installer_art'))
+        fns = dict((rows[0], fn) for rows, fn in todo)
+        fns['golden_gate_basesystem']()
+        fns['golden_gate_installer_art']()
+        stream, art = calls
+        self.assertIn('pipeline/unpack/ipsw-stream', stream)
+        self.assertEqual(stream[stream.index('--roles') + 1], 'basesystem')
+        self.assertEqual(stream[stream.index('--ipsw') + 1], 'ipsw-of-ipsw_27_0')
+        self.assertIn('--pins', stream)
+        self.assertEqual(art[-3:], ['pipeline/unpack/installer-art', str(self.d / 'input-golden_gate_basesystem'),
+                                    str(self.d / 'art.tar')])
+        self.assertIn('golden_gate_installer_art', M['step_rows']())
+
+    def test_ipsw_stream_refuses_an_unknown_role(self):
+        import subprocess, sys
+        p = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline/unpack/ipsw-stream'), '--ipsw', 'x.ipsw',
+                            '--board', 'j293ap', '--out', str(self.d / 'out'), '--trust-local', '--roles', 'kernel'],
+                           capture_output=True, text=True)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn('--roles', p.stderr)
+        self.assertFalse((self.d / 'out').exists())
+
     def test_runtime_tool(self):
         top = self.d / 'runtime'; (top / 'tools').mkdir(parents=True)
         dev = self.d / 'dev-tool'; dev.write_text('#!/bin/sh\n')

@@ -107,6 +107,18 @@ class Classes(unittest.TestCase):
             for f in e.get('made_on_mac_files', []):
                 self.assertIn(f['from_row'], data, row)
 
+    def test_a_made_on_mac_row_without_a_make_on_mac_step_is_a_problem(self):
+        self.assertIsNone(R['no_step']('golden_gate_installer_art', {'golden_gate_installer_art'}))
+        self.assertIn('no step', R['no_step']('golden_gate_installer_art', {'golden_gate_basesystem'}))
+
+    def test_every_made_on_mac_row_of_a_release_has_a_make_on_mac_step(self):
+        data = R['classes']()
+        for assembly in (RELEASE_ASSEMBLY, TOP / 'pipeline/assemblies/generic-26B131.json'):
+            made = [r for r, _ in R['release_rows'](assembly) if data.get(r, {}).get('class') == 'made-on-mac']
+            if assembly == RELEASE_ASSEMBLY:          # the one that names the USB installer's Recovery
+                self.assertIn('golden_gate_installer_art', made)
+            self.assertEqual([r for r in made if R['no_step'](r)], [], assembly.name)
+
     def test_every_row_of_the_assembly_is_classified(self):
         data = R['classes']()
         self.assertEqual([r for r, _ in R['release_rows'](ASSEMBLY) if r not in data], [])
