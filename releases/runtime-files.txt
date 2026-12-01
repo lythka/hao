@@ -798,6 +798,9 @@ tests/guest/x8.c
 tests/guest/x8calls.S
 tests/guest/x8helper.c
 tests/guest/x8helper.h
+tests/guest/x8sret.c
+tests/guest/x8sret.sh
+tests/guest/x8sretcall.S
 tests/guest/xinhab.sh
 tests/guest/xinhab.swift
 tests/guest/xinhab_lib.swift

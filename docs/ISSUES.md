@@ -408,7 +408,12 @@ rules). A closure that reaches its result's writer only through an indirect call
 (BLR) is still not recognized. The caller's evidence is only that its image has Swift metadata:
 a guest C function returning a struct through x8, called by C code in such an
 image, would get rax rather than the C caller's sret pointer (rdi). Requiring
-a Swift-calling-convention caller is open.
+a Swift-calling-convention caller is open. `guest/x8sret` (xfail) is that case:
+the guest result overwrites the three words a stale rax points to, the caller's
+buffer stays unwritten and the arguments are one register off. An untyped
+entry carries no record of its caller's convention beyond the caller's image,
+and narrowing the image rule would also drop the unmarked Swift closures it
+exists for.
 
 ## Single-payload enums whose one empty case is a pointer's XI0
 

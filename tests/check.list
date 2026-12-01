@@ -58,6 +58,7 @@ guest/maskhandler	120	par	tests/guest/maskhandler.sh
 guest/hfasret	300	par	tests/guest/hfasret.sh
 guest/identity	300	par	tests/guest/identity.sh
 guest/indirect-x8	300	par	tests/guest/indirect-x8.sh
+guest/x8sret	300	xfail	tests/guest/x8sret.sh
 guest/keypath	300	par	tests/guest/keypath.sh
 guest/libval	300	par	tests/guest/libval.sh
 guest/lvswitches	300	par	tests/guest/lvswitches.sh
