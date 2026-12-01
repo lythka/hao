@@ -45,7 +45,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-shader-caches | 78ebd0a2cf66 | unfinished | post | yes | - | shader_caches_golden_gate e2d206dc shader-caches-26B131-20261112-3834bc34ea70 |
 | golden-gate-shared-cache | 5d0ef4cf3d7c | product | oclp-hook | yes | alpha-v0.1.0-fold, dev-beta-candidate-fold, dev-bs-test-fold | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
 | golden-gate-shared-cache-catalog | e04d9962fc35 | experiment | oclp-hook | yes | dev-bs-test-fold-catalog, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-full-witness | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
-| golden-gate-shared-cache-install | 776b29ac8ed1 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder d57be3dc cache-builder.tar.gz; swift_metadata_catalog 054f97cf swift-catalog.json.gz |
+| golden-gate-shared-cache-install | 045d272818cf | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder 549fec31 cache-builder.tar.gz; swift_metadata_catalog 054f97cf swift-catalog.json.gz |
 | golden-gate-store | 130efe258eab | product | oclp-hook | yes | dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-lite-alpha-v0.1.0, dev-ssh-full-witness | store_service 032e5b52 store-26B131-20261116-1f9b799c; edit_engine - edit-engine |
 | golden-gate-unsupported-daemons | 15a125455778 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | - |
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | alpha-v0.1.0-fold, alpha-v0.1.0, beta-v0.0.1, dev-alpha-v0.1.0, dev-beta-candidate-fold, dev-beta-v0.0.1, dev-bs-test-fold-catalog, dev-bs-test-fold, dev-bs-test, dev-lite-alpha-v0.1.0, dev-ssh-alpha-v0.1.0-fold-catalog, dev-ssh-alpha-v0.1.0, dev-ssh-full-witness, generic, golden-gate-26B131 | - |
@@ -282,7 +282,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map`: from hao
   - `System/Library/CoreServices/golden-gate-shared-cache.json`: from hao
-- **golden-gate-shared-cache-install** 776b29ac8ed1
+- **golden-gate-shared-cache-install** 045d272818cf
   - 37 files under `System/`, from hao
 - **golden-gate-store** 130efe258eab
   - `usr/lib/hao/hao-appstore-policy.dylib`: from hao (row store_service)

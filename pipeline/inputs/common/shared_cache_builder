@@ -2,4 +2,7 @@
 # files of src/cache/shared-cache, and since then they moved from tools/shared-cache, its vendored headers became
 # third_party submodules, the producers became src/build targets with make swift-filter added, and the bundled
 # llvm_disasm and four serializer rows were re-pinned (same code, path-independent bytes).
-d57be3dc6e8ff1714ff98dcfc1725d521071b25a715cf958345d7df16277b080 store/artifacts/cache-builder-20261127-98f20e2dcf35/cache-builder.tar.gz
+# 20261130: src/build cache-builder at ccd89ae0 (v0.0.1 integration): the Swift metadata builder, the Metal27
+# fold fixes (superclass by address in a cut provider, sparse providers above 4 GiB), the fold-in-metal27-26B131
+# feature file.
+549fec31f980f9816b2d1bf1a6093b5aac540d8e17c28df7bb5a9a81fa6048ca store/artifacts/cache-builder-20261130-f2493171b15a/cache-builder.tar.gz
