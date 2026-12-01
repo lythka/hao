@@ -14,7 +14,6 @@ golden-gate-av1-encoder-x86       # VideoToolbox offers the AV1 software encoder
 golden-gate-metal-libraries       # the build's own RenderBox/Tungsten/MPS/MetalFX/CoreRE metallibs repaired for the HD 4000 compiler; deliberately supersedes OCLP's Tahoe RenderBox/Tungsten copies
 golden-gate-windowserver-filter   # two WindowServer rendering paths (Siri bubble filter, backdrop clipping); loads through golden-gate-userspace's display shim
 golden-gate-corespotlight-compat  # the CoreSpotlight getter 27's corespotlightd/managedcorespotlightd call on every query
-metalold-selectors                # Metal selectors OCLP's MetalOld does not answer, via a weak dylib in the HD 4000 Metal driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-framebuffer     # framebuffer reads for RenderBox symbols, a second weak dylib in the same driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-argbuf          # Metal argument buffers + ASTC textures (src/shims/argbuf): iCBE wrapper and a third weak dylib in the HD 4000 Metal driver; after metal-libraries (its iCBE) and metal-framebuffer; 26B131 only
 golden-gate-hd4000-planes         # HD 4000 plane textures (diag#0025 Photos zoom, diag#0024 bands): a fourth weak dylib in the HD 4000 Metal driver gives planes whose pitch differs from plane 0's a shadow texture; after golden-gate-metal-argbuf (previous weak dylib); 25G342 donor (26B131) only

@@ -55,8 +55,8 @@ class Declaration(unittest.TestCase):
     def test_same_bytes_as_add_weak_dylib_on_a_synthetic_driver(self):
         driver = fixture.dylib(size=0x3000, text_at=0x1000, text_size=0x1000,
                                ident=b'/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/AppleIntelHD4000GraphicsMTLDriver')
-        # as the file is when this recipe runs: the selectors and framebuffer recipes' weak load commands are in it
-        driver, _, _ = engine.macho.add_dylib(driver, '/usr/lib/libmetalold-selectors.dylib', weak=True)
+        # as the file is when this recipe runs in the HD 4000 sets: the framebuffer recipe's weak load command is in it
+        # (metalold-selectors' comes before it only on the OCLP fallback)
         driver, _, _ = engine.macho.add_dylib(driver, '/usr/lib/libmetal-framebuffer.dylib', weak=True)
         out, record = engine.apply(SPEC, driver, repo=str(TOP))
         self.assertEqual(out, script_output(driver))

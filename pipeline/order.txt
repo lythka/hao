@@ -13,11 +13,11 @@ golden-gate-dyld-internal          # dyld alone counts as an internal install (i
 golden-gate-launchd-warm           # launchd starts kernelmanager_helper (RunAtLoad) for the OpenCore kexts' load reports and, until Setup is done, mbsystemadministration for loginwindow, both Interactive; after golden-gate-userspace (same launchd job cache)
 golden-gate-av1-encoder-x86        # AV1 encoding for arm64-only callers on the x86_64 Mac (diag#0053): after golden-gate-launchd-warm, its position in the sets
 golden-gate-metal-libraries        # the build's own RenderBox/Tungsten/MPS/MetalFX/CoreRE metallibs and SetupAssistantSupportUI's hello library repaired for the HD 4000 compiler; deliberately supersedes OCLP's Tahoe RenderBox/Tungsten copies
-golden-gate-hello                  # retired (metal-3802-extras): un-skip and libhelloblur in OCLP's Metal wrapper, which golden-gate-metal27 replaces; its hello library moved to golden-gate-metal-libraries
+golden-gate-hello                  # fallback (metal-3802-extras): un-skip and libhelloblur in OCLP's Metal wrapper, which golden-gate-metal27 replaces; its hello library moved to golden-gate-metal-libraries
 golden-gate-windowserver-filter    # two WindowServer rendering paths (Siri bubble filter, backdrop clipping); loads through golden-gate-userspace's display shim
 golden-gate-corespotlight-compat   # the CoreSpotlight getter 27's corespotlightd/managedcorespotlightd call on every query
 metal-metalold                     # OCLP MetalOld for the 26B131 build (in no current set): before metalold-selectors, which answers its selectors
-metalold-selectors                 # Metal selectors OCLP's MetalOld does not answer, via a weak dylib in the HD 4000 Metal driver; built for 26A428, not yet checked on 26B131
+metalold-selectors                 # fallback (metal-3802-extras): Metal selectors OCLP's MetalOld does not answer, via a weak dylib in the HD 4000 Metal driver; golden-gate-metal27's Metal answers them itself
 golden-gate-metal-framebuffer      # framebuffer reads for RenderBox symbols, a second weak dylib in the same driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-argbuf           # Metal argument buffers + ASTC textures (src/shims/argbuf): iCBE wrapper and a third weak dylib in the HD 4000 Metal driver; after metal-libraries (its iCBE) and metal-framebuffer; 26B131 only
 golden-gate-hd4000-planes          # HD 4000 plane textures (diag#0025 Photos zoom, diag#0024 bands): a fourth weak dylib in the HD 4000 Metal driver gives planes whose pitch differs from plane 0's a shadow texture; after golden-gate-metal-argbuf (previous weak dylib); 25G342 donor (26B131) only

@@ -47,7 +47,9 @@ class Declaration(unittest.TestCase):
         for s in ('beta-v0.0.1', 'dev-beta-v0.0.1', 'golden-gate-26B131', 'dev-bs-test'):
             names = P['names'](TOP / 'pipeline' / 'sets' / (s + '.txt'))
             self.assertIn('golden-gate-metal27', names, s)
-            self.assertNotIn('golden-gate-hello', names, s)          # its wrapper edits are gone with the wrapper
+            # the wrapper-, MetalOld- and app-only patches are on the opt-in OCLP fallback (metal-3802-extras)
+            for gone in ('golden-gate-hello', 'golden-gate-shader-caches', 'metalold-selectors'):
+                self.assertNotIn(gone, names, s)
         compat = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib'
         self.assertIn(compat, [c['path'] for c in PATCH['preconditions']])
 
