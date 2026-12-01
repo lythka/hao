@@ -66,6 +66,27 @@ class Build(unittest.TestCase):
         again = B['build']('hello', t, out / 'again', {})
         self.assertEqual(made, again)      # same command, same bytes
 
+    def test_a_mac_without_developer_tools_builds_a_target_that_compiles_nothing(self):
+        """make-on-mac on a user's Mac: xcrun answers "no developer tools"; the record says no toolchain."""
+        d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
+        (d / 'bin').mkdir()
+        (d / 'bin' / 'xcrun').write_text('#!/bin/sh\necho "xcrun: no developer tools on this Mac" >&2\nexit 1\n')
+        (d / 'bin' / 'xcrun').chmod(0o755)
+        keep = {k: os.environ.get(k) for k in ('PATH', 'SDKROOT', 'HAO_BUILD_SDK', 'HAO_LLVM_TOOLCHAIN', 'CC')}
+
+        def restore():
+            for k, v in keep.items():
+                os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        self.addCleanup(restore)
+        for k in keep:
+            os.environ.pop(k, None)
+        os.environ['PATH'] = '%s:/usr/bin:/bin' % (d / 'bin')     # the failing xcrun comes first
+        t = dict(group='vm', dir='src/vm/ssdvm', arch='x86_64', outputs=['o'],
+                 steps=[['/bin/sh', '-c', 'echo x > {out}/o']])
+        made = B['build']('plain', t, d / 'out', {})
+        self.assertEqual(list(made), ['o'])
+        self.assertIsNone(json.loads((d / 'out' / 'build.json').read_text())['toolchain'])
+
     def test_a_need_must_be_given(self):
         d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
         t = dict(group='vm', dir='src/vm/ssdvm', arch='x86_64', outputs=['x'], needs={'kit': 'a folder'},

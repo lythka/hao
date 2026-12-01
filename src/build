@@ -182,6 +182,15 @@ def compilers():
     return compilers
 
 
+def toolchain():
+    """The record's toolchain; None on a Mac without developer tools (a user's Mac running make-on-mac), where a
+    target that compiles nothing (metallib-hello, a Python function) still builds."""
+    try:
+        return compilers().describe()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
 def source_state():
     S = runpy.run_path(str(TOP / 'pipeline' / 'source_commit.py'))
     return S['commit'](TOP), S['dirty'](TOP)
@@ -229,7 +238,7 @@ def build(name, t, out, given):
                 sources[str(q.relative_to(TOP))] = sha256(q)
     record = dict(target=name, commit=commit, dirty=dirty,
                   date=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
-                  sources=sources, toolchain=compilers().describe(),
+                  sources=sources, toolchain=toolchain(),
                   commands=[c if isinstance(c, str) else ' '.join(c).replace(str(TOP) + '/', '')
                             .replace(str(out), 'OUT') for c in commands],
                   outputs={o: s for o, (s, _) in made.items()})
