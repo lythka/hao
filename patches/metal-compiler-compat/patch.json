@@ -4,8 +4,7 @@
  "inputs": ["metal_compiler_compat"],
  "status": "product",
  "files": [
-  {"path": "System/Library/Frameworks/Metal.framework/Versions/A/XPCServices/MTLCompilerService.xpc/Contents/MacOS/MTLCompilerService", "origin": {"kind": "hao", "row": "metal_compiler_compat", "note": "OCLP's legacy MTLCompilerService with a load command for libhaoMetalCompilerCompat.dylib added and re-signed ad hoc, made by src/metal/live-text compiler-service; installed whole from the overlays; made from OCLP's service of the same build"}, "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
-  {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib", "origin": {"kind": "hao", "row": "metal_compiler_compat", "note": "new file: the shader repair library the service loads at startup"}, "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
+  {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/Libraries/libhaoMetalCompilerCompat.dylib", "origin": {"kind": "hao", "row": "metal_compiler_compat", "note": "new file: the shader repair library golden-gate-metal27's MTLCompiler stand-in binds into 3802 in every compiling process"}, "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
   {"path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM.dylib", "edits": "edits/libllvm-31001.json", "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
  ],
  "requires": {"os": ["26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": ["intel-ivb"], "firmware": "any"},

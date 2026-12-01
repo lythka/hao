@@ -12,8 +12,8 @@ hao-runtime                        # hao, plus an x86_64 launch slice in every a
 golden-gate-dyld-internal          # dyld alone counts as an internal install (internalInstall() edit), so OCLP's Metal roots load without ic_csr_internal; after hao-runtime (its dyld)
 golden-gate-launchd-warm           # launchd starts kernelmanager_helper (RunAtLoad) for the OpenCore kexts' load reports and, until Setup is done, mbsystemadministration for loginwindow, both Interactive; after golden-gate-userspace (same launchd job cache)
 golden-gate-av1-encoder-x86        # AV1 encoding for arm64-only callers on the x86_64 Mac (diag#0053): after golden-gate-launchd-warm, its position in the sets
-golden-gate-metal-libraries        # the build's own RenderBox/Tungsten/MPS/MetalFX/CoreRE metallibs repaired for the HD 4000 compiler; deliberately supersedes OCLP's Tahoe RenderBox/Tungsten copies
-golden-gate-hello                  # first-boot hello and Welcome to Mac: repaired hello shader, un-skip in OCLP's Metal wrapper
+golden-gate-metal-libraries        # the build's own RenderBox/Tungsten/MPS/MetalFX/CoreRE metallibs and SetupAssistantSupportUI's hello library repaired for the HD 4000 compiler; deliberately supersedes OCLP's Tahoe RenderBox/Tungsten copies
+golden-gate-hello                  # retired (metal-3802-extras): un-skip and libhelloblur in OCLP's Metal wrapper, which golden-gate-metal27 replaces; its hello library moved to golden-gate-metal-libraries
 golden-gate-windowserver-filter    # two WindowServer rendering paths (Siri bubble filter, backdrop clipping); loads through golden-gate-userspace's display shim
 golden-gate-corespotlight-compat   # the CoreSpotlight getter 27's corespotlightd/managedcorespotlightd call on every query
 metal-metalold                     # OCLP MetalOld for the 26B131 build (in no current set): before metalold-selectors, which answers its selectors
@@ -22,9 +22,9 @@ golden-gate-metal-framebuffer      # framebuffer reads for RenderBox symbols, a 
 golden-gate-metal-argbuf           # Metal argument buffers + ASTC textures (src/shims/argbuf): iCBE wrapper and a third weak dylib in the HD 4000 Metal driver; after metal-libraries (its iCBE) and metal-framebuffer; 26B131 only
 golden-gate-hd4000-planes          # HD 4000 plane textures (diag#0025 Photos zoom, diag#0024 bands): a fourth weak dylib in the HD 4000 Metal driver gives planes whose pitch differs from plane 0's a shadow texture; after golden-gate-metal-argbuf (previous weak dylib); 25G342 donor (26B131) only
 golden-gate-metal-gva              # opt-in (metal-3802-extras), unfolded images only: OCLP's AppleGVA reports Intel hardware JPEG decode unavailable (diag#0025 strip); after the OCLP overlay, before golden-gate-shared-cache (which refuses a changed provider)
-metal-compiler-compat              # Live Text 1/3: OCLP's legacy MTLCompilerService loads src/cache/metallib's compat.dylib (runtime-generated shaders); OS-independent service, row in golden/26B131
-golden-gate-live-text-shared       # Live Text 2/3: Vision text recognition runtime in /usr/lib/hao-live-text via libhelloblur; after golden-gate-hello and metal-compiler-compat; 26B131 only (refuses another MPSNDArray library)
-golden-gate-metal27                # opt-in (metal27), for a later release: 27.2.1's own Metal for every process (Metal27 + shim in place of OCLP's wrapper, the MTLCompiler 32023/32024 stand-in); after golden-gate-hello, whose wrapper edits it replaces, and metal-compiler-compat (its precondition); before the shared-cache fold (its files are providers of fold-in-metal27-26B131)
+metal-compiler-compat              # Live Text 1/3: src/cache/metallib's compat library (runtime-generated shaders) and the 31001 libLLVM helper path; golden-gate-metal27's stand-in binds it into 3802
+golden-gate-live-text-shared       # Live Text 2/3: Vision text recognition runtime in /usr/lib/hao-live-text, which golden-gate-metal27's shim weakly loads; 26B131 only (refuses another MPSNDArray library)
+golden-gate-metal27                # the system's Metal: 27.2.1's own (Metal27 + its shim in place of OCLP's wrapper, the MTLCompiler 32023/32024 stand-in in every process); after metal-compiler-compat (its precondition), before the shared-cache fold (its files are providers)
 golden-gate-ids                    #
 golden-gate-store                  #
 golden-gate-shared-cache           # B image only: the OS cryptex x86_64 cache becomes the rebuilt family (row rebuilt_cache) that holds the on-disk providers, which leave System; after every recipe that changes a provider, before golden-gate-native-identities
@@ -38,7 +38,7 @@ golden-gate-live-text-service      # Live Text 3/3: drop RestrictEvents' revbloc
 golden-gate-user-seed              # seed.zsh daemon: copies PerUserSeed (is/, metal/, fonts/) into each new account before its apps start. Before the three seeds below, which fill PerUserSeed
 golden-gate-user-template          # first-login containers, chronod widget descriptors and Reminders stores in /Library/User Template (copied into each new account); before any account exists
 golden-gate-font-registry          # fontd registries of this build: Setup's in place, the user seed into PerUserSeed/fonts
-golden-gate-shader-caches          # HD 4000 Metal caches harvested from this build: system accounts in place, user trees into PerUserSeed/metal
+golden-gate-shader-caches          # opt-in (metal-3802-extras), unfinished: MetalOld's cache records, which golden-gate-metal27's Metal never reads; remake from a harvest of a Metal27 image
 golden-gate-icon-caches            # IconServices store and root/Setup indexes harvested from this build; user index into PerUserSeed/is
 golden-gate-wallpaper-export       # WallpaperAgent's export of this build's default wallpaper into PerUserSeed/wallpaper; after golden-gate-user-seed, which places it
 golden-gate-mobile-assets          # Apple's MobileAssets harvested after a first login of this build, so the first login does not download them

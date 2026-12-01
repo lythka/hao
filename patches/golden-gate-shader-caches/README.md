@@ -1,5 +1,10 @@
 # golden-gate-shader-caches
 
+**Out of every set since 2026-11-30** (status unfinished, opt-in pack `metal-3802-extras`): its records are MetalOld's
+(`com.apple.metal/31001` and `0_0`, keyed by MetalOld), and the image's Metal is now 27.2.1's own
+([golden-gate-metal27](../golden-gate-metal27/README.md)), which keys its own caches, so every record would be a miss.
+To bring it back: harvest an image with golden-gate-metal27 (`src/cache/seeds`) and pin that as the row.
+
 The HD 4000 Metal shader caches of this OS build, so Language Chooser, Setup, the login window and the first desktop
 use compiled shaders instead of compiling them on the 2012 CPU. One input, `shader_caches_golden_gate`, made by
 `src/cache/seeds/seeds` from a harvest of an image of the same build (`src/cache/seeds/README.md`).

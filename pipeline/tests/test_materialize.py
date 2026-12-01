@@ -382,8 +382,8 @@ class Materialize(unittest.TestCase):
         self.recipe('hello', [{'path': METAL, 'edits': 'edits/m.json'}],
                     {'m.json': literal('x', 4, '6F', '4F', sign={'mode': 'adhoc', 'identifier': 'Metal'})})
         self.recipe('metal27', [{'path': METAL, 'origin': {'kind': 'hao', 'row': 'one'}}])
-        report, out = self.run_all(packs={'hello': 'metal-3802', 'metal27': 'metal27'})
-        self.assertEqual((out / 'metal27/files' / METAL).read_bytes(), b'\xcf\xfa\xed\xfe one')
+        report, out = self.run_all(packs={'hello': 'metal-3802', 'metal27': 'metal27-trial'})
+        self.assertEqual((out / 'metal27-trial/files' / METAL).read_bytes(), b'\xcf\xfa\xed\xfe one')
         self.assertEqual(report[METAL]['writers'], ['hello', 'metal27'])
         self.assertFalse(report[METAL]['base']['edited'])     # what it replaces: OCLP's wrapper as installed
         self.assertFalse((out / 'metal-3802').exists())
