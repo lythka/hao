@@ -123,6 +123,45 @@ class TemplateTests(unittest.TestCase):
         self.assertTrue(any('mapped cache identity' in e for e in broken['errors']))
 
 
+class FeatureTests(unittest.TestCase):
+    def test_feature_counters_are_summarized_and_templated(self):
+        uuid_words = struct.unpack('<QQ', bytes.fromhex('11111111222233334444555555555555'))
+        p = profile()
+        p.update(cache_base=0x7ff800000000, cache_end=0x7ffa00000000, features=[
+            dict(id=1, name='dyld-objc-selector-table', symbol='__dyld_get_objc_selector', mode='calls',
+                 address=0x7ff800009000, returns=[]),
+            dict(id=10, name='objc-selector', symbol='__sel_registerName', mode='where', address=0x7ff800008000,
+                 returns=[0x7ff800008040])])
+        lines = ['B\t11111111-2222-3333-4444-555555555555\t1', f'I\t{uuid_words[0]:x}\t{uuid_words[1]:x}\t2',
+                 'F\t1\t-1\t40', 'F\t10\t-1\t30', 'F\t10\t1\t25', 'F\t10\t2\t4', 'F\t10\t0\t1', 'E']
+        result = summarize_capture('\n'.join(lines), '', p)
+        self.assertTrue(result['complete'], result['errors'])
+        self.assertEqual(result['features']['dyld-objc-selector-table'],
+                         dict(symbol='__dyld_get_objc_selector', mode='calls', calls=40))
+        self.assertEqual(result['features']['objc-selector'],
+                         dict(symbol='__sel_registerName', mode='where', calls=30, null=1, cache=25, runtime=4))
+        script = generate_capture(p, 5)
+        self.assertIn('pid$target::-:CACHEADDR_7ff800009000_END\n{\n @cf[1,-1]=count();', script)
+        self.assertIn('/cf_on[tid,uregs[R_RSP]]==10/', script)
+        self.assertIn('this->v<0xCACHEADDR_7ffa00000000_END', script)
+        self.assertIn('printa("F\\t%d\\t%d\\t%@d\\n",@cf)', script)
+
+
+class FieldNameTests(unittest.TestCase):
+    def test_a_field_named_like_a_row_key_is_kept_apart(self):
+        uuid_words = struct.unpack('<QQ', bytes.fromhex('11111111222233334444555555555555'))
+        p = profile()
+        p['entries'] = [dict(id=1, kind='fixed-array', symbol='swift_getFixedArrayTypeMetadata', address=0x7ff800005000,
+                             fields=['count', 'request'], sources={}, inline=['RDX'], array=None, result='response',
+                             returns=[0x7ff800005040])]
+        lines = ['B\t11111111-2222-3333-4444-555555555555\t1', f'I\t{uuid_words[0]:x}\t{uuid_words[1]:x}\t2',
+                 'G\t1\t9\t1\t100\t4\t0\t0\t1\t600000001000\t0', 'A\t9\t1\t0\t7ff8000b0000', 'E']
+        result = summarize_capture('\n'.join(lines), '', p)
+        self.assertTrue(result['complete'], result['errors'])
+        row = result['requests'][0]
+        self.assertEqual((row['field_count'], row['count'], row['arguments']), (4, 1, [0x7ff8000b0000]))
+
+
 class DriverTests(unittest.TestCase):
     def test_binder_needs_only_sh_sed_and_vmmap(self):
         with tempfile.TemporaryDirectory() as d:
@@ -148,9 +187,18 @@ class DriverTests(unittest.TestCase):
             subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--bind-only', '--template', str(other),
                             '--out', str(d / 'probes')], check=True, env=env, capture_output=True)
             self.assertEqual((d / 'probes/runtime.d').read_text(), 'pid$target::-:7ff810004000\n{ x=1; }\n')
-            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Control Center',
+            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Control;Center',
                                       '--out', str(d / 'x')], env=env, capture_output=True, text=True)
             self.assertNotEqual(refused.returncode, 0)
+            subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'System Settings', '--out',
+                            str(d / 'spaced'), '--bind-only'], check=True, env=env, capture_output=True)
+            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Safari', '--open',
+                                      'Safari', '--out', str(d / 'z')], env=env, capture_output=True, text=True)
+            self.assertIn('--open needs --user', refused.stderr)
+            refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'Safari', '--open',
+                                      'Safari', '--relaunch', 'gui/501/x', '--user', '501', '--out', str(d / 'w')],
+                                     env=env, capture_output=True, text=True)
+            self.assertIn('not both', refused.stderr)
             refused = subprocess.run(['/bin/sh', str(bundle / 'capture.sh'), '--process', 'ControlCenter',
                                       '--hao-env', 'HAO_INTERP', '--user', '501', '--out', str(d / 'y')],
                                      env=env, capture_output=True, text=True)

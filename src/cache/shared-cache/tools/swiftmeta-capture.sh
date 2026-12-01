@@ -3,29 +3,34 @@
 # Runs as root from a bundle made on the host by `make capture-plan`. Needs /bin/sh, sed, dtrace and vmmap only:
 # no compiled helper and no Python. SIP must allow dtrace (0x20) and task_for_pid (0x4).
 #
-#   capture.sh --process NAME --out DIR [--relaunch SERVICE] [--mode wait|stop|attach] [--pid PID]
+#   capture.sh --process NAME --out DIR [--relaunch SERVICE | --open APP] [--mode wait|stop|early|attach] [--pid PID]
 #              [--seconds N] [--scenario TEXT] [--image-rev REV] [--user UID] [--hao-env NAME]... [--bind-only]
 #   capture.sh --bind-only --template FILE --out DIR    binds another template of the same cache (runtime-probes'
 #                                                       runtime.d) to this boot: no compiled binder needed
 #
 # wait (default): `dtrace -W NAME` stops the process at its exec and enables the probes before it runs.
 # stop: a first dtrace stops the process at exec-success, a second grabs it with -p and sends SIGCONT from BEGIN.
+# early: as stop, but stopped at its first bsdthread_register (libSystem's initializer, after dyld has mapped its
+# images and before any Swift code runs): on 26B131 probes enabled at exec (wait, stop) never fire.
 # attach: -p PID on a running process (a warm capture: requests made before it are not seen).
 # --relaunch gui/501/com.apple.controlcenter restarts that launchd service once dtrace waits (launchctl kickstart -k).
+# --open APP (with --user UID) quits a running NAME, then opens APP (`open -a`) as that user once dtrace waits.
+# NAME is the process name dtrace sees (letters, digits, space, dot, dash, underscore; e.g. "System Settings").
 # --hao-env HAO_BRIDGE_STATS (or HAO_SWIFT_KEYS) is set in the user's launchd domain for the launch and unset after;
 # hao's log lines written during the capture are kept beside the trace.
 set -u
 
 fail() { echo "capture.sh: $*" >&2; exit 1; }
-usage() { sed -n '2,16s/^# \{0,1\}//p' "$0"; exit "${1:-2}"; }
+usage() { sed -n '2,20s/^# \{0,1\}//p' "$0"; exit "${1:-2}"; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 DTRACE=${SWIFTMETA_DTRACE:-dtrace}
 VMMAP=${SWIFTMETA_VMMAP:-vmmap}
 LAUNCHCTL=${SWIFTMETA_LAUNCHCTL:-launchctl}
+OPEN=${SWIFTMETA_OPEN:-/usr/bin/open}
 HAO_LOGS=${SWIFTMETA_HAO_LOGS:-/private/var/log/hao}
 
-process='' mode=wait pid='' seconds='' scenario='' out='' relaunch='' uid='' image_rev='' envs='' bind_only=0
+process='' mode=wait pid='' seconds='' scenario='' out='' relaunch='' uid='' image_rev='' envs='' bind_only=0 app=''
 template=''
 while [ $# -gt 0 ]; do
     case $1 in
@@ -36,6 +41,7 @@ while [ $# -gt 0 ]; do
         --scenario) scenario=$2; shift 2 ;;
         --out) out=$2; shift 2 ;;
         --relaunch) relaunch=$2; shift 2 ;;
+        --open) app=$2; shift 2 ;;
         --user) uid=$2; shift 2 ;;
         --image-rev) image_rev=$2; shift 2 ;;
         --hao-env) envs="$envs $2"; shift 2 ;;
@@ -52,11 +58,11 @@ done
 [ "$bind_only" = 1 ] && [ -z "$process" ] && [ -z "$pid" ] && mode=bind
 case $mode in
     bind) ;;
-    wait|stop) [ -n "$process" ] || fail "--process is required for --mode $mode" ;;
+    wait|stop|early) [ -n "$process" ] || fail "--process is required for --mode $mode" ;;
     attach) [ -n "$pid" ] || fail "--pid is required for --mode attach" ;;
     *) fail "unknown mode $mode" ;;
 esac
-case $process in *[!A-Za-z0-9._-]*) fail "process name: letters, digits, dot, dash, underscore" ;; esac
+case $process in *[!A-Za-z0-9\ ._-]*) fail "process name: letters, digits, space, dot, dash, underscore" ;; esac
 case $pid in *[!0-9]*) fail "--pid must be a number" ;; esac
 [ -f "$here/bundle.env" ] || fail "no bundle.env beside capture.sh"
 . "$here/bundle.env"
@@ -65,6 +71,9 @@ case $seconds in ''|*[!0-9]*) fail "--seconds must be a number" ;; esac
 scenario=$(printf '%s' "$scenario" | tr -cd 'A-Za-z0-9 ._,:+-')
 image_rev=$(printf '%s' "$image_rev" | tr -cd 'A-Za-z0-9._-')
 relaunch=$(printf '%s' "$relaunch" | tr -cd 'A-Za-z0-9/._-')
+case $app in *[!A-Za-z0-9\ ._/-]*) fail "--open: letters, digits, space, dot, dash, underscore, slash" ;; esac
+[ -n "$app" ] && [ -n "$relaunch" ] && fail "give --relaunch or --open, not both"
+[ -n "$app" ] && [ -z "$uid" ] && fail "--open needs --user UID (the user who opens it)"
 for name in $envs; do
     case $name in HAO_BRIDGE_STATS|HAO_SWIFT_KEYS) ;; *) fail "--hao-env: $name is not allowed" ;; esac
 done
@@ -107,10 +116,21 @@ cleanup() { for name in $envs; do "$LAUNCHCTL" asuser "$uid" "$LAUNCHCTL" unsete
 trap cleanup EXIT INT TERM
 
 relaunch_service() {
-    [ -n "$relaunch" ] || return 0
+    [ -n "$relaunch" ] || [ -n "$app" ] || return 0
     sleep 3                                  # dtrace compiles the script and starts waiting
-    "$LAUNCHCTL" kickstart -k "$relaunch" > "$out/relaunch.txt" 2>&1
+    if [ -n "$relaunch" ]; then
+        "$LAUNCHCTL" kickstart -k "$relaunch" > "$out/relaunch.txt" 2>&1
+    else
+        user=$(id -un "$uid") || fail "no user $uid"
+        "$LAUNCHCTL" asuser "$uid" sudo -u "$user" "$OPEN" -a "$app" > "$out/relaunch.txt" 2>&1
+    fi
 }
+
+if [ -n "$app" ] && pkill -x "$process" 2>/dev/null; then
+    n=0
+    while pgrep -x "$process" >/dev/null 2>&1 && [ $n -lt 10 ]; do sleep 1; n=$((n + 1)); done
+    pkill -9 -x "$process" 2>/dev/null
+fi
 
 status=0
 case $mode in
@@ -119,8 +139,10 @@ case $mode in
         dpid=$!
         relaunch_service
         wait $dpid || status=$? ;;
-    stop)
-        "$DTRACE" -q -w -n "proc:::exec-success /execname == \"$process\"/ { stop(); printf(\"%d\\n\", pid); exit(0); }" \
+    stop|early)
+        point="proc:::exec-success"
+        [ "$mode" = early ] && point="syscall::bsdthread_register:entry"
+        "$DTRACE" -q -w -n "$point /execname == \"$process\"/ { stop(); printf(\"%d\\n\", pid); exit(0); }" \
             -o "$out/stopped.txt" 2> "$out/stop.err" &
         spid=$!
         relaunch_service
@@ -168,6 +190,7 @@ cat > "$out/meta.json" <<EOF
   "scenario": "$scenario",
   "mode": "$mode",
   "relaunch": "$relaunch",
+  "open": "$app",
   "seconds": $seconds,
   "cache_uuid": "$CACHE_UUID",
   "slide": "$(cat "$out/slide.txt")",

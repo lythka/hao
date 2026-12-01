@@ -10,9 +10,25 @@ from .exports import require
 REPO = Path(__file__).resolve().parents[5]
 
 
+def locked(path):
+    """True when PATH's SHA256 is an output line of src/outputs.lock (a build of this checkout's source)."""
+    with Path(path).open('rb') as stream:
+        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+    lock = REPO / 'src/outputs.lock'
+    return lock.is_file() and any(line.split()[:1] == [digest] for line in lock.read_text().splitlines())
+
+
 def helper(name, destination=None):
     row = REPO / 'pipeline/inputs/common' / ('shared_cache_' + name.replace('-', '_'))
     path = None
+    # SHARED_CACHE_HELPER_<NAME>=PATH runs a newer build than the row pins, only when src/outputs.lock lists its
+    # bytes (development of the metadata kinds before their rows are re-pinned; the user path clears SHARED_CACHE_*).
+    override = os.environ.get('SHARED_CACHE_HELPER_' + name.replace('-', '_').upper())
+    if override:
+        require(Path(override).is_file() and locked(override),
+                f'helper override for {name} is not a locked output of this checkout: {override}')
+        row = Path('/nonexistent')
+        path = Path(override)
     if row.is_file():
         lines = [line.split('#', 1)[0].split() for line in row.read_text().splitlines()]
         lines = [line for line in lines if line]
