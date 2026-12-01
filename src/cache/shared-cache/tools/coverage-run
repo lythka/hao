@@ -2,10 +2,13 @@
 """Grow the Swift metadata catalog from census captures, with the kinds the catalog already builds (structs and
 enums), and rebuild the family with it. One run folder holds every step; run it again to resume.
 
-    coverage-run all --run RUN --family FAMILY --stock STOCK [--views SYSTEM OS APP DATA] [--ssh "ssh -i KEY root@ADDR"]
+    coverage-run all --run RUN --family FAMILY --stock STOCK [--kinds all] [--views SYSTEM OS APP DATA] [--ssh "ssh -i KEY root@ADDR"]
     coverage-run census-after --run RUN --family NEW_FAMILY --stock STOCK
     coverage-run summary --run RUN --family FAMILY --stock STOCK [--tag TAG]   census + cache features of
                                                         every capture in RUN/captures-TAG, one table
+    coverage-run family --run RUN --family FAMILY --stock STOCK --views SYSTEM OS APP DATA [--kinds all]
+                       after a passed gate, one command to a pinned family: pin, src/build cache-builder (its two
+                       rows), the family from that bundle, pipeline/cache-rebuild/26B131.json, MANIFEST
     coverage-run pin --run RUN --family FAMILY --stock STOCK [--date YYYYMMDD]   the rows of the expansion (after the gate)
 
 RUN/captures-before/NAME are capture.sh output folders taken on FAMILY (the installed family's host copy). Steps,
@@ -34,6 +37,7 @@ The stock cache is mapped on the target with COVERAGE_TARGET_ENV (default: DYLD_
 /private/var/db/hao/coverage/stock-262fa161; add DYLD_SHARED_REGION=private if the RUNBOOK check needs it).
 """
 import argparse
+from collections import Counter
 import gzip
 import hashlib
 import json
@@ -98,11 +102,30 @@ def census(run, family, stock, which):
     return out
 
 
+KINDS = 'value'     # main() sets 'all' for coverage B
+
+
+def b_helpers():
+    """Coverage B's native workers: the newest locked consumer-helpers build (witness-graph, dependency-replay with
+    the new kinds), passed as lock-checked overrides until B's pin re-pins their rows."""
+    sys.path.insert(0, str(SHARED / 'src'))
+    from dyld_rebuild.artifacts import locked
+    env = {}
+    for name, rel in (('WITNESS_GRAPH', 'witness-graph'), ('DEPENDENCY_REPLAY', 'dependency-replay/dependency-replay')):
+        found = [p for p in sorted((REPO / 'store/artifacts').glob('consumer-helpers-*/' + rel)) if locked(p)]
+        if not found:
+            raise SystemExit(f'coverage-run: no locked consumer-helpers build with {rel} under store/artifacts '
+                             '(src/build consumer-helpers --artifact store/artifacts)')
+        env['SHARED_CACHE_HELPER_' + name] = str(found[-1])
+    return env
+
+
 def requests(run, family, stock):
     out = run / 'requests'
     if not (out / 'requests.json').is_file():
         code = make('census-requests', '--family', family / 'dyld_shared_cache_x86_64', '--stock',
-                    stock / 'dyld_shared_cache_x86_64', '--output', out, *captures(run / 'captures-before'))
+                    stock / 'dyld_shared_cache_x86_64', '--output', out, '--kinds', KINDS,
+                    *captures(run / 'captures-before'))
         if code:
             raise SystemExit(f'coverage-run: census-requests failed (exit {code})')
     say((out / 'report.txt').read_text().splitlines()[0])
@@ -120,7 +143,10 @@ def expand(run, stock, ssh):
         return done[-1]
     number = 1 + max([int(p.name.split('-')[1]) for p in run.glob('expand-*')] or [0])
     out = run / f'expand-{number}'
-    env = dict(os.environ, METADATA_TARGET_ENV=os.environ.get('COVERAGE_TARGET_ENV', TARGET_ENV))
+    default = TARGET_ENV if KINDS == 'value' else 'REPLAY_CONTINUE=1'    # B runs on the stock image: no DYLD_*
+    env = dict(os.environ, METADATA_TARGET_ENV=os.environ.get('COVERAGE_TARGET_ENV', default))
+    if KINDS == 'all':
+        env.update(b_helpers())
     if ssh:
         env['METADATA_TARGET_SSH'] = ssh
     else:
@@ -198,9 +224,14 @@ def gate(run, expanded, generated):
     generated_ids = {k for k, v in graph['objects'].items() if 'generated' in v.get('facts', [])}
     retained_ids = {k for k, v in graph['objects'].items() if 'retained' in v.get('facts', [])}
     capture_host = graph['evidence'].get('execution', {})
-    readmitted = []
+    readmitted, kinds = [], Counter()
     for field in ('records', 'witnesses'):
         for i in added[field]:
+            family = layout['records'][index[i]].get('abi_family') if i in index else None
+            kinds[family or ('protocol-witness' if field == 'witnesses' else 'generic-value')] += 1
+            if KINDS == 'value' and family not in (None, 'generic-value', 'protocol-witness'):
+                problems.append(f'added {field[:-1]} {i} is a {family} record: coverage A adds struct and enum '
+                                'keys only')
             if i in retained_ids and i not in generated_ids:
                 readmitted.append(i)    # in the 11-20 expansion, dropped by its replay, passed by this one
             elif i not in generated_ids:
@@ -217,7 +248,7 @@ def gate(run, expanded, generated):
                            catalog_json_sha256=sha256(generated / 'filter/catalog.json'),
                            records=len(new['records']), witnesses=len(new['witnesses'])),
                   added=dict(records=len(added['records']), witnesses=len(added['witnesses']),
-                             readmitted=readmitted),
+                             readmitted=readmitted, by_kind=dict(kinds)), mode=KINDS,
                   replay=dict(lines=len(lines), identity_failures=len(failed), host=host,
                               dropped=json.loads((generated / 'filter/dropped.json').read_text())),
                   capture=dict(execution=capture_host))
@@ -245,6 +276,12 @@ def dyld_license(out):
 
 def builder(run, generated):
     out = run / 'builder'
+    if KINDS == 'all':      # the family's redirects for the new kinds are in the runtime object the bundle carries
+        sys.path.insert(0, str(SHARED / 'src'))
+        from dyld_rebuild.artifacts import locked
+        if not locked(row('shared_cache_runtime_object')):
+            raise SystemExit('coverage-run: the row shared_cache_runtime_object is not this source\'s runtime.o '
+                             '(no redirects for the new kinds): run coverage-run pin --kinds all first')
     if not (out / 'cache-builder.tar.gz').is_file():
         dirty = subprocess.run(['git', '-C', str(REPO), 'status', '--porcelain', '--', 'src/cache/shared-cache'],
                                capture_output=True, text=True).stdout.strip()
@@ -285,11 +322,11 @@ def audit_views(system, os_root):
     say(f'views match 26B131-inputs.json ({len(inventory["files"])} files)')
 
 
-def rebuild(run, bundle, views):
+def rebuild(run, bundle, views, folder='rebuild'):
     """The pinned-builder path of tools/hao cachebuild.build, for a family whose hashes are not known yet."""
     sys.path.insert(0, str(REPO / 'tools/hao/src'))
     import cachebuild
-    out = run / 'rebuild'
+    out = run / folder
     family = out / 'family'
     spec_path = REPO / 'pipeline/cache-rebuild/26B131.json'
     pinned = json.loads(spec_path.read_text())
@@ -456,6 +493,74 @@ PINS = (  # row, file in the run, artifact name, comment
 )
 
 
+def pin_helpers():
+    """Coverage B: the rows of the workers and runtime object that carry the new kinds, from locked builds."""
+    for rowname, pattern in (('shared_cache_witness_graph', 'consumer-helpers-*/witness-graph'),
+                             ('shared_cache_dependency_replay', 'consumer-helpers-*/dependency-replay/dependency-replay')):
+        sys.path.insert(0, str(SHARED / 'src'))
+        from dyld_rebuild.artifacts import locked
+        found = [p for p in sorted((REPO / 'store/artifacts').glob(pattern)) if locked(p)]
+        if not found:
+            raise SystemExit(f'coverage-run: no locked build for {rowname}')
+        relative = found[-1].resolve().relative_to((REPO / 'store').resolve())
+        write_row(rowname, f'{rowname}: the toolchain build with the metadata kinds (KINDS.md), which ran coverage '
+                  'B\'s native construction and replay', sha256(found[-1]), Path('store') / relative)
+    code = subprocess.run([sys.executable, '-I', str(REPO / 'src/build'), 'runtime-helpers', '--check', '--artifact',
+                           str(REPO / 'store/artifacts')], capture_output=True, text=True, env=toolchain_env())
+    if code.returncode:
+        raise SystemExit('coverage-run: src/build runtime-helpers --check failed:\n' + code.stdout[-2000:] + code.stderr[-2000:])
+    made = [p for p in sorted((REPO / 'store/artifacts').glob('runtime-helpers-*/runtime.o'),
+                              key=lambda p: p.stat().st_mtime) if locked(p)]
+    if not made:
+        raise SystemExit('coverage-run: src/build runtime-helpers made no locked runtime.o artifact')
+    target = made[-1]
+    write_row('shared_cache_runtime_object', 'src/build runtime-helpers: the witness runtime object with the '
+              'redirects of the metadata kinds (KINDS.md)', sha256(target),
+              Path('store') / target.resolve().relative_to((REPO / 'store').resolve()))
+
+
+def toolchain_env():
+    env = dict(os.environ)
+    env.setdefault('HAO_LLVM_TOOLCHAIN', str(row('llvm_toolchain')))
+    return env
+
+
+def family_step(run, views, date):
+    """One command from a passed gate to a pinned family: the catalog rows (pin), src/build cache-builder from
+    them (its rows shared_cache_builder and swift_metadata_catalog), the family from that bundle on VIEWS, and
+    pipeline/cache-rebuild/26B131.json. Then commit and run ci."""
+    pin(run, date)
+    result = subprocess.run([sys.executable, '-I', str(REPO / 'src/build'), 'cache-builder', '--update-lock',
+                             '--artifact', str(REPO / 'store/artifacts')], capture_output=True, text=True,
+                            env=toolchain_env())
+    if result.returncode:
+        raise SystemExit('coverage-run: src/build cache-builder failed:\n' + result.stdout[-2000:] + result.stderr[-2000:])
+    sys.path.insert(0, str(SHARED / 'src'))
+    from dyld_rebuild.artifacts import locked
+    made = [p.parent for p in sorted((REPO / 'store/artifacts').glob('cache-builder-*/cache-builder.tar.gz'),
+                                     key=lambda p: p.stat().st_mtime) if locked(p)]
+    if not made:
+        raise SystemExit('coverage-run: no locked cache-builder artifact')
+    bundle = made[-1]
+    if sha256(bundle / 'swift-catalog.json.gz') != sha256(run / 'generate/swift-catalog.json.gz'):
+        raise SystemExit('coverage-run: src/build cache-builder made another catalog than generate did')
+    store = (REPO / 'store').resolve()
+    write_row('shared_cache_builder', f'src/build cache-builder with the coverage {KINDS} catalog',
+              sha256(bundle / 'cache-builder.tar.gz'), Path('store') / (bundle / 'cache-builder.tar.gz').resolve().relative_to(store))
+    write_row('swift_metadata_catalog', 'src/build cache-builder makes these bytes again (swift-catalog.json.gz, from '
+              'the rows swift_catalog_expanded,\n# swift_catalog_allocation and swift_catalog_replay by make swift-filter)',
+              sha256(bundle / 'swift-catalog.json.gz'), Path('store') / (bundle / 'swift-catalog.json.gz').resolve().relative_to(store))
+    family = rebuild(run, bundle, views, folder='family-build')
+    shutil.copyfile(run / 'family-build/26B131.json', REPO / 'pipeline/cache-rebuild/26B131.json')
+    subprocess.run([sys.executable, '-I', str(REPO / 'pipeline/patches.py'), 'manifest'], check=True)
+    say(f'pinned: rows, src/outputs.lock, pipeline/cache-rebuild/26B131.json ({family}); commit, then pipeline/ci')
+
+
+def write_row(name, comment, digest, relative):
+    (REPO / 'pipeline/inputs/common' / name).write_text(f'# {comment}\n{digest} {relative}\n')
+    say(f'{name} {digest[:8]} {relative}')
+
+
 def pin(run, date):
     """Copy the expansion's products into store/artifacts and point the rows at them (hashes computed here)."""
     expanded = max((p for p in run.glob('expand-*') if expand_done(p)), key=lambda p: int(p.name.split('-')[1]))
@@ -473,15 +578,19 @@ def pin(run, date):
         digest = sha256(destination)
         if digest != sha256(source):
             raise SystemExit(f'coverage-run: {destination} exists with other bytes')
-        (REPO / 'pipeline/inputs/common' / name).write_text(f'# {comment}\n{digest} {folder / artifact}\n')
-        say(f'{name} {digest[:8]} {folder / artifact}')
+        write_row(name, comment, digest, folder / artifact)
+    if KINDS == 'all':
+        pin_helpers()
 
 
 def main(argv):
     p = argparse.ArgumentParser(prog='coverage-run', description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('step', choices=('all', 'census-after', 'pin', 'summary'))
+    p.add_argument('step', choices=('all', 'census-after', 'pin', 'summary', 'family'))
     p.add_argument('--tag', default='before', help='summary: the captures-TAG folder')
+    p.add_argument('--kinds', choices=('value', 'all'), default='value',
+                   help='value: coverage A (struct and enum keys); all: coverage B (also tuples, metatypes, '
+                        'existentials, Objective-C class wrappers; native run on a stock-cache image)')
     p.add_argument('--date', help='pin: the artifact folder\'s date (YYYYMMDD)')
     p.add_argument('--run', type=Path, required=True)
     p.add_argument('--family', type=Path, required=True, help='host copy of the family the captures ran on')
@@ -491,10 +600,17 @@ def main(argv):
     p.add_argument('--ssh', help='run the native packets now over this command prefix (else: RUN/exchange)')
     a = p.parse_args(argv)
     run = a.run.resolve()
+    global KINDS
+    KINDS = a.kinds
     family = a.family.resolve()
     if a.step == 'summary':
         census(run, family, a.stock, a.tag)
         summary(run, a.tag)
+        return 0
+    if a.step == 'family':
+        if not a.views:
+            raise SystemExit('coverage-run family: give --views SYSTEM OS APP DATA')
+        family_step(run, a.views, a.date or __import__('time').strftime('%Y%m%d'))
         return 0
     if a.step == 'pin':
         pin(run, a.date or __import__('time').strftime('%Y%m%d'))

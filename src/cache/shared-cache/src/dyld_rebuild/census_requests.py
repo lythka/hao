@@ -27,6 +27,11 @@ from .metadata_graph import MetadataGraph, binary_reference
 from .metadata_inventory import inputs as observation_inputs
 
 ROOT_CLASS = 'built: all-cache struct or enum'
+# --kinds all (coverage B): also keys whose arguments other runtime entry points made, and those results themselves,
+# named by mangled type name for the native worker to resolve (KINDS.md: wrappers, existentials, tuples, metatypes)
+ALL_CLASSES = (ROOT_CLASS, 'built: other entry points')
+NAMED_KINDS = ('tuple', 'metatype', 'existential', 'existential-metatype', 'objc-class')
+RESOLVER = '/usr/lib/swift/libswiftCore.dylib'
 VALUE_KINDS = (17, 18)
 DELTA_MASK = 0x00ffff0000000000
 
@@ -42,13 +47,142 @@ def rebased(raw, base):
     return value + base if value else 0
 
 
+class Namer:
+    """Mangled type names (Swift's mangling, without the $s prefix) of traced or cached metadata, for a native worker
+    to resolve; None when a part cannot be named. A wrong name only fails to resolve on the target (dropped)."""
+
+    def __init__(self, builder):
+        self.b, self.symbols, self.memo = builder, {}, {}
+
+    def symbol(self, address):
+        """The symbol at an unslid installed-family address, from its image's symbol table."""
+        from .runtime_probes import cached_symbols
+        try:
+            image = self.b.irefs.encode(address)['image']
+        except Refusal:
+            return None
+        if image not in self.symbols:
+            try:
+                self.symbols[image] = {a: n for n, a in cached_symbols(self.b.installed, image).items()}
+            except Exception:
+                self.symbols[image] = {}
+        return self.symbols[image].get(address)
+
+    def nominal(self, descriptor):
+        symbol = self.symbol(descriptor)
+        if not symbol or not symbol.startswith('_$s') or not symbol.endswith('Mn'):
+            return None
+        rel = struct.unpack('<i', bytes(self.b.installed.read(descriptor + 4, 4)))[0]
+        parent = descriptor + 4 + (rel & ~1)
+        if rel & 1:
+            parent = rebased(self.b.word(self.b.installed.read, parent), self.b.ibase)
+        if parent:
+            flags = struct.unpack('<I', bytes(self.b.installed.read(parent, 4)))[0]
+            if flags & 0x1f in (16, 17, 18) and flags & 0x80:
+                return None                       # nested in a generic type: its arguments are not one list
+        return symbol[3:-2]
+
+    def static(self, address):
+        symbol = self.symbol(address)
+        if symbol and symbol.startswith('_$s') and symbol.endswith('N'):
+            return symbol[3:-1]
+        symbol = self.symbol(address - 8)
+        if symbol and symbol.startswith('_$s') and symbol.endswith('Mf'):
+            return symbol[3:-2]
+        return None
+
+    def objc_class(self, address):
+        """So<len><name>C for an Objective-C class in the cache (its class_ro name)."""
+        read, base = self.b.installed.read, self.b.ibase
+        try:
+            data = rebased(self.b.word(read, address + 32), base) & ~7
+            name = rebased(self.b.word(read, data + 24), base)
+            text = bytes(read(name, 128)).split(b'\0', 1)[0].decode('ascii')
+        except Exception:
+            return None
+        return f'So{len(text)}{text}C' if text and text.isidentifier() else None
+
+    def protocol(self, ref):
+        if ref & 1:
+            return None                           # an Objective-C protocol: not named here
+        symbol = self.symbol(ref - self.b.census.slide)
+        return symbol[3:-2] if symbol and symbol.startswith('_$s') and symbol.endswith('Mp') else None
+
+    def name(self, value, depth=0):
+        if depth > 16 or value is None:
+            return None
+        census = self.b.census
+        if value in self.memo:
+            return self.memo[value]
+        result = None
+        where = census.where(value)
+        if where == 'cache':
+            offset = value - census.slide - self.b.ibase
+            result = self.static(self.b.ibase + offset)
+            if result is None and offset in self.b.table:
+                key = self.b.table[offset]
+                nominal = self.nominal(self.b.ibase + key[0])
+                params = self.params(self.b.ibase + key[0])
+                if nominal and params is not None and len(key) >= 1 + params:
+                    names = [self.name(self.b.ibase + k + census.slide, depth + 1) for k in key[1:1 + params]]
+                    result = nominal + 'y' + ''.join(names) + 'G' if all(names) and params else None
+        made = census.made.get(value)
+        if result is None and made is not None:
+            r = census.requests[made]
+            args = r['arguments']
+            if r['entry'] in ('generic', 'prespecialized') and census.where(r['descriptor']) == 'cache':
+                d = r['descriptor'] - census.slide
+                nominal, params = self.nominal(d), self.params(d)
+                if nominal and params:
+                    names = [self.name(a, depth + 1) for a in args[:params]]
+                    result = nominal + 'y' + ''.join(names) + 'G' if all(names) else None
+            elif r['entry'] == 'metatype' and args:
+                inner = self.name(args[0], depth + 1)
+                result = inner + 'm' if inner else None
+            elif r['entry'] == 'existential-metatype' and args:
+                inner = self.name(args[0], depth + 1)
+                result = inner + 'Xp' if inner else None
+            elif r['entry'] == 'tuple' and not r.get('descriptor'):     # labels pointer: unlabeled only
+                names = [self.name(a, depth + 1) for a in args]
+                if not names:
+                    result = 'yt'
+                elif all(names) and len(names) > 1:
+                    result = names[0] + '_' + ''.join(names[1:]) + 't'
+            elif r['entry'] == 'existential':
+                superclass, protocols = (args[0] if args else 0), args[1:]
+                names = [self.protocol(p) for p in protocols]
+                if all(names):
+                    plist = (names[0] + '_' + ''.join(names[1:])) if names else 'y'
+                    if superclass:
+                        sup = self.name(superclass, depth + 1)
+                        result = plist + sup + 'Xc' if sup else None
+                    elif r.get('constraint') == 0:
+                        result = plist + 'Xl'
+                    else:
+                        result = plist + 'p'
+            elif r['entry'] == 'objc-class' and census.where(r.get('descriptor') or 0) == 'cache':
+                result = self.objc_class(r['descriptor'] - census.slide)
+        self.memo[value] = result
+        return result
+
+    def params(self, descriptor):
+        flags = struct.unpack('<I', bytes(self.b.installed.read(descriptor, 4)))[0]
+        if flags & 0x1f not in VALUE_KINDS + (16,):
+            return None
+        if not flags & 0x80:
+            return 0
+        offset = 52 if flags & 0x1f == 16 else 36
+        return struct.unpack('<H', bytes(self.b.installed.read(descriptor + offset, 2)))[0]
+
+
 class Builder:
     """Translate one capture's keys (installed-family addresses) into stock-cache constructors."""
 
-    def __init__(self, graph, installed, stock, installed_refs, stock_refs):
+    def __init__(self, graph, installed, stock, installed_refs, stock_refs, kinds='value'):
         self.graph, self.installed, self.stock = graph, installed, stock
         self.irefs, self.srefs = installed_refs, stock_refs
-        self.loads = set()
+        self.loads, self.kinds = set(), kinds
+        self.namer = Namer(self)
 
     def portable(self, offset):
         """A binary reference for an installed-family offset that names the same bytes' place in STOCK."""
@@ -148,10 +282,17 @@ class Builder:
                     raise
         if made is not None and census.requests[made]['entry'] in ('generic', 'prespecialized'):
             return self.generic(made, depth)
+        if self.kinds == 'all' and made is not None and census.requests[made]['entry'] in NAMED_KINDS:
+            name = self.namer.name(value)
+            if name is None:
+                raise Drop(f'{census.requests[made]["entry"]} argument cannot be named')
+            return self.graph.constructor('resolve', name=name)
+        if made is not None:
+            raise Drop(f'argument made by {census.requests[made]["entry"]}')
         raise Drop(f'argument is {where}, not made by a traced generic request')
 
 
-def run(captures, installed_path, stock_path):
+def run(captures, installed_path, stock_path, kinds='value'):
     from .loader_generation import LoaderFamily
     from .swift_census import CacheView, Census, find_slide, image_segments, normalize, vmmap_regions
     from .swift_metadata import References, pointer_entries
@@ -160,7 +301,7 @@ def run(captures, installed_path, stock_path):
     view, family = CacheView.open(installed_path)
     stock = LoaderFamily(stock_path)
     try:
-        builder = Builder(graph, family, stock, References(family), References(stock))
+        builder = Builder(graph, family, stock, References(family), References(stock), kinds)
         builder.ibase = view.base
         entries, _ = pointer_entries(family)
         builder.table = {values[0]: key for key, values in entries.items() if len(values) == 1}
@@ -188,7 +329,7 @@ def run(captures, installed_path, stock_path):
             for i, request in enumerate(requests):
                 if request['entry'] not in ('generic', 'prespecialized'):
                     continue
-                if census.classify(i) != ROOT_CLASS:
+                if census.classify(i) not in (ALL_CLASSES if kinds == 'all' else (ROOT_CLASS,)):
                     continue
                 key = census.key(request)
                 if key in seen:
@@ -205,6 +346,27 @@ def run(captures, installed_path, stock_path):
                     row.update(state='dropped', reason=str(reason))
                     reasons[str(reason).split(':')[0]] += 1
                 observed.append(row)
+            if kinds == 'all':      # the other kinds' own results, as roots of their own (resolved by name)
+                for request in requests:
+                    if request['entry'] not in NAMED_KINDS or census.where(request.get('metadata')) != 'heap':
+                        continue
+                    value = request['metadata']
+                    if ('named', value) in seen:
+                        continue
+                    seen.add(('named', value))
+                    name = builder.namer.name(value)
+                    row = dict(process=process, key=[request['entry'], hex(value)], kind=request['entry'])
+                    if name is None:
+                        row.update(state='dropped', reason=f'{request["entry"]} cannot be named')
+                        reasons[row['reason']] += 1
+                    else:
+                        constructor = graph.constructor('resolve', name=name)
+                        row.update(state='requested', constructor=constructor, name=name)
+                        roots.setdefault(constructor, dict(owner=RESOLVER, processes=set()))
+                        roots[constructor]['processes'].add(process)
+                    observed.append(row)
+        if kinds == 'all':
+            builder.loads.add(RESOLVER)
         for number, (constructor, root) in enumerate(sorted(roots.items()), 1):
             graph.request(f'census-{number}', root['owner'], constructor, source=sorted(root['processes']))
         graph.document['loads'] = sorted(builder.loads)
@@ -223,10 +385,13 @@ def main(argv):
     ap.add_argument('--family', type=Path, required=True, help='the installed family the captures ran on')
     ap.add_argument('--stock', type=Path, required=True, help="Apple's family of the same build (262FA161)")
     ap.add_argument('--output', type=Path, required=True)
+    ap.add_argument('--kinds', choices=('value', 'all'), default='value',
+                    help='value: struct and enum keys (default); all: also keys and results of tuples, metatypes, '
+                         'existentials and Objective-C class wrappers, named for the worker (KINDS.md)')
     ap.add_argument('captures', type=Path, nargs='+', help='capture.sh output folders')
     a = ap.parse_args(argv)
     a.output.mkdir(parents=True, exist_ok=False)
-    graph, observed = run(a.captures, a.family, a.stock)
+    graph, observed = run(a.captures, a.family, a.stock, a.kinds)
     observed_path = a.output / 'observed.json'
     observed_path.write_text(json.dumps(dict(schema=1, kind='swift-census-observed', keys=observed), indent=1,
                                         sort_keys=True) + '\n')

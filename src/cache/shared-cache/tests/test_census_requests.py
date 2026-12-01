@@ -138,5 +138,35 @@ class CensusRequestsTests(unittest.TestCase):
             self.builder.generic(0)
 
 
+    def test_other_kinds_are_named_for_the_worker(self):
+        from dyld_rebuild.census_requests import Namer
+        a = self.a
+        builder = Builder(self.graph, self.installed, self.stock, self.builder.irefs, self.builder.srefs, 'all')
+        builder.ibase, builder.table = BASE, {}
+        names = {a + 0x400: '_$sSiN', a + 0x200: '_$s3Box1BVMn', a + 0x100: '_$s4Pair1PVMn', a + 0x500: '_$ss5ErrorMp'}
+        builder.namer.symbols = {'/A': names}
+        for d in (a + 0x100, a + 0x200):          # top-level descriptors: parent word 0
+            self.installed.memory.put(d + 4, struct.pack('<i', 0))
+        heap = 0x600000001000
+        requests = [dict(entry='generic', descriptor=a + 0x200, arguments=[a + 0x400], metadata=heap),
+                    dict(entry='tuple', descriptor=0, arguments=[heap, a + 0x400], metadata=heap + 0x100),
+                    dict(entry='metatype', arguments=[heap + 0x100], metadata=heap + 0x200),
+                    dict(entry='existential', constraint=1, arguments=[0, a + 0x500], metadata=heap + 0x300),
+                    dict(entry='tuple', descriptor=0x7000, arguments=[a + 0x400, a + 0x400], metadata=heap + 0x400),
+                    dict(entry='generic', descriptor=a + 0x100, arguments=[heap + 0x100, heap + 0x300, 7],
+                         metadata=heap + 0x500)]
+        builder.census = Census(requests)
+        n = builder.namer
+        self.assertEqual(n.name(heap), '3Box1BVySiG')
+        self.assertEqual(n.name(heap + 0x100), '3Box1BVySiG_Sit')
+        self.assertEqual(n.name(heap + 0x200), '3Box1BVySiG_Sitm')
+        self.assertEqual(n.name(heap + 0x300), 's5Error_p')
+        self.assertIsNone(n.name(heap + 0x400))                  # labeled tuple: labels are not in the trace
+        root = builder.generic(5)
+        args = self.graph.document['constructors'][root]['arguments']
+        self.assertEqual([self.graph.document['constructors'][x].get('name') for x in args],
+                         ['3Box1BVySiG_Sit', 's5Error_p'])
+
+
 if __name__ == '__main__':
     unittest.main()
