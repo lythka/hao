@@ -5,6 +5,8 @@ For installing hao on a MacBook Pro (13-inch, Mid 2012) from a release.
 > [!WARNING]
 > Developer preview. Installation erases the target Mac's internal disk and uses reduced security. Keep a backup and use a Mac that holds nothing you need to protect.
 
+**Reduced security.** hao is a developer preview with reduced security: it is not as secure as macOS on a supported Mac. System Integrity Protection is partly off, Apple Mobile File Integrity (code-signature enforcement) is relaxed, and the sealed system volume and Secure Boot are off. Pointer authentication (PAC) is not enforced for the ARM code hao translates. Some Apple programs and programs with special permissions can still have code inserted into them, and a program's Apple signature does not show that it was not changed while running. Install it only on a Mac that holds nothing you need to protect.
+
 ## Requirements
 
 - A Mac, Intel or Apple silicon, running macOS 13 or newer, with internet access and power. A Mac already running hao
