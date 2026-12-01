@@ -1,7 +1,5 @@
-# hao runtime payload for the unfolded 26B131 x86_64 cache (A family, 262FA161), from hao-runtime 89546b4 (main, the
-# v0.0.1 runtime: the boot startup-IPC fix and everything since 497f126): libhao 806c7d2d, libhao_identity e1ba1b18,
-# /usr/libexec/hao d838eee0; adds usr/lib/hao/libhao_swift_compat.dylib. 963 embedded, 965 of 969 AOT caches,
-# 1896 of 1896 interface units for 262FA161.
+# hao runtime payload for the unfolded 26B131 x86_64 cache (A family, 262FA161), from hao-runtime 3c582693 (the v0.0.1
+# stock payload): libhao c21458e3, libhao_identity e1ba1b18 (unchanged); adds usr/lib/hao/libhao_swift_compat.dylib.
 # hash: without root/usr/lib/hao/aot  # made on the user's Mac after the first boot (made_on_mac_files)
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=ee559a5878b12efe9859216eed4e4ccbf5fcf7179698f72676b378986291e273
-0105d5b284ffc1d66d3a66812ef00fdd443eb3dcc535949f90c1b00e92d340fa store/artifacts/hao-runtime-26B131-20261130-89546b4-stock/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=a2501a266c4e6326a61f9b0039b66558bde4d4ba15536df511143c4027f3cc0f
+5391a5f334bf9f3fb0e3178a51be7a085b81546e81681edcb9e2624cdf14551e store/artifacts/hao-runtime-26B131-20261201-3c58269-stock/payload
