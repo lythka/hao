@@ -9120,3 +9120,51 @@ Limits: forwarded messages (`_objc_msgForward` IMPs) still ask the receiver
 for its method signature at every message: the answer belongs to the
 receiver (a proxy's target), not to its class. The va_sels rows still look
 up their owner class and method at every message.
+
+## Direct-mapped address memos repeated dladdr on a collision (2026-12-01)
+
+Five per-address answers on the native-call and callback paths
+(runtime.c `native_swift_symbol`, asked at every native call whose plan is
+not a Swift one; `guest_swift_symbol` and `guest_reads_x8`, at callbacks
+without a signature; `native_swift_image`; `native_frame_size`, at Swift
+async callbacks and resumes) were kept in direct-mapped tables indexed by
+the address's low bits. Native functions are 16-byte aligned, so only a
+quarter of the slots were used, and two hot addresses in one slot evicted
+each other: each alternate call repeated a `dladdr` symbol search or a scan
+of the guest image's whole symbol table. The tables are now 4-way sets
+chosen by a hash of the address (`addr_memo_get`/`addr_memo_put`), still
+single atomic words with no lock or allocation, since callbacks run in
+signal handlers. Not timed: the thrash needed two hot callees at a matching
+address. Tests: callbacks, callback-routes, deepcallback, swiftcallcb,
+swiftcallee, swiftpop, swiftthunks, run-async, asyncnil, swiftls,
+indirect-x8, sret-forward, blocks2, swift-object-callbacks, host/runtime.
+
+Limits: five hot addresses in one set still evict each other.
+
+## Key path patterns were looked up under a lock at every evaluation (2026-12-01)
+
+`trap_get_keypath` (swiftmeta.c) walks a key path pattern the first time
+guest code evaluates it (to bind shared-cache slots and give computed
+accessors their thunks), and asked at every evaluation whether it had,
+under the process-wide `dyn_lock` with a linear scan of up to 4096 walked
+patterns; past 4096 every evaluation walked again. The walked patterns are
+now a map read without the lock before anything else, published under the
+lock when a walk ends. In the single-threaded host benchmark (swift_bench
+`keypath`) the lock was 0.3 % of the samples, so the change is not visible
+there; it removes the serialization of threads evaluating key paths and the
+re-walk past 4096 patterns. Tests: guest/keypath, keypath-identity,
+swiftmeta, dscswift.
+
+Limits: a full map (about 49,000 patterns) walks further patterns at each
+evaluation.
+
+Two more lookups of the same kind are kept now: va_plan's `va_sels` rows
+(variadic collection and format messages such as `arrayWithObjects:`,
+`stringWithFormat:`) looked up their owner class with `objc_getClass` and
+registered their sibling selector at every message, now once per row
+(classes and selectors are never unregistered; a class not yet loaded is
+asked again); and varsniff.c's `guest_format_types` asked
+`dlsym(RTLD_DEFAULT, "__CFConstantStringClassReference")` at every format
+call in a process without CoreFoundation, now an `HAO_DLSYM` site whose miss
+is kept while no loaded image exports the name. Tests: guest/objcva,
+objcvascope, fmtpos, objc.

@@ -1348,6 +1348,23 @@ static bool format_args_ok(Method m, unsigned fm)
     return ok;
 }
 
+/* va_sels row k's owner class (objc_getClass: classes are never unregistered, so a found one is kept) and
+ * its sibling selector, looked up once instead of at every message */
+static Class va_owner_cache[sizeof va_sels / sizeof *va_sels];
+static SEL va_vsel_cache[sizeof va_sels / sizeof *va_sels];
+static Class va_owner(size_t k)
+{
+    Class c = __atomic_load_n(&va_owner_cache[k], __ATOMIC_ACQUIRE);
+    if (!c && (c = objc_getClass(va_sels[k].owner))) __atomic_store_n(&va_owner_cache[k], c, __ATOMIC_RELEASE);
+    return c;
+}
+static SEL va_vsel(size_t k)
+{
+    SEL v = __atomic_load_n(&va_vsel_cache[k], __ATOMIC_ACQUIRE);
+    if (!v && (v = sel_registerName(va_sels[k].vsel))) __atomic_store_n(&va_vsel_cache[k], v, __ATOMIC_RELEASE);
+    return v;
+}
+
 static int va_plan(Class cls, SEL sel, IMP imp, SEL *vs, int *nnamed)
 {
     if (!__atomic_load_n(&sel_setarg, __ATOMIC_ACQUIRE)) msgsend_init();   /* bound before any trap: not reached */
@@ -1357,7 +1374,7 @@ static int va_plan(Class cls, SEL sel, IMP imp, SEL *vs, int *nnamed)
     size_t k;
     for (k = 0; k < sizeof va_sels / sizeof *va_sels; k++)
         if (va_sel_cache[k] == sel && class_isMetaClass(cls) == va_sels[k].class_method) {
-            Class owner = objc_getClass(va_sels[k].owner);
+            Class owner = va_owner(k);
             if (!owner) continue;
             if (va_sels[k].class_method) owner = object_getClass((id)owner);
             Class ancestor = cls;
@@ -1383,7 +1400,7 @@ static int va_plan(Class cls, SEL sel, IMP imp, SEL *vs, int *nnamed)
     int named = 0;
     for (const char *p = name; *p; p++) named += *p == ':';
     if (named < 1 || named > 6) return 0;
-    *vs = fsib ? fsib : vsel ? sel_registerName(vsel) : NULL;
+    *vs = fsib ? fsib : vsel ? va_vsel(k) : NULL;
     *nnamed = named;
     return kind;
 }
