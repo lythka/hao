@@ -32,6 +32,9 @@ for models with SRV/http/<model>/netrec.img, so other Macs never see a NetBoot s
 Images (with --images, no root needed): every folder in BUNDLES holding an `ssdimg bundle` (IMAGE, index.bin, ...)
 is offered read-only under /v1/ on the same HTTP port; the image's bytes only after the handshake, which the user of
 this Mac confirms on this terminal. The target finds this server by a UDP broadcast on --find-port.
+
+--plain (hao create-installer --netboot) shows the user's view: a few plain sentences and the handshake's question on the terminal; the
+full log goes to --log only.
 """
 import argparse
 import errno
@@ -61,13 +64,13 @@ BSDP_IMAGE_ID = 0x01000001            # attributes 0x0100 = kind Mac OS X, not i
 COMMIT_LABEL = b"hao-netboot commit v1\0"
 CODE_LABEL = b"hao-netboot code v1\0"
 FIND, HERE = "HAOFIND1", "HAOHERE1"
-BUNDLE_FILE = re.compile(r"^(IMAGE|index\.bin|head\.bin|tail\.bin|stream\.\d{3})$")
+BUNDLE_FILE = re.compile(r"^(IMAGE|index\.bin|head\.bin|tail\.bin|stream\.\d{3}|FINISH\.json)$")
 BUNDLE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._,+-]{0,99}$")
 PENDING_MAX = 4                       # requests waiting for this Mac's user at once (more are refused)
 PENDING_TTL = 15 * 60                 # a request not confirmed within this many seconds expires
 
 A = None                              # parsed arguments (configure)
-SRV = TFTP_ROOT = HTTP_ROOT = IMAGES = None
+SRV = TFTP_ROOT = HTTP_ROOT = IMAGES = FILES = None
 LOG = None
 lock = threading.RLock()                # RLock: log() is called with it held
 STOP = threading.Event()
@@ -94,6 +97,10 @@ def parser():
     ap.add_argument("--lan", action="store_true",
                     help="also serve interfaces a router gave an address (BSDP/ProxyDHCP on a LAN); holds 0.0.0.0:67, "
                          "so VMs on this Mac that use NAT get no DHCP lease while it runs")
+    ap.add_argument("--files", help="a folder offered read-only under /files/ (Range), to the clients that may boot: "
+                    "what the installer needs to build the image itself (hao, release.json, the downloads by sha256)")
+    ap.add_argument("--plain", action="store_true",
+                    help="the user's view: plain sentences on the terminal; the full log only in --log")
     ap.add_argument("--allow-mac", action="append", default=[],
                     help="on a LAN, boot only these MAC addresses (default: any Mac of a model in SRV/http)")
     return ap
@@ -101,8 +108,9 @@ def parser():
 
 def configure(argv):
     """Parse ARGV and set the module's paths and log. Separate from main so tests can load the module."""
-    global A, SRV, TFTP_ROOT, HTTP_ROOT, IMAGES, LOG
+    global A, SRV, TFTP_ROOT, HTTP_ROOT, IMAGES, LOG, FILES
     A = parser().parse_args(argv)
+    FILES = os.path.abspath(A.files) if A.files else None
     A.allow_mac = {norm_mac(m) for m in A.allow_mac if norm_mac(m)}
     SRV = os.path.abspath(A.srv) if A.srv else None
     TFTP_ROOT = os.path.join(SRV, "tftp") if SRV else None
@@ -117,9 +125,26 @@ def configure(argv):
 def log(*m):
     line = time.strftime("%H:%M:%S ") + " ".join(str(x) for x in m)
     with lock:
-        print(line, flush=True)
+        if not (A and A.plain):
+            print(line, flush=True)
         if LOG:
             LOG.write(line + "\n")
+
+
+SAID = {}
+
+
+def say(key, text):
+    """--plain: TEXT on the terminal, once per KEY (a later TEXT for the same KEY replaces it only when it differs);
+    always in the log."""
+    with lock:
+        if SAID.get(key) == text:
+            return
+        SAID[key] = text
+        if LOG:
+            LOG.write(time.strftime("%H:%M:%S ") + "SAY " + text + "\n")
+        if A and A.plain:
+            print(text, flush=True)
 
 
 def run(*cmd):
@@ -805,6 +830,7 @@ def tftp_blocks(s, client, path, options):
                 break
             blk += 1
     log(f"TFTP {client[0]} {os.path.relpath(path, TFTP_ROOT)}: {size} B in {time.time() - t0:.1f}s (blksize {blksize})")
+    say("start", "The MacBook Pro is starting from this Mac.")
 
 
 def tftp_error(local, client, code, text):
@@ -981,6 +1007,11 @@ def take_nonce(sid, nonce, client):
 def announce(s):
     log(f"REQUEST {s.id[:8]} from {s.client} ({s.model}) for image {s.image!r} "
         f"(IMAGE sha256 {s.digest.hex()[:16]}...)")
+    if A.plain:
+        name = s.model if s.model != "MacBookPro9,2" else "The MacBook Pro"
+        print(f"\n  {name} asks for macOS 27. Its screen shows a code. If the code is\n\n        {s.code}\n\n"
+              "  type yes and press Return (anything else: type no): ", end="", flush=True)
+        return
     print(f"\n  The Mac at {s.client} asks for {s.image!r}. Its screen must show the code\n\n"
           f"        {s.code}\n\n  Type yes to send the image if it does, or no to refuse: ", end="", flush=True)
 
@@ -1068,7 +1099,23 @@ class H(BaseHTTPRequestHandler):
                 return
         if self.command == "POST":
             return self.send_text(405)
+        if url.path.startswith("/files/"):
+            return self.release_file(url.path[len("/files/"):])
         self.boot_file(url.path)
+
+    # -- --files: read-only, the clients that may boot; no listings, no hidden names, no way out of the folder
+    def release_file(self, rel):
+        rel = urllib.parse.unquote(rel)
+        parts = rel.split("/")
+        if FILES is None or not rel or any(not x or x.startswith(".") for x in parts):
+            return self.send_text(404)
+        if not allowed_client(self.client_address[0], f"HTTP {self.command} /files/{rel}"):
+            return self.send_text(403)
+        p = os.path.join(FILES, *parts)
+        if not os.path.isfile(p):
+            log(f"HTTP {self.client_address[0]} {self.command} /files/{rel}: 404")
+            return self.send_text(404)
+        self.send_range(p, "files/" + rel)
 
     # -- images (README.md: "Messages") --
     def images(self, url):
@@ -1121,6 +1168,9 @@ class H(BaseHTTPRequestHandler):
                 ok = f.get("ok") == "1" and s.state == "confirmed"
                 log(f"INSTALL {s.id[:8]} on {client}: " + (f"verified, {f.get('seconds', '?')} s" if ok else
                                                           f"failed: {f.get('error', '?')}"))
+                say("done", "macOS 27 is installed on the MacBook Pro and checked." if ok else
+                    f"The install on the MacBook Pro stopped: {f.get('error', 'no reason given')}. Its screen says "
+                    "what to do; this Mac keeps serving, so it can try again.")
                 if ok:
                     s.state = "done"
                     if A.once:
@@ -1209,10 +1259,33 @@ class H(BaseHTTPRequestHandler):
                 session.sent += sent
 
 
+def progress():
+    """--plain: how far the Recovery's download and the image's transfer are, from what this server sent."""
+    with lock:
+        snap = {k: list(v) for k, v in stats.items()}
+        sessions = [s for s in SESSIONS.values() if s.state in ("confirmed", "done") and s.sent]
+    for k, (n, b, t0) in snap.items():
+        if k.endswith("/netrec.img") and HTTP_ROOT:
+            try:
+                size = os.path.getsize(os.path.join(HTTP_ROOT, k))
+            except OSError:
+                continue
+            pct = min(100, b * 100 // max(size, 1)) // 10 * 10
+            say("recovery", f"Sending the installer to the MacBook Pro: {pct} %")
+    for s in sessions:
+        total = sum(os.path.getsize(os.path.join(s.folder, f)) for f in os.listdir(s.folder)
+                    if BUNDLE_FILE.match(f)) or 1
+        pct = min(100, s.sent * 100 // total) // 5 * 5
+        say("image", f"Sending macOS 27 to the MacBook Pro: {pct} % ({s.sent / 1e9:.1f} of {total / 1e9:.1f} GB)"
+            + ("; it now checks what it wrote" if pct >= 100 else ""))
+
+
 def stats_loop():
     last = {}
     while not STOP.is_set():
         time.sleep(5)
+        if A.plain:
+            _logged(progress)
         with lock:
             snap = {k: list(v) for k, v in stats.items()}
         for k, (n, b, t0) in snap.items():
@@ -1234,7 +1307,7 @@ def find_loop(sock):
         if len(f) < 3 or f[0] != FIND or not re.fullmatch(r"[0-9a-f]{16,64}", f[2]):
             continue
         model = f[1]
-        if not any(not kv.get("model") or kv["model"] == model for _, kv, _ in bundles().values()):
+        if FILES is None and not any(not kv.get("model") or kv["model"] == model for _, kv, _ in bundles().values()):
             if A.verbose:
                 log(f"FIND from {src[0]} ({model}): no image for it, not answered")
             continue
@@ -1253,6 +1326,7 @@ def find_loop(sock):
             log(f"FIND from {src[0]}: reply failed: {e!r}")
             continue
         log(f"FIND from {src[0]} ({model}): answered http://{here}:{A.http_port}/")
+        say("found", "The MacBook Pro's installer found this Mac.")
 
 
 def _logged(fn):
@@ -1292,6 +1366,8 @@ def main(argv=None):
     configure(sys.argv[1:] if argv is None else argv)
     if SRV is None and IMAGES is None:
         raise SystemExit("netboot-server: nothing to serve: give --srv (boot) and/or --images (bundles)")
+    if FILES is not None and not os.path.isdir(FILES):
+        raise SystemExit(f"netboot-server: {FILES} is not a folder")
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: STOP.set())
     httpd = serve()

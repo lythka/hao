@@ -13,6 +13,24 @@ and no key on the target. The same installer reads a bundle from a USB stick or 
 The receiving end is `ssdinstall` ([src/installer/ssdpush](../ssdpush/README.md)); the Recovery's Reinstall macOS
 ([patches/rec-reinstall](../../../patches/rec-reinstall/README.md)) runs it.
 
+## From hao
+
+`hao create-installer --netboot --bundle DIR` ([docs/commands.md](../../../docs/commands.md#hao-create-installer),
+`tools/hao/src/netboot.py`; MacBookPro9,2 only) is the user's way to run it: it lays out SRV from pinned pieces only and starts this server as root (`sudo -n`, after the one
+password prompt) with `--once --plain --log`, in the foreground, never in launchd:
+
+| SRV | The one piece it comes from |
+|---|---|
+| `tftp/snponly.efi` | input row `netboot_booter` (`src/build netboot-booter`, below), a release asset: no user builds it |
+| `http/MacBookPro9,2/netrec.img` | `tools/hao/src/stick.py` `write_netrec`, which `pipeline/stages/netrec.sh` calls too, from the USB installer's OpenCore (`installer.stick_inputs`) and Recovery (`installer.installer_recovery`) |
+| `images/<id>` | a link to each `ssdimg bundle` folder `hao build-image` made for the model, unchanged (`FINISH.json` included) |
+| `files/` (no `--bundle`; `--files`) | `hao.tar` (hao's files, `stick.hao_files`), `release.json` and its checksums and signatures, `mirror/sha256` -> the download cache after `installer.download`; the installer fetches them from `http://SERVER:PORT/files/` and sets `HAO_MIRROR=http://SERVER:PORT/files/mirror` (each file checked by its sha256); a row the release streams still comes from the internet |
+
+`--files DIR` serves DIR read-only under `/files/` (Range; no listing, no hidden names, the clients that may boot),
+and with it the search is answered for any model. `--plain` prints a few sentences (the MacBook Pro is starting, the installer's download, the image's transfer in
+percent, done) and the handshake's question in plain words; the full log goes to `--log`. The target pulls: the
+server only serves files, read-only, and only after the handshake; the erase is confirmed on the target.
+
 ## Running it
 
 It runs in the foreground for one install and stops on Ctrl-C (or SIGTERM, `--max-minutes N`, or `--once` after
@@ -49,7 +67,9 @@ has been seen once and is not explained.
 
 ## Finding the server
 
-The installer looks for a bundle on attached volumes first. With none, `ssdinstall list-images --find` sends
+`ssdinstall list-images --all` is the installer's one list: bundles on attached volumes (`source=volume`), then
+every server the search finds (`source=network server=NAME`); `dhcp=1` marks the server that gave the target its
+address, which on a direct cable is the server it started from. The installer looks for a bundle on attached volumes first. With none, `ssdinstall list-images --find` sends
 `HAOFIND1 MODEL NONCE` (UDP, port 4012) to `255.255.255.255` and the subnet broadcast address of every IPv4
 interface, and to each interface's DHCP server (on a direct cable that is this server). It repeats every 0.5 s for
 3 s. A server answers `HAOHERE1 NONCE URL NAME` from the address the target reaches it on, only when it has an image
@@ -130,6 +150,11 @@ a refusal on the build Mac, a wrong code (an edited digest or number) refused, a
 the handshake refused, and the erase confirmation on the target.
 
 ## The booter
+
+Pinned as the input row `netboot_booter` (`pipeline/inputs/common`, release class `ours`): `python3.14 -I src/build
+netboot-booter [--check]` runs the script below; the same source and compiler give the same file (two builds on an
+Apple-silicon build Mac, 2026-11-30: sha256 000c5940...e1a both times). Homebrew's `x86_64-elf-gcc` is a cross
+compiler for Intel and Apple-silicon Macs alike, so either can rebuild it; users download the pinned file.
 
 `sh src/installer/netboot/ipxe/build-ipxe.sh [OUT]` (default `src/installer/netboot/build/tftp`) builds `snponly.efi`: iPXE v2.0.0
 (commit `12798ec2`, cloned into `store/inputs/ipxe-src/ipxe` or `IPXE_SRC` if missing) as `snponly.efi`, which uses
