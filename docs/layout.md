@@ -120,6 +120,32 @@ Blank does not start any machine by itself: it has no SMBIOS, SMC or board of a 
 blank` makes it; `install`, `create-installer` and `build-disk` refuse it (exit 5) and ask for the machine instead.
 How a machine's platform is chosen: [Composed targets](#composed-targets).
 
+## Composed targets
+
+A Mac without a reviewed target (`pipeline/targets/*.json`) gets one composed from OCLP's model table
+(`src/host-tools/oclp-hardware/models.json`) by `tools/hao/src/compose.py`; the MacBookPro9,2 always keeps its reviewed
+target byte for byte (`tools/hao/tests/test_compose.py`, class `Golden`).
+
+1. **Compose**: board id, stock GPUs, CPU generation (or the probed CPU's features) and the OCLP hardware items with
+   the patch sets OCLP selects. An item is kept only when packs cover all of its patch sets.
+2. **Fit to this release** (`compose.fit`): an OCLP hardware overlay is an input row made for one patch-set list, and
+   this release has the rows of its reviewed targets. A composed target keeps its patch sets only when a reviewed
+   target's OCLP profile has the same ones with the same file operations (the other Ivy Bridge Macs share the 9,2's
+   overlay and packs, without the 9,2's model pack). Otherwise every OCLP item is left out and the Mac gets blank:
+   software graphics, Ethernet, no patched audio, each named on screen.
+3. **Refuse** (exit 5, before anything is erased): a CPU without SSSE3, SSE4.1, SSE4.2 and POPCNT (the hao runtime's
+   minimum; probed when hao runs on that Mac, else what its CPU generation guarantees). A machine whose firmware is not
+   Apple's, or a model OCLP does not know, gets the choice of the generic image or its own OpenCore.
+4. **Write** (`compose.materialize`) into `pipeline/composed/NAME/` (git-ignored, copied with hao onto the USB
+   installer): `targets/NAME.json`, `oclp/NAME.json` beside it, `profiles/NAME.json` (its set: blank plus what it
+   detects) and `assemblies/NAME-GOLDEN.json`, the base assembly (`blank-GOLDEN`, or the reviewed target's whose
+   overlay it shares) with `"target_file"`, `"patch_set"` as paths relative to that folder and `"composed"` saying
+   what it came from. patches.py, the ledger and golden-run read it as they read `pipeline/targets`.
+
+A composed target is never a release profile's: it is unproven until its model has a boot proof, so `install` and
+`create-installer` need `--unproven` for it, as for any unproven Mac. `hao install` composes the Mac it runs on again
+and stops when it differs from the platform the installer was made for.
+
 ## What a new Mac or GPU adds
 
 - **Another Intel Mac with a supported GPU**: `pipeline/targets/NAME.json`, its OCLP hardware profile

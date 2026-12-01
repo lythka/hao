@@ -55,6 +55,18 @@ _ADDS = {'conroe': ['ssse3'], 'penryn': ['sse4.1'], 'nehalem': ['sse4.2', 'popcn
 CPU_MINIMUM = ('ssse3', 'sse4.1', 'sse4.2', 'popcnt')
 
 
+def cpu_lacking(detected=None, generation=None):
+    """The instructions of CPU_MINIMUM this CPU lacks: from the probed features of a hao detect profile when it has
+    them (the CPU as it is: an upgraded Mac Pro, a PC), else from what its OCLP CPU generation guarantees, else none
+    known (an unprobed PC: not refused here)."""
+    probed = {f.lower() for f in (detected or {}).get('cpu_features') or []}
+    if probed:
+        return [f for f in CPU_MINIMUM if f not in probed]
+    if generation in _GEN:
+        return [f for f in CPU_MINIMUM if f not in cpu_flags(generation)]
+    return []
+
+
 class ComposeError(RuntimeError):
     pass
 
@@ -172,9 +184,14 @@ def compose(detected=None, model=None, packs=None, models=None, targets=TARGETS,
     if vendor not in (None, 'Apple') or row is None:
         why = ('firmware vendor %s: not a Mac, so no Mac model data applies' % vendor if vendor not in (None, 'Apple')
                else '%s is not in OCLP\'s model table' % model)
-        return _verbatim(GENERIC, targets, profiles, 'generic',
-                         [why + ': the generic target (software graphics; image profile generic adds its model pack; '
-                                'a PC brings its own OpenCore: create-installer --opencore EFI)'], packs)
+        r = _verbatim(GENERIC, targets, profiles, 'generic',
+                      [why + ': the generic target (software graphics; image profile generic adds its model pack; '
+                             'a PC brings its own OpenCore: create-installer --opencore EFI)'], packs)
+        lacking = cpu_lacking(detected)
+        if lacking:
+            r['support'] = 'unsupported'
+            r['notes'].append('this CPU lacks %s, which the hao runtime needs: not supported' % ', '.join(lacking))
+        return r
     kept, deferred = split(row['hardware'], packs)
     for item in deferred:
         role = item['name'].split(':', 1)[0]
@@ -183,9 +200,10 @@ def compose(detected=None, model=None, packs=None, models=None, targets=TARGETS,
                        'Networking': 'Wi-Fi stays off: use Ethernet, or a user pack (docs/design/generalize.md)',
                        }.get(role, 'that hardware gets no support')
         notes.append('%s: no pack for %s: %s' % (item['name'], ', '.join(missing), consequence))
-    if _GEN.index(row['cpu_generation']) < _GEN.index('nehalem'):
+    lacking = cpu_lacking(detected, row['cpu_generation'])
+    if lacking:
         notes.append('%s CPU (%s) lacks %s, which the hao runtime needs: not supported' % (
-            model, row['cpu_generation'], ', '.join(f for f in CPU_MINIMUM if f not in cpu_flags(row['cpu_generation']))))
+            model, row['cpu_generation'], ', '.join(lacking)))
     patchsets = order(kept, row['patchsets'])
     gpus = list(row['stock_gpus'])
     graphics = [i['name'].split(':', 1)[1] for i in kept if i['name'].startswith('Graphics:')]
@@ -228,8 +246,7 @@ def compose(detected=None, model=None, packs=None, models=None, targets=TARGETS,
         notes.append('packs not proven on %s: %s (try it and report: hao report --compat)' % (model, ', '.join(unproven)))
     tb = (json.dumps(t, indent=1) + '\n').encode()
     ob = (json.dumps(o, indent=1) + '\n').encode()
-    support = 'unsupported' if _GEN.index(row['cpu_generation']) < _GEN.index('nehalem') else \
-        'partial' if deferred else 'composed'
+    support = 'unsupported' if lacking else 'partial' if deferred else 'composed'
     return {'name': tname, 'support': support, 'target': t, 'oclp_profile': o,
             'packs': chosen, 'deferred': [i['name'] for i in deferred], 'notes': notes, 'target_bytes': tb,
             'profile_bytes': ob}
@@ -247,3 +264,169 @@ def write(result, out):
         p.write_bytes(result[key])
         paths.append(p)
     return paths
+
+
+# --- What this release can build for a composed target (docs/layout.md, Composed targets) ---------------------------
+#
+# A composed target is blank plus its platform. Its OCLP patch sets need OCLP's hardware overlay, an input row made
+# for one patch-set list; this release has the rows its reviewed targets use. So fit() keeps a composed target's
+# patch sets only when a reviewed target's OCLP profile has exactly the same ones with the same file operations (the
+# other Ivy Bridge Macs share the MacBookPro9,2's); otherwise every OCLP item is deferred and the Mac gets blank with
+# OCLP's OpenCore for its model: software graphics, Ethernet, no patched audio. Nothing is ever half installed.
+
+ASSEMBLIES = TOP / 'pipeline' / 'assemblies'
+BLANK_ASSEMBLY = 'blank'     # the base of a composed target without an overlay: blank-GOLDEN
+COMPOSED = TOP / 'pipeline' / 'composed'     # where hao writes composed targets (git-ignored; copied with hao)
+
+
+def overlays(targets=TARGETS, profiles=PROFILES):
+    """{reviewed target: its OCLP profile} for every reviewed target whose profile selects patch sets: the hardware
+    overlays this release has a row for."""
+    out = {}
+    for p in sorted(Path(targets).glob('*.json')):
+        t = json.loads(p.read_text())
+        o = Path(profiles) / p.name
+        if t.get('generic') or t.get('composed') or not o.is_file():
+            continue
+        prof = json.loads(o.read_text())
+        if prof.get('patchset_order'):
+            out[p.stem] = prof
+    return out
+
+
+def default_assembly(target, golden=None, assemblies=ASSEMBLIES):
+    """(path, assembly) of TARGET-GOLDEN, the assembly hao builds for a reviewed target by default (builder.assembly)."""
+    for p in sorted(Path(assemblies).glob('*.json')):
+        a = json.loads(p.read_text())
+        if (a.get('target') == target or target == BLANK_ASSEMBLY) and \
+                p.stem == '%s-%s' % (target, golden or a['golden_build']):
+            return p, a
+    raise ComposeError('no assembly %s-%s for target %s' % (target, golden or 'GOLDEN', target))
+
+
+def fit(result, packs=None, targets=TARGETS, profiles=PROFILES):
+    """RESULT (compose()) cut to what this release can build: "overlay" (the reviewed target whose hardware overlay it
+    reuses, or None) and "base" (the reviewed target or blank, whose assembly it is derived from). A composed target
+    whose patch sets no overlay row matches has them deferred, with a note saying what that leaves out."""
+    r = dict(result)
+    if r['support'] in ('proven', 'generic', 'unsupported'):
+        r['overlay'] = r['name'] if r['support'] == 'proven' and r['oclp_profile'].get('patchset_order') else None
+        r['base'] = r['name'] if r['support'] in ('proven', 'generic') else None
+        return r
+    packs = packs if packs is not None else _patches()['load_packs']()
+    o = r['oclp_profile']
+    order = o.get('patchset_order') or []
+    if not order:
+        return dict(r, overlay=None, base=BLANK_ASSEMBLY)
+    for name, prof in overlays(targets, profiles).items():
+        if prof['patchset_order'] == order and prof.get('patches') == o.get('patches'):
+            o = dict(o, entries=prof.get('entries', []),
+                     comment='composed from OCLP\'s model table; the hardware overlay and its entries are the reviewed '
+                             'target %s\'s: the same patch sets with the same file operations' % name)
+            return _rebytes(dict(r, oclp_profile=o, overlay=name, base=name))
+    kept = r['target']['composed']['kept']
+    notes = list(r['notes']) + ['%s: this release has no OCLP hardware overlay for %s: left out (%s)' % (
+        item, ', '.join(order), 'graphics run in software' if item.startswith('Graphics') else
+        'use Ethernet' if item.startswith('Networking') else 'not patched') for item in kept]
+    t = json.loads(json.dumps(r['target']))
+    t['composed']['kept'], t['composed']['deferred'] = [], t['composed']['deferred'] + kept
+    t['facts']['gpu'] = []
+    o = dict(o, patchset_order=[], patches={})
+    chosen = _patches()['select_packs']([], t.get('board_id'), packs)
+    return _rebytes(dict(r, target=t, oclp_profile=o, packs=chosen, deferred=r['deferred'] + kept, notes=notes,
+                         support='partial', overlay=None, base=BLANK_ASSEMBLY))
+
+
+def _rebytes(r):
+    r['target_bytes'] = (json.dumps(r['target'], indent=1) + '\n').encode()
+    r['profile_bytes'] = (json.dumps(r['oclp_profile'], indent=1) + '\n').encode()
+    return r
+
+
+def materialize(result, root=COMPOSED, golden=None, assemblies=ASSEMBLIES, top=TOP):
+    """Write a fitted composed target where the pipeline reads it (patches.py target_file, oclp_profile):
+    ROOT/NAME/{targets,oclp,profiles,assemblies}/... The assembly is the base's (blank-GOLDEN, or the reviewed
+    target's TARGET-GOLDEN whose overlay it shares) with this target, its own profile as the set, and no "hardware"
+    input unless it keeps the overlay. Returns the assembly's path. Files already there must say the same."""
+    if result['support'] not in ('composed', 'partial') or 'base' not in result:
+        raise ComposeError('only a fitted composed target is written (support %s)' % result['support'])
+    name = result['name']
+    base_path, base = default_assembly(result['base'], golden, assemblies)
+    base_profile = json.loads(Path(_patches()['set_path'](base['patch_set'])).read_text()) \
+        if str(_patches()['set_path'](base['patch_set'])).endswith('.json') else {}
+    folder = Path(root) / name
+    profile = {'comment': 'composed by hao for %s: %s plus the packs its OCLP patch sets and board id detect (%s)' % (
+                   result['target']['model'], 'blank' if result['base'] == BLANK_ASSEMBLY else
+                   'the %s image\'s overlay' % result['base'], ', '.join(result['packs'])),
+               'target': name, 'target_file': '../targets/%s.json' % name, 'recipes': [],
+               'variants': list(base_profile.get('variants', []))}
+    asm = dict(base, target=name, target_file='../targets/%s.json' % name, patch_set='../profiles/%s.json' % name,
+               repo='store/images/%s-%s' % (name, base['golden_build']),
+               composed={'base': base_path.stem, 'overlay': result.get('overlay'), 'support': result['support'],
+                         'deferred': result['deferred'], 'release_profile': _release_profile(base_path, base)})
+    asm['inputs'] = {k: v for k, v in base['inputs'].items() if k != 'hardware' or result.get('overlay')}
+    for key in ('cache_rebuild', 'cache_rebuild_hook'):
+        asm.pop(key, None)
+    files = {folder / 'targets' / (name + '.json'): result['target_bytes'],
+             folder / 'oclp' / (name + '.json'): result['profile_bytes'],
+             folder / 'profiles' / (name + '.json'): (json.dumps(profile, indent=1) + '\n').encode(),
+             folder / 'assemblies' / ('%s-%s.json' % (name, base['golden_build'])): (json.dumps(asm, indent=2) +
+                                                                                      '\n').encode()}
+    for path, data in files.items():
+        if path.exists() and path.read_bytes() != data:
+            raise ComposeError('%s exists with other content: this Mac composes differently from when it was written'
+                               % path)
+    for path, data in files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return folder / 'assemblies' / ('%s-%s.json' % (name, base['golden_build']))
+
+
+def _release_profile(path, asm):
+    """The release profile whose rows a composed build takes (installer.profile_release): the image profile the base
+    assembly builds when it ships, else generic for blank (blank is not released; generic's rows are blank's and
+    more)."""
+    name = Path(str(asm['patch_set'])).stem
+    prof = TOP / 'pipeline' / 'profiles' / (name + '.json')
+    if prof.is_file() and json.loads(prof.read_text()).get('release'):
+        return name
+    return GENERIC if name == 'blank' else None
+
+
+def same_platform(result, assembly):
+    """Whether the fitted RESULT (this Mac, composed now) is the platform ASSEMBLY (a composed assembly, its paths
+    made absolute) was written for: model, board id, OCLP patch sets and packs. hao install checks the Mac it runs on
+    against the installer's kit with it."""
+    t = json.loads(Path(assembly['target_file']).read_text())
+    o = json.loads((Path(assembly['target_file']).parents[1] / 'oclp' / Path(assembly['target_file']).name).read_text())
+    mine = (result['target'].get('model'), result['target'].get('board_id'), result['oclp_profile'].get('patchset_order'))
+    return mine == (t.get('model'), t.get('board_id'), o.get('patchset_order'))
+
+
+# --- The compatibility verdict (design piece 3): one line before anything is erased ---------------------------------
+
+VERDICT = {'proven': 'supported: proven on this model',
+           'composed': 'not proven on this model: hao can build it (try it and report)',
+           'partial': 'not proven on this model, with hardware left out: hao can build it (try it and report)',
+           'generic': 'not a Mac hao has data for: the generic image (software graphics) or your own OpenCore',
+           'unsupported': 'not supported: this CPU cannot run macOS 27 programs through hao'}
+
+
+def verdict(result):
+    """{support, line, works, missing}: what the Mac gets, in a user's words. works and missing are short phrases."""
+    t = result.get('target') or {}
+    kept = (t.get('composed') or {}).get('kept')
+    works, missing = [], []
+    if result['support'] == 'proven':
+        works.append('everything the MacBookPro9,2 image does')
+    elif result['support'] in ('composed', 'partial'):
+        works += ['macOS 27 with hao'] + ['%s (OCLP)' % k for k in kept or []]
+        deferred = result.get('deferred') or []
+        missing += ['%s: left out' % d for d in deferred]
+        if any(d.startswith('Graphics') for d in deferred):
+            missing.append('graphics acceleration: software rendering')
+        elif not any(k.startswith('Graphics') for k in kept or []):
+            missing.append('graphics: Tahoe\'s own driver for this GPU, not yet checked on macOS 27')
+    elif result['support'] == 'generic':
+        works.append('macOS 27 with software graphics')
+    return {'support': result['support'], 'line': VERDICT[result['support']], 'works': works, 'missing': missing}

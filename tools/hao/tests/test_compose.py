@@ -182,5 +182,103 @@ class Composed(unittest.TestCase):
                 C.write(C.compose(model='Macmini6,2'), d)
 
 
+G = runpy.run_path(str(TOP / 'pipeline' / 'golden-run'))
+
+
+def blank_set():
+    return P['generate'](str(TOP / 'pipeline/profiles/blank.json'))
+
+
+class Fit(unittest.TestCase):
+    """What this release builds for a composed Mac: blank plus an overlay it has a row for, or blank alone."""
+
+    def test_the_9_2_is_unchanged(self):
+        r = C.fit(C.compose(model='MacBookPro9,2'))
+        self.assertEqual((r['support'], r['overlay'], r['base']), ('proven', 'mbp92', 'mbp92'))
+        self.assertEqual(r['target_bytes'], TARGET.read_bytes())
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(C.ComposeError):
+            C.materialize(r, d)                      # a reviewed target is never written as a composed one
+
+    def test_an_ivy_bridge_mac_shares_the_9_2s_overlay(self):
+        r = C.fit(C.compose(model='Macmini6,2'))
+        self.assertEqual((r['support'], r['overlay'], r['base']), ('composed', 'mbp92', 'mbp92'))
+        self.assertEqual(r['oclp_profile']['entries'], json.loads(OCLP.read_text())['entries'])
+        with tempfile.TemporaryDirectory() as d:
+            path = C.materialize(r, d)
+            recipe = G['composed_paths'](json.loads(path.read_text()), path)
+            self.assertEqual(recipe['inputs']['hardware'], 'oclp_hardware')
+            self.assertTrue(G['hardware_overlay'](recipe))
+            self.assertEqual(G['efi_build_of'](recipe)['settings'], C.EFI_SETTINGS)       # OCLP's build for its model
+            nine = P['generate'](str(TOP / 'pipeline/profiles/golden-gate-26B131.json'))
+            mbp92 = P['load_packs']()['mbp92']['recipes']
+            self.assertEqual(P['generate'](recipe['patch_set']), [n for n in nine if n not in mbp92])
+            self.assertTrue(C.same_platform(r, recipe))
+            self.assertFalse(C.same_platform(C.fit(C.compose(model='MacBookAir5,2')), recipe))
+            self.assertEqual(recipe['composed']['release_profile'], 'golden-gate-26B131')
+
+    def test_patch_sets_without_an_overlay_row_are_left_out(self):
+        r = C.fit(C.compose(model='MacBookPro11,3'))       # Wi-Fi and audio packs exist, their overlay row does not
+        self.assertEqual((r['support'], r['overlay'], r['base']), ('partial', None, 'blank'))
+        self.assertEqual((r['oclp_profile']['patchset_order'], r['packs']), ([], ['base']))
+        self.assertIn('Networking: Modern Wireless', r['deferred'])
+        self.assertTrue(any('no OCLP hardware overlay' in n and 'use Ethernet' in n for n in r['notes']))
+        with tempfile.TemporaryDirectory() as d:
+            path = C.materialize(r, d)
+            recipe = G['composed_paths'](json.loads(path.read_text()), path)
+            self.assertNotIn('hardware', recipe['inputs'])
+            self.assertFalse(G['hardware_overlay'](recipe))
+            self.assertEqual(P['generate'](recipe['patch_set']), blank_set())
+            self.assertEqual(recipe['composed']['release_profile'], 'generic')
+        v = C.verdict(r)
+        self.assertIn('graphics acceleration: software rendering', v['missing'])
+
+    def test_a_tahoe_native_mac_is_blank_with_its_opencore(self):
+        r = C.fit(C.compose(model='MacBookPro15,1'))
+        self.assertEqual((r['support'], r['overlay'], r['base'], r['packs']), ('composed', None, 'blank', ['base']))
+        self.assertTrue(any('not yet checked' in m for m in C.verdict(r)['missing']))
+
+    def test_every_model_fits_a_row_or_blank(self):
+        rows = C.overlays()
+        self.assertEqual(sorted(rows), ['mbp92'])
+        for model in C.table()['models']:
+            r = C.fit(C.compose(model=model))
+            order = r['oclp_profile'].get('patchset_order')
+            if r['support'] in ('composed', 'partial'):
+                self.assertTrue(order == [] or any(order == o['patchset_order'] for o in rows.values()), model)
+                self.assertEqual(P['target_problems'](r['target']), [], model)
+
+    def test_materialize_refuses_a_different_mac_in_the_same_place(self):
+        with tempfile.TemporaryDirectory() as d:
+            C.materialize(C.fit(C.compose(model='Macmini6,2')), d)
+            C.materialize(C.fit(C.compose(model='Macmini6,2')), d)        # the same again: kept
+            other = C.fit(C.compose(model='Macmini6,2', detected=None))
+            other['target_bytes'] += b' '
+            with self.assertRaises(C.ComposeError):
+                C.materialize(other, d)
+
+
+class Compat(unittest.TestCase):
+    def test_a_probed_cpu_without_popcnt_is_refused(self):
+        mac = FakeMac(model='Macmini6,2', board=b'Mac-F65AE981FFA204ED\0', devices=LAPTOP_PCI[:1])
+        p = DETECT.profile(DETECT.facts(mac))
+        p['cpu_features'] = [f for f in p['cpu_features'] if f != 'POPCNT']
+        r = C.compose(detected=p)
+        self.assertEqual(r['support'], 'unsupported')
+        self.assertTrue(any('popcnt' in n for n in r['notes']))
+
+    def test_a_pc_without_sse42_is_refused_and_with_it_is_generic(self):
+        mac = FakeMac(model='iMac20,1', board=b'Mac-CFF7D910A743CAAF\0', devices=[])
+        mac.firmware = 'American Megatrends'
+        p = DETECT.profile(DETECT.facts(mac))
+        self.assertEqual(C.compose(detected=p)['support'], 'generic')
+        p['cpu_features'] = ['SSE3', 'SSSE3']
+        self.assertEqual(C.compose(detected=p)['support'], 'unsupported')
+
+    def test_verdicts(self):
+        self.assertEqual(C.verdict(C.fit(C.compose(model='MacBookPro9,2')))['support'], 'proven')
+        self.assertIn('cannot run', C.verdict(C.fit(C.compose(model='MacBook5,1')))['line'])
+        self.assertEqual(C.verdict(C.fit(C.compose(model='Macmini6,2')))['missing'], [])
+
+
 if __name__ == '__main__':
     unittest.main()
