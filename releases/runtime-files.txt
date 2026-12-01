@@ -657,6 +657,8 @@ tests/guest/svxizero.sh
 tests/guest/svxizero.swift
 tests/guest/svextexist.sh
 tests/guest/svextexist.swift
+tests/guest/svanyopt.sh
+tests/guest/svanyopt.swift
 tests/guest/svscalarenum.sh
 tests/guest/svscalarenum.swift
 tests/guest/svindirect.sh

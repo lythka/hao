@@ -94,6 +94,7 @@ guest/svcunion	300	par	tests/guest/svcunion.sh
 guest/svnativeopt	300	par	tests/guest/svnativeopt.sh
 guest/svxizero	300	par	tests/guest/svxizero.sh
 guest/svextexist	300	par	tests/guest/svextexist.sh
+guest/svanyopt	300	xfail	tests/guest/svanyopt.sh
 guest/svscalarenum	300	par	tests/guest/svscalarenum.sh
 guest/svindirect	300	par	tests/guest/svindirect.sh
 guest/svdeepleaf	300	par	tests/guest/svdeepleaf.sh

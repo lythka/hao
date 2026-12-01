@@ -1753,6 +1753,14 @@ storage type and registering guest-made storage are conditions of
 admitting it: when either fails, the storage is refused. Coverage of
 native copies and assignments (initialized-storage tracking and the
 runtime's array operations) is the next step.
+Native reads of such storage are not covered either, and are silent (no
+refusal or report, also under `HAO_SWIFT_VALUE_STRICT=1`): `print` reads
+its `[Any]`, so a guest `Data?` nil boxed as `Any` (byte 15 0xf0 on arm64,
+0xff on x86_64) prints `Optional(0 bytes)`, as do an `[Data?]` and a
+dictionary of `Any` holding one (`guest/svanyopt`, xfail). The same value
+lent to a native generic function is converted. Converting at boxing has no
+hook (guest code stores the existential's words inline), and storage guest
+code shares cannot be rewritten for one native reader.
 
 Report-only (v0.0.1). A value no row or rule certifies either way is
 reported and passed as found, as before the refusal policy, instead of
