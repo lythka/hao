@@ -264,13 +264,17 @@ def installer_checks(release):
               if isinstance(e, dict)}
     bad = ['%s has no digest' % n for n, d in sorted(inst['recipes'].items()) if not HEX64.match(str(d))]
     bad += ['row %s is not placed by the release' % r for r in inst.get('inputs') or [] if r not in placed]
+    esp = inst.get('esp')
+    if esp is not None and not (isinstance(esp, dict) and HEX64.match(str(esp.get('sha256')))):
+        bad.append('its OpenCore ESP has no sha256')
     if bad:
         return [check('installer', 'FAIL', 'installer %s: %s' % (_text(str(inst.get('patch_set'))), _text(x)))
                 for x in bad[:20]]
     left = len(inst.get('unvalidated') or [])
-    return [check('installer', 'PASS', 'installer %s for %s: %d recipes pinned by digest, built from %s%s' % (
+    return [check('installer', 'PASS', 'installer %s for %s: %d recipes pinned by digest, built from %s%s%s' % (
         _text(str(inst.get('patch_set'))), _text(str(inst.get('build'))), len(inst['recipes']),
         ', '.join(_text(str(r)) for r in inst.get('inputs') or []) or 'no rows',
+        '; OpenCore ESP %s' % _text(str(esp['sha256']))[:12] if esp else '',
         '; %d not yet proven (listed in release.json)' % left if left else ''))]
 
 

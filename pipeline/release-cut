@@ -303,7 +303,25 @@ def installer_entry(assembly, patches, packs, dev=False):
              'producer': 'pipeline/recovery', 'base': inst.get('base'),
              'recipes': {n: patches['recipe_digest'](n) for n in planned},
              'inputs': installer_rows(assembly), 'unvalidated': unvalidated}
+    esp, why = installer_esp(a['target'])
+    if esp:
+        entry['esp'] = esp
+    else:
+        problems.append('installer %s: %s' % (inst['patch_set'], why))
     return entry, problems, unvalidated
+
+
+def installer_esp(target):
+    """({"lock", "name", "sha256"}, None) for the target's OpenCore ESP the USB installer's EFI partition starts from
+    (pipeline/targets/<target>.json "esp", read as stick.py reads it: lock.py path TARGET.json esp), or (None, why)."""
+    lock = 'pipeline/targets/%s.json' % target
+    try:
+        esp = json.loads((TOP / lock).read_text()).get('esp') or {}
+    except (OSError, ValueError) as x:
+        return None, '%s: %s' % (lock, x)
+    if not re.fullmatch(r'[0-9a-f]{64}', str(esp.get('sha256', ''))):
+        return None, '%s names no OpenCore ESP ("esp" with a sha256)' % lock
+    return {'lock': lock, 'name': 'esp', 'sha256': esp['sha256']}, None
 
 
 def release_rows(assembly):

@@ -765,6 +765,9 @@ class Installer(unittest.TestCase):
         self.assertEqual(sorted(entry['recipes']), sorted(listed))
         self.assertEqual(entry['recipes']['rec-reinstall'], P['recipe_digest']('rec-reinstall'))
         self.assertIn('tahoe_basesystem', entry['inputs'])
+        target = json.loads((TOP / 'pipeline/targets/mbp92.json').read_text())     # what stick.py reads: lock.py path
+        self.assertEqual(entry['esp'], {'lock': 'pipeline/targets/mbp92.json', 'name': 'esp',
+                                        'sha256': target['esp']['sha256']})
         self.assertEqual(entry['unvalidated'], unvalidated)
         self.assertIn('tahoe_basesystem', R['installer_rows'](self.BETA))
         self.assertEqual(R['installer_entry'](ASSEMBLY, P, P['load_packs']())[0], None)

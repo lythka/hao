@@ -81,6 +81,8 @@
     "producer": {"type": "string"}, "base": {"type": "string"},
     "recipes": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
     "inputs": {"type": "array", "items": {"type": "string"}, "description": "rows the Recovery is built from, each placed by the release"},
+    "esp": {"type": "object", "required": ["lock", "name", "sha256"], "description": "the target's OpenCore ESP the installer's EFI partition starts from: lock.py path LOCK NAME (pipeline/targets/<target>.json \"esp\")",
+     "properties": {"lock": {"type": "string"}, "name": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
     "unvalidated": {"type": "array", "items": {"type": "string"}}}},
   "expected": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
  }
