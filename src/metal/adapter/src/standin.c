@@ -695,10 +695,76 @@ static uint8_t *resplice(const uint8_t *r, size_t rsz, const uint8_t *nm, uint32
     if (w[k] == mo + oms) ow[k] = nmo + ms; else if (w[k] == rsz) ow[k] = (uint32_t)*osz; }
   return o;
 }
-// The type-7 request for 27's type-1 request D: template T with D's function name and module spliced in.
-static uint8_t *req7_for(const uint8_t *t, size_t tn, const void *d, size_t *qn) {
+// 27's binary request header (0x128 bytes; types 1 and 10) and OCLP 31001's (13.x, 0xd8 bytes; the type-7 template),
+// as their compilers read them (32023's and 31001's MTLCompilerObject::invokeFunctionLoader and
+// downgradeAndLoadModuleRequest): the same fields, 27's eight words later from word 28 on.
+//   word 0, bit 26: the compiler links the request's functions into the module (the function loader); a type-10
+//     request (one function compiled alone: a stitchable or visible function) comes without it
+//   27 words 36/37 (13.x 28/29): count and table offset of the pipeline's visible functions (function pointers)
+//   27 words 40/41 (13.x 32/33): count and table offset of its linked ("private") functions, bound by name
+//   27 word 55 (13.x 47): what the module is for: 1 a pipeline stage, 10 a function compiled alone
+// A table is one record per function: {name offset, name size, bitcode offset, bitcode size, end, 0}, 24 bytes in
+// 13.x; 27 adds a 32-byte hash (56 bytes). Names are NUL-terminated and counted with the NUL.
+enum { W_FLAGS = 0, FLAG_LOADER = 1u << 26, W_HEADER = 2, W27_VISIBLE = 36, W27_LINKED = 40, W27_KIND = 55, HDR27 = 0x128,
+       W13_LINKED = 32, W13_KIND = 47, W13_SIZE = 52, HDR13 = 0xd8, REC27 = 56, REC13 = 24, MAX_LINKED = 1024 };
+
+// The linked functions of 27's request D, appended to the type-7 request Q in 13.x framing: OCLP's 31001 links them
+// into the module while it downgrades it (3802 has no loader), so 3802 then compiles one module with no unresolved
+// name. MPS binds its kernels' helpers this way (MPSNDArray's convolution: custom_fn, and ten functions for
+// ndArrayConvolution2D); without them 31001 answers "unresolved visible function reference". Returns Q (grown), or
+// NULL when D's table does not check (Q is freed).
+static uint8_t *req7_link(uint8_t *q, size_t *qn, const uint8_t *d, size_t dsz) {
+  const uint32_t *w = (const uint32_t *)d;
+  uint32_t n = w[W27_LINKED], at = w[W27_LINKED + 1];
+  uint32_t *qw = (uint32_t *)q;
+  if (n > MAX_LINKED || (uint64_t)at + (uint64_t)n * REC27 > dsz || qw[W_HEADER] != HDR13 || *qn < HDR13 ||
+      qw[W13_SIZE] != *qn || qw[W13_LINKED]) { free(q); return NULL; }
+  size_t table = (*qn + 7) & ~(size_t)7, total = table + (size_t)n * REC13;
+  for (uint32_t k = 0; k < n; k++) {
+    uint32_t r[6]; memcpy(r, d + at + (size_t)k * REC27, sizeof r);
+    if (!r[1] || (uint64_t)r[0] + r[1] > dsz || (uint64_t)r[2] + r[3] > dsz || d[r[0] + r[1] - 1]) { free(q); return NULL; }
+    total += r[3] + ((r[1] + 7) & ~7u);
+  }
+  if (total > 0x7fffffff) { free(q); return NULL; }
+  uint8_t *o = calloc(1, total); memcpy(o, q, *qn); free(q);
+  size_t pos = table + (size_t)n * REC13;
+  for (uint32_t k = 0; k < n; k++) {
+    uint32_t r[6]; memcpy(r, d + at + (size_t)k * REC27, sizeof r);
+    uint32_t rec[6] = {(uint32_t)(pos + r[3]), r[1], (uint32_t)pos, r[3], (uint32_t)(pos + r[3]), 0};
+    memcpy(o + table + (size_t)k * REC13, rec, sizeof rec);
+    memcpy(o + pos, d + r[2], r[3]); memcpy(o + pos + r[3], d + r[0], r[1]);
+    pos += r[3] + ((r[1] + 7) & ~7u);
+  }
+  uint32_t *ow = (uint32_t *)o; ow[W13_LINKED] = n; ow[W13_LINKED + 1] = (uint32_t)table; ow[W13_SIZE] = (uint32_t)total;
+  *qn = total;
+  return o;
+}
+// Linked functions are handed to the downgrade only when asked for: HAO_STANDIN_LINK=1, or the switch file
+// /private/var/db/hao/metal27-link-functions (root-owned, as the reply cache's switches). With them a kernel that
+// failed cleanly ("unresolved visible function reference") reaches 3802 and the Intel backend, and what the backend
+// cannot select ends the process: of the two kernels captured on the HD 4000, MPSNDArray's custom_fn kernel then
+// compiles, and ndArrayConvolution2D links, downgrades and aborts in the backend ("LLVM ERROR: Cannot select" on a
+// 64-bit load from a buffer). Off, both get the failed compile they got before.
+static int link_functions(void) {
+  static int v = -1;  // racing first calls compute and store the same value
+  if (__atomic_load_n(&v, __ATOMIC_RELAXED) < 0) { const char *e = getenv("HAO_STANDIN_LINK");
+    __atomic_store_n(&v, (e && !strcmp(e, "1")) || hao_rc_flag("link-functions"), __ATOMIC_RELAXED); }
+  return __atomic_load_n(&v, __ATOMIC_RELAXED);
+}
+// The type-7 request for 27's type-1 or type-10 request D: template T with D's function name and module spliced in,
+// D's kind, the loader only when D asks for it, and (link_functions) D's linked functions. A request that names
+// visible functions (function pointers: the HD 4000 has none) gets no table for them: 31001 then answers what is
+// unresolved.
+static uint8_t *req7_for(const uint8_t *t, size_t tn, const void *d, size_t dsz, size_t *qn) {
   const uint32_t *w = d;
-  return resplice(t, tn, (const uint8_t *)d + w[22], w[23], (const uint8_t *)d + w[24], w[25], qn);
+  uint8_t *q = resplice(t, tn, (const uint8_t *)d + w[22], w[23], (const uint8_t *)d + w[24], w[25], qn);
+  if (!q || dsz < HDR27 || w[W_HEADER] != HDR27 || *qn < HDR13) return q;  // another layout: the plain request, as before
+  uint32_t *qw = (uint32_t *)q;
+  if (qw[W_HEADER] != HDR13) return q;
+  if (w[W27_KIND] == 1 || w[W27_KIND] == 10) qw[W13_KIND] = w[W27_KIND];
+  if (!(w[W_FLAGS] & FLAG_LOADER)) qw[W_FLAGS] &= ~FLAG_LOADER;
+  if (w[W27_LINKED] && (w[W_FLAGS] & FLAG_LOADER) && link_functions()) q = req7_link(q, qn, d, dsz);
+  return q;
 }
 // The downgraded module in 31001's type-7 reply: u32 length at the offset in reply word 10, then the module.
 static uint8_t *reply7_module(const void *r, size_t rs, uint32_t *mn) {
@@ -719,10 +785,12 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
 #endif
   if (!t) { say("[standin] no downgrade template (HAO_DOWNGRADE_TEMPLATE=%s)\n", tp ? tp : "unset"); return -1; }
   const uint32_t *w = d; size_t qn;
-  uint8_t *q = req7_for(t, tn, d, &qn);
-  free(t); if (!q) return -1;
+  uint8_t *q = req7_for(t, tn, d, sz, &qn);
+  free(t);
+  if (!q) { if (why) *why = strdup("the request's layout or its linked-function table does not check"); return -1; }
   dump("req7", i, q, qn);
-  say("[standin] #%d downgrade: type 7 to 31001, %zu B, module %u B, name %.*s\n", i, qn, w[25], (int)w[23], (const char *)d + w[22]);
+  say("[standin] #%d downgrade: type 7 to 31001, %zu B, module %u B, name %.*s, %u linked function(s)\n", i, qn, w[25],
+      (int)w[23], (const char *)d + w[22], qn >= HDR13 ? ((const uint32_t *)q)[W13_LINKED] : 0);
   __block int ok = -1; __block uint8_t *m = NULL; __block uint32_t mn = 0; __block char *e7 = NULL;
   ((build_t)S31001("MTLCodeGenServiceBuildRequest"))(svc31001(), 0xffffffffu, 7, q, qn,
     ^(unsigned st, const void *r, size_t rs, const char *err) {
@@ -1270,16 +1338,31 @@ static void reply_free(struct reply *rp) { free(rp->r); free(rp->err); dispatch_
 // Request types no OCLP compiler is sent (27.2.1's MTLBuildRequestType; MTLCompiler 32023's buildRequest):
 //   6 MTLSpecializeFunction, 11 MTLStitchFunctionDagRequest: 27's own compiler answers only "request type is
 //     deprecated, use ...ToArchive" (status 2), so 27's Metal uses 15 and 14; the same answer here.
-//   10 MTLStatelessBackendCompileRequest, 16 MTLGenerateMachO, 17 MTLGenerateBinaryArchiveID, 19
-//     MTLBuildOpaqueRequestWithAIRNT: no translation for OCLP's 3802/31001 is known (none was ever seen from 27's
-//     Metal; 3802 and 31001 know neither 19 nor 27's layouts of the others, and an unknown record aborts them), so a
-//     failed compile, as 32023 answers a request it cannot serve (status 2), never a send that can end the process.
+//   10 MTLStatelessBackendCompileRequest: a function compiled alone. Its reflection-only form is served (reflect10,
+//     below); the other forms make binary functions and dynamic libraries, which the HD 4000 driver does not have
+//     (supportsFunctionPointers and supportsDynamicLibraries NO): a failed compile.
+//   16 MTLGenerateMachO, 17 MTLGenerateBinaryArchiveID, 19 MTLBuildOpaqueRequestWithAIRNT: no translation for OCLP's
+//     3802/31001 is known (none was ever seen from 27's Metal; 3802 and 31001 know neither 19 nor 27's layouts of
+//     the others, and an unknown record aborts them), so a failed compile, as 32023 answers a request it cannot
+//     serve (status 2), never a send that can end the process.
 // HAO_STANDIN_TYPES=1 sends them as before (A/B).
+// Type 10, reflection only (header word 1, bit 1: the compiler stops after its framework passes and answers the
+// bare reflection): what -[_MTLFunctionInternal returnType] and -arguments ask for a [[stitchable]] function, as
+// CoreImage's CIKernelReflection does for every kernel made from a source string (Photo Booth's effects). 27's
+// completion block for that request releases the reflection without testing it, so a failed answer ends the client
+// (dispatch_release(NULL)). It is plugin-bound and has type 1's header: the module is downgraded like type 1's
+// (without the loader: one function, no entry point) and 3802 answers the request, as it does for MetalOld.
+enum { W_OPTIONS = 1, OPT_REFLECTION_ONLY = 2 };
+static int reflect10(unsigned plugin, unsigned type, const void *d, size_t sz) {
+  const uint32_t *w = d;
+  return type == 10 && plugin != 0xffffffffu && sz >= HDR27 && w[W_HEADER] == HDR27 && (w[W_OPTIONS] & OPT_REFLECTION_ONLY) &&
+         w[W27_KIND] == 10 && !(w[W_FLAGS] & FLAG_LOADER) && !w[W27_VISIBLE] && !w[W27_LINKED];
+}
 static const char *refused_type(unsigned type) {
   switch (type) {
   case 6: return "MTLSpecializeFunction request type is deprecated, use MTLSpecializeFunctionToArchive";
   case 11: return "MTLStitchFunctionDagRequest request type is deprecated, use MTLStitchFunctionDagToArchive";
-  case 10: return "MTLStatelessBackendCompileRequest is not supported by the legacy compiler adapter";
+  case 10: return "MTLStatelessBackendCompileRequest is served for reflection only by the legacy compiler adapter";
   case 16: return "MTLGenerateMachO is not supported by the legacy compiler adapter";
   case 17: return "MTLGenerateBinaryArchiveID is not supported by the legacy compiler adapter";
   case 19: return "MTLBuildOpaqueRequestWithAIRNT is not supported by the legacy compiler adapter";
@@ -1300,7 +1383,7 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     dumplog(i, "#%d delivered to 27 (type %u)\n", i, type);
     return;
   }
-  const char *why = refused_type(type);
+  const char *why = reflect10(plugin, type, d, sz) ? NULL : refused_type(type);
   if (why && !(getenv("HAO_STANDIN_TYPES") && !strcmp(getenv("HAO_STANDIN_TYPES"), "1"))) {
     note("#%d type %u (%zu B) not sent to the legacy compilers: %s", i, type, sz, why);
     cb(2, NULL, 0, why);
@@ -1345,21 +1428,24 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
   // kernel that call visible functions, which the type-7 downgrade cannot resolve: "unresolved visible function
   // reference"). So a request whose module was not downgraded is never sent: 27 gets a failed compile with 31001's
   // reason (status 2, as 27's own compiler answers a request it cannot serve).
+  // A request whose linked functions the downgrade linked into the module (req7_link) names none when it goes to
+  // 3802 (3802 reads 13.x's words, which are 0 in 27's header; 27's own count is cleared too).
   uint8_t *sent = NULL;
-  if (type == 1) {
+  if (type == 1 || reflect10(plugin, type, d, sz)) {
     uint8_t *m = NULL; uint32_t mn = 0; char *why = NULL; size_t on = 0;
     if (!downgrade(i, d, sz, &m, &mn, &why)) { sent = resplice(d, sz, NULL, 0, m, mn, &on); free(m); }
     if (!sent) {
-      note("#%d type 1 (%zu B) not sent to 3802: its AIR could not be downgraded: %.300s", i, sz,
+      note("#%d type %u (%zu B) not sent to 3802: its AIR could not be downgraded: %.300s", i, type, sz,
            why ? why : "the downgraded module could not be spliced in");
       char msg[600]; snprintf(msg, sizeof msg, "the legacy compiler cannot read this function: %s",
                               why ? why : "the downgraded module could not be spliced in");
       free(why);
       cb(2, NULL, 0, msg);
-      dumplog(i, "#%d delivered to 27 (type 1, not downgraded)\n", i);
+      dumplog(i, "#%d delivered to 27 (type %u, not downgraded)\n", i, type);
       return;
     }
     free(why);
+    if (link_functions() && on >= HDR27 && ((uint32_t *)sent)[W_HEADER] == HDR27) ((uint32_t *)sent)[W27_LINKED] = 0;
     say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
     d = sent; sz = on; dump("sent", i, d, sz);
   }

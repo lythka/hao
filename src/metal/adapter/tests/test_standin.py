@@ -90,6 +90,78 @@ class Standin(Harness):
         self.assertEqual([w[k] for k in (26, 29, 33, 41, 52)], [mo + ms] * 5)
         self.assertEqual(w[55], 0xeda)
 
+    # ---- linked functions and a function compiled alone (type 10) in the downgrade request
+    @staticmethod
+    def linked_request(functions, flags=0x86000000, kind=1, group=40, name=b'kernel_fn\0', record=56):
+        """27's request for a module with FUNCTIONS [(name, bitcode)] in the group at header words GROUP/GROUP+1: the
+        table of 56-byte records after the module, then each function's bitcode and name, then 27's trailing script."""
+        mod = b'\xde\xc0\x17\x0b' + bytes(range(200)) * 3 + b'\0' * 4
+        no = 0x128
+        mo = (no + len(name) + 7) & ~7
+        table = mo + len(mod)
+        pos = table + record * len(functions)
+        recs, body = b'', b''
+        for fname, bc in functions:
+            recs += struct.pack('<6I', pos + len(bc), len(fname), pos, len(bc), pos + len(bc), 0) + bytes([0xaa]) * (record - 24)
+            chunk = bc + fname
+            chunk += bytes(-len(chunk) % 8)
+            body += chunk
+            pos += len(chunk)
+        script = b'AIRF' + bytes(48)
+        w = {0: flags, 37: table, group: len(functions), group + 1: table, 41: table, 49: pos, 50: len(script), 55: kind,
+             68: 1, 69: pos + len(script)}
+        w[group + 1] = table
+        return request(name, mod, tail=recs + body + script, header_words=w)
+
+    def test_req7_for_a_function_alone_has_its_kind_and_no_loader(self):
+        """A type-10 request (one function, no entry point): 31001's loader answers "no entry point defined", so the
+        downgrade request comes without the loader flag, as 27's own request does, and says what the module is for."""
+        alone = self.put('alone.req10', self.linked_request([], flags=0x82000000, kind=10))
+        stage = self.put('stage.req1', self.linked_request([], flags=0x86000000, kind=1))
+        a, b = self.run_h('req7', self.template, alone)[1], self.run_h('req7', self.template, stage)[1]
+        wa, wb = words(a, 54), words(b, 54)
+        self.assertEqual((wa[0], wa[47]), (0x02000000, 10))
+        self.assertEqual((wb[0], wb[47]), (0x06000000, 1))
+        self.assertEqual([x for k, x in enumerate(wa) if k not in (0, 47)], [x for k, x in enumerate(wb) if k not in (0, 47)])
+
+    def test_req7_linked_functions_only_when_asked(self):
+        fns = [(b'custom_fn\0', b'\xde\xc0\x17\x0bFIRST' + bytes(91)), (b'postfixPrimary_f\0', b'\xde\xc0\x17\x0bSECOND' + bytes(34))]
+        req = self.put('linked.req1', self.linked_request(fns))
+        plain = self.put('plain.req1', self.linked_request([]))
+        off = self.run_h('req7', self.template, req)[1]
+        self.assertEqual(off, self.run_h('req7', self.template, plain)[1])          # default: the request as before
+        rc, on, err = self.run_h('req7', self.template, req, env={'HAO_STANDIN_LINK': '1'})
+        self.assertEqual(rc, 0, err)
+        w, base = words(on, 54), words(off, 54)
+        table = (len(off) + 7) & ~7
+        self.assertEqual((w[32], w[33], w[52]), (2, table, len(on)))               # 31001's second function group
+        self.assertEqual([x for k, x in enumerate(w) if k not in (32, 33, 52)], [x for k, x in enumerate(base) if k not in (32, 33, 52)])
+        self.assertEqual(on[:len(off)], off[:32 * 4] + struct.pack('<2I', 2, table) + off[34 * 4:52 * 4] +
+                         struct.pack('<I', len(on)) + off[53 * 4:])
+        for k, (fname, bc) in enumerate(fns):                                       # 24-byte records, 27's without the hash
+            no, nl, bo, bl, end, zero = struct.unpack_from('<6I', on, table + 24 * k)
+            self.assertEqual((on[no:no + nl], on[bo:bo + bl], end, zero), (fname, bc, bo + bl, 0))
+        self.assertNotIn(bytes([0xaa]) * 8, on)                                     # no hash bytes
+        self.assertEqual(len(on) % 8, 0)
+
+    def test_req7_refuses_a_function_table_that_does_not_check(self):
+        fns = [(b'custom_fn\0', b'\xde\xc0\x17\x0b' + bytes(60))]
+        good = bytearray(self.linked_request(fns))
+        table = words(bytes(good), 74)[41]
+        env = {'HAO_STANDIN_LINK': '1'}
+        self.assertEqual(self.run_h('req7', self.template, self.put('ok.req1', bytes(good)), env=env)[0], 0)
+        for what, at, value in (('count beyond the request', 40 * 4, 1 << 20), ('table beyond the request', 41 * 4, len(good) - 8),
+                                ('name beyond the request', table, len(good) + 4), ('empty name', table + 4, 0),
+                                ('bitcode beyond the request', table + 12, len(good))):
+            with self.subTest(what):
+                bad = bytearray(good)
+                struct.pack_into('<I', bad, at, value)
+                self.assertEqual(self.run_h('req7', self.template, self.put('bad.req1', bytes(bad)), env=env)[0], 3)
+        bad = bytearray(good)                                                       # a name without its NUL
+        no, nl = struct.unpack_from('<2I', bad, table)
+        bad[no + nl - 1] = ord('x')
+        self.assertEqual(self.run_h('req7', self.template, self.put('bad.req1', bytes(bad)), env=env)[0], 3)
+
     def test_template_framing_gives_what_a_full_template_gives(self):
         # a "captured" template: the framing with a real-sized module, as r2 shipped; the request must not depend on it
         full = self.put('full.req7', self.run_h('splice', self.template, self.put('m', bytes(3264)))[1])
@@ -184,7 +256,7 @@ class Standin(Harness):
     # at the HAO_MTLCOMPILER_* paths), so a refused type's clean error reply shows it was never sent.
     NOT_SENT = {6: 'MTLSpecializeFunction request type is deprecated, use MTLSpecializeFunctionToArchive',
                 11: 'MTLStitchFunctionDagRequest request type is deprecated, use MTLStitchFunctionDagToArchive',
-                10: 'MTLStatelessBackendCompileRequest is not supported', 16: 'MTLGenerateMachO is not supported',
+                10: 'MTLStatelessBackendCompileRequest is served for reflection only', 16: 'MTLGenerateMachO is not supported',
                 17: 'MTLGenerateBinaryArchiveID is not supported', 19: 'MTLBuildOpaqueRequestWithAIRNT is not supported'}
 
     def send(self, typ, req, **env):

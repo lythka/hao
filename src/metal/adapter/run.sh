@@ -111,6 +111,7 @@ run_case control-reflect-render-texture render-texture render-27.metallib HAO_EX
 run_case control-fc-compute      fc-compute      constants-27.metallib HAO_EXPECT=control
 run_case control-fc-render       fc-render       constants-27.metallib HAO_EXPECT=control
 run_case control-binary-archive  binary-archive  renderbox-archive.metallib HAO_EXPECT=control HAO_ARCHIVE_KERNELS=$B/lib/kernels-27.metallib
+run_case control-linked          linked          linked-27.metallib  HAO_EXPECT=control
 run_case control-device-info     device-info     kernels-27.metallib HAO_EXPECT=control
 if (( missing )) && [[ -z ${HAO_RUN_ALL:-} ]]; then  # HAO_RUN_ALL=1: host plumbing test only
   say "adapter runs SKIPPED: an OCLP file they use is missing (see above)"
@@ -141,6 +142,11 @@ else
   run_case adapter-stitch         stitch         stitch-27.metallib    $ADAPTER $FLIP
   run_case adapter-stitch-kernel  stitch-kernel  stitch-27.metallib    $ADAPTER $FLIP
   run_case adapter-coreimage      coreimage      stitch-27.metallib    $ADAPTER $FLIP
+  say "---- adapter, a stitchable function's reflection (type 10; 27 ends the process on a failed answer)"
+  run_case adapter-stitch-reflect stitch-reflect stitch-27.metallib    $ADAPTER $FLIP
+  say "---- adapter, a kernel with a linked function: failed pipeline unless the functions are linked (HAO_STANDIN_LINK=1)"
+  run_case adapter-linked-off     linked         linked-27.metallib    $ADAPTER $FLIP
+  run_case adapter-linked         linked         linked-27.metallib    $ADAPTER $FLIP HAO_STANDIN_LINK=1
   say "---- adapter, RenderBox's binary archive (no slice for this GPU), a pipeline that names it; the device's answers"
   run_case adapter-binary-archive binary-archive renderbox-archive.metallib $ADAPTER $FLIP HAO_ARCHIVE_KERNELS=$B/lib/kernels-27.metallib
   run_case adapter-device-info    device-info    kernels-27.metallib        $ADAPTER $FLIP

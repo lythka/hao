@@ -82,12 +82,29 @@ installs them. Not booted yet.
      3 `MTLBuildLibraryFromSource` is 13 (`…ToArchive`) without the archive, one handler and layout in 32023: it gets
      type 13's option rewrite. 6 `MTLSpecializeFunction` and 11 `MTLStitchFunctionDagRequest` are answered by 27's own
      compiler only with "request type is deprecated, use …ToArchive" (status 2), so 27's Metal sends 15 and 14; the
-     stand-in gives the same answer and sends nothing. 10 `MTLStatelessBackendCompileRequest`, 16 `MTLGenerateMachO`,
-     17 `MTLGenerateBinaryArchiveID` and 19 `MTLBuildOpaqueRequestWithAIRNT` (never seen from 27's Metal; OCLP's
-     compilers know no 19 and none of 27's layouts of the others) are answered as a failed compile (status 2, as
-     32023 answers what it cannot serve), never sent. The candidate for a real translation is 10: 32023 parses it with
-     type 1's `BinaryRequestData`, so type 1's downgrade may apply; it needs a captured request. `HAO_STANDIN_TYPES=1`
-     sends them as before (A/B).
+     stand-in gives the same answer and sends nothing. 16 `MTLGenerateMachO`, 17 `MTLGenerateBinaryArchiveID` and
+     19 `MTLBuildOpaqueRequestWithAIRNT` (never seen from 27's Metal; OCLP's compilers know no 19 and none of 27's
+     layouts of the others) are answered as a failed compile (status 2, as 32023 answers what it cannot serve), never
+     sent. `HAO_STANDIN_TYPES=1` sends them as before (A/B).
+   - Type 10 `MTLStatelessBackendCompileRequest` (one function, no entry point) is served in one form: reflection
+     only (option word bit 1) with a plugin, what `-[_MTLFunctionInternal returnType]` and `-arguments` of a
+     stitchable function send (CoreImage's kernel reflection; Photo Booth's effects). 27's completion block releases
+     the answer without testing it, so a failed request ends the client. It takes type 1's route: the module is
+     downgraded by 31001 without the function loader (which answers "no entry point defined"), then 3802 answers.
+     3802 knows no stitching reflection: its reply is an empty one (32 bytes), and Metal gives no return type and no
+     arguments. Test case `stitch-reflect` (host: crash before, both calls return after). Not checked on the target:
+     what CoreImage does with the empty reflection. Other forms of type 10 stay a failed compile.
+   - Linked functions (`MTLLinkedFunctions.privateFunctions`: a kernel calls a function its library only declares,
+     bound by name from another library; MPSNDArray's kernels): 27 lists them in header words 40/41 (56-byte records:
+     name, bitcode, a 32-byte hash). 31001's function loader links such a list when it comes in 13.x's place (words
+     32/33, 24-byte records), and 3802 then compiles the linked module: for the test case `linked` the module sent
+     to 3802 is byte for byte the one MetalOld sends for the same pipeline, and the reply differs in one byte. This
+     is OFF by default (`HAO_STANDIN_LINK=1`, or the switch file `/private/var/db/hao/metal27-link-functions`):
+     of the two kernels captured on the HD 4000, MPSNDArray's `custom_fn` kernel compiles, and
+     `ndArrayConvolution2D` (10 linked functions) links, downgrades and then ends the process inside the Intel backend
+     ("LLVM ERROR: Cannot select" on a 64-bit load from a buffer). Off, both get the failed compile they had
+     ("unresolved visible function reference"). Visible functions proper (function pointers, words 36/37, function
+     tables) are not passed: the HD 4000 driver has no function tables.
    - Language version: 31001's frontend knows `-std=` up to `metal3.0` (its option table; its headers test
      `__METAL_VERSION__` up to 300), so a request above 3.0 is clamped to 3.0. A source that only names a newer version
      compiles as 3.0 (`#if __METAL_VERSION__ >= 310` branches fall back); one that uses a construct of 3.1 or later
@@ -407,7 +424,8 @@ reply kept under a content key:
   most). An entry carries its key and the SHA-256 of its bytes; one that does not check is ignored. Only status-0
   replies are kept.
 - **Switches**: root-owned files in `/private/var/db/hao` (a compiler service gets no client environment):
-  `metal27-replies-off`, `metal27-replies-seed-only`, `metal27-replies-cache-only`, `metal27-log`. The test build
+  `metal27-replies-off`, `metal27-replies-seed-only`, `metal27-replies-cache-only`, `metal27-log`,
+  `metal27-link-functions` (linked functions, above). The test build
   reads `HAO_REPLY_*` instead.
 - **Capture** (`make.py capture`): the installed stand-ins with the cache off that write every request with its key
   (`PROG-PID-NNNNN.cap`, `.caplog`, `.stack`) to `/private/var/db/hao/metal27-capture` (1777, root-owned), else to

@@ -127,7 +127,7 @@ int main(int argc, char **argv) {
   if (!a) return 2;
   if (!strcmp(argv[1], "req7") && argc == 5) {
     uint8_t *r = readfile(argv[3], &n2); if (!r) return 2;
-    o = req7_for(a, n1, r, &on);
+    o = req7_for(a, n1, r, n2, &on);
   } else if (!strcmp(argv[1], "splice") && argc == 5) {
     uint8_t *m = readfile(argv[3], &n2); if (!m) return 2;
     o = resplice(a, n1, NULL, 0, m, (uint32_t)n2, &on);

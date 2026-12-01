@@ -23,6 +23,7 @@ HERE = Path(__file__).resolve().parent
 ADAPTER = HERE.parent
 SEED = runpy.run_path(str(ADAPTER / 'replyseed.py'))
 MAKE = runpy.run_path(str(ADAPTER / 'make.py'))
+STANDIN = runpy.run_path(str(HERE / 'test_standin.py'))
 
 FAKE = r'''
 #include <stdio.h>
@@ -40,6 +41,14 @@ int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *t, size_t
 void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t n, reply_t cb) {
   (void)s; char what[32]; snprintf(what, sizeof what, "compile %u", type); count(what);
   if (type == 7 && memmem(d, n, "FAIL7", 5)) { cb(2, NULL, 0, "error: unresolved visible function reference: f"); return; }
+  if (type == 7 && n >= 0xd8 && ((const unsigned *)d)[2] == 0xd8 && memmem(d, n, "DOWNGRADE", 9)) {
+    // a downgrade reply as 31001 frames it: word 10 the offset of {u32 size, module}; the module says what the
+    // request asked for: linked-function count (13.x word 32), kind (word 47), the flag byte with the loader bit
+    const unsigned *w = d; unsigned bo = 48, bl = 16; unsigned char r[48 + 4 + 16] = {0};
+    memcpy(r + 40, &bo, 4); memcpy(r + 48, &bl, 4); memcpy(r + 52, "DOWN", 4);
+    r[56] = (unsigned char)w[32]; r[57] = (unsigned char)w[47]; r[58] = ((const unsigned char *)d)[3];
+    cb(0, r, sizeof r, NULL); return;
+  }
   if (n >= 4 && !memcmp(d, "FAIL", 4)) { cb(1, NULL, 0, "fake failure"); return; }
   if (n >= 4 && !memcmp(d, "SLOW", 4)) usleep(2000000);
   size_t rn = n + 16; unsigned char *r = malloc(rn);
@@ -269,6 +278,52 @@ class ReplyCache(unittest.TestCase):
         log = self.log.read_text().split()
         self.assertIn('7', log)
         self.assertNotIn('1', [x for x in log if x != 'compile'], 'nothing sent to 3802')
+
+    @staticmethod
+    def sent(reply):
+        """The request the fake 3802 got (its reply carries it reversed), its type and whether it was plugin-bound."""
+        assert reply[:9] == b'FAKEREPLY', reply[:16]
+        return reply[:15:-1], reply[9], reply[10]
+
+    def test_type_10_reflection_goes_to_3802_downgraded(self):
+        """-[_MTLFunctionInternal returnType] of a stitchable function (CoreImage's kernel reflection, Photo Booth):
+        27's Metal ends the client when this request fails. It is served like type 1, its module downgraded without
+        the loader; the other forms of type 10, and a plugin-less one, stay a failed compile."""
+        make = STANDIN['Standin'].linked_request
+        req = bytearray(make([], flags=0x82000000, kind=10, name=b'DOWNGRADE\0'))
+        struct.pack_into('<I', req, 4, 0x100843)                       # bit 1: reflection only
+        rc, r, err = self.replay(cap(self.d / 'r.cap', bytes(req), type_=10), HAO_REPLY_CACHE='0')
+        self.assertEqual(rc, 0, err)
+        got, typ, bound = self.sent(r)
+        self.assertEqual((typ, bound), (10, 1))
+        w = struct.unpack_from('<74I', got)
+        self.assertEqual(got[w[24]:w[24] + w[25]], b'DOWN' + bytes([0, 10, 0x02]) + bytes(9))   # no function, kind 10, no loader
+        self.assertEqual(self.log.read_text().split(), ['compile', '7', 'compile', '10'])
+        self.log.unlink()
+        struct.pack_into('<I', req, 4, 0x100841)                       # a binary function: not reflection only
+        rc, r, err = self.replay(cap(self.d / 'b.cap', bytes(req), type_=10), HAO_REPLY_CACHE='0')
+        self.assertEqual((rc, r), (1, b''), err)
+        self.assertIn('served for reflection only', err)
+        struct.pack_into('<I', req, 4, 0x100843)
+        rc, r, err = self.replay(cap(self.d / 'p.cap', bytes(req), type_=10, bound=False), HAO_REPLY_CACHE='0')
+        self.assertEqual((rc, r), (1, b''), err)
+        self.assertFalse(self.log.exists(), 'nothing sent to a compiler')
+
+    def test_linked_functions_are_linked_by_the_downgrade_when_asked(self):
+        """A kernel whose pipeline links functions by name (MPSNDArray's convolution kernels): with HAO_STANDIN_LINK=1
+        they go into the downgrade request, 31001 links them, and 3802 gets a request that names none."""
+        make = STANDIN['Standin'].linked_request
+        req = make([(b'custom_fn\0', b'\xde\xc0\x17\x0b' + bytes(60))], name=b'DOWNGRADE\0')
+        c = cap(self.d / 'l.cap', req, type_=1)
+        for link, count in ((None, 1), ('1', 0)):
+            with self.subTest(link=link):
+                rc, r, err = self.replay(c, HAO_REPLY_CACHE='0', HAO_STANDIN_LINK=link)
+                self.assertEqual(rc, 0, err)
+                got, typ, _ = self.sent(r)
+                w = struct.unpack_from('<74I', got)
+                self.assertEqual(typ, 1)
+                self.assertEqual(got[w[24]:w[24] + 7], b'DOWN' + bytes([1 - count, 1, 0x06]))   # functions in the downgrade
+                self.assertEqual(w[40], count)                                                  # and left for 3802
 
     def test_capture_log_names_where_each_reply_came_from(self):
         c = cap(self.d / 'a.cap', b'WHERE' * 40)
