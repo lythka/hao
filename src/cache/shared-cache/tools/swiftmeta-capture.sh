@@ -3,13 +3,15 @@
 # Runs as root from a bundle made on the host by `make capture-plan`. Needs /bin/sh, sed, dtrace and vmmap only:
 # no compiled helper and no Python. SIP must allow dtrace (0x20) and task_for_pid (0x4).
 #
-#   capture.sh --process NAME --out DIR [--relaunch SERVICE | --open APP] [--mode wait|stop|attach] [--pid PID]
+#   capture.sh --process NAME --out DIR [--relaunch SERVICE | --open APP] [--mode wait|stop|early|attach] [--pid PID]
 #              [--seconds N] [--scenario TEXT] [--image-rev REV] [--user UID] [--hao-env NAME]... [--bind-only]
 #   capture.sh --bind-only --template FILE --out DIR    binds another template of the same cache (runtime-probes'
 #                                                       runtime.d) to this boot: no compiled binder needed
 #
 # wait (default): `dtrace -W NAME` stops the process at its exec and enables the probes before it runs.
 # stop: a first dtrace stops the process at exec-success, a second grabs it with -p and sends SIGCONT from BEGIN.
+# early: as stop, but stopped at its first bsdthread_register (libSystem's initializer, after dyld has mapped its
+# images and before any Swift code runs): on 26B131 probes enabled at exec (wait, stop) never fire.
 # attach: -p PID on a running process (a warm capture: requests made before it are not seen).
 # --relaunch gui/501/com.apple.controlcenter restarts that launchd service once dtrace waits (launchctl kickstart -k).
 # --open APP (with --user UID) quits a running NAME, then opens APP (`open -a`) as that user once dtrace waits.
@@ -19,7 +21,7 @@
 set -u
 
 fail() { echo "capture.sh: $*" >&2; exit 1; }
-usage() { sed -n '2,18s/^# \{0,1\}//p' "$0"; exit "${1:-2}"; }
+usage() { sed -n '2,20s/^# \{0,1\}//p' "$0"; exit "${1:-2}"; }
 
 here=$(cd "$(dirname "$0")" && pwd)
 DTRACE=${SWIFTMETA_DTRACE:-dtrace}
@@ -56,7 +58,7 @@ done
 [ "$bind_only" = 1 ] && [ -z "$process" ] && [ -z "$pid" ] && mode=bind
 case $mode in
     bind) ;;
-    wait|stop) [ -n "$process" ] || fail "--process is required for --mode $mode" ;;
+    wait|stop|early) [ -n "$process" ] || fail "--process is required for --mode $mode" ;;
     attach) [ -n "$pid" ] || fail "--pid is required for --mode attach" ;;
     *) fail "unknown mode $mode" ;;
 esac
@@ -137,8 +139,10 @@ case $mode in
         dpid=$!
         relaunch_service
         wait $dpid || status=$? ;;
-    stop)
-        "$DTRACE" -q -w -n "proc:::exec-success /execname == \"$process\"/ { stop(); printf(\"%d\\n\", pid); exit(0); }" \
+    stop|early)
+        point="proc:::exec-success"
+        [ "$mode" = early ] && point="syscall::bsdthread_register:entry"
+        "$DTRACE" -q -w -n "$point /execname == \"$process\"/ { stop(); printf(\"%d\\n\", pid); exit(0); }" \
             -o "$out/stopped.txt" 2> "$out/stop.err" &
         spid=$!
         relaunch_service
