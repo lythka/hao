@@ -309,6 +309,24 @@ class GenericImageTest(AsCheckout):
                          ('golden-gate-26B131', 'mbp92-26B131', 'mbp92'))
         self.assertNotIn('profiles', view)
 
+    def test_the_stick_gets_the_kit_path_when_a_build_estimate_exists(self):
+        # every real run has a build time estimate (make-on-mac's reference minutes); its "reserve" pair must not
+        # replace the kit's path that stick.write receives (12-02 rehearsal: TypeError, not 'int')
+        host = FakeMac(uid=0)
+        with TwoProfiles() as r, FakeWriter() as w:
+            kit = INST.prepare_kit(None, None, None)
+
+            def prepare(a, c, path):
+                c.build_task.build_estimate = dict(started=c.clock(), done=10, total=20, count=1, fraction=0,
+                                                   reserve=[3, 8])
+                c.build_task.on_tick = lambda: None      # the progress runner sets it in a real run
+                return kit
+            INST.prepare_kit = prepare
+            c, _, _ = console(['', '1', 'disk4'])
+            a = ns(dry_run=False, release=str(r.path), cache=str(r.cache))
+            self.assertEqual(INST.create_installer(a, c, host, acquire=FakeAcquire().api), 0)
+            self.assertEqual(w.calls[0][0][3], kit)
+
     def test_profile_generic_flag_writes_its_view_and_record(self):
         host = FakeMac(uid=0)
         with TwoProfiles() as r, FakeWriter() as w:
