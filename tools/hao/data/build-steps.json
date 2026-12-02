@@ -1,0 +1,133 @@
+{
+ "about": "What create-installer and build-image show for each step pipeline/make-on-mac makes on the Mac: a plain name and where its files come from. A step is matched by any of its rows. Machine-specific steps say so (owner 2026-12-02). tools/hao/tests/test_progress.py checks every make-on-mac row is named here.",
+ "steps": [
+  {
+   "rows": [
+    "golden_gate_userspace"
+   ],
+   "label": "macOS 27 system, from Apple's IPSW",
+   "origin": "Apple 26B131"
+  },
+  {
+   "rows": [
+    "golden_gate_basesystem"
+   ],
+   "label": "macOS 27 installer system",
+   "origin": "Apple 26B131"
+  },
+  {
+   "rows": [
+    "golden_gate_installer_art"
+   ],
+   "label": "installer artwork",
+   "origin": "Apple 26B131"
+  },
+  {
+   "rows": [
+    "darwin27_kernel"
+   ],
+   "label": "Darwin 27 Intel kernel",
+   "origin": "Apple 26B131"
+  },
+  {
+   "rows": [
+    "python_site"
+   ],
+   "label": "Python packages for the installer",
+   "origin": "PyPI"
+  },
+  {
+   "rows": [
+    "oclp_hardware"
+   ],
+   "label": "older Intel graphics, Wi-Fi, audio",
+   "origin": "OCLP"
+  },
+  {
+   "rows": [
+    "qemu_reference_efi"
+   ],
+   "label": "VM firmware (generic image)",
+   "origin": "QEMU"
+  },
+  {
+   "rows": [
+    "tahoe_kmutil",
+    "tahoe_os_cache_x86_64h",
+    "tahoe_basesystem",
+    "tahoe_native_donors",
+    "tahoe_extensions_donors",
+    "tahoe_driverkit_donors",
+    "tahoe_boot_donors",
+    "tahoe_recovery_donors"
+   ],
+   "label": "Intel drivers, kernel tools, Recovery",
+   "origin": "Apple 25G342 (Tahoe)"
+  },
+  {
+   "rows": [
+    "tahoe_kc_builder"
+   ],
+   "label": "kernel collection builder",
+   "origin": "Apple 25G342 (Tahoe)"
+  },
+  {
+   "rows": [
+    "hello_metallib_golden_gate",
+    "metallib_repairs_golden_gate"
+   ],
+   "label": "Metal libraries repaired (HD 4000)",
+   "origin": "hao, from Apple's"
+  },
+  {
+   "rows": [
+    "metal_quad_runtime_golden_gate"
+   ],
+   "label": "Metal helper runtime",
+   "origin": "hao"
+  },
+  {
+   "rows": [
+    "live_text_inputs"
+   ],
+   "label": "Live Text inputs",
+   "origin": "Apple 26B131"
+  },
+  {
+   "rows": [
+    "hao_runtime"
+   ],
+   "label": "hao-runtime: ARM programs on Intel",
+   "origin": "hao-runtime"
+  },
+  {
+   "rows": [
+    "hao_runtime_fold",
+    "hao_runtime_fold_catalog"
+   ],
+   "label": "hao-runtime for the rebuilt cache",
+   "origin": "hao-runtime"
+  },
+  {
+   "rows": [
+    "live_text_framework"
+   ],
+   "label": "Live Text support",
+   "origin": "hao"
+  },
+  {
+   "rows": [
+    "metal_compiler_compat"
+   ],
+   "label": "Metal compiler fixes (HD 4000)",
+   "origin": "hao"
+  },
+  {
+   "rows": [
+    "metal27_installed"
+   ],
+   "label": "Metal27 (preview)",
+   "origin": "hao"
+  }
+ ]
+}

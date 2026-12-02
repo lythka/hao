@@ -469,14 +469,21 @@ def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
     wanted = [(rows, fn) for rows, fn in wanted if rows]
     total = sum(cost(rows) for rows, _ in wanted)
     done = 0
-    say = lambda count: os.environ.get('HAO_EVENTS') == '1' and print('@hao ' + json.dumps(dict(
+    events = os.environ.get('HAO_EVENTS') == '1'
+    say = lambda count: events and print('@hao ' + json.dumps(dict(
         ev='build.row', done=done, total=total, count=count, reserve=[w['kit'], w['write']])), flush=True)
+    # build.step: which step (its rows) starts, is done (seconds), was kept from an earlier run, or failed (why), so
+    # hao shows each step by name; build.row stays the time estimate
+    step = lambda state, rows, **kw: events and print('@hao ' + json.dumps(dict(
+        ev='build.step', state=state, rows=list(rows), **kw)), flush=True)
     for rows, fn in wanted:
         if all(checks(fs, x) for x in rows):
             print('ok   %s (already in place)' % ', '.join(rows))
+            step('kept', rows)
             total -= cost(rows)
             continue
         say(cost(rows))
+        step('start', rows)
         done += cost(rows)
         t = time.time()
         print('make %s' % ', '.join(rows), flush=True)
@@ -484,6 +491,7 @@ def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
             fn()
         except (Failed, OSError) as e:
             print('  STOPPED: %s' % e)
+            step('failed', rows, why=str(e)[:200])
             return rows
         bad = []
         for x in rows:
@@ -493,7 +501,9 @@ def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
                 bad.append(x)
         if bad:
             print('  STOPPED: %s did not check' % ', '.join(bad))
+            step('failed', rows, why='%s did not match the release' % ', '.join(bad))
             return bad
+        step('done', rows, seconds=round(time.time() - t, 1))
     say(0)
     return []
 

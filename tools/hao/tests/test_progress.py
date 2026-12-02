@@ -650,6 +650,42 @@ class InstallerOutput(unittest.TestCase):
         self.assertIn('~45m 00s left overall', c.build_task.tail)
         c.build_task.drop()
 
+    def test_build_steps_are_shown_by_name(self):
+        # each make-on-mac step by name: done/kept become lines above the bar, the running one labels the bar, a
+        # failed one is named for the STOPPED message
+        now = [0]
+        pipe = Pipe()
+        c = CON.Console(out=pipe, colour=False, clock=lambda: now[0])
+        c.build_task = c.task('[3/3] Build')
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.event(dict(ev='build.row', done=0, total=40, count=10, reserve=[2, 8]))
+        view.event(dict(ev='build.step', state='kept', rows=['golden_gate_userspace']))
+        view.event(dict(ev='build.step', state='start', rows=['tahoe_kmutil', 'tahoe_basesystem']))
+        now[0] = 120
+        view.progress(50, 100, 'bytes')
+        self.assertIn('Intel drivers, kernel tools, Recovery', c.build_task.tail)
+        self.assertLess(c.build_task.tail.index('left overall'), c.build_task.tail.index('Intel drivers'))
+        view.event(dict(ev='build.step', state='done', rows=['tahoe_kmutil'], seconds=271))
+        view.event(dict(ev='build.step', state='failed', rows=['hao_runtime'], why='hao_runtime did not match'))
+        c.build_task.drop()
+        text = pipe.getvalue()
+        self.assertIn("macOS 27 system, from Apple's IPSW", text)
+        self.assertIn('done before', text)
+        self.assertIn('Apple 25G342 (Tahoe)', text)
+        self.assertIn('4m 31s', text)
+        self.assertEqual(view.estimate['failed'], 'hao-runtime: ARM programs on Intel')
+        # the step lines fit the Recovery Terminal's 80 columns (the live line is fitted to the terminal itself; the
+        # "..." heartbeat is for pipes and logs)
+        for line in text.splitlines():
+            if not line.lstrip().startswith('...'):
+                self.assertLessEqual(len(line), 80, line)
+
+    def test_every_weighed_build_row_has_a_name(self):
+        import json
+        w = json.loads((HERE.parents[2] / 'pipeline/build-weights.json').read_text())['rows']
+        named = {r for s in json.loads((HERE.parent / 'data/build-steps.json').read_text())['steps'] for r in s['rows']}
+        self.assertEqual(sorted(set(w) - named), [])
+
     def test_installer_nonterminal_heartbeat_stays_at_thirty_seconds(self):
         import contextlib
         import runpy

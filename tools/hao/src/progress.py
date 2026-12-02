@@ -528,6 +528,30 @@ def download_view(c, acquire, origin_of=lambda row: ''):
     return dict(acquire, fetch=shown)
 
 
+def _steps():
+    import json
+    from pathlib import Path
+    f = Path(__file__).resolve().parents[1] / 'data' / 'build-steps.json'
+    try:
+        return json.loads(f.read_text())['steps']
+    except (OSError, ValueError, KeyError):
+        return []
+
+
+def step_name(rows):
+    """(plain name, origin) of the make-on-mac step that makes ROWS (tools/hao/data/build-steps.json); an unnamed
+    step shows its first row."""
+    for s in _steps():
+        if set(rows) & set(s['rows']):
+            return s['label'], s['origin']
+    return (rows[0].replace('_', ' ') if rows else 'a step'), ''
+
+
+def step_line(label, origin, when):
+    """One finished step under Build: name, origin, time, at 80 columns."""
+    return '%-38s %-20s %11s' % (label[:38], origin[:20], when)
+
+
 class InstallerBuild:
     """Keep the installer's single Build line while children write diagnostic events."""
     def __init__(self, runner, phase='inputs'):
@@ -556,6 +580,24 @@ class InstallerBuild:
         self.task.update(tail=SAY.get(name, 'preparing the installer'))
 
     def event(self, ev):
+        if ev.get('ev') == 'build.step':
+            # one step of make-on-mac by name: done and kept steps become lines above the bar, the running one is
+            # the bar's label, a failed one is named (and kept for the STOPPED message)
+            label, origin = step_name(ev.get('rows') or ())
+            c, state = self.r.c, ev.get('state')
+            if state == 'start':
+                self.estimate['current'] = label
+                self.draw()
+            elif state in ('done', 'kept'):
+                import console_ui as console
+                when = console.elapsed(ev.get('seconds') or 0) if state == 'done' else 'done before'
+                c.item(step_line(label, origin, when), ok=True, ev='build.step.shown', rows=ev.get('rows'))
+                self.estimate['current'] = None
+            elif state == 'failed':
+                self.estimate['failed'] = label
+                self.estimate['failed_why'] = ev.get('why')
+                c.item(step_line(label, origin, 'failed'))
+            return
         if ev.get('ev') == 'build.row':
             # units: make-on-mac's reference minutes per row; RESERVE: those of staging the kit and writing the drive
             self.estimate.update(done=ev['done'], total=ev['total'], count=ev.get('count', 1), fraction=0,
@@ -575,7 +617,7 @@ class InstallerBuild:
         total = e['total'] + sum(e['reserve'])
         spent = self.r.c.clock() - e['started']
         left = ''
-        label = 'preparing macOS'
+        label = e.get('current') or 'preparing macOS'
         if e.get('writing'):
             label = 'saving the installer'
         expired = e.get('finish_at') is not None and self.r.c.clock() >= e['finish_at']
@@ -585,9 +627,10 @@ class InstallerBuild:
             import console_ui as console
             seconds = (max(1, e['finish_at'] - self.r.c.clock()) if e.get('finish_at') else
                        max(1, spent * (total - completed) / completed))
-            left = ' · ~%s left overall' % console.elapsed(seconds)
+            left = '~%s left overall · ' % console.elapsed(seconds)
         self.task.unit = '%'
-        fields = dict(done=completed, total=total, tail=label + left)
+        # the time left first: on a narrow terminal the line is cut at its end, so the step's name gives way
+        fields = dict(done=completed, total=total, tail=left + label)
         if refresh:
             self.task.update(**fields)
         else:

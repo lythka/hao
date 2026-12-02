@@ -768,7 +768,10 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOU
     for cmd in (place, make, place):
         c.event('command', argv=cmd)
         if run(cmd, env=env):
-            raise Stopped('preparing the macOS files failed',
+            est = getattr(getattr(c, 'build_task', None), 'build_estimate', None) or {}
+            failed, why = est.get('failed'), est.get('failed_why')
+            raise Stopped('preparing the macOS files failed' + (': %s' % failed if failed else ''),
+                          cause=why or None,
                           options=['Run the same command again: the files already prepared are kept.', REPORT],
                           untouched=untouched)
     c.event('inputs.checked', ok=True)
@@ -1052,7 +1055,7 @@ def _create_installer(a, c, host, acquire=None):
         with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets, kexts):
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
-                              record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),
+                              record=record, on_step=lambda text: c.item(text, ok=True, ev='stick.step'),
                               parts=parts, boot_assets=boot_assets, ssdtools=tools, kexts=kexts, bundle=bundle)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
