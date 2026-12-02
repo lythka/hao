@@ -89,9 +89,11 @@ already keyed by the SMBIOS product name, which on this machine is "Surface Book
    (OVMF's PXE) with the same server, then on the Surface Book.
 2. **`Surface Book/netrec.img`**: our OpenCore for the Surface (written here from public facts, pinned kexts:
    Lilu, VirtualSMC, VoodooI2C/VoodooI2CHID for the keyboard base, WhateverGreen for the panel's GOP) and the generic
-   Recovery, which boots on non-Apple firmware (QEMU-proven). The Recovery shows on the firmware framebuffer; the
-   keyboard base must work there (VoodooI2C in the Recovery's kernel collection) or a USB keyboard is needed for the
-   handshake.
+   Recovery, which boots on non-Apple firmware (QEMU-proven). The Recovery shows on the firmware framebuffer. Input:
+   OpenCore's picker uses the Surface UEFI's own keyboard input (OpenUsbKbDxe/KeySupport only if that fails); in the
+   Recovery and the installed system the kernel needs a driver, and OpenCore injects it (`Kernel -> Add` applies to
+   every macOS it boots, kernel collections included): nothing if the base's keyboard is USB HID, VoodooI2C/
+   VoodooI2CHID if it is I2C HID (which one: Windows Device Manager on the unit). A USB keyboard is only a fallback.
 3. **The image**: built on the build Mac by `hao build-image` for the Surface target (blank + its platform pack, or
    blank + the user's own OpenCore), served as an `ssdimg bundle`; the Recovery's installer writes the internal NVMe
    (256 GB) and its ESP with the Surface's OpenCore.
