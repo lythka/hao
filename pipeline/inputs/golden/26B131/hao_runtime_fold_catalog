@@ -1,5 +1,5 @@
 # Runtime f3abab48 (rc7, v0.0.1) for the OCLP-Metal rebuilt cache 8FF27903 (fold-in-26B131): libhao a37e3aa1,
 # libhao_identity 7557ac79 (both the stock payload's), 1892 of 1892 interface units for 8FF27903.
-# hash: without root/usr/lib/hao/aot
+# hash: without root/usr/lib/hao/aot root/usr/lib/hao/definitions  # definitions: empty here, made by the installer; the public archive has no empty folders
 # check: payload os_build=26B131 layout_version=1 manifest_sha256=7e02dc6d9ae0aa960f83749b04b389f647726e1c6f762b74b18f2270c2d892d8
-342868352be9ed024aa84809bca74bd66b3d1c65fa815e77f1eb0fd3169a5bc4 store/artifacts/hao-runtime-26B131-20261202-f3abab4-fold-oclp-8ff27903/payload
+d3e840059640f736325789fce066b6759f3184cf1260e7a6b75b1fe0d8764198 store/artifacts/hao-runtime-26B131-20261202-f3abab4-fold-oclp-8ff27903/payload
