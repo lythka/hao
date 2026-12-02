@@ -708,6 +708,72 @@ def show_plan(c, release, cache):
     return p
 
 
+def plan_minutes(release):
+    """About how long this Mac builds, in minutes: the reference minutes (pipeline/build-weights.json) of the rows this
+    release makes here, staging the kit and writing the drive."""
+    try:
+        w = json.loads((TOP / 'pipeline' / 'build-weights.json').read_text())
+    except (OSError, ValueError):
+        return None
+    rows = [m.get('row') if isinstance(m, dict) else m for m in (release or {}).get('made_on_mac') or ()]
+    return sum(w['rows'].get(r, w.get('default', 1)) for r in rows if r) + w.get('kit', 0) + w.get('write', 0)
+
+
+def plan_card(c, profile, asm, groups, info, image, release, cache):
+    """What is about to happen, in one card, before the reduced-security statement and the erase question: the Mac,
+    where each part of macOS comes from, the drive, the space, the download and the time."""
+    model = BUILD.shown_model(profile)
+    tag = c.paint('ok', 'proven') if profile.get('proven_model') else c.paint('warn', 'experimental')
+    fixes = sum(len(v) for v in groups.values())
+    runtime = ((release or {}).get('hao_runtime') or '')[:7]
+    oclp = 'oclp_hardware' in json.dumps(asm.get('rows') or asm)
+    if image:
+        drive = 'the image file %s' % Path(str(info.get('MediaName'))).name
+    else:
+        drive = '%s, erased' % DISKS.label(info)
+    rows = [('For', '%s   %s' % (model, tag)),
+            ('macOS', '27 (%s)%s' % (asm['golden_build'], ', its shared cache rebuilt for this Mac'
+                                     if asm.get('cache_rebuild_hook') else '')),
+            ('Intel', 'drivers from %s%s' % (c.paint('tahoe', 'macOS Tahoe ' + asm['donor_build']),
+                                             ' · ' + c.paint('oclp', 'OCLP') + ' graphics, Wi-Fi, audio' if oclp else '')),
+            ('ARM apps', '%s runs them on the Intel CPU' % c.paint('hao', ('hao-runtime ' + runtime).strip())),
+            ('Fixes', '%d, each one listed by %s' % (fixes, c.paint('bold', 'hao explain'))),
+            ('Drive', drive)]
+    if release:
+        try:
+            sp = SPACE.plan(release, cache)
+            rows.append(('This Mac', '%.1f GB at the peak, given back at the end' % sp['mac_peak']))
+            if sp.get('download'):
+                rows.append(('Download', '%.1f GB, each file checked against the release' % sp['download']))
+        except Exception:           # the space check that follows stops with the reason
+            pass
+        mins = plan_minutes(release)
+        if mins:
+            rows.append(('Time', 'about %d minutes on this Mac after the downloads; safe to walk away'
+                         % max(5, int(round(mins / 5.0)) * 5)))
+    c.event('plan', rows=[(k, plain_text(v)) for k, v in rows])
+    if c.rich and c.at('steps'):
+        from rich.panel import Panel
+        from rich.table import Table
+        from rich.text import Text
+        grid = Table.grid(padding=(0, 3))
+        grid.add_column(style=c.style('dim'), no_wrap=True)
+        grid.add_column(overflow='fold')
+        for k, v in rows:
+            grid.add_row(k, Text.from_ansi(v))
+        c.block(Panel(grid, title=Text(' Plan ', style='bold'), title_align='left',
+                      border_style=c.style('dim'), padding=(1, 2), expand=False))
+    else:
+        c.print('Plan', 'quiet')
+        for k, v in rows:
+            c.print('  %-9s %s' % (k, v), 'quiet')
+
+
+def plain_text(text):
+    import re
+    return re.sub(r'\033\[[0-9;]*m', '', str(text))
+
+
 def check_space(c, release, cache, drive_bytes):
     """Before anything is written: this Mac's free space against the plan's peak, the drive against its need."""
     p = SPACE.plan(release, cache)
@@ -918,11 +984,10 @@ def _create_installer(a, c, host, acquire=None):
     profile, path, asm, groups = BUILD.resolve(a, c, 'create-installer')
     if folder is not None:
         c.print('Folder %s  (the USB installer\'s HAO volume only: hao, the kit, install and report)' % folder)
-    elif image:
-        c.print('Drive  image file %s (%s, sparse)' % (image, human_size(a.image_size)))
     else:
-        c.print('Drive  %s  external, big enough %s' % (DISKS.label(info), c.ok))
-        c.event('disk', disk=disk, policy='external', size=info.get('TotalSize') or info.get('Size'))
+        if not image:
+            c.event('disk', disk=disk, policy='external', size=info.get('TotalSize') or info.get('Size'))
+        plan_card(c, profile, asm, groups, info, image, release, cache)
     if bundle is not None:
         need = bundle_drive_bytes(a, asm, bundle)
         size = info.get('TotalSize') or info.get('Size')
@@ -1001,6 +1066,7 @@ def _create_installer(a, c, host, acquire=None):
         # the last build step's origin: the drive by its name (an image file by its file name)
         c.build_task.drive_label = (Path(str(info.get('MediaName'))).name if image else
                                     str(info.get('MediaName') or DISKS.label(info)))[:20]
+        a.drive_label = None if image else DISKS.label(info)
         c.heartbeat = 2 if c.animate else 30
     if make_here and not a.dry_run:
         if parts is not None:
@@ -1090,7 +1156,8 @@ def _create_installer(a, c, host, acquire=None):
     c.build_task.tail = ''
     c.build_task.end(True)
     if image:
-        c.done('USB installer image written: %s' % image, disk=disk, more=left)
+        c.done('USB installer image written: %s' % image, disk=disk, more=left,
+               card=done_card(c, a, profile, release, image=image))
         return 0
     # the writer leaves the stick unmounted; eject it, so the last line can say it may be unplugged
     ejected = host.run(['diskutil', 'eject', '/dev/' + disk], check=False, timeout=300).returncode == 0
@@ -1098,8 +1165,43 @@ def _create_installer(a, c, host, acquire=None):
            'Recovery the installer opens automatically' % (
                ' and ejected: you can unplug it' if ejected else
                ' (it could not be ejected: eject it in Finder before unplugging)'), disk=disk, ejected=ejected,
-           more=left)
+           more=left, card=done_card(c, a, profile, release, drive=getattr(a, 'drive_label', None) or disk,
+                                     ejected=ejected))
     return 0
+
+
+def done_card(c, a, profile, release, image=None, drive=None, ejected=False):
+    """The end of create-installer (Console.done's card): what was made, the next steps on the Mac it is for, and a
+    receipt of what was checked."""
+    model = BUILD.shown_model(profile)
+    rows = [('For', model)]
+    if release:
+        rows.append(('Release', '%s%s' % (release.get('version') or release.get('release') or '',
+                                          '' if release.get('unsigned') else ', signed')))
+    if image:
+        rows.append(('Image', str(image)))
+        nxt = ['Write it to a USB drive of 64 GB or more, or start a virtual machine from it.']
+    else:
+        rows.append(('Drive', '%s%s' % (drive, ', ejected: you can unplug it' if ejected else
+                                         ': eject it in the Finder before unplugging')))
+        nxt = [c.paint('bold', 'Next, on the %s' % model),
+               '%s  Plug in the USB drive and the power adapter.' % c.paint('hao', '1'),
+               '%s  Hold %s while it starts, and choose %s.' % (c.paint('hao', '2'), c.paint('bold', 'Option'),
+                                                             c.paint('bold', 'EFI Boot')),
+               '%s  Choose %s. It erases the internal disk.' % (c.paint('hao', '3'),
+                                                                 c.paint('bold', 'Install macOS Golden Gate')),
+               c.paint('dim', '   Installing takes a while (it rebuilds the shared cache), then Setup Assistant opens.')]
+    rows.append(('Time', console_elapsed(c.clock() - c.started)))
+    nxt += ['', c.paint('dim', 'Something wrong later?  ') + c.paint('bold', 'hao report') +
+            c.paint('dim', ' writes a file to attach to an issue.')]
+    title = '%s  %s' % (c.ok, c.paint('bold', 'The USB installer image is ready' if image else
+                                      'The USB installer is ready'))
+    return dict(title=title, rows=rows, next=nxt)
+
+
+def console_elapsed(seconds):
+    import console_ui
+    return console_ui.elapsed(seconds)
 
 
 def bundle_drive_bytes(a, asm, bundle):

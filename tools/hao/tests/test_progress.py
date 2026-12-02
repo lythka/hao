@@ -129,8 +129,8 @@ class Steps(unittest.TestCase):
         c2 = CON.Console('steps', out=err, err=err, env={})
         c2.stopped(x)
         report = sq(err.getvalue())
-        for part in ('STOPPED', 'What happened', 'Why it matters', 'What you can do', '1  run it again',
-                     'Log: '):
+        for part in ('STOPPED', 'the build onto /dev/disk0 failed', 'Why', 'the disk is erased and incomplete',
+                     'What you can do', '1  run it again', 'Log: '):
             self.assertIn(part, report)
 
     def test_a_stop_between_lines_marks_its_step(self):

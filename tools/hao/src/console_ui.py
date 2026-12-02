@@ -718,10 +718,10 @@ class Console:
         if self.rich and s.on:
             self.stopped_panel(x, untouched)
             return
-        emit('\n%s\n' % ' '.join(x for x in (s('bad', 'STOPPED'), untouched) if x), file=w)
-        for label, text in (('What happened', x.what), ('Why it matters', x.why), ('Likely cause', x.cause)):
+        emit('\n%s  %s\n' % (s('bad', 'STOPPED'), s('bold', x.what or '')), file=w)
+        for label, text in (('Why', x.why), ('Cause', x.cause), ('Now', untouched)):
             if text:
-                emit('  %-17s%s' % (label, text), file=w)
+                emit('  %-8s%s' % (label, text), file=w)
         if x.unknown:
             emit('\n  Not proven on this Mac', file=w)
             for what, detail in x.unknown:
@@ -746,11 +746,13 @@ class Console:
         grid = Table.grid(padding=(0, 2))
         grid.add_column(style=rich_style(s.codes['dim']), no_wrap=True)
         grid.add_column()
-        for label, text in (('What happened', x.what), ('Why it matters', x.why), ('Likely cause', x.cause)):
+        for label, text in (('Why', x.why), ('Cause', x.cause),
+                            ('Now', untouched[:1].upper() + untouched[1:] if untouched else '')):
             if text:
                 grid.add_row(label, text)
-        parts = [Text(untouched[:1].upper() + untouched[1:])] if untouched else []
-        parts += [Text(''), grid] if parts else [grid]
+        parts = [Text(x.what or 'it stopped', style='bold')]
+        if grid.row_count:
+            parts += [Text(''), grid]
         if x.unknown:
             gaps = Table.grid(padding=(0, 2))
             gaps.add_column(style=rich_style(s.codes['warn']), no_wrap=True)
@@ -766,8 +768,8 @@ class Console:
                 todo.add_row(str(i), Text.from_ansi(COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)))
             parts += [Text(''), Text('What you can do', style='bold'), todo]
         if x.log:
-            parts += [Text(''), Text('Log: %s' % x.log, style=rich_style(s.codes['dim']))]
-        panel = Panel(Group(*parts), title=Text(' STOPPED ', style=bad), title_align='left', border_style=bad,
+            parts += [Text(''), Text('Full log  %s' % x.log, style=rich_style(s.codes['dim']))]
+        panel = Panel(Group(*parts), title=Text(' Stopped ', style=bad), title_align='left', border_style=bad,
                       padding=(1, 2))
         RichConsole(file=self.err, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
                     emoji=False, width=self.width(), _environ=self.env).print(panel)
