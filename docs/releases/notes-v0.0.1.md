@@ -166,6 +166,9 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 ## Asset Information
 
 - `hao`: start here: `curl -fsSL https://github.com/lythka/hao-patcher/releases/download/v0.0.1/hao | sh` runs it, and it fetches the rest.
-- `hao-v0.0.1.tar`: hao's own files (builder tools, compatibility fixes, hao-runtime); `hao` downloads it.
+- `hao-v0.0.1.tar`: hao's own files (builder tools, compatibility fixes, hao-runtime); `hao` downloads it. It also
+  carries caches made on a running MacBookPro9,2 so the first start-up is faster: Metal shader caches (**MacBook Pro,
+  Mid 2012 / Intel HD 4000 only**; other machines compile their own) and icon caches, font registries and a new-user
+  template (**any machine, macOS 27.2.1 (26B131) only**). All are for this macOS build alone.
 - `release.json`, `SHA256SUMS` and their `.sig` files: every file of the release, its checksum and the owner's signatures.
 - `ipxe-v2.0.0-source.tar`: the source of the NetBoot booter (iPXE, GPL-2.0); not needed to install.
