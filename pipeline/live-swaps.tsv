@@ -137,3 +137,11 @@ e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab	/System/Library
 969a1245ad28bec83a76173cbbabc9ebe3c60f124047b16df4a87a28e0cdbe77	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: Metal27 test files on a test image; not in v0.0.1
 2c321e4bbfa73523b35b3da3b58180744823a16f1e4fbdffefb6cc2e61e15a2c	/usr/lib/libHaoMetalShim.dylib	dropped: Metal27 test files on a test image; not in v0.0.1
 706fe42eb914590df0964d4ffa994999fbd135761a3ddebb7c56563e3a8babd6	/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*	recipe golden-gate-shared-cache-install
+a37e3aa196934abaecaa99be88cc94d8538daa0cf72cf3fbbf0cd435f446f1ab	/usr/lib/hao/libhao.dylib	row hao_runtime_fold_catalog
+f2916f8e84ceab459898d736c255e2439355511dad72ba380e62e9d318a2df84	/usr/lib/hao/libhao.dylib	dropped: conformance probe, measurement-only build (runtime/20261202-conformance-probe)
+ded7f305dc76884b9084e0486fb20e2d7aff81225ab56baad65c766375ee9d8d	/usr/lib/hao/libhao.dylib	dropped: conformance probe, measurement-only build (runtime/20261202-conformance-probe)
+532a69db41ef8688e9027ead258dfc1016802c576d3571d512766f7fedbc3ec2	/usr/lib/hao/libhao.dylib	dropped: Dia dev build, superseded by rc7 a37e3aa1
+e285ed3de2d5f4804017cc0f197edebb2c7caf9b42e132dd7cf266a0875f4e51	/usr/lib/hao/libhao.dylib	dropped: Dia dev build, superseded by rc7 a37e3aa1
+08a3c515993dcb59345e6e4bc3cadb971987d0e566df1680e05890834c358c7a	/usr/lib/hao/libhao.dylib	dropped: Dia dev build (VM failure logging), superseded by rc7 a37e3aa1
+72e133321123aba9430d0d1572aff062ba9218bf7f343ffd0dbada90a9be719d	/usr/lib/hao/libhao.dylib	dropped: Dia dev build, superseded by rc7 a37e3aa1
+5c65f8e13b9ea556bbcd229638f06618c40c30fdb8a18c7b65f7e2d4794c448d	/usr/lib/hao/libhao.dylib	dropped: restore of Astra's simulator-branch libhao, superseded by rc7 a37e3aa1
