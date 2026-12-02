@@ -393,14 +393,16 @@ def materialize(result, root=None, golden=None, assemblies=ASSEMBLIES, top=TOP, 
 
 
 def _release_profile(path, asm):
-    """The release profile whose rows a composed build takes (installer.profile_release): the image profile the base
-    assembly builds when it ships, else generic for blank (blank is not released; generic's rows are blank's and
-    more)."""
+    """The release profile whose rows a composed build takes (installer.profile_release): generic for blank (blank
+    never boots alone, and is at most listed as experimental; generic's rows are blank's and more), else the image
+    profile the base assembly builds when it ships."""
     name = Path(str(asm['patch_set'])).stem
+    if name == 'blank':
+        return GENERIC
     prof = TOP / 'pipeline' / 'profiles' / (name + '.json')
     if prof.is_file() and json.loads(prof.read_text()).get('release'):
         return name
-    return GENERIC if name == 'blank' else None
+    return None
 
 
 def same_platform(result, assembly):
