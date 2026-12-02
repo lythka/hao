@@ -125,7 +125,7 @@ netboot-booter-source`) and the `release.json`, byte for byte, except these, in 
 | `font_registry_golden_gate.tar` | Harvested cache: the font registry |
 | `shader_caches_golden_gate.tar` | Harvested cache: the HD 4000 shader caches |
 | `icon_caches_golden_gate.tar` | Harvested cache: the icon caches |
-| `kernel_repair_efi.tar` | Our OpenCore kernel repairs and IntelCommpage.kext, built from the source in this repository. To rebuild them you have to download Apple's Kernel Debug Kit (it needs an Apple developer sign-in); with it installed, `python3.14 -I src/build kernel-repairs --check` rebuilds them byte for byte |
+| `kernel_repair_efi.tar` | Our OpenCore kernel repairs and IntelCommpage.kext, built from the source in this repository. To rebuild them you have to download Apple's Kernel Debug Kit 26.7.3 (25G342; it needs an Apple developer sign-in). With it unpacked and the 27.2.1 IPSW's Rosetta cryptex mounted, `src/build intel-commpage --out C --check --with kdk=KDK --with rosetta-cache=ROSETTA/System/Library/dyld` and then `src/build kernel-repairs --out R --check --with commpage=C/intel-commpage` rebuild them byte for byte |
 | `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` | v0.0.1 only: hao-runtime for the rebuilt shared cache. It was rebuilt identical against that cache, but our clean virtual machine check does not make the rebuilt cache yet (planned for v0.0.2) |
 
 Nothing else may differ. You can check all of them against `SHA256SUMS` ([Verify this release](verify.md)), but not
