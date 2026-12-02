@@ -126,11 +126,14 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 - If WindowServer crashes (the screen goes black and the login window does not come back), restart the Mac.
 - Some apps still crash or don't work yet: [open issues](https://github.com/lythka/hao-patcher/issues).
 - Don't install macOS updates from System Settings.
+- Apps you download that are built only for Apple silicon (ARM-only) don't open yet: Finder marks them as not
+  supported.
 
 ## Coming in v0.0.2
 
 - macOS 27's own Metal (Metal27) for every app, in place of OpenCore Legacy Patcher's Metal.
 - Broader preliminary support for other Intel Macs and PCs.
+- Apps you download that are built only for Apple silicon made ready to open when you put them in Applications.
 
 ## Security
 
