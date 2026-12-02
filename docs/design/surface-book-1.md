@@ -43,6 +43,28 @@ from those facts and from each kext's own pinned source (third_party/), or is th
    Surface Book's touchscreen should drive that mode, not a third-party touch-to-mouse layer: find what 27 has
    (frameworks, HID event paths, the panel's expected digitizer) in Golden Gate's own System first.
 
+## Graphics plan: UI on the HD 520, the GTX 965M for offload (owner, 2026-12-02)
+
+What OCLP has (pinned source 3.0.0-rc.5, `sys_patch/patchsets/hardware/graphics/`):
+- `intel_skylake`: Monterey 12.5's Skylake kexts and bundles, Metal driver "12.5-25" on Tahoe: OCLP runs this GPU on
+  macOS 26. Graphics subclass **Metal 31001** (shared with AMD GCN), not the 3802 path the HD 4000 uses, so it needs
+  a 31001 counterpart of our metallib work and of pack `metal-3802`.
+- `nvidia_webdriver` (Fermi, Maxwell, Pascal): NVIDIA's 10.13 web driver 387.10.10.10.40.140 with OCLP's non-Metal
+  stack (OpenGL only). `detect.py` strips non-Metal GPUs whenever a Metal GPU is present, so OCLP never applies it
+  beside the HD 520, and a non-Metal stack cannot draw macOS 27's UI.
+
+Plan:
+1. **The display and the UI on the HD 520** (Metal 31001), the integrated GPU the panel is wired to.
+2. **The GTX 965M as a headless, removable Metal device**, as macOS treats an eGPU or a Mac Pro compute GPU: apps
+   that choose a GPU (`MTLCopyAllDevices`, `isHeadless`, `isLowPower`, `isRemovable`) get it for rendering and compute
+   off screen; the base's detach is the eGPU unplug path (`MTLDeviceWasRemovedNotification`). The web driver's own
+   Metal plugin (GeForceMTLDriverWeb, 10.13) targets a Metal runtime eight years older than 27's: the Metal driver is
+   the open question, null-moth's driver its starting point (licence, Maxwell/GM204 coverage, headless use).
+3. Until 2 works, the dGPU is disabled (ACPI or device property) so it draws no power and confuses nothing.
+
+To confirm on the machine: that the panel is wired to the Intel GPU only (no mux), the 965M's PCI ids, and how the
+base's detach is signalled (ACPI) to the OS.
+
 ## Proof
 
 Same bar as every target: a build, a QEMU first boot of the composed set where it applies, and a boot on the
