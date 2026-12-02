@@ -476,8 +476,12 @@ def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
     # hao shows each step by name; build.row stays the time estimate
     step = lambda state, rows, **kw: events and print('@hao ' + json.dumps(dict(
         ev='build.step', state=state, rows=list(rows), **kw)), flush=True)
-    for rows, fn in wanted:
-        if all(checks(fs, x) for x in rows):
+    # build.plan: every step this run has, in order, and which were prepared before, so hao can show them all
+    kept = [all(checks(fs, x) for x in rows) for rows, _ in wanted]
+    events and print('@hao ' + json.dumps(dict(ev='build.plan', steps=[dict(rows=list(rows), kept=k)
+                                                                     for (rows, _), k in zip(wanted, kept)])), flush=True)
+    for (rows, fn), was_kept in zip(wanted, kept):
+        if was_kept:
             print('ok   %s (already in place)' % ', '.join(rows))
             step('kept', rows)
             total -= cost(rows)

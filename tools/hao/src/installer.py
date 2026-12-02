@@ -998,6 +998,9 @@ def _create_installer(a, c, host, acquire=None):
     if not a.dry_run:
         c.event('step.start', step=STEPS[2], index=3, of=3)
         c.build_task = c.task('[3/3] Build', 'quiet')
+        # the last build step's origin: the drive by its name (an image file by its file name)
+        c.build_task.drive_label = (Path(str(info.get('MediaName'))).name if image else
+                                    str(info.get('MediaName') or DISKS.label(info)))[:20]
         c.heartbeat = 2 if c.animate else 30
     if make_here and not a.dry_run:
         if parts is not None:
@@ -1051,11 +1054,23 @@ def _create_installer(a, c, host, acquire=None):
     else:
         c.build_task.total = None
         c.build_task.update(tail='writing and checking the USB installer')
+    import progress as PROG
+    began = c.clock()
+    if estimate:
+        PROG.plan_mark(c, estimate, 'write', 'running')
+
+    def on_step(text):
+        # the drive's own steps: the running step's "doing now" line, each kept as an event
+        c.event('stick.step', text=text, ok=True)
+        for st in (estimate or {}).get('plan') or ():
+            if st['key'] == 'write':
+                st['doing'] = ' '.join(str(text).split())[:66]
+        c.build_task.update()
     try:
         with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets, kexts):
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
-                              record=record, on_step=lambda text: c.item(text, ok=True, ev='stick.step'),
+                              record=record, on_step=on_step,
                               parts=parts, boot_assets=boot_assets, ssdtools=tools, kexts=kexts, bundle=bundle)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
@@ -1066,6 +1081,8 @@ def _create_installer(a, c, host, acquire=None):
         if image:
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
     a.image_made = None          # written: the image is the user's now
+    if estimate:
+        PROG.plan_mark(c, estimate, 'write', 'done', seconds=c.clock() - began)
     c.event('stick.written', stick=rec)
     left = (finish_kit(a, c, kit) if kit is not None else []) + [STICK.CUSTODY]
     c.build_task.on_tick = None

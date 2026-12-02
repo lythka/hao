@@ -173,7 +173,7 @@ class Style:
 # Spinner frames and bar cells: quarter and full blocks on a UTF-8 terminal, ASCII where the stream is not UTF-8 or
 # HAO_ASCII is set. Only glyphs Menlo and SF Mono have themselves (✓ ✗ ▖ █ ░ … · →): a Recovery may lack the
 # fallback fonts a full macOS draws braille spinners with.
-SPIN = {True: '-\\|/', False: '-\\|/'}     # the mockups' spinner, in the bar colour
+SPIN = {True: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏', False: '-\\|/'}     # braille on UTF-8 terminals, ASCII elsewhere; the bar colour
 CELLS = {True: ('█', '░'), False: ('#', '.')}
 TICK = 0.1                    # seconds between redraws of a live line
 SHOW_TIME = 30                # a finished line gives its time from this many seconds (the mockups: long steps only)

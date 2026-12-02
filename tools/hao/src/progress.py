@@ -538,18 +538,45 @@ def _steps():
         return []
 
 
+def step_info(rows):
+    """The make-on-mac step that makes ROWS, from tools/hao/data/build-steps.json: label, origin, kind (its colour)
+    and doing (what it is doing while it runs). An unnamed step shows its first row."""
+    for st in _steps():
+        if set(rows) & set(st['rows']):
+            return dict(label=st['label'], origin=st['origin'], kind=st.get('kind', ''), doing=st.get('doing', ''))
+    return dict(label=(rows[0].replace('_', ' ') if rows else 'a step'), origin='', kind='', doing='')
+
+
 def step_name(rows):
-    """(plain name, origin) of the make-on-mac step that makes ROWS (tools/hao/data/build-steps.json); an unnamed
-    step shows its first row."""
-    for s in _steps():
-        if set(rows) & set(s['rows']):
-            return s['label'], s['origin']
-    return (rows[0].replace('_', ' ') if rows else 'a step'), ''
+    """(plain name, origin) of the step that makes ROWS."""
+    i = step_info(rows)
+    return i['label'], i['origin']
 
 
 def step_line(label, origin, when):
     """One finished step under Build: name, origin, time, at 80 columns."""
     return '%-38s %-20s %11s' % (label[:38], origin[:20], when)
+
+
+WRITE_STEP = 'Write and check the USB drive'
+
+
+def plan_mark(c, est, key, state, seconds=None, origin=None):
+    """Set the state of plan entry KEY (a row name, or 'write') in the build estimate EST; a step that is done prints
+    its line above the live region."""
+    for st in est.get('plan') or ():
+        if st['key'] == key or key in st.get('rows', ()):
+            st['state'] = state
+            if origin:
+                st['origin'] = origin
+            if state == 'running':
+                st['started'] = c.clock()
+            if state == 'done':
+                import console_ui as console
+                c.item(step_line(st['label'], st['origin'], console.elapsed(seconds or 0)), ok=True,
+                       ev='build.step.shown', rows=st.get('rows'))
+            return st
+    return None
 
 
 class InstallerBuild:
@@ -580,23 +607,40 @@ class InstallerBuild:
         self.task.update(tail=SAY.get(name, 'preparing the installer'))
 
     def event(self, ev):
+        c, e = self.r.c, self.estimate
+        if ev.get('ev') == 'build.plan':
+            # every step of this run, in order (prepared before or not), then the drive: all shown from the start
+            e['plan'] = [dict(key=st['rows'][0], rows=list(st['rows']), state='kept' if st.get('kept') else 'todo',
+                              **step_info(st['rows'])) for st in ev.get('steps') or () if st.get('rows')]
+            e['plan'].append(dict(key='write', rows=[], state='todo', label=WRITE_STEP,
+                                  origin=getattr(self.task, 'drive_label', None) or 'the USB drive', kind='',
+                                  doing='OpenCore and the Recovery on HAOBOOT, the files on HAO, each read back'))
+            self.draw()
+            return
         if ev.get('ev') == 'build.step':
-            # one step of make-on-mac by name: done and kept steps become lines above the bar, the running one is
-            # the bar's label, a failed one is named (and kept for the STOPPED message)
-            label, origin = step_name(ev.get('rows') or ())
-            c, state = self.r.c, ev.get('state')
+            # one step by name: done and kept steps become lines above the live region, the running one is drawn in
+            # it with what it is doing, a failed one is named (and kept for the STOPPED message)
+            rows, state = ev.get('rows') or (), ev.get('state')
+            info = step_info(rows)
             if state == 'start':
-                self.estimate['current'] = label
+                e['current'] = info['label']
+                e['sub'] = None
+                if plan_mark(c, e, rows[0], 'running') is None:
+                    e.setdefault('plan', []).insert(0, dict(key=rows[0], rows=list(rows), state='running',
+                                                            started=c.clock(), **info))
                 self.draw()
-            elif state in ('done', 'kept'):
-                import console_ui as console
-                when = console.elapsed(ev.get('seconds') or 0) if state == 'done' else 'done before'
-                c.item(step_line(label, origin, when), ok=True, ev='build.step.shown', rows=ev.get('rows'))
-                self.estimate['current'] = None
+            elif state == 'done':
+                plan_mark(c, e, rows[0], 'done', seconds=ev.get('seconds'))
+                e['current'] = None
+            elif state == 'kept':
+                plan_mark(c, e, rows[0], 'kept')
+                c.item(step_line(info['label'], info['origin'], 'done before'), ok=True, ev='build.step.shown',
+                       rows=list(rows))
             elif state == 'failed':
-                self.estimate['failed'] = label
-                self.estimate['failed_why'] = ev.get('why')
-                c.item(step_line(label, origin, 'failed'))
+                plan_mark(c, e, rows[0], 'failed')
+                e['failed'] = info['label']
+                e['failed_why'] = ev.get('why')
+                c.item(step_line(info['label'], info['origin'], 'failed'))
             return
         if ev.get('ev') == 'build.row':
             # units: make-on-mac's reference minutes per row; RESERVE: those of staging the kit and writing the drive
@@ -629,17 +673,45 @@ class InstallerBuild:
                        max(1, spent * (total - completed) / completed))
             left = '~%s left overall · ' % console.elapsed(seconds)
         self.task.unit = '%'
+        if e.get('plan') and self.r.c.animate:
+            self.block(e)
+            label = ''
         # the time left first: on a narrow terminal the line is cut at its end, so the step's name gives way
-        fields = dict(done=completed, total=total, tail=left + label)
+        fields = dict(done=completed, total=total, tail=(left + label).rstrip(' ·'))
         if refresh:
             self.task.update(**fields)
         else:
             for key, value in fields.items():
                 setattr(self.task, key, value)
 
+    def block(self, e):
+        """The live region above the bar: the running step with what it is doing, then the steps still to come,
+        dimmed. Finished steps are already printed above it."""
+        import console_ui as console
+        c = self.r.c
+        spin = console.SPIN[c.utf]
+        cap, todo = [], []
+        for st in e['plan']:
+            name, origin = '%-36s' % st['label'][:36], '%-20s' % st['origin'][:20]
+            if st['state'] == 'running':
+                took = console.elapsed(c.clock() - st.get('started', c.clock()))
+                cap.append('    %s %s %s %8s' % (c.paint('bar', spin[self.task.frame % len(spin)]), c.paint('bold', name),
+                                                c.paint(st['kind'], origin) if st['kind'] else origin,
+                                                c.paint('dim', took)))
+                sub = e.get('sub')
+                more = (' · ' + console.size_pair(sub[0], sub[1])) if sub and sub[2] == 'bytes' else ''
+                if st.get('doing') or more:
+                    cap.append(c.paint('dim', '      └ ' + (st.get('doing') or '') + more))
+            elif st['state'] == 'todo':
+                todo.append(c.paint('dim', '    · %s %s' % (name, origin.rstrip())))
+        self.task.caption = '\n'.join(cap) if cap else None
+        self.task.description = '\n'.join(todo + ['']) if todo else None
+        self.task.detail = c.paint('dim', '  Ctrl-C stops safely: whatever is done is kept for the next run.')
+
     def progress(self, done, total, unit):
         if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
             return
+        self.estimate['sub'] = (done, total, unit)
         if self.estimate['total']:
             self.estimate['fraction'] = max(self.estimate['fraction'], min(.99, max(0, done / total)))
             self.draw()

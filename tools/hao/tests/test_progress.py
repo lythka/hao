@@ -460,8 +460,10 @@ class Live(unittest.TestCase):
         self.assertEqual(CON.theme(terminal, ask=lambda: None), 'dark')
         del CON._THEME[:]
 
-    def test_spinner_is_the_mockups(self):
-        self.assertEqual(CON.SPIN[True], '-\\|/')
+    def test_spinner_is_braille_on_utf8_and_ascii_elsewhere(self):
+        # the 12-02 concept: a braille spinner where the terminal is UTF-8, the ASCII one where it is not
+        self.assertEqual(CON.SPIN[True], '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏')
+        self.assertEqual(CON.SPIN[False], '-\\|/')
 
     def test_fit_keeps_a_redrawn_line_on_one_row(self):
         s = '\033[1mabcdefghij\033[0m'
