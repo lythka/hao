@@ -62,6 +62,12 @@ Plan:
    the open question, null-moth's driver its starting point (licence, Maxwell/GM204 coverage, headless use).
 3. Until 2 works, the dGPU is disabled (ACPI or device property) so it draws no power and confuses nothing.
 
+Reference (owner, 2026-12-02): the InsanelyMac ASUS G750JW guide (Sierra 10.12.3, Clover, `nvda_drv=1`, iMac14,2):
+its GTX 765M is **Kepler** and drives the panel itself (the HD 4600 "is physically bypassed": no Optimus), so it
+works with Apple's own Kepler driver, which OCLP's `nvidia_kepler` patch set still restores as Metal 3802 on newer
+macOS. The Surface Book differs on both counts (Maxwell, and the panel on the iGPU), so the guide shows what a muxless
+offload GPU lacks rather than a route for it; its NVIDIA notes are not reused.
+
 To confirm on the machine: that the panel is wired to the Intel GPU only (no mux), the 965M's PCI ids, and how the
 base's detach is signalled (ACPI) to the OS.
 
