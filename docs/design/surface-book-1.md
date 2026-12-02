@@ -60,6 +60,9 @@ Plan:
    off screen; the base's detach is the eGPU unplug path (`MTLDeviceWasRemovedNotification`). The web driver's own
    Metal plugin (GeForceMTLDriverWeb, 10.13) targets a Metal runtime eight years older than 27's: the Metal driver is
    the open question, null-moth's driver its starting point (licence, Maxwell/GM204 coverage, headless use).
+   Licence: the anathema project (github.com/riftaway7-code/anathema, MIT) describes NullMoth's NVIDIA driver as under
+   a "separate noncommercial license". A noncommercial driver cannot ship in a hao release; at most the user adds it
+   themselves (an opt-in user pack). Read its exact terms before anything builds on it.
 3. Until 2 works, the dGPU is disabled (ACPI or device property) so it draws no power and confuses nothing.
 
 Reference (owner, 2026-12-02): the InsanelyMac ASUS G750JW guide (Sierra 10.12.3, Clover, `nvda_drv=1`, iMac14,2):
