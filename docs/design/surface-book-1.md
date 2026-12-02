@@ -71,6 +71,37 @@ offload GPU lacks rather than a route for it; its NVIDIA notes are not reused.
 To confirm on the machine: that the panel is wired to the Intel GPU only (no mux), the 965M's PCI ids, and how the
 base's detach is signalled (ACPI) to the OS.
 
+## Boot and install plan: NetBoot (owner, 2026-12-02)
+
+The internal NVMe SSD is installed over the network, as the MacBookPro9,2's recommended route is
+(src/installer/netboot). That chain is: firmware NetBoot -> TFTP `snponly.efi` (our iPXE, the firmware's own network
+driver) -> ProxyDHCP gives `boot.ipxe` -> chain `${smbios/product}/boot.ipxe` -> sanboot
+`SRV/http/<product>/netrec.img` (OpenCore + Recovery, FAT) over HTTP -> the Recovery's installer pulls the image
+bundle after the two-screen handshake -> writes the internal disk. Only the first hop is Apple's (BSDP); the rest is
+already keyed by the SMBIOS product name, which on this machine is "Surface Book".
+
+0. **Firmware** (Surface UEFI, Volume Up + power): Secure Boot off; network boot (IPv4 PXE) enabled and first, or
+   the alternate boot sequence. The Surface Book has no Ethernet port: a USB Ethernet adapter whose PXE the Surface
+   UEFI supports (Microsoft's Surface Ethernet Adapter is the documented one).
+1. **PXE -> iPXE** (server change, small): netboot-server.py answers BSDP, iPXE and plain DHCP today, not a UEFI PXE
+   client. Add the ProxyDHCP answer for `PXEClient:Arch:00007`/`00009` (x86-64 UEFI) with `snponly.efi`, offered only
+   for MAC addresses given with `--pc` (no PC on a LAN is ever offered a boot it did not ask for). Proven first in QEMU
+   (OVMF's PXE) with the same server, then on the Surface Book.
+2. **`Surface Book/netrec.img`**: our OpenCore for the Surface (written here from public facts, pinned kexts:
+   Lilu, VirtualSMC, VoodooI2C/VoodooI2CHID for the keyboard base, WhateverGreen for the panel's GOP) and the generic
+   Recovery, which boots on non-Apple firmware (QEMU-proven). The Recovery shows on the firmware framebuffer; the
+   keyboard base must work there (VoodooI2C in the Recovery's kernel collection) or a USB keyboard is needed for the
+   handshake.
+3. **The image**: built on the build Mac by `hao build-image` for the Surface target (blank + its platform pack, or
+   blank + the user's own OpenCore), served as an `ssdimg bundle`; the Recovery's installer writes the internal NVMe
+   (256 GB) and its ESP with the Surface's OpenCore.
+4. **First boot** from the internal SSD through that OpenCore; software rendering until the Skylake 31001 path lands.
+
+Open: which USB Ethernet adapter the unit has (Surface UEFI PXE support; its macOS driver for use after install), the
+SSD model (NVMe controller quirks), and whether the Surface UEFI's PXE accepts a ProxyDHCP reply (some firmwares
+want the boot file in the router's own DHCP reply; the direct-cable mode, where the server is the DHCP server,
+covers that case).
+
 ## Proof
 
 Same bar as every target: a build, a QEMU first boot of the composed set where it applies, and a boot on the
