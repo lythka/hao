@@ -31,6 +31,9 @@ collect realloc unreviewed
 collect_inner free unreviewed
 collect_inner malloc unreviewed
 collect_inner posix_memalign unreviewed
+collect_patches calloc cold only under the test switch HAO_SV_PRUNE_CHECK (the differential pruned/unpruned walk check)
+collect_patches fprintf cold only under the test switch HAO_SV_PRUNE_CHECK (the differential pruned/unpruned walk check)
+collect_patches free cold only under the test switch HAO_SV_PRUNE_CHECK (the differential pruned/unpruned walk check)
 collect_patches.cold.2 swift_reflectionMirror_recursiveCount unreviewed
 const_make malloc unreviewed
 consume fprintf unreviewed

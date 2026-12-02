@@ -67,6 +67,8 @@ enum { HAO_SV_KNOWN_WRONG = 16 };
  * it so) or a value native code made. Without either a word both encodings
  * read as different values is refused. */
 enum { HAO_SV_SOURCE_GUEST = 2, HAO_SV_SOURCE_NATIVE = 4 };
+/* swiftvalue.c: TYPE's kept type-graph node settles it and everything below (nothing to walk) */
+int hao_sv_type_settled(const void *type, int existentials);
 int collect_value_patches(const void *type, const void *value, empty_patch *out, unsigned capacity,
                           const void **unresolved, int existentials, int (*known_layout)(const void *),
                           unsigned *passes);

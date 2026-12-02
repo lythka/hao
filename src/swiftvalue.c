@@ -55,7 +55,11 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t witness_setup_lock = PTHREAD_MUTEX_INITIALIZER;   /* guest calls of witnesses, below */
 static pthread_mutex_t storage_lock = PTHREAD_MUTEX_INITIALIZER;         /* storage destroy hooks, below */
 static pthread_mutex_t list_lock = PTHREAD_MUTEX_INITIALIZER;            /* the report-only list's test keys, below */
-static plan *plans;
+static plan *plans;   /* every plan made (never freed); found through plan_map */
+/* (metadata, facts epoch) -> plan: read without a lock on every value crossing (prepare); published under `lock`.
+ * Before, each crossing took the lock and scanned every plan made so far: thousands in a SwiftUI process. */
+static hao_gmap plan_map = HAO_GMAP_INIT(3, 2, 8, 20);
+static int plan_map_full;   /* the map could not grow: plans made since are found on the list, under `lock` */
 static const witnesses *vwt(const void *type) { return ((const witnesses *const *)type)[-1]; }
 static bool native_function(uint64_t pc)
 {
@@ -688,6 +692,14 @@ static const gnode *node_kept(const void *type, uint64_t mode)
     const uint64_t *e = hao_gmap_get(&graph_nodes,key);
     return e ? (const gnode *)(uintptr_t)e[2] : NULL;
 }
+/* TYPE's kept node for (facts epoch, EXISTENTIALS) says nothing in it or below needs the walk: no part
+ * unsettled, no nil to convert, not past the walk's bounds. Only a node already kept answers (no node is
+ * made here): the walk asks per field, and an unknown type is walked as before (Recipe.c collect). */
+int hao_sv_type_settled(const void *type, int existentials)
+{
+    const gnode *n = node_kept(type,walk_facts_epoch() * 2 + (existentials ? 1 : 0));
+    return n && !(n->flags & (NODE_AFFECTED | NODE_FAILED | NODE_INVALID | NODE_LOCAL));
+}
 static void node_free(gnode *n) { if (n) { free(n->child); free(n); } }
 /* Keep N for MODE: the node to use (another thread's, when it kept one
  * first: N is freed), or NULL when the map is full (N stays the caller's). */
@@ -958,11 +970,16 @@ static const plan *prepare(const void *type)
 {
 retry:;
     uint64_t epoch = walk_facts_epoch();
-    hao_crit_enter(); pthread_mutex_lock(&lock);
-    for (plan *p = plans; p; p = p->next) if (p->type == type && p->image_epoch == epoch) {
-        pthread_mutex_unlock(&lock); hao_crit_leave(); return p;
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, epoch};
+    const uint64_t *hit = hao_gmap_get(&plan_map,key);
+    if (hit) return (const plan *)(uintptr_t)hit[2];
+    if (__atomic_load_n(&plan_map_full, __ATOMIC_ACQUIRE)) {
+        hao_crit_enter(); pthread_mutex_lock(&lock);
+        for (plan *p = plans; p; p = p->next) if (p->type == type && p->image_epoch == epoch) {
+            pthread_mutex_unlock(&lock); hao_crit_leave(); return p;
+        }
+        pthread_mutex_unlock(&lock); hao_crit_leave();
     }
-    pthread_mutex_unlock(&lock); hao_crit_leave();
     builder b;
     graph_run g = {0};
     bool syms = builder_init(&b,false);
@@ -988,11 +1005,22 @@ retry:;
         pthread_mutex_unlock(&lock); hao_crit_leave();
         free(p->entries); free(p); goto retry;
     }
-    for (plan *old = plans; old; old = old->next) if (old->type == type && old->image_epoch == epoch) {
+    bool fresh;
+    uint64_t *slot = hao_gmap_claim(&plan_map,key,&fresh);
+    if (slot && !fresh) {   /* another thread made it first */
+        const plan *old = (const plan *)(uintptr_t)slot[2];
         pthread_mutex_unlock(&lock); hao_crit_leave();
         free(p->entries); free(p); return old;
     }
+    if (!slot) {   /* the map is full: the list, as before the map */
+        for (plan *old = plans; old; old = old->next) if (old->type == type && old->image_epoch == epoch) {
+            pthread_mutex_unlock(&lock); hao_crit_leave();
+            free(p->entries); free(p); return old;
+        }
+        __atomic_store_n(&plan_map_full, 1, __ATOMIC_RELEASE);
+    }
     p->next = plans; plans = p;
+    if (slot) { slot[2] = (uint64_t)(uintptr_t)p; hao_gmap_publish(&plan_map,slot,key); }
     pthread_mutex_unlock(&lock); hao_crit_leave();
     return p;
 }

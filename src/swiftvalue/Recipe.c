@@ -9,6 +9,7 @@
 #include "Facts.h"
 #include "hao/macho.h"
 #include "hao/runtime.h"
+#include "hao/aot.h"
 #include "hao/gmap.h"
 #include <dlfcn.h>
 #include <pthread.h>
@@ -68,6 +69,7 @@ typedef struct {
     unsigned looking;   /* collect_inner: the partial walk is inside a type refused for fields not known */
     unsigned unknown;   /* collect_inner: types it refused there for their own fields not known */
     unsigned nest;      /* collect: collect_inner frames on the native stack */
+    int noprune;        /* collect: walk settled types too (the differential check, collect_patches) */
 } reflection;
 static void nominals(reflection *r)
 {
@@ -2376,6 +2378,16 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
      * witness hands such a value whole to its own guest witnesses, as
      * swiftvalue.c guest_ranges takes it. */
     if (r->existentials && guest_witnessed(r,type)) { r->passes |= HAO_SV_PASS_OWNED; return 1; }
+    /* A type its kept graph node settles, with all below it, needs no walk: no patch and no refusal can come
+     * from it. The walk asked reflection for every field of it on every crossing (most of a SwiftUI value's
+     * fields). Not in a survey or audit, nor with a layout check (known_layout), which refuse on the way;
+     * nor where existential payloads are walked (r->existentials, inside a box): what a box holds is a
+     * dynamic type the static graph cannot know. */
+    if (!r->noprune && !r->survey && !r->known_layout && !r->existentials && !r->boxed &&
+        hao_sv_type_settled(type,0)) {
+        r->passes |= HAO_SV_PASS_IDENTICAL;
+        return 1;
+    }
     if (depth <= HAO_SV_DEPTH_LIMIT && plain_aggregate(r,type)) return aggregate_walk(r,type,value,base,out,capacity,used,depth);
     int opaque = !r->opaque && native_opaque(r,type);
     r->opaque += (unsigned)opaque;
@@ -2397,9 +2409,9 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
     return ok;
 }
 
-static int collect_patches(const void *type, const void *value, empty_patch *out,
-                           unsigned capacity, const void **unresolved, int existentials,
-                           int (*known_layout)(const void *), int survey_mode, unsigned *passes)
+static int collect_patches_run(const void *type, const void *value, empty_patch *out,
+                               unsigned capacity, const void **unresolved, int existentials,
+                               int (*known_layout)(const void *), int survey_mode, unsigned *passes, int noprune)
 {
     reflection r = {
         HAO_DLSYM("swift_getMetadataKind"),
@@ -2412,6 +2424,7 @@ static int collect_patches(const void *type, const void *value, empty_patch *out
     nominals(&r);
     r.source = existentials & (HAO_SV_SOURCE_GUEST | HAO_SV_SOURCE_NATIVE);
     r.existentials = existentials & 1;
+    r.noprune = noprune;
     unsigned used = 0;
     if (passes) *passes = 0;
     if (unresolved) *unresolved = type;
@@ -2424,6 +2437,32 @@ static int collect_patches(const void *type, const void *value, empty_patch *out
     if (unresolved) *unresolved = NULL;
     if (passes) *passes = r.passes;
     return (int)used;
+}
+
+/* Test switch HAO_SV_PRUNE_CHECK (a HAO_TEST_SWITCHES build): every walk runs again without pruning settled
+ * types (collect) and must give the same result and patches, or the process aborts naming the type. */
+static int prune_check(void)
+{
+    static int on = -1;
+    if (on < 0) { const char *v = hao_test_switches ? getenv("HAO_SV_PRUNE_CHECK") : NULL; on = v && *v && strcmp(v, "0"); }
+    return on;
+}
+static int collect_patches(const void *type, const void *value, empty_patch *out,
+                           unsigned capacity, const void **unresolved, int existentials,
+                           int (*known_layout)(const void *), int survey_mode, unsigned *passes)
+{
+    int n = collect_patches_run(type,value,out,capacity,unresolved,existentials,known_layout,survey_mode,passes,0);
+    if (!prune_check() || !capacity) return n;
+    empty_patch *full = calloc(capacity, sizeof *full);
+    if (!full) return n;
+    int m = collect_patches_run(type,value,full,capacity,NULL,existentials,known_layout,survey_mode,NULL,1);
+    if (m != n || (n > 0 && memcmp(out, full, (size_t)n * sizeof *full))) {
+        fprintf(stderr, "hao: HAO_SV_PRUNE_CHECK: pruned walk differs for metadata %p: %d vs %d patches (existentials %d)\n",
+                type, n, m, existentials);
+        abort();
+    }
+    free(full);
+    return n;
 }
 
 int collect_empty_patches_detail(const void *type, const void *value, empty_patch *out,
