@@ -48,8 +48,18 @@ from those facts and from each kext's own pinned source (third_party/), or is th
 Same bar as every target: a build, a QEMU first boot of the composed set where it applies, and a boot on the
 hardware, reported separately. Until then the target is unproven and needs `--unproven`.
 
+## The test unit (owner, 2026-12-02, from its box)
+
+Surface Book with the NVIDIA base: Intel Core i7 (Skylake; the i7 model's CPU, the i7-6600U, with Intel HD 520), 8 GB
+RAM, 256 GB SSD, **NVIDIA GeForce GTX 965M 2 GB** (Maxwell, GM204) in the keyboard base. The 965M base is the 2016
+"Performance Base" model of the first-generation Surface Book. To confirm on the machine (`hao report`): the exact
+CPU and the GPU's PCI ids.
+
+- Disk: 256 GB is enough for macOS 27 (hao needs 110 GB or more).
+- dGPU: Maxwell has had no macOS driver since NVIDIA's web drivers for 10.13. null-moth's driver (path step 5) is
+  the only route; its Maxwell/GM204 coverage is the first thing to check.
+
 ## Open questions
 
-- Which Surface Book configurations the owner's test unit has (dGPU or not; RAM; SSD).
 - Skylake graphics on 27 (above).
 - Whether the I2C keyboard base survives sleep and detach under the Darwin 27 kernel.
