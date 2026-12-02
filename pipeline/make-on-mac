@@ -452,21 +452,32 @@ def find_runtime_tool(top, dev=None):
     return Path(dev)
 
 
-def run_steps(todo, fs, made, only=(), dry=False):
+def weights(path=None):
+    """pipeline/build-weights.json: how long each row's producer takes, and the stick's last two parts, on the
+    reference Mac (minutes). Only the build line's time estimate reads them."""
+    return json.loads(Path(path or TOP / 'pipeline/build-weights.json').read_text())
+
+
+def run_steps(todo, fs, made, only=(), dry=False, weigh=None):
     """Make each (rows, function) of TODO whose rows are wanted and not in place, in order; the first producer that
-    fails or row that does not check after it stops the rest. The rows that failed."""
-    total = sum(len([x for x in rows if x in made and (not only or x in only)]) for rows, _ in todo)
+    fails or row that does not check after it stops the rest. The rows that failed. With HAO_EVENTS=1 it tells hao
+    how far it is (build.row), counted in the reference minutes of WEIGH (weights()): a 37 GB IPSW stream is not one
+    step in twenty, and a row already in place takes no time at all."""
+    w = weigh or weights()
+    cost = lambda rows: sum(w['rows'].get(x, w['default']) for x in rows)
+    wanted = [([x for x in rows if x in made and (not only or x in only)], fn) for rows, fn in todo]
+    wanted = [(rows, fn) for rows, fn in wanted if rows]
+    total = sum(cost(rows) for rows, _ in wanted)
     done = 0
-    for rows, fn in todo:
-        rows = [x for x in rows if x in made and (not only or x in only)]
-        if not rows:
-            continue
-        if os.environ.get('HAO_EVENTS') == '1':
-            print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=len(rows))), flush=True)
-        done += len(rows)
+    say = lambda count: os.environ.get('HAO_EVENTS') == '1' and print('@hao ' + json.dumps(dict(
+        ev='build.row', done=done, total=total, count=count, reserve=[w['kit'], w['write']])), flush=True)
+    for rows, fn in wanted:
         if all(checks(fs, x) for x in rows):
             print('ok   %s (already in place)' % ', '.join(rows))
+            total -= cost(rows)
             continue
+        say(cost(rows))
+        done += cost(rows)
         t = time.time()
         print('make %s' % ', '.join(rows), flush=True)
         try:
@@ -483,8 +494,7 @@ def run_steps(todo, fs, made, only=(), dry=False):
         if bad:
             print('  STOPPED: %s did not check' % ', '.join(bad))
             return bad
-    if os.environ.get('HAO_EVENTS') == '1':
-        print('@hao ' + json.dumps(dict(ev='build.row', done=done, total=total, count=0)), flush=True)
+    say(0)
     return []
 
 

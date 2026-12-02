@@ -637,6 +637,19 @@ class InstallerOutput(unittest.TestCase):
         self.assertEqual(c.build_task.done, 21)
         c.build_task.drop()
 
+    def test_build_estimate_weighs_a_long_first_row(self):
+        # the IPSW stream is most of the work: a quarter through it after 5 minutes is not "9 hours left"
+        now = [0]
+        c = CON.Console(out=Pipe(), colour=False, clock=lambda: now[0])
+        c.build_task = c.task('[3/3] Build')
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.event(dict(ev='build.row', done=0, total=40, count=20, reserve=[2, 8]))
+        now[0] = 300
+        view.progress(25, 100, 'bytes')
+        self.assertEqual((c.build_task.done, c.build_task.total), (5, 50))
+        self.assertIn('~45m 00s left overall', c.build_task.tail)
+        c.build_task.drop()
+
     def test_installer_nonterminal_heartbeat_stays_at_thirty_seconds(self):
         import contextlib
         import runpy

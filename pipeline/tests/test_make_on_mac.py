@@ -265,6 +265,29 @@ class MakeOnMac(unittest.TestCase):
     def test_a_row_that_does_not_check_stops_the_rest(self):
         self.assertEqual(self.steps(b'not a'), (['a'], ['a']))
 
+    def test_progress_counts_reference_minutes_and_skips_rows_in_place(self):
+        out = {n: self.d / n for n in 'abc'}
+        for n in 'abc':
+            self.row(n, out[n], n.encode())
+        out['a'].write_bytes(b'a')                                   # already in place: takes no time
+        make = lambda n: lambda: out[n].write_bytes(n.encode())
+        todo = [(['a'], make('a')), (['b'], make('b')), (['c'], make('c'))]
+        weigh = dict(rows=dict(a=5, b=30), default=2, kit=3, write=4)
+        printed = io.StringIO()
+        with redirect_stdout(printed), mock.patch.dict(os.environ, HAO_EVENTS='1'):
+            self.assertEqual(M['run_steps'](todo, [self.lock], ['a', 'b', 'c'], weigh=weigh), [])
+        events = [json.loads(l[5:]) for l in printed.getvalue().splitlines() if l.startswith('@hao ')]
+        self.assertEqual([(e['done'], e['total'], e['count']) for e in events], [(0, 32, 30), (30, 32, 2), (32, 32, 0)])
+        self.assertEqual(events[0]['reserve'], [3, 4])
+
+    def test_the_weights_name_every_made_on_mac_row(self):
+        w = M['weights']()
+        classes = json.loads((TOP / 'pipeline/release-classes.json').read_text())
+        rows = {r for r, c in classes.get('rows', classes).items() if isinstance(c, dict) and c.get('class') == 'made-on-mac'}
+        self.assertTrue(rows)
+        self.assertEqual(sorted(rows - set(w['rows'])), [])
+        self.assertTrue(all(isinstance(v, (int, float)) and v >= 0 for v in w['rows'].values()))
+
     def test_a_failed_producer_stops_the_rest(self):
         self.assertEqual(self.steps(b'a', b_fails=True), (['a', 'b'], ['b']))
 

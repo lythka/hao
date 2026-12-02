@@ -1040,9 +1040,10 @@ def _create_installer(a, c, host, acquire=None):
         return 0
     estimate = getattr(c.build_task, 'build_estimate', None)
     if estimate and estimate['total']:
-        completed = estimate['total'] + 1
+        kit, write = estimate.get('reserve') or [1, 1]
+        completed = estimate['total'] + kit          # this Mac's pace so far, applied to the drive's share
         estimate.update(done=completed, count=0, fraction=0, writing=True,
-                        finish_at=c.clock() + (c.clock() - estimate['started']) / completed)
+                        finish_at=c.clock() + (c.clock() - estimate['started']) * write / completed)
         c.build_task.on_tick()
     else:
         c.build_task.total = None
