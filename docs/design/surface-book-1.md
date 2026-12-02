@@ -104,6 +104,23 @@ SSD model (NVMe controller quirks), and whether the Surface UEFI's PXE accepts a
 want the boot file in the router's own DHCP reply; the direct-cable mode, where the server is the DHCP server,
 covers that case).
 
+## Drivers from the Surface Laptop 3 configurations (owner, 2026-12-02)
+
+References: github.com/jlempen/Surface-Laptop-3-OpenCore (MIT; Ventura to Tahoe) and github.com/jc-bao/surface-laptop3-macos
+(no licence shown). Both target Ice Lake, so their graphics and Wi-Fi choices do not carry over. Every kext we use comes
+from its own upstream, pinned in third_party/, never from these EFI folders.
+
+- **BigSurface** (github.com/Xiashangning/BigSurface, GPL-3.0): keyboard and touchpad, buttons, battery, light sensor,
+  and touch and stylus (linux-surface's IPTS ported, with the IPTSDaemon user-space daemon and an `SSDT-SURFACE`).
+  It lists the Surface Pro 4 (same generation as the Surface Book 1) but not the Book 1; linux-surface's IPTS supports
+  the Book 1. Candidate for touch and pen; one configuration disabled its touchscreen for throttling and overheating
+  (2025), so measure CPU and temperature with it on.
+- Applies as is: Lilu, WhateverGreen, AppleALC, VirtualSMC (SMCProcessor, SMCSuperIO), RestrictEvents,
+  HibernationFixup, NVMeFix (the internal NVMe), CPUFriend with a data provider for this CPU, a USB map made for this
+  machine; SSDTs of the PLUG, PNLF, EC-USBX and GPRW kinds (no AWAC: Skylake keeps the legacy RTC).
+- Does not apply: itlwm/AirportItlwm (Intel cards only; nothing drives the Marvell AVASTAR), the Ice Lake graphics
+  setup and the Tahoe root patching for it.
+
 ## Proof
 
 Same bar as every target: a build, a QEMU first boot of the composed set where it applies, and a boot on the
