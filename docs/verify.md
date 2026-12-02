@@ -63,3 +63,16 @@ plutil -extract assets json -o - release.json | grep -B4 -A4 hao-kit
 A release that is not signed has no `.sig` files on its page; `hao` says so when it runs, and the checksums are the
 only check (skip the two `ssh-keygen -Y verify` lines). Four caches made on a test Mac cannot yet be rebuilt from
 source; the [reproduction exception](reproduce.md#what-must-match) covers them.
+
+## The USB installer
+
+`hao create-installer` checks the signed `release.json` before it reads anything in it, and every file it downloads
+or takes from the archive against that file's SHA256 there, before it erases the drive. It then writes the drive and
+a manifest of every file on it. When `hao install` starts from the drive, it checks `release.json` against its
+signature again, checks that it is the one the drive was made with and that the manifest names, and reads every file
+on the drive against the manifest before it erases the internal disk.
+
+The check on the target runs hao from the same drive, so it finds damage and changes made after the drive was
+written; it cannot prove that a drive someone else made is genuine. Make the installer yourself, on your own Mac,
+from a release whose signature holds, and keep the drive in your hands. A hao release accepts no unsigned
+`release.json`; a test release that was cut unsigned accepts only itself.

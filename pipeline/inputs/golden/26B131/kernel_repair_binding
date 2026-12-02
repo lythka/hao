@@ -6,4 +6,7 @@
 # intel_commpage_abi). profile.json differs from r44 only in its producer: repair_binding.py moved to src/kernel/fixes
 # (095ab868), so r44 named another source and its bind refused every BootKC; the producer is now named by content
 # only (464ecc6f), so a remake from any checkout matches. metadata-review.json is the r44 bytes.
-f455351f28300605d1a0a9025a84b7baa27e97083f0c1b06f82bcaf46f551528 store/artifacts/kernel-repair-binding-20261127-a7eb32cfd742/binding
+# 20261201: src/build kernel-repair-binding at f557e537 for kernel_repair_efi r45: payload_files name the kext's
+# new Info.plist, signature and Contents/Resources/APPLE_LICENSE (APSL notice) and r45's build.json; the rest is
+# unchanged (abi_bindings, patch sites).
+dbee7b9bc8a3a9433754d7a43ad74b375b6850ab6cdb5c23589cd4566c391604 store/artifacts/kernel-repair-binding-20261201-796203b853e0/binding

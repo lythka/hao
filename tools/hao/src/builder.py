@@ -301,12 +301,14 @@ BLANK = 'blank'         # the OS layer alone (pipeline/profiles/blank.json): com
 
 def generic_profiles(release=None):
     """The image profiles whose target is generic: those RELEASE carries ("profiles"), or with no release this
-    checkout's. A release without "profiles" carries none. The blank profile (the OS layer alone, on the generic
-    target because it selects no platform) is not one: it has no platform to boot with."""
+    checkout's that are marked "release" (a dev profile such as dev-generic is chosen by name, never offered). A
+    release without "profiles" carries none. The blank profile (the OS layer alone, on the generic target because it
+    selects no platform) is not one: it has no platform to boot with."""
     if release is not None:
         return [n for n, p in sorted((release.get('profiles') or {}).items())
                 if is_generic_target(p.get('target')) and n != BLANK]
-    return [n for n, p in image_profiles().items() if is_generic_target(p.get('target')) and n != BLANK]
+    return [n for n, p in image_profiles().items()
+            if is_generic_target(p.get('target')) and n != BLANK and p.get('release') is True]
 
 
 def image_profile(a):

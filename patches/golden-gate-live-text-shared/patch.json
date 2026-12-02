@@ -7,11 +7,22 @@
  "status": "product",
  "files": [
   {
+   "path": "usr/lib/libhelloblur.dylib",
+   "edits": "edits/libhelloblur.json",
+   "install": {
+    "mode": "0755",
+    "owner": "root:wheel",
+    "flags": [
+     "restricted"
+    ]
+   }
+  },
+  {
    "path": "usr/lib/hao-live-text/LiveText.dylib",
    "origin": {
     "kind": "hao",
     "row": "live_text_framework",
-    "note": "umbrella that loads the helpers; golden-gate-metal27's shim weakly loads it in every Metal client"
+    "note": "umbrella that loads the helpers; the one load command libhelloblur gains"
    },
    "source": "runtime/LiveText.dylib"
   },

@@ -443,15 +443,18 @@ class GoldenRun(unittest.TestCase):
         assembly.pop('repo',None);developer.pop('repo',None)   # each keeps its own image repository
         self.assertEqual(developer,assembly)
 
-    def test_metal27_is_the_metal_of_every_hd4000_set(self):
+    def test_no_shipped_set_has_metal27(self):
+        # v0.0.1 ships on OCLP's Metal: golden-gate-metal27 is opt-in (pack metal27) and no profile selects it
         def names(name):
             return [l.split('#',1)[0].strip() for l in (TOP/'pipeline/sets'/(name+'.txt')).read_text().splitlines()
                     if l.split('#',1)[0].strip()]
         for name in ('dev-ssh-alpha-v0.1.0','golden-gate-26B131','beta-v0.0.1','dev-beta-v0.0.1'):
             s=names(name)
-            self.assertNotIn('golden-gate-hello',s,name)
-            self.assertLess(s.index('metal-compiler-compat'),s.index('golden-gate-metal27'),name)
-            self.assertLess(s.index('golden-gate-metal27'),s.index('golden-gate-native-identities'),name)
+            self.assertNotIn('golden-gate-metal27',s,name)
+            self.assertLess(s.index('golden-gate-hello'),s.index('golden-gate-live-text-shared'),name)
+            self.assertLess(s.index('metal-compiler-compat'),s.index('golden-gate-live-text-shared'),name)
+        self.assertNotIn('golden-gate-metal27',names('generic'))
+        self.assertFalse(list((TOP/'pipeline/profiles').glob('*metal27*')))
 
     def fixture_job(self, root, rc, workspace=None):
         share=root/'share';source=share/'assembly-source';source.mkdir(parents=True)

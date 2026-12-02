@@ -5,6 +5,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILDER_OBJECTS = 'objects/dyld.build/Release/libslc_builder.dylib.build'
+APSL_NOTICE = ROOT / 'licenses/dyld-APSL-NOTICE.txt'      # linked into every program that links dyld code
 
 
 def toolchain_arch(base):
@@ -53,8 +54,10 @@ def _compile_adapter(directory, name, sources, replacements=()):
               if p.name not in replacements]
     linked += [str(base / 'products/Release' / n) for n in ('libmach_o.a', 'libmach_o_writer.a')]
     binary = directory / name
-    # -S: no debug map, whose entries name the toolchain's objects by path (and so set the UUID)
+    # -S: no debug map, whose entries name the toolchain's objects by path (and so set the UUID). __TEXT,__apsl_notice
+    # is the APSL 2.0 section 2.3 notice in the code itself: where the source of the dyld code it links is.
     subprocess.run([*cplusplus(), '-arch', arch, '-Wl,-dead_strip', '-Wl,-reproducible', '-Wl,-S',
+                    '-Wl,-sectcreate,__TEXT,__apsl_notice,' + str(APSL_NOTICE),
                     *compiled, *linked,
                     '-framework', 'Foundation', '-framework', 'Bom',
                     '-F' + sdk() + '/System/Library/PrivateFrameworks', '-o', str(binary)], check=True)

@@ -143,13 +143,13 @@
    "toolchain": "Xcode 27.2 (27B52), python3.14 -I"
   },
   "kernel_repair_binding": {
-   "artifact": "kernel-repair-binding-20261127-a7eb32cfd742",
+   "artifact": "kernel-repair-binding-20261201-796203b853e0",
    "repo": "hao-patcher",
-   "commit": "97ffe711",
+   "commit": "4889d829",
    "result": "identical",
    "command": "src/build kernel-repair-binding --check",
    "toolchain": "python3.14 -I",
-   "note": "profile.json and metadata-review.json identical to src/outputs.lock; the stored artifact was built from a dirty tree"
+   "note": "profile.json and metadata-review.json identical to src/outputs.lock and to the row's files"
   },
   "installer_boot": {
    "artifact": "installer-boot-20261130-1d2b4a2731be",

@@ -2,7 +2,7 @@
 """Build one release asset of hao-patcher from this checkout and compare it with its input row.
 
   asset-build list
-  asset-build ROW OUT [--hao-runtime CHECKOUT] [--oclp-upstream URL_OR_CLONE]
+  asset-build ROW OUT [--hao-runtime CHECKOUT] [--oclp-upstream URL_OR_CLONE] [--with KEY=PATH]
 
 Writes the asset to OUT (a new folder; a file asset is OUT/NAME), then prints `SHA256 ROW` with the sha256 the row
 defines (pipeline/lock.py, so a `# hash:` line applies) and exits 1 when it is not the row's. Needs Xcode
@@ -38,17 +38,49 @@ def one(pattern):
     return Path(found[0])
 
 
+def given(args):
+    """--with KEY=PATH, as src/build takes it (a target's "needs")."""
+    out = {}
+    for w in args.with_ or ():
+        k, sep, v = w.partition('=')
+        if not sep or not k or not v:
+            sys.exit('asset-build: --with takes KEY=PATH, not %s' % w)
+        out[k] = v
+    return out
+
+
 def target(name, *files, folder=False):
     """A src/build target: its FILE (a file row), or a folder OUT holding FILES (a folder row, or folder=True)."""
     def build(tmp, out, args):
-        made = runpy.run_path(str(TOP/'src'/'build'))['make'](name, tmp)
+        made = runpy.run_path(str(TOP/'src'/'build'))['make'](name, tmp, given(args))
         if len(files) == 1 and not folder:
             return made/files[0]
         out.mkdir()
         for f in files:
+            (out/f).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(made/f, out/f)
         return out
     return build
+
+
+def installer_boot(tmp, out, args):
+    """src/build installer-boot with the llvm_toolchain row's clang and lld-link (bin/llvm, LLVM 21.1.8, a multi-call
+    binary: src/build llvm-toolchain makes it) unless --with clang=PATH --with lld-link=PATH name others."""
+    w = given(args)
+    if not ('clang' in w and 'lld-link' in w):
+        L = runpy.run_path(str(TOP/'pipeline/lock.py'))
+        llvm = TOP/L['rows'](lock_of('llvm_toolchain'))['llvm_toolchain'][1]/'bin'/'llvm'
+        if not llvm.is_file():
+            sys.exit('asset-build: installer_boot needs the llvm_toolchain row (src/build llvm-toolchain) or '
+                     '--with clang=PATH --with lld-link=PATH')
+        tools = Path(tmp)/'llvm'
+        tools.mkdir()
+        for n in ('clang', 'lld-link'):
+            if n not in w:
+                (tools/n).symlink_to(llvm)
+                w[n] = str(tools/n)
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('installer-boot', tmp, w)
+    return made/'installer-boot.tar'
 
 
 def codeid(tmp, out, args):
@@ -90,6 +122,33 @@ def metal27(tmp, out, args):
     return out
 
 
+def metal_llvm(tmp, out, args):
+    """src/build metal-llvm: LLVM 15.0.7 from its pinned source release (about an hour); the row is its payload folder."""
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('metal-llvm', tmp)
+    shutil.copytree(made/'payload', out, symlinks=True)
+    return out
+
+
+def kernel_binding(tmp, out, args):
+    """src/build kernel-repair-binding: the binding profile of the kernel repairs for the pinned Boot KC (the row's
+    published files; its build.json names the build's date)."""
+    made = runpy.run_path(str(TOP/'src'/'build'))['make']('kernel-repair-binding', tmp)
+    out.mkdir()
+    for f in ('metadata-review.json', 'profile.json'):
+        shutil.copy(made/'binding'/f, out/f)
+    return out
+
+
+def intel_commpage(tmp, out, args):
+    """src/build intel-commpage: needs the 26B131 Rosetta cache (--rosetta-cache) and the row kdk's Kernel Debug Kit,
+    unpacked (--with kdk=DIR, its System/Library/Extensions); the row is the generated commpage_abi.hpp."""
+    w = given(args)
+    if not args.rosetta_cache or 'kdk' not in w:
+        sys.exit('asset-build: intel_commpage_abi needs --rosetta-cache DIR and --with kdk=DIR (src/build --list)')
+    w['rosetta-cache'] = str(args.rosetta_cache)
+    return runpy.run_path(str(TOP/'src'/'build'))['make']('intel-commpage', tmp, w)/'build'/'commpage_abi.hpp'
+
+
 def oclp_source(tmp, out, args):
     """src/build oclp-source, or the same archive from another OCLP clone (--oclp-upstream)."""
     if args.oclp_upstream:
@@ -121,6 +180,21 @@ ASSETS = {
     'metal_compiler_compat': live_text('compiler-service'),
     'live_text_framework': live_text('framework'),
     'metal27_installed': metal27,
+    'installer_boot': installer_boot,
+    'netboot_booter': target('netboot-booter', 'snponly.efi'),
+    'netboot_booter_source': target('netboot-booter-source', 'ipxe-v2.0.0-source.tar'),
+    'ssdinstall': target('ssdinstall', 'ssdinstall'),
+    'ssdpush_agent_x86_64': target('ssdpush-agent', 'ssdpush-agent-macos-x86_64'),
+    'rec_btpower': target('btpower', 'btpower'),
+    'rec_wifijoin': target('wifijoin', 'wifijoin.dylib'),
+    'rec_brightkeys': target('brightkeys', 'brightkeys'),
+    'rec_lcwrap': target('language-list', 'lcwrap'),
+    'rec_lcfast': target('language-list', 'lcfast.dylib'),
+    'rec_bootguard': target('bootguard', 'bootguard'),
+    'rec_install_assistant': target('install-assistant', 'InstallAssistant'),
+    'metal_llvm': metal_llvm,
+    'kernel_repair_binding': kernel_binding,
+    'intel_commpage_abi': intel_commpage,
 }
 
 
@@ -138,7 +212,9 @@ def main(argv=None):
     p.add_argument('--hao-runtime', type=Path)
     p.add_argument('--oclp-upstream', help='oclp_source: an OCLP clone or URL instead of the submodule')
     p.add_argument('--live-text-inputs', type=Path, help='metal_compiler_compat, live_text_framework: the folder `src/metal/live-text/live-text inputs` made')
-    p.add_argument('--rosetta-cache', type=Path, help='metal27_installed: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
+    p.add_argument('--rosetta-cache', type=Path, help='metal27_installed, intel_commpage_abi: System/Library/dyld of the 26B131 Rosetta cryptex (row ipsw_27_0)')
+    p.add_argument('--with', dest='with_', action='append', metavar='KEY=PATH',
+                   help="a src/build target's need (src/build --list): installer_boot's clang and lld-link, intel_commpage_abi's kdk")
     args = p.parse_args(argv)
     if args.row == 'list':
         print('\n'.join(ASSETS))

@@ -7,6 +7,14 @@
       "output": "4ae8d8080cc80423190dbb25c03bc10feb91308715106b807a91a22c3f341813",
       "reason": "owner 2026-11-19: skip for v0.0.1; proving it moves to v0.0.2. The image matches the one built before the split, but Sidecar, AirPlay to Mac and Continuity Camera offering this Mac have not been checked. Known issue: Sidecar, AirPlay to Mac and Continuity Camera are not checked. (beta profile, same recipe revision.)",
       "decided": "2026-11-19"
+    },
+    {
+      "profile": "beta-v0.0.1",
+      "recipe": "golden-gate-hello",
+      "digest": "145a41665aed6d9e65c5de6da5f6da81e2e9dbd5951de806a5c71ff64feaa7f1",
+      "output": "f762fab900504b414e187e9e2fb480b8102e2c723dbb253e0101a115d496d7eb",
+      "reason": "owner 2026-11-30: renewed for v0.0.1 after Metal, which this recipe edits, moved to the builder VM's signature layout (88625d23); its edits and files are unchanged. Waived 2026-11-22 for beta.1: its one metallib (Setup Assistant hello animation) is built by the same pinned LLVM 15 tools as the eleven metal-libraries ones, which render on the HD 4000 (r25 validation); the hello animation itself runs only during first Setup and was not rerun with it. Known issue: the hello animation with the LLVM-built library is not yet seen on hardware.",
+      "decided": "2026-11-30"
     }
   ]
 }

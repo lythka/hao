@@ -69,7 +69,7 @@ class ReleaseCut(unittest.TestCase):
         config = R['cache_rebuild_config'](RELEASE_ASSEMBLY)
         rows = dict(R['release_rows'](RELEASE_ASSEMBLY))
         self.assertEqual(config['build'], '26B131')
-        self.assertEqual(len(config['files']), 35)      # the pinned Metal27 family (848A33CA, coverage catalog)
+        self.assertEqual(len(config['files']), 36)      # the pinned OCLP-Metal family (8FF27903, coverage catalog)
         for row in config['rows'].values():
             self.assertIn(row, rows)
             self.assertEqual(R['classes']()[row]['class'], 'ours')
@@ -106,6 +106,36 @@ class Classes(unittest.TestCase):
                 self.assertTrue(e['url'].startswith('https://') and e['name'], row)
             for f in e.get('made_on_mac_files', []):
                 self.assertIn(f['from_row'], data, row)
+
+    def test_a_made_on_mac_row_without_a_make_on_mac_step_is_a_problem(self):
+        self.assertIsNone(R['no_step']('golden_gate_installer_art', {'golden_gate_installer_art'}))
+        self.assertIn('no step', R['no_step']('golden_gate_installer_art', {'golden_gate_basesystem'}))
+
+    def test_every_made_on_mac_row_of_a_release_has_a_make_on_mac_step(self):
+        data = R['classes']()
+        for assembly in (RELEASE_ASSEMBLY, TOP / 'pipeline/assemblies/generic-26B131.json'):
+            made = [r for r, _ in R['release_rows'](assembly) if data.get(r, {}).get('class') == 'made-on-mac']
+            if assembly == RELEASE_ASSEMBLY:          # the one that names the USB installer's Recovery
+                self.assertIn('golden_gate_installer_art', made)
+            self.assertEqual([r for r in made if R['no_step'](r)], [], assembly.name)
+
+    def test_the_ipsw_pins_name_the_basesystem_image_beside_the_userspace_row(self):
+        import hashlib
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'pipeline').symlink_to(TOP / 'pipeline')
+            (d / 'store/cache/pins').mkdir(parents=True)
+            (d / 'store/cache/pins/D.json').write_text(json.dumps({'members': {}}))
+            lock, payload, bs = d / 'lock', d / 'payload', d / 'bs.dmg'
+            lock.mkdir(); payload.mkdir(); bs.write_bytes(b'base system')
+            (payload / 'userspace.json').write_text(json.dumps({'components': {'os': {'size': 1, 'sha256': 'a'}}}))
+            want = hashlib.sha256(b'base system').hexdigest()
+            (lock / 'golden_gate_basesystem').write_text('%s %s\n' % (want, bs))
+            with mock.patch.dict(R['stream_pins'].__globals__, TOP=d):
+                pins = R['stream_pins']('ipsw', None, 'D', {'golden_gate_userspace': (lock, ('-', str(payload)))})
+            self.assertEqual(pins['images'], {'os': {'size': 1, 'sha256': 'a'},
+                                              'basesystem': {'size': 11, 'sha256': want}})
 
     def test_every_row_of_the_assembly_is_classified(self):
         data = R['classes']()
@@ -188,6 +218,14 @@ class Archive(unittest.TestCase):
         self.assertEqual(digest,R['sha256_file'](source))
         for name in ('../escape','/absolute','a/b',''):
             self.assertTrue(R['make_asset']('fold',hit,dict(entry,file=name))[3])
+
+    def test_file_variant_names_the_archive_from_its_source(self):
+        d = self.folder(); source = d / 'hao-runtime-26B131-5277488223ff-public.tar.gz'
+        source.write_bytes(b'archive')
+        hit = (TOP, (R['sha256_file'](source), str(source)))
+        name, _, _, bad = R['make_asset']('fold', hit, {'publish': 'file', 'file_variant': 'fold-8ff27903'})
+        self.assertEqual((name, bad), ('hao-runtime-26B131-5277488223ff-fold-8ff27903-public.tar.gz', []))
+        self.assertTrue(R['make_asset']('fold', hit, {'publish': 'file', 'file_variant': '../x'})[3])
 
     def test_check_stage_with_a_bundle(self):
         KIT = runpy.run_path(str(TOP / 'pipeline' / 'builder-kit.py'))
@@ -353,7 +391,7 @@ class Write(unittest.TestCase):
                          (3, 'v0.1.0', True, 'dev', 'v0.1.0'))
         self.assertNotIn('candidate', rel)
         self.assertIn('MacBookPro9,2', rel['proven_models'])
-        self.assertIn('golden-gate-metal27', rel['recipes'])
+        self.assertIn('golden-gate-hello', rel['recipes'])
         placed = [x['row'] for k in ('downloads', 'assets', 'made_on_mac') for x in rel[k]] + rel['harvested']
         self.assertEqual(len(placed), len(set(placed)))
         for x in rel['downloads']:
@@ -534,7 +572,7 @@ class ReleaseFiles(unittest.TestCase):
             top = Path(folder) / 'repo'
             files = {n: (TOP / n).read_bytes() for n in ('pipeline/bootstrap.sh', 'tools/hao/data/release-keys.pub')}
             files['tools/hao/data/unsigned-releases.json'] = json.dumps(
-                {'releases': {'v0.0.1-beta.9': 'owner: fixture'}}).encode()
+                {'releases': {'v0.0.1-beta.9': 'owner: fixture', 'v0.0.1-beta.8': 'owner: older'}}).encode()
             downloads = []
             for arch in ('arm64', 'x86_64'):
                 files['store/python-%s.tar.gz' % arch] = arch.encode()
@@ -564,6 +602,13 @@ class ReleaseFiles(unittest.TestCase):
                     self.assertEqual({x['url'] for x in rel['assets']}, {prefix + 'hao', rel['bundle']['url']})
                     self.assertEqual(R['check_stage'](rel, stage), [])
                     self.assertIs(rel['unsigned'], True)                    # the commit's own waiver names it
+                    import io
+                    import tarfile
+                    with tarfile.open(stage / 'hao-v0.0.1-beta.9.tar') as bundle:
+                        kit = bundle.extractfile('hao-kit-v0.0.1-beta.9.tar.gz').read()
+                    with tarfile.open(fileobj=io.BytesIO(kit)) as kit:
+                        carried = json.load(kit.extractfile('tools/hao/data/unsigned-releases.json'))
+                    self.assertEqual(carried['releases'], {'v0.0.1-beta.9': 'owner: fixture'})   # its own only
                     hao = (stage / 'hao').read_text()
                     self.assertIn("version='v0.0.1-beta.9'", hao)
                     self.assertIn("unsigned='true'", hao)
@@ -579,6 +624,17 @@ class ReleaseFiles(unittest.TestCase):
             finally:
                 g['TOP'] = saved
             self.assertEqual(cuts[0], cuts[1])
+
+
+class OwnWaiver(unittest.TestCase):
+    """A release's hao carries only its own waiver: none for a signed release."""
+
+    def test_cut_down_to_the_version(self):
+        listed = {'about': 'x', 'releases': {'v0.0.1-beta.1': 'a', 'v0.0.1-beta.2': 'b'}}
+        self.assertEqual(json.loads(R['own_waiver'](listed, 'v0.0.1-beta.2')),
+                         {'about': 'x', 'releases': {'v0.0.1-beta.2': 'b'}})
+        self.assertEqual(json.loads(R['own_waiver'](listed, 'v0.0.1'))['releases'], {})
+        self.assertEqual(json.loads(R['own_waiver']({}, 'v0.0.1')), {'releases': {}})
 
 
 class Versions(unittest.TestCase):

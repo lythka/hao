@@ -484,6 +484,14 @@ def make_asset(row, hit, entry, stage=None):
             path = (path / entry['source']).resolve()
             sha = entry['source_sha256']
         name = entry.get('file', path.name)
+        if 'file_variant' in entry:
+            # a second archive of the same producer and commit (a runtime payload for a rebuilt cache): its own name,
+            # derived from the source's, so a re-pinned source renames it too
+            v = entry['file_variant']
+            stem, sep, ext = path.name.partition('-public.')
+            name = '%s-%s%s%s' % (stem, v, sep, ext) if sep else '%s-%s' % (path.name, v)
+            if not isinstance(v, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', v):
+                return str(v), None, None, ['%s: invalid release asset file_variant' % row]
         if 'file' in entry and (not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name)):
             return str(name), None, None, ['%s: invalid release asset filename' % row]
         if not path.is_file():
@@ -625,6 +633,10 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
             else:
                 problems.append('%s: dev-local, cut only into a dev release.json (--dev)' % row)
         elif kind == 'made-on-mac':
+            bad = no_step(row)
+            if bad:
+                problems.append(bad)
+                continue
             made.append({'row': row, 'producer': entry['producer'], 'inputs': entry.get('inputs', []),
                          'reason': entry['reason']})
         elif kind == 'pending':
@@ -821,6 +833,20 @@ def merge_releases(cuts):
     return rel, problems
 
 
+WAIVERS = 'tools/hao/data/unsigned-releases.json'
+
+
+def own_waiver(listed, version):
+    """The waiver list a release's own hao carries (its kit): the commit's list cut down to VERSION's waiver, or to none
+    when VERSION has none. The version a waiver names is read from the unsigned release.json itself, so a hao that
+    carried every waiver would take any unsigned release.json that names a waived version; a signed release's hao
+    takes no unsigned release at all, an unsigned one's only its own."""
+    out = dict(listed) if isinstance(listed, dict) else {}
+    waivers = out.get('releases') if isinstance(out.get('releases'), dict) else {}
+    out['releases'] = {version: waivers[version]} if isinstance(waivers.get(version), str) else {}
+    return (json.dumps(out, indent=1) + '\n').encode()
+
+
 def add_builder_assets(rel, stage):
     """The release's own files, added to an already classified release REL in STAGE: the builder kit (made by
     pipeline/builder-kit.py from the release commit), the bundle hao-VERSION.tar holding every asset of ours (each
@@ -833,8 +859,16 @@ def add_builder_assets(rel, stage):
     if subprocess.check_output(['git', '-C', str(TOP), 'status', '--porcelain', '--untracked-files=no']).strip():
         raise ValueError('builder kit requires a clean commit')
     folder = Path(stage)
+    show = lambda path: subprocess.check_output(['git', '-C', str(TOP), 'show', '%s:%s' % (commit, path)]).decode()
+    # an unsigned release: only a version the release commit's own waiver list names
+    try:
+        listed = json.loads(show(WAIVERS))
+    except subprocess.CalledProcessError:
+        listed = {}
+    waivers = listed.get('releases', {}) if isinstance(listed, dict) else {}
+    unsigned = isinstance(waivers.get(version), str)
     kit = folder / ('hao-kit-%s.tar.gz' % version)
-    kit_tool['build'](TOP, commit, kit)
+    kit_tool['build'](TOP, commit, kit, extras={WAIVERS: own_waiver(listed, version)})
     prefix = ASSET_URL % (version, '')
 
     def entry(path, row, role):
@@ -861,16 +895,9 @@ def add_builder_assets(rel, stage):
     if metal:
         pins['metal'] = dict({k: metal[k] for k in ('url', 'sha256', 'size')}, file=metal['file'])
     rel['bootstrap'] = pins
-    show = lambda path: subprocess.check_output(['git', '-C', str(TOP), 'show', '%s:%s' % (commit, path)]).decode()
     key = show('tools/hao/data/release-keys.pub').strip()
     if '\n' in key:
         raise ValueError('bootstrap expects one owner public key')
-    # an unsigned release: only a version the release commit's own waiver list names
-    try:
-        waivers = json.loads(show('tools/hao/data/unsigned-releases.json')).get('releases', {})
-    except subprocess.CalledProcessError:
-        waivers = {}
-    unsigned = isinstance(waivers.get(version), str)
     if unsigned:
         rel['unsigned'] = True
     bootstrap = folder / 'hao'
@@ -922,6 +949,21 @@ def origin_holds(entry, sha256):
     return entry.get('sha256') in (None, sha256)
 
 
+def made_steps():
+    """The rows pipeline/make-on-mac has a step for (its step_rows), read once."""
+    if not hasattr(made_steps, 'rows'):
+        made_steps.rows = runpy.run_path(str(TOP / 'pipeline' / 'make-on-mac'))['step_rows']()
+    return made_steps.rows
+
+
+def no_step(row, steps=None):
+    """The problem of made-on-mac row ROW when pipeline/make-on-mac has no step that makes it (no user's Mac could
+    make it: create-installer would stop there), else None."""
+    if row in (made_steps() if steps is None else steps):
+        return None
+    return '%s: made-on-mac, but pipeline/make-on-mac has no step that makes it' % row
+
+
 def download_item(row, hit, entry):
     """(release.json downloads entry without its pins, problem): a download row's name, url, size (of the file here)
     and sha256 (its input row's). A class entry's own "sha256" is the file its url holds: a row pinning another file
@@ -937,8 +979,8 @@ def download_item(row, hit, entry):
 
 def stream_pins(kind, path, digest, rows):
     """The pins of a download read by byte range (release-classes "stream"), cached in store/cache/pins/DIGEST.json:
-    ipsw: every zip member's size and sha256, and the images golden_gate_userspace decodes from them (its payload's
-    userspace.json); installer: the package TOC's sha256 and every asset zip member's size and sha256."""
+    ipsw: every zip member's size and sha256, the images golden_gate_userspace decodes from them (its payload's
+    userspace.json) and golden_gate_basesystem's image when the release has that row; installer: the package TOC's sha256 and every asset zip member's size and sha256."""
     sys.path.insert(0, str(TOP / 'pipeline' / 'unpack'))
     import ranged, inplace
     cache = TOP / 'store' / 'cache' / 'pins' / (digest + '.json')
@@ -965,6 +1007,11 @@ def stream_pins(kind, path, digest, rows):
         meta = json.loads((Path(hit[1][1]) / 'userspace.json').read_text())
         pins = dict(pins, ipsw_sha256=digest, images={role: {'size': c['size'], 'sha256': c['sha256']}
                                                       for role, c in meta['components'].items()})
+        # the BaseSystem ipsw-stream --roles basesystem decodes for make-on-mac (the installer art): the row beside
+        # golden_gate_userspace's, whether or not this profile reads it, so every profile pins the IPSW alike
+        base = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))['rows'](str(hit[0])).get('golden_gate_basesystem')
+        if base and base[0] != '-' and os.path.isfile(TOP / base[1]):
+            pins['images']['basesystem'] = {'size': os.path.getsize(TOP / base[1]), 'sha256': base[0]}
     return pins
 
 

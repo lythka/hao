@@ -1153,11 +1153,13 @@
     "/src/kernel/foundation/iosurface_layout.py",
     "/src/kernel/foundation/sse_codegen.py",
     "/src/kernel/foundation/unit.py",
-    "/src/kernel/foundation/src"
+    "/src/kernel/foundation/src",
+    "/src/kernel/foundation/licenses/APSL-NOTICE.txt"
    ],
    "outputs": [
     "APPLE_LICENSE",
     "IntelCommpage.kext/Contents/Info.plist",
+    "IntelCommpage.kext/Contents/Resources/APPLE_LICENSE",
     "IntelCommpage.kext/Contents/_CodeSignature/CodeResources",
     "IntelCommpage.kext/Contents/MacOS/IntelCommpage",
     "build/commpage-table-layout.json",
@@ -1193,6 +1195,7 @@
    "outputs": [
     "EFI/OC/config.plist",
     "EFI/OC/Kexts/IntelCommpage.kext/Contents/Info.plist",
+    "EFI/OC/Kexts/IntelCommpage.kext/Contents/Resources/APPLE_LICENSE",
     "EFI/OC/Kexts/IntelCommpage.kext/Contents/_CodeSignature/CodeResources",
     "EFI/OC/Kexts/IntelCommpage.kext/Contents/MacOS/IntelCommpage"
    ],
@@ -1749,7 +1752,8 @@
     "/src/cache/shared-cache/src/dyld_rebuild/host_tools.py",
     "/src/cache/shared-cache/src/dyld_rebuild/helper_build.py",
     "/src/cache/shared-cache/src/dyld_rebuild/loader_generation.py",
-    "/src/cache/shared-cache/src/dyld_rebuild/witness_template.py"
+    "/src/cache/shared-cache/src/dyld_rebuild/witness_template.py",
+    "/src/cache/shared-cache/licenses/dyld-APSL-NOTICE.txt"
    ],
    "outputs": [
     "generator",

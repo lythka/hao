@@ -680,33 +680,15 @@ index f18535f..d8ac685 100644
  
  } // namespace mach_o
 diff --git a/shared_cache_linker/SharedCacheLinker.cpp b/shared_cache_linker/SharedCacheLinker.cpp
-index 6373f26..0caf9d7 100644
+index 6373f26..70ce8e4 100644
 --- a/shared_cache_linker/SharedCacheLinker.cpp
 +++ b/shared_cache_linker/SharedCacheLinker.cpp
-@@ -1,559 +1,2 @@
--/*
-- * Copyright (c) 2024 Apple Inc. All rights reserved.
-- *
-- * @APPLE_LICENSE_HEADER_START@
-- *
-- * This file contains Original Code and/or Modifications of Original Code
-- * as defined in and that are subject to the Apple Public Source License
-- * Version 2.0 (the 'License'). You may not use this file except in
-- * compliance with the License. Please obtain a copy of the License at
-- * http://www.opensource.apple.com/apsl/ and read it before using this
-- * file.
-- *
-- * The Original Code and all software distributed under the License are
-- * distributed on an 'AS IS' basis, WITHOUT WARRANTY OF ANY KIND, EITHER
-- * EXPRESS OR IMPLIED, AND APPLE HEREBY DISCLAIMS ALL SUCH WARRANTIES,
-- * INCLUDING WITHOUT LIMITATION, ANY WARRANTIES OF MERCHANTABILITY,
-- * FITNESS FOR A PARTICULAR PURPOSE, QUIET ENJOYMENT OR NON-INFRINGEMENT.
-- * Please see the License for the specific language governing rights and
-- * limitations under the License.
-- *
-- * @APPLE_LICENSE_HEADER_END@
-- */
--
+@@ -21,539 +21,7 @@
+  * @APPLE_LICENSE_HEADER_END@
+  */
+ 
++// Modified 2026-12-01 for hao-patcher: reduced to a stub of ldMakeDylibFromJSON, as the
++// published dyld-1378 source lacks the Apple linker sources the original needs.
  #include "SharedCacheLinker.h"
 -#include "AtomFileFormat.h"
 -#include "SharedCacheLinker_private.h"

@@ -51,9 +51,21 @@ producer uses it); a producer whose submodule is missing stops and names the fet
 rebuilt file's sha256 and exits 1 if it differs from the release's. One file, `codeid_carrier`,
 also needs a clean hao-runtime checkout: add `--hao-runtime CHECKOUT`.
 
-`metal27_installed` (the HD 4000's Metal: our shim, the two MTLCompiler stand-ins and the record of the Metal cut's
-check) is built from the 26B131 Rosetta cache: add `--rosetta-cache ROS/System/Library/dyld` (the IPSW's
-`Cryptex1,RosettaOS` image mounted read-only, steps 1 to 3 below). Its fourth file, Metal27, is Apple's Metal cut from
+The USB installer's own files rebuild the same way: its startup driver `installer_boot` (`src/build installer-boot`,
+with the clang and lld-link of LLVM 21.1.8 that `src/build llvm-toolchain` makes; `asset-build` uses that build's row
+when the store has it, or add `--with clang=PATH --with lld-link=PATH`), the NetBoot booter `netboot_booter` and its
+source `netboot_booter_source` (`src/build netboot-booter`, `netboot-booter-source`: iPXE v2.0.0, cloned at its pinned
+commit), the disk writer `ssdinstall` and its agent `ssdpush_agent_x86_64` (`src/build ssdinstall`, `ssdpush-agent`),
+and the Recovery's tools `rec_btpower`, `rec_wifijoin`, `rec_brightkeys`, `rec_lcwrap`, `rec_lcfast`, `rec_bootguard`
+and `rec_install_assistant` (`src/build btpower`, `wifijoin`, `brightkeys`, `language-list`, `bootguard`,
+`install-assistant`). `metal_llvm`, LLVM 15.0.7's AIR tools (`src/build metal-llvm`, from `third_party/llvm-project-15`),
+also needs CMake and takes about an hour. The kernel repairs' binding profile `kernel_repair_binding` rebuilds with
+no other input; `intel_commpage_abi` (`src/build intel-commpage`) also needs `--rosetta-cache` as below and
+`--with kdk=DIR`, the Kernel Debug Kit that `release.json` names, unpacked (its `System/Library/Extensions`).
+
+`metal27_installed` (the experimental Metal27 path, which no v0.0.1 image installs: our shim, the two MTLCompiler
+stand-ins and the record of the Metal cut's check) is built from the 26B131 Rosetta cache: add
+`--rosetta-cache ROS/System/Library/dyld` (the IPSW's `Cryptex1,RosettaOS` image mounted read-only, steps 1 to 3 below). Its fourth file, Metal27, is Apple's Metal cut from
 that cache with a load command of ours added, so it is not published: hao makes it on the user's Mac from their own
 IPSW download with `src/metal/adapter/on-mac` (Python and `codesign`, no developer tools) and checks it against the
 sha256 in `src/metal/adapter/inputs.json`. To make it next to an unpacked asset folder `ROW`:
@@ -76,6 +88,10 @@ Its inputs come only from Apple's macOS 27.2.1 IPSW (URL, size and sha256 in [Bu
    ```
 
    It prints `identical` and exits 0. The rebuild takes about 5 minutes after the download.
+
+The second archive, `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` (row `hao_runtime_fold_catalog`), is the
+same runtime built for the shared cache that the installer rebuilds for the MacBook Pro (cache 8FF27903). It rebuilds the
+same way, with that rebuilt cache's folder in place of `ROS/System/Library/dyld`.
 
 Before each release is published, we run the same rebuild in a clean macOS virtual machine and refuse to publish unless
 every file is identical.
@@ -101,7 +117,7 @@ them into a private copy of the Tahoe BaseSystem ([Building](building.md#recover
 
 Every file in each release's `SHA256SUMS`, every file `release.json` lists under `assets` (the members of
 `hao-vX.Y.Z.tar`, which is itself a deterministic tar of them in the listed order) or `sources` (`src/build
-netboot-booter-source`) and the `release.json`, byte for byte, except these four, in a release that ships them:
+netboot-booter-source`) and the `release.json`, byte for byte, except these, in a release that ships them:
 
 | File in the release | What it is |
 |---|---|
@@ -109,9 +125,11 @@ netboot-booter-source`) and the `release.json`, byte for byte, except these four
 | `font_registry_golden_gate.tar` | Harvested cache: the font registry |
 | `shader_caches_golden_gate.tar` | Harvested cache: the HD 4000 shader caches |
 | `icon_caches_golden_gate.tar` | Harvested cache: the icon caches |
+| `kernel_repair_efi.tar` | Our OpenCore kernel repairs and IntelCommpage.kext, built from the source in this repository. To rebuild them you have to download Apple's Kernel Debug Kit 26.7.3 (25G342; it needs an Apple developer sign-in). With it unpacked and the 27.2.1 IPSW's Rosetta cryptex mounted, `src/build intel-commpage --out C --check --with kdk=KDK --with rosetta-cache=ROSETTA/System/Library/dyld` and then `src/build kernel-repairs --out R --check --with commpage=C/intel-commpage` rebuild them byte for byte |
+| `hao-runtime-26B131-COMMIT-fold-8ff27903-public.tar.gz` | v0.0.1 only: hao-runtime for the rebuilt shared cache. It was rebuilt identical against that cache, but our clean virtual machine check does not make the rebuilt cache yet (planned for v0.0.2) |
 
-Nothing else may differ. You can check all four against `SHA256SUMS` ([Verify this release](verify.md)), but not
-rebuild them.
+Nothing else may differ. You can check all of them against `SHA256SUMS` ([Verify this release](verify.md)), but not
+rebuild the harvested caches.
 
 ### The harvested caches
 

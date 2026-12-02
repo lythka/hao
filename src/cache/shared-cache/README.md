@@ -37,9 +37,11 @@ python3.14 -I -B src/cache/shared-cache/make \
   --work NEW_WORK --output NEW_FAMILY
 ```
 
-`features/fold-in-metal27-26B131.json` is the same fold for an image whose Metal is 27.2.1's own
+`features/fold-in-26B131.json` is the fold of a release image (OCLP's Metal: its wrapper, MetalOld, the two
+GPUCompiler 31001 libraries and libhelloblur); the release's `pipeline/cache-rebuild/26B131.json` names it.
+`features/fold-in-metal27-26B131.json` is the same fold for an image with the opt-in pack `metal27`
 (golden-gate-metal27): Metal27, its shim and the MTLCompiler 32023/32024 stand-ins instead of OCLP's wrapper, MetalOld
-and libhelloblur (25 providers); the release's `pipeline/cache-rebuild/26B131.json` names it.
+and libhelloblur (25 providers).
 
 `SYSTEM`, `OS_CRYPTEX`, `APP_CRYPTEX` and `DATA` are the mount points of the image's System, OS cryptex, App
 cryptex and Data volume. Instead of the four, `make IMAGE` mounts a disk image (`IMAGE` a `.img`, or a folder with
@@ -211,8 +213,10 @@ See the repository's [NOTICE.md](../../../NOTICE.md). The frida-gum header, Swif
 AvailabilityVersions and LLVM are `third_party/` submodules pinned by commit (`third_party/fetch frida-gum swift dyld
 AvailabilityVersions llvm-project-21` before a producer runs); Apple's open-source headers in
 `toolchain/added-source` and the patch against dyld keep their own licences, as stated in each file. Frida's licence,
-which the bundle needs for the Frida-linked relocator and runtime object, is in `licenses/`. The rest is covered by
-the repository's MIT license.
+which the bundle needs for the Frida-linked relocator and runtime object, is in `licenses/`. So is the APSL source
+notice ([`licenses/dyld-APSL-NOTICE.txt`](licenses/dyld-APSL-NOTICE.txt)) that the generator and the three serializers,
+which link dyld's code, also carry in their `__TEXT,__apsl_notice` section; the bundle has dyld's licence as
+`licenses/dyld-APPLE_LICENSE`. The rest is covered by the repository's MIT license.
 
 ## Rebuild Swift conformance lookups
 

@@ -576,7 +576,13 @@ _IntelCommpage_iosurface_set_value_original:
                                    'com.apple.kpi.mach':'8.0.0','com.apple.kpi.iokit':'8.0.0'})
     # XNU loads KECs synchronously before publishing IOKit personalities.
     info['AppleKernelExternalComponent'] = True
+    # APSL 2.0 section 2.3: the notice of where the source is goes with the code (the bundle's NSHumanReadableCopyright,
+    # sealed by its signature) and the licence in Contents/Resources. The executable is left as linked.
+    notice = here/'licenses/APSL-NOTICE.txt'
+    info['NSHumanReadableCopyright'] = ' '.join(notice.read_text().split())
     (contents/'Info.plist').write_bytes(plistlib.dumps(info))
+    (contents/'Resources').mkdir()
+    shutil.copy2(args.donor_source/'APPLE_LICENSE',contents/'Resources/APPLE_LICENSE')
     run('codesign','--force','--sign','-',contents.parent)
     shutil.copy2(args.donor_source/'APPLE_LICENSE',out/'APPLE_LICENSE')
     inputs = {n:dict(path=str(getattr(args,n).resolve()),sha256=hashlib.sha256(getattr(args,n).read_bytes()).hexdigest())

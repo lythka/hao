@@ -29,8 +29,8 @@ EPERM for the daemon's exact path when the value contains `media`.
   and OCLP puts `revblock` only in NVRAM/Add (26B131 image adfd15a: boot-args without `revblock`).
 
 It refuses unless the image's System has an intact runtime in `/usr/lib/hao-live-text` and a startup library loads
-it (`golden-gate-live-text-shared`): `libhelloblur` on OCLP's Metal path (`golden-gate-hello`, the opt-in fallback pack `metal-3802-extras`), or Metal27's
-shim `libHaoMetalShim` (`golden-gate-metal27`, every HD 4000 set since 2026-12-01), whichever the set installs; each one on
+it (`golden-gate-live-text-shared`): `libhelloblur` on OCLP's Metal path (`golden-gate-hello`), or Metal27's shim
+`libHaoMetalShim` with the opt-in pack `metal27` (`golden-gate-metal27`), whichever the set installs; each one on
 disk must load it. Without the runtime the daemon would run Vision on the HD 4000 without the repairs. In a fold-in
 image (`golden-gate-shared-cache` moved the libraries into the rebuilt shared cache and removed the files), it accepts
 that recipe's record `/System/Library/CoreServices/golden-gate-shared-cache.json` instead: its `providers` must list

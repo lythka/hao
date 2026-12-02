@@ -2,6 +2,7 @@
 """ipsw-stream: make golden_gate_userspace's payload by streaming only the IPSW members it needs, from a file or a URL.
 
   ipsw-stream --ipsw PATH|URL --board BOARD --out DIR [--pins FILE | --trust-local] [--ipsw-tool TOOL] [--spool DIR]
+              [--roles ROLE,...]
 
 The same payload as src/host-tools/userspace-payload/userspace-payload (filesystem, os, app and rosetta .dmg plus
 identity.plist, byte for byte; tests/test_ipsw_stream.py and the 1440 run on the real IPSW show it), without the
@@ -14,6 +15,9 @@ Integrity, fail closed: --pins FILE (release.json's "ipsw_pins": {"members": {NA
 {ROLE: {size, sha256}}}) pins each member read (hashed while it streams, checked at its end) and each image written;
 a member not pinned is not read. On any mismatch or error the image being written is deleted and nothing is left in
 DIR/payload that did not check. --trust-local reads a local IPSW without pins (a maintainer's own copy).
+--roles (default filesystem,os,app,rosetta: golden_gate_userspace) picks the images written as DIR/payload/ROLE.dmg;
+"basesystem" is the identity's BaseSystem (the 27.2.1 restore IPSW's 022-22150-178.dmg.aea, row golden_gate_basesystem,
+read by pipeline/unpack/installer-art). identity.plist and userspace.json are written only for the userspace roles.
 With HAO_MIRROR set, a URL is read from the local mirror by the pins' "ipsw_sha256" (ranged.py: mirror).
 """
 import argparse
@@ -40,6 +44,8 @@ REVISION = 1
 KEY_PREFIX = 4 << 20          # an AEA's prologue (auth data with the key's URL) is in its first bytes
 MAKE = runpy.run_path(str(TOP / 'src/host-tools/userspace-payload/userspace-payload'))   # one identity choice, one tool check
 ROLES = MAKE['ROLES']
+EXTRA_ROLES = {'basesystem': 'BaseSystem'}      # BuildManifest key: the Recovery's BaseSystem image
+ALL_ROLES = dict(ROLES, **EXTRA_ROLES)
 
 
 class Refused(Exception):
@@ -136,7 +142,16 @@ def main():
     ap.add_argument('--ipsw-tool', type=Path, help='ipsw %s: its release archive or the program' % MAKE['IPSW_VERSION'])
     ap.add_argument('--spool', type=Path,
                     help='where an .aea member is checked before it is decrypted (default: inside --out)')
+    ap.add_argument('--roles', default=','.join(ROLES),
+                    help='the images to write, comma separated (default %s; also: %s)' % (
+                        ','.join(ROLES), ','.join(EXTRA_ROLES)))
     a = ap.parse_args()
+    roles = {}
+    for role in a.roles.split(','):
+        if role not in ALL_ROLES or role in roles:
+            raise SystemExit('ipsw-stream: --roles: %r is not one of %s (once each)' % (role, ', '.join(ALL_ROLES)))
+        roles[role] = ALL_ROLES[role]
+    userspace = list(roles) == list(ROLES)
     if a.trust_local and a.ipsw.startswith(('http://', 'https://')):
         raise SystemExit('ipsw-stream: a URL is read only with --pins')
     pin_doc = json.loads(a.pins.read_text()) if a.pins else {}
@@ -173,10 +188,11 @@ def main():
         PROGRESS_TOTAL = sum(image_pins.get(role, {}).get('size', 0) +
                              (z.getinfo(identity['Manifest'][key]['Info']['Path']).file_size
                               if identity['Manifest'][key]['Info']['Path'].endswith('.aea') else 0)
-                             for role, key in ROLES.items())
+                             for role, key in roles.items())
         record['build'], record['version'] = manifest['ProductBuildVersion'], manifest['ProductVersion']
-        (payload / 'identity.plist').write_bytes(plistlib.dumps(identity))
-        for role, key in ROLES.items():
+        if userspace:
+            (payload / 'identity.plist').write_bytes(plistlib.dumps(identity))
+        for role, key in roles.items():
             name = identity['Manifest'][key]['Info']['Path']
             dest = payload / ('%s.dmg' % role)
             print('Streaming %s: %s' % (role, name), flush=True)
@@ -194,9 +210,11 @@ def main():
         meta = {k: record[k] for k in ('unit', 'revision', 'commit', 'build', 'version', 'board', 'components')}
         meta['ipsw_sha256'] = (pin_doc.get('ipsw_sha256') if a.pins else None)
         meta['source'] = 'streamed members (%s)' % ('pinned' if a.pins else 'local, unpinned')
-        (payload / 'userspace.json').write_text(json.dumps(meta, indent=2) + '\n')
+        if userspace:
+            (payload / 'userspace.json').write_text(json.dumps(meta, indent=2) + '\n')
         record['status'] = 'complete'
-        print('Userspace images ready: %s (%.1f GB read from the IPSW)' % (payload, src.fetched / 1e9), flush=True)
+        print('%s ready: %s (%.1f GB read from the IPSW)' % ('Userspace images' if userspace else ', '.join(roles),
+                                                             payload, src.fetched / 1e9), flush=True)
     except (ranged.PinError, Refused, OSError, ValueError, KeyError, zipfile.BadZipFile) as x:
         record['status'], record['error'] = 'failed', str(x)
         for f in payload.iterdir():           # fail closed: nothing that did not check is left

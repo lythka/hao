@@ -5,7 +5,7 @@ user's Mac needs no git checkout (VM-free primary build, step 1). src/build oclp
   oclp-source oclp-source NEW_DIR --commit C [--repo R]
                                                     NEW_DIR/oclp-source.tar: `git archive` of OpenCore Legacy Patcher at
                                                     C (default repository: store/oclp), with its LICENSE.txt beside it
-                                                    (BSD 3-clause); the builder reads OCLP's support code from it
+                                                    (BSD 4-Clause); the builder reads OCLP's support code from it
   oclp-source oclp-source-rebuild NEW_DIR [--upstream URL_OR_CLONE]
                                                     the same two files without the pinned repository: upstream OCLP
                                                     (default third_party/OpenCore-Legacy-Patcher, at 3.0.0-rc.5) plus

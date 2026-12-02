@@ -535,7 +535,8 @@ class InstallerBuild:
         self.r, self.task = runner, runner.c.build_task
         self.resumed = False
         if not hasattr(self.task, 'build_estimate'):
-            self.task.build_estimate = dict(started=runner.c.clock(), done=0, total=0, count=1, fraction=0)
+            self.task.build_estimate = dict(started=runner.c.clock(), done=0, total=0, count=1, fraction=0,
+                                            reserve=[1, 1])
         self.estimate = self.task.build_estimate
         self.task.bar_at, self.task.width = 15, 12
         self.task.on_tick = lambda: self.draw(refresh=False)
@@ -556,7 +557,9 @@ class InstallerBuild:
 
     def event(self, ev):
         if ev.get('ev') == 'build.row':
-            self.estimate.update(done=ev['done'], total=ev['total'], count=ev.get('count', 1), fraction=0)
+            # units: make-on-mac's reference minutes per row; RESERVE: those of staging the kit and writing the drive
+            self.estimate.update(done=ev['done'], total=ev['total'], count=ev.get('count', 1), fraction=0,
+                                 reserve=list(ev.get('reserve') or [1, 1]))
             self.draw()
 
     def draw(self, refresh=True):
@@ -568,8 +571,8 @@ class InstallerBuild:
         if not e['total']:
             return
         completed = e['done'] + e['count'] * e['fraction']
-        # Reserve two further work units for staging the kit and writing/checking it.
-        total = e['total'] + 2
+        # then staging the kit and writing/checking the drive (reserve)
+        total = e['total'] + sum(e['reserve'])
         spent = self.r.c.clock() - e['started']
         left = ''
         label = 'preparing macOS'
@@ -608,7 +611,7 @@ class InstallerBuild:
         if rc:
             self.task.end(False)
         elif self.phase == 'kit' and self.estimate['total']:
-            self.estimate.update(done=self.estimate['total'] + 1, count=0, fraction=0)
+            self.estimate.update(done=self.estimate['total'] + self.estimate['reserve'][0], count=0, fraction=0)
             self.draw()
 
 

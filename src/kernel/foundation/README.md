@@ -8,7 +8,9 @@ builds from.
 ## Layout
 
 - `make`: the command line (below).
-- `src/`: IntelCommpage kext source (adapted from XNU, APSL 2.0; [`licenses/`](licenses)).
+- `src/`: IntelCommpage kext source (adapted from XNU, APSL 2.0; [`licenses/`](licenses)). The built kext
+  carries the APSL's source notice ([`licenses/APSL-NOTICE.txt`](licenses/APSL-NOTICE.txt), its
+  `NSHumanReadableCopyright`) and the licence (`Contents/Resources/APPLE_LICENSE`).
   `src/commpage_table.h` is its collection address table (below).
 - `commpage_build.py`, `sandbox_layout.py`, `iosurface_layout.py`, `sse_codegen.py`: IntelCommpage
   build and its layout generators.

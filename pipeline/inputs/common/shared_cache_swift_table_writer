@@ -1,3 +1,5 @@
 # src/build helpers with the LLVM 21 toolchain (row llvm_toolchain) and the SDK row macos_sdk, no Xcode.
 # Was 41b7bca4 (Xcode 27); the 31DA2287 rebuild gives the same family with either.
-86e8017399d6b2c843e8ec4c4154ab883d016307b53f97258dcf54f0319123cd store/artifacts/helpers-20261130-a9a860ca3a66/swift-table-writer
+# 20261201 (src/build helpers at 97c3bdf9): adds the APSL 2.0 notice of the dyld code it links in
+# __TEXT,__apsl_notice (licenses/dyld-APSL-NOTICE.txt); was 86e80173.
+2156e5d8f74e911937580dd39e7d9408eb3491582fb875e0742d88b9802ef8d2 store/artifacts/helpers-20261201-a1d48e56f145/swift-table-writer

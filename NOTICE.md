@@ -57,8 +57,8 @@ and not redistributed by this project:
 | VirtualSMC 1.3.8 (Acidanthera), its kext in the QEMU reference EFI | BSD 3-Clause |
 | Apple's HFS+ UEFI driver, as Acidanthera's OcBinaryData distributes it, in the QEMU reference EFI | Apple's terms |
 
-This product includes software developed by Dortania and the OpenCore Legacy
-Patcher contributors.
+This product includes software developed by Dortania and OpenCore Legacy Patcher
+contributors.
 
 Upstream commits of the third-party source are the submodule pins (`git ls-files -s third_party`).
 `boot-efi.zip` carries the OpenCorePkg and OCLP license texts in `LICENSES/`.

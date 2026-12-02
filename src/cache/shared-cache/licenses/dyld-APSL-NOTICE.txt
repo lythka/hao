@@ -1,0 +1,6 @@
+The shared-cache generator, objc-writer, swift-table-writer and swift-conformance-writer contain Covered Code
+from Apple's dyld (dyld-1378) and AvailabilityVersions (157.2), modified by hao-patcher, under the Apple Public
+Source License 2.0 (https://opensource.apple.com/apsl/; a copy is licenses/dyld-APPLE_LICENSE in the cache-builder
+bundle). The Source Code of the Covered Code, with every change (src/cache/shared-cache/toolchain/source.patch and
+added-source), is available under that licence at https://github.com/lythka/hao-patcher (src/cache/shared-cache and
+third_party/dyld, the dyld commit it pins); Apple's original source is at https://github.com/apple-oss-distributions/dyld.

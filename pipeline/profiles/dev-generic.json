@@ -1,0 +1,10 @@
+{
+ "comment": "dev-generic: generic plus dev-access only (root SSH by the bench key), so a QEMU or PC first boot of the software-graphics image can be observed. A dev profile: never released.",
+ "target": "generic",
+ "packs": [
+  "generic"
+ ],
+ "recipes": [
+  "dev-access"
+ ]
+}

@@ -389,7 +389,9 @@ def signature_of(path):
 
 
 def waiver(version, path=None):
-    """The owner's words when release VERSION may be used unsigned (data/unsigned-releases.json), else None."""
+    """The owner's words when release VERSION may be used unsigned (data/unsigned-releases.json), else None. VERSION
+    is read from the unsigned file itself, so a release's hao carries only its own waiver, or none when it is signed
+    (release-cut own_waiver); a checkout carries the whole list."""
     try:
         d = json.loads(Path(path or UNSIGNED_LIST).read_text())
     except (OSError, ValueError):

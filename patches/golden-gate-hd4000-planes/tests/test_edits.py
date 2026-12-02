@@ -24,11 +24,8 @@ import spec as S   # noqa: E402
 
 SPEC = S.load(PATCH / 'edits/driver.json')
 LIB = '/usr/lib/libhd4000-planes.dylib'
-# the HD 4000 sets (golden-gate-metal27): metal-framebuffer's and metal-argbuf's; metalold-selectors' comes first on
-# the OCLP fallback (pack metal-3802-extras)
-EARLIER = ['/usr/lib/libmetal-framebuffer.dylib',
+EARLIER = ['/usr/lib/libmetalold-selectors.dylib', '/usr/lib/libmetal-framebuffer.dylib',
            '/System/Library/Extensions/AppleIntelHD4000GraphicsMTLDriver.bundle/Contents/MacOS/libargbuf.dylib']
-SELECTORS = '/usr/lib/libmetalold-selectors.dylib'
 
 
 def weak_dylibs(path):
@@ -53,14 +50,13 @@ class Declaration(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('HD4000_PLANES_DRIVER_INPUT'), 'set HD4000_PLANES_DRIVER_INPUT to the driver after metal-argbuf')
     def test_real_driver(self):
         src = Path(os.environ['HD4000_PLANES_DRIVER_INPUT'])
-        earlier = weak_dylibs(src)
-        self.assertIn(earlier, (EARLIER, [SELECTORS] + EARLIER))
+        self.assertEqual(weak_dylibs(src), EARLIER)
         out_bytes, _ = engine.apply(SPEC, src.read_bytes(), repo=str(TOP))
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / 'out'
             out.write_bytes(out_bytes)
             subprocess.run(S.codesign_args(SPEC['sign']) + [str(out)], check=True, capture_output=True)
-            self.assertEqual(weak_dylibs(out), earlier + [LIB])
+            self.assertEqual(weak_dylibs(out), EARLIER + [LIB])
             subprocess.run(['codesign', '-v', str(out)], check=True)
             if os.environ.get('HD4000_PLANES_DRIVER_EXPECT'):
                 self.assertEqual(hashlib.sha256(out.read_bytes()).hexdigest(), os.environ['HD4000_PLANES_DRIVER_EXPECT'])

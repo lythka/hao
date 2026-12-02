@@ -588,6 +588,18 @@ class StickTest(unittest.TestCase):
         with self.assertRaises(STICK.StickError):
             STICK.write_bundle(self.d / 'again', bundle, self.top)
 
+    def test_the_release_goes_on_the_drive_with_its_signature_and_sums(self):
+        rel = self.d / 'rel'
+        rel.mkdir()
+        for name in ('release.json', 'release.json.sig', 'SHA256SUMS'):
+            (rel / name).write_text(name)
+        out = self.d / 'drive'
+        out.mkdir()
+        STICK.copy_release(out, rel / 'release.json')
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ['SHA256SUMS', 'release.json', 'release.json.sig'])
+        STICK.copy_release(self.d / 'none', None)              # a drive written from a checkout: nothing
+        self.assertFalse((self.d / 'none').exists())
+
     def test_refuses_a_folder_that_is_no_kit(self):
         (self.kit / 'kit.json').unlink()
         with self.assertRaises(STICK.StickError):

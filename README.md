@@ -34,10 +34,10 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 
 | Area | What works |
 |---|---|
-| Startup | Apple logo only; screen on about 35 s after the kernel starts; Setup Assistant, account creation, automatic login. The first start-up after installing stays busy for several minutes |
-| Speed | The system's shared cache is rebuilt for this Mac during installation: Maps opens in about 15–22 s instead of 60–70 s, the Control Center panel in under 2 s |
+| Startup | Apple logo only; Setup Assistant, account creation, automatic login. The first start-up after installing stays busy for several minutes |
+| Speed | The system's shared cache is rebuilt for this Mac during installation, with Swift metadata captured from use and Objective-C and Swift optimizations |
 | Desktop | Menu bar, Dock, Finder, Liquid Glass, Control Center, Spotlight indexing, login window, lock screen |
-| Graphics | Accelerated Metal on the HD 4000 through macOS 27's own Metal (Metal27), with OpenCore Legacy Patcher's Metal available as a fallback; argument buffers, ASTC textures, hardware video decoding (YouTube 1080p) |
+| Graphics | Accelerated Metal on the HD 4000 through OpenCore Legacy Patcher's Metal, argument buffers, ASTC textures, hardware video decoding (YouTube 1080p) |
 | Connectivity | Wi-Fi (joins from Setup Assistant and System Settings, remembered networks at startup), Ethernet, Bluetooth, AirDrop, AirPlay display discovery, sound on AirPlay speakers |
 | Audio and input | Speakers, camera and microphone, brightness keys, keyboard backlight, built-in keyboard and trackpad; external USB keyboard and mouse |
 | Power and ports | Sleep and wake (including the lid), battery level and charging, USB 3 at USB 3 speed, SD card slot |
@@ -51,24 +51,26 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | Mac | Status |
 |---|---|
 | MacBook Pro 13-inch, Mid 2012 (MacBookPro9,2) | Proven: hao is developed and tested on it |
-| Other Ivy Bridge Macs (MacBook Air 2012, Mac mini 2012, MacBook Pro 2012-2013, iMac 2012) | Untested: the same graphics, Wi-Fi and audio support as the MacBookPro9,2 |
-| Other Intel Macs | Untested: software graphics and Ethernet; hao names what it leaves out |
-| PCs with their own OpenCore (hackintoshes) | Untested: hao merges only what macOS 27 needs into your OpenCore |
-| Virtual machines (the `generic` image) | Preliminary: tested in QEMU only |
+| Any Intel machine with software graphics (the `generic` image) | Experimental in v0.0.1: not yet shown working on this release |
+| The `blank` image (the macOS 27 layer alone, no drivers of any machine) | Experimental in v0.0.1: never built or started |
+| Other Intel Macs and PCs (hackintoshes) | Untested: try it on a Mac you can erase, and tell us what happened |
 
-`hao create-installer` asks which Mac (or takes `--model`, or `--opencore EFI` for your own OpenCore), says what will
-and will not work on it, and stops before erasing anything if it cannot work. Every Mac but the MacBookPro9,2 needs
-`--unproven`. A Mac needs an Intel CPU with SSE4.2 and POPCNT (Core i, 2008 and later): Core 2 Duo Macs cannot run
-hao-runtime. If you try another Mac, run `hao report` and attach the file to a
+The generic image is for virtual machines and non-Apple PCs. It is not for Mac hardware: on a Mac, use its model's image (today only the MacBook Pro, Mid 2012).
+Broader preliminary support for other Intel Macs and PCs is planned for v0.0.2.
+
+A Mac needs an Intel CPU with SSE4.2 and POPCNT (Core i, 2008 and later): Core 2 Duo Macs cannot run hao-runtime. If
+you try another Mac, run `hao report` and attach the file to a
 [compatibility report](https://github.com/lythka/hao-patcher/issues/new?template=compatibility.yml), whether it worked
 or not.
 
 **Releases:** [Releases](https://github.com/lythka/hao-patcher/releases) lists every version (each links its known issues); planned versions are the
-[milestones](https://github.com/lythka/hao-patcher/milestones).
+[milestones](https://github.com/lythka/hao-patcher/milestones). v0.0.1 is signed by the owner:
+[verify a release](docs/verify.md) or [reproduce it](docs/reproduce.md). Coming in v0.0.2: macOS 27's own Metal (Metal27) for
+every app, in place of OpenCore Legacy Patcher's Metal.
 
 ## Risks
 
-**Reduced security.** hao is a developer preview with reduced security: it is not as secure as macOS on a supported Mac. System Integrity Protection is partly off, Apple Mobile File Integrity (code-signature enforcement) is relaxed, and the sealed system volume and Secure Boot are off. Install it only on a Mac that holds nothing you need to protect.
+**Reduced security.** hao is a developer preview with reduced security: it is not as secure as macOS on a supported Mac. System Integrity Protection is partly off, Apple Mobile File Integrity (code-signature enforcement) is relaxed, and the sealed system volume and Secure Boot are off. Pointer authentication (PAC) is not enforced for the ARM code hao translates. Some Apple programs and programs with special permissions can still have code inserted into them, and a program's Apple signature does not show that it was not changed while running. Install it only on a Mac that holds nothing you need to protect.
 
 Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
@@ -82,9 +84,7 @@ Use hao-patcher only on a **dedicated test Mac** whose contents you can lose.
 
 ## Install
 
-### Recommended: build on another Mac, install over an Ethernet cable
-
-Not yet tested on hardware.
+### Recommended (not yet tested on hardware): build on another Mac, install over an Ethernet cable
 
 | You need | |
 |---|---|
@@ -140,8 +140,8 @@ Built on [OpenCore Legacy Patcher](https://github.com/dortania/OpenCore-Legacy-P
 [Apple's XNU sources](https://github.com/apple-oss-distributions/xnu) and
 [QEMU](https://www.qemu.org/). [NOTICE.md](NOTICE.md) lists the third-party source and its licences.
 
-This product includes software developed by Dortania and the OpenCore Legacy
-Patcher contributors.
+This product includes software developed by Dortania and OpenCore Legacy Patcher
+contributors.
 
 ## License
 

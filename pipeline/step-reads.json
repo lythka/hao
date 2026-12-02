@@ -2,14 +2,11 @@
  "format": 1,
  "note": "pipeline/patches.py check (step_reads_problems): every installed path a recipe's target_step reads, and every path a precondition wants present, must be provided before that recipe in each generated set (a recipe's declared files, an earlier step's writes) or be listed here. No tracked inventory of Golden Gate's System/Data or of OCLP's overlay exists, so the paths the layers before the recipes provide are listed one by one, each with its layer and why. Each entry must still be needed by some set: an unused one is reported.",
  "before_recipes": [
-  {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler", "layer": "hardware", "pack": "metal-3802", "why": "OCLP's legacy Metal patch set (MetalOld's 3802 compiler); a Mac whose OCLP patch sets include it detects the metal-3802 pack"},
-  {"path": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/31001/MTLCompiler", "layer": "hardware", "pack": "metal-3802", "why": "OCLP's Tahoe 31001 compiler, installed by the same OCLP Metal patch set"},
-  {"path": "System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib", "layer": "hardware", "pack": "metal-3802", "why": "OCLP's 31001 GPUCompiler libraries, installed by the same OCLP Metal patch set"},
   {"path": "Library/User Template/Non_localized/Library", "layer": "golden-system", "why": "Golden Gate's own Data volume (row user_template_golden_gate is that folder from 26B131)"}
  ],
  "accepts": [
   {"recipe": "golden-gate-live-text-service", "path": "System/Library/CoreServices/golden-gate-shared-cache.json", "why": "the fold record: src/config.py reads it only when it is there (a rebuilt-cache image); without it the libraries must be on disk"},
-  {"recipe": "golden-gate-live-text-service", "path": "usr/lib/libhelloblur.dylib", "why": "one of two startup libraries (STARTUPS in src/config.py): OCLP's wrapper path, the opt-in fallback pack metal-3802-extras, installs it (golden-gate-hello), the shared-cache fold (fold-in-26B131) removes it from System and src/config.py then takes it from the fold record's providers"}
+  {"recipe": "golden-gate-live-text-service", "path": "usr/lib/libHaoMetalShim.dylib", "why": "the other startup library: only a set with the opt-in pack metal27 installs it (golden-gate-metal27), and fold-in-metal27-26B131 folds it; src/config.py accepts whichever is on disk or in the fold record"}
  ],
  "retires": []
 }
