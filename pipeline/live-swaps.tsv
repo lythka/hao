@@ -136,3 +136,4 @@ e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab	/System/Library
 2a37a22cd79185f20031a0b9ee3018d19f878faed017eff52472620a292915e6	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: Metal27 test files on a test image; not in v0.0.1
 969a1245ad28bec83a76173cbbabc9ebe3c60f124047b16df4a87a28e0cdbe77	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: Metal27 test files on a test image; not in v0.0.1
 2c321e4bbfa73523b35b3da3b58180744823a16f1e4fbdffefb6cc2e61e15a2c	/usr/lib/libHaoMetalShim.dylib	dropped: Metal27 test files on a test image; not in v0.0.1
+706fe42eb914590df0964d4ffa994999fbd135761a3ddebb7c56563e3a8babd6	/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*	recipe golden-gate-shared-cache-install

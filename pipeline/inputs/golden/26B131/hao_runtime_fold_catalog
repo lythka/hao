@@ -1,6 +1,5 @@
-# Runtime 5277488 (v0.0.1) for the OCLP-Metal rebuilt cache 8FF27903 (fold-in-26B131): libhao 4a05c081,
-# libhao_identity e1ba1b18 (both the stock payload's), 1892 of 1892 interface units for 8FF27903.
-# The fallback: the v0.0.1 runtime pin is not final; this row and hao_runtime move together when it is.
+# Runtime f3abab48 (rc7, v0.0.1) for the OCLP-Metal rebuilt cache 8FF27903 (fold-in-26B131): libhao a37e3aa1,
+# libhao_identity 7557ac79 (both the stock payload's), 1892 of 1892 interface units for 8FF27903.
 # hash: without root/usr/lib/hao/aot
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=462304b805a16469902ae76d5361f37c3f886c5ed1243aef4e9c89583691107c
-09091564500119580f38fe977700343bc34b6691d3a0a105581d48480b5e3b2a store/artifacts/hao-runtime-26B131-20261201-5277488-fold-oclp-8ff27903/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=7e02dc6d9ae0aa960f83749b04b389f647726e1c6f762b74b18f2270c2d892d8
+342868352be9ed024aa84809bca74bd66b3d1c65fa815e77f1eb0fd3169a5bc4 store/artifacts/hao-runtime-26B131-20261202-f3abab4-fold-oclp-8ff27903/payload
