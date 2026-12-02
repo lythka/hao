@@ -37,6 +37,12 @@ from those facts and from each kext's own pinned source (third_party/), or is th
 4. **Input:** VoodooI2C/VoodooI2CHID on the Darwin 27 kernel, linked into the kernel collections like every other
    kext (kc-binder), with their pinned source and licence lines in NOTICE.md.
 
+5. **Discrete GPU** (owner, 2026-12-02): null-moth's NVIDIA driver is the basis for dGPU support. Its licence,
+   pinned source and which macOS and GPU generations it covers are to be checked before anything is built on it.
+6. **Touch** (owner, 2026-12-02): macOS 27 is expected to carry a touch mode for Apple's touchscreen MacBook. The
+   Surface Book's touchscreen should drive that mode, not a third-party touch-to-mouse layer: find what 27 has
+   (frameworks, HID event paths, the panel's expected digitizer) in Golden Gate's own System first.
+
 ## Proof
 
 Same bar as every target: a build, a QEMU first boot of the composed set where it applies, and a boot on the
