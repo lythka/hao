@@ -9169,3 +9169,30 @@ before were 0.004 ms and 0.600 ms respectively. These measurements do not
 justify bypassing native lookup with incomplete invalidation. Dispatch
 optimization remains open pending an invalidation contract covering native
 mutators, dynamic resolution/initialization, class lifetime and concurrency.
+
+
+The guarded implementation's separate warm run settled in 1497 ms at
+24.0 fps (first panel frame 1247 ms, 7 changed frames, longest gap 100 ms).
+ControlCenter had 181 NX callbacks and 1.776 s process CPU; MenuBarAgent
+had zero NX callbacks and 2.803 s CPU. Guest-to-guest sends were 1 and
+1541 respectively. Thus the guarded change does not establish a useful
+ControlCenter gain. The broader prototype's zero-fault result cannot be
+claimed for it. Stripped targets need additional calling-convention evidence.
+
+A headless per-call fixture on the ARM development host measured native ARM,
+baseline translated code and guarded translated code respectively:
+lazy closure 149.8 / 49642.2 / 968.7 ns, JSON closure 123.3 / 9951.6 /
+1446.6 ns, guest-only closure 1.0 / 27.7 / 25.3 ns. All returned equal
+values. These are host measurements under concurrent build load, not
+hardware frame-rate evidence; the JSON row uses the benchmark's operation
+normalization, not one complete decode. The guarded implementation leaves
+stripped targets, mapped executable AOT and interpreter materializations
+unchanged.
+
+
+Validation of the guarded implementation: `make check` passed, including
+`make test`, the sanitizer oracle, 224 guest/tool checks with zero failures
+and one expected Rosetta sandbox skip, performance budgets, hot-path lint,
+and mapped-AOT admission, differential and combined-path checks. The
+candidate does not include the diagnostic counter commits. Application
+and release-image acceptance remain separate and were not established.
