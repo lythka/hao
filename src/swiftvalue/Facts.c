@@ -90,6 +90,13 @@ static unsigned nftypes, nfimages;
 static bool fixture_loaded;
 
 static hao_gmap by_type = HAO_GMAP_INIT(2, 1, 6, 14);   /* metadata -> row + 1 (fixture rows from 1 << 32), or 1 << 63: none */
+/* The answers by_type does not keep (none, a guest row, an Optional of one, a row whose image is
+ * not loaded): metadata -> answer | generation << FACTS_GEN_SHIFT, valid while facts_generation()
+ * is that generation. One word, rewritten in place under `lock` when the generation moved: a
+ * lock-free reader loads it whole, old or new. */
+static hao_gmap by_type_gen = HAO_GMAP_INIT(2, 1, 6, 16);
+#define FACTS_GEN_SHIFT 41
+#define FACTS_GEN_MASK ((UINT64_C(1) << 22) - 1)
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 void walk_facts_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 
@@ -108,6 +115,16 @@ static unsigned nplibs;
 static bool defs_ready;   /* release: the definitions file's rows and plibs are complete */
 static uint64_t image_epoch = 2;
 uint64_t walk_facts_epoch(void) { return __atomic_load_n(&image_epoch, __ATOMIC_SEQ_CST); }
+/* What an answer by_type_gen keeps depends on: the listed native images (image_epoch, by 2 per
+ * change), the guest images (hao_image_generation) and the definitions file (defs_ready, set once).
+ * Their sum grows with every change; 0 while a native image is changing (nothing is kept). */
+static uint64_t facts_generation(void)
+{
+    uint64_t epoch = walk_facts_epoch();
+    if (epoch & 1) return 0;
+    uint64_t g = (epoch / 2 + hao_image_generation() + __atomic_load_n(&defs_ready, __ATOMIC_ACQUIRE)) & FACTS_GEN_MASK;
+    return g ? g : 1;
+}
 /* An image's install name (LC_ID_DYLIB) and LC_UUID; NULL for one without both. */
 static const char *header_identity(const struct mach_header *header, uint64_t uuid[2])
 {
@@ -199,13 +216,26 @@ static bool image_applies(const char *path, const char *uuid)
         for (unsigned i = 0; i < nplibs; ++i) if (!strcmp(path, plibs[i].path)) return slot_state(&plibs[i].slot, uuid) == IMAGE_MATCH;
     return false;
 }
+/* The listed libraries loaded with their listed LC_UUIDs, as a mask, per epoch: epoch -> mask. A row's
+ * use asks for its libraries at every node of every value; finding one compares paths and formats and
+ * compares UUID text. Epochs change only when a listed library loads or unloads. */
+static hao_gmap libraries_matched = HAO_GMAP_INIT(2, 1, 4, 12);
 static bool table_applies(uint64_t mask)
 {
     uint64_t epoch = walk_facts_epoch();
     if ((epoch & 1) || !mask || mask >> NLIBRARIES) return false;
+    const uint64_t *e = hao_gmap_get1(&libraries_matched, epoch);
+    if (e) return !(mask & ~e[1]);
+    uint64_t matched = 0;
     for (unsigned i = 0; i < NLIBRARIES; ++i)
-        if ((mask & (UINT64_C(1) << i)) && !image_applies(libraries[i].path, libraries[i].uuid)) return false;
-    return epoch == walk_facts_epoch();
+        if (image_applies(libraries[i].path, libraries[i].uuid)) matched |= UINT64_C(1) << i;
+    if (epoch != walk_facts_epoch()) return false;
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh;
+    uint64_t *slot = epoch == walk_facts_epoch() ? hao_gmap_claim1(&libraries_matched, epoch, &fresh) : NULL;
+    if (slot && fresh) { slot[1] = matched; hao_gmap_publish1(&libraries_matched, slot, epoch); }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
+    return !(mask & ~matched);
 }
 static bool fixture_applies(unsigned i)
 {
@@ -1316,8 +1346,85 @@ void walk_keys_counts(uint64_t rows[WALK_KEY_NROWS], uint64_t where[3], uint64_t
 }
 const char *walk_key_row_name(int row) { return row >= 0 && row < WALK_KEY_NROWS ? walk_key_rows[row] : "?"; }
 
+#define FACT_NONE (UINT64_C(1) << 63)
+/* TYPE's answer (fact_lookup's found word); *KEEP whether by_type_gen may keep it for the current
+ * generation: not when GUESTS false left a guest row unlooked for. */
+static uint64_t fact_find(const void *type, bool guests, bool *keep)
+{
+    *keep = false;
+    uint64_t n, vwt = 0;
+    live_layout v = {0};
+    /* The value witness table's layout words first: a type whose table cannot be read has no row. */
+    bool readable = peek((uint64_t)(uintptr_t)type - 8, &vwt, 8) && peek(vwt + 64, &v, sizeof v);
+    const char *name = readable ? walk_fact_mangled(type, &n) : NULL;
+    char key[4096];
+    uint64_t found = FACT_NONE;
+    int met = WALK_KEY_NONE;   /* the answer key_met records */
+    bool named = name && walk_fact_key(name, n, key, sizeof key);
+    if (named) {
+        for (unsigned i = 0; i < nftypes; ++i)
+            if (!strcmp(ftypes[i].key, key) && !fixture_applies(i)) {
+                key_met(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE;
+            }
+        for (unsigned i = 0; i < nftypes; ++i)
+            if (!strcmp(ftypes[i].key, key) && fixture_applies(i)) { found = (UINT64_C(1) << 32) + i + 1; break; }
+        long mid = found >> 63 ? generated_row(key) : -1, pk = found >> 63 ? defs_row(key) : -1;
+        /* A definitions file's row where no generated row is, or one that overrides it while its image and layout are live. */
+        if (pk >= 0 && (mid < 0 || ptypes[pk].override)) {
+            int a = defs_applies(pk, &v);
+            if (a == 1) found = (UINT64_C(4) << 32) + (uint64_t)pk + 1;
+            else if (mid < 0 && a == 0) { key_met(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE; }
+            else if (mid < 0) met = WALK_KEY_LAYOUT;
+        }
+        if (found >> 63 && mid >= 0) {
+            /* The row describes this type only while its live layout is the row's. */
+            if (!row_applies(mid, type)) { key_met(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE; }
+            if (v.size == types[mid].size && v.stride == types[mid].stride && v.flags == types[mid].flags &&
+                v.extra == types[mid].x86_xi) found = (uint64_t)mid + 1;
+            else met = WALK_KEY_LAYOUT;
+        }
+    }
+    bool fixture = !(found >> 63) && (found >> 32) == 1, from_defs = !(found >> 63) && (found >> 32) == 4;
+    char verdict = found >> 63 ? 0 : fixture ? ftypes[(found & 0xffffffffu) - 1].verdict :
+                   from_defs ? ptypes[(found & 0xffffffffu) - 1].verdict : types[found - 1].verdict;
+    if (verdict) met = verdict_row(verdict);
+    if (verdict == WALK_FACT_SAME && !(fixture && ftypes[(found & 0xffffffffu) - 1].unchecked) && !native_identity(type, 0, NULL)) {
+        found = UINT64_C(1) << 63;
+        met = WALK_KEY_IDENTITY;
+    }
+    if (found >> 63 && !guests) { key_met(type, named ? key : NULL, met); return FACT_NONE; }
+    if (found >> 63 && readable) {   /* a guest type's row, by identity; one whose fields are not the row's refuses */
+        guest_proof proof = {{0}, 0, 0, 0};
+        long row = guest_identity(type, &proof);
+        if (row >= 0) {
+            bool complete = guest_complete(type, row, &proof);
+            found = (UINT64_C(2) << 32) + (uint64_t)row + 1 + (complete ? 0 : UINT64_C(1) << 40);
+            met = complete ? WALK_KEY_GUEST : WALK_KEY_GUEST_INCOMPLETE;
+        } else if (same_xi_optional(type, &proof)) {
+            found = UINT64_C(3) << 32;
+            met = WALK_KEY_GUEST_OPTIONAL;
+        }
+    }
+    key_met(type, named ? key : NULL, met);
+    /* Rows of the generated table, a fixture or a definitions file: kept for good (rechecked against
+     * their images at each use). Missing and guest-dependent answers: kept per generation (by_type_gen). */
+    *keep = readable;
+    if ((found >> 32) <= 1 || (found >> 32) == 4) {
+        *keep = false;
+        hao_crit_enter(); pthread_mutex_lock(&lock);
+        bool fresh;
+        uint64_t *slot = hao_gmap_claim1(&by_type, (uint64_t)(uintptr_t)type, &fresh);
+        if (slot && fresh) { slot[1] = found; hao_gmap_publish1(&by_type, slot, (uint64_t)(uintptr_t)type); }
+        pthread_mutex_unlock(&lock); hao_crit_leave();
+    }
+    return found;
+}
 /* With GUESTS false a guest type's row is not looked for (and a type with
- * none is not remembered): a field's native row, inside a guest row's proof. */
+ * none is not remembered): a field's native row, inside a guest row's proof.
+ * Every answer is remembered (by_type, by_type_gen): a walk asks for each
+ * node of every value at every guest call of a native witness, and finding
+ * one reads the type's metadata with Mach calls (peek), its mangled name and,
+ * for guest types, their identity and every field's. */
 static int fact_lookup(const void *type, walk_fact *out, bool guests)
 {
     if (!type) return 0;
@@ -1330,67 +1437,25 @@ static int fact_lookup(const void *type, walk_fact *out, bool guests)
     if (e && (found >> 32) == 1 && !fixture_applies((unsigned)(found & 0xffffffffu) - 1)) return 0;
     if (e && (found >> 32) == 4 && defs_applies((long)(found & 0xffffffffu) - 1, NULL) != 1) return 0;
     if (!e) {
-        uint64_t n, vwt = 0;
-        live_layout v = {0};
-        /* The value witness table's layout words first: a type whose table cannot be read has no row. */
-        bool readable = peek((uint64_t)(uintptr_t)type - 8, &vwt, 8) && peek(vwt + 64, &v, sizeof v);
-        const char *name = readable ? walk_fact_mangled(type, &n) : NULL;
-        char key[4096];
-        found = UINT64_C(1) << 63;
-        int met = WALK_KEY_NONE;   /* the answer key_met records */
-        bool named = name && walk_fact_key(name, n, key, sizeof key);
-        if (named) {
-            for (unsigned i = 0; i < nftypes; ++i)
-                if (!strcmp(ftypes[i].key, key) && !fixture_applies(i)) {
-                    key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0;
+        uint64_t t = (uint64_t)(uintptr_t)type, gen = facts_generation();
+        const uint64_t *d = gen ? hao_gmap_get1(&by_type_gen, t) : NULL;
+        uint64_t w = d ? __atomic_load_n(&d[1], __ATOMIC_ACQUIRE) : 0;
+        if (w && (w >> FACTS_GEN_SHIFT & FACTS_GEN_MASK) == gen) found = w & ~(FACTS_GEN_MASK << FACTS_GEN_SHIFT);
+        else {
+            bool keep;
+            found = fact_find(type, guests, &keep);
+            if (keep && gen) {
+                hao_crit_enter(); pthread_mutex_lock(&lock);
+                if (gen == facts_generation()) {   /* nothing changed meanwhile */
+                    bool fresh;
+                    uint64_t *slot = hao_gmap_claim1(&by_type_gen, t, &fresh);
+                    if (slot) {
+                        __atomic_store_n(&slot[1], found | gen << FACTS_GEN_SHIFT, __ATOMIC_RELEASE);
+                        if (fresh) hao_gmap_publish1(&by_type_gen, slot, t);
+                    }
                 }
-            for (unsigned i = 0; i < nftypes; ++i)
-                if (!strcmp(ftypes[i].key, key) && fixture_applies(i)) { found = (UINT64_C(1) << 32) + i + 1; break; }
-            long mid = found >> 63 ? generated_row(key) : -1, pk = found >> 63 ? defs_row(key) : -1;
-            /* A definitions file's row where no generated row is, or one that overrides it while its image and layout are live. */
-            if (pk >= 0 && (mid < 0 || ptypes[pk].override)) {
-                int a = defs_applies(pk, &v);
-                if (a == 1) found = (UINT64_C(4) << 32) + (uint64_t)pk + 1;
-                else if (mid < 0 && a == 0) { key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0; }
-                else if (mid < 0) met = WALK_KEY_LAYOUT;
+                pthread_mutex_unlock(&lock); hao_crit_leave();
             }
-            if (found >> 63 && mid >= 0) {
-                /* The row describes this type only while its live layout is the row's. */
-                if (!row_applies(mid, type)) { key_met(type, key, WALK_KEY_OTHER_IMAGE); return 0; }
-                if (v.size == types[mid].size && v.stride == types[mid].stride && v.flags == types[mid].flags &&
-                    v.extra == types[mid].x86_xi) found = (uint64_t)mid + 1;
-                else met = WALK_KEY_LAYOUT;
-            }
-        }
-        bool fixture = !(found >> 63) && (found >> 32) == 1, from_defs = !(found >> 63) && (found >> 32) == 4;
-        char verdict = found >> 63 ? 0 : fixture ? ftypes[(found & 0xffffffffu) - 1].verdict :
-                       from_defs ? ptypes[(found & 0xffffffffu) - 1].verdict : types[found - 1].verdict;
-        if (verdict) met = verdict_row(verdict);
-        if (verdict == WALK_FACT_SAME && !(fixture && ftypes[(found & 0xffffffffu) - 1].unchecked) && !native_identity(type, 0, NULL)) {
-            found = UINT64_C(1) << 63;
-            met = WALK_KEY_IDENTITY;
-        }
-        if (found >> 63 && !guests) { key_met(type, named ? key : NULL, met); return 0; }
-        if (found >> 63 && readable) {   /* a guest type's row, by identity; one whose fields are not the row's refuses */
-            guest_proof proof = {{0}, 0, 0, 0};
-            long row = guest_identity(type, &proof);
-            if (row >= 0) {
-                bool complete = guest_complete(type, row, &proof);
-                found = (UINT64_C(2) << 32) + (uint64_t)row + 1 + (complete ? 0 : UINT64_C(1) << 40);
-                met = complete ? WALK_KEY_GUEST : WALK_KEY_GUEST_INCOMPLETE;
-            } else if (same_xi_optional(type, &proof)) {
-                found = UINT64_C(3) << 32;
-                met = WALK_KEY_GUEST_OPTIONAL;
-            }
-        }
-        key_met(type, named ? key : NULL, met);
-        /* Retry missing and guest-dependent facts after a native image arrives. */
-        if ((found >> 32) <= 1 || (found >> 32) == 4) {
-            hao_crit_enter(); pthread_mutex_lock(&lock);
-            bool fresh;
-            uint64_t *slot = hao_gmap_claim1(&by_type, (uint64_t)(uintptr_t)type, &fresh);
-            if (slot && fresh) { slot[1] = found; hao_gmap_publish1(&by_type, slot, (uint64_t)(uintptr_t)type); }
-            pthread_mutex_unlock(&lock); hao_crit_leave();
         }
     }
     if (found >> 63) return 0;

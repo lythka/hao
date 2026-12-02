@@ -69,7 +69,7 @@ static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned leas
     for (unsigned i = 0; i < count; ++i) {
         const char *record = fields + 16 + 12 * i;
         if (u32(record) & 1) {               /* indirect case */
-            const void *box = boxed ? resolve("Bo", 2, desc, NULL) : NULL;   /* Builtin.NativeObject */
+            const void *box = boxed ? resolve_type_name("Bo", 2, desc, NULL) : NULL;   /* Builtin.NativeObject */
             if (!box || kind(box) != 0x300 || vwt(box)->size != 8) return 0;
             payloads[i] = box;
             if (largest < 8) largest = 8;
@@ -87,7 +87,7 @@ static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned leas
         /* Non-generic runtime-sized enums have no generic argument vector.
          * Their tuple payloads can still depend on resilient external types;
          * the caller's layout checks apply. */
-        payloads[i] = resolve(name, length, desc, (u32(desc) & 0x80) ? m + 2 : NULL);
+        payloads[i] = resolve_type_name(name, length, desc, (u32(desc) & 0x80) ? m + 2 : NULL);
         if (!payloads[i]) return 0;
         uint64_t size = vwt(payloads[i])->size;
         if (size > largest) largest = size;
@@ -126,7 +126,7 @@ int enum_inline_payloads(const void *type, const void **payloads)
             else if (c >= 0x18 && c <= 0x1f) length += sizeof(void *);
         }
         if (length >= 4096) return -1;
-        const void *payload = resolve(name, length, desc, (u32(desc) & 0x80) ? m + 2 : NULL);
+        const void *payload = resolve_type_name(name, length, desc, (u32(desc) & 0x80) ? m + 2 : NULL);
         if (!payload) return -1;
         payloads[n++] = payload;
     }

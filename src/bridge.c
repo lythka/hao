@@ -216,6 +216,19 @@ static int units_loaded, units_rejected;
 static bool units_on;
 static hao_aot_dir if_dir;
 
+/* Basenames from the startup scan, released after loading the thunk halves. */
+static char **thunk_names;
+static size_t nthunk_names;
+
+void hao_thunks_init(void)
+{
+    if (nthunk_names) hao_thunks_load(&if_dir, thunk_names, nthunk_names);
+    for (size_t k = 0; k < nthunk_names; k++) free(thunk_names[k]);
+    free(thunk_names);
+    thunk_names = NULL;
+    nthunk_names = 0;
+}
+
 static void units_init(void)
 {
     if (hao_opt.no_ifunits) return;
@@ -228,8 +241,23 @@ static void units_init(void)
     DIR *d = opendir(if_dir.path);
     if (!d) return;
     struct dirent *e;
-    while ((e = readdir(d)))
-        if (strlen(e->d_name) == 32 && strspn(e->d_name, "0123456789abcdef") == 32) { units_on = true; break; }
+    size_t cap = 0;
+    while ((e = readdir(d))) {
+        const char *name = e->d_name;
+        size_t len = strlen(name);
+        if (!units_on && len == 32 && strspn(name, "0123456789abcdef") == 32) units_on = true;
+        if (hao_opt.no_thunks) {
+            if (units_on) break;   /* a definitions file's units may have set it before the scan */
+            continue;
+        }
+        if (len <= 7 || name[0] == '.' || strcmp(name + len - 7, ".thunks")) continue;
+        if (nthunk_names == cap) {
+            if (cap > SIZE_MAX / 2 / sizeof *thunk_names) hao_oom("thunk library list");
+            cap = cap ? 2 * cap : 16;
+            thunk_names = hao_alloc_check(realloc(thunk_names, cap * sizeof *thunk_names), "thunk library list");
+        }
+        thunk_names[nthunk_names++] = hao_alloc_check(strdup(name), "thunk library list");
+    }
     closedir(d);
     if (units_on) HAO_LOG(1, "interface units from %s\n", if_dir.path);
 }

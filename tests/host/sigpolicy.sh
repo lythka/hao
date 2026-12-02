@@ -23,22 +23,59 @@
 # failed __sigreturn (133). Under Rosetta
 # the hao part is skipped: there a plain x86_64 program under such a profile
 # hangs in Rosetta's exception server at its first SIGSEGV (no hao involved).
+# For an x86_64 Mac without clang: BUILD_KIT=DIR [KIT_DIR=/abs/dir]
+# [MACOS_MIN=27.0] tests/host/sigpolicy.sh builds the x86_64 sigpolicy, the
+# helper and the arm64e guest into DIR (the helper's install name in KIT_DIR,
+# where DIR will be on that Mac; default DIR), copies this script there and
+# exits. There, PREBUILT=KIT_DIR runs every case with those programs instead
+# of building them (x86_64 hardware only: Rosetta changes the native cases).
 set -eu
 # Preserve the native-helper behavior this fixture measures.
 export HAO_NATIVE_APP_LIBS=1
 here=$(cd "$(dirname "$0")" && pwd)
+build_host() {   # ARCH DIR [clang flags]
+    clang -arch "$1" -O1 -Wall -Wextra -Wno-unused-parameter ${3:-} -o "$2/sigpolicy" "$here/sigpolicy.c"
+    codesign -s - -f "$2/sigpolicy" 2>/dev/null
+}
+build_guest() {  # DIR INSTALL_DIR [clang flags]
+    clang -arch x86_64 -arch arm64e -dynamiclib -O1 ${3:-} -install_name "$2/libsigpolicyhelper.dylib" \
+        -o "$1/libsigpolicyhelper.dylib" "$here/sigpolicyhelper.c"
+    clang -arch arm64e -O1 -Wall ${3:-} -o "$1/sigpolicyguest" "$here/sigpolicyguest.c" -L"$1" -lsigpolicyhelper \
+        -framework Foundation
+    codesign -s - -f "$1/libsigpolicyhelper.dylib" "$1/sigpolicyguest" 2>/dev/null
+}
+if [ -n "${BUILD_KIT:-}" ]; then
+    case ${KIT_DIR:-/} in /*) ;; *) echo "sigpolicy.sh: KIT_DIR must be absolute" >&2; exit 2 ;; esac
+    mkdir -p "$BUILD_KIT"
+    kit=$(cd "$BUILD_KIT" && pwd)
+    min=-mmacosx-version-min=${MACOS_MIN:-27.0}
+    build_host x86_64 "$kit" "$min"
+    build_guest "$kit" "${KIT_DIR:-$kit}" "$min"
+    cp "$here/sigpolicy.sh" "$kit/sigpolicy.sh"
+    chmod 755 "$kit/sigpolicy.sh"
+    echo "sigpolicy.sh: kit in $kit for ${KIT_DIR:-$kit}"
+    exit 0
+fi
 OUT=${OUT:-$(mktemp -d -t hao-sigpolicy)}
 T=${T:-10}
 mkdir -p "$OUT"
 # Select actual hardware even when this shell itself is under Rosetta.
 if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then a=arm64; else a=x86_64; fi
-clang -arch "$a" -O1 -Wall -Wextra -Wno-unused-parameter -o "$OUT/sigpolicy" "$here/sigpolicy.c"
-codesign -s - -f "$OUT/sigpolicy" 2>/dev/null
+if [ -n "${PREBUILT:-}" ]; then
+    if [ "$a" != x86_64 ]; then echo "sigpolicy.sh: PREBUILT is an x86_64 kit; this is $a hardware" >&2; exit 2; fi
+    BIN=$PREBUILT
+    for f in sigpolicy sigpolicyguest libsigpolicyhelper.dylib; do
+        [ -f "$BIN/$f" ] || { echo "sigpolicy.sh: no $f in PREBUILT=$BIN" >&2; exit 2; }
+    done
+else
+    BIN=$OUT
+    build_host "$a" "$OUT"
+fi
 fail=0
 check() {
     want=$1; shift
     rc=0
-    timeout -s KILL "$T" "$OUT/sigpolicy" "$@" || rc=$?
+    timeout -s KILL "$T" "$BIN/sigpolicy" "$@" || rc=$?
     if [ "$rc" = "$want" ]; then result=PASS; else result=FAIL; fail=1; fi
     printf '%s %s: rc=%s expected=%s\n' "$result" "$*" "$rc" "$want"
 }
@@ -57,17 +94,13 @@ if [ -n "${HAO:-}" ] && [ -n "${PROFILE:-}" ]; then
     if [ "$a" = arm64 ]; then
         echo "SKIP hao under $PROFILE: x86_64 under Rosetta takes no fault inside such a sandbox"
     else
-        clang -arch x86_64 -arch arm64e -dynamiclib -O1 -install_name "$OUT/libsigpolicyhelper.dylib" \
-            -o "$OUT/libsigpolicyhelper.dylib" "$here/sigpolicyhelper.c"
-        clang -arch arm64e -O1 -Wall -o "$OUT/sigpolicyguest" "$here/sigpolicyguest.c" -L"$OUT" -lsigpolicyhelper \
-            -framework Foundation
-        codesign -s - -f "$OUT/libsigpolicyhelper.dylib" "$OUT/sigpolicyguest" 2>/dev/null
+        [ -n "${PREBUILT:-}" ] || build_guest "$OUT" "$OUT"
         rm -rf "$OUT/diag"; mkdir -p "$OUT/diag"
         hcheck() {   # want switch|default [kill] [fault]
             want=$1; sw=$2; shift 2
             rc=0
             swenv=; [ "$sw" = default ] || swenv=$sw=1
-            env $swenv HAO_NO_AOT=1 HAO_DIAG_DIR="$OUT/diag" timeout -s KILL "$T" "$HAO" "$OUT/sigpolicyguest" "$PROFILE" 200 "$@" \
+            env $swenv HAO_NO_AOT=1 HAO_DIAG_DIR="$OUT/diag" timeout -s KILL "$T" "$HAO" "$BIN/sigpolicyguest" "$PROFILE" 200 "$@" \
                 >"$OUT/hao.$sw$*.out" 2>&1 || rc=$?
             if [ "$rc" = "$want" ]; then result=PASS; else result=FAIL; fail=1; fi
             printf '%s hao %s %s: rc=%s expected=%s\n' "$result" "$sw" "$*" "$rc" "$want"

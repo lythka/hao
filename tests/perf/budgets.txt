@@ -1,0 +1,43 @@
+# PROGRAM SHAPE MODE MAX_NS: ns per operation under hao (mode hao, JIT) or per host walk (mode walk).
+# Set about 5-10x the 2026-12-01 host numbers (Rosetta, TEST_SWITCHES build) to stay clear of noise;
+# each regression this gate was made after cost 10-100x (in brackets: the number before its fix).
+boundary cfunc        hao 1500
+boundary cfuncptr     hao 2000
+boundary impbare      hao 1500
+boundary impothersel  hao 2000    # [8200: class_copyMethodList per call]
+boundary qsortcb      hao 2000
+boundary applier      hao 2000
+boundary enumblock    hao 3000
+boundary dispatchsync hao 5000
+boundary enumsel      hao 1200    # [2737: four Mach reads per message]
+boundary formatsel    hao 3000
+boundary nativeblock  hao 4000
+cbench   import       hao 1500
+cbench   pointer      hao 12000   # [7407: dlsym miss per call; negative memo excluded (RTLD_GLOBAL promotion), open]
+swiftbench optcopy    hao 8000    # [25000: Mach reads per walked node]
+swiftbench tuplecopy  hao 8000    # [25272]
+swiftbench guesttuple hao 15000   # [26231]
+swiftbench dict       hao 12000
+swiftbench array      hao 3000
+swiftbench state      hao 6000    # [12659: Mach reads per generic call]
+swiftbench binding    hao 6000    # [13474]
+swiftbench keypath    hao 12000
+swiftbench modifier   hao 10000
+swiftbench string     hao 12000
+svbench  optclass     walk 2000   # [10863]
+svbench  optopt       walk 3000   # [30233]
+svbench  tuple        walk 3000   # [18714]
+svbench  multi        walk 2500   # [6095: a demangle per payload case]
+svbench  multinil     walk 2500   # [13314]
+svbench  generic      walk 4000   # [30655]
+svbench  tagged       walk 1000   # [1405-1635: dladdr and section scans per value]
+svbench  taggednil    walk 800    # [1245]
+svbench  string       walk 500    # [686: library UUID text per row]
+svbench  array        walk 5000   # [17499]
+svbench  text         walk 500    # [732]
+svbench  textopt      walk 500    # [757]
+svbench  font         walk 3000   # [19304]
+svbench  color        walk 3000   # [19247]
+svbench  edges        walk 500    # [682]
+svbench  alignment    walk 1500   # [5302]
+svbench  anyview      walk 3000   # [19192]

@@ -42,8 +42,10 @@ for m in $MODES; do
     done
     timeout -s KILL "$T" env HAO_BRIDGE_STATS=1 "$@" "$OUT/msgsend.arm64e" "$N" >"$OUT/$m.stats.out" 2>"$OUT/$m.stats.err"
     rc=$?
-    if [ $rc = 0 ] && cmp -s "$OUT/$m.stats.out" "$OUT/native.out" && grep -q 'objc messages guest=[1-9]' "$OUT/$m.stats.err"; then
-        grep -o 'objc messages [^;]*;[^;]*;[^;]*;' "$OUT/$m.stats.err" | tail -1
-    else echo "FAIL $m stats run rc=$rc or no message counters"; fail=1; fi
+    # guest and native sends counted, records made, none refused for capacity
+    stats='objc messages guest=[1-9][0-9]* native=[1-9][0-9]* nil=[0-9]+; timed guest=[^;]+; objc records=[1-9][0-9]* full=0;'
+    if [ $rc = 0 ] && cmp -s "$OUT/$m.stats.out" "$OUT/native.out" && grep -Eq "$stats" "$OUT/$m.stats.err"; then
+        grep -Eo "$stats" "$OUT/$m.stats.err" | tail -1
+    else echo "FAIL $m stats run rc=$rc, or no message counters or records, or records full"; fail=1; fi
 done
 exit $fail

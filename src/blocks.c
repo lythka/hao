@@ -264,6 +264,19 @@ static bool read_words(const hao_thread *t, uint64_t a, uint64_t *w, unsigned n,
 
 /* Shared word scans use the same signal guards and unreadable-page cache.
  * An unaligned single word is allowed only wholly within one page. */
+bool hao_read_guarded(uint64_t a, void *out, size_t n)
+{
+    if (!n || a < 4096 || a > UINT64_MAX - n) return false;
+    const hao_thread *t = hao_current_peek();
+    uint64_t a0 = a & ~7ull, nw = (a + n - a0 + 7) / 8, w[64];
+    if (t && nw <= 64 && hao_probe_safe(t)) {
+        if (!read_words(t, a0, w, (unsigned)nw, RW_EXACT)) return false;
+        memcpy(out, (const char *)w + (a - a0), n);
+        return true;
+    }
+    mach_vm_size_t got = 0;
+    return mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got) == KERN_SUCCESS && got == n;
+}
 bool hao_probe_read_words(const hao_thread *t, uint64_t a, uint64_t *w, unsigned n)
 {
     bool single_page_word = n == 1 && (a & 4095) <= 4096 - 8;

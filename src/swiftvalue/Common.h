@@ -1,10 +1,14 @@
 #pragma once
 #include "Prefix.h"
+#include <stddef.h>
 /* Experiment only: trusted initialized compiler metadata, matching case/field
  * schemas, Copyable values and native-compatible live references/String are
  * caller contracts. This proves selected enum storage/ownership classes; it
  * does not establish those contracts from arbitrary bytes or metadata. */
 int common_leaf_value(const void *type, const void *value);
+/* swift_getTypeByMangledNameInContext2(name, n, desc, args), remembered per (name, args or desc). */
+const void *resolve_type_name(const char *name, size_t n, const void *desc, const void *const *args);
+void resolve_names_fork_child(void);
 /* -1: no byte-XI Optional proof; 1: outer none; 0: payload must be walked.
  * Recognizing none never reads its inactive payload or certifies a live one. */
 int common_byte_optional_case(const void *type, const void *value);

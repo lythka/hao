@@ -2,9 +2,11 @@
  * dyld owns native handles; the runtime owns only explicitly recognized guest
  * handles. The hook is enabled after the guest main image has been verified. */
 #include "hao/native_bundle.h"
+#include "hao/identity.h"
 #include <dlfcn.h>
 #include <pthread.h>
 #include <objc/runtime.h>
+#include <objc/message.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,6 +20,46 @@ static hao_bundle_sym2_fn guest_sym2;
 static hao_bundle_expand_fn guest_expand;
 static hao_bundle_open2_fn guest_open2;
 static atomic_bool enabled;
+static hao_bundle_principal_fn guest_principal;
+static Class (*principal_original)(id, SEL);
+static pthread_once_t principal_once = PTHREAD_ONCE_INIT;
+static char principal_key;
+
+static Class bundle_principalClass(id receiver, SEL selector)
+{
+    Class answer = principal_original(receiver, selector);
+    if (answer) return answer;
+    answer = (Class)objc_getAssociatedObject(receiver, &principal_key);
+    if (answer) return answer;
+    hao_bundle_principal_fn lookup = __atomic_load_n(&guest_principal, __ATOMIC_ACQUIRE);
+    if (!lookup) return Nil;
+    id path = ((id (*)(id, SEL))objc_msgSend)(receiver, sel_registerName("executablePath"));
+    const char *file = ((const char *(*)(id, SEL))objc_msgSend)(path, sel_registerName("fileSystemRepresentation"));
+    answer = (Class)lookup(file);
+    /* Guest bundle code and its registered classes remain resident. Never
+     * cache nil: a later successful load can make the answer available. */
+    if (answer) objc_setAssociatedObject(receiver, &principal_key, (id)answer, OBJC_ASSOCIATION_ASSIGN);
+    return answer;
+}
+static void principal_install(void)
+{
+    Class cls = objc_getClass("NSBundle");
+    SEL selector = sel_registerName("principalClass");
+    Method method = class_getInstanceMethod(cls, selector);
+    principal_original = (Class (*)(id, SEL))method_getImplementation(method);
+    class_replaceMethod(cls, selector, (IMP)bundle_principalClass, method_getTypeEncoding(method));
+    hao_identity_methods_changed();
+}
+static void principal_install_if_available(void)
+{
+    if (__atomic_load_n(&guest_principal, __ATOMIC_ACQUIRE) && objc_getClass("NSBundle"))
+        pthread_once(&principal_once, principal_install);
+}
+void hao_identity_set_bundle_principal(hao_bundle_principal_fn lookup)
+{
+    __atomic_store_n(&guest_principal, lookup, __ATOMIC_RELEASE);
+    principal_install_if_available();
+}
 static pthread_key_t error_key;
 static pthread_once_t error_once = PTHREAD_ONCE_INIT;
 struct error_state { int pending; char text[1024]; };
@@ -50,6 +92,7 @@ hao_real_dlopen_fn hao_identity_bundle_hooks2(hao_bundle_open2_fn o, hao_bundle_
 static void *bundle_dlopen(const char *path, int mode)
 {
     if (!atomic_load_explicit(&enabled, memory_order_acquire)) return dlopen(path, mode);
+    principal_install_if_available();
     /* dyld expands @rpath, @loader_path and @executable_path against its caller, which is this image: for a
      * guest caller the runtime expands them against the guest image that called (dyld's rules) */
     char expanded[1024];

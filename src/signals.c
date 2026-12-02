@@ -338,7 +338,8 @@ static void resume_init(void)
 
 static bool res_hao_code(uint64_t rip)
 {
-    return (rip >= res_text_lo && rip < res_text_hi) || hao_in_code_cache(rip) || hao_swiftmeta_is_island(rip);
+    return (rip >= res_text_lo && rip < res_text_hi) || hao_in_code_cache(rip) || hao_aot_mapped_text(rip) ||
+           hao_swiftmeta_is_island(rip);
 }
 
 /* 0, or why this context returns through the kernel */
@@ -1133,22 +1134,31 @@ bool hao_probe_safe(const hao_thread *t)
  * (a stale frame address in a register) is read through Mach instead. MAXSSIZ is 64 MB on x86_64 and arm64
  * macOS (bsd/i386/vmparam.h, bsd/arm/vmparam.h). */
 #define HAO_MAXSSIZ (64ull << 20)
-static uint64_t main_stack_lo, main_stack_hi;   /* the guard part: [user_stack - MAXSSIZ, stack bottom) */
-static pthread_once_t main_stack_once = PTHREAD_ONCE_INIT;
+static uint64_t main_stack_lo, main_stack_hi;   /* [user_stack - MAXSSIZ, user_stack): the whole range xnu checks */
+static int main_stack_known;                    /* release-stored after both bounds */
 extern pthread_t pthread_main_thread_np(void);   /* libpthread private/pthread/private.h */
 
-static void main_stack_bounds(void)
+/* The range once the main thread's stack is known, and never latched unknown: a query before libpthread
+ * has the main thread's stack (hao code may run before native initialization) answers "not known", and
+ * every address is then read through Mach. The whole range is excluded, the stack itself included: xnu
+ * takes any protection fault in it for an overflow, and a page inside the stack can be protected at any
+ * time (a guard page another component sets), so no earlier look at the stack's mapping settles it. */
+static bool main_stack_bounds(void)
 {
+    if (__atomic_load_n(&main_stack_known, __ATOMIC_ACQUIRE)) return true;
     pthread_t m = pthread_main_thread_np();
-    uint64_t top = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(m), size = pthread_get_stacksize_np(m);
-    if (top < HAO_MAXSSIZ) return;
+    if (!m) return false;
+    uint64_t top = (uint64_t)(uintptr_t)pthread_get_stackaddr_np(m);
+    if (top < HAO_MAXSSIZ) return false;
     main_stack_lo = top - HAO_MAXSSIZ;
-    main_stack_hi = size < HAO_MAXSSIZ ? top - size : main_stack_lo;
+    main_stack_hi = top;
+    __atomic_store_n(&main_stack_known, 1, __ATOMIC_RELEASE);
+    return true;
 }
 
 bool hao_probe_addr_ok(uint64_t a)
 {
-    pthread_once(&main_stack_once, main_stack_bounds);
+    if (!main_stack_bounds()) return false;
     return !(a >= main_stack_lo && a < main_stack_hi);
 }
 

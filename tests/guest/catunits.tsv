@@ -1,0 +1,16 @@
+# Interface-unit records for tests/guest/catunits.sh: generator output (26B131, 2026-12-01: Mac Catalyst
+# SDK headers, gen_bridge --catalyst, each checked against both binaries), copied unchanged. Columns: the x86_64
+# library's install name, then tools/hao_ifunit.py RECORDS.tsv fields.
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_CGPointFromString	TYPED	A	-	-	{CGPoint=dd}@	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_CGSizeFromString	TYPED	A	-	-	{CGSize=dd}@	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_NSStringFromCGPoint	TYPED	A	-	-	@{CGPoint=dd}	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_NSStringFromCGSize	TYPED	A	-	-	@{CGSize=dd}	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsBeginImageContext	TYPED	A	-	-	v{CGSize=dd}	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsBeginImageContextWithOptions	TYPED	A	-	-	v{CGSize=dd}Bd	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsEndImageContext	EXACT	-	0x0	-	-	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsGetCurrentContext	EXACT	-	0x0	-	-	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsGetImageFromCurrentImageContext	EXACT	-	0x0	-	-	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsPopContext	EXACT	-	0x0	-	-	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIGraphicsPushContext	EXACT	-	0x0	-	-	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIImagePNGRepresentation	EXACT	-	0x1	-	-	source=sdk-catalyst (header and code agree)
+/System/iOSSupport/System/Library/PrivateFrameworks/UIKitCore.framework/Versions/A/UIKitCore	_UIRectFill	TYPED	A	-	-	v{CGRect={CGPoint=dd}{CGSize=dd}}	source=sdk-catalyst (header and code agree)

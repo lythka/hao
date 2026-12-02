@@ -37,6 +37,7 @@
 #include <errno.h>
 #include <libkern/OSByteOrder.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <mach-o/dyld.h>
 #include <mach-o/fat.h>
 #include <mach-o/getsect.h>
@@ -44,6 +45,7 @@
 #include <pthread.h>
 #include <objc/runtime.h>
 #include <signal.h>
+#include <sched.h>
 #include <spawn.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -58,6 +60,8 @@
 #include <unistd.h>
 
 static char guest_path[1100];
+static int routed_argc;
+static char **routed_argv;
 
 void hao_identity_set(const char *path)
 {
@@ -67,26 +71,97 @@ void hao_identity_set(const char *path)
     }
 }
 
-/* HAO_EXEC is read at most twice: by this image's initializer, and by a
- * native initializer that asks before it runs. Later calls (HAO_EXEC is
- * unset before main) do not touch the environment. */
-static int tried;
+/* Native initializers can query from several threads before our constructor.
+ * Resolve the optional capability as a weak nonlazy bind: taking dyld's lock
+ * while another initializer waits for our snapshot would invert those locks. */
+extern const int hao_cli_routed_start_version __attribute__((weak_import));
+static _Atomic(uint64_t) snap_owner;
+static atomic_bool snap_done, snap_planned;
+static struct {
+    char path[1100];
+    int argc;
+    char **argv;
+    char *arg0;
+} snap_plan;
 static const struct mach_header_64 *main_header(void);
-static void snap(void)
+static void plan_snapshot(void)
 {
-    tried = 1;
+    memset(&snap_plan, 0, sizeof snap_plan);
     unsigned long n = 0;
-    if (!getsectiondata(main_header(), "__TEXT", "__hao_cli", &n)) return;   /* not hao's CLI (src/front/cli.c) */
+    if (!getsectiondata(main_header(), "__TEXT", "__hao_cli", &n)) return;
     const char *e = getenv("HAO_EXEC");
     char **argv = *_NSGetArgv();
     char a[1100], b[1100];
-    if (e && e[0] == '/' && *_NSGetArgc() > 0 && argv[0] && realpath(argv[0], a) && realpath(e, b) && !strcmp(a, b))
-        hao_identity_set(e);
+    if (e && e[0] == '/' && *_NSGetArgc() > 0 && argv[0] && realpath(argv[0], a) && realpath(e, b) && !strcmp(a, b)) {
+        if (strlen(e) < sizeof snap_plan.path) strcpy(snap_plan.path, e);
+    } else if (*_NSGetArgc() >= 3 && !strcmp(argv[1], "--") && argv[2][0] == '/') {
+        /* Representation only. The CLI still verifies the opened file.
+         * Older runtimes retain their original argv and two-stage startup. */
+        const char *routed = getenv("HAO_ROUTED_PATH"), *arg = getenv("HAO_ROUTED_ARGV0");
+        const char *tags = getenv("OBJC_DISABLE_TAG_OBFUSCATION");
+        if (&hao_cli_routed_start_version && hao_cli_routed_start_version == 1 && routed && arg &&
+            tags && !strcmp(tags, "YES") && strlen(argv[2]) < sizeof snap_plan.path &&
+            realpath(argv[2], a) && !strcmp(a, routed)) {
+            strcpy(snap_plan.path, argv[2]);
+            snap_plan.argc = *_NSGetArgc() - 2;
+            snap_plan.argv = argv + 2;
+            snap_plan.arg0 = (char *)arg; /* initial exec environment: process-lifetime storage */
+        }
+    }
 }
-__attribute__((constructor)) static void identity_init(void) { if (!guest_path[0]) snap(); }
+static void snap(void)
+{
+    if (atomic_load_explicit(&snap_done, memory_order_acquire)) return;
+    uint64_t self = ((uint64_t)(uint32_t)getpid() << 32) | pthread_mach_thread_np(pthread_self());
+    for (;;) {
+        uint64_t owner = atomic_load_explicit(&snap_owner, memory_order_relaxed);
+        if (owner == self) return; /* same-thread loader callback */
+        /* After fork, the parent's owner may no longer exist. A complete
+         * plan can be applied again; an incomplete plan changed no inputs. */
+        if (!owner || (owner >> 32) != (self >> 32)) {
+            if (!atomic_compare_exchange_weak_explicit(&snap_owner, &owner, self,
+                                                       memory_order_acquire, memory_order_relaxed)) continue;
+            if (!atomic_load_explicit(&snap_planned, memory_order_acquire)) {
+                plan_snapshot();
+                atomic_store_explicit(&snap_planned, true, memory_order_release);
+            }
+            if (snap_plan.path[0]) memcpy(guest_path, snap_plan.path, sizeof guest_path);
+            if (snap_plan.argv) {
+                snap_plan.argv[0] = snap_plan.arg0;
+                *_NSGetArgc() = snap_plan.argc;
+                *_NSGetArgv() = snap_plan.argv;
+                /* Native pre-main libc names the executable; main-entry
+                 * setup supplies argv[0]'s basename later. */
+                const char *slash = strrchr(guest_path, '/');
+                *_NSGetProgname() = (char *)(slash ? slash + 1 : guest_path);
+                routed_argc = snap_plan.argc;
+                routed_argv = snap_plan.argv;
+            }
+            atomic_store_explicit(&snap_done, true, memory_order_release);
+            return;
+        }
+        if (atomic_load_explicit(&snap_done, memory_order_acquire)) return;
+        sched_yield();
+    }
+}
+__attribute__((constructor)) static void identity_init(void) { snap(); }
+bool hao_identity_routed_start(int *argc, char ***argv, const char **path)
+{
+    snap();
+    if (!routed_argv) return false;
+    *argc = routed_argc; *argv = routed_argv; *path = guest_path;
+    return true;
+}
+/* A native dependency can initialize before identity_init. Normalize before
+ * its first argument query as well as before path/section queries. Calls
+ * within this interposing image use libc's originals, including snap(). */
+static int *identity_argc(void) { snap(); return _NSGetArgc(); }
+static char ***identity_argv(void) { snap(); return _NSGetArgv(); }
+static char **identity_progname(void) { snap(); return _NSGetProgname(); }
+static const char *identity_getprogname(void) { snap(); return getprogname(); }
 static const char *guest(void)
 {
-    if (!guest_path[0] && !tried) snap();
+    snap();
     return guest_path[0] ? guest_path : NULL;
 }
 
@@ -379,6 +454,50 @@ static const char **hao_copyImageNames(unsigned *outCount)
     return names;
 }
 
+/* ---- Objective-C method tables: a counter that changes after any method is added or an image is loaded.
+ * libhao's message records (objc.c msg_record) keep a native method's facts per class, selector and IMP,
+ * and recheck the Method's type encoding only after this counter moved: a subclass can gain an override
+ * with the inherited IMP and other types (class_addMethod), and a category arrives with its image. Calls
+ * bound inside the shared cache do not pass these interposers (docs/ISSUES.md). */
+static uint64_t method_epoch = 1;
+static void method_tables_changed(void) { __atomic_fetch_add(&method_epoch, 1, __ATOMIC_RELEASE); }
+static void method_epoch_image(const struct mach_header *mh) { (void)mh; method_tables_changed(); }
+static void method_epoch_start(void) { objc_addLoadImageFunc(method_epoch_image); }   /* not interposed: this image */
+static pthread_once_t method_epoch_once = PTHREAD_ONCE_INIT;
+const uint64_t *hao_identity_method_epoch(void)
+{
+    pthread_once(&method_epoch_once, method_epoch_start);
+    return &method_epoch;
+}
+void hao_identity_methods_changed(void) { method_tables_changed(); }
+static BOOL hao_class_addMethod(Class cls, SEL name, IMP imp, const char *types)
+{
+    BOOL r = class_addMethod(cls, name, imp, types);
+    method_tables_changed();
+    return r;
+}
+static IMP hao_class_replaceMethod(Class cls, SEL name, IMP imp, const char *types)
+{
+    IMP r = class_replaceMethod(cls, name, imp, types);
+    method_tables_changed();
+    return r;
+}
+
+/* libobjc exports these without a header */
+extern SEL *class_addMethodsBulk(Class cls, const SEL *names, const IMP *imps, const char **types, uint32_t count, uint32_t *outFailedCount);
+extern void class_replaceMethodsBulk(Class cls, const SEL *names, const IMP *imps, const char **types, uint32_t count);
+static SEL *hao_class_addMethodsBulk(Class cls, const SEL *names, const IMP *imps, const char **types, uint32_t count, uint32_t *outFailedCount)
+{
+    SEL *r = class_addMethodsBulk(cls, names, imps, types, count, outFailedCount);
+    method_tables_changed();
+    return r;
+}
+static void hao_class_replaceMethodsBulk(Class cls, const SEL *names, const IMP *imps, const char **types, uint32_t count)
+{
+    class_replaceMethodsBulk(cls, names, imps, types, count);
+    method_tables_changed();
+}
+
 static void hao_addLoadImageFunc(objc_func_loadImage callback)
 {
     objc_addLoadImageFunc(callback);
@@ -624,11 +743,12 @@ static bool reexec_slice(int fd, uint64_t off, uint64_t fsize)
 
 /* PATH, as the kernel would run it, starts as a stub that re-execs: a Mach-O
  * file with such an x86_64 slice, or a "#!" script whose interpreter is one. */
-static bool reexec_target(const char *path, int depth)
+enum exec_target_kind { EXEC_NATIVE, EXEC_TAGGED, EXEC_ROUTED };
+static enum exec_target_kind reexec_target(const char *path, int depth, char *routed)
 {
     int fd = open(path, O_RDONLY | O_CLOEXEC | O_NONBLOCK);   /* not a FIFO's writer wait */
     if (fd < 0) return false;
-    bool r = false;
+    enum exec_target_kind r = EXEC_NATIVE;
     struct stat st;
     uint8_t h[1024];
     ssize_t n = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) ? pread(fd, h, sizeof h, 0) : -1;
@@ -642,14 +762,22 @@ static bool reexec_target(const char *path, int depth)
             while (k < n && (h[k] == ' ' || h[k] == '\t')) k++;
             while (k < n && h[k] != ' ' && h[k] != '\t' && h[k] != '\n' && h[k]) ip[j++] = (char)h[k++];
             ip[j] = 0;
-            if (j && k < n) r = reexec_target(ip, 1);
+            if (j && k < n) {
+                r = reexec_target(ip, 1, NULL);
+                if (r == EXEC_ROUTED) r = EXEC_NATIVE; /* scripts discard argv[0] natively */
+            }
         }
     } else if (magic == MH_MAGIC_64) {
-        r = reexec_slice(fd, 0, (uint64_t)st.st_size);
-    } else if (magic == FAT_CIGAM || magic == FAT_CIGAM_64) {
+        const struct mach_header_64 *mh = (const void *)h;
+        if (n >= sizeof *mh && mh->cputype == CPU_TYPE_ARM64 && mh->filetype == MH_EXECUTE)
+            r = EXEC_ROUTED;
+        else if (reexec_slice(fd, 0, (uint64_t)st.st_size)) r = EXEC_TAGGED;
+    } else if (n >= sizeof(struct fat_header) && (magic == FAT_CIGAM || magic == FAT_CIGAM_64)) {
         uint32_t na = OSSwapBigToHostInt32(((const struct fat_header *)(const void *)h)->nfat_arch);
         uint64_t esz = magic == FAT_CIGAM_64 ? sizeof(struct fat_arch_64) : sizeof(struct fat_arch);
-        for (uint32_t k = 0; k < na && sizeof(struct fat_header) + (k + 1) * esz <= (uint64_t)n && !r; k++) {
+        bool arm = false, intel = false;
+        if (na > ((uint64_t)n - sizeof(struct fat_header)) / esz) { close(fd); return EXEC_NATIVE; }
+        for (uint32_t k = 0; k < na; k++) {
             const uint8_t *a = h + sizeof(struct fat_header) + k * esz;
             uint32_t cpu;
             uint64_t o;
@@ -660,9 +788,19 @@ static bool reexec_target(const char *path, int depth)
                 const struct fat_arch *x = (const void *)a;
                 cpu = OSSwapBigToHostInt32((uint32_t)x->cputype); o = OSSwapBigToHostInt32(x->offset);
             }
-            if (cpu == CPU_TYPE_X86_64) r = reexec_slice(fd, o, (uint64_t)st.st_size);
+            if (cpu == CPU_TYPE_X86_64) {
+                intel = true;
+                if (reexec_slice(fd, o, (uint64_t)st.st_size)) r = EXEC_TAGGED;
+            } else if (cpu == CPU_TYPE_ARM64) {
+                struct mach_header_64 mh;
+                if (in_file(o, sizeof mh, (uint64_t)st.st_size) &&
+                    pread(fd, &mh, sizeof mh, (off_t)o) == sizeof mh &&
+                    mh.magic == MH_MAGIC_64 && mh.cputype == CPU_TYPE_ARM64 && mh.filetype == MH_EXECUTE) arm = true;
+            }
         }
+        if (arm && !intel) r = EXEC_ROUTED;
     }
+    if (r == EXEC_ROUTED && routed && fcntl(fd, F_GETPATH, routed) != 0) r = EXEC_NATIVE;
     close(fd);
     return r;
 }
@@ -677,7 +815,7 @@ char **hao_identity_exec_env(const char *path, char *const *envp, size_t *len)
     for (; envp && envp[n]; n++)
         if (!strncmp(envp[n], TAG_KEY, sizeof TAG_KEY - 1)) at = n;   /* libobjc keeps the last one */
     char **v = NULL;
-    if ((at == SIZE_MAX || strcmp(envp[at] + sizeof TAG_KEY - 1, "YES")) && path && reexec_target(path, 0)) {
+    if ((at == SIZE_MAX || strcmp(envp[at] + sizeof TAG_KEY - 1, "YES")) && path && reexec_target(path, 0, NULL) == EXEC_TAGGED) {
         *len = (n + 2) * sizeof *v;
         v = mmap(NULL, *len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
         if (v == MAP_FAILED) v = NULL;
@@ -692,6 +830,46 @@ char **hao_identity_exec_env(const char *path, char *const *envp, size_t *len)
     return v;
 }
 
+/* Original argv[0] for a HaoExec child. This is caller-controlled argument
+ * data, never evidence of identity or authority. Keep the old helper ABI for
+ * runtimes and identity libraries updated independently. NULL means unchanged;
+ * MAP_FAILED means the required handoff failed, with errno set. */
+#define ROUTED_PATH "HAO_ROUTED_PATH="
+#define ROUTED_ARGV0 "HAO_ROUTED_ARGV0="
+char **hao_identity_exec_env2(const char *path, char *const *argv, char *const *envp, size_t *len)
+{
+    int saved = errno;
+    char canonical[PATH_MAX];
+    if (!path || !argv || !argv[0] || reexec_target(path, 0, canonical) != EXEC_ROUTED) {
+        errno = saved;
+        return hao_identity_exec_env(path, envp, len);
+    }
+    size_t n = 0;
+    while (envp && envp[n]) n++;
+    size_t plen = strlen(canonical), alen = strnlen(argv[0], ARG_MAX);
+    if (alen == ARG_MAX || n > ARG_MAX / sizeof(char *)) { errno = E2BIG; return MAP_FAILED; }
+    size_t bytes = (n + 4) * sizeof(char *) + sizeof ROUTED_PATH + plen + sizeof ROUTED_ARGV0 + alen;
+    char **v = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (v == MAP_FAILED) return MAP_FAILED;
+    char *p = (char *)(v + n + 4);
+    size_t used = 0;
+    for (size_t k = 0; k < n; k++)
+        if (strncmp(envp[k], ROUTED_PATH, sizeof ROUTED_PATH - 1) &&
+            strncmp(envp[k], ROUTED_ARGV0, sizeof ROUTED_ARGV0 - 1) &&
+            strncmp(envp[k], TAG_KEY, sizeof TAG_KEY - 1)) v[used++] = envp[k];
+    v[used++] = tag_on;
+    v[used++] = p;
+    memcpy(p, ROUTED_PATH, sizeof ROUTED_PATH - 1); p += sizeof ROUTED_PATH - 1;
+    memcpy(p, canonical, plen + 1); p += plen + 1;
+    v[used++] = p;
+    memcpy(p, ROUTED_ARGV0, sizeof ROUTED_ARGV0 - 1); p += sizeof ROUTED_ARGV0 - 1;
+    memcpy(p, argv[0], alen + 1);
+    v[used] = NULL;
+    *len = bytes;
+    errno = saved;
+    return v;
+}
+
 static void exec_env_done(char **v, size_t len)
 {
     if (!v) return;
@@ -703,7 +881,8 @@ static void exec_env_done(char **v, size_t len)
 static int hao_execve(const char *path, char *const argv[], char *const envp[])
 {
     size_t len = 0;
-    char **v = hao_identity_exec_env(path, envp, &len);
+    char **v = hao_identity_exec_env2(path, argv, envp, &len);
+    if (v == MAP_FAILED) return -1;
     int r = execve(path, argv, v ? v : envp);
     exec_env_done(v, len);
     return r;
@@ -713,7 +892,8 @@ extern int __mac_execve(char *path, char **argv, char **envp, void *mac);
 static int hao_mac_execve(char *path, char **argv, char **envp, void *mac)
 {
     size_t len = 0;
-    char **v = hao_identity_exec_env(path, envp, &len);
+    char **v = hao_identity_exec_env2(path, argv, envp, &len);
+    if (v == MAP_FAILED) return -1;
     int r = __mac_execve(path, argv, v ? v : envp, mac);
     exec_env_done(v, len);
     return r;
@@ -722,8 +902,10 @@ static int hao_mac_execve(char *path, char **argv, char **envp, void *mac)
 static int hao_posix_spawn(pid_t *pid, const char *path, const posix_spawn_file_actions_t *fa, const posix_spawnattr_t *attr,
                            char *const argv[], char *const envp[])
 {
+    int saved = errno;
     size_t len = 0;
-    char **v = hao_identity_exec_env(path, envp, &len);
+    char **v = hao_identity_exec_env2(path, argv, envp, &len);
+    if (v == MAP_FAILED) { int e = errno; errno = saved; return e; }
     int r = posix_spawn(pid, path, fa, attr, argv, v ? v : envp);
     exec_env_done(v, len);
     return r;
@@ -1000,6 +1182,10 @@ static void (*hao_sigset(int sig, void (*disp)(int)))(int)
 
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement, *original; } hao_interposers[] = {
+    {(const void *)identity_argc, (const void *)_NSGetArgc},
+    {(const void *)identity_argv, (const void *)_NSGetArgv},
+    {(const void *)identity_progname, (const void *)_NSGetProgname},
+    {(const void *)identity_getprogname, (const void *)getprogname},
     {(const void *)hao_dyld_image_path_containing_address, (const void *)dyld_image_path_containing_address},
     {(const void *)hao_dyld_image_header_containing_address, (const void *)dyld_image_header_containing_address},
     {(const void *)hao_dyld_get_image_slide, (const void *)_dyld_get_image_slide},
@@ -1042,6 +1228,10 @@ static const struct { const void *replacement, *original; } hao_interposers[] = 
     {(const void *)hao_getsectdatafromheader_64, (const void *)getsectdatafromheader_64},
     {(const void *)hao_copyImageNames, (const void *)objc_copyImageNames},
     {(const void *)hao_addLoadImageFunc, (const void *)objc_addLoadImageFunc},
+    {(const void *)hao_class_addMethod, (const void *)class_addMethod},
+    {(const void *)hao_class_replaceMethod, (const void *)class_replaceMethod},
+    {(const void *)hao_class_addMethodsBulk, (const void *)class_addMethodsBulk},
+    {(const void *)hao_class_replaceMethodsBulk, (const void *)class_replaceMethodsBulk},
     {(const void *)hao_getsectiondata, (const void *)getsectiondata},
     {(const void *)hao_getsegmentdata, (const void *)getsegmentdata},
 };

@@ -211,8 +211,15 @@ static void prepare(hao_thread *t, uint64_t a)
     if (p) found = (object_info){p[0], p[1], (const recipe *)(uintptr_t)p[2]};
     pthread_mutex_unlock(&lock);
     if (!found.object) return;
+    /* The zone lookup asks zones for A's size, and a program may install its
+     * own zone functions (an allocator shim replacing the default zone's).
+     * Those are guest code: their callback boundary prepares its arguments,
+     * A among them, and would query the zone again without end. Inside the
+     * query nothing is prepared, as while reflection runs guest accessors. */
+    t->swift_objects_building++;
     malloc_zone_t *zone = malloc_zone_from_ptr((const void *)(uintptr_t)a);
     size_t live_size = zone ? zone->size(zone, (const void *)(uintptr_t)a) : 0;
+    t->swift_objects_building--;
     if (live_size < found.size) return;
     /* This snapshot belongs only to this invocation. Coalesce metadata and
      * bounded closure-code reads without retaining object contents between

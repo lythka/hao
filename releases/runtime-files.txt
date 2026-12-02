@@ -306,6 +306,9 @@ tests/guest/callback-routes.sh
 tests/guest/callbacks.sh
 tests/guest/carrierdestroy.sh
 tests/guest/carrierdestroy.swift
+tests/guest/catunits.m
+tests/guest/catunits.sh
+tests/guest/catunits.tsv
 tests/guest/debugger-snapshot/laptop-accept.sh
 tests/guest/debugger-snapshot/run.sh
 tests/guest/debugger-snapshot/session.py
@@ -321,6 +324,8 @@ tests/guest/framework-xpc/declared_launcher.c
 tests/guest/framework-xpc/framework.c
 tests/guest/framework-xpc/observer.c
 tests/guest/framework-xpc/service.c
+tests/guest/catstart.m
+tests/guest/catstart.sh
 tests/guest/labelalign.m
 tests/guest/labelalign.sh
 tests/guest/sealedstorage.s
@@ -368,6 +373,7 @@ tests/guest/datacall.sh
 tests/guest/datacall_lib.c
 tests/guest/diaglog.c
 tests/guest/aotdefault.sh
+tests/guest/aotburst.sh
 tests/guest/dlrpath.c
 tests/guest/dlrpath.sh
 tests/guest/dlrpathlib.c
@@ -430,6 +436,8 @@ tests/guest/fork.sh
 tests/guest/fork_dyld.c
 tests/guest/forkabort.c
 tests/guest/forkabort.sh
+tests/guest/forkchild.c
+tests/guest/forkchild.sh
 tests/guest/forkgen.h
 tests/guest/fpscalar.c
 tests/guest/fpscalar.sh
@@ -475,6 +483,9 @@ tests/guest/identhelper.c
 tests/guest/identity.m
 tests/guest/identity.sh
 tests/guest/ifunits.c
+tests/guest/ifunitspot.c
+tests/guest/ifunitspot.sh
+tests/guest/ifunitspot.tsv
 tests/guest/indexed-mulhigh/run.py
 tests/guest/indirect-x8.sh
 tests/guest/jitinsns.c
@@ -521,6 +532,10 @@ tests/guest/native-bundle/helper.m
 tests/guest/native-bundle/main.c
 tests/guest/native-bundle/plugin.m
 tests/guest/native-bundle/run.py
+tests/guest/bundle-principal.py
+tests/guest/routed-argv0.py
+tests/guest/routed-argv0-entrypoints.c
+tests/guest/routed-start.py
 tests/guest/native-bundle/selection.c
 tests/guest/nativesig.c
 tests/guest/nativesig.sh
@@ -550,6 +565,7 @@ tests/guest/objcvascope.py
 tests/guest/objcvascopehelper.m
 tests/guest/objcrecord.m
 tests/guest/objcrecord.sh
+tests/guest/objcrecord_category.m
 tests/guest/objcrecord_helper.m
 tests/guest/observation-closures.swift
 tests/guest/openfds.c
@@ -792,6 +808,8 @@ tests/host/svdeep.sh
 tests/host/svdeep.swift
 tests/host/svidentity.sh
 tests/host/svidentity.swift
+tests/host/stubfollow.c
+tests/host/stubfollow.sh
 tests/host/svbigrule.sh
 tests/host/svbigrule.swift
 tests/host/test_x86_emit.c
@@ -901,6 +919,8 @@ tools/hao.entitlements
 tools/hao_catalog_gate.py
 tools/hao_codesig.py
 tools/hao_fat.py
+tools/hotpath-allow.txt
+tools/hotpath_lint.py
 tools/hao_ifunit.py
 tools/hao_macho.py
 tools/hao_release.py
@@ -923,6 +943,13 @@ tests/guest/msgsend_bench.sh
 tests/aot/round16.c
 tests/aot/swapclose.c
 tests/oracle/fma16_cases.h
+tests/perf/boundary_bench.m
+tests/perf/budgets.txt
+tests/perf/cbench.c
+tests/perf/run.sh
+tests/perf/sampler.c
+tests/perf/svbench.swift
+tests/perf/swift_bench.swift
 tests/guest/fma16.c
 tests/guest/fma16.sh
 tests/guest/helper_stats.c
@@ -1011,3 +1038,19 @@ tests/guest/dylibs/alias.c
 tests/guest/arm-app.c
 tests/guest/arm-app.py
 tests/loader/test_app_policy.c
+include/hao/aot_mapped.h
+include/hao/aot_mapped_vm.h
+src/aot_mapped.c
+src/aot_mapped_vm.c
+tests/aot/mapped.sh
+tests/aot/mapped_policy.c
+tests/aot/mapped_admission.c
+tests/aot/mapped_admission.sh
+tools/hao-aot-mapped
+tests/aot/combined.sh
+tests/guest/zone-shim.sh
+tests/guest/zone-size-shim.swift
+tests/guest/suspend-translate.c
+tests/guest/suspend-translate.sh
+tests/guest/page-placement.c
+tests/guest/page-placement.sh

@@ -71,6 +71,8 @@ typedef struct hao_thread {
     int depth;                 /* nested hao_run() levels on this thread */
     uint64_t native_calls, callbacks, traps, steps, blocks;
     unsigned swift_objects_building;
+    unsigned dlsym_depth;      /* hao_dlsym lookups in progress (a guest malloc zone can re-enter) */
+    int crit;                  /* hao_crit_depth, readable by a thread that suspends this one (machthread.c) */
     unsigned swift_results_resolving;
     bool async_contract_resolving;
     struct hao_swift_value_scope *swift_values;
@@ -387,6 +389,9 @@ extern bool hao_no_guest_code;
 /* objc.c: hao_objc_register_image = hao_objc_read_image (selectors,
  * protocols, classes, categories) + hao_objc_run_loads (+load methods). */
 void hao_objc_register_image(hao_image *img);
+/* The method-table epoch (libhao_identity's hao_identity_method_epoch) message records recheck types
+ * against, and how to move it; unset, every record hit looks the method up again (objc.c msg_record) */
+void hao_objc_set_method_epoch(const uint64_t *epoch, void (*changed)(void));
 void hao_objc_read_image(hao_image *img);
 void hao_objc_run_loads(hao_image *img);
 
@@ -507,6 +512,11 @@ bool hao_probe_addr_ok(uint64_t a);
  * within one page. Same guarded reader and VM-generation-aware unreadable-page
  * cache as block argument scans; both unaligned endpoints check stack guards. */
 bool hao_probe_read_words(const hao_thread *t, uint64_t a, uint64_t *out, unsigned n);
+/* The N bytes at A, or false when any is unreadable: what mach_vm_read_overwrite answers, through
+ * hao_probe_read_words (no system call) where the calling thread may take the fault, else through
+ * Mach. For readers on per-call paths (metadata checks at native calls), which a Mach message per
+ * read made cost microseconds. */
+bool hao_read_guarded(uint64_t a, void *out, size_t n);
 extern uint64_t hao_probe_faults;     /* hao_probe_read8 reads that faulted */
 /* libhao_identity's count of calls that can map memory or make it readable (src/blocks.c read_words), or NULL */
 extern const uint64_t *hao_vm_gen;
@@ -538,6 +548,8 @@ void *hao_jit_translate(uint64_t pc);   /* host tests: translate, do not run; NU
  * false if host_pc is not in a translated block. *flags_in_host: the guest
  * NZCV lives in host RFLAGS there, not in cpu.flags. */
 bool hao_jit_locate(uint64_t host_pc, uint64_t *guest_pc, bool *flags_in_host);
+bool hao_aot_mapped_address(uint64_t addr);   /* mapped AOT text or its metadata (jit.c) */
+bool hao_aot_mapped_text(uint64_t addr);      /* mapped AOT text: translated code outside the arena */
 bool hao_jit_init(void);      /* false: no executable memory (interpreter, no thunks) */
 bool hao_have_thunks(void);
 /* Fixed cache-relative data pool, RW/non-executable, owned for the process lifetime. */
@@ -549,6 +561,7 @@ void hao_jit_stats(void);
 /* `hao --aot [--cache DIR] [--cpu=SPEC] FILE`: write FILE's AOT cache into cache_dir (absolute), or with
  * NULL into the directory this process writes to, translated for at most the CPU features cpu
  * (hao/cpufeat.h; hao_cpu_profile_parse); 0 or -1 (reported) */
+int hao_aot_generate_file_format(const char *path, bool verbose, const char *cache_dir, uint64_t cpu, bool mapped);
 int hao_aot_generate_file(const char *path, bool verbose, const char *cache_dir, uint64_t cpu);
 int hao_aot_check_file(const char *path, const char *cache_dir, bool print, uint64_t cpu);
 bool hao_aot_write_dir(char *out, size_t n);   /* the directory `hao --aot` with no --cache writes to; false: none */
@@ -575,6 +588,10 @@ bool hao_guest_vm_guarded(uint64_t a, uint64_t n, int prot, bool map);
 void *hao_wx_begin(void *x, size_t n, hao_wx_win *win);
 void hao_wx_end(hao_wx_win *win, size_t written);
 bool hao_wx_write(void *x, const void *src, size_t n);
+/* A fork child that could not take its executable memory again (an Intel Mac): nothing written before
+ * the fork runs; guest code is interpreted. hao_wx_stub_follow runs an entry stub there (the fault handler) */
+bool hao_wx_frozen(void);
+bool hao_wx_stub_follow(uint64_t pc, uint64_t *r10, uint64_t *r11, bool *xor10);
 /* blocks.c */
 void hao_thunk_native_args(hao_thread *t);
 void hao_thunk_native_blocks(hao_thread *t);

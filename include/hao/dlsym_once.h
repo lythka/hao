@@ -16,11 +16,13 @@
 
 #include <dlfcn.h>
 
+void *hao_dlsym(const char *name);   /* NULL for a lookup nested in one on this thread (runtime.c) */
+
 #define HAO_DLSYM(name) (__extension__({                                          \
     static void *hao_dlsym_site_;                                                 \
     void *hao_dlsym_v_ = __atomic_load_n(&hao_dlsym_site_, __ATOMIC_RELAXED);     \
     if (__builtin_expect(!hao_dlsym_v_, 0)) {                                     \
-        hao_dlsym_v_ = dlsym(RTLD_DEFAULT, "" name);                              \
+        hao_dlsym_v_ = hao_dlsym("" name);                                         \
         if (hao_dlsym_v_) __atomic_store_n(&hao_dlsym_site_, hao_dlsym_v_, __ATOMIC_RELAXED); \
     }                                                                             \
     hao_dlsym_v_; }))

@@ -27,7 +27,6 @@
  */
 #include "hao/runtime.h"
 #include "hao/bridge.h"
-#include <dirent.h>
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,36 +38,21 @@ static tlib *tlibs;
 static int ntlibs;
 static uint64_t st_found, st_missing;
 
-void hao_thunks_init(void)
+void hao_thunks_load(const hao_aot_dir *dir, char *const *names, size_t n)
 {
-    if (hao_opt.no_ifunits || hao_opt.no_thunks) return;
-    hao_aot_dir dir;
     char why[512];
-    if (!hao_if_dirs_for(hao_env_tier(), hao_opt.if_dir, &dir, why, sizeof why)) return;
-    DIR *d = opendir(dir.path);
-    if (!d) return;
-    struct dirent *e;
-    char **names = NULL;
-    size_t n = 0, cap = 0;
-    while ((e = readdir(d))) {
-        size_t l = strlen(e->d_name);
-        if (l <= 7 || e->d_name[0] == '.' || strcmp(e->d_name + l - 7, ".thunks")) continue;
-        if (n == cap) { cap = cap ? cap * 2 : 16; names = hao_alloc_check(realloc(names, cap * sizeof *names), "thunk library list"); }
-        names[n++] = hao_alloc_check(strdup(e->d_name), "thunk library list");
-    }
-    closedir(d);
-    if (n) tlibs = hao_alloc_check(calloc(n, sizeof *tlibs), "thunk library list");
+    tlibs = hao_alloc_check(calloc(n, sizeof *tlibs), "thunk library list");
     for (size_t k = 0; k < n; k++) {
         struct stat st;
-        int fd = hao_aot_open_trusted(&dir, names[k], &st, why, sizeof why);
+        int fd = hao_aot_open_trusted(dir, names[k], &st, why, sizeof why);
         if (fd < 0) {
-            if (hao_verbose || hao_bridge_counting) { HAO_LOG(0, "thunk library %s/%s rejected: %s\n", dir.path, names[k], why); }
+            if (hao_verbose || hao_bridge_counting) { HAO_LOG(0, "thunk library %s/%s rejected: %s\n", dir->path, names[k], why); }
             continue;
         }
         close(fd);
         char path[2048];
-        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir.path, names[k]) >= sizeof path) {
-            HAO_LOG(0, "thunk library %s/%s: path too long, not loaded\n", dir.path, names[k]);
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", dir->path, names[k]) >= sizeof path) {
+            HAO_LOG(0, "thunk library %s/%s: path too long, not loaded\n", dir->path, names[k]);
             continue;
         }
         void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -87,8 +71,6 @@ void hao_thunks_init(void)
         ntlibs++;
         HAO_LOG(1, "thunk library %s (guest half at %#llx)\n", path, (unsigned long long)im->base);
     }
-    for (size_t k = 0; k < n; k++) free(names[k]);
-    free(names);
 }
 
 bool hao_thunks_pair(const char *key, uint64_t *gh, uint64_t *nh)

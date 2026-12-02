@@ -13,6 +13,7 @@
 
 typedef struct {
     int verbose;                /* -v/-vv, HAO_VERBOSE=N, PID 1: hao=v|V, hao_verbose=N */
+    bool aot_mapped;            /* HAO_AOT_MAPPED: mapped-container trial, open-tier test builds only */
     bool interp, stats;         /* --interp/HAO_INTERP, --stats (PID 1: hao=i|s) */
     bool allow_unsigned;        /* --allow-unsigned (HAO_FLAGS u, open tier): run an unsigned CLI guest */
     unsigned watchdog;          /* HAO_WATCHDOG=N seconds (open tier: it takes SIGALRM and exits 124) */
@@ -35,6 +36,8 @@ typedef struct {
          sigreturn_user,         /* HAO_SIGRETURN_USER: resume in user space under Rosetta too (tests; signals.c) */
          no_probe,               /* HAO_NO_PROBE: no fault-tolerant reads; blocks.c reads candidates through Mach (signals.c) */
          code_alias,             /* HAO_CODE_ALIAS: hao reads guest code from an alias, the guest's text pages poisoned (code.c) */
+         fork_noexec,            /* HAO_FORK_NOEXEC: a fork child's executable memory is left read-only and not taken
+                                    again, as an Intel Mac leaves it (tests; jit.c wx_fork_child) */
          libval_user,            /* HAO_LIBVAL_USER: library validation's signer checks in user space, as on an x86_64 kernel (tests; libval.c) */
          swift_value_passthrough, /* HAO_SWIFT_VALUE_PASSTHROUGH (open tier, no boot argument): experimental, for
                                     triage only, accepting memory corruption: a Swift value hao cannot certify goes on
@@ -105,7 +108,7 @@ extern hao_opts_t hao_opt;
  *
  * flags and the environment are filtered by hao_env_switch_allowed(). The
  * test switches (HAO_LIBVAL_USER, HAO_SIGRETURN_USER, HAO_AOT_LIMIT_KB,
- * HAO_BRIDGE_ABORT, HAO_NO_JIT_MEMORY, HAO_CODE_ALIAS, HAO_CPU_FEATURES,
+ * HAO_BRIDGE_ABORT, HAO_NO_JIT_MEMORY, HAO_CODE_ALIAS, HAO_FORK_NOEXEC, HAO_CPU_FEATURES,
  * HAO_AOT_LIST_DIR, HAO_NATIVE_CPU_DIR, HAO_ARM_APP_HOST, HAO_AOT_FREE_MB, HAO_CRASH, HAO_SWIFT_VALUE_STRICT, HAO_DEFS_DIR, HAO_OBJC_ENUM_HIDE) are read only by a
  * HAO_TEST_SWITCHES build, from an open-tier environment. */
 void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *bootargs, bool pid1, int tier);

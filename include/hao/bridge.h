@@ -425,6 +425,7 @@ const char *hao_cxxstr_divergent(const char *name, const char *lib);
  * before library validation applies: src/libval.c); hao_thunks_pair finds a
  * pair by key (false: none, the plan stays without one). */
 void hao_thunks_init(void);
+void hao_thunks_load(const hao_aot_dir *dir, char *const *names, size_t n);
 bool hao_thunks_pair(const char *key, uint64_t *guest_half, uint64_t *native_half);
 void hao_thunks_stats(void);
 /* Resolve by symbol and library UUID, not the address-keyed forward plan:

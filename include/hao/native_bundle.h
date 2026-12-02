@@ -18,6 +18,9 @@ typedef hao_real_dlopen_fn (*hao_bundle_install_fn)(hao_bundle_open_fn, hao_bund
 typedef int (*hao_bundle_expand_fn)(const char *, const void *, char *, size_t);
 typedef void *(*hao_bundle_open2_fn)(const char *, int, const void *, char *, size_t);   /* open, with the caller */
 typedef int (*hao_bundle_sym2_fn)(void *, const char *, const void *, void **);
+/* Optional setter: older identity libraries retain their native principal-class behavior. */
+typedef const void *(*hao_bundle_principal_fn)(const char *);
+void hao_identity_set_bundle_principal(hao_bundle_principal_fn);
 typedef hao_real_dlopen_fn (*hao_bundle_install2_fn)(hao_bundle_open2_fn, hao_bundle_sym2_fn, hao_bundle_close_fn,
                                                      hao_bundle_class_fn, hao_bundle_expand_fn);
 bool hao_native_bundles_init(void);

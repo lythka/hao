@@ -136,10 +136,17 @@ void hao_guest_svc(hao_thread *t)
     size_t envlen = 0;
     if ((xnum >> 24) == 2 && (bsd == SYS_execve || bsd == SYS___mac_execve || bsd == SYS_posix_spawn)) {
         static char **(*exec_env)(const char *, char *const *, size_t *);
+        static char **(*exec_env2)(const char *, char *const *, char *const *, size_t *);
         if (!exec_env) exec_env = (char **(*)(const char *, char *const *, size_t *))dlsym(RTLD_DEFAULT, "hao_identity_exec_env");
+        if (!exec_env2) exec_env2 = (char **(*)(const char *, char *const *, char *const *, size_t *))
+            dlsym(RTLD_DEFAULT, "hao_identity_exec_env2");
         int pi = bsd == SYS_posix_spawn ? 1 : 0, ei = bsd == SYS_posix_spawn ? 4 : 2;
-        if (exec_env && (env = exec_env((const char *)(uintptr_t)args[pi], (char *const *)(uintptr_t)args[ei], &envlen)))
-            args[ei] = (uint64_t)(uintptr_t)env;
+        int ai = bsd == SYS_posix_spawn ? 3 : 1;
+        if (exec_env2) env = exec_env2((const char *)(uintptr_t)args[pi],
+            (char *const *)(uintptr_t)args[ai], (char *const *)(uintptr_t)args[ei], &envlen);
+        else if (exec_env) env = exec_env((const char *)(uintptr_t)args[pi], (char *const *)(uintptr_t)args[ei], &envlen);
+        if (env == MAP_FAILED) { svc_result(c, 0, errno); return; }
+        if (env) args[ei] = (uint64_t)(uintptr_t)env;
     }
     uint64_t rdx = 0;
     int err = 0;

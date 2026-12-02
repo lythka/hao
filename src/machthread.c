@@ -70,6 +70,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ucontext.h>
+#include <sched.h>
+#include <unistd.h>
 
 #define REG_BITS 13
 #define REG_SLOTS (1u << REG_BITS)
@@ -725,7 +727,33 @@ bool hao_machexc_raise(int sig, const siginfo_t *si, ucontext_t *uc, int fe)
 }
 
 enum { MT_GET_STATE, MT_SET_STATE, MT_STACKADDR, MT_STACKSIZE, MT_TASK_SET, MT_TASK_GET, MT_TASK_SWAP, MT_THREAD_SET,
-       MT_THREAD_GET, MT_THREAD_SWAP };
+       MT_THREAD_GET, MT_THREAD_SWAP, MT_SUSPEND };
+
+/* ---- thread_suspend by guest code
+ *
+ * A sampling profiler or crash reporter suspends another thread and then
+ * keeps running its own guest code, which may need hao's locks (jit_lock to
+ * translate a block it has not run before). On native ARM there are no such
+ * locks; here a thread suspended inside one of hao's critical sections
+ * would hold it until resumed, and the suspender would wait for it forever.
+ * So a guest's suspension of another thread of this task lands only outside
+ * them: suspended inside one, the thread is resumed to finish the section
+ * and suspended again. thread_suspend returns once the thread has stopped,
+ * so its t->crit is read after its last store. Suspension counts nest as
+ * the kernel's do: each retry resumes exactly the suspension it added. */
+static kern_return_t guest_suspend(thread_act_t th)
+{
+    if (th == self_port()) return thread_suspend(th);
+    for (unsigned k = 0;; k++) {
+        kern_return_t kr = thread_suspend(th);
+        if (kr != KERN_SUCCESS) return kr;
+        hao_thread *g = reg_find(th);
+        if (!g || !__atomic_load_n(&g->crit, __ATOMIC_ACQUIRE)) return KERN_SUCCESS;
+        if ((kr = thread_resume(th)) != KERN_SUCCESS) return kr;
+        if (k < 64) sched_yield();
+        else usleep(k < 1000 ? 50 : 1000);
+    }
+}
 
 static void trap_machthread(hao_thread *t, uint64_t which)
 {
@@ -742,6 +770,9 @@ static void trap_machthread(hao_thread *t, uint64_t which)
         else x[0] = which == MT_STACKADDR ? (uint64_t)(uintptr_t)pthread_get_stackaddr_np(th) : pthread_get_stacksize_np(th);
         return;
     }
+    case MT_SUSPEND:
+        x[0] = (uint32_t)guest_suspend((thread_act_t)x[0]);
+        return;
     case MT_SET_STATE:
         x[0] = (uint32_t)set_state((mach_port_t)x[0], (int)x[1], (const uint32_t *)(uintptr_t)x[2], (mach_msg_type_number_t)x[3]);
         return;
@@ -780,6 +811,7 @@ static const struct { const char *name; uint64_t which; } traps[] = {
     {"_thread_get_state", MT_GET_STATE},
     {"_thread_set_exception_ports", MT_THREAD_SET},
     {"_thread_set_state", MT_SET_STATE},
+    {"_thread_suspend", MT_SUSPEND},
     {"_thread_swap_exception_ports", MT_THREAD_SWAP},
 };
 static hao_name_index traps_index = HAO_NAME_INDEX(traps, NULL);

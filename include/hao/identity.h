@@ -23,4 +23,9 @@ bool hao_identity_guest_symbol(const void *address, const char **name, const voi
 typedef uint32_t (*hao_identity_list_fn)(uint32_t index, hao_identity_info *info);
 void hao_identity_set_image_list(hao_identity_list_fn list);
 uint32_t hao_identity_guest_list(uint32_t index, hao_identity_info *info);
+/* A counter that changes after an Objective-C method is added or replaced through class_addMethod or
+ * class_replaceMethod (outside the shared cache) or an image is loaded: message records (objc.c) recheck
+ * a method's types only after it moved. hao_identity_methods_changed moves it for changes libhao makes. */
+const uint64_t *hao_identity_method_epoch(void);
+void hao_identity_methods_changed(void);
 #endif

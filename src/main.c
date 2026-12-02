@@ -35,7 +35,7 @@
 static void usage(void)
 {
     fprintf(stderr, "usage: hao [-v|-vv] [--interp] [--stats] [--allow-unsigned] [--arm-app] [--] PROGRAM [ARGS...]\n"
-                    "       hao --aot [--check] [--cache DIR] [--cpu=baseline|host|HEX] [--] [FILE|FOLDER...] | hao --aot --auto\n"
+                    "       hao --aot [--check | --mapped-input] [--cache DIR] [--cpu=baseline|host|HEX] [--] [FILE|FOLDER...] | hao --aot --auto\n"
                     "       hao --defs-check [--no-owner-check] FILE | hao --defs-formats\n"
                     "(internal: use `hao run` / `hao aot`)\n");
     exit(64);
@@ -777,11 +777,12 @@ static int aot_main(int argc, char **argv)
      * host has: a cache is never made with code this machine cannot run. */
     int bad = 0, k = 2;
     const char *cache = NULL, *cpu_spec = NULL;
-    bool check = false;
+    bool check = false, mapped = false;
     if (argc == 3 && !strcmp(argv[k], "--auto")) return aot_auto();
     char abs[PATH_MAX];
     for (; k < argc; k++) {
         if (!strcmp(argv[k], "--check")) check = true;
+        else if (!strcmp(argv[k], "--mapped-input")) mapped = true;
         else if (!strncmp(argv[k], "--cpu=", 6) && argv[k][6]) cpu_spec = argv[k] + 6;
         else if (!strcmp(argv[k], "--cache")) {
             if (k + 1 >= argc || !argv[k + 1][0]) usage();
@@ -803,11 +804,13 @@ static int aot_main(int argc, char **argv)
         if (!hao_cpu_profile_parse(cpu_spec, cpu, &cpu, why, sizeof why)) { fprintf(stderr, "hao-aot: %s\n", why); return 64; }
     }
     if (k < argc && !strcmp(argv[k], "--")) k++;
+    if (mapped && (check || !cache || k >= argc)) { fprintf(stderr, "hao-aot: --mapped-input requires --cache DIR and FILE\n"); return 64; }
     if (k >= argc) return aot_default(cache, check, false, cpu_spec, cpu, NULL);
     /* a folder (an app bundle) among the FILEs: every program hao runs in it, with the other FILEs, run as the
      * default set is (several at a time, valid caches skipped) */
     bool folders = false;
     for (int j = k; j < argc; j++) { struct stat st; if (stat(argv[j], &st) == 0 && S_ISDIR(st.st_mode)) folders = true; }
+    if (folders && mapped) { fprintf(stderr, "hao-aot: --mapped-input takes FILEs, not folders\n"); return 64; }
     if (folders) {
         aot_paths set = {0};
         for (; k < argc; k++) {
@@ -832,7 +835,7 @@ static int aot_main(int argc, char **argv)
         return worst;
     }
     for (; k < argc; k++)
-        if (hao_aot_generate_file(argv[k], true, cache, cpu) < 0) bad++;   /* maps a private copy of the file (jit.c) */
+        if (hao_aot_generate_file_format(argv[k], true, cache, cpu, mapped) < 0) bad++;   /* maps a private copy of the file (jit.c) */
     return bad ? 1 : 0;
 }
 
@@ -880,19 +883,38 @@ static bool cli_app_injected(char **envp)
  * guest's signature on that descriptor (guest_sig.c) and loads the image
  * from it. Stage 1 checks nothing.
  */
+/* Capability, not authority: an older runtime's argument parser cannot
+ * consume the identity library's early routed-argument snapshot. */
+const int hao_cli_routed_start_version = 1;
 int hao_cli_main(int argc, char **argv, char **envp)
 {
     hao_phase_mark();
+    const char *early_path = NULL;
+    bool (*early)(int *, char ***, const char **) = dlsym(RTLD_DEFAULT, "hao_identity_routed_start");
+    bool routed = early && early(&argc, &argv, &early_path);
+    if (routed && plain_tags() != 1) {
+        /* The requested switch was not effective before libobjc startup.
+         * Retain the ordinary second stage; never run with obfuscated tags. */
+        char self[1100];
+        if (self_path(self, sizeof self) != 0) return 126;
+        argv[0] = (char *)early_path;
+        setenv("HAO_EXEC", early_path, 1);
+        setenv("HAO_EXEC_FLAGS", "", 1);
+        setenv(HAO_TAG_ENV, "YES", 1);
+        execv(self, argv);
+        perror("hao: re-exec");
+        return 126;
+    }
     /* HAO_EXEC is stage 1's hand-off to stage 2, which stage 1 runs with
      * argv[0] = the program: it is the absolute path stage 1 made of that
      * argv[0]. Any other HAO_EXEC was not set by stage 1 for this exec:
      * drop it and start at stage 1. (The comparison is of the two strings,
      * not of the files they name: a program that does not exist is still
      * stage 2's to report, not a reason to read its arguments as hao's.) */
-    const char *path = getenv("HAO_EXEC");
+    const char *path = routed ? early_path : getenv("HAO_EXEC");
     char own[1100] = "";
     if (path && argc >= 1 && argv[0]) dyld_abs_path(argv[0], own, sizeof own);
-    if (path && (path[0] != '/' || strcmp(own, path) != 0)) {
+    if (!routed && path && (path[0] != '/' || strcmp(own, path) != 0)) {
         unsetenv("HAO_EXEC");
         path = NULL;
     }
@@ -941,9 +963,9 @@ int hao_cli_main(int argc, char **argv, char **envp)
     snprintf(guest_path, sizeof guest_path, "%s", path);
     /* The extra handoff letter requests representation only. Eligibility
      * is checked below on the snapshot, regardless of the caller of stage 2. */
-    const char *cli_flags = getenv("HAO_EXEC_FLAGS");
+    const char *cli_flags = routed ? NULL : getenv("HAO_EXEC_FLAGS");
     bool arm_app = cli_flags && strchr(cli_flags, 'a');
-    hao_opts_init_cli(getenv("HAO_FLAGS"), getenv("HAO_EXEC_FLAGS"));
+    hao_opts_init_cli(getenv("HAO_FLAGS"), cli_flags);
     unsetenv("HAO_EXEC");
     unsetenv("HAO_EXEC_FLAGS");
     unsetenv("HAO_FLAGS");
@@ -973,6 +995,22 @@ int hao_cli_main(int argc, char **argv, char **envp)
         close(fd);
         return 126;
     }
+    /* HaoExec's interpreter route discards the caller's argv[0]. An
+     * instrumented parent carries it as untrusted argument data, bound to
+     * the file actually opened here. It never chooses the guest or relaxes
+     * its signature policy. Keep the stage-two identity gate above intact. */
+    const char *routed_path = getenv("HAO_ROUTED_PATH");
+    const char *routed_arg = getenv("HAO_ROUTED_ARGV0");
+    char routed_file[MAXPATHLEN];
+    char *original_arg = NULL;
+    if (argc && routed_path && routed_arg && fcntl(fd, F_GETPATH, routed_file) == 0 &&
+        !strcmp(routed_path, routed_file)) {
+        original_arg = strdup(routed_arg);
+        if (!original_arg) { close(fd); return refuse(guest_path, "cannot preserve argv[0]: out of memory"); }
+    }
+    unsetenv("HAO_ROUTED_PATH");
+    unsetenv("HAO_ROUTED_ARGV0");
+    if (original_arg) argv[0] = original_arg; /* process-lifetime argv storage */
     if (arm_app) memcpy(hao_app_domain_root, app_root, strlen(app_root) + 1);
     /* The kernel named this process after hao's file. Its long name (p_name:
      * proc_name, proc_pidinfo's pbi_name) is settable, as setprogname does:
@@ -1278,6 +1316,11 @@ static int run_guest(const char *path, int fd, hao_slice *mapped, const char *ma
     void (*identity_list)(hao_identity_list_fn) =
         (void (*)(hao_identity_list_fn))dlsym(RTLD_DEFAULT, "hao_identity_set_image_list");
     if (identity_list) identity_list(hao_identity_guest_list);
+    /* the method-table epoch at which message records recheck a method's types (objc.c msg_record); it
+     * registers an image observer with the ObjC runtime, so here, before any guest thread or image */
+    const uint64_t *(*identity_epoch)(void) = (const uint64_t *(*)(void))dlsym(RTLD_DEFAULT, "hao_identity_method_epoch");
+    void (*identity_changed)(void) = (void (*)(void))dlsym(RTLD_DEFAULT, "hao_identity_methods_changed");
+    if (identity_epoch && identity_changed) hao_objc_set_method_epoch(identity_epoch(), identity_changed);
     hao_tsan_init();
     /* the real path of the file being loaded: the kernel's path for this
      * descriptor, not a second resolution of PATH (the loader closes fd) */

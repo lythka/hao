@@ -525,6 +525,48 @@ bool hao_guest_vm_guarded(uint64_t a, uint64_t n, int prot, bool map)
     return r;
 }
 
+/* The arm64 kernel's page is 16 KiB: a mapping it places (no MAP_FIXED, VM_FLAGS_ANYWHERE) starts on a
+ * 16 KiB boundary and covers whole 16 KiB pages, and arm64 code relies on it (PartitionAlloc trims an
+ * over-sized reservation by at most alignment - 16 KiB; a 4 KiB-aligned base made its trim length
+ * negative). On a 4 KiB host the guest's placed mappings get the arm64 kernel's alignment and length. */
+#define GUEST_PAGE 0x4000ull
+static bool guest_page_bigger(void)
+{
+    static int r = -1;
+    if (r < 0) r = getpagesize() < (int)GUEST_PAGE;
+    return r;
+}
+
+static void *guest_mmap(uint64_t a, uint64_t n, int prot, int flags, int fd, off_t off)
+{
+    uint64_t len = (n + GUEST_PAGE - 1) & ~(GUEST_PAGE - 1);
+    if ((flags & MAP_FIXED) || !n || len < n || !guest_page_bigger()) return mmap((void *)(uintptr_t)a, (size_t)n, prot, flags, fd, off);
+    uint64_t slack = GUEST_PAGE - (uint64_t)getpagesize(), span = len + slack;
+    if (flags & MAP_ANON) {
+        /* over-allocate (MAP_JIT may not be MAP_FIXED), then give back the misaligned head and the tail */
+        char *p = mmap((void *)(uintptr_t)a, (size_t)span, prot, flags, fd, off);
+        if (p == MAP_FAILED) return mmap((void *)(uintptr_t)a, (size_t)n, prot, flags, fd, off);
+        uintptr_t b = ((uintptr_t)p + GUEST_PAGE - 1) & ~(uintptr_t)(GUEST_PAGE - 1);
+        if (b > (uintptr_t)p) munmap(p, b - (uintptr_t)p);
+        if ((uintptr_t)p + span > b + len) munmap((void *)(b + len), (uintptr_t)p + span - (b + len));
+        return (void *)b;
+    }
+    /* a file: an aligned place reserved first, the file mapped over it */
+    char *r = mmap((void *)(uintptr_t)a, (size_t)span, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (r == MAP_FAILED) return mmap((void *)(uintptr_t)a, (size_t)n, prot, flags, fd, off);
+    uintptr_t b = ((uintptr_t)r + GUEST_PAGE - 1) & ~(uintptr_t)(GUEST_PAGE - 1);
+    void *q = mmap((void *)b, (size_t)len, prot, flags | MAP_FIXED, fd, off);
+    if (q == MAP_FAILED) {
+        int e = errno;
+        munmap(r, (size_t)span);
+        errno = e;
+        return MAP_FAILED;
+    }
+    if (b > (uintptr_t)r) munmap(r, b - (uintptr_t)r);
+    if ((uintptr_t)r + span > b + len) munmap((void *)(b + len), (uintptr_t)r + span - (b + len));
+    return q;
+}
+
 /* arg: 0 mmap, 1 mprotect, 2 munmap; the native call with the guest's arguments, then the note */
 static void trap_vm(hao_thread *t, uint64_t which)
 {
@@ -537,17 +579,32 @@ static void trap_vm(hao_thread *t, uint64_t which)
         return;
     }
     if (which == 0) {
-        void *p = mmap((void *)(uintptr_t)a, (size_t)n, prot, (int)c->x[3], (int)c->x[4], (off_t)c->x[5]);
+        void *p = guest_mmap(a, n, prot, (int)c->x[3], (int)c->x[4], (off_t)c->x[5]);
         c->x[0] = (uint64_t)(uintptr_t)p;
+        if (p == MAP_FAILED) {
+            int e = errno;
+            HAO_LOG(1, "guest mmap(%#llx, %#llx, prot %#x, flags %#x, fd %d) failed: errno %d\n", (unsigned long long)a,
+                    (unsigned long long)n, prot, (int)c->x[3], (int)c->x[4], e);
+            errno = e;
+        } else
+            HAO_LOG(2, "guest mmap(%#llx, %#llx, prot %#x, flags %#x) = %p\n", (unsigned long long)a, (unsigned long long)n, prot,
+                    (int)c->x[3], p);
         if (p != MAP_FAILED) {
             int e = errno;
-            hao_guest_vm_note((uint64_t)(uintptr_t)p, n, (prot & PROT_EXEC) || ((int)c->x[3] & MAP_JIT));
+            uint64_t mapped = ((int)c->x[3] & MAP_FIXED) || !guest_page_bigger() ? n : (n + GUEST_PAGE - 1) & ~(GUEST_PAGE - 1);
+            hao_guest_vm_note((uint64_t)(uintptr_t)p, mapped, (prot & PROT_EXEC) || ((int)c->x[3] & MAP_JIT));
             errno = e;
         }
         return;
     }
     int r = which == 1 ? mprotect((void *)(uintptr_t)a, (size_t)n, prot) : munmap((void *)(uintptr_t)a, (size_t)n);
     c->x[0] = (uint64_t)(int64_t)r;
+    if (r) {
+        int e = errno;
+        HAO_LOG(1, "guest %s of [%#llx, %#llx) prot %#x failed: errno %d\n", which == 1 ? "mprotect" : "munmap",
+                (unsigned long long)a, (unsigned long long)(a + n), which == 1 ? prot : 0, e);
+        errno = e;
+    }
     if (!r) {
         int e = errno;
         /* mprotect without PROT_EXEC leaves a MAP_JIT region's code the guest's own all the same */
@@ -607,12 +664,21 @@ static void trap_mvm(hao_thread *t, uint64_t which)
         int flags = (int)(which == MVM_ALLOCATE ? x[3] : x[4]);
         bool exec = false;
         if (self && (flags & VM_FLAGS_OVERWRITE) && hao_guest_vm_guarded(addr, x[2], 0, true)) { kr = KERN_PROTECTION_FAILURE; break; }
-        if (which == MVM_ALLOCATE) kr = mach_vm_allocate(task, &addr, x[2], flags);
+        /* placed by the kernel: on the arm64 kernel's 16 KiB boundary (guest_mmap) */
+        bool place = self && (flags & VM_FLAGS_ANYWHERE) && guest_page_bigger();
+        uint64_t size = x[2], mask = place ? GUEST_PAGE - 1 : 0;
+        if (place && which != MVM_REMAP && which != MVM_REMAP_NEW && (which == MVM_ALLOCATE || !(mem_entry_name_port_t)x[5]) &&
+            ((size + GUEST_PAGE - 1) & ~(GUEST_PAGE - 1)) >= size)
+            size = (size + GUEST_PAGE - 1) & ~(GUEST_PAGE - 1);
+        if (which == MVM_ALLOCATE)
+            kr = place ? mach_vm_map(task, &addr, size, mask, flags, MEMORY_OBJECT_NULL, 0, FALSE, VM_PROT_DEFAULT, VM_PROT_ALL,
+                                     VM_INHERIT_DEFAULT)
+                       : mach_vm_allocate(task, &addr, size, flags);
         else if (which == MVM_MAP) {
             int32_t cur, max;
             uint32_t inh;
             memcpy(&cur, sp, 4); memcpy(&max, sp + 4, 4); memcpy(&inh, sp + 8, 4);
-            kr = mach_vm_map(task, &addr, x[2], x[3], flags, (mem_entry_name_port_t)x[5], x[6], (boolean_t)x[7], cur, max, inh);
+            kr = mach_vm_map(task, &addr, size, x[3] | mask, flags, (mem_entry_name_port_t)x[5], x[6], (boolean_t)x[7], cur, max, inh);
             exec = (cur & VM_PROT_EXECUTE) != 0;
         } else {   /* remap, remap_new */
             uint64_t curp, maxp;
@@ -626,12 +692,12 @@ static void trap_mvm(hao_thread *t, uint64_t which)
             }
             vm_prot_t *cp = (vm_prot_t *)(uintptr_t)curp, *mp = (vm_prot_t *)(uintptr_t)maxp;
             bool owned = (mach_port_t)x[5] == mach_task_self() && guest_exec_overlap(x[6], x[2]);
-            kr = which == MVM_REMAP ? mach_vm_remap(task, &addr, x[2], x[3], flags, (vm_map_t)x[5], x[6], (boolean_t)x[7], cp, mp, inh)
-                                    : mach_vm_remap_new(task, &addr, x[2], x[3], flags, (vm_map_read_t)x[5], x[6], (boolean_t)x[7], cp, mp, inh);
+            kr = which == MVM_REMAP ? mach_vm_remap(task, &addr, x[2], x[3] | mask, flags, (vm_map_t)x[5], x[6], (boolean_t)x[7], cp, mp, inh)
+                                    : mach_vm_remap_new(task, &addr, x[2], x[3] | mask, flags, (vm_map_read_t)x[5], x[6], (boolean_t)x[7], cp, mp, inh);
             if (kr == KERN_SUCCESS) exec = owned || (cp && (*cp & VM_PROT_EXECUTE));
         }
         if (kr == KERN_SUCCESS) {
-            if (self) hao_guest_vm_note(addr, x[2], exec);
+            if (self) hao_guest_vm_note(addr, size, exec);
             memcpy(ga, &addr, sizeof addr);
         }
         break;

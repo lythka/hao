@@ -202,11 +202,20 @@ if [ -n "$FS" ] && [ -f "$AT" ]; then
     cp "$AT" "$OUT/dserr-tampered"; flip_text "$OUT/dserr-tampered"
     run "listed Apple-signed program with one __text byte flipped refused (page hash)" 126 "does not match its hash" \
         "${NT[@]}" env HAO_TRUST_LIST="$OUT/trusted-cdhashes" "$HAO" "$OUT/dserr-tampered" -14136
-    run "HAO_TRUST_LIST ignored in a distrusted process" 126 "code signature invalid" \
-        "${NT[@]}" env HAO_TRUST_LIST="$OUT/trusted-cdhashes" HAO_DISTRUST_ENV=1 "$HAO" "$AT" -14136
+    # A kernel that registers the signature itself (an Apple-silicon host on the System's own build) accepts
+    # the program without any list; a distrusted process then still ignores the list, and the verdict is
+    # the kernel's. On a kernel that cannot hold it (the x86_64 target) the program is refused.
+    if "${NT[@]}" "$HAO" -v "$AT" -14136 2>&1 | grep -q "Apple signature (kernel:"; then
+        run "HAO_TRUST_LIST ignored in a distrusted process (kernel verdict on this host)" 0 "HAO_TRUST_LIST ignored" \
+            "${NT[@]}" env HAO_TRUST_LIST="$OUT/trusted-cdhashes" HAO_DISTRUST_ENV=1 "$HAO" -v "$AT" -14136
+    else
+        run "HAO_TRUST_LIST ignored in a distrusted process" 126 "code signature invalid" \
+            "${NT[@]}" env HAO_TRUST_LIST="$OUT/trusted-cdhashes" HAO_DISTRUST_ENV=1 "$HAO" "$AT" -14136
+    fi
     chmod 666 "$OUT/trusted-cdhashes"
+    # HAO_LIBVAL_USER (test builds): the signer as on a kernel that cannot hold the signature.
     run "world-writable HAO_TRUST_LIST not used" 126 "HAO_TRUST_LIST=.*not used" \
-        "${NT[@]}" env HAO_TRUST_LIST="$OUT/trusted-cdhashes" "$HAO" "$AT" -14136
+        "${NT[@]}" env HAO_LIBVAL_USER=1 HAO_TRUST_LIST="$OUT/trusted-cdhashes" "$HAO" "$AT" -14136
     chmod 644 "$OUT/trusted-cdhashes"
 else echo "SKIP trusted cdhash list (HAO_FS: no macOS 27 System at '$FS')"; fi
 if [ -u /usr/bin/login ] && [ -r /usr/bin/login ] && [ "$(stat -f %u /usr/bin/login)" != "$(id -u)" ]; then

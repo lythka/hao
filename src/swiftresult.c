@@ -23,13 +23,7 @@ static hao_swift_result_context *contexts;
 static uint64_t bound, checked, refused;
 void hao_swift_result_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 
-static bool read_at(uint64_t a, void *out, size_t n)
-{
-    mach_vm_size_t got = 0;
-    return a >= 4096 && a <= UINT64_MAX - n &&
-        mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got)
-        == KERN_SUCCESS && got == n;
-}
+static bool read_at(uint64_t a, void *out, size_t n) { return hao_read_guarded(a, out, n); }
 
 static bool relative(uint64_t field, bool indirect, uint64_t *out)
 {

@@ -37,6 +37,7 @@ guest/dylibs	300	par	tests/guest/dylibs.sh
 guest/eh	300	par	tests/guest/eh.sh
 guest/dlrpath	300	par	tests/guest/dlrpath.sh
 guest/aotdefault	300	par	tests/guest/aotdefault.sh
+guest/aotburst	300	par	tests/guest/aotburst.sh
 guest/fenv	300	par	tests/guest/fenv.sh
 guest/fma16	300	par	tests/guest/fma16.sh
 guest/fma32	300	par	tests/guest/fma32.sh
@@ -46,6 +47,7 @@ guest/fmtpos	300	par	tests/guest/fmtpos.sh
 guest/footprint	600	par	tests/guest/footprint.sh
 guest/fork	600	par	tests/guest/fork.sh
 guest/forkabort	120	par	tests/guest/forkabort.sh
+guest/forkchild	300	par	tests/guest/forkchild.sh
 guest/fullcache	300	par	tests/guest/fullcache.sh
 guest/gss	300	par	tests/guest/gss.sh
 guest/heapprobe	300	par	tests/guest/heapprobe.sh
@@ -110,6 +112,9 @@ guest/sret-forward	300	par	tests/guest/sret-forward.sh
 guest/stackargs	300	par	tests/guest/stackargs.sh
 guest/stackguard	300	par	tests/guest/stackguard.sh
 guest/swift-object-callbacks	300	par	tests/guest/swift-object-callbacks.sh
+guest/zone-shim	300	par	tests/guest/zone-shim.sh
+guest/suspend-translate	400	par	tests/guest/suspend-translate.sh
+guest/page-placement	300	par	tests/guest/page-placement.sh
 guest/svarchdiff	300	par	tests/guest/svarchdiff.sh
 guest/mkgeometry	300	par	tests/guest/mkgeometry.sh
 guest/optdata	300	par	tests/guest/optdata.sh
@@ -139,6 +144,9 @@ guest/debugger-snapshot	90	par	bash tests/guest/debugger-snapshot/run.sh
 guest/task-info	60	par	bash tests/guest/task_info.sh
 guest/imagewatch	120	par	bash tests/guest/imagewatch.sh
 guest/native-bundle	300	par	python3.14 -I tests/guest/native-bundle/run.py
+guest/bundle-principal	300	par	python3.14 -I tests/guest/bundle-principal.py
+guest/routed-argv0	180	par	python3.14 -I tests/guest/routed-argv0.py
+guest/routed-start	300	par	python3.14 -I tests/guest/routed-start.py
 guest/objc-class-order	300	par	python3.14 -I tests/guest/objc-class-order/run.py
 guest/objcvascope	300	par	python3.14 -I tests/guest/objcvascope.py
 host/runtime	300	par	tests/host/runtime.sh
@@ -168,6 +176,8 @@ aot/fmla-mutations	600	par	tests/aot/fmla_mutations.sh
 guest/fmla-bench	300	par	tests/guest/fmla_bench.sh
 guest/state-bench	300	par	tests/guest/state_bench.sh
 guest/msgsend-bench	300	par	tests/guest/msgsend_bench.sh
+perf/budgets	1200	serial	tests/perf/run.sh
+perf/hotpath-lint	120	par	python3 tools/hotpath_lint.py "$LIB/libhao.dylib" --allow tools/hotpath-allow.txt
 guest/objcrecord	300	par	tests/guest/objcrecord.sh
 aot/round16	180	par	make -s B="$B" "$B/test_round16" && timeout -s KILL 120 "$B/test_round16"
 guest/helper-stats	180	par	tests/guest/helper_stats.sh
@@ -175,6 +185,7 @@ guest/coverage-bench	300	par	tests/guest/coverage_bench.sh
 guest/stubcat	300	par	tests/guest/stubcat.sh
 guest/unarchbool	300	par	tests/guest/unarchbool.sh
 guest/labelalign	300	par	tests/guest/labelalign.sh
+guest/catstart	300	par	tests/guest/catstart.sh
 guest/defs	600	par	tests/guest/defs.sh
 aot/integer-mutations	600	par	tests/aot/integer_mutations.sh
 aot/fp-coverage-mutations	600	par	tests/aot/fp_coverage_mutations.sh
@@ -216,3 +227,5 @@ guest/gap-sslcipher	300	par	tests/guest/gapfixture.sh sslcipher
 guest/gap-stackbounds	300	par	tests/guest/gapfixture.sh stackbounds
 guest/gap-threadstate	300	par	tests/guest/gapfixture.sh threadstate
 guest/gap-varcb	300	par	tests/guest/gapfixture.sh varcb
+guest/catunits	300	par	tests/guest/catunits.sh
+guest/ifunitspot	300	par	tests/guest/ifunitspot.sh

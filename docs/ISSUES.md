@@ -1,5 +1,65 @@
 # Runtime issues and measured scope
 
+## Process-wide identity hooks
+
+The identity library has 61 interpose pairs. A guest binding alone cannot
+handle a native Swift overlay logging with a guest DSO, a native tool asking
+for guest image identity, or a native client opening a guest companion.
+Native signal and spawn callers also use these hooks. VM hooks invalidate
+remembered unreadable pages when a native mapping changes. Rechecking those
+addresses through Mach on each encounter would add kernel calls to a hot
+argument scan.
+
+A signed x86 command-line control under Rosetta measured the shared-cache
+pages that had become private, starting each process with a different set of
+linked hooks. Across five runs per variant, omitting logging alone saved
+112 KiB, VM 80 KiB, signal and exec 16 KiB, image queries and section lookups
+0 KiB, and native bundle hooks 208 KiB. Omitting all groups saved 960 KiB.
+Multiple groups affect the same pages. These controls measured startup cost
+only. The runtime retains all 61 hooks, so the realized interposer saving
+is zero. Neither target shared-cache costs nor application acceptance were
+remeasured.
+`class_addMethod`, `class_replaceMethod` and their Bulk forms were interposed later (65 pairs)
+for the message records' method-table epoch; they were not part of these
+measurements.
+
+## Private pages in small translated processes
+
+The interpreter shares its two read-only CRC slicing tables across processes.
+The ARM commpage template ends at its last field. Fresh VM pages provide the
+zero tail, both at startup and when a removed commpage is restored. The
+method signature index starts at 256 buckets and expands to 4,096 after 256
+distinct encodings. Published signature pointers stay valid. The native Swift
+symbol memo keeps its 4,096 addresses: a smaller direct-mapped memo turns
+collisions into a dyld lookup per native call in large working sets.
+
+Measured first with a 512-entry Swift symbol memo: for a Foundation
+command-line guest under Rosetta, the median count of dirty 4 KiB ranges
+intersecting libhao's `__bss` fell from 86 to 76 (40 KiB) in eleven
+alternating JIT runs; median physical footprint fell by 49,176 bytes with
+overlapping ranges. With the 4,096-entry memo kept (2026-12-01, nine
+alternating JIT runs each, release build, `vmmap` dirty pages of libhao's and
+libhao_identity's data segments): a plain C guest 284 to 276 KiB, a
+Foundation guest 348 to 324 KiB, both identical in every run; median
+footprint 4,863,728 to 4,802,240 and 5,916,808 to 5,957,792 bytes, ranges
+overlapping (noise). These host measurements do not establish target
+savings.
+The CRC recurrence matches all 4,096 linked constants. Native ARM, JIT,
+interpreter and loaded AOT matched for all eight CRC instructions. The
+signature stress case exercised 5,000 distinct encodings. A separate
+eight-thread run made 120,000 lookups across those encodings with no change
+in signature identity.
+
+## Startup interface directory enumeration
+
+The bridge scans the interface directory once for UUID-shaped names and thunk
+libraries. It frees the list of thunk names after startup loading. Each file
+still goes through its trusted open, including a unit opened for a later
+native image. In a Foundation command-line guest on an ordinary host volume,
+the number of directory opens fell from two to one. Disabling thunk libraries
+kept one scan, and disabling interface units skipped it. The target union
+mount's retained memory has not been remeasured.
+
 ## Signatureless callback arguments
 
 A plain callback has no arity, so hao can't tell how many argument registers
@@ -201,6 +261,58 @@ case and outer nil with the payload's own store witness in scratch storage
 and compares the word with those. Test: `guest/svtuplexi`. Limits: up to 64
 empty cases; a payload whose store witness is guest code keeps the previous
 comparison.
+## Lazy AOT write batching
+
+Lazy cache installation opened a writable alias (two mach_vm_map calls) for
+each copied block, then another for each cut branch that became chainable.
+Installation now copies every uncopied block lying wholly in the requested
+block's 64 KB stretch of the blob through one alias; a block crossing the
+stretch boundary extends that write to its end, so speculative copying adds at
+most 64 KB beyond the required block. Filled flags are published only after the
+alias closes. When a cut AOT branch executes, one alias repairs every ready cut
+link in its 64 KB source stretch, from the existing sorted link table, with
+aligned atomic rel32 stores under jit_lock. The v8 format and validator are
+unchanged; W^X mappings and fork freezing are unchanged.
+
+guest/aotburst (native arm64 comparison): 2,006 copied blocks in 5 bursts with
+22 write aliases (2,026 before); distant-target chaining 8,012 blocks in 13
+bursts with 57 aliases (12,052 before); four threads 8,030 blocks, 18 bursts,
+62 aliases. Limits: sparse execution can copy unused neighbours, and links
+whose targets become ready at different times can rescan a stretch. Host
+counts do not establish Intel launch latency.
+
+## Mapped AOT text (v9, trial builds only)
+
+A v9 cache (`UUID.aot9`) is a thin x86_64 Mach-O bundle holding a v8 cache, a
+guest-ordered block index and a reverse map (host interval -> guest
+instruction and flag state), with its translated text in a page-aligned RX
+segment and a native code signature. In a MAPPED_AOT_TRIAL or TEST_SWITCHES
+build, an open-tier process with HAO_AOT_MAPPED=1 tries it before the v8 cache
+of the same image. The runtime checks the whole file against a 32-byte SHA-256
+pin (`UUID.aot9.sha256`), both on the sealed boot volume in /usr/lib/hao/aot,
+then the container layout, the v8 identity checks, every CodeDirectory page,
+the kernel's registered cdhash (F_ADDFILESIGS_INFO) and F_CHECK_LV on the same
+descriptor. It maps the text RX into a private reservation behind a read-only
+guest-base page and seals maximum protections. Blocks enter the translation
+table on first lookup; internal direct branches are final and other exits go
+through dispatch. A JIT block is never chained into mapped text. An image with
+mapped text stays resident until exit. Any refusal falls back to the v8 cache,
+then to the JIT. A stock build compiles the loader out.
+
+Host differentials (tests/aot/mapped.sh, combined.sh, mapped_admission.sh)
+match native ARM, interpreter, JIT and v8 copy: the three-block fixture runs
+with zero copies, JIT blocks and W^X writes; a mapped executable and dylib
+across an indirect callback; fork after a 1 MiB arena filled; exact PC/NZCV
+recovery at a fault in a 249 KiB cache; a re-signed altered container is
+refused by its pin. A mapped caller with a v8 dylib copies 8,012 blocks in 13
+bursts with 57 aliases and 4 mapped lookups; with v9 refused, 8,018 blocks,
+14 bursts, 59 aliases.
+
+Not established: admission under release CSR/AMFI and library validation on
+Intel, page-fault enforcement on the target volume, footprint under jetsam and
+any application timing. Guarded (root, entitled, identity-bearing) and set-ID
+processes, which include the Apple GUI apps, never load v9. v9 files are about
+1.3-1.5 times the size of the v8 cache they contain.
 
 ## Report-only for every uncertified and known-wrong Swift value
 
@@ -2062,7 +2174,50 @@ run its code under Rosetta again.
 Remaining: under Rosetta, a hao process can still die this way if it forks
 while another thread writes the code cache. `guest/fork` does this (four
 guest threads translate while the main thread forks); it has not failed in
-the gate. No Intel run confirms the Intel side yet.
+the gate.
+
+## Intel fork child: code written before the fork
+
+On an Intel Mac a fork child died with SIGBUS (KERN_PROTECTION_FAILURE) at
+its first instruction fetch in the code cache: logind, whose XPC handler
+(guest code that `NSXPCConnection` called through a thunk) forked; in the
+child the dispatcher entered a translated block. The child's copy of the
+cache reads back `r-x/r-x` yet does not execute. The child cannot take the
+cache's memory entry again either (its maximum protection is `r-x`), so its
+executable memory was already frozen (no new translation, thunk or island);
+the design had assumed the old code still ran.
+
+Now a frozen child runs nothing hao wrote before the fork (`src/jit.c`
+`wx_fork_child`). `hao_use_jit` drops to 0, so the dispatcher interprets
+all guest code: translated and AOT blocks, chained links and jump caches are
+no longer reached. A native call of a thunk, signature thunk or Swift island
+entry handed out before the fork (a function pointer, a block's invoke, an
+atfork handler) faults; the fault handler runs that stub on the context (it
+only loads r11 and r10 and jumps: `hao_wx_stub_follow`) and goes on at
+`hao_callback_entry`, as the stub would have. New callbacks take the
+NX-fault path as before. Only the child pays: the dispatcher already tests
+`hao_use_jit`, and the stub path is in the fault handler. A Rosetta child,
+which takes its memory entries again, is unchanged.
+
+`HAO_FORK_NOEXEC=1` (a TEST_SWITCHES build) makes a Rosetta child behave as
+an Intel one: no memory entry taken again, and every W^X region made
+read-only, so an instruction fetch there faults. `guest/forkchild` forks
+inside a native callback on a second guest thread; the child runs guest code
+and native calls of callbacks made before and after the fork. It matches
+native arm64 under the JIT, `--interp` and AOT, with and without the switch.
+Without the change, the switch's JIT and AOT children died on their first
+translated block (the logind stack: `run_loop` under `hao_callback`) and
+every switch child on its first thunk call (the guest's atfork handler).
+
+Limits. A frozen child runs guest code only in the interpreter, so a
+long-lived child that does not exec is several times slower than its
+parent. A return into translated code cannot be resumed: a fork below a
+translated frame (a guest signal handler, running on top of translated code,
+that forks) ends the child with the "written before the fork" line and the
+fatal report. The simulation does not reproduce the Intel mechanism itself
+(read-only pages rather than `r-x` pages that do not execute), and mapped
+AOT text (file-backed and signed) is left executable; the child does not
+enter it either way. A new MAP_JIT region in the child is not tried.
 
 ## C++ imports with BOOL parameters from native libraries
 
@@ -6828,14 +6983,61 @@ a class method 380 to 73 ns.
 
 Limits:
 - A different Method with the same IMP and another encoding (class_addMethod
-  of an existing IMP with new types in a subclass already messaged) keeps
-  the first encoding.
+  of an existing IMP with new types in a subclass already messaged) kept
+  the first encoding; see "Objective-C message records after method-table
+  changes" for the repair and what it still does not see.
 - A disposed class whose address a new class reuses, with the same selector
   and IMP, finds the old record.
 - Memory: 64 KB of buckets, then 72 KB per 1,024 records mapped as needed,
   at most 4.5 MB per process; dirty memory not measured on the target.
 
 
+
+## Objective-C message records after method-table changes (2026-12-01)
+
+A message record keeps a native method's facts per dispatch class, selector
+and IMP. A subclass that adds an override with the inherited IMP and another
+type encoding (`class_addMethod`) keeps all three, so its messages kept the
+first encoding: in `guest/objcrecord` a same-IMP override that turns an
+integer argument into a `{double, long}` aggregate returned
+4615063718147915776 instead of 79 in every engine with records on, and 79
+with records off and natively.
+
+The record's key now includes the address of the Method's type encoding as
+`class_getInstanceMethod` finds it for the message; a Method's types string
+neither moves nor changes. That lookup takes the ObjC runtime's lock and
+searches method lists: done at every message it cost, on the host under
+Rosetta (JIT, N=200,000), 72 -> 107 ns for `-count`, 66 -> 340 ns for a
+class method and 284 -> 583 ns for a super send, most of what the record
+had saved. So a record also keeps the method-table epoch at which its types
+were last found current, and a hit looks the Method up again only after the
+epoch moved. `libhao_identity` keeps the epoch (`hao_identity_method_epoch`)
+and moves it after `class_addMethod` and `class_replaceMethod`, which it
+interposes, after every image the ObjC runtime loads
+(`objc_addLoadImageFunc`: categories) and after hao attaches a guest image's
+categories. The same shapes then measured 74, 67 and 270 ns, as before the
+change. Variadic recipes are still decided at every message
+(`va_plan`, by the owner's and sibling's methods now).
+
+`guest/objcrecord` now also adds the sibling through a category in a library
+loaded later, replaces the declaring owner's IMP under a subclass that kept
+it, and adds the same-IMP override: JIT, interpreter and AOT, records on and
+off, equal native arm64. With the `class_addMethod` interposer's epoch move
+removed, the same-IMP case fails again in every records-on run.
+
+Limits:
+- Calls bound inside the shared cache do not pass `__interpose` entries: a
+  shared-cache framework that adds such a same-IMP override to a class
+  already messaged, with no image load after it, is not seen. Without
+  `libhao_identity` (a process that loads libhao alone) every record hit
+  looks the Method up again.
+- The record keeps the low 32 bits of the epoch: a record checked 2^32
+  method-table changes earlier is taken as current.
+- `class_setSuperclass`, and a class address reused after
+  `objc_disposeClassPair`, are not seen.
+- The bare-IMP recheck's per-(class, selector) answers
+  (`hao_objc_imp_types`) do not use the epoch; their limit is unchanged.
+- The record grew from 64 to 72 bytes (72 KB per 1,024 records).
 
 ## Swift walk facts require their defining images (2026-11-30)
 
@@ -7586,3 +7788,339 @@ output. Limits: other per-value `dladdr` uses (Facts.c `native_addr`) are
 cached only where their callers cache per type; not yet measured on the
 target after the change.
 
+
+## Swift walk facts were looked up again for every value (2026-12-01)
+
+The value walk asks the facts table (swiftvalue/Facts.c `fact_lookup`) about
+every node of every value it walks at a guest call of a native witness.
+Answers that name a generated, fixture or definitions-file row were kept per
+metadata; every other answer was found again on each call: "no row" (most
+tuples, Optionals and app types), a guest type's row, an Optional of one,
+and a row whose image is not loaded. Finding one reads the type's metadata
+and value witnesses with `mach_vm_read_overwrite` (a Mach message each, about
+a dozen per node), its mangled name and, for guest types, their identity,
+fields and Optional levels (`guest_identity`, `guest_complete`,
+`same_xi_optional`). Since the image-identity gate the "no row" answer was
+among them. On the host, 53 % of a guest's time copying a 40-deep tuple
+through native witnesses was in those Mach calls, 88 % for a `C??` copy.
+
+Every answer is now kept: the ones that depend on loaded images in a second
+lock-free map, metadata -> answer and the generation it was found in. The
+generation sums the listed native images' epoch, the guest image generation
+(new: `hao_image_gen`, bumped when a guest image is registered or released)
+and the definitions file's readiness; an answer from another generation is
+found again and rewritten in place (one word, under the facts lock). A lookup
+that skipped guest rows (a field inside a guest row's proof) is not kept.
+
+Measured on the host (Rosetta, TEST_SWITCHES build, ns per value, native
+arm64 in brackets): `C??` copied through Optional's witnesses 25,000 -> 840
+(22); `(C??, Int)` 25,300 -> 1,020 (29); a tuple of a guest struct, a guest
+enum and `C??` 26,200 -> 1,990 (36); svdeep's 40-deep tuple 119 -> 43 us; the
+host walk of a 1-deep tuple 23.4 -> 0.41 us. Tests: the Swift value suite
+(38 entries: guest/sv*, guest/swift*, host/sv*, host/swift*, guest/defs),
+unchanged output.
+
+Limits: a guest type's row was re-proven at each use before; it is now kept
+while the guest images are unchanged, so metadata a program rewrites in
+place (never done by the Swift runtime: static metadata is sealed, other
+metadata is made once) keeps its first answer.
+
+## Swift walk rows compared library paths and UUID text at every use (2026-12-01)
+
+A row of the walk's generated table applies while the native libraries it
+was derived from are loaded with their listed LC_UUIDs (swiftvalue/Facts.c
+`table_applies`). Every use of a row asked again, for each library in its
+mask: a search of the library list by path (`strcmp`), then the loaded
+UUID formatted as hex text and compared with `strcasecmp`. A row is used at
+every node of every value the walk meets, so this was 40 % of the host walk
+of a multi-payload enum and most of the walk of a `String?` or a SwiftUI
+`Text`. The set of matching libraries changes only when a listed library
+loads or unloads (the facts epoch); it is now kept as a mask per epoch in a
+lock-free map, and a row applies when its mask is inside it.
+
+Measured on the host (TEST_SWITCHES build, ns per walk, after the facts
+memo above): `String?` 701 -> 48, SwiftUI `Text` 811 -> 68, `EdgeInsets?`
+716 -> 59, a multi-payload enum 1,664 -> 950, `[C?]?` 1,349 -> 651. Tests:
+the Swift value suite (38 entries), unchanged output.
+
+Limits: none known; the answer for an epoch is computed as before, once.
+
+## Swift walk resolved payload and field type names for every value (2026-12-01)
+
+The walk reads an enum's cases (swiftvalue/Enum.c `enum_cases_boxed`,
+`enum_inline_payloads`) and single fields (Common.c `field_type`, used by
+`resilient_string_enum` and the String-carrying enum leaves) by resolving
+each case's or field's mangled type name with
+`swift_getTypeByMangledNameInContext2`, at every node of every value it
+meets. Each resolution demangles the name and looks its context descriptor
+up again; on the host it was 44 % of the walk of a multi-payload enum, and a
+spindump of a UI process during a window drag showed 4.0 % of its samples in
+these lookups from `enum_cases` and 3.3 % from `resilient_string_enum`.
+
+The answer depends only on the name's bytes, its context and the generic
+arguments (a metadata's own words), so it is now remembered per (name,
+generic arguments or context) in a lock-free map (`resolve_type_name`),
+with the guest image generation: a name inside a guest image may name
+another type once that image goes. A NULL answer is not kept.
+
+Measured on the host (TEST_SWITCHES build, ns per walk, after the two
+fixes above): a multi-payload enum 950 -> 231, `Optional` of one 937 -> 165,
+a generic multi-payload enum over `C?` 1,885 -> 561, a String-payload enum
+(refused, as before) 744 -> 191. Tests: the Swift value suite (38 entries),
+unchanged output.
+
+Limits: `walk_fact_payload` (Facts.c) resolves a copied name and is not
+memoized here; it runs only while a guest row is first proven, which the
+facts memo now keeps.
+
+## Messages with an enum-converting selector read memory with Mach calls (2026-12-01)
+
+Messages whose selector is one hao converts an enum for (`alignment`,
+`setAlignment:`, `textAlignment`, `resizingMode`, the NSUnarchiver decoders
+and the definitions file's rows; objc.c `hao_objc_enum_args`) checked the
+receiver at every message: its isa and three words of its class chain with
+`mach_vm_read_overwrite` each (`rd_guarded`, `class_ptr`), then the class
+names up the superclass chain against each row's owner. The selector is
+checked for every receiver class, so text and layout code paid it on
+NSTextField, NSParagraphStyle, NSStackView and the rest: 2.7 us per message
+on the host against about 110 ns for an ordinary native message, 92 % of it
+in the Mach calls.
+
+The isa is now read with hao's fault-guarded load where the thread may take
+the fault (no system call; a Mach read otherwise, as before), a class that
+`class_ptr` confirmed is remembered, and the row a (class, selector) converts
+by (or none) is kept in a lock-free map. Measured on the host (TEST_SWITCHES
+build): `-[NSParagraphStyle alignment]` 2,737 -> 149 ns (native arm64 2.5).
+Tests: the ObjC, enum-conversion, text-alignment and gap entries and the
+bridge, block and callback entries, 36 entries, unchanged output.
+
+Limits: as for the message records, a class address is taken to name one
+class while the process runs (objc_disposeClassPair followed by a new class
+at the same address keeps the old answer).
+
+## A bare native IMP called with another selector copied every method list (2026-12-01)
+
+A native method's IMP that guest code calls directly (a plan typed by the
+ObjC runtime, src `HAO_BRS_OBJCIMP`) is rechecked when x1 is another
+selector than the one its plan was typed by (bridge.c
+`hao_bridge_objc_recheck`): one IMP can serve methods of different types
+(KVO's and Core Data's shared setters, forwarding implementations). The
+recheck asked `hao_objc_imp_types`, which read the selector, the receiver's
+isa and its class chain with Mach calls and copied every method list up the
+class chain with `class_copyMethodList`, twice when no method had the IMP:
+about 13 us per such call on the host (an NSArray IMP called with two
+selectors alternately averaged 6.4-8.2 us per call). The same function
+serves bare variadic IMPs and enum-selector bare calls.
+
+Its answer for a (class, selector, IMP) is now kept in a lock-free map keyed
+by (class, selector), with the IMP checked on each hit; an answer for
+another IMP is computed as before and not kept. The receiver's isa is read
+with the guarded load and confirmed classes are remembered (as for enum
+selectors above); the selector is checked once per (class, selector).
+Measured on the host (TEST_SWITCHES build): the alternating bare-IMP call
+8,200 -> 141 ns; a bare IMP with its own selector is unchanged (111-124 ns).
+Tests: 36 ObjC, enum, gap, bridge, block and callback entries, unchanged
+output.
+
+Limits: as for the message records, a method added later to the class chain
+with the same selector and IMP but another encoding is not seen.
+
+## Native generic calls checked metadata with Mach reads at every call (2026-12-01)
+
+A guest call of a native generic function whose result hao converts (a
+GENRESULT plan: generic getters and methods returning `A`, `A?`, a tuple or
+`A.Assoc`, among them SwiftUI's `State`, `Binding` and `Environment`
+`wrappedValue` getters) decides at every call which registers hold the
+generic arguments, by checking each candidate word is metadata (swiftcc.c
+`gc_metadata`, `gc_arguments`): its kind, value witness table and layout,
+and descriptor. Each read was a `mach_vm_read_overwrite`, 10 to 35 Mach
+messages per call; the result-context reader of guest witnesses
+(swiftresult.c `read_at`) did the same. On the host a guest
+`State.wrappedValue` read cost 12.7 us (native arm64 4.8 ns), 95 % of it in
+Mach calls.
+
+These readers now use `hao_read_guarded` (blocks.c): the same answer (all
+bytes readable or false), read with hao's fault-guarded load where the
+thread may take the fault, which is the argument scan's reader, and with
+Mach otherwise (inside a signal handler hao runs, SIGSEGV blocked). Nothing
+is cached: the reads see the words as they are at the call. Measured on the
+host (TEST_SWITCHES build): `State.wrappedValue` 12,659 -> 719 ns,
+`Binding.wrappedValue` 13,474 -> 728 ns. Tests: the Swift value suite, the
+gencall, settled-result, async, heap-probe and bridge entries, 63 entries.
+
+Limits: where the guarded load is not allowed (a process whose crash
+handler blocks SIGSEGV in its mask), every read is still a Mach message.
+The candidate search itself still runs per call.
+
+## Two more per-value image searches in the Swift walk (2026-12-01)
+
+Two checks of the walk answered from native images at every value, as the
+tag-witness check above did:
+
+- `native_xi_writer` (Recipe.c), for a guest single-payload enum laid out
+  by the runtime, asked `dladdr` whether the enum's getEnumTag and
+  destructiveInjectEnumTag witnesses are native code. It is now remembered
+  per (metadata, getEnumTag) with the inject witness checked on each hit
+  (`native_enum_tag_witnesses`), as `native_tag_witnesses` is.
+- `no_payload_spare_bits` (Common.c), for an Optional of a multi-payload
+  enum with an extra tag byte (9 or 17 bytes), found the descriptor's image
+  with `dladdr` and scanned its `__swift5_mpenum` and `__swift5_builtin`
+  sections. It is now remembered per (descriptor, type name) with the
+  layout asked about and the guest image generation.
+
+Measured on the host (TEST_SWITCHES build, ns per walk, after the fixes
+above): `Optional` of a 9-byte multi-payload enum 1,405-1,635 -> 382-452,
+its nil 1,245-1,273 -> 226-237 (tests/perf/svbench.swift `tagged`,
+`taggednil`, now budgets). `native_xi_writer` is reached only by guest
+enums and was not timed on the host. Tests: the Swift value suite (38
+entries), perf/budgets and perf/hotpath-lint.
+
+Limits: the hot-path lint lists both functions' remaining `dladdr` as
+memo-miss; they run once per type.
+
+## Mac Catalyst programs faulted at startup in class registration (2026-12-01)
+
+Cause: registering a guest class gives each guest method a native entry
+(objc.c `bind_guest_imps`), and the vector-method table (vecsig.c
+`hao_vecmeth_enc`) looks the method's selector name up there. A method list of
+the Mac Catalyst iOSSupport images can hold an entry whose selector is not a
+selector (an unfixed reference such as `0x1400000214000003`, with an
+unreadable type encoding); reading its name faulted while UIKit loaded, so
+every Mac Catalyst program stopped at startup.
+
+Fix: the table reads a selector's name only when the selector is a readable
+user address (a guarded one-byte load); otherwise the method keeps its
+encoding, as before the table existed. Test: guest/catstart (a Catalyst
+UIKit program, native output under JIT, `--interp` and AOT; it faults
+without the check).
+
+Limits: the method itself is still misread (its selector and encoding are
+not the method's); that entry gets the entry it got before the table.
+## Principal classes in translated bundles
+
+Native Foundation could successfully load a translated `MH_BUNDLE` yet return
+nil from `-[NSBundle principalClass]`. Its fallback observes dyld's native
+image-load batch and enumerates the classes in those images; translated
+images are absent from that batch. In CoreSimulator this caused
+SimStreamProcessorService to trap after loading SimCGLRendererServices:
+the declared short Swift name did not resolve, although the qualified
+SimCGLContext class was registered. The trap did not establish a Metal
+capability failure.
+
+The native NSBundle method now preserves Foundation's nonnil answer and, on
+nil, consults the exact executable path of a successfully initialized,
+resident guest bundle. It returns the first registered class in declaration
+order, matching native ARM Foundation's fallback for missing, incorrect and
+unqualified principal-class names. Publication happens after initialization;
+queries take no loader lock, retain subclass dispatch and never cache nil.
+Both native framework callers and translated callers use the same method.
+
+Validation: headless authored Swift bundles match native ARM results in JIT
+and interpreter modes for missing, wrong, short and qualified names, an empty
+bundle and a rejected executable. Tests include repeated and concurrent
+first and cached queries and subclass overrides. The rejected fixture fails
+Mach-O validation before class registration. `make test`, the performance budgets and
+hot-path lint pass. On physical Intel, the renderer principal class resolves
+and CoreSimulator loads all five device I/O plugins with 15 ports. Boot then
+fails in launchd_sim; simulator boot and application acceptance remain unproven.
+
+Limits: this implements principal-class lookup, not the general dyld bulk
+notification or Objective-C image-enumeration APIs. Native Foundation also
+updates its in-memory info dictionary with the selected fallback class name;
+that incidental dictionary mutation is not reproduced. The fallback selects
+the bundle's own first registered class; dependency-batch ordering, queries
+during initialization and failures after class registration remain unverified.
+Guest bundles remain
+resident as before; this change does not add bundle unloading.
+
+## Caller-supplied argv[0] across routed exec
+
+HaoExec's interpreter route replaces a caller's `argv[0]` with the executable
+path. A self-spawning program that selects a child mode from that string
+therefore entered its ordinary mode instead. The simulator launch trampoline
+exhibited this: its holding-tank child exited without publishing the expected
+rendezvous port, and the parent trapped on failed bootstrap lookup.
+
+The identity library now carries the original argument for ARM-only
+executables in an environment handoff owned by each exec call. It uses
+mmap-backed storage, preserves errno, removes duplicate reserved entries and
+leaves native, embedded and script targets on their existing paths. The CLI
+checks the opened executable's canonical path after signature validation,
+restores the argument vector before guest initialization, and clears the
+handoff. The handoff supplies only argument data: it cannot select a different
+executable, grant identity or bypass signature checks. A versioned optional
+helper keeps raw guest syscalls compatible with older identity libraries.
+Required handoff allocation failures report an error instead of changing argv0.
+
+Validation: native ARM versus the host CLI routing harness covers custom and
+empty argv0, spaces and option-like names, thin/fat ARM targets, supplied and
+empty environments, duplicate/stale entries, guest-constructor argv0 and
+negative controls, including an oversized argument refusal. Physical
+Intel matches native ARM for posix_spawn, execve, __mac_execve and raw execve,
+each with custom/empty argv0; remaining arguments, environment cleanup and
+_NSGetArgv agree. The CLI signature/refusal suite, make test, performance budgets and hot-path
+lint pass. With a verified signature catalog for the imported runtime,
+simctl boot succeeds; service startup still fails in xpcproxy_sim and
+bootstatus times out.
+
+Limits: a caller outside hao cannot provide this handoff; sandbox-denied
+inspection, directory-changing spawn actions, more fat entries than the
+bounded header scan and an absent argv[0] retain the earlier routing behavior.
+Adding handoff bytes can reach ARG_MAX for an otherwise near-limit exec.
+Native initializers running before the CLI restores the vector still see the
+stage-two executable-path argv0. The 16 KiB-page signature of an imported
+runtime may require a catalog produced by the existing strict Apple-signature
+verification tool when its startup bootstrap cannot reach trustd. This does
+not establish simulator boot or application acceptance.
+
+
+## Routed identity before native initialization
+
+A routed child previously entered native library initialization with hao's
+argument prefix and executable identity. Even after guest argv0 restoration,
+a second exec could change native process startup state. Simulator helpers
+returned 141 from an XPC global-state guard before attempting bootstrap RPC,
+and xpcproxy_sim exited 66. This blocked service launch after simctl boot.
+
+The exec handoff now requests plain Objective-C tagged pointers before native
+initialization. Matching new runtime/identity libraries normalize native
+argc, argv, executable path, pre-main program name and carried metadata before
+native queries, then avoid a second exec only if the tagged-pointer setting
+actually took effect. The opened guest still passes the same signature checks;
+the handoff never authorizes CLI flags. Mixed old/new libraries retain the
+existing two-stage path. Concurrent first queries wait for release-published
+completion; same-thread loader callbacks cannot wait on themselves.
+
+Validation: an authored native ARM executable and routed guest produce equal
+native-constructor and guest-main output for four argv0 forms, including empty.
+Sixteen threads race the initial argc/argv queries. A native kernel-fork probe
+checks recovery while another thread owns an incomplete snapshot; it bypasses
+libcoreservices atfork handlers that cannot run before their initialization.
+An injected native observer
+sees the guest executable's path and Info.plist section, and runs once. Stale
+hints retain two executions; unsigned, tampered and privately entitled ad-hoc
+programs remain refused. Both mixed library combinations and a disabled tagged
+pointer request retain the old startup path. CLI refusal tests, make test, performance budgets and hot-path lint pass on
+the final synchronization revision.
+
+Physical Intel service startup progresses to SpringBoard and other simulator
+programs. Full boot readiness still times out. The SpringBoard crash report
+names a missing SpringBoard framework: the simulator supplies DYLD_ROOT_PATH,
+but hao currently searches host OS paths instead. Other simulator services
+also crash; this change does not establish platform-library equivalence,
+simulator boot, graphics correctness or interactive application acceptance.
+
+
+The imported simulator stores UIKit and SpringBoardHome in
+`System/Library/Caches/com.apple.dyld/dyld_sim_shared_cache_arm64`
+(magic `dyld_v1   arm64`), with an additional subcache. Hao's current cache
+reader accepts `dyld_v1  arm64e` and searches macOS cache locations. An authored
+native ARM simulator CLI refuses startup without DYLD_ROOT_PATH and, with it,
+loads simulator libSystem and its dependencies. A bounded Intel headless
+probe with an explicitly supplied guest root still cannot load SpringBoard's
+required dependency closure. The installed CLI's guarded environment rejects
+that override; a separate authored CLI permits it but still cannot locate
+cache-only simulator libraries. No environment-trust rule was weakened.
+Supporting this workload requires simulator cache loading and a defined
+platform-library/native-bridge policy; adding a missing-path fallback alone
+has not been established as correct.

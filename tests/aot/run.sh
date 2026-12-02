@@ -396,8 +396,8 @@ for m in "" --interp; do
     else bad "J$m snapshot: rc=$rc out=$(cat "$OUT/j.out") blocks=$b"; fi
 done
 # no switch is read with getenv outside the snapshot and the hand-offs
-g=$(grep -n 'getenv(' "$repo"/src/*.c | grep -vE '^[^:]*/(trust|process_identity)\.c:|getenv\("HAO_(EXEC|EXEC_FLAGS|SELF|FLAGS)"\)')
-[ -z "$g" ] && pass "J2 getenv only in the snapshot and the HAO_EXEC/HAO_SELF/HAO_FLAGS hand-offs" || bad "J2 stray getenv: $g"
+g=$(grep -n 'getenv(' "$repo"/src/*.c | grep -vE '^[^:]*/(trust|process_identity)\.c:|getenv\("HAO_(EXEC|EXEC_FLAGS|SELF|FLAGS|ROUTED_PATH|ROUTED_ARGV0)"\)')
+[ -z "$g" ] && pass "J2 getenv only in the snapshot and process hand-offs" || bad "J2 stray getenv: $g"
 
 # --- K: the guest image's descriptor is closed after loading
 clang -arch arm64e -O1 -o "$OUT/openfds.arm64e" "$repo/tests/guest/openfds.c" && codesign -s - -f "$OUT/openfds.arm64e" 2>/dev/null

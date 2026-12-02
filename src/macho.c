@@ -1012,6 +1012,7 @@ hao_image *hao_map_image_only(const char *path, char *err, size_t errlen)
 
 static uint32_t load_seq;
 uint64_t hao_ncache_gen = 1;   /* hao/macho.h */
+uint64_t hao_image_gen = 1;    /* hao/macho.h */
 
 /*
  * hao_images is read without a lock by every thread (hao_image_for_code
@@ -1038,6 +1039,7 @@ void hao_image_register(hao_image *img)
     image_index_publish(img);
     __atomic_store_n(&hao_images, img, __ATOMIC_RELEASE);
     hao_ncache_invalidate();   /* its code is guest code now, not a native target */
+    __atomic_add_fetch(&hao_image_gen, 1, __ATOMIC_ACQ_REL);
 }
 
 /* Take img off the list and drop every reference other images hold to it
@@ -1047,6 +1049,8 @@ void hao_image_register(hao_image *img)
  * reach whatever would be mapped there next. */
 static void release_image(hao_image *img, bool keep_range)
 {
+    /* Published translations and guest-PC entries survive for the process lifetime. */
+    if (__atomic_load_n(&img->aot_mapped, __ATOMIC_ACQUIRE)) return;
     bool listed = false;
     /* a lookup that still holds img (the hint, or its walk of the list)
      * finds no code ranges and skips it; the struct stays */
@@ -1062,6 +1066,7 @@ static void release_image(hao_image *img, bool keep_range)
     hao_image *hint = img;
     __atomic_compare_exchange_n(&last_code_img, &hint, NULL, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
     hao_ncache_invalidate();
+    __atomic_add_fetch(&hao_image_gen, 1, __ATOMIC_ACQ_REL);
     hao_code_release(img, keep_range);
     if (img->base && img->vmsize) {
         if (keep_range) mprotect((void *)(uintptr_t)img->base, img->vmsize, PROT_NONE);
@@ -1279,16 +1284,15 @@ bool (*hao_companion_slice_gate)(hao_image *, hao_slice *, char *, size_t);
  * file a path reaches, and fd already is one. (The owner and mode rule is
  * aot_policy.c's hao_aot_stat_ok for a system file; the loader's unit tests
  * link this file without it.) hao_slice_fixed_rule is the decision on what
- * file_fixed reads. */
+ * hao_file_fixed reads. */
 bool hao_slice_fixed_rule(uid_t uid, mode_t mode, uint32_t mnt_flags, bool acl_none)
 {
     const uint32_t system = MNT_ROOTFS | MNT_RDONLY | MNT_LOCAL;
     return uid == 0 && !(mode & (S_IWGRP | S_IWOTH)) && (mnt_flags & system) == system && acl_none;
 }
 
-static bool file_fixed(int fd, const struct stat *st)
+bool hao_file_fixed(int fd, const struct stat *st)
 {
-    if (hao_slice_test_path) return hao_slice_test_path == 1;
     struct statfs fs;
     if (fstatfs(fd, &fs) != 0 || !hao_slice_fixed_rule(st->st_uid, st->st_mode, fs.f_flags, true)) return false;
     errno = 0;
@@ -1392,7 +1396,7 @@ hao_slice *hao_slice_open(int fd, char *why, size_t n)
     if (sl->size < sizeof mh) SERR("bad mach header");
     if (sl->size > MAX_SLICE) SERR("arm64 slice of %#llx bytes", (unsigned long long)sl->size);
     size_t len = (size_t)((sl->size + PAGE - 1) & ~(PAGE - 1));
-    if (file_fixed(fd, &st)) {
+    if (hao_slice_test_path ? hao_slice_test_path == 1 : hao_file_fixed(fd, &st)) {
         void *m = mmap(NULL, len, PROT_READ, MAP_PRIVATE, fd, (off_t)sl->off);
         if (m == MAP_FAILED) SERR("map the slice: %s", strerror(errno));
         sl->bytes = m;

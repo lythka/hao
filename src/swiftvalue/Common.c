@@ -13,6 +13,9 @@
 #ifdef HAO_SWIFT_VALUE_RUNTIME
 #include "hao/macho.h"
 #include "hao/dlsym_once.h"
+#include "hao/gmap.h"
+#include "hao/runtime.h"
+#include <pthread.h>
 bool hao_probe_read8(uint64_t a, uint64_t *out);   /* hao/runtime.h */
 #endif
 #define SWIFT __attribute__((swiftcall))
@@ -29,6 +32,53 @@ static uint32_t u32(const void *p) { uint32_t n; memcpy(&n,p,4); return n; }
 static uint64_t u64(const void *p) { uint64_t n; memcpy(&n,p,8); return n; }
 static const char *relative(const void *p) { int32_t n; memcpy(&n,p,4); return n ? (const char *)p + n : NULL; }
 static const witnesses *vwt(const void *m) { return ((const witnesses *const *)m)[-1]; }
+
+#ifdef HAO_SWIFT_VALUE_RUNTIME
+/* swift_getTypeByMangledNameInContext2, remembered per (name, generic arguments or context): the
+ * walk resolves enum payload and field type names at every node of every value it meets, and each
+ * resolution demangles the name and looks its context up again. The answer depends on the name's
+ * bytes, the context and the arguments (a metadata's own words, never freed), so it is kept with the
+ * guest image generation (hao_image_generation): a name in a guest image may name another type after
+ * that image goes. A NULL answer is not kept (its image may load later). Readers take no lock; a
+ * writer clears the generation, stores the type, then the generation (release), and a reader uses
+ * the type only when it reads the same expected generation before and after it. */
+static hao_gmap resolved_names = HAO_GMAP_INIT(4, 2, 7, 16);   /* (name, args or context) -> type, generation */
+static pthread_mutex_t names_lock = PTHREAD_MUTEX_INITIALIZER;
+void resolve_names_fork_child(void) { names_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
+const void *resolve_type_name(const char *name, size_t n, const void *desc, const void *const *args)
+{
+    resolve_fn *resolve = HAO_DLSYM("swift_getTypeByMangledNameInContext2");
+    if (!resolve || !name) return NULL;
+    uint64_t key[2] = {(uint64_t)(uintptr_t)name, args ? (uint64_t)(uintptr_t)args : (uint64_t)(uintptr_t)desc};
+    uint64_t gen = hao_image_generation();
+    const uint64_t *e = key[1] ? hao_gmap_get(&resolved_names, key) : NULL;
+    if (e && __atomic_load_n(&e[3], __ATOMIC_ACQUIRE) == gen) {
+        uint64_t v = __atomic_load_n(&e[2], __ATOMIC_RELAXED);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        if (__atomic_load_n(&e[3], __ATOMIC_RELAXED) == gen) return (const void *)(uintptr_t)v;
+    }
+    const void *type = resolve(name, n, desc, args);
+    if (!type || !key[1] || gen != hao_image_generation()) return type;
+    hao_crit_enter(); pthread_mutex_lock(&names_lock);
+    bool fresh;
+    uint64_t *slot = hao_gmap_claim(&resolved_names, key, &fresh);
+    if (slot) {
+        __atomic_store_n(&slot[3], 0, __ATOMIC_RELAXED);   /* no generation while the type changes */
+        __atomic_thread_fence(__ATOMIC_RELEASE);
+        __atomic_store_n(&slot[2], (uint64_t)(uintptr_t)type, __ATOMIC_RELAXED);
+        __atomic_store_n(&slot[3], gen, __ATOMIC_RELEASE);
+        if (fresh) hao_gmap_publish(&resolved_names, slot, key);
+    }
+    pthread_mutex_unlock(&names_lock); hao_crit_leave();
+    return type;
+}
+#else
+const void *resolve_type_name(const char *name, size_t n, const void *desc, const void *const *args)
+{
+    resolve_fn *resolve = (resolve_fn *)dlsym(RTLD_DEFAULT, "swift_getTypeByMangledNameInContext2");
+    return resolve && name ? resolve(name, n, desc, args) : NULL;
+}
+#endif
 
 /* Int, Float and Double use every payload bit pattern, including NaNs. Their
  * first Optional therefore has a separate trailing tag byte on both targets
@@ -233,8 +283,40 @@ static bool no_generic_context(const char *desc)
 /* Registered reflection data supplies a compiler-emitted no-payload-spare-
  * bits statement. Match its exact symbolic typeref to the field descriptor;
  * never select a record merely because its numeric layout resembles this one. */
+static bool no_payload_spare_bits_find(const char *desc, const char *type_name,
+                                       uint32_t size, uint32_t stride, uint32_t extra);
+#ifdef HAO_SWIFT_VALUE_RUNTIME
+/* Remembered per (descriptor, type name) with the layout asked about and the guest image generation:
+ * the answer reads only the descriptor's image (dladdr, two section scans), and the walk asked it for
+ * every Optional of a 9-byte multi-payload enum it met. */
+static hao_gmap spare_bits_answers = HAO_GMAP_INIT(5, 2, 6, 14);   /* (desc, name) -> size | stride << 32, extra, generation << 1 | answer */
+#endif
 static bool no_payload_spare_bits(const char *desc, const char *type_name,
                                   uint32_t size, uint32_t stride, uint32_t extra)
+{
+#ifdef HAO_SWIFT_VALUE_RUNTIME
+    uint64_t key[2] = {(uint64_t)(uintptr_t)desc, (uint64_t)(uintptr_t)type_name};
+    uint64_t layout = size | (uint64_t)stride << 32, gen = hao_image_generation();
+    const uint64_t *e = desc && type_name ? hao_gmap_get(&spare_bits_answers, key) : NULL;
+    if (e && e[2] == layout && e[3] == extra && e[4] >> 1 == gen) return e[4] & 1;
+    bool ok = no_payload_spare_bits_find(desc, type_name, size, stride, extra);
+    if (!e && desc && type_name && gen == hao_image_generation()) {
+        hao_crit_enter(); pthread_mutex_lock(&names_lock);
+        bool fresh;
+        uint64_t *slot = hao_gmap_claim(&spare_bits_answers, key, &fresh);
+        if (slot && fresh) {
+            slot[2] = layout; slot[3] = extra; slot[4] = gen << 1 | ok;
+            hao_gmap_publish(&spare_bits_answers, slot, key);
+        }
+        pthread_mutex_unlock(&names_lock); hao_crit_leave();
+    }
+    return ok;
+#else
+    return no_payload_spare_bits_find(desc, type_name, size, stride, extra);
+#endif
+}
+static bool no_payload_spare_bits_find(const char *desc, const char *type_name,
+                                       uint32_t size, uint32_t stride, uint32_t extra)
 {
     Dl_info info = {0};
     if (!dladdr(desc,&info) || !info.dli_fbase || !type_name) return false;
@@ -278,8 +360,7 @@ static const void *field_type(const char *record, const char *desc)
         if (c >= 1 && c <= 0x17) n += 4;
         else if (c >= 0x18 && c <= 0x1f) n += sizeof(void *);
     }
-    resolve_fn *resolve = HAO_DLSYM("swift_getTypeByMangledNameInContext2");
-    return n < 4096 && resolve ? resolve(name,n,desc,NULL) : NULL;
+    return n < 4096 ? resolve_type_name(name,n,desc,NULL) : NULL;
 }
 
 /* A separate XI class from the Array-pointer empty_plan: fixed multipayload

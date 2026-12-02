@@ -1,0 +1,15 @@
+# Interface-unit records for tests/guest/ifunitspot.sh: generator output (26B131, 2026-12-01; IOKit records
+# from the SDK's pwr_mgt and ps headers checked against both binaries, WebKit records typed from code), copied
+# unchanged (CoreFoundation and CoreGraphics: header-derived records for aggregates, kind A). Columns: the x86_64 library's install name, then tools/hao_ifunit.py RECORDS.tsv fields.
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IODeregisterForSystemPower	EXACT	-	0x0	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IOPMAssertionCreateWithDescription	EXACT	-	0x0	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IOPMAssertionRelease	EXACT	-	0x0	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IOPSCopyPowerSourcesInfo	EXACT	-	0x0	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IOPSCopyPowerSourcesList	EXACT	-	0x1	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IOPSNotificationCreateRunLoopSource	EXACT	-	0x3	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit	_IORegisterForSystemPower	EXACT	-	0x5	-	-	source=sdk (header and code agree)
+/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit	_WKArrayGetTypeID	EXACT	-	0x0	-	-	source=code: proof=scalar-call-v3; GP slots none; 16 call sites; result scalar/void
+/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit	_WKStringGetTypeID	EXACT	-	0x0	-	-	source=code: proof=scalar-call-v3; GP slots none; 10 call sites; result scalar/void
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	_CFAbsoluteTimeGetDifferenceAsGregorianUnits	TYPED	A	-	-	{?=iiiiid}dd^{__CFTimeZone=}Q	source=sdk (header and code agree)
+/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation	_CFGregorianDateIsValid	TYPED	A	-	-	C{?=iccccd}Q	source=sdk (header and code agree)
+/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics	_CGAffineTransformMakeWithComponents	TYPED	A	-	-	{CGAffineTransform=dddddd}{CGAffineTransformComponents={CGSize=dd}dd{CGVector=dd}}	source=sdk (header and code agree)

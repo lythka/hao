@@ -1019,12 +1019,7 @@ typedef struct genres_type { const struct genres *fn; uint64_t self; const void 
 static hao_gmap genres_fns = HAO_GMAP_INIT(2, 1, 4, 16);     /* native -> genres * */
 static genres_type *genres_types;                            /* (function, Self metadata) -> G? metadata, NULL: not Self */
 
-static bool genres_read(uint64_t a, void *out, size_t n)
-{
-    mach_vm_size_t got = 0;
-    return a >= 4096 && a <= UINT64_MAX - n &&
-        mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)out, &got) == KERN_SUCCESS && got == n;
-}
+static bool genres_read(uint64_t a, void *out, size_t n) { return hao_read_guarded(a, out, n); }
 
 /* "Name(params) [async] [throws[(E)]] -> T": T, the arrow the entity's own; NULL otherwise */
 static const char *genres_function_result(const char *open, bool *throwing)
@@ -2672,7 +2667,7 @@ void hao_swift_body_result(uint64_t target, const uint64_t *a, uint64_t value)
     static uint64_t memo[N];   /* target << 8 | witness table argument (0: none) */
     if (!value || hao_opt.no_swift_thunks || hao_current()->sig_nest || target >> 56) return;
     if (!body_assoc) {
-        void *f = dlsym(RTLD_DEFAULT, "swift_getAssociatedTypeWitness");
+        void *f = hao_dlsym("swift_getAssociatedTypeWitness");
         if (!f) return;
         __atomic_store_n(&body_assoc, (assoc_witness_fn *)f, __ATOMIC_RELAXED);
     }

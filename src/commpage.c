@@ -73,7 +73,9 @@ static void fill(uint8_t *p)
 
 /* The contents, built once at startup (sysctl is not for signal context), and
  * what happened to each page: the fault path below reports it. */
-static uint8_t tmpl[CP_SIZE];
+/* mach_vm_allocate supplies the zero tail. Keep just the bytes through
+ * _COMM_PAGE_DYLD_FLAGS, including its full 64-bit value. */
+static uint8_t tmpl[0x160 + sizeof(uint64_t)];
 static struct { int state; uint64_t got; } st[2];   /* 1 mapped, -1 address taken (got: where mmap put it), -2 mmap failed */
 static const uint64_t at[2] = {CP_BASE, CP_RO};
 
@@ -82,7 +84,7 @@ static bool map_page(int k)
     mach_vm_address_t a = at[k];
     /* VM_FLAGS_FIXED without OVERWRITE: fails if anything is mapped there */
     if (mach_vm_allocate(mach_task_self(), &a, CP_SIZE, VM_FLAGS_FIXED) != KERN_SUCCESS || a != at[k]) return false;
-    memcpy((void *)(uintptr_t)a, tmpl, CP_SIZE);
+    memcpy((void *)(uintptr_t)a, tmpl, sizeof tmpl);
     if (mprotect((void *)(uintptr_t)a, CP_SIZE, PROT_READ) != 0) {   /* never leave it writable */
         mach_vm_deallocate(mach_task_self(), a, CP_SIZE);
         return false;

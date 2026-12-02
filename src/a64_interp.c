@@ -709,21 +709,39 @@ static int ldst(hao_cpu *c, uint32_t i, uint64_t pc)
  * 0x82F63B78), no inversion, by slicing: crc_tab[p][k][b] is the CRC of byte
  * b followed by k zero bytes, so all the bytes of one instruction combine in
  * a single step (CRC32X reads eight tables instead of 64 shift-xor rounds).
- * Filled before main, so the interpreter never fills it in a signal handler. */
-static uint32_t crc_tab[2][8][256];
-__attribute__((constructor)) static void crc_tables(void)
-{
-    static const uint32_t poly[2] = {0xEDB88320u, 0x82F63B78u};
-    for (int p = 0; p < 2; p++) {
-        for (uint32_t n = 0; n < 256; n++) {
-            uint32_t c = n;
-            for (int k = 0; k < 8; k++) c = (c >> 1) ^ (poly[p] & (0u - (c & 1)));
-            crc_tab[p][0][n] = c;
-        }
-        for (int k = 1; k < 8; k++)
-            for (uint32_t n = 0; n < 256; n++) crc_tab[p][k][n] = (crc_tab[p][k - 1][n] >> 8) ^ crc_tab[p][0][crc_tab[p][k - 1][n] & 0xff];
-    }
-}
+ * CRC is linear over XOR: for a slice, expand its eight single-bit CRCs
+ * into a constant table. Each next slice appends another zero byte. */
+#define CRC1(x,a)               (x), ((x) ^ (a))
+#define CRC2(x,a,b)             CRC1(x,a), CRC1((x) ^ (b),a)
+#define CRC3(x,a,b,c)           CRC2(x,a,b), CRC2((x) ^ (c),a,b)
+#define CRC4(x,a,b,c,d)         CRC3(x,a,b,c), CRC3((x) ^ (d),a,b,c)
+#define CRC5(x,a,b,c,d,e)       CRC4(x,a,b,c,d), CRC4((x) ^ (e),a,b,c,d)
+#define CRC6(x,a,b,c,d,e,f)     CRC5(x,a,b,c,d,e), CRC5((x) ^ (f),a,b,c,d,e)
+#define CRC7(x,a,b,c,d,e,f,g)   CRC6(x,a,b,c,d,e,f), CRC6((x) ^ (g),a,b,c,d,e,f)
+#define CRC_SLICE(a,b,c,d,e,f,g,h) { CRC7(0,a,b,c,d,e,f,g), CRC7(h,a,b,c,d,e,f,g) }
+
+static const uint32_t crc_tab[2][8][256] = {
+    {
+        CRC_SLICE(0x77073096u, 0xee0e612cu, 0x076dc419u, 0x0edb8832u, 0x1db71064u, 0x3b6e20c8u, 0x76dc4190u, 0xedb88320u),
+        CRC_SLICE(0x191b3141u, 0x32366282u, 0x646cc504u, 0xc8d98a08u, 0x4ac21251u, 0x958424a2u, 0xf0794f05u, 0x3b83984bu),
+        CRC_SLICE(0x01c26a37u, 0x0384d46eu, 0x0709a8dcu, 0x0e1351b8u, 0x1c26a370u, 0x384d46e0u, 0x709a8dc0u, 0xe1351b80u),
+        CRC_SLICE(0xb8bc6765u, 0xaa09c88bu, 0x8f629757u, 0xc5b428efu, 0x5019579fu, 0xa032af3eu, 0x9b14583du, 0xed59b63bu),
+        CRC_SLICE(0x3d6029b0u, 0x7ac05360u, 0xf580a6c0u, 0x30704bc1u, 0x60e09782u, 0xc1c12f04u, 0x58f35849u, 0xb1e6b092u),
+        CRC_SLICE(0xcb5cd3a5u, 0x4dc8a10bu, 0x9b914216u, 0xec53826du, 0x03d6029bu, 0x07ac0536u, 0x0f580a6cu, 0x1eb014d8u),
+        CRC_SLICE(0xa6770bb4u, 0x979f1129u, 0xf44f2413u, 0x33ef4e67u, 0x67de9cceu, 0xcfbd399cu, 0x440b7579u, 0x8816eaf2u),
+        CRC_SLICE(0xccaa009eu, 0x4225077du, 0x844a0efau, 0xd3e51bb5u, 0x7cbb312bu, 0xf9766256u, 0x299dc2edu, 0x533b85dau),
+    },
+    {
+        CRC_SLICE(0xf26b8303u, 0xe13b70f7u, 0xc79a971fu, 0x8ad958cfu, 0x105ec76fu, 0x20bd8edeu, 0x417b1dbcu, 0x82f63b78u),
+        CRC_SLICE(0x13a29877u, 0x274530eeu, 0x4e8a61dcu, 0x9d14c3b8u, 0x3fc5f181u, 0x7f8be302u, 0xff17c604u, 0xfbc3faf9u),
+        CRC_SLICE(0xa541927eu, 0x4f6f520du, 0x9edea41au, 0x38513ec5u, 0x70a27d8au, 0xe144fb14u, 0xc76580d9u, 0x8b277743u),
+        CRC_SLICE(0xdd45aab8u, 0xbf672381u, 0x7b2231f3u, 0xf64463e6u, 0xe964b13du, 0xd725148bu, 0xaba65fe7u, 0x52a0c93fu),
+        CRC_SLICE(0x38116facu, 0x7022df58u, 0xe045beb0u, 0xc5670b91u, 0x8f2261d3u, 0x1ba8b557u, 0x37516aaeu, 0x6ea2d55cu),
+        CRC_SLICE(0xef306b19u, 0xdb8ca0c3u, 0xb2f53777u, 0x6006181fu, 0xc00c303eu, 0x85f4168du, 0x0e045bebu, 0x1c08b7d6u),
+        CRC_SLICE(0x68032cc8u, 0xd0065990u, 0xa5e0c5d1u, 0x4e2dfd53u, 0x9c5bfaa6u, 0x3d5b83bdu, 0x7ab7077au, 0xf56e0ef4u),
+        CRC_SLICE(0x493c7d27u, 0x9278fa4eu, 0x211d826du, 0x423b04dau, 0x847609b4u, 0x0d006599u, 0x1a00cb32u, 0x34019664u),
+    },
+};
 
 static uint32_t crc32_update(uint32_t crc, uint64_t data, int bytes, bool castagnoli)
 {

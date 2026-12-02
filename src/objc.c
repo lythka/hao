@@ -757,10 +757,12 @@ static pending_cat *pend_cats;
 static size_t npend_cats, cap_pend_cats;
 static size_t npend_live;   /* atomic: entries not yet attached */
 static pthread_mutex_t pend_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t memo_lock;   /* below, by class_seen */
 static void typestr_fork_child(void);
 void hao_objc_fork_child(void)
 {
     pend_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    memo_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     typestr_fork_child();
     /* the message records (msg_record) hold no lock and stay valid: nothing to reset */
 }
@@ -797,6 +799,7 @@ static bool guest_class_unknown(uint64_t c)
     return is_stub_class(c) || !data_realized(c);
 }
 
+static void note_methods_changed(void);   /* msg_record */
 static void defer_category(const category_t *cat, bool class_props)
 {
     hao_crit_enter();
@@ -852,6 +855,7 @@ static void class_realized(uint64_t c, bool force)
     }
     for (size_t k = 0; k < n; k++) attach_category(mine[k].cat, (Class)(uintptr_t)c, mine[k].class_props);
     free(mine);
+    if (n) note_methods_changed();
     __atomic_fetch_add(&st_attached_late, n, __ATOMIC_RELAXED);
     if (hao_verbose > 1 || (hao_verbose && n))
         HAO_LOG(0, "objc class %s realized by the Swift runtime: %zu deferred categories attached\n",
@@ -1075,6 +1079,17 @@ static void read_image(hao_image *img, bool early)
         remap_ignored_refs(img, "__objc_superrefs");
     }
     HAO_LOG(2, "objc: classes done\n");
+    /* Foundation's fallback is the first class in declaration order, not
+     * the first superclass registered recursively, nor a short-name alias. */
+    a = hao_image_section(img, NULL, "__objc_classlist", &n);
+    for (uint64_t k = 0; k < n / 8; k++) {
+        uint64_t c = *(const uint64_t *)(uintptr_t)(a + 8 * k);
+        if (!c || class_ignored(c) || is_stub_class(c) || guest_class_unknown(c)) continue;
+        if (objc_lookUpClass(class_getName((Class)(uintptr_t)c)) == (Class)(uintptr_t)c) {
+            img->objc_first_class = c;
+            break;
+        }
+    }
     /* 4. categories: __objc_catlist2 holds those on Swift class stubs */
     for (int list = 0; list < 2; list++) {
     a = hao_image_section(img, NULL, list ? "__objc_catlist2" : "__objc_catlist", &n);
@@ -1095,6 +1110,7 @@ static void read_image(hao_image *img, bool early)
         attach_category(cat, cls, class_props);
     }
     }
+    note_methods_changed();   /* message records recheck types (msg_record) */
     HAO_LOG(2, "objc: categories done\n");
 }
 
@@ -1667,16 +1683,27 @@ static bool enum_candidate(SEL sel);
 
 /*
  * A message to a native method: what msgsend derives from the method rather
- * than from the message, kept per (class, selector, IMP). The IMP is the one
- * class_getMethodImplementation gives for the message, so anything that
- * changes what the message runs (method_setImplementation,
+ * than from the message, kept per (class, selector, IMP, types). The IMP is
+ * the one class_getMethodImplementation gives for the message, so anything
+ * that changes what the message runs (method_setImplementation,
  * method_exchangeImplementations, class_replaceMethod, class_addMethod in a
  * subclass, a category) makes a new key, and an old record is simply not
- * found again. What it relies on: a Method keeps its type encoding
- * (class_replaceMethod on an existing method ignores the new types) and a
- * class address names one class while records exist (objc_disposeClassPair
- * of a class whose address a new class with the same selector and IMP
- * reuses is the case it does not cover). Never kept: messages to
+ * found again. The types are the address of the type encoding of the Method
+ * class_getInstanceMethod finds for the message: a subclass can add an
+ * override with the inherited IMP and other types (class_addMethod), which
+ * keeps class, selector and IMP. A Method's types string does not move or
+ * change (class_replaceMethod on an existing method ignores new types), so
+ * its address names it. That lookup takes the runtime's lock and searches
+ * method lists (five times a record hit's cost for a class method), so a
+ * record also keeps the method-table epoch at which its types were last
+ * found current (hao_identity_method_epoch: it moves after class_addMethod,
+ * class_replaceMethod and image loads), and a hit looks the Method up again
+ * only after the epoch moved; without the identity library every hit looks
+ * it up. Not covered: such a method added by a caller bound inside the
+ * shared cache with no image load after it (the interposers do not reach
+ * those calls), and a class address that names another class while records
+ * exist (objc_disposeClassPair, then a new class at that address with the
+ * same selector, IMP and types address). Never kept: messages to
  * _objc_msgForward (the encoding is the receiver's
  * -methodSignatureForSelector:), and records made in a guest signal handler
  * (varsniff cannot decode there). Facts that depend on the receiver stay per
@@ -1696,9 +1723,11 @@ static bool enum_candidate(SEL sel);
 typedef struct msg_record {
     struct msg_record *next;
     uintptr_t cls, sel, imp;
+    const char *types;          /* the Method's type encoding as found: compared by address, never read; NULL: none */
     const char *enc;            /* the method's encoding, interned (abi.c); NULL: no method */
     const void *sig;            /* its parse (abi.c hao_sig_interned) */
-    unsigned codeslots;
+    uint32_t checked;           /* the epoch (low 32 bits) types was last found current at (atomic; 0: never) */
+    uint16_t codeslots;
     uint8_t va_list_arg, va_g, va_f;
     bool simple, fnret, memret, varsniff, enum_candidate;
     bool va_candidate;          /* the selector can have a variadic recipe: va_plan decides at each message */
@@ -1719,10 +1748,44 @@ static inline uint32_t msg_rec_hash(uintptr_t cls, uintptr_t sel, uintptr_t imp)
     return (uint32_t)(h >> 40) & (MSG_REC_BUCKETS - 1);
 }
 
-static const msg_record *msg_rec_find(uintptr_t cls, uintptr_t sel, uintptr_t imp)
+/* hao_identity_method_epoch's counter (hao_objc_set_method_epoch, at startup); NULL: every hit looks the
+ * Method up again */
+static const uint64_t *method_epoch;
+static void (*methods_changed)(void);
+void hao_objc_set_method_epoch(const uint64_t *epoch, void (*changed)(void))
+{
+    method_epoch = epoch;
+    methods_changed = changed;
+}
+static void note_methods_changed(void) { if (methods_changed) methods_changed(); }
+
+/* The record for (cls, sel, imp) whose types were found current at epoch ep (0: none is) */
+static const msg_record *msg_rec_current(uintptr_t cls, uintptr_t sel, uintptr_t imp, uint32_t ep)
+{
+    if (!ep) return NULL;
+    for (const msg_record *r = __atomic_load_n(&msg_rec_bucket[msg_rec_hash(cls, sel, imp)], __ATOMIC_ACQUIRE); r; r = r->next)
+        if (r->imp == imp && r->sel == sel && r->cls == cls && __atomic_load_n(&r->checked, __ATOMIC_RELAXED) == ep) return r;
+    return NULL;
+}
+
+/* Any record of (cls, sel, imp), whatever its epoch: in a signal handler, where looking the method's
+ * types up (runtimeLock) could re-enter a lock the interrupted code holds; the behaviour before epochs */
+static const msg_record *msg_rec_any(uintptr_t cls, uintptr_t sel, uintptr_t imp)
 {
     for (const msg_record *r = __atomic_load_n(&msg_rec_bucket[msg_rec_hash(cls, sel, imp)], __ATOMIC_ACQUIRE); r; r = r->next)
         if (r->imp == imp && r->sel == sel && r->cls == cls) return r;
+    return NULL;
+}
+
+/* The record for (cls, sel, imp, types), now marked current at ep */
+static const msg_record *msg_rec_find(uintptr_t cls, uintptr_t sel, uintptr_t imp, const char *types, uint32_t ep)
+{
+    for (const msg_record *r = __atomic_load_n(&msg_rec_bucket[msg_rec_hash(cls, sel, imp)], __ATOMIC_ACQUIRE); r; r = r->next)
+        if (r->imp == imp && r->sel == sel && r->cls == cls && r->types == types) {
+            /* a racing older ep only costs another lookup; ep was read before types was */
+            if (ep) __atomic_store_n(&((msg_record *)r)->checked, ep, __ATOMIC_RELAXED);
+            return r;
+        }
     return NULL;
 }
 
@@ -1757,24 +1820,35 @@ static const msg_record *msg_rec_put(const msg_record *r)
     return n;
 }
 
+/* The Method's type encoding a message to (cls, sel) finds now (msg_record.types) */
+static const char *method_types(Class cls, SEL sel)
+{
+    Method m = class_getInstanceMethod(cls, sel);
+    return m ? method_getTypeEncoding(m) : NULL;
+}
+
 /* The record's facts for a message msgsend has not found a record for, in the order msgsend used to
- * derive them per message. forwarded: the encoding is recv's -methodSignatureForSelector:'s (in
- * fwdbuf). *fresh: varsniff decoded imp just now (msgsend_varsniff_with reports it once). */
-static void msg_rec_make(msg_record *r, hao_thread *t, id recv, Class cls, SEL sel, IMP imp, bool forwarded,
-                         char *fwdbuf, size_t fwdsize, bool *fresh)
+ * derive them per message. types: method_types's (current at ep). forwarded: the encoding is recv's
+ * -methodSignatureForSelector:'s (in fwdbuf). *fresh: varsniff decoded imp just now
+ * (msgsend_varsniff_with reports it once). */
+static void msg_rec_make(msg_record *r, hao_thread *t, id recv, Class cls, SEL sel, IMP imp, const char *types,
+                         uint32_t ep, bool forwarded, char *fwdbuf, size_t fwdsize, bool *fresh)
 {
     memset(r, 0, sizeof *r);
     r->cls = (uintptr_t)cls;
     r->sel = (uintptr_t)sel;
     r->imp = (uintptr_t)imp;
+    r->types = types;
+    r->checked = ep;
     r->enum_candidate = enum_candidate(sel);
     r->va_candidate = va_candidate(sel);
-    Method m = class_getInstanceMethod(cls, sel);
-    const char *enc = m ? method_getTypeEncoding(m) : NULL;
+    const char *enc = types;
     if (forwarded) enc = forwarded_types(recv, sel, fwdbuf, fwdsize);
     enc = hao_vecmeth_enc(cls, (uint64_t)(uintptr_t)sel, enc);   /* vector types the encoding lost (vecsig.c) */
     r->sig = hao_sig_interned(enc, &r->enc);
-    hao_sig_msgsend_facts(r->sig, &r->simple, &r->codeslots, &r->fnret, &r->memret);
+    unsigned codeslots;
+    hao_sig_msgsend_facts(r->sig, &r->simple, &codeslots, &r->fnret, &r->memret);
+    r->codeslots = (uint16_t)codeslots;   /* hsig keeps 16 slots */
     r->va_list_arg = (uint8_t)va_list_arg(r->enc);
     if (imp == _objc_msgForward && r->memret) imp = (IMP)_objc_msgForward_stret;   /* the IMP msgsend calls */
     *fresh = false;
@@ -1847,7 +1921,15 @@ static int msgsend(hao_thread *t, uint64_t kind)
     }
     /* the method's facts: its record (msg_record), else derived now and kept when they may be */
     bool keep = !hao_opt.no_objc_record && imp != _objc_msgForward && imp != (IMP)_objc_msgForward_stret;
-    const msg_record *r = keep ? msg_rec_find((uintptr_t)cls, (uintptr_t)sel, (uintptr_t)imp) : NULL;
+    /* the epoch first: a record is current at it only if its types were found after it was read */
+    uint32_t ep = method_epoch ? (uint32_t)__atomic_load_n(method_epoch, __ATOMIC_ACQUIRE) : 0;
+    const msg_record *r = keep ? msg_rec_current((uintptr_t)cls, (uintptr_t)sel, (uintptr_t)imp, ep) : NULL;
+    if (!r && keep && hao_bridge_in_signal_handler(t)) r = msg_rec_any((uintptr_t)cls, (uintptr_t)sel, (uintptr_t)imp);
+    const char *types = NULL;
+    if (!r) {
+        types = method_types(cls, sel);
+        if (keep) r = msg_rec_find((uintptr_t)cls, (uintptr_t)sel, (uintptr_t)imp, types, ep);
+    }
     hao_thunk_native_blocks(t);                 /* guest blocks passed as arguments */
     /* argument conversions by class and selector, once for every native path below (a variadic
      * one too: -[NSUnarchiver decodeValuesOfObjCTypes:]) */
@@ -1856,7 +1938,7 @@ static int msgsend(hao_thread *t, uint64_t kind)
     bool fresh = false;
     char fwdbuf[512];
     if (!r) {
-        msg_rec_make(&made, t, recv, cls, sel, imp, forwarded, fwdbuf, sizeof fwdbuf, &fresh);
+        msg_rec_make(&made, t, recv, cls, sel, imp, types, ep, forwarded, fwdbuf, sizeof fwdbuf, &fresh);
         r = &made;
         if (keep && !hao_bridge_in_signal_handler(t)) {
             const msg_record *kept = msg_rec_put(&made);
@@ -2037,6 +2119,7 @@ static void trap_set_imp(hao_thread *t, uint64_t kind)
             c->x[0] = (uint64_t)(uintptr_t)class_replaceMethod(cls, sel, imp, types);
             hao_bridge_note_imp(c->x[0], oenc, (uint64_t)(uintptr_t)sel);
         }
+        note_methods_changed();   /* also where dyld does not interpose libhao's own call */
         break;
     }
     case IMP_SET: {
@@ -2153,6 +2236,39 @@ static bool class_ptr(uint64_t k)
     r &= X86_ISA_MASK;
     if (!rd_guarded(r, &rr, 8)) return false;
     return (rr & X86_ISA_MASK) == r;
+}
+
+/* The 8 bytes at a: rd_guarded's answer, read with hao_probe_read8 where this thread may take the
+ * fault (no system call), else with a Mach read (hao_read_guarded). */
+static bool rd_word(uint64_t a, uint64_t *w)
+{
+    return a >= 0x1000 && a < 0x0000800000000000ull && hao_read_guarded(a, w, 8);
+}
+
+/* Per-message answers kept per class (a class's address names one class while the process keeps
+ * it, as msg_record assumes): classes class_ptr confirmed, and the enum_methods row a message's
+ * (class, selector) converts by. Written under memo_lock, read without a lock. */
+static hao_gmap classes_seen = HAO_GMAP_INIT(1, 1, 6, 16);
+static hao_gmap enum_rows = HAO_GMAP_INIT(3, 2, 6, 14);   /* (class, selector) -> row + 1, or 1 << 32: none */
+static pthread_mutex_t memo_lock = PTHREAD_MUTEX_INITIALIZER;
+static void memo_put(hao_gmap *m, const uint64_t *key, const uint64_t *value, unsigned n)
+{
+    hao_crit_enter(); pthread_mutex_lock(&memo_lock);
+    bool fresh;
+    uint64_t *slot = hao_gmap_claim(m, key, &fresh);
+    if (slot && fresh) {
+        for (unsigned i = 0; i < n; i++) slot[m->keys + i] = value[i];
+        hao_gmap_publish(m, slot, key);
+    }
+    pthread_mutex_unlock(&memo_lock); hao_crit_leave();
+}
+/* class_ptr, remembered for the classes it confirms (three Mach reads each time before) */
+static bool class_seen(uint64_t k)
+{
+    if (k && hao_gmap_get1(&classes_seen, k)) return true;
+    if (!class_ptr(k)) return false;
+    memo_put(&classes_seen, &k, NULL, 0);
+    return true;
 }
 
 /* NSText.h and NSImage.h deliberately assign different *meanings* to the
@@ -2373,7 +2489,7 @@ unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
     SEL sel = (SEL)(uintptr_t)c->x[1];
     if (!enum_candidate(sel) || !c->x[0]) return 0;
     uint64_t isa;
-    if ((c->x[0] & 7) || !rd_guarded(c->x[0], &isa, 8) || !class_ptr(isa & X86_ISA_MASK)) return 0;
+    if ((c->x[0] & 7) || !rd_word(c->x[0], &isa) || !class_seen(isa & X86_ISA_MASK)) return 0;
     Class cls = object_getClass((id)(uintptr_t)c->x[0]);
     if (callback) {
         bool found = false;
@@ -2391,33 +2507,60 @@ unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
         }
         if (!found) return 0;
     } else if (target && !hao_objc_imp_types(c->x[0], c->x[1], target)) return 0;
-    for (unsigned i = 0; i < NENUM_METHODS + ndefs_enums; i++) {
-        const struct enum_method *m = i < NENUM_METHODS ? &enum_methods[i] : &defs_enums[i - NENUM_METHODS];
-        if (m->sel != sel) continue;
-        for (Class k = cls; k; k = class_getSuperclass(k)) {
-            if (strcmp(class_getName(k), m->owner)) continue;
-            if (!m->slot) return m->kind;
-            if (m->kind == 3 && callback) return 0;
-            c->x[m->slot] = enum_convert(c->x[m->slot], m->kind);
-            return 0;
+    /* the first row for the selector whose owner is the class or a superclass: kept per (class, selector),
+     * it compared class names up the chain at every message */
+    uint64_t key[2] = {(uint64_t)(uintptr_t)cls, (uint64_t)(uintptr_t)sel};
+    const uint64_t *e = cls ? hao_gmap_get(&enum_rows, key) : NULL;
+    uint64_t row = e ? e[2] : 0;
+    if (!e) {
+        row = UINT64_C(1) << 32;
+        for (unsigned i = 0; i < NENUM_METHODS + ndefs_enums && row >> 32; i++) {
+            const struct enum_method *m = i < NENUM_METHODS ? &enum_methods[i] : &defs_enums[i - NENUM_METHODS];
+            if (m->sel != sel) continue;
+            for (Class k = cls; k; k = class_getSuperclass(k))
+                if (!strcmp(class_getName(k), m->owner)) { row = i + 1; break; }
         }
+        if (cls) memo_put(&enum_rows, key, &row, 1);
     }
+    if (row >> 32) return 0;
+    const struct enum_method *m = row - 1 < NENUM_METHODS ? &enum_methods[row - 1] : &defs_enums[row - 1 - NENUM_METHODS];
+    if (!m->slot) return m->kind;
+    if (m->kind == 3 && callback) return 0;
+    c->x[m->slot] = enum_convert(c->x[m->slot], m->kind);
     return 0;
 }
 
+/* (class, selector) -> IMP, its encoding (0: none), 1: hao_objc_imp_types's answer, kept: it copied
+ * every method list up the class chain, twice when no method had the IMP, at each call of a bare IMP
+ * with another selector than its plan's. An answer for another IMP than the kept one is not kept. */
+static hao_gmap imp_types = HAO_GMAP_INIT(5, 2, 6, 14);
+static const char *imp_types_find(Class cls, uint64_t sel, uint64_t imp);
 const char *hao_objc_imp_types(uint64_t self, uint64_t sel, uint64_t imp)
 {
-    if (!self || !imp || !cstring_at(sel) || !sel_isMapped((SEL)(uintptr_t)sel)) return NULL;
+    if (!self || !imp) return NULL;
     if (imp == (uint64_t)(uintptr_t)_objc_msgForward || imp == (uint64_t)(uintptr_t)_objc_msgForward_stret)
         return NULL;   /* its ABI is each forwarded method's */
     Class cls;
     if (self & 1) cls = object_getClass((id)(uintptr_t)self);
     else {
         uint64_t isa;
-        if ((self & 7) || !rd_guarded(self, &isa, 8) || !class_ptr(isa & X86_ISA_MASK)) return NULL;
+        if ((self & 7) || !rd_word(self, &isa) || !class_seen(isa & X86_ISA_MASK)) return NULL;
         cls = object_getClass((id)(uintptr_t)self);
         if ((uint64_t)(uintptr_t)cls != (isa & X86_ISA_MASK)) return NULL;
     }
+    /* a kept answer was made for a selector found mapped (selectors are never unmapped) */
+    uint64_t key[2] = {(uint64_t)(uintptr_t)cls, sel};
+    const uint64_t *e = cls && sel ? hao_gmap_get(&imp_types, key) : NULL;
+    if (e && e[2] == imp) return (const char *)(uintptr_t)e[3];
+    if (!cstring_at(sel) || !sel_isMapped((SEL)(uintptr_t)sel)) return NULL;
+    const char *enc = imp_types_find(cls, sel, imp);
+    uint64_t value[3] = {imp, (uint64_t)(uintptr_t)enc, 1};
+    hao_thread *t = hao_current_peek();
+    if (cls && !e && (!t || !hao_bridge_in_signal_handler(t))) memo_put(&imp_types, key, value, 3);
+    return enc;
+}
+static const char *imp_types_find(Class cls, uint64_t sel, uint64_t imp)
+{
     /* the method for this selector first; then any with this IMP (method_exchangeImplementations
      * moved it under another selector, whose encoding a swizzle shares) */
     for (int pass = 0; pass < 2; pass++)

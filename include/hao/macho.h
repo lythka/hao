@@ -103,6 +103,8 @@ struct hao_image {
     int refused_companion_ordinal; /* strong dependency refused while binding this image */
     bool binding, checking_dependencies, dependencies_checked;
     struct hao_image *objc_name_previous; /* immutable after ObjC registration */
+    uint64_t objc_first_class; /* first registered declaration, for loadable bundle reflection */
+    bool objc_bundle_ready;    /* release-published after initialization succeeds */
     bool objc_prepared_early, native_ctor_pending;
     size_t objc_early_event;
     size_t framework_bundle_path_length;
@@ -121,6 +123,7 @@ struct hao_image {
     void *jit_slot;             /* code-cache word holding `base` for PIC code */
     void *aot;                  /* loaded AOT cache in the code cache (jit.c aot_publish) */
     uint64_t aot_size, aot_cpu; /* its size and the CPU profile it was translated under (hao/aot.h cpu_profile) */
+    void *aot_mapped;           /* initialized runtime image pinned with its immutable mapped-code descriptor */
     void *aot_lazy;             /* its lazy install record (jit.c aot_lazy), or NULL when installed whole */
     uint8_t aot_state;          /* what hao_aot_load found (HAO_AOT_STATE_*, hao/aot.h): AOT use records */
     uint64_t jit_blocks;        /* blocks of this image the JIT translated (jit.c emit_block, atomic) */
@@ -235,6 +238,8 @@ void hao_slice_hand(hao_slice *sl);
 extern int hao_slice_test_path;
 /* The rule hao_slice_open maps a file by: owner uid, mode, its volume's
  * statfs flags, and whether the file has no ACL (the lookup said ENOENT). */
+struct stat;
+bool hao_file_fixed(int fd, const struct stat *st);
 bool hao_slice_fixed_rule(uid_t uid, mode_t mode, uint32_t mnt_flags, bool acl_none);
 
 /* Load path (fat or thin), choose arm64e (else arm64) slice, map, apply
@@ -273,6 +278,10 @@ hao_image *hao_load_bundle_cb(const char *path, hao_resolver resolve, hao_mapped
  * (bridge.c tab_put). */
 extern uint64_t hao_ncache_gen;   /* src/macho.c */
 static inline void hao_ncache_invalidate(void) { __atomic_add_fetch(&hao_ncache_gen, 1, __ATOMIC_SEQ_CST); }
+/* Bumped whenever a guest image is registered or released (here), and only then: answers derived
+ * from guest images (a guest type's walk facts, swiftvalue/Facts.c) are remembered per generation. */
+extern uint64_t hao_image_gen;   /* src/macho.c */
+static inline uint64_t hao_image_generation(void) { return __atomic_load_n(&hao_image_gen, __ATOMIC_ACQUIRE); }
 /* Add an image built elsewhere (dsc.c) to hao_images, in load order. */
 void hao_image_register(hao_image *img);
 /* Map only (no fixups, no binding): for offline translation. */

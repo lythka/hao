@@ -162,6 +162,23 @@ hao_thread *hao_current_peek(void)
     return pthread_getspecific(thread_key);
 }
 
+/* dlsym(RTLD_DEFAULT, NAME) for hao's own lazily resolved symbols, whose
+ * callers look a missing symbol up again on a later call (HAO_DLSYM). dyld's
+ * lookup can ask the malloc zones for a size, and a program may install its
+ * own zone functions (an allocator shim): those are guest code, and their
+ * callback reaches the same unresolved site again before this lookup
+ * returns, without end. A lookup nested in one on the same thread therefore
+ * reports the symbol missing; the outer lookup still resolves it. */
+void *hao_dlsym(const char *name)
+{
+    hao_thread *t = hao_current_peek();
+    if (t && t->dlsym_depth) return NULL;
+    if (t) t->dlsym_depth++;
+    void *p = dlsym(RTLD_DEFAULT, name);
+    if (t) t->dlsym_depth--;
+    return p;
+}
+
 /* Size of a new guest stack. A guest thread runs on its own native thread,
  * so it gets that thread's stack size (pthread_attr_setstacksize reaches
  * the native pthread_create); the main thread gets the larger of
@@ -228,6 +245,7 @@ hao_thread *hao_current(void)
         t = thread_new();
         t->sync_masked = sigismember(&old, SIGSEGV) == 1 || sigismember(&old, SIGBUS) == 1;   /* hao_probe_safe */
         __atomic_fetch_add(&hao_threads_live, 1, __ATOMIC_RELAXED);
+        t->crit = hao_crit_depth();
         pthread_setspecific(thread_key, t);
         hao_thread_register(t);
     }
@@ -289,14 +307,24 @@ void hao_fork_init(void) { pthread_once(&fork_once, fork_register); }
 
 int hao_crit_depth(void) { return (int)(intptr_t)pthread_getspecific(crit_key); }
 
-void hao_crit_enter(void) { pthread_setspecific(crit_key, (void *)(intptr_t)(hao_crit_depth() + 1)); }
+/* The depth is also kept in the thread's hao_thread (t->crit), before a
+ * section's locks are taken and after they are released, so that a guest
+ * thread_suspend of this thread can wait until it is outside every one. */
+void hao_crit_enter(void)
+{
+    int d = hao_crit_depth() + 1;
+    pthread_setspecific(crit_key, (void *)(intptr_t)d);
+    hao_thread *t = pthread_getspecific(thread_key);
+    if (t) __atomic_store_n(&t->crit, d, __ATOMIC_RELEASE);
+}
 
 void hao_crit_leave(void)
 {
     int d = hao_crit_depth() - 1;
     pthread_setspecific(crit_key, (void *)(intptr_t)d);
-    if (d) return;
     hao_thread *t = pthread_getspecific(thread_key);
+    if (t) __atomic_store_n(&t->crit, d, __ATOMIC_RELEASE);
+    if (d) return;
     if (t && __atomic_load_n(&t->sig_pending, __ATOMIC_RELAXED))
         hao_signal_redeliver(t, __atomic_exchange_n(&t->sig_pending, 0, __ATOMIC_ACQ_REL));
 }
@@ -3101,6 +3129,10 @@ void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
     ucontext_t *uc = ctx;
     uint64_t rip = uc->uc_mcontext->__ss.__rip;
     uint64_t addr = (uint64_t)(uintptr_t)si->si_addr;
+    /* A fault in the immutable mapped cache itself cannot be resumed as
+     * guest code. Data accesses by mapped blocks still use guest delivery. */
+    if ((sig == SIGBUS || sig == SIGSEGV) && si->si_code > 0 && si->si_code < 0x10000 && hao_aot_mapped_address(addr))
+        _exit(128 + sig);
     /* hao_probe_read8's load: it reports the failure (signals.c, fault-tolerant reads) */
     if (rip == (uint64_t)(uintptr_t)hao_probe_read8_load && (sig == SIGSEGV || sig == SIGBUS)) {
         __atomic_fetch_add(&hao_probe_faults, 1, __ATOMIC_RELAXED);
@@ -3116,6 +3148,30 @@ void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
         hao_fault_act_note(HAO_ACT_STALE, sig, addr, rip, uc, tok);
         fault_resume(uc, fe, HAO_RESUME_STALE);
         return;
+    }
+    /* A fork child whose executable memory is frozen (jit.c W^X) runs none written before the fork. A native
+     * caller of a thunk or island entry handed out then lands here: run the stub on the context (it only sets
+     * r11 and r10) and go on at hao_callback_entry, as the stub would have. Anything else there is
+     * translated code, which cannot be resumed: said once, then the fatal report below. */
+    if (rip == addr && hao_wx_frozen()) {
+        uint64_t r10 = uc->uc_mcontext->__ss.__r10, r11 = uc->uc_mcontext->__ss.__r11;
+        bool xor10;
+        if (hao_wx_stub_follow(rip, &r10, &r11, &xor10)) {
+            __atomic_fetch_add(&hao_nx_faults, 1, __ATOMIC_RELAXED);
+            hao_fault_act_note(HAO_ACT_NX, sig, r11, *(uint64_t *)(uintptr_t)uc->uc_mcontext->__ss.__rsp, uc, tok);
+            uc->uc_mcontext->__ss.__r11 = r11;
+            uc->uc_mcontext->__ss.__r10 = r10;
+            if (xor10) uc->uc_mcontext->__ss.__rflags = (uc->uc_mcontext->__ss.__rflags & ~(uint64_t)0x8d5) | 0x44;   /* CF PF AF ZF SF OF; ZF PF */
+            uc->uc_mcontext->__ss.__rip = (uint64_t)(uintptr_t)hao_callback_entry;
+            fault_resume(uc, fe, HAO_RESUME_NX);
+            return;
+        }
+        if (hao_wx_covers(rip, 1)) {
+            char b[160];
+            int n = snprintf(b, sizeof b, "hao: fork child: code at %#llx was written before the fork and cannot run here\n",
+                             (unsigned long long)rip);
+            if (n > 0) hao_diag_write(b, (size_t)n < sizeof b ? (size_t)n : sizeof b - 1);
+        }
     }
     if (hao_opt.crash_trace && !(rip == addr && (hao_image_for_code(rip) || hao_is_trap(rip)))) {
         /* raw log first: the formatted report below may itself fault */
@@ -3184,7 +3240,7 @@ void hao_on_fault(int sig, siginfo_t *si, void *ctx, uint64_t tok)
          * HELPER, unless it is that instruction's fetch (a reader that bypassed hao_code_read32) */
         hao_thread *t = hao_current_peek();
         uint64_t h = t ? t->cpu.host_scratch[HAO_SCRATCH_HELPER] : 0;
-        bool guest = t && (hao_in_code_cache(rip) || (h && addr - h >= 4));
+        bool guest = t && (hao_in_code_cache(rip) || hao_aot_mapped_text(rip) || (h && addr - h >= 4));
         const hao_image *pi = NULL;
         int r = hao_code_poison_fault(addr, (uc->uc_mcontext->__es.__err & 2) != 0, guest, &pi);
         if (r > 0) {
@@ -5232,6 +5288,9 @@ static void init_tree(hao_image *im, int depth)
         if (!im->dep_upward[k] && im->dep_handle[k] == GUEST_DEP && im->dep_image[k]) init_tree(im->dep_image[k], depth + 1);
     hao_guest_image_init(im);
     im->init_state = 2;
+    if (!im->released && !im->companion_rollback &&
+        ((const struct mach_header_64 *)(uintptr_t)im->base)->filetype == MH_BUNDLE)
+        __atomic_store_n(&im->objc_bundle_ready, true, __ATOMIC_RELEASE);
 }
 
 /*
@@ -5551,9 +5610,25 @@ static const char *native_bundle_class(const void *cls)
     hao_identity_info info;
     return hao_identity_guest_image(cls, &info) ? info.path : NULL;
 }
+static const void *native_bundle_principal(const char *path)
+{
+    if (!path || path[0] != '/') return NULL;
+    char canonical[PATH_MAX];
+    const char *name = realpath(path, canonical);
+    if (!name) name = path;
+    /* Foundation can hold its own locks here. Published images and their
+     * paths remain allocated: no loader lock or class realization needed. */
+    for (hao_image *im = __atomic_load_n(&objc_named_images, __ATOMIC_ACQUIRE); im; im = im->objc_name_previous)
+        if (__atomic_load_n(&im->objc_bundle_ready, __ATOMIC_ACQUIRE) &&
+            !__atomic_load_n(&im->released, __ATOMIC_ACQUIRE) &&
+            !strcmp(im->path, name)) return (const void *)(uintptr_t)im->objc_first_class;
+    return NULL;
+}
 bool hao_native_bundles_init(void)
 {
     __atomic_store_n(&hao_companion_rollback_gate, hao_rollback_companion_load, __ATOMIC_RELEASE);
+    void (*principal)(hao_bundle_principal_fn) = dlsym(RTLD_DEFAULT, "hao_identity_set_bundle_principal");
+    if (principal) principal(native_bundle_principal);
     hao_bundle_install2_fn install2 = (hao_bundle_install2_fn)dlsym(RTLD_DEFAULT, "hao_identity_bundle_hooks2");
     if (install2) {
         native_open = install2(native_bundle_open2, native_bundle_sym2, native_bundle_close, native_bundle_class, native_bundle_expand);

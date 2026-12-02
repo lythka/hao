@@ -44,9 +44,11 @@ hao's x86_64 code under Rosetta), Xcode's clang and swiftc with arm64e,
 Python 3.14 and `timeout` in `PATH`. No test needs root or the network, and
 none launches a GUI application, app extension or XPC service.
 
-Some cases use inputs that are not in this repository. Without them those
-cases print a `SKIP` line that `tests/expected-skips.txt` accepts, so the run
-still passes:
+Some cases use inputs that are not in this repository. The gate supplies
+them; without one those cases print a `SKIP` line that
+`tests/expected-skips.txt` does not accept, so the run fails rather than
+passing with cases unrun. `tests/expected-skips.txt` lists only what a host
+cannot run at all (the Rosetta-only cases):
 
 | Input | Used by | What to supply |
 |---|---|---|
@@ -115,6 +117,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/dylibs | PASS | 4 | |
 | guest/eh | PASS | 19 | |
 | guest/aotdefault | PASS | 3 | `hao --aot` with no FILE: the default set from aot-list, else stub-identities (HAO_AOT_LIST_DIR); missing files counted; lists others can write not used; [N/M] lines; valid caches skipped; `--check` valid/missing/stale; `--auto` waits for free space (HAO_AOT_FREE_MB); `hao --aot FOLDER` and aot-apps cache an installed app's ARM programs and hao stubs, not universal files or symlinks; an aot-apps others can write is not used |
+| guest/aotburst | PASS | 3 | interim lazy AOT copy and chaining bursts: N=2000 functions, then primed sources branching to distant targets, serially and on four threads; native arm64 output, at most one write alias (two mach_vm_map) per RATIO=8 copied blocks; per-block copying and copy-only batching fail |
 | guest/dlrpath | PASS | 3 | dlopen of @rpath, @executable_path and @loader_path names from an app bundle: resolved from the calling guest image; an ARM-only dylib loads as a guest image, a universal one natively |
 | guest/fenv | PASS | 1 | |
 | guest/hostcode | PASS | 2 | calls through dlsym pointers: the host-code check answers from the image (0 kernel walks); a pointer to native data is still refused |
@@ -124,6 +127,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/footprint | PASS | 49 | kernel footprint ledger minus exclusive charged Rosetta regions and page tables; native/x86 allocation and alias controls |
 | guest/fork | PASS | 45 | |
 | guest/forkabort | PASS | 1 | a fork child aborts after getpid and getppid: with `HAO_CRASH_TRACE=1` its abort report (JIT, `--interp`) names the fork and lists the thread's last native calls (fork, getpid, getppid, abort) with their lr. Before, neither line was there |
+| guest/forkchild | PASS | 5 | a guest thread forks inside a native callback (qsort comparator) while another runs; the child runs guest code and native calls of a function pointer and a block handed out before the fork and of a new one, then exits with a value. Native-equal under JIT, `--interp` and AOT, each as is and with `HAO_FORK_NOEXEC=1` (child executable memory read-only and frozen, as on an Intel Mac). Before the change the noexec JIT and AOT children died on their first translated block, and every noexec child on its first thunk |
 | guest/fpscalar | PASS | 55 | |
 | guest/fullcache | PASS | 6 | |
 | guest/fwbundle | PASS | 20 | a guest framework finds its bundle by identifier (`bundleWithIdentifier:` then a resource), by class (plain, resilient-ancestry, generic and pure Swift classes) and in `Bundle.allFrameworks`: equal to native arm64 under JIT, `--interp` and AOT. Without the framework's CFBundle the identifier lookup is nil (the control) |
@@ -188,11 +192,16 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/stackguard | PASS | 1 | |
 | guest/svarchdiff | PASS | 1 | the walker on guest values holding Swift.Float16 (declared differently by architecture, frozen): refused; its Float16 refusals are checked only where this host's libswiftCore is the build `src/archdiff_gen.inc` describes; generic Float16 sizes, copies, Optionals and collections through the native metadata (a stub hao gives a 2-byte POD's witnesses) equal native arm64 under JIT, `--interp` and AOT |
 | guest/mkgeometry | PASS | 2 | MapKit geometry functions passing or returning 32-byte HFAs (MKMapRect, MKCoordinateRegion) by value, including two without a header: native arm64 results under JIT, `--interp`, helpers-only and AOT; the six rows `src/aggspi_gen.inc` added for them fail without them |
+| guest/catunits | PASS | 15 | Mac Catalyst UIKit C functions (UIRectFill's CGRect, CGSize/BOOL/double, CGPoint/CGSize results) through interface-unit records from generated records (Mac Catalyst SDK headers checked against both binaries), as an embedded Catalyst process (`hao-embed --host-test`, `arch -x86_64`) binding the native iOSSupport UIKitCore: native arm64 results under JIT, `--interp` and AOT with all records bound; without the unit UIRectFill draws nothing (the control) |
+| guest/ifunitspot | PASS | 10 | interface-unit records from generated records (IOKit functions from headers IOKit's umbrella does not include, checked against both binaries; WebKit SPI typed from code), written as units keyed by the host's x86_64 IOKit and WebKit: seven pointer arguments and a double, guest callbacks named by the masks; CoreFoundation and CoreGraphics functions with aggregates the register bridge misplaces (CFGregorianDateIsValid, CFAbsoluteTimeGetDifferenceAsGregorianUnits, CGAffineTransformMakeWithComponents: kind A records); native arm64 results under JIT, `--interp` and AOT, 4 units loaded, 12 records bound |
 | guest/optdata | PASS | 30 | Foundation.Data? arguments and result of a native Swift library through interface-unit kind D: native arm64 results under JIT, `--interp`, helpers-only and AOT; without the unit a nil argument arrives as an empty Data (the control) |
 | guest/stackpackfp | PASS | 30 | a native Swift initializer whose packed arm64 stack arguments (CGFloat? tags, Bools) end with a CGFloat, typed by an interface-unit kind K record that lists the CGFloat as an 8-byte slot: native arm64 values under JIT, `--interp`, helpers-only and AOT; without the unit the call-site layout gives the same values |
 | guest/swifttextalign | PASS | 30 | `NSTextAlignment` (Center and Right are 1 and 2 on arm64, 2 and 1 on x86_64) through a native Swift library: a property setter and getter, a parameter after a `String?` and an object, an unlabeled parameter and a result, converted by their demangled names; native arm64 results under JIT, `--interp`, helpers-only and AOT. Before the conversion the native side read a guest's center as right |
 | guest/svconformance | PASS | 2 | published existentials: a guest conformance to a native protocol (class-bound and opaque) refused as not certified (not known wrong; a zeroed witness table word is), a guest protocol's existential with guest conformances admitted |
 | guest/swift-object-callbacks | PASS | 5 | |
+| guest/zone-shim | PASS | 3 | |
+| guest/suspend-translate | PASS | 10 | |
+| guest/page-placement | PASS | 3 | matches trivially on a 16 KiB host; the 4 KiB case needs an Intel Mac |
 | guest/swiftcallee | PASS | 1 | guest closures passed to a native generic Swift function return T through its indirect result buffer; the native helper's symbol table is emptied so dladdr names nothing, and the callee is Swift by the guest's bound import name |
 | guest/swiftlate | PASS | 4 | |
 | guest/swiftls | PASS | 5 | |
@@ -227,11 +236,15 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/keypath-identity | PASS | 2 | |
 | guest/late-method-signatures | PASS | 10 | |
 | guest/native-bundle | PASS | 5 | loads a plug-in `.bundle` into a command-line guest |
+| guest/bundle-principal | PASS | 24 | headless NSBundle principal-class fallback; guest/native callers, concurrent queries and subclass overrides |
+| guest/routed-argv0 | PASS | 21 | native ARM vs CLI handoff for custom/empty argv0, thin/fat targets, supplied/empty environment and negative controls |
+| guest/routed-start | PASS | 9 | native initializer arguments, name, path and carried metadata; concurrent first queries, one exec, stale handoff and signature refusals |
 | guest/objc-class-order | PASS | 6 | |
 | guest/objcvascope | PASS | 2 | |
 | guest/stubcat | PASS | 20 | an `@objc` extension on a Swift class with resilient ancestry (a category on its ObjC class stub, `__objc_catlist2`): responds, conforms, protocol dispatch, KVC and a class method equal native arm64 under JIT, `--interp` and AOT. Without attaching, the setter is an unrecognized selector (the control) |
 | guest/unarchbool | PASS | 3 | NSUnarchiver decoding with arm64's `@encode(BOOL)` ("B") of archives holding 'c' and 'B': value, array, struct, multiple values, a struct named with a 'B', no size; native arm64 output under JIT, `--interp` and AOT. Without the conversion, an archived 'c' throws NSArchiverArchiveInconsistency (the control) |
 | guest/labelalign | PASS | 3 | `NSTextAlignment` through native classes the SDK headers do not list: MapKit's `_MKUILabel` and `MKMultiPartLabel` (`textAlignment`, read back through `NSControl` and the label's paragraph style) and PDFKit's `PDFAnnotation` (`alignment`, read back as `/Q`); native arm64 output under JIT, `--interp` and AOT. Without the conversion a guest's center is drawn right-aligned and stored as `/Q 2` |
+| guest/catstart | PASS | 3 | a Mac Catalyst UIKit program starts and prints native arm64's output under JIT, `--interp` and AOT: class registration of the iOSSupport guest images reads no selector name through a method whose selector reference is not a selector (src/vecsig.c); without the check it faults at startup |
 | guest/defs | PASS | 10 | definitions files (`src/defs.c`, `hao/defs.h`) from the test switch `HAO_DEFS_DIR` (a TEST_SWITCHES build): with `HAO_OBJC_ENUM_HIDE=_MKUILabel` the class's alignment arrives swapped, and a definitions file holding its two `objc-enum` rows makes it native-equal under JIT, `--interp` and AOT; a definitions file's Swift walk `type` row for `InlineArray<2, Int>` with `require` (libswiftCore's LC_UUID) and the live `layout` passes the value as native does in all three, with another UUID or layout it is refused; `tests/guest/swiftcallcb.sh`'s `call`/`value` rows with their value type's walk row (`require`, `layout`, `override`) make that test native-equal in all three, and without the definitions file it differs; an `ifunit` line types a library with no unit file, and a unit file wins over it; the update's tables replace the baseline's one table at a time and only with a higher version; wrong build, bad sha256, group-writable file or directory, symlink and format 2 are each one `definitions file ... refused` line with the behaviour of no definitions file; a directory file whose name disagrees with its header is refused and a `.part` file is not read; `hao --defs-check` exit codes 0/1/2, row counts, the owner rule, a temporary `.NAME.part` accepted by content; `hao --defs-formats` prints `1` |
 | guest/valist | PASS | 10 | Swift's `__VaListBuilder` as guest code inlines it with the arm64 layout: `withVaList` into `vsnprintf`, a list whose storage grows, `String(format:)`, an empty list and 2,000 builders made and released equal native arm64 under JIT, `--interp` and AOT. Without `src/valist_builder.c` the first growth aborts on the unresolved `deallocStorage` (the control) |
 | host/runtime | PASS | 2 | |
@@ -241,7 +254,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | host/contract | PASS | 1 | `contract.json` through the vendored hao-patcher checker (`tools/hao-contract`, pinned in `PIN`): no tracked file names a home folder or a private name (names from the local private-names file; `tests/aot/policy.c` is allowed its example home folders), `generated.lock` matches every `src/*_gen.inc` byte for byte, cache tables carry `HAO_GEN_OS_BUILD` and every format is `HAO_GEN_FORMAT`; the vendored copy matches its pin. A hand-edited table fails |
 | host/catalog-gate | PASS | 17 | `tools/hao_catalog_gate.py` on a synthetic cache: entries read from the pointer-keyed table and the flat list (one missing from either is still checked); a catalog Optional with libswiftCore's generic witnesses passes, one with a compiler-specialized witness fails closed; the fast-path count; generated.lock, value contracts (cache UUID, anchor bytes) and code changed under an unchanged UUID, unless only by reviewed edits (`--accept-edits`); a rebuilt family's images by LC_UUID, `__TEXT` size and export offsets |
 | host/swift-keys | PASS | 1 | `tools/hao_swift_keys.py` on synthetic logs: `hao-swift-key` and `hao-swift-audit` records among other lines (prefixed, malformed, another version), walk-table coverage, keys under another cache that the table lists, heap keys a catalog names, the TSV and walk-facts specs outputs |
-| host/sigpolicy | SKIP (expected) | 1 | the profile cases need `PROFILE`; the hao cases x86_64 hardware |
+| host/sigpolicy | SKIP (expected) | 1 | the profile cases need `PROFILE`; the hao cases x86_64 hardware (`BUILD_KIT` builds the programs to copy to an x86_64 Mac, `PREBUILT` runs them there) |
 | host/near-map | PASS | 1 | |
 | host/dscselhoist | PASS | 1 | |
 | host/swiftvalue | PASS | 1 | |
@@ -431,18 +444,44 @@ integer result, an object argument, a struct result the signature path
 places, a class method, a super send) and to a guest method, under the JIT
 and an AOT cache, each with the per-(class, selector, IMP) method record
 and without it (`HAO_NO_OBJC_RECORD=1`), then once with
-`HAO_BRIDGE_STATS=1` for the message counters. Every run's results must
-match native arm64; ns per message has no pass/fail threshold. Measured
+`HAO_BRIDGE_STATS=1`, which must report guest and native sends and records
+with none refused for capacity (`full=0`). Every run's results must match
+native arm64; ns per message has no pass/fail threshold. Measured
 2026-11-30 on the Apple-silicon development host under Rosetta (N=200000,
 JIT): about 155 ns a native instance message without the record and 80 ns
 with it, a class method 380 and 73 ns, a guest method 29 ns either way.
 
-`guest/objcrecord` sends a native class's variadic method once (making its
-message record), adds the method's va_list sibling with `class_addMethod`,
-then sends it a `%f` format and a double: JIT, interpreter and AOT, with
-records on and off, must print what native arm64 prints. Before the variadic
-recipe was decided per message, every records-on run returned -1 instead of
-93.
+`perf/budgets` (tests/perf/run.sh, serial) is the per-call budget gate:
+guest benchmarks of native C calls, bare IMPs, callbacks, blocks, enum and
+format selectors (boundary_bench.m), native calls in a libSystem-only process
+(cbench.c), Swift values through native witnesses, SwiftUI wrappers, key
+paths and modifiers (swift_bench.swift), each run twice under the JIT with
+results equal to native arm64, and the value walk alone in a host process
+(svbench.swift). A shape over its budget in tests/perf/budgets.txt fails;
+budgets are 5-10x the 2026-12-01 host numbers, and each per-call regression
+found that day (a symbol search, Mach reads or a demangle per call) was
+10-100x. `SAMPLE=1` writes a sampled profile of each failing shape
+(tests/perf/sampler.c, an in-process sampler loaded with
+DYLD_INSERT_LIBRARIES; no debugger).
+
+`perf/hotpath-lint` (tools/hotpath_lint.py) builds libhao's call graph from
+its disassembly and lists every expensive call (dladdr, dlsym, class_copy*,
+mangled-name lookups, Mach messages, malloc, mutexes) reachable from the
+per-call entry points; one not in tools/hotpath-allow.txt fails. Regenerate
+the file with `--write-allow` in the commit that adds the edge and give the
+line its verdict (memo-miss, cold or accepted).
+
+`guest/objcrecord` sends native methods once (making their message
+records), then changes what the same messages reach: the variadic method
+gains its va_list sibling with `class_addMethod` and, in another class,
+through a category in a library loaded later; the declaring owner's IMP is
+replaced while a subclass keeps its own; and a subclass adds an override
+with the inherited IMP and a different argument encoding (an integer becomes
+a mixed aggregate). JIT, interpreter and AOT, with records on and off, must
+print what native arm64 prints. Before the variadic recipe was decided per
+message, every records-on run returned -1 instead of 93; before the record
+was keyed by the Method's encoding, the same-IMP override returned
+4615063718147915776 instead of 79.
 
 `aot/round16` (also in `make unit`) compares the specialized finite
 binary64-to-binary16 rounding with the unchanged general converter: all
@@ -707,3 +746,5 @@ explicit helper selection, unchanged native helper spawning, policy refusals,
 unchanged file hashes and deep signature verification. All processes have a
 60-second deadline. The run step refuses root, Apple silicon and Rosetta.
 It is intentionally outside the host `tests/check.list`.
+
+`make mapped-aot-test` also runs `tests/aot/combined.sh`: native ARM differential for a mapped caller, batched v8 dylib and mapped callback, ready-link batching, alias mode and independently validated copy/JIT fallbacks.

@@ -1156,15 +1156,34 @@ static int native_empty_case(const void *payload, uint64_t offset, unsigned empt
  * Any other payload, one with a layout the guest compiler fixed, writes its
  * inhabitants inline in arm64's encoding (the caller's rule). A field with a
  * count arm64 code has otherwise (arm_xi: Data) ends the search. */
+#ifdef HAO_SWIFT_VALUE_RUNTIME
+/* TYPE's enum tag witnesses (getEnumTag, destructiveInjectEnumTag) are native code: remembered per
+ * (metadata, getEnumTag), the inject witness checked on each hit, as native_tag_witnesses is (the walk
+ * asked dladdr for both at every value). */
+static hao_gmap enum_tag_witness_kinds = HAO_GMAP_INIT(4, 2, 6, 14);   /* (metadata, getEnumTag) -> inject, 1 native or 2 not */
+static bool native_enum_tag_witnesses(const void *type)
+{
+    uint64_t get = (uint64_t)(uintptr_t)((void *const *)vwt(type))[11], inject = (uint64_t)(uintptr_t)((void *const *)vwt(type))[13];
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, get};
+    const uint64_t *e = type && get ? hao_gmap_get(&enum_tag_witness_kinds,key) : NULL;
+    if (e && e[2] == inject) return e[3] == 1;
+    bool native = true;
+    for (unsigned slot = 11; slot <= 13 && native; slot += 2) {
+        uint64_t f = slot == 11 ? get : inject;
+        Dl_info info;
+        if (!f || hao_is_trap(f) || hao_image_for_code(f) || hao_guest_of_entry(f) ||
+            !dladdr((const void *)(uintptr_t)f,&info) || !info.dli_fname) native = false;
+    }
+    uint64_t value[2] = {inject, native ? 1 : 2};
+    if (type && get && !e) reflect_remember(&enum_tag_witness_kinds,key,value,2);
+    return native;
+}
+#endif
 static const void *native_xi_writer(reflection *r, const void *type, const void *single, uint64_t *at)
 {
 #ifdef HAO_SWIFT_VALUE_RUNTIME
-    for (unsigned slot = 11; slot <= 13; slot += 2) {   /* getEnumTag, destructiveInjectEnumTag */
-        uint64_t f = (uint64_t)(uintptr_t)((void *const *)vwt(type))[slot];
-        Dl_info info;
-        if (!(vwt(type)->flags & 0x00200000) || !f || hao_is_trap(f) || hao_image_for_code(f) || hao_guest_of_entry(f) ||
-            !dladdr((const void *)(uintptr_t)f,&info) || !info.dli_fname) return NULL;
-    }
+    /* getEnumTag and destructiveInjectEnumTag native code */
+    if (!(vwt(type)->flags & 0x00200000) || !native_enum_tag_witnesses(type)) return NULL;
     uint64_t off = 0;
     const void *t = single;
     for (unsigned depth = 0; depth <= HAO_SV_DEPTH_LIMIT; ++depth) {

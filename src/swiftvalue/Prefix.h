@@ -18,6 +18,8 @@
 #define discover_enum_case hao_sv_discover_enum_case
 #define discover_fixed_enum_case hao_sv_discover_fixed_enum_case
 #define common_leaf_value hao_sv_common_leaf_value
+#define resolve_type_name hao_sv_resolve_type_name
+#define resolve_names_fork_child hao_sv_resolve_names_fork_child
 #define common_c_record hao_sv_common_c_record
 #define common_byte_optional_case hao_sv_common_byte_optional_case
 #define copy_enum_empty hao_sv_copy_enum_empty

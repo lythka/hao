@@ -54,6 +54,8 @@ static void eb_merge(uint8_t *dst, uint8_t c) { if (c > *dst) *dst = c; }
 static int hfa_esz(char k) { return k == 'f' ? 4 : k == 'Q' ? 16 : 8; }
 
 typedef struct hsig {
+    struct hsig *next;
+    const char *encoding;
     htype ret;
     int nargs;
     bool simple;
@@ -736,9 +738,10 @@ static hsig *parse_sig(const char *enc)
 
 /* cache by encoding string contents: hash buckets of parsed signatures. It never fills up (a
  * full fixed table used to make every later signature look "simple"). */
-#define SIGCACHE 4096
-typedef struct signode { struct signode *next; char *enc; hsig *sig; } signode;
-static signode *sigcache[SIGCACHE];
+enum { SMALL_BUCKETS = 256, LARGE_BUCKETS = 4096 };
+static hsig *small_cache[SMALL_BUCKETS];
+static hsig **large_cache;
+static unsigned small_count;
 static pthread_mutex_t sig_lock = PTHREAD_MUTEX_INITIALIZER;
 
 /* fork child: see the lock comment in jit.c */
@@ -751,20 +754,32 @@ void hao_abi_fork_child(void)
 
 static uint32_t strhash(const char *s) { uint32_t h = 2166136261u; while (*s) h = (h ^ (uint8_t)*s++) * 16777619u; return h; }
 
-static signode *sig_node(const char *enc);
+static hsig **sig_bucket(uint32_t hash)
+{
+    hsig **large = __atomic_load_n(&large_cache, __ATOMIC_ACQUIRE);
+    return large ? &large[hash % LARGE_BUCKETS] : &small_cache[hash % SMALL_BUCKETS];
+}
+
+static hsig *cached_sig(hsig **bucket, const char *enc)
+{
+    for (hsig *s = __atomic_load_n(bucket, __ATOMIC_ACQUIRE); s; s = s->next)
+        if (!strcmp(s->encoding, enc)) return s;
+    return NULL;
+}
+
+static hsig *sig_node(const char *enc);
 hsig *hao_sig(const char *enc)
 {
-    signode *n = sig_node(enc);
-    return n ? n->sig : NULL;
+    return sig_node(enc);
 }
 
 /* hao_sig's interned parse with the copy of enc it is filed under: both live for the process, so a
  * caller may keep them (objc.c's message records) where the original string could be freed. */
 const void *hao_sig_interned(const char *enc, const char **copy)
 {
-    signode *n = sig_node(enc);
-    *copy = n ? n->enc : NULL;
-    return n ? n->sig : NULL;
+    hsig *s = sig_node(enc);
+    *copy = s ? s->encoding : NULL;
+    return s;
 }
 
 /* An ObjC method encoding's facts for objc_msgSend to a native IMP (objc.c msg_record), from its
@@ -783,43 +798,37 @@ void hao_sig_msgsend_facts(const void *sig, bool *simple, unsigned *codeslots, b
 }
 
 /* A message record's first message and every signature call ask, so a cached
- * encoding is found without the lock (enc is published last, with release);
- * only a new one takes sig_lock, inside a hao critical section. */
-static signode *sig_node(const char *enc)
+ * encoding is found without the lock (a node is published with release and
+ * never changes); only a new one takes sig_lock, inside a hao critical
+ * section. Typical processes need only the small index; under the lock it
+ * grows by giving each new bucket its small bucket's chain. */
+static hsig *sig_node(const char *enc)
 {
     if (!enc) return NULL;
-    uint32_t h = strhash(enc) & (SIGCACHE - 1);
-    /* Nodes, copied encodings and parsed signatures live for the process.
-     * Acquire publication permits lock-free hits during block preparation. */
-    signode *n = __atomic_load_n(&sigcache[h], __ATOMIC_ACQUIRE);
-    for (signode *hit = n; hit; hit = hit->next)
-        if (!strcmp(hit->enc, enc)) return hit;
+    uint32_t hash = strhash(enc);
+    hsig *s = cached_sig(sig_bucket(hash), enc);
+    if (s) return s;
     hao_crit_enter();
     pthread_mutex_lock(&sig_lock);
-    n = __atomic_load_n(&sigcache[h], __ATOMIC_RELAXED);
-    while (n && strcmp(n->enc, enc)) n = n->next;
-    if (!n) {
-        n = malloc(sizeof *n);
-        char *copy = strdup(enc);
-        if (!n || !copy) hao_oom("signature cache");
-        n->enc = copy;
-        n->sig = parse_sig(enc);
-        n->next = __atomic_load_n(&sigcache[h], __ATOMIC_RELAXED);
-        __atomic_store_n(&sigcache[h], n, __ATOMIC_RELEASE);
+    hsig **bucket = sig_bucket(hash);
+    s = cached_sig(bucket, enc);
+    if (!s) {
+        if (!large_cache && small_count == SMALL_BUCKETS) {
+            hsig **large = hao_alloc_check(malloc(LARGE_BUCKETS * sizeof *large), "signature cache");
+            for (unsigned k = 0; k < LARGE_BUCKETS; k++) large[k] = small_cache[k % SMALL_BUCKETS];
+            __atomic_store_n(&large_cache, large, __ATOMIC_RELEASE);
+            bucket = &large[hash % LARGE_BUCKETS];
+        }
+        char *copy = hao_alloc_check(strdup(enc), "signature cache");
+        s = parse_sig(copy);
+        s->encoding = copy;
+        s->next = __atomic_load_n(bucket, __ATOMIC_RELAXED);
+        __atomic_store_n(bucket, s, __ATOMIC_RELEASE);
+        if (!large_cache) small_count++;
     }
     pthread_mutex_unlock(&sig_lock);
     hao_crit_leave();
-    return n;
-}
-
-/* The encoding a parsed signature was interned under, for a refusal's record: a walk of the cache
- * without the lock (nodes are published with release and never freed), so a signal handler may use it. */
-static const char *sig_encoding(const hsig *s)
-{
-    for (unsigned h = 0; h < SIGCACHE; h++)
-        for (signode *n = __atomic_load_n(&sigcache[h], __ATOMIC_ACQUIRE); n; n = n->next)
-            if (n->sig == s) return n->enc;
-    return "?";
+    return s;
 }
 
 /* Interned parsed signatures and their copied encoding strings live for the
@@ -1431,7 +1440,7 @@ void hao_callback_with_sig(hao_cb_frame *f, void *sigp)
     hsig *s = sigp;
     if (s->unmarshalable) {
         hao_refusal_log_init();
-        hao_refusal_record("callback", sig_encoding(s), "signature not marshalled (too many arguments, too large an "
+        hao_refusal_record("callback", s->encoding, "signature not marshalled (too many arguments, too large an "
                            "aggregate or a malformed encoding)");
         uint64_t v[2] = {f->target, f->ret};
         hao_fatal_safe("bridge: REFUSED callback into guest: its signature is not marshalled (too many arguments, too large "
