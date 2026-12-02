@@ -76,6 +76,9 @@ change or delete the rest.
 
 ## What is in this release
 
+- ARM-only Chromium and Electron apps start: hao-runtime handles their own memory allocator, their sampling profiler
+  and their page processes, and programs that read their bundle's principal class, keep a custom `argv[0]` across
+  `exec` or check their identity early behave as they do on Apple silicon.
 - Graphics use OpenCore Legacy Patcher's Metal for the HD 4000.
 - The system's shared cache is rebuilt for this Mac during installation, with Swift metadata captured from use and
   Objective-C and Swift optimizations.
@@ -115,7 +118,6 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 
 - The first start-up after installing stays busy for several minutes.
 - Control Center takes several seconds to open the first time after a restart.
-- A crash report for `logind` can appear after the first start-up; Setup Assistant still completes.
 - Notification Center shows no widgets.
 - Weather's precipitation map does not show its rain colours.
 - Freeform quits when it opens a board.
@@ -127,7 +129,10 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 - Some apps still crash or don't work yet: [open issues](https://github.com/lythka/hao-patcher/issues).
 - Don't install macOS updates from System Settings.
 - Apps you download that are built only for Apple silicon (ARM-only) don't open yet: Finder marks them as not
-  supported.
+  supported. They can be prepared by hand with `tools/hao-embed`.
+- Programs that generate code while they run (the JavaScript engines in Chromium and Electron apps) are not supported
+  yet: such apps run only with `--js-flags=--jitless` (slower JavaScript, no WebAssembly).
+- In Chromium-based apps the GPU process does not start on this Mac, so they draw in software.
 
 ## Coming in v0.0.2
 
@@ -143,7 +148,7 @@ TODO(v0.0.1): add what the walkthrough saw; drop any line it shows fixed.
 
 ## Components
 
-TODO(v0.0.1): if hao-runtime rc6 ships, change the hao-runtime line to its commit and delete the `logind` known issue.
+TODO(v0.0.1): the hao-runtime line: the commit of rc7's squash on hao-runtime main (the one release.json pins).
 
 - hao-runtime: `5277488`
 - macOS 27.2.1 (26B131), with Intel drivers from macOS 26 (25G342)
