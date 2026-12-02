@@ -356,6 +356,38 @@ cannot recover the prototype.
 at load (`bridge: BIND CLASS SOURCE NAME`) and each entry point's and trap's
 first call (`bridge: ROUTE`); boundary-diff reads these lines.
 
+## Swift closures native code calls through the NX-fault path
+
+Swift function values that guest code made (a closure's function, a
+partial-apply forwarder, a reabstraction thunk) reached native code as guest
+addresses whenever they travelled in memory rather than in argument
+registers: an enum or generic payload passed by address (Foundation's JSON
+coding strategies), a generic value native witnesses call (a lazy sequence
+behind an existential), an indirect result. Each native call of one was an
+NX fault, about 25 µs or more under Rosetta. Such a value is signed for its
+function type with a constant discriminator (ADRP, ADD, MOV Xm #disc,
+PACIA). A nonzero discriminator also occurs in valid C code. The rewrite
+requires an exact Swift-mangled symbol at the target function start;
+stripped targets retain their guest addresses. The JIT and AOT writers load the function's Swift entry
+(`hao_swift_thunk_for`, one per function) in place of its address, from a
+literal after the block: the entry when it exists, else the guest address
+until the entry, made outside `jit_lock`, is written in; AOT caches list
+their literals for the loader (`include/hao/aot.h`). Guest code calling the
+value reaches the function through the dispatcher's alias. Test:
+`guest/closureentry` (-O: 5046 faults before, 0 after; -Onone: 2371, 0);
+perf rows `swiftbench lazyclosure`, `jsonclosure`, `guestclosure`.
+Limits: the interpreter (`--interp`) and `HAO_NO_SWIFT_THUNKS=1` keep the
+guest address (the fault path); a run split by a block boundary, a
+discriminator set before the ADRP, a function loaded from the GOT, async
+function records, ResumeParent and yield-once continuations (address-blended
+discriminators) and plain C function pointers stored in memory are not
+covered. At most 1024 literals wait for their entry at once; others keep
+the guest address. Mapped executable AOT keeps the original materialization: its
+immutable text cannot receive process-local thunk addresses. Lazy copied AOT
+relocates each block's literals inside the existing batched write window.
+A data slot that src/fnslots.c keeps raw for pointer
+identity no longer equals the code-made value of the same function.
+
 ## Signatureless callback arguments
 
 A plain callback has no arity, so hao can't tell how many argument registers
@@ -9094,3 +9126,46 @@ functions (`snprintf`) work.
 
 Validation: `guest/gap-ffivarguest` (xfail) calls a guest `long vsum(int,
 ...)` through `ffi_prep_cif_var`.
+
+
+## Closure entry and message dispatch optimization scope
+
+An experimental rewrite without the Swift-symbol eligibility guard was
+measured with the same diagnostic counters and JIT-only
+runtime in both runs. A warm menu reveal settled in 1413 ms before and 1380 ms after closure
+materialization rewriting (6 changed frames each; 21.4 and 23.1 fps; longest
+gap 100 ms in both). This single paired observation does not establish a
+repeatable frame-rate gain or meet the 1 s / 60 fps target. These numbers
+are not acceptance of the guarded implementation. A post-restart
+run still compiling code was excluded from the warm comparison.
+
+Over the approximately 11.8 s snapshot window containing one warm open,
+ControlCenter's NX callbacks fell from 185 to zero and its process CPU
+from 1.714 s to 1.653 s. MenuBarAgent had zero NX callbacks in both runs;
+its process CPU was 2.897 s before and 2.731 s after. Event volume also
+varied, so the CPU difference is not wholly attributable to this change.
+A negative native ARM test proved that PACIA followed by XPACI must
+preserve an ordinary C function address. The experimental rewrite failed
+that comparison, while the baseline and interpreter passed. The exact
+Swift-symbol guard preserves the C result in JIT and AOT too. Unknown or
+stripped targets are deliberately excluded; a PAC constant alone cannot
+establish their calling convention.
+
+The closure fixture includes eight concurrent callers, captured contexts,
+throws, floating-point and indirect results, native witnesses, and guest
+calls of the rewritten values. Native ARM, JIT, interpreter and copied AOT
+must return identical values; the interpreter retains the fault path.
+
+An epoch-only guest message dispatch cache was not enabled. The current
+epoch protects cached type information after method lookup, not the lookup
+itself. A native probe changed an IMP with method_setImplementation and
+method_exchangeImplementations while the epoch remained 214 in both cases;
+the next method lookup returned the new result. Cache-internal callers also
+bypass dyld interposers, and a class can be disposed and its address reused.
+Adding only more interposers would not establish complete invalidation.
+The measured warm open had 1 guest-to-guest send in ControlCenter and 1617
+in MenuBarAgent (1541 after); their inclusive msgsend-guest event times
+before were 0.004 ms and 0.600 ms respectively. These measurements do not
+justify bypassing native lookup with incomplete invalidation. Dispatch
+optimization remains open pending an invalidation contract covering native
+mutators, dynamic resolution/initialization, class lifetime and concurrency.

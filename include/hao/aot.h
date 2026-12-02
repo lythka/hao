@@ -48,7 +48,13 @@
 
 /* ------------------------------------------------------------ format v10
  * file = hdr | ents[nblocks] | links[nlinks] | code[code_size]
- * code[0..15] is the base slot (the image base, patched at load).
+ * code[0..7] is the base slot (the image base, patched at load).
+ * code[8..15] locates the literal table, {uint32 offset, uint32 count} (0, 0
+ * when there is none): count uint32 code offsets, strictly increasing, of
+ * 8-byte literals after the blocks' code, each holding the image offset of
+ * a guest function whose Swift function value the code loads from it (jit.c
+ * closure_value); the loader writes the value in (the function's Swift
+ * entry, or its address).
  * payload_hash = hao_aot_file_hash(): the header (payload_hash read as
  * zero, so cpu_profile and every other field are covered), then ents..end
  * of code. It is an integrity check only; trust comes from ownership and from the code identity. */
@@ -113,6 +119,8 @@ typedef struct {
     const hao_aot_ent *ents;
     const hao_aot_link *links;
     const uint8_t *code;
+    const uint8_t *lits;     /* the literal table: nlits little-endian uint32 code offsets (unaligned) */
+    uint32_t nlits;
 } hao_aot_view;
 
 /* Validate a whole cache file held in memory. 0 = valid (v filled in);

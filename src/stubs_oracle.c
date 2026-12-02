@@ -7,6 +7,8 @@
 hao_image *hao_image_for_code(uint64_t a) { (void)a; return 0; }
 hao_image *hao_image_for_code_peek(uint64_t a) { (void)a; return 0; }
 uint64_t hao_image_extent(const hao_image *im, uint64_t a) { (void)im; (void)a; return 0; }
+bool hao_image_closest_symbol(const hao_image *im, uint64_t a, const char **name, uint64_t *base)
+{ (void)im; (void)a; (void)name; (void)base; return false; }
 int hao_code_aliased;
 const void *hao_code_ptr_slow(uint64_t a) { return (const void *)(uintptr_t)a; }
 const void *hao_code_view_slow(uint64_t a, size_t n) { (void)n; return (const void *)(uintptr_t)a; }

@@ -107,6 +107,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/logclient | PASS | 2 | `os_log_set_client_type` first thing in main in a program linked with GSS.framework: natively it traps when CoreFoundation's initializer has started libtrace (`__CF_USER_TEXT_ENCODING` unset, the control) and runs when it has not; under hao (JIT, `--interp`, AOT, and with `HAO_NX_STATS`' thread) the request is not applied and the program runs |
 | guest/chkstk | PASS | 1 | |
 | guest/cli | PASS | 3 | two cases need `HAO_FS` (expected SKIP without it); `sandbox-exec`, also for HaoExec's program descriptor under Swift's macro sandbox profile (tests/guest/withfd.c holds it as the kernel would; execfd.c shows it is not inherited) |
+| guest/closureentry | PASS | 10 | Swift closures the guest made, called by native libswiftCore witnesses (lazy sequences behind an existential) and Foundation (JSON coding strategies), with a context, a Double and a 5-word indirect result, a thrown error, calls from eight threads at once and guest calls of the same values; -O and -Onone; native arm64 vs JIT and AOT with 0 NX faults, `--interp` and `HAO_NO_SWIFT_THUNKS=1` through the fault path |
 | guest/crypto | PASS | 1 | |
 | guest/cuvalist | PASS | 2 | private CoreUtils on the host (`VSNPrintF`, `NSErrorV`, ...) |
 | guest/deepcallback | PASS | 1 | guest -> native -> guest recursion (qsort's comparator sorting again) 250 levels deep on a 512 KB thread: hao's native frames per level must fit where native arm64's do |

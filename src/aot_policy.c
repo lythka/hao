@@ -159,7 +159,30 @@ int hao_aot_check(const void *buf, uint64_t size, const hao_aot_expect *x, hao_a
         memcpy(&rel, code + s, 4);
         if ((int64_t)s + 4 + rel != (int64_t)ents[links[k].target].code_off) REJ("link %u does not reach its block", k);
     }
-    if (v) { v->hdr = (const hao_aot_hdr *)buf; v->ents = ents; v->links = links; v->code = code; }
+    /* the literal table (aot.h): within the code after the base slot, its literals 8-aligned, increasing,
+     * before it, each holding the offset of an instruction in the image's code */
+    uint32_t lt[2];
+    memcpy(lt, code + 8, 8);
+    uint64_t lo = lt[0], nl = lt[1];
+    if (nl && (lo < 16 || lo > h.code_size || nl > (h.code_size - lo) / 4))
+        REJ("literal table at %#llx with %llu entries outside the code area", (unsigned long long)lo, (unsigned long long)nl);
+    for (uint64_t k = 0, prev = 0; k < nl; k++) {
+        uint32_t at;
+        memcpy(&at, code + lo + 4 * k, 4);
+        if (at < 16 || (at & 7) || (uint64_t)at + 8 > lo || (k && at <= prev))
+            REJ("literal %llu at %#x: misplaced", (unsigned long long)k, at);
+        prev = at;
+        uint64_t g;
+        memcpy(&g, code + at, 8);
+        bool in = false;
+        for (int r = 0; r < x->nranges && !in; r++) in = g >= x->range_lo[r] && g + 4 <= x->range_hi[r];
+        if ((g & 3) || g >= x->vmsize || !in) REJ("literal %llu: guest offset %#llx outside the image's code", (unsigned long long)k, (unsigned long long)g);
+    }
+    if (v) {
+        v->hdr = (const hao_aot_hdr *)buf; v->ents = ents; v->links = links; v->code = code;
+        v->lits = nl ? code + lo : NULL;
+        v->nlits = (uint32_t)nl;
+    }
     return 0;
 }
 

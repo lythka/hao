@@ -26,6 +26,7 @@ guest/faultstack	300	par	tests/guest/faultstack.sh
 guest/fetchgiveup	120	par	tests/guest/fetchgiveup.sh
 guest/chkstk	300	par	tests/guest/chkstk.sh
 guest/cli	300	par	tests/guest/cli.sh
+guest/closureentry	600	par	tests/guest/closureentry.sh
 guest/crypto	300	par	tests/guest/crypto.sh
 guest/cuvalist	300	par	tests/guest/cuvalist.sh
 guest/deepcallback	120	par	tests/guest/deepcallback.sh

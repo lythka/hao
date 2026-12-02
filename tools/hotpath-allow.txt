@@ -590,3 +590,6 @@ resilient_cases swift_demangle unreviewed HAO_DLSYM site (dlsym of this name), i
 msgsend_invocation_arg objc_getClass memo-miss cls_invocation kept once found; only on -[NSInvocation setArgument:atIndex:] sends (outlined from msgsend since 4125529)
 
 xi_carrier pthread_mutex_lock cold once per (metadata, facts generation, layout check): the answer is kept (reflect_remember), then only looked up
+aot_lits_fill pthread_mutex_lock memo-miss closure_note: once per Swift function value literal of an AOT block when it is copied in, not per call
+burst_emit pthread_mutex_lock memo-miss closure_note: once per Swift function value literal of a translated block, not per call
+closure_drain pthread_mutex_lock memo-miss the literals noted at translation, each popped once and given its entry, not per call

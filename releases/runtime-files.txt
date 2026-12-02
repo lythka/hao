@@ -372,6 +372,10 @@ tests/guest/diagtime.sh
 tests/guest/chkstk.c
 tests/guest/chkstk.sh
 tests/guest/cli.sh
+tests/guest/closureentry.sh
+tests/guest/closureentry.swift
+tests/guest/closureentry_pac.c
+tests/guest/closureentry_pac.S
 tests/guest/complex.c
 tests/guest/complex.sh
 tests/guest/crypto.c
