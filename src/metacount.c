@@ -5,7 +5,7 @@
  *
  *   static  in an image or the shared cache: static metadata, or the
  *           cache's catalog of prespecialized metadata answered it;
- *   swmd    inside a prebuilt guest-metadata file (hao_swmd_contains);
+ *   replayed  built before it was asked for, by the program's replay file (mdreplay.c);
  *   built   in memory the runtime allocates metadata from: libswiftCore's
  *           initial pool (its zero-fill data, which lies inside the shared
  *           cache's range) or the heap. The first time this process saw that
@@ -35,7 +35,7 @@ extern const void *_dyld_get_shared_cache_range(size_t *length);   /* mach-o/dyl
 #include <string.h>
 
 enum { MC_CACHE, MC_SWMD, MC_BUILT, MC_REPEAT, MC_NULL, MC_N };
-static const char *const mc_names[MC_N] = {"static", "swmd", "built", "repeat", "null"};
+static const char *const mc_names[MC_N] = {"static", "replayed", "built", "repeat", "null"};
 
 static const char *const entry_names[] = {
     "swift_getGenericMetadata",
@@ -77,7 +77,6 @@ static struct built { uint64_t metadata; unsigned entry; } *built;   /* since th
 static size_t nbuilt, capbuilt;
 static uint32_t reports;
 
-bool __attribute__((weak)) hao_swmd_contains(uint64_t a) { (void)a; return false; }
 
 static void report(const char *why);
 
@@ -124,7 +123,7 @@ void hao_metacount_note(int entry, uint64_t result)
     unsigned where;
     if (!result) where = MC_NULL;
     else if (!in_pool(result) && ((result >= cache_lo && result < cache_hi) || hao_image_for_addr(result))) where = MC_CACHE;
-    else if (hao_swmd_contains(result)) where = MC_SWMD;
+    else if (hao_mdreplay_contains(result)) where = MC_SWMD;   /* built before it was asked for (mdreplay.c) */
     else if (hao_gmap_get1(&seen, result)) where = MC_REPEAT;
     else {
         where = MC_BUILT;
@@ -169,7 +168,7 @@ static void report(const char *why)
             if (d) { hao_diag_prefix(f); fprintf(f, "hao-metadata: entry %s %s %llu\n", entry_names[k], mc_names[w], (unsigned long long)d); }
         }
     hao_diag_prefix(f);
-    fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, swmd %llu, built %llu, repeat %llu, null %llu\n", seq, why,
+    fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, replayed %llu, built %llu, repeat %llu, null %llu\n", seq, why,
             (unsigned long long)(total[0] + total[1] + total[2] + total[3] + total[4]), (unsigned long long)total[MC_CACHE],
             (unsigned long long)total[MC_SWMD], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
             (unsigned long long)total[MC_NULL]);

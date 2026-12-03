@@ -187,18 +187,19 @@ int hao_env_tier_for(const hao_proc_facts *f)
  * method facts derived again as for a message no record holds
  * (HAO_NO_OBJC_RECORD, objc.c). They change
  * speed, not what is bound or how a native call is made. */
-static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_NO_LEAF", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", NULL};
+static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_NO_LEAF", "HAO_NO_MDREPLAY", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", NULL};
 /* Print to the process's own stderr, the console or the unified log. They bind
  * nothing and turn nothing off (HAO_NX_STATS and HAO_AOT_USE add a thread that only prints). */
 static const char *const diag_switches[] = {"HAO_VERBOSE", "HAO_CRASH_TRACE", "HAO_NX_STATS", "HAO_BRIDGE_STATS", "HAO_DIAG_TIME",
-                                            "HAO_AOT_USE", "HAO_SWIFT_KEYS", "HAO_METADATA_COUNT", NULL};
+                                            "HAO_AOT_USE", "HAO_SWIFT_KEYS", "HAO_METADATA_COUNT", "HAO_METADATA_RECORD", NULL};
 /* For hao's own tests: they replace a kernel or CPUID answer or a resource
  * limit with a chosen one, or make a diagnostic fatal. Read only by a build with
  * HAO_TEST_SWITCHES defined, and there only in an OPEN process. */
 static const char *const test_switches[] = {"HAO_LIBVAL_USER", "HAO_SIGRETURN_USER", "HAO_AOT_LIMIT_KB", "HAO_BRIDGE_ABORT",
                                             "HAO_NO_JIT_MEMORY", "HAO_AOT_MAPPED", "HAO_CODE_ALIAS", "HAO_FORK_NOEXEC", "HAO_AOT_LIST_DIR", "HAO_NATIVE_CPU_DIR", "HAO_ARM_APP_HOST", "HAO_CPU_FEATURES",
                                             "HAO_AOT_FREE_MB", "HAO_CRASH", "HAO_SWIFT_WALK_FACTS", "HAO_SWIFT_GUEST_FACTS",
-                                            "HAO_SWIFT_VALUE_STRICT", "HAO_SWIFT_VALUE_LIST", "HAO_DEFS_DIR", "HAO_OBJC_ENUM_HIDE", NULL};
+                                            "HAO_SWIFT_VALUE_STRICT", "HAO_SWIFT_VALUE_LIST", "HAO_DEFS_DIR", "HAO_OBJC_ENUM_HIDE",
+                                            "HAO_MDREPLAY_DIR", "HAO_MDREPLAY_WAIT", NULL};
 
 static bool listed(const char *const *l, const char *name)
 {
