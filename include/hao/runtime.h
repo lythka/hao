@@ -97,6 +97,9 @@ typedef struct hao_thread {
     hao_seg *seg;              /* innermost running segment */
     void *eh_landed;           /* exception that stopped at this segment's native-call guard */
     void *eh_resume;           /* exception to resume natively after the current native step */
+    uint8_t eh_direct;         /* a native call translated code made (hao_native_from_code) left this
+                                * for run_loop, once translated code has exited: 2 an exception landed
+                                * at its guard (hao_eh_landed), 1 eh_resume only */
     hao_eh_rec eh_rec[HAO_EH_RECS];
     /* signals (signals.c): a handler that moves pc resumes at the innermost
      * segment's jmp_buf (seg->jb) */
@@ -237,6 +240,8 @@ void hao_run(hao_thread *t, const hao_cpu *outer);   /* outer: the caller's save
 uint64_t hao_call_guest(hao_thread *t, uint64_t fn, const uint64_t *args, int nargs);
 uint64_t hao_trap_address(const char *name, hao_trap_fn fn, uint64_t arg);
 bool hao_is_trap(uint64_t pc);
+#define HAO_TRAP_BYTES (65536u * 16)       /* the trap table: HAO_TRAP_BYTES from *hao_trap_base_slot() (0 before it is made) */
+uint8_t *const *hao_trap_base_slot(void);
 void hao_install_fault_handler(void);
 /* trust.c: how far the environment is trusted (hao/aot.h); the switches
  * themselves are read once into hao_opt (hao/opts.h, hao_opts_init). */
@@ -546,6 +551,7 @@ void hao_abort_entry(int sig, siginfo_t *info, void *uctx);
 
 /* jit.c */
 int hao_jit_run_block(hao_thread *t);   /* returns exit reason */
+int hao_native_from_code(hao_cpu *c);   /* runtime.c, for the probe stub (jit.c): 0 = the native call was made */
 void *hao_jit_translate(uint64_t pc);   /* host tests: translate, do not run; NULL: interpreted */
 /* The guest instruction a host pc inside translated code belongs to:
  * false if host_pc is not in a translated block. *flags_in_host: the guest

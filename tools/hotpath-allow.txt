@@ -384,6 +384,9 @@ native dladdr unreviewed
 native pthread_mutex_lock unreviewed
 native_addr dladdr unreviewed
 native_call free unreviewed
+native_call mach_vm_read_overwrite cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_call_traced dladdr cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_call_traced fprintf cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
 native_code dladdr unreviewed
 native_empty_case free unreviewed
 native_empty_case posix_memalign unreviewed
@@ -397,6 +400,8 @@ native_plain mach_vm_read_overwrite unreviewed
 native_step dladdr unreviewed
 native_step fprintf unreviewed
 native_step mach_vm_read_overwrite unreviewed
+native_step_rechecked dladdr cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
+native_step_rechecked fprintf cold only at -vvv (HAO_VERBOSE > 2): the per-call trace lines, outlined from native_step (native_call_traced, trace_word)
 native_swift_image dladdr memo-miss
 native_swift_image getsectiondata memo-miss
 native_tag_witnesses dladdr memo-miss

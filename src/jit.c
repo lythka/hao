@@ -6994,6 +6994,50 @@ void hao_aot_note_jit_block(hao_image *im, uint64_t pc)
  * what translations use, not the state native code can leave. */
 __attribute__((visibility("hidden"))) uint8_t hao_vzeroupper;
 
+/*
+ * Unwind information for the probe stub's call of hao_native_from_code.
+ * That native call runs with translated code's frame below it on the native
+ * stack, and an exception the call raises (a guest throw in a callback whose
+ * catch is in an outer segment, or none) is searched for, and unwound, through
+ * it. The frame is always jit_enter's: the return address into
+ * hao_jit_run_block, then rbp, rbx, r12, r13, r14, r15 pushed and 8 bytes
+ * reserved, and translated code leaves rsp there at a block boundary, where the
+ * stub is entered (by jmp) and makes its call. So one rule holds over the whole
+ * stub: CFA = rsp + 64, each register at its push slot. Registered with the
+ * system unwinder (libunwind's __register_frame takes one FDE); never removed,
+ * as the stub is never freed.
+ */
+extern void __register_frame(const void *fde);
+static void probe_unwind_register(uint64_t begin, uint64_t len)
+{
+    static uint8_t eh[96] __attribute__((aligned(8)));
+    uint8_t *p = eh;
+    /* CIE: version 1, "zR", code align 1, data align -8, return address rip (16), absolute FDE pointers */
+    static const uint8_t cie[] = {0, 0, 0, 0, 1, 'z', 'R', 0, 1, 0x78, 16, 1, 0x00,
+                                  0x0c, 7, 8, 0x80 | 16, 1, 0, 0};   /* def_cfa rsp+8; rip at cfa-8; nops to 8 bytes */
+    uint32_t n = sizeof cie;
+    memcpy(p, &n, 4);
+    memcpy(p + 4, cie, sizeof cie);
+    p += 4 + sizeof cie;
+    uint8_t *fde = p;
+    static const uint8_t ins[] = {0x0e, 64,                          /* def_cfa_offset 64 */
+                                  0x80 | 6, 2, 0x80 | 3, 3,          /* rbp cfa-16, rbx cfa-24 */
+                                  0x80 | 12, 4, 0x80 | 13, 5,        /* r12 cfa-32, r13 cfa-40 */
+                                  0x80 | 14, 6, 0x80 | 15, 7,        /* r14 cfa-48, r15 cfa-56 */
+                                  0};                                /* nop: an 8-byte multiple */
+    n = 4 + 8 + 8 + 1 + sizeof ins;
+    memcpy(p, &n, 4);
+    uint32_t back = (uint32_t)(p + 4 - eh);   /* to the CIE */
+    memcpy(p + 4, &back, 4);
+    memcpy(p + 8, &begin, 8);
+    memcpy(p + 16, &len, 8);
+    p[24] = 0;                                /* augmentation data length */
+    memcpy(p + 25, ins, sizeof ins);
+    _Static_assert((4 + sizeof cie) % 8 == 0 && (4 + 4 + 8 + 8 + 1 + sizeof ins) % 8 == 0, "CIE and FDE 8-byte multiples");
+    _Static_assert(4 + sizeof cie + 4 + 4 + 8 + 8 + 1 + sizeof ins <= sizeof eh, "probe stub FDE fits");
+    __register_frame(fde);
+}
+
 static void build_stubs(void)
 {
     xbuf b;
@@ -7036,7 +7080,16 @@ static void build_stubs(void)
      * record that is wrong or torn (a signal handler on this thread
      * rewrote it) costs a probe or an unneeded trip to the dispatcher,
      * never a wrong jump.
+     *
+     * Before leaving, a miss asks hao_native_from_code (runtime.c) to make
+     * the call itself when the target is a native function the dispatcher
+     * already classified. rsp is 16-aligned here, as at a helper call; rbx
+     * and r12 survive the call by the host ABI, and nothing else lives in a
+     * host register at a block boundary. Made, the call leaves cpu.pc at
+     * the return address, which is looked up in the jump cache and else
+     * probed again from the top, as an indirect branch to it would be.
      */
+    size_t probe_at = xb_len(&b);
     probe_stub = b.p;
     x_mov_ld(&b, 8, RCX, xm(RBX, CPU_OFF_RT_JC));
     x_lea(&b, 1, RDI, xmi(RCX, RDX, 4, 8 * HAO_JIT_JC_SLOTS));  /* the slot's miss record (16 bytes each) */
@@ -7076,11 +7129,35 @@ static void build_stubs(void)
     x_mov_st(&b, 8, xm(RDI, 0), RAX);
     x_mov_st(&b, 8, xm(RDI, 8), RSI);
     x_patch32(&b, known, xb_len(&b));
+    x_mov_ri(&b, RCX, HAO_RETURN_MAGIC);                         /* a callback's end: run_loop's */
+    x_alu_rr(&b, XCMP, 1, RAX, RCX);
+    size_t magic = x_jcc8(&b, XCC_E);
+    x_mov_ri(&b, RCX, (uint64_t)(uintptr_t)hao_trap_base_slot()); /* a trap (a message send, ...): run_loop's */
+    x_mov_rr(&b, 1, RDI, RAX);
+    x_alu_rm(&b, XSUB, 1, RDI, xm(RCX, 0));
+    x_alu_ri(&b, XCMP, 1, RDI, (int32_t)HAO_TRAP_BYTES);
+    size_t trap = x_jcc8(&b, XCC_B);
+    x_mov_rr(&b, 1, RDI, RBX);
+    x_mov_ri(&b, RAX, (uint64_t)(uintptr_t)hao_native_from_code);
+    x_call_r(&b, RAX);
+    x_test_rr(&b, 0, RAX, RAX);
+    size_t leave = x_jcc8(&b, XCC_NE);
+    x_mov_ld(&b, 8, RAX, xm(RBX, CPU_OFF_PC));
+    x_mov_rr(&b, 0, RDX, RAX);
+    x_alu_ri(&b, XAND, 0, RDX, (int32_t)((HAO_JIT_JC_SLOTS - 1) << 2));
+    x_mov_ld(&b, 8, RCX, xmi(R12, RDX, 2, 0));
+    x_alu_rm(&b, XCMP, 1, RAX, xm(RCX, 0));
+    x_patch32(&b, x_jcc32(&b, XCC_NE), probe_at);
+    x_jmp_m(&b, xm(RCX, 8));
+    x_patch8(&b, leave, xb_len(&b));
+    x_patch8(&b, magic, xb_len(&b));
+    x_patch8(&b, trap, xb_len(&b));
     x_mov_mi(&b, 8, xm(RBX, CPU_OFF_SCRATCH0), 0);
     x_mov_ri(&b, RAX, HAO_EXIT_BRANCH);
     x_jmp_m(&b, xm(RBX, CPU_OFF_RT_EXIT));
     while (xb_len(&b) & 15) x_int3(&b);
     if (b.overflow || b.bad) abort();
+    probe_unwind_register((uint64_t)(uintptr_t)probe_stub, (uint64_t)(uintptr_t)b.p - (uint64_t)(uintptr_t)probe_stub);
     cache_ptr += xb_len(&b);
     jit_enter = (int (*)(hao_cpu *, void *))enter;
     jc_none.pc = ~0ull;
@@ -7313,6 +7390,49 @@ static void rt_bind(hao_cpu *c, uint64_t *jc, void *helper)
 #define SCRATCH_NEXT_PC   3
 #define SCRATCH_NEXT_CODE 4
 
+/* The direct branch that just left translated code at SITE, chained to its target when that is
+ * translated guest code. Out of line: hao_jit_run_block's frame stays on the native stack while the
+ * native calls translated code makes run (hao_native_from_code), at every guest -> native -> guest
+ * level (tests/guest/deepcallback). */
+__attribute__((noinline)) static void chain_exit(hao_cpu *c, uint64_t site)
+{
+    void *next = lookup(c->pc);
+    if (!next && hao_image_for_code(c->pc) && !hao_is_trap(c->pc) && (!__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE) || mapped_count()))
+        next = find_or_translate(c->pc);
+    /* site = address of the rel32 field of the block's exit jmp
+     * (exit_direct). Other threads may be executing that jmp: one
+     * aligned 4-byte store, no lock, is seen by them whole, and both
+     * the old target (the exit stub) and the new one are complete
+     * translations of the same guest pc. That needs code that a rel32
+     * can point to never to be freed or reused; the cache is never
+     * flushed, and a future flush must first get every thread out of
+     * the old code. An unaligned or foreign site is left unchained
+     * (slower, not wrong; st_link_skips counts it). */
+    bool ok = (uintptr_t)next >= (uintptr_t)cache && (uintptr_t)next < (uintptr_t)cache_end &&
+              !(site & 3) && site >= (uintptr_t)cache && site <= (uintptr_t)cache_end - 4;
+    if (ok) {
+        int32_t rel = (int32_t)((intptr_t)next - (intptr_t)(site + 4));
+        hao_wx_win win;
+        hao_crit_enter();
+        if (__atomic_load_n((int32_t *)(uintptr_t)site, __ATOMIC_ACQUIRE) != rel &&
+            !aot_lazy_chain(site, next)) {
+            int32_t *w = hao_wx_begin((void *)(uintptr_t)site, 4, &win);
+            if (w) {   /* frozen: left unchained */
+                __atomic_store_n(w, rel, __ATOMIC_RELEASE);
+                hao_wx_end(&win, 4);
+                __atomic_fetch_add(&st_links, 1, __ATOMIC_RELAXED);
+            }
+        }
+        hao_crit_leave();
+    } else if (next)
+        __atomic_fetch_add(&st_link_skips, 1, __ATOMIC_RELAXED);
+    if (next) {
+        c->host_scratch[SCRATCH_NEXT_CODE] = 0;             /* a signal handler between the two stores finds no pair */
+        c->host_scratch[SCRATCH_NEXT_PC] = c->pc;
+        c->host_scratch[SCRATCH_NEXT_CODE] = (uint64_t)(uintptr_t)next;
+    }
+}
+
 int hao_jit_run_block(hao_thread *th)
 {
     hao_cpu *c = &th->cpu;
@@ -7356,44 +7476,7 @@ int hao_jit_run_block(hao_thread *th)
     int r = jit_enter(c, code);
     c->host_scratch[HAO_SCRATCH_IN_GUEST] = 0;
     /* chain the direct branch that just exited, if its target is translated guest code */
-    uint64_t site = c->host_scratch[0];
-    if (r == HAO_EXIT_BRANCH && site && !hao_opt.no_chain) {
-        void *next = lookup(c->pc);
-        if (!next && hao_image_for_code(c->pc) && !hao_is_trap(c->pc) && (!__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE) || mapped_count()))
-            next = find_or_translate(c->pc);
-        /* site = address of the rel32 field of the block's exit jmp
-         * (exit_direct). Other threads may be executing that jmp: one
-         * aligned 4-byte store, no lock, is seen by them whole, and both
-         * the old target (the exit stub) and the new one are complete
-         * translations of the same guest pc. That needs code that a rel32
-         * can point to never to be freed or reused; the cache is never
-         * flushed, and a future flush must first get every thread out of
-         * the old code. An unaligned or foreign site is left unchained
-         * (slower, not wrong; st_link_skips counts it). */
-        bool ok = (uintptr_t)next >= (uintptr_t)cache && (uintptr_t)next < (uintptr_t)cache_end &&
-                  !(site & 3) && site >= (uintptr_t)cache && site <= (uintptr_t)cache_end - 4;
-        if (ok) {
-            int32_t rel = (int32_t)((intptr_t)next - (intptr_t)(site + 4));
-            hao_wx_win win;
-            hao_crit_enter();
-            if (__atomic_load_n((int32_t *)(uintptr_t)site, __ATOMIC_ACQUIRE) != rel &&
-                !aot_lazy_chain(site, next)) {
-                int32_t *w = hao_wx_begin((void *)(uintptr_t)site, 4, &win);
-                if (w) {   /* frozen: left unchained */
-                    __atomic_store_n(w, rel, __ATOMIC_RELEASE);
-                    hao_wx_end(&win, 4);
-                    __atomic_fetch_add(&st_links, 1, __ATOMIC_RELAXED);
-                }
-            }
-            hao_crit_leave();
-        } else if (next)
-            __atomic_fetch_add(&st_link_skips, 1, __ATOMIC_RELAXED);
-        if (next) {
-            c->host_scratch[SCRATCH_NEXT_CODE] = 0;             /* a signal handler between the two stores finds no pair */
-            c->host_scratch[SCRATCH_NEXT_PC] = c->pc;
-            c->host_scratch[SCRATCH_NEXT_CODE] = (uint64_t)(uintptr_t)next;
-        }
-    }
+    if (r == HAO_EXIT_BRANCH && c->host_scratch[0] && !hao_opt.no_chain) chain_exit(c, c->host_scratch[0]);
     return r;
 }
 

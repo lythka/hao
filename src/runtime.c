@@ -399,6 +399,9 @@ uint64_t hao_trap_address(const char *name, hao_trap_fn fn, uint64_t arg)
     return (uint64_t)(uintptr_t)(trap_base + 16 * slot);
 }
 
+uint8_t *const *hao_trap_base_slot(void) { return &trap_base; }   /* the probe stub's trap test (jit.c) */
+_Static_assert(TRAP_SLOTS * 16 == HAO_TRAP_BYTES, "trap table size");
+
 bool hao_is_trap(uint64_t pc)
 {
     return trap_base && pc >= (uint64_t)(uintptr_t)trap_base && pc < (uint64_t)(uintptr_t)trap_base + TRAP_SLOTS * 16;
@@ -831,6 +834,35 @@ static uint64_t expected_async_resume(const hao_seg *seg, const hao_plan *plan)
     return guest ? guest : target;
 }
 
+/* native_step's -vvv lines around the call, out of line: every guest -> native -> guest level repeats
+ * native_step's frame on the native stack (tests/guest/deepcallback) */
+__attribute__((noinline, cold)) static void native_call_traced(hao_cpu *c, uint64_t pc, const hao_plan *p)
+{
+    Dl_info di;
+    const char *sn = dladdr((void *)(uintptr_t)pc, &di) && di.dli_sname ? di.dli_sname : "?";
+    const char *sel = "";
+    if (strstr(sn, "objc_msgSend") && c->x[1]) sel = sel_getName((SEL)(uintptr_t)c->x[1]);
+    uint64_t i0 = trace_word(c->x[0]);
+    fprintf(stderr, "hao: -> %s(%#llx [isa %#llx], %#llx %s, %#llx) lr=%#llx\n", sn, (unsigned long long)c->x[0], (unsigned long long)i0,
+            (unsigned long long)c->x[1], sel, (unsigned long long)c->x[2], (unsigned long long)c->x[30]);
+    native_call(c, pc, p);
+    uint64_t r0 = c->x[0], w0 = trace_word(r0);
+    fprintf(stderr, "hao: <- %s = %#llx [isa %#llx]\n", sn, (unsigned long long)r0, (unsigned long long)w0);
+}
+
+static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg, uint64_t pc, const hao_plan *p);
+
+/* native_step for a call whose type is checked again (the rechecked plan is a local), out of line for
+ * the same reason */
+__attribute__((noinline)) static void native_step_rechecked(hao_seg *seg, uint64_t pc, const hao_plan *p)
+{
+    hao_plan call;
+    hao_thread *t = seg->t;
+    if (p->src == HAO_BRS_OBJCIMP) p = hao_bridge_objc_recheck(&t->cpu, p, &call);
+    else p = hao_bridge_block_recheck(t, p, &call);   /* a shared invoke */
+    native_step_with(seg, pc, p);
+}
+
 /* One native call or trap of segment `arg`. Runs inside a NATIVE guard
  * (hao_eh_guard), so an exception unwinding out of it meets the guest's
  * catch handlers and cleanups (unwind.c). */
@@ -853,9 +885,16 @@ static void native_step(void *arg)
         p = hao_bridge_plan_for_call(t, pc);
         if (seg->nc_key && hao_bridge_plan_settled(p)) ncache_put(t, seg->nc_gen, seg->nc_key, pc, seg->nc_x1, p);
     }
-    hao_plan objc_call;   /* a method IMP called with another selector, a block invoke by another block: this call's type */
-    if (p && p->src == HAO_BRS_OBJCIMP && c->x[1] != p->sel) p = hao_bridge_objc_recheck(c, p, &objc_call);
-    else if (p && p->src == HAO_BRS_BLOCKSIG) p = hao_bridge_block_recheck(t, p, &objc_call);   /* a shared invoke */
+    /* a method IMP called with another selector, a block invoke by another block: this call's own type */
+    if (p && ((p->src == HAO_BRS_OBJCIMP && c->x[1] != p->sel) || p->src == HAO_BRS_BLOCKSIG)) native_step_rechecked(seg, pc, p);
+    else native_step_with(seg, pc, p);
+}
+
+/* native_step once the call's plan is known. */
+static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg, uint64_t pc, const hao_plan *p)
+{
+    hao_thread *t = seg->t;
+    hao_cpu *c = &t->cpu;
     if (p && p->redirect) { run_trap(t, p->redirect); return; }   /* an interposed function by its bare address */
     if (p && p->cls == HAO_BR_REFUSED) hao_bridge_refused(t, p);
     if (__builtin_expect(hao_bridge_counting, 0)) {
@@ -895,25 +934,67 @@ static void native_step(void *arg)
     }
     for (unsigned k = 0; swift_enum && k < 8; k++)
         if (swift_enum & (1u << k)) c->x[k] = hao_swift_textalign_value(c->x[k]);
-    if (hao_verbose > 2) {
-        Dl_info di;
-        const char *sn = dladdr((void *)(uintptr_t)pc, &di) && di.dli_sname ? di.dli_sname : "?";
-        const char *sel = "";
-        if (strstr(sn, "objc_msgSend") && c->x[1]) sel = sel_getName((SEL)(uintptr_t)c->x[1]);
-        uint64_t i0 = trace_word(c->x[0]);
-        fprintf(stderr, "hao: -> %s(%#llx [isa %#llx], %#llx %s, %#llx) lr=%#llx\n", sn, (unsigned long long)c->x[0], (unsigned long long)i0,
-                (unsigned long long)c->x[1], sel, (unsigned long long)c->x[2], (unsigned long long)c->x[30]);
-        native_call(c, pc, p);
-        uint64_t r0 = c->x[0], w0 = trace_word(r0);
-        fprintf(stderr, "hao: <- %s = %#llx [isa %#llx]\n", sn, (unsigned long long)r0, (unsigned long long)w0);
-    } else
-    native_call(c, pc, p);
+    if (hao_verbose > 2) native_call_traced(c, pc, p);
+    else native_call(c, pc, p);
     t->native_target = outer_target;
     seg->async_target = 0;
     if (seg->async_resume) { seg->async_resume = false; return; }
     if (objc_enum_result) hao_objc_enum_result(c, objc_enum_result);
     if (swift_enum & HAO_SWIFT_ENUM_RESULT) c->x[0] = hao_swift_textalign_value(c->x[0]);
     c->pc = c->x[30];
+}
+
+/*
+ * A native call made from translated code without leaving it. The probe
+ * stub (jit.c) calls this where an indirect branch found no translation, at
+ * a block boundary (guest state in hao_cpu, NZCV in memory, pc the target),
+ * before it leaves for the dispatcher. A target the native-target cache
+ * knows (ncache_get: settled plan, not a trap or guest code) is called here
+ * as run_loop would call it, and translated code goes on at the pc the call
+ * leaves (its return address); every other target leaves as before, and
+ * run_loop classifies it.
+ *
+ * What differs from run_loop is only the native stack: translated code's
+ * frame (jit_enter's) lies below this one while the call runs. Nothing
+ * unwinds into it. A native exception stops at the call's NATIVE guard, as
+ * before, but hao_eh_landed may resume the native unwind (no guest pad in
+ * this segment), which must start from run_loop's frame: translated code has
+ * no unwind information. So after an exception, or with eh_resume set, this
+ * leaves translated code and run_loop finishes (eh_direct). A guest signal
+ * handler that moves pc, a guest longjmp across segments and a native
+ * longjmp all leave through the segment's jmp_buf or past it, which drops
+ * the frame as they drop run_loop's. While the native callee runs the
+ * thread is outside guest code (IN_GUEST 0), as it is in run_loop.
+ * Returns 0 when the call was made, 1 to leave.
+ */
+int hao_native_from_code(hao_cpu *c)
+{
+    hao_thread *t = c->thread;
+    hao_seg *seg = t ? t->seg : NULL;
+    uint64_t pc = c->pc, target, x1;
+    const hao_plan *plan;
+    if (pc == HAO_RETURN_MAGIC || !seg || !ncache_get(t, pc, &target, &x1, &plan)) return 1;
+    c->host_scratch[HAO_SCRATCH_IN_GUEST] = 0;
+    if (x1) c->x[1] = x1;
+    c->pc = target;
+    seg->nc_hit = true;
+    seg->nc_plan = plan;
+    seg->nc_target = target;
+    seg->nc_key = 0;
+    long landed = hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE);
+    seg->nc_hit = false;
+    t->cpu_saves_n = seg->cpu_saves_at_entry;   /* also when an exception skipped a callback's pop */
+    if (t->seg != seg) {
+        hao_diag_prefix(HAO_DIAG);
+        fprintf(HAO_DIAG, "native longjmp across translated frames (segment depth %d) is not supported\n", seg->depth);
+        abort();
+    }
+    c->host_scratch[HAO_SCRATCH_IN_GUEST] = 1;
+    if (landed || t->eh_resume) {
+        t->eh_direct = landed ? 2 : 1;
+        return 1;
+    }
+    return c->pc == HAO_RETURN_MAGIC;
 }
 
 /* The dispatch loop of segment `arg`; runs inside its ENTRY guard. */
@@ -986,6 +1067,15 @@ static void run_loop(void *arg)
         if (hao_use_jit) {
             st = hao_jit_run_block(t);
             t->blocks++;
+            if (__builtin_expect(t->eh_direct, 0)) {   /* what hao_native_from_code left: as after native_step above */
+                bool landed = t->eh_direct == 2;
+                t->eh_direct = 0;
+                if (landed) {
+                    hao_eh_landed(t);
+                    hao_tsan_frames_to(t, seg->tsan_frames_at_entry);
+                }
+                if (t->eh_resume) hao_eh_resume_native(t);
+            }
         } else {
             /* a64_step advances cpu.pc before the instruction's memory
              * accesses: a signal handler gets this pc instead */
