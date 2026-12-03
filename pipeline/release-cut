@@ -258,18 +258,48 @@ def cache_rebuild_config(assembly):
     return config
 
 
+def installer_hao():
+    """hao create-installer's installer module, whose Recovery rules the release follows (recovery_packs,
+    recovery_set)."""
+    sys.path.insert(0, str(TOP / 'tools' / 'hao' / 'src'))
+    try:
+        import installer
+        return installer
+    finally:
+        sys.path.remove(str(TOP / 'tools' / 'hao' / 'src'))
+
+
+def installer_names(assembly):
+    """The Recovery recipes of the assembly's installer set that its target takes, in set order: what hao
+    create-installer builds on the user's Mac (installer.recovery_set over installer.recovery_packs), so the release
+    lists no other model's drivers. [] when the assembly names no installer."""
+    a = json.loads(Path(assembly).read_text())
+    inst = a.get('installer')
+    if not inst:
+        return []
+    hao = installer_hao()
+    patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+    taken = hao.recovery_packs(TOP / 'pipeline/targets' / (a['target'] + '.json')).split(',')
+    of = {r: pn for pn, pd in patches['load_packs']().items() for r in pd.get('recipes', [])}
+    return [n for n in patches['names'](str(TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')))
+            if of.get(n) in taken]
+
+
 def installer_plan(assembly):
     """[(stage, recipe, inputs)] of the assembly's USB installer Recovery ("installer": {"patch_set", "build",
-    "base"}: pipeline/sets/PATCH_SET.txt planned for its target and the Tahoe build whose Recovery it patches), or [] when the assembly names no installer."""
+    "base"}: installer_names planned for its target and the Tahoe build whose Recovery it patches), or [] when the
+    assembly names no installer."""
     a = json.loads(Path(assembly).read_text())
     inst = a.get('installer')
     if not inst:
         return []
     patches = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
-    import contextlib, io
-    with contextlib.redirect_stderr(io.StringIO()):
-        return patches['plan'](str(TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')),
-                               TOP / 'pipeline/targets' / (a['target'] + '.json'), inst['build'], locks=None)
+    import contextlib, io, tempfile
+    with tempfile.TemporaryDirectory() as d, contextlib.redirect_stderr(io.StringIO()):
+        setfile = Path(d) / (inst['patch_set'] + '.txt')
+        setfile.write_text(''.join(n + '\n' for n in installer_names(assembly)))
+        return patches['plan'](str(setfile), TOP / 'pipeline/targets' / (a['target'] + '.json'), inst['build'],
+                               locks=None)
 
 
 def installer_rows(assembly):
@@ -292,12 +322,17 @@ def installer_entry(assembly, patches, packs, dev=False):
     if not inst:
         return None, [], []
     devkw = {'dev': True} if dev else {}
-    problems = list(patches['installer_problems'](inst['patch_set'], packs=packs, gate=False, **devkw))
+    setfile = TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')
+    every = patches['names'](str(setfile)) if setfile.is_file() else []
+    listed = installer_names(assembly) if setfile.is_file() else []
+    # a problem with a recipe of a Recovery pack the target does not take (another model's drivers) is not this one's
+    about = lambda x: not any(x.startswith('installer %s: %s ' % (inst['patch_set'], n)) for n in every if n not in listed)
+    problems = [x for x in patches['installer_problems'](inst['patch_set'], packs=packs, gate=False, **devkw)
+                if about(x)]
     unvalidated = [x for x in patches['installer_problems'](inst['patch_set'], packs=packs, gate=True, **devkw)
-                   if x not in problems]
+                   if x not in problems and about(x)]
     plan = installer_plan(assembly)
     planned = [n for _, n, _ in plan]
-    listed = patches['names'](str(TOP / 'pipeline' / 'sets' / (inst['patch_set'] + '.txt')))
     problems += ['installer %s: %s does not apply to %s on %s' % (inst['patch_set'], n, a['target'], inst['build'])
                  for n in listed if n not in planned]
     entry = {'patch_set': inst['patch_set'], 'build': inst['build'], 'target': a['target'],
@@ -307,8 +342,9 @@ def installer_entry(assembly, patches, packs, dev=False):
     esp, why = installer_esp(a['target'])
     if esp:
         entry['esp'] = esp
-    else:
+    elif not json.loads((TOP / 'pipeline/targets' / (a['target'] + '.json')).read_text()).get('generic'):
         problems.append('installer %s: %s' % (inst['patch_set'], why))
+    # the generic target has no ESP of its own: the user's OpenCore (create-installer --opencore) or the kit's is used
     return entry, problems, unvalidated
 
 

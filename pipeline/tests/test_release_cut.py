@@ -881,6 +881,20 @@ class Installer(unittest.TestCase):
         self.assertIn('tahoe_basesystem', R['installer_rows'](self.BETA))
         self.assertEqual(R['installer_entry'](ASSEMBLY, P, P['load_packs']())[0], None)
 
+    def test_generic_entry_takes_only_the_common_recovery(self):
+        # 12-03: the generic release named no installer, so a Surface Book stick stopped 8 min in (rec_install_assistant
+        # not resolved); it takes the Recovery packs its target's detect rules select, as hao create-installer does
+        P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
+        generic = str(TOP / 'pipeline/assemblies/generic-26B131.json')
+        entry, problems, _ = R['installer_entry'](generic, P, P['load_packs']())
+        self.assertEqual(problems, [])
+        of = {r: pn for pn, pd in P['load_packs']().items() for r in pd.get('recipes', [])}
+        self.assertTrue(entry['recipes'] and all(of[n] == 'recovery' for n in entry['recipes']))
+        self.assertIn('rec-reinstall', entry['recipes'])
+        self.assertIn('rec_install_assistant', entry['inputs'])
+        self.assertNotIn('oclp_hardware', entry['inputs'])        # the MacBookPro9,2's drivers are left out
+        self.assertNotIn('esp', entry)                              # the user's OpenCore or the kit's
+
     def test_waiver_scope(self):
         P = runpy.run_path(str(TOP / 'pipeline' / 'patches.py'))
         digest = P['recipe_digest']('rec-power')
