@@ -813,6 +813,11 @@ def plan_card(c, profile, asm, groups, info, image, release, cache):
         for k, v in rows:
             grid.add_row(k, Text.from_ansi(v))
         statement = BUILD.show_statement(c, shown=False)      # owner O-2: in the card, before the erase question
+        if c.wide():
+            import dashboard
+            c.statement_shown = True
+            c.block(dashboard.plan_card(c, rows, statement))
+            return
         grid.add_row('', '')
         grid.add_row('Security', Text(statement))
         c.statement_shown = True
@@ -949,12 +954,9 @@ def start_header(c, release):
     import console_ui
     version = (release or {}).get('version') or getattr(c, 'release', None) or ''
     right = '%s for Intel Macs' % BUILD.macos_name((release or {}).get('golden_build'))
-    width = min(c.width(), 80) - 2
+    width = c.card_width() - 2
     title = '%s %s' % (c.paint('bold', 'hao'), c.paint('hao', version))
     pad = max(2, width - len('hao ' + version) - len(right))
-    c.print('', 'quiet')
-    c.print('  %s%s%s' % (title, ' ' * pad, c.paint('dim', right)), 'quiet')
-    c.print('  ' + c.paint('dim', ('─' if c.utf else '-') * (width - 2)), 'quiet')
     check = getattr(c, 'release_check', None) or {}
     rows = []
     if release is not None and version:
@@ -968,6 +970,15 @@ def start_header(c, release):
     notes = [r for r in getattr(c, 'preflight', None) or () if r['state'] == 'warn']
     rows.append(('This Mac', this_mac() + (' · %d note%s (hao doctor)' % (len(notes), '' if len(notes) == 1 else 's')
                                            if notes else ''), not notes))
+    if c.wide() and c.at('quiet'):
+        import dashboard
+        c.print('', 'quiet')
+        c.block(dashboard.header_block(c, version, right, rows), level='quiet')
+        c.print('', 'quiet')
+        return
+    c.print('', 'quiet')
+    c.print('  %s%s%s' % (title, ' ' * pad, c.paint('dim', right)), 'quiet')
+    c.print('  ' + c.paint('dim', ('─' if c.utf else '-') * (width - 2)), 'quiet')
     for label, text, ok in rows:
         line = '  %s %s' % (c.paint('dim', '%-10s' % label), text)
         if ok and len(console_ui.plain(line)) <= width - 1:
@@ -1229,6 +1240,10 @@ def _create_installer(a, c, host, acquire=None):
     if not a.dry_run:
         c.event('step.start', step=STEPS[2], index=3, of=3)
         c.build_task = c.task('[3/3] Build', 'quiet')
+        # what the wide dashboard's header names: the Mac, the macOS it gets, the volume whose free space it shows
+        c.target_model = BUILD.model_name(BUILD.shown_model(profile))
+        c.macos_line = BUILD.macos_name(asm['golden_build'])
+        c.space_path = str(existing(cache))
         # the last build step's origin: the drive by its name (an image file by its file name)
         c.build_task.drive_label = (Path(str(info.get('MediaName'))).name if image else
                                     str(info.get('MediaName') or DISKS.label(info)))[:20]
