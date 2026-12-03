@@ -8541,3 +8541,26 @@ argument metadata are unsupported; no application artifacts or Control Center
 coverage have been established. The native Optional descriptor shape and all
 code/cache identities must match. No target-laptop or release-image acceptance
 is implied by host native/Rosetta fixtures.
+
+## Class-bound existential ownership is a reusable type decision
+
+Ordinary class-bound existential values at witness/storage boundaries already
+return the owned pass without reading their object or conformance words. Admit
+that same outcome to the static type memo and aggregate plans after their
+existing size, facts and architecture-difference gates. This removes repeated
+inner walks without caching a live value. Publication still checks conformances;
+opaque, extended and special existential representations retain their existing
+paths. Source mode, known layout, facts generation and depth bounds are unchanged.
+
+Validation: `make test` passes with value profiling and test switches enabled.
+The field-operation differential oracle covers ordinary class-bound
+and AnyObject values, nested nils and an opaque existential holding a nested nil.
+Missing conformance words still refuse publication in each source mode while
+witness mode keeps its existing owned policy. Native ARM comparisons cover
+copied, borrowed and retained ordinary class-bound references through final array
+release, extended existential copies, indirect values, native final destruction
+and sealed storage; facts and architecture-difference regression fixtures also
+pass. A diagnostic microprobe confirms the AnyObject inner walk
+count falls to zero while root collection remains. These checks do not establish
+an application frame-time benefit; boundary setup and ownership operations still
+run, and a zero-patch observation alone never authorizes skipping another type.

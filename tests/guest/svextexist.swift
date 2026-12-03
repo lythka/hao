@@ -21,9 +21,35 @@ final class Ref: Model, Owner { typealias Context = Int; let n: Int; init(_ n: I
 @_semantics("optimize.sil.specialize.generic.never") @inline(never)
 func copied<X>(_ v: X) -> X { let w = v; return w }
 
+// Ordinary class-bound containers use a type-only owned result at witness/storage
+// boundaries. Copies and a borrow must keep the object alive until the retained
+// native array storage releases it; compare the actual lifetime with native ARM.
+protocol PlainOwner: AnyObject { var number: Int { get } }
+var plainDestroyed = 0
+weak var plainObserved: PlainRef?
+final class PlainRef: PlainOwner {
+    let number = 9
+    deinit { plainDestroyed += 1 }
+}
+@inline(never) func borrowed(_ value: borrowing any PlainOwner) -> Int { value.number }
+@inline(never) func retainedOwners() -> [any PlainOwner] {
+    let value = PlainRef()
+    plainObserved = value
+    return copied([value as any PlainOwner])
+}
+@inline(never) func ordinaryLifetime() {
+    var held: [any PlainOwner]? = retainedOwners()
+    precondition(plainObserved != nil && plainDestroyed == 0)
+    print("ordinary borrowed", borrowed(held![0]), copied(held![0]).number)
+    held = nil
+    precondition(plainObserved == nil && plainDestroyed == 1)
+    print("ordinary released", plainDestroyed)
+}
+
 @main struct Main {
     static func main() {
         setbuf(stdout, nil)
+        ordinaryLifetime()
         let all: [any Model<Int>] = [Small(c: C(1)), Small(c: nil), Pair(o: .none), Pair(o: .some(nil)), Pair(o: C(2)),
                                      Big(), Ref(3)]
         print("opaque", copied(all).map(\.name))

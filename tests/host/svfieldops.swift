@@ -4,7 +4,8 @@ import Foundation
 // Only raw scratch bytes are mutated: no malformed Swift value is destroyed.
 // HAO_SV_PRUNE_CHECK compares each call with the unplanned walker, including
 // patch ordering, source encodings, capacity failures and refusal provenance.
-final class Item { let n = 7 }
+protocol ClassContract: AnyObject {}
+final class Item: ClassContract { let n = 7 }
 enum Choice { case first, second, third }
 enum Payload { case number(Int), real(Double), empty }
 struct Field<T> { var value: T; var anchor: UInt64 = 19 }
@@ -61,7 +62,31 @@ func exercise<T>(_ label: String, _ value: T, mutate: Bool = true) {
     }
     print("field \(label) checked")
 }
+// A class-bound witness treats conformance words as owned opaque storage.
+// Publication must still reject a missing conformance table in the same bytes.
+func classBoundModes(_ value: any ClassContract) {
+    var v = value
+    let raw = UnsafeMutableRawPointer.allocate(byteCount: MemoryLayout<any ClassContract>.size, alignment: 8)
+    defer { raw.deallocate() }
+    withUnsafePointer(to: &v) { raw.copyMemory(from: $0, byteCount: MemoryLayout<any ClassContract>.size) }
+    raw.storeBytes(of: UInt64(0), toByteOffset: 8, as: UInt64.self)
+    let metadata = unsafeBitCast((any ClassContract).self, to: UnsafeRawPointer.self)
+    for mode: Int32 in [0, 1, 2, 3, 4, 5] {
+        var unresolved: UnsafeRawPointer?
+        var passes: UInt32 = 0
+        let n = walk(metadata, raw, patches, 8, &unresolved, mode, nil, &passes)
+        precondition(mode & 1 == 0 ? n == -1 : n == 0)
+        calls += 1
+        refused += n < 0 ? 1 : 0
+    }
+}
 let object = Item()
+classBoundModes(object)
+exercise("existential.object", object as AnyObject)
+exercise("existential.class-bound", object as any ClassContract, mutate: false)
+exercise("existential.opaque-inner-nil", Optional<Optional<Item>>.none as Any, mutate: false)
+exercise("existential.class-bound.outer-none", Optional<Optional<any ClassContract>>.none, mutate: false)
+
 exercise("object.outer-none", Optional<Optional<Item>>.none)
 exercise("object.inner-none", Optional<Optional<Item>>.some(nil))
 exercise("object.some", Optional<Optional<Item>>.some(object), mutate: false)

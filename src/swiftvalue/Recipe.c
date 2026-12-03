@@ -2693,6 +2693,15 @@ static int flat_leaf_static(reflection *r, const void *type, unsigned depth, uns
     if (v->size < 8) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
     if ((kind == 0x200 || kind == 0x201) && m[1] && scalar_only(r,type,0)) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
     if ((kind == 0x302 || kind == 0x202) && function_value(r,type)) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
+    /* At witness/storage boundaries, an ordinary class-bound existential is
+     * owner-opaque: collect_body -> existential_payload returns OWNED without
+     * reading its object or conformance words. Publication still checks the
+     * live conformance tables; opaque and extended existentials keep their
+     * dynamic payload walk. The facts/archdiff/size prefix above still wins. */
+    if (kind == 0x303 && r->existentials) {
+        uint32_t flags; memcpy(&flags,(const char *)type + 8,4);
+        if (!(flags & 0xbf000000u)) { *pass = HAO_SV_PASS_OWNED; return 1; }
+    }
     /* Kinds no rule of collect_inner reads before other_kind, which takes them by the type alone: a Swift
      * object at a guest call of a native witness, a CF or foreign reference, a builtin. */
     if (type == r->string || kind == 0x202 || kind == 0x201 || kind == 0x305 || kind == 0x307 || kind == 0x303 ||
