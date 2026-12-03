@@ -2745,8 +2745,11 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
      * from it. The walk asked reflection for every field of it on every crossing (most of a SwiftUI value's
      * fields). Not in a survey or audit, nor with a layout check (known_layout), which refuse on the way;
      * nor where existential payloads are walked (r->existentials, inside a box): what a box holds is a
-     * dynamic type the static graph cannot know. */
-    if (!r->noprune && !r->survey && !r->known_layout && !r->existentials && !r->boxed &&
+     * dynamic type the static graph cannot know; nor for a value of a known writer (r->source): the graph
+     * settles a type for values of either encoding, and a native-written one's nils may still need the
+     * guest's encoding (Weather: HAO_SV_PRUNE_CHECK found the native-source walk patching under a settled
+     * node). */
+    if (!r->noprune && !r->survey && !r->known_layout && !r->existentials && !r->boxed && !r->source &&
         hao_sv_type_settled(type,0)) {
         r->passes |= HAO_SV_PASS_IDENTICAL;
         return 1;
