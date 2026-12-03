@@ -124,8 +124,31 @@ values followed by valid ones do not poison the plans. Nonzero-capacity calls
 match the unplanned walk's result, patches and refusal classes. Twelve focused
 gates pass, including native ARM/JIT/interpreter/AOT value fixtures, deep values
 and the native layout/table oracle. make test passes in measurement/test-switch
-and normal configurations. Hardware comparison is pending; no animation fix is
-claimed from these correctness checks or the deep-value microbenchmark.
+and normal configurations. The production candidate also matches native ARM
+output for the enum and deep-40 fixtures in QEMU. The VM's GUI session was
+stopped to complete the CLI gate; this is not application acceptance.
+
+The physical comparison confirms reduced conversion work, but not elimination
+of the stutter. In three verified Escape returns, generic `collect_inner`
+entries fall from 184,446–186,120 to 53,588–56,910. Summed inclusive diagnostic
+walk time falls from 84.49–97.30 ms to 59.75–70.40 ms. In the verified header
+return, entries fall from 191,077 to 57,816 and time from 90.60 to 69.81 ms;
+both intervals contain 5,781 patch-producing walks and no refused walks or
+dropped counter rows. Total collect visits fall only from 315,926 to 303,685:
+many live value checks remain necessary even after their type prefix is cached.
+These intervals include AX state validation. Content and background activity
+vary, and instrumentation changes dispatch paths; the timings are diagnostic.
+
+Three normal-build header returns with the matching AOT cache still have a
+232.78 ms largest changed-display-frame gap within the first 1.5 seconds of
+input. Baseline captures have 282.66 / 232.78 / 232.78 ms gaps under the same
+procedure. The initial interval from pre-input idle is excluded. This fixed
+window metric is not animation FPS or settled time. After restoring the original
+library and cache and restarting both panel processes, three further returns
+have 232.78 / 266.03 / 249.40 ms gaps. The small series and frame quantization
+do not establish a reliable reduction of the main pause; it plainly remains.
+No smoothness acceptance is claimed. The temporary cache overlay was unmounted
+and the original runtime/cache hashes verified after the comparison.
 
 Normal builds also exclude the startup `.mdreplay` call and reject direct replay
 startup. The recorder and test-switch replay fixture remain diagnostic tools.
