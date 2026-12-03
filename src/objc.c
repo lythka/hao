@@ -2325,6 +2325,18 @@ static pthread_once_t enum_once = PTHREAD_ONCE_INIT;
 static bool enum_ready;   /* enum_init has run: its selectors and the definitions file's rows are visible (release/acquire) */
 static struct enum_method *defs_enums;
 static unsigned ndefs_enums;
+/* A filter over every row's selector, written by enum_init before enum_ready:
+ * every untyped callback asks enum_candidate, nearly always with a selector
+ * (or any x1) no row has. */
+static uint64_t enum_sel_bits[16];
+static inline unsigned enum_sel_bit(SEL sel)
+{
+    return (unsigned)(((uint64_t)(uintptr_t)sel * 0x9E3779B97F4A7C15ull) >> 54);   /* 0..1023 */
+}
+static void enum_sel_note(SEL sel)
+{
+    if (sel) enum_sel_bits[enum_sel_bit(sel) >> 6] |= 1ull << (enum_sel_bit(sel) & 63);
+}
 /* A definitions file's objc-enum lines: checked, and with OUT made into rows (names copied). */
 static int enum_defs_rows(const hao_defs_src *s, struct enum_method *out, unsigned *count, char *why, size_t n)
 {
@@ -2372,6 +2384,8 @@ static void enum_init(void)
         defs_enums = rows;
         ndefs_enums = count;
     }
+    for (unsigned i = 0; i < NENUM_METHODS; i++) enum_sel_note(enum_methods[i].sel);
+    for (unsigned i = 0; i < ndefs_enums; i++) enum_sel_note(defs_enums[i].sel);
     __atomic_store_n(&enum_ready, true, __ATOMIC_RELEASE);
 }
 /* A guest type-encoding string with its BOOL codes ('B') as x86_64's ('c'):
@@ -2478,6 +2492,8 @@ static bool enum_candidate(SEL sel)
         hao_crit_leave();
     }
     if (!sel) return false;   /* a hidden row's selector (enum_init) */
+    unsigned b = enum_sel_bit(sel);
+    if (!(enum_sel_bits[b >> 6] & (1ull << (b & 63)))) return false;
     for (unsigned i = 0; i < NENUM_METHODS; i++)
         if (sel == enum_methods[i].sel) return true;
     for (unsigned i = 0; i < ndefs_enums; i++)

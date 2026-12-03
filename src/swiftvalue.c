@@ -2237,16 +2237,32 @@ void *hao_swift_borrow_to_native(const void *type, const void *value)
  * borrows the guest's references: a cast that takes the source on success
  * or destroys it on failure consumes them as it would the original's, and
  * its storage is freed after. */
+/* Every native call asks this, so the answer is kept: the address once
+ * found, and otherwise the native-call generation (hao_ncache_gen) of the
+ * last lookup that found nothing. Swift may be loaded by a later dlopen;
+ * the guest's first call of swift_dynamicCast then binds a new plan, which
+ * moves the generation (bridge.c tab_put) before this runs for it, so a
+ * miss is looked up again only after such a change. A lookup nested in
+ * another (hao_dlsym) reports a miss that is not one: it is not kept. */
+static uint64_t dyncast_fn, dyncast_miss_gen;
 bool hao_swift_dyncast_before(hao_cpu *c, uint64_t native, hao_dyncast_call *k)
 {
-    /* Some interposed plans have no native target. A missing lookup is not
-     * a function, and Swift may be loaded by a later dlopen: cache only a
-     * successful resolution, as HAO_DLSYM does. */
+    /* Some interposed plans have no native target. */
     if (!native || hao_opt.no_swift_values) return false;
-    hao_crit_enter();
-    uint64_t f = (uint64_t)(uintptr_t)HAO_DLSYM("swift_dynamicCast");
-    hao_crit_leave();
-    if (!f || native != f) return false;
+    uint64_t f = __atomic_load_n(&dyncast_fn, __ATOMIC_RELAXED);
+    if (!f) {
+        uint64_t gen = __atomic_load_n(&hao_ncache_gen, __ATOMIC_ACQUIRE);
+        if (gen == __atomic_load_n(&dyncast_miss_gen, __ATOMIC_RELAXED)) return false;
+        hao_thread *t = hao_current_peek();
+        bool nested = t && t->dlsym_depth;
+        hao_crit_enter();
+        f = (uint64_t)(uintptr_t)HAO_DLSYM("swift_dynamicCast");
+        hao_crit_leave();
+        if (f) __atomic_store_n(&dyncast_fn, f, __ATOMIC_RELAXED);
+        else if (!nested) __atomic_store_n(&dyncast_miss_gen, gen, __ATOMIC_RELAXED);
+        if (!f) return false;
+    }
+    if (native != f) return false;
     k->copy = NULL;
     k->dest = c->x[0];
     k->target = (const void *)(uintptr_t)c->x[3];
