@@ -725,3 +725,72 @@ class InstallerOutput(unittest.TestCase):
                                 log='create-installer')(types.SimpleNamespace(dry_run=True))
         self.assertEqual(rc, 0)
         self.assertEqual(seen, [30])
+
+
+HANGUP_DRIVER = r'''
+import runpy, signal, sys
+from pathlib import Path
+hao = runpy.run_path(sys.argv[1], run_name='hao_module')
+for sig in (signal.SIGHUP, signal.SIGTERM):
+    signal.signal(sig, hao['hangup'])
+sys.path.insert(0, str(Path(sys.argv[1]).parent / 'src'))
+import console_ui as CON, progress as PROG
+c = CON.Console('steps', colour=False)
+try:
+    PROG.Runner(c, 'create-installer', log=Path(sys.argv[2]) / 'r.log', env={})(
+        ['/bin/sh', '-c', 'echo $$ > %s/child.pid; exec sleep 60' % sys.argv[2]])
+except KeyboardInterrupt:
+    sys.exit(130)
+'''
+
+
+class Hangup(unittest.TestCase):
+    def test_a_closed_terminal_stops_the_backend_it_was_running(self):
+        # SIGHUP (the Terminal window closed) reaches hao's process group, not a backend in its own session: hao must
+        # stop it, as Ctrl-C does, or it goes on writing to the USB drive while the next run erases it
+        import signal
+        import subprocess
+        import time
+        d = Path(tempfile.mkdtemp())
+        p = subprocess.Popen([sys.executable, '-I', '-B', '-c', HANGUP_DRIVER, str(HERE.parent / 'hao'), str(d)],
+                             process_group=0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pid_file = d / 'child.pid'
+        for _ in range(200):
+            if pid_file.is_file() and pid_file.read_text().strip():
+                break
+            time.sleep(.05)
+        child = int(pid_file.read_text())
+        os.killpg(p.pid, signal.SIGHUP)
+        self.assertEqual(p.wait(timeout=30), 130)
+        alive = True
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            time.sleep(.05)
+        if alive:
+            os.kill(child, signal.SIGKILL)
+        self.assertFalse(alive, 'the backend outlived hao')
+
+
+class Cancelled(unittest.TestCase):
+    def test_ctrl_c_after_the_erase_says_the_drive_is_erased(self):
+        # create-installer erases the drive before the downloads: a Ctrl-C (or a closed window) after that must not
+        # end with a bare "cancelled" that leaves the user thinking the drive is as it was
+        import contextlib
+        import runpy
+        import types
+        from unittest import mock
+        hao = runpy.run_path(str(HERE.parent / 'hao'))
+        def interrupted(a, c):
+            a.drive_erased = True
+            raise KeyboardInterrupt
+        out, err = Pipe(), Pipe()
+        with mock.patch.dict(hao['guarded'].__globals__, hook_backends=lambda *a: None, finish_line=lambda *a: None), \
+             mock.patch.object(hao['REP'], 'save_log', lambda *a: None), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = hao['guarded'](interrupted, log='create-installer')(types.SimpleNamespace(dry_run=True))
+        self.assertEqual(rc, 130)
+        self.assertIn('the USB drive is erased and holds no installer yet', err.getvalue() + out.getvalue())

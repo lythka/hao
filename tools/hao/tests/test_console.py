@@ -99,6 +99,14 @@ class Colour(unittest.TestCase):
             self.assertEqual(len(asked), n)
         CON._THEME.clear()
 
+    def test_end_of_input_at_the_erase_question_is_not_confirmed(self):
+        # Ctrl-D (or no keyboard) at "Type disk4 to continue": a plain "not confirmed", not a crash report
+        def eof(prompt):
+            raise EOFError
+        c = CON.Console('steps', out=Pipe(), err=Pipe(), ask=eof, colour=False)
+        self.assertFalse(c.confirm('Everything on disk4 will be erased.', 'disk4'))
+        self.assertEqual(c.events[-1]['ev'], 'declined')
+
     def test_light_background_palette(self):
         # the Recovery's Terminal is white: no plain yellow 226/11 or white, every colour is a darker 256 value
         for kind, sgr in CON.SGR_256.items():

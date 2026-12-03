@@ -660,7 +660,10 @@ class Console:
                 self.print(self.paint.erased(question), 'quiet')
             else:
                 print(self.paint.erased(question), file=self.out, flush=True)
-        answer = given if given is not None else self.ask('Type %s to continue: ' % self.paint('bold', word))
+        try:
+            answer = given if given is not None else self.ask('Type %s to continue: ' % self.paint('bold', word))
+        except EOFError:          # Ctrl-D, or no keyboard: not confirmed (nothing is erased), never a crash report
+            answer = ''
         ok = answer.strip() == word
         self.event('confirmed' if ok else 'declined')
         if ok and given is None and self.level != 'json':

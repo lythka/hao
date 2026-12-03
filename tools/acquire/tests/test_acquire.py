@@ -37,6 +37,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         rng = self.headers.get('Range')
         if rng and not self.path.startswith('/norange/'):
             start = int(rng.split('=')[1].rstrip('-'))
+            if start >= len(data):                          # as GitHub's and Apple's CDNs answer a range past the end
+                self.send_error(416)
+                return
             self.send_response(206)
             self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, len(data) - 1, len(data)))
             self.send_header('Content-Length', str(len(data) - start))
@@ -91,6 +94,17 @@ class Acquire(unittest.TestCase):
         A['fetch']([self.row()], self.cache)
         self.assertEqual(A['final_path'](self.cache, self.row()).read_bytes(), self.data)
         self.assertFalse(partial.exists())
+
+    def test_a_whole_unchecked_partial_is_checked_not_requested_again(self):
+        # a run stopped (Ctrl-C, a closed window, power) after the last byte arrived but before the check moved it:
+        # the next run must not ask for bytes past the end (416 every time: the download could never finish)
+        partial = self.cache / 'partial' / self.row()['sha256']
+        partial.parent.mkdir(parents=True)
+        partial.write_bytes(self.data)
+        A['fetch']([self.row()], self.cache)
+        self.assertEqual(A['final_path'](self.cache, self.row()).read_bytes(), self.data)
+        self.assertFalse(partial.exists())
+        self.assertEqual(Handler.hits, [])
 
     def test_server_without_ranges_restarts_cleanly(self):
         partial = self.cache / 'partial' / self.row()['sha256']

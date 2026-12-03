@@ -774,11 +774,44 @@ def plain_text(text):
     return re.sub(r'\033\[[0-9;]*m', '', str(text))
 
 
+def existing(folder):
+    """FOLDER, or the nearest folder above it that exists (what will hold it)."""
+    folder = Path(folder)
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return folder
+
+
+def space_problems(p, cache, drive_bytes, usage=shutil.disk_usage, stat=os.stat):
+    """SPACE.problems for every volume this Mac's share lands on, not only the download cache's: the store (the rows
+    made here and make-on-mac's work trees), the staged kit (BUILD.BUILDS) and the temporary folder (the Recovery's
+    private copy). The cache's volume needs the downloads; the others the rest of the peak (all of it when the cache is
+    on the same volume). --cache moves only the downloads."""
+    folders = [existing(cache), existing(TOP / 'store'), existing(BUILD.BUILDS), existing(tempfile.gettempdir())]
+    devs = {}
+    for f in folders:
+        devs.setdefault(stat(f).st_dev, f)
+    downloads = p['stages'][0][1]
+    cache_dev = stat(folders[0]).st_dev
+    work_devs = (stat(folders[1]).st_dev, stat(folders[2]).st_dev)
+    out = []
+    for i, (dev, folder) in enumerate(devs.items()):
+        if len(devs) == 1:
+            share = p
+        elif dev == cache_dev and dev not in work_devs:
+            share = dict(p, mac_peak=downloads)
+        else:
+            share = dict(p, mac_peak=p['mac_peak'] - (downloads if dev != cache_dev else 0))
+        for problem in SPACE.problems(share, usage(folder).free, drive_bytes if i == 0 else None):
+            out.append(problem if len(devs) == 1 else
+                       problem.replace('this Mac has', 'this Mac has, on the volume of %s,' % folder))
+    return out
+
+
 def check_space(c, release, cache, drive_bytes):
     """Before anything is written: this Mac's free space against the plan's peak, the drive against its need."""
     p = SPACE.plan(release, cache)
-    where = cache if Path(cache).exists() else Path.home()
-    bad = SPACE.problems(p, shutil.disk_usage(where).free, drive_bytes)
+    bad = space_problems(p, cache, drive_bytes)
     c.event('space.check', mac_peak_gb=round(p['mac_peak'], 1), drive_need_gb=round(p['drive_need'], 1),
             problems=bad)
     if bad:
@@ -1004,6 +1037,8 @@ def _create_installer(a, c, host, acquire=None):
             raise Stopped('not confirmed', untouched='nothing was downloaded or written')
         a.disk_expect = expect
     make_here = bool(release and release.get('made_on_mac') and not getattr(a, 'kit', None) and bundle is None)
+    if not a.dry_run:
+        getattr(host, 'keep_awake', lambda: None)()     # an hour of work: "safe to walk away" (the plan card)
     if make_here and not a.dry_run:
         check_space(c, release, cache, info.get('TotalSize') or info.get('Size'))
         check_private(release_path, 'nothing was downloaded or written')    # before the erase, not after it

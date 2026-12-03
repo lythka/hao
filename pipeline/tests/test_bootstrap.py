@@ -134,6 +134,42 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result.returncode, 4, result.stderr)
         self.assertIn('interrupted', result.stderr)
 
+    def test_a_cut_download_continues_where_it_stopped(self):
+        # a closed lid or a dropped connection part way through the 1.4 GB archive: the next run asks only for the
+        # rest (curl -C -), and what it then has is checked whole as before
+        kit = self.mirror / 'kit.tar.gz'
+        half = kit.stat().st_size // 2
+        self.shim('curl', '#!/bin/sh\nfor arg do case "$arg" in http://*|https://*) url=$arg;; esac; done\n'
+                  'for last do :; done\n'
+                  'case "$url" in *kit.tar.gz) head -c %d %s > "$last"; exit 18;; esac\n'
+                  'cp %s/"${url##*/}" "$last"\n' % (half, shlex.quote(str(kit)), shlex.quote(str(self.mirror))))
+        first = self.run_bootstrap()
+        self.assertEqual(first.returncode, 4, first.stderr)
+        self.assertIn('continues where it stopped', first.stderr)
+        part = self.root / 'hao-fixture/downloads' / (self.kit['sha256'] + '.part')
+        self.assertEqual(part.stat().st_size, half)
+        # a curl that continues: -C - appends the bytes after what DESTINATION already holds
+        self.shim('curl', '#!/bin/sh\nresume=\nfor arg do case "$arg" in http://*|https://*) url=$arg;; -C) resume=1;; '
+                  'esac; done\nfor last do :; done\nsrc=%s/"${url##*/}"\n'
+                  'if [ -n "$resume" ] && [ -f "$last" ]; then have=$(stat -f %%z "$last"); '
+                  'printf "%%s %%s\\n" "$url" "$have" >> %s; tail -c +$((have + 1)) "$src" >> "$last"; '
+                  'else cp "$src" "$last"; fi\n' % (shlex.quote(str(self.mirror)), shlex.quote(str(self.root / 'resumed'))))
+        second = self.run_bootstrap()
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertIn('kit.tar.gz %d' % half, (self.root / 'resumed').read_text())
+        self.assertFalse(part.exists())
+        self.assertTrue((self.root / 'hao-fixture/downloads' / self.kit['sha256']).is_file())
+
+    def test_a_damaged_partial_is_dropped(self):
+        part = self.root / 'hao-fixture/downloads' / (self.kit['sha256'] + '.part')
+        part.parent.mkdir(parents=True)
+        part.write_bytes(b'x' * self.kit['size'])          # whole size, wrong bytes: never used, removed
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn('did not match the release', result.stderr)
+        self.assertFalse(part.exists())
+        self.assertEqual(self.run_bootstrap().returncode, 0)
+
     def test_wrong_architecture(self):
         self.shim('uname', '#!/bin/sh\necho ppc\n')
         result = self.run_bootstrap()
@@ -145,6 +181,26 @@ class BootstrapTests(unittest.TestCase):
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
         self.assertIn('another hao run', result.stderr)
+
+    def test_a_dead_runs_lock_is_taken_over(self):
+        # power lost (or the run killed) mid-run: its lock stays, naming a process that is gone; the next run goes on
+        lock = self.root / 'hao-fixture/.lock'
+        lock.mkdir(parents=True)
+        dead = subprocess.Popen(['/usr/bin/true'])
+        dead.wait()
+        (lock / 'pid').write_text('%d\n' % dead.pid)
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(lock.exists())
+
+    def test_a_live_runs_lock_is_kept(self):
+        lock = self.root / 'hao-fixture/.lock'
+        lock.mkdir(parents=True)
+        (lock / 'pid').write_text('%d\n' % os.getpid())
+        result = self.run_bootstrap()
+        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertIn('another hao run', result.stderr)
+        self.assertTrue(lock.exists())
 
     def test_checksum_signature_refused(self):
         (self.mirror/'SHA256SUMS.sig').write_text('damaged signature')

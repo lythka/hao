@@ -45,10 +45,19 @@ for managed in kit runtime metal downloads store; do
     [ ! -L "$managed" ] || fail "hao-$version/$managed is a link; move the folder hao-$version away and run the command again"
 done
 lock="$work/.lock"
-mkdir "$lock" 2>/dev/null || fail "another hao run owns $lock; after an interrupted run remove that empty folder"
+# The lock names the run that holds it. One whose process is gone (the Mac lost power, the run was killed) is taken
+# over; an empty one (an older bootstrap's) is not, as before.
+if ! mkdir "$lock" 2>/dev/null; then
+    owner=$(cat "$lock/pid" 2>/dev/null || true)
+    case "$owner" in ''|*[!0-9]*) fail "another hao run owns $lock; after an interrupted run remove that empty folder";; esac
+    ! kill -0 "$owner" 2>/dev/null || fail "another hao run (process $owner) is using hao-$version; wait for it to end"
+    rm -rf "$lock"
+    mkdir "$lock" 2>/dev/null || fail "another hao run owns $lock"
+fi
+echo $$ > "$lock/pid"
 mkdir -p downloads
 scratch=$(mktemp -d "$work/.verify.XXXXXXXX") || fail "cannot make a working folder in hao-$version"
-trap 'rm -rf "$scratch"; rmdir "$lock"' EXIT
+trap 'rm -rf "$scratch" "$lock"' EXIT
 trap 'exit 4' HUP INT TERM
 cat > "$scratch/allowed" <<'KEY'
 hao-release @KEY@
@@ -61,7 +70,15 @@ local_url() {
 fetch() {
     url=$(local_url "$1")
     if [ "${4:-}" = archive ]; then
-        curl --fail --progress-bar --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
+        # DESTINATION is kept when a run stops: the next one continues it (-C -) rather than start 1.4 GB again. A
+        # connection that stalls (under 1 KB/s for 2 minutes) or drops part way is retried from where it stopped.
+        curl --fail --progress-bar --show-error --location --proto "$proto" --tlsv1.2 --retry 5 --retry-all-errors \
+            --speed-limit 1024 --speed-time 120 -C - "$url" -o "$2" || {
+            rc=$?
+            # 33: the server cannot continue a partial file: the next run starts it again
+            [ "$rc" != 33 ] || rm -f "$2"
+            fail "download interrupted: $url; run the same command again: it continues where it stopped"
+        }
         return
     fi
     curl --fail --silent --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
@@ -111,10 +128,17 @@ pinned() {
             *) label='tools';;
         esac
         printf 'Downloading %s (%s MB)\n' "$label" "$(( ($3 + 1048575) / 1048576 ))" >&2
-        fetch "$2" "$scratch/download" "${5:-}" archive
-        [ "$(hash "$scratch/download")" = "$4" ] || fail "a download did not match the release: $(what "$1"); run the same command again"
-        [ "$(stat -f %z "$scratch/download")" = "$3" ] || fail "a download did not match the release: $(what "$1"); run the same command again"
-        mv "$scratch/download" "$asset"
+        # a partial download of this very file (named by its SHA256) in this private folder; checked whole below
+        part="$asset.part"
+        [ ! -L "$part" ] || fail "hao-$version/downloads/$4.part is a link; move the folder hao-$version away and run the command again"
+        if [ ! -f "$part" ] || [ "$(stat -f %z "$part")" -lt "$3" ]; then
+            fetch "$2" "$part" "${5:-}" archive
+        fi
+        if [ "$(stat -f %z "$part")" != "$3" ] || [ "$(hash "$part")" != "$4" ]; then
+            rm -f "$part"
+            fail "a download did not match the release: $(what "$1"); run the same command again"
+        fi
+        mv "$part" "$asset"
     fi
 }
 optional() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || true; }

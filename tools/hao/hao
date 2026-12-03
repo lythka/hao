@@ -424,9 +424,13 @@ def guarded(fn, log=None):
             if c.live is not None:
                 c.live.end(False)
             c.event('interrupted')
+            erased = log == 'create-installer' and getattr(a, 'drive_erased', False) and not getattr(a, 'image', None)
             c.stopped(CON.Stopped('installation cancelled' if log == 'install' else 'cancelled',
                                   why='The destination disk may be incomplete and may not start.' if log == 'install' else None,
-                                  options=['Start the Mac from the USB installer to try again.'] if log == 'install' else []))
+                                  # the drive is erased before the downloads: say so, as every other stop after it does
+                                  untouched=INST.UNTOUCHED if erased else None,
+                                  options=['Start the Mac from the USB installer to try again.'] if log == 'install' else
+                                  ['run the same command again: the downloads are kept'] if erased else []))
             return 130
         except Exception as x:
             if c.live is not None:
@@ -1115,9 +1119,31 @@ def cmd_help(a):
     return 0
 
 
+def hangup(signum, frame):
+    """SIGHUP (the Terminal window was closed) or SIGTERM: stop as Ctrl-C stops. Without it Python dies at once: the
+    backends run in their own sessions (src/progress.py) and go on writing to the USB drive with no hao left, the
+    bootstrap's lock is released and the next run erases that drive under them. As KeyboardInterrupt each running
+    backend is stopped and waited for, and the log is saved; after a hangup nothing can be shown, so the output goes
+    to /dev/null instead of failing on the closed terminal."""
+    import signal
+    signal.signal(signum, signal.SIG_IGN)            # once: the stop itself is not interrupted again
+    if signum == signal.SIGHUP:
+        try:
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                os.dup2(null, fd)
+            os.close(null)
+        except OSError:
+            pass
+    raise KeyboardInterrupt
+
+
 def main():
     import signal
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)     # `hao ... | head` ends quietly, as other commands do
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        if signal.getsignal(sig) is signal.SIG_DFL:   # nohup's SIG_IGN is kept
+            signal.signal(sig, hangup)
     p = argparse.ArgumentParser(prog='hao', description=USER_DOC, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='action')
     q = sub.add_parser('help', help='the commands for where hao runs')

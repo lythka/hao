@@ -289,6 +289,10 @@ def _download(url, fd, size, emit, name, direct=False):
     if have > size:
         os.ftruncate(fd, 0)
         have = 0
+    if size and have == size:
+        # every byte arrived before an earlier run stopped (during the check or the move): nothing to ask for; a range
+        # past the end is refused (416) every time. The caller checks it; wrong bytes are dropped and fetched again.
+        return
     req = urllib.request.Request(url, headers={'User-Agent': 'hao-acquire/1'})
     if have:
         req.add_header('Range', 'bytes=%d-' % have)

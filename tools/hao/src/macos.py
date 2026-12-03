@@ -83,6 +83,14 @@ class Host:
 
 
 class SystemHost(Host):
+    def keep_awake(self):
+        """No idle or system sleep while this process runs (caffeinate -ims -w PID; the display may sleep). A long
+        create-installer on a laptop on battery otherwise sleeps: its downloads and range reads of Apple's IPSW then
+        fail part way, after the drive was erased."""
+        if os.path.exists('/usr/bin/caffeinate'):
+            subprocess.Popen(['/usr/bin/caffeinate', '-ims', '-w', str(os.getpid())], stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def run(self, argv, check=True, timeout=120):
         argv = [str(a) for a in argv]
         try:

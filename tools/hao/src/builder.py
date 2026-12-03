@@ -954,6 +954,7 @@ def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=Non
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     if not a.dry_run:
         ask_admin(c, host)
+        getattr(host, 'keep_awake', lambda: None)()    # the downloads and rows before the assembly's own caffeinate
         # the build's work folder goes on the destination, and root runs its staged scripts: a drive that ignores
         # ownership is turned into one that keeps it, or the build stops (asked once, before the hours of work)
         offer_ownership(c, host, a.to)

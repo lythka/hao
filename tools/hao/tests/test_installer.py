@@ -1008,5 +1008,32 @@ class PrelinkedKit(unittest.TestCase):
             self.assertEqual(kit.resolve(), INST.prepare_kit(a, c, None))
 
 
+class SpaceVolumes(unittest.TestCase):
+    """create-installer's space check reads every volume the work lands on, not only the download cache's."""
+    PLAN = dict(stages=[('download', 3.5, 0.0, '')], mac_peak=25.8, drive_need=28.7, margin=3.0, drive_fraction=0.96)
+
+    def run_check(self, devices, free_gb, cache='/Volumes/Big/hao-cache'):
+        import types
+        def stat(path):
+            path = str(path)
+            return types.SimpleNamespace(st_dev=next((d for prefix, d in devices if path.startswith(prefix)), 1))
+        usage = lambda path: types.SimpleNamespace(free=free_gb[stat(path).st_dev] * 10 ** 9)
+        return INST.space_problems(self.PLAN, cache, 64 * 10 ** 9, usage=usage, stat=stat)
+
+    def test_one_volume_as_before(self):
+        self.assertEqual(self.run_check([('/', 1)], {1: 40}, cache=str(Path.home())), [])
+        self.assertEqual(len(self.run_check([('/', 1)], {1: 20}, cache=str(Path.home()))), 1)
+
+    def test_a_cache_on_a_big_drive_does_not_hide_a_full_internal_disk(self):
+        # doctor's advice when this Mac is full: point --cache at a bigger volume. The store, the staged kit and the
+        # temporary folder stay on this Mac's disk: 10 GB free there must still stop the run before the erase.
+        bad = self.run_check([('/Volumes/Big', 2), ('/', 1)], {1: 10, 2: 500})
+        self.assertEqual(len(bad), 1)
+        self.assertIn('this Mac has', bad[0])
+        self.assertNotIn('/Volumes/Big', bad[0])
+        # with room on both, it goes on; the cache's volume needs only the downloads
+        self.assertEqual(self.run_check([('/Volumes/Big', 2), ('/', 1)], {1: 30, 2: 7}), [])
+
+
 if __name__ == '__main__':
     unittest.main()
