@@ -32,11 +32,11 @@ reproduction of that exact command reports error -10810 and leaves Wi-Fi
 details open. Escape posted by the GUI helper does restore the full panel.
 The phase tool needs verified input delivery and before/after state checks.
 
-Tested scope: one physical Intel machine, unchanged installed runtime,
+Initial frame-profiling scope: one physical Intel machine, unchanged installed runtime,
 header-click returns with video and with 5/20 ms chronological stackshots;
 AX state verification and reproduction of the phase tool's failed input.
 The no-capture runs still show a recent screen-recording indicator in the
-panel. No fresh-image or native ARM animation comparison was performed.
+panel. Those runs did not include a fresh-image or native ARM animation comparison.
 The specific source of excessive graph work remains unknown: native stack
 residency does not establish native-equivalent invalidation or value semantics.
 Metadata creation, missing type information, and halo-related application
@@ -59,11 +59,47 @@ AOT value fixtures (multi-payload enums, tuple/struct extra inhabitants,
 indirect enums and extended existentials), with metadata counting enabled for
 those fixtures. The deep-value fixture also matches native ARM for six shapes
 under JIT/interpreter/AOT/default policy, and reports both patched walks and
-flat-plan reuse with no dropped rows. Physical interaction results for this
-instrumentation are pending. Its timing includes instrumentation and nested
+flat-plan reuse with no dropped rows. The same enum fixture also matches the
+native ARM output in an x86 QEMU boot with the measurement build. Its timing includes instrumentation and nested
 work; it is not an animation acceptance measurement. Enabling metadata counting
 also changes runtime dispatch paths, so timings cannot be compared directly
 with a normal build.
+
+Physical measurements with a matching AOT cache now cover three AX-verified
+Escape returns and one verified header-click return. The Escape intervals
+contain 18,984 / 18,821 / 17,865 main-thread walks, 308,312 / 308,016 / 306,181
+collect visits and 97.14 / 97.30 / 84.49 ms of summed inclusive walk time.
+The header return contains 18,996 walks, 315,926 visits and 90.60 ms. Counters
+drop no rows. These intervals include the subsequent AX state query, not only
+the animation; idle snapshots contain zero or sub-millisecond walk work.
+
+The existing flat plans are already reused heavily: about 41,000 uses and
+155,000 visited leaves per Escape return, with zero plan builds or recursive
+aggregate fallbacks. Thus another aggregate-plan cache alone is not the
+missing optimization. BentoGridElementButton accounts for 1,144 root walks
+and 73,804 collect visits in every return, with 15.80–19.39 ms inclusive walk
+time; its wrappers contribute additional work. These counts identify a
+repeatable conversion target, not permission to skip value-dependent checks.
+
+Return metadata counters report zero first-seen heap results, zero replay
+hits and zero null results: 1,255–1,261 repeat requests for Escape, and 1,330
+repeat plus two static results for the header click. First-seen results are
+not allocation counts, and native-to-native requests are outside this counter.
+No failed field-count observations occur, subject to the cached-negative
+limitation above. These measurements do not establish a missing private
+metadata schema as the return bottleneck or justify replay as its fix.
+
+A native ARM SwiftUI trace on the same OS build now covers three independently
+verified Escape returns. The action-bracketed windows contain 2,910 / 2,777 /
+2,735 view-body updates and about 101,000–105,000 total update records. The
+complete export resolves every row. Native module content differs, these are
+instrumented windows rather than frame timings, and SwiftUI updates are not
+comparable directly to hao value-walk calls. Excess invalidation remains
+unproven. The previous native trace covered panel openings, not these returns.
+
+The original library and AOT bytes were restored and both panel processes
+restarted after measurement. No conversion optimization, metadata-coverage
+fix, fresh-image acceptance or end-to-end smoothness result is claimed yet.
 
 ## Inline pointer stripping candidate
 
