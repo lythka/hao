@@ -45,7 +45,7 @@ static uint64_t *tab_find(const hao_gmap *m, hao_gmap_tab *t, const uint64_t *ke
     unsigned w = m->words, keys = m->keys;
     for (uint32_t h = hao_gmap_hash(t, key, keys);; h = (h + 1) & t->mask) {
         uint64_t *e = &t->e[(size_t)h * w];
-        if (!e[0] || (e[0] == key[0] && (keys < 2 || e[1] == key[1]))) return e;
+        if (!e[0] || (e[0] == key[0] && hao_gmap_rest_eq(e, key, keys))) return e;
     }
 }
 

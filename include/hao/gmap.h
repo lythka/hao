@@ -23,8 +23,9 @@
  *    max_bits, or mmap failed) makes hao_gmap_claim return NULL: the caller
  *    keeps its old "table full" behaviour.
  *
- * An entry is `words` uint64_t, of which the first `keys` (1 or 2) are the
- * key; key word 0 must be nonzero (0 marks a free slot). A reader sees an
+ * An entry is `words` uint64_t, of which the first `keys` (1 or more, fewer
+ * than `words`) are the key, every one of them hashed and compared; key word
+ * 0 must be nonzero (0 marks a free slot). A reader sees an
  * entry's value words complete once its key word 0 is visible. Value words
  * may be rewritten in place only where every reader holds the writer's lock.
  */
@@ -57,9 +58,17 @@ static inline uint32_t hao_gmap_hash(const hao_gmap_tab *t, const uint64_t *key,
 {
     uint64_t x = key[0] * 0x9E3779B97F4A7C15ull;
     if (keys > 1) x ^= key[1] * 0xC2B2AE3D27D4EB4Full;
+    for (unsigned k = 2; k < keys; k++) { x ^= x >> 31; x ^= key[k] * 0x94D049BB133111EBull; }
     x ^= x >> 29;
     x *= 0xBF58476D1CE4E5B9ull;
     return (uint32_t)(x >> (64 - t->bits)) & t->mask;
+}
+
+/* key words 1..keys-1 of entry E equal KEY's (word 0 compared by the caller) */
+static inline bool hao_gmap_rest_eq(const uint64_t *e, const uint64_t *key, unsigned keys)
+{
+    for (unsigned k = 1; k < keys; k++) if (e[k] != key[k]) return false;
+    return true;
 }
 
 /* Lock-free lookup: the entry whose key words equal key[0..keys), or NULL. */
@@ -72,7 +81,7 @@ static inline const uint64_t *hao_gmap_get(const hao_gmap *m, const uint64_t *ke
         const uint64_t *e = &t->e[(size_t)h * w];
         uint64_t k0 = __atomic_load_n(&e[0], __ATOMIC_ACQUIRE);
         if (!k0) return NULL;
-        if (k0 == key[0] && (keys < 2 || e[1] == key[1])) return e;
+        if (k0 == key[0] && hao_gmap_rest_eq(e, key, keys)) return e;
     }
     return NULL;
 }

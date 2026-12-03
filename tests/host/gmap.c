@@ -210,5 +210,26 @@ int main(void)
         pthread_join(t, NULL);
         check("fork", children == 50 && !bad, "%d children, %d saw a missing key or could not insert", children, bad);
     }
+    {   /* Keys of 3 and 4 words: entries that share their first two words are distinct. Before every key word was
+         * compared, a lookup returned whichever such entry it probed first (Swift value walk memos keyed by mode). */
+        static hao_gmap m3 = HAO_GMAP_INIT(4, 3, 4, 12), m4 = HAO_GMAP_INIT(5, 4, 4, 12);
+        int bad = 0;
+        for (uint64_t a = 1; a <= 40; a++) for (uint64_t c = 0; c < 6; c++) {
+            uint64_t k3[3] = {key_of((uint32_t)a), 7, c}, k4[4] = {key_of((uint32_t)a), 7, 3, c};
+            bool fresh;
+            uint64_t *s3 = hao_gmap_claim(&m3, k3, &fresh);
+            if (!s3 || !fresh) { bad++; continue; }
+            s3[3] = a * 100 + c; hao_gmap_publish(&m3, s3, k3);
+            uint64_t *s4 = hao_gmap_claim(&m4, k4, &fresh);
+            if (!s4 || !fresh) { bad++; continue; }
+            s4[4] = a * 100 + c; hao_gmap_publish(&m4, s4, k4);
+        }
+        for (uint64_t a = 1; a <= 40; a++) for (uint64_t c = 0; c < 7; c++) {
+            uint64_t k3[3] = {key_of((uint32_t)a), 7, c}, k4[4] = {key_of((uint32_t)a), 7, 3, c};
+            const uint64_t *e3 = hao_gmap_get(&m3, k3), *e4 = hao_gmap_get(&m4, k4);
+            if (c < 6 ? (!e3 || e3[3] != a * 100 + c || !e4 || e4[4] != a * 100 + c) : (e3 || e4)) bad++;
+        }
+        check("widekeys", !bad, "%d wrong lookups or claims over 3- and 4-word keys sharing their first two words", bad);
+    }
     return fails ? 1 : 0;
 }
