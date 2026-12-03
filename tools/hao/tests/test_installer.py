@@ -268,7 +268,7 @@ class GenericImageTest(AsCheckout):
             a = ns(release=str(r.path), cache=str(r.cache))
             self.assertEqual(INST.create_installer(a, c, host), 0)
         text = out.getvalue()
-        self.assertIn('    1  MacBookPro9,2', text)
+        self.assertIn('1  MacBook Pro (13-inch, Mid 2012)   MacBookPro9,2', text)
         self.assertIn('4  A virtual machine or a non-Apple PC (not a Mac): the generic image: software graphics', text)
         self.assertEqual((a.image_profile, a.assembly), ('generic', 'generic-26B131'))
         self.assertEqual(a.release_view['profile'], 'generic')
@@ -435,7 +435,9 @@ class DoctorFirstTest(unittest.TestCase):
     def test_passing_checks_go_on_to_the_questions(self):
         c, out, asked = console(['', '1'])
         self.assertEqual(INST.create_installer(ns(), c, FakeMac()), 0)
-        self.assertEqual(asked, ['Choice [1]: ', 'Choice: '])
+        # the Mac question's length depends on where hao runs (the generic image is offered from a checkout)
+        self.assertRegex(asked[0], r'^  Choose 1–\d \[1\]: $')
+        self.assertEqual(asked[1:], ['  Choose 1 [1]: '])
         self.assertEqual(c.events[0]['ev'], 'doctor.check')
 
 
@@ -530,14 +532,14 @@ class CreateInstallerTest(AsCheckout):
             self.assertFalse(r.cache.exists())          # nothing downloaded
         text = out.getvalue()
         self.assertIn('Which Mac is the installer for?', text)
-        self.assertIn('    1  MacBookPro9,2', text)
+        self.assertIn('› 1  MacBook Pro (13-inch, Mid 2012)   MacBookPro9,2', text)    # the default is marked
         self.assertIn('2  This Mac (', text)           # an Intel Mac may detect itself
-        self.assertIn('Which disk is the USB drive?', text)
-        self.assertIn('    1  disk4  SanDisk Ultra 62.0 GB', text)
-        self.assertIn('-  disk6  Small Stick 16.0 GB  it is too small: a USB drive of at least 64 GB is needed', text)
+        self.assertIn('Which USB drive?', text)
+        self.assertIn('› 1  SanDisk Ultra              disk4     62.0 GB', text)
+        self.assertIn('–  Small Stick                disk6     16.0 GB   too small', text)
         for never in ('disk0', 'disk1', 'disk3'):      # internal, the running system's, a disk image
             self.assertNotIn(never, text)
-        self.assertEqual(asked, ['Choice [1]: ', 'Choice: '])
+        self.assertEqual(asked, ['  Choose 1–3 [1]: ', '  Choose 1 [1]: '])
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B, each checked by size and sha256', text)
         self.assertIn('[3/3] Build', text)
@@ -551,12 +553,12 @@ class CreateInstallerTest(AsCheckout):
         self.assertEqual(writes(host), [])
 
     def test_bad_answers_ask_again(self):
-        c, out, asked = console(['x', '9', '1', '', '2', '1'])
+        c, out, asked = console(['x', '9', '1', '2', '1'])
         a = ns(dry_run=True)
         self.assertEqual(INST.create_installer(a, c, FakeMac()), 0)
         self.assertEqual(a.disk, 'disk4')
         self.assertIn('Type a number from 1 to 4.', out.getvalue())   # 4: this checkout's generic image
-        self.assertIn('Type a number from 1 to 1.', out.getvalue())
+        self.assertIn('Type 1.', out.getvalue())                         # one usable drive
         self.assertIn('no release.json beside hao', out.getvalue())
 
     def test_no_keyboard(self):
@@ -639,7 +641,7 @@ class CreateInstallerTest(AsCheckout):
                                           acquire=fake.api)
                 self.assertEqual(x.exception.what, 'not confirmed')
                 self.assertEqual(fake.fetched, [])
-                self.assertEqual(asked[-1], 'Type disk4 to continue: ')
+                self.assertEqual(asked[-1], '  Type disk4 to erase it: ')
                 self.assertIn('Everything on disk4  SanDisk Ultra 62.0 GB will be erased.', out.getvalue())
         self.assertEqual(writes(host), [])
 
@@ -661,7 +663,7 @@ class CreateInstallerTest(AsCheckout):
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B', text)
         self.assertIn('[2/3] Prepare', text)
-        self.assertIn('fixes for MacBookPro9,2', text)
+        self.assertIn('fixes for the MacBook Pro (13-inch, Mid 2012)', text)
         self.assertIn('[3/3] Build', text)
         self.assertIn('installer opens by itself', text)
         self.assertEqual(text.count('Keep the USB installer with you'), 1)        # once, at the end

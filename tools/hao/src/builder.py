@@ -1106,7 +1106,8 @@ def build_disk(a, c, host, run=subprocess.call):
     if a.dry_run:
         c.done('dry run: the disk passed every check; nothing was written')
         return 0
-    if not c.confirm('Erase %s to build macOS 27 on it?' % DISKS.label(info), DISKS.normalize(a.disk), a.confirm):
+    if not c.confirm('Erase %s to build macOS 27 on it?' % DISKS.label(info), DISKS.normalize(a.disk), a.confirm,
+                     then='erase it'):
         raise Stopped('not confirmed', untouched='nothing was written')
     work = assemble_onto(a, c, host, path, info, 'external', run)
     write_install_record(c, host, DISKS.normalize(a.disk),
@@ -1119,7 +1120,7 @@ def build_disk(a, c, host, run=subprocess.call):
 STATEMENT = TOP / 'tools' / 'hao' / 'data' / 'security-statement.txt'   # releases' one statement (O-2), verbatim
 
 
-def show_statement(c):
+def show_statement(c, shown=True):
     """Releases' reduced-security statement (owner O-2), shown before the user confirms an erase."""
     try:
         text = ' '.join(STATEMENT.read_text().split())
@@ -1129,8 +1130,9 @@ def show_statement(c):
         raise Stopped('the reduced-security statement is missing (%s)' % STATEMENT, code=4,
                       why='hao shows it before anything is erased', untouched='nothing was written')
     c.event('statement', text=text)
-    c.print('', 'quiet')
-    c.print(text, 'quiet')            # plain: amber means "will be erased" and nothing else
+    if shown:                         # else the caller shows it (the Plan card)
+        c.print('', 'quiet')
+        c.print(text, 'quiet')        # plain: amber means "will be erased" and nothing else
     return text
 
 
@@ -1356,7 +1358,7 @@ def install(a, c, host, run=subprocess.call):
     question, word = (('Continue the install on %s? The steps it completed are kept.' % DISKS.label(info), 'RESUME')
                       if prior else
                       ('Install macOS 27 on %s? Everything on it will be erased.' % DISKS.label(info), 'ERASE'))
-    if not c.confirm(question, word, a.confirm):
+    if not c.confirm(question, word, a.confirm, then='erase it' if word == 'ERASE' else 'continue'):
         raise Stopped('not confirmed', untouched='nothing was written')
     if not getattr(a, 'local', None) and not getattr(a, 'work', None):
         a.work = str(Path(a.kit).resolve().parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))

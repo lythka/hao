@@ -595,7 +595,7 @@ def install_bundle(a, c, host, bundle, profile=None, sources=(), tool=None, pope
     c.print('Disk   %s  will be erased' % DISKS.label(info))
     BUILD.show_statement(c)
     if not c.confirm('Install macOS 27 on %s? Everything on it will be erased.' % DISKS.label(info), 'ERASE',
-                     getattr(a, 'confirm', None)):
+                     getattr(a, 'confirm', None), then='erase it'):
         raise Stopped('not confirmed', untouched='nothing was written')
     why = DISKS.recheck(host, disk, identity, policy, need, sources)
     if why:

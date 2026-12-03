@@ -511,40 +511,9 @@ def hook_backends(a, c, build=BUILD, inst=INST):
     choose = getattr(inst, 'choose', None)
     choose = getattr(choose, 'original', choose)
 
-    def choose_hook(c2, key, question, choices, default=1):
-        """A choice as a numbered table on a Rich terminal; the same answers, retries and stop as installer.choose."""
-        if not c2.rich:
-            return choose(c2, key, question, choices, default)
-        from rich import box
-        from rich.table import Table
-        from rich.text import Text
-        numbered = [(label, value) for label, value in choices if value is not None]
-        c2.event('question', key=key, question=question, choices=[label for label, _ in choices])
-        c2.close()
-        t = Table(title=question, title_justify='left', title_style='bold', box=box.ROUNDED, show_header=False,
-                  border_style=c2.style('dim'), padding=(0, 1))
-        t.add_column(justify='right', style=c2.style('bar'), no_wrap=True)
-        t.add_column()
-        n = 0
-        for label, value in choices:
-            label = SAFE.text(label)             # disk and volume names come from the disks: shown as text
-            if value is None:
-                t.add_row('', Text(label, style=c2.style('dim')))
-            else:
-                n += 1
-                t.add_row(str(n), Text(label, style='bold' if n == default else ''))
-        c2.block(t)
-        for _ in range(3):
-            text = inst._answer(c2, 'Choice [%d]: ' % default if default else 'Choice: ')
-            if not text and default:
-                text = str(default)
-            if text.isdigit() and 1 <= int(text) <= len(numbered):
-                label, value = numbered[int(text) - 1]
-                c2.event('answer', key=key, choice=int(text), label=label)
-                return value
-            c2.print('Type a number from 1 to %d.' % len(numbered), 'quiet')
-        raise CON.Stopped('no choice made', untouched='nothing was downloaded or written',
-                          options=['run it again and type one of the numbers shown'])
+    def choose_hook(c2, key, question, choices, default=1, hint=None):
+        """installer.choose: one layout on every terminal (the concept's, no boxes)."""
+        return choose(c2, key, question, choices, default, hint=hint)
     hooks = [(resolve_hook, resolve), (show_steps_hook, show_steps), (prepare_kit_hook, prepare_kit)]
     if choose is not None:
         hooks.append((choose_hook, choose))
@@ -558,7 +527,12 @@ def hook_backends(a, c, build=BUILD, inst=INST):
 
 
 def header(c, command, profile, asm):
-    """The header: a panel on a Rich terminal (header_panel), else the mockups' lines (header_lines)."""
+    """The header: a panel on a Rich terminal (header_panel), else the mockups' lines (header_lines). create-installer
+    opened with its own (installer.start_header) and its Plan card names the Mac: only the event and --show-edits."""
+    if command == 'create-installer':
+        detection(c, profile)
+        c.event('header', command=command, model=profile.get('model'), packs=profile.get('packs'))
+        return
     if c.rich and c.at('steps'):
         return header_panel(c, command, profile, asm)
     return header_lines(c, command, profile, asm)
@@ -1002,6 +976,7 @@ def signed_release(a, c, path, required=True):
                               % path.name,
                           untouched='nothing was downloaded or written',
                           options=['download the release again from its GitHub release page'], code=4)
+    c.release_check = dict(unsigned=SIGN.is_unsigned(kid), key=kid, hash=hashed)   # the start header's Release line
     if SIGN.is_unsigned(kid):
         c.event('release.unsigned', reason=SIGN.unsigned_reason(copy), hash=hashed)
         if not os.environ.get('HAO_UNSIGNED_NOTICE'):

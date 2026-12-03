@@ -213,6 +213,43 @@ COMMAND = re.compile(r'(^|: |as: |run |again: )((?:sudo )?(?:\./hao|hao|/Volumes
 MARK_COLUMN = 62              # where ✓ / ✗ stand on step and item lines, so they line up as in the mockups
 
 
+HANG = re.compile(r'^( *(?:\S+(?: \S+)*?) {2,})(?=\S)')   # "  Why     ", "  › 1  ", "    –  ": where a line's text starts
+
+
+def hang(text, width):
+    """TEXT fitted to WIDTH columns, each wrapped line indented under where its text starts (a label's value, a
+    numbered item's words), never back at column 0. Colour codes are kept and carried onto the next line."""
+    if width < 20 or len(plain(text)) <= width:
+        return text
+    out = []
+    for line in text.split('\n'):
+        visible = plain(line)
+        if len(visible) <= width:
+            out.append(line)
+            continue
+        m = HANG.match(visible)
+        indent = len(m.group(1)) if m and len(m.group(1)) <= width // 2 else len(visible) - len(visible.lstrip(' '))
+        body = line.lstrip(' ')
+        lead = line[:len(line) - len(body)]
+        rows, row, size, active, first = [], lead, len(lead), '', True
+        for word in body.split(' '):
+            seen = len(plain(word))
+            # a word too long for any line (a path) stays where it is, whole, for copying
+            if not first and seen and size + 1 + seen > width and seen <= width - indent:
+                rows.append(row.rstrip(' ') + ('\033[0m' if active else ''))
+                row, size = ' ' * indent + active + word, indent + seen
+            elif first:
+                row, size = row + word, size + seen
+            else:
+                row, size = row + ' ' + word, size + 1 + seen
+            first = False
+            for code in ANSI.findall(word):
+                active = '' if code in ('\033[0m', '\033[m') else active + code
+        rows.append(row)
+        out.extend(rows)
+    return '\n'.join(out)
+
+
 def at_column(text, column=MARK_COLUMN):
     """TEXT padded with spaces to COLUMN visible characters (unchanged when it is longer)."""
     return text + ' ' * max(2, column - len(plain(text)))
@@ -499,14 +536,12 @@ class Console:
             with self.lock:
                 if isinstance(self.surface, PlainSurface):
                     self._clear_live()
-                    if getattr(self, 'wrap', False) and len(plain(text)) > self.width():
-                        import textwrap
-                        text = '\n'.join(textwrap.fill(line, width=max(1, self.width()),
-                                                     replace_whitespace=False) for line in plain(text).split('\n'))
+                    if getattr(self, 'wrap', False):
+                        text = hang(text, self.width())
                     print(self.paint.erased(text), file=self.out, flush=True)
                     self._draw_live()
                 else:
-                    self.surface.line(self.paint.erased(text))
+                    self.surface.line(self.paint.erased(hang(text, min(self.width(), 80))))
 
     @property
     def rich(self):
@@ -644,8 +679,9 @@ class Console:
                 else:
                     self.surface.line(self.paint_err('warn', 'warning:') + ' ' + text, stream=self.err)
 
-    def confirm(self, question, word, given=None):
-        """Ask QUESTION and require WORD typed (or GIVEN, from a flag). False when it does not match."""
+    def confirm(self, question, word, given=None, then='continue'):
+        """Ask QUESTION and require WORD typed (or GIVEN, from a flag): "Type WORD to THEN". False when it does not
+        match."""
         import safety as SAFE
         question = SAFE.text(question)       # disk names come from the disk: shown as text
         self.event('confirm', question=question, word=word, given=given is not None)
@@ -653,15 +689,16 @@ class Console:
         if self.rich and given is None:
             from rich.panel import Panel
             from rich.text import Text
-            self.block(Panel(Text.from_ansi(self.paint.erased(question)), title=Text('Erase', style=self.style('warn')),
-                             title_align='left', border_style=self.style('warn'), expand=False, padding=(0, 1)))
+            self.block(Panel(Text.from_ansi(self.paint.erased(question)), title=Text(' Erase ', style=self.style('warn')),
+                             title_align='left', border_style=self.style('warn'), width=min(self.width(), 80),
+                             padding=(1, 2)))
         elif self.level != 'json' or given is None:
             if self.level != 'json':
                 self.print(self.paint.erased(question), 'quiet')
             else:
                 print(self.paint.erased(question), file=self.out, flush=True)
         try:
-            answer = given if given is not None else self.ask('Type %s to continue: ' % self.paint('bold', word))
+            answer = given if given is not None else self.ask('  Type %s to %s: ' % (self.paint('bold', word), then))
         except EOFError:          # Ctrl-D, or no keyboard: not confirmed (nothing is erased), never a crash report
             answer = ''
         ok = answer.strip() == word
@@ -754,9 +791,7 @@ class Console:
 
         def emit(text, file=w):
             if getattr(self, 'wrap', False):
-                import textwrap
-                text = '\n'.join(textwrap.fill(line, width=max(1, self.width()),
-                                               replace_whitespace=False) for line in plain(text).split('\n'))
+                text = hang(text, self.width())
             print(text, file=file)
         import safety as SAFE                  # the report quotes paths, device names and backend errors: shown as text
         x.what, x.why, x.cause, x.untouched, x.log = (SAFE.text(v) if v else v
