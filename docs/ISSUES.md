@@ -25,8 +25,8 @@ which disables raw_step direct dispatch. This bounds one reproduction only:
 fixed-ABI and argument-mask classification remain enabled, and counting can
 perturb timing. Outside-tap and matching-anchor requests were 152 ms apart in
 the normal diagnostic run and 169 ms apart in this control; both processes
-remained alive. The first incorrect transition state and callback order remain
-unknown. Diagnostic identity replacement passed CLI/native and QEMU checks;
+remained alive. That capture did not identify the first incorrect transition
+state or callback order. Diagnostic identity replacement passed CLI/native and QEMU checks;
 the original identity library and optimized candidate were restored afterward.
 
 Visible glass artifacts occurred without a corresponding Invalid Configuration
@@ -46,10 +46,30 @@ on repeated use too, so it cannot substitute for this first-use distinction.
 During the sampled first quick dismissal, ControlCenter's main thread was busy
 in all 40 samples, with graph-update frames in 32; WindowServer waited in 35.
 The repeat also had synchronous work, with a shorter dismissal interval.
-Metadata-specific cost, an expired animation deadline and an expansion update
-replacing dismissal state remain hypotheses. Sampling perturbs timing, and the
-quick first/repeat contrast has only been verified for Wi-Fi. No shared runtime
-fix or native physical UI equivalence is established by this reproduction.
+A later private recorder on source 90381db2 observes the same transition model
+being set to dismissed, then expanded 299 ms later, then hidden during the first
+abrupt close. The successful repeat goes from dismissed to hidden without that
+expanded write. Setter inputs and subsequent getter results agree across the
+native boundary; the recording has no overflow. This establishes an overwrite
+in the failed sequence, not the runtime defect or introducing commit.
+
+The recorder passed native ARM/hao Published-value comparisons, nested payload
+checks, concurrent capture stress, make test and QEMU CLI checks before hardware.
+Recording and sampling perturb timing. Deadline expiry and metadata-specific
+cost are not established, and no native physical UI equivalence or shared runtime
+fix is claimed. Earlier RC7 and RC8 quick-close recordings also vary with timing;
+they are not confirmed good baselines for the owner's first-use report.
+
+A second capture identifies the late write's caller as the application's
+queued expansion-completion block: dismissed is followed by expanded 336 ms
+later. The first expansion's end-frame deadline is already 37 ms past when
+published; the repeat's deadline is still 63 ms ahead. A native Intel clock
+probe establishes that absolute and continuous clocks differ by only about
+5 microseconds on this boot. The corresponding earlier capture was 57 ms late
+on first use and 94 ms early on repeat. Static code queues expansion completion
+on the main queue after the deadline passes. This supports a stale queued update
+as the disappearance mechanism. It does not establish the timing regression's
+introducing revision; recorder overhead and separate rendering stalls remain.
 
 ## Control Center Wi-Fi return stalls: transaction delivery
 
