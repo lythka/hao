@@ -58,6 +58,28 @@ DISKS_INFO = {
 }
 
 
+class ConfirmEarly(unittest.TestCase):
+    """Owner 12-03: hao install ran its three-minute drive check before saying the --confirm word was wrong."""
+
+    def test_a_wrong_word_stops_before_anything_runs(self):
+        import builder as B
+        a = argparse.Namespace(confirm='disk0', kit='/nonexistent/kit', dry_run=False, disk='disk0')
+        with mock.patch.object(B, 'check_drive', side_effect=AssertionError('the drive check ran')):
+            with self.assertRaises(B.Stopped) as x:
+                B.install(a, None, None)
+        self.assertIn('--confirm disk0', x.exception.what)
+        self.assertEqual(x.exception.code, 2)
+        self.assertIn('give --confirm ERASE or --confirm RESUME', x.exception.options)
+
+    def test_the_right_words_pass(self):
+        import builder as B
+        for word in ('ERASE', 'RESUME'):
+            B.confirm_given_early(argparse.Namespace(confirm=word), ('ERASE', 'RESUME'))
+        B.confirm_given_early(argparse.Namespace(confirm=None), ('ERASE', 'RESUME'))
+        with self.assertRaises(B.Stopped):
+            B.confirm_given_early(argparse.Namespace(confirm='disk5'), ('disk4',))
+
+
 class FakeMac:
     """sysctl/ioreg/diskutil/df answers; ROOT_DEVICE is where / lives; DF maps a source to its device."""
 

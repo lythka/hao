@@ -958,7 +958,8 @@ def dev(text):
 def builder_args(q, disk=True):
     if disk:
         q.add_argument('disk', nargs='?', help='the whole disk, /dev/diskN (asked when left out)')
-        q.add_argument('--confirm', help='the typed confirmation, given ahead (scripts)')
+        q.add_argument('--confirm', help='the typed confirmation, given ahead (scripts): install: ERASE (RESUME to '
+                       'continue a failed install); build-disk: the disk\'s name, e.g. disk4')
     g = q.add_mutually_exclusive_group()
     g.add_argument('--model', help='the Mac model to build for, e.g. MacBookPro9,2 (a proven model); another Intel '
                    'Mac in OCLP\'s model table gets a target composed for it (not proven: --unproven)')

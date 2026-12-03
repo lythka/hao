@@ -1243,6 +1243,8 @@ def _build_image(a, c, run=subprocess.call, host=None, acquire=None):
 
 
 def build_disk(a, c, host, run=subprocess.call):
+    if getattr(a, 'disk', None):
+        confirm_given_early(a, (DISKS.normalize(a.disk),))
     profile, path, asm, groups = resolve(a, c, 'build-disk')
     info = gate(c, host, a, 'external', asm['size_bytes'])
     show_steps(c, 'build-disk', groups)
@@ -1454,7 +1456,18 @@ def create_installer(a, c, host):
     return installer.create_installer(a, c, host)
 
 
+def confirm_given_early(a, words):
+    """--confirm, given ahead, checked before anything runs: a wrong word is refused at once, not after the drive check
+    and the plan (owner 12-03: a script waited three minutes to be told its word was wrong). WORDS: the answers the
+    command's question can take."""
+    given = getattr(a, 'confirm', None)
+    if given is not None and given not in words:
+        raise Stopped('--confirm %s is not an answer this command takes' % given, code=2,
+                      options=['give --confirm %s' % ' or --confirm '.join(words)], untouched='nothing was written')
+
+
 def install(a, c, host, run=subprocess.call):
+    confirm_given_early(a, ('ERASE', 'RESUME'))     # ERASE, or RESUME to continue a failed install (--resume)
     if getattr(a, 'kit', None) and not a.dry_run:
         check_drive(a, c)                       # first: before any planning code from the drive runs (owner O-1)
     if not getattr(a, 'profile', None) and not getattr(a, 'model', None):
