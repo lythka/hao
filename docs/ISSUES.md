@@ -16,7 +16,23 @@ The instruction fixture matches native ARM in JIT, interpreter, helper-only
 JIT and AOT (1614 rows), including live/dead NZCV for both strip forms. The
 existing pointer-strip fixture also matches native in JIT/interpreter/AOT for
 tagged values, guest return sentinels, native callbacks, threads and signal
-handlers. Full gate and Intel timing remain pending.
+handlers. Six alternating physical Intel runs (first discarded) reduce the
+pointer-strip loop median user CPU time from 0.36 to 0.06 s at five million
+iterations, with counters disabled and native-equivalent output. The final
+clean gate passes 224 checks, zero failures, one expected Rosetta skip; all
+requested native oracle modes at 200000 plus the dedicated PAC mode pass.
+
+In two instrumented Control Center opens, XPAC helper calls fall to zero in
+both processes, from 152433/154212 in MenuBarAgent and 11130/10658 in
+ControlCenter. With the retained stack-pair change, translated counters are
+346.884/325.637 ms and 84.649/72.619 ms respectively, versus baseline
+357.959/351.381 and 82.554/75.518 ms. These are all-thread interval totals;
+inlining also moves work from the helper state into the translated state.
+Settled times are 1795/1595 ms versus 1662/1612 ms. This does not establish an
+end-to-end improvement or meet the approximately one-second target. Diagnostic
+instrumentation and small sample counts limit causal timing claims. The
+original library bytes/environment were restored and verified after each group;
+post-run harvests reported no crashes, respawn loops or refusals.
 
 ## Rejected narrow-store MOVK candidate
 
@@ -46,10 +62,15 @@ load, destination order, flags and writeback. Unaligned offsets and other bases
 retain the prior path. No application/image/PC condition is introduced.
 
 The focused fixture matches native ARM under JIT/interpreter/AOT for 131072
-lane/NZCV/writeback cases. A Rosetta-only loop microbenchmark did not improve;
-Intel application acceptance and the full gate are pending. This is a candidate,
-not a measured Control Center speedup. The existing LSE2 concurrency/read-only
-controls and native instruction oracle remain required gates.
+lane/NZCV/writeback cases. The clean full gate passes 224 checks, with zero
+failures and one expected skip; native instruction oracles at 200000 and the
+LSE2 concurrency/read-only controls pass. A Rosetta loop did not improve.
+On physical Intel, six alternating runs (first discarded) reduce median user
+CPU time from 0.44 to 0.34 s for 100 million iterations of four aligned LDPs,
+with counters disabled. LDP alone yields translated counters of
+337.839/339.858 ms in MenuBarAgent and 83.531/83.077 ms in ControlCenter;
+settled times are 1678/1630 ms. The loop establishes cheaper instruction
+execution, but these two opens do not establish an application latency gain.
 
 Gate-reader follow-up: the first clean full run had 222 passes, two failures
 and one expected skip. A valid strlen first report was hidden by grep's
@@ -65,7 +86,7 @@ The other failure was a pre-existing AOT link-array realloc exposed under
 exit_direct after a compiler inlining change (previously translate_insn).
 Its cold translation-time edge is now explicitly recorded in the lint allow
 file; no allocator call was added. Both normal and TEST_SWITCHES lint pass.
-The full corrected gate is pending.
+The full corrected gate passes: 224 passed, zero failed, one expected skip.
 
 ## Process-wide identity hooks
 
