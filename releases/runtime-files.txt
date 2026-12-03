@@ -1054,3 +1054,5 @@ tests/guest/suspend-translate.c
 tests/guest/suspend-translate.sh
 tests/guest/page-placement.c
 tests/guest/page-placement.sh
+tests/guest/stackpair.c
+tests/guest/stackpair.sh

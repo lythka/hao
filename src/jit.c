@@ -1830,9 +1830,19 @@ static bool t_ldst_pair(tctx *t, uint32_t i)
     ldx(t, RAX, rn, 1, true);
     int32_t base = type == 1 ? 0 : off;
     if (!V && bytes == 8) {
-        if (!L) { ldx(t, RDX, rt, 1, false); ldx(t, RSI, rt2, 1, false); }
-        pair128(t, L, base, rn == 31);
-        if (L) { stx(t, rt, RDX, false); stx(t, rt2, RSI, false); }
+        if (L && rn == 31 && !(base & 15)) {
+            /* SP already guarantees alignment. Keep the single atomic
+             * 16-byte read, then write its lanes straight to guest state.
+             * No address copy, GPR extraction or high-lane shuffle needed.
+             * Both destinations remain unchanged if the load faults. */
+            x_movdqa_ld(&t->b, 0, xm(RAX, base));
+            if (rt != 31) x_movq_st(&t->b, XR(rt), 0);
+            if (rt2 != 31) x_sse_rm(&t->b, 0x66, 0x17, 0, 0, XR(rt2)); /* movhpd */
+        } else {
+            if (!L) { ldx(t, RDX, rt, 1, false); ldx(t, RSI, rt2, 1, false); }
+            pair128(t, L, base, rn == 31);
+            if (L) { stx(t, rt, RDX, false); stx(t, rt2, RSI, false); }
+        }
         if (type == 1 || type == 3) { x_lea(&t->b, 1, RAX, xm(RAX, off)); stx(t, rn, RAX, true); }
         return true;
     }

@@ -748,3 +748,5 @@ unchanged file hashes and deep signature verification. All processes have a
 It is intentionally outside the host `tests/check.list`.
 
 `make mapped-aot-test` also runs `tests/aot/combined.sh`: native ARM differential for a mapped caller, batched v8 dylib and mapped callback, ready-link batching, alias mode and independently validated copy/JIT fallbacks.
+
+- `guest/stackpair`: aligned SP LDP lane order, zero destinations, NZCV and pre/post/offset writeback; native/JIT/interpreter/AOT equivalence (131072 cases).

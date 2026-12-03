@@ -1,5 +1,21 @@
 # Runtime issues and measured scope
 
+## Aligned stack-pair load candidate
+
+The 2026-12-02 laptop profile repeatedly samples MenuBarAgent's metadata-cache
+lookup (+0x2d84), especially its two-LDP return block (+0x2dc4). Aligned SP-based
+64-bit LDP now stores the vector's low and high lanes directly into guest CPU
+state. This removes four x86 instructions per pair (one address copy and three
+GPR extraction/shuffle instructions), preserving the single 16-byte atomic
+load, destination order, flags and writeback. Unaligned offsets and other bases
+retain the prior path. No application/image/PC condition is introduced.
+
+The focused fixture matches native ARM under JIT/interpreter/AOT for 131072
+lane/NZCV/writeback cases. A Rosetta-only loop microbenchmark did not improve;
+Intel application acceptance and the full gate are pending. This is a candidate,
+not a measured Control Center speedup. The existing LSE2 concurrency/read-only
+controls and native instruction oracle remain required gates.
+
 ## Process-wide identity hooks
 
 The identity library has 61 interpose pairs. A guest binding alone cannot
