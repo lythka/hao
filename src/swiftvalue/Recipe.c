@@ -18,6 +18,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#ifdef HAO_VALUE_PROFILE
+#include <mach/mach_time.h>
+#endif
 #ifdef HAO_SWIFT_VALUE_RUNTIME
 #include "hao/runtime.h"
 #include "hao/dlsym_once.h"
@@ -71,7 +74,86 @@ typedef struct {
     unsigned nest;      /* collect: collect_inner frames on the native stack */
     int noprune;        /* collect: walk settled types too (the differential check, collect_patches) */
     uint64_t gen;       /* collect_patches: the facts generation the walk began in (0: ask walk_memo_generation) */
+#ifdef HAO_VALUE_PROFILE
+    uint64_t profile[7]; /* collect, flat use, flat leaves, flat builds, fallback, inner, missing fields */
+    const void *profile_missing;
+    int profiling;
+#endif
 } reflection;
+#ifdef HAO_VALUE_PROFILE
+#define VP(r, i, n) do { if ((r)->profiling) (r)->profile[i] += (uint64_t)(n); } while (0)
+enum { VP_CAP = 4096 };
+typedef struct {
+    const void *type, *missing;
+    unsigned mode;
+    uint64_t calls, ticks, patched, refused, metrics[7];
+} value_profile_row;
+static value_profile_row value_profile[VP_CAP];
+static pthread_mutex_t value_profile_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t value_profile_dropped;
+
+/* Per-root inclusive walk time; nested native/guest callbacks can overlap.
+ * No values are retained. Names are resolved only after a snapshot detaches
+ * the counters. This deliberately adds overhead: never use it for frame
+ * acceptance. The normal build contains none of this instrumentation. */
+static void value_profile_note(const reflection *r, const void *type, uint64_t start, int result)
+{
+    if (!r->profiling || !type) return;
+    uint64_t ticks = mach_absolute_time() - start;
+    unsigned mode = (unsigned)r->existentials | (unsigned)r->source << 1 |
+                    (unsigned)r->survey << 8 | (r->known_layout != NULL ? 1u << 16 : 0) |
+                    (pthread_main_np() ? 1u << 17 : 0);
+    unsigned at = (unsigned)(((uintptr_t)type >> 3) ^ mode) & (VP_CAP - 1);
+    hao_crit_enter(); pthread_mutex_lock(&value_profile_lock);
+    for (unsigned n = 0; n < VP_CAP; ++n, at = (at + 1) & (VP_CAP - 1)) {
+        value_profile_row *p = &value_profile[at];
+        if (p->type && (p->type != type || p->mode != mode)) continue;
+        p->type = type; p->mode = mode;
+        p->calls++; p->ticks += ticks;
+        p->patched += result > 0; p->refused += result < 0;
+        for (unsigned i = 0; i < 7; ++i) p->metrics[i] += r->profile[i];
+        if (r->profile_missing) p->missing = r->profile_missing;
+        pthread_mutex_unlock(&value_profile_lock); hao_crit_leave();
+        return;
+    }
+    value_profile_dropped++;
+    pthread_mutex_unlock(&value_profile_lock); hao_crit_leave();
+}
+
+void hao_sv_profile_report(FILE *f)
+{
+    value_profile_row *rows = malloc(sizeof value_profile);
+    if (!rows) { fprintf(f,"hao-value-profile: snapshot allocation failed\n"); return; }
+    hao_crit_enter(); pthread_mutex_lock(&value_profile_lock);
+    memcpy(rows,value_profile,sizeof value_profile);
+    memset(value_profile,0,sizeof value_profile);
+    uint64_t dropped = value_profile_dropped;
+    value_profile_dropped = 0;
+    pthread_mutex_unlock(&value_profile_lock); hao_crit_leave();
+    mach_timebase_info_data_t tb;
+    mach_timebase_info(&tb);
+    typedef struct { const char *text; uintptr_t length; } vp_name;
+    typedef vp_name SWIFT name_fn(const void *, bool);
+    name_fn *name = HAO_DLSYM("swift_getTypeName");
+    fprintf(f,"hao-value-profile: dropped=%llu columns=mode,calls,ms,patched,refused,collect,flat,leaves,builds,fallback,inner,missing-fields,type,last-missing-type\n",
+            (unsigned long long)dropped);
+    for (unsigned n = 0; n < VP_CAP; ++n) {
+        const value_profile_row *p = &rows[n];
+        if (!p->calls) continue;
+        vp_name t = name ? name(p->type,true) : (vp_name){"?",1};
+        vp_name m = name && p->missing ? name(p->missing,true) : (vp_name){"-",1};
+        fprintf(f,"hao-value-profile:\t%u\t%llu\t%.6f\t%llu\t%llu",p->mode,
+                (unsigned long long)p->calls,(double)p->ticks * tb.numer / tb.denom / 1e6,
+                (unsigned long long)p->patched,(unsigned long long)p->refused);
+        for (unsigned i = 0; i < 7; ++i) fprintf(f,"\t%llu",(unsigned long long)p->metrics[i]);
+        fprintf(f,"\t%.*s\t%.*s\n",(int)(t.length > 8000 ? 8000 : t.length),t.text,
+                (int)(m.length > 8000 ? 8000 : m.length),m.text);
+    }
+    free(rows);
+}
+#else
+#define VP(r, i, n) ((void)0)
+#endif
 static void nominals(reflection *r)
 {
     r->set = HAO_DLSYM("$sShMn");
@@ -115,7 +197,13 @@ static const witnesses *vwt(const void *type)
 static intptr_t known_fields(reflection *r, const void *type)
 {
     intptr_t count = r->count(type);
-    if (count < 0 || count > HAO_SV_FIELD_LIMIT || (!count && vwt(type)->size && !common_c_record(type))) return -1;
+    if (count < 0 || count > HAO_SV_FIELD_LIMIT || (!count && vwt(type)->size && !common_c_record(type))) {
+        VP(r,6,1);
+#ifdef HAO_VALUE_PROFILE
+        if (r->profiling) r->profile_missing = type;
+#endif
+        return -1;
+    }
     return count;
 }
 
@@ -1584,6 +1672,11 @@ void recipe_fork_child(void)
 {
     images_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     reflect_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+#ifdef HAO_VALUE_PROFILE
+    value_profile_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    memset(value_profile,0,sizeof value_profile);
+    value_profile_dropped = 0;
+#endif
 }
 
 /* The stored fields of a struct, tuple or class as the runtime's reflection
@@ -2597,6 +2690,7 @@ static int static_outcome(reflection *r, const void *type, unsigned *pass, int *
  * outside its parent, too many leaves, no memory). Fields in aggregate_walk's order: depth first. */
 static flat_plan *flat_build(reflection *r, const void *type, unsigned depth)
 {
+    VP(r,3,1);
     typedef struct { const void *type; uint64_t base; unsigned depth; intptr_t next, count; } frame;
     frame local[16], *s = local;
     size_t n = 0, cap = 16, nl = 0, lcap = 32;
@@ -2673,8 +2767,10 @@ static flat_plan *flat_plan_for(reflection *r, const void *type, unsigned depth)
 static int flat_walk(reflection *r, const flat_plan *plan, const unsigned char *value, uint64_t base,
                      empty_patch *out, unsigned capacity, unsigned *used)
 {
+    VP(r,1,1);
     r->passes |= plan->passes;
     for (uint32_t i = 0; i < plan->n; ++i) {
+        VP(r,2,1);
         const flat_leaf *l = &plan->leaf[i];
         if (l->kind == FLAT_WEAK) {
             uint64_t bits;
@@ -2760,6 +2856,7 @@ static int aggregate_walk(reflection *r, const void *type, const unsigned char *
 static int collect(reflection *r, const void *type, const unsigned char *value,
                    uint64_t base, empty_patch *out, unsigned capacity, unsigned *used, unsigned depth)
 {
+    VP(r,0,1);
     /* Inside an existential, a guest type its own (guest) witnesses handle
      * whole: the guest's encoding is read by the code that wrote it. */
     if (r->boxed && guest_witnessed(r,type)) { r->passes |= HAO_SV_PASS_OWNED; return 1; }
@@ -2790,6 +2887,7 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
     if (depth <= HAO_SV_DEPTH_LIMIT && (plain >= 0 ? plain : plain_aggregate(r,type))) {
         flat_plan *plan = !r->survey && !r->noprune && r->nest <= 31 ? flat_plan_for(r,type,depth) : NULL;
         if (plan) return flat_walk(r,plan,value,base,out,capacity,used);
+        VP(r,4,1);
         return aggregate_walk(r,type,value,base,out,capacity,used,depth);
     }
     int opaque = !r->opaque && native_opaque(r,type);
@@ -2797,6 +2895,7 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
     unsigned before = r->surveyed, first = *used;
     if (depth < HAO_SV_AUDIT_CHAIN) r->chain[depth] = type;
     r->nest++;
+    VP(r,5,1);
     int ok = collect_inner(r,type,value,base,out,capacity,used,depth);
     r->nest--;
     r->opaque -= (unsigned)opaque;
@@ -2825,6 +2924,9 @@ static int collect_patches_run(const void *type, const void *value, empty_patch 
                                unsigned capacity, const void **unresolved, int existentials,
                                int (*known_layout)(const void *), int survey_mode, unsigned *passes, int noprune)
 {
+#ifdef HAO_VALUE_PROFILE
+    uint64_t profile_start = hao_opt.metadata_count && !noprune ? mach_absolute_time() : 0;
+#endif
     reflection r = {
         HAO_DLSYM("swift_getMetadataKind") ? metadata_kind : NULL,
         reflect_count_fn(),
@@ -2833,6 +2935,9 @@ static int collect_patches_run(const void *type, const void *value, empty_patch 
         HAO_DLSYM("$sSaMn"), HAO_DLSYM("$sSqMn"), HAO_DLSYM("$sSSN"), NULL, existentials,
         known_layout, 0, survey_mode,
     };
+#ifdef HAO_VALUE_PROFILE
+    r.profiling = profile_start != 0;
+#endif
     nominals(&r);
     r.source = existentials & (HAO_SV_SOURCE_GUEST | HAO_SV_SOURCE_NATIVE);
     r.existentials = existentials & 1;
@@ -2845,10 +2950,16 @@ static int collect_patches_run(const void *type, const void *value, empty_patch 
     if (!collect(&r, type, value, 0, out, capacity, &used, 0) || (r.surveyed && survey_mode != 2)) {
         if (unresolved && r.unresolved) *unresolved = r.unresolved;
         if (passes) *passes = r.passes & (HAO_SV_UNCONVERTIBLE | HAO_SV_KNOWN_WRONG);
+#ifdef HAO_VALUE_PROFILE
+        value_profile_note(&r,type,profile_start,-1);
+#endif
         return -1;
     }
     if (unresolved) *unresolved = NULL;
     if (passes) *passes = r.passes;
+#ifdef HAO_VALUE_PROFILE
+    value_profile_note(&r,type,profile_start,(int)used);
+#endif
     return (int)used;
 }
 

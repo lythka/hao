@@ -159,6 +159,10 @@ static void report(const char *why)
     uint64_t total[MC_N] = {0};
     hao_diag_blk blk;
     FILE *f = hao_diag_block(&blk);
+#ifdef HAO_VALUE_PROFILE
+    extern void hao_sv_profile_report(FILE *);
+    hao_sv_profile_report(f);
+#endif
     for (size_t k = 0; k < NENTRIES; k++)
         for (unsigned w = 0; w < MC_N; w++) {
             uint64_t c = __atomic_load_n(&counts[k][w], __ATOMIC_RELAXED);

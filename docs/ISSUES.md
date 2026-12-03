@@ -43,6 +43,28 @@ Metadata creation, missing type information, and halo-related application
 updates require separate controlled tests. No runtime fix or smoothness
 acceptance is claimed.
 
+The measurement-only `VALUE_PROFILE=1` build now reports value walks when
+`HAO_METADATA_COUNT=1` is enabled. Each metadata snapshot includes root type,
+walk mode (bit 17 identifies the main thread), inclusive walk time, calls,
+patch/refusal counts, collect visits, flat-plan uses/leaves/builds, recursive
+aggregate fallbacks and failed field-count observations. The last type with
+missing fields is representative, not a complete missing-type inventory.
+Cached negative answers may avoid field inspection; zero observations do not
+establish complete metadata coverage. Tables are bounded and report drops.
+Snapshot reporting resolves names outside the counter lock; fork resets the
+lock and counters. There is no instrumentation in normal builds.
+
+The measurement build passes make test and five focused native/JIT/interpreter/
+AOT value fixtures (multi-payload enums, tuple/struct extra inhabitants,
+indirect enums and extended existentials), with metadata counting enabled for
+those fixtures. The deep-value fixture also matches native ARM for six shapes
+under JIT/interpreter/AOT/default policy, and reports both patched walks and
+flat-plan reuse with no dropped rows. Physical interaction results for this
+instrumentation are pending. Its timing includes instrumentation and nested
+work; it is not an animation acceptance measurement. Enabling metadata counting
+also changes runtime dispatch paths, so timings cannot be compared directly
+with a normal build.
+
 ## Inline pointer stripping candidate
 
 The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two
