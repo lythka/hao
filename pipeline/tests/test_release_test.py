@@ -59,6 +59,28 @@ class Local(unittest.TestCase):
             self.assertTrue((Path(d) / 'stick.img.sha256').read_text().startswith(rec['image']['sha256']))
 
 
+    def test_own_opencore_runs_the_composed_path_without_a_model(self):
+        with tempfile.TemporaryDirectory() as d:
+            stage = staged(d)
+            image = Path(d) / 'stick.img'
+            efi = Path(d) / 'EFI'
+            commands = []
+
+            def run(cmd, cwd):
+                commands.append(cmd[-1])
+                return argparse.Namespace(returncode=1)
+            a = argparse.Namespace(stage=str(stage), image=str(image), work=None, cache=None, model=None,
+                                   opencore=str(efi), port=0)
+            self.assertEqual(T['local'](a, run=run), 1)
+            self.assertIn('create-installer --opencore %s --unproven --image %s' % (efi.resolve(), image.resolve()),
+                          commands[0])
+            self.assertNotIn('--model', commands[0])
+            a = argparse.Namespace(stage=str(stage), image=str(image), work=str(Path(d) / 'w2'), cache=None,
+                                   model='MacBookPro9,2', opencore=str(efi), port=0)
+            with self.assertRaises(SystemExit):
+                T['local'](a, run=run)
+
+
 class Published(unittest.TestCase):
     def check(self, answer):
         with tempfile.TemporaryDirectory() as d:

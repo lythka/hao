@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.14
 """release-test: test a staged release the user's way before it is published, and check it after.
 
-  pipeline/release-test local STAGE --image FILE [--work DIR] [--cache DIR] [--model MODEL] [--port N]
+  pipeline/release-test local STAGE --image FILE [--work DIR] [--cache DIR] [--model MODEL | --opencore EFI] [--port N]
         Serves STAGE (what `release-cut --stage` wrote: hao, release.json, SHA256SUMS, hao-VERSION.tar and the .sig
         files when signed) read-only on 127.0.0.1, and in WORK (new; default STAGE/../user) runs the README's command
         against it, on a terminal (script(1); its typescript is WORK/terminal.log):
@@ -10,7 +10,9 @@
         Only the address differs from the published command: the bootstrap reads every file of the release from
         here (HAO_RELEASE_BASE, which it accepts only for a loopback address) and everything else (Python, Apple's
         files) from its publisher, by sha256. Run it in Terminal: create-installer asks for the administrator
-        password once, and the terminal is passed through. MODEL defaults to MacBookPro9,2. --cache is passed to
+        password once, and the terminal is passed through. MODEL defaults to MacBookPro9,2. --opencore EFI tests
+        the own-OpenCore path instead (a PC): create-installer --opencore EFI --unproven, with no --model (the
+        machine's model is its OpenCore's SMBIOS). --cache is passed to
         create-installer (default: its own, ~/Library/Caches/hao). WORK/served.log lists every file served;
         WORK/release-test.json records the command, its exit code and seconds, the files served, the staged
         SHA256SUMS and release.json sha256 and, when it was written, the image's size and sha256.
@@ -115,7 +117,13 @@ def local(a, run=subprocess.run):
     work.mkdir(parents=True)
     log = work / 'served.log'
     server, base = serve(stage, names, log, a.port)
-    args = ['create-installer', '--model', a.model, '--image', str(image)]
+    if getattr(a, 'opencore', None):
+        if a.model:
+            sys.exit('release-test: --opencore names the machine by its OpenCore SMBIOS: no --model with it')
+        args = ['create-installer', '--opencore', str(Path(a.opencore).expanduser().resolve()), '--unproven']
+    else:
+        args = ['create-installer', '--model', a.model or 'MacBookPro9,2']
+    args += ['--image', str(image)]
     if a.cache:
         args += ['--cache', str(Path(a.cache).expanduser().resolve())]
     command = readme_command(base, args)
@@ -174,7 +182,8 @@ def main(argv=None):
     q.add_argument('--image', required=True)
     q.add_argument('--work')
     q.add_argument('--cache')
-    q.add_argument('--model', default='MacBookPro9,2')
+    q.add_argument('--model')
+    q.add_argument('--opencore')
     q.add_argument('--port', type=int, default=0)
     q = sub.add_parser('published')
     q.add_argument('version')
