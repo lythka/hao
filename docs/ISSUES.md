@@ -71,6 +71,20 @@ on the main queue after the deadline passes. This supports a stale queued update
 as the disappearance mechanism. It does not establish the timing regression's
 introducing revision; recorder overhead and separate rendering stalls remain.
 
+The actual RC6 runtime, 626ba481 (same source tree as 8866455f), also reproduces
+the first-close failure on the current installation with its matching identity
+library and ControlCenter AOT cache. Its uninstrumented first close begins
+fading, returns to opaque Wi-Fi details, then clears abruptly; the repeat fades.
+Its separately validated recorder observes dismissed followed 333 ms later by
+expandWithEndFrame, then expanded, then hidden. The repeat has no opening-state
+write after dismissal. Queued opening work can therefore outlive dismissal in
+both runtime revisions; changes after RC6 are not required for this reproduction.
+This comparison is not an RC6 release-image boot, does not establish historical
+failure frequency, and does not resolve the separate glassEffect fault. Native
+Published-value and recorder stress checks, make test and exact-runtime QEMU
+CLI checks passed before hardware tracing. The preferred runtime, identity and
+cache were restored; no runtime workaround was introduced.
+
 ## Control Center Wi-Fi return stalls: transaction delivery
 
 On 26B131 with runtime 019576f5 (installed library SHA-256 prefix 7d7c7887),
