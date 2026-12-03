@@ -773,6 +773,7 @@ bool hao_swift_async_param(const char *sym);   /* a Swift function with a parame
 /* "_$s...": a type metadata accessor or a value witness, whose signature the metadata ABI fixes, or a `dynamic`
  * function prologue's runtime call (swiftcc.c) */
 bool hao_swift_fixed_abi(const char *sym);
+bool hao_swift_runtime_raw(const char *sym);   /* swiftcc.c: see hao_plan.raw */
 bool hao_swift_async_param_demangled(const char *d);
 /* NSTextAlignment (arm64 Center 1 Right 2, x86_64 the reverse) in a native Swift function's signature:
  * bits 0-7 argument registers x0-x7, HAO_SWIFT_ENUM_RESULT the result (swiftcc.c) */

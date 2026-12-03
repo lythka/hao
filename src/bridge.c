@@ -1046,6 +1046,7 @@ static void make_plan(hao_plan *p, uint64_t native, const char *gname, const hao
         p->src = HAO_BRS_SWIFTABI;
         p->flags |= HAO_PLAN_MASKED;
         p->argmask = 0;
+        p->raw = hao_swift_runtime_raw(gname);
     } else if (r && (r->flags & HAO_IFR_THUNK) && !thunk && !(r->flags & HAO_IFR_SIG)) {
         /* The unit requires this adapter and supplies no abi.c equivalent.
          * Losing the pair does not make the raw calling convention safe. */

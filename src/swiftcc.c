@@ -729,10 +729,39 @@ static void demangle_selfcheck_verbose(demangle_fn fn)
  * convention, pointers in and out. `current` is the calling function's own
  * address, which the runtime only compares with *link: a native entry point
  * in its place makes the replacement look installed, and the function then
- * tail-calls *link, itself, forever. */
+ * tail-calls *link, itself, forever.
+ * Also the runtime's reference counting and exclusivity entry points
+ * (stdlib/public/runtime/HeapObject.cpp, SwiftObject.mm bridgeObject*,
+ * Exclusivity.cpp, WeakReference.h), C calling convention: Swift heap
+ * objects, bridge object words, counts, and addresses of values, access
+ * records and weak references, never code; swift_beginAccess's last argument
+ * is the caller's pc, kept only for its diagnostics. Compiled guest code calls
+ * them around nearly every copy and destroy (a SwiftUI view's value witness
+ * retains and releases each field), so the untyped scan of x0-x7 at each was
+ * most of such a call. swift_unknownObject* are not here: an Objective-C
+ * object may be a guest block. */
+static const char *const runtime_fixed[] = {
+    "_swift_retain", "_swift_release", "_swift_retain_n", "_swift_release_n",
+    "_swift_nonatomic_retain", "_swift_nonatomic_release", "_swift_nonatomic_retain_n", "_swift_nonatomic_release_n",
+    "_swift_bridgeObjectRetain", "_swift_bridgeObjectRelease", "_swift_bridgeObjectRetain_n", "_swift_bridgeObjectRelease_n",
+    "_swift_nonatomic_bridgeObjectRetain", "_swift_nonatomic_bridgeObjectRelease",
+    "_swift_beginAccess", "_swift_endAccess",
+    "_swift_isUniquelyReferenced_native", "_swift_isUniquelyReferenced_nonNull_native",
+    "_swift_weakInit", "_swift_weakAssign", "_swift_weakLoadStrong", "_swift_weakTakeStrong", "_swift_weakDestroy",
+    "_swift_weakCopyInit", "_swift_weakTakeInit", "_swift_weakCopyAssign", "_swift_weakTakeAssign",
+    "_swift_unownedRetain", "_swift_unownedRelease", "_swift_unownedRetainStrong", "_swift_unownedCheck",
+};
+bool hao_swift_runtime_raw(const char *sym)
+{
+    if (!sym || strncmp(sym, "_swift_", 7)) return false;
+    for (size_t k = 0; k < sizeof runtime_fixed / sizeof *runtime_fixed; k++)
+        if (!strcmp(sym, runtime_fixed[k])) return true;
+    return false;
+}
 bool hao_swift_fixed_abi(const char *sym)
 {
     if (sym && (!strcmp(sym, "_swift_getFunctionReplacement") || !strcmp(sym, "_swift_getOrigOfReplaceable"))) return true;
+    if (hao_swift_runtime_raw(sym)) return true;
     /* value-witness-kind (ValueWitness.def): initializeBufferWithCopyOfBuffer, destroy, initializeWithCopy,
      * assignWithCopy, initializeWithTake, assignWithTake, getEnumTagSinglePayload, storeEnumTagSinglePayload,
      * getEnumTag, destructiveProjectEnumData, destructiveInjectEnumTag */

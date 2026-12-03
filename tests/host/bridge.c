@@ -226,7 +226,17 @@ int main(int argc, char **argv)
     static const struct { const char *sym; bool yes; } swift[] = {
         {"_$s3hao1SVMa", true}, {"_$s3hao1SVwxx", true}, {"_$s3hao1SVwcp", true},
         {"_$s3hao5readySbyYaF", false}, {"_$s3hao1SV1aSivg", false},
-        {"_swift_getFunctionReplacement", true}, {"_swift_getOrigOfReplaceable", true}, {"_swift_retain", false},
+        {"_swift_getFunctionReplacement", true}, {"_swift_getOrigOfReplaceable", true},
+        {"_swift_retain", true}, {"_swift_bridgeObjectRelease", true}, {"_swift_beginAccess", true},   /* runtime_fixed */
+        {"_swift_unknownObjectRetain", false},   /* an ObjC object may be a guest block */
+        {"_swift_dynamicCast", false}, {"_swift_retainX", false},
+    };
+    /* the direct call (hao_plan.raw): the runtime's C entry points, never a witness or accessor, whose calls
+     * the Swift value hooks must still see */
+    static const struct { const char *sym; bool yes; } raw[] = {
+        {"_swift_retain", true}, {"_swift_endAccess", true}, {"_swift_weakLoadStrong", true},
+        {"_$s3hao1SVwcp", false}, {"_$s3hao1SVMa", false}, {"_swift_getFunctionReplacement", false},
+        {"_swift_unknownObjectRelease", false},
     };
     dlopen("/usr/lib/swift/libswiftCore.dylib", RTLD_LAZY);   /* swiftcc.c finds the demangler once it is loaded */
     int mis = 0;
@@ -235,6 +245,8 @@ int main(int argc, char **argv)
         if (hao_cxx_this_return(cxx[k].sym) != cxx[k].yes && !mis++) snprintf(first, sizeof first, ": %s", cxx[k].sym);
     for (size_t k = 0; k < sizeof swift / sizeof *swift; k++)
         if (hao_swift_fixed_abi(swift[k].sym) != swift[k].yes && !mis++) snprintf(first, sizeof first, ": %s", swift[k].sym);
+    for (size_t k = 0; k < sizeof raw / sizeof *raw; k++)
+        if (hao_swift_runtime_raw(raw[k].sym) != raw[k].yes && !mis++) snprintf(first, sizeof first, ": raw %s", raw[k].sym);
     printf("mangled    %s  C++ this-return and Swift fixed-ABI names from the mangling%s\n", mis ? "FAIL" : "PASS", first);
     if (mis) fail = 1;
     /* the builtin bool types of a C++ function's encoding (BOOL on arm64, signed char on x86_64):
