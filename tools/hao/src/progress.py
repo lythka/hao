@@ -564,9 +564,29 @@ def step_name(rows):
     return i['label'], i['origin']
 
 
-def step_line(label, origin, when):
-    """One finished step under Build: name, origin, time, at 80 columns."""
-    return '%-38s %-20s %11s' % (label[:38], origin[:20], when)
+def step_row(c, mark, label, origin, kind='', when='', style=''):
+    """One step under Build, its mark first (as every step row is): name, origin in its colour, time, in 80 columns."""
+    name = '%-35s' % label[:34]
+    o = '%-14s' % origin[:14]
+    return ('    %s %s %s %s' % (mark, c.paint(style, name) if style else name, c.paint(kind, o) if kind else o,
+                                  c.paint('dim', when.rjust(9)) if when else '')).rstrip()
+
+
+def show_step(c, mark, st, when, ok=None):
+    """A finished, kept or failed step as its own line above the live region (and an event)."""
+    import console_ui as console
+    row = step_row(c, mark, st['label'], st['origin'], st.get('kind', ''), when)
+    c.event('build.step.shown', text=console.plain(row).strip(), ok=ok, rows=list(st.get('rows') or ()))
+    c.print(row, 'steps')
+
+
+def left_words(seconds):
+    """An estimate as people say it: whole minutes, never to the second."""
+    import math
+    if seconds < 60:
+        return 'less than a minute left'
+    m = math.ceil(seconds / 60)
+    return 'about %d h %02d min left' % divmod(m, 60) if m >= 90 else 'about %d min left' % m
 
 
 WRITE_STEP = 'Write and check the USB drive'
@@ -585,8 +605,7 @@ def plan_mark(c, est, key, state, seconds=None, origin=None):
                 est['sub'] = None
             if state == 'done':
                 import console_ui as console
-                c.item(step_line(st['label'], st['origin'], console.elapsed(seconds or 0)), ok=True,
-                       ev='build.step.shown', rows=st.get('rows'))
+                show_step(c, c.ok, st, console.elapsed(seconds or 0), ok=True)
             return st
     return None
 
@@ -646,13 +665,12 @@ class InstallerBuild:
                 e['current'] = None
             elif state == 'kept':
                 plan_mark(c, e, rows[0], 'kept')
-                c.item(step_line(info['label'], info['origin'], 'done before'), ok=True, ev='build.step.shown',
-                       rows=list(rows))
+                show_step(c, c.ok, dict(info, rows=list(rows)), 'done before', ok=True)
             elif state == 'failed':
                 plan_mark(c, e, rows[0], 'failed')
                 e['failed'] = info['label']
                 e['failed_why'] = ev.get('why')
-                c.item(step_line(info['label'], info['origin'], 'failed'))
+                show_step(c, c.bad, dict(info, rows=list(rows)), 'failed', ok=False)
             return
         if ev.get('ev') == 'build.row':
             # units: make-on-mac's reference minutes per row; RESERVE: those of staging the kit and writing the drive
@@ -680,10 +698,19 @@ class InstallerBuild:
         if expired:
             label = 'finishing the installer'
         if completed > 0 and spent >= 30 and not expired:
-            import console_ui as console
-            seconds = (max(1, e['finish_at'] - self.r.c.clock()) if e.get('finish_at') else
+            now = self.r.c.clock()
+            seconds = (max(1, e['finish_at'] - now) if e.get('finish_at') else
                        max(1, spent * (total - completed) / completed))
-            left = '~%s left overall · ' % console.elapsed(seconds)
+            # smoothed: it counts down with the clock and rises only slowly (over about 100 s) when a step overruns
+            # its share, so the figure never jumps up from one second to the next
+            if e.get('left_at'):
+                aged = max(1, e['left_at'][0] - (now - e['left_at'][1]))
+                if seconds > aged:
+                    seconds = aged + (seconds - aged) * min(1, (now - e['left_at'][1]) / 100)
+            e['left_at'] = (seconds, now)
+            left = left_words(seconds) + ' · '
+        elif not expired:
+            left = 'estimating the time left · '
         self.task.unit = '%'
         if e.get('plan') and self.r.c.animate:
             self.block(e)
@@ -704,18 +731,16 @@ class InstallerBuild:
         spin = getattr(c, 'spin', None) or console.SPIN[c.utf]
         cap, todo = [], []
         for st in e['plan']:
-            name, origin = '%-36s' % st['label'][:36], '%-20s' % st['origin'][:20]
             if st['state'] == 'running':
                 took = console.elapsed(c.clock() - st.get('started', c.clock()))
-                cap.append('    %s %s %s %8s' % (c.paint('bar', spin[self.task.frame % len(spin)]), c.paint('bold', name),
-                                                c.paint(st['kind'], origin) if st['kind'] else origin,
-                                                c.paint('dim', took)))
+                cap.append(step_row(c, c.paint('bar', spin[self.task.frame % len(spin)]), st['label'], st['origin'],
+                                    st['kind'], took, style='bold'))
                 sub = e.get('sub')
                 more = (' · ' + console.size_pair(sub[0], sub[1])) if sub and sub[2] == 'bytes' else ''
                 if st.get('doing') or more:
                     cap.append(c.paint('dim', '      %s ' % ('└' if c.utf else '-') + (st.get('doing') or '') + more))
             elif st['state'] == 'todo':
-                todo.append(c.paint('dim', '    · %s %s' % (name, origin.rstrip())))
+                todo.append(c.paint('dim', step_row(c, '·', st['label'], st['origin'])))
         self.task.caption = '\n'.join(cap) if cap else None
         self.task.description = '\n'.join(todo + ['']) if todo else None
         self.task.detail = c.paint('dim', '  Ctrl-C now leaves the USB drive incomplete; the same command makes it again.'

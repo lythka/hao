@@ -635,7 +635,7 @@ class InstallerOutput(unittest.TestCase):
         view.progress(50, 100, 'bytes')
         self.assertEqual(c.build_task.done, 3)
         self.assertEqual(c.build_task.total, 22)
-        self.assertIn('left overall', c.build_task.tail)
+        self.assertIn('min left', c.build_task.tail)
         next_view = PROG.InstallerBuild(runner, phase='kit')
         self.assertIs(next_view.estimate, view.estimate)
         self.assertEqual(next_view.estimate['started'], 0)
@@ -653,7 +653,11 @@ class InstallerOutput(unittest.TestCase):
         now[0] = 300
         view.progress(25, 100, 'bytes')
         self.assertEqual((c.build_task.done, c.build_task.total), (5, 50))
-        self.assertIn('~45m 00s left overall', c.build_task.tail)
+        self.assertIn('about 45 min left', c.build_task.tail)
+        # the figure counts down and never jumps up: a slower stretch raises it only gradually
+        now[0] = 310
+        view.progress(25, 100, 'bytes')
+        self.assertIn('about 45 min left', c.build_task.tail)
         c.build_task.drop()
 
     def test_build_steps_are_shown_by_name(self):
@@ -669,15 +673,16 @@ class InstallerOutput(unittest.TestCase):
         view.event(dict(ev='build.step', state='start', rows=['tahoe_kmutil', 'tahoe_basesystem']))
         now[0] = 120
         view.progress(50, 100, 'bytes')
-        self.assertIn('Intel drivers, kernel tools, Recovery', c.build_task.tail)
-        self.assertLess(c.build_task.tail.index('left overall'), c.build_task.tail.index('Intel drivers'))
+        self.assertIn('Intel drivers, tools, Recovery', c.build_task.tail)
+        self.assertLess(c.build_task.tail.index('min left'), c.build_task.tail.index('Intel drivers'))
         view.event(dict(ev='build.step', state='done', rows=['tahoe_kmutil'], seconds=271))
         view.event(dict(ev='build.step', state='failed', rows=['hao_runtime'], why='hao_runtime did not match'))
         c.build_task.drop()
         text = pipe.getvalue()
-        self.assertIn("macOS 27 system, from Apple's IPSW", text)
+        self.assertIn("✓ macOS 27 system", text)          # the mark leads every step row
         self.assertIn('done before', text)
-        self.assertIn('Apple 25G342 (Tahoe)', text)
+        self.assertIn('Tahoe 25G342', text)
+        self.assertIn('✗ hao-runtime: ARM programs on Intel', text)
         self.assertIn('4m 31s', text)
         self.assertEqual(view.estimate['failed'], 'hao-runtime: ARM programs on Intel')
         # the step lines fit the Recovery Terminal's 80 columns (the live line is fitted to the terminal itself; the
