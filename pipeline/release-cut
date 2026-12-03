@@ -472,6 +472,38 @@ class _Sink:
         return self.size
 
 
+def archive_gaps(row, folder, archive, entry, lock):
+    """What a user's Mac cannot rebuild: every file and folder of ROW's FOLDER (minus the row's `# hash: without`
+    entries and its made-on-Mac files) must be in ARCHIVE, the file it is unpacked from (a folder may also be the
+    parent of a member). An archive drops empty folders, so a folder the row counts and the archive lacks stops the
+    user's build at this row ("did not check") after everything before it ran: checked here instead, by name."""
+    import tarfile
+    strip = int((entry.get('unpack') or {}).get('strip', 0))
+    lk = runpy.run_path(str(TOP / 'pipeline' / 'lock.py'))
+    skip = ['%s/%s' % (folder.name, w.strip('/')) for w in lk['without'](str(lock), row)]
+    skip += [m['path'].strip('/') for m in entry.get('made_on_mac_files', [])]
+    have = set()
+    with tarfile.open(archive) as t:
+        for m in t.getmembers():
+            parts = Path(m.name).parts[strip:]
+            for i in range(1, len(parts) + 1):
+                have.add('/'.join(parts[:i]))
+    missing = []
+    for d, dirs, files in os.walk(folder):
+        dirs.sort()
+        for n in sorted(dirs) + sorted(files):
+            rel = Path(d, n).relative_to(folder.parent).as_posix()
+            if any(rel == k or rel.startswith(k + '/') for k in skip):
+                continue
+            if rel not in have:
+                missing.append(rel)
+    if not missing:
+        return []
+    return ['%s: %d entr%s of the row are not in %s and not made on the Mac, so a user\'s Mac cannot match the row '
+            '(first: %s); add them to the archive or to the row\'s "# hash: without"' % (
+                row, len(missing), 'y' if len(missing) == 1 else 'ies', archive.name, ', '.join(missing[:3]))]
+
+
 def make_asset(row, hit, entry, stage=None):
     """(file name, size, sha256, problems) of ROW's release asset; written into STAGE when given."""
     sha, path = hit[1]
@@ -501,6 +533,8 @@ def make_asset(row, hit, entry, stage=None):
         digest = __import__('hashlib').sha256(data).hexdigest()
         if sha != '-' and digest != sha:
             problems.append('%s: %s is not the row\'s pinned file' % (row, path.name))
+        if entry.get('source') and entry.get('unpack') and hit[0] is not None:
+            problems += archive_gaps(row, Path(hit[1][1]), path, entry, hit[0])
         refs = private_refs(data, bool(entry.get('upstream')))
         if refs:
             problems.append('%s: %s holds a %s' % (row, path.name, ', '.join(refs)))

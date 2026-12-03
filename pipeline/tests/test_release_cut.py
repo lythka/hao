@@ -36,6 +36,29 @@ def tearDownModule():
     _LEDGER.cleanup()
 
 class ReleaseCut(unittest.TestCase):
+    def test_archive_gaps_finds_what_a_users_mac_cannot_rebuild(self):
+        # a payload row unpacked from an archive (strip 1, into the parent): an empty folder the row counts but the
+        # archive cannot carry stops a user's build at the row; the row's "# hash: without" or made-on-Mac files clear it
+        import tarfile
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / 'art' / 'payload' / 'lib').mkdir(parents=True)
+            (d / 'art' / 'payload' / 'lib' / 'a.dylib').write_bytes(b'a')
+            (d / 'art' / 'payload' / 'defs').mkdir()                       # empty
+            (d / 'art' / 'payload' / 'made').mkdir()
+            (d / 'art' / 'payload' / 'made' / 'stub').write_bytes(b's')     # made on the Mac
+            with tarfile.open(d / 'art' / 'pub.tar.gz', 'w:gz') as t:
+                t.add(d / 'art' / 'payload' / 'lib' / 'a.dylib', 'top/payload/lib/a.dylib')
+            entry = {'source': '../pub.tar.gz', 'unpack': {'strip': 1, 'into': 'parent'},
+                     'made_on_mac_files': [{'path': 'payload/made'}]}
+            lock = d / 'lock'; lock.mkdir()
+            (lock / 'r').write_text('# hash: without nothing\n')
+            bad = R['archive_gaps']('r', d / 'art' / 'payload', d / 'art' / 'pub.tar.gz', entry, lock)
+            self.assertEqual(len(bad), 1)
+            self.assertIn('payload/defs', bad[0])
+            (lock / 'r').write_text('# hash: without defs\n')
+            self.assertEqual(R['archive_gaps']('r', d / 'art' / 'payload', d / 'art' / 'pub.tar.gz', entry, lock), [])
+
     def test_missing_rows_are_reported(self):
         self.assertEqual(R['classify']('nothing', None)[0], 'missing')
         self.assertEqual(R['classify']('gone', (TOP, ('0' * 64, str(TOP / 'store/artifacts/none/x'))))[0], 'missing')

@@ -54,6 +54,15 @@ DOCTOR_CHECKS = DOCTOR.checks    # hao doctor's survey; tests put a fake here
 STEPS = ('Download', 'Prepare', 'Build')
 
 
+def launcher():
+    """hao-VERSION/hao, which the bootstrap leaves in the release folder, as the user types it (~/...), or None."""
+    path = TOP.parent / 'hao'
+    if not path.is_file():
+        return None
+    home = str(Path.home())
+    return '~' + str(path)[len(home):] if str(path).startswith(home + '/') else str(path)
+
+
 def report_option(env=None, where=None):
     """How to save a report, in the words of where hao runs. The stick's launchers export HAO_STICK (the HAO volume):
     there the report command is the stick's own; in the Recovery's installer window (HAO_INSTALLER_SESSION) there is no
@@ -67,9 +76,13 @@ def report_option(env=None, where=None):
         return ('save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; '
                 'attach it to a GitHub issue)' % env['HAO_STICK'])
     if (where or FD.where(env)) == 'installed':
-        return 'save a report for developers: hao report (attach the file it writes to a GitHub issue)'
-    return ('save a report for developers: run the install command again with "sh -s -- report" in place of "sh" at '
-            'its end (attach the file it writes to a GitHub issue)')
+        return 'report it: hao report writes a file to attach to a GitHub issue (no names, serials or addresses)'
+    shown = launcher()
+    if shown:
+        return ('report it: %s report writes a file to attach to a GitHub issue (no names, serials or addresses)'
+                % shown)
+    return ('report it: run the install command again with "sh -s -- report" in place of "sh" at its end; it '
+            'writes a file to attach to a GitHub issue (no names, serials or addresses)')
 
 
 REPORT = report_option()
@@ -87,29 +100,39 @@ def _answer(c, prompt):
                       untouched='nothing was downloaded or written') from None
 
 
-def choose(c, key, question, choices, default=1):
-    """Ask QUESTION with CHOICES ([(label, value)], numbered from 1; a None value is listed but cannot be chosen) and
-    return the chosen value. An empty answer takes DEFAULT; anything else not on the list asks again."""
+def choose(c, key, question, choices, default=1, hint=None):
+    """Ask QUESTION with CHOICES ([(label, value)], numbered from 1; a None value is listed, dimmed, but cannot be
+    chosen) and return the chosen value. The default is marked (›) and taken by an empty answer; HINT is a dim line
+    under the list. Anything else not on the list asks again. One layout on every terminal (no boxes)."""
+    import safety as SAFE
     numbered = [(label, value) for label, value in choices if value is not None]
     c.event('question', key=key, question=question, choices=[label for label, _ in choices])
+    c.close() if hasattr(c, 'close') else None
     c.print('', 'quiet')
-    c.print(question, 'quiet')
+    c.print('  ' + c.paint('bold', question), 'quiet')
     n = 0
     for label, value in choices:
+        label = SAFE.text(label)             # disk and volume names come from the disks: shown as text
         if value is None:
-            c.print('     -  ' + label, 'quiet')
+            c.print(c.paint('dim', '    %s  %s' % ('–' if c.utf else '-', label)), 'quiet')
         else:
             n += 1
-            c.print('  %3d  %s' % (n, label), 'quiet')
+            mine = n == default
+            c.print('  %s %s  %s' % (c.paint('hao', '›' if c.utf else '>') if mine else ' ', c.paint('hao', str(n)),
+                                     c.paint('bold', label) if mine else label), 'quiet')
+    if hint:
+        c.print(c.paint('dim', '       ' + hint), 'quiet')
+    span = '1' if len(numbered) == 1 else '1%s%d' % ('–' if c.utf else '-', len(numbered))
+    prompt = '  Choose %s%s: ' % (span, ' [%d]' % default if default else '')
     for _ in range(3):
-        text = _answer(c, 'Choice [%d]: ' % default if default else 'Choice: ')
+        text = _answer(c, prompt)
         if not text and default:
             text = str(default)
         if text.isdigit() and 1 <= int(text) <= len(numbered):
             label, value = numbered[int(text) - 1]
             c.event('answer', key=key, choice=int(text), label=label)
             return value
-        c.print('Type a number from 1 to %d.' % len(numbered), 'quiet')
+        c.print('  Type 1.' if len(numbered) == 1 else '  Type a number from 1 to %d.' % len(numbered), 'quiet')
     raise Stopped('no choice made', untouched='nothing was downloaded or written',
                   options=['run it again and type one of the numbers shown'])
 
@@ -146,7 +169,9 @@ def ask_mac(a, c, host, release):
     choices = []
     for model in proven_models(release):
         _, target = DETECT.target_for_model(model)
-        choices.append(('%-14s %s  (proven)' % (model, (target or {}).get('gpu') or ''), ('model', model)))
+        name = BUILD.model_name(model)
+        choices.append(('%-33s %-14s proven' % (name, model) if name != model else
+                        '%-14s %s  proven' % (model, (target or {}).get('gpu') or ''), ('model', model)))
     intel = host.run(['uname', '-m'], check=False).stdout.decode(errors='replace').strip() == 'x86_64'
     if intel:
         choices.append(('This Mac (you are running hao on the Mac you will install on)', ('detect', None)))
@@ -156,8 +181,8 @@ def ask_mac(a, c, host, release):
     if a.generic_offer:
         choices.append(('A virtual machine or a non-Apple PC (not a Mac): ' + GENERIC_LABEL, ('generic', a.generic_offer)))
     choices.append((OTHER_LABEL, ('other', None)))
-    kind, model = choose(c, 'mac', 'Which Mac is the installer for?  (its Model Identifier: Apple menu > About This '
-                                   'Mac > More Info > System Report)', choices)
+    kind, model = choose(c, 'mac', 'Which Mac is the installer for?', choices,
+                         hint='Your Mac\'s model: Apple menu > About This Mac > More Info > System Report')
     if kind == 'model':
         a.model = model
     elif kind == 'other':
@@ -312,9 +337,18 @@ def ask_disk(a, c, host, minimum, sources):
         if _answer(c, 'Press Return to look again, or type q to quit: ').lower().startswith('q'):
             raise Stopped('no USB drive chosen', untouched='nothing was downloaded or written',
                           options=['plug in a USB drive of at least %d GB and run it again' % STICK_GB])
-    choices = [(DISKS.label(info) + ('  ' + plain_refusal(why, drive_gb(a)) if why else ''), None if why else disk)
-               for disk, info, why in found]
-    a.disk = choose(c, 'disk', 'Which disk is the USB drive?', choices, default=None)
+    def row(disk, info, why):
+        size = (info.get('TotalSize') or info.get('Size') or 0) / 1e9
+        name = (info.get('MediaName') or info.get('IORegistryEntryName') or 'disk').strip()
+        reason = plain_refusal(why, drive_gb(a)) if why else ''
+        if reason.startswith('it is too small'):
+            reason = 'too small'                 # the hint under the list gives the size it needs
+        return '%-26s %-7s %6.1f GB%s' % (name[:26], disk, size, '   ' + reason if reason else '')
+    choices = [(row(disk, info, why), None if why else disk) for disk, info, why in found]
+    # one usable drive is the default; the erase question that follows names it and asks for its name typed out
+    a.disk = choose(c, 'disk', 'Which USB drive?', choices, default=1 if len(usable) == 1 else None,
+                    hint='At least %d GB; it is erased. This Mac\'s own disks are never listed.'
+                    % (drive_gb(a) or STICK_GB))
     return dict(usable)[a.disk]
 
 
@@ -432,14 +466,16 @@ def administrator(c, host, disk, run=subprocess.run):
     then run through sudo -n (stick.as_admin). As root: nothing to ask."""
     if host.euid() == 0:
         return
-    c.item('Administrator access is needed to erase the drive and prepare startup. Enter your password once.',
-           'quiet', ev='admin.ask', disk=disk)
+    c.item('Your password, once: hao erases the drive and prepares its startup. It is kept only while this command '
+           'runs.', 'quiet', ev='admin.ask', disk=disk)
     if getattr(c, 'authorization', None) is not None:
-        c.authorization.authorize('Password to prepare the USB installer: ')
+        c.authorization.authorize('Password for the USB installer: ')
     else:
         from admin import Authorization
         with Authorization(run=run) as authorization:
-            authorization.authorize('Password to prepare the USB installer: ')
+            authorization.authorize('Password for the USB installer: ')
+    c.item('Ready. From here hao works on its own; Ctrl-C stops it and keeps what is done.', 'quiet', ok=True,
+           ev='admin.given')
 
 
 RECOVERY_SET = 'recovery'          # pipeline/sets/recovery.txt: the installer's own patch set (the rec-* recipes)
@@ -720,11 +756,117 @@ def show_plan(c, release, cache):
     return p
 
 
+def plan_minutes(release):
+    """About how long this Mac builds, in minutes: the reference minutes (pipeline/build-weights.json) of the rows this
+    release makes here, staging the kit and writing the drive."""
+    try:
+        w = json.loads((TOP / 'pipeline' / 'build-weights.json').read_text())
+    except (OSError, ValueError):
+        return None
+    rows = [m.get('row') if isinstance(m, dict) else m for m in (release or {}).get('made_on_mac') or ()]
+    return sum(w['rows'].get(r, w.get('default', 1)) for r in rows if r) + w.get('kit', 0) + w.get('write', 0)
+
+
+def plan_card(c, profile, asm, groups, info, image, release, cache):
+    """What is about to happen, in one card, before the reduced-security statement and the erase question: the Mac,
+    where each part of macOS comes from, the drive, the space, the download and the time."""
+    model = BUILD.shown_model(profile)
+    name = BUILD.model_name(model)
+    tag = c.paint('ok', 'proven') if profile.get('proven_model') else 'experimental'   # amber is for erasing only
+    fixes = sum(len(v) for v in groups.values())
+    runtime = ((release or {}).get('hao_runtime') or '')[:7]
+    oclp = 'oclp_hardware' in json.dumps(asm.get('rows') or asm)
+    if image:
+        drive = 'the image file %s' % Path(str(info.get('MediaName'))).name
+    else:
+        drive = '%s, erased' % DISKS.label(info)
+    rows = [('For', '%s%s   %s' % (name, ' · ' + model if name != model else '', tag)),
+            ('macOS', '%s%s' % (BUILD.macos_name(asm['golden_build'])[6:], ', its shared cache rebuilt for this Mac'
+                                if asm.get('cache_rebuild_hook') else '')),
+            ('Intel', 'drivers from %s%s' % (c.paint('tahoe', 'macOS Tahoe ' + asm['donor_build']),
+                                             ' · ' + c.paint('oclp', 'OCLP') + ' graphics, Wi-Fi, audio' if oclp else '')),
+            ('ARM apps', '%s runs them on the Intel CPU' % c.paint('hao', ('hao-runtime ' + runtime).strip())),
+            ('Fixes', '%d, each one listed by %s' % (fixes, c.paint('bold', 'hao explain'))),
+            ('Drive', drive)]
+    if release:
+        try:
+            sp = SPACE.plan(release, cache)
+            rows.append(('This Mac', '%.1f GB at the peak, given back at the end' % sp['mac_peak']))
+            if sp.get('download', 0) >= 0.05:
+                rows.append(('Download', '%.1f GB, each file checked against the release' % sp['download']))
+            else:
+                rows.append(('Download', 'nothing: every file is already on this Mac, checked'))
+        except Exception:           # the space check that follows stops with the reason
+            pass
+        mins = plan_minutes(release)
+        if mins:
+            rows.append(('Time', 'about %d minutes after the downloads; safe to walk away, with the lid open'
+                         % max(5, int(round(mins / 5.0)) * 5)))
+    c.event('plan', rows=[(k, plain_text(v)) for k, v in rows])
+    if c.rich and c.at('steps'):
+        from rich.panel import Panel
+        from rich.table import Table
+        from rich.text import Text
+        grid = Table.grid(padding=(0, 3))
+        grid.add_column(style=c.style('dim'), no_wrap=True)
+        grid.add_column(overflow='fold')
+        for k, v in rows:
+            grid.add_row(k, Text.from_ansi(v))
+        statement = BUILD.show_statement(c, shown=False)      # owner O-2: in the card, before the erase question
+        grid.add_row('', '')
+        grid.add_row('Security', Text(statement))
+        c.statement_shown = True
+        c.block(Panel(grid, title=Text(' Plan ', style='bold'), title_align='left',
+                      border_style=c.style('dim'), padding=(1, 2), width=min(c.width(), 80)))
+    else:
+        c.print('Plan', 'quiet')
+        for k, v in rows:
+            c.print('  %-9s %s' % (k, v), 'quiet')
+
+
+def plain_text(text):
+    import re
+    return re.sub(r'\033\[[0-9;]*m', '', str(text))
+
+
+def existing(folder):
+    """FOLDER, or the nearest folder above it that exists (what will hold it)."""
+    folder = Path(folder)
+    while not folder.exists() and folder != folder.parent:
+        folder = folder.parent
+    return folder
+
+
+def space_problems(p, cache, drive_bytes, usage=shutil.disk_usage, stat=os.stat):
+    """SPACE.problems for every volume this Mac's share lands on, not only the download cache's: the store (the rows
+    made here and make-on-mac's work trees), the staged kit (BUILD.BUILDS) and the temporary folder (the Recovery's
+    private copy). The cache's volume needs the downloads; the others the rest of the peak (all of it when the cache is
+    on the same volume). --cache moves only the downloads."""
+    folders = [existing(cache), existing(TOP / 'store'), existing(BUILD.BUILDS), existing(tempfile.gettempdir())]
+    devs = {}
+    for f in folders:
+        devs.setdefault(stat(f).st_dev, f)
+    downloads = p['stages'][0][1]
+    cache_dev = stat(folders[0]).st_dev
+    work_devs = (stat(folders[1]).st_dev, stat(folders[2]).st_dev)
+    out = []
+    for i, (dev, folder) in enumerate(devs.items()):
+        if len(devs) == 1:
+            share = p
+        elif dev == cache_dev and dev not in work_devs:
+            share = dict(p, mac_peak=downloads)
+        else:
+            share = dict(p, mac_peak=p['mac_peak'] - (downloads if dev != cache_dev else 0))
+        for problem in SPACE.problems(share, usage(folder).free, drive_bytes if i == 0 else None):
+            out.append(problem if len(devs) == 1 else
+                       problem.replace('this Mac has', 'this Mac has, on the volume of %s,' % folder))
+    return out
+
+
 def check_space(c, release, cache, drive_bytes):
     """Before anything is written: this Mac's free space against the plan's peak, the drive against its need."""
     p = SPACE.plan(release, cache)
-    where = cache if Path(cache).exists() else Path.home()
-    bad = SPACE.problems(p, shutil.disk_usage(where).free, drive_bytes)
+    bad = space_problems(p, cache, drive_bytes)
     c.event('space.check', mac_peak_gb=round(p['mac_peak'], 1), drive_need_gb=round(p['drive_need'], 1),
             problems=bad)
     if bad:
@@ -780,10 +922,58 @@ def make_rows(a, c, release_path, cache, userspace_on, run=None, untouched=UNTOU
     for cmd in (place, make, place):
         c.event('command', argv=cmd)
         if run(cmd, env=env):
-            raise Stopped('preparing the macOS files failed',
+            est = getattr(getattr(c, 'build_task', None), 'build_estimate', None) or {}
+            failed, why = est.get('failed'), est.get('failed_why')
+            raise Stopped('preparing the macOS files failed' + (': %s' % failed if failed else ''),
+                          cause=why or None,
                           options=['Run the same command again: the files already prepared are kept.', REPORT],
                           untouched=untouched)
     c.event('inputs.checked', ok=True)
+
+
+def this_mac():
+    """macOS 27.2.1 · Apple silicon · 1,140 GB free: the build Mac in one line."""
+    import platform
+    mac = platform.mac_ver()[0]
+    arch = 'Apple silicon' if platform.machine() == 'arm64' else 'Intel'
+    try:
+        free = '%s GB free' % format(shutil.disk_usage(str(Path.home())).free // 10 ** 9, ',')
+    except OSError:
+        free = ''
+    return ' · '.join(x for x in ('macOS ' + mac if mac else '', arch, free) if x)
+
+
+def start_header(c, release):
+    """The first screen, before any question: hao and what it makes, the release and its signature, this Mac (hao
+    doctor's checks, run just before). Every line is checked, or says what it is instead."""
+    import console_ui
+    version = (release or {}).get('version') or getattr(c, 'release', None) or ''
+    right = '%s for Intel Macs' % BUILD.macos_name((release or {}).get('golden_build'))
+    width = min(c.width(), 80) - 2
+    title = '%s %s' % (c.paint('bold', 'hao'), c.paint('hao', version))
+    pad = max(2, width - len('hao ' + version) - len(right))
+    c.print('', 'quiet')
+    c.print('  %s%s%s' % (title, ' ' * pad, c.paint('dim', right)), 'quiet')
+    c.print('  ' + c.paint('dim', ('─' if c.utf else '-') * (width - 2)), 'quiet')
+    check = getattr(c, 'release_check', None) or {}
+    rows = []
+    if release is not None and version:
+        if check.get('unsigned'):
+            rows.append(('Release', '%s · a developer preview, not signed: each file is checked against SHA256SUMS'
+                         % version, None))
+        elif check.get('key'):
+            rows.append(('Release', '%s · signed by the hao release key' % version, True))
+        else:
+            rows.append(('Release', version, None))
+    notes = [r for r in getattr(c, 'preflight', None) or () if r['state'] == 'warn']
+    rows.append(('This Mac', this_mac() + (' · %d note%s (hao doctor)' % (len(notes), '' if len(notes) == 1 else 's')
+                                           if notes else ''), not notes))
+    for label, text, ok in rows:
+        line = '  %s %s' % (c.paint('dim', '%-10s' % label), text)
+        if ok and len(console_ui.plain(line)) <= width - 1:
+            line = console_ui.at_column(line, width) + c.ok       # the check mark at the right edge, as in doctor
+        c.print(line, 'quiet')
+    c.print('', 'quiet')
 
 
 def preflight(c, release, cache):
@@ -792,6 +982,7 @@ def preflight(c, release, cache):
     for result in results:
         c.event('doctor.check', **result)
     failed = [r for r in results if r['state'] == 'fail']
+    c.preflight = results
     if failed:
         raise Stopped('%d check%s failed: %s' % (len(failed), '' if len(failed) == 1 else 's',
                                                  '; '.join(r['detail'] for r in failed)),
@@ -883,8 +1074,7 @@ def _create_installer(a, c, host, acquire=None):
                         size_gb=room['size'], shared_cache=None if form == 'chosen' else form)
         return 0
     preflight(c, release, cache)
-    c.print('hao makes a USB installer for macOS 27 on an Intel Mac. It asks which Mac and which USB drive, then works on '
-            'its own.', 'quiet')
+    start_header(c, release)
     image = getattr(a, 'image', None)
     if image and not a.dry_run and os.path.lexists(Path(image).expanduser()):
         raise Stopped('%s exists: choose a new name' % image, untouched='nothing was downloaded or written',
@@ -949,11 +1139,10 @@ def _create_installer(a, c, host, acquire=None):
     profile, path, asm, groups = BUILD.resolve(a, c, 'create-installer')
     if folder is not None:
         c.print('Folder %s  (the USB installer\'s HAO volume only: hao, the kit, install and report)' % folder)
-    elif image:
-        c.print('Drive  image file %s (%s, sparse)' % (image, human_size(a.image_size)))
     else:
-        c.print('Drive  %s  external, big enough %s' % (DISKS.label(info), c.ok))
-        c.event('disk', disk=disk, policy='external', size=info.get('TotalSize') or info.get('Size'))
+        if not image:
+            c.event('disk', disk=disk, policy='external', size=info.get('TotalSize') or info.get('Size'))
+        plan_card(c, profile, asm, groups, info, image, release, cache)
     if bundle is not None:
         need = bundle_drive_bytes(a, asm, bundle)
         size = info.get('TotalSize') or info.get('Size')
@@ -961,15 +1150,17 @@ def _create_installer(a, c, host, acquire=None):
             raise Stopped('%s is too small for this image: it needs %.1f GB' % (DISKS.label(info), need / 1e9),
                           untouched='nothing was downloaded or written', options=['use a bigger drive'])
         c.print('Image  %s  (%.1f GB, made on this Mac)' % (bundle.name, STICK.tree_bytes(bundle) / 1e9))
-    BUILD.show_statement(c)                 # every run, before any confirmation (owner O-2)
-    c.print(STICK.CUSTODY, 'quiet')
+    if not getattr(c, 'statement_shown', False):
+        BUILD.show_statement(c)             # every run, before any confirmation (owner O-2); the Plan card holds it
     if not a.dry_run and not image:
         c.print('')
         expect = dict(identity=DISKS.identity(host, disk), policy='external', minimum=minimum, sources=a.sources)
-        if not c.confirm('Everything on %s will be erased.' % DISKS.label(info), disk, a.confirm):
+        if not c.confirm('Everything on %s will be erased.' % DISKS.label(info), disk, a.confirm, then='erase it'):
             raise Stopped('not confirmed', untouched='nothing was downloaded or written')
         a.disk_expect = expect
     make_here = bool(release and release.get('made_on_mac') and not getattr(a, 'kit', None) and bundle is None)
+    if not a.dry_run:
+        getattr(host, 'keep_awake', lambda: None)()     # an hour of work: "safe to walk away" (the plan card)
     if make_here and not a.dry_run:
         check_space(c, release, cache, info.get('TotalSize') or info.get('Size'))
         check_private(release_path, 'nothing was downloaded or written')    # before the erase, not after it
@@ -1018,7 +1209,9 @@ def _create_installer(a, c, host, acquire=None):
         c.step(STEPS[1], plan=True)
     else:
         c.event('step.start', step=STEPS[1], index=2, of=3)
-    prepared = '%d fixes for %s' % (sum(len(v) for v in groups.values()), BUILD.shown_model(profile))
+    shown = BUILD.model_name(BUILD.shown_model(profile))
+    prepared = '%d fixes for %s%s' % (sum(len(v) for v in groups.values()), 'the ' if shown.startswith('Mac') else '',
+                                      shown)
     c.event('packs', text=prepared, ok=not a.dry_run, packs=profile['packs'])
     if a.dry_run:
         c.item(prepared)
@@ -1029,6 +1222,10 @@ def _create_installer(a, c, host, acquire=None):
     if not a.dry_run:
         c.event('step.start', step=STEPS[2], index=3, of=3)
         c.build_task = c.task('[3/3] Build', 'quiet')
+        # the last build step's origin: the drive by its name (an image file by its file name)
+        c.build_task.drive_label = (Path(str(info.get('MediaName'))).name if image else
+                                    str(info.get('MediaName') or DISKS.label(info)))[:20]
+        a.drive_label = None if image else DISKS.label(info)
         c.heartbeat = 2 if c.animate else 30
     if make_here and not a.dry_run:
         if parts is not None:
@@ -1074,19 +1271,41 @@ def _create_installer(a, c, host, acquire=None):
         return 0
     estimate = getattr(c.build_task, 'build_estimate', None)
     if estimate and estimate['total']:
-        kit, write = estimate.get('reserve') or [1, 1]
-        completed = estimate['total'] + kit          # this Mac's pace so far, applied to the drive's share
+        staging, write = estimate.get('reserve') or [1, 1]   # reference minutes; `kit` stays the kit's path
+        completed = estimate['total'] + staging      # this Mac's pace so far, applied to the drive's share
         estimate.update(done=completed, count=0, fraction=0, writing=True,
                         finish_at=c.clock() + (c.clock() - estimate['started']) * write / completed)
         c.build_task.on_tick()
     else:
         c.build_task.total = None
         c.build_task.update(tail='writing and checking the USB installer')
+    import progress as PROG
+    began = c.clock()
+    if estimate:
+        PROG.plan_mark(c, estimate, 'write', 'running')
+    redraw = getattr(c.build_task, 'on_tick', None)   # the build view's redraw; preparing the Recovery replaces it
+
+    def drawing():
+        # back to the build view once the Recovery is prepared: the running drive step, its "doing now" and the time
+        if estimate and redraw:
+            estimate['sub'] = None             # the last child's byte count is not the drive's
+            c.build_task.on_tick = redraw
+            if estimate.get('total'):
+                redraw()
+
+    def on_step(text):
+        # the drive's own steps: the running step's "doing now" line, each kept as an event
+        c.event('stick.step', text=text, ok=True)
+        for st in (estimate or {}).get('plan') or ():
+            if st['key'] == 'write':
+                st['doing'] = ' '.join(str(text).split())[:66]
+        c.build_task.update()
     try:
         with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets, kexts):
+            drawing()
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
-                              record=record, on_step=lambda text: c.event('stick.step', text=text, ok=True),
+                              record=record, on_step=on_step,
                               parts=parts, boot_assets=boot_assets, ssdtools=tools, kexts=kexts, bundle=bundle)
     except (STICK.StickError, OSError, LP.PatchError) as x:
         raise Stopped('writing the USB installer failed', cause=str(x).splitlines()[0],
@@ -1097,23 +1316,73 @@ def _create_installer(a, c, host, acquire=None):
         if image:
             host.run(['hdiutil', 'detach', '/dev/' + disk], check=False, timeout=300)
     a.image_made = None          # written: the image is the user's now
+    if estimate:
+        PROG.plan_mark(c, estimate, 'write', 'done', seconds=c.clock() - began)
     c.event('stick.written', stick=rec)
-    left = (finish_kit(a, c, kit) if kit is not None else []) + [STICK.CUSTODY]
+    left = finish_kit(a, c, kit) if kit is not None else []
     c.build_task.on_tick = None
     c.build_task.total = None
     c.build_task.tail = ''
     c.build_task.end(True)
     if image:
-        c.done('USB installer image written: %s' % image, disk=disk, more=left)
+        card = done_card(c, a, profile, release, image=image)
+        c.done('USB installer image written: %s' % image, disk=disk, more=left + plain_done(card), card=card)
         return 0
     # the writer leaves the stick unmounted; eject it, so the last line can say it may be unplugged
     ejected = host.run(['diskutil', 'eject', '/dev/' + disk], check=False, timeout=300).returncode == 0
-    c.done('the USB installer is ready%s. On the Intel Mac: hold Option while it starts, choose EFI Boot, then in the '
-           'Recovery the installer opens automatically' % (
+    card = done_card(c, a, profile, release, drive=getattr(a, 'drive_label', None) or disk, ejected=ejected)
+    c.done('the USB installer is ready%s' % (
                ' and ejected: you can unplug it' if ejected else
                ' (it could not be ejected: eject it in Finder before unplugging)'), disk=disk, ejected=ejected,
-           more=left)
+           more=left + plain_done(card), card=card)
     return 0
+
+
+def next_steps(model):
+    """What to do on the Mac the installer is for, as README.md's install steps say it (card and plain alike)."""
+    short = BUILD.model_name(model).split(' (')[0]
+    return ['Plug the USB drive into the %s, with its power adapter.' % short,
+            'Hold Option while it starts, and choose EFI Boot. The installer opens by itself.',
+            'Choose the internal disk and confirm: it is erased. Installing takes several hours (it rebuilds the '
+            'shared cache); the Mac then restarts into Setup Assistant.']
+
+
+def done_card(c, a, profile, release, image=None, drive=None, ejected=False):
+    """The end of create-installer (Console.done's card): what was made and for which Mac, the next steps there, the
+    custody advice, then a receipt of what was made and checked."""
+    model = BUILD.shown_model(profile)
+    name = BUILD.model_name(model)
+    sub = '%s for the %s' % (BUILD.macos_name((release or {}).get('golden_build')), name)
+    rows = []
+    if release:
+        rows.append(('Release', '%s · %s' % (release.get('version') or release.get('release') or '',
+                                             'not signed (developer preview)' if release.get('unsigned') else 'signed')))
+    if image:
+        rows.append(('Image', str(image)))
+        steps, head = ['Write it to a USB drive of 64 GB or more, or start a virtual machine from it.'], 'Next'
+    else:
+        rows.append(('Drive', '%s · %s' % (drive, 'ejected: you can unplug it' if ejected else
+                                           'eject it in the Finder before unplugging')))
+        steps, head = next_steps(model), 'Next, on the %s' % name.split(' (')[0]
+    rows.append(('Time', console_elapsed(c.clock() - c.started)))
+    title = '%s  %s' % (c.ok, c.paint('bold', 'The USB installer image is ready' if image else
+                                      'The USB installer is ready'))
+    return dict(title=title, sub=sub, steps_title=head, steps=steps, notes=[STICK.CUSTODY], rows=rows,
+                footer='Something wrong later?  %s writes a file to attach to an issue.' % c.paint(
+                    'bold', '%s report' % (launcher() or 'hao')))
+
+
+def plain_done(card):
+    """The card's content as plain lines (piped output, --quiet, the log): the same steps, in the same words."""
+    out = [card['sub'], '%s:' % card['steps_title']]
+    out += ['  %d  %s' % (i, step) for i, step in enumerate(card['steps'], 1)]
+    card['plain'] = out + card['notes']     # Console.done leaves these out under the card, which shows them itself
+    return card['plain']
+
+
+def console_elapsed(seconds):
+    import console_ui
+    return console_ui.elapsed(seconds)
 
 
 def bundle_drive_bytes(a, asm, bundle):

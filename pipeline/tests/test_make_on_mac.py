@@ -276,9 +276,27 @@ class MakeOnMac(unittest.TestCase):
         printed = io.StringIO()
         with redirect_stdout(printed), mock.patch.dict(os.environ, HAO_EVENTS='1'):
             self.assertEqual(M['run_steps'](todo, [self.lock], ['a', 'b', 'c'], weigh=weigh), [])
-        events = [json.loads(l[5:]) for l in printed.getvalue().splitlines() if l.startswith('@hao ')]
+        every = [json.loads(l[5:]) for l in printed.getvalue().splitlines() if l.startswith('@hao ')]
+        events = [e for e in every if e['ev'] == 'build.row']
         self.assertEqual([(e['done'], e['total'], e['count']) for e in events], [(0, 32, 30), (30, 32, 2), (32, 32, 0)])
         self.assertEqual(events[0]['reserve'], [3, 4])
+        # each step by name for hao's screen: kept from before, then start and done (with its seconds)
+        steps = [(e['state'], e['rows']) for e in every if e['ev'] == 'build.step']
+        self.assertEqual(steps, [('kept', ['a']), ('start', ['b']), ('done', ['b']), ('start', ['c']), ('done', ['c'])])
+        self.assertTrue(all('seconds' in e for e in every if e.get('state') == 'done'))
+
+    def test_a_failed_step_says_which_and_why(self):
+        out = self.d / 'x'
+        self.row('x', out, b'x')
+        printed = io.StringIO()
+        with redirect_stdout(printed), mock.patch.dict(os.environ, HAO_EVENTS='1'):
+            self.assertEqual(M['run_steps']([(['x'], lambda: out.write_bytes(b'other'))], [self.lock], ['x'],
+                                            weigh=dict(rows={}, default=1, kit=1, write=1)), ['x'])
+        failed = [json.loads(l[5:]) for l in printed.getvalue().splitlines()
+                  if l.startswith('@hao ') and '"failed"' in l]
+        self.assertEqual(len(failed), 1)
+        self.assertEqual(failed[0]['rows'], ['x'])
+        self.assertIn('did not match the release', failed[0]['why'])
 
     def test_the_weights_name_every_made_on_mac_row(self):
         w = M['weights']()

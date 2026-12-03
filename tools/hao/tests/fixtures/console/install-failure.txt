@@ -23,12 +23,12 @@
   Set up the disk to start this Mac.
 [8/8] Making the disk bootable stopped  0s ✗
 
-STOPPED The destination disk may be incomplete. Start from the USB installer to try again.
+STOPPED  Installation could not finish
 
-  What happened    installation could not finish
-  Why it matters   the disk is erased and incomplete; it will not start
+  Why     The disk is erased and incomplete; it will not start.
+  Now     The destination disk may be incomplete. Start from the USB installer to try again.
 
   What you can do
     1  Start the installer again to retry.
 
-  Log: <LOG>
+  Full log  <LOG>

@@ -216,7 +216,8 @@ def check_disk(release, cache):
     free = shutil.disk_usage(str(folder)).free / 1e9
     if free < need:
         return [check('disk', 'fail', '%.0f GB free; the peak needs %.0f GB' % (free, need),
-                      'free %.0f GB on this Mac (or point --cache at a bigger volume)' % (need - free + 1))]
+                      # --cache moves only the downloads: the rows, the kit and the Recovery copy stay on this disk
+                      'free %.0f GB on this Mac' % (need - free + 1))]
     return [check('disk', 'ok', '%.0f GB free; the peak needs %.0f GB' % (free, need))]
 
 

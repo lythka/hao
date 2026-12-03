@@ -387,7 +387,11 @@ def guarded(fn, log=None):
     events are kept as that command's log (src/report.py), which hao report attaches."""
     def run(a):
         c = CON.Console(CON.level_of(a))
-        c.wrap = True
+        tty = getattr(sys.stdout, 'isatty', lambda: False)()
+        c.wrap = tty                          # wrapped to the terminal; a log keeps each line whole
+        # piped on the build Mac (tee to a log): every line with its time. Not install: the Recovery's installer
+        # window reads its output and shows it as it is
+        c.stamp = not tty and not c.animate and c.level != 'json' and log in ('create-installer', 'build-image')
         c.heartbeat = 2 if c.animate else 30
         v = REP.version()
         c.release = v.get('release') or dev_label(v.get('commit'))
@@ -400,7 +404,6 @@ def guarded(fn, log=None):
                 if c.rich:
                     c.hide = ('Disk   ',)     # the Erase panel names the disk
             elif log == 'create-installer':
-                c.wrap = True
                 c.heartbeat = 2 if c.animate else 30
                 c.column, c.gap = 60, True    # P(text, 58), a blank line between steps
                 c.hide = ('hao makes a USB installer',)   # the backend's intro: the mockups open with the header
@@ -425,17 +428,28 @@ def guarded(fn, log=None):
             if c.live is not None:
                 c.live.end(False)
             c.event('interrupted')
+            erased = log == 'create-installer' and getattr(a, 'drive_erased', False) and not getattr(a, 'image', None)
             c.stopped(CON.Stopped('installation cancelled' if log == 'install' else 'cancelled',
                                   why='The destination disk may be incomplete and may not start.' if log == 'install' else None,
-                                  options=['Start the Mac from the USB installer to try again.'] if log == 'install' else []))
+                                  # the drive is erased before the downloads: say so, as every other stop after it does
+                                  untouched=INST.UNTOUCHED if erased else
+                                  'nothing was erased or written; finished downloads are kept'
+                                  if log == 'create-installer' else None,
+                                  options=['Start the Mac from the USB installer to try again.'] if log == 'install' else
+                                  ['run the same command again: the downloads are kept'] if erased else []))
             return 130
         except Exception as x:
             if c.live is not None:
                 c.live.end(False)
             import traceback
             c.event('crash', error='%s: %s' % (type(x).__name__, x), traceback=traceback.format_exc())
-            c.stopped(CON.Stopped('the command stopped unexpectedly',
-                                  options=['Try again; if it stops again, attach the log to a report.']))
+            erased = log == 'create-installer' and getattr(a, 'drive_erased', False) and not getattr(a, 'image', None)
+            c.stopped(CON.Stopped('the command stopped unexpectedly: a fault in hao, not in your Mac',
+                                  # the kind of fault only: its text may hold paths; the log has all of it
+                                  cause='an internal error (%s); the log has the details' % type(x).__name__,
+                                  untouched=INST.UNTOUCHED if erased else None,
+                                  options=['run the same command again'] + ([INST.REPORT] if log else
+                                  ['if it stops again, attach the log below to a GitHub issue'])))
             return 1
         finally:
             if c.live is not None:
@@ -444,7 +458,7 @@ def guarded(fn, log=None):
             if log or any(e['ev'] == 'crash' for e in c.events):
                 saved = REP.save_log(log or getattr(a, 'action', 'command'), sys.argv[1:], c.events)
                 if saved:
-                    c.print('Log: %s' % saved, 'quiet')
+                    c.print(c.paint('dim', 'Full log  %s' % saved), 'quiet')
     return run
 
 
@@ -501,40 +515,9 @@ def hook_backends(a, c, build=BUILD, inst=INST):
     choose = getattr(inst, 'choose', None)
     choose = getattr(choose, 'original', choose)
 
-    def choose_hook(c2, key, question, choices, default=1):
-        """A choice as a numbered table on a Rich terminal; the same answers, retries and stop as installer.choose."""
-        if not c2.rich:
-            return choose(c2, key, question, choices, default)
-        from rich import box
-        from rich.table import Table
-        from rich.text import Text
-        numbered = [(label, value) for label, value in choices if value is not None]
-        c2.event('question', key=key, question=question, choices=[label for label, _ in choices])
-        c2.close()
-        t = Table(title=question, title_justify='left', title_style='bold', box=box.ROUNDED, show_header=False,
-                  border_style=c2.style('dim'), padding=(0, 1))
-        t.add_column(justify='right', style=c2.style('bar'), no_wrap=True)
-        t.add_column()
-        n = 0
-        for label, value in choices:
-            label = SAFE.text(label)             # disk and volume names come from the disks: shown as text
-            if value is None:
-                t.add_row('', Text(label, style=c2.style('dim')))
-            else:
-                n += 1
-                t.add_row(str(n), Text(label, style='bold' if n == default else ''))
-        c2.block(t)
-        for _ in range(3):
-            text = inst._answer(c2, 'Choice [%d]: ' % default if default else 'Choice: ')
-            if not text and default:
-                text = str(default)
-            if text.isdigit() and 1 <= int(text) <= len(numbered):
-                label, value = numbered[int(text) - 1]
-                c2.event('answer', key=key, choice=int(text), label=label)
-                return value
-            c2.print('Type a number from 1 to %d.' % len(numbered), 'quiet')
-        raise CON.Stopped('no choice made', untouched='nothing was downloaded or written',
-                          options=['run it again and type one of the numbers shown'])
+    def choose_hook(c2, key, question, choices, default=1, hint=None):
+        """installer.choose: one layout on every terminal (the concept's, no boxes)."""
+        return choose(c2, key, question, choices, default, hint=hint)
     hooks = [(resolve_hook, resolve), (show_steps_hook, show_steps), (prepare_kit_hook, prepare_kit)]
     if choose is not None:
         hooks.append((choose_hook, choose))
@@ -548,7 +531,12 @@ def hook_backends(a, c, build=BUILD, inst=INST):
 
 
 def header(c, command, profile, asm):
-    """The header: a panel on a Rich terminal (header_panel), else the mockups' lines (header_lines)."""
+    """The header: a panel on a Rich terminal (header_panel), else the mockups' lines (header_lines). create-installer
+    opened with its own (installer.start_header) and its Plan card names the Mac: only the event and --show-edits."""
+    if command == 'create-installer':
+        detection(c, profile)
+        c.event('header', command=command, model=profile.get('model'), packs=profile.get('packs'))
+        return
     if c.rich and c.at('steps'):
         return header_panel(c, command, profile, asm)
     return header_lines(c, command, profile, asm)
@@ -616,11 +604,11 @@ def header_lines(c, command, profile, asm):
                 '%d GB' % round(os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 2.0 ** 30)
         except (ValueError, OSError):
             mem = ''
-        c.print(CON.at_column('%-7s%s' % ('Mac', ' · '.join(x for x in (profile['model'], gpu, mem) if x)), 67) + check)
+        c.print(CON.at_column('%-7s%s' % ('Mac', ' · '.join(x for x in (profile['model'], gpu, mem) if x)), 64) + check)
     else:
         if BUILD.generic_stand_in(profile):
             check = c.paint('warn', 'a test baseline')
-        c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (BUILD.shown_model(profile), gpu) if x)), 67) +
+        c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (BUILD.shown_model(profile), gpu) if x)), 64) +
                 check)
         c.print('%-7s%s' % ('host', host_line(c)))
     c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))), 'files')
@@ -689,7 +677,8 @@ def finish_line(c, command):
     """Replace the backends' last line with the mockups' ("Installed ... in 41m 18s · ...", "Done in ...")."""
     done = c.done
 
-    def wrapped(text, more=(), **fields):
+    def wrapped(text, more=(), card=None, **fields):
+        given = card              # a command's own card (create-installer's done_card) wins over the generic one
         if getattr(c, 'build_task', None) is not None:
             c.build_task.total = None
             c.build_task.tail = ''
@@ -718,12 +707,12 @@ def finish_line(c, command):
         if command == 'create-installer' and not text.startswith('dry run'):
             text = text.replace('USB stick', 'USB installer').replace('stick image', 'USB installer image')
             head, _, rest = text.partition('. ')
-            card = dict(title=c.paint('ok', '✓ ') + c.paint('bold', head[:1].upper() + head[1:]),
-                        rows=[('Time', took)] + ([('Log', str(log))] if log else []),
-                        next=[rest] if rest else [])
+            card = given or dict(title=c.paint('ok', '✓ ') + c.paint('bold', head[:1].upper() + head[1:]),
+                                 rows=[('Time', took)] + ([('Log', str(log))] if log else []),
+                                 next=[rest] if rest else [])
             return done('in %s. %s' % (took, text[:1].upper() + text[1:]), lead=c.paint('ok', 'Done'), more=more,
                         card=card, **fields)
-        return done(text, **fields)
+        return done(text, card=given, **fields)
     c.done = wrapped
 
 
@@ -1037,6 +1026,7 @@ def signed_release(a, c, path, required=True):
                               % path.name,
                           untouched='nothing was downloaded or written',
                           options=['download the release again from its GitHub release page'], code=4)
+    c.release_check = dict(unsigned=SIGN.is_unsigned(kid), key=kid, hash=hashed)   # the start header's Release line
     if SIGN.is_unsigned(kid):
         c.event('release.unsigned', reason=SIGN.unsigned_reason(copy), hash=hashed)
         if not os.environ.get('HAO_UNSIGNED_NOTICE'):
@@ -1161,9 +1151,31 @@ def cmd_help(a):
     return 0
 
 
+def hangup(signum, frame):
+    """SIGHUP (the Terminal window was closed) or SIGTERM: stop as Ctrl-C stops. Without it Python dies at once: the
+    backends run in their own sessions (src/progress.py) and go on writing to the USB drive with no hao left, the
+    bootstrap's lock is released and the next run erases that drive under them. As KeyboardInterrupt each running
+    backend is stopped and waited for, and the log is saved; after a hangup nothing can be shown, so the output goes
+    to /dev/null instead of failing on the closed terminal."""
+    import signal
+    signal.signal(signum, signal.SIG_IGN)            # once: the stop itself is not interrupted again
+    if signum == signal.SIGHUP:
+        try:
+            null = os.open(os.devnull, os.O_RDWR)
+            for fd in (0, 1, 2):
+                os.dup2(null, fd)
+            os.close(null)
+        except OSError:
+            pass
+    raise KeyboardInterrupt
+
+
 def main():
     import signal
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)     # `hao ... | head` ends quietly, as other commands do
+    for sig in (signal.SIGHUP, signal.SIGTERM):
+        if signal.getsignal(sig) is signal.SIG_DFL:   # nohup's SIG_IGN is kept
+            signal.signal(sig, hangup)
     p = argparse.ArgumentParser(prog='hao', description=USER_DOC, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='action')
     q = sub.add_parser('help', help='the commands for where hao runs')

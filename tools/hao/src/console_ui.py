@@ -31,24 +31,24 @@ LEVELS = ('quiet', 'steps', 'files', 'edits', 'json')
 # kind -> SGR parameters: the Hao Console Variations mockups' tokens at the nearest 256-colour values, one set for a
 # dark terminal (the Recovery's, the mockups' dark cards) and one for a light one (the mockups' white installer cards).
 #   kind   token  dark mockup -> 256          light mockup -> 256
-#   ok     g      #62d394 -> 78  #5fd787      #1a7f37 -> 29  #00875f
-#   bar    c      #6db7ff -> 75  #5fafff      #0a5fb4 -> 25  #005faf
+#   ok     g      #62d394 -> 78  #5fd787      #1a7f37 -> 28  #008700
+#   bar    -      bold (the bar's colour is the text's: blue is Tahoe's)
 #   warn   y      #f1c453 -> 221 #ffd75f      #8f5d00 -> 94  #875f00
 #   bad    r      #ff7a7a -> 210 #ff8787 bold #c62828 -> 160 #d70000 bold
 #   dim    d      #8a8f99 -> 245 #8a8a8a      #6b7280 -> 243 #767676
 #   apple  a      #c3c8d0 -> 251 #c6c6c6      #4b5563 -> 240 #585858
-#   tahoe  t      #f0a54e -> 215 #ffaf5f      #9c5300 -> 130 #af5f00
+#   tahoe  t      #79c0ff -> 117 #87d7ff      #0a5fb4 -> 25  #005faf   (12-02: its own hue; amber is erase only)
 #   oclp   o      #c79dff -> 183 #d7afff      #7a3fb8 -> 97  #875faf
-#   hao    h      #5fd6b4 -> 79  #5fd7af      #0b7d5f -> 29  #00875f
+#   hao    h      #5fd6b4 -> 79  #5fd7af      #00798c -> 30  #008787
 #   bold   b      bold
-SGR_DARK = {'ok': '38;5;78', 'bar': '38;5;75', 'warn': '38;5;221', 'bad': '1;38;5;210', 'dim': '38;5;245',
-            'apple': '38;5;251', 'tahoe': '38;5;215', 'oclp': '38;5;183', 'hao': '38;5;79', 'bold': '1'}
-SGR_LIGHT = {'ok': '38;5;29', 'bar': '38;5;25', 'warn': '38;5;94', 'bad': '1;38;5;160', 'dim': '38;5;243',
-             'apple': '38;5;240', 'tahoe': '38;5;130', 'oclp': '38;5;97', 'hao': '38;5;29', 'bold': '1'}
+SGR_DARK = {'ok': '38;5;78', 'bar': '1', 'warn': '38;5;221', 'bad': '1;38;5;210', 'dim': '38;5;245',
+            'apple': '38;5;251', 'tahoe': '38;5;117', 'oclp': '38;5;183', 'hao': '38;5;79', 'bold': '1'}
+SGR_LIGHT = {'ok': '38;5;28', 'bar': '1', 'warn': '38;5;94', 'bad': '1;38;5;160', 'dim': '38;5;243',
+             'apple': '38;5;240', 'tahoe': '38;5;25', 'oclp': '38;5;97', 'hao': '38;5;30', 'bold': '1'}
 SGR_256 = SGR_DARK
 
 
-def _rgb(hexes, bold=('bad', 'bold')):
+def _rgb(hexes, bold=('bad', 'bold', 'bar')):
     out = {}
     for kind, h in hexes.items():
         rgb = '38;2;%d;%d;%d' % tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) if h else ''
@@ -57,12 +57,12 @@ def _rgb(hexes, bold=('bad', 'bold')):
 
 
 # with COLORTERM=truecolor (or 24bit): the mockups' own colours
-TRUE_DARK = _rgb({'ok': '62d394', 'bar': '6db7ff', 'warn': 'f1c453', 'bad': 'ff7a7a', 'dim': '8a8f99', 'apple': 'c3c8d0',
-                  'tahoe': 'f0a54e', 'oclp': 'c79dff', 'hao': '5fd6b4', 'bold': ''})
-TRUE_LIGHT = _rgb({'ok': '1a7f37', 'bar': '0a5fb4', 'warn': '8f5d00', 'bad': 'c62828', 'dim': '6b7280', 'apple': '4b5563',
-                   'tahoe': '9c5300', 'oclp': '7a3fb8', 'hao': '0b7d5f', 'bold': ''})
-SGR_8 = {'ok': '32', 'bad': '1;31', 'warn': '33', 'bar': '36', 'bold': '1', 'dim': '2',
-         'apple': '90', 'tahoe': '33', 'oclp': '35', 'hao': '36'}
+TRUE_DARK = _rgb({'ok': '62d394', 'bar': '', 'warn': 'f1c453', 'bad': 'ff7a7a', 'dim': '8a8f99', 'apple': 'c3c8d0',
+                  'tahoe': '79c0ff', 'oclp': 'c79dff', 'hao': '5fd6b4', 'bold': ''})
+TRUE_LIGHT = _rgb({'ok': '1a7f37', 'bar': '', 'warn': '8f5d00', 'bad': 'c62828', 'dim': '6b7280', 'apple': '4b5563',
+                   'tahoe': '0a5fb4', 'oclp': '7a3fb8', 'hao': '00798c', 'bold': ''})
+SGR_8 = {'ok': '32', 'bad': '1;31', 'warn': '33', 'bar': '1', 'bold': '1', 'dim': '2',
+         'apple': '90', 'tahoe': '34', 'oclp': '35', 'hao': '36'}
 ORIGINS = {'apple': 'Apple', 'tahoe': 'Tahoe', 'oclp': 'OCLP', 'hao': 'hao'}
 ANSI = re.compile(r'\033\[[0-9;]*m')
 ERASED = re.compile(r'([Ee]verything on (?:it|\S+(?: [^.?]*?)?) will be erased|will be erased)')
@@ -173,7 +173,7 @@ class Style:
 # Spinner frames and bar cells: quarter and full blocks on a UTF-8 terminal, ASCII where the stream is not UTF-8 or
 # HAO_ASCII is set. Only glyphs Menlo and SF Mono have themselves (✓ ✗ ▖ █ ░ … · →): a Recovery may lack the
 # fallback fonts a full macOS draws braille spinners with.
-SPIN = {True: '-\\|/', False: '-\\|/'}     # the mockups' spinner, in the bar colour
+SPIN = {True: '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏', False: '-\\|/'}     # braille on UTF-8 terminals, ASCII elsewhere; the bar colour
 CELLS = {True: ('█', '░'), False: ('#', '.')}
 TICK = 0.1                    # seconds between redraws of a live line
 SHOW_TIME = 30                # a finished line gives its time from this many seconds (the mockups: long steps only)
@@ -211,6 +211,43 @@ def fit(text, width):
 
 COMMAND = re.compile(r'(^|: |as: |run |again: )((?:sudo )?(?:\./hao|hao|/Volumes/\S+/(?:install|report|hao))(?=\s|$)[^,;()]*?)(?=$| \(|,|;)')
 MARK_COLUMN = 62              # where ✓ / ✗ stand on step and item lines, so they line up as in the mockups
+
+
+HANG = re.compile(r'^( *(?:\S+(?: \S+)*?) {2,})(?=\S)')   # "  Why     ", "  › 1  ", "    –  ": where a line's text starts
+
+
+def hang(text, width):
+    """TEXT fitted to WIDTH columns, each wrapped line indented under where its text starts (a label's value, a
+    numbered item's words), never back at column 0. Colour codes are kept and carried onto the next line."""
+    if width < 20 or len(plain(text)) <= width:
+        return text
+    out = []
+    for line in text.split('\n'):
+        visible = plain(line)
+        if len(visible) <= width:
+            out.append(line)
+            continue
+        m = HANG.match(visible)
+        indent = len(m.group(1)) if m and len(m.group(1)) <= width // 2 else len(visible) - len(visible.lstrip(' '))
+        body = line.lstrip(' ')
+        lead = line[:len(line) - len(body)]
+        rows, row, size, active, first = [], lead, len(lead), '', True
+        for word in body.split(' '):
+            seen = len(plain(word))
+            # a word too long for any line (a path) stays where it is, whole, for copying
+            if not first and seen and size + 1 + seen > width and seen <= width - indent:
+                rows.append(row.rstrip(' ') + ('\033[0m' if active else ''))
+                row, size = ' ' * indent + active + word, indent + seen
+            elif first:
+                row, size = row + word, size + seen
+            else:
+                row, size = row + ' ' + word, size + 1 + seen
+            first = False
+            for code in ANSI.findall(word):
+                active = '' if code in ('\033[0m', '\033[m') else active + code
+        rows.append(row)
+        out.extend(rows)
+    return '\n'.join(out)
 
 
 def at_column(text, column=MARK_COLUMN):
@@ -345,7 +382,10 @@ class RichSurface:
         task = self.c.live
         if task is not None:
             if getattr(task, 'on_tick', None):
-                task.on_tick()
+                try:
+                    task.on_tick()      # a command's own redraw: a fault in it must not stop the line or the command
+                except Exception:
+                    task.on_tick = None
             task.frame = int(time.monotonic() / TICK)
             if getattr(task, 'caption', None):
                 parts.append(self.Text.from_ansi(task.caption, overflow='fold'))
@@ -447,6 +487,14 @@ class Console:
         e = os.environ if env is None else env
         self.env = e              # the environment every decision here reads, Rich's included
         self.utf = 'utf' in enc and not e.get('HAO_ASCII')
+        # braille spinner on this Mac's terminal; the installer's Recovery (HAO_STICK) may lack the fonts for it
+        self.spin = SPIN[True] if self.utf and not e.get('HAO_STICK') else '-\\|/'
+        if 'utf' not in enc:          # a terminal in a non-UTF-8 locale: a glyph it cannot encode shows as "?", never
+            for stream in (self.out, err):           # raises (UnicodeEncodeError) in the middle of a long build
+                try:
+                    stream.reconfigure(errors='replace')
+                except (AttributeError, ValueError, OSError):
+                    pass
         self.ok = self.paint('ok', '✓' if self.utf else 'ok')
         self.bad = self.paint('bad', '✗' if self.utf else 'FAILED')
         self.animate = level != 'json' and (animate_for(self.out, env) if colour is None else colour)
@@ -488,14 +536,17 @@ class Console:
             with self.lock:
                 if isinstance(self.surface, PlainSurface):
                     self._clear_live()
-                    if getattr(self, 'wrap', False) and len(plain(text)) > self.width():
-                        import textwrap
-                        text = '\n'.join(textwrap.fill(line, width=max(1, self.width()),
-                                                     replace_whitespace=False) for line in plain(text).split('\n'))
+                    if getattr(self, 'wrap', False):
+                        text = hang(text, self.width())
+                    if getattr(self, 'stamp', False) and plain(text).strip():
+                        # piped to a file or a program: a log, each line with the time it was written, never wrapped
+                        now = time.strftime('%H:%M:%S')
+                        text = '\n'.join('%s  %s' % (now if i == 0 else ' ' * len(now), line)
+                                         for i, line in enumerate(text.split('\n')))
                     print(self.paint.erased(text), file=self.out, flush=True)
                     self._draw_live()
                 else:
-                    self.surface.line(self.paint.erased(text))
+                    self.surface.line(self.paint.erased(hang(text, min(self.width(), 80))))
 
     @property
     def rich(self):
@@ -633,8 +684,9 @@ class Console:
                 else:
                     self.surface.line(self.paint_err('warn', 'warning:') + ' ' + text, stream=self.err)
 
-    def confirm(self, question, word, given=None):
-        """Ask QUESTION and require WORD typed (or GIVEN, from a flag). False when it does not match."""
+    def confirm(self, question, word, given=None, then='continue'):
+        """Ask QUESTION and require WORD typed (or GIVEN, from a flag): "Type WORD to THEN". False when it does not
+        match."""
         import safety as SAFE
         question = SAFE.text(question)       # disk names come from the disk: shown as text
         self.event('confirm', question=question, word=word, given=given is not None)
@@ -642,14 +694,18 @@ class Console:
         if self.rich and given is None:
             from rich.panel import Panel
             from rich.text import Text
-            self.block(Panel(Text.from_ansi(self.paint.erased(question)), title=Text('Erase', style=self.style('warn')),
-                             title_align='left', border_style=self.style('warn'), expand=False, padding=(0, 1)))
+            self.block(Panel(Text.from_ansi(self.paint.erased(question)), title=Text(' Erase ', style=self.style('warn')),
+                             title_align='left', border_style=self.style('warn'), width=min(self.width(), 80),
+                             padding=(1, 2)))
         elif self.level != 'json' or given is None:
             if self.level != 'json':
                 self.print(self.paint.erased(question), 'quiet')
             else:
                 print(self.paint.erased(question), file=self.out, flush=True)
-        answer = given if given is not None else self.ask('Type %s to continue: ' % self.paint('bold', word))
+        try:
+            answer = given if given is not None else self.ask('  Type %s to %s: ' % (self.paint('bold', word), then))
+        except EOFError:          # Ctrl-D, or no keyboard: not confirmed (nothing is erased), never a crash report
+            answer = ''
         ok = answer.strip() == word
         self.event('confirmed' if ok else 'declined')
         if ok and given is None and self.level != 'json':
@@ -677,15 +733,52 @@ class Console:
             grid.add_column(overflow='fold')
             for label, value in card.get('rows', []):
                 grid.add_row(label, Text.from_ansi(str(value)))
-            parts = [Text.from_ansi(card['title']), Text(''), grid]
+            parts = [Text.from_ansi(card['title'])]
+            if card.get('sub'):
+                parts.append(Text('   ' + card['sub'], style=self.style('dim')))
+            if card.get('steps'):
+                steps = Table.grid(padding=(0, 2))
+                steps.add_column(style=self.style('hao'), no_wrap=True)
+                steps.add_column(overflow='fold')            # a long step wraps under itself, not under its number
+                for i, step in enumerate(card['steps'], 1):
+                    steps.add_row(str(i), Text.from_ansi(step))
+                parts += [Text(''), Text(card.get('steps_title') or 'Next', style='bold'), steps]
+            for note in card.get('notes') or ():
+                parts += [Text(''), Text(note, style=self.style('dim'))]
             if card.get('next'):
                 parts += [Text('')] + [Text.from_ansi(line) for line in card['next']]
-            self.block(Panel(Group(*parts), border_style=self.style('ok'), padding=(1, 2), expand=False))
+            if grid.row_count:
+                parts += [Text(''), grid]
+            if card.get('footer'):
+                parts += [Text(''), Text.from_ansi(self.paint('dim', '') + card['footer'])]
+            self.block(Panel(Group(*parts), border_style=self.style('ok'), padding=(1, 2), width=min(self.width(), 80)))
+            # what the card does not hold (the kit kept on this Mac) still shows; its own lines are in the card
+            for line in more[:len(more) - len(card.get('plain') or ())]:
+                self.print(self.paint('dim', line), 'quiet')
             return
         self.print('%s %s%s' % (lead or self.ok, text, '  ' + self.paint('dim', 'in ' + elapsed(took))
                                 if took >= 60 and ' in ' not in text and lead is None else ''), 'quiet')
         for line in more:
             self.print(self.paint('dim', line), 'quiet')
+
+    @staticmethod
+    def sentence(text):
+        """TEXT with a capital first letter, unless its first word is a name that keeps its case (hao, hao-runtime,
+        macOS, disk4, a file or a path)."""
+        if not text or not text[0].islower():
+            return text
+        word = text.split(' ', 1)[0]
+        if any(ch in word for ch in './-_:') or word.startswith(('hao', 'disk', 'macOS', 'sudo', 'curl')):
+            return text
+        return text[0].upper() + text[1:]
+
+    @staticmethod
+    def reasons(x, untouched):
+        """The report's rows: Why (the actual cause first, then the rule it broke) and Safe (what is unchanged)."""
+        why = ' '.join(t if t.endswith('.') else t + '.' for t in (x.cause, x.why) if t)
+        # "Safe" only for what is in fact unchanged: a disk left incomplete is stated as it is ("Now")
+        risky = any(w in (untouched or '') for w in ('incomplete', 'may not', 'will not start'))
+        return [('Why', Console.sentence(why)), ('Now' if risky else 'Safe', Console.sentence(untouched))]
 
     def stopped(self, x):
         """The failure layout (variation 7): STOPPED and what was left untouched, then what happened, why it
@@ -703,9 +796,7 @@ class Console:
 
         def emit(text, file=w):
             if getattr(self, 'wrap', False):
-                import textwrap
-                text = '\n'.join(textwrap.fill(line, width=max(1, self.width()),
-                                               replace_whitespace=False) for line in plain(text).split('\n'))
+                text = hang(text, self.width())
             print(text, file=file)
         import safety as SAFE                  # the report quotes paths, device names and backend errors: shown as text
         x.what, x.why, x.cause, x.untouched, x.log = (SAFE.text(v) if v else v
@@ -718,10 +809,10 @@ class Console:
         if self.rich and s.on:
             self.stopped_panel(x, untouched)
             return
-        emit('\n%s\n' % ' '.join(x for x in (s('bad', 'STOPPED'), untouched) if x), file=w)
-        for label, text in (('What happened', x.what), ('Why it matters', x.why), ('Likely cause', x.cause)):
+        emit('\n%s  %s\n' % (s('bad', 'STOPPED'), s('bold', self.sentence(x.what or ''))), file=w)
+        for label, text in self.reasons(x, untouched):
             if text:
-                emit('  %-17s%s' % (label, text), file=w)
+                emit('  %-8s%s' % (label, text), file=w)
         if x.unknown:
             emit('\n  Not proven on this Mac', file=w)
             for what, detail in x.unknown:
@@ -729,9 +820,10 @@ class Console:
         if x.options:
             emit('\n  What you can do', file=w)
             for i, o in enumerate(x.options, 1):
-                emit('    %d  %s' % (i, COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)), file=w)
+                emit('    %d  %s' % (i, COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), self.sentence(o))),
+                     file=w)
         if x.log:
-            emit('\n  ' + s('dim', 'Log: %s' % x.log), file=w)
+            emit('\n  ' + s('dim', 'Full log  %s' % x.log), file=w)
         w.flush()
 
 
@@ -746,11 +838,12 @@ class Console:
         grid = Table.grid(padding=(0, 2))
         grid.add_column(style=rich_style(s.codes['dim']), no_wrap=True)
         grid.add_column()
-        for label, text in (('What happened', x.what), ('Why it matters', x.why), ('Likely cause', x.cause)):
+        for label, text in self.reasons(x, untouched):
             if text:
                 grid.add_row(label, text)
-        parts = [Text(untouched[:1].upper() + untouched[1:])] if untouched else []
-        parts += [Text(''), grid] if parts else [grid]
+        parts = [Text(self.sentence(x.what or 'it stopped'), style='bold')]
+        if grid.row_count:
+            parts += [Text(''), grid]
         if x.unknown:
             gaps = Table.grid(padding=(0, 2))
             gaps.add_column(style=rich_style(s.codes['warn']), no_wrap=True)
@@ -763,11 +856,12 @@ class Console:
             todo.add_column(justify='right', style=rich_style(s.codes['dim']))
             todo.add_column()
             for i, o in enumerate(x.options, 1):
-                todo.add_row(str(i), Text.from_ansi(COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)))
+                todo.add_row(str(i), Text.from_ansi(COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)),
+                                                                 self.sentence(o))))
             parts += [Text(''), Text('What you can do', style='bold'), todo]
         if x.log:
-            parts += [Text(''), Text('Log: %s' % x.log, style=rich_style(s.codes['dim']))]
-        panel = Panel(Group(*parts), title=Text(' STOPPED ', style=bad), title_align='left', border_style=bad,
+            parts += [Text(''), Text('Full log  %s' % x.log, style=rich_style(s.codes['dim']))]
+        panel = Panel(Group(*parts), title=Text(' Stopped ', style=bad), title_align='left', border_style=bad,
                       padding=(1, 2))
         RichConsole(file=self.err, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
                     emoji=False, width=self.width(), _environ=self.env).print(panel)
@@ -817,7 +911,10 @@ class Task:
                     return
                 self.frame += 1
                 if getattr(self, 'on_tick', None):
-                    self.on_tick()
+                    try:
+                        self.on_tick()
+                    except Exception:
+                        self.on_tick = None
                 if self.c.animate:
                     self.c._clear_live()
                     self.c._draw_live()
@@ -842,7 +939,7 @@ class Task:
         if self.tail and final is None:
             line += '  ' + c.paint('dim', self.tail)
         if final is None:
-            spin = SPIN[utf]
+            spin = getattr(c, 'spin', None) or SPIN[utf]
             line = at_column(line, c.col()) + c.paint('bar', spin[self.frame % len(spin)]) + '  ' + \
                 c.paint('dim', elapsed(self.seconds()))
         return line
@@ -877,9 +974,11 @@ class Task:
             what = plain(getattr(self, 'caption', None) or self.text).strip()
             more = ' · '.join(plain(x) for x in (getattr(self, 'description', ''),
                               self.count() if self.total else '', getattr(self, 'detail', ''), self.tail) if x)
-            import textwrap
-            line = '  ... %s%s (%s so far)' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
-            self.c.print(textwrap.fill(line, width=max(1, self.c.width()), replace_whitespace=False), self.level)
+            if getattr(self.c, 'stamp', False):      # a log: "18:27:30  working   Build · 24% · ... · 25s so far"
+                line = 'working   %s%s · %s so far' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
+            else:
+                line = '  ... %s%s (%s so far)' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
+            self.c.print(line, self.level)
 
     def drop(self, ok=True):
         """End without a final line (a line another one sums up)."""

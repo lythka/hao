@@ -286,6 +286,23 @@ def generic_stand_in(profile):
     return profile.get('from') == 'model' and is_generic_target(profile.get('target'))
 
 
+def names():
+    try:
+        return json.loads((Path(__file__).resolve().parents[1] / 'data' / 'names.json').read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def model_name(model):
+    """Apple's name for MODEL ("MacBook Pro (13-inch, Mid 2012)"), or MODEL itself (tools/hao/data/names.json)."""
+    return names().get('models', {}).get(model or '', model)
+
+
+def macos_name(build):
+    """"macOS 27.2.1 (26B131)" for a golden BUILD, or "macOS 27 (BUILD)"."""
+    return 'macOS %s (%s)' % (names().get('macos', {}).get(build or '', '27'), build) if build else 'macOS 27'
+
+
 def shown_model(profile):
     """The model as the user reads it: GENERIC_FOR for the generic image's stand-in, else the model."""
     return GENERIC_FOR if generic_stand_in(profile) else profile.get('model')
@@ -1099,6 +1116,7 @@ def build_image_user(a, c, host, run=subprocess.call, acquire=None, make_run=Non
         a.work = str(a.to / ('hao-build-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))
     if not a.dry_run:
         ask_admin(c, host)
+        getattr(host, 'keep_awake', lambda: None)()    # the downloads and rows before the assembly's own caffeinate
         # the build's work folder goes on the destination, and root runs its staged scripts: a drive that ignores
         # ownership is turned into one that keeps it, or the build stops (asked once, before the hours of work)
         offer_ownership(c, host, a.to)
@@ -1233,7 +1251,8 @@ def build_disk(a, c, host, run=subprocess.call):
     if a.dry_run:
         c.done('dry run: the disk passed every check; nothing was written')
         return 0
-    if not c.confirm('Erase %s to build macOS 27 on it?' % DISKS.label(info), DISKS.normalize(a.disk), a.confirm):
+    if not c.confirm('Erase %s to build macOS 27 on it?' % DISKS.label(info), DISKS.normalize(a.disk), a.confirm,
+                     then='erase it'):
         raise Stopped('not confirmed', untouched='nothing was written')
     work = assemble_onto(a, c, host, path, info, 'external', run)
     write_install_record(c, host, DISKS.normalize(a.disk),
@@ -1246,7 +1265,7 @@ def build_disk(a, c, host, run=subprocess.call):
 STATEMENT = TOP / 'tools' / 'hao' / 'data' / 'security-statement.txt'   # releases' one statement (O-2), verbatim
 
 
-def show_statement(c):
+def show_statement(c, shown=True):
     """Releases' reduced-security statement (owner O-2), shown before the user confirms an erase."""
     try:
         text = ' '.join(STATEMENT.read_text().split())
@@ -1256,8 +1275,9 @@ def show_statement(c):
         raise Stopped('the reduced-security statement is missing (%s)' % STATEMENT, code=4,
                       why='hao shows it before anything is erased', untouched='nothing was written')
     c.event('statement', text=text)
-    c.print('', 'quiet')
-    c.print(c.paint('warn', text), 'quiet')
+    if shown:                         # else the caller shows it (the Plan card)
+        c.print('', 'quiet')
+        c.print(text, 'quiet')        # plain: amber means "will be erased" and nothing else
     return text
 
 
@@ -1483,7 +1503,7 @@ def install(a, c, host, run=subprocess.call):
     question, word = (('Continue the install on %s? The steps it completed are kept.' % DISKS.label(info), 'RESUME')
                       if prior else
                       ('Install macOS 27 on %s? Everything on it will be erased.' % DISKS.label(info), 'ERASE'))
-    if not c.confirm(question, word, a.confirm):
+    if not c.confirm(question, word, a.confirm, then='erase it' if word == 'ERASE' else 'continue'):
         raise Stopped('not confirmed', untouched='nothing was written')
     if not getattr(a, 'local', None) and not getattr(a, 'work', None):
         a.work = str(Path(a.kit).resolve().parent / ('hao-install-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S')))

@@ -136,3 +136,54 @@ e30d5a6587027768aca2b44b695c31470541b988dd7ea58934a013de7d638aab	/System/Library
 2a37a22cd79185f20031a0b9ee3018d19f878faed017eff52472620a292915e6	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler	dropped: Metal27 test files on a test image; not in v0.0.1
 969a1245ad28bec83a76173cbbabc9ebe3c60f124047b16df4a87a28e0cdbe77	/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler	dropped: Metal27 test files on a test image; not in v0.0.1
 2c321e4bbfa73523b35b3da3b58180744823a16f1e4fbdffefb6cc2e61e15a2c	/usr/lib/libHaoMetalShim.dylib	dropped: Metal27 test files on a test image; not in v0.0.1
+706fe42eb914590df0964d4ffa994999fbd135761a3ddebb7c56563e3a8babd6	/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*	recipe golden-gate-shared-cache-install
+a37e3aa196934abaecaa99be88cc94d8538daa0cf72cf3fbbf0cd435f446f1ab	/usr/lib/hao/libhao.dylib	row hao_runtime_fold_catalog
+f2916f8e84ceab459898d736c255e2439355511dad72ba380e62e9d318a2df84	/usr/lib/hao/libhao.dylib	dropped: conformance probe, measurement-only build (runtime/20261202-conformance-probe)
+ded7f305dc76884b9084e0486fb20e2d7aff81225ab56baad65c766375ee9d8d	/usr/lib/hao/libhao.dylib	dropped: conformance probe, measurement-only build (runtime/20261202-conformance-probe)
+532a69db41ef8688e9027ead258dfc1016802c576d3571d512766f7fedbc3ec2	/usr/lib/hao/libhao.dylib	dropped: Dia dev build, superseded by rc7 a37e3aa1
+e285ed3de2d5f4804017cc0f197edebb2c7caf9b42e132dd7cf266a0875f4e51	/usr/lib/hao/libhao.dylib	dropped: Dia dev build, superseded by rc7 a37e3aa1
+08a3c515993dcb59345e6e4bc3cadb971987d0e566df1680e05890834c358c7a	/usr/lib/hao/libhao.dylib	dropped: Dia dev build (VM failure logging), superseded by rc7 a37e3aa1
+72e133321123aba9430d0d1572aff062ba9218bf7f343ffd0dbada90a9be719d	/usr/lib/hao/libhao.dylib	dropped: Dia dev build, superseded by rc7 a37e3aa1
+5c65f8e13b9ea556bbcd229638f06618c40c30fdb8a18c7b65f7e2d4794c448d	/usr/lib/hao/libhao.dylib	dropped: restore of Astra's simulator-branch libhao, superseded by rc7 a37e3aa1
+139688074ee1005646c07e76edec8c4484316884522e83c5c09f726b0e9a66af	/usr/lib/hao/libhao.dylib	dropped: Astra crossing measurement baseline only, not a shipping runtime
+f72e2eff1b4058f075dfe5365661c73727f3ddf88a3c1f4149fb2c642ffeed3d	/usr/lib/hao/libhao.dylib	dropped: Astra closure crossing measurement only, not a shipping runtime
+4c0bf4bb802203b98bcc367040bebb67aedd9cfce5d2d50ae4726024aa672e5d	/usr/lib/hao/libhao.dylib	dropped: guarded closure measurement diagnostic only
+5c67f1e5a2f4e8177eeecc3230ea4edc77971799c5621091cd43f3148b3bd34f	/usr/lib/hao/libhao.dylib	dropped: value-walk A+B measurement diagnostic only (no gain measured)
+f816ffd9004227a13e2d06a42fbd6e5e322cc463de7d81729cc227f4c3f2e6f2	/usr/lib/hao/libhao.dylib	dropped: flat walk plans preview for the owner to try (uncommitted, suite running)
+679c628151375c57e1e25b26213692c625b701ad42efdb3da3278d62ad84729c	/usr/lib/hao/libhao.dylib	dropped: flat walk plans + counters measurement only
+6ce86764635942eee3abf4459066246b530c059975153ee0cf1e87d1e7d26f4d	/usr/lib/hao/libhao.dylib	dropped: flat walk plans + main-stack block scan preview (owner test)
+d12d46a61fd7a738f5303ff061147d92bba6e124cce2bca0531418596b3c0ef0	/usr/lib/hao/libhao.dylib	dropped: flat plans + block scan + rule memos preview (owner test)
+7965fc3c1d9594ded7e77ddafb2350245c98e736d2af47dc07cbd2574fcf262d	/usr/lib/hao/libhao.dylib	dropped: flat plans + block scan + rule memos (width fixed) preview
+a7fd184d11d31a5d451abbf993e8d7f4c13ce96309820e472dfd85b2be3bc95f	/usr/lib/hao/libhao.dylib	dropped: runtime/20261202-value-walk a50da92b on the test laptop for the owner to use; v0.0.2 candidate, not in an image
+399cebd670a92cf7cc37e844c2db7d83c3a347094c386d0ec0ae34948e067e72	/usr/lib/hao/libhao.dylib	dropped: lever 1 (walk static outcomes, Optional first-rule cache, generation per walk) measurement
+3b0c1898d4ddbb6727169d1d9f763145405989caf34349d83d1abe14bf25a8f4	/usr/lib/hao/libhao.dylib	dropped: lever 2 (registered-object filter) measurement
+de7e2d51f9697d235fd53dc2f79ec345d72dfe750e92516f34039cf07713ff20	/usr/lib/hao/libhao.dylib	dropped: lever 3 (sparse object field reads) measurement
+f2a39c54bd10c2ef63e39a576ab34b52a7220e38dea476bc5daf67ef265d5a57	/usr/lib/hao/libhao.dylib	dropped: lever 3b (inline object rejection) measurement
+68a8ab458812c7adc245c81b5a74c26517413b6efc8cce16051928bb963236e4	/usr/lib/hao/libhao.dylib	dropped: lever 4 (cache-first archdiff, merged plain answer) measurement
+fcc174540c6e7029f63f7185debda0576eca3d2285fa568d70fbb6d325712b91	/usr/lib/hao/libhao.dylib	dropped: temporary translated-block profiling; no image integration claim
+8c5f068a5b85b407f7cd18ab18d782ad33cfda9351b06ce7ea015b92ef2f8aef	/usr/lib/hao/libhao.dylib	dropped: temporary translated-block profiling; no image integration claim
+65d88a8909dc9515438cb69513c4f4cfb8848d7602c00ef2670b78d081c0cb06	/usr/lib/hao/libhao.dylib	dropped: temporary translated-block profiling; no image integration claim
+84957d877f93f9aefca5598ca50eb891e9ac600086f3704da84a199397c31880	/usr/lib/hao/libhao.dylib	dropped: temporary translated-block profiling; no image integration claim
+2a4617a1c7b90a03cc7f05c66e6a5fa3dad0ef45d93500529a4140e9d6ea087d	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash bisect
+d7a7e4ac85ce794176ccc68c71e1a330bb01f7426baa49bc7e419d01f1304819	/usr/lib/hao/libhao.dylib	dropped: runtime lead crossing-cost measurement (JIT, no image integration claim)
+0fd8924a89a3dda4b1c7e5876ca3259c9444780b72f1f21ad10b1794f56c2611	/usr/lib/hao/libhao.dylib	dropped: runtime lead crossing-cost measurement (JIT, no image integration claim)
+a4d74a09da2164687e9f232bd443044e87cc118167176fcc7d776f99b6bda58b	/usr/lib/hao/libhao.dylib	dropped: runtime lead combined-build measurement (JIT, no image integration claim)
+a7087b5d561bffb6334fac94dc8401cf0e3eb7b448969edd605d673f802709a4	/usr/lib/hao/libhao.dylib	dropped: runtime lead counter measurement (HAO_PERF, JIT, no image integration claim)
+e4aa668ea269a61f15fb2c70c183559ac7b99c157deaa0903bde676569370c3e	/usr/lib/hao/libhao.dylib	dropped: runtime lead counter measurement (HAO_PERF, JIT, no image integration claim)
+136ed8692c4ef68f473adc28115a5ccfc2d5884445f4e5f243a0f3b29e7a669c	/usr/lib/hao/libhao.dylib	dropped: runtime lead counter measurement (HAO_PERF, JIT, no image integration claim)
+12edfd5bb507052a0ea57ca7e45795c8322851723e5133f569537a25ed2d3c7c	/usr/lib/hao/libhao.dylib	dropped: runtime lead combined-build measurement (JIT, no image integration claim)
+03a1bccf947f6b5daef9e9b732cc5e37f422f0fb20d486757f8309e60788d1fb	/usr/lib/hao/libhao.dylib	dropped: runtime lead counter measurement (HAO_PERF, JIT, no image integration claim)
+c6a33c0048605633a4d1ac0cd45268e47281a21662cf7474b0e2e4d47ad5937a	/usr/lib/hao/libhao.dylib	dropped: runtime lead counter measurement (HAO_PERF, JIT, no image integration claim)
+2993a651552a845f2256d5950cc7559bf3122016088d81a920cae4f0ccdff863	/usr/lib/hao/libhao.dylib	dropped: owner hands-on test of the runtime lead combined build c26dbfbf (JIT, no image integration claim)
+a73dba5e8bf1dcefee5f20ddc022ebd03824637df6ac1312d6aa48a494e0a763	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash bisect
+f1bbd262eb2d3dbc61fef71316a741afc986e8d2a1e3c07eb7e2d1383bd1558c	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash bisect
+cfcbd983eb1a7e6188bb16287e99eb2a0e52497b254ecbc5bf7305b5cfa3cdbf	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, prune check)
+7a70e3e7138e8b1e5a65b1188f0a938e28bc349b56941a220630fd821904becb	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, cache bisect switch)
+01414fdb71f1d3038bbee3ded78fafe773ef3fcd5a301937af3b33a0df6681dc	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, select check)
+b4a35e8d686420be2c998671e5424ea0f2572f43bef4769bb05e3d2312f3211c	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, layout epoch)
+d7f9aa7572b2804d33e1b18fe836b9edfc747ff907e389644c7963d4349f4c73	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, select trace)
+09bb10f8da43629698f104e9b43465287528191a19147655bd48479971cf0242	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, select store log)
+6739282d7209e9d52a737dcb85213f218b54a44cc0e48cc08a38a834a205811b	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash fix check (TEST_SWITCHES build, prune check)
+e1d829704eeb0bc65f1d131536db4ad0c461def519bbb94dd5cd7c943349325b	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash diagnosis (TEST_SWITCHES build, cache switch)
+3c0d291bdd676f9ce69f25f9b1660a584ff1fbae2f2b8a9a3d49171e467fdb0f	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather crash fix check (TEST_SWITCHES build, prune check)
+6c950c864fd897aa66fba30b7f26f0375381b65f3c25ad3e2768806133923a9e	/usr/lib/hao/libhao.dylib	dropped: runtime lead Weather fix check (combined e0 build)

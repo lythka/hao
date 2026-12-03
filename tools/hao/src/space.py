@@ -51,12 +51,18 @@ def plan(release, cache=None, data=None):
                    drive,
                    'one x86_64 pass over the installer, read by range; its tree is deleted after'))
     mac += m['donor_rows_gb']
-    stages.append(('kit', mac + m['kit_stage_mac_gb'], drive, 'the kit staged on this Mac (the images stay on the drive)'))
-    stages.append(('startup', mac + m['kit_stage_mac_gb'] + d.get('recovery_work_gb', 3.0), drive,
+    # pipeline/stages/inputs.sh stages a row on the drive (KIT_ON_DRIVE) as a checked copy beside it (lock.py stage:
+    # cp -c). HAO is Mac OS Extended, which has no clones: cp copies, so the images are on the drive twice until the
+    # writer moves the copy into the kit and deletes the originals (56 GB measured at this peak, 2026-12-01)
+    staged = drive + images + m['kit_rest_drive_gb']
+    stages.append(('kit', mac + m['kit_stage_mac_gb'], staged, 'the kit staged on this Mac; on the drive the images '
+                   'and their checked copy (Mac OS Extended copies: no clones)'))
+    stages.append(('startup', mac + m['kit_stage_mac_gb'] + d.get('recovery_work_gb', 3.0), staged,
                    'a private writable Recovery copy and its compressed automatic-startup image'))
     drive += m['kit_rest_drive_gb'] + m['hao_folder_gb'] + d['boot_partition_gb']
-    stages.append(('write', mac + m['kit_stage_mac_gb'], drive, 'OpenCore and the Recovery, hao and the kit onto the '
-                   'drive; the images are moved into the kit, not copied'))
+    stages.append(('write', mac + m['kit_stage_mac_gb'], staged + m['hao_folder_gb'] + d['boot_partition_gb'],
+                   'OpenCore and the Recovery, hao and the kit onto the drive; then the checked images are moved into '
+                   'the kit and the originals deleted'))
     stages.append(('after', mac, drive, 'the staged kit removed from this Mac (--keep-kit keeps it); downloads and '
                    'made rows kept for the next run'))
     return dict(stages=stages, mac_peak=max(s[1] for s in stages), drive_need=max(s[2] for s in stages),

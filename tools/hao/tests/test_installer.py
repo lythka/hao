@@ -268,7 +268,7 @@ class GenericImageTest(AsCheckout):
             a = ns(release=str(r.path), cache=str(r.cache))
             self.assertEqual(INST.create_installer(a, c, host), 0)
         text = out.getvalue()
-        self.assertIn('    1  MacBookPro9,2', text)
+        self.assertIn('1  MacBook Pro (13-inch, Mid 2012)   MacBookPro9,2', text)
         self.assertIn('4  A virtual machine or a non-Apple PC (not a Mac): the generic image: software graphics', text)
         self.assertEqual((a.image_profile, a.assembly), ('generic', 'generic-26B131'))
         self.assertEqual(a.release_view['profile'], 'generic')
@@ -308,6 +308,24 @@ class GenericImageTest(AsCheckout):
         self.assertEqual((view['profile'], view['assembly'], view['target']),
                          ('golden-gate-26B131', 'mbp92-26B131', 'mbp92'))
         self.assertNotIn('profiles', view)
+
+    def test_the_stick_gets_the_kit_path_when_a_build_estimate_exists(self):
+        # every real run has a build time estimate (make-on-mac's reference minutes); its "reserve" pair must not
+        # replace the kit's path that stick.write receives (12-02 rehearsal: TypeError, not 'int')
+        host = FakeMac(uid=0)
+        with TwoProfiles() as r, FakeWriter() as w:
+            kit = INST.prepare_kit(None, None, None)
+
+            def prepare(a, c, path):
+                c.build_task.build_estimate = dict(started=c.clock(), done=10, total=20, count=1, fraction=0,
+                                                   reserve=[3, 8])
+                c.build_task.on_tick = lambda: None      # the progress runner sets it in a real run
+                return kit
+            INST.prepare_kit = prepare
+            c, _, _ = console(['', '1', 'disk4'])
+            a = ns(dry_run=False, release=str(r.path), cache=str(r.cache))
+            self.assertEqual(INST.create_installer(a, c, host, acquire=FakeAcquire().api), 0)
+            self.assertEqual(w.calls[0][0][3], kit)
 
     def test_profile_generic_flag_writes_its_view_and_record(self):
         host = FakeMac(uid=0)
@@ -463,7 +481,9 @@ class DoctorFirstTest(unittest.TestCase):
     def test_passing_checks_go_on_to_the_questions(self):
         c, out, asked = console(['', '1'])
         self.assertEqual(INST.create_installer(ns(), c, FakeMac()), 0)
-        self.assertEqual(asked, ['Choice [1]: ', 'Choice: '])
+        # the Mac question's length depends on where hao runs (the generic image is offered from a checkout)
+        self.assertRegex(asked[0], r'^  Choose 1–\d \[1\]: $')
+        self.assertEqual(asked[1:], ['  Choose 1 [1]: '])
         self.assertEqual(c.events[0]['ev'], 'doctor.check')
 
 
@@ -558,14 +578,14 @@ class CreateInstallerTest(AsCheckout):
             self.assertFalse(r.cache.exists())          # nothing downloaded
         text = out.getvalue()
         self.assertIn('Which Mac is the installer for?', text)
-        self.assertIn('    1  MacBookPro9,2', text)
+        self.assertIn('› 1  MacBook Pro (13-inch, Mid 2012)   MacBookPro9,2', text)    # the default is marked
         self.assertIn('2  This Mac (', text)           # an Intel Mac may detect itself
-        self.assertIn('Which disk is the USB drive?', text)
-        self.assertIn('    1  disk4  SanDisk Ultra 62.0 GB', text)
-        self.assertIn('-  disk6  Small Stick 16.0 GB  it is too small: a USB drive of at least 64 GB is needed', text)
+        self.assertIn('Which USB drive?', text)
+        self.assertIn('› 1  SanDisk Ultra              disk4     62.0 GB', text)
+        self.assertIn('–  Small Stick                disk6     16.0 GB   too small', text)
         for never in ('disk0', 'disk1', 'disk3'):      # internal, the running system's, a disk image
             self.assertNotIn(never, text)
-        self.assertEqual(asked, ['Choice [1]: ', 'Choice: '])
+        self.assertEqual(asked, ['  Choose 1–4 [1]: ', '  Choose 1 [1]: '])   # 4: another Mac
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B, each checked by size and sha256', text)
         self.assertIn('[3/3] Build', text)
@@ -579,12 +599,12 @@ class CreateInstallerTest(AsCheckout):
         self.assertEqual(writes(host), [])
 
     def test_bad_answers_ask_again(self):
-        c, out, asked = console(['x', '9', '1', '', '2', '1'])
+        c, out, asked = console(['x', '9', '1', '2', '1'])
         a = ns(dry_run=True)
         self.assertEqual(INST.create_installer(a, c, FakeMac()), 0)
         self.assertEqual(a.disk, 'disk4')
         self.assertIn('Type a number from 1 to 5.', out.getvalue())   # 4: this checkout's generic image, 5: another Mac
-        self.assertIn('Type a number from 1 to 1.', out.getvalue())
+        self.assertIn('Type 1.', out.getvalue())                         # one usable drive
         self.assertIn('no release.json beside hao', out.getvalue())
 
     def test_no_keyboard(self):
@@ -667,7 +687,7 @@ class CreateInstallerTest(AsCheckout):
                                           acquire=fake.api)
                 self.assertEqual(x.exception.what, 'not confirmed')
                 self.assertEqual(fake.fetched, [])
-                self.assertEqual(asked[-1], 'Type disk4 to continue: ')
+                self.assertEqual(asked[-1], '  Type disk4 to erase it: ')
                 self.assertIn('Everything on disk4  SanDisk Ultra 62.0 GB will be erased.', out.getvalue())
         self.assertEqual(writes(host), [])
 
@@ -689,9 +709,10 @@ class CreateInstallerTest(AsCheckout):
         self.assertIn('[1/3] Download', text)
         self.assertIn('2 files, 9 B', text)
         self.assertIn('[2/3] Prepare', text)
-        self.assertIn('fixes for MacBookPro9,2', text)
+        self.assertIn('fixes for the MacBook Pro (13-inch, Mid 2012)', text)
         self.assertIn('[3/3] Build', text)
-        self.assertIn('installer opens automatically', text)
+        self.assertIn('installer opens by itself', text)
+        self.assertEqual(text.count('Keep the USB installer with you'), 1)        # once, at the end
         self.assertIn('ejected: you can unplug it', text)
         self.assertIn(['diskutil', 'eject', '/dev/disk4'], host.calls)
         self.assertEqual(writes(host), [])                # the fake writer touched no disk
@@ -1041,6 +1062,33 @@ class PrelinkedKit(unittest.TestCase):
             p = kit / 'hooks/01-darwin27-kernel/prelinked'; p.mkdir()
             (p / 'prelinked.json').write_text(json.dumps(dict(key='k1', files={})))
             self.assertEqual(kit.resolve(), INST.prepare_kit(a, c, None))
+
+
+class SpaceVolumes(unittest.TestCase):
+    """create-installer's space check reads every volume the work lands on, not only the download cache's."""
+    PLAN = dict(stages=[('download', 3.5, 0.0, '')], mac_peak=25.8, drive_need=28.7, margin=3.0, drive_fraction=0.96)
+
+    def run_check(self, devices, free_gb, cache='/Volumes/Big/hao-cache'):
+        import types
+        def stat(path):
+            path = str(path)
+            return types.SimpleNamespace(st_dev=next((d for prefix, d in devices if path.startswith(prefix)), 1))
+        usage = lambda path: types.SimpleNamespace(free=free_gb[stat(path).st_dev] * 10 ** 9)
+        return INST.space_problems(self.PLAN, cache, 64 * 10 ** 9, usage=usage, stat=stat)
+
+    def test_one_volume_as_before(self):
+        self.assertEqual(self.run_check([('/', 1)], {1: 40}, cache=str(Path.home())), [])
+        self.assertEqual(len(self.run_check([('/', 1)], {1: 20}, cache=str(Path.home()))), 1)
+
+    def test_a_cache_on_a_big_drive_does_not_hide_a_full_internal_disk(self):
+        # doctor's advice when this Mac is full: point --cache at a bigger volume. The store, the staged kit and the
+        # temporary folder stay on this Mac's disk: 10 GB free there must still stop the run before the erase.
+        bad = self.run_check([('/Volumes/Big', 2), ('/', 1)], {1: 10, 2: 500})
+        self.assertEqual(len(bad), 1)
+        self.assertIn('this Mac has', bad[0])
+        self.assertNotIn('/Volumes/Big', bad[0])
+        # with room on both, it goes on; the cache's volume needs only the downloads
+        self.assertEqual(self.run_check([('/Volumes/Big', 2), ('/', 1)], {1: 30, 2: 7}), [])
 
 
 if __name__ == '__main__':

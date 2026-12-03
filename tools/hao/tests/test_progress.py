@@ -129,8 +129,8 @@ class Steps(unittest.TestCase):
         c2 = CON.Console('steps', out=err, err=err, env={})
         c2.stopped(x)
         report = sq(err.getvalue())
-        for part in ('STOPPED', 'What happened', 'Why it matters', 'What you can do', '1  run it again',
-                     'Log: '):
+        for part in ('STOPPED', 'The build onto /dev/disk0 failed', 'Why', 'The disk is erased and incomplete',
+                     'What you can do', '1  Run it again', 'Full log  ', 'Now  '):
             self.assertIn(part, report)
 
     def test_a_stop_between_lines_marks_its_step(self):
@@ -438,7 +438,11 @@ class Live(unittest.TestCase):
         c = CON.Console('steps', out=Tty(), env={'TERM': 'xterm-256color', 'HAO_THEME': 'dark'})
         self.assertEqual(c.ok, '\033[38;5;78m✓\033[0m')
         c = CON.Console('steps', out=Tty(), env={'TERM': 'xterm-256color', 'HAO_THEME': 'light'})
-        self.assertEqual(c.ok, '\033[38;5;29m✓\033[0m')
+        self.assertEqual(c.ok, '\033[38;5;28m✓\033[0m')
+        # colour means one thing: checked green is not hao's teal, Tahoe is not the erase amber (12-02 review)
+        for table in (CON.SGR_DARK, CON.SGR_LIGHT, CON.SGR_8, CON.TRUE_DARK, CON.TRUE_LIGHT):
+            self.assertNotEqual(table['ok'], table['hao'])
+            self.assertNotEqual(table['tahoe'], table['warn'])
 
     def test_no_question_to_the_terminal_without_colour(self):
         asked = []
@@ -460,8 +464,10 @@ class Live(unittest.TestCase):
         self.assertEqual(CON.theme(terminal, ask=lambda: None), 'dark')
         del CON._THEME[:]
 
-    def test_spinner_is_the_mockups(self):
-        self.assertEqual(CON.SPIN[True], '-\\|/')
+    def test_spinner_is_braille_on_utf8_and_ascii_elsewhere(self):
+        # the 12-02 concept: a braille spinner where the terminal is UTF-8, the ASCII one where it is not
+        self.assertEqual(CON.SPIN[True], '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏')
+        self.assertEqual(CON.SPIN[False], '-\\|/')
 
     def test_fit_keeps_a_redrawn_line_on_one_row(self):
         s = '\033[1mabcdefghij\033[0m'
@@ -612,10 +618,11 @@ class InstallerOutput(unittest.TestCase):
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = hao['guarded'](fail, log='create-installer')(types.SimpleNamespace(dry_run=True))
         self.assertEqual(rc, 1)
-        self.assertIn('command stopped unexpectedly', err.getvalue())
+        self.assertIn('command stopped unexpectedly: a fault in hao', err.getvalue())
+        self.assertIn('An internal error (ValueError)', err.getvalue())
         self.assertNotIn('Traceback', out.getvalue()+err.getvalue())
         self.assertNotIn('command.py', out.getvalue()+err.getvalue())
-        self.assertIn('Log: create-installer.json', out.getvalue())
+        self.assertIn('Full log  create-installer.json', out.getvalue())
         self.assertIn('ValueError', next(e['traceback'] for e in events if e['ev'] == 'crash'))
 
     def test_build_estimate_spans_rows_and_child_commands(self):
@@ -629,7 +636,7 @@ class InstallerOutput(unittest.TestCase):
         view.progress(50, 100, 'bytes')
         self.assertEqual(c.build_task.done, 3)
         self.assertEqual(c.build_task.total, 22)
-        self.assertIn('left overall', c.build_task.tail)
+        self.assertIn('min left', c.build_task.tail)
         next_view = PROG.InstallerBuild(runner, phase='kit')
         self.assertIs(next_view.estimate, view.estimate)
         self.assertEqual(next_view.estimate['started'], 0)
@@ -647,8 +654,68 @@ class InstallerOutput(unittest.TestCase):
         now[0] = 300
         view.progress(25, 100, 'bytes')
         self.assertEqual((c.build_task.done, c.build_task.total), (5, 50))
-        self.assertIn('~45m 00s left overall', c.build_task.tail)
+        self.assertIn('about 45 min left', c.build_task.tail)
+        # the figure counts down and never jumps up: a slower stretch raises it only gradually
+        now[0] = 310
+        view.progress(25, 100, 'bytes')
+        self.assertIn('about 45 min left', c.build_task.tail)
         c.build_task.drop()
+
+    def test_build_steps_are_shown_by_name(self):
+        # each make-on-mac step by name: done/kept become lines above the bar, the running one labels the bar, a
+        # failed one is named for the STOPPED message
+        now = [0]
+        pipe = Pipe()
+        c = CON.Console(out=pipe, colour=False, clock=lambda: now[0])
+        c.build_task = c.task('[3/3] Build')
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.event(dict(ev='build.row', done=0, total=40, count=10, reserve=[2, 8]))
+        view.event(dict(ev='build.step', state='kept', rows=['golden_gate_userspace']))
+        view.event(dict(ev='build.step', state='start', rows=['tahoe_kmutil', 'tahoe_basesystem']))
+        now[0] = 120
+        view.progress(50, 100, 'bytes')
+        self.assertIn('Intel drivers, tools, Recovery', c.build_task.tail)
+        self.assertLess(c.build_task.tail.index('min left'), c.build_task.tail.index('Intel drivers'))
+        view.event(dict(ev='build.step', state='done', rows=['tahoe_kmutil'], seconds=271))
+        view.event(dict(ev='build.step', state='failed', rows=['hao_runtime'], why='hao_runtime did not match'))
+        c.build_task.drop()
+        text = pipe.getvalue()
+        self.assertIn("✓ macOS 27 system", text)          # the mark leads every step row
+        self.assertIn('done before', text)
+        self.assertIn('Tahoe 25G342', text)
+        self.assertIn('✗ hao-runtime: ARM programs on Intel', text)
+        self.assertIn('4m 31s', text)
+        self.assertEqual(view.estimate['failed'], 'hao-runtime: ARM programs on Intel')
+        # the step lines fit the Recovery Terminal's 80 columns (the live line is fitted to the terminal itself; the
+        # "..." heartbeat is for pipes and logs)
+        for line in text.splitlines():
+            if not line.lstrip().startswith('...'):
+                self.assertLessEqual(len(line), 80, line)
+
+    def test_braille_spins_here_never_from_the_installer(self):
+        self.assertEqual(CON.Console(out=Pipe(), colour=False, env={'LANG': 'en_US.UTF-8'}).spin, CON.SPIN[True])
+        self.assertEqual(CON.Console(out=Pipe(), colour=False, env={'LANG': 'en_US.UTF-8', 'HAO_STICK': '1'}).spin,
+                         '-\\|/')
+
+    def test_netboot_plans_no_drive_step_and_the_write_hint_is_honest(self):
+        c = CON.Console(out=Pipe(), colour=False, clock=lambda: 0)
+        c.build_task = c.task('[3/3] Build')                      # NetBoot: no drive_label
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.event(dict(ev='build.plan', steps=[dict(rows=['hao_runtime'], kept=False)]))
+        self.assertEqual([st['key'] for st in view.estimate['plan']], ['hao_runtime'])
+        c.build_task.drive_label = 'SanDisk'
+        view.event(dict(ev='build.plan', steps=[dict(rows=['hao_runtime'], kept=False)]))
+        self.assertEqual([st['key'] for st in view.estimate['plan']], ['hao_runtime', 'write'])
+        view.estimate.update(writing=True)
+        view.block(view.estimate)
+        self.assertIn('incomplete', c.build_task.detail)
+        c.build_task.drop()
+
+    def test_every_weighed_build_row_has_a_name(self):
+        import json
+        w = json.loads((HERE.parents[2] / 'pipeline/build-weights.json').read_text())['rows']
+        named = {r for s in json.loads((HERE.parent / 'data/build-steps.json').read_text())['steps'] for r in s['rows']}
+        self.assertEqual(sorted(set(w) - named), [])
 
     def test_installer_nonterminal_heartbeat_stays_at_thirty_seconds(self):
         import contextlib
@@ -664,3 +731,72 @@ class InstallerOutput(unittest.TestCase):
                                 log='create-installer')(types.SimpleNamespace(dry_run=True))
         self.assertEqual(rc, 0)
         self.assertEqual(seen, [30])
+
+
+HANGUP_DRIVER = r'''
+import runpy, signal, sys
+from pathlib import Path
+hao = runpy.run_path(sys.argv[1], run_name='hao_module')
+for sig in (signal.SIGHUP, signal.SIGTERM):
+    signal.signal(sig, hao['hangup'])
+sys.path.insert(0, str(Path(sys.argv[1]).parent / 'src'))
+import console_ui as CON, progress as PROG
+c = CON.Console('steps', colour=False)
+try:
+    PROG.Runner(c, 'create-installer', log=Path(sys.argv[2]) / 'r.log', env={})(
+        ['/bin/sh', '-c', 'echo $$ > %s/child.pid; exec sleep 60' % sys.argv[2]])
+except KeyboardInterrupt:
+    sys.exit(130)
+'''
+
+
+class Hangup(unittest.TestCase):
+    def test_a_closed_terminal_stops_the_backend_it_was_running(self):
+        # SIGHUP (the Terminal window closed) reaches hao's process group, not a backend in its own session: hao must
+        # stop it, as Ctrl-C does, or it goes on writing to the USB drive while the next run erases it
+        import signal
+        import subprocess
+        import time
+        d = Path(tempfile.mkdtemp())
+        p = subprocess.Popen([sys.executable, '-I', '-B', '-c', HANGUP_DRIVER, str(HERE.parent / 'hao'), str(d)],
+                             process_group=0, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        pid_file = d / 'child.pid'
+        for _ in range(200):
+            if pid_file.is_file() and pid_file.read_text().strip():
+                break
+            time.sleep(.05)
+        child = int(pid_file.read_text())
+        os.killpg(p.pid, signal.SIGHUP)
+        self.assertEqual(p.wait(timeout=30), 130)
+        alive = True
+        for _ in range(100):
+            try:
+                os.kill(child, 0)
+            except ProcessLookupError:
+                alive = False
+                break
+            time.sleep(.05)
+        if alive:
+            os.kill(child, signal.SIGKILL)
+        self.assertFalse(alive, 'the backend outlived hao')
+
+
+class Cancelled(unittest.TestCase):
+    def test_ctrl_c_after_the_erase_says_the_drive_is_erased(self):
+        # create-installer erases the drive before the downloads: a Ctrl-C (or a closed window) after that must not
+        # end with a bare "cancelled" that leaves the user thinking the drive is as it was
+        import contextlib
+        import runpy
+        import types
+        from unittest import mock
+        hao = runpy.run_path(str(HERE.parent / 'hao'))
+        def interrupted(a, c):
+            a.drive_erased = True
+            raise KeyboardInterrupt
+        out, err = Pipe(), Pipe()
+        with mock.patch.dict(hao['guarded'].__globals__, hook_backends=lambda *a: None, finish_line=lambda *a: None), \
+             mock.patch.object(hao['REP'], 'save_log', lambda *a: None), \
+             contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = hao['guarded'](interrupted, log='create-installer')(types.SimpleNamespace(dry_run=True))
+        self.assertEqual(rc, 130)
+        self.assertIn('Safe    The USB drive is erased and holds no installer yet', err.getvalue() + out.getvalue())
