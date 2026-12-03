@@ -288,6 +288,8 @@ static void fork_child(void)
     hao_objc_fork_child();
     hao_swiftmeta_fork_child();
     hao_swift_objects_fork_child();
+    hao_leaf_fork_child();
+    hao_metacount_fork_child();
     hao_swift_result_fork_child();
     hao_swiftcc_fork_child();
     hao_interpose_fork_child();

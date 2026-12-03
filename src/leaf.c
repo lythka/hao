@@ -39,6 +39,7 @@
 
 static hao_gmap verdicts = HAO_GMAP_INIT(2, 1, 8, 18);   /* pc -> 1 leaf, 2 not */
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+void hao_leaf_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 static uint64_t st_leaf, st_not;
 
 #define BITS(x, hi, lo) (((x) >> (lo)) & ((1u << ((hi) - (lo) + 1)) - 1))

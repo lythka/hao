@@ -839,6 +839,8 @@ bool hao_swift_objects_interpose(const char *name, uint64_t *addr);
 bool hao_valist_builder_interpose(const char *name, uint64_t *addr);
 extern uint64_t hao_vb_metadata_calls, hao_vb_va_lists, hao_vb_deallocs, hao_vb_destroyed;
 void hao_swift_objects_fork_child(void);
+void hao_leaf_fork_child(void);
+void hao_metacount_fork_child(void);
 void hao_swift_objects_stats(void);
 
 #endif

@@ -71,6 +71,7 @@ static uint64_t cache_lo, cache_hi;
 static uint64_t pool[4][2];   /* libswiftCore's zero-fill sections: the metadata allocator's initial pool */
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* writers of seen and the built list */
+void hao_metacount_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 static hao_gmap seen = HAO_GMAP_INIT(2, 1, 10, 22);       /* run-time-built metadata -> entry + 1 */
 static struct built { uint64_t metadata; unsigned entry; } *built;   /* since the last report */
 static size_t nbuilt, capbuilt;
