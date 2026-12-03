@@ -1,0 +1,69 @@
+{
+ "pack": "dev",
+ "stage": "recovery",
+ "status": "dev",
+ "files": [
+  {
+   "path": "usr/local/hao-dev-ssh/ssh_host_ed25519_key",
+   "origin": {
+    "kind": "hao",
+    "note": "the dev stick's SSH host key (row test_host_key, made on the build Mac; the Recovery has no ssh-keygen); dev sticks only",
+    "row": "test_host_key"
+   },
+   "install": {
+    "mode": "0600",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "usr/local/hao-dev-ssh/authorized_keys",
+   "origin": {
+    "kind": "hao",
+    "note": "the developer's public key (row test_authorized_key): root logs in by it",
+    "row": "test_authorized_key"
+   },
+   "install": {
+    "mode": "0600",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "usr/local/hao-dev-ssh/sshd_config",
+   "origin": {
+    "kind": "hao",
+    "note": "src/sshd_config: root by key only, no passwords, UsePAM no, StrictModes no",
+    "file": "src/sshd_config"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  },
+  {
+   "path": "System/Library/LaunchDaemons/local.hao.dev-ssh.plist",
+   "origin": {
+    "kind": "hao",
+    "note": "src/local.hao.dev-ssh.plist: launchd runs sshd -D at boot on port 22",
+    "file": "src/local.hao.dev-ssh.plist"
+   },
+   "install": {
+    "mode": "0644",
+    "owner": "root:wheel"
+   }
+  }
+ ],
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ },
+ "inputs": [
+  "test_host_key",
+  "test_authorized_key"
+ ]
+}

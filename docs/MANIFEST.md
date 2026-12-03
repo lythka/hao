@@ -7,7 +7,7 @@ when it is stale. `patches.py manifest --record RUN` adds a build, `--laptop NAM
 
 ## 1. Installable
 
-60 patches: 57 installable, 3 undeclared (files not declared), 0 with a row missing.
+61 patches: 58 installable, 3 undeclared (files not declared), 0 with a row missing.
 
 Undeclared: opencore-generic, opencore-mbp92, opencore-user.
 
@@ -60,19 +60,20 @@ Undeclared: opencore-generic, opencore-mbp92, opencore-user.
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
 | opencore-mbp92 | 66849840b56e | product | post | undeclared | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | - |
 | opencore-user | 3172c42f54bb | experiment | post | undeclared | - | - |
-| rec-audio | d418603817c4 | product | recovery | yes | recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-bluetooth-input | 9ef7959fabad | product | recovery | yes | recovery | rec_btpower 461e3044 btpower (hao-patcher e593a6a9); kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-brightness-keys | e14472267c9b | product | recovery | yes | recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
-| rec-display-ethernet | f4a5ded4f4c7 | product | recovery | yes | recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
-| rec-installer-startup | 7e9c9a50994e | product | recovery | yes | recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
-| rec-language-list | e2fe7a06d6b8 | product | recovery | yes | recovery | rec_lcwrap f3122d83 lcwrap (hao-patcher e593a6a9); rec_lcfast 28dae2ac lcfast.dylib (hao-patcher e593a6a9) |
-| rec-power | 8c2404bf5d6f | product | recovery | yes | recovery | - |
-| rec-progress-phase | 959194e2fec9 | product | recovery | yes | recovery | - |
-| rec-python | 230342a9708d | product | recovery | yes | recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
-| rec-reinstall | c4738143bea1 | product | recovery | yes | recovery | rec_install_assistant 63298204 InstallAssistant (hao-patcher 8aeb7a95); ssdinstall dfc191bc ssdinstall (hao-patcher e593a6a9); ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64 (hao-patcher e593a6a9); golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
-| rec-startup-guard | aec205205dfd | product | recovery | yes | recovery | rec_bootguard 46830625 bootguard (hao-patcher e593a6a9) |
-| rec-wifi | 40b29572d306 | product | recovery | yes | recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201 |
-| rec-wifi-autojoin | 481192959c65 | product | recovery | yes | recovery | rec_wifijoin f610d58f wifijoin.dylib (hao-patcher e593a6a9) |
+| rec-audio | d418603817c4 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
+| rec-bluetooth-input | 9ef7959fabad | product | recovery | yes | dev-recovery, recovery | rec_btpower 461e3044 btpower (hao-patcher e593a6a9); kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
+| rec-brightness-keys | e14472267c9b | product | recovery | yes | dev-recovery, recovery | rec_brightkeys d87ba003 brightkeys (hao-patcher e593a6a9) |
+| rec-dev-ssh | 434ff118de33 | dev | recovery | yes | dev-recovery | test_host_key 474bf917 ssh_host_ed25519_key; test_authorized_key 8522212b mbp92_test.pub |
+| rec-display-ethernet | f4a5ded4f4c7 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201; kdk 219f27c7 Kernel_Debug_Kit_26.7.3_build_25G342.dmg |
+| rec-installer-startup | 7e9c9a50994e | product | recovery | yes | dev-recovery, recovery | installer_boot 132f49bd installer-boot.tar (hao-patcher 8aeb7a95) |
+| rec-language-list | e2fe7a06d6b8 | product | recovery | yes | dev-recovery, recovery | rec_lcwrap f3122d83 lcwrap (hao-patcher e593a6a9); rec_lcfast 28dae2ac lcfast.dylib (hao-patcher e593a6a9) |
+| rec-power | 8c2404bf5d6f | product | recovery | yes | dev-recovery, recovery | - |
+| rec-progress-phase | 959194e2fec9 | product | recovery | yes | dev-recovery, recovery | - |
+| rec-python | 230342a9708d | product | recovery | yes | dev-recovery, recovery | python_x86_64 0d6a4a29 cpython-3.12.14+20260924-x86_64-apple-darwin-install_only.tar.gz; fl b4fb876f fl |
+| rec-reinstall | c4738143bea1 | product | recovery | yes | dev-recovery, recovery | rec_install_assistant 63298204 InstallAssistant (hao-patcher 8aeb7a95); ssdinstall dfc191bc ssdinstall (hao-patcher e593a6a9); ssdpush_agent_x86_64 8c0d128a ssdpush-agent-macos-x86_64 (hao-patcher e593a6a9); golden_gate_installer_art 2d0b0bde golden-gate-installer-art.tar |
+| rec-startup-guard | aec205205dfd | product | recovery | yes | dev-recovery, recovery | rec_bootguard 46830625 bootguard (hao-patcher e593a6a9) |
+| rec-wifi | 40b29572d306 | product | recovery | yes | dev-recovery, recovery | oclp_hardware 8598a8f5 oclp-hardware-20261201 |
+| rec-wifi-autojoin | 481192959c65 | product | recovery | yes | dev-recovery, recovery | rec_wifijoin f610d58f wifijoin.dylib (hao-patcher e593a6a9) |
 
 ### Files each patch installs
 
@@ -413,6 +414,11 @@ Undeclared: opencore-generic, opencore-mbp92, opencore-user.
 - **rec-brightness-keys** e14472267c9b
   - `usr/local/ssdtools/brightkeys`: from hao (row rec_brightkeys)
   - `System/Library/LaunchAgents/local.brightkeys.plist`: from hao
+- **rec-dev-ssh** 434ff118de33
+  - `usr/local/hao-dev-ssh/ssh_host_ed25519_key`: from hao (row test_host_key)
+  - `usr/local/hao-dev-ssh/authorized_keys`: from hao (row test_authorized_key)
+  - `usr/local/hao-dev-ssh/sshd_config`: from hao
+  - `System/Library/LaunchDaemons/local.hao.dev-ssh.plist`: from hao
 - **rec-display-ethernet** f4a5ded4f4c7
   - `EFI/OC/Kexts/AppleIntelFramebufferCapri.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)
   - `EFI/OC/Kexts/AppleIntelHD4000Graphics.kext`/ (folder): from every file under it from OCLP (row oclp_hardware)

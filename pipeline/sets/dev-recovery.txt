@@ -1,0 +1,16 @@
+# dev-recovery: the installer's Recovery for dev USB installers only: the recovery set plus rec-dev-ssh (root SSH
+# by the developer's key). A dev assembly names it as its installer patch set; no release ever does.
+rec-display-ethernet
+rec-audio
+rec-bluetooth-input
+rec-wifi
+rec-wifi-autojoin
+rec-brightness-keys
+rec-language-list
+rec-progress-phase
+rec-startup-guard
+rec-power
+rec-reinstall
+rec-installer-startup
+rec-python
+rec-dev-ssh
