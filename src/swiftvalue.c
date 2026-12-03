@@ -249,13 +249,15 @@ static bool native_image_of(uint64_t pc, uint8_t uuid[16], uint64_t *offset)
 /* Root certification provenance, not SwiftUI update counts. The reason strings
  * are internal literals whose lifetime is the process's. No value or storage
  * address is retained. Snapshotting and name resolution happen off the hot
- * path. Inclusive elapsed time includes nested callbacks, retries and refusal
- * reporting; these rows must not be summed as exclusive CPU or frame time. */
+ * path. Elapsed time ends at the initial successful walk, the null-storage
+ * detection, or the completed retry/refusal decision. Only the last includes
+ * refusal reporting. Nested callbacks overlap; these rows are not exclusive
+ * CPU or frame time. */
 enum { ROUTE_CAP = 16384, ROUTE_PROBES = 64 };
 typedef struct {
     const void *type, *root;
     const char *reason;
-    uint64_t lr, pc, calls, ticks, retries, failed, patched, patches;
+    uint64_t lr, pc, callback, target, calls, ticks, retries, failed, patched, patches;
     unsigned mode;
 } route_row;
 static route_row route_rows[ROUTE_CAP];
@@ -273,17 +275,19 @@ static void route_note(const void *type, const void *root, const char *reason, u
     if (!start) return;
     uint64_t ticks = mach_absolute_time() - start;
     mode |= pthread_main_np() ? 1u << 17 : 0;
+    hao_thread *thread = hao_current_peek();   /* never creates a thread state */
+    uint64_t callback = thread ? thread->callback_guest : 0, target = thread ? thread->native_target : 0;
     uint64_t h = ((uintptr_t)type >> 3) ^ ((uintptr_t)root >> 7) ^ ((uintptr_t)reason >> 3) ^
-                 (lr >> 2) ^ (pc >> 2) ^ mode;
+                 (lr >> 2) ^ (pc >> 2) ^ (callback >> 2) ^ (target >> 2) ^ mode;
     h ^= h >> 33; h *= UINT64_C(0xff51afd7ed558ccd); h ^= h >> 33;
     unsigned at = (unsigned)h & (ROUTE_CAP - 1);
     hao_crit_enter(); pthread_mutex_lock(&route_lock);
     for (unsigned i = 0; i < ROUTE_PROBES; ++i, at = (at + 1) & (ROUTE_CAP - 1)) {
         route_row *r = route_rows + at;
         if (r->calls && (r->type != type || r->root != root || r->reason != reason ||
-                        r->lr != lr || r->pc != pc || r->mode != mode)) continue;
+                        r->lr != lr || r->pc != pc || r->callback != callback || r->target != target || r->mode != mode)) continue;
         r->type = type; r->root = root; r->reason = reason;
-        r->lr = lr; r->pc = pc; r->mode = mode;
+        r->lr = lr; r->pc = pc; r->callback = callback; r->target = target; r->mode = mode;
         r->calls++; r->ticks += ticks; r->retries += retry != 0;
         r->failed += result < 0; r->patched += result > 0;
         r->patches += result > 0 ? (unsigned)result : 0;
@@ -328,6 +332,8 @@ void hao_swift_value_profile_report(FILE *f)
         fputs(",\"root\":",f); json_text(f,root.text,root.length);
         fputs(",\"caller\":",f); route_address(f,r->lr);
         fputs(",\"callee\":",f); route_address(f,r->pc);
+        fputs(",\"callback\":",f); route_address(f,r->callback);
+        fputs(",\"native_target\":",f); route_address(f,r->target);
         fputs("}\n",f);
     }
     free(rows);

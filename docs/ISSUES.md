@@ -8412,7 +8412,8 @@ relative to native execution.
 A `VALUE_PROFILE=1` build with `HAO_METADATA_COUNT=1` now emits
 `hao-value-route` JSON rows at the existing metadata snapshot notification.
 Rows separate the root type, active type, boundary reason, source mode,
-main-thread flag, guest caller and native callee (image UUID plus offset).
+main-thread flag, guest caller, native callee, active guest callback and enclosing
+native target (image UUID plus offset).
 Missing address identities are explicitly unresolved. Counters record
 certification calls, partial retries, failed certifications, patch-producing
 calls and number of returned patch records. They describe certification before
@@ -8426,9 +8427,10 @@ The table retains no value or value-storage address. It has 16,384 rows and a
 64-probe bound per update; dropped calls are reported in each snapshot. Updates
 and snapshot resets are serialized, and the fork-child reset clears inherited
 counts. Name/address resolution and allocation occur only after the snapshot
-has detached. Timing is inclusive certification wall time, potentially including
-nested callbacks, retries and refusal reporting, and cannot be summed as
-exclusive CPU or frame time. The two census tables snapshot independently;
+has detached. Timing ends at the successful initial walk (before pass-note logging), null
+storage detection (before refusal reporting), or completed retry/refusal decision
+(including that reporting). It includes nested callbacks and cannot be summed
+as exclusive CPU or frame time. The two census tables snapshot independently;
 active calls may straddle their boundaries. Profiling also uses the existing
 metadata-count dispatch path, so normal-build frame evidence remains a separate
 gate. Normal builds contain no route census.
