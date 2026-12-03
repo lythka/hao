@@ -67,7 +67,7 @@ def frame(c, cols):
 class Tiers(unittest.TestCase):
     def test_width_decides_the_layout(self):
         for cols, wide, card in ((80, False, 80), (100, False, 80), (119, False, 80), (120, True, 120),
-                                 (214, True, 160)):
+                                 (214, True, 214), (300, True, 300)):   # owner 12-03: the full window
             with self.subTest(cols=cols):
                 c = console(cols)
                 self.assertEqual(c.wide(), wide)
@@ -211,3 +211,52 @@ class TerminalFeatures(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Synchronized(unittest.TestCase):
+    """Owner 12-03: "It flickers". Every redraw reaches the terminal as one synchronized update (DEC mode 2026), so
+    iTerm2 never shows the erased lines between two frames, nor a frame split into the 8 KB pieces stdout writes."""
+
+    def frames(self, env=None):
+        c = console(214, env=env)
+        t = c.task('[3/3] Build', 'quiet', total=100, unit='bytes')
+        for i in range(5):
+            t.update(done=i * 10)
+            c.surface.refresh()
+        c.print('a finished line above the region')
+        t.end()
+        c.close()
+        return c.out.getvalue()
+
+    def test_every_write_is_one_whole_update(self):
+        out = self.frames()
+        self.assertGreater(out.count(CON.SYNC_BEGIN), 3)
+        self.assertEqual(out.count(CON.SYNC_BEGIN), out.count(CON.SYNC_END))
+        depth = 0
+        for m in __import__('re').finditer(r'\033\[\?2026([hl])', out):
+            depth += 1 if m.group(1) == 'h' else -1
+            self.assertIn(depth, (0, 1))           # never nested, never closed twice
+        self.assertEqual(depth, 0)
+        for chunk in out.split(CON.SYNC_END)[:-1]:   # each erase is inside the update that draws the next frame
+            self.assertIn(CON.SYNC_BEGIN, chunk)
+
+    def test_off_when_asked_and_never_in_a_log(self):
+        self.assertNotIn(CON.SYNC_BEGIN, self.frames(env={'HAO_NO_SYNC': '1'}))
+        piped = io.StringIO()
+        c = CON.Console('steps', out=piped, env=dict(ENV))
+        with c.task('[3/3] Build', 'quiet', total=10, unit='bytes') as t:
+            t.update(done=5)
+        c.close()
+        self.assertNotIn('\033[?2026', piped.getvalue())
+
+    def test_plain_terminal_pairs_its_clear_and_draw(self):
+        c = CON.Console('steps', out=Tty(), env=dict(ENV), colour=True)
+        c.surface = CON.PlainSurface(c)
+        c.live = type('T', (), {'render': lambda self: 'line', 'caption': '', 'description': '', 'detail': ''})()
+        c._draw_live()
+        for _ in range(3):
+            c.surface.refresh()
+        c.surface.stop()
+        out = c.out.getvalue()
+        self.assertEqual(out.count(CON.SYNC_BEGIN), 4)        # three redraws and the stop
+        self.assertEqual(out.count(CON.SYNC_BEGIN), out.count(CON.SYNC_END))
