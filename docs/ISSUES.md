@@ -8495,3 +8495,19 @@ fixtures pass. Conservative scanning may cost more for previously inferred
 unexported witnesses; no animation performance conclusion follows from this
 correctness test, and it does not establish that this inference caused the
 observed Control Center stutter.
+
+
+## Native callback contracts precede leaf inference
+
+The leaf fast path returned before the existing native-call-site callback
+contract lookup. Such a contract describes the caller's argument/result ABI
+regardless of which guest body it reaches; a short leaf body does not override
+that mapping. The same lock-free lookup now runs before leaf classification,
+under its unchanged signature-tag guard. Explicit tagged recipes are unchanged.
+
+Validation: callback-route, deep-callback and Swift callback conversion/refusal
+fixtures pass alongside value-route, nested-plan and bare-witness regressions;
+the native callback contract unit gate passed in make test. Independent source
+review accepted the precedence change. This is a source-path correction: no
+end-to-end fixture combining a registered return-PC contract and a leaf body,
+and no Control Center causal or performance claim, has been established.

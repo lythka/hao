@@ -1633,6 +1633,13 @@ uint64_t hao_callback(hao_cb_frame *f)
      * cleared here (hao_callback_with_sig sets it for long double). */
     uint64_t in = f->sig;
     f->sig = 0;
+    /* The native caller's admitted ABI takes precedence over a callee-code
+     * shortcut. A leaf can still require a different argument/result map. */
+    const hao_swift_reverse *contract = in <= HAO_CB_SWIFTCC ? hao_bridge_native_callback_reverse(f->ret) : NULL;
+    if (contract) {
+        callback_swift(f, contract, NULL);
+        return 0;
+    }
     /* A plain callback into a guest leaf function (leaf.c): run on the thread's scratch state, without the
      * callback's save, segment and run loop (leaf_callback, out of line: this frame repeats at every
      * guest -> native -> guest level, tests/guest/deepcallback). */
@@ -1644,13 +1651,6 @@ uint64_t hao_callback(hao_cb_frame *f)
     }
     if ((in & 7) == HAO_CB_SWIFT_TAG) {
         callback_swift(f, (const hao_swift_reverse *)(uintptr_t)(in & ~7ull), NULL);
-        return 0;
-    }
-    /* the native call's own contract (hao/native_callback.h): its callee's lowered signature, whatever guest
-     * function the call reaches */
-    const hao_swift_reverse *contract = in <= HAO_CB_SWIFTCC ? hao_bridge_native_callback_reverse(f->ret) : NULL;
-    if (contract) {
-        callback_swift(f, contract, NULL);
         return 0;
     }
     /* a guest witness of a requirement with a Swift call map row (swiftcall.c): a Swift function */
