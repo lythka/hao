@@ -101,6 +101,38 @@ The original library and AOT bytes were restored and both panel processes
 restarted after measurement. No conversion optimization, metadata-coverage
 fix, fresh-image acceptance or end-to-end smoothness result is claimed yet.
 
+### Field-operation specialization candidate
+
+Flat plans now retain the proven type prefix and an operation for each remaining
+field. Common String and pointer/function/tag/byte/POD Optional operations use
+their precomputed offsets and discriminator rules directly. A payload whose
+type alone settles it can return its recorded pass class after the live outer
+discriminator is checked. Other proven prefixes enter the existing value rules
+directly; unknown or conversion-fact prefixes retain the generic walker.
+
+The plan's existing metadata generation, source, mode, depth and layout-callback
+keys still apply. Live enum cases, existential payloads, ownership decisions,
+patch capacity, recursion limits and weak storage retain their runtime checks.
+No object or current value is cached. Surveys and the unpruned differential
+oracle do not use these operations. The retained plan costs 32 additional bytes
+per leaf, with the same leaf-count and table bounds and publication lock.
+
+The differential regression exercises 447,588 calls across changing values and
+all byte discriminators in raw scratch storage for optionals, enums, functions
+and strings, six source/publication modes and three patch capacities. Invalid
+values followed by valid ones do not poison the plans. Nonzero-capacity calls
+match the unplanned walk's result, patches and refusal classes. Twelve focused
+gates pass, including native ARM/JIT/interpreter/AOT value fixtures, deep values
+and the native layout/table oracle. make test passes in measurement/test-switch
+and normal configurations. Hardware comparison is pending; no animation fix is
+claimed from these correctness checks or the deep-value microbenchmark.
+
+Normal builds also exclude the startup `.mdreplay` call and reject direct replay
+startup. The recorder and test-switch replay fixture remain diagnostic tools.
+This retires speculative captured-call replay from normal startup; it does not
+implement the proposed persistent `.swmd` format, serializer, verifier or native
+metadata resolver. Those requirements are separate from value-conversion plans.
+
 ## Inline pointer stripping candidate
 
 The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two

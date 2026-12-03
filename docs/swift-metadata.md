@@ -87,6 +87,27 @@ recursively) lies entirely in the native shared cache or includes a guest-define
 
 ## Prespecialized metadata
 
+### Persistent guest metadata and captured-call replay
+
+Normal builds do not load `.mdreplay` files or start a metadata replay thread.
+The recorder and replay experiment remain available for diagnosis; executing
+replay requires a `TEST_SWITCHES` build. Replay reissues captured calls and is
+not a serialized metadata cache. Its counter category is `replayed`.
+
+The proposed `.swmd` cache is not implemented in this runtime. It requires
+relocatable records for complete metadata and dependencies, app/runtime/cache
+identity checks, a fresh-process equivalence gate, and a resolver that preserves
+canonical metadata identity for native as well as guest callers. Returning a
+saved address or instantiating types earlier does not satisfy those requirements.
+Private type coverage needs image-relative descriptors and dependencies rather
+than relying only on globally resolvable type names.
+
+Value-conversion field plans are separate: they cache proven layout decisions
+within a process and retain live value checks. They do not instantiate metadata
+speculatively or persist metadata addresses across launches.
+
+### Shared-cache prespecialization
+
 The Swift runtime can be given metadata computed ahead of time. The shared cache carries a prespecialization
 library (`libswiftPrespecialized`) whose map holds complete metadata for chosen generic instantiations, keyed by
 the generic descriptor and its arguments (pointer keys) or by mangled name. `swift_getGenericMetadata` consults

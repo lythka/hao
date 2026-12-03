@@ -811,6 +811,8 @@ tests/host/swiftvalue.sh
 tests/host/swiftvalue.swift
 tests/host/svdeep.sh
 tests/host/svdeep.swift
+tests/host/svfieldops.sh
+tests/host/svfieldops.swift
 tests/host/svidentity.sh
 tests/host/svidentity.swift
 tests/host/stubfollow.c

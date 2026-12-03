@@ -22,7 +22,7 @@
  * (a pointer to n such words), or ? (none of these: the line is not replayed).
  * a separate tool turns the lines into a replay file.
  *
- * Replay: before the program's main, a thread reads <UUID>.mdreplay, UUID the
+ * Replay (TEST_SWITCHES builds only): before main, a thread reads <UUID>.mdreplay, UUID the
  * main image's, from the system cache directories (hao_aot_open_trusted: root
  * owned, as the AOT caches; the file root:wheel), checks that every offset
  * lands inside the image it names, and makes the same calls in the same order,
@@ -948,7 +948,9 @@ static void *replay_thread(void *arg)
 /* MAIN's replay file from the system cache directories, replayed on a thread of its own. Before main. */
 void hao_mdreplay_start(const hao_image *main_image)
 {
-    if (hao_opt.no_mdreplay || !main_image || !main_image->has_uuid) return;
+    /* Captured calls are a test experiment, not persistent prespecialized
+     * metadata. Normal builds never start speculative metadata callbacks. */
+    if (!hao_test_switches || hao_opt.no_mdreplay || !main_image || !main_image->has_uuid) return;
     pthread_once(&once, init_entries);
     char name[64];
     for (int k = 0; k < 16; k++) snprintf(name + 2 * k, 3, "%02X", main_image->uuid[k]);

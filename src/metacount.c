@@ -34,7 +34,7 @@ extern const void *_dyld_get_shared_cache_range(size_t *length);   /* mach-o/dyl
 #include <stdlib.h>
 #include <string.h>
 
-enum { MC_CACHE, MC_SWMD, MC_BUILT, MC_REPEAT, MC_NULL, MC_N };
+enum { MC_CACHE, MC_REPLAY, MC_BUILT, MC_REPEAT, MC_NULL, MC_N };
 static const char *const mc_names[MC_N] = {"static", "replayed", "built", "repeat", "null"};
 
 static const char *const entry_names[] = {
@@ -123,7 +123,7 @@ void hao_metacount_note(int entry, uint64_t result)
     unsigned where;
     if (!result) where = MC_NULL;
     else if (!in_pool(result) && ((result >= cache_lo && result < cache_hi) || hao_image_for_addr(result))) where = MC_CACHE;
-    else if (hao_mdreplay_contains(result)) where = MC_SWMD;   /* built before it was asked for (mdreplay.c) */
+    else if (hao_mdreplay_contains(result)) where = MC_REPLAY;   /* built before it was asked for (mdreplay.c) */
     else if (hao_gmap_get1(&seen, result)) where = MC_REPEAT;
     else {
         where = MC_BUILT;
@@ -174,7 +174,7 @@ static void report(const char *why)
     hao_diag_prefix(f);
     fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, replayed %llu, built %llu, repeat %llu, null %llu\n", seq, why,
             (unsigned long long)(total[0] + total[1] + total[2] + total[3] + total[4]), (unsigned long long)total[MC_CACHE],
-            (unsigned long long)total[MC_SWMD], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
+            (unsigned long long)total[MC_REPLAY], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
             (unsigned long long)total[MC_NULL]);
     for (size_t i = 0; i < n; i++) {
         const uint64_t *m = (const uint64_t *)(uintptr_t)list[i].metadata;
