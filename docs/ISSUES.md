@@ -1,5 +1,22 @@
 # Runtime issues and measured scope
 
+## Control Center rapid transitions: disappearance and glass artifacts
+
+Whole-panel disappearance and overlapping glass during rapid media interactions
+remain unresolved. Collapsing media details back to the main panel is valid
+behavior. In the retained disappearance capture both processes remained alive;
+two outside-tap dismissals were followed by menu requests about 150–176 ms later.
+The top-edge reproduction also occurs on the earlier 019576f5 build with leaf
+execution disabled in both processes. This bounds that reproduction only and
+does not establish when every reported symptom began.
+
+Native ARM, native Intel and hao CLI probes agree that registering a handler
+from within the same executing Core Animation phase (0–4) returns false and
+does not invoke the nested handler. A phase warning alone therefore does not
+identify a runtime error. The application's requesting caller, callback order
+and relation to the repeated glass-update fault still need live correlation.
+No runtime fix, application acceptance or release-image acceptance is claimed.
+
 ## Control Center Wi-Fi return stalls: transaction delivery
 
 On 26B131 with runtime 019576f5 (installed library SHA-256 prefix 7d7c7887),
