@@ -62,6 +62,7 @@ let subject = PassthroughSubject<Void, Never>()
     bench("conditional", Bool.random() ? AnyView(wrapped) : AnyView(Text("x")))
     bench("styled", Optional(Styled(font: .body, color: .blue, title: "s")))
     bench("styledpair", (Styled(font: .caption, color: .red, title: "p"), wrapped))
+    bench("existential", Optional<any View & Sendable>.none)   /* an existential the runtime builds, as an argument */
 }
 MainActor.assumeIsolated { shapes() }
 if sink == 12345 { print(sink) }

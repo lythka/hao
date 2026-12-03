@@ -273,6 +273,24 @@ static long synthesize(FILE *f, uint64_t md, int depth)
         if (nk <= 0 || !key_args_depth(f, desc, gargs, t[0], sizeof b->t[0], depth + 1) ||
             !token_depth(f, desc, t[1], sizeof b->t[1], depth + 1)) goto out;
         snprintf(line, sizeof b->line, "swift_getGenericMetadata v0 %s %s", t[0], t[1]);
+    } else if (kind == 0x303) {
+        /* ExistentialTypeMetadata: Flags (ExistentialTypeFlags: bit 31 the class constraint, bit 30 a superclass
+         * constraint), NumProtocols, then the superclass if any, then the protocols (ProtocolDescriptorRef, bit 0
+         * an ObjC protocol): swift_getExistentialTypeMetadata(constraint, superclass, count, protocols) */
+        uint64_t fw;
+        if (!hao_probe_read8(md + 8, &fw)) goto out;
+        uint32_t eflags = (uint32_t)fw, count = (uint32_t)(fw >> 32);
+        if (count > MAX_ARRAY) goto out;
+        uint64_t at = md + 16, super = 0;
+        if (eflags & 0x40000000u) { if (!hao_probe_read8(at, &super)) goto out; at += 8; }
+        size_t pt = (size_t)snprintf(t[0], sizeof b->t[0], "P%u:", count);
+        for (uint32_t i = 0; i < count; i++) {
+            uint64_t w; char x[96];
+            if (!hao_probe_read8(at + 8ull * i, &w) || !token_depth(f, w & ~1ull, x, sizeof x, depth + 1)) goto out;
+            pt += (size_t)snprintf(t[0] + pt, sizeof b->t[0] - pt, "%s%s|%llu", i ? "," : "", x, (unsigned long long)(w & 1));
+        }
+        if (!token_depth(f, super, t[1], sizeof b->t[1], depth + 1)) goto out;
+        snprintf(line, sizeof b->line, "swift_getExistentialTypeMetadata v%x %s v%x %s", (eflags >> 31) & 1, t[1], count, count ? t[0] : "0");
     } else if (kind == 0x301) {   /* TupleTypeMetadata: NumElements, Labels, then (Type, Offset) pairs */
         uint64_t count, labels;
         if (!hao_probe_read8(md + 8, &count) || count > MAX_ARRAY || !hao_probe_read8(md + 16, &labels)) goto out;
