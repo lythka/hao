@@ -174,14 +174,28 @@ def plan(path, cpu_avx2=True):
 
 
 def show(c, p):
-    """Print a plan on console C: the change list, what install binds later, and the diff at --show-edits."""
-    c.print('Your OpenCore: %s' % p['config'])
-    c.print('Kept as yours: %s' % ', '.join(p['protected']))
-    c.print('hao changes (dry run, nothing written):')
+    """Print a plan on console C: by default one line (owner 12-03: the full list was a wall of text on every run);
+    --show lists each change with its reason and what install binds later, --show-edits adds the XML diff."""
+    added = [l.lstrip()[1:].strip() for l in p['changes'] if l.lstrip().startswith('+')]
+    kexts = sum(1 for l in added if l.startswith('Kernel.Add'))
+    args = sum(1 for l in added if l.startswith('boot-args'))
+    other = len(added) - kexts - args
+    parts = (['%d %s' % (kexts, 'kext' if kexts == 1 else 'kexts')] if kexts else []) + \
+            (['%d boot %s' % (args, 'argument' if args == 1 else 'arguments')] if args else []) + \
+            (['%d other %s' % (other, 'setting' if other == 1 else 'settings')] if other else [])
+    folder = Path(p['config']).parent.parent if Path(p['config']).parent.name == 'OC' else Path(p['config'])
+    home = str(Path.home())
+    shown = '~' + str(folder)[len(home):] if str(folder).startswith(home + '/') else str(folder)
+    c.print('  OpenCore   yours, from %s · hao adds %s%s (--show lists them)' % (
+        shown, ' and '.join(parts) or 'nothing',
+        ', and %d kernel %s when it installs' % (len(p['at_install']), 'fix' if len(p['at_install']) == 1 else 'fixes')
+        if p['at_install'] else ''), 'steps')
+    c.print('  Kept as yours: %s' % ', '.join(p['protected']), 'files')
+    c.print('  hao adds:', 'files')
     for line in p['changes']:
-        c.print('  ' + line)
-    c.print('Added by hao install, bound to the kernel it links:')
+        c.print('    ' + line, 'files')
+    c.print('  Added by hao install, bound to the kernel it links:', 'files')
     for line in p['at_install']:
-        c.print('  + ' + line)
+        c.print('    + ' + line, 'files')
     for line in p['diff']:
         c.print(line, 'edits')

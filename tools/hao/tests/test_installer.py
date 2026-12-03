@@ -411,7 +411,9 @@ class GenericImageTest(AsCheckout):
             a = ns(release=str(r.path), cache=str(r.cache), opencore=str(oc.parent), unproven=True)
             self.assertEqual(INST.create_installer(a, c, FakeMac(machine='arm64')), 0)
             text = out.getvalue()
-            self.assertIn('Kept as yours: ACPI', text)
+            self.assertIn('OpenCore   yours, from', text)   # one line by default; the list is at --show
+            self.assertNotIn('Kept as yours', text)
+            self.assertNotIn('dry run', text.split('Plan')[0])
             self.assertEqual((a.profile_data['target'], a.release_profile, a.opencore), ('own-imac19-1', 'generic', None))
             self.assertIn('user-opencore', text)
             self.assertEqual(json.loads(Path(a.release_view['path']).read_text())['profile'], 'generic')
