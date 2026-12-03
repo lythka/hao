@@ -8564,3 +8564,26 @@ pass. A diagnostic microprobe confirms the AnyObject inner walk
 count falls to zero while root collection remains. These checks do not establish
 an application frame-time benefit; boundary setup and ownership operations still
 run, and a zero-patch observation alone never authorizes skipping another type.
+
+## Combined value optimizations: animation limit
+
+A normal-build Control Center Wi-Fi-detail return comparison of the earlier
+field-plan specialization and combined nested plans, bounded enum settlement,
+class-bound memo and bridge correctness changes does not establish an animation
+smoothness improvement. Six warmed returns per condition gave median worst
+region display-update gaps in the first 500 ms of 182.89 ms baseline, 182.90 ms
+combined and 166.27 ms restored baseline. Separate timestamped video crops still
+showed a roughly quarter-second visible pause. Matching AOT and loaded runtime
+identities were verified; diagnostic counters were disabled. No application
+metadata artifact was installed, so this does not measure persistent metadata.
+
+Chronological 5 ms and separate 20 ms/no-recorder traces show long WindowServer
+wait intervals while ControlCenter performs synchronous dependency-graph and
+native/runtime work. They do not identify a single dominating function or the
+individual views owning those updates. Private SwiftUICore frames remain
+unnamed even against the matching native cache. AttributeGraph layout-descriptor
+comparison is value comparison, not by itself visual-layout work. Inclusive
+caller stacks are not exclusive bridge cost. Lower conversion counts or timings
+must not be presented as proof of more animation images or eliminated stalls.
+The measured application and transition do not establish wider OS or image
+acceptance; view/type attribution and a reproducible frame benefit remain open.
