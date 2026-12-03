@@ -1,5 +1,20 @@
 # Runtime issues and measured scope
 
+## Lone 64-bit MOVK candidate
+
+Sampled metadata wrappers contain isolated MOVK writes to the high half of
+pointer-authentication modifiers. A lone 64-bit MOVK now uses the existing
+flag-preserving halfword-store sequence even when NZCV is dead. It replaces
+only the addressed 16 bits, avoiding a full-register load, mask and merge;
+the high-halfword case emits two x86 instructions instead of seven. MOVK runs,
+32-bit zero extension and authentication semantics retain their prior paths.
+
+The instruction fixture matches native ARM in JIT, interpreter, helper-only
+JIT and AOT (1610 output rows), including all four halfword positions with
+subsequent full-register consumers. Full oracle/gate and Intel timing remain
+pending. Fewer instructions do not establish a speedup: overlapping narrow
+stores and full-register loads can add store-forwarding latency.
+
 ## Aligned stack-pair load candidate
 
 The 2026-12-02 laptop profile repeatedly samples MenuBarAgent's metadata-cache

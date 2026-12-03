@@ -1245,9 +1245,11 @@ static bool t_movewide(tctx *t, uint32_t i)
         if (mask == all) {                                          /* every part replaced: a constant */
             x_mov_ri(&t->b, RAX, val);
             stx(t, rd, RAX, false);
-        } else if (t->in_eflags && t->dirty && t->live_out[t->idx]) {
+        } else if ((sf && !run) || (t->in_eflags && t->dirty && t->live_out[t->idx])) {
             /* NZCV is live in EFLAGS: store the 16 bits and leave the flags
-             * (from a register: an imm16 store has a length-changing prefix) */
+             * (from a register: an imm16 store has a length-changing prefix).
+             * A lone 64-bit MOVK also needs only this halfword store when
+             * flags are dead; loading and masking all 64 bits is redundant. */
             x_mov_ri(&t->b, RAX, imm16);
             x_mov_st(&t->b, 2, xm(RBX, CPU_OFF_X(rd) + 2 * (int)hw), RAX);
             if (!sf) x_mov_mi(&t->b, 4, xm(RBX, CPU_OFF_X(rd) + 4), 0);
