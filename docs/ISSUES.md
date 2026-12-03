@@ -36,6 +36,21 @@ its empty ControlCenter output cannot establish absence of that fault. Their
 causal relationship remains unresolved. No runtime fix, application acceptance
 or release-image acceptance is claimed.
 
+First-use clarification: a quick desktop close after requesting Wi-Fi details
+reproduces an opaque panel followed by abrupt removal on the first attempt
+after process restart; the repeat fades. The contrast repeated under 20 ms
+sampling. Waiting for expansion to settle produced fades on first and repeated
+Wi-Fi, Bluetooth and media desktop closes. The earlier top-edge failure occurs
+on repeated use too, so it cannot substitute for this first-use distinction.
+
+During the sampled first quick dismissal, ControlCenter's main thread was busy
+in all 40 samples, with graph-update frames in 32; WindowServer waited in 35.
+The repeat also had synchronous work, with a shorter dismissal interval.
+Metadata-specific cost, an expired animation deadline and an expansion update
+replacing dismissal state remain hypotheses. Sampling perturbs timing, and the
+quick first/repeat contrast has only been verified for Wi-Fi. No shared runtime
+fix or native physical UI equivalence is established by this reproduction.
+
 ## Control Center Wi-Fi return stalls: transaction delivery
 
 On 26B131 with runtime 019576f5 (installed library SHA-256 prefix 7d7c7887),
