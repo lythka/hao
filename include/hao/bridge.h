@@ -241,6 +241,7 @@ void hao_ld_value_to_guest(const char *enc, const void *n, void *g);
 struct hao_cpu;
 unsigned hao_objc_enum_args(struct hao_cpu *c, uint64_t target, bool callback);
 void hao_objc_enum_result(struct hao_cpu *c, unsigned token);
+bool hao_objc_enum_selector(uint64_t sel);
 /* NSUnarchiver type strings whose BOOL codes were passed as x86_64's, and ones with a 'B' left as
  * they were (not in a guest image, or the table full) */
 extern uint64_t hao_objc_bool_strings, hao_objc_bool_unconverted;

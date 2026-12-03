@@ -26,6 +26,7 @@ typedef struct {
     bool nx_stats, crash_trace, jit_helpers_only, no_aot, no_chain, no_msgsend, no_closures, no_swiftreg,
          no_block_thunks, no_fixup_thunks, no_struct_thunks, aot_learn, no_jit_memory, bridge_check, bridge_abort,
          no_varsniff, no_libval, bridge_stats, no_ifunits, no_swift_thunks, no_thunks, no_swift_values,
+         no_leaf,                /* HAO_NO_LEAF: guest leaf functions native code calls take the ordinary callback (jit.c) */
          metadata_count,         /* HAO_METADATA_COUNT: count guest Swift metadata requests by answer (metacount.c) */
          diag_time,              /* HAO_DIAG_TIME: diagnostics lines stamped with the mach clock, and startup phase
                                     lines (runtime.c hao_phase) */

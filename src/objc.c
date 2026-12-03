@@ -2500,6 +2500,8 @@ static bool enum_candidate(SEL sel)
         if (sel == defs_enums[i].sel) return true;
     return false;
 }
+/* SEL is one an enum conversion row names (runtime.c: a leaf callback with it takes the ordinary path) */
+bool hao_objc_enum_selector(uint64_t sel) { return enum_candidate((SEL)(uintptr_t)sel); }
 unsigned hao_objc_enum_args(hao_cpu *c, uint64_t target, bool callback)
 {
     SEL sel = (SEL)(uintptr_t)c->x[1];

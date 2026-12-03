@@ -129,6 +129,7 @@ static void thread_hook(unsigned int ev, pthread_t th, void *addr, size_t size)
     __atomic_fetch_sub(&hao_threads_live, 1, __ATOMIC_RELAXED);
     __atomic_fetch_add(&hao_threads_freed, 1, __ATOMIC_RELAXED);
     if (t->cpu_saves) munmap(t->cpu_saves, CPU_SAVES * sizeof(hao_cpu));
+    if (t->leaf_cpu) munmap(t->leaf_cpu, (sizeof(hao_cpu) + 4095) & ~(size_t)4095);
     if (t->noret) munmap(t->noret, NORET_SIZE);
     /* Safe with guest frames still on this stack (pthread_exit from guest
      * code): Darwin's pthread_exit never returns into them. The mapping
@@ -1576,6 +1577,26 @@ static uint64_t callback_plain_local(hao_cb_frame *f, hao_thread *t, bool swiftc
 
 static bool resume_async_tail(hao_cb_frame *f, hao_thread *t, uint64_t *pop);
 
+static uint64_t plain_arg(const hao_thread *t, uint64_t word);
+/* hao_callback's plain callback into a guest leaf (leaf.c): its arguments are the native argument
+ * registers, as plain_callback_args maps them, and it reads nothing else. As callback_plain: a call with a
+ * selector an ObjC enum row names takes the ordinary path (its conversion), and a guest factory's or
+ * registered object's result is made callable by native code (swiftobjects.c). False: not run. */
+__attribute__((noinline)) static bool leaf_callback(hao_cb_frame *f)
+{
+    if (hao_objc_enum_selector(f->gpr[1])) return false;
+    hao_thread *t = hao_current();
+    uint64_t a[6];
+    for (int k = 0; k < 6; k++) a[k] = plain_arg(t, f->gpr[k]);
+    hao_cpu *s = hao_jit_leaf_run(t, f->target, a);
+    if (!s) return false;
+    uint64_t x[4] = {s->x[0], s->x[1], s->x[2], s->x[3]};
+    hao_swift_objects_leaf_result(t, f->target, x);
+    for (int k = 0; k < 4; k++) { f->gpr[k] = x[k]; memcpy(f->xmm[k], &s->v[k], 16); }
+    t->callbacks++;
+    return true;
+}
+
 uint64_t hao_callback(hao_cb_frame *f)
 {
     /* f->sig on entry: a signature thunk's hsig* or tagged Swift recipe,
@@ -1583,6 +1604,10 @@ uint64_t hao_callback(hao_cb_frame *f)
      * cleared here (hao_callback_with_sig sets it for long double). */
     uint64_t in = f->sig;
     f->sig = 0;
+    /* A plain callback into a guest leaf function (leaf.c): run on the thread's scratch state, without the
+     * callback's save, segment and run loop (leaf_callback, out of line: this frame repeats at every
+     * guest -> native -> guest level, tests/guest/deepcallback). */
+    if (in == 0 && __builtin_expect(!hao_opt.no_leaf, 1) && hao_leaf_ok(f->target) && leaf_callback(f)) return 0;
     if ((in & 7) == HAO_CB_SWIFT_RESULT_TAG) {
         const hao_swift_result_context *context = (const void *)(uintptr_t)(in & ~7ull);
         callback_swift(f, hao_swift_result_reverse(context), context);

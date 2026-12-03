@@ -98,6 +98,7 @@ src/ifunit.c
 src/interpose.c
 src/intvarargs_gen.inc
 src/jit.c
+src/leaf.c
 src/libm.c
 src/libval.c
 src/macho.c

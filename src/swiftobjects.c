@@ -306,6 +306,30 @@ void hao_swift_objects_result(hao_thread *t, uint64_t target, uint64_t indirect)
     if (read_memory(t, indirect, &first, sizeof first)) prepare(t, first);
 }
 
+/* hao_swift_objects_result for a leaf run on another state (jit.c hao_jit_leaf_run): its result registers X */
+void hao_swift_objects_leaf_result(hao_thread *t, uint64_t target, uint64_t x[4])
+{
+    if (__atomic_load_n(&factory_count, __ATOMIC_RELAXED)) {
+        size_t h = hash(target, FACTORY_SLOTS - 1);
+        for (size_t k = 0; k < FACTORY_SLOTS; k++) {
+            uint64_t f = __atomic_load_n(&factories[(h + k) & (FACTORY_SLOTS - 1)], __ATOMIC_ACQUIRE);
+            if (!f) break;
+            if (f == target) {
+                if (hao_is_guest_function(x[0])) {
+                    uint64_t fn = x[0];
+                    x[0] = hao_thunk_for(fn);
+                    if (x[0] != fn) __atomic_fetch_add(&factory_results, 1, __ATOMIC_RELAXED);
+                }
+                break;
+            }
+        }
+    }
+    if (!__atomic_load_n(&object_count, __ATOMIC_RELAXED)) return;
+    uint64_t lo = __atomic_load_n(&object_min, __ATOMIC_ACQUIRE), hi = __atomic_load_n(&object_max, __ATOMIC_ACQUIRE);
+    for (int k = 0; k < 4; k++)
+        if (maybe_object(x[k], lo, hi)) prepare(t, x[k]);
+}
+
 static void note_factory(uint64_t f)
 {
     uint64_t guest = hao_guest_of_entry(f);

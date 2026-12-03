@@ -7383,6 +7383,65 @@ static void rt_bind(hao_cpu *c, uint64_t *jc, void *helper)
     c->rt_jc = (uint64_t)(uintptr_t)jc;
 }
 
+/*
+ * A guest leaf function native code calls (leaf.c hao_leaf_ok), run on the
+ * thread's own scratch state instead of through a callback (runtime.c
+ * hao_callback): its arguments in x0-x5, x30 the return sentinel, until it
+ * returns there. The scratch state is bound once (entry stubs, jump cache,
+ * FP tables); the thread's guest state is not touched, so nothing is saved
+ * or restored. Blocks run translated, a block the cache cannot take by the
+ * interpreter. A leaf already running on this thread (a signal handler's
+ * guest code calling one again) is refused: the caller takes the ordinary
+ * path. On return the results are the scratch state's x0-x3 and v0-v3.
+ */
+hao_cpu *hao_jit_leaf_run(hao_thread *th, uint64_t pc, const uint64_t args[6])
+{
+    if (!hao_use_jit || __atomic_load_n(&th->leaf_busy, __ATOMIC_RELAXED)) return NULL;
+    hao_cpu *s = th->leaf_cpu;
+    if (!s) {
+        size_t n = (sizeof *s + 4095) & ~(size_t)4095;
+        void *m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+        if (m == MAP_FAILED) return NULL;
+        s = m;
+        s->thread = th;
+        s->fpcr = th->cpu.fpcr;
+        s->tpidr_el0 = th->cpu.tpidr_el0;
+        s->tpidrro_el0 = th->cpu.tpidrro_el0;
+        rt_bind(s, th->jit_jc, (void *)(uintptr_t)jit_helper);
+        th->leaf_cpu = s;
+    }
+    __atomic_store_n(&th->leaf_busy, 1, __ATOMIC_RELAXED);
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    for (int k = 0; k < 6; k++) s->x[k] = args[k];
+    s->x[30] = HAO_RETURN_MAGIC;
+    s->x[31] = (th->cpu.x[31] - 4096) & ~15ull;   /* a leaf touches no stack; a valid value all the same */
+    s->pc = pc;
+    s->flags = 0;
+    s->excl_size = 0;
+    for (unsigned steps = 0; s->pc != HAO_RETURN_MAGIC; steps++) {
+        if (steps > 256) {   /* a leaf has at most 64 instructions and no loop (leaf.c): not reachable */
+            hao_diag_prefix(HAO_DIAG);
+            fprintf(HAO_DIAG, "leaf %#llx did not return (pc %#llx)\n", (unsigned long long)pc, (unsigned long long)s->pc);
+            abort();
+        }
+        void *code = lookup(s->pc);
+        if (!code && (!__atomic_load_n(&cache_full, __ATOMIC_ACQUIRE) || mapped_count())) code = find_or_translate(s->pc);
+        int r;
+        if (code) {
+            s->host_scratch[0] = 0;
+            r = jit_enter(s, code);
+        } else r = a64_step(s);
+        if (r != HAO_EXIT_NONE && r != HAO_EXIT_BRANCH) {
+            hao_diag_prefix(HAO_DIAG);
+            fprintf(HAO_DIAG, "leaf %#llx left with exit %d at pc %#llx\n", (unsigned long long)pc, r, (unsigned long long)s->pc);
+            abort();
+        }
+    }
+    __atomic_signal_fence(__ATOMIC_SEQ_CST);
+    __atomic_store_n(&th->leaf_busy, 0, __ATOMIC_RELAXED);
+    return s;
+}
+
 /* host_scratch words of this file: the block the dispatcher's last chain
  * step found for a pc, so that the entry that follows does not look the
  * same pc up again. A pc -> code pair is valid for good (the cache is

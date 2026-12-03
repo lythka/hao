@@ -90,6 +90,8 @@ typedef struct hao_thread {
      * stack: a LIFO in a mapping made at first use (runtime.c
      * cpu_save_push), reset by each segment to its entry count. */
     hao_cpu *cpu_saves;
+    hao_cpu *leaf_cpu;          /* jit.c hao_jit_leaf_run: scratch state for guest leaf functions native code calls */
+    uint32_t leaf_busy;         /* 1 while one runs (a nested one takes the ordinary path) */
     unsigned cpu_saves_n;
     /* where a callback without a signature lets the guest store an indirect result the
      * native caller gave no buffer for (runtime.c callback_plain): made at first use */
@@ -554,6 +556,9 @@ void hao_abort_entry(int sig, siginfo_t *info, void *uctx);
 
 /* jit.c */
 int hao_jit_run_block(hao_thread *t);   /* returns exit reason */
+hao_cpu *hao_jit_leaf_run(hao_thread *th, uint64_t pc, const uint64_t args[6]);   /* jit.c: NULL = not run */
+bool hao_leaf_ok(uint64_t pc);
+void hao_swift_objects_leaf_result(hao_thread *t, uint64_t target, uint64_t x[4]);   /* swiftobjects.c */          /* leaf.c: guest code at PC is a leaf hao_jit_leaf_run may run */
 int hao_native_from_code(hao_cpu *c);   /* runtime.c, for the probe stub (jit.c): 0 = the native call was made */
 void *hao_jit_translate(uint64_t pc);   /* host tests: translate, do not run; NULL: interpreted */
 /* The guest instruction a host pc inside translated code belongs to:

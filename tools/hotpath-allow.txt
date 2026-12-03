@@ -169,6 +169,8 @@ hao_diag_block_end free unreviewed
 hao_diag_guest_addr snprintf unreviewed
 hao_diag_guest_where snprintf unreviewed
 hao_diag_prefix fprintf unreviewed
+hao_jit_leaf_run.cold.1 fprintf cold: a fatal report before abort (a leaf that did not return or left by an exit leaf.c excludes); never reached for a leaf
+hao_jit_leaf_run.cold.2 fprintf cold: a fatal report before abort (a leaf that did not return or left by an exit leaf.c excludes); never reached for a leaf
 hao_metacount_note pthread_mutex_lock cold only with HAO_METADATA_COUNT (metacount.c): once per Swift metadata the runtime built, the first time it is seen
 hao_metacount_note realloc cold only with HAO_METADATA_COUNT (metacount.c): once per Swift metadata the runtime built, the first time it is seen
 hao_dlsym dlsym memo-miss HAO_DLSYM lookup, cached once found; a lookup nested in one on this thread returns NULL
