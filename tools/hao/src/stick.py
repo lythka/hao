@@ -819,6 +819,24 @@ def copy_release(mount, release):
         shutil.copyfile(sums, Path(mount) / 'SHA256SUMS')
 
 
+def carry_composed(assembly, hao_dest):
+    """A composed target that lives outside hao's folder (create-installer with HAO_COMPOSED elsewhere): its folder
+    (ROOT/NAME/{assemblies,targets,profiles,oclp}/*.json) is copied to HAO_DEST/pipeline/composed/NAME, where the
+    drive's hao reads it, and the launcher names it relatively. Returns that relative path. A host path never reaches
+    the drive (12-03: the drive's install named this Mac's folder and refused the machine)."""
+    path = Path(assembly)
+    folder = path.parent.parent
+    if path.parent.name != 'assemblies' or not path.is_file() or not folder.is_dir():
+        raise StickError('%s is not a composed target\'s assembly (NAME/assemblies/FILE.json)' % path)
+    dest = Path(hao_dest) / 'pipeline' / 'composed' / folder.name
+    for f in sorted(folder.rglob('*.json')):
+        if f.is_file() and not f.is_symlink():
+            out = dest / f.relative_to(folder)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(f, out)
+    return str(Path('pipeline') / 'composed' / folder.name / 'assemblies' / path.name)
+
+
 def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None, ssdtools=None):
     """HAO's files: hao, the kit, the launchers, release.json and stick.json. Payloads already made on the drive
     (BUILD_DIR, linked from the kit) are moved into the kit, then BUILD_DIR is removed. SSDTOOLS ({name: file}): the
@@ -833,6 +851,9 @@ def write_kit(mount, kit, hao_top, release=None, record=None, boot_assets=None, 
     shutil.rmtree(mount / BUILD_DIR, ignore_errors=True)
     verified = verify_kit(kit, mount / 'kit')
     assembly = (record or {}).get('assembly')
+    if assembly and Path(assembly).is_absolute():          # composed outside hao: carried with hao, named relatively
+        assembly = carry_composed(assembly, mount / 'hao')
+        record = dict(record, assembly=assembly)
     for name, fill in LAUNCHERS.items():
         p = mount / name
         fill = dict(fill, args=fill['args'] % {'assembly': '--assembly %s ' % shlex.quote(assembly) if assembly else '',

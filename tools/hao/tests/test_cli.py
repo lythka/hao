@@ -1117,6 +1117,34 @@ class BuilderTest(unittest.TestCase):
             STICK.write_kit(mount2, kit, top, record={'assembly': 'a1', 'unproven': []})
             self.assertNotIn('--unproven', (mount2 / 'install').read_text())
 
+    def test_a_composed_target_outside_hao_goes_onto_the_stick(self):
+        # 12-03: with HAO_COMPOSED outside the checkout the launcher named this Mac's folder and the composed target
+        # stayed behind; on the Surface Book the install found no assembly and refused the machine
+        sys.path.insert(0, str(TOOL / 'src'))
+        import stick as STICK
+        with tempfile.TemporaryDirectory() as d:
+            kit = Path(d) / 'kit'; kit.mkdir(); (kit / 'kit.json').write_text('{}')
+            top = Path(d) / 'top'; (top / 'tools/hao').mkdir(parents=True); (top / 'tools/hao/hao').write_text('')
+            own = Path(d) / 'elsewhere' / 'composed' / 'own-pc-1'
+            for sub, name in (('assemblies', 'own-pc-1-26B131.json'), ('targets', 'own-pc-1.json'),
+                              ('profiles', 'own-pc-1.json'), ('oclp', 'own-pc-1.json')):
+                (own / sub).mkdir(parents=True)
+                (own / sub / name).write_text('{"from": "%s"}' % sub)
+            mount = Path(d) / 'HAO'; mount.mkdir()
+            rec = STICK.write_kit(mount, kit, top, record={'assembly': str(own / 'assemblies/own-pc-1-26B131.json'),
+                                                           'unproven': ['x']})
+            launcher = (mount / 'install').read_text()
+            self.assertIn('--assembly pipeline/composed/own-pc-1/assemblies/own-pc-1-26B131.json --unproven', launcher)
+            self.assertNotIn(d, launcher)                            # no host path on the drive
+            self.assertEqual(rec['assembly'], 'pipeline/composed/own-pc-1/assemblies/own-pc-1-26B131.json')
+            for sub in ('assemblies', 'targets', 'profiles', 'oclp'):
+                self.assertTrue(list((mount / 'hao/pipeline/composed/own-pc-1' / sub).glob('*.json')), sub)
+            manifest = json.loads((mount / 'manifest.json').read_text())
+            files = manifest.get('files', manifest)
+            self.assertIn('hao/pipeline/composed/own-pc-1/targets/own-pc-1.json', files)   # checked like the rest
+            with self.assertRaises(STICK.StickError):
+                STICK.carry_composed(str(Path(d) / 'nowhere.json'), mount / 'hao')
+
     def test_a_fresh_stick_passes_the_installs_own_check(self):
         # a new JHFS+ volume's root is group-writable (drwxrwxr-x); the Recovery's hao install refuses it
         sys.path.insert(0, str(TOOL / 'src'))
