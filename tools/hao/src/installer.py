@@ -1074,6 +1074,13 @@ def _create_installer(a, c, host, acquire=None):
                         size_gb=room['size'], shared_cache=None if form == 'chosen' else form)
         return 0
     preflight(c, release, cache)
+    if release is not None and not release.get('installer') and not getattr(a, 'kit', None):
+        # 12-03: a release without its installer Recovery stopped 8 minutes in, after the password: say it at once
+        raise Stopped('this release cannot make a USB installer: it carries no installer Recovery',
+                      cause='release.json has no "installer" entry (the Recovery recipes and the rows they need)',
+                      untouched='nothing was downloaded or written',
+                      options=['use a release that names its installer (cut by pipeline/release-cut from an assembly '
+                               'with an "installer")'])
     start_header(c, release)
     image = getattr(a, 'image', None)
     if image and not a.dry_run and os.path.lexists(Path(image).expanduser()):

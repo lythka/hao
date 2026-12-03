@@ -207,11 +207,27 @@ class Release:
                          'sha256': hashlib.sha256(data).hexdigest()})
         self.path.write_text(json.dumps({'release': '27.2.1-26B131.0', 'hao_patcher': 'abc123',
                                          'assembly': 'mbp92-26B131', 'proven_models': ['MacBookPro9,2'],
+                                         'installer': {'patch_set': 'recovery', 'build': '25G342',
+                                                       'recipes': {'rec-python': '0' * 64}, 'inputs': []},
                                          'downloads': rows}))
         return self
 
     def __exit__(self, *exc):
         self.tmp.cleanup()
+
+
+class NoInstallerTest(unittest.TestCase):
+    def test_a_release_without_its_installer_recovery_stops_before_anything(self):
+        # 12-03: a generic release cut without "installer" stopped 8 minutes in, after the password
+        with Release() as r:
+            rel = json.loads(r.path.read_text())
+            del rel['installer']
+            r.path.write_text(json.dumps(rel))
+            c = CON.Console('steps', out=io.StringIO(), colour=False)
+            with self.assertRaises(INST.Stopped) as x:
+                INST._create_installer(ns(release=str(r.path), cache=str(r.cache)), c, FakeMac())
+        self.assertIn('cannot make a USB installer', x.exception.what)
+        self.assertEqual(x.exception.untouched, 'nothing was downloaded or written')
 
 
 class TwoProfiles(Release):
