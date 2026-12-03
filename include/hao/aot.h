@@ -246,6 +246,8 @@ bool hao_aot_acl_allows(void *acl, int lookup_errno);
 /* Open d->path/name for reading if the file, d->path and every directory
  * above them pass the rules above for d->kind (src/jit.c). -1 with why
  * empty: no such file; with why set: the file exists but is rejected. */
+/* Current process directory selection, including environment and library-validation policy. */
+int hao_aot_current_dirs(hao_aot_dir *dirs);
 int hao_aot_open_trusted(const hao_aot_dir *d, const char *name, struct stat *st, char *why, size_t n);
 
 #endif

@@ -1382,6 +1382,7 @@ static int run_guest(const char *path, int fd, hao_slice *mapped, const char *ma
         fprintf(stderr, "hao: native dependency changed during guest initialization\n");
         return 126;
     }
+    hao_swmd_start(img);
 #ifdef HAO_TEST_SWITCHES
     hao_mdreplay_start(img);   /* captured-call experiment; no startup replay in normal builds */
 #endif

@@ -38,6 +38,7 @@ include/hao/macho.h
 include/hao/native_bundle.h
 include/hao/opts.h
 include/hao/runtime.h
+include/hao/swmd.h
 include/hao/swift_reverse.h
 include/hao/swiftschema.h
 include/hao/swiftvalue.h
@@ -106,6 +107,8 @@ src/machthread.c
 src/apilayout.c
 src/main.c
 src/mdreplay.c
+src/swmd.c
+src/swmd_runtime.c
 src/metacount.c
 src/mpenum_gen.inc
 src/narrowret_gen.inc
@@ -333,6 +336,9 @@ tests/guest/labelalign.m
 tests/guest/labelalign.sh
 tests/guest/mdreplay.sh
 tests/guest/mdreplay.swift
+tests/guest/swmd.sh
+tests/guest/swmd-shape.c
+tests/guest/swmd.swift
 tests/guest/sealedstorage.s
 tests/guest/sealedstorage.sh
 tests/guest/sealedstorage.swift

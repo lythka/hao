@@ -94,13 +94,61 @@ The recorder and replay experiment remain available for diagnosis; executing
 replay requires a `TEST_SWITCHES` build. Replay reissues captured calls and is
 not a serialized metadata cache. Its counter category is `replayed`.
 
-The proposed `.swmd` cache is not implemented in this runtime. It requires
-relocatable records for complete metadata and dependencies, app/runtime/cache
-identity checks, a fresh-process equivalence gate, and a resolver that preserves
-canonical metadata identity for native as well as guest callers. Returning a
-saved address or instantiating types earlier does not satisfy those requirements.
-Private type coverage needs image-relative descriptors and dependencies rather
-than relying only on globally resolvable type names.
+The first `.swmd` consumer supports a deliberately bounded subset: complete
+`Optional` metadata whose argument is an image-resident, non-generic,
+non-initialized POD struct, or an earlier supported Optional record. It does
+not yet support general generic structs, classes, functions, tuples,
+existentials, protocol witnesses, parameter packs, dynamic argument metadata,
+or private types in arbitrary dependent images. It is not a complete
+implementation of metadata discovery or `hao aot` metadata generation.
+
+`include/hao/swmd.h` defines the versioned fixed layout. Every file binds the
+main guest's verified cdhash/hash type and UUID, libhao UUID, shared-cache UUID,
+and libswiftCore UUID. Its checksum detects accidental corruption; it does not
+replace ownership checks. The consumer uses the existing AOT directory and
+trust policy, including environment tiers and library-validation restrictions.
+Searching for an artifact does not load Swift when no file passes the AOT
+ownership/open check.
+
+Records contain five metadata words (including the value-witness prefix) and
+fourteen enum-witness words. Pointer fields are offsets into the identified
+native Swift image or the main guest, or an earlier-record argument reference.
+Only scalar layout data are copied unchanged. Files, counts, dependency order,
+all relocations, executable witness targets, readable static argument metadata,
+copyable/bitwise POD witness flags, and the
+supported native Optional descriptor shape are checked before any registration.
+The current supported shape has one type key, the inverse requirement without
+a witness key, no packs, and a trailing-flags slot. Other shapes are refused.
+
+The consumer marks the copied record as a noncanonical static specialization
+and uses Swift's `swift_getCanonicalSpecializedMetadata` to establish canonical
+identity. Later records use the canonical pointer Swift actually returns,
+including when the type already existed or another thread wins insertion.
+Native and guest requests therefore use the same Swift cache. Record storage
+and the API's cache slot live for the process lifetime. After any registration,
+storage cannot be rolled back or freed; an unexpected subsequent failure keeps
+that storage and leaves ordinary Swift construction available. There is no new
+loader lock or mutable shared registry for a fork to inherit.
+
+The ABI basis is Swift's [canonical specialization API](https://github.com/swiftlang/swift/blob/main/include/swift/Runtime/Metadata.h),
+[value metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h),
+and [canonical cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
+Argument metadata and descriptors use guarded reads even when their image
+commands declare the segment readable. The prefix contains the value-witness
+pointer, not runtime cache bookkeeping;
+Swift creates its own cache entry. These source definitions are backed by
+fresh-process adoption and value tests on the supported native runtime, rather
+than assumed to establish compatibility with every Swift version.
+
+`guest/swmd` provides a test-only source-fixture producer and a fresh-process
+gate. Two independent builds must serialize identically; a new process must
+adopt the copied records before a guest accessor, agree with native ARM value
+behavior, and preserve identity with existing and racing canonical entries.
+General discovery, construction/equality tooling and per-application coverage
+remain separate work. No application `.swmd` files are generated or shipped by
+this change, and no Control Center smoothness benefit is claimed. Private type
+coverage ultimately needs image-relative identities and complete dependencies,
+not only globally resolvable names.
 
 Value-conversion field plans are separate: they cache proven layout decisions
 within a process and retain live value checks. They do not instantiate metadata

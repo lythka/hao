@@ -5467,6 +5467,13 @@ static int aot_dirs(hao_aot_dir *d, int *w, char *why, size_t n)
     return hao_aot_dirs_for(tier, eu, pw, hao_opt.cache, d, w, why, n);
 }
 
+int hao_aot_current_dirs(hao_aot_dir *dirs)
+{
+    int write_index;
+    char why[700];
+    return aot_dirs(dirs, &write_index, why, sizeof why);
+}
+
 bool hao_aot_write_dir(char *out, size_t n)
 {
     hao_aot_dir dirs[HAO_AOT_MAX_DIRS];

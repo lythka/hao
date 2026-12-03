@@ -8511,3 +8511,33 @@ the native callback contract unit gate passed in make test. Independent source
 review accepted the precedence change. This is a source-path correction: no
 end-to-end fixture combining a registered return-PC contract and a leaf body,
 and no Control Center causal or performance claim, has been established.
+
+### Bounded persistent Optional metadata
+
+The previous captured-call replay experiment cannot establish persistent
+metadata correctness: it runs accessors again and does not preserve already
+built records. The `.swmd` v1 consumer now relocates complete supported Optional
+records and registers them through Swift's canonical-specialization API. It
+checks the complete file before publication and uses returned canonical
+pointers for dependent records. All adopted storage remains live; a failed
+later registration cannot invalidate pointers already held by Swift.
+
+Tested scope: source-defined static POD struct arguments, one and two Optional
+levels, two independent byte-identical captures, fresh-process adoption before
+the guest accessor, already-existing canonical metadata, a mixed existing/new
+dependency, eight concurrent loaders, and ordinary AOT-directory startup.
+Native ARM nil/some/nested copies agree with JIT, interpreter and loaded-AOT
+guest results. Identity,
+format, forward/cyclic dependencies, pointer overflow, late-record pointer,
+checksum, truncation, writable-file and symlink controls reject without
+registering any record. The native descriptor guard rejects a layout-string
+prefix; unsupported ownership/address-sensitive witness flags refuse. Revoking
+read access to a guest metadata page also refuses through guarded reads before
+the fixture restores the original protection. The producer is available only in test-switch builds.
+
+Limits: this is an end-to-end bounded consumer and fixture gate, not general
+`hao aot` discovery/generation. General generic types and dynamically built
+argument metadata are unsupported; no application artifacts or Control Center
+coverage have been established. The native Optional descriptor shape and all
+code/cache identities must match. No target-laptop or release-image acceptance
+is implied by host native/Rosetta fixtures.

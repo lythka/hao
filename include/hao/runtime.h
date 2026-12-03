@@ -849,6 +849,7 @@ void hao_mdreplay_record(int entry, const uint64_t args[8], uint64_t result);
 bool hao_mdreplay_contains(uint64_t a);
 struct hao_image;
 void hao_mdreplay_start(const struct hao_image *main_image);
+void hao_swmd_start(const struct hao_image *main_image);
 void hao_swift_objects_stats(void);
 
 #endif
