@@ -438,7 +438,11 @@ class Live(unittest.TestCase):
         c = CON.Console('steps', out=Tty(), env={'TERM': 'xterm-256color', 'HAO_THEME': 'dark'})
         self.assertEqual(c.ok, '\033[38;5;78m✓\033[0m')
         c = CON.Console('steps', out=Tty(), env={'TERM': 'xterm-256color', 'HAO_THEME': 'light'})
-        self.assertEqual(c.ok, '\033[38;5;29m✓\033[0m')
+        self.assertEqual(c.ok, '\033[38;5;28m✓\033[0m')
+        # colour means one thing: checked green is not hao's teal, Tahoe is not the erase amber (12-02 review)
+        for table in (CON.SGR_DARK, CON.SGR_LIGHT, CON.SGR_8, CON.TRUE_DARK, CON.TRUE_LIGHT):
+            self.assertNotEqual(table['ok'], table['hao'])
+            self.assertNotEqual(table['tahoe'], table['warn'])
 
     def test_no_question_to_the_terminal_without_colour(self):
         asked = []

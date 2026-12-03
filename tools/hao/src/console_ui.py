@@ -31,24 +31,24 @@ LEVELS = ('quiet', 'steps', 'files', 'edits', 'json')
 # kind -> SGR parameters: the Hao Console Variations mockups' tokens at the nearest 256-colour values, one set for a
 # dark terminal (the Recovery's, the mockups' dark cards) and one for a light one (the mockups' white installer cards).
 #   kind   token  dark mockup -> 256          light mockup -> 256
-#   ok     g      #62d394 -> 78  #5fd787      #1a7f37 -> 29  #00875f
-#   bar    c      #6db7ff -> 75  #5fafff      #0a5fb4 -> 25  #005faf
+#   ok     g      #62d394 -> 78  #5fd787      #1a7f37 -> 28  #008700
+#   bar    -      bold (the bar's colour is the text's: blue is Tahoe's)
 #   warn   y      #f1c453 -> 221 #ffd75f      #8f5d00 -> 94  #875f00
 #   bad    r      #ff7a7a -> 210 #ff8787 bold #c62828 -> 160 #d70000 bold
 #   dim    d      #8a8f99 -> 245 #8a8a8a      #6b7280 -> 243 #767676
 #   apple  a      #c3c8d0 -> 251 #c6c6c6      #4b5563 -> 240 #585858
-#   tahoe  t      #f0a54e -> 215 #ffaf5f      #9c5300 -> 130 #af5f00
+#   tahoe  t      #79c0ff -> 117 #87d7ff      #0a5fb4 -> 25  #005faf   (12-02: its own hue; amber is erase only)
 #   oclp   o      #c79dff -> 183 #d7afff      #7a3fb8 -> 97  #875faf
-#   hao    h      #5fd6b4 -> 79  #5fd7af      #0b7d5f -> 29  #00875f
+#   hao    h      #5fd6b4 -> 79  #5fd7af      #00798c -> 30  #008787
 #   bold   b      bold
-SGR_DARK = {'ok': '38;5;78', 'bar': '38;5;75', 'warn': '38;5;221', 'bad': '1;38;5;210', 'dim': '38;5;245',
-            'apple': '38;5;251', 'tahoe': '38;5;215', 'oclp': '38;5;183', 'hao': '38;5;79', 'bold': '1'}
-SGR_LIGHT = {'ok': '38;5;29', 'bar': '38;5;25', 'warn': '38;5;94', 'bad': '1;38;5;160', 'dim': '38;5;243',
-             'apple': '38;5;240', 'tahoe': '38;5;130', 'oclp': '38;5;97', 'hao': '38;5;29', 'bold': '1'}
+SGR_DARK = {'ok': '38;5;78', 'bar': '1', 'warn': '38;5;221', 'bad': '1;38;5;210', 'dim': '38;5;245',
+            'apple': '38;5;251', 'tahoe': '38;5;117', 'oclp': '38;5;183', 'hao': '38;5;79', 'bold': '1'}
+SGR_LIGHT = {'ok': '38;5;28', 'bar': '1', 'warn': '38;5;94', 'bad': '1;38;5;160', 'dim': '38;5;243',
+             'apple': '38;5;240', 'tahoe': '38;5;25', 'oclp': '38;5;97', 'hao': '38;5;30', 'bold': '1'}
 SGR_256 = SGR_DARK
 
 
-def _rgb(hexes, bold=('bad', 'bold')):
+def _rgb(hexes, bold=('bad', 'bold', 'bar')):
     out = {}
     for kind, h in hexes.items():
         rgb = '38;2;%d;%d;%d' % tuple(int(h[i:i + 2], 16) for i in (0, 2, 4)) if h else ''
@@ -57,12 +57,12 @@ def _rgb(hexes, bold=('bad', 'bold')):
 
 
 # with COLORTERM=truecolor (or 24bit): the mockups' own colours
-TRUE_DARK = _rgb({'ok': '62d394', 'bar': '6db7ff', 'warn': 'f1c453', 'bad': 'ff7a7a', 'dim': '8a8f99', 'apple': 'c3c8d0',
-                  'tahoe': 'f0a54e', 'oclp': 'c79dff', 'hao': '5fd6b4', 'bold': ''})
-TRUE_LIGHT = _rgb({'ok': '1a7f37', 'bar': '0a5fb4', 'warn': '8f5d00', 'bad': 'c62828', 'dim': '6b7280', 'apple': '4b5563',
-                   'tahoe': '9c5300', 'oclp': '7a3fb8', 'hao': '0b7d5f', 'bold': ''})
-SGR_8 = {'ok': '32', 'bad': '1;31', 'warn': '33', 'bar': '36', 'bold': '1', 'dim': '2',
-         'apple': '90', 'tahoe': '33', 'oclp': '35', 'hao': '36'}
+TRUE_DARK = _rgb({'ok': '62d394', 'bar': '', 'warn': 'f1c453', 'bad': 'ff7a7a', 'dim': '8a8f99', 'apple': 'c3c8d0',
+                  'tahoe': '79c0ff', 'oclp': 'c79dff', 'hao': '5fd6b4', 'bold': ''})
+TRUE_LIGHT = _rgb({'ok': '1a7f37', 'bar': '', 'warn': '8f5d00', 'bad': 'c62828', 'dim': '6b7280', 'apple': '4b5563',
+                   'tahoe': '0a5fb4', 'oclp': '7a3fb8', 'hao': '00798c', 'bold': ''})
+SGR_8 = {'ok': '32', 'bad': '1;31', 'warn': '33', 'bar': '1', 'bold': '1', 'dim': '2',
+         'apple': '90', 'tahoe': '34', 'oclp': '35', 'hao': '36'}
 ORIGINS = {'apple': 'Apple', 'tahoe': 'Tahoe', 'oclp': 'OCLP', 'hao': 'hao'}
 ANSI = re.compile(r'\033\[[0-9;]*m')
 ERASED = re.compile(r'([Ee]verything on (?:it|\S+(?: [^.?]*?)?) will be erased|will be erased)')

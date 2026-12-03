@@ -1112,7 +1112,7 @@ def show_statement(c):
                       why='hao shows it before anything is erased', untouched='nothing was written')
     c.event('statement', text=text)
     c.print('', 'quiet')
-    c.print(c.paint('warn', text), 'quiet')
+    c.print(text, 'quiet')            # plain: amber means "will be erased" and nothing else
     return text
 
 
