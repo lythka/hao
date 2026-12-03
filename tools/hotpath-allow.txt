@@ -423,6 +423,7 @@ owner mach_vm_read_overwrite unreviewed
 parse_type calloc unreviewed
 parse_type free unreviewed
 parse_type malloc unreviewed
+pass_note fprintf cold only with HAO_BRIDGE_CHECK (hao_opt.bridge_check): the once-per-type pass report
 pass_note.cold.1 swift_getTypeName unreviewed
 peek mach_vm_read_overwrite unreviewed
 plain_callback_args dladdr unreviewed
