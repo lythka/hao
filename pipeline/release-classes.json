@@ -698,9 +698,9 @@
     "strip": 1,
     "into": "parent"
    },
-   "source": "../hao-runtime-26B131-f3abab48c2a6-public.tar.gz",
-   "source_sha256": "e501dd16822b6f4ea937b395c1a2ec439e9e2f4bcf89adcc9e02e6f8222ed1bf",
-   "reason": "The f3abab4 (rc7, v0.0.1) runtime public archive for the 8FF27903 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+   "source": "../hao-runtime-26B131-019576f5ce1c-public.tar.gz",
+   "source_sha256": "94dfe193d487cbe4073b22e6d798de70cb9165435bdaccd2517d7f2246a3deda",
+   "reason": "The 019576f (rc8, v0.0.1) runtime public archive for the 8FF27903 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
