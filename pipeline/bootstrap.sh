@@ -8,7 +8,9 @@ set -eu
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 umask 077
+# exit codes as hao's own (docs/commands.md): 2 usage, 4 a file that is not the release's, 5 refused
 fail() { echo "hao: $*" >&2; exit 4; }
+refuse() { echo "hao: $*" >&2; exit 5; }
 version='@VERSION@'
 # true only for a release cut while tools/hao/data/unsigned-releases.json names its version
 unsigned='@UNSIGNED@'
@@ -29,9 +31,9 @@ if [ -n "${HAO_RELEASE_BASE:-}" ]; then
 fi
 # hao asks its questions on the terminal. Under `curl ... | sh` standard input is this script, so hao reads the
 # terminal itself; without one there is nothing to answer with.
-{ : </dev/tty; } 2>/dev/null || fail 'hao needs a terminal: run the command in Terminal.'
-[ "$(id -u)" != 0 ] || fail 'run hao as your normal account; it asks for a password when needed'
-case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x86_64;; *) fail 'unsupported host architecture';; esac
+{ : </dev/tty; } 2>/dev/null || { echo 'hao: it needs a terminal: run the command in Terminal.' >&2; exit 2; }
+[ "$(id -u)" != 0 ] || refuse 'run hao as your normal account, not as root; it asks for your password when needed'
+case "$(uname -m)" in arm64) arch=arm64;; x86_64) arch=x86_64;; *) refuse "hao runs on Macs with Apple silicon or an Intel processor, not on $(uname -m) (unsupported architecture)";; esac
 work="$PWD/hao-$version"
 [ ! -L "$work" ] || fail "the folder hao-$version is a link; move it away and run the command again"
 mkdir -p "$work"
@@ -49,10 +51,10 @@ lock="$work/.lock"
 # over; an empty one (an older bootstrap's) is not, as before.
 if ! mkdir "$lock" 2>/dev/null; then
     owner=$(cat "$lock/pid" 2>/dev/null || true)
-    case "$owner" in ''|*[!0-9]*) fail "another hao run owns $lock; after an interrupted run remove that empty folder";; esac
-    ! kill -0 "$owner" 2>/dev/null || fail "another hao run (process $owner) is using hao-$version; wait for it to end"
+    case "$owner" in ''|*[!0-9]*) refuse "another hao run owns $lock; after an interrupted run remove that empty folder";; esac
+    ! kill -0 "$owner" 2>/dev/null || refuse "another hao run (process $owner) is using hao-$version; wait for it to end"
     rm -rf "$lock"
-    mkdir "$lock" 2>/dev/null || fail "another hao run owns $lock"
+    mkdir "$lock" 2>/dev/null || refuse "another hao run owns $lock"
 fi
 echo $$ > "$lock/pid"
 mkdir -p downloads
@@ -83,6 +85,7 @@ fetch() {
     fi
     curl --fail --silent --show-error --location --proto "$proto" --tlsv1.2 --retry 3 "$url" -o "$2" || fail "download interrupted: $url; run the same command again"
 }
+echo "hao $version: checking the release" >&2
 if [ "$unsigned" = true ]; then
     echo 'This developer preview is not signed. hao checks every file against SHA256SUMS.' >&2
     HAO_UNSIGNED_NOTICE=1
@@ -92,14 +95,14 @@ for name in release.json SHA256SUMS; do
     fetch "$published/$name" "$scratch/$name"
     [ "$unsigned" != true ] || continue
     fetch "$published/$name.sig" "$scratch/$name.sig"
-    ssh-keygen -Y verify -f "$scratch/allowed" -I hao-release -n hao-release -s "$scratch/$name.sig" < "$scratch/$name" >/dev/null 2>&1 || fail "bad signature: $name"
+    ssh-keygen -Y verify -f "$scratch/allowed" -I hao-release -n hao-release -s "$scratch/$name.sig" < "$scratch/$name" >/dev/null 2>&1 || fail "bad signature: $name is not signed by hao's release key; download nothing more and report it"
 done
 hash() { shasum -a 256 "$1" | cut -d ' ' -f 1; }
 # Read only authenticated JSON, with macOS's JSON parser (no Python needed yet).
 field() { plutil -extract "$1" raw -o - "$scratch/release.json" 2>/dev/null || fail "release.json is incomplete ($1); run the same command again"; }
-[ "$(field version)" = "$version" ] || fail 'wrong release'
+[ "$(field version)" = "$version" ] || fail "the release file is for another version than $version; run the command again"
 expected=$(awk '$2 == "release.json" {print $1}' "$scratch/SHA256SUMS")
-[ "$(hash "$scratch/release.json")" = "$expected" ] || fail 'release.json checksum mismatch'
+[ "$(hash "$scratch/release.json")" = "$expected" ] || fail 'release.json does not match its SHA256SUMS; run the command again'
 plain_name() {
     case "$1" in ''|.*|-*|*/*|*[!A-Za-z0-9._+-]*) fail "invalid file name in release.json: $1";; esac
 }
@@ -127,7 +130,8 @@ pinned() {
             python_*) label='Python';;
             *) label='tools';;
         esac
-        printf 'Downloading %s (%s MB)\n' "$label" "$(( ($3 + 1048575) / 1048576 ))" >&2
+        # sizes in decimal units, as hao and the Finder give them
+        printf 'Downloading %s (%s)\n' "$label" "$(awk -v b="$3" 'BEGIN { if (b >= 1e9) printf "%.2f GB", b / 1e9; else printf "%d MB", (b + 999999) / 1e6 }')" >&2
         # a partial download of this very file (named by its SHA256) in this private folder; checked whole below
         part="$asset.part"
         [ ! -L "$part" ] || fail "hao-$version/downloads/$4.part is a link; move the folder hao-$version away and run the command again"
@@ -177,6 +181,7 @@ get_asset "python_$arch"
 python_asset=$asset
 # Re-extract verified archives; an interrupted or locally edited tree is never reused.
 mkdir "$scratch/kit" "$scratch/runtime" "$scratch/metal"
+echo 'Unpacking hao and its Python (every file checked)' >&2
 tar -xzf "$kit_asset" -C "$scratch/kit" || fail 'cannot unpack the release files; run the same command again'
 tar -xzf "$python_asset" -C "$scratch/runtime" || fail 'cannot unpack Python; run the same command again'
 if [ -n "$metal_asset" ]; then

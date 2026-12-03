@@ -177,13 +177,13 @@ class BootstrapTests(unittest.TestCase):
     def test_wrong_architecture(self):
         self.shim('uname', '#!/bin/sh\necho ppc\n')
         result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertEqual(result.returncode, 5, result.stderr)        # refused, as hao's own exit codes
         self.assertIn('architecture', result.stderr)
 
     def test_concurrent_run_refused(self):
         (self.root / 'hao-fixture/.lock').mkdir(parents=True)
         result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertEqual(result.returncode, 5, result.stderr)
         self.assertIn('another hao run', result.stderr)
 
     def test_a_dead_runs_lock_is_taken_over(self):
@@ -202,7 +202,7 @@ class BootstrapTests(unittest.TestCase):
         lock.mkdir(parents=True)
         (lock / 'pid').write_text('%d\n' % os.getpid())
         result = self.run_bootstrap()
-        self.assertEqual(result.returncode, 4, result.stderr)
+        self.assertEqual(result.returncode, 5, result.stderr)
         self.assertIn('another hao run', result.stderr)
         self.assertTrue(lock.exists())
 
@@ -304,7 +304,7 @@ class BootstrapTests(unittest.TestCase):
         (self.mirror / 'release.json').write_text(json.dumps(dict(self.manifest, extra=1)))
         result = self.run_bootstrap()
         self.assertEqual(result.returncode, 4, result.stderr)
-        self.assertIn('release.json checksum mismatch', result.stderr)
+        self.assertIn('release.json does not match its SHA256SUMS', result.stderr)
 
     def test_signed_release_without_signatures_is_refused(self):
         (self.mirror / 'release.json.sig').unlink()
@@ -313,8 +313,8 @@ class BootstrapTests(unittest.TestCase):
 
     def test_no_terminal_fails_with_one_plain_sentence_before_any_download(self):
         result = self.run_bootstrap(terminal=False)
-        self.assertEqual(result.returncode, 4)
-        self.assertEqual(result.stderr, 'hao: hao needs a terminal: run the command in Terminal.\n')
+        self.assertEqual(result.returncode, 2)                         # usage, as hao's own exit codes
+        self.assertEqual(result.stderr, 'hao: it needs a terminal: run the command in Terminal.\n')
         self.assertFalse((self.root / 'urls').exists())
         self.assertFalse((self.root / 'hao-fixture').exists())
 
