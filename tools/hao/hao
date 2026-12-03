@@ -688,7 +688,8 @@ def finish_line(c, command):
     """Replace the backends' last line with the mockups' ("Installed ... in 41m 18s · ...", "Done in ...")."""
     done = c.done
 
-    def wrapped(text, more=(), **fields):
+    def wrapped(text, more=(), card=None, **fields):
+        given = card              # a command's own card (create-installer's done_card) wins over the generic one
         if getattr(c, 'build_task', None) is not None:
             c.build_task.total = None
             c.build_task.tail = ''
@@ -717,12 +718,12 @@ def finish_line(c, command):
         if command == 'create-installer' and not text.startswith('dry run'):
             text = text.replace('USB stick', 'USB installer').replace('stick image', 'USB installer image')
             head, _, rest = text.partition('. ')
-            card = dict(title=c.paint('ok', '✓ ') + c.paint('bold', head[:1].upper() + head[1:]),
-                        rows=[('Time', took)] + ([('Log', str(log))] if log else []),
-                        next=[rest] if rest else [])
+            card = given or dict(title=c.paint('ok', '✓ ') + c.paint('bold', head[:1].upper() + head[1:]),
+                                 rows=[('Time', took)] + ([('Log', str(log))] if log else []),
+                                 next=[rest] if rest else [])
             return done('in %s. %s' % (took, text[:1].upper() + text[1:]), lead=c.paint('ok', 'Done'), more=more,
                         card=card, **fields)
-        return done(text, **fields)
+        return done(text, card=given, **fields)
     c.done = wrapped
 
 

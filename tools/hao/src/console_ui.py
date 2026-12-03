@@ -345,7 +345,10 @@ class RichSurface:
         task = self.c.live
         if task is not None:
             if getattr(task, 'on_tick', None):
-                task.on_tick()
+                try:
+                    task.on_tick()      # a command's own redraw: a fault in it must not stop the line or the command
+                except Exception:
+                    task.on_tick = None
             task.frame = int(time.monotonic() / TICK)
             if getattr(task, 'caption', None):
                 parts.append(self.Text.from_ansi(task.caption, overflow='fold'))
@@ -447,6 +450,14 @@ class Console:
         e = os.environ if env is None else env
         self.env = e              # the environment every decision here reads, Rich's included
         self.utf = 'utf' in enc and not e.get('HAO_ASCII')
+        # braille spinner on this Mac's terminal; the installer's Recovery (HAO_STICK) may lack the fonts for it
+        self.spin = SPIN[True] if self.utf and not e.get('HAO_STICK') else '-\\|/'
+        if 'utf' not in enc:          # a terminal in a non-UTF-8 locale: a glyph it cannot encode shows as "?", never
+            for stream in (self.out, err):           # raises (UnicodeEncodeError) in the middle of a long build
+                try:
+                    stream.reconfigure(errors='replace')
+                except (AttributeError, ValueError, OSError):
+                    pass
         self.ok = self.paint('ok', '✓' if self.utf else 'ok')
         self.bad = self.paint('bad', '✗' if self.utf else 'FAILED')
         self.animate = level != 'json' and (animate_for(self.out, env) if colour is None else colour)
@@ -681,6 +692,8 @@ class Console:
             if card.get('next'):
                 parts += [Text('')] + [Text.from_ansi(line) for line in card['next']]
             self.block(Panel(Group(*parts), border_style=self.style('ok'), padding=(1, 2), expand=False))
+            for line in more:          # what the card does not hold (the kit kept, the custody advice) still shows
+                self.print(self.paint('dim', line), 'quiet')
             return
         self.print('%s %s%s' % (lead or self.ok, text, '  ' + self.paint('dim', 'in ' + elapsed(took))
                                 if took >= 60 and ' in ' not in text and lead is None else ''), 'quiet')
@@ -819,7 +832,10 @@ class Task:
                     return
                 self.frame += 1
                 if getattr(self, 'on_tick', None):
-                    self.on_tick()
+                    try:
+                        self.on_tick()
+                    except Exception:
+                        self.on_tick = None
                 if self.c.animate:
                     self.c._clear_live()
                     self.c._draw_live()
@@ -844,7 +860,7 @@ class Task:
         if self.tail and final is None:
             line += '  ' + c.paint('dim', self.tail)
         if final is None:
-            spin = SPIN[utf]
+            spin = getattr(c, 'spin', None) or SPIN[utf]
             line = at_column(line, c.col()) + c.paint('bar', spin[self.frame % len(spin)]) + '  ' + \
                 c.paint('dim', elapsed(self.seconds()))
         return line

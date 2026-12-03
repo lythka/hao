@@ -682,6 +682,25 @@ class InstallerOutput(unittest.TestCase):
             if not line.lstrip().startswith('...'):
                 self.assertLessEqual(len(line), 80, line)
 
+    def test_braille_spins_here_never_from_the_installer(self):
+        self.assertEqual(CON.Console(out=Pipe(), colour=False, env={'LANG': 'en_US.UTF-8'}).spin, CON.SPIN[True])
+        self.assertEqual(CON.Console(out=Pipe(), colour=False, env={'LANG': 'en_US.UTF-8', 'HAO_STICK': '1'}).spin,
+                         '-\\|/')
+
+    def test_netboot_plans_no_drive_step_and_the_write_hint_is_honest(self):
+        c = CON.Console(out=Pipe(), colour=False, clock=lambda: 0)
+        c.build_task = c.task('[3/3] Build')                      # NetBoot: no drive_label
+        view = PROG.InstallerBuild(PROG.Runner(c, 'create-installer'))
+        view.event(dict(ev='build.plan', steps=[dict(rows=['hao_runtime'], kept=False)]))
+        self.assertEqual([st['key'] for st in view.estimate['plan']], ['hao_runtime'])
+        c.build_task.drive_label = 'SanDisk'
+        view.event(dict(ev='build.plan', steps=[dict(rows=['hao_runtime'], kept=False)]))
+        self.assertEqual([st['key'] for st in view.estimate['plan']], ['hao_runtime', 'write'])
+        view.estimate.update(writing=True)
+        view.block(view.estimate)
+        self.assertIn('incomplete', c.build_task.detail)
+        c.build_task.drop()
+
     def test_every_weighed_build_row_has_a_name(self):
         import json
         w = json.loads((HERE.parents[2] / 'pipeline/build-weights.json').read_text())['rows']

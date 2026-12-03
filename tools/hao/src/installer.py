@@ -1124,6 +1124,15 @@ def _create_installer(a, c, host, acquire=None):
     began = c.clock()
     if estimate:
         PROG.plan_mark(c, estimate, 'write', 'running')
+    redraw = getattr(c.build_task, 'on_tick', None)   # the build view's redraw; preparing the Recovery replaces it
+
+    def drawing():
+        # back to the build view once the Recovery is prepared: the running drive step, its "doing now" and the time
+        if estimate and redraw:
+            estimate['sub'] = None             # the last child's byte count is not the drive's
+            c.build_task.on_tick = redraw
+            if estimate.get('total'):
+                redraw()
 
     def on_step(text):
         # the drive's own steps: the running step's "doing now" line, each kept as an event
@@ -1134,6 +1143,7 @@ def _create_installer(a, c, host, acquire=None):
         c.build_task.update()
     try:
         with installer_recovery(c, host, basesystem, asm=asm) as (prepared_recovery, boot_assets, kexts):
+            drawing()
             rec = STICK.write(host, disk, prepared_recovery, opencore, kit, TOP,
                               release=signed_release(a, release_path) if release else None,
                               record=record, on_step=on_step,

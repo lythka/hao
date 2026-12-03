@@ -1158,6 +1158,16 @@ class BuilderTest(unittest.TestCase):
         self.assertNotIn('Restart to use it.', text)
         self.assertIn('backend line', text)
         self.assertIn('backend line', last('create-installer', 'stick image written: /tmp/x'))
+        # create-installer's own Done card (installer.done_card) reaches Console.done once, not twice (12-02: a
+        # finished USB installer ended in "the command stopped unexpectedly", TypeError: multiple values for 'card')
+        for colour in (False, True):
+            out = io.StringIO()
+            c = CON.Console('steps', out=out, colour=colour)
+            hao['finish_line'](c, 'create-installer')
+            c.done('USB installer image written: /tmp/x', disk='disk9', more=['m'],
+                   card=dict(title='The USB installer image is ready', rows=[('Image', '/tmp/x')], next=['n']))
+            self.assertIn('/tmp/x', out.getvalue())
+            self.assertTrue(c.events[-1]['ev'] == 'run.end' and c.events[-1]['ok'])
 
     def test_resumable_steps_are_the_assemblers(self):
         spec = importlib.util.spec_from_file_location('gi', BUILD.TOP / 'pipeline' / 'stages' / 'golden-image.py')

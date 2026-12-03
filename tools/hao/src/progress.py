@@ -369,14 +369,14 @@ class Runner:
                     line = ''
                 if time.monotonic() - ticked >= 1:
                     ticked = time.monotonic()
-                    view.tick()
+                    self.shown(view.tick)
                 if line is None:
                     break
                 if not line:
                     continue
                 out.write(line)
                 out.flush()
-                self.feed(view, line.rstrip('\n'))
+                self.shown(self.feed, view, line.rstrip('\n'))
             rc = p.wait()
         except KeyboardInterrupt:
             deadline = time.monotonic() + (45 if cancel_stdin else 25)
@@ -423,6 +423,17 @@ class Runner:
         out.close()
         view.end(rc)
         return rc
+
+    def shown(self, fn, *args):
+        """FN(*ARGS), where FN only draws what the backend said: a fault in the drawing is kept as an event (the log has
+        its traceback) and the backend goes on, so a screen bug never stops a long build or leaves its child running."""
+        try:
+            fn(*args)
+        except Exception as x:
+            if not getattr(self, 'view_failed', False):
+                import traceback
+                self.view_failed = True
+                self.c.event('view.error', error='%s: %s' % (type(x).__name__, x), traceback=traceback.format_exc())
 
     def feed(self, view, line):
         import safety as SAFE
@@ -571,6 +582,7 @@ def plan_mark(c, est, key, state, seconds=None, origin=None):
                 st['origin'] = origin
             if state == 'running':
                 st['started'] = c.clock()
+                est['sub'] = None
             if state == 'done':
                 import console_ui as console
                 c.item(step_line(st['label'], st['origin'], console.elapsed(seconds or 0)), ok=True,
@@ -612,9 +624,9 @@ class InstallerBuild:
             # every step of this run, in order (prepared before or not), then the drive: all shown from the start
             e['plan'] = [dict(key=st['rows'][0], rows=list(st['rows']), state='kept' if st.get('kept') else 'todo',
                               **step_info(st['rows'])) for st in ev.get('steps') or () if st.get('rows')]
-            e['plan'].append(dict(key='write', rows=[], state='todo', label=WRITE_STEP,
-                                  origin=getattr(self.task, 'drive_label', None) or 'the USB drive', kind='',
-                                  doing='OpenCore and the Recovery on HAOBOOT, the files on HAO, each read back'))
+            if getattr(self.task, 'drive_label', None):     # a drive or an image is written (not for NetBoot)
+                e['plan'].append(dict(key='write', rows=[], state='todo', label=WRITE_STEP, origin=self.task.drive_label,
+                                      kind='', doing='OpenCore and the Recovery on HAOBOOT, the files on HAO, each read back'))
             self.draw()
             return
         if ev.get('ev') == 'build.step':
@@ -689,7 +701,7 @@ class InstallerBuild:
         dimmed. Finished steps are already printed above it."""
         import console_ui as console
         c = self.r.c
-        spin = console.SPIN[c.utf]
+        spin = getattr(c, 'spin', None) or console.SPIN[c.utf]
         cap, todo = [], []
         for st in e['plan']:
             name, origin = '%-36s' % st['label'][:36], '%-20s' % st['origin'][:20]
@@ -701,12 +713,14 @@ class InstallerBuild:
                 sub = e.get('sub')
                 more = (' · ' + console.size_pair(sub[0], sub[1])) if sub and sub[2] == 'bytes' else ''
                 if st.get('doing') or more:
-                    cap.append(c.paint('dim', '      └ ' + (st.get('doing') or '') + more))
+                    cap.append(c.paint('dim', '      %s ' % ('└' if c.utf else '-') + (st.get('doing') or '') + more))
             elif st['state'] == 'todo':
                 todo.append(c.paint('dim', '    · %s %s' % (name, origin.rstrip())))
         self.task.caption = '\n'.join(cap) if cap else None
         self.task.description = '\n'.join(todo + ['']) if todo else None
-        self.task.detail = c.paint('dim', '  Ctrl-C stops safely: whatever is done is kept for the next run.')
+        self.task.detail = c.paint('dim', '  Ctrl-C now leaves the USB drive incomplete; the same command makes it again.'
+                                   if e.get('writing') else
+                                   '  Ctrl-C stops safely: whatever is done is kept for the next run.')
 
     def progress(self, done, total, unit):
         if not isinstance(done, (int, float)) or not isinstance(total, (int, float)) or total <= 0:
