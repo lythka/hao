@@ -188,6 +188,32 @@ native tuple witness, which faults in `swift_retain`. Native ARM succeeds and
 the previous field-operation runtime fails identically. This optimization does
 not expand the XI representation policy or claim that gap fixed.
 
+### Bound nested enum settlement to the graph
+
+The runtime-laid multi-payload enum proof remains valid within its existing
+layout checks. Its eager whole-payload check, however, recursively called
+`settled_node` for nested enums before the bounded graph builder could visit
+them. A cold host chain of 512 such enum types spent about 738 ms in that
+check, and a 1025-level chain about 4.4 s. The latter was marked whole without
+going through the graph's depth cap. No incorrect valid-value result was
+observed; this was repeated type analysis outside the intended traversal bounds.
+
+Nested enum payloads now use a completed current-epoch graph node as their
+only whole shortcut. Otherwise the outer enum establishes only its own layout,
+and the existing heap-stack graph checks its children under its normal limits.
+Struct payloads already return whole=false unless independently proven opaque,
+so they cannot reintroduce recursive enum settlement. Incomplete, failed and
+old-epoch graph nodes do not provide this shortcut.
+
+The host regression checks cold chains through depth 1025, completed graph
+convergence, and unresolved nil-bearing children including a struct wrapper.
+It asserts settlement decisions rather than elapsed time. Seven focused
+native/differential fixtures pass, including newly nested generic enum values
+under native ARM, JIT, interpreter and AOT. make test passes with 20000 oracle
+records after this correction. The private direct-check comparison fell to
+about 3.4 ms at depth 512 and 9.4 ms at depth 1025; these timings exclude full
+graph construction and do not establish application or animation performance.
+
 ## Inline pointer stripping candidate
 
 The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two

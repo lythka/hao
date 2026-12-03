@@ -164,6 +164,7 @@ host/dscselhoist	300	par	tests/host/dscselhoist.sh
 host/swiftvalue	300	par	tests/host/swiftvalue.sh
 host/svdeep	300	par	tests/host/svdeep.sh
 host/svfieldops	240	par	tests/host/svfieldops.sh
+host/svsettle	120	par	tests/host/svsettle.sh
 host/swiftlayout	300	par	tests/host/swiftlayout.sh
 host/svidentity	120	par	tests/host/svidentity.sh
 host/svbigrule	120	par	tests/host/svbigrule.sh

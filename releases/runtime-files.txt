@@ -813,6 +813,9 @@ tests/host/svdeep.sh
 tests/host/svdeep.swift
 tests/host/svfieldops.sh
 tests/host/svfieldops.swift
+tests/host/svsettle.c
+tests/host/svsettle.sh
+tests/host/svsettle.swift
 tests/host/svidentity.sh
 tests/host/svidentity.swift
 tests/host/stubfollow.c

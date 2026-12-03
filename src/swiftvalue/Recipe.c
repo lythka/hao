@@ -1105,7 +1105,7 @@ int guest_owned_type(const void *type)
  * type graph's children (the graph builder enumerates them); whole when every payload is settled whole.
  * SwiftUI's Environment<V>.Content (a V or a KeyPath) is one, inside most modifier views: it alone kept
  * whole view types unsettled, walked at every guest copy and destroy. 0: not such an enum. */
-static int runtime_laid_enum(const void *type, int *whole)
+static int runtime_laid_enum(reflection *r, const void *type, int *whole)
 {
     const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS];
     uint64_t extent;
@@ -1115,7 +1115,14 @@ static int runtime_laid_enum(const void *type, int *whole)
     for (int i = 0; i < n; ++i) {
         int w = 0;
         if (!payloads[i]) return 0;
-        if (!settled_node(payloads[i],&w) || !w) *whole = 0;
+        /* Do not recursively settle an enum payload here. The graph builder
+         * already visits these children on a bounded heap stack and keeps
+         * their results. Eager recursion repeats their whole subgraphs and
+         * bypasses that stack/depth bound. A previously completed current-
+         * epoch graph node is the only whole shortcut for a nested enum. */
+        if (r->kind(payloads[i]) == 0x201) {
+            if (!hao_sv_type_settled(payloads[i],0)) *whole = 0;
+        } else if (!settled_node(payloads[i],&w) || !w) *whole = 0;
     }
     return 1;
 }
@@ -1185,7 +1192,7 @@ int settled_node(const void *type, int *whole)
         *whole = 1;                     /* objects of the shared native domain, metatypes, Builtins */
         return 1;
     case 0x201:                         /* a runtime-laid multi-payload enum: by its payloads */
-        return runtime_laid_enum(type,whole);
+        return runtime_laid_enum(&r,type,whole);
     default:                            /* other enums, existentials, anything else: by the value */
         return 0;
     }

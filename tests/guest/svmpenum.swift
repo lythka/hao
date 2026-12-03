@@ -7,6 +7,7 @@ import Foundation
 
 enum View { case failed(PersonNameComponents), loaded(places: [String]), idle, loading, empty }
 enum Focus { case none, field, list }
+enum Nested<T> { case value(T), text(String) }
 struct State { var title: String; var view: View; var focus: Focus; var count: Int?; var note: String? }
 
 @_semantics("optimize.sil.specialize.generic.never") @inline(never)
@@ -19,6 +20,11 @@ func shown(_ v: View) -> String {
 }
 func shown(_ s: State) -> String { "\(s.title) \(shown(s.view)) \(s.focus) \(s.count.map(String.init) ?? "nil") \(s.note ?? "nil")" }
 
+func shown<T>(_ value: Nested<T>, _ payload: (T) -> String) -> String {
+    switch value { case .value(let v): return "value(" + payload(v) + ")"
+    case .text(let text): return "text(" + text + ")" }
+}
+
 @main struct Main {
     static func main() {
         setbuf(stdout, nil)
@@ -28,6 +34,13 @@ func shown(_ s: State) -> String { "\(s.title) \(shown(s.view)) \(s.focus) \(s.c
             let s = State(title: "t\(i)", view: v, focus: i % 2 == 0 ? .field : .none, count: i % 2 == 0 ? nil : i,
                           note: i == 1 ? "n" : nil)
             all.append(s)
+            let nested: Nested<Nested<View>> = .value(.value(v))
+            let text: Nested<Nested<View>> = .text("outer")
+            for value in [nested, text] {
+                let copiedValue = copied(value)
+                print("nested", shown(copiedValue, { shown($0, shown) }))
+                print("nested optional", copied(Optional(value)).map { shown($0, { shown($0, shown) }) } ?? "nil")
+            }
             print(shown(copied(s)), copied(Optional(s)).map(shown) ?? "nil", copied(State?.none) == nil)
         }
         print(copied(all).map(shown))
