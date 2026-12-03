@@ -1,6 +1,7 @@
 # Surface Book (1st generation): the first PC target
 
-Status: started for v0.0.2. Nothing built or booted. The MacBookPro9,2 stays the golden target
+Status: started for v0.0.2. A hao USB installer boots its Recovery on the test unit (2026-12-03, with the owner's own
+OpenCore; see [Measured on the test unit](#measured-on-the-test-unit-2026-12-03)). Nothing installed yet. The MacBookPro9,2 stays the golden target
 ([generalize.md](generalize.md#the-golden-rule)); nothing here changes its sets or gating.
 
 ## The machine
@@ -11,7 +12,7 @@ Status: started for v0.0.2. Nothing built or booted. The MacBookPro9,2 stays the
 | Graphics | Intel HD 520 (Skylake GT2), 3000x2000 panel | through WhateverGreen on macOS 11 |
 | Discrete GPU | NVIDIA GeForce in the keyboard base (some configurations) | no: disabled |
 | Wi-Fi / Bluetooth | Marvell AVASTAR | no: a USB Wi-Fi adapter or USB Ethernet is needed |
-| Keyboard, trackpad | I2C HID in the keyboard base (VoodooI2C, VoodooI2CHID) | yes, including detach and attach |
+| Keyboard, trackpad | one USB HID device in the keyboard base (045e:07cd, measured 2026-12-03) | macOS's own USB HID drivers; never VoodooI2C (below) |
 | Touchscreen, pen, cameras, microphone | | no |
 | Firmware | Microsoft UEFI (not Apple's): no OCLP model, no SMBIOS of a Mac | OpenCore with SMBIOS MacBookPro13,1 |
 
@@ -34,8 +35,9 @@ from those facts and from each kext's own pinned source (third_party/), or is th
 3. **Graphics:** HD 520 on macOS 27. Open question: which Skylake graphics stack can serve Golden Gate's userspace.
    Tahoe (our donor) has no Skylake GPU drivers; OCLP's Skylake root patches target older macOS. Measure before
    choosing: OCLP where it has the pieces, ours only for what macOS 27 needs ([generalize.md](generalize.md)).
-4. **Input:** VoodooI2C/VoodooI2CHID on the Darwin 27 kernel, linked into the kernel collections like every other
-   kext (kc-binder), with their pinned source and licence lines in NOTICE.md.
+4. **Input:** the keyboard base is USB HID (measured): macOS's own drivers, nothing injected. VoodooI2C must not be
+   loaded on this machine (it takes the keyboard's interface, below). Precision-touchpad gestures need a driver
+   that matches only that collection: open.
 
 5. **Discrete GPU** (owner, 2026-12-02): null-moth's NVIDIA driver is the basis for dGPU support. Its licence,
    pinned source and which macOS and GPU generations it covers are to be checked before anything is built on it.
@@ -91,12 +93,12 @@ already keyed by the SMBIOS product name, which on this machine is "Surface Book
    for MAC addresses given with `--pc` (no PC on a LAN is ever offered a boot it did not ask for). Proven first in QEMU
    (OVMF's PXE) with the same server, then on the Surface Book.
 2. **`Surface Book/netrec.img`**: our OpenCore for the Surface (written here from public facts, pinned kexts:
-   Lilu, VirtualSMC, VoodooI2C/VoodooI2CHID for the keyboard base, WhateverGreen for the panel's GOP) and the generic
+   Lilu, VirtualSMC, WhateverGreen for the panel's GOP, a USB map; no VoodooI2C) and the generic
    Recovery, which boots on non-Apple firmware (QEMU-proven). The Recovery shows on the firmware framebuffer. Input:
    OpenCore's picker uses the Surface UEFI's own keyboard input (OpenUsbKbDxe/KeySupport only if that fails); in the
    Recovery and the installed system the kernel needs a driver, and OpenCore injects it (`Kernel -> Add` applies to
-   every macOS it boots, kernel collections included): nothing if the base's keyboard is USB HID, VoodooI2C/
-   VoodooI2CHID if it is I2C HID (which one: Windows Device Manager on the unit). A USB keyboard is only a fallback.
+   every macOS it boots, kernel collections included): the base's keyboard is USB HID (measured 2026-12-03), so
+   nothing beyond a USB map. A USB keyboard is only a fallback.
 3. **The image**: built on the build Mac by `hao build-image` for the Surface target (blank + its platform pack, or
    blank + the user's own OpenCore), served as an `ssdimg bundle`; the Recovery's installer writes the internal NVMe
    (256 GB) and its ESP with the Surface's OpenCore.
@@ -124,6 +126,36 @@ from its own upstream, pinned in third_party/, never from these EFI folders.
 - Does not apply: itlwm/AirportItlwm (Intel cards only; nothing drives the Marvell AVASTAR), the Ice Lake graphics
   setup and the Tahoe root patching for it.
 
+## Measured on the test unit (2026-12-03)
+
+Surface Book 1 only. Booted from a hao USB installer (beta.203, generic release) with the owner's own OpenCore 1.0.5,
+into hao's Tahoe 25G342 Recovery; read with OpenCore's DEBUG log and, once it was up, over SSH.
+
+- **The firmware refuses OpenCore's drivers.** With Secure Boot off in Surface UEFI, every driver OpenCore loads
+  (OpenRuntime, HfsPlus, ...) fails LoadImage with Access Denied. The RELEASE build hides it (its error messages are
+  compiled out), so the Booter quirks and HFS+ were silently absent; only the DEBUG build halts and says so.
+  `UEFI -> Quirks -> DisableSecurityPolicy` fixes it.
+- **Booter quirks.** The DEBUG log reports a memory attributes table (MAT support 1). macOS (Tahoe's and Sonoma's
+  Recovery alike) stopped right after `EXITBS:START`, with no kernel output, until SetupVirtualMap,
+  RebuildAppleMemoryMap and SyncRuntimePermissions were on and EnableWriteUnprotector, DevirtualiseMmio and
+  ProtectUefiServices off. Two other sets (an older Surface Book set, a Surface Laptop 3 set) stopped there.
+- **USB.** Without a USB map macOS keeps 15 ports of the controller; a map (USBToolBox with its default map) is needed.
+- **Keyboard and trackpad.** One USB device, 045e:07cd "Surface Keyboard", with one HID interface carrying keyboard,
+  mouse, consumer, vendor and precision-touchpad collections. VoodooI2C's precision-touchpad HID driver claims that
+  interface (it outbids Apple's IOHIDEventDriver), so the trackpad works and the keyboard gets no driver. Without
+  VoodooI2C, Apple's driver takes the whole interface.
+- **Display.** No macOS 26/27 driver for the HD 520; with `-igfxvesa` the panel runs on IONDRVFramebuffer (display
+  vendor 0x756e6b6e, product 0x717) with one mode, 3000x2000 at 1x. A display override with HiDPI scale-resolutions
+  adds no mode on that framebuffer, so 2x needs a real HD 520 driver. Apple's boot screens are 2x with NVRAM
+  `4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14:UIScale` = 2.
+- **Network.** The Surface Dock's GigE (Realtek RTL8153) only sends in the Recovery (`netstat`: 0 packets in, 127 out),
+  so DHCP fails. Nothing on the dock's USB gave a working network. A USB Ethernet adapter in the Surface Book's own
+  USB port works (DHCP address at once).
+- **SSH.** The Recovery has `/usr/sbin/sshd` but no `ssh-keygen`; `/tmp` and `/Library` are RAM. sshd started by hand
+  with a host key made elsewhere let the developer's Mac log in as root (patches/rec-dev-ssh does this for dev sticks).
+- **Power.** The Recovery has no power management and drains the battery fast; with an empty battery the machine
+  powers on and straight off, even for Surface UEFI. Keep it on power during tests.
+
 ## Proof
 
 Same bar as every target: a build, a QEMU first boot of the composed set where it applies, and a boot on the
@@ -143,4 +175,6 @@ CPU and the GPU's PCI ids.
 ## Open questions
 
 - Skylake graphics on 27 (above).
-- Whether the I2C keyboard base survives sleep and detach under the Darwin 27 kernel.
+- Whether the USB keyboard base survives sleep and detach under the Darwin 27 kernel.
+- A driver for the precision touchpad that leaves the keyboard collection to macOS.
+- Why the Surface Dock's Ethernet only sends in the Recovery.
