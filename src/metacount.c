@@ -162,6 +162,8 @@ static void report(const char *why)
 #ifdef HAO_VALUE_PROFILE
     extern void hao_sv_profile_report(FILE *);
     hao_sv_profile_report(f);
+    extern void hao_swift_value_profile_report(FILE *);
+    hao_swift_value_profile_report(f);
 #endif
     for (size_t k = 0; k < NENTRIES; k++)
         for (unsigned w = 0; w < MC_N; w++) {

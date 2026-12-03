@@ -233,3 +233,4 @@ guest/gap-varcb	300	par	tests/guest/gapfixture.sh varcb
 guest/catunits	300	par	tests/guest/catunits.sh
 guest/ifunitspot	300	par	tests/guest/ifunitspot.sh
 guest/stackpair	300	par	tests/guest/stackpair.sh
+host/svroutes	180	par	tests/host/svroutes.sh

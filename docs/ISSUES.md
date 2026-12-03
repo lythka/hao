@@ -8400,3 +8400,43 @@ cache-only simulator libraries. No environment-trust rule was weakened.
 Supporting this workload requires simulator cache loading and a defined
 platform-library/native-bridge policy; adding a missing-path fallback alone
 has not been established as correct.
+
+### Swift value certification frequency: provenance census
+
+A value-walk count does not count SwiftUI graph updates. A single update can
+copy, destroy, lend and publish multiple values, with each operation requiring
+its own live-value checks. Existing type/mode counters cannot establish which
+of these operations explains repeated walks, nor establish excess invalidation
+relative to native execution.
+
+A `VALUE_PROFILE=1` build with `HAO_METADATA_COUNT=1` now emits
+`hao-value-route` JSON rows at the existing metadata snapshot notification.
+Rows separate the root type, active type, boundary reason, source mode,
+main-thread flag, guest caller and native callee (image UUID plus offset).
+Missing address identities are explicitly unresolved. Counters record
+certification calls, partial retries, failed certifications, patch-producing
+calls and number of returned patch records. They describe certification before
+later ownership filtering or encoding; they do not count actual byte writes.
+A retry contributes one root certification here and two walks to the existing
+value profile. Null-storage failures can contribute a route without a walk.
+Native-owned storage final destruction is counted separately; explicit survey
+and audit-only walks are outside this census.
+
+The table retains no value or value-storage address. It has 16,384 rows and a
+64-probe bound per update; dropped calls are reported in each snapshot. Updates
+and snapshot resets are serialized, and the fork-child reset clears inherited
+counts. Name/address resolution and allocation occur only after the snapshot
+has detached. Timing is inclusive certification wall time, potentially including
+nested callbacks, retries and refusal reporting, and cannot be summed as
+exclusive CPU or frame time. The two census tables snapshot independently;
+active calls may straddle their boundaries. Profiling also uses the existing
+metadata-count dispatch path, so normal-build frame evidence remains a separate
+gate. Normal builds contain no route census.
+
+Validation: the host fixture exercises real scalar and nested-optional
+certification, both conversion directions, concurrent counts, snapshot reset,
+the fork-child reset hook and saturation/drop accounting. Native ARM compared
+with translated witness, result-publication, borrowed-view, enum, tuple and
+indirect fixtures passes with counting enabled. These checks validate the
+instrumentation; they do not identify a redundant Control Center conversion
+or prove native-equivalent graph-update frequency.

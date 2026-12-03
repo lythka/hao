@@ -1063,3 +1063,5 @@ tests/guest/page-placement.c
 tests/guest/page-placement.sh
 tests/guest/stackpair.c
 tests/guest/stackpair.sh
+tests/host/svroutes.sh
+tests/host/svroutes.swift

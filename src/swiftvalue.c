@@ -22,6 +22,9 @@
 #include "hao/macho.h"
 #include <dlfcn.h>
 #include <mach/mach.h>
+#ifdef HAO_VALUE_PROFILE
+#include <mach/mach_time.h>
+#endif
 #include <mach/mach_vm.h>
 #include <mach-o/loader.h>
 #include <pthread.h>
@@ -66,6 +69,9 @@ static bool native_function(uint64_t pc)
     return pc && !hao_is_trap(pc) && !hao_image_for_code(pc) && !hao_guest_of_entry(pc);
 }
 static void storage_fork_child(void);
+#ifdef HAO_VALUE_PROFILE
+static void route_profile_fork_child(void);
+#endif
 void hao_swift_value_fork_child(void)
 {
     lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
@@ -73,6 +79,9 @@ void hao_swift_value_fork_child(void)
     storage_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     list_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
     storage_fork_child();
+#ifdef HAO_VALUE_PROFILE
+    route_profile_fork_child();
+#endif
     hao_sv_native_leaf_fork_child();
     tables_fork_child();
     walk_facts_fork_child();
@@ -236,6 +245,102 @@ static bool native_image_of(uint64_t pc, uint8_t uuid[16], uint64_t *offset)
     }
     return false;
 }
+#ifdef HAO_VALUE_PROFILE
+/* Root certification provenance, not SwiftUI update counts. The reason strings
+ * are internal literals whose lifetime is the process's. No value or storage
+ * address is retained. Snapshotting and name resolution happen off the hot
+ * path. Inclusive elapsed time includes nested callbacks, retries and refusal
+ * reporting; these rows must not be summed as exclusive CPU or frame time. */
+enum { ROUTE_CAP = 16384, ROUTE_PROBES = 64 };
+typedef struct {
+    const void *type, *root;
+    const char *reason;
+    uint64_t lr, pc, calls, ticks, retries, failed, patched, patches;
+    unsigned mode;
+} route_row;
+static route_row route_rows[ROUTE_CAP];
+static pthread_mutex_t route_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t route_dropped;
+static void route_profile_fork_child(void)
+{
+    route_lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
+    memset(route_rows,0,sizeof route_rows);
+    route_dropped = 0;
+}
+static void route_note(const void *type, const void *root, const char *reason, uint64_t lr, uint64_t pc,
+                       unsigned mode, uint64_t start, int result, int retry)
+{
+    if (!start) return;
+    uint64_t ticks = mach_absolute_time() - start;
+    mode |= pthread_main_np() ? 1u << 17 : 0;
+    uint64_t h = ((uintptr_t)type >> 3) ^ ((uintptr_t)root >> 7) ^ ((uintptr_t)reason >> 3) ^
+                 (lr >> 2) ^ (pc >> 2) ^ mode;
+    h ^= h >> 33; h *= UINT64_C(0xff51afd7ed558ccd); h ^= h >> 33;
+    unsigned at = (unsigned)h & (ROUTE_CAP - 1);
+    hao_crit_enter(); pthread_mutex_lock(&route_lock);
+    for (unsigned i = 0; i < ROUTE_PROBES; ++i, at = (at + 1) & (ROUTE_CAP - 1)) {
+        route_row *r = route_rows + at;
+        if (r->calls && (r->type != type || r->root != root || r->reason != reason ||
+                        r->lr != lr || r->pc != pc || r->mode != mode)) continue;
+        r->type = type; r->root = root; r->reason = reason;
+        r->lr = lr; r->pc = pc; r->mode = mode;
+        r->calls++; r->ticks += ticks; r->retries += retry != 0;
+        r->failed += result < 0; r->patched += result > 0;
+        r->patches += result > 0 ? (unsigned)result : 0;
+        pthread_mutex_unlock(&route_lock); hao_crit_leave();
+        return;
+    }
+    route_dropped++;
+    pthread_mutex_unlock(&route_lock); hao_crit_leave();
+}
+static void route_address(FILE *f, uint64_t pc)
+{
+    hao_image *image = pc ? hao_image_for_addr(pc) : NULL;
+    uint8_t uuid[16];
+    uint64_t offset = 0;
+    bool native = !image && native_image_of(pc,uuid,&offset);
+    fputs("{\"image\":",f);
+    json_uuid(f,image && image->has_uuid ? image->uuid : native ? uuid : NULL);
+    fprintf(f,",\"offset\":%llu,\"resolved\":%s}",
+            (unsigned long long)(image ? pc - image->base : offset),image || native ? "true" : "false");
+}
+void hao_swift_value_profile_report(FILE *f)
+{
+    route_row *rows = malloc(sizeof route_rows);
+    if (!rows) { fputs("hao-value-routes: snapshot allocation failed\n",f); return; }
+    hao_crit_enter(); pthread_mutex_lock(&route_lock);
+    memcpy(rows,route_rows,sizeof route_rows); memset(route_rows,0,sizeof route_rows);
+    uint64_t dropped = route_dropped; route_dropped = 0;
+    pthread_mutex_unlock(&route_lock); hao_crit_leave();
+    mach_timebase_info_data_t tb; mach_timebase_info(&tb);
+    fprintf(f,"hao-value-routes: dropped=%llu timing=inclusive-certification\n",(unsigned long long)dropped);
+    for (unsigned i = 0; i < ROUTE_CAP; ++i) {
+        const route_row *r = rows + i;
+        if (!r->calls) continue;
+        type_name type = name_of(r->type), root = name_of(r->root);
+        fprintf(f,"hao-value-route {\"v\":1,\"mode\":%u,\"calls\":%llu,\"ms\":%.6f,"
+                "\"retries\":%llu,\"failed\":%llu,\"patched\":%llu,\"patches\":%llu,\"reason\":",
+                r->mode,(unsigned long long)r->calls,(double)r->ticks * tb.numer / tb.denom / 1e6,
+                (unsigned long long)r->retries,(unsigned long long)r->failed,
+                (unsigned long long)r->patched,(unsigned long long)r->patches);
+        json_text(f,r->reason,strlen(r->reason));
+        fputs(",\"type\":",f); json_text(f,type.text,type.length);
+        fputs(",\"root\":",f); json_text(f,root.text,root.length);
+        fputs(",\"caller\":",f); route_address(f,r->lr);
+        fputs(",\"callee\":",f); route_address(f,r->pc);
+        fputs("}\n",f);
+    }
+    free(rows);
+}
+#define ROUTE_START() uint64_t route_start = hao_opt.metadata_count ? mach_absolute_time() : 0; const char *route_reason = why
+#define ROUTE_NOTE(result, retry) route_note(type,root,route_reason,lr,pc, \
+    ((unsigned)existentials & 1u) | ((unsigned)existentials & 6u) << 1 | \
+    (known_layout ? 1u << 16 : 0),route_start,result,retry)
+#else
+#define ROUTE_START() ((void)0)
+#define ROUTE_NOTE(result, retry) ((void)0)
+#endif
+
 /* The native function the guest is calling (hao_thread native_target), by
  * name for an audit record: the call map's symbol for it (swiftcall.c), else
  * its exported name, else the method descriptor ("...Tq") whose
@@ -643,11 +748,12 @@ static void pass_note(const void *type, unsigned passes)
 static int certified_patches(const void *type, const void *value, empty_patch *p, unsigned cap, int existentials,
                              int (*known_layout)(const void *), const char *why, const void *root, uint64_t lr, uint64_t pc)
 {
+    ROUTE_START();
     const void *unresolved = type;
     unsigned passes = 0;
-    if (!value) { decline(type,"null value storage",NULL,NULL,root,lr,pc); return 0; }
+    if (!value) { ROUTE_NOTE(-1,0); decline(type,"null value storage",NULL,NULL,root,lr,pc); return 0; }
     int n = collect_value_patches(type,value,p,cap,&unresolved,existentials,known_layout,&passes);
-    if (n >= 0) { pass_note(type,passes); return n; }
+    if (n >= 0) { ROUTE_NOTE(n,0); pass_note(type,passes); return n; }
     /* The walk stops at its first failure; the partial walk goes on past it
      * and may find a known-wrong part beyond. */
     unsigned rest = 0;
@@ -657,6 +763,7 @@ static int certified_patches(const void *type, const void *value, empty_patch *p
     else if (passes & HAO_SV_KNOWN_WRONG) why = "value native code would misread";   /* Recipe.h HAO_SV_KNOWN_WRONG */
     if (n < 0) n = 0;
     bool allow_partial = decline_walk(unresolved ? unresolved : type,why,type,value,existentials,root,lr,pc,(unsigned)n);
+    ROUTE_NOTE(allow_partial ? n : -1,1);
     return allow_partial ? n : 0;
 }
 /* Whether a value of TYPE needs certification at a boundary: some node of
@@ -2001,7 +2108,13 @@ static void storage_value(const void *type, char *value, bool guest_made, empty_
          * as found, native-made for all hao knows (docs/ISSUES.md). */
         const void *unresolved;
         unsigned passes = 0;
+#ifdef HAO_VALUE_PROFILE
+        uint64_t route_start = hao_opt.metadata_count ? mach_absolute_time() : 0;
+#endif
         count = collect_value_patches(type,value,p,cap,&unresolved,1,NULL,&passes);
+#ifdef HAO_VALUE_PROFILE
+        route_note(type,type,"native storage final destruction",0,0,1,route_start,count,0);
+#endif
         if (count < 0 && (passes & HAO_SV_UNCONVERTIBLE))
             decline(unresolved ? unresolved : type,"guest-encoded nil in a shared box at its final destruction",type,value,type,0,0);
         if (count > 0 && !strip_guest(type,p,&count)) count = 0;
