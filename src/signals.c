@@ -1167,6 +1167,17 @@ bool hao_in_main_stack_window(uint64_t a)
     return main_stack_bounds() && a >= main_stack_lo && a < main_stack_hi;
 }
 
+/* [a, a+n) lies in the live part of the main thread's stack and the caller runs on that stack: between
+ * the caller's own frame and the stack's top. Those are the frames of the running thread, in use by its
+ * callers (a native caller's locals a scanned argument points at), so a plain load there cannot fault and
+ * xnu's overflow rule above never comes into play; it costs no Mach call. Any other address in the window
+ * (below the frame: dead or not yet used, or another thread's view of the main stack) is not this. */
+__attribute__((noinline)) bool hao_main_stack_live(uint64_t a, uint64_t n)
+{
+    uint64_t sp = (uint64_t)(uintptr_t)__builtin_frame_address(0);
+    return main_stack_bounds() && sp >= main_stack_lo && sp < main_stack_hi && a >= sp && n <= main_stack_hi - a;
+}
+
 void hao_signals_hook(void)
 {
     void (*reg)(int (*)(int, const struct sigaction *, struct sigaction *)) =

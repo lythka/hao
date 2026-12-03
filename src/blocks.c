@@ -253,7 +253,10 @@ static bool read_words(const hao_thread *t, uint64_t a, uint64_t *w, unsigned n,
         }
         if (!hao_probe_addr_ok(f) || ((f & 7) && !hao_probe_addr_ok(f + 7))) {
             /* Check both ends of the newly admitted unaligned word too. A
-             * fault in the main-stack guard would kill the process. */
+             * fault in the main-stack guard would kill the process. A word
+             * in this thread's own live frames there cannot fault: most such
+             * values are native callers' locals (hao_main_stack_live). */
+            if (hao_main_stack_live(f, 8)) { memcpy(&w[k], (const void *)(uintptr_t)f, 8); continue; }
             if (!mach_read(f, &w[k], 1)) return false;
             continue;
         }

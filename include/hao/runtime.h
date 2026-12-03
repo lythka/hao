@@ -510,6 +510,7 @@ bool hao_probe_safe(const hao_thread *t);
 bool hao_probe_addr_ok(uint64_t a);
 /* a lies in [user_stack - MAXSSIZ, user_stack): the main thread's stack and its guard reservation (known bounds only) */
 bool hao_in_main_stack_window(uint64_t a);
+bool hao_main_stack_live(uint64_t a, uint64_t n);   /* signals.c: in the calling main thread's live frames */
 /* Nonempty, nonoverflowing word spans: aligned, or one unaligned word wholly
  * within one page. Same guarded reader and VM-generation-aware unreadable-page
  * cache as block argument scans; both unaligned endpoints check stack guards. */
