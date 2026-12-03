@@ -1,6 +1,6 @@
 #!/bin/sh
 # Compile field plans once, then change live discriminators and source modes.
-# Every nonzero-capacity walk is compared with the unplanned differential oracle.
+# Every walk, including zero capacity, is compared with the unplanned differential oracle.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$here/../.." && pwd)

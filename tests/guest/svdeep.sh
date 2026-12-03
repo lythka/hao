@@ -24,7 +24,9 @@ done
 rm -rf "$OUT/aot"; mkdir -m 700 "$OUT/aot"
 timeout -s KILL "$T" "$HAO" --aot --cache "$OUT/aot" "$OUT/svdeep.arm64e" >"$OUT/aot.gen" 2>&1 || echo "svdeep: aot generation failed"
 fail=0
-for part in "bare 40" "deep 40" "deep 300" wide big "chain 64"; do
+set -- "bare 40" "deep 40" "deep 300" "optional 1" "optional 8" "optional 16" wide big "chain 64"
+[ -z "${PART:-}" ] || set -- "$PART"
+for part do
     name=$(echo "$part" | tr ' ' '-')
     # shellcheck disable=SC2086
     timeout -s KILL "$T" "$OUT/svdeep.arm64" $part >"$OUT/native.$name.out" 2>/dev/null; nrc=$?

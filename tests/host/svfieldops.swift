@@ -3,11 +3,12 @@ import Foundation
 // Reuse each aggregate plan across changing values, nils and malformed tags.
 // Only raw scratch bytes are mutated: no malformed Swift value is destroyed.
 // HAO_SV_PRUNE_CHECK compares each call with the unplanned walker, including
-// patch ordering, source encodings, capacity failures and refusal classes.
+// patch ordering, source encodings, capacity failures and refusal provenance.
 final class Item { let n = 7 }
 enum Choice { case first, second, third }
 enum Payload { case number(Int), real(Double), empty }
 struct Field<T> { var value: T; var anchor: UInt64 = 19 }
+struct Node<T> { var anchor: Item = Item(); var value: T }
 typealias Walk = @convention(c) (UnsafeRawPointer, UnsafeRawPointer, UnsafeMutableRawPointer, UInt32,
     UnsafeMutablePointer<UnsafeRawPointer?>, Int32, UnsafeRawPointer?, UnsafeMutablePointer<UInt32>) -> Int32
 guard CommandLine.arguments.count == 2,
@@ -78,5 +79,21 @@ exercise("function.none", Optional<Optional<() -> Int>>.none)
 exercise("function.some", Optional<Optional<() -> Int>>.some({ 42 }), mutate: false)
 exercise("string.small", "hello")
 exercise("string.large", String(repeating: "x", count: 100), mutate: false)
+// Present optionals whose payloads require an aggregate plan, followed by
+// another optional. Reuse the outer plan across inactive and malformed bytes.
+let pair = (Optional<Optional<Item>>.none, Optional<Optional<Item>>.none)
+exercise("aggregate.none", Optional<Node<(Item??, Item??)>>.none)
+exercise("aggregate.some", Optional.some(Node(value: pair)))
+exercise("aggregate.nested", Optional.some(Node(value: Optional.some(Node(value: pair)))))
+exercise("string.optional", Optional.some(Field(value: "hello")))
+
+// Each optional adds one native-stack frame; plain aggregate levels do not.
+// Cross both the eager-plan construction cap and the execution nesting cap.
+@_semantics("optimize.sil.specialize.generic.never") @inline(never)
+func nested<T>(_ value: T, _ left: Int, _ depth: Int) {
+    if left > 0 { nested(Optional.some(Node(value: value)), left - 1, depth); return }
+    exercise("nested.\(depth)", value, mutate: false)
+}
+for depth in [1, 8, 16, 17, 30, 31, 32, 33] { nested(pair, depth, depth) }
 precondition(refused > 0 && patched > 0)
 print("svfieldops: PASS calls=\(calls) refused=\(refused) patches=\(patched)")

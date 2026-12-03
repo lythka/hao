@@ -156,6 +156,38 @@ This retires speculative captured-call replay from normal startup; it does not
 implement the proposed persistent `.swmd` format, serializer, verifier or native
 metadata resolver. Those requirements are separate from value-conversion plans.
 
+### Nested present-payload plans
+
+Supported Optional field operations now retain an immutable program for their
+present payload: a plain aggregate's flattened fields, or the next proven field
+operation. The live discriminator still selects nil versus present. Unsupported
+cases, surveys, nesting limits and declined subtrees use the existing walker.
+The outer generation/source/mode/layout key covers the entire program tree.
+Construction is bounded to 16 payload levels and 4096 retained leaves total;
+failed or losing publications free all owned subtrees. Each leaf adds one pointer.
+
+The differential oracle now checks zero-capacity calls and unresolved metadata
+identity as well as patch order, refusal classes and successful pass classes.
+Changing raw-byte tests include nested aggregates, two patch-producing nils,
+all six source/publication modes, capacities 0/1/8 and payload depths 30–33.
+Native ARM, JIT, interpreter and AOT agree for supported Optional tuples nested
+1/8/16 levels. Eleven focused fixtures pass; one newly recorded pre-existing
+failure is expected. The normal runtime's make test passes at 200000 oracle
+records. No hardware animation or image-acceptance claim is made for this change.
+
+Three interleaved host runs at 100000 walks each reduce an eight-level present
+Optional tuple from 0.31–0.40 to 0.19–0.22 microseconds per walk, and a 16-level
+one from 0.50–0.58 to 0.31–0.36. Depths 32/33 still refuse as before. These are
+Rosetta microbenchmarks, not physical frame timings or a Control Center estimate.
+
+The new `guest/svoptionalxi` known-failure fixture preserves a separate existing
+representation gap: `Optional<(C??, Int)>` needs three pointer inhabitants along
+its selected path, while `selected_walk` admits at most two. With an inner outer
+nil, strict mode refuses; report-only forwarding leaves the arm64 word 1 for a
+native tuple witness, which faults in `swift_retain`. Native ARM succeeds and
+the previous field-operation runtime fails identically. This optimization does
+not expand the XI representation policy or claim that gap fixed.
+
 ## Inline pointer stripping candidate
 
 The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two

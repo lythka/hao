@@ -39,6 +39,24 @@ func bare<T>(_ v: T, _ n: Int, _ show: @escaping (T) -> String) -> String {
     if n == 0 { return show(copied(v)) }
     return bare((v, n), n - 1, { t in show(t.0) + " " + String(t.1) })
 }
+// Every present Optional selects a tuple payload with another Optional below it.
+@_semantics("optimize.sil.specialize.generic.never") @inline(never)
+func optional<T>(_ v: T, _ n: Int, _ show: @escaping (T) -> String) -> String {
+    if n == 0 { return show(copied(v)) }
+    return optional(Optional.some((C(n), v, n)), n - 1, { t in
+        guard let t else { return "none" }
+        return show(t.1) + " " + String(t.2) + "c" + String(t.0.n)
+    })
+}
+// Known gap: the enclosing Optional consumes a third pointer inhabitant.
+// The current selected path supports only two. Report-only execution forwards
+// the inner arm64 nil to a native tuple witness, which then tries to retain 1.
+@_semantics("optimize.sil.specialize.generic.never") @inline(never)
+func optionalXI<T>(_ v: T, _ show: @escaping (T) -> String) -> String {
+    let wrapped = Optional.some((v, 1))
+    guard let result = copied(wrapped) else { return "none" }
+    return show(result.0) + " " + String(result.1)
+}
 // Alternate a C?? and a G at each level, copying every prefix on the way down.
 @_semantics("optimize.sil.specialize.generic.never") @inline(never)
 func chain<T>(_ v: T, _ n: Int, _ show: @escaping (T) -> String) -> String {
@@ -70,6 +88,10 @@ func timed<T>(_ v: T, _ n: Int, _ count: Int, _ show: @escaping (T) -> String) -
             for i in 0..<3 { print("deep", n, deep(nilAt(i), n, shown)) }
         case "bare":
             for i in [2, 0, 1] { print("bare", n, bare(nilAt(i), n, shown)) }
+        case "optional-xi":
+            for i in 0..<3 { print("optional-xi", optionalXI(nilAt(i), shown)) }
+        case "optional":
+            for i in 0..<3 { print("optional", n, optional(nilAt(i), n, shown)) }
         case "wide":
             for i in 0..<3 {
                 let g = G(n: 1, c: nil)

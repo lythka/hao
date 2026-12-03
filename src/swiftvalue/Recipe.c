@@ -2651,14 +2651,16 @@ typedef struct {
         struct { uint64_t at, none, limit; };
     };
 } field_operation;
+typedef struct flat_plan flat_plan;
 typedef struct {
     uint64_t offset;
     const void *type, *parent;
     uint32_t depth, kind;
     field_operation operation;
+    flat_plan *payload;   /* owned, immutable present-payload program; never a live value */
 } flat_leaf;
-typedef struct { uint32_t n, passes; flat_leaf leaf[]; } flat_plan;
-enum { FLAT_MAX_LEAVES = 4096 };
+struct flat_plan { uint32_t n, passes, aggregate; flat_leaf leaf[]; };
+enum { FLAT_MAX_LEAVES = 4096, FLAT_PAYLOAD_DEPTH = 16 };
 static hao_gmap flat_plans = HAO_GMAP_INIT(5, 4, 8, 16);   /* (metadata, generation, depth|mode, known_layout) -> plan */
 
 /* collect of TYPE (a field at DEPTH) where it is settled by the type alone: 1 with *PASS its pass class;
@@ -2803,6 +2805,9 @@ static field_operation field_operation_for(reflection *r, const void *type, unsi
     return p;
 }
 
+static int flat_walk(reflection *r, const flat_plan *plan, const unsigned char *value, uint64_t base,
+                     empty_patch *out, unsigned capacity, unsigned *used);
+
 static int field_value(reflection *r, const flat_leaf *l, const unsigned char *value, uint64_t base,
                        empty_patch *out, unsigned capacity, unsigned *used)
 {
@@ -2844,6 +2849,12 @@ payload:
         r->passes |= p->payload_pass;
         return 1;
     }
+    if (l->payload && r->nest < 32) {
+        /* collect counts a plain aggregate once without taking a native-stack
+         * frame; a single-field payload counts itself in field_walk instead. */
+        if (l->payload->aggregate) VP(r,0,1);
+        return flat_walk(r,l->payload,value,base,out,capacity,used);
+    }
     return collect(r,((const void *const *)l->type)[2],value,base,out,capacity,used,l->depth + 1);
 }
 
@@ -2867,7 +2878,49 @@ static int field_walk(reflection *r, const flat_leaf *l, const unsigned char *va
 
 /* The plan of the plain aggregate TYPE entered at DEPTH, or NULL where aggregate_walk must walk it (a field
  * outside its parent, too many leaves, no memory). Fields in aggregate_walk's order: depth first. */
-static flat_plan *flat_build(reflection *r, const void *type, unsigned depth)
+static flat_plan *flat_build_nested(reflection *r, const void *type, unsigned depth,
+                                    unsigned level, unsigned *remaining);
+
+static void flat_free(flat_plan *plan)
+{
+    if (!plan) return;
+    for (uint32_t i = 0; i < plan->n; ++i) flat_free(plan->leaf[i].payload);
+    free(plan);
+}
+
+/* A present Optional payload has its own immutable program. These are owned
+ * by the enclosing plan, not separately published: one generation/mode/layout
+ * key covers the whole tree. The construction depth and shared leaf budget
+ * bound even recursive or pathological metadata; a declined subtree simply
+ * takes collect at execution time. No payload byte is read while building. */
+static flat_plan *flat_payload(reflection *r, const flat_leaf *parent, unsigned level, unsigned *remaining)
+{
+    const field_operation *p = &parent->operation;
+    if (p->op < FIELD_POINTER_OPTIONAL || p->payload_pass || parent->depth >= HAO_SV_DEPTH_LIMIT ||
+        level >= FLAT_PAYLOAD_DEPTH || !*remaining) return NULL;
+    const void *type = ((const void *const *)parent->type)[2];
+    unsigned depth = parent->depth + 1;
+    if (!r->known_layout && !r->existentials && !r->boxed && !r->source && hao_sv_type_settled(type,0)) return NULL;
+    r->opaque += p->opaque;
+    flat_plan *plan = NULL;
+    if (plain_aggregate(r,type)) {
+        plan = flat_build_nested(r,type,depth,level + 1,remaining);
+    } else {
+        field_operation operation = field_operation_for(r,type,depth);
+        if (operation.op && (plan = malloc(sizeof *plan + sizeof(flat_leaf)))) {
+            *remaining -= 1;
+            plan->n = 1; plan->passes = 0; plan->aggregate = 0;
+            flat_leaf *l = &plan->leaf[0];
+            *l = (flat_leaf){.type = type, .parent = parent->type, .depth = depth, .operation = operation};
+            l->payload = flat_payload(r,l,level + 1,remaining);
+        }
+    }
+    r->opaque -= p->opaque;
+    return plan;
+}
+
+static flat_plan *flat_build_nested(reflection *r, const void *type, unsigned depth,
+                                    unsigned level, unsigned *remaining)
 {
     VP(r,3,1);
     typedef struct { const void *type; uint64_t base; unsigned depth; intptr_t next, count; } frame;
@@ -2876,6 +2929,7 @@ static flat_plan *flat_build(reflection *r, const void *type, unsigned depth)
     flat_plan *plan = malloc(sizeof *plan + lcap * sizeof(flat_leaf));
     unsigned passes = 0;
     int ok = plan != NULL;
+    if (plan) { plan->n = 0; plan->aggregate = 1; }
     if (ok) s[n++] = (frame){type, 0, depth, 0, known_fields(r,type)};
     while (ok && n) {
         frame *f = &s[n - 1];
@@ -2905,7 +2959,7 @@ static flat_plan *flat_build(reflection *r, const void *type, unsigned depth)
         }
         unsigned pass = 0;
         if (!weak && flat_leaf_static(r,child,f->depth + 1,&pass)) { passes |= pass; continue; }
-        if (nl == FLAT_MAX_LEAVES) { ok = 0; break; }
+        if (!*remaining) { ok = 0; break; }
         if (nl == lcap) {
             flat_plan *t = realloc(plan,sizeof *plan + 2 * lcap * sizeof(flat_leaf));
             if (!t) { ok = 0; break; }
@@ -2914,10 +2968,13 @@ static flat_plan *flat_build(reflection *r, const void *type, unsigned depth)
         flat_leaf *l = &plan->leaf[nl++];
         *l = (flat_leaf){.offset = off, .type = child, .parent = f->type, .depth = f->depth + 1,
                          .kind = weak ? FLAT_WEAK : FLAT_COLLECT};
+        *remaining -= 1;
+        plan->n = (uint32_t)nl;   /* flat_free also owns fully built subtrees on failure */
         l->operation = field_operation_for(r,child,l->depth);
+        l->payload = flat_payload(r,l,level,remaining);
     }
     if (s != local) free(s);
-    if (!ok) { free(plan); return NULL; }
+    if (!ok) { flat_free(plan); return NULL; }
     flat_plan *t = realloc(plan,sizeof *plan + (nl ? nl : 1) * sizeof(flat_leaf));
     if (t) plan = t;
     plan->n = (uint32_t)nl;
@@ -2935,13 +2992,14 @@ static flat_plan *flat_plan_for(reflection *r, const void *type, unsigned depth)
     uint64_t key[4] = {(uint64_t)(uintptr_t)type, gen, mode, (uint64_t)(uintptr_t)r->known_layout};
     const uint64_t *e = hao_gmap_get(&flat_plans,key);
     if (e) return (flat_plan *)(uintptr_t)e[4];
-    flat_plan *plan = flat_build(r,type,depth);
-    if (gen != walk_memo_generation()) { free(plan); return NULL; }
+    unsigned remaining = FLAT_MAX_LEAVES;
+    flat_plan *plan = flat_build_nested(r,type,depth,0,&remaining);
+    if (gen != walk_memo_generation()) { flat_free(plan); return NULL; }
     uint64_t value = (uint64_t)(uintptr_t)plan;
     reflect_remember(&flat_plans,key,&value,1);
     e = hao_gmap_get(&flat_plans,key);
-    if (e && e[4] != value) { free(plan); return (flat_plan *)(uintptr_t)e[4]; }   /* another thread's, kept */
-    if (!e) { free(plan); return NULL; }                                             /* the table is full */
+    if (e && e[4] != value) { flat_free(plan); return (flat_plan *)(uintptr_t)e[4]; }   /* another thread's, kept */
+    if (!e) { flat_free(plan); return NULL; }                                             /* the table is full */
     return plan;   /* kept for the life of the process (never freed) */
 }
 
@@ -3158,20 +3216,22 @@ static int collect_patches(const void *type, const void *value, empty_patch *out
                            int (*known_layout)(const void *), int survey_mode, unsigned *passes)
 {
     int n = collect_patches_run(type,value,out,capacity,unresolved,existentials,known_layout,survey_mode,passes,0);
-    if (!prune_check() || !capacity || survey_mode) return n;   /* a survey prints; it neither prunes nor plans */
-    empty_patch *full = calloc(capacity, sizeof *full);
+    if (!prune_check() || survey_mode) return n;   /* a survey prints; it neither prunes nor plans */
+    empty_patch *full = calloc(capacity ? capacity : 1, sizeof *full);
     if (!full) return n;
     unsigned full_passes = 0;
-    int m = collect_patches_run(type,value,full,capacity,NULL,existentials,known_layout,survey_mode,&full_passes,1);
+    const void *full_unresolved = NULL;
+    int m = collect_patches_run(type,value,full,capacity,&full_unresolved,existentials,known_layout,survey_mode,&full_passes,1);
     /* pass classes: the same refusal classes always; on success the full walk's (a pruned or planned walk
      * may name IDENTICAL for a part the full walk certifies otherwise, never anything else) */
     unsigned mine = passes ? *passes : full_passes;
     unsigned refuse = HAO_SV_UNCONVERTIBLE | HAO_SV_KNOWN_WRONG;
     int pass_diff = (mine & refuse) != (full_passes & refuse) ||
                     (n >= 0 && (mine & ~(unsigned)HAO_SV_PASS_IDENTICAL & ~full_passes));
-    if (m != n || pass_diff || (n > 0 && memcmp(out, full, (size_t)n * sizeof *full))) {
-        fprintf(stderr, "hao: HAO_SV_PRUNE_CHECK: pruned walk differs for metadata %p: %d vs %d patches, passes %#x vs %#x (existentials %d)\n",
-                type, n, m, mine, full_passes, existentials);
+    if (m != n || pass_diff || (unresolved && *unresolved != full_unresolved) ||
+        (n > 0 && memcmp(out, full, (size_t)n * sizeof *full))) {
+        fprintf(stderr, "hao: HAO_SV_PRUNE_CHECK: pruned walk differs for metadata %p: %d vs %d patches, passes %#x vs %#x, unresolved %p vs %p (existentials %d)\n",
+                type, n, m, mine, full_passes, unresolved ? *unresolved : NULL, full_unresolved, existentials);
         abort();
     }
     free(full);
