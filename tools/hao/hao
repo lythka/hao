@@ -386,7 +386,11 @@ def guarded(fn, log=None):
     events are kept as that command's log (src/report.py), which hao report attaches."""
     def run(a):
         c = CON.Console(CON.level_of(a))
-        c.wrap = True
+        tty = getattr(sys.stdout, 'isatty', lambda: False)()
+        c.wrap = tty                          # wrapped to the terminal; a log keeps each line whole
+        # piped on the build Mac (tee to a log): every line with its time. Not install: the Recovery's installer
+        # window reads its output and shows it as it is
+        c.stamp = not tty and not c.animate and c.level != 'json' and log in ('create-installer', 'build-image')
         c.heartbeat = 2 if c.animate else 30
         v = REP.version()
         c.release = v.get('release') or dev_label(v.get('commit'))
@@ -399,7 +403,6 @@ def guarded(fn, log=None):
                 if c.rich:
                     c.hide = ('Disk   ',)     # the Erase panel names the disk
             elif log == 'create-installer':
-                c.wrap = True
                 c.heartbeat = 2 if c.animate else 30
                 c.column, c.gap = 60, True    # P(text, 58), a blank line between steps
                 c.hide = ('hao makes a USB installer',)   # the backend's intro: the mockups open with the header
@@ -600,11 +603,11 @@ def header_lines(c, command, profile, asm):
                 '%d GB' % round(os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 2.0 ** 30)
         except (ValueError, OSError):
             mem = ''
-        c.print(CON.at_column('%-7s%s' % ('Mac', ' · '.join(x for x in (profile['model'], gpu, mem) if x)), 67) + check)
+        c.print(CON.at_column('%-7s%s' % ('Mac', ' · '.join(x for x in (profile['model'], gpu, mem) if x)), 64) + check)
     else:
         if BUILD.generic_stand_in(profile):
             check = c.paint('warn', 'a test baseline')
-        c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (BUILD.shown_model(profile), gpu) if x)), 67) +
+        c.print(CON.at_column('%-7s%s' % ('For', ' · '.join(x for x in (BUILD.shown_model(profile), gpu) if x)), 64) +
                 check)
         c.print('%-7s%s' % ('host', host_line(c)))
     c.print('%-7s%s' % ('Packs', ' · '.join(profile.get('packs', []))), 'files')

@@ -538,6 +538,11 @@ class Console:
                     self._clear_live()
                     if getattr(self, 'wrap', False):
                         text = hang(text, self.width())
+                    if getattr(self, 'stamp', False) and plain(text).strip():
+                        # piped to a file or a program: a log, each line with the time it was written, never wrapped
+                        now = time.strftime('%H:%M:%S')
+                        text = '\n'.join('%s  %s' % (now if i == 0 else ' ' * len(now), line)
+                                         for i, line in enumerate(text.split('\n')))
                     print(self.paint.erased(text), file=self.out, flush=True)
                     self._draw_live()
                 else:
@@ -969,9 +974,11 @@ class Task:
             what = plain(getattr(self, 'caption', None) or self.text).strip()
             more = ' · '.join(plain(x) for x in (getattr(self, 'description', ''),
                               self.count() if self.total else '', getattr(self, 'detail', ''), self.tail) if x)
-            import textwrap
-            line = '  ... %s%s (%s so far)' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
-            self.c.print(textwrap.fill(line, width=max(1, self.c.width()), replace_whitespace=False), self.level)
+            if getattr(self.c, 'stamp', False):      # a log: "18:27:30  working   Build · 24% · ... · 25s so far"
+                line = 'working   %s%s · %s so far' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
+            else:
+                line = '  ... %s%s (%s so far)' % (what, ' · ' + more if more else '', elapsed(self.seconds()))
+            self.c.print(line, self.level)
 
     def drop(self, ok=True):
         """End without a final line (a line another one sums up)."""
