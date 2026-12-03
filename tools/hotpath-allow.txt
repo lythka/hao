@@ -75,6 +75,18 @@ extra_listed pthread_mutex_lock unreviewed
 extra_listed realloc unreviewed
 extra_listed strdup unreviewed
 extra_thunk pthread_mutex_lock unreviewed
+collect_patches_run.cold.2 free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+collect_patches_run.cold.2 pthread_mutex_lock cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+collect_patches_run.cold.2 realloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+collect_patches_run.cold.2 strdup cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+fact_find mach_vm_read_overwrite memo-miss once per (metadata, facts generation): fact_lookup keeps the answer (fact_answers, by_type_gen); outlined from fact_lookup
+fact_find pthread_mutex_lock memo-miss once per (metadata, facts generation): fact_lookup keeps the answer (fact_answers, by_type_gen); outlined from fact_lookup
+load_guest_fixture_slow free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+load_guest_fixture_slow pthread_mutex_lock cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+load_guest_fixture_slow realloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+load_guest_fixture_slow strdup cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+unhex free cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
+unhex malloc cold only under the test switch HAO_SWIFT_GUEST_FACTS / HAO_SWIFT_WALK_FACTS: the fixture is read once, before the first lookup (outlined from fact_lookup)
 fact_lookup free unreviewed
 fact_lookup mach_vm_read_overwrite memo-miss
 fact_lookup malloc unreviewed
