@@ -95,6 +95,10 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual((work / 'kit/tools/hao/hao').stat().st_mode & 0o777, 0o755)
         self.assertEqual((work / 'kit/tools').stat().st_mode & 0o777, 0o755)
         self.assertEqual((work / 'kit/tools/hao/release.json').stat().st_mode & 0o777, 0o644)
+        # hao-VERSION/hao: this release's hao for later commands (the report option names it)
+        launcher = work / 'hao'
+        self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
+        self.assertIn('kit/tools/hao/hao', launcher.read_text())
 
     def test_bad_signature(self):
         (self.mirror / 'release.json').write_text('{}')

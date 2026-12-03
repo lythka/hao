@@ -210,6 +210,16 @@ if [ -n "$bundle" ]; then
 fi
 cp "$scratch/release.json" "$scratch/SHA256SUMS" kit/tools/hao/
 [ "$unsigned" = true ] || cp "$scratch/release.json.sig" "$scratch/SHA256SUMS.sig" kit/tools/hao/
+# hao-VERSION/hao: this release's hao for later commands (hao report, hao doctor), with no download
+rm -f hao
+cat > hao <<'LAUNCH' || fail "cannot write hao-$version/hao"
+#!/bin/sh
+here=$(cd "$(dirname "$0")" && pwd)
+PATH="$here/runtime/python/bin:$PATH"
+export PATH
+exec "$here/runtime/python/bin/python3.12" -I -B "$here/kit/tools/hao/hao" "$@"
+LAUNCH
+chmod 755 hao
 PATH="$work/runtime/python/bin:$PATH"
 export PATH
 [ "$#" -gt 0 ] || set -- create-installer

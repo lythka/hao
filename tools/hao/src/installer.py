@@ -66,9 +66,15 @@ def report_option(env=None, where=None):
         return ('save a report for developers: %s/report (it writes the file into the USB installer\'s reports folder; '
                 'attach it to a GitHub issue)' % env['HAO_STICK'])
     if (where or FD.where(env)) == 'installed':
-        return 'save a report for developers: hao report (attach the file it writes to a GitHub issue)'
-    return ('save a report for developers: run the install command again with "sh -s -- report" in place of "sh" at '
-            'its end (attach the file it writes to a GitHub issue)')
+        return 'report it: hao report writes a file to attach to a GitHub issue (no names, serials or addresses)'
+    launcher = TOP.parent / 'hao'          # the bootstrap leaves it in the release folder (hao-VERSION/hao)
+    if launcher.is_file():
+        home = str(Path.home())
+        shown = '~' + str(launcher)[len(home):] if str(launcher).startswith(home + '/') else str(launcher)
+        return ('report it: %s report writes a file to attach to a GitHub issue (no names, serials or addresses)'
+                % shown)
+    return ('report it: run the install command again with "sh -s -- report" in place of "sh" at its end; it '
+            'writes a file to attach to a GitHub issue (no names, serials or addresses)')
 
 
 REPORT = report_option()

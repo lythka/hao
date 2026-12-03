@@ -129,8 +129,8 @@ class Steps(unittest.TestCase):
         c2 = CON.Console('steps', out=err, err=err, env={})
         c2.stopped(x)
         report = sq(err.getvalue())
-        for part in ('STOPPED', 'the build onto /dev/disk0 failed', 'Why', 'the disk is erased and incomplete',
-                     'What you can do', '1  run it again', 'Log: '):
+        for part in ('STOPPED', 'The build onto /dev/disk0 failed', 'Why', 'The disk is erased and incomplete',
+                     'What you can do', '1  Run it again', 'Full log  ', 'Now  '):
             self.assertIn(part, report)
 
     def test_a_stop_between_lines_marks_its_step(self):
@@ -618,10 +618,11 @@ class InstallerOutput(unittest.TestCase):
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = hao['guarded'](fail, log='create-installer')(types.SimpleNamespace(dry_run=True))
         self.assertEqual(rc, 1)
-        self.assertIn('command stopped unexpectedly', err.getvalue())
+        self.assertIn('command stopped unexpectedly: a fault in hao', err.getvalue())
+        self.assertIn('An internal error (ValueError)', err.getvalue())
         self.assertNotIn('Traceback', out.getvalue()+err.getvalue())
         self.assertNotIn('command.py', out.getvalue()+err.getvalue())
-        self.assertIn('Log: create-installer.json', out.getvalue())
+        self.assertIn('Full log  create-installer.json', out.getvalue())
         self.assertIn('ValueError', next(e['traceback'] for e in events if e['ev'] == 'crash'))
 
     def test_build_estimate_spans_rows_and_child_commands(self):
@@ -798,4 +799,4 @@ class Cancelled(unittest.TestCase):
              contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             rc = hao['guarded'](interrupted, log='create-installer')(types.SimpleNamespace(dry_run=True))
         self.assertEqual(rc, 130)
-        self.assertIn('the USB drive is erased and holds no installer yet', err.getvalue() + out.getvalue())
+        self.assertIn('Safe    The USB drive is erased and holds no installer yet', err.getvalue() + out.getvalue())

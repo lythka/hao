@@ -703,6 +703,25 @@ class Console:
         for line in more:
             self.print(self.paint('dim', line), 'quiet')
 
+    @staticmethod
+    def sentence(text):
+        """TEXT with a capital first letter, unless its first word is a name that keeps its case (hao, hao-runtime,
+        macOS, disk4, a file or a path)."""
+        if not text or not text[0].islower():
+            return text
+        word = text.split(' ', 1)[0]
+        if any(ch in word for ch in './-_:') or word.startswith(('hao', 'disk', 'macOS', 'sudo', 'curl')):
+            return text
+        return text[0].upper() + text[1:]
+
+    @staticmethod
+    def reasons(x, untouched):
+        """The report's rows: Why (the actual cause first, then the rule it broke) and Safe (what is unchanged)."""
+        why = ' '.join(t if t.endswith('.') else t + '.' for t in (x.cause, x.why) if t)
+        # "Safe" only for what is in fact unchanged: a disk left incomplete is stated as it is ("Now")
+        risky = any(w in (untouched or '') for w in ('incomplete', 'may not', 'will not start'))
+        return [('Why', Console.sentence(why)), ('Now' if risky else 'Safe', Console.sentence(untouched))]
+
     def stopped(self, x):
         """The failure layout (variation 7): STOPPED and what was left untouched, then what happened, why it
         matters, the likely cause, numbered things to do, and the log."""
@@ -734,8 +753,8 @@ class Console:
         if self.rich and s.on:
             self.stopped_panel(x, untouched)
             return
-        emit('\n%s  %s\n' % (s('bad', 'STOPPED'), s('bold', x.what or '')), file=w)
-        for label, text in (('Why', x.why), ('Cause', x.cause), ('Now', untouched)):
+        emit('\n%s  %s\n' % (s('bad', 'STOPPED'), s('bold', self.sentence(x.what or ''))), file=w)
+        for label, text in self.reasons(x, untouched):
             if text:
                 emit('  %-8s%s' % (label, text), file=w)
         if x.unknown:
@@ -745,9 +764,10 @@ class Console:
         if x.options:
             emit('\n  What you can do', file=w)
             for i, o in enumerate(x.options, 1):
-                emit('    %d  %s' % (i, COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)), file=w)
+                emit('    %d  %s' % (i, COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), self.sentence(o))),
+                     file=w)
         if x.log:
-            emit('\n  ' + s('dim', 'Log: %s' % x.log), file=w)
+            emit('\n  ' + s('dim', 'Full log  %s' % x.log), file=w)
         w.flush()
 
 
@@ -762,11 +782,10 @@ class Console:
         grid = Table.grid(padding=(0, 2))
         grid.add_column(style=rich_style(s.codes['dim']), no_wrap=True)
         grid.add_column()
-        for label, text in (('Why', x.why), ('Cause', x.cause),
-                            ('Now', untouched[:1].upper() + untouched[1:] if untouched else '')):
+        for label, text in self.reasons(x, untouched):
             if text:
                 grid.add_row(label, text)
-        parts = [Text(x.what or 'it stopped', style='bold')]
+        parts = [Text(self.sentence(x.what or 'it stopped'), style='bold')]
         if grid.row_count:
             parts += [Text(''), grid]
         if x.unknown:
@@ -781,7 +800,8 @@ class Console:
             todo.add_column(justify='right', style=rich_style(s.codes['dim']))
             todo.add_column()
             for i, o in enumerate(x.options, 1):
-                todo.add_row(str(i), Text.from_ansi(COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)), o)))
+                todo.add_row(str(i), Text.from_ansi(COMMAND.sub(lambda m: m.group(1) + s('bold', m.group(2)),
+                                                                 self.sentence(o))))
             parts += [Text(''), Text('What you can do', style='bold'), todo]
         if x.log:
             parts += [Text(''), Text('Full log  %s' % x.log, style=rich_style(s.codes['dim']))]

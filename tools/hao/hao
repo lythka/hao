@@ -428,7 +428,9 @@ def guarded(fn, log=None):
             c.stopped(CON.Stopped('installation cancelled' if log == 'install' else 'cancelled',
                                   why='The destination disk may be incomplete and may not start.' if log == 'install' else None,
                                   # the drive is erased before the downloads: say so, as every other stop after it does
-                                  untouched=INST.UNTOUCHED if erased else None,
+                                  untouched=INST.UNTOUCHED if erased else
+                                  'nothing was erased or written; finished downloads are kept'
+                                  if log == 'create-installer' else None,
                                   options=['Start the Mac from the USB installer to try again.'] if log == 'install' else
                                   ['run the same command again: the downloads are kept'] if erased else []))
             return 130
@@ -437,8 +439,13 @@ def guarded(fn, log=None):
                 c.live.end(False)
             import traceback
             c.event('crash', error='%s: %s' % (type(x).__name__, x), traceback=traceback.format_exc())
-            c.stopped(CON.Stopped('the command stopped unexpectedly',
-                                  options=['Try again; if it stops again, attach the log to a report.']))
+            erased = log == 'create-installer' and getattr(a, 'drive_erased', False) and not getattr(a, 'image', None)
+            c.stopped(CON.Stopped('the command stopped unexpectedly: a fault in hao, not in your Mac',
+                                  # the kind of fault only: its text may hold paths; the log has all of it
+                                  cause='an internal error (%s); the log has the details' % type(x).__name__,
+                                  untouched=INST.UNTOUCHED if erased else None,
+                                  options=['run the same command again'] + ([INST.REPORT] if log else
+                                  ['if it stops again, attach the log below to a GitHub issue'])))
             return 1
         finally:
             if c.live is not None:
@@ -447,7 +454,7 @@ def guarded(fn, log=None):
             if log or any(e['ev'] == 'crash' for e in c.events):
                 saved = REP.save_log(log or getattr(a, 'action', 'command'), sys.argv[1:], c.events)
                 if saved:
-                    c.print('Log: %s' % saved, 'quiet')
+                    c.print(c.paint('dim', 'Full log  %s' % saved), 'quiet')
     return run
 
 
