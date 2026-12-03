@@ -1,5 +1,48 @@
 # Runtime issues and measured scope
 
+## Control Center Wi-Fi return stalls: transaction delivery
+
+On 26B131 with runtime 019576f5 (installed library SHA-256 prefix 7d7c7887),
+clicking the Wi-Fi detail header to restore the full panel produces an interior
+animation pause. A screen recording without stack profiling contains a 265 ms
+gap between an intermediate and a completed panel frame. Replay is inactive.
+
+Chronological stackshots correlate the slow display intervals with
+ControlCenter's main-thread view-graph and layout work. In a repeat without
+screen capture, a 452.78 ms WindowServer frame interval contains 423.86 ms of
+waiting and 14.00 ms of server work. ControlCenter is executing during that
+wait; 77 of its 85 samples contain AttributeGraph's update stack. WindowServer
+is waiting in 84 of 85 samples, and MenuBarAgent in all 85. Another interval
+contains 294.10 ms of waiting and 17.06 ms of server work. The stacks include
+SwiftUI updates, native Swift operations, hao callbacks and Swift value walks.
+The immediate cause of these long gaps is delayed application transaction
+delivery, not hundreds of milliseconds of WindowServer rendering work.
+
+Reducing stackshot frequency from 5 ms to 20 ms still produces 336.00 ms and
+248.40 ms intervals, with 313.97 ms and 230.89 ms of WindowServer waiting.
+These are warmed repetitions in the same process. Profiling affects duration;
+these numbers must not be substituted for unprofiled animation timing. Normal
+frames in the same trace also contain server work around a refresh interval,
+so eliminating the long application stalls alone does not prove 60 fps.
+
+The earlier phase tool's 14 ms "Wi-Fi back" CPU result is not valid evidence
+that this transition is cheap. Its Escape command uses osascript, discards
+stderr and ignores failure, without checking the resulting panel state. A
+reproduction of that exact command reports error -10810 and leaves Wi-Fi
+details open. Escape posted by the GUI helper does restore the full panel.
+The phase tool needs verified input delivery and before/after state checks.
+
+Tested scope: one physical Intel machine, unchanged installed runtime,
+header-click returns with video and with 5/20 ms chronological stackshots;
+AX state verification and reproduction of the phase tool's failed input.
+The no-capture runs still show a recent screen-recording indicator in the
+panel. No fresh-image or native ARM animation comparison was performed.
+The specific source of excessive graph work remains unknown: native stack
+residency does not establish native-equivalent invalidation or value semantics.
+Metadata creation, missing type information, and halo-related application
+updates require separate controlled tests. No runtime fix or smoothness
+acceptance is claimed.
+
 ## Inline pointer stripping candidate
 
 The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two
