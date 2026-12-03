@@ -52,6 +52,11 @@ static unsigned object_count;
  * Publish each expansion before its new key; retained maps/fork snapshots
  * may have conservative extra space, never a bound excluding an old key. */
 static uint64_t object_min = UINT64_MAX, object_max;
+/* A filter over the registered addresses (objects never leave the table): bit object_bit(a) is set before a
+ * is published, so a clear bit means a is no registered object. prepare runs for x0-x7 and x20 of every native
+ * call; most are no object, and one load answers them instead of a table lookup. */
+static uint64_t object_bits[1024];
+static inline unsigned object_bit(uint64_t a) { return (unsigned)(((a >> 4) * 0x9E3779B97F4A7C15ull) >> 48); }
 static size_t hash(uint64_t p, size_t mask) { return (size_t)((p >> 4) * 0x9e3779b97f4a7c15ull >> 32) & mask; }
 
 static bool read_memory(const hao_thread *t, uint64_t a, void *p, size_t n)
@@ -129,6 +134,8 @@ static void note_object(uint64_t a, uint64_t metadata, uint64_t size)
         p[1] = size;
         p[2] = (uint64_t)(uintptr_t)r;
         if (fresh) {
+            unsigned b = object_bit(a);
+            __atomic_fetch_or(&object_bits[b >> 6], 1ull << (b & 63), __ATOMIC_RELEASE);
             if (a < __atomic_load_n(&object_min, __ATOMIC_RELAXED))
                 __atomic_store_n(&object_min, a, __ATOMIC_RELEASE);
             if (a > __atomic_load_n(&object_max, __ATOMIC_RELAXED))
@@ -197,6 +204,8 @@ static void prepare(hao_thread *t, uint64_t a)
     if (!a || (a & 7) || hao_opt.no_swift_thunks || !__atomic_load_n(&object_count, __ATOMIC_RELAXED)) return;
     if (a < __atomic_load_n(&object_min, __ATOMIC_ACQUIRE) ||
         a > __atomic_load_n(&object_max, __ATOMIC_ACQUIRE)) return;
+    unsigned bit = object_bit(a);
+    if (!(__atomic_load_n(&object_bits[bit >> 6], __ATOMIC_ACQUIRE) >> (bit & 63) & 1)) return;
     if (!t) t = hao_current();
     /* No malloc or reflection while executing a guest signal handler. */
     if (t->swift_objects_building || t->sig_nest) return;
@@ -256,11 +265,22 @@ void hao_swift_object_prepare(uint64_t a)
     prepare(NULL, a);
 }
 
+/* prepare's rejection of an address that is no registered object, for a caller with the bounds loaded: this
+ * runs for nine registers of every native call */
+static inline bool maybe_object(uint64_t a, uint64_t lo, uint64_t hi)
+{
+    if (!a || (a & 7) || a < lo || a > hi) return false;
+    unsigned bit = object_bit(a);
+    return __atomic_load_n(&object_bits[bit >> 6], __ATOMIC_ACQUIRE) >> (bit & 63) & 1;
+}
+
 void hao_swift_objects_args(hao_thread *t)
 {
     if (!__atomic_load_n(&object_count, __ATOMIC_RELAXED)) return;
-    for (int k = 0; k < 8; k++) prepare(t, t->cpu.x[k]);
-    prepare(t, t->cpu.x[20]);         /* native swiftself is outside the C argument mask */
+    uint64_t lo = __atomic_load_n(&object_min, __ATOMIC_ACQUIRE), hi = __atomic_load_n(&object_max, __ATOMIC_ACQUIRE);
+    for (int k = 0; k < 8; k++)
+        if (maybe_object(t->cpu.x[k], lo, hi)) prepare(t, t->cpu.x[k]);
+    if (maybe_object(t->cpu.x[20], lo, hi)) prepare(t, t->cpu.x[20]);   /* native swiftself is outside the C argument mask */
 }
 
 void hao_swift_objects_result(hao_thread *t, uint64_t target, uint64_t indirect)
