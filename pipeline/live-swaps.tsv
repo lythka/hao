@@ -217,3 +217,9 @@ eb2370552e927d75b3400e837ca4db0c64f8543c79e4cc0bb7055e26c1ccf34e	/usr/lib/hao/li
 d9fdaf0451828e2356d1736eb0c0f84a44d5173be8841b062afca748d8b98fd5	/usr/lib/hao/libhao.dylib	dropped: runtime lead metadata record/replay v18 (existentials)
 ee7ff698971b3288948725dab006126d046cda54364e62f43cefe28b051f745f	/usr/lib/hao/libhao.dylib	dropped: runtime lead metadata record/replay v19 (relocated conformances)
 96994fb1c1cd06c811c5bd6ce1d12e70d00ab33db08a09ec046a1d350ff32422	/usr/lib/hao/libhao.dylib	dropped: runtime lead metadata-counter build for the coverage census (no image integration claim)
+eed7a766eef051192929feda11b85e5da829113238641d31746ec335e0fa1207	/usr/lib/hao/libhao.dylib	dropped: runtime lead metadata record/replay v20 (ObjC classes by name)
+17b32ccd9433f9944a7dddf728be4830b46f0d9fd8a39ca61be8e89dc58d0085	/usr/lib/hao/libhao.dylib	dropped: runtime lead first-open profile (HAO_PERF measurement build)
+7d7c7887eb6fc87e59585e96cc1c2f4f3c848f7f1cce5d7fdd1dc0cf6466fa7c	/usr/lib/hao/libhao.dylib	row hao_runtime_fold_catalog
+fc3403af0db577eccffb446e3d6ca85c55a271ea1da96f0af7b594080a353d23	/usr/lib/hao/libhao.dylib	dropped: runtime lead XI0 single-payload enum rule (measurement)
+de83cfafe0dcc49767a2a28e6b9e2be40a16f1948c31b17b2c132e139bd1ee77	/usr/lib/hao/libhao.dylib	dropped: runtime lead XI0 single-payload enum rule (measurement, applied)
+d923da3a28e523b1711c2acff03ecfaf9bbd1ad294966e84583c7cf625d9993b	/usr/lib/hao/libhao.dylib	dropped: runtime lead nil plans through single-payload enums (measurement)
