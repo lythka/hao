@@ -104,6 +104,7 @@ src/macho.c
 src/machthread.c
 src/apilayout.c
 src/main.c
+src/metacount.c
 src/mpenum_gen.inc
 src/narrowret_gen.inc
 src/native_bundle_identity.c

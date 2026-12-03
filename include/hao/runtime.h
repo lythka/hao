@@ -240,6 +240,9 @@ void hao_run(hao_thread *t, const hao_cpu *outer);   /* outer: the caller's save
 uint64_t hao_call_guest(hao_thread *t, uint64_t fn, const uint64_t *args, int nargs);
 uint64_t hao_trap_address(const char *name, hao_trap_fn fn, uint64_t arg);
 bool hao_is_trap(uint64_t pc);
+/* metacount.c (HAO_METADATA_COUNT): the Swift metadata entry point PC is (-1: none), and one request's answer */
+int hao_metacount_entry(uint64_t pc);
+void hao_metacount_note(int entry, uint64_t result);
 #define HAO_TRAP_BYTES (65536u * 16)       /* the trap table: HAO_TRAP_BYTES from *hao_trap_base_slot() (0 before it is made) */
 uint8_t *const *hao_trap_base_slot(void);
 void hao_install_fault_handler(void);

@@ -850,6 +850,14 @@ __attribute__((noinline, cold)) static void native_call_traced(hao_cpu *c, uint6
     fprintf(stderr, "hao: <- %s = %#llx [isa %#llx]\n", sn, (unsigned long long)r0, (unsigned long long)w0);
 }
 
+/* native_call under HAO_METADATA_COUNT: a Swift metadata request's answer counted (metacount.c) */
+__attribute__((noinline, cold)) static void native_call_counted(hao_cpu *c, uint64_t pc, const hao_plan *p)
+{
+    int entry = hao_metacount_entry(pc);
+    native_call(c, pc, p);
+    if (entry >= 0) hao_metacount_note(entry, c->x[0]);
+}
+
 static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg, uint64_t pc, const hao_plan *p);
 
 /* native_step for a call whose type is checked again (the rechecked plan is a local), out of line for
@@ -935,6 +943,7 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
     for (unsigned k = 0; swift_enum && k < 8; k++)
         if (swift_enum & (1u << k)) c->x[k] = hao_swift_textalign_value(c->x[k]);
     if (hao_verbose > 2) native_call_traced(c, pc, p);
+    else if (__builtin_expect(hao_opt.metadata_count, 0)) native_call_counted(c, pc, p);
     else native_call(c, pc, p);
     t->native_target = outer_target;
     seg->async_target = 0;
