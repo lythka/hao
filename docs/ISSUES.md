@@ -13,9 +13,28 @@ does not establish when every reported symptom began.
 Native ARM, native Intel and hao CLI probes agree that registering a handler
 from within the same executing Core Animation phase (0–4) returns false and
 does not invoke the nested handler. A phase warning alone therefore does not
-identify a runtime error. The application's requesting caller, callback order
-and relation to the repeated glass-update fault still need live correlation.
-No runtime fix, application acceptance or release-image acceptance is claimed.
+identify a runtime error. Live diagnostic captures attribute phase-4-from-0
+warnings to AppKit display-cycle work reached through NSView setSubviews in
+MenuBarAgent. The same phase/caller combination occurs during a failed top-edge
+close and a successful center-click return to the full panel. A native ARM/hao
+probe of that phase combination returns false but invokes the nested handler
+at the next flush; the warning does not establish dropped callback delivery.
+
+The failed close persists with bridge counting enabled in both processes,
+which disables raw_step direct dispatch. This bounds one reproduction only:
+fixed-ABI and argument-mask classification remain enabled, and counting can
+perturb timing. Outside-tap and matching-anchor requests were 152 ms apart in
+the normal diagnostic run and 169 ms apart in this control; both processes
+remained alive. The first incorrect transition state and callback order remain
+unknown. Diagnostic identity replacement passed CLI/native and QEMU checks;
+the original identity library and optimized candidate were restored afterward.
+
+Visible glass artifacts occurred without a corresponding Invalid Configuration
+entry in the retained unified logs. The private error/fault-entry recorder did
+not cover the generic os_log entry used by the earlier glassEffect fault, so
+its empty ControlCenter output cannot establish absence of that fault. Their
+causal relationship remains unresolved. No runtime fix, application acceptance
+or release-image acceptance is claimed.
 
 ## Control Center Wi-Fi return stalls: transaction delivery
 
