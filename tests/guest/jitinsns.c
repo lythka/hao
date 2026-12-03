@@ -100,6 +100,10 @@ REG2(t_movks0, "mov x2, x0\nmovk x2, #0\neor x2, x2, x1\ncmp x2, x1")
 REG2(t_movks16, "mov x2, x0\nmovk x2, #0xffff, lsl #16\neor x2, x2, x1\ncmp x2, x1")
 REG2(t_movks32, "mov x2, x0\nmovk x2, #0x8000, lsl #32\neor x2, x2, x1\ncmp x2, x1")
 REG2(t_movks48, "mov x2, x0\nmovk x2, #0x2e3f, lsl #48\neor x2, x2, x1\ncmp x2, x1")
+REG2(t_xpaci_live, "mov x2, x0\nxpaci x2")
+REG2(t_xpacd_live, "mov x2, x0\nxpacd x2")
+REG2(t_xpaci_dead, "mov x2, x0\nxpaci x2\ncmp x2, x1")
+REG2(t_xpacd_dead, "mov x2, x0\nxpacd x2\ncmp x2, x1")
 REG2(t_movk5, "mov x2, x0\nmovk x2, #0x8000\nmovk x2, #0xffff, lsl #32\nmovk x2, #0x8000, lsl #16\ntst x2, x1")
 REG2(t_movk6, "mov x2, x0\nmovk x2, #1\nmovk x2, #2, lsl #16\nmovk x2, #3, lsl #32\nmovk x2, #4, lsl #48\nmovk x2, #5")
 REG2(t_movk7, "mov x2, x0\nmovk w2, #0xffff\nmovk x2, #0x7777, lsl #48\nmovk x3, #1\nmovk x2, #0x1111, lsl #16")
@@ -2216,6 +2220,7 @@ int main(void)
     R(fl1); R(fl2); R(fl3); R(fl4); R(fl5); R(fl6); R(fl7);
     R(movk); R(movkw); R(movk2); R(movn); R(movk3); R(movk4); R(movk5); R(movk6); R(movk7); R(movz2);
     R(movks0); R(movks16); R(movks32); R(movks48);
+    R(xpaci_live); R(xpacd_live); R(xpaci_dead); R(xpacd_dead);
     RA(ldadd); RA(ldclr); RA(ldeor); RA(ldset); RA(ldsmax); RA(ldsmin); RA(ldumax); RA(ldumin);
     RA(swp); RA(ldaddr); RA(swpl); RA(cas);
     R(stadd); R(stclrb); R(casx2); R(ldapr); R(ldaprb); R(ldraa); R(ldrab); R(stlr);

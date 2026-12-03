@@ -1564,7 +1564,26 @@ static bool t_dp1(tctx *t, uint32_t i)
     int sf = BIT(i, 31);
     unsigned rd = BITS(i, 4, 0), rn = BITS(i, 9, 5), op2 = BITS(i, 20, 16), opc = BITS(i, 15, 10);
     if (BIT(i, 29)) return false;
-    if (op2 == 1) return opc < 16 && a64_pac_valid(i);   /* PAC/AUT: identity; XPACI/XPACD: helper (a64_xpac) */
+    if (op2 == 1) {
+        if (!a64_pac_valid(i)) return false;
+        if (opc < 16 || rd == 31) return true;          /* PAC/AUT: identity */
+        /* XPACI/XPACD: match a64_xpac's measured EL0 strip regime.
+         * Bit 55 selects TTBR1 (set bits 63:47); TTBR0 clears the PAC
+         * field, retaining the top byte only for data pointers. */
+        const uint64_t va = (1ull << 47) - 1;
+        fl_clobber(t);
+        ldx(t, RAX, rd, 1, false);
+        x_test_mi8(&t->b, xm(RBX, CPU_OFF_X(rd) + 6), 0x80);
+        size_t high = x_jcc32(&t->b, XCC_NE);
+        and_imm(t, 1, RAX, va | (opc == 17 ? 0xffull << 56 : 0));
+        size_t done = x_jmp32(&t->b);
+        x_patch32(&t->b, high, xb_len(&t->b));
+        x_mov_ri(&t->b, RCX, ~va);
+        x_alu_rr(&t->b, XOR_, 1, RAX, RCX);
+        x_patch32(&t->b, done, xb_len(&t->b));
+        stx(t, rd, RAX, false);
+        return true;
+    }
     if (op2) return false;
     if ((opc == 3 && sf) || (opc == 2 && !sf)) { /* REV */
         ldx(t, RAX, rn, sf, false);

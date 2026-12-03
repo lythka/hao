@@ -1,5 +1,23 @@
 # Runtime issues and measured scope
 
+## Inline pointer stripping candidate
+
+The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two
+warm MenuBarAgent opens (14.422/14.383 ms in the helper-class timer), and
+11130/10658 in ControlCenter. XPACI/XPACD now emit the same bit transform as
+a64_xpac directly in the block: bit 55 selects the sign-extending upper half;
+the lower half preserves bits 46:0 and, for data pointers, the top byte.
+Live NZCV is saved before host flag operations. Invalid encodings still fall
+back to the interpreter's undefined-instruction handling; XPACLRI is unchanged.
+The new sequence removes one helper call per XPACI/XPACD and introduces no
+guest dispatch exit. Authentication and pointer-validation rules are unchanged.
+
+The instruction fixture matches native ARM in JIT, interpreter, helper-only
+JIT and AOT (1614 rows), including live/dead NZCV for both strip forms. The
+existing pointer-strip fixture also matches native in JIT/interpreter/AOT for
+tagged values, guest return sentinels, native callbacks, threads and signal
+handlers. Full gate and Intel timing remain pending.
+
 ## Lone 64-bit MOVK candidate
 
 Sampled metadata wrappers contain isolated MOVK writes to the high half of
