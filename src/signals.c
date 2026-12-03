@@ -1162,6 +1162,11 @@ bool hao_probe_addr_ok(uint64_t a)
     return !(a >= main_stack_lo && a < main_stack_hi);
 }
 
+bool hao_in_main_stack_window(uint64_t a)
+{
+    return main_stack_bounds() && a >= main_stack_lo && a < main_stack_hi;
+}
+
 void hao_signals_hook(void)
 {
     void (*reg)(int (*)(int, const struct sigaction *, struct sigaction *)) =

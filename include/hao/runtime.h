@@ -508,6 +508,8 @@ bool hao_probe_safe(const hao_thread *t);
 /* a may be read by hao_probe_read8: not in the main thread's stack reservation below its stack, where
  * xnu turns a protection fault into SIGSEGV with SIG_DFL forced (handle_ux_exception) */
 bool hao_probe_addr_ok(uint64_t a);
+/* a lies in [user_stack - MAXSSIZ, user_stack): the main thread's stack and its guard reservation (known bounds only) */
+bool hao_in_main_stack_window(uint64_t a);
 /* Nonempty, nonoverflowing word spans: aligned, or one unaligned word wholly
  * within one page. Same guarded reader and VM-generation-aware unreadable-page
  * cache as block argument scans; both unaligned endpoints check stack guards. */

@@ -315,11 +315,16 @@ static void block_cache_bounds(void)
     block_cache_lo = (uint64_t)(uintptr_t)_dyld_get_shared_cache_range(&size);
     block_cache_hi = block_cache_lo + size;
 }
+/* Nor the main thread's native stack window (signals.c): guest code writes its block literals on its own
+ * stack (on_guest_stack, asked first) or moves them to the heap, never into a native frame, and an
+ * address there can be read only through Mach (xnu takes any protection fault in it for an overflow).
+ * Native code on the main thread passes pointers to its own frames constantly (Swift indirect values
+ * through guest callbacks): one Mach read per such argument was most of MenuBarAgent's argument scan. */
 static bool heap_candidate(uint64_t a)
 {
     if (a < 0x100000000ull || a >= 0x0000800000000000ull || (a & 7)) return false;
     pthread_once(&block_cache_once, block_cache_bounds);
-    return a < block_cache_lo || a >= block_cache_hi;
+    return (a < block_cache_lo || a >= block_cache_hi) && !hao_in_main_stack_window(a);
 }
 static bool heap_guest_block(hao_thread *t, uint64_t a)
 {
