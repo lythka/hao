@@ -698,12 +698,17 @@ def download(c, release_path, cache, acquire, dry_run, assets_from=None, label='
                       options=['run the install command again: it downloads the release again'],
                       untouched='nothing was downloaded or written')
     total = sum(r['size'] for r in rows if not r.get('stream'))   # a streamed one is read by range, not downloaded
-    have = [r for r in rows if acquire['final_path'](cache, r).is_file() and
-            acquire['final_path'](cache, r).stat().st_size == r['size']] if dry_run else []
     c.event('download.plan', files=len(rows), bytes=total, cache=str(cache))
     if dry_run:
+        # what is still to fetch, counted as the plan counts it (space.to_fetch): a bundle member needs its bundle
+        try:
+            need, need_bytes = SPACE.to_fetch(json.loads(Path(release_path).read_text()), cache)
+        except (OSError, ValueError):
+            need, need_bytes = None, None
         c.item('%d files, %s, each checked by size and sha256%s' % (
-            len(rows), human_size(total), ', %d already downloaded' % len(have) if have else ''))
+            len(rows), human_size(total),
+            '' if need is None else ', all already on this Mac' if not need else
+            ', %d to download (%s)' % (need, human_size(need_bytes))))
         return rows
     done = {}
     by_name = {r['name']: r for r in rows}
@@ -792,8 +797,10 @@ def plan_card(c, profile, asm, groups, info, image, release, cache):
         try:
             sp = SPACE.plan(release, cache)
             rows.append(('This Mac', '%.1f GB at the peak, given back at the end' % sp['mac_peak']))
-            if sp.get('download', 0) >= 0.05:
-                rows.append(('Download', '%.1f GB, each file checked against the release' % sp['download']))
+            if sp.get('download_files'):
+                rows.append(('Download', '%d %s, %s, each checked against the release' % (
+                    sp['download_files'], 'file' if sp['download_files'] == 1 else 'files',
+                    human_size(sp['download_bytes']))))
             else:
                 rows.append(('Download', 'nothing: every file is already on this Mac, checked'))
         except Exception:           # the space check that follows stops with the reason
