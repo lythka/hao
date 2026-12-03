@@ -1008,6 +1008,29 @@ int guest_owned_type(const void *type)
            guest_tag_witnesses(&r,m[2]) && guest_witnessed(&r,m[2]);
 }
 
+/* A multi-payload enum the runtime lays out (enum_payloads: swift_initEnumMetadataMultiPayload, no spare
+ * bit, the payload area then one extra tag byte; Enum.cpp, the same code in both runtimes) whose every
+ * payload case's type is settled whole: its tag byte is the case index on both, an empty case's index sits
+ * in the payload area the same way (runtime_tags), and an active payload's bytes are its own, which read
+ * alike. Guest code that knows such an enum's layout statically was compiled against this runtime layout
+ * (IRGen lays a generic enum's bound instances as the runtime does). So every value reads the same to both
+ * witness sets. SwiftUI's Environment<Bool>.Content (a Bool or a KeyPath) is one, inside most modifier
+ * views: it alone kept whole view types unsettled, walked at every guest copy and destroy. DEPTH bounds
+ * nested enum payloads. */
+static int runtime_laid_settled(const void *type, unsigned depth)
+{
+    const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS];
+    uint64_t extent;
+    if (depth > 8) return 0;
+    int n = enum_payloads(type,payloads,&extent);
+    if (n <= 0) return 0;
+    for (int i = 0; i < n; ++i) {
+        int whole = 0;
+        if (!payloads[i] || !settled_node(payloads[i],&whole) || !whole) return 0;
+    }
+    return 1;
+}
+
 int settled_node(const void *type, int *whole)
 {
     reflection r = {
@@ -1072,7 +1095,11 @@ int settled_node(const void *type, int *whole)
     case 0: case 0x305: case 0x203: case 0x204: case 0x300: case 0x304: case 0x306:
         *whole = 1;                     /* objects of the shared native domain, metatypes, Builtins */
         return 1;
-    default:                            /* enums, existentials, anything else: by the value */
+    case 0x201:                         /* a runtime-laid multi-payload enum of settled payloads */
+        if (!runtime_laid_settled(type,0)) return 0;
+        *whole = 1;
+        return 1;
+    default:                            /* other enums, existentials, anything else: by the value */
         return 0;
     }
 }
