@@ -18,20 +18,22 @@ existing pointer-strip fixture also matches native in JIT/interpreter/AOT for
 tagged values, guest return sentinels, native callbacks, threads and signal
 handlers. Full gate and Intel timing remain pending.
 
-## Lone 64-bit MOVK candidate
+## Rejected narrow-store MOVK candidate
 
 Sampled metadata wrappers contain isolated MOVK writes to the high half of
-pointer-authentication modifiers. A lone 64-bit MOVK now uses the existing
-flag-preserving halfword-store sequence even when NZCV is dead. It replaces
-only the addressed 16 bits, avoiding a full-register load, mask and merge;
-the high-halfword case emits two x86 instructions instead of seven. MOVK runs,
-32-bit zero extension and authentication semantics retain their prior paths.
+pointer-authentication modifiers. Reusing the live-flags halfword store for
+lone 64-bit MOVK when flags are dead reduced that case from seven x86
+instructions to two. All native oracles and the clean full gate passed
+(224 passes, zero failures, one expected skip).
 
-The instruction fixture matches native ARM in JIT, interpreter, helper-only
-JIT and AOT (1610 output rows), including all four halfword positions with
-subsequent full-register consumers. Full oracle/gate and Intel timing remain
-pending. Fewer instructions do not establish a speedup: overlapping narrow
-stores and full-register loads can add store-forwarding latency.
+Physical Intel measurements reject that general lowering. In six alternating
+runs (first discarded), the modifier-only loop improved from 0.30 to 0.23 s
+median user CPU time, but the loop with immediate full-register consumers
+regressed from 1.02 to 2.63 s. Both use 100 million iterations and match native
+output. Partial-store forwarding is the likely cause of the consumer penalty;
+the timing, rather than that inference, determines the rejection. The previous
+full-register merge is restored. Additional halfword-position fixture coverage
+is retained; the pre-existing live-NZCV path is unchanged.
 
 ## Aligned stack-pair load candidate
 
