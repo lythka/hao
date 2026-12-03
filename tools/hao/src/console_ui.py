@@ -691,11 +691,27 @@ class Console:
             grid.add_column(overflow='fold')
             for label, value in card.get('rows', []):
                 grid.add_row(label, Text.from_ansi(str(value)))
-            parts = [Text.from_ansi(card['title']), Text(''), grid]
+            parts = [Text.from_ansi(card['title'])]
+            if card.get('sub'):
+                parts.append(Text('   ' + card['sub'], style=self.style('dim')))
+            if card.get('steps'):
+                steps = Table.grid(padding=(0, 2))
+                steps.add_column(style=self.style('hao'), no_wrap=True)
+                steps.add_column(overflow='fold')            # a long step wraps under itself, not under its number
+                for i, step in enumerate(card['steps'], 1):
+                    steps.add_row(str(i), Text.from_ansi(step))
+                parts += [Text(''), Text(card.get('steps_title') or 'Next', style='bold'), steps]
+            for note in card.get('notes') or ():
+                parts += [Text(''), Text(note, style=self.style('dim'))]
             if card.get('next'):
                 parts += [Text('')] + [Text.from_ansi(line) for line in card['next']]
-            self.block(Panel(Group(*parts), border_style=self.style('ok'), padding=(1, 2), expand=False))
-            for line in more:          # what the card does not hold (the kit kept, the custody advice) still shows
+            if grid.row_count:
+                parts += [Text(''), grid]
+            if card.get('footer'):
+                parts += [Text(''), Text.from_ansi(self.paint('dim', '') + card['footer'])]
+            self.block(Panel(Group(*parts), border_style=self.style('ok'), padding=(1, 2), width=min(self.width(), 80)))
+            # what the card does not hold (the kit kept on this Mac) still shows; its own lines are in the card
+            for line in more[:len(more) - len(card.get('plain') or ())]:
                 self.print(self.paint('dim', line), 'quiet')
             return
         self.print('%s %s%s' % (lead or self.ok, text, '  ' + self.paint('dim', 'in ' + elapsed(took))

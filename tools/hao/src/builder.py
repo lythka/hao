@@ -269,6 +269,23 @@ def generic_stand_in(profile):
     return profile.get('from') == 'model' and is_generic_target(profile.get('target'))
 
 
+def names():
+    try:
+        return json.loads((Path(__file__).resolve().parents[1] / 'data' / 'names.json').read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def model_name(model):
+    """Apple's name for MODEL ("MacBook Pro (13-inch, Mid 2012)"), or MODEL itself (tools/hao/data/names.json)."""
+    return names().get('models', {}).get(model or '', model)
+
+
+def macos_name(build):
+    """"macOS 27.2.1 (26B131)" for a golden BUILD, or "macOS 27 (BUILD)"."""
+    return 'macOS %s (%s)' % (names().get('macos', {}).get(build or '', '27'), build) if build else 'macOS 27'
+
+
 def shown_model(profile):
     """The model as the user reads it: GENERIC_FOR for the generic image's stand-in, else the model."""
     return GENERIC_FOR if generic_stand_in(profile) else profile.get('model')

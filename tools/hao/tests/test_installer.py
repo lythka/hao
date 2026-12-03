@@ -663,7 +663,8 @@ class CreateInstallerTest(AsCheckout):
         self.assertIn('[2/3] Prepare', text)
         self.assertIn('fixes for MacBookPro9,2', text)
         self.assertIn('[3/3] Build', text)
-        self.assertIn('installer opens automatically', text)
+        self.assertIn('installer opens by itself', text)
+        self.assertEqual(text.count('Keep the USB installer with you'), 1)        # once, at the end
         self.assertIn('ejected: you can unplug it', text)
         self.assertIn(['diskutil', 'eject', '/dev/disk4'], host.calls)
         self.assertEqual(writes(host), [])                # the fake writer touched no disk

@@ -53,6 +53,15 @@ DOCTOR_CHECKS = DOCTOR.checks    # hao doctor's survey; tests put a fake here
 STEPS = ('Download', 'Prepare', 'Build')
 
 
+def launcher():
+    """hao-VERSION/hao, which the bootstrap leaves in the release folder, as the user types it (~/...), or None."""
+    path = TOP.parent / 'hao'
+    if not path.is_file():
+        return None
+    home = str(Path.home())
+    return '~' + str(path)[len(home):] if str(path).startswith(home + '/') else str(path)
+
+
 def report_option(env=None, where=None):
     """How to save a report, in the words of where hao runs. The stick's launchers export HAO_STICK (the HAO volume):
     there the report command is the stick's own; in the Recovery's installer window (HAO_INSTALLER_SESSION) there is no
@@ -67,10 +76,8 @@ def report_option(env=None, where=None):
                 'attach it to a GitHub issue)' % env['HAO_STICK'])
     if (where or FD.where(env)) == 'installed':
         return 'report it: hao report writes a file to attach to a GitHub issue (no names, serials or addresses)'
-    launcher = TOP.parent / 'hao'          # the bootstrap leaves it in the release folder (hao-VERSION/hao)
-    if launcher.is_file():
-        home = str(Path.home())
-        shown = '~' + str(launcher)[len(home):] if str(launcher).startswith(home + '/') else str(launcher)
+    shown = launcher()
+    if shown:
         return ('report it: %s report writes a file to attach to a GitHub issue (no names, serials or addresses)'
                 % shown)
     return ('report it: run the install command again with "sh -s -- report" in place of "sh" at its end; it '
@@ -1035,7 +1042,6 @@ def _create_installer(a, c, host, acquire=None):
                           untouched='nothing was downloaded or written', options=['use a bigger drive'])
         c.print('Image  %s  (%.1f GB, made on this Mac)' % (bundle.name, STICK.tree_bytes(bundle) / 1e9))
     BUILD.show_statement(c)                 # every run, before any confirmation (owner O-2)
-    c.print(STICK.CUSTODY, 'quiet')
     if not a.dry_run and not image:
         c.print('')
         expect = dict(identity=DISKS.identity(host, disk), policy='external', minimum=minimum, sources=a.sources)
@@ -1201,53 +1207,65 @@ def _create_installer(a, c, host, acquire=None):
     if estimate:
         PROG.plan_mark(c, estimate, 'write', 'done', seconds=c.clock() - began)
     c.event('stick.written', stick=rec)
-    left = (finish_kit(a, c, kit) if kit is not None else []) + [STICK.CUSTODY]
+    left = finish_kit(a, c, kit) if kit is not None else []
     c.build_task.on_tick = None
     c.build_task.total = None
     c.build_task.tail = ''
     c.build_task.end(True)
     if image:
-        c.done('USB installer image written: %s' % image, disk=disk, more=left,
-               card=done_card(c, a, profile, release, image=image))
+        card = done_card(c, a, profile, release, image=image)
+        c.done('USB installer image written: %s' % image, disk=disk, more=left + plain_done(card), card=card)
         return 0
     # the writer leaves the stick unmounted; eject it, so the last line can say it may be unplugged
     ejected = host.run(['diskutil', 'eject', '/dev/' + disk], check=False, timeout=300).returncode == 0
-    c.done('the USB installer is ready%s. On the Intel Mac: hold Option while it starts, choose EFI Boot, then in the '
-           'Recovery the installer opens automatically' % (
+    card = done_card(c, a, profile, release, drive=getattr(a, 'drive_label', None) or disk, ejected=ejected)
+    c.done('the USB installer is ready%s' % (
                ' and ejected: you can unplug it' if ejected else
                ' (it could not be ejected: eject it in Finder before unplugging)'), disk=disk, ejected=ejected,
-           more=left, card=done_card(c, a, profile, release, drive=getattr(a, 'drive_label', None) or disk,
-                                     ejected=ejected))
+           more=left + plain_done(card), card=card)
     return 0
 
 
+def next_steps(model):
+    """What to do on the Mac the installer is for, as README.md's install steps say it (card and plain alike)."""
+    short = BUILD.model_name(model).split(' (')[0]
+    return ['Plug the USB drive into the %s, with its power adapter.' % short,
+            'Hold Option while it starts, and choose EFI Boot. The installer opens by itself.',
+            'Choose the internal disk and confirm: it is erased. Installing takes several hours (it rebuilds the '
+            'shared cache); the Mac then restarts into Setup Assistant.']
+
+
 def done_card(c, a, profile, release, image=None, drive=None, ejected=False):
-    """The end of create-installer (Console.done's card): what was made, the next steps on the Mac it is for, and a
-    receipt of what was checked."""
+    """The end of create-installer (Console.done's card): what was made and for which Mac, the next steps there, the
+    custody advice, then a receipt of what was made and checked."""
     model = BUILD.shown_model(profile)
-    rows = [('For', model)]
+    name = BUILD.model_name(model)
+    sub = '%s for the %s' % (BUILD.macos_name((release or {}).get('golden_build')), name)
+    rows = []
     if release:
-        rows.append(('Release', '%s%s' % (release.get('version') or release.get('release') or '',
-                                          '' if release.get('unsigned') else ', signed')))
+        rows.append(('Release', '%s · %s' % (release.get('version') or release.get('release') or '',
+                                             'not signed (developer preview)' if release.get('unsigned') else 'signed')))
     if image:
         rows.append(('Image', str(image)))
-        nxt = ['Write it to a USB drive of 64 GB or more, or start a virtual machine from it.']
+        steps, head = ['Write it to a USB drive of 64 GB or more, or start a virtual machine from it.'], 'Next'
     else:
-        rows.append(('Drive', '%s%s' % (drive, ', ejected: you can unplug it' if ejected else
-                                         ': eject it in the Finder before unplugging')))
-        nxt = [c.paint('bold', 'Next, on the %s' % model),
-               '%s  Plug in the USB drive and the power adapter.' % c.paint('hao', '1'),
-               '%s  Hold %s while it starts, and choose %s.' % (c.paint('hao', '2'), c.paint('bold', 'Option'),
-                                                             c.paint('bold', 'EFI Boot')),
-               '%s  Choose %s. It erases the internal disk.' % (c.paint('hao', '3'),
-                                                                 c.paint('bold', 'Install macOS Golden Gate')),
-               c.paint('dim', '   Installing takes a while (it rebuilds the shared cache), then Setup Assistant opens.')]
+        rows.append(('Drive', '%s · %s' % (drive, 'ejected: you can unplug it' if ejected else
+                                           'eject it in the Finder before unplugging')))
+        steps, head = next_steps(model), 'Next, on the %s' % name.split(' (')[0]
     rows.append(('Time', console_elapsed(c.clock() - c.started)))
-    nxt += ['', c.paint('dim', 'Something wrong later?  ') + c.paint('bold', 'hao report') +
-            c.paint('dim', ' writes a file to attach to an issue.')]
     title = '%s  %s' % (c.ok, c.paint('bold', 'The USB installer image is ready' if image else
                                       'The USB installer is ready'))
-    return dict(title=title, rows=rows, next=nxt)
+    return dict(title=title, sub=sub, steps_title=head, steps=steps, notes=[STICK.CUSTODY], rows=rows,
+                footer='Something wrong later?  %s writes a file to attach to an issue.' % c.paint(
+                    'bold', '%s report' % (launcher() or 'hao')))
+
+
+def plain_done(card):
+    """The card's content as plain lines (piped output, --quiet, the log): the same steps, in the same words."""
+    out = [card['sub'], '%s:' % card['steps_title']]
+    out += ['  %d  %s' % (i, step) for i, step in enumerate(card['steps'], 1)]
+    card['plain'] = out + card['notes']     # Console.done leaves these out under the card, which shows them itself
+    return card['plain']
 
 
 def console_elapsed(seconds):
