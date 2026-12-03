@@ -111,6 +111,27 @@ class Elements(unittest.TestCase):
             self.assertEqual(r.returncode, 1)
             self.assertIn('kernel-patch:p', r.stderr)
 
+    def test_the_users_own_config_needs_no_hao_reasons(self):
+        # 12-03: a Surface Book install (create-installer --opencore) stopped on the user's own Booter quirks and kexts;
+        # build-efi keeps their configuration as config-yours.plist, and what is in it is theirs to choose
+        with tempfile.TemporaryDirectory() as d:
+            path, yours = Path(d) / 'config.plist', Path(d) / 'config-yours.plist'
+            mine = config()
+            path.write_bytes(plistlib.dumps(mine))
+            run = lambda: subprocess.run([sys.executable, '-I', str(PATCH / 'src/config_reasons.py'), 'check', str(path)],
+                                         capture_output=True, text=True)
+            self.assertEqual(run().returncode, 1)                     # without the user's file: refused, as before
+            yours.write_bytes(plistlib.dumps(mine))
+            r = run()
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("are the user's own", r.stdout)
+            added = dict(mine, Kernel=dict(mine['Kernel'], Patch=mine['Kernel'].get('Patch', []) +
+                                           [{'Comment': 'hao-added', 'Enabled': True}]))
+            path.write_bytes(plistlib.dumps(added))                   # something not in theirs still needs a reason
+            r = run()
+            self.assertEqual(r.returncode, 1)
+            self.assertIn('kernel-patch:hao-added', r.stderr)
+
     def test_apply_runs_the_check_on_the_finished_config(self):
         script = (PATCH / 'apply.sh').read_text()
         lint = script.index('plutil -lint "$ESP/EFI/OC/config.plist"')
