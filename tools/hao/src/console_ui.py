@@ -65,6 +65,7 @@ SGR_8 = {'ok': '32', 'bad': '1;31', 'warn': '33', 'bar': '1', 'bold': '1', 'dim'
          'apple': '90', 'tahoe': '34', 'oclp': '35', 'hao': '36'}
 ORIGINS = {'apple': 'Apple', 'tahoe': 'Tahoe', 'oclp': 'OCLP', 'hao': 'hao'}
 ANSI = re.compile(r'\033\[[0-9;]*m')
+CONTROL = re.compile(r'\033\[[0-9;?]*[A-Za-z]')     # any control sequence: colours, cursor moves, modes
 ERASED = re.compile(r'([Ee]verything on (?:it|\S+(?: [^.?]*?)?) will be erased|will be erased)')
 
 
@@ -262,7 +263,7 @@ def bar(fraction, width, utf=True):
 
 
 def plain(text):
-    return ANSI.sub('', text) if isinstance(text, str) else text
+    return CONTROL.sub('', text) if isinstance(text, str) else text
 
 
 def level_of(a):
@@ -325,18 +326,47 @@ class PlainSurface:
 
     def stop(self):
         self.c._clear_live()
+        self.c._end_sync()
 
     def release(self, task):
         self.c._clear_live()
+        self.c._end_sync()
 
     def pause(self):
         self.c._clear_live()
+        self.c._end_sync()
 
     def resume(self):
         self.c._draw_live()
 
     def save(self, path):
         return False
+
+
+SYNC_BEGIN, SYNC_END = '\033[?2026h', '\033[?2026l'    # synchronized output (DEC mode 2026)
+
+
+def synced(env):
+    """Whether frames are sent as synchronized updates: the terminal shows a whole frame or none, so a redraw never
+    shows its erased lines (iTerm2, Ghostty, kitty, WezTerm, foot, Windows Terminal; others ignore the mode).
+    HAO_NO_SYNC=1 turns it off."""
+    return not env.get('HAO_NO_SYNC') and env.get('TERM') not in ('dumb', 'linux')
+
+
+class Synced:
+    """A stream whose every write is one synchronized update: Rich writes each frame (erase, then the new lines) with
+    one write, which a buffered stdout splits into 8 KB pieces the terminal would paint one by one."""
+
+    def __init__(self, stream):
+        self.stream = stream
+
+    def write(self, text):
+        if text:
+            self.stream.write(SYNC_BEGIN + text + SYNC_END)
+        return len(text)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
 
 
 class RichSurface:
@@ -352,7 +382,8 @@ class RichSurface:
         # Rich reads TERM, NO_COLOR and the rest from os.environ unless told otherwise; it gets the console's own
         # environment, so a Console given an environment draws as that environment says (TERM=dumb or NO_COLOR
         # inherited by the process no longer turns the live region or the colours off behind the console's back).
-        self.rc = RichConsole(file=c.out, force_terminal=True, color_system='truecolor', highlight=False, markup=False,
+        self.rc = RichConsole(file=Synced(c.out) if synced(c.env) else c.out, force_terminal=True,
+                              color_system='truecolor', highlight=False, markup=False,
                               emoji=False, soft_wrap=False, width=c.width(), _environ=c.env)
         import io
         self.rec = RichConsole(file=io.StringIO(), force_terminal=True, color_system='256', highlight=False,
@@ -639,6 +670,9 @@ class Console:
     def _clear_live(self):
         rows = getattr(self, '_live_rows', 0)
         if self.animate and rows:
+            if synced(self.env) and not getattr(self, '_sync_open', False):
+                self.out.write(SYNC_BEGIN)          # closed by the draw that follows (_draw_live) or by _end_sync
+                self._sync_open = True
             self.out.write('\r\033[K')
             for _ in range(rows - 1):
                 self.out.write('\033[1A\r\033[K')
@@ -655,7 +689,16 @@ class Console:
                 lines.extend(textwrap.wrap(plain(part), width=max(1, self.width() - 1), replace_whitespace=False))
             self.out.write('\n'.join(lines))
             self._live_rows = len(lines)
+            self._end_sync()
             self.out.flush()
+        else:
+            self._end_sync()
+
+    def _end_sync(self):
+        if getattr(self, '_sync_open', False):
+            self.out.write(SYNC_END)
+            self.out.flush()
+            self._sync_open = False
 
     def col(self):
         """The check column, moved left on a narrow terminal so a line with its time still fits."""

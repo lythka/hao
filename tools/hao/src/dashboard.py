@@ -25,7 +25,7 @@ import sys
 import time
 
 WIDE = 120          # from this many columns the wide layout
-CARD_MAX = 160      # the widest a card or the dashboard grows
+CARD_MAX = 10 ** 4  # no cap: a card and the dashboard take the whole window (owner, 12-03: "use the full terminal size")
 PROSE_MAX = 100     # the widest a paragraph's line is (longer lines are hard to read)
 SPARK = {True: '▁▂▃▄▅▆▇█', False: '_.-=*#'}
 NOTIFY_AFTER = 60   # seconds: a command that took this long rings and notifies when it ends
@@ -276,7 +276,7 @@ def dashboard(view):
     steps = Table.grid(padding=(0, 1), expand=True)
     steps.add_column(width=1, no_wrap=True)
     steps.add_column(ratio=1, no_wrap=True, overflow='ellipsis')
-    steps.add_column(no_wrap=True)
+    steps.add_column(no_wrap=True, min_width=max([len(st.get('origin') or '') for st in plan] + [0]) + 2)
     steps.add_column(justify='right', no_wrap=True, min_width=7)
     running = None
     rows = []
@@ -311,7 +311,12 @@ def dashboard(view):
 
     # the running step: its name, what it does now, its bar with bytes, rate and time left, the throughput, the tail
     right = []
-    pane = max(30, ((W - 12) * 2 // 5 if W < 150 else (W - 12) // 2) - 2)
+    # the steps pane is as wide as its longest row (mark, name, origin, time), never more than 2/3 of the panel; the
+    # running step's pane takes the rest of the window, however wide (owner 12-03: no empty gap in the step list)
+    natural = 2 + max([len(st['label']) for st in plan] + [10]) + 1 + \
+        max([len(st.get('origin') or '') for st in plan] + [0]) + 2 + 1 + 8
+    left_w = min(natural, (W - 13) * 2 // 3)
+    pane = max(30, W - 16 - left_w)     # borders 2, panel padding 4, the rule 1, the gaps between the three cells 8
     if running:
         title = Text()
         title.append(running['label'], style='bold')
@@ -355,10 +360,9 @@ def dashboard(view):
         right += [Text('')] + [Text(t, style=dim, no_wrap=True, overflow='ellipsis') for t in tail]
 
     body = Table.grid(expand=True, padding=(0, 2))
-    narrowish = W < 150             # 120 to 149 columns: the step names keep more of the room
-    body.add_column(ratio=3 if narrowish else 1)
+    body.add_column(width=left_w)
     body.add_column(width=1)
-    body.add_column(ratio=2 if narrowish else 1)
+    body.add_column(ratio=1)
     tall = max(len(rows), len(right))
     rule = Text('\n'.join(['│' if utf else '|'] * tall), style=dim)
     body.add_row(steps, rule, Group(*right))
