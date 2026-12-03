@@ -125,6 +125,7 @@ static uint64_t facts_generation(void)
     uint64_t g = (epoch / 2 + hao_image_generation() + __atomic_load_n(&defs_ready, __ATOMIC_ACQUIRE)) & FACTS_GEN_MASK;
     return g ? g : 1;
 }
+uint64_t walk_memo_generation(void) { return facts_generation(); }
 /* An image's install name (LC_ID_DYLIB) and LC_UUID; NULL for one without both. */
 static const char *header_identity(const struct mach_header *header, uint64_t uuid[2])
 {

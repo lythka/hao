@@ -60,3 +60,25 @@ bench("color", Color.red as Color?)
 bench("edges", EdgeInsets(top: 1, leading: 2, bottom: 3, trailing: 4) as EdgeInsets?)
 bench("alignment", Alignment.center as Alignment?)
 bench("anyview", AnyView(Text("x")) as AnyView?)
+// Larger values of the kinds a SwiftUI process's commit handlers copy and destroy through native witnesses
+// (MenuBarAgent, 2026-12-02: most of its main thread's hao time): a modifier chain of views, and a record of
+// many optional references, enums and collections.
+struct Record {
+    var a: C?, b: C?, c: C?, d: C??, e: Multi?, f: Int, g: String?, h: [Int]?, j: Tagged?
+    var k: (C?, Int, C?), l: Font?, m: Color?, n: Text?, o: AnyHashable?, p: Generic<C?>?
+}
+let record = Record(a: C(1), b: nil, c: C(3), d: .some(nil), e: .b(C(4)), f: 5, g: "g", h: [1],
+                    j: .word(1), k: (nil, 2, C(5)), l: .body, m: .red, n: Text("n"), o: AnyHashable(7), p: .pair(nil, C(1)))
+bench("record", record)
+bench("recordopt", record as Record?)
+@MainActor func views() -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+        Text("Title").font(.headline).foregroundColor(.primary)
+        HStack { Image(systemName: "wifi"); Text("Wi-Fi").padding(.horizontal, 6); Spacer(); Toggle("", isOn: .constant(true)) }
+            .padding(8).background(Color.gray.opacity(0.2)).cornerRadius(8)
+        Text("Detail").font(.caption).opacity(0.7).frame(maxWidth: .infinity, alignment: .leading)
+    }.padding()
+}
+bench("viewtree", MainActor.assumeIsolated { views() })
+bench("anyhashable", AnyHashable("key") as AnyHashable?)
+bench("dictionary", ["a": C(1), "b": nil] as [String: C?]?)

@@ -93,6 +93,9 @@ static int holds_archdiff(reflection *r, const void *type, unsigned depth);
  * of its type, a REFUSE row, a nil past the patch capacity. */
 #define WRONG(r) ((r)->passes |= HAO_SV_KNOWN_WRONG, 0)
 static int scalar_only(reflection *r, const void *type, unsigned depth);
+static int selected(reflection *r, const void *type, empty_plan *out, unsigned depth);
+static int function_xi_word(reflection *r, const void *type, uint64_t *offset);
+static int byte_value_xi(reflection *r, const void *type, uint64_t *offset, unsigned *first, uint32_t *xi);
 static int guest_tag_witnesses(reflection *r, const void *g);
 static int native_tag_witnesses(reflection *r, const void *payload);
 static int native_empty_case(const void *payload, uint64_t offset, unsigned empty, uint64_t word);
@@ -172,7 +175,7 @@ static unsigned existential_metatype_tables(const void *type)
  * inside its parent, so the word lies inside every level once it lies
  * inside the innermost struct or tuple. */
 static int selected_leaf(reflection *r, const void *type, uintptr_t kind, empty_plan *out);
-static int selected(reflection *r, const void *type, empty_plan *out, unsigned depth)
+static int selected_walk(reflection *r, const void *type, empty_plan *out, unsigned depth)
 {
     uint64_t top = 0, offset = 0, last_size = 0, last_at = 0;
     unsigned consumed = 0;
@@ -418,7 +421,7 @@ static int function_value(reflection *r, const void *type)
  * value witness tables), down to a function value that is not a block
  * (function_value). Those inhabitants are code words 0..0x7ffffffe on both
  * architectures, so an Optional over such a type has the same nil on both. */
-static int function_xi_word(reflection *r, const void *type, uint64_t *offset)
+static int function_xi_word_walk(reflection *r, const void *type, uint64_t *offset)
 {
     uint64_t at = 0;
     for (unsigned depth = 0; depth <= HAO_SV_DEPTH_LIMIT; ++depth) {
@@ -456,12 +459,112 @@ static int function_xi_word(reflection *r, const void *type, uint64_t *offset)
     return 0;
 }
 
+/* Answers about a type alone (no value) the walk asks for every value of it, kept per (metadata, facts
+ * generation): each was a search of the type's fields through reflection on every guest call of a native
+ * witness (MenuBarAgent 2026-12-02: most of the walk's time). Only the reflection functions every walk uses
+ * (reflect_count_fn ...) are asked, so the answers depend on nothing else; a generation of 0 (an image
+ * changing) or one that moved while answering keeps nothing. */
+static hao_gmap carriers = HAO_GMAP_INIT(5, 3, 8, 18);   /* (metadata, generation, known layout) -> carrier, offset */
+static hao_gmap scalars = HAO_GMAP_INIT(3, 2, 8, 18);    /* (metadata, generation) -> scalar_only */
+static void reflect_remember(hao_gmap *m, const uint64_t *key, const uint64_t *value, unsigned n);
+static const void *xi_carrier_walk(reflection *r, const void *type, int known, uint64_t *offset);
+static int scalar_only_walk(reflection *r, const void *type, unsigned depth);
+static const void *xi_carrier(reflection *r, const void *type, int known, uint64_t *offset)
+{
+    if (r->noprune) return xi_carrier_walk(r,type,known,offset);
+    uint64_t gen = walk_memo_generation();
+    uint64_t key[3] = {(uint64_t)(uintptr_t)type, gen, known && r->known_layout ? (uint64_t)(uintptr_t)r->known_layout : 0};
+    const uint64_t *e = gen ? hao_gmap_get(&carriers,key) : NULL;
+    if (e) {
+        if (e[3]) *offset = e[4];
+        return (const void *)(uintptr_t)e[3];
+    }
+    uint64_t at = 0;
+    const void *carrier = xi_carrier_walk(r,type,known,&at);
+    if (carrier) *offset = at;
+    uint64_t value[2] = {(uint64_t)(uintptr_t)carrier, at};
+    if (gen && type && gen == walk_memo_generation()) reflect_remember(&carriers,key,value,2);
+    return carrier;
+}
+static int scalar_only(reflection *r, const void *type, unsigned depth)
+{
+    if (depth || r->noprune) return scalar_only_walk(r,type,depth);
+    uint64_t gen = walk_memo_generation();
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&scalars,key) : NULL;
+    if (e) return (int)e[2];
+    int ok = scalar_only_walk(r,type,0);
+    uint64_t value = (uint64_t)ok;
+    if (gen && type && gen == walk_memo_generation()) reflect_remember(&scalars,key,&value,1);
+    return ok;
+}
+
+/* The same kept answers for the plans the walk's rules read a value by: where an Optional's nil lies
+ * (selected), the code word of a function payload (function_xi_word), and a byte-valued payload's
+ * inhabitants (byte_value_xi). Each searched the type's fields on every value. */
+static hao_gmap selections = HAO_GMAP_INIT(7, 3, 8, 18);   /* (metadata, generation, known layout) -> ok, size, offset, consumed */
+static hao_gmap fn_words = HAO_GMAP_INIT(4, 2, 8, 18);     /* (metadata, generation) -> ok, offset */
+static hao_gmap byte_xis = HAO_GMAP_INIT(6, 2, 8, 18);     /* (metadata, generation) -> ok, offset, first, xi */
+static int selected_walk(reflection *r, const void *type, empty_plan *out, unsigned depth);
+static int function_xi_word_walk(reflection *r, const void *type, uint64_t *offset);
+static int byte_value_xi_walk(reflection *r, const void *type, uint64_t *offset, unsigned *first, uint32_t *xi);
+static int selected(reflection *r, const void *type, empty_plan *out, unsigned depth)
+{
+    if (depth || r->noprune) return selected_walk(r,type,out,depth);
+    uint64_t gen = walk_memo_generation();
+    uint64_t key[3] = {(uint64_t)(uintptr_t)type, gen, (uint64_t)(uintptr_t)r->known_layout};
+    const uint64_t *e = gen ? hao_gmap_get(&selections,key) : NULL;
+    if (e) {
+        if (e[3]) *out = (empty_plan){e[4], e[5], (uint32_t)e[6]};
+        return (int)e[3];
+    }
+    empty_plan p = {0, 0, 0};
+    int ok = selected_walk(r,type,&p,0);
+    if (ok) *out = p;
+    uint64_t value[4] = {(uint64_t)ok, p.size, p.offset, p.consumed};
+    if (gen && type && gen == walk_memo_generation()) reflect_remember(&selections,key,value,4);
+    return ok;
+}
+static int function_xi_word(reflection *r, const void *type, uint64_t *offset)
+{
+    if (r->noprune) return function_xi_word_walk(r,type,offset);
+    uint64_t gen = walk_memo_generation();
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&fn_words,key) : NULL;
+    if (e) { if (e[2]) *offset = e[3]; return (int)e[2]; }
+    uint64_t at = 0;
+    int ok = function_xi_word_walk(r,type,&at);
+    if (ok) *offset = at;
+    uint64_t value[2] = {(uint64_t)ok, at};
+    if (gen && type && gen == walk_memo_generation()) reflect_remember(&fn_words,key,value,2);
+    return ok;
+}
+static int byte_value_xi(reflection *r, const void *type, uint64_t *offset, unsigned *first, uint32_t *xi)
+{
+    if (r->noprune) return byte_value_xi_walk(r,type,offset,first,xi);
+    uint64_t gen = walk_memo_generation();
+    uint64_t key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&byte_xis,key) : NULL;
+    if (e) {
+        if (e[2]) { *offset = e[3]; *first = (unsigned)e[4]; *xi = (uint32_t)e[5]; }
+        return (int)e[2];
+    }
+    uint64_t at = 0;
+    unsigned f = 0;
+    uint32_t x = 0;
+    int ok = byte_value_xi_walk(r,type,&at,&f,&x);
+    if (ok) { *offset = at; *first = f; *xi = x; }
+    uint64_t value[4] = {(uint64_t)ok, at, f, x};
+    if (gen && type && gen == walk_memo_generation()) reflect_remember(&byte_xis,key,value,4);
+    return ok;
+}
+
 /* The enum (kind 0x201) whose extra inhabitants TYPE's are: TYPE itself, or
  * through Optionals and the first field with the most inhabitants of a
  * struct or tuple (with KNOWN, a struct only where r->known_layout admits
  * it), each step checked against the value witness tables. *OFFSET is the
  * enum's offset in TYPE. */
-static const void *xi_carrier(reflection *r, const void *type, int known, uint64_t *offset)
+static const void *xi_carrier_walk(reflection *r, const void *type, int known, uint64_t *offset)
 {
     uint64_t at = 0;
     for (unsigned depth = 0; depth <= HAO_SV_DEPTH_LIMIT; ++depth) {
@@ -694,7 +797,7 @@ int arm_struct_xi(const void *const *fields, const uint8_t *tags, size_t n, uint
  * count. Measured: `Optional<ToolbarItemGroup<V>>`, whose inhabitants are
  * its trailing Bool's (nil the byte 2 on both; tests/host/swiftlayout.swift
  * section M). */
-static int byte_value_xi(reflection *r, const void *type, uint64_t *offset, unsigned *first, uint32_t *xi)
+static int byte_value_xi_walk(reflection *r, const void *type, uint64_t *offset, unsigned *first, uint32_t *xi)
 {
     const void *boolean = HAO_DLSYM("$sSbN");
     uint64_t at = 0;
@@ -803,7 +906,7 @@ static int native_owned_opaque(reflection *r, const void *type)
  * k on arm64 and 2k on x86_64). A scalar's inhabitants and spare bits are
  * the same on both, so the compiler and the runtime lay out every enum of
  * them alike, and a value is the same bytes on both whatever its case. */
-static int scalar_only(reflection *r, const void *type, unsigned depth)
+static int scalar_only_walk(reflection *r, const void *type, unsigned depth)
 {
     /* Every type of the tree below TYPE, on an explicit stack, as deep as the
      * types go (Common.h caps). */
@@ -1445,6 +1548,7 @@ static hao_gmap reflect_counts = HAO_GMAP_INIT(2, 1, 6, 14);   /* metadata -> co
 static hao_gmap reflect_fields = HAO_GMAP_INIT(5, 2, 8, 16);   /* (metadata, index) -> child, offset, strong | var << 1 */
 static void reflect_remember(hao_gmap *m, const uint64_t *key, const uint64_t *value, unsigned n)
 {
+    if (m->keys + n > m->words) abort();   /* a table narrower than what it keeps: would overwrite the next entry */
     hao_crit_enter(); pthread_mutex_lock(&reflect_lock);
     bool fresh;
     uint64_t *slot = hao_gmap_claim(m,key,&fresh);
@@ -1454,6 +1558,8 @@ static void reflect_remember(hao_gmap *m, const uint64_t *key, const uint64_t *v
     }
     pthread_mutex_unlock(&reflect_lock); hao_crit_leave();
 }
+/* The same for the walk's other files (Common.c): one lock for every kept answer, reset in the fork child. */
+void sv_remember(hao_gmap *m, const uint64_t *key, const uint64_t *value, unsigned n) { reflect_remember(m,key,value,n); }
 static intptr_t SWIFT reflect_count(const void *type)
 {
     const uint64_t *e = hao_gmap_get1(&reflect_counts,(uint64_t)(uintptr_t)type);
@@ -1893,7 +1999,7 @@ static int collect_inner(reflection *r, const void *type, const unsigned char *v
     if (kind == 0x202) {
         const void *const *m = type;
         const witnesses *payload = vwt(m[2]);
-        int byte_case = common_byte_optional_case(type,value);
+        int byte_case = r->noprune ? common_byte_optional_case_fresh(type,value) : common_byte_optional_case(type,value);
         if (byte_case >= 0) {
             if (byte_case) { r->passes |= HAO_SV_PASS_INACTIVE; return 1; } /* inactive payload remains opaque */
             return collect(r,m[2],value,base,out,capacity,used,depth + 1);
@@ -2300,6 +2406,142 @@ static int plain_aggregate(reflection *r, const void *type)
     return plain;
 }
 
+/* A plain aggregate's flat plan: what aggregate_walk does over its fields and every plain aggregate below
+ * them, judged once per (metadata, facts generation, depth, walk mode) instead of per value. Its leaves are
+ * the fields aggregate_walk hands to collect, in the order it does; a leaf whose collect is decided by the
+ * type alone (flat_leaf_static: the rules collect and collect_inner apply before they read a byte) is left
+ * out, its pass class kept for the plan. Each value then walks only the leaves that read it. The walk of a
+ * SwiftUI value visited ~100 fields per copy on every guest call of a native witness (MenuBarAgent
+ * 2026-12-02: most of its main thread); its plan has a few. Not in a survey (whose bookkeeping is per
+ * aggregate) nor under the differential check (noprune). */
+enum { FLAT_COLLECT, FLAT_WEAK };   /* WEAK: live weak ObjC storage refuses (field_at), else collect */
+typedef struct { uint64_t offset; const void *type, *parent; uint32_t depth, kind; } flat_leaf;
+typedef struct { uint32_t n, passes; flat_leaf leaf[]; } flat_plan;
+enum { FLAT_MAX_LEAVES = 4096 };
+static hao_gmap flat_plans = HAO_GMAP_INIT(5, 4, 8, 16);   /* (metadata, generation, depth|mode, known_layout) -> plan */
+
+/* collect of TYPE (a field at DEPTH) where it is settled by the type alone: 1 with *PASS its pass class;
+ * 0 where collect would read the value (or refuse). */
+static int flat_leaf_static(reflection *r, const void *type, unsigned depth, unsigned *pass)
+{
+    if ((r->boxed || r->existentials) && guest_witnessed(r,type)) { *pass = HAO_SV_PASS_OWNED; return 1; }
+    if (depth > HAO_SV_DEPTH_LIMIT || r->nest + 1 > 32) return 0;
+    if (plain_aggregate(r,type)) return 0;
+    const witnesses *v = vwt(type);
+    uintptr_t kind = r->kind(type);
+    const void *const *m = type;
+    if (v->size > HAO_SV_AGGREGATE_LIMIT) return 0;
+#ifdef HAO_SWIFT_VALUE_RUNTIME
+    walk_fact f;
+    if (walk_fact_of(type,&f)) {
+        if (f.verdict == WALK_FACT_SAME) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
+        if (f.verdict != WALK_FACT_DYNAMIC) return 0;
+    } else if (kind == 0x202 && m[1] == r->optional && m[2] && walk_fact_of(m[2],&f)) return 0;
+#endif
+    int opaque = r->opaque || native_opaque(r,type);
+    if (!opaque && holds_archdiff(r,type,0)) return 0;
+    if (v->size < 8) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
+    if ((kind == 0x200 || kind == 0x201) && m[1] && scalar_only(r,type,0)) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
+    if ((kind == 0x302 || kind == 0x202) && function_value(r,type)) { *pass = HAO_SV_PASS_IDENTICAL; return 1; }
+    return 0;
+}
+
+/* The plan of the plain aggregate TYPE entered at DEPTH, or NULL where aggregate_walk must walk it (a field
+ * outside its parent, too many leaves, no memory). Fields in aggregate_walk's order: depth first. */
+static flat_plan *flat_build(reflection *r, const void *type, unsigned depth)
+{
+    typedef struct { const void *type; uint64_t base; unsigned depth; intptr_t next, count; } frame;
+    frame local[16], *s = local;
+    size_t n = 0, cap = 16, nl = 0, lcap = 32;
+    flat_plan *plan = malloc(sizeof *plan + lcap * sizeof(flat_leaf));
+    unsigned passes = 0;
+    int ok = plan != NULL;
+    if (ok) s[n++] = (frame){type, 0, depth, 0, known_fields(r,type)};
+    while (ok && n) {
+        frame *f = &s[n - 1];
+        if (f->count < 0) { ok = 0; break; }
+        if (f->next >= f->count) { n--; continue; }
+        intptr_t i = f->next++;
+        const witnesses *v = vwt(f->type);
+        field_info info = {0};
+        const void *child = r->field(f->type,i,&info);
+        intptr_t at = r->offset(f->type,i);
+        if (info.free_name) info.free_name(info.name);
+        if (!child || at < 0 || (uint64_t)at > v->size || vwt(child)->size > v->size - (uint64_t)at) { ok = 0; break; }
+        uint64_t off = f->base + (uint64_t)at;
+        /* field_at's weak rule: the field's bytes decide; then collect as any field */
+        int weak = !info.strong && r->kind(child) == 0x202 && ((const void *const *)child)[1] == r->optional &&
+                   r->kind(((const void *const *)child)[2]) == 0x305;
+        if (weak && vwt(child)->size != 8) { ok = 0; break; }   /* refused per value: aggregate_walk says so */
+        if (!weak && f->depth < HAO_SV_DEPTH_LIMIT && plain_aggregate(r,child)) {
+            if (n == cap) {
+                frame *t = s == local ? malloc(2 * cap * sizeof *t) : realloc(s,2 * cap * sizeof *t);
+                if (!t) { ok = 0; break; }
+                if (s == local) memcpy(t,local,sizeof local);
+                s = t; cap *= 2; f = &s[n - 1];
+            }
+            s[n++] = (frame){child, off, f->depth + 1, 0, known_fields(r,child)};
+            continue;
+        }
+        unsigned pass = 0;
+        if (!weak && flat_leaf_static(r,child,f->depth + 1,&pass)) { passes |= pass; continue; }
+        if (nl == FLAT_MAX_LEAVES) { ok = 0; break; }
+        if (nl == lcap) {
+            flat_plan *t = realloc(plan,sizeof *plan + 2 * lcap * sizeof(flat_leaf));
+            if (!t) { ok = 0; break; }
+            plan = t; lcap *= 2;
+        }
+        plan->leaf[nl++] = (flat_leaf){off, child, f->type, f->depth + 1, weak ? FLAT_WEAK : FLAT_COLLECT};
+    }
+    if (s != local) free(s);
+    if (!ok) { free(plan); return NULL; }
+    flat_plan *t = realloc(plan,sizeof *plan + (nl ? nl : 1) * sizeof(flat_leaf));
+    if (t) plan = t;
+    plan->n = (uint32_t)nl;
+    plan->passes = passes;
+    return plan;
+}
+
+/* TYPE's plan for this walk (flat_build), made once; NULL where there is none or none may be kept. */
+static flat_plan *flat_plan_for(reflection *r, const void *type, unsigned depth)
+{
+    uint64_t gen = walk_memo_generation();
+    if (!gen) return NULL;
+    uint64_t mode = (uint64_t)depth | (uint64_t)(r->existentials ? 1 : 0) << 16 | (uint64_t)(r->boxed ? 1 : 0) << 17 |
+                    (uint64_t)(r->opaque ? 1 : 0) << 18 | (uint64_t)(unsigned)r->source << 20;
+    uint64_t key[4] = {(uint64_t)(uintptr_t)type, gen, mode, (uint64_t)(uintptr_t)r->known_layout};
+    const uint64_t *e = hao_gmap_get(&flat_plans,key);
+    if (e) return (flat_plan *)(uintptr_t)e[4];
+    flat_plan *plan = flat_build(r,type,depth);
+    if (gen != walk_memo_generation()) { free(plan); return NULL; }
+    uint64_t value = (uint64_t)(uintptr_t)plan;
+    reflect_remember(&flat_plans,key,&value,1);
+    e = hao_gmap_get(&flat_plans,key);
+    if (e && e[4] != value) { free(plan); return (flat_plan *)(uintptr_t)e[4]; }   /* another thread's, kept */
+    if (!e) { free(plan); return NULL; }                                             /* the table is full */
+    return plan;   /* kept for the life of the process (never freed) */
+}
+
+/* aggregate_walk of TYPE at VALUE by its plan: the same patches, result, unresolved type and pass classes. */
+static int flat_walk(reflection *r, const flat_plan *plan, const unsigned char *value, uint64_t base,
+                     empty_patch *out, unsigned capacity, unsigned *used)
+{
+    r->passes |= plan->passes;
+    for (uint32_t i = 0; i < plan->n; ++i) {
+        const flat_leaf *l = &plan->leaf[i];
+        if (l->kind == FLAT_WEAK) {
+            uint64_t bits;
+            memcpy(&bits,value + l->offset,8);
+            if (bits) { if (!r->unresolved) r->unresolved = l->parent; return 0; }
+        }
+        if (!collect(r,l->type,value + l->offset,base + l->offset,out,capacity,used,l->depth)) {
+            if (!r->unresolved) r->unresolved = l->parent;
+            return 0;
+        }
+    }
+    return 1;
+}
+
 /* collect of a plain aggregate (plain_aggregate) and of every plain
  * aggregate below it, on an explicit stack instead of the native one: a
  * view type nested hundreds of structs deep costs one native frame. Each
@@ -2388,7 +2630,11 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
         r->passes |= HAO_SV_PASS_IDENTICAL;
         return 1;
     }
-    if (depth <= HAO_SV_DEPTH_LIMIT && plain_aggregate(r,type)) return aggregate_walk(r,type,value,base,out,capacity,used,depth);
+    if (depth <= HAO_SV_DEPTH_LIMIT && plain_aggregate(r,type)) {
+        flat_plan *plan = !r->survey && !r->noprune && r->nest <= 31 ? flat_plan_for(r,type,depth) : NULL;
+        if (plan) return flat_walk(r,plan,value,base,out,capacity,used);
+        return aggregate_walk(r,type,value,base,out,capacity,used,depth);
+    }
     int opaque = !r->opaque && native_opaque(r,type);
     r->opaque += (unsigned)opaque;
     unsigned before = r->surveyed, first = *used;
@@ -2409,12 +2655,21 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
     return ok;
 }
 
+/* swift_getMetadataKind without the call into libswiftCore (Metadata.h getEnumeratedMetadataKind): the
+ * first word, any value past the last enumerated kind (0x7ff) an ObjC isa, a class (0). Asked for every node
+ * of every walk; the native call was the walk's largest single cost once fields were planned. */
+static uintptr_t SWIFT metadata_kind(const void *type)
+{
+    uintptr_t k = *(const uintptr_t *)type;
+    return k > 0x7ff ? 0 : k;
+}
+
 static int collect_patches_run(const void *type, const void *value, empty_patch *out,
                                unsigned capacity, const void **unresolved, int existentials,
                                int (*known_layout)(const void *), int survey_mode, unsigned *passes, int noprune)
 {
     reflection r = {
-        HAO_DLSYM("swift_getMetadataKind"),
+        HAO_DLSYM("swift_getMetadataKind") ? metadata_kind : NULL,
         reflect_count_fn(),
         reflect_offset_fn(),
         reflect_field_fn(),
@@ -2452,13 +2707,20 @@ static int collect_patches(const void *type, const void *value, empty_patch *out
                            int (*known_layout)(const void *), int survey_mode, unsigned *passes)
 {
     int n = collect_patches_run(type,value,out,capacity,unresolved,existentials,known_layout,survey_mode,passes,0);
-    if (!prune_check() || !capacity) return n;
+    if (!prune_check() || !capacity || survey_mode) return n;   /* a survey prints; it neither prunes nor plans */
     empty_patch *full = calloc(capacity, sizeof *full);
     if (!full) return n;
-    int m = collect_patches_run(type,value,full,capacity,NULL,existentials,known_layout,survey_mode,NULL,1);
-    if (m != n || (n > 0 && memcmp(out, full, (size_t)n * sizeof *full))) {
-        fprintf(stderr, "hao: HAO_SV_PRUNE_CHECK: pruned walk differs for metadata %p: %d vs %d patches (existentials %d)\n",
-                type, n, m, existentials);
+    unsigned full_passes = 0;
+    int m = collect_patches_run(type,value,full,capacity,NULL,existentials,known_layout,survey_mode,&full_passes,1);
+    /* pass classes: the same refusal classes always; on success the full walk's (a pruned or planned walk
+     * may name IDENTICAL for a part the full walk certifies otherwise, never anything else) */
+    unsigned mine = passes ? *passes : full_passes;
+    unsigned refuse = HAO_SV_UNCONVERTIBLE | HAO_SV_KNOWN_WRONG;
+    int pass_diff = (mine & refuse) != (full_passes & refuse) ||
+                    (n >= 0 && (mine & ~(unsigned)HAO_SV_PASS_IDENTICAL & ~full_passes));
+    if (m != n || pass_diff || (n > 0 && memcmp(out, full, (size_t)n * sizeof *full))) {
+        fprintf(stderr, "hao: HAO_SV_PRUNE_CHECK: pruned walk differs for metadata %p: %d vs %d patches, passes %#x vs %#x (existentials %d)\n",
+                type, n, m, mine, full_passes, existentials);
         abort();
     }
     free(full);

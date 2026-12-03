@@ -18,6 +18,8 @@ borrow_payload posix_memalign unreviewed
 bt_hao_owned dladdr unreviewed
 bt_hao_owned dyld_image_header_containing_address unreviewed
 burst_emit fprintf unreviewed
+byte_case pthread_mutex_lock cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+byte_value_xi pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
 callback_plain fprintf unreviewed
 callee_stackuse dladdr unreviewed
 callee_stackuse pthread_mutex_lock unreviewed
@@ -84,7 +86,12 @@ find_or_translate pthread_mutex_lock unreviewed
 first_report fprintf unreviewed
 first_report pthread_mutex_lock unreviewed
 fix_slot fprintf unreviewed
+flat_plan_for free cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+flat_plan_for malloc cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+flat_plan_for pthread_mutex_lock cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
+flat_plan_for realloc cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
 frame_pop dladdr unreviewed
+function_xi_word pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
 gc_bind_context dlsym unreviewed
 gc_bind_context snprintf unreviewed
 gc_proto_assoc dladdr unreviewed
@@ -208,6 +215,7 @@ hao_sig_thunk pthread_mutex_lock unreviewed
 hao_sv_collect_audit_patches.cold.2 swift_reflectionMirror_recursiveCount unreviewed
 hao_sv_common_byte_optional_case free unreviewed
 hao_sv_common_byte_optional_case malloc unreviewed
+hao_sv_common_byte_optional_case pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
 hao_sv_common_byte_optional_case realloc unreviewed
 hao_sv_destroy_enum_empty free unreviewed
 hao_sv_enum_inline_payloads.cold.2 swift_getTypeByMangledNameInContext2 unreviewed
@@ -416,6 +424,7 @@ read_words mach_vm_read_overwrite unreviewed
 recipe_for calloc unreviewed
 recipe_for free unreviewed
 recipe_for pthread_mutex_lock unreviewed
+reflect_remember pthread_mutex_lock cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
 reflection.cold.2 swift_reflectionMirror_recursiveCount unreviewed
 reflection.cold.3 swift_reflectionMirror_recursiveChildMetadata unreviewed
 reflection.cold.4 swift_reflectionMirror_recursiveChildOffset unreviewed
@@ -438,10 +447,18 @@ run_loop.cold.1 fprintf unreviewed
 same_xi_optional mach_vm_read_overwrite memo-miss
 scalar_only free unreviewed
 scalar_only malloc unreviewed
+scalar_only pthread_mutex_lock cold once per (metadata, facts generation): the answer is kept (reflect_remember), then only looked up
 scalar_only realloc unreviewed
+scalar_only_walk free cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+scalar_only_walk malloc cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
+scalar_only_walk realloc cold on a memo miss (once per metadata and facts generation), or under the test switch HAO_SV_PRUNE_CHECK, whose full walk derives every answer afresh
 scalar_record.cold.6 swift_demangle unreviewed
 scalar_record.cold.6 swift_getMangledTypeName unreviewed
 seg_continue fprintf unreviewed
+selected pthread_mutex_lock cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+selected_byte_xi free cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+selected_byte_xi malloc cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
+selected_byte_xi realloc cold once per (metadata, facts generation): the type-only answer is kept, then only looked up (swiftvalue memos)
 set_to_guest_l calloc unreviewed
 set_to_guest_l realloc unreviewed
 sig_node calloc unreviewed
@@ -536,3 +553,5 @@ reflection swift_reflectionMirror_recursiveChildMetadata unreviewed HAO_DLSYM si
 reflection swift_reflectionMirror_recursiveChildOffset unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
 resilient_cases swift_demangle unreviewed HAO_DLSYM site (dlsym of this name), inlined since b673c08 where it was outlined to .cold
 msgsend_invocation_arg objc_getClass memo-miss cls_invocation kept once found; only on -[NSInvocation setArgument:atIndex:] sends (outlined from msgsend since 4125529)
+
+xi_carrier pthread_mutex_lock cold once per (metadata, facts generation, layout check): the answer is kept (reflect_remember), then only looked up

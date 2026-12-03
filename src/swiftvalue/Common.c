@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "Facts.h"
 #include "Enum.h"
 #ifdef HAO_SWIFT_VALUE_RUNTIME
 #include "NativeLeaf.h"
@@ -601,7 +602,11 @@ static bool selected_byte_xi(byte_xi_reflection *r, const void *type,
     }
 }
 
-int common_byte_optional_case(const void *type, const void *value)
+static hao_gmap byte_cases = HAO_GMAP_INIT(5, 2, 8, 18);   /* (metadata, generation) -> ok, offset, consumed */
+static int byte_case(const void *type, const void *value, int keep);
+int common_byte_optional_case(const void *type, const void *value) { return byte_case(type,value,1); }
+int common_byte_optional_case_fresh(const void *type, const void *value) { return byte_case(type,value,0); }
+static int byte_case(const void *type, const void *value, int keep)
 {
     byte_xi_reflection r = {
         HAO_DLSYM("swift_getMetadataKind"),
@@ -613,11 +618,24 @@ int common_byte_optional_case(const void *type, const void *value)
         HAO_DLSYM("$sSfN"), HAO_DLSYM("$ss6UInt32VN"),
     };
     byte_xi_plan plan;
-    if (!type || !value || !(r.kind && r.count && r.offset && r.field && r.array && r.optional &&
-           r.integer && r.real && r.float32 && r.uint32 &&
-           r.kind(type) == 0x202 && ((const void *const *)type)[1] == r.optional &&
-           selected_byte_xi(&r,type,&plan,0) &&
-           plan.consumed && plan.consumed <= 255)) return -1;
+    if (!type || !value) return -1;
+    /* the plan of TYPE alone, kept per (metadata, facts generation): it was searched on every value */
+    uint64_t gen = keep ? walk_memo_generation() : 0, key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&byte_cases,key) : NULL;
+    if (e) {
+        if (!e[2]) return -1;
+        return ((const unsigned char *)value)[e[3]] == 256 - e[4];
+    }
+    int ok = r.kind && r.count && r.offset && r.field && r.array && r.optional &&
+             r.integer && r.real && r.float32 && r.uint32 &&
+             r.kind(type) == 0x202 && ((const void *const *)type)[1] == r.optional &&
+             selected_byte_xi(&r,type,&plan,0) &&
+             plan.consumed && plan.consumed <= 255;
+    if (gen && gen == walk_memo_generation()) {
+        uint64_t kept[3] = {(uint64_t)ok, ok ? plan.offset : 0, ok ? plan.consumed : 0};
+        sv_remember(&byte_cases,key,kept,3);
+    }
+    if (!ok) return -1;
     return ((const unsigned char *)value)[plan.offset] == 256 - plan.consumed;
 }
 

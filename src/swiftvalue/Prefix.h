@@ -22,6 +22,8 @@
 #define resolve_names_fork_child hao_sv_resolve_names_fork_child
 #define common_c_record hao_sv_common_c_record
 #define common_byte_optional_case hao_sv_common_byte_optional_case
+#define common_byte_optional_case_fresh hao_sv_common_byte_optional_case_fresh
+#define sv_remember hao_sv_remember
 #define copy_enum_empty hao_sv_copy_enum_empty
 #define take_enum_empty hao_sv_take_enum_empty
 #define destroy_enum_empty hao_sv_destroy_enum_empty
@@ -55,6 +57,7 @@
 #define walk_fact_field hao_sv_walk_fact_field
 #define walk_fact_payload hao_sv_walk_fact_payload
 #define walk_facts_epoch hao_sv_walk_facts_epoch
+#define walk_memo_generation hao_sv_walk_memo_generation
 #define walk_facts_fork_child hao_sv_walk_facts_fork_child
 #define recipe_fork_child hao_sv_recipe_fork_child
 #define reflect_count_fn hao_sv_reflect_count_fn
