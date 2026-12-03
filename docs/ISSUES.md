@@ -16,6 +16,22 @@ Intel application acceptance and the full gate are pending. This is a candidate,
 not a measured Control Center speedup. The existing LSE2 concurrency/read-only
 controls and native instruction oracle remain required gates.
 
+Gate-reader follow-up: the first clean full run had 222 passes, two failures
+and one expected skip. A valid strlen first report was hidden by grep's
+"Binary file ... matches" output when a later nested-fault prefix contained
+NUL bytes. faultstack now reads the actual first line with text-mode grep;
+its accepted fault locations are unchanged. Replay accepts the two captured
+strlen reports and still rejects the two diagnostic-prerequisite
+hao_signal_forward reports. The malformed later prefix remains a diagnostic
+limitation; no signal-stack implementation was changed. A serial rerun passes
+JIT/interpreter depths 0–27 and the overflow at 28.
+
+The other failure was a pre-existing AOT link-array realloc exposed under
+exit_direct after a compiler inlining change (previously translate_insn).
+Its cold translation-time edge is now explicitly recorded in the lint allow
+file; no allocator call was added. Both normal and TEST_SWITCHES lint pass.
+The full corrected gate is pending.
+
 ## Process-wide identity hooks
 
 The identity library has 61 interpose pairs. A guest binding alone cannot

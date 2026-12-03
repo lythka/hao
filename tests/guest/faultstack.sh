@@ -36,7 +36,9 @@ for m in jit interp; do
         e=$OUT/$m.$d.err
         ( timeout -s KILL "$T" "$@" "$OUT/faultstack" 64 $d >/dev/null 2>"$e"; exit $? ) 2>/dev/null
         rc=$?
-        first=$(grep -m1 "host fault" "$e")
+        # Later nested-fault diagnostics may contain NUL bytes. Inspect the
+        # actual first report, not grep's "Binary file ... matches" message.
+        first=$(LC_ALL=C grep -a -m1 "host fault" "$e")
         if ! grep -q "^faulting at depth" "$e" && [ -z "$first" ] &&
            grep -q "rosetta error: unexpectedly need to EmulateForward" "$e"; then
             edge=$d how="overflows (Rosetta aborted on it, no report)"; break   # an instruction Rosetta cannot fault (above)
