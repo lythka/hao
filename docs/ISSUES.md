@@ -85,6 +85,29 @@ Published-value and recorder stress checks, make test and exact-runtime QEMU
 CLI checks passed before hardware tracing. The preferred runtime, identity and
 cache were restored; no runtime workaround was introduced.
 
+A cache control found that MenuBarAgent's installed AOT cache belonged to a
+different runtime and was not mapped. Rebuilding it with the active 90381db2
+runtime restores cache loading, but does not fix the first-close failure:
+matched-cache, old-cache and matched-cache-again trials yielded one first-close
+fade followed by two first-close failures. All three repeated closes faded.
+Thus the first passing trial is not evidence of a reliable cache repair for
+this symptom. The matching MenuBarAgent cache remains with the preferred runtime;
+no runtime, identity or ControlCenter-cache bytes changed in this control.
+
+The same three pairs each log the previously decoded glassEffect fault during
+the repeated close, about 463–571 ms after the close command starts. None logs
+it during the first close. Matching native framework UUID, log site and stack
+identify the message. The fault can accompany a fading close and is not required
+for the first-close disappearance. This does not explain all visible glass
+artifacts or establish native-equivalent glass update behavior.
+
+A six-witness ownership memo was also rejected before hardware deployment.
+It passed make test, native ARM/JIT/interpreter/AOT Optional and enum fixtures,
+and live-witness/table replacement checks, but its host microprobe improved the
+guest-owned case while slowing the native-type rejection case. Those measurements
+do not establish application benefit. The candidate was removed; its QEMU and
+hardware acceptance were not run. No shared runtime fix is established.
+
 ## Control Center Wi-Fi return stalls: transaction delivery
 
 On 26B131 with runtime 019576f5 (installed library SHA-256 prefix 7d7c7887),
