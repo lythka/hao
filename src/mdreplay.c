@@ -217,6 +217,8 @@ static uint64_t nrecords;
 static struct { uint64_t base; char kind; } images[256];
 static unsigned nimages;
 static uint64_t cache_lo, cache_hi;
+static bool cache_named;   /* the C line written */
+extern bool _dyld_get_shared_cache_uuid(unsigned char uuid[16]);
 
 int hao_mdreplay_entry(uint64_t pc)
 {
@@ -347,8 +349,10 @@ static bool token_depth(FILE *f, uint64_t p, char *buf, size_t n, int depth)
     }
     hao_image *im = hao_image_for_addr(p);
     if (im) {
+        /* a guest image by its LC_UUID; one from the arm64 shared cache (a private framework the program
+         * links) without one by its path, which names it in that cache (the cache is fixed per system build) */
         int i = image_index(f, im->base, 'g', im->path, im->has_uuid ? im->uuid : NULL);
-        if (i < 0 || !im->has_uuid) return false;
+        if (i < 0 || (!im->has_uuid && !im->dsc)) return false;
         snprintf(buf, n, "g%d+%llx", i, (unsigned long long)(p - im->base));
         return true;
     }
@@ -357,6 +361,21 @@ static bool token_depth(FILE *f, uint64_t p, char *buf, size_t n, int depth)
         int i = image_index(f, (uint64_t)(uintptr_t)di.dli_fbase, 'n', di.dli_fname, NULL);
         if (i < 0) return false;
         snprintf(buf, n, "n%d+%llx", i, (unsigned long long)(p - (uint64_t)(uintptr_t)di.dli_fbase));
+        return true;
+    }
+    if (p >= cache_lo && p < cache_hi) {
+        /* in the shared cache but in no image: data the cache build added (hao-patcher's prespecialization
+         * catalog: metadata and witness tables). Its offset holds for that cache build only: the file names it. */
+        if (!cache_named) {
+            unsigned char u[16];
+            if (!_dyld_get_shared_cache_uuid(u)) return false;
+            hao_diag_prefix(f);
+            fprintf(f, "hao-mdr C ");
+            for (int k = 0; k < 16; k++) fprintf(f, "%02X", u[k]);
+            fprintf(f, "\n");
+            cache_named = true;
+        }
+        snprintf(buf, n, "c+%llx", (unsigned long long)(p - cache_lo));
         return true;
     }
     return false;
@@ -418,7 +437,7 @@ static bool array_depth(FILE *f, uint64_t a, int n, char *buf, size_t size, int 
             /* a witness table among generic arguments, built at run time */
             long r = -1;   /* a table whose type is not known exactly: not guessed (synthesize_witness) */
             if (r < 0) {
-                if (hao_verbose >= 2) {   /* why an argument cannot be placed */
+                {   /* why an argument cannot be placed (record mode is a diagnostic run) */
                     uint64_t k0 = 0, k1 = 0;
                     hao_probe_read8(w[k], &k0); hao_probe_read8(w[k] + 8, &k1);
                     hao_diag_prefix(f);
@@ -464,10 +483,33 @@ static bool key_args_depth(FILE *f, uint64_t desc, uint64_t a, char *buf, size_t
         } else if (wt_type[k] != -1) {   /* a witness table: its exact conforming type, or nothing */
             if (!token_depth(f, w[k], t, sizeof t, depth)) {
                 long r = built(w[k]) && wt_type[k] >= 0 && wt_type[k] < n ? synthesize_witness_of(f, w[k], w[wt_type[k]], depth) : -1;
-                if (r < 0) return false;
+                if (r < 0) {   /* why (record mode is a diagnostic run): the table's conformance against the subject's type */
+                    uint64_t conf = 0, td = 0, sd = 0, sa = 0;
+                    hao_probe_read8(w[k], &conf);
+                    unsigned tk = conf && descriptor_at(conf) ? (rd32(conf + 12) >> 3) & 7 : 9;
+                    if (tk == 0) td = relative(conf + 4, false);
+                    bool nom = wt_type[k] >= 0 && wt_type[k] < n && nominal_of(w[wt_type[k]], &sd, &sa);
+                    uint64_t kw = 0; if (wt_type[k] >= 0 && wt_type[k] < n) hao_probe_read8(w[wt_type[k]], &kw);
+                    Dl_info a1, a2;
+                    const char *n1 = td && dladdr((const void *)(uintptr_t)td, &a1) && a1.dli_sname ? a1.dli_sname : "?";
+                    const char *n2 = sd && dladdr((const void *)(uintptr_t)sd, &a2) && a2.dli_sname ? a2.dli_sname : "?";
+                    hao_image *gi = hao_image_for_addr(w[k]);
+                    Dl_info a3;
+                    const char *where = gi ? gi->path : dladdr((const void *)(uintptr_t)w[k], &a3) && a3.dli_fname ? a3.dli_fname : "no image";
+                    hao_diag_prefix(f);
+                    fprintf(f, "hao-mdr # key %d of %d: a table %#llx in %s (built %d), subject %d (kind word %#llx, nominal %d); conformance type ref %u %s, subject %s\n",
+                            k, n, (unsigned long long)w[k], where, built(w[k]), wt_type[k], (unsigned long long)kw, nom, tk, n1, n2);
+                    return false;
+                }
                 snprintf(t, sizeof t, "r%ld", r);
             }
-        } else if (!token_depth(f, w[k], t, sizeof t, depth)) return false;
+        } else if (!token_depth(f, w[k], t, sizeof t, depth)) {
+            {
+                uint64_t w0 = 0; hao_probe_read8(w[k], &w0);
+                hao_diag_prefix(f); fprintf(f, "hao-mdr # key %d of %d: %#llx (word %#llx, built %d)\n", k, n, (unsigned long long)w[k], (unsigned long long)w0, built(w[k]));
+            }
+            return false;
+        }
         at += (size_t)snprintf(buf + at, size - at, "%s%s", k ? "," : "", t);
     }
     return at < size;
@@ -577,11 +619,22 @@ void hao_mdreplay_record(int e, const uint64_t a[8], uint64_t r)
     case E_METATYPE: case E_EXMETATYPE: TOK(0, a[0]); snprintf(line, sizeof line, "%s", t[0]); break;
     case E_SINGLETON: TOK(0, a[1]); snprintf(line, sizeof line, "v%llx %s", (unsigned long long)a[0], t[0]); break;
     case E_WITNESS: {   /* (conformance, type, instantiation arguments: the conditional requirements' tables) */
-        TOK(0, a[0]);
-        TOK(1, a[1]);
         int n = a[2] && descriptor_at(a[0]) ? (int)((rd32(a[0] + 12) >> 8) & 0xff) : 0;
-        ok &= array_token(f, a[2], n, t[2], sizeof t[2]);
-        snprintf(line, sizeof line, "%s %s %s", t[0], t[1], t[2]);
+        if (!n) {
+            TOK(0, a[0]);
+            TOK(1, a[1]);
+            snprintf(line, sizeof line, "%s %s 0", t[0], t[1]);
+            break;
+        }
+        /* With conditional requirements the arguments are tables the runtime made, whose own types the call does
+         * not name. The type does name the table: a type conforms to a protocol at most once, and the runtime's
+         * conformance query finds that conformance, makes its conditional arguments and answers the same table
+         * (one per conformance and type). */
+        uint64_t proto = descriptor_at(a[0]) ? relative(a[0], true) : 0;
+        TOK(1, a[1]);
+        ok &= proto && token(f, proto, t[0], sizeof t[0]);
+        e = E_CONFORMS;
+        snprintf(line, sizeof line, "%s %s", t[1], t[0]);
         break;
     }
     }
@@ -608,7 +661,8 @@ bool hao_mdreplay_contains(uint64_t a) { return a && hao_gmap_get1(&replayed, a)
 #define MAX_FILE (8u << 20)
 #define MAX_RECORDS 65536
 typedef struct { uint64_t base; char kind; bool ok; } rimage;
-typedef struct { rimage im[256]; unsigned nim; uint64_t *answer; size_t n; uint64_t done, skipped, failed; } replay_state;
+typedef struct { rimage im[256]; unsigned nim; uint64_t *answer; size_t n; uint64_t done, skipped, failed; uint64_t cache_base, cache_len;
+                 uint64_t why_image, why_ref, why_zero, why_unplaced; } replay_state;   /* skips by cause */
 
 /* the native image loaded from PATH, or 0 */
 static uint64_t native_base(const char *path)
@@ -628,17 +682,32 @@ static bool value_of(replay_state *s, const char *t, uint64_t *out)
     if (t[0] == 'v') { *out = strtoull(t + 1, &end, 16); return *end == 0; }
     if (t[0] == 'r') {
         unsigned long long k = strtoull(t + 1, &end, 10);
-        if (*end || k >= s->n || !s->answer[k]) return false;
+        if (*end || k >= s->n || !s->answer[k]) { s->why_ref++; return false; }
         *out = s->answer[k];
+        return true;
+    }
+    if (t[0] == 'c' && t[1] == '+') {   /* in the shared cache the file named (its C line matched the running one) */
+        uint64_t off = strtoull(t + 2, &end, 16);
+        if (*end || !s->cache_base || off >= s->cache_len) return false;
+        *out = s->cache_base + off;
         return true;
     }
     if (t[0] == 'g' || t[0] == 'n') {
         unsigned long i = strtoul(t + 1, &end, 10);
-        if (*end != '+' || i >= s->nim || !s->im[i].ok || s->im[i].kind != t[0]) return false;
+        if (*end != '+' || i >= s->nim || !s->im[i].ok || s->im[i].kind != t[0]) { s->why_image++; return false; }
         uint64_t off = strtoull(end + 1, &end, 16), a = s->im[i].base + off;
         if (*end || off >= (1ull << 32)) return false;
         /* the offset must land inside the image it names */
-        if (t[0] == 'g') { hao_image *im = hao_image_for_addr(a); if (!im || im->base != s->im[i].base) return false; }
+        if (t[0] == 'g') {
+            hao_image *im = hao_image_for_addr(a);
+            if (!im || im->base != s->im[i].base) {
+                static int logged;
+                if (logged++ < 4) HAO_LOG(1, "mdreplay: %s: %#llx is in %s, not the image named (base %#llx)\n", t, (unsigned long long)a,
+                                          im ? im->path : "no guest image", (unsigned long long)s->im[i].base);
+                s->why_image++;
+                return false;
+            }
+        }
         else { Dl_info di; if (!dladdr((const void *)(uintptr_t)a, &di) || (uint64_t)(uintptr_t)di.dli_fbase != s->im[i].base) return false; }
         *out = a;
         return true;
@@ -712,13 +781,24 @@ static uint64_t replay_line(replay_state *s, int e, char **tok, int ntok)
         V(0, 0);
         unsigned kind = v[0] ? rd32(v[0]) & 0x1f : 0;
         uint64_t fn = (kind == 16 || kind == 17 || kind == 18) && !(rd32(v[0]) & 0x80) ? relative(v[0] + 12, false) : 0;
-        if (!fn) return 0;
-        if (hao_image_for_addr(fn)) {   /* a guest accessor: guest code, run as hao runs the program's initializers */
-            uint64_t args[1] = {0};
-            return hao_call_guest(hao_current(), fn, args, 1);
+        static int logged;
+        if (!fn) { if (logged++ < 4) HAO_LOG(1, "mdreplay: access %#llx: kind %u flags %#x, no access function\n", (unsigned long long)v[0], kind, v[0] ? rd32(v[0]) : 0); return 0; }
+        if (hao_image_for_code(fn) || hao_image_for_addr(fn)) {   /* a guest accessor (Swift calling convention): through its Swift thunk */
+            uint64_t th = hao_swift_thunk_for(fn);
+            pair r = {0, 0};
+            if (th && th != fn) r = ((fn6 *)(uintptr_t)th)(0, 0, 0, 0, 0, 0);
+            if (!r.a && logged++ < 4) HAO_LOG(1, "mdreplay: access %#llx: guest accessor %#llx thunk %#llx answered %#llx %#llx\n",
+                                         (unsigned long long)v[0], (unsigned long long)fn, (unsigned long long)th, (unsigned long long)r.a, (unsigned long long)r.b);
+            return r.a;
         }
         Dl_info di;
-        if (!(dladdr((const void *)(uintptr_t)fn, &di) && di.dli_fbase)) return 0;
+        /* a guest descriptor's accessor field hao pointed at its native entry (swiftmeta.c's islands): native
+         * code, a guest function's entry */
+        bool island = hao_swiftmeta_island_target(fn) != 0;
+        if (!island && !(dladdr((const void *)(uintptr_t)fn, &di) && di.dli_fbase)) {
+            if (logged++ < 4) HAO_LOG(1, "mdreplay: access %#llx: access function %#llx in no image\n", (unsigned long long)v[0], (unsigned long long)fn);
+            return 0;
+        }
         pair r = ((fn6 *)(uintptr_t)fn)(0, 0, 0, 0, 0, 0);
         return r.a;
     }
@@ -772,19 +852,38 @@ static void replay(char *text, size_t size, const hao_image *main_image)
                 for (hao_image *g = hao_images_first(); g; g = hao_images_next(g)) {
                     char u[33];
                     for (int k = 0; k < 16; k++) snprintf(u + 2 * k, 3, "%02X", g->uuid[k]);
-                    if (g->has_uuid && !strcmp(u, tok[3])) { im->base = g->base; im->ok = true; break; }
+                    if ((g->has_uuid && !strcmp(u, tok[3])) || (!g->has_uuid && g->dsc && !strcmp(tok[3], "-") && !strcmp(g->path, path))) {
+                        im->base = g->base; im->ok = true; break;
+                    }
                 }
             } else if (im->kind == 'n') { im->base = native_base(path); im->ok = im->base != 0; }
             if (i >= s->nim) s->nim = (unsigned)i + 1;
+            continue;
+        }
+        if (ntok == 2 && !strcmp(tok[0], "C")) {   /* the shared cache its c+ offsets lie in: this one, or none of them */
+            unsigned char u[16];
+            char hex[33] = "";
+            if (_dyld_get_shared_cache_uuid(u)) for (int k = 0; k < 16; k++) snprintf(hex + 2 * k, 3, "%02X", u[k]);
+            if (!strcmp(hex, tok[1])) { size_t len = 0; s->cache_base = (uint64_t)(uintptr_t)_dyld_get_shared_cache_range(&len); s->cache_len = len; }
+            else HAO_LOG(1, "mdreplay: recorded with another shared cache (%s): its records in the cache are skipped\n", tok[1]);
             continue;
         }
         if (ntok < 2 || strcmp(tok[0], "R") || s->n >= MAX_RECORDS) continue;
         size_t k = s->n++;
         int e = entry_of(tok[1]);
         if (hao_verbose >= 2) HAO_LOG(2, "mdreplay: record %zu %s\n", k, tok[1]);   /* a crash names its record */
-        uint64_t r = e >= 0 && ntok > 2 && strcmp(tok[2], "?") ? replay_line(s, e, tok + 2, ntok - 2) : 0;
+        bool placed = e >= 0 && ntok > 2 && strcmp(tok[2], "?");
+        uint64_t before = s->why_image + s->why_ref;
+        uint64_t r = placed ? replay_line(s, e, tok + 2, ntok - 2) : 0;
         s->answer[k] = r;
-        if (!r) { s->skipped++; continue; }
+        if (!r) {
+            s->skipped++;
+            if (!placed) s->why_unplaced++;
+            else if (s->why_image + s->why_ref == before) {   /* made, answered nothing */
+                if (s->why_zero++ < 60) HAO_LOG(1, "mdreplay: record %zu %s answered nothing\n", k, tok[1]);
+            }
+            continue;
+        }
         s->done++;
         hao_crit_enter(); pthread_mutex_lock(&replay_lock);
         bool fresh = false;
@@ -792,8 +891,12 @@ static void replay(char *text, size_t size, const hao_image *main_image)
         if (slot && fresh) { slot[1] = 1; hao_gmap_publish1(&replayed, slot, r); }
         pthread_mutex_unlock(&replay_lock); hao_crit_leave();
     }
-    HAO_LOG(1, "mdreplay: %s: %llu made, %llu skipped, %llu ms\n", main_image->path, (unsigned long long)s->done,
-            (unsigned long long)s->skipped, (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1000000));
+    HAO_LOG(1, "mdreplay: %s: %llu made, %llu skipped (not placed %llu, image not loaded %llu, an earlier record skipped %llu, "
+               "no answer %llu), %llu ms\n", main_image->path, (unsigned long long)s->done, (unsigned long long)s->skipped,
+            (unsigned long long)s->why_unplaced, (unsigned long long)s->why_image, (unsigned long long)s->why_ref,
+            (unsigned long long)s->why_zero, (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1000000));
+    if (hao_verbose >= 1)   /* the images not loaded at the replay: their records wait for nothing (yet) */
+        for (unsigned i = 0; i < s->nim; i++) if (!s->im[i].ok && s->im[i].kind) HAO_LOG(1, "mdreplay: image %u not loaded\n", i);
     free(s->answer);
     free(s);
 }

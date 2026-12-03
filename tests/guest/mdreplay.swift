@@ -18,6 +18,8 @@ struct Tile: View {
     var body: some View { Text(title) }
 }
 enum Glyph { case symbol(String), image(Image), none }
+/* a guest struct of resilient native fields: its metadata is laid out at run time, once (singleton initialization) */
+struct Styled { var font: Font; var color: Color; var title: String }
 struct Toggle2<Label: View>: View {
     var label: Label
     var glyph: Glyph
@@ -58,6 +60,8 @@ let subject = PassthroughSubject<Void, Never>()
     bench("toggle", toggle.padding(2).opacity(0.5))
     bench("optional", Optional(wrapped))
     bench("conditional", Bool.random() ? AnyView(wrapped) : AnyView(Text("x")))
+    bench("styled", Optional(Styled(font: .body, color: .blue, title: "s")))
+    bench("styledpair", (Styled(font: .caption, color: .red, title: "p"), wrapped))
 }
 MainActor.assumeIsolated { shapes() }
 if sink == 12345 { print(sink) }

@@ -26,12 +26,12 @@ records=$(grep -c 'hao-mdr R' "$OUT/record.err"); unplaced=$(grep -c 'hao-mdr R 
 uuid=$(grep 'hao-mdr I [0-9]* g ' "$OUT/record.err" | grep '/mdreplay.arm64e$' | awk '{print $6}')
 [ "$records" -gt 10 ] && [ "$unplaced" = 0 ] && [ -n "$uuid" ] || { echo "record: $records records, $unplaced not placed, uuid '$uuid'"; fail=1; }
 rm -rf "$OUT/dir"; mkdir -m 755 "$OUT/dir"
-grep 'hao-mdr [IR] ' "$OUT/record.err" | sed 's/.*hao-mdr //' >"$OUT/dir/$uuid.mdreplay"
+grep 'hao-mdr [ICR] ' "$OUT/record.err" | sed 's/.*hao-mdr //' >"$OUT/dir/$uuid.mdreplay"
 tmp=$(getconf DARWIN_USER_TEMP_DIR); rm -f "${tmp}hao-mdreplay-$uuid.mdreplay.running"
 HAO_NO_AOT=1 HAO_MDREPLAY_DIR="$OUT/dir" HAO_MDREPLAY_WAIT=1 HAO_METADATA_COUNT=1 HAO_VERBOSE=1 timeout -s KILL "$T" "$HAO" "$OUT/mdreplay.arm64e" 50 \
     >"$OUT/replay.out" 2>"$OUT/replay.err" || { echo "replay run failed"; fail=1; }
 sed -i '' 's/ns=.*//' "$OUT/replay.out"
-made=$(sed -n 's/.*mdreplay: .*: \([0-9]*\) made, \([0-9]*\) skipped.*/\1 \2/p' "$OUT/replay.err")
+made=$(sed -n "s/.*mdreplay: .*: \\([0-9]*\\) made, \\([0-9]*\\) skipped.*/\\1 \\2/p" "$OUT/replay.err")
 built=$(sed -n 's/.*hao-metadata: report .*built \([0-9]*\),.*/\1/p' "$OUT/replay.err" | tail -1)
 [ "$made" = "$records 0" ] || { echo "replay: made/skipped '$made', $records records"; fail=1; }
 [ "$built" = 0 ] || { echo "replay: the program still built $built metadata"; fail=1; }
