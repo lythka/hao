@@ -23,6 +23,7 @@
 #define common_c_record hao_sv_common_c_record
 #define common_byte_optional_case hao_sv_common_byte_optional_case
 #define common_byte_optional_case_fresh hao_sv_common_byte_optional_case_fresh
+#define common_byte_optional_planned hao_sv_common_byte_optional_planned
 #define sv_remember hao_sv_remember
 #define copy_enum_empty hao_sv_copy_enum_empty
 #define take_enum_empty hao_sv_take_enum_empty

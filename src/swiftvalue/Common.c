@@ -603,11 +603,22 @@ static bool selected_byte_xi(byte_xi_reflection *r, const void *type,
 }
 
 static hao_gmap byte_cases = HAO_GMAP_INIT(5, 2, 8, 18);   /* (metadata, generation) -> ok, offset, consumed */
-static int byte_case(const void *type, const void *value, int keep);
-int common_byte_optional_case(const void *type, const void *value) { return byte_case(type,value,1); }
-int common_byte_optional_case_fresh(const void *type, const void *value) { return byte_case(type,value,0); }
-static int byte_case(const void *type, const void *value, int keep)
+static int byte_case(const void *type, const void *value, int keep, int plan_only);
+int common_byte_optional_case(const void *type, const void *value) { return byte_case(type,value,1,0); }
+int common_byte_optional_case_fresh(const void *type, const void *value) { return byte_case(type,value,0,0); }
+int common_byte_optional_planned(const void *type, int keep) { return byte_case(type,NULL,keep,1); }
+/* PLAN_ONLY: whether TYPE has the plan (1) or not (0), no value read */
+static int byte_case(const void *type, const void *value, int keep, int plan_only)
 {
+    if (!type || (!value && !plan_only)) return -1;
+    /* the plan of TYPE alone, kept per (metadata, facts generation): it was searched on every value */
+    uint64_t gen = keep ? walk_memo_generation() : 0, key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&byte_cases,key) : NULL;
+    if (e) {
+        if (plan_only) return e[2] ? 1 : 0;
+        if (!e[2]) return -1;
+        return ((const unsigned char *)value)[e[3]] == 256 - e[4];
+    }
     byte_xi_reflection r = {
         HAO_DLSYM("swift_getMetadataKind"),
         reflect_count_fn(),
@@ -618,14 +629,6 @@ static int byte_case(const void *type, const void *value, int keep)
         HAO_DLSYM("$sSfN"), HAO_DLSYM("$ss6UInt32VN"),
     };
     byte_xi_plan plan;
-    if (!type || !value) return -1;
-    /* the plan of TYPE alone, kept per (metadata, facts generation): it was searched on every value */
-    uint64_t gen = keep ? walk_memo_generation() : 0, key[2] = {(uint64_t)(uintptr_t)type, gen};
-    const uint64_t *e = gen ? hao_gmap_get(&byte_cases,key) : NULL;
-    if (e) {
-        if (!e[2]) return -1;
-        return ((const unsigned char *)value)[e[3]] == 256 - e[4];
-    }
     int ok = r.kind && r.count && r.offset && r.field && r.array && r.optional &&
              r.integer && r.real && r.float32 && r.uint32 &&
              r.kind(type) == 0x202 && ((const void *const *)type)[1] == r.optional &&
@@ -635,6 +638,7 @@ static int byte_case(const void *type, const void *value, int keep)
         uint64_t kept[3] = {(uint64_t)ok, ok ? plan.offset : 0, ok ? plan.consumed : 0};
         sv_remember(&byte_cases,key,kept,3);
     }
+    if (plan_only) return ok ? 1 : 0;
     if (!ok) return -1;
     return ((const unsigned char *)value)[plan.offset] == 256 - plan.consumed;
 }

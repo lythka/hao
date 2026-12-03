@@ -17,6 +17,8 @@ int common_byte_optional_case(const void *type, const void *value);
 void sv_remember(hao_gmap *m, const uint64_t *key, const uint64_t *value, unsigned n);
 /* the same, its plan derived afresh (not kept): the differential walk (Recipe.c HAO_SV_PRUNE_CHECK) */
 int common_byte_optional_case_fresh(const void *type, const void *value);
+/* whether TYPE (an Optional) has the plan common_byte_optional_case reads a value by (KEEP: the kept answer) */
+int common_byte_optional_planned(const void *type, int keep);
 /* A Clang-imported record with no reflected fields (a C union): C data,
  * the same bytes to both architectures (Common.c). */
 int common_c_record(const void *type);
