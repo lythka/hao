@@ -757,3 +757,7 @@ It is intentionally outside the host `tests/check.list`.
 `VALUE_PROFILE=1`, it verifies certification provenance aggregation, conversion
 directions, concurrent counts, snapshot and fork-child reset hooks, and bounded
 table drop accounting. Run with `B=build-profile tests/check.sh host/svroutes`.
+
+`host/bare-witness` strips the fixture's local native function symbol and checks
+that caller-controlled metadata-shaped bytes cannot permanently remove argument
+scanning. It also checks that symbol-certified `swift_retain` stays exact/raw.

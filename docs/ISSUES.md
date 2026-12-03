@@ -8442,3 +8442,30 @@ with translated witness, result-publication, borrowed-view, enum, tuple and
 indirect fixtures passes with counting enabled. These checks validate the
 instrumentation; they do not identify a redundant Control Center conversion
 or prove native-equivalent graph-update frequency.
+
+### Bare native addresses are not certified by metadata-shaped bytes
+
+An unexported native function could acquire a permanent exact/no-scan bridge
+plan when one call's registers pointed to readable words resembling a Swift
+value witness table. Readability and equality to the target address did not
+establish that those words were metadata. A synthetic ordinary C function and
+three stack words reproduced the promotion; after clearing all argument
+registers, its later calls still used the cached zero argument mask.
+
+Remove this speculative promotion. Unknown entries retain conservative
+argument scanning and the existing bounded ObjC discovery. Named Swift value
+witnesses, metadata accessors and explicitly listed runtime refcount functions
+keep their exact routes. Value conversion, ownership and witness interception
+remain separate checks. A future bare-witness optimization needs an admission
+source that establishes metadata identity, not just readable bytes in a caller's
+registers.
+
+The regression strips a native fixture's local function name, presents the
+metadata-shaped words, clears them, and requires scanning on both calls. It
+fails against the previous runtime and passes after the change; a known
+`swift_retain` binding remains exact with its raw route. Normal-build `make
+test` and native/differential witness, publication, enum, tuple and indirect
+fixtures pass. Conservative scanning may cost more for previously inferred
+unexported witnesses; no animation performance conclusion follows from this
+correctness test, and it does not establish that this inference caused the
+observed Control Center stutter.

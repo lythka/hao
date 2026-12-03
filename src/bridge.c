@@ -194,8 +194,7 @@ static const hao_plan unknown_bare_sitepack = {.cls = HAO_BR_UNKNOWN, .argmask =
                                                .kind = HAO_KIND_SITEPACK, .swiftfn = 1};
 
 /* bind counts: edges (one per resolved import) by class and source */
-static uint64_t st_bind_cls[HAO_BR_NCLASS], st_bind_src[HAO_BRS_N], st_bare, st_bare_named, st_bare_typed, st_bare_skipped,
-    st_bare_witness;
+static uint64_t st_bind_cls[HAO_BR_NCLASS], st_bind_src[HAO_BRS_N], st_bare, st_bare_named, st_bare_typed, st_bare_skipped;
 static uint64_t st_conflicts, st_bare_redirected, st_thunk_missing, st_thunk_halves;
 static uint64_t st_alias_typed, st_alias_refused;   /* entry points typed by another name of their address */
 
@@ -1932,29 +1931,6 @@ const char *hao_not_host_code(uint64_t pc)
     return NULL;
 }
 
-/* Whether the bare address PC, called with C's registers, is a Swift value witness: the metadata the slot's
- * metadata register holds lists PC in that slot of its value witness table (Metadata.h ValueWitnessTable:
- * initializeBufferWithCopyOfBuffer, destroy, initializeWithCopy, assignWithCopy, initializeWithTake,
- * assignWithTake, getEnumTagSinglePayload, storeEnumTagSinglePayload; getEnumTag, destructiveProjectEnumData,
- * destructiveInjectEnumTag in an enum's table). Read with the fault-safe reader: the register may hold
- * anything. A witness's arguments are value and buffer addresses, integers and the metadata, never code, and
- * an unexported one (most of a framework's are) has no name to type it by. The answer is the address's for
- * good: a function is a witness by its signature. Asked once, when the address is first bound. */
-static bool bare_value_witness(const hao_cpu *c, uint64_t pc)
-{
-    static const signed char reg[14] = {2, 1, 2, 2, 2, 2, 2, 3, -1, -1, -1, 1, 1, 2};   /* slot -> metadata register */
-    for (unsigned slot = 0; slot < 14; slot++) {
-        if (reg[slot] < 0) continue;
-        uint64_t m = c->x[reg[slot]], table = 0, entry = 0, kind = 0;
-        if (m < 4096 || (m & 7) || !hao_probe_read8(m - 8, &table) || table < 4096 || (table & 7)) continue;
-        if (slot >= 11) {   /* enum witnesses exist only in an enum's (or Optional's) table */
-            if (!hao_probe_read8(m, &kind) || (kind != 0x201 && kind != 0x202)) continue;
-        }
-        if (hao_probe_read8(table + 8ull * slot, &entry) && entry == pc) return true;
-    }
-    return false;
-}
-
 static const hao_plan *bind_bare(hao_thread *t, uint64_t pc)
 {
     const char *bad = hao_not_host_code(pc);
@@ -2017,13 +1993,6 @@ static const hao_plan *bind_bare(hao_thread *t, uint64_t pc)
     } else if (tmp.cls == HAO_BR_UNKNOWN || tmp.src == HAO_BRS_THISRET) {
         if (exact) cxx_fail_closed(&tmp, name, di.dli_fname);
         if (tmp.cls != HAO_BR_REFUSED && o.cxx_why) cxx_refuse(&tmp, name, o.cxx_why);
-    }
-    if (tmp.cls == HAO_BR_UNKNOWN && !sr && !tmp.redirect && !exact && bare_value_witness(&t->cpu, pc)) {
-        tmp.cls = HAO_BR_EXACT;   /* an unexported value witness: no argument is code */
-        tmp.src = HAO_BRS_SWIFTABI;
-        tmp.flags |= HAO_PLAN_MASKED;
-        tmp.argmask = 0;
-        __atomic_fetch_add(&st_bare_witness, 1, __ATOMIC_RELAXED);
     }
     if (tmp.cls == HAO_BR_UNKNOWN && !sr && !tmp.redirect && !type_by_objc(&t->cpu, pc, &tmp))
         tmp.flags |= HAO_PLAN_PROBE;
@@ -2185,10 +2154,10 @@ void hao_bridge_stats(void)
     fprintf(f, "objc cache selectors mapped=%llu; ", (unsigned long long)__atomic_load_n(&hao_dsc_sels_mapped, __ATOMIC_RELAXED));
     fprintf(f, "host-code checks=%llu by image, %llu by the kernel; ", (unsigned long long)st_host_by_image,
             (unsigned long long)st_host_by_kernel);
-    fprintf(f, "first-call binds=%llu (named %llu, typed %llu, value witnesses %llu, to an interposer %llu, skipped in signal handlers %llu); "
+    fprintf(f, "first-call binds=%llu (named %llu, typed %llu, to an interposer %llu, skipped in signal handlers %llu); "
                "units=%d (rejected %d), thunk pairs %llu (keys not loaded %llu); table=%u/%u slots, %llu KB plans\n",
             (unsigned long long)st_bare, (unsigned long long)st_bare_named, (unsigned long long)st_bare_typed,
-            (unsigned long long)st_bare_witness, (unsigned long long)st_bare_redirected, (unsigned long long)st_bare_skipped, units_loaded, units_rejected,
+            (unsigned long long)st_bare_redirected, (unsigned long long)st_bare_skipped, units_loaded, units_rejected,
             (unsigned long long)st_thunk_halves, (unsigned long long)st_thunk_missing, t ? t->used : 0, t ? t->mask + 1 : 0,
             (unsigned long long)(arena_bytes >> 10));
     if (st_objc_imp || st_objc_block || st_objc_recheck || st_block_other)
