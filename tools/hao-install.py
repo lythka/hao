@@ -613,6 +613,7 @@ def check_aot_caches(system, errors, gen=None, remove=True):
     rec = {"libhao_uuid": gen, "caches": 0, "bytes": 0, "removed_stale": []}
     if not os.path.isdir(d) or os.path.islink(d):
         return rec
+    valid = set()
     for name in sorted(os.listdir(d)):
         if len(name) != 36 or not name.endswith(".aot") or any(c not in "0123456789abcdef" for c in name[:32]):
             continue
@@ -625,12 +626,49 @@ def check_aot_caches(system, errors, gen=None, remove=True):
                 int.from_bytes(h[12:16], "little") == 144 and int.from_bytes(h[96:100], "little") == 1 and \
                 int.from_bytes(h[136:144], "little") & ~AOT_CPU_BASELINE == 0 and \
                 h[16:32].hex() == name[:32] and gen is not None and h[32:48].hex() == gen:
+            valid.add(name[:32])
             rec["caches"] += 1
             rec["bytes"] += os.path.getsize(f)
         else:
             if remove:
                 os.unlink(f)
             rec["removed_stale"].append(name)
+    # Mapped code and its pin are one optional companion pair. An orphan,
+    # stale generator, bad embedded identity or digest removes both; the
+    # ordinary cache remains usable. This is cleanup, not executable admission.
+    names = set(os.listdir(d))
+    uuids = {n[:32] for n in names if len(n) in (37, 44) and n[32:] in (".aot9", ".aot9.sha256")
+             and all(c in "0123456789abcdef" for c in n[:32])}
+    rec["mapped_caches"] = 0
+    for uuid in sorted(uuids):
+        pair = [uuid + ".aot9", uuid + ".aot9.sha256"]
+        paths = [os.path.join(d, n) for n in pair]
+        ok = uuid in valid and all(os.path.isfile(p) and not os.path.islink(p) for p in paths)
+        if ok:
+            try:
+                with open(paths[0], "rb") as f:
+                    prefix = f.read(584)
+                    size = os.fstat(f.fileno()).st_size
+                    magic, version, hs, blocks, ranges, fo, ro, lo, ls, to, ts = struct.unpack_from("<8s4I6Q", prefix, 512)
+                    ok = (magic, version, hs) == (b"HAOMAP9\0", 9, 72) and 584 <= lo <= size - 144 and 144 <= ls <= size - lo
+                    if ok:
+                        f.seek(lo); h = f.read(144)
+                        with open(os.path.join(d, uuid + ".aot"), "rb") as ordinary: standard = ordinary.read(144)
+                        # Translation sizes/layouts may differ, identities may not.
+                        ok = h[:64] == standard[:64] and h[96:144] == standard[96:144] and int.from_bytes(h[80:88], "little") == ls
+                    f.seek(0)
+                    digest = hashlib.file_digest(f, "sha256").digest()
+                with open(paths[1], "rb") as f: ok = ok and f.read(33) == digest
+            except (OSError, ValueError, struct.error):
+                ok = False
+        if ok:
+            rec["mapped_caches"] += 1
+            rec["bytes"] += sum(os.path.getsize(p) for p in paths)
+        else:
+            for name, path in zip(pair, paths):
+                if name in names and os.path.isfile(path) and not os.path.islink(path):
+                    if remove: os.unlink(path)
+                    rec["removed_stale"].append(name)
     if gen is None and rec["removed_stale"]:
         errors.append("usr/lib/hao/libhao.dylib has no LC_UUID: AOT caches removed")
     return rec

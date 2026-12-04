@@ -235,6 +235,61 @@ class ReleaseTests(unittest.TestCase):
         self.rebind_aot(kind=2, hash_type=0, code_id=bytes.fromhex('ab' * 32))
         with self.assertRaisesRegex(r.Invalid, 'not bound to a signed guest'): r.validate(self.bundle)
 
+    def add_mapped(self):
+        # Bounded envelope fixture; executable/signature admission is tested by
+        # the native mapped-aot suite, not this offline inventory test.
+        identity = r.macho(self.guest, r.hao_fat.CPU_ARM64)
+        code = bytes(17)
+        h = list(r.AOT.unpack(self.aot_file(identity, code)[:r.AOT.size]))
+        h[7] = 1; h[10] += 8
+        legacy = r.AOT.pack(*h) + struct.pack('<II', 0, 16) + code
+        self.add(self.aot_name, legacy)
+        self.packages['aot']['guests'][self.aot_name]['header'] = r.aot_identity(self.generated / self.aot_name)
+        data = bytearray(8192 + 32)
+        struct.pack_into('<8I', data, 0, 0xfeedfacf, 0x01000007, 3, 8, 4, 232, 0, 0)
+        struct.pack_into('<4I', data, 248, 0x1d, 16, 8192, 32)
+        lo = 8192 - r.AOT.size - 8 - 16
+        struct.pack_into('<8s4I6Q', data, 512, b'HAOMAP9\0', 9, 72, 1, 1, 4096, 4104, lo, len(legacy), 8192, 1)
+        # Signature starts on the page after text, even for one instruction byte.
+        data.extend(bytes(4096))
+        struct.pack_into('<4I', data, 248, 0x1d, 16, 12288, 32)
+        data[lo:lo + len(legacy)] = legacy
+        mapped, pin = r.mapped_companions(self.aot_name)
+        self.add(mapped, data); self.add(pin, hashlib.sha256(data).digest())
+        self.save()
+        return mapped, pin
+
+    def test_mapped_pair_materialized(self):
+        mapped, pin = self.add_mapped()
+        self.assertEqual(self.preflight()['aot_caches'], 1)
+        r.materialize(self.bundle, self.base / 'staged', self.generated)
+        self.assertEqual((self.base / 'staged' / pin).read_bytes().hex(), r.sha(self.generated / mapped))
+
+    def test_mapped_orphan_rejected(self):
+        mapped, pin = self.add_mapped()
+        del self.packages['aot']['files'][pin]; self.save()
+        with self.assertRaisesRegex(r.Invalid, 'incomplete mapped AOT pair'): self.preflight()
+
+    def test_mapped_bad_pin_rejected(self):
+        mapped, pin = self.add_mapped()
+        self.add(pin, bytes(32)); self.save()
+        with self.assertRaisesRegex(r.Invalid, 'mapped AOT digest mismatch'): self.preflight()
+
+    def test_mapped_wrong_identity_rejected_even_with_new_pin(self):
+        mapped, pin = self.add_mapped()
+        data = bytearray((self.generated / mapped).read_bytes())
+        lo = struct.unpack_from('<Q', data, 552)[0]
+        data[lo + 32:lo + 48] = bytes(16)
+        self.add(mapped, data); self.add(pin, hashlib.sha256(data).digest()); self.save()
+        with self.assertRaisesRegex(r.Invalid, 'mapped AOT identity mismatch'): self.preflight()
+
+    def test_mapped_out_of_bounds_rejected(self):
+        mapped, pin = self.add_mapped()
+        data = bytearray((self.generated / mapped).read_bytes())
+        struct.pack_into('<Q', data, 552, 2**64 - 8)
+        self.add(mapped, data); self.add(pin, hashlib.sha256(data).digest()); self.save()
+        with self.assertRaisesRegex(r.Invalid, 'mapped AOT extents'): self.preflight()
+
     def test_old_aot_versions_rejected(self):
         for version in (5, 6, 7, 8, 9):
             self.packages['aot']['format_version'] = r.AOT_VERSION

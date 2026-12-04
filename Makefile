@@ -30,8 +30,8 @@ REPRO     := -ffile-prefix-map=$(CURDIR)=.
 ifdef TEST_SWITCHES
 REPRO     += -DHAO_TEST_SWITCHES
 endif
-# A dedicated image trial enables only boot-volume mapped-cache admission.
-# It excludes the test launcher's digest section and other test switches.
+# Legacy isolated image-trial build flag. Fixed-volume mapped-cache admission
+# is also present in normal builds; fixture pins still require TEST_SWITCHES.
 ifdef MAPPED_AOT_TRIAL
 ifneq ($(strip $(TEST_SWITCHES)$(SURVEY)),)
 $(error MAPPED_AOT_TRIAL requires its own build without TEST_SWITCHES or SURVEY)

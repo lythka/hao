@@ -36,6 +36,7 @@ static const struct { const char *name; size_t off; int boot; } knobs[] = {
     {"crash_trace", offsetof(hao_opts_t, crash_trace), BOOT_YES},
     {"jit_helpers_only", offsetof(hao_opts_t, jit_helpers_only), BOOT_YES},
     {"no_aot", offsetof(hao_opts_t, no_aot), BOOT_YES},
+    {"no_mapped_aot", offsetof(hao_opts_t, no_mapped_aot), BOOT_YES},
     {"no_chain", offsetof(hao_opts_t, no_chain), BOOT_YES},
     {"no_objc_record", offsetof(hao_opts_t, no_objc_record), BOOT_YES},
     {"no_msgsend", offsetof(hao_opts_t, no_msgsend), BOOT_DEV},

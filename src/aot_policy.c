@@ -187,7 +187,7 @@ int hao_env_tier_for(const hao_proc_facts *f)
  * method facts derived again as for a message no record holds
  * (HAO_NO_OBJC_RECORD, objc.c). They change
  * speed, not what is bound or how a native call is made. */
-static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_NO_LEAF", "HAO_NO_MDREPLAY", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", NULL};
+static const char *const engine_switches[] = {"HAO_NO_AOT", "HAO_NO_MAPPED_AOT", "HAO_INTERP", "HAO_NO_CHAIN", "HAO_NO_LEAF", "HAO_NO_MDREPLAY", "HAO_JIT_HELPERS_ONLY", "HAO_NO_OBJC_RECORD", NULL};
 /* Print to the process's own stderr, the console or the unified log. They bind
  * nothing and turn nothing off (HAO_NX_STATS and HAO_AOT_USE add a thread that only prints). */
 static const char *const diag_switches[] = {"HAO_VERBOSE", "HAO_CRASH_TRACE", "HAO_NX_STATS", "HAO_BRIDGE_STATS", "HAO_DIAG_TIME",

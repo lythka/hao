@@ -13,7 +13,8 @@
 
 typedef struct {
     int verbose;                /* -v/-vv, HAO_VERBOSE=N, PID 1: hao=v|V, hao_verbose=N */
-    bool aot_mapped;            /* HAO_AOT_MAPPED: mapped-container trial, open-tier test builds only */
+    bool aot_mapped;            /* HAO_AOT_MAPPED: allow signed fixture pins in open-tier test builds */
+    bool no_mapped_aot;         /* HAO_NO_MAPPED_AOT: use copied AOT instead of file-backed code */
     bool interp, stats;         /* --interp/HAO_INTERP, --stats (PID 1: hao=i|s) */
     bool allow_unsigned;        /* --allow-unsigned (HAO_FLAGS u, open tier): run an unsigned CLI guest */
     unsigned watchdog;          /* HAO_WATCHDOG=N seconds (open tier: it takes SIGALRM and exits 124) */
@@ -104,7 +105,7 @@ extern hao_opts_t hao_opt;
  *
  * Boot arguments are set by root and apply in every tier, so only these are
  * read: in every process hao_crash=1, hao_nx_stats=1, hao_crash_trace=1,
- * hao_bridge_stats=1, hao_diag_time=1, hao_swift_keys=1, hao_aot_use=1, hao_no_aot=1, hao_no_chain=1, hao_jit_helpers_only=1,
+ * hao_bridge_stats=1, hao_diag_time=1, hao_swift_keys=1, hao_aot_use=1, hao_no_aot=1, hao_no_mapped_aot=1, hao_no_chain=1, hao_jit_helpers_only=1,
  * hao_no_objc_record=1,
  * hao_swift_value_audit=1 (a survey build only, make SURVEY=1: swiftvalue.c audit_record);
  * in PID 1 also hao=FLAGS (v, V, i, s) and hao_verbose=N. No boot argument

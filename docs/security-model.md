@@ -432,16 +432,18 @@ safe to show to anyone who can read the log. It is written once per kind and
 key in a process (a fixed table), so a refusal on a hot path cannot flood the
 log. It is built in fixed buffers without allocation, so it can be written
 from a signal handler.
-## File-backed AOT trial
+## File-backed AOT
 
-A stock build never installs v9 executable mappings. An image built with
-MAPPED_AOT_TRIAL=1 can try them when an ordinary process sets HAO_AOT_MAPPED=1. Guest images must be
+The runtime tries approved v9 executable mappings from the fixed boot-volume
+store in ordinary and guarded processes. Set-ID processes cannot use them.
+HAO_NO_MAPPED_AOT=1 selects copied AOT for diagnosis or comparison; HAO_NO_AOT
+disables both forms. Guest images must be
 signed, bound and initializing. Admitting a cache pins that image until
 process exit because older translation tables and guest callbacks retain
 entry addresses. A process that needs to run without direct chaining uses
 the previous backend.
 
-The trial opens a UUID.aot9 container and its independently installed
+The runtime opens a UUID.aot9 container and its independently installed
 32-byte SHA-256 pin from /usr/lib/hao/aot through the system cache directory
 rules. Both descriptors must pass the fixed boot-volume rule used by the
 guest loader. An authorized image builder must authenticate the payload
@@ -463,8 +465,8 @@ guest-base page and file metadata are R. Authenticated relative branches
 are final. Other exits return to dispatch. Old caches remain independent
 candidates. The artifact is generated offline with hao --aot --mapped-input
 --cache DIR FILE, then signed with tools/hao-aot-mapped. The optional
-hao-image-payload --aot-mapped-trial builds the isolated trial runtime
-and emits both v10 and v9 with that same generator UUID for each eligible
+hao-image-payload --aot-mapped uses the normal runtime and emits both v10
+and v9 with that same generator UUID for each eligible
 guest and records both companions in the payload manifest. Separate release
 approval remains necessary before distributing mapped-cache images.
 

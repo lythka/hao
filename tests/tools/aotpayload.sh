@@ -86,7 +86,7 @@ want=$(printf '%s.aot\n' "$U1" "$U2" "$U3" | sort | tr '\n' ' ')
     || bad "A caches: got [$got] want [$want]"
 modes=$(stat -f %Lp "$A" 2>/dev/null; for f in "$A"/*; do stat -f %Lp "$f"; done | sort -u)
 [ "$(echo $modes)" = "755 644" ] && pass "A cache directory 0755, caches 0644" || bad "A modes: $(echo $modes)"
-python3 - "$P" "$GEN" "$U1" "$U2" "$U3" <<'PY' && pass "A build.json aot and aot.json: 4 programs, 3 files, 3 caches, libhao $GEN, no skips or failures; every header names its guest and this libhao, format 8, a baseline CPU profile, recorded in payload-manifest.json" || bad "A build.json aot"
+python3 - "$P" "$GEN" "$U1" "$U2" "$U3" <<'PY' && pass "A build.json aot and aot.json: 4 programs, 3 files, 3 caches, libhao $GEN, no skips or failures; every header names its guest and this libhao, format 10, a baseline CPU profile, recorded in payload-manifest.json" || bad "A build.json aot"
 import json, os, sys
 p, gen, *uu = sys.argv[1:]
 b = json.load(open(os.path.join(p, 'build.json')))['aot']
@@ -104,7 +104,7 @@ profiles = 0
 for n in os.listdir(d):
     h = open(os.path.join(d, n), 'rb').read(144)
     assert h[:8] == b'HAOAOT2\0' and h[16:32].hex() == n[:32] and h[32:48].hex() == gen, n
-    assert int.from_bytes(h[8:12], 'little') == 8 and int.from_bytes(h[12:16], 'little') == 144, 'format of ' + n
+    assert int.from_bytes(h[8:12], 'little') == 10 and int.from_bytes(h[12:16], 'little') == 144, 'format of ' + n
     assert int.from_bytes(h[96:100], 'little') == 1 and not any(h[124:136]), 'code identity kind of ' + n
     cpu = int.from_bytes(h[136:144], 'little'); profiles |= cpu
     assert cpu & ~0x1F == 0, 'CPU profile of %s: %#x is beyond the baseline' % (n, cpu)
@@ -256,20 +256,39 @@ ln -sf /bin/ls "$R/usr/bin/escape"; printf 'usr/bin/escape\n' >>"$OUT/alist5"
 "$repo/tools/hao-image-payload" --no-embed --aot-list "$OUT/alist5" "$OUT/pay5" "$R" >"$OUT/e5.log" 2>&1; rc=$?
 [ $rc = 1 ] && grep -q "not a file under ROOT" "$OUT/e5.log" && pass "E paths that leave ROOT (.., a symlink out) fail the build (rc 1)" || bad "E outside ROOT rc $rc: $(tail -3 "$OUT/e5.log")"
 rm -f "$R/usr/bin/escape" "$R/usr/bin/script"
-if "$repo/tools/hao-image-payload" --no-embed --aot-list "$OUT/alist" --aot-mapped-trial "$OUT/pay-mapped" "$R" >"$OUT/mapped.log" 2>&1 &&
-    python3 - "$OUT/pay-mapped" <<'PYTHON'
+if "$repo/tools/hao-image-payload" --no-embed --aot-list "$OUT/alist" --aot-mapped "$OUT/pay-mapped" "$R" >"$OUT/mapped.log" 2>&1 &&
+    python3 - "$OUT/pay-mapped" "$repo/tools" "$OUT/mapped-system" <<'PYTHON'
 from pathlib import Path
-import hashlib, json, sys
+import hashlib, importlib.machinery, json, shutil, sys
 p = Path(sys.argv[1])
 summary = json.loads((p / "aot.json").read_text())["summary"]
-assert json.loads((p / "build.json").read_text())["build_dir"] == "build-mapped-trial"
-assert summary["mapped_trial_format"] == 9 and summary["mapped_trial_caches"] == summary["caches"] == 2
+assert json.loads((p / "build.json").read_text())["build_dir"] == "build-mapped"
+assert summary["mapped_format"] == 9 and summary["mapped_caches"] == summary["caches"] == 2
 manifest = json.loads((p / "payload-manifest.json").read_text())["files"]
 for f in (p / "root/usr/lib/hao/aot").glob("*.aot9"):
     pin = f.with_suffix(".aot9.sha256")
     assert hashlib.sha256(f.read_bytes()).digest() == pin.read_bytes()
     assert manifest[str(f.relative_to(p))] == pin.read_bytes().hex()
     assert manifest[str(pin.relative_to(p))] == hashlib.sha256(pin.read_bytes()).hexdigest()
+    sys.path.insert(0, sys.argv[2])
+    import hao_release
+    assert hao_release.mapped_aot_identity(f) == hao_release.aot_identity(f.with_suffix(".aot"))
+# Exercise installer cleanup against actual signed generated artifacts.
+sys.path.insert(0, sys.argv[2])
+install = importlib.machinery.SourceFileLoader("mapped_install", str(Path(sys.argv[2]) / "hao-install.py")).load_module()
+system = Path(sys.argv[3]); shutil.copytree(p / "root", system)
+errors = []
+rec = install.check_aot_caches(str(system), errors)
+assert not errors and rec["mapped_caches"] == 2 and not rec["removed_stale"], (rec, errors)
+cache = system / "usr/lib/hao/aot"
+pins = sorted(cache.glob("*.aot9.sha256"))
+pins[0].write_bytes(bytes(32))
+rec = install.check_aot_caches(str(system), errors, remove=False)
+assert rec["mapped_caches"] == 1 and len(rec["removed_stale"]) == 2 and pins[0].exists(), rec
+rec = install.check_aot_caches(str(system), errors)
+assert rec["mapped_caches"] == 1 and not pins[0].exists() and len(list(cache.glob("*.aot"))) == 2, rec
+rec = install.check_aot_caches(str(system), errors, gen="0" * 32)
+assert rec["mapped_caches"] == rec["caches"] == 0 and not list(cache.glob("*.aot*")), rec
 PYTHON
 then pass "mapped trial: two v9 companions and independent payload manifest pins"; else bad "mapped trial: $(tail -3 "$OUT/mapped.log")"; fi
 echo "aotpayload: $fails failed"

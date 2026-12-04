@@ -1,7 +1,7 @@
 #!/bin/bash
 # hao-image-payload [--no-embed | --translate TLIST] [--macos-min VER] [--require-dyld-fix]
 #                   [--x86-cache X86_DYLD_DIR] [--coverage-report SUMMARY.json] [--units DIR [--units-version NAME]]
-#                   [--aot | --aot-list ALIST] [--aot-mapped-trial] [--aot-jobs N] [--async-provider DIR]
+#                   [--aot | --aot-list ALIST] [--aot-mapped] [--aot-jobs N] [--async-provider DIR]
 #                   [--cryptex NAME=DIR]... [--source CHECKOUT] OUT ROOT [LIST]
 #   Build the hao payload for one macOS release image from its System root
 #   (e.g. a read-only mount of the IPSW's filesystem image):
@@ -125,7 +125,7 @@ while [ $# -gt 0 ]; do
         --units) [ $# -ge 2 ] || usage; UNITS=$2; shift 2 ;;
         --units-version) [ $# -ge 2 ] || usage; UNITS_VERSION=$2; shift 2 ;;
         --async-provider) [ $# -ge 2 ] || usage; ASYNC_PROVIDER=$2; shift 2 ;;
-        --aot-mapped-trial) MAPPED_TRIAL=1; shift ;;
+        --aot-mapped|--aot-mapped-trial) MAPPED_TRIAL=1; shift ;;
         --aot) AOT=1; shift ;;
         --aot-list) [ $# -ge 2 ] || usage; ALIST=$2; AOT=1; shift 2 ;;
         --aot-jobs) [ $# -ge 2 ] || usage; AJOBS=$2; shift 2 ;;
@@ -149,7 +149,7 @@ elif [ -n "$TLIST" ]; then
 else
     MODE=embed
 fi
-if [ "$MAPPED_TRIAL" = 1 ] && [ "$AOT" != 1 ]; then echo "hao-image-payload: --aot-mapped-trial requires --aot or --aot-list" >&2; exit 2; fi
+if [ "$MAPPED_TRIAL" = 1 ] && [ "$AOT" != 1 ]; then echo "hao-image-payload: --aot-mapped requires --aot or --aot-list" >&2; exit 2; fi
 if [ -n "$ALIST" ]; then
     [ -f "$ALIST" ] || { echo "hao-image-payload: no AOT list $ALIST" >&2; exit 2; }
     ALIST=$(cd "$(dirname "$ALIST")" && pwd)/$(basename "$ALIST")
@@ -176,8 +176,7 @@ BDIR=build
 # capabilities explicitly, independent of MAKEFLAGS and inherited variables.
 BUILD_FLAGS=(TEST_SWITCHES= SURVEY= MAPPED_AOT_TRIAL=)
 if [ "$MAPPED_TRIAL" = 1 ]; then
-    BDIR=build-mapped-trial
-    BUILD_FLAGS=(TEST_SWITCHES= SURVEY= MAPPED_AOT_TRIAL=1)
+    BDIR=build-mapped
 fi
 if [ -n "$MIN" ]; then
     [[ "$MIN" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "hao-image-payload: bad --macos-min $MIN" >&2; exit 2; }
@@ -545,8 +544,8 @@ summary = {'source': source, 'list_sha256': hashlib.sha256(open(alist, 'rb').rea
            'skipped': [{'path': p['paths'][0], 'why': p['why']} for p in progs if p['status'] == 'skipped'],
            'failures': [{'path': p['paths'][0], 'why': p['why']} for p in errors]}
 if mapped_trial:
-    summary['mapped_trial_format'] = 9
-    summary['mapped_trial_caches'] = summary['caches']
+    summary['mapped_format'] = 9
+    summary['mapped_caches'] = summary['caches']
 json.dump({'summary': summary, 'programs': progs}, open(os.path.join(out, 'aot.json'), 'w'), indent=1)
 print('AOT caches: %d for %d programs, %.1f MB, %d skipped, %d failed, %.1f s, %.1f s generator CPU (%d jobs); libhao %s' % (
     summary['caches'], len(want), summary['bytes'] / 2**20, len(summary['skipped']), len(errors), wall, sum(secs.values()), njobs, gen))
@@ -680,7 +679,7 @@ json.dump({'version': '%s-%s' % (ver['ProductBuildVersion'], full[:12]), 'commit
            'layout_version': LAYOUT_VERSION,
            # AOT caches in root/usr/lib/hao/aot, if any: the format and the CPU profile they were made for, which
            # every Mac the image boots must have (include/hao/cpufeat.h; baseline: aes,pclmul,avx,f16c,rdrand)
-           'aot': {k: aot[k] for k in ('format_version', 'cpu', 'cpu_profile', 'caches', 'mapped_trial_format', 'mapped_trial_caches')
+           'aot': {k: aot[k] for k in ('format_version', 'cpu', 'cpu_profile', 'caches', 'mapped_format', 'mapped_caches')
                    if k in aot} if aot else None,
            'files': {r: files[r] if r in files else sha(os.path.join(out, r)) for r in sorted(listed)}},
           open(os.path.join(out, 'payload-manifest.json'), 'w'), indent=1, sort_keys=True)

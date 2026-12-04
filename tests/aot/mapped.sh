@@ -74,8 +74,19 @@ grep -F "mapped AOT text loaded" "$cache/alias.err"
 run nochain env HAO_NO_CHAIN=1 HAO_CACHE="$cache" HAO_VERBOSE=1 HAO_AOT_MAPPED=1 "$cache/runner" "$guest"
 cmp "$cache/native.out" "$cache/nochain.out"
 grep -F "each block copied" "$cache/nochain.err"
+run disabled env HAO_NO_MAPPED_AOT=1 HAO_CACHE="$cache" HAO_VERBOSE=1 HAO_AOT_MAPPED=1 "$cache/runner" "$guest"
+cmp "$cache/native.out" "$cache/disabled.out"
+grep -F "each block copied" "$cache/disabled.err"
+if grep -q "mapped AOT text loaded" "$cache/disabled.err"; then exit 1; fi
 run unpinned env HAO_CACHE="$cache" HAO_VERBOSE=1 HAO_AOT_MAPPED=1 "$B/hao" "$guest"
 grep -F "each block copied" "$cache/unpinned.err"
+# Fixture authority never crosses into guarded or set-ID policy, even in
+# a test-switch build carrying a correctly signed pin table.
+for tier in 1 2; do
+    run "tier$tier" env HAO_DISTRUST_ENV="$tier" HAO_CACHE="$cache" HAO_VERBOSE=1 HAO_AOT_MAPPED=1 "$cache/runner" "$guest"
+    cmp "$cache/native.out" "$cache/tier$tier.out"
+    if grep -q "mapped AOT text loaded" "$cache/tier$tier.err"; then exit 1; fi
+done
 # Build a second resident image and enter it both by BL and from an
 # indirect callback. Both descriptors must survive and serve the same run.
 printf 'int mapped_add(int a, int (*cb)(int)) { return cb(a + 1); }\n' > "$cache/dep.c"

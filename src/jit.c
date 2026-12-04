@@ -6608,12 +6608,9 @@ static bool aot_fits(uint64_t cost, char *why, size_t n)
     return false;
 }
 
-/* The stock runtime has no approved mapped-executable store. A TEST_SWITCHES
- * payload trial can use only digests installed on the fixed boot volume.
- * The host differential has a separate signed test launcher carrying one
- * digest in its own image. Its controlled fixture is never a shipping
- * source of authority. */
-#if defined(HAO_TEST_SWITCHES) || defined(HAO_MAPPED_AOT_TRIAL)
+/* Production mapped caches and their approval digests must both reside on
+ * the fixed boot volume. Test launchers may instead pin a controlled fixture
+ * in their signed image, only in an explicitly opted-in open-tier process. */
 #ifdef HAO_TEST_SWITCHES
 /* Test launchers compare signed instruction metadata against the independent
  * count-only re-emission used for JIT/lazy signal recovery. No code runs. */
@@ -6652,11 +6649,11 @@ bad:
 
 static bool try_mapped(hao_image *im, const hao_aot_dir *dir, hao_aot_expect x)
 {
-    if (hao_env_tier() != HAO_ENV_OPEN || im->init_state != 1 || im->released || hao_opt.no_chain || hao_opt.jit_helpers_only || wx_frozen ||
-        !hao_opt.aot_mapped || x.id_kind != HAO_AOT_ID_CDHASH || im->aot_mapped || mapped_count() >= AOT_RESIDENT_MAX) return false;
+    if (hao_env_tier() == HAO_ENV_SETUGID || im->init_state != 1 || im->released || hao_opt.no_chain || hao_opt.jit_helpers_only || wx_frozen ||
+        hao_opt.no_mapped_aot || x.id_kind != HAO_AOT_ID_CDHASH || im->aot_mapped || mapped_count() >= AOT_RESIDENT_MAX) return false;
     const uint8_t *fixture = NULL;
 #ifdef HAO_TEST_SWITCHES
-    if (hao_libval_mode() == HAO_LIBVAL_OFF) {
+    if (hao_env_tier() == HAO_ENV_OPEN && hao_opt.aot_mapped && hao_libval_mode() == HAO_LIBVAL_OFF) {
         unsigned long size = 0;
         const uint8_t *pins = getsectiondata((const void *)_NSGetMachExecuteHeader(), "__TEXT", "__hao_aot_trial", &size);
         if (pins && size <= 48u * AOT_RESIDENT_MAX && size % 48 == 0) {
@@ -6738,7 +6735,6 @@ done:
     if (!ok) { free(r); aot_reject(dir->path, name, why); }
     return ok;
 }
-#endif
 
 bool hao_aot_load(hao_image *im)
 {
@@ -6759,13 +6755,11 @@ bool hao_aot_load(hao_image *im)
     aot_expect(im, gen, lo, hi, &x);
     aot_id id;
     for (int d = 0; d < nd; d++) {
-#if defined(HAO_TEST_SWITCHES) || defined(HAO_MAPPED_AOT_TRIAL)
         if (try_mapped(im, &dirs[d], x)) {
             im->aot_state = HAO_AOT_STATE_MAPPED;
             if (hao_verbose) fprintf(HAO_DIAG, "hao: mapped AOT text loaded for %s\n", im->path);
             return true;
         }
-#endif
         struct stat st;
         int fd = hao_aot_open_trusted(&dirs[d], name, &st, why, sizeof why);
         if (fd < 0) {

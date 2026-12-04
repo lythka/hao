@@ -208,7 +208,7 @@ class InstallLive(unittest.TestCase):
         self.assertEqual(self.changed(), ['usr/lib/hao/aot/%s.aot' % self.aot, 'usr/lib/hao/install.json'], out)
         self.assertIn('1 files written, 0 programs embedded, 0 stubs restubbed, 0 files replaced, 0 AOT caches removed', out)
         rec = self.assert_record_as_fresh(self.p2)
-        self.assertEqual(rec['aot_caches'], dict(libhao_uuid='3' * 32, caches=1, bytes=144, removed_stale=[]))
+        self.assertEqual(rec['aot_caches'], dict(libhao_uuid='3' * 32, caches=1, mapped_caches=0, bytes=144, removed_stale=[]))
         self.assertIsNone(rec['live']['previous'])
         self.before = tree(self.system)
         rc, out = self.live(self.p2, '--system', self.system)

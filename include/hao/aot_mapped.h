@@ -1,5 +1,5 @@
 /* AOT v9. Each record describes a nonempty host byte interval belonging to
- * one guest instruction. Offsets use the v8 blob origin (16 bytes before
+ * one guest instruction. Offsets use the embedded standard-cache blob origin (16 bytes before
  * the first instruction). Padding has no record. */
 #ifndef HAO_AOT_MAPPED_H
 #define HAO_AOT_MAPPED_H

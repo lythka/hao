@@ -90,7 +90,7 @@ def role_for(name):
     relative(name)
     if name in RUNTIME_FILES: return 'runtime'
     if name.startswith('root/usr/lib/hao/if/') or name in {'root/usr/lib/hao/trusted-cdhashes', ASYNC_LIBRARY, ASYNC_DESCRIPTOR}: return 'compatibility'
-    if name.startswith('root/usr/lib/hao/aot/') and name.endswith('.aot'): return 'aot'
+    if name.startswith('root/usr/lib/hao/aot/') and name.endswith(('.aot', '.aot9', '.aot9.sha256')): return 'aot'
     if (name in HELPERS or name.startswith(('HaoExec.kext/', 'embed/stubs/', 'embed/skeletons/', 'replace/'))
             or name == 'embed/manifest.json'): return 'image'
     if name in {'build.json', 'aot.json', 'trust.log', 'embed/embed.log', 'embed/identity.log'} or name.startswith(('embed/identity/', 'census/')): return 'record'
@@ -139,17 +139,53 @@ def macho(data, cpu=hao_fat.CPU_X86_64):
                 guest_id=hao_ifunit.hash64(data[:32 + size], len(data)))
 
 
-def aot_identity(path):
-    with open(path, 'rb') as f: header = f.read(AOT.size)
+def aot_identity(path, offset=0, size=None):
+    with open(path, 'rb') as f:
+        f.seek(offset); header = f.read(AOT.size)
+    if size is None: size = path.stat().st_size
     require(len(header) == AOT.size, 'truncated AOT header')
     magic, version, hs, uuid, gen, vm, gid, nb, nl, cs, fs, ph, kind, hash_type, code_id, cpu = AOT.unpack(header)
     require(magic == b'HAOAOT2\0' and version == AOT_VERSION and hs == AOT.size, 'unsupported AOT format')
-    require(fs == path.stat().st_size and fs == hs + nb * 8 + nl * 8 + cs and cs >= 16, 'AOT size mismatch')
+    require(fs == size and fs == hs + nb * 8 + nl * 8 + cs and cs >= 16, 'AOT size mismatch')
     # The code identity the runtime checks: for a signed guest (kind 1) the 20-byte cdhash of the slice.
     require(kind != AOT_ID_CDHASH or not any(code_id[20:]), 'AOT cdhash padding is not zero')
     return dict(uuid=uuid.hex(), runtime_uuid=gen.hex(), guest_id=gid, blocks=nb,
                 id_kind=kind, id_hash=hash_type, code_id=(code_id[:20] if kind == AOT_ID_CDHASH else code_id).hex(),
                 cpu_features=[f for k, f in enumerate(CPU_FEATURES) if cpu >> k & 1] + ['bit%d' % k for k in range(len(CPU_FEATURES), 64) if cpu >> k & 1])
+
+
+def mapped_aot_identity(path):
+    """Offline identity/extents check; executable admission remains the runtime's.
+
+    Read bounded headers rather than allocating an artifact-sized buffer. The
+    signed-file parser, page hashes and kernel library validation still run on
+    the target before any code is executable.
+    """
+    size = path.stat().st_size
+    require(4096 <= size <= 1024 * 1024 * 1024, 'invalid mapped AOT file size')
+    with open(path, 'rb') as f: prefix = f.read(584)
+    require(len(prefix) == 584 and struct.unpack_from('<8I', prefix) ==
+            (0xfeedfacf, 0x01000007, 3, 8, 4, 232, 0, 0), 'invalid mapped Mach-O header')
+    magic, version, hs, blocks, ranges, forward, ro, lo, ls, text, ts = struct.unpack_from('<8s4I6Q', prefix, 512)
+    require((magic, version, hs) == (b'HAOMAP9\0', 9, 72), 'unsupported mapped AOT format')
+    require(blocks > 0 and ranges > 0 and forward == 4096 and ro == forward + blocks * 8
+            and ro + ranges * 16 <= lo and lo % 8 == 0 and ls >= AOT.size
+            and lo + ls == text + ts and text % 4096 == 0 and ts > 0
+            and text + ts < size, 'invalid mapped AOT extents')
+    link = (text + ts + 4095) & ~4095
+    require(struct.unpack_from('<4I', prefix, 248) == (0x1d, 16, link, size - link),
+            'invalid mapped AOT signature extent')
+    identity = aot_identity(path, lo, ls)
+    with open(path, 'rb') as f:
+        f.seek(lo); h = AOT.unpack(f.read(AOT.size))
+    require(identity['blocks'] == blocks and h[9] == ts + 16
+            and lo + AOT.size + blocks * 8 + h[8] * 8 + 16 == text,
+            'mapped AOT translation metadata mismatch')
+    return identity
+
+
+def mapped_companions(name):
+    return name + '9', name + '9.sha256'
 
 
 def async_identity(descriptor, library, target):
@@ -285,10 +321,20 @@ def validate(bundle, target=None):
     require(packages['aot']['runtime_uuid'] == runtime_uuid, 'AOT runtime dependency mismatch')
     baseline = [f for k, f in enumerate(CPU_FEATURES) if CPU_BASELINE >> k & 1]
     bindings = packages['aot']['guests']
-    require(set(bindings) == set(packages['aot']['files']), 'AOT guest inventory mismatch')
+    aot_files = set(packages['aot']['files'])
+    require(set(bindings) <= aot_files, 'AOT guest inventory mismatch')
+    companions = set()
+    for name in bindings:
+        mapped, pin = mapped_companions(name)
+        present = {mapped, pin} & aot_files
+        require(not present or present == {mapped, pin}, 'incomplete mapped AOT pair')
+        if present:
+            require(files[pin]['size'] == 32, 'invalid mapped AOT digest size')
+            companions.update(present)
+    require(aot_files == set(bindings) | companions, 'AOT guest inventory mismatch')
     for name, binding in bindings.items():
         identity = binding['header']
-        require(PurePosixPath(name).name == identity['uuid'] + '.aot', 'AOT filename/UUID mismatch')
+        require(name == 'root/usr/lib/hao/aot/' + identity['uuid'] + '.aot', 'AOT filename/UUID mismatch')
         require(identity['runtime_uuid'] == runtime_uuid and identity['uuid'] == binding['uuid']
                 and identity['guest_id'] == binding['guest_id'], 'AOT guest/runtime identity mismatch')
         # every Mac the image boots must be able to load it (hao --aot --cpu=baseline)
@@ -346,6 +392,12 @@ def resolve_generated(files, generated):
 def check_generated_aot(packages, files):
     for name, binding in packages['aot']['guests'].items():
         require(aot_identity(files[name]['object']) == binding['header'], 'generated AOT header mismatch')
+        mapped, pin = mapped_companions(name)
+        if mapped in files:
+            require(files[pin]['object'].read_bytes().hex() == sha(files[mapped]['object']),
+                    'mapped AOT digest mismatch')
+            require(mapped_aot_identity(files[mapped]['object']) == binding['header'],
+                    'generated mapped AOT identity mismatch')
 
 
 def preflight(bundle, system, target, native_cache, kernel_input, generated=None):
@@ -451,11 +503,18 @@ def generate(bundle, system, native_cache, build, out, only=()):
         dest = out / op['artifact']; dest.parent.mkdir(parents=True, exist_ok=True)
         run([sys.executable, toolroot / 'dyld-ignition-fix.py', system / op['path'], dest], 'generate-dyld')
     for name, binding in packages['aot']['guests'].items():
-        if name not in selected: continue
+        mapped, pin = mapped_companions(name)
+        if not {name, mapped, pin} & selected: continue
         path, digest = next(iter(binding['paths'].items()))
         require(macho(safe(system, path).read_bytes(), hao_fat.CPU_ARM64)['sha256'] == digest, 'AOT generation source changed')
         dest = out / name; dest.parent.mkdir(parents=True, exist_ok=True)
         run([build / 'hao', '--aot', '--cache', dest.parent.resolve(), '--cpu=baseline', system / path], 'aot-' + binding['uuid'])
+        if {mapped, pin} & selected:
+            run([build / 'hao', '--aot', '--mapped-input', '--cache', dest.parent.resolve(), '--cpu=baseline', system / path],
+                'mapped-input-' + binding['uuid'])
+            run([sys.executable, '-I', toolroot / 'hao-aot-mapped', out / (mapped + '.unsigned')],
+                'mapped-sign-' + binding['uuid'])
+            (out / (mapped + '.unsigned')).unlink()
     for name in selected:
         require(sha(safe(out, name)) == files[name]['sha256'], 'generated bytes differ: ' + name)
     receipt = dict(schema=1, assembly_sha256=summary['assembly_sha256'], generated=sorted(selected),

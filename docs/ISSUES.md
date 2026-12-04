@@ -1,5 +1,31 @@
 # Runtime issues and measured scope
 
+## Approved file-backed AOT integration
+
+Normal builds now try signed mapped artifacts in the approved fixed-volume
+system store, including guarded processes. Set-ID processes remain excluded.
+`HAO_NO_MAPPED_AOT=1` selects copied AOT. Test launcher digest tables remain
+restricted to explicitly opted-in open-tier test builds. Same-descriptor
+signature registration, library validation, full-file digest, guest and runtime
+identity, bounds and fixed-volume checks remain mandatory. A refusal falls
+back to ordinary AOT and then JIT. This does not establish that the target
+kernel admits these artifacts in guarded Apple processes.
+
+`hao-image-payload --aot-mapped` generates ordinary and mapped artifacts with
+the normal runtime; the old trial spelling is an alias. Release validation
+requires complete companion pairs and matching identities and digests.
+Installation removes stale or corrupt mapped pairs while retaining valid
+ordinary caches. Mapped files remain local generation outputs.
+
+Validation: `make test` with 20,000 oracle records per mode, 37 release tests,
+54 installer tests, real signed payload generation/install/stale-pair cleanup,
+and mapped admission, differential and mixed mapped/copied/native/fallback
+tests pass. The stock runtime refuses signed test-launcher pins; guarded and
+set-ID test processes cannot use fixture pins; the mapped opt-out preserves
+native output through copied AOT. Broader guest and sanitizer checks are still
+pending. Fixed-volume guarded-process acceptance requires an image test.
+
+
 ## AOT compatibility after fused import calls
 
 Standard caches now use format 10, invalidating format 8 generated code
@@ -13,10 +39,12 @@ is supported. Version rejection applies even with a matching generator
 identity and recomputed payload hash.
 
 Validation: `make test`, the ASan/UBSan oracle, installer and release tests,
-the payload generation/install/load test, and mapped admission/differential/
-combined tests pass. Rehashed format-8 and format-9 standard caches are
-rejected end to end while the guest still runs through JIT. The broader
-guest gate is pending; target hardware installation is not established.
+mapped admission/differential/combined tests pass. The initial payload
+gate exposed a leftover format-8 assertion; the mapped integration corrects
+that assertion and its generation/install/load test passes. Rehashed format-8 and format-9 standard caches are
+rejected end to end while the guest still runs through JIT. The initial
+broader gate reported that packaging assertion plus missing external inputs;
+target hardware installation is not established.
 
 ## Control Center rapid transitions: disappearance and glass artifacts
 
