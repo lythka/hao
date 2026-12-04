@@ -211,8 +211,10 @@ static intptr_t known_fields(reflection *r, const void *type)
  * GenEnum.cpp emitStoreTag and the runtime single-payload injection use tag1
  * for Optional.none. No payload exists for this case: storage is uninitialized
  * and no reference ownership is created. Unlike querying foreign source bits,
- * this never passes an invalid receiving-domain value to getEnumTag. */
-static int receiver_empty_bits(const void *type, const empty_plan *plan, uint64_t *bits)
+ * this never passes an invalid receiving-domain value to getEnumTag.
+ * Called only on a receiver_bits memo miss: noinline keeps its scratch
+ * allocation out of the per-value callers (tools/hotpath-allow.txt). */
+__attribute__((noinline)) static int receiver_empty_bits(const void *type, const empty_plan *plan, uint64_t *bits)
 {
     if (plan->consumed == 1) { *bits = 0; return 1; }
     const witnesses *v = vwt(type);
@@ -1638,6 +1640,47 @@ static int receiver_bits(reflection *r, const void *type, const empty_plan *plan
     return ok;
 }
 
+/* The bytes the receiving witness set's destructiveInjectEnumTag writes for
+ * the Optional TYPE's nil (case 1) over storage filled with 0xa5, N from
+ * offset AT into OUT: 1, 0 where the type has no injection witness or a
+ * stride out of range, -1 out of memory. Only on a receiver_nil memo miss:
+ * noinline keeps the scratch allocation out of collect_body. */
+__attribute__((noinline)) static int receiver_nil_injected(const void *type, uint64_t at, uint64_t n, unsigned char *out)
+{
+    const witnesses *v = vwt(type);
+    inject_tag_fn *inject = ((inject_tag_fn *const *)v)[13];
+    if (!inject || v->stride < v->size || v->stride > 8192 || at > v->stride || n > v->stride - at) return 0;
+    size_t alignment = (v->flags & 255) + 1;
+    if (alignment < sizeof(void *)) alignment = sizeof(void *);
+    void *scratch = NULL;
+    if (posix_memalign(&scratch,alignment,(size_t)v->stride)) return -1;
+    memset(scratch,0xa5,(size_t)v->stride);
+    inject(scratch,1,type);
+    memcpy(out,(const char *)scratch + at,(size_t)n);
+    free(scratch);   /* a nil owns no payload */
+    return 1;
+}
+/* receiver_nil_injected, kept per (metadata, offset, size, facts generation) as receiver_bits keeps its
+ * word: each nil of an Optional over a translated spare-bit enum (Data?) allocated scratch and ran the
+ * type's injection witness for the same bytes. The differential walk (noprune) asks the witness each time;
+ * an allocation failure is not kept. */
+static hao_gmap receiver_nils = HAO_GMAP_INIT(5 + HAO_SV_SPARE_WORDS, 4, 6, 14);   /* (metadata, offset, size, generation) -> ok, bytes */
+static int receiver_nil(reflection *r, const void *type, uint64_t at, uint64_t n, unsigned char *out)
+{
+    if (n > 8 * HAO_SV_SPARE_WORDS) return 0;
+    uint64_t gen = r->noprune ? 0 : r->gen ? r->gen : walk_memo_generation();
+    uint64_t key[4] = {(uint64_t)(uintptr_t)type, at, n, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&receiver_nils,key) : NULL;
+    if (e) { if (e[4]) memcpy(out,e + 5,(size_t)n); return (int)e[4]; }
+    uint64_t value[1 + HAO_SV_SPARE_WORDS] = {0};
+    int ok = receiver_nil_injected(type,at,n,(unsigned char *)(value + 1));
+    if (ok < 0) return 0;
+    if (ok) memcpy(out,value + 1,(size_t)n);
+    value[0] = (uint64_t)ok;
+    if (gen && gen == walk_memo_generation()) reflect_remember(&receiver_nils,key,value,1 + HAO_SV_SPARE_WORDS);
+    return ok;
+}
+
 /* An Optional TYPE whose nil is the pointer-word extra inhabitant PLAN
  * describes (consumed 1 or 2: XI0 0 on both, XI1 1 on arm64 and 2 on
  * x86_64, so either encoding is recognized): its nil is a patch into the
@@ -2311,17 +2354,9 @@ static int collect_body(reflection *r, const void *type, uintptr_t kind, const u
             }
             if (!have_arm) return WRONG(r);   /* a nil arm64 cannot encode */
             if (xe.offset % 8) return 0;
-            /* The receiving witness set's own nil. */
-            const witnesses *ov = vwt(type);
-            inject_tag_fn *inject = ((inject_tag_fn *const *)ov)[13];
-            unsigned char *scratch = NULL;
-            size_t alignment = (ov->flags & 255) + 1;
-            if (alignment < sizeof(void *)) alignment = sizeof(void *);
-            if (!inject || ov->stride < ov->size || ov->stride > 8192 ||
-                posix_memalign((void **)&scratch,alignment,(size_t)ov->stride)) return WRONG(r);
-            memset(scratch,0xa5,(size_t)ov->stride);
-            inject(scratch,1,type);
-            const unsigned char *receiver = scratch + xe.offset;
+            /* The receiving witness set's own nil (kept per type: receiver_nil). */
+            unsigned char receiver[8 * HAO_SV_SPARE_WORDS];
+            if (!receiver_nil(r,type,xe.offset,size,receiver)) return WRONG(r);
             int ok = !memcmp(receiver,x86,(size_t)size) || !memcmp(receiver,arm,(size_t)size);
             for (uint64_t w = 0; ok && w < size; w += 8) {
                 if (!memcmp(x86 + w,arm + w,8)) continue;
@@ -2330,7 +2365,6 @@ static int collect_body(reflection *r, const void *type, uintptr_t kind, const u
                 memcpy(&f,found + w,8); memcpy(&rb,receiver + w,8); memcpy(&ab,arm + w,8);
                 out[(*used)++] = (empty_patch){base + xe.offset + w, f, rb, k + 1, ab};
             }
-            free(scratch);   /* a nil owns no payload */
             return ok;
         }
         /* A payload whose inhabitants are a guest enum's whose tag lies in

@@ -101,6 +101,11 @@ find_or_translate pthread_mutex_lock unreviewed
 first_report fprintf unreviewed
 first_report pthread_mutex_lock unreviewed
 fix_slot fprintf unreviewed
+flat_build_nested free memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): frees its spilled frame stack and a failed plan
+flat_build_nested malloc memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): the plan and a frame stack past 16 levels
+flat_build_nested realloc memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): frame stack and leaf array growth, and the final trim
+flat_free free memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk), or frees a plan built there and not kept (failed build, generation moved during the build, another thread's plan kept first, table full)
+flat_payload malloc memo-miss only from flat_plan_for building the plan of a (metadata, facts generation, depth|walk mode, known_layout) key not yet in flat_plans (a failed build's NULL is kept too); values then walk the kept plan (flat_walk): a one-leaf present-payload plan inside the same build
 flat_plan_for free cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
 flat_plan_for malloc cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
 flat_plan_for pthread_mutex_lock cold once per (metadata, facts generation, depth, walk mode): the flat plan is built and kept, then only looked up
@@ -448,6 +453,10 @@ reached dladdr unreviewed
 read_at mach_vm_read_overwrite unreviewed
 read_memory mach_vm_read_overwrite unreviewed
 read_words mach_vm_read_overwrite unreviewed
+receiver_empty_bits free memo-miss noinline, only from receiver_bits for a (metadata, offset, consumed, facts generation) key not yet in receivers, or under the test switch HAO_SV_PRUNE_CHECK (noprune asks the witness afresh)
+receiver_empty_bits posix_memalign memo-miss noinline, only from receiver_bits for a (metadata, offset, consumed, facts generation) key not yet in receivers, or under the test switch HAO_SV_PRUNE_CHECK (noprune asks the witness afresh)
+receiver_nil_injected free memo-miss noinline, only from receiver_nil for a (metadata, offset, size, facts generation) key not yet in receiver_nils (Optional over a translated spare-bit enum, Data?), or under the test switch HAO_SV_PRUNE_CHECK (noprune)
+receiver_nil_injected posix_memalign memo-miss noinline, only from receiver_nil for a (metadata, offset, size, facts generation) key not yet in receiver_nils (Optional over a translated spare-bit enum, Data?), or under the test switch HAO_SV_PRUNE_CHECK (noprune)
 recipe_for calloc unreviewed
 recipe_for free unreviewed
 recipe_for pthread_mutex_lock unreviewed
