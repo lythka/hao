@@ -131,6 +131,10 @@ struct hao_image {
      * image when it was reserved (hao_island_reserve): [isl_lo, isl_hi), bump-allocated from isl_next */
     uint64_t isl_lo, isl_hi, isl_next;
     bool released;              /* taken off hao_images (read atomically by the lookups) */
+    /* runtime.c guest_swift_symbol: the image's Swift-mangled defined symbols' addresses, sorted, made at
+     * the first callback into it (mmap; published with a compare-and-swap, never freed) */
+    const uint64_t *swift_syms;
+    uint64_t nswift_syms;
     struct hao_image *next;     /* hao_images: see hao_image_register */
 };
 
