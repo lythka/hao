@@ -58,10 +58,23 @@ int main(int argc, char **argv)
 {
     unsigned n = argc > 1 ? (unsigned)atoi(argv[1]) : 100000;
     unsigned mode = argc > 2 ? (unsigned)atoi(argv[2]) : 0;
-    if (!n || n > 1000000000 || mode > 4) return 2;
+    if (!n || n > 1000000000 || mode > 6) return 2;
+    if (mode == 6) {
+        __asm__ volatile("mov x9, #-1\nbr x9" ::: "x9");
+        return 1;
+    }
     uint64_t (*fs[16])(uint64_t) = {f0,f1,f2,f3,f4,f5,f6,f7,f8,f9,f10,f11,f12,f13,f14,f15};
     void *table[8];
     for (unsigned k = 0; k < 8; k++) table[k] = ptrauth_strip(fs[k + 8 * (mode == 1)], ptrauth_key_function_pointer);
+    /* Function-pointer slots may be rewritten to native thunks. Compute the
+     * actual guest addresses for a deterministic primary-cache collision:
+     * these eight targets are 8 KiB apart, regardless of the image slide. */
+    if (mode == 5) {
+#define DIRECT(k, n) __asm__ volatile("adrp %0, _f" #n "@PAGE\nadd %0, %0, _f" #n "@PAGEOFF" : "=r"(table[k]))
+        DIRECT(0, 8); DIRECT(1, 9); DIRECT(2, 10); DIRECT(3, 11);
+        DIRECT(4, 12); DIRECT(5, 13); DIRECT(6, 14); DIRECT(7, 15);
+#undef DIRECT
+    }
     uint64_t start = ns();
     uint64_t result = mode == 4 ? single(n, table) : mode == 3 ? helpers(n) : mode == 2 ? tails(n, table) : calls(n, table);
     uint64_t elapsed = ns() - start;

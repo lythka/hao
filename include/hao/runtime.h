@@ -61,6 +61,8 @@ typedef struct hao_eh_rec {
 #define HAO_EH_RECS 8
 
 #define HAO_JIT_JC_SLOTS 2048   /* a power of two */
+#define HAO_JIT_JC_VICTIMS 64
+#define HAO_JIT_JC_WORDS (3 * HAO_JIT_JC_SLOTS + HAO_JIT_JC_VICTIMS)
 #define HAO_NCACHE_SLOTS 256    /* a power of two */
 #define HAO_STEP_RING 16        /* a power of two */
 #define HAO_SWIFT_MADE_RING 64  /* a power of two */
@@ -125,8 +127,9 @@ typedef struct hao_thread {
     int sync_masked;
     /* jit.c: the thread's jump cache, one slot per low part of a branch
      * target, and one miss record (two words) per slot behind them (zero
-     * until the thread first runs translated code) */
-    uint64_t jit_jc[3 * HAO_JIT_JC_SLOTS];
+     * until the thread first runs translated code), followed by a small
+     * secondary cache of displaced translation-entry pointers. */
+    uint64_t jit_jc[HAO_JIT_JC_WORDS];
     /* runtime.c: the thread's native-target cache (guest branch target -> native target, x1, plan),
      * an entry valid while hao_ncache_gen equals its gen; read and written only by this thread */
     struct { uint64_t pc, gen, target, x1; const struct hao_plan *plan; } ncache[HAO_NCACHE_SLOTS];

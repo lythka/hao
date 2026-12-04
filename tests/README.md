@@ -439,10 +439,15 @@ native arm64 on every record with no sanitizer report.
 `guest/state-bench` compares native arm64, JIT, interpreter, helpers-only
 and AOT for table-driven BLR/RET calls (compact and 8-KiB-spaced targets),
 BR tail dispatch, alternating return sites, a single return site, and
-short arithmetic blocks surrounding an XPACI helper. It prints timing
+short arithmetic blocks surrounding an XPACI helper. Pattern 5 constructs
+actual guest addresses with ADRP/ADD to exercise eight colliding targets
+without function-pointer thunk rewriting. It prints timing
 without counters, then collects `--stats` separately. Default N=100000;
 `N=100000000 ENGINES='jit aot'` makes longer measurement runs. The result
 checksum must match native; timings have no pass/fail threshold.
+The invalid-target check (pattern 6) also rejects hangs at the empty-cache
+sentinel address. It records the existing signal difference: native SIGBUS
+versus hao's unmapped-target refusal with SIGABRT.
 
 `guest/msgsend-bench` times guest `objc_msgSend` to native methods (an
 integer result, an object argument, a struct result the signature path

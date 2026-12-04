@@ -1129,7 +1129,7 @@ static void exit_direct(tctx *t, uint64_t target)
  * set, which is fixed for the process, so every block is JIT code and hao_jit_locate's
  * re-emission of it has the same layout. Plain adds: approximate under threads. */
 enum { DX_RET, DX_BR, DX_BLR, DX_OTHER, DX_PROBE, DX_PROBE_HIT, DX_PROBE_MISS, DX_NATIVE_MADE,
-       DX_FUSED, DX_FUSED_HIT, DX_FUSED_MADE, DX_FUSED_BACK, DX_RET_MISS, DX_COUNT };
+       DX_FUSED, DX_FUSED_HIT, DX_FUSED_MADE, DX_FUSED_BACK, DX_RET_MISS, DX_VICTIM_HIT, DX_COUNT };
 static uint64_t st_dx[DX_COUNT];
 static bool jit_count_dispatch;
 static void dx_count_r(xbuf *b, int k, int r)
@@ -7602,8 +7602,29 @@ static void build_stubs(void)
      */
     size_t probe_at = xb_len(&b);
     probe_stub = b.p;
-    dx_count(&b, DX_PROBE);
     x_mov_ld(&b, 8, RCX, xm(RBX, CPU_OFF_RT_JC));
+    /* Only primary misses pay for the small victim cache. Like primary
+     * slots, these point to retained records with immutable pc and code
+     * valid for that pc. An interrupted replacement can lose a hit but
+     * cannot pair the wrong target and code. */
+    x_mov_rr(&b, 1, R9, RAX);
+    x_shift_ri(&b, XSHR, 1, R9, 2);
+    x_mov_rr(&b, 1, R10, RAX);
+    x_shift_ri(&b, XSHR, 1, R10, 13);
+    x_alu_rr(&b, XXOR, 1, R9, R10);
+    x_alu_ri(&b, XAND, 0, R9, HAO_JIT_JC_VICTIMS - 1);
+    x_mov_ld(&b, 8, R11, xmi(RCX, R9, 8, 24 * HAO_JIT_JC_SLOTS));
+    x_alu_rm(&b, XCMP, 1, RAX, xm(R11, 0));
+    size_t victim_miss = x_jcc8(&b, XCC_NE);
+    /* jc_none deliberately routes wild branches to ~0 through this probe.
+     * It must not look like a secondary hit and jump back here forever. */
+    x_alu_ri(&b, XCMP, 1, RAX, -1);
+    size_t victim_empty = x_jcc8(&b, XCC_E);
+    dx_count_r(&b, DX_VICTIM_HIT, R8);
+    x_jmp_m(&b, xm(R11, 8));
+    x_patch8(&b, victim_miss, xb_len(&b));
+    x_patch8(&b, victim_empty, xb_len(&b));
+    dx_count_r(&b, DX_PROBE, R8);
     x_lea(&b, 1, RDI, xmi(RCX, RDX, 4, 8 * HAO_JIT_JC_SLOTS));  /* the slot's miss record (16 bytes each) */
     x_mov_ri(&b, R8, (uint64_t)(uintptr_t)&table_epoch);
     x_mov_ld(&b, 8, RSI, xm(R8, 0));                             /* before the probe: an insert during it is noticed */
@@ -7636,6 +7657,14 @@ static void build_stubs(void)
     x_patch8(&b, x_jmp8(&b), loop);
     x_patch8(&b, hit, xb_len(&b));
     dx_count_r(&b, DX_PROBE_HIT, R8);
+    x_mov_ld(&b, 8, R8, xmi(RCX, RDX, 2, 0));
+    x_mov_ld(&b, 8, R9, xm(R8, 0));
+    x_mov_rr(&b, 1, R10, R9);
+    x_shift_ri(&b, XSHR, 1, R9, 2);
+    x_shift_ri(&b, XSHR, 1, R10, 13);
+    x_alu_rr(&b, XXOR, 1, R9, R10);
+    x_alu_ri(&b, XAND, 0, R9, HAO_JIT_JC_VICTIMS - 1);
+    x_mov_st(&b, 8, xmi(RCX, R9, 8, 24 * HAO_JIT_JC_SLOTS), R8);
     x_mov_st(&b, 8, xmi(RCX, RDX, 2, 0), R11);
     x_jmp_m(&b, xm(R11, 8));
     x_patch8(&b, miss, xb_len(&b));
@@ -7962,7 +7991,11 @@ void *hao_jit_translate(uint64_t pc)
  * jc_none). */
 static void rt_bind(hao_cpu *c, uint64_t *jc, void *helper)
 {
-    if (!jc[0]) for (int k = 0; k < HAO_JIT_JC_SLOTS; k++) jc[k] = (uint64_t)(uintptr_t)&jc_none;
+    if (!jc[0]) {
+        /* Initialize victims before the primary array's initialized marker. */
+        for (int k = 0; k < HAO_JIT_JC_VICTIMS; k++) jc[3 * HAO_JIT_JC_SLOTS + k] = (uint64_t)(uintptr_t)&jc_none;
+        for (int k = 0; k < HAO_JIT_JC_SLOTS; k++) jc[k] = (uint64_t)(uintptr_t)&jc_none;
+    }
     c->rt_helper = (uint64_t)(uintptr_t)helper;
     c->rt_exit = (uint64_t)(uintptr_t)exit_stub;
     c->rt_probe = (uint64_t)(uintptr_t)probe_stub;
@@ -8096,8 +8129,12 @@ int hao_jit_run_block(hao_thread *th)
         if (e && __atomic_load_n(&e->pc, __ATOMIC_ACQUIRE) == c->pc) code = __atomic_load_n(&e->code, __ATOMIC_ACQUIRE);
         else if ((e = lookup_entry(c->pc))) {
             code = __atomic_load_n(&e->code, __ATOMIC_ACQUIRE);
-            if (__atomic_load_n(&th->jit_jc[0], __ATOMIC_RELAXED) && c->rt_jc == (uint64_t)(uintptr_t)th->jit_jc)
+            if (__atomic_load_n(&th->jit_jc[0], __ATOMIC_RELAXED) && c->rt_jc == (uint64_t)(uintptr_t)th->jit_jc) {
+                const tentry *old = (const tentry *)(uintptr_t)__atomic_load_n(slot, __ATOMIC_RELAXED);
+                unsigned victim = (unsigned)((old->pc >> 2) ^ (old->pc >> 13)) & (HAO_JIT_JC_VICTIMS - 1);
+                __atomic_store_n(&th->jit_jc[3 * HAO_JIT_JC_SLOTS + victim], (uint64_t)(uintptr_t)old, __ATOMIC_RELAXED);
                 __atomic_store_n(slot, (uint64_t)(uintptr_t)e, __ATOMIC_RELAXED);
+            }
         }
     }
     if (!code) {
@@ -8134,7 +8171,7 @@ void hao_jit_stats(void)
         uint64_t ind = st_dx[DX_RET] + st_dx[DX_BR] + st_dx[DX_BLR] + st_dx[DX_OTHER];
         fprintf(stderr, "hao-dispatch: indirect=%llu ret=%llu br=%llu blr=%llu other=%llu probe=%llu (%.1f%%) probe_table_hit=%llu"
                 " probe_table_miss=%llu probe_known=%llu native_made=%llu fused_sites=%llu fused_jc_hit=%llu fused_made=%llu"
-                " fused_fallback=%llu ret_jc_miss=%llu\n",
+                " fused_fallback=%llu ret_jc_miss=%llu victim_hit=%llu\n",
                 (unsigned long long)ind, (unsigned long long)st_dx[DX_RET], (unsigned long long)st_dx[DX_BR],
                 (unsigned long long)st_dx[DX_BLR], (unsigned long long)st_dx[DX_OTHER], (unsigned long long)st_dx[DX_PROBE],
                 ind ? 100.0 * (double)st_dx[DX_PROBE] / (double)ind : 0.0, (unsigned long long)st_dx[DX_PROBE_HIT],
@@ -8142,7 +8179,7 @@ void hao_jit_stats(void)
                 (unsigned long long)(st_dx[DX_PROBE] - st_dx[DX_PROBE_HIT] - st_dx[DX_PROBE_MISS]),
                 (unsigned long long)st_dx[DX_NATIVE_MADE], (unsigned long long)st_dx[DX_FUSED], (unsigned long long)st_dx[DX_FUSED_HIT],
                 (unsigned long long)st_dx[DX_FUSED_MADE], (unsigned long long)st_dx[DX_FUSED_BACK],
-                (unsigned long long)st_dx[DX_RET_MISS]);
+                (unsigned long long)st_dx[DX_RET_MISS], (unsigned long long)st_dx[DX_VICTIM_HIT]);
     }
     uint64_t maps_mapped;
     uint32_t maps_grows;
@@ -8198,7 +8235,7 @@ typedef struct {
     uint64_t last_pc, last_base;               /* the block left in scratch, and the code it was part of */
     int last_m, last_n;
     uint32_t last_code[2 * MAX_BLOCK_INSNS];
-    uint64_t jc[3 * HAO_JIT_JC_SLOTS];
+    uint64_t jc[HAO_JIT_JC_WORDS];
 } exec_state;
 static pthread_key_t exec_key;
 static pthread_once_t exec_once = PTHREAD_ONCE_INIT;

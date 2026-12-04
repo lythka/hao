@@ -17,7 +17,7 @@ for arch in arm64 arm64e; do
 done
 mkdir -p "$OUT/aot"; chmod 700 "$OUT/aot"
 timeout -s KILL "$T" "$HAO" --aot --cache "$OUT/aot" "$OUT/state.arm64e" >"$OUT/aot-build.out" 2>"$OUT/aot-build.err"
-for pattern in 0 1 2 3 4; do
+for pattern in 0 1 2 3 4 5; do
     timeout -s KILL "$T" "$OUT/state.arm64" "$N" "$pattern" >"$OUT/native.$pattern.out" 2>"$OUT/native.$pattern.err"
     for mode in $ENGINES; do
         case $mode in
@@ -36,4 +36,20 @@ for pattern in 0 1 2 3 4; do
         cat "$OUT/$mode.$pattern.err"
         grep '^hao-jit:' "$OUT/$mode.$pattern.stats.err" || :
     done
+done
+# A wild target equal to the empty-cache sentinel must terminate, not loop
+# between the primary and secondary probes. Native raises SIGBUS; hao's
+# existing unmapped-target policy refuses with SIGABRT (not signal parity).
+for mode in native $ENGINES; do
+    want=134
+    case $mode in
+    native) set -- "$OUT/state.arm64"; want=138 ;;
+    jit) set -- env HAO_NO_AOT=1 "$HAO" "$OUT/state.arm64e" ;;
+    interp) set -- env HAO_NO_AOT=1 "$HAO" --interp "$OUT/state.arm64e" ;;
+    helpers) set -- env HAO_NO_AOT=1 HAO_JIT_HELPERS_ONLY=1 "$HAO" "$OUT/state.arm64e" ;;
+    aot) set -- env HAO_CACHE="$OUT/aot" "$HAO" "$OUT/state.arm64e" ;;
+    esac
+    if timeout -s KILL "$T" "$@" 1 6 >"$OUT/$mode.wild.out" 2>"$OUT/$mode.wild.err"; then rc=0; else rc=$?; fi
+    [ "$rc" = "$want" ] || { echo "FAIL $mode wild target: rc=$rc expected=$want"; exit 1; }
+    echo "PASS $mode wild target terminates (rc=$rc)"
 done

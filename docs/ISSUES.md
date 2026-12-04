@@ -1,5 +1,38 @@
 # Runtime issues and measured scope
 
+## Secondary indirect-dispatch cache (experimental)
+
+A 64-entry per-thread cache retains displaced primary jump-cache entries.
+Primary hits keep their existing emitted path; primary misses can avoid the
+full translation-table probe. Both caches point to retained table entries with
+stable guest PCs, so interrupted replacement cannot combine one target with
+another target's code. The additional storage is 512 bytes per thread and per
+oracle execution state. Guest CPU layout and on-disk cache versions are unchanged;
+the normal runtime identity check still rejects caches from other builds.
+
+The empty-entry sentinel is not a valid secondary hit. A branch to that address
+must reach the existing unmapped-target refusal, rather than cycle through the
+probe stub. The regression explicitly checks termination. The existing signal
+mismatch remains: native ARM raises SIGBUS; hao refuses with SIGABRT.
+
+The dispatch fixture retains its function-pointer cases and adds direct guest
+addresses 8 KiB apart, since rewritten function pointers do not preserve guest
+spacing. On the development host under Rosetta, ten alternating rounds of the
+final prototype improved this controlled collision case by 11% under AOT
+(median paired workload time), with no clear JIT improvement. A separate
+20-pair single-call AOT comparison did not reproduce an earlier slowdown.
+All 240 final-prototype timing outputs matched native ARM. These measurements
+establish neither application benefit nor target-hardware performance. The
+prototype remains separate from integration pending review and wider evidence.
+
+Validation: `make check ORACLE_N=20000 ORACLE_ASAN_N=20000` passes,
+including native oracle comparisons, ASan/UBSan, fork tests, and mapped-cache
+admission, differential and mixed-backend checks. The guest suite reports
+231 passes, zero unexpected failures, one known expected failure and one
+accepted Rosetta sandbox skip. Signals and the expanded state-dispatch fixture
+pass, including JIT, interpreter, helpers-only and copied AOT checks plus
+invalid-target termination.
+
 ## Swift metadata companion packaging
 
 `hao-image-payload --swmd DIR` stages independently produced version-1
