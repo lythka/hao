@@ -669,6 +669,27 @@ def check_aot_caches(system, errors, gen=None, remove=True):
                 if name in names and os.path.isfile(path) and not os.path.islink(path):
                     if remove: os.unlink(path)
                     rec["removed_stale"].append(name)
+    metadata = sorted(n for n in names if len(n) == 37 and n.endswith(".swmd")
+                      and all(c in "0123456789abcdef" for c in n[:32]))
+    if metadata: rec["metadata_caches"] = 0
+    for name in metadata:
+        path = os.path.join(d, name)
+        if os.path.islink(path) or not os.path.isfile(path): continue
+        ok = name[:32] in valid
+        with open(path, "rb") as f: h = f.read(128)
+        if ok:
+            with open(os.path.join(d, name[:32] + ".aot"), "rb") as f: standard = f.read(144)
+            ok = len(h) == 128 and h[:8] == b"HAOSWMD\0" and int.from_bytes(h[8:12], "little") == 1 and \
+                 int.from_bytes(h[12:16], "little") == 128 and h[16:48] == standard[16:48] and \
+                 h[80:100] == standard[104:124] and h[100:104] == standard[100:104] and \
+                 0 < int.from_bytes(h[104:108], "little") <= 512 and h[108:112] == bytes(4) and \
+                 int.from_bytes(h[112:120], "little") == os.path.getsize(path) == 128 + 168 * int.from_bytes(h[104:108], "little")
+        if ok:
+            rec["metadata_caches"] += 1
+            rec["bytes"] += os.path.getsize(path)
+        else:
+            if remove: os.unlink(path)
+            rec["removed_stale"].append(name)
     if gen is None and rec["removed_stale"]:
         errors.append("usr/lib/hao/libhao.dylib has no LC_UUID: AOT caches removed")
     return rec

@@ -290,6 +290,76 @@ class ReleaseTests(unittest.TestCase):
         self.add(mapped, data); self.add(pin, hashlib.sha256(data).digest()); self.save()
         with self.assertRaisesRegex(r.Invalid, 'mapped AOT extents'): self.preflight()
 
+    def add_metadata(self):
+        data = bytearray(128 + 168)
+        struct.pack_into('<8sII', data, 0, b'HAOSWMD\0', 1, 128)
+        data[16:32] = bytes.fromhex('2' * 32); data[32:48] = bytes.fromhex('1' * 32)
+        data[48:64] = bytes.fromhex('3' * 32); data[64:80] = bytes.fromhex('4' * 32)
+        data[80:100] = bytes.fromhex('c0' * 20)
+        struct.pack_into('<IIIQ', data, 100, 2, 1, 0, len(data))
+        struct.pack_into('<II20Q', data, 128, 1, 0, 8, 0, 0x202, 16, 0, 1,
+                         *([8] * 8 + [9, 16, 0x200007] + [8] * 3))
+        h = 14695981039346656037
+        for b in data: h = ((h ^ b) * 1099511628211) & ((1 << 64) - 1)
+        struct.pack_into('<Q', data, 120, h)
+        name = self.aot_name[:-4] + '.swmd'
+        self.add(name, data); self.save()
+        return name, data
+
+    def test_metadata_companion_materializes(self):
+        name, data = self.add_metadata()
+        self.assertEqual(r.swmd_identity(self.generated / name)['records'], 1)
+        self.assertEqual(self.preflight()['aot_caches'], 1)
+        r.materialize(self.bundle, self.base / 'metadata-staged', self.generated)
+        self.assertEqual((self.base / 'metadata-staged' / name).read_bytes(), data)
+
+    def test_metadata_identity_rejected_even_with_new_hash(self):
+        name, data = self.add_metadata()
+        for offset, message in ((16, 'guest/runtime'), (32, 'guest/runtime'), (48, 'native cache'), (80, 'guest/runtime')):
+            changed = bytearray(data); changed[offset] ^= 1; changed[120:128] = bytes(8)
+            h = 14695981039346656037
+            for b in changed: h = ((h ^ b) * 1099511628211) & ((1 << 64) - 1)
+            struct.pack_into('<Q', changed, 120, h)
+            self.add(name, changed); self.save()
+            with self.assertRaisesRegex(r.Invalid, message): self.preflight()
+
+    def test_metadata_corruption_and_orphan_rejected(self):
+        name, data = self.add_metadata()
+        data[-1] ^= 1; self.add(name, data); self.save()
+        with self.assertRaisesRegex(r.Invalid, 'payload hash'): self.preflight()
+        del self.packages['aot']['guests'][self.aot_name]; self.save()
+        with self.assertRaisesRegex(r.Invalid, 'guest inventory'): self.preflight()
+
+    def test_metadata_generation_requires_and_checks_external_input(self):
+        name, data = self.add_metadata()
+        build = self.base / 'build'; build.mkdir()
+        for source in ('hao', 'libhao.dylib', 'libhao_swift_compat.dylib', 'libhao_identity.dylib'):
+            (build / source).write_bytes(self.runtime)
+        (build / 'hao-stub').write_bytes(self.stub)
+        self.embed.update(inputs_sha256={}, stub_sha256=hashlib.sha256(self.stub).hexdigest())
+        self.add('embed/manifest.json', r.canonical(self.embed)); self.save()
+        source = self.base / 'metadata-input'; source.mkdir()
+        (source / Path(name).name).write_bytes(data)
+        out = self.base / 'generated-metadata'
+        with self.assertRaisesRegex(r.Invalid, 'independently generated --metadata'):
+            r.generate(self.bundle, self.root, self.cache, build, out, only=[name])
+        self.assertFalse(out.exists())
+        receipt = r.generate(self.bundle, self.root, self.cache, build, out, only=[name], metadata=source)
+        self.assertEqual(receipt['generated'], [name]); self.assertEqual((out / name).read_bytes(), data)
+
+    def test_metadata_staging_checks_before_writing(self):
+        name, data = self.add_metadata()
+        source = self.base / 'metadata-source'; source.mkdir()
+        (source / Path(name).name).write_bytes(data)
+        payload = self.base / 'metadata-payload'; target = payload / self.aot_name
+        target.parent.mkdir(parents=True); target.write_bytes((self.generated / self.aot_name).read_bytes())
+        with self.assertRaisesRegex(r.Invalid, 'native cache'):
+            r.stage_swmd(source, payload, '0' * 32)
+        self.assertFalse((payload / name).exists())
+        self.assertEqual(r.stage_swmd(source, payload, '3' * 32), dict(format_version=1, caches=1, records=1))
+        self.assertEqual((payload / name).read_bytes(), data)
+        with self.assertRaisesRegex(r.Invalid, 'already exists'): r.stage_swmd(source, payload, '3' * 32)
+
     def test_old_aot_versions_rejected(self):
         for version in (5, 6, 7, 8, 9):
             self.packages['aot']['format_version'] = r.AOT_VERSION

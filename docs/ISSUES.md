@@ -1,5 +1,27 @@
 # Runtime issues and measured scope
 
+## Swift metadata companion packaging
+
+`hao-image-payload --swmd DIR` stages independently produced version-1
+metadata companions for guests in the AOT list. It requires an explicit native
+cache and checks guest UUID, signature identity, runtime UUID, native cache UUID,
+bounded record layout and payload hash before staging. Runtime admission still
+checks the loaded Swift image, relocations and supported metadata semantics.
+Release validation recognizes companions as local generation outputs; release
+regeneration accepts exact independently generated inputs through `--metadata`.
+The installer removes companions with stale guest/runtime identities.
+
+Validation: 42 release tests and 55 installer tests pass, including rehashed
+identity mismatches, orphan/corrupt artifacts and stale-companion cleanup.
+An independently produced source-fixture artifact passes the actual payload
+builder and installer; the normal runtime loads its AOT and adopts its Optional
+metadata before guest requests, and value output matches native ARM.
+No runtime C code changes are part of this packaging step. Useful application
+coverage, native-cache-specific target production, application adoption and
+first-open performance remain separate acceptance checks. This does not add
+metadata replay or idle preparation.
+
+
 ## Approved file-backed AOT integration
 
 Normal builds now try signed mapped artifacts in the approved fixed-volume

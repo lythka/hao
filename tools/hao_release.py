@@ -90,10 +90,10 @@ def role_for(name):
     relative(name)
     if name in RUNTIME_FILES: return 'runtime'
     if name.startswith('root/usr/lib/hao/if/') or name in {'root/usr/lib/hao/trusted-cdhashes', ASYNC_LIBRARY, ASYNC_DESCRIPTOR}: return 'compatibility'
-    if name.startswith('root/usr/lib/hao/aot/') and name.endswith(('.aot', '.aot9', '.aot9.sha256')): return 'aot'
+    if name.startswith('root/usr/lib/hao/aot/') and name.endswith(('.aot', '.aot9', '.aot9.sha256', '.swmd')): return 'aot'
     if (name in HELPERS or name.startswith(('HaoExec.kext/', 'embed/stubs/', 'embed/skeletons/', 'replace/'))
             or name == 'embed/manifest.json'): return 'image'
-    if name in {'build.json', 'aot.json', 'trust.log', 'embed/embed.log', 'embed/identity.log'} or name.startswith(('embed/identity/', 'census/')): return 'record'
+    if name in {'build.json', 'aot.json', 'swmd.json', 'trust.log', 'embed/embed.log', 'embed/identity.log'} or name.startswith(('embed/identity/', 'census/')): return 'record'
     raise Invalid('unrecognized payload file: ' + name)
 
 
@@ -182,6 +182,71 @@ def mapped_aot_identity(path):
             and lo + AOT.size + blocks * 8 + h[8] * 8 + 16 == text,
             'mapped AOT translation metadata mismatch')
     return identity
+
+
+def swmd_identity(path):
+    """Bounded v1 Optional/POD data format; runtime rechecks all relocations."""
+    size = path.stat().st_size
+    require(128 <= size <= 128 + 512 * 168, 'invalid Swift metadata size')
+    with path.open('rb') as f: data = f.read(128 + 512 * 168 + 1)
+    magic, version, hs = struct.unpack_from('<8sII', data)
+    count, reserved, fs, digest = struct.unpack_from('<IIQQ', data, 104)
+    require((magic, version, hs) == (b'HAOSWMD\0', 1, 128) and reserved == 0
+            and 0 < count <= 512 and fs == len(data) == 128 + count * 168,
+            'unsupported Swift metadata format')
+    h = 14695981039346656037
+    for i, byte in enumerate(data):
+        h = ((h ^ (0 if 120 <= i < 128 else byte)) * 1099511628211) & ((1 << 64) - 1)
+    require(h == digest, 'Swift metadata payload hash mismatch')
+    for i in range(count):
+        kind, previous, offset, *words = struct.unpack_from('<II20Q', data, 128 + i * 168)
+        require((kind == 3 and previous < i and offset == 0) or
+                (kind in (1, 2) and previous == 0 and offset > 0 and offset % 8 == 0),
+                'invalid Swift metadata dependency')
+        md, v = words[:5], words[5:]
+        require(md[0] == md[3] == 0 and md[1] == 0x202 and md[2] > 0 and md[4] == 1,
+                'unsupported Swift metadata shape')
+        size, stride, flags = v[8:11]
+        alignment = (flags & 255) + 1
+        require(not ((flags & 0xffffffff) & ~0x002a00ff) and flags & 0x200000
+                and alignment & (alignment - 1) == 0 and 0 < size <= stride <= 1 << 20
+                and stride % alignment == 0 and all(v[j] > 0 for j in (*range(8), 11, 12, 13)),
+                'unsupported Swift metadata witnesses')
+    return dict(uuid=data[16:32].hex(), runtime_uuid=data[32:48].hex(), native_cache_uuid=data[48:64].hex(),
+                swift_uuid=data[64:80].hex(), code_id=data[80:100].hex(),
+                id_hash=struct.unpack_from('<I', data, 100)[0], records=count)
+
+
+def check_swmd_binding(path, identity, cache_uuid):
+    md = swmd_identity(path)
+    require(all(md[k] == identity[k] for k in ('uuid', 'runtime_uuid', 'code_id', 'id_hash'))
+            and identity['id_kind'] == AOT_ID_CDHASH, 'Swift metadata guest/runtime mismatch')
+    require(cache_uuid and md['native_cache_uuid'] == cache_uuid, 'Swift metadata native cache mismatch')
+    require(md['swift_uuid'] != '0' * 32, 'Swift metadata lacks native Swift identity')
+    return md
+
+
+def stage_swmd(source, payload, cache_uuid):
+    """Stage independently built metadata only for guests already bound by AOT."""
+    source, payload = Path(source), Path(payload)
+    require(source.is_dir() and not source.is_symlink(), 'invalid Swift metadata input directory')
+    names = sorted(p.name for p in source.iterdir())
+    require(bool(names), 'empty Swift metadata input directory')
+    checked = []
+    for name in names:
+        require(re.fullmatch(r'[0-9a-f]{32}\.swmd', name), 'invalid Swift metadata filename')
+        path = safe(source, name)
+        ordinary = safe(payload, 'root/usr/lib/hao/aot/' + name[:32] + '.aot')
+        md = check_swmd_binding(path, aot_identity(ordinary), cache_uuid)
+        require(md['uuid'] == name[:32], 'Swift metadata filename/UUID mismatch')
+        checked.append((name, path, md, sha(path)))
+    for name, path, md, digest in checked:
+        dest = payload / 'root/usr/lib/hao/aot' / name
+        require(not dest.exists() and not dest.is_symlink(), 'Swift metadata output already exists')
+        with dest.open('xb') as f: f.write(path.read_bytes())
+        dest.chmod(0o644)
+        require(sha(dest) == digest, 'Swift metadata changed during staging')
+    return dict(format_version=1, caches=len(checked), records=sum(md['records'] for _, _, md, _ in checked))
 
 
 def mapped_companions(name):
@@ -326,6 +391,8 @@ def validate(bundle, target=None):
     companions = set()
     for name in bindings:
         mapped, pin = mapped_companions(name)
+        metadata = name[:-4] + '.swmd'
+        if metadata in aot_files: companions.add(metadata)
         present = {mapped, pin} & aot_files
         require(not present or present == {mapped, pin}, 'incomplete mapped AOT pair')
         if present:
@@ -392,6 +459,10 @@ def resolve_generated(files, generated):
 def check_generated_aot(packages, files):
     for name, binding in packages['aot']['guests'].items():
         require(aot_identity(files[name]['object']) == binding['header'], 'generated AOT header mismatch')
+        metadata = name[:-4] + '.swmd'
+        if metadata in files:
+            check_swmd_binding(files[metadata]['object'], binding['header'],
+                               packages['compatibility']['target']['native_cache_uuid'])
         mapped, pin = mapped_companions(name)
         if mapped in files:
             require(files[pin]['object'].read_bytes().hex() == sha(files[mapped]['object']),
@@ -459,7 +530,7 @@ def materialize(bundle, out, generated=None):
     return summary
 
 
-def generate(bundle, system, native_cache, build, out, only=()):
+def generate(bundle, system, native_cache, build, out, only=(), metadata=None):
     """Run fixed hao-owned generators against builder-supplied Apple inputs."""
     assembly, packages, files, summary = validate(bundle)
     system, build, out = map(lambda p: Path(p).resolve(), (system, build, out))
@@ -468,6 +539,8 @@ def generate(bundle, system, native_cache, build, out, only=()):
     expected = {n for n, f in files.items() if f['delivery'] == 'generate-locally'}
     selected = set(only) if only else expected
     require(selected <= expected, 'selection contains no generation recipe')
+    require(metadata is not None or not any(n.endswith('.swmd') for n in selected),
+            'Swift metadata requires independently generated --metadata inputs')
     # Reproduction uses the frozen runtime and its own stub object, not a rebuilt ABI.
     for source, installed in [('hao', 'root/usr/libexec/hao'), ('libhao.dylib', 'root/usr/lib/hao/libhao.dylib'),
                               ('libhao_swift_compat.dylib', 'root/usr/lib/hao/libhao_swift_compat.dylib'),
@@ -504,17 +577,24 @@ def generate(bundle, system, native_cache, build, out, only=()):
         run([sys.executable, toolroot / 'dyld-ignition-fix.py', system / op['path'], dest], 'generate-dyld')
     for name, binding in packages['aot']['guests'].items():
         mapped, pin = mapped_companions(name)
-        if not {name, mapped, pin} & selected: continue
+        md_name = name[:-4] + '.swmd'
+        if not {name, mapped, pin, md_name} & selected: continue
         path, digest = next(iter(binding['paths'].items()))
         require(macho(safe(system, path).read_bytes(), hao_fat.CPU_ARM64)['sha256'] == digest, 'AOT generation source changed')
         dest = out / name; dest.parent.mkdir(parents=True, exist_ok=True)
-        run([build / 'hao', '--aot', '--cache', dest.parent.resolve(), '--cpu=baseline', system / path], 'aot-' + binding['uuid'])
+        if {name, mapped, pin} & selected:
+            run([build / 'hao', '--aot', '--cache', dest.parent.resolve(), '--cpu=baseline', system / path], 'aot-' + binding['uuid'])
         if {mapped, pin} & selected:
             run([build / 'hao', '--aot', '--mapped-input', '--cache', dest.parent.resolve(), '--cpu=baseline', system / path],
                 'mapped-input-' + binding['uuid'])
             run([sys.executable, '-I', toolroot / 'hao-aot-mapped', out / (mapped + '.unsigned')],
                 'mapped-sign-' + binding['uuid'])
             (out / (mapped + '.unsigned')).unlink()
+        if md_name in selected:
+            source = safe(metadata, PurePosixPath(md_name).name)
+            check_swmd_binding(source, binding['header'], assembly['target']['native_cache_uuid'])
+            shutil.copyfile(source, out / md_name)
+            (out / md_name).chmod(0o644)
     for name in selected:
         require(sha(safe(out, name)) == files[name]['sha256'], 'generated bytes differ: ' + name)
     receipt = dict(schema=1, assembly_sha256=summary['assembly_sha256'], generated=sorted(selected),
@@ -534,6 +614,7 @@ def main():
         if name == 'generate':
             for arg in ('system', 'native-cache', 'build', 'out'): s.add_argument('--' + arg, type=Path, required=True)
             s.add_argument('--only', action='append', default=[])
+            s.add_argument('--metadata', type=Path, help='independently generated UUID.swmd files')
         if name in ('check', 'preflight'): s.add_argument('--target', type=Path, required=name == 'preflight')
         if name == 'preflight':
             s.add_argument('--system', type=Path, required=True)
@@ -543,7 +624,7 @@ def main():
     try:
         if a.command == 'materialize': result = materialize(a.bundle, a.out, a.generated)
         elif a.command == 'preflight': result = preflight(a.bundle, a.system, read_json(a.target), a.native_cache, a.kernel_input, a.generated)
-        elif a.command == 'generate': result = generate(a.bundle, a.system, a.native_cache, a.build, a.out, a.only)
+        elif a.command == 'generate': result = generate(a.bundle, a.system, a.native_cache, a.build, a.out, a.only, a.metadata)
         else: result = validate(a.bundle, read_json(a.target) if a.target else None)[3]
         print(json.dumps(result, indent=2))
     except (Invalid, ValueError, KeyError, TypeError, OSError, struct.error, hao_ifunit.Bad) as e:
