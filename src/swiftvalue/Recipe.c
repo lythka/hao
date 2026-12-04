@@ -1479,9 +1479,9 @@ static int collect(reflection *r, const void *type, const unsigned char *value,
  * runtime installed in such a type's table when it laid it out
  * (runtime_common_witness: swift_pod_copy as initializeWithTake) only moves
  * the bytes, so it counts with them. */
-static int guest_witnessed(reflection *r, const void *type)
-{
 #ifdef HAO_SWIFT_VALUE_RUNTIME
+static int guest_witnessed_now(reflection *r, const void *type)
+{
     const void *const *m = type;
     uintptr_t k = r->kind(type);
     if ((k != 0x200 && k != 0x201) || !m[1] || !hao_image_for_addr((uint64_t)(uintptr_t)m[1])) return 0;
@@ -1491,6 +1491,25 @@ static int guest_witnessed(reflection *r, const void *type)
             return 0;
     }
     return 1;
+}
+/* Asked per value walked (Control Center: ~84,000 times per Wi-Fi expansion, each a metadata-kind call and
+ * up to 25 address lookups) about the type alone: its kind, its descriptor's image and its value witness
+ * table, none of which changes once the metadata is complete (a value of it exists). Kept per (metadata,
+ * walk memo generation), as the other per-type answers. */
+static hao_gmap witnessed_answers = HAO_GMAP_INIT(3, 2, 7, 17);   /* (type, generation) -> answer + 1 */
+#endif
+static int guest_witnessed(reflection *r, const void *type)
+{
+#ifdef HAO_SWIFT_VALUE_RUNTIME
+    uint64_t gen = r->gen ? r->gen : walk_memo_generation(), key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen && type ? hao_gmap_get(&witnessed_answers, key) : NULL;
+    if (e) return (int)e[2] - 1;
+    int ok = guest_witnessed_now(r, type);
+    if (gen && type && gen == walk_memo_generation()) {
+        uint64_t kept = (uint64_t)ok + 1;
+        sv_remember(&witnessed_answers, key, &kept, 1);
+    }
+    return ok;
 #else
     (void)r; (void)type;
     return 0;
