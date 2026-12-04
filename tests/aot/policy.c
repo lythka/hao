@@ -406,6 +406,8 @@ static void test_format(void)
     MUT("version 4", h->version = 4, 0, "format version");
     MUT("version 6", h->version = 6, 0, "format version");
     MUT("version 7 (no CPU profile)", h->version = 7, 0, "format version");
+    MUT("version 8 (pre-fused runtime layout), rehashed", h->version = 8, 1, "format version");
+    MUT("version 9 (mapped wrapper is not this format), rehashed", h->version = 9, 1, "format version");
     MUT("header size", h->hdr_size = 64, 0, "header size");
     MUT("other guest uuid", h->uuid[3] ^= 1, 0, "UUID");
     MUT("header from another hao build", h->gen[15] ^= 1, 0, "another hao build");
@@ -682,8 +684,8 @@ int main(int argc, char **argv)
 {
     if (argc != 2) { fprintf(stderr, "usage: policy TMPDIR\n"); return 2; }
     CHECK(sizeof(hao_aot_hdr) == 144 && __builtin_offsetof(hao_aot_hdr, id_kind) == 96 && __builtin_offsetof(hao_aot_hdr, code_id) == 104 &&
-          __builtin_offsetof(hao_aot_hdr, nblocks) == 64 && __builtin_offsetof(hao_aot_hdr, cpu_profile) == 136 && HAO_AOT_VERSION == 8,
-          "format v8 header: 144 bytes, id_kind at 96, code_id at 104, cpu_profile at 136 (the tools read these offsets)");
+          __builtin_offsetof(hao_aot_hdr, nblocks) == 64 && __builtin_offsetof(hao_aot_hdr, cpu_profile) == 136 && HAO_AOT_VERSION == 10,
+          "format v10 header: 144 bytes, id_kind at 96, code_id at 104, cpu_profile at 136 (the tools read these offsets)");
     test_cpu_decode();
     test_code_id();
     test_system_dirs();

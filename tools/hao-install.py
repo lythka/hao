@@ -599,7 +599,7 @@ AOT_CPU_BASELINE = 0x1f
 
 
 def check_aot_caches(system, errors, gen=None, remove=True):
-    """The caches in usr/lib/hao/aot (include/hao/aot.h: magic, version 8, the
+    """The caches in usr/lib/hao/aot (include/hao/aot.h: magic, version 10, the
     guest UUID at 16, the generating libhao at 32, the kind of code identity at
     96 and the CPU profile at 136, in a 144-byte header): keep those of the
     installed libhao that are bound to a signed guest's cdhash (kind 1; hao
@@ -621,7 +621,7 @@ def check_aot_caches(system, errors, gen=None, remove=True):
             continue   # ensure_aot_dirs reported it
         with open(f, "rb") as fh:
             h = fh.read(144)
-        if len(h) == 144 and h[:8] == b"HAOAOT2\0" and int.from_bytes(h[8:12], "little") == 8 and \
+        if len(h) == 144 and h[:8] == b"HAOAOT2\0" and int.from_bytes(h[8:12], "little") == 10 and \
                 int.from_bytes(h[12:16], "little") == 144 and int.from_bytes(h[96:100], "little") == 1 and \
                 int.from_bytes(h[136:144], "little") & ~AOT_CPU_BASELINE == 0 and \
                 h[16:32].hex() == name[:32] and gen is not None and h[32:48].hex() == gen:

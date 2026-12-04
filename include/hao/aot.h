@@ -46,14 +46,17 @@
 #include <sys/types.h>
 #include <sys/stat.h>
 
-/* ------------------------------------------------------------ format v8
+/* ------------------------------------------------------------ format v10
  * file = hdr | ents[nblocks] | links[nlinks] | code[code_size]
  * code[0..15] is the base slot (the image base, patched at load).
  * payload_hash = hao_aot_file_hash(): the header (payload_hash read as
  * zero, so cpu_profile and every other field are covered), then ents..end
  * of code. It is an integrity check only; trust comes from ownership and from the code identity. */
 #define HAO_AOT_MAGIC "HAOAOT2"
-#define HAO_AOT_VERSION 8
+/* v10 binds generated code to the hao_cpu layout containing rt_fused.
+ * v9 identifies the separate mapped Mach-O wrapper, whose embedded cache
+ * must independently pass this format and generator check. */
+#define HAO_AOT_VERSION 10
 #define HAO_AOT_MAX_FILE (1024ull << 20)
 
 /* What code_id holds. */

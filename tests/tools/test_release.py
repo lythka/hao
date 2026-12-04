@@ -62,7 +62,7 @@ class ReleaseTests(unittest.TestCase):
         self.save()
 
     def aot_file(self, identity, code, version=r.AOT_VERSION, kind=1, hash_type=2, code_id=bytes.fromhex('c0' * 20) + bytes(12), cpu=0x3):
-        """An AOT cache of the fixture guest: format v8, bound to a (made up) SHA-256 cdhash, translated for aes,pclmul."""
+        """An AOT cache of the fixture guest: format v10, bound to a (made up) SHA-256 cdhash, translated for aes,pclmul."""
         return r.AOT.pack(b'HAOAOT2\0', version, r.AOT.size, bytes.fromhex('2' * 32), bytes.fromhex('1' * 32), 4096,
                           identity['guest_id'], 0, 0, len(code), r.AOT.size + len(code), r.hao_ifunit.hash64(code),
                           kind, hash_type, code_id, cpu) + code
@@ -236,7 +236,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(r.Invalid, 'not bound to a signed guest'): r.validate(self.bundle)
 
     def test_old_aot_versions_rejected(self):
-        for version in (5, 6, 7):
+        for version in (5, 6, 7, 8, 9):
             self.packages['aot']['format_version'] = r.AOT_VERSION
             self.add(self.aot_name, self.aot_file(r.macho(self.guest, r.hao_fat.CPU_ARM64), bytes(16), version=version)); self.save()
             with self.assertRaisesRegex(r.Invalid, 'unsupported AOT format'): self.preflight()

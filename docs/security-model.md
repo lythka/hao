@@ -464,7 +464,7 @@ are final. Other exits return to dispatch. Old caches remain independent
 candidates. The artifact is generated offline with hao --aot --mapped-input
 --cache DIR FILE, then signed with tools/hao-aot-mapped. The optional
 hao-image-payload --aot-mapped-trial builds the isolated trial runtime
-and emits both v8 and v9 with that same generator UUID for each eligible
+and emits both v10 and v9 with that same generator UUID for each eligible
 guest and records both companions in the payload manifest. Separate release
 approval remains necessary before distributing mapped-cache images.
 
@@ -507,7 +507,7 @@ other write access, and a relative DIR is taken from the working directory.
 Ownership says who wrote a cache, not which code it stands for. The LC_UUID,
 vmsize and load-command hash in its header only name a guest: a file that
 copies a program's mach header and load commands and carries other
-instructions has all three. So the header (format v8) also carries the
+instructions has all three. So the header (format v10) also carries the
 identity of the code it was translated from, and the loader accepts a cache
 only for an image whose own code gives the same identity.
 

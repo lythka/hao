@@ -1,5 +1,23 @@
 # Runtime issues and measured scope
 
+## AOT compatibility after fused import calls
+
+Standard caches now use format 10, invalidating format 8 generated code
+that predates the `hao_cpu.rt_fused` runtime-layout contract. Version 9
+remains the separate experimental mapped wrapper; its embedded standard
+cache must pass the format-10 and generator-identity checks. The 144-byte
+standard header and its field offsets are unchanged. Packaging, release
+validation, installation and cache extension use the same new version.
+Old caches must be regenerated with this runtime; no in-place conversion
+is supported. Version rejection applies even with a matching generator
+identity and recomputed payload hash.
+
+Validation: `make test`, the ASan/UBSan oracle, installer and release tests,
+the payload generation/install/load test, and mapped admission/differential/
+combined tests pass. Rehashed format-8 and format-9 standard caches are
+rejected end to end while the guest still runs through JIT. The broader
+guest gate is pending; target hardware installation is not established.
+
 ## Control Center rapid transitions: disappearance and glass artifacts
 
 Whole-panel disappearance and overlapping glass during rapid media interactions

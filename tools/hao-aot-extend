@@ -122,8 +122,8 @@ for entry in aot['programs']:
         continue
     cache = out / 'root/usr/lib/hao/aot' / (entry['uuid'] + '.aot')
     with cache.open('rb') as f:
-        header = f.read(144)   # hao_aot_hdr, format v8 (include/hao/aot.h)
-    assert header[:8] == b'HAOAOT2\0' and struct.unpack_from('<II', header, 8) == (8, 144), cache
+        header = f.read(144)   # hao_aot_hdr, format v10 (include/hao/aot.h)
+    assert header[:8] == b'HAOAOT2\0' and struct.unpack_from('<II', header, 8) == (10, 144), cache
     # the CPU profile: nothing beyond include/hao/cpufeat.h HAO_CPU_BASELINE (the generator's --cpu=baseline)
     assert struct.unpack_from('<Q', header, 136)[0] & ~0x1f == 0, 'needs CPU features beyond the baseline: ' + str(cache)
     assert struct.unpack_from('<I', header, 96)[0] == 1, 'not bound to a signed guest (cdhash): ' + str(cache)

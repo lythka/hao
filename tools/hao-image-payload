@@ -400,7 +400,7 @@ gen = macho_uuid(libhao)
 mapped_trial = os.environ.get("HAO_PAYLOAD_MAPPED_TRIAL") == "1"
 # hao_aot_hdr (include/hao/aot.h), format 8: 144 bytes; nblocks at 64, the kind of code
 # identity at 96, the CPU profile (include/hao/cpufeat.h bits) at 136.
-AOT_VERSION, AOT_HDR = 8, 144
+AOT_VERSION, AOT_HDR = 10, 144
 # The release profile: what `hao --aot --cpu=baseline` may use, HAO_CPU_BASELINE (aes,
 # pclmul, avx, f16c, rdrand). A cache must not need any other feature.
 CPU = 'baseline'

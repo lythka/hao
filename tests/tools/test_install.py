@@ -136,7 +136,7 @@ class InstallPaths(unittest.TestCase):
         cases = ((15, 0, 0, version, 144), (15, 0, 0x3, version, 144), (15, 0, 0x1F, version, 144),
                  (15, 1, 0, version, 144),       # the format-7 AES-NI identity: another build now
                  (0, 1, 0, version, 144), (15, 0, 0x80, version, 144), (15, 0, 0x20, version, 144),   # avx2, fma
-                 (15, 0, 0, 7, 136))
+                 (15, 0, 0, 7, 136), (15, 0, 0, 8, 144), (15, 0, 0, 9, 144))
         for i, (byte, flip, cpu, v, size) in enumerate(cases):
             guest = bytes.fromhex(f'{i + 10:032x}')
             h = bytearray(size); h[:8] = b'HAOAOT2\0'

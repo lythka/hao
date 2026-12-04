@@ -126,6 +126,8 @@ patched C10b-truncated-header "truncated" truncate=40
 patched C11-other-build-gen-byte "another hao build" flip.gen
 patched C11b-version-4 "format version" hdr.version=4
 patched C11d-version-7 "format version" hdr.version=7
+patched C11e-version-8 "format version 8, expected 10" hdr.version=8
+patched C11f-version-9 "format version 9, expected 10" hdr.version=9
 patched C15-cpu-profile-beyond-host "translated for CPU features this machine lacks: bit40" hdr.cpu_profile=0x10000000000
 patched C15b-cpu-profile-edited-hash-not-fixed "payload hash mismatch" hdr.cpu_profile=0 nohash
 patched C12-guest-uuid "guest UUID differs" flip.uuid

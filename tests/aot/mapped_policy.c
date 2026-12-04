@@ -60,6 +60,7 @@ int main(int argc, char **argv)
     MUTATE(sg[1].maxprot, VM_PROT_ALL);
     MUTATE(sig->dataoff, 0);
     MUTATE(h->version, 8);
+    MUTATE(((hao_aot_hdr *)(file + h->legacy_offset))->version, 8);
     MUTATE(h->legacy_offset, UINT64_MAX);
     MUTATE(h->legacy_size, UINT64_MAX);
     MUTATE(h->text_offset, 16);

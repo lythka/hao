@@ -98,7 +98,7 @@ d = os.path.join(p, 'root/usr/lib/hao/aot')
 assert b['bytes'] == sum(os.path.getsize(os.path.join(d, n)) for n in os.listdir(d)), 'bytes'
 assert sorted(x['uuid'] for x in a['programs']) == sorted(uu), a['programs']
 assert [x['paths'] for x in a['programs'] if x['uuid'] == uu[2]] == [['usr/bin/prog', 'usr/sbin/prog2']], 'hard link'
-assert (b['format_version'], b['cpu']) == (8, 'baseline') and int(b['cpu_profile'], 16) & ~0x1F == 0, b
+assert (b['format_version'], b['cpu']) == (10, 'baseline') and int(b['cpu_profile'], 16) & ~0x1F == 0, b
 assert json.load(open(os.path.join(p, 'payload-manifest.json')))['aot'] == {k: b[k] for k in ('format_version', 'cpu', 'cpu_profile', 'caches')}
 profiles = 0
 for n in os.listdir(d):

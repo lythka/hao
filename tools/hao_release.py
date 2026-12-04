@@ -26,8 +26,8 @@ ASYNC_DESCRIPTOR = 'root/usr/lib/hao/async-contract.json'
 HELPERS = {'hao-install.py', 'hao_fat.py', 'hao_codesig.py', 'stamp_identity.py'}
 HEX = re.compile(r'[0-9a-f]{64}')
 UUID = re.compile(r'[0-9a-f]{32}')
-AOT = struct.Struct('<8sII16s16sQQIIQQQII32sQ')  # include/hao/aot.h hao_aot_hdr, format v8 (144 bytes)
-AOT_VERSION = 8
+AOT = struct.Struct('<8sII16s16sQQIIQQQII32sQ')  # include/hao/aot.h hao_aot_hdr, format v10 (144 bytes)
+AOT_VERSION = 10
 AOT_ID_CDHASH = 1
 # include/hao/cpufeat.h: the optional CPU features a cache may record, by bit, and the baseline every
 # supported Mac has (HAO_CPU_BASELINE), the most a shipped cache may need

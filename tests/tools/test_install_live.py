@@ -47,10 +47,10 @@ def hao_stub(uuid):
 
 
 def aot_cache(guest, gen):
-    """A v8 AOT cache header for GUEST (hex) made by the libhao whose LC_UUID is GEN (hex), bound to a cdhash."""
+    """A v10 AOT cache header for GUEST (hex) made by the libhao whose LC_UUID is GEN (hex), bound to a cdhash."""
     h = bytearray(144)
     h[:8] = b'HAOAOT2\0'
-    struct.pack_into('<II', h, 8, 8, 144)
+    struct.pack_into('<II', h, 8, 10, 144)
     h[16:32], h[32:48] = bytes.fromhex(guest), bytes.fromhex(gen)
     struct.pack_into('<I', h, 96, 1)
     return bytes(h)
