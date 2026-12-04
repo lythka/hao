@@ -48,6 +48,8 @@
                                "what": "x86_64 stub slices written into System programs (Python), install.json"},
   "golden-gate-shared-cache-install": {"side": "build-mac", "needs": ["root", "apfs-on-image", "cryptex-seal"], "arch": "host-os", "evidence": "spike",
                                        "what": "cache build on Data and install into the OS cryptex (cache-build, cache-install above)"},
+  "golden-gate-control-center-guards": {"side": "build-mac", "needs": ["root"], "arch": "any", "evidence": "code",
+                                        "what": "Golden Gate's filesystem.dmg attached read-only; ControlCenter's arm64e slice edited and both its slices signed ad hoc (codesign), written in place (Python)"},
   "golden-gate-native-identities": {"side": "build-mac", "needs": ["root"], "arch": "any", "evidence": "code",
                                     "what": "Golden Gate's filesystem.dmg attached read-only; Apple-signed originals copied under usr/lib/hao"},
   "opencore-mbp92": {"side": "build-mac", "needs": ["root"], "arch": "any", "evidence": "code", "what": "OpenCore Kernel.Add on the image's ESP"},

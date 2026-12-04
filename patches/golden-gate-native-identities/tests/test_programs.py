@@ -27,6 +27,8 @@ class ProgramsMatchTheEditSpecs(unittest.TestCase):
     def test_each_program_inserts_exactly_its_listed_libraries(self):
         for path, want in current_programs().items():
             recipe, libs = want['recipe'], want['libs']
+            if want['arch']:
+                continue   # a program hao runs through its stub: test_stub_programs_are_declared_by_their_recipe
             inserted, owners = set(), set()
             for name, spec in specs():
                 if spec.get('path') != path:
@@ -42,7 +44,19 @@ class ProgramsMatchTheEditSpecs(unittest.TestCase):
         found = {spec['path'] for _, spec in specs()
                  if spec.get('sign') and spec.get('origin', {}).get('kind') in ('apple', 'tahoe')
                  and '.' not in spec['path'].rsplit('/', 1)[-1] and not spec['path'].startswith('usr/lib/')}
-        self.assertEqual(found, set(current_programs()))
+        self.assertEqual(found, {p for p, w in current_programs().items() if not w['arch']})   # @ARCH: no edit spec
+
+    def test_stub_programs_are_declared_by_their_recipe(self):
+        """A @ARCH line (an arm slice edited and re-signed, the file's hao stub bound to it) inserts no library; its
+        recipe declares the program in patch.json files and makes it in its target step, after hao-runtime's."""
+        for path, want in current_programs().items():
+            if not want['arch']:
+                continue
+            self.assertEqual(want['libs'], frozenset(), path)
+            owner = json.loads((TOP/'patches'/want['recipe']/'patch.json').read_text())
+            self.assertIn(path, [f['path'] for f in owner['files']])
+            self.assertIn(path, owner['target_step']['writes'])
+            self.assertEqual(ni.contents_of(path) + '/MacOS/' + path.rsplit('/', 1)[1], path)
 
     def test_every_resigned_program_with_a_listed_path_is_known(self):
         listed = ni.load_programs()
@@ -90,6 +104,8 @@ class RealSigners(unittest.TestCase):
         programs = ni.load_programs()
         roots = [Path(r) for r in os.environ['NATIVE_IDENTITIES_ORIGINALS'].split(':')]
         for rel in programs:
+            if programs[rel]['arch']:
+                continue                      # a stub program's pins are of its arm slice (RealStubProgram)
             name = rel.rsplit('/', 1)[1]
             original = next(r/rel for r in roots if (r/rel).is_file() and ni.x86_64(str(r/rel))[1] is not None)
             reference = ni.x86_64(str(original))[1]

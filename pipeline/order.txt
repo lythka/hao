@@ -15,6 +15,7 @@ golden-gate-metal-libraries        # the build's own RenderBox/Tungsten/MPS/Meta
 golden-gate-hello                  # first-boot hello and Welcome to Mac: repaired hello shader, un-skip in OCLP's Metal wrapper
 golden-gate-windowserver-filter    # two WindowServer rendering paths (Siri bubble filter, backdrop clipping); loads through golden-gate-userspace's display shim
 golden-gate-corespotlight-compat   # the CoreSpotlight getter 27's corespotlightd/managedcorespotlightd call on every query
+golden-gate-control-center-guards  # Control Center's transition steps check the state they were scheduled from (arm64e slice re-signed, stub rebound); after hao-runtime (it re-binds the stub hao-runtime embeds), before golden-gate-native-identities (which lists it)
 metalold-selectors                 # Metal selectors OCLP's MetalOld does not answer, via a weak dylib in the HD 4000 Metal driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-framebuffer      # framebuffer reads for RenderBox symbols, a second weak dylib in the same driver; built for 26A428, not yet checked on 26B131
 golden-gate-metal-argbuf           # Metal argument buffers + ASTC textures (src/shims/argbuf): iCBE wrapper and a third weak dylib in the HD 4000 Metal driver; after metal-libraries (its iCBE) and metal-framebuffer; 26B131 only

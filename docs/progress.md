@@ -88,6 +88,7 @@ folder's own tool when it starts from Apple's files); a few Python helpers that 
 | First-boot hello and Welcome animation | `golden-gate-hello` | [patches/golden-gate-hello](../patches/golden-gate-hello), [src/cache/metallib](../src/cache/metallib) |
 | Legacy Metal selectors | `metalold-selectors` | [src/shims/metalold-selectors](../src/shims/metalold-selectors) |
 | CoreSpotlight API adapter | `golden-gate-corespotlight-compat` | [src/shims/corespotlight](../src/shims/corespotlight) |
+| Control Center transitions that a late step overwrote (details after a click away, no closing fade) | `golden-gate-control-center-guards`, `golden-gate-native-identities` | [patches/golden-gate-control-center-guards](../patches/golden-gate-control-center-guards) |
 | Display and WindowServer adapters | `golden-gate-windowserver-filter` | [tools/display-fixes](../tools/display-fixes), [src/shims/display-state](../src/shims/display-state) |
 | Userspace, Wi-Fi, Wi-Fi peer-to-peer and pre-login audio adapters | `golden-gate-userspace` | [patches/golden-gate-userspace](../patches/golden-gate-userspace), [tools/audiomxd-fix](../tools/audiomxd-fix) |
 | Tahoe CoreWiFi for Tahoe's airportd | native Tahoe donor + `golden-gate-userspace` (compat library) | [src/host-tools/tahoe-donors](../src/host-tools/tahoe-donors), [src/shims/corewifi](../src/shims/corewifi) |

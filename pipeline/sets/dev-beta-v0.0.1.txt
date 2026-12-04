@@ -10,6 +10,7 @@ golden-gate-metal-libraries
 golden-gate-hello
 golden-gate-windowserver-filter
 golden-gate-corespotlight-compat
+golden-gate-control-center-guards
 metalold-selectors
 golden-gate-metal-framebuffer
 golden-gate-metal-argbuf

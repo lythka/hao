@@ -9,7 +9,8 @@ program, 963 entries in the 26B131 payload, of which the native Intel donors tha
 native) is not written down file by file: that is hundreds of specs. The payload's
 embed/manifest.json is the list, and this test is the declaration: the manifest's paths are checked against what
 golden-gate-userspace declares (the 26 in the cryptexes, which it embeds into the images it builds) and against every
-other recipe's declared files (no other recipe edits an embedded program).
+other recipe's declared files (no other recipe edits an embedded program, but for REMADE_AFTER: ControlCenter, which
+golden-gate-control-center-guards remakes in its step after this one, keeping this payload's stub bound to its edit).
 
 Always: the declared entries, the hook, and no other recipe declaring a file inside the two trees.
 With real inputs:
@@ -38,6 +39,9 @@ TREES = {p for p, f in FILES.items() if f.get('tree')}
 CRYPTEX = 'System/Volumes/Preboot/Cryptexes/'
 USERSPACE = TOP/'patches/golden-gate-userspace'
 WINDOWSERVER = 'System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer'
+# embedded programs another recipe remakes on the target after this recipe's step (its step re-binds our stub)
+REMADE_AFTER = {'System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter':
+                'golden-gate-control-center-guards'}
 
 
 def at_path(value):
@@ -144,6 +148,11 @@ class RealPayload(unittest.TestCase):
                     # the manifest lists the 27.x WindowServer, but golden-gate-userspace replaced it with Tahoe's
                     # (which has an x86_64 slice), so hao-install.py reports it as kept native and edits nothing
                     self.assertEqual(patch_json.parent.name, 'golden-gate-userspace')
+                    continue
+                if entry['path'] in REMADE_AFTER:
+                    # embedded here first; that recipe's step then edits the arm slice and binds this stub to it
+                    self.assertEqual(patch_json.parent.name, REMADE_AFTER[entry['path']])
+                    self.assertIn(entry['path'], other['target_step']['writes'])
                     continue
                 self.assertNotIn(entry['path'], embedded, '%s also declares an embedded program' % patch_json.parent.name)
         for entry in manifest['files']:   # the paths hao-install.py accepts

@@ -245,7 +245,7 @@ class NativeIdentitiesTests(unittest.TestCase):
 
     def test_programs_file(self):
         programs = ni.load_programs()
-        self.assertEqual(len(programs), 5)
+        self.assertEqual(len(programs), 6)
         for path, want in programs.items():
             recipe, libs = want['recipe'], want['libs']
             self.assertTrue(want['refs'] and want['digests'] and want['ents'], path)
@@ -293,6 +293,62 @@ def whole_scan(system, sources, programs=None):
     with mock.patch.object(ni, 'x86_64_signature', whole_file), \
             mock.patch.object(ni, 'slice_bytes', lambda path, found: Path(path).read_bytes()[found[1]:found[1] + found[2]]):
         return ni.scan(system, sources, programs)
+
+
+class StubPrograms(unittest.TestCase):
+    """Lines for programs hao runs through a stub (@ARCH): parsing, the slice and record readers, a moved slack."""
+    def test_arch_field(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)/'programs.txt'
+            line = 'A.app/Contents/MacOS/A  r  @arm64e  =%s  ~%s  %%%s  !%s\n' % ('1' * 40, '2' * 64, '3' * 64, '4' * 64)
+            path.write_text(line)
+            self.assertEqual(ni.load_programs(path)['A.app/Contents/MacOS/A']['arch'], 'arm64e')
+            for bad in ('@x86_64', '@arm64e  +/usr/lib/x.dylib', '@arm64e  @arm64'):
+                path.write_text(line.replace('@arm64e', bad))
+                with self.assertRaises(ValueError, msg=bad):
+                    ni.load_programs(path)
+            path.write_text(line.replace('@arm64e  ', ''))
+            self.assertIsNone(ni.load_programs(path)['A.app/Contents/MacOS/A']['arch'])
+
+    def test_arch_slice_and_contents(self):
+        fat = struct.pack('>II', 0xcafebabe, 2) + struct.pack('>iIIII', 0x0100000c, 0x80000002, 4096, 10, 14) \
+            + struct.pack('>iIIII', 0x01000007, 3, 8192, 20, 14)
+        self.assertEqual(ni.arch_slice(fat, 'arm64e'), (4096, 10))
+        self.assertIsNone(ni.arch_slice(fat, 'arm64'))
+        self.assertEqual(ni.contents_of('System/X.app/Contents/MacOS/X'), 'System/X.app/Contents')
+        self.assertIsNone(ni.contents_of('usr/bin/x'))
+
+    def test_slack_moved_with_the_signature(self):
+        reference = bytes(range(1, 256)) * 4
+        self.assertIsNone(ni.slack_problem({'slack': (116, reference[100:140])}, reference, moved=16))
+        self.assertIsNotNone(ni.slack_problem({'slack': (116, reference[100:140])}, reference))
+
+
+@unittest.skipUnless(os.environ.get('NATIVE_IDENTITIES_STUB_SYSTEM') and os.environ.get('NATIVE_IDENTITIES_STUB_SOURCE'),
+                     'set NATIVE_IDENTITIES_STUB_SYSTEM (a folder holding an edited stub program at its system path, '
+                     'its whole bundle and usr/lib/hao/stub-identities) and NATIVE_IDENTITIES_STUB_SOURCE (the pristine '
+                     'System root)')
+class RealStubProgram(unittest.TestCase):
+    def test_row_and_original(self):
+        system = Path(os.environ['NATIVE_IDENTITIES_STUB_SYSTEM'])
+        source = Path(os.environ['NATIVE_IDENTITIES_STUB_SOURCE'])
+        programs = {k: v for k, v in ni.load_programs().items() if v['arch'] and (system/k).is_file()}
+        self.assertTrue(programs)
+        rows, _, refused = ni.scan(system, [source], programs)
+        self.assertEqual(refused, {})
+        self.assertEqual({r['path'] for r in rows}, set(programs))
+        for r in rows:
+            self.assertEqual(r['arch'], 'arm64e')
+            self.assertEqual(r['observed'], cdhash(system/r['path']))
+        with tempfile.TemporaryDirectory() as d:
+            copy = Path(d)/'system'
+            shutil.copytree(system, copy, symlinks=True)
+            ni.install(copy, [source], owner=(os.getuid(), os.getgid()), programs=programs)
+            lines = [l for l in (copy/ni.LIST).read_text().splitlines() if not l.startswith('#')]
+            self.assertEqual(len(lines), len(rows))
+            for r in rows:
+                self.assertIn(f'{r["observed"]}  {r["reference"]}  arm64e  {ni.ORIGINALS}/{r["path"]}', lines)
+                self.assertTrue(ni.verify(copy/ni.ORIGINALS/r['path'], 'arm64e')[0])
 
 
 class HeaderOnlyRead(unittest.TestCase):
