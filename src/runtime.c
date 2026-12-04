@@ -492,19 +492,10 @@ __attribute__((noinline)) static bool native_call_stackpack(hao_cpu *c, uint64_t
     return true;
 }
 
-static int cmp_u64_asc(const void *a, const void *b)
+/* IM's symbol table and strings as mapped, if its header names a readable LC_SYMTAB inside __LINKEDIT. Mapped
+ * images do not change, so a false answer holds for the image's lifetime. */
+static bool image_symtab(const hao_image *im, const struct nlist_64 **sym, uint32_t *nsyms, const char **str, uint32_t *strsize)
 {
-    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
-    return x < y ? -1 : x > y;
-}
-/* IM's sorted Swift symbol addresses (slid), made once: one pass over its symbol table, then a search per
- * callback target instead of a pass per target (Control Center: 5,352 symbols, thousands of targets on the
- * first panel open). mmap and qsort only (signal handlers). NULL with *n = 0: none, or not readable. */
-static const uint64_t *swift_symbols(hao_image *im, uint64_t *n)
-{
-    const uint64_t *have = __atomic_load_n(&im->swift_syms, __ATOMIC_ACQUIRE);
-    if (have) { *n = __atomic_load_n(&im->nswift_syms, __ATOMIC_RELAXED); return have; }
-    *n = 0;
     const struct mach_header_64 *mh = !im->dsc ? (const void *)(uintptr_t)im->base : NULL;
     const struct symtab_command *st = NULL;
     const struct segment_command_64 *le = NULL;
@@ -519,56 +510,100 @@ static const uint64_t *swift_symbols(hao_image *im, uint64_t *n)
             p += lc->cmdsize;
         }
     }
-    if (!st || !le || st->symoff < le->fileoff || st->stroff < le->fileoff) return NULL;
+    if (!st || !le || st->symoff < le->fileoff || st->stroff < le->fileoff) return false;
     uint64_t lo = le->vmaddr + im->slide, size = le->filesize;
     uint64_t so = st->symoff - le->fileoff, to = st->stroff - le->fileoff;
-    if (so > size || (uint64_t)st->nsyms * sizeof(struct nlist_64) > size - so || to > size || st->strsize > size - to) return NULL;
-    const struct nlist_64 *sym = (const void *)(uintptr_t)(lo + so);
-    const char *str = (const char *)(uintptr_t)(lo + to);
-    uint64_t count = 0;
-    for (int pass = 0; pass < 2; pass++) {
-        uint64_t *out = NULL;
-        size_t bytes = 0;
-        if (pass) {
-            bytes = (size_t)((count ? count : 1) * sizeof *out + 4095) & ~(size_t)4095;
-            void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
-            if (m == MAP_FAILED) return NULL;
-            out = m;
+    if (so > size || (uint64_t)st->nsyms * sizeof(struct nlist_64) > size - so || to > size || st->strsize > size - to) return false;
+    *sym = (const void *)(uintptr_t)(lo + so);
+    *str = (const char *)(uintptr_t)(lo + to);
+    *nsyms = st->nsyms;
+    *strsize = st->strsize;
+    return true;
+}
+
+/* A defined symbol whose name is a Swift mangled name (_$s, _$S). */
+static bool swift_mangled_symbol(const struct nlist_64 *s, const char *str, uint32_t strsize)
+{
+    if ((s->n_type & (N_STAB | N_TYPE)) != N_SECT) return false;
+    uint32_t x = s->n_un.n_strx;
+    return x + 3 < strsize && str[x] == '_' && str[x + 1] == '$' && (str[x + 2] == 's' || str[x + 2] == 'S');
+}
+
+/* Ascending heapsort in place: qsort may fall back to a heapsort that mallocs, and this runs in signal
+ * handlers. Iterative, so its stack use is fixed. */
+static void sort_u64(uint64_t *a, uint64_t n)
+{
+    for (uint64_t start = n / 2, end = n; end > 1;) {
+        if (start) start--;
+        else { end--; uint64_t t = a[0]; a[0] = a[end]; a[end] = t; }
+        for (uint64_t r = start, c; (c = 2 * r + 1) < end; r = c) {
+            if (c + 1 < end && a[c] < a[c + 1]) c++;
+            if (a[r] >= a[c]) break;
+            uint64_t t = a[r]; a[r] = a[c]; a[c] = t;
         }
-        uint64_t k2 = 0;
-        for (uint32_t k = 0; k < st->nsyms; k++) {
-            if ((sym[k].n_type & (N_STAB | N_TYPE)) != N_SECT) continue;
-            uint32_t x = sym[k].n_un.n_strx;
-            if (!(x + 3 < st->strsize && str[x] == '_' && str[x + 1] == '$' && (str[x + 2] == 's' || str[x + 2] == 'S'))) continue;
-            if (pass && k2 < count) out[k2] = sym[k].n_value + im->slide;
-            k2++;
-        }
-        if (!pass) { count = k2; continue; }
-        qsort(out, (size_t)count, sizeof *out, cmp_u64_asc);
-        const uint64_t *none = NULL;
-        __atomic_store_n(&im->nswift_syms, count, __ATOMIC_RELAXED);
-        if (!__atomic_compare_exchange_n(&im->swift_syms, &none, out, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
-            munmap(out, bytes);   /* another thread made the same table first */
-            *n = __atomic_load_n(&im->nswift_syms, __ATOMIC_RELAXED);
-            return none;
-        }
-        *n = count;
-        return out;
     }
-    return NULL;
+}
+
+enum { SYMS_NONE, SYMS_TABLE, SYMS_UNAVAILABLE };
+/* IM's sorted Swift symbol addresses (slid), made once: one pass over its symbol table, then a search per
+ * callback target instead of a pass per target (Control Center: 5,352 symbols, thousands of targets on the
+ * first panel open). mmap and sort_u64 only (signal handlers). SYMS_TABLE: *a and *n (n may be 0).
+ * SYMS_NONE: no readable symbol table, for the image's lifetime. SYMS_UNAVAILABLE: mmap failed, which a
+ * later call may not repeat; the caller scans instead and keeps nothing. */
+static int swift_symbols(hao_image *im, const uint64_t **a, uint64_t *n)
+{
+    const uint64_t *have = __atomic_load_n(&im->swift_syms, __ATOMIC_ACQUIRE);
+    if (have) { *a = have; *n = __atomic_load_n(&im->nswift_syms, __ATOMIC_RELAXED); return SYMS_TABLE; }
+    const struct nlist_64 *sym;
+    const char *str;
+    uint32_t nsyms, strsize;
+    if (!image_symtab(im, &sym, &nsyms, &str, &strsize)) return SYMS_NONE;
+    uint64_t count = 0;
+    for (uint32_t k = 0; k < nsyms; k++) count += swift_mangled_symbol(&sym[k], str, strsize);
+    size_t bytes = (size_t)((count ? count : 1) * sizeof(uint64_t) + 4095) & ~(size_t)4095;
+    void *m = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (m == MAP_FAILED) return SYMS_UNAVAILABLE;
+    uint64_t *out = m, k2 = 0;
+    for (uint32_t k = 0; k < nsyms && k2 < count; k++)
+        if (swift_mangled_symbol(&sym[k], str, strsize)) out[k2++] = sym[k].n_value + im->slide;
+    sort_u64(out, count);
+    const uint64_t *none = NULL;
+    __atomic_store_n(&im->nswift_syms, count, __ATOMIC_RELAXED);
+    if (!__atomic_compare_exchange_n(&im->swift_syms, &none, out, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        munmap(out, bytes);   /* another thread made the same table first */
+        *a = none;
+        *n = __atomic_load_n(&im->nswift_syms, __ATOMIC_RELAXED);
+        return SYMS_TABLE;
+    }
+    *a = out;
+    *n = count;
+    return SYMS_TABLE;
 }
 
 /* Is the guest function at pc a Swift function by its own symbol: a defined symbol at exactly pc whose
  * name is a Swift mangled name (_$s, _$S)? Its convention then passes an indirect result's buffer in rax
  * (callback_plain). Read from the image's symbol table as mapped (no lock, no malloc, no dladdr:
  * callbacks run in signal handlers too), through its sorted table (swift_symbols); remembered per
- * address (callback_facts). A stripped local symbol (a closure of a release build) is not found: such a
- * function gets hao's own area. */
-static bool guest_swift_symbol_now(uint64_t pc)
+ * address (callback_facts) unless *keep is cleared. A stripped local symbol (a closure of a release build)
+ * is not found: such a function gets hao's own area. */
+static bool guest_swift_symbol_now(uint64_t pc, bool *keep)
 {
     hao_image *im = hao_image_for_code(pc);
+    const uint64_t *a = NULL;
     uint64_t n = 0;
-    const uint64_t *a = im ? swift_symbols(im, &n) : NULL;
+    int got = im ? swift_symbols(im, &a, &n) : SYMS_NONE;
+    if (got == SYMS_UNAVAILABLE) {
+        /* No table this time: scan for pc alone, and keep nothing, so a later call can use a table. A
+         * "no" kept from here would hold for the image generation and choose the wrong convention. */
+        *keep = false;
+        const struct nlist_64 *sym;
+        const char *str;
+        uint32_t nsyms, strsize;
+        if (!image_symtab(im, &sym, &nsyms, &str, &strsize)) return false;
+        for (uint32_t k = 0; k < nsyms; k++)
+            if (sym[k].n_value + im->slide == pc && swift_mangled_symbol(&sym[k], str, strsize)) return true;
+        return false;
+    }
     uint64_t lo = 0, hi = n;
     while (lo < hi) {
         uint64_t mid = lo + (hi - lo) / 2;
@@ -600,14 +635,18 @@ static bool guest_reads_x8_now(uint64_t pc)
  * mapped, and a target is not reused by another image while hao_image_generation is unchanged. A
  * direct-mapped table of 2048 slots kept them before; Control Center calls back into more distinct targets
  * than that, and each collision repeated a scan of its whole symbol table (5,352 entries). Reads take no
- * lock (hao_gmap); a full map answers without keeping. */
+ * lock (hao_gmap); a full map answers without keeping. Kept answers are permanent for the generation: an
+ * image with no readable symbol table, or none of its symbols Swift, stays so. An answer reached without a
+ * table (swift_symbols could not map one) is not kept. */
 static hao_gmap callback_facts = HAO_GMAP_INIT(3, 2, 10, 20);   /* (pc, image generation) -> 1 | swift << 1 | x8 << 2 */
 static unsigned callback_fact(uint64_t pc)
 {
     uint64_t key[2] = {pc, hao_image_generation()};
     const uint64_t *e = hao_gmap_get(&callback_facts, key);
     if (e) return (unsigned)e[2];
-    unsigned v = 1u | (guest_swift_symbol_now(pc) ? 2u : 0) | (guest_reads_x8_now(pc) ? 4u : 0);
+    bool keep = true;
+    unsigned v = 1u | (guest_swift_symbol_now(pc, &keep) ? 2u : 0) | (guest_reads_x8_now(pc) ? 4u : 0);
+    if (!keep) return v;
     hao_crit_enter(); pthread_mutex_lock(&callback_facts_lock);
     bool fresh = false;
     uint64_t *slot = key[1] == hao_image_generation() ? hao_gmap_claim(&callback_facts, key, &fresh) : NULL;
