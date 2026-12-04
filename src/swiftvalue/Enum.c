@@ -38,15 +38,28 @@ enum { MAX_EMPTY = 1u << 16 };
 /* The same with LEAST payload cases at the least (direct_cases: 2). */
 static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned least, const void **payloads,
                             unsigned *empty_out, uint64_t *maximum, int boxed);
+static int enum_cases_status(const void *type, unsigned field_kind, unsigned least, const void **payloads,
+                             unsigned *empty_out, uint64_t *maximum, int boxed);
 static int enum_cases(const void *type, unsigned field_kind, unsigned least, const void **payloads, unsigned *empty_out,
                       uint64_t *maximum)
 {
     return enum_cases_boxed(type, field_kind, least, payloads, empty_out, maximum, 0);
 }
 /* With BOXED, an indirect case's inline payload is its box: a pointer to a
- * native heap object (Builtin.NativeObject, whose metadata it gets). */
+ * native heap object (Builtin.NativeObject, whose metadata it gets). Zero
+ * for every failure, so callers test !count before reading the outputs. */
 static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned least, const void **payloads,
                             unsigned *empty_out, uint64_t *maximum, int boxed)
+{
+    int count = enum_cases_status(type, field_kind, least, payloads, empty_out, maximum, boxed);
+    return count > 0 ? count : 0;
+}
+/* enum_cases_boxed, but -1 when a case's type did not resolve: its image or
+ * a type it names may load later, so a memo must not keep that "no"
+ * (single_payload_status). The other zeros follow from the descriptor and
+ * metadata, which do not change. The outputs are set only for a count. */
+static int enum_cases_status(const void *type, unsigned field_kind, unsigned least, const void **payloads,
+                             unsigned *empty_out, uint64_t *maximum, int boxed)
 {
     kind_fn *kind = HAO_DLSYM("swift_getMetadataKind");
     resolve_fn *resolve = HAO_DLSYM("swift_getTypeByMangledNameInContext2");
@@ -70,8 +83,10 @@ static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned leas
     for (unsigned i = 0; i < count; ++i) {
         const char *record = fields + 16 + 12 * i;
         if (u32(record) & 1) {               /* indirect case */
-            const void *box = boxed ? resolve_type_name("Bo", 2, desc, NULL) : NULL;   /* Builtin.NativeObject */
-            if (!box || kind(box) != 0x300 || vwt(box)->size != 8) return 0;
+            if (!boxed) return 0;
+            const void *box = resolve_type_name("Bo", 2, desc, NULL);   /* Builtin.NativeObject */
+            if (!box) return -1;
+            if (kind(box) != 0x300 || vwt(box)->size != 8) return 0;
             payloads[i] = box;
             if (largest < 8) largest = 8;
             continue;
@@ -89,7 +104,7 @@ static int enum_cases_boxed(const void *type, unsigned field_kind, unsigned leas
          * Their tuple payloads can still depend on resilient external types;
          * the caller's layout checks apply. */
         payloads[i] = resolve_type_name(name, length, desc, (u32(desc) & 0x80) ? m + 2 : NULL);
-        if (!payloads[i]) return 0;
+        if (!payloads[i]) return -1;
         uint64_t size = vwt(payloads[i])->size;
         if (size > largest) largest = size;
     }
@@ -580,7 +595,7 @@ static int single_payload_status(const void *type, const void **payload, unsigne
     const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS];
     uint64_t maximum;
     unsigned e;
-    int cases = enum_cases(type, 2, 1, payloads, &e, &maximum);
+    int cases = enum_cases_status(type, 2, 1, payloads, &e, &maximum, 0);
     if (cases < 0) return -1;
     if (cases != 1 || !e) return 0;
     const witnesses *v = vwt(type), *p = vwt(payloads[0]);
