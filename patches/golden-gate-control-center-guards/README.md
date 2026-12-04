@@ -82,6 +82,10 @@ python3.14 -I patches/golden-gate-control-center-guards/src/cc_guards.py make EM
 
 ## Validation
 
-NEEDS VALIDATION: not yet in a built image. The same guards (same code bytes, without the function-starts entries) were
-used on a MacBookPro9,2 running 26B131; this recipe's output was then used there in their place (see the commit that
-adds it).
+NEEDS VALIDATION in a built image. Laptop test 2026-12-03 on a MacBookPro9,2 running 26B131 (dev image with hao-runtime
+019576f5's embedded ControlCenter), with this recipe's output for that file (sha256 225a14de) and an AOT cache made
+from it (all six guards are entries): Control Center opened and closed from its menu-bar item on first use and again,
+fading out each time; a click on the menu bar 100 ms after a module's details were requested closed the panel with a
+short fade, first use and again; no crash reports. With golden-gate-native-identities' row for it, `codesign --verify
+-R='anchor apple'` on the bundle passes (it fails without). A click on the Control Center item itself while a module's
+details are open returns the panel to its main view instead of closing it, the same with Apple's unguarded program.
