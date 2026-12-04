@@ -538,6 +538,21 @@ static uint64_t rflags_to_image(uint64_t rf)
     return hao_flags_from_rflags(rf);
 }
 
+/* the field of x86 register `r` in a thread state (r9-r11, r13-r15: the ones
+ * hao_jit_locate_regs reports), or NULL */
+static uint64_t *host_reg(_STRUCT_X86_THREAD_STATE64 *hs, int r)
+{
+    switch (r) {
+    case 9: return &hs->__r9;
+    case 10: return &hs->__r10;
+    case 11: return &hs->__r11;
+    case 13: return &hs->__r13;
+    case 14: return &hs->__r14;
+    case 15: return &hs->__r15;
+    default: return NULL;
+    }
+}
+
 static void set_default(int sig)
 {
     struct sigaction d;
@@ -545,6 +560,8 @@ static void set_default(int sig)
     d.sa_handler = SIG_DFL;
     hao_sys_sigaction(sig, &d, NULL);
 }
+
+static bool synchronous(int sig, const siginfo_t *si);
 
 /* Run guest handler h for sig on thread t, which the signal interrupted in
  * the state described by the native context nuc. */
@@ -561,7 +578,10 @@ static void deliver(hao_thread *t, int sig, uint64_t h, int flags, const siginfo
                      (hs->__rip == brk_addr || hs->__rip == brk_addr + 1) &&
                      ((uintptr_t)si->si_addr == brk_addr || (uintptr_t)si->si_addr == brk_addr + 1);
     uint64_t pc = c->pc;
-    if (in_guest && !hao_jit_locate(hs->__rip, &pc, &flags_in_host)) {
+    int8_t xhost[32];
+    bool located = false, at_start = false;
+    memset(xhost, -1, sizeof xhost);
+    if (in_guest && !(located = hao_jit_locate_regs(hs->__rip, &pc, &flags_in_host, xhost, &at_start))) {
         if (c->host_scratch[HAO_SCRATCH_HELPER]) pc = c->host_scratch[HAO_SCRATCH_HELPER];
     }
     uint64_t fl_image = flags_in_host ? rflags_to_image(hs->__rflags) : c->flags;
@@ -640,6 +660,34 @@ static void deliver(hao_thread *t, int sig, uint64_t h, int flags, const siginfo
     if (m->ns.fpcr != orig.ns.fpcr) c->fpcr = m->ns.fpcr;
     if (memcmp(&fr->uc.uc_sigmask, &orig_mask, sizeof orig_mask)) nuc->uc_sigmask = fr->uc.uc_sigmask;
     bool moved = m->ss.pc != orig.ss.pc && (guest_brk || in_guest) && t->seg;
+    /* Registers changed in place, in translated code: it reads some of them
+     * from host registers (jit.c's register cache). After a fault, or a
+     * signal taken before the instruction began, the instruction runs again
+     * from the dispatcher with them, as the processor runs it again when the
+     * handler returns. Inside an instruction the changes go into those host
+     * registers too; registers sharing one (a MOV made them equal) that the
+     * handler made different keep their old value, as a change to a register
+     * the interrupted instruction itself writes is lost there. */
+    bool edited = memcmp(m->ss.x, orig.ss.x, sizeof m->ss.x) || m->ss.fp != orig.ss.fp || m->ss.lr != orig.ss.lr ||
+                  m->ss.sp != orig.ss.sp;
+    if (!moved && edited && located && t->seg) {
+        if (synchronous(sig, si) || at_start) moved = true;   /* to m->ss.pc, the located pc */
+        else {
+            uint64_t was[32];
+            memcpy(was, orig.ss.x, sizeof orig.ss.x);
+            was[29] = orig.ss.fp;
+            was[30] = orig.ss.lr;
+            was[31] = orig.ss.sp;
+            for (int k = 0; k < 32; k++)
+                for (int j = k + 1; j < 32 && xhost[k] >= 0; j++)
+                    if (xhost[j] == xhost[k] && c->x[j] != c->x[k])
+                        for (int i = 0; i < 32; i++) if (xhost[i] == xhost[k]) c->x[i] = was[i];
+            for (int k = 0; k < 32; k++) {
+                uint64_t *r = xhost[k] >= 0 ? host_reg(hs, xhost[k]) : NULL;
+                if (r) *r = c->x[k];
+            }
+        }
+    }
     if ((m->ss.cpsr ^ orig.ss.cpsr) >> 28) {
         hao_set_nzcv(&tmp, m->ss.cpsr >> 28);
         if (flags_in_host && !moved)

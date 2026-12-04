@@ -19,7 +19,10 @@
  *   native SIGILL:  hao must report UNDEF, unless known.h lists the
  *                   encoding as one hao deliberately accepts
  *   native fault:   informational (hao faulting too, or not: alignment and
- *                   SP-alignment checks are not modelled)
+ *                   SP-alignment checks are not modelled); in regfwd
+ *                   records, when the interpreter and the JIT both fault,
+ *                   their x0-x30 and SP must agree (the JIT's register cache
+ *                   is write-through: memory is exact at a fault)
  * Exit status 1 when any record fails.
  */
 #include "record.h"
@@ -122,7 +125,7 @@ static uint32_t fma_widened(uint32_t a, uint32_t b, uint32_t c, unsigned rmode)
 
 typedef struct {
     long ran, match, mismatch, undef_known, undef_bad, fault, ill, ill_undef, lenient_known, lenient_bad;
-    long nfault, nfault_hao_fault, nfault_missed, flagdiff;
+    long nfault, nfault_hao_fault, nfault_missed, flagdiff, fault_state;
 } counts;
 
 int main(int argc, char **argv)
@@ -179,6 +182,8 @@ int main(int argc, char **argv)
                 printf("two roundings differ: %08x * %08x + %08x RMode %u: native %08x, widened %08x\n", a[wrong], b[wrong], c[wrong],
                        r.in.fpcr >> 22 & 3, want[wrong], fma_widened(a[wrong], b[wrong], c[wrong], r.in.fpcr >> 22 & 3));
         }
+        static hao_cpu fault_ref;   /* the interpreter's state at its fault */
+        bool ref_fault = false;
         for (int pass = 0; pass < 2; pass++) {
             counts *C = &cnt[pass];
             static hao_cpu cpu;
@@ -210,7 +215,14 @@ int main(int argc, char **argv)
             } else if (r.status == 2) {   /* native fault */
                 C->nfault++;
                 if (st == -2) C->nfault_hao_fault++; else C->nfault_missed++;
-                continue;
+                if (!pass) { ref_fault = st == -2; fault_ref = cpu; }
+                if (!pass || mode != OM_REGFWD || st != -2 || !ref_fault) continue;
+                for (int k = 0; k < 32 && !why[0]; k++)
+                    if (k != 18 && cpu.x[k] != fault_ref.x[k])
+                        snprintf(why, sizeof why, "at the fault x%d got %016llx, interpreter %016llx", k,
+                                 (unsigned long long)cpu.x[k], (unsigned long long)fault_ref.x[k]);
+                if (!why[0]) continue;
+                C->fault_state++;
             } else {
                 C->ran++;
                 if (st == -2) { C->fault++; snprintf(why, sizeof why, "hao signal %d, native ran", sig); }
@@ -285,11 +297,11 @@ int main(int argc, char **argv)
         counts *C = &cnt[pass];
         printf("%s %-6s records %ld | native ran %ld: match %ld, mismatch %ld, hao-fault %ld, hao-undef %ld (+%ld known unimplemented)"
                " | native SIGILL %ld: hao-undef %ld, hao-accepts %ld (+%ld known) | native fault %ld: hao fault %ld, not %ld"
-               " | fpsr IEEE-flag differences %ld\n",
+               " | fpsr IEEE-flag differences %ld | fault state differences %ld\n",
                mode >= 0 ? oracle_mode_name[mode] : "?", pass ? "jit" : "interp", total, C->ran, C->match, C->mismatch, C->fault,
                C->undef_bad, C->undef_known, C->ill, C->ill_undef, C->lenient_bad, C->lenient_known, C->nfault,
-               C->nfault_hao_fault, C->nfault_missed, C->flagdiff);
-        fails += C->mismatch + C->fault + C->undef_bad + C->lenient_bad + C->flagdiff;
+               C->nfault_hao_fault, C->nfault_missed, C->flagdiff, C->fault_state);
+        fails += C->mismatch + C->fault + C->undef_bad + C->lenient_bad + C->flagdiff + C->fault_state;
     }
     return fails ? 1 : 0;
 }

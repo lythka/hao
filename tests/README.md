@@ -726,6 +726,23 @@ reciprocal/reciprocal-square-root estimate bucket at both ends. Undefined guest
 instructions currently terminate with the runtime's diagnostic and SIGABRT;
 the oracle checks the internal UNDEF result against hardware SIGILL.
 
+`oracle` and `oracle-asan` include `regfwd`: blocks of 2-8 instructions on
+five registers (two pointers into scratch memory, three data registers) plus
+SP and ZR, so that values the JIT keeps in its guest register cache (`jit.c`
+`rc_*`) are read again in the block: register MOVs and MOV chains, W writes
+read as X, MOV to and from SP, flag-setting arithmetic with CSEL and B.CC,
+loads and stores of every size including pairs and writeback, the
+instructions that bypass the cache (MRS, FMOV, UMOV, DUP) and two that run in
+the interpreter helper (CLS, CRC32X). The first 384 records are six fixed
+blocks. One pointer in eight points into the read-only page, so a store
+faults after earlier writes; when the interpreter and the JIT both fault,
+their registers must agree. Each of six deliberate cache defects (W reads not
+zero-extended, no reset after a helper, an operand slot reused within an
+instruction, a MOVK or LDP store not dropping the cached value, a bypassing
+store not dropping it) failed 24 to 3,129 of 200,000 records; the other modes
+caught three of them. `guest/signals` mode `regedit` covers handlers that
+change cached registers and return to the same pc.
+
 `make wx-cow-test` signs `hao` with and without the copy-on-write defeature
 entitlement and checks that only the entitled copy refuses JIT, with the same
 output.

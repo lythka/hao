@@ -569,6 +569,14 @@ void *hao_jit_translate(uint64_t pc);   /* host tests: translate, do not run; NU
  * false if host_pc is not in a translated block. *flags_in_host: the guest
  * NZCV lives in host RFLAGS there, not in cpu.flags. */
 bool hao_jit_locate(uint64_t host_pc, uint64_t *guest_pc, bool *flags_in_host);
+/* The same, and where each guest register x0..x30, SP (31) is held besides
+ * hao_cpu.x there: xhost[k] is the x86 register number (jit.c's register
+ * cache keeps some in r9-r11 and r13-r15) or -1; registers that share one
+ * hold the same value. A changed register must be written to both before
+ * the code resumes. *at_start: nothing of the guest instruction has run
+ * yet, so it can be restarted from the dispatcher instead. xhost is all -1
+ * when false. */
+bool hao_jit_locate_regs(uint64_t host_pc, uint64_t *guest_pc, bool *flags_in_host, int8_t xhost[32], bool *at_start);
 bool hao_aot_mapped_address(uint64_t addr);   /* mapped AOT text or its metadata (jit.c) */
 bool hao_aot_mapped_text(uint64_t addr);      /* mapped AOT text: translated code outside the arena */
 bool hao_jit_init(void);      /* false: no executable memory (interpreter, no thunks) */

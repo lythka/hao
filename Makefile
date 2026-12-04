@@ -163,7 +163,7 @@ $(B)/oracle-atomic: tests/oracle/atomic16.c $(B)/libhaocore.a $(B)/jit.o $(B)/st
 # simd records (AES, PMULL) are checked again with the JIT translating for no
 # optional CPU feature (hao/cpufeat.h): the helper paths those lowerings skip.
 ORACLE_N ?= 200000
-ORACLE_MODES ?= dp simd mem block fma known reserved fmad
+ORACLE_MODES ?= dp simd mem block fma known reserved fmad regfwd
 oracle: $(B)/oracle-native $(B)/oracle-check $(B)/oracle-atomic
 	@fail=0; for m in $(ORACLE_MODES); do \
 	  timeout -s KILL 900 $(B)/oracle-native $(B)/oracle-$$m.bin $(ORACLE_N) 0x$$(date +%s)$$RANDOM $$m || fail=1; \

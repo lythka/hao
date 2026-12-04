@@ -1,7 +1,7 @@
 /*
  * Native arm64 oracle: executes random instruction encodings on the host
  * Apple silicon CPU and records input/output state. Build with -arch arm64.
- *   native_arm64 OUT.bin COUNT SEED MODE    (MODE: dp | simd | mem | block | pac | fma | fmad)
+ *   native_arm64 OUT.bin COUNT SEED MODE    (MODE: dp | simd | mem | block | pac | fma | fmad | regfwd)
  *
  * Every record covers all of x0-x30, SP, NZCV, FPCR, FPSR and v0-v31. Register
  * fields take any value 0-31 (so SP and XZR are exercised) except 18, the
@@ -34,6 +34,18 @@
  *                  FMADD/FMSUB/FNMADD/FNMSUB, on fma64_case's classes; half
  *                  the records under round to nearest without FZ, and IXC
  *                  preset in half, so the translator's inline path runs too
+ *   regfwd         2-8 instructions on a pool of five or six registers, so
+ *                  that values written are read again in the block (the JIT's
+ *                  guest register cache, jit.c rc_*): MOV (ORR, ADD #0, to and
+ *                  from SP), W and X arithmetic and logic with and without
+ *                  flags, MOVZ/MOVK, ADR/ADRP, CSEL, loads and stores (byte to
+ *                  pair, signed, pre/post-index writeback, LDAR/STLR, LDADD,
+ *                  SWP, CAS) through pointer registers and SP into scratch
+ *                  memory, forward CBZ/TBZ/B.cond, and instructions whose
+ *                  general registers the cache does not handle (MRS NZCV,
+ *                  FMOV, UMOV, DUP) or that run in the interpreter helper
+ *                  (CLS, CRC32X); one pointer in eight points into the
+ *                  read-only page, so stores fault after earlier writes
  */
 #include "record.h"
 #include "fma_cases.h"
@@ -260,6 +272,144 @@ static int gen_block(uint32_t *code)
     return n;
 }
 
+/* ---- regfwd mode. Pointer registers (and SP) stay 16-byte aligned
+ * addresses in the middle of the read/write scratch: they are only moved
+ * between each other and stepped by multiples of 16. Data registers take
+ * anything. Register 31 is ZR or SP as the encoding reads it. */
+static unsigned rf_p[2], rf_d[3];
+static unsigned rf_ptr(void) { unsigned k = rr(3); return k == 2 ? 31 : rf_p[k]; }       /* a pointer or SP */
+static unsigned rf_pr(void) { return rf_p[rr(2)]; }                                       /* a pointer, not SP */
+static unsigned rf_dat(void) { unsigned k = rr(8); return k >= 6 ? 31 : rf_d[k % 3]; }   /* data, sometimes ZR */
+static unsigned rf_any(void) { return rr(4) ? rf_dat() : rf_pr(); }                        /* read by data ops */
+static uint32_t rf_mem(void)
+{
+    unsigned b = rf_ptr(), t = rf_dat(), size = rr(4), kind = rr(4);
+    switch (rr(10)) {
+    case 0: case 1: case 2: {                                       /* LDR/STR (unsigned offset), LDRS* */
+        unsigned opc = kind == 0 ? 0 : kind == 1 ? 1 : size == 3 ? 1 : size == 2 ? 2 : 2 + rr(2);
+        return size << 30 | 0x39000000u | opc << 22 | rr(16) << 10 | b << 5 | t;
+    }
+    case 3: {                                                       /* pre/post-index; Rn != Rt */
+        unsigned opc = kind < 2 ? 0 : 1, mode = rr(2) ? 1 : 3;
+        int32_t imm = 16 * ((int)rr(5) - 2);
+        if (t == b) t = 31;
+        return size << 30 | 0x38000000u | opc << 22 | ((uint32_t)imm & 0x1ff) << 12 | mode << 10 | b << 5 | t;
+    }
+    case 4:                                                         /* LDUR/STUR */
+        return size << 30 | 0x38000000u | (kind < 2 ? 0u : 1u) << 22 | ((uint32_t)(rr(64) - 32) & 0x1ff) << 12 | b << 5 | t;
+    case 5: case 6: {                                               /* LDP/STP X or W, LDPSW */
+        unsigned t2 = rf_dat(), type = 1 + rr(3), L = rr(2), opc = rr(4) ? 2 : rr(2) ? 0 : (L ? 1 : 0);
+        unsigned sc = opc == 2 ? 8 : 4;
+        int32_t imm = (int32_t)(16 * ((int)rr(5) - 2)) / (int32_t)sc;
+        if (opc == 1 && type == 0) type = 2;
+        if (L && t == t2) t2 = t == 31 ? rf_d[0] : 31;
+        if (type != 2 && (b == t || b == t2)) type = 2;             /* writeback onto a transfer register */
+        return opc << 30 | 0x28000000u | type << 23 | L << 22 | ((uint32_t)imm & 0x7f) << 15 | t2 << 10 | b << 5 | t;
+    }
+    case 7:                                                         /* LDAR/STLR X/W */
+        return (rr(2) ? 0x88DFFC00u : 0x889FFC00u) | rr(2) << 30 | b << 5 | t;
+    case 8:                                                         /* LDADD, SWP (X, W) */
+        return (rr(2) ? 0xF8200000u : 0xB8200000u) | (rr(2) ? 0x8000u : 0) | rf_dat() << 16 | b << 5 | t;
+    default:                                                        /* CAS X/W */
+        return (rr(2) ? 0xC8A07C00u : 0x88A07C00u) | rf_dat() << 16 | b << 5 | t;
+    }
+}
+static uint32_t rf_insn(void)
+{
+    unsigned sf = rr(4) ? 1 : 0, d = rf_dat(), n = rf_any(), m = rf_any();
+    switch (rr(24)) {
+    case 0: case 1: case 2: return sf << 31 | 0x2A0003E0u | m << 16 | d;                     /* MOV (ORR) */
+    case 3: {                                                       /* MOV pointers and SP (ADD #0) */
+        unsigned a = rf_ptr(), b = rf_ptr();
+        return 0x91000000u | b << 5 | a;
+    }
+    case 4: {                                                       /* pointer += / -= 16k */
+        unsigned a = rf_ptr();
+        return 0x91000000u | rr(2) << 30 | (16 * rr(4)) << 10 | rf_ptr() << 5 | a;
+    }
+    case 5: case 6: {                                               /* ADD/SUB(S) immediate on data (Rd 31 is SP without S) */
+        unsigned S = rr(2);
+        if (d == 31 && !S) d = rf_d[0];
+        return sf << 31 | rr(2) << 30 | S << 29 | 0x11000000u | rr(2) << 22 | rr(4096) << 10 | n << 5 | d;
+    }
+    case 7: case 8:                                                 /* ADD/SUB(S) shifted */
+        return sf << 31 | rr(2) << 30 | rr(2) << 29 | 0x0B000000u | rr(3) << 22 | m << 16 | (rr(3) ? 0 : rr(sf ? 64 : 32)) << 10 | n << 5 | d;
+    case 9: case 10:                                                /* AND/ORR/EOR/ANDS (N, shift) */
+        return sf << 31 | rr(4) << 29 | 0x0A000000u | rr(4) << 22 | (rr(4) ? 0 : 1u) << 21 | m << 16 | (rr(3) ? 0 : rr(sf ? 64 : 32)) << 10 | n << 5 | d;
+    case 11:                                                        /* MOVZ/MOVN, then maybe MOVK */
+        return sf << 31 | (rr(3) ? 0x52800000u : rr(2) ? 0x12800000u : 0x72800000u) | rr(sf ? 4 : 2) << 21 | rr(65536) << 5 | d;
+    case 12:                                                        /* ADR/ADRP */
+        return (rr(2) ? 0x90000000u : 0x10000000u) | rr(4) << 29 | rr(1u << 19) << 5 | d;
+    case 13:                                                        /* CSEL/CSINC/CSINV/CSNEG */
+        return sf << 31 | rr(2) << 30 | 0x1A800000u | m << 16 | rr(16) << 12 | rr(2) << 10 | n << 5 | d;
+    case 14:                                                        /* UBFM/SBFM (shifts, extends) */
+        return sf << 31 | (rr(2) ? 0x53000000u : 0x13000000u) | sf << 22 | rr(sf ? 64 : 32) << 16 | rr(sf ? 64 : 32) << 10 | n << 5 | d;
+    case 15:                                                        /* not cached: MRS NZCV, FMOV, UMOV, DUP */
+        switch (rr(4)) {
+        case 0: return 0xD53B4200u | d;
+        case 1: return (rr(2) ? 0x9E660000u : 0x9E670000u) | (rr(2) ? n : rr(32)) << 5 | (rr(2) ? d : rr(32));
+        case 2: return 0x0E043C00u | rr(32) << 5 | d;
+        default: return 0x4E080C00u | n << 5 | rr(32);
+        }
+    case 16:                                                        /* interpreter helper: CLS, CRC32X */
+        return rr(2) ? sf << 31 | 0x5AC01400u | n << 5 | d : 0x9AC04C00u | m << 16 | n << 5 | d;
+    default: return rf_mem();
+    }
+}
+/* Fixed blocks, each the first records of regfwd mode several times over
+ * (x5, x6 pointers; x7 a pointer into the read-only page) */
+static const uint32_t rf_fixed[][ORACLE_MAXI] = {
+    /* MOV chain, then W reads of the copies and a W copy */
+    {0xAA0103E2, 0xAA0203E3, 0x91000464, 0x2A0303E8, 0x0B080069, 0x8B03004A, 0xAA0403E1},
+    /* MOV to and from SP, SP-relative store and load of a copy */
+    {0x910003E9, 0xD100412A, 0x9100015F, 0xF90003E9, 0xF94003EB, 0x9100013F, 0x8B0B0128},
+    /* a register written, read by the interpreter helper (CLS), then again */
+    {0x91000441, 0xDAC01423, 0x8B030024, 0x9AC24C28, 0x8B010108},
+    /* flags around cached values: ADDS, CSEL, a MOV, B.NE, a read */
+    {0xAB030041, 0x9A820024, 0xAA0103E5, 0x54000041, 0x910004A6, 0x8B0100A8},
+    /* a store through the read-only page after writes of cached registers */
+    {0xAA0203E1, 0x91002022, 0xF90000C1, 0xF90000E2, 0x8B010048},
+    /* LDP/STP pairs of cached registers, writeback of the base */
+    {0x91000441, 0xA9BF04A1, 0xA8C110A3, 0x8B040068, 0xA90008C1, 0xA94028C9},
+};
+#define RF_FIXED (int)(sizeof rf_fixed / sizeof *rf_fixed)
+
+/* Returns the instruction count; *ptrs the pointer registers. */
+static int gen_regfwd(long rec, uint32_t *code, uint32_t *ptrs)
+{
+    if (rec < 64 * RF_FIXED) {
+        const uint32_t *f = rf_fixed[rec % RF_FIXED];
+        int n = 0;
+        while (n < ORACLE_MAXI && f[n]) { code[n] = f[n]; n++; }
+        *ptrs = 1u << 5 | 1u << 6 | 1u << 7;
+        return n;
+    }
+    unsigned pool[5];
+    for (int k = 0; k < 5; k++) {
+        unsigned r;
+        bool dup;
+        do { r = 1 + rr(29); dup = r == 18; for (int j = 0; j < k; j++) dup |= pool[j] == r; } while (dup);
+        pool[k] = r;
+    }
+    rf_p[0] = pool[0]; rf_p[1] = pool[1];
+    rf_d[0] = pool[2]; rf_d[1] = pool[3]; rf_d[2] = pool[4];
+    *ptrs = 1u << rf_p[0] | 1u << rf_p[1];
+    int n = 2 + (int)rr(ORACLE_MAXI - 1);
+    for (int k = 0; k < n; k++) {
+        if (k && k + 1 < n && !rr(7)) {                               /* forward branch on a register or flags */
+            int tgt = k + 1 + (int)rr((unsigned)(n - k));
+            uint32_t dd = (uint32_t)(tgt - k);
+            unsigned r = rr(3) ? rf_dat() : rf_pr();
+            switch (rr(3)) {
+            case 0: code[k] = rr(2) << 31 | 0x34000000u | rr(2) << 24 | (dd & 0x7ffff) << 5 | r; break;
+            case 1: code[k] = rr(2) << 31 | 0x36000000u | rr(2) << 24 | rr(32) << 19 | (dd & 0x3fff) << 5 | r; break;
+            default: code[k] = 0x54000000u | (dd & 0x7ffff) << 5 | rr(14); break;
+            }
+        } else code[k] = rf_insn();
+    }
+    return n;
+}
+
 /* ---- pac mode. Natively (arm64, non-e process, M4): PAC* and AUT* are the
  * identity, XPACI/XPACD/XPACLRI strip bits 63:47 (55:47 for XPACD with bit
  * 55 clear) to copies of bit 55. The first records enumerate every form x
@@ -416,7 +566,7 @@ static uint32_t fmad_gen(oracle_rec *r, bool operands)
 
 int main(int argc, char **argv)
 {
-    if (argc < 5) { fprintf(stderr, "usage: %s OUT COUNT SEED dp|simd|mem|block|pac|fma|known|reserved|fmad\n", argv[0]); return 2; }
+    if (argc < 5) { fprintf(stderr, "usage: %s OUT COUNT SEED dp|simd|mem|block|pac|fma|known|reserved|fmad|regfwd\n", argv[0]); return 2; }
     long count = atol(argv[2]);
     rng = strtoull(argv[3], 0, 0) | 1;
     int mode = -1;
@@ -474,7 +624,9 @@ int main(int argc, char **argv)
          * (make oracle runs dp, not pac) */
         bool pacrec = mode == OM_PAC || (mode == OM_DP && rec % 8 == 7);
         r.mode = (uint32_t)mode;
+        uint32_t rf_ptrs = 0;
         if (mode == OM_BLOCK) r.n = (uint32_t)gen_block(r.code);
+        else if (mode == OM_REGFWD) r.n = (uint32_t)gen_regfwd(rec, r.code, &rf_ptrs);
         else if (pacrec) r.n = 1;
         else if (mode == OM_KNOWN) {
             size_t k = (size_t)rec / 1024;
@@ -547,10 +699,14 @@ int main(int argc, char **argv)
                 if (c < 5) r.in.x[k] = ORACLE_SCRATCH + 0x8000 + ((rnd() & 0x1ff) << ((rnd() & 1) ? 0 : 3)) - 0x400;
                 else if (c < 6) r.in.x[k] = ORACLE_SCRATCH + ORACLE_RO + ((rnd() & 0xff) << ((rnd() & 1) ? 0 : 4));
                 else r.in.x[k] = rnd() & 0xff;   /* small index */
-            } else r.in.x[k] = interesting();
+            } else if (rf_ptrs >> k & 1)   /* one pointer in eight into the read-only page (x7 in the fixed blocks): its stores fault */
+                r.in.x[k] = rr(8) && !(rec < 64 * RF_FIXED && k == 7) ? ORACLE_SCRATCH + 0x8000 + (rnd() & 0x3f0) - 0x200
+                                                                     : ORACLE_SCRATCH + ORACLE_RO + 0x400 + (rnd() & 0x3f0);
+            else r.in.x[k] = interesting();
         }
         r.in.x[18] = 0;
         if (pacrec) { memcpy(r.in.x, pin.in.x, sizeof r.in.x); r.in.sp = pin.in.sp; }
+        else if (mode == OM_REGFWD) r.in.sp = ORACLE_SCRATCH + 0x8000 + (rnd() & 0x3f0) - 0x200;
         else if (mode == OM_MEM) r.in.sp = rr(4) ? ORACLE_SCRATCH + 0x8000 + (rnd() & 0x3f0) - 0x200 : ORACLE_SCRATCH + ORACLE_RO + (rnd() & 0x3f0);
         else r.in.sp = rr(2) ? (interesting() & ~15ull) : interesting();
         for (int k = 0; k < 32; k++) r.in.v[k] = (unsigned __int128)interesting() << 64 | interesting();
