@@ -469,6 +469,54 @@ Lguard_pad:                     /* landing pad: registers restored by the unwind
     jmp   Lguard_ret
     .cfi_endproc
 
+/*
+ * long hao_eh_guard_raw(hao_seg *seg, hao_thread *t, hao_cpu *c, uint64_t fn)
+ * hao_eh_guard(raw step, seg, HAO_GUARD_NATIVE) without the step function: in
+ * the guard, hao_swift_objects_args(t), then fn(c->x[0..5]) with its result
+ * stored to c->x[0]; returns 0. The frame is hao_eh_guard's (rbp, then rbx =
+ * seg and r12 = kind, which the personality reads), with c and fn kept below
+ * it, so the landing pad the personality installs (hao_eh_guard_pad) unwinds
+ * it as well: it resets rsp from rbp and returns 1 to this function's caller.
+ */
+    .globl _hao_eh_guard_raw
+    .p2align 4
+_hao_eh_guard_raw:
+    .cfi_startproc
+    .cfi_personality 155, _hao_eh_personality
+    pushq %rbp
+    .cfi_def_cfa_offset 16
+    .cfi_offset %rbp, -16
+    movq  %rsp, %rbp
+    .cfi_def_cfa_register %rbp
+    pushq %rbx
+    pushq %r12
+    .cfi_offset %r12, -32
+    .cfi_offset %rbx, -24
+    movq  %rdi, %rbx            /* seg  */
+    movl  $1, %r12d             /* kind: HAO_GUARD_NATIVE */
+    pushq %rdx                  /* c  at -24(%rbp) */
+    pushq %rcx                  /* fn at -32(%rbp); rsp 16-aligned */
+    movq  %rsi, %rdi
+    callq _hao_swift_objects_args
+    movq  -24(%rbp), %r10
+    movq  -32(%rbp), %rax
+    movq  0(%r10), %rdi
+    movq  8(%r10), %rsi
+    movq  16(%r10), %rdx
+    movq  24(%r10), %rcx
+    movq  32(%r10), %r8
+    movq  40(%r10), %r9
+    callq *%rax
+    movq  -24(%rbp), %r10
+    movq  %rax, 0(%r10)
+    xorl  %eax, %eax
+    leaq  -16(%rbp), %rsp
+    popq  %r12
+    popq  %rbx
+    popq  %rbp
+    retq
+    .cfi_endproc
+
 /* uint64_t hao_eh_guard_pad(void): address of the guard's landing pad */
     .globl _hao_eh_guard_pad
     .p2align 4
