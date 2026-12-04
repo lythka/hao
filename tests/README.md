@@ -740,8 +740,10 @@ their registers must agree. Each of six deliberate cache defects (W reads not
 zero-extended, no reset after a helper, an operand slot reused within an
 instruction, a MOVK or LDP store not dropping the cached value, a bypassing
 store not dropping it) failed 24 to 3,129 of 200,000 records; the other modes
-caught three of them. `guest/signals` mode `regedit` covers handlers that
-change cached registers and return to the same pc.
+caught three of them. `guest/signals` modes `regedit` and `regalias` cover handlers that
+change cached registers and return to the same pc, `regalias` with two
+registers a MOV made equal and the signal inside instructions writing
+neither.
 
 `make wx-cow-test` signs `hao` with and without the copy-on-write defeature
 entitlement and checks that only the entitled copy refuses JIT, with the same

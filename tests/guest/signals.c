@@ -27,6 +27,9 @@
  *             again with them), and SIGUSR2 anywhere in a loop body that
  *             reads a register early and stores it late: a change made
  *             before the store must reach it
+ *   regalias  SIGUSR2 inside instructions that write neither of two registers
+ *             a MOV made equal, changing one of them: the other keeps its
+ *             value and the change reaches the code after the signal
  *   segvnative  a native function (_exit) as the SIGSEGV handler
  *   segvreset   a SA_RESETHAND SIGSEGV handler: recovers once, then the
  *               second fault takes the default action
@@ -472,6 +475,62 @@ static int regedit(void)
     return 0;
 }
 
+/* -------------------------------------------------------- regalias
+ * ra_spin(stop, out, v): x11 = v; each iteration x9 = x11 (a MOV), 24 ADDs
+ * to x13 (writing neither), then stores x9 and x11. SIGUSR2 sets x9 = 7 and
+ * *stop. Landing in the ADDs (RA_ADDS), the iteration must store x9 = 7 and
+ * x11 = v: the registers are independent though the MOV made them equal. */
+#define RA_ADDS 12
+__asm__(".text\n .p2align 2\n .globl _ra_spin\n_ra_spin:\n"
+        " mov x11, x2\n mov x13, #0\n"
+        "Lra_loop:\n mov x9, x11\n"
+        " .rept 24\n add x13, x13, #3\n .endr\n"
+        " str x9, [x1]\n str x11, [x1, #8]\n str x13, [x1, #16]\n ldr w12, [x0]\n cbz w12, Lra_loop\n"
+        " ldr x0, [x1]\n ret\n");
+long ra_spin(volatile int *stop, volatile long *out, long v);
+static volatile int ra_stop, ra_hit;
+static volatile long ra_out[3];
+static void ra_usr2(int sig, siginfo_t *si, void *ctx)
+{
+    (void)sig; (void)si;
+    ucontext_t *uc = ctx;
+    uintptr_t pc = GET_PC(uc), adds = STRIP(ra_spin) + RA_ADDS;
+    ra_hit = pc >= adds && pc < adds + 24 * 4;
+    SS(uc).__x[9] = 7;
+    ra_stop = 1;
+}
+static void *ra_thread(void *arg)
+{
+    (void)arg;
+    return (void *)ra_spin(&ra_stop, ra_out, 1);
+}
+static int regalias(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = ra_usr2;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGUSR2, &sa, NULL);
+    int runs = 300, hits = 0, lost = 0;
+    for (int k = 0; k < runs; k++) {
+        ra_stop = ra_hit = 0;
+        ra_out[0] = ra_out[1] = ra_out[2] = 0;
+        pthread_t th;
+        pthread_create(&th, NULL, ra_thread, NULL);
+        while (ra_out[2] < 1000) usleep(20);
+        pthread_kill(th, SIGUSR2);
+        void *v;
+        pthread_join(th, &v);
+        if (ra_hit) {
+            hits++;
+            if ((long)(intptr_t)v != 7 || ra_out[1] != 1) lost++;
+        }
+    }
+    printf("regalias: %d runs, some in the ADDs %d, lost %d\n", runs, hits > 0, lost);
+    fprintf(stderr, "regalias: %d of %d signals landed in the ADDs\n", hits, runs);
+    return 0;
+}
+
 /* ---------------------------------------------------------- native */
 void *sighelper_malloc_loop(void *stop);
 static volatile int handled;
@@ -676,7 +735,8 @@ int main(int argc, char **argv)
     if (!strcmp(m, "noalloc")) return noalloc();
     if (!strcmp(m, "restart")) return restart();
     if (!strcmp(m, "regedit")) return regedit();
+    if (!strcmp(m, "regalias")) return regalias();
     if (!strncmp(m, "segv", 4)) return segv(m);
-    fprintf(stderr, "usage: signals disp|uctx|prof|jitlock|locate|locatefp|native|mlocked|noalloc|restart|regedit|segvnative|segvreset|segvrecurse|segvjmp\n");
+    fprintf(stderr, "usage: signals disp|uctx|prof|jitlock|locate|locatefp|native|mlocked|noalloc|restart|regedit|regalias|segvnative|segvreset|segvrecurse|segvjmp\n");
     return 2;
 }

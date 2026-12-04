@@ -27,7 +27,7 @@ OUT=${OUT:-$(mktemp -d -t hao-signals)}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 HAO=${HAO:-$repo/build/hao}
 T=${T:-30}
-MODES=${MODES:-disp uctx prof jitlock locate locatefp native mlocked noalloc restart regedit segvnative segvreset segvrecurse segvjmp}
+MODES=${MODES:-disp uctx prof jitlock locate locatefp native mlocked noalloc restart regedit regalias segvnative segvreset segvrecurse segvjmp}
 mkdir -p "$OUT"
 set -e
 clang -arch x86_64 -arch arm64 -arch arm64e -dynamiclib -O1 \
