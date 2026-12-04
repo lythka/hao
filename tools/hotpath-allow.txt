@@ -1,5 +1,6 @@
 # FUNCTION SINK VERDICT [reason]: memo-miss, cold or accepted; FUNCTION * VERDICT stops the walk there
 callback_fact pthread_mutex_lock memo-miss only to insert a callback target not yet in callback_facts (once per target and image generation)
+emit_block mach_vm_map memo-miss only while translating a guest block (once per block); the W^X window map was inlined into it by the register-forwarding change
 exit_direct realloc cold # Existing AOT link-buffer growth during translation; inlined as translate_insn in other builds.
 aot_lazy_chain pthread_mutex_lock memo-miss jit_lock only on the first exit through an unchained branch inside a lazy AOT blob; the repaired rel32 then bypasses dispatch
 aot_name snprintf unreviewed
