@@ -80,6 +80,7 @@ typedef struct hao_cpu {
     hao_vreg v[32];          /* 0x200 */
     void    *thread;         /* 0x400: owning hao_thread */
     const uint8_t *fp_estimates; /* 0x408: exact reciprocal/rsqrt tables, runtime bound */
+    uint64_t rt_fused;       /* 0x410: the fused import-call stub, called by a BL to an import stub (jit.c) */
 } hao_cpu;
 
 #define CPU_OFF_X(n)   ((int32_t)(8 * (n)))
@@ -95,6 +96,7 @@ typedef struct hao_cpu {
 #define CPU_OFF_FCMP      0x198
 #define CPU_OFF_FP_ESTIMATES 0x408
 #define CPU_OFF_RT_PROBE  0x1F8
+#define CPU_OFF_RT_FUSED  0x410
 #define CPU_OFF_SCRATCH0  0x158   /* host_scratch[0]: an exit's chain site (jit.c) */
 /* Translated code (and AOT blobs, which freeze it) uses these offsets;
  * a layout change must update them and bump AOT_VERSION (jit.c). */
@@ -112,6 +114,7 @@ HAO_CPU_OFF(fcmp_flags, CPU_OFF_FCMP);
 HAO_CPU_OFF(rt_probe, CPU_OFF_RT_PROBE);
 HAO_CPU_OFF(v, CPU_OFF_V(0));
 HAO_CPU_OFF(fp_estimates, CPU_OFF_FP_ESTIMATES);
+HAO_CPU_OFF(rt_fused, CPU_OFF_RT_FUSED);
 _Static_assert(__builtin_offsetof(hao_cpu, bridge_rsp) == 0x1D8, "cpu layout");
 _Static_assert(__builtin_offsetof(hao_cpu, native_pop) == 0x1F0, "cpu layout");
 #undef HAO_CPU_OFF

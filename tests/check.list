@@ -49,6 +49,7 @@ guest/fork	600	par	tests/guest/fork.sh
 guest/forkabort	120	par	tests/guest/forkabort.sh
 guest/forkchild	300	par	tests/guest/forkchild.sh
 guest/fullcache	300	par	tests/guest/fullcache.sh
+guest/fusedstub	300	par	tests/guest/fusedstub.sh
 guest/gss	300	par	tests/guest/gss.sh
 guest/heapprobe	300	par	tests/guest/heapprobe.sh
 guest/hfasret	300	par	tests/guest/hfasret.sh

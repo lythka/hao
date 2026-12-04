@@ -1047,29 +1047,30 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
  * entry point): a C call of x0-x5, the result to x0. None of native_step's conversions applies to it (no
  * argument is code, nothing is typed, no result is converted), and its callers make it around nearly every
  * Swift copy and destroy. Registered guest Swift objects among the arguments are prepared as for any
- * native call (swiftobjects.c). Inside the same NATIVE guard: a release's deinit may run guest code. */
-static void raw_step(void *arg)
+ * native call (swiftobjects.c). Inside the same NATIVE guard: a release's deinit may run guest code.
+ * hao_eh_guard_raw (bridge_x86_64.S) is that guard with the preparation and the call in it, without a
+ * step function between them. 1 when the guard stopped an exception (as hao_eh_guard). */
+static inline __attribute__((always_inline)) long raw_call(hao_seg *seg)
 {
-    hao_seg *seg = arg;
     hao_thread *t = seg->t;
     hao_cpu *c = &t->cpu;
-    typedef uint64_t raw_fn(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
     uint64_t outer_target = t->native_target;
     t->native_target = c->pc;
-    hao_swift_objects_args(t);
     t->native_calls++;
-    c->x[0] = ((raw_fn *)(uintptr_t)c->pc)(c->x[0], c->x[1], c->x[2], c->x[3], c->x[4], c->x[5]);
+    if (hao_eh_guard_raw(seg, t, c, c->pc)) return 1;
     t->native_target = outer_target;
     c->pc = c->x[30];
+    return 0;
 }
 
-int hao_native_from_code(hao_cpu *c)
+/* hao_native_from_code's work, and 2 when it did nothing: pc is no native target the cache knows */
+static inline __attribute__((always_inline)) int native_from_code(hao_cpu *c)
 {
     hao_thread *t = c->thread;
     hao_seg *seg = t ? t->seg : NULL;
     uint64_t pc = c->pc, target, x1;
     const hao_plan *plan;
-    if (pc == HAO_RETURN_MAGIC || !seg || !ncache_get(t, pc, &target, &x1, &plan)) return 1;
+    if (pc == HAO_RETURN_MAGIC || !seg || !ncache_get(t, pc, &target, &x1, &plan)) return 2;
     c->host_scratch[HAO_SCRATCH_IN_GUEST] = 0;
     if (x1) c->x[1] = x1;
     c->pc = target;
@@ -1079,7 +1080,7 @@ int hao_native_from_code(hao_cpu *c)
     seg->nc_key = 0;
     bool raw = plan && plan->raw && !t->swift_values && !__builtin_expect(hao_bridge_counting, 0) && hao_verbose <= 2 &&
                !__builtin_expect(hao_opt.metadata_count | hao_opt.metadata_record, 0);
-    long landed = hao_eh_guard(raw ? raw_step : native_step, seg, HAO_GUARD_NATIVE);
+    long landed = raw ? raw_call(seg) : hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE);
     seg->nc_hit = false;
     t->cpu_saves_n = seg->cpu_saves_at_entry;   /* also when an exception skipped a callback's pop */
     if (t->seg != seg) {
@@ -1093,6 +1094,20 @@ int hao_native_from_code(hao_cpu *c)
         return 1;
     }
     return c->pc == HAO_RETURN_MAGIC;
+}
+
+int hao_native_from_code(hao_cpu *c) { return native_from_code(c) != 0; }
+
+/* The same for the fused import-call stub (jit.c build_stubs), which a BL to an import stub calls with
+ * the stub's slot value as pc and the BL's return address in x30: 0 the call was made and returned there,
+ * 1 leave translated code, 2 nothing done (not a native target the cache knows: the probe stub's path
+ * classifies it), 3 the call was made and left pc elsewhere (a generated thunk pair's guest half, an
+ * async resume, a return address a signal handler changed): an indirect branch to pc. */
+int hao_native_fused(hao_cpu *c)
+{
+    uint64_t ret = c->x[30];
+    int r = native_from_code(c);
+    return r || c->pc == ret ? r : 3;
 }
 
 /* The dispatch loop of segment `arg`; runs inside its ENTRY guard. */

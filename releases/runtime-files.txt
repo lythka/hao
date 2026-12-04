@@ -454,6 +454,10 @@ tests/guest/fpscalar.c
 tests/guest/fpscalar.sh
 tests/guest/fullcache.c
 tests/guest/fullcache.sh
+tests/guest/fusedstub.mm
+tests/guest/fusedstub.sh
+tests/guest/fusedstub_rebind.c
+tests/guest/fusedswift.swift
 tests/guest/gap/complexf.c
 tests/guest/gap/encodeld.m
 tests/guest/gap/excport.c

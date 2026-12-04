@@ -210,6 +210,9 @@ void hao_callback_entry(void);
 #define HAO_GUARD_NATIVE 1     /* around one native call or trap of a segment */
 #define HAO_GUARD_ENTRY  2     /* around a whole segment */
 long hao_eh_guard(void (*fn)(void *), hao_seg *seg, long kind);
+/* bridge_x86_64.S: a NATIVE guard (hao_eh_guard's frame and landing pad) around hao_swift_objects_args(t)
+ * and the C call fn(x0..x5) of c, the result to x0; 1 when it stopped an exception (runtime.c raw_call) */
+long hao_eh_guard_raw(hao_seg *seg, hao_thread *t, hao_cpu *c, uint64_t fn);
 uint64_t hao_eh_guard_pad(void);
 long hao_raw_syscall(long num, const uint64_t args[9], uint64_t *rdx_out, int *err_out);
 
@@ -560,6 +563,7 @@ hao_cpu *hao_jit_leaf_run(hao_thread *th, uint64_t pc, const uint64_t args[6]); 
 bool hao_leaf_ok(uint64_t pc);
 void hao_swift_objects_leaf_result(hao_thread *t, uint64_t target, uint64_t x[4]);   /* swiftobjects.c */          /* leaf.c: guest code at PC is a leaf hao_jit_leaf_run may run */
 int hao_native_from_code(hao_cpu *c);   /* runtime.c, for the probe stub (jit.c): 0 = the native call was made */
+int hao_native_fused(hao_cpu *c);       /* runtime.c, for the fused import-call stub (jit.c): 0 made, 1 leave, 2 not a known native target, 3 made, elsewhere */
 void *hao_jit_translate(uint64_t pc);   /* host tests: translate, do not run; NULL: interpreted */
 /* The guest instruction a host pc inside translated code belongs to:
  * false if host_pc is not in a translated block. *flags_in_host: the guest

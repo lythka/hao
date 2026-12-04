@@ -8695,3 +8695,45 @@ caller stacks are not exclusive bridge cost. Lower conversion counts or timings
 must not be presented as proof of more animation images or eliminated stalls.
 The measured application and transition do not establish wider OS or image
 acceptance; view/type attribution and a reproducible frame benefit remain open.
+
+## Fused import calls and the raw route's guard
+
+A guest BL to an import stub (`__auth_stubs`: adrp x17; add x17; ldr x16, [x17]; braa x16, x17, or
+`__stubs`: adrp x16; ldr x16, [x16]; br x16) was a chained jump to the stub's own block, whose indirect
+exit missed the jump cache for every native callee, passed the probe stub's miss record, trap and
+return checks to `hao_native_from_code`, and came back through the probe stub's one shared indirect jump
+to the return address. A raw-route Swift runtime call (`runtime_fixed` in swiftcc.c) then ran `raw_step`
+behind `hao_eh_guard`'s indirect call.
+
+`jit.c` `t_bl_import` recognises the two stub forms from the guest's code bytes and the slot's place in
+the image, which do not change while the image is loaded, so the JIT, an AOT cache and `hao_jit_locate`
+decide alike. The site does the stub's work (x16, x17, x30, pc) and reads the slot on every call, as the
+stub does: lazy binding, interposition and rebinding are seen exactly as through the stub, and nothing
+about the binding is assumed at translation. It then calls the fused stub (`build_stubs`): a target the
+jump cache names (guest code) is entered as an indirect branch would enter it; a native target the
+native-target cache knows (generation-checked, runtime.c) is called by `hao_native_fused`, the work of
+`hao_native_from_code` with the same plan, argument preparation, NATIVE guard and per-call checks; the
+stub returns to the site only when the call came back to the BL's return address, and the site leaves
+by a chained exit (located at the return address for signals). Every other case (a trap, a callback's
+end, guest code not in the jump cache, a first call, a call that left pc elsewhere, an exception) takes
+the probe stub's path unchanged. The stub's FDE gives jit_enter's CFA, so unwinding steps over the
+return address into translated code. The raw route runs in `hao_eh_guard_raw`: `hao_eh_guard`'s frame,
+personality and landing pad with the Swift object preparation and the call inside it. `hao_cpu` gains
+`rt_fused` at 0x410 (appended; caches are bound to the generating libhao); JIT code calls the stub by
+rel32, AOT code through `hao_cpu`, both 6 bytes.
+
+Measured on the development host (Rosetta; min/median of 9 runs, JIT): a swift_retain+release pair
+45.6/52.2 -> 37.5/38.8 ns (AOT 44.7/47.2 -> 37.9/41.1); objc_retain+release 154.0/156.2 ->
+151.2/152.7 ns (its UNKNOWN route's argument scan is unchanged and dominates). swift-format on a 378
+line file: 8.6 of 9.6 million native calls through fused sites, indirect dispatches 19.8 -> 10.9
+million, 2,173/2,238 -> 2,133/2,156 ms JIT, AOT unchanged at ~2,080 ms. Code: +4.3% AOT (47.5 -> 49.6
+MB), +4.7% JIT. Not fused: B (tail calls) to stubs (6% of the stub branches in MenuBarAgent), stubs
+whose slot is outside the image (shared-cache uniqued GOTs), `__objc_stubs`.
+
+Guest returns were measured for a predicted continuation (dispatch counters: `--stats` with
+`HAO_NO_AOT=1`, the `hao-dispatch:` line). Returns that miss the jump cache and are found in the
+translation table: jq 1.30 of 65.1 million returns (2.0%; table fallbacks 1.7% of all indirect
+dispatches), swift-format 0.49 of 7.8 million (6.2%; 2.5% of dispatches), a Swift collection workload
+none: its jump-cache misses on return are returns to native callers (callback ends), which no guest
+prediction serves. At a probe's cost that bounds the gain near 0.3% of swift-format's time, so no
+predictor was added.

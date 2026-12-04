@@ -6,6 +6,7 @@
 #include <unistd.h>
 hao_image *hao_image_for_code(uint64_t a) { (void)a; return 0; }
 hao_image *hao_image_for_code_peek(uint64_t a) { (void)a; return 0; }
+uint64_t hao_image_extent(const hao_image *im, uint64_t a) { (void)im; (void)a; return 0; }
 int hao_code_aliased;
 const void *hao_code_ptr_slow(uint64_t a) { return (const void *)(uintptr_t)a; }
 const void *hao_code_view_slow(uint64_t a, size_t n) { (void)n; return (const void *)(uintptr_t)a; }
@@ -15,6 +16,7 @@ uint8_t *const *hao_trap_base_slot(void) { return &no_traps; }
 int hao_verbose;
 void hao_callback_entry(void) {}
 int hao_native_from_code(hao_cpu *c) { (void)c; return 1; }   /* no native calls: always leave */
+int hao_native_fused(hao_cpu *c) { (void)c; return 2; }        /* nor fused ones: the probe stub's path */
 int hao_use_jit = 1;
 int hao_env_tier(void) { return 0; }
 void hao_opts_init(const char *flags) { (void)flags; }
