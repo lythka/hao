@@ -33,6 +33,51 @@ accepted Rosetta sandbox skip. Signals and the expanded state-dispatch fixture
 pass, including JIT, interpreter, helpers-only and copied AOT checks plus
 invalid-target termination.
 
+## Adjacent cached-result tests (experimental)
+
+The translator keeps adjacent `CBZ Xn,+8; TBZ Wn,#0,target` in one block
+when both instructions are in the same immutable image. This removes the
+intermediate exit and lets the tag test reuse a forwarded register. Both
+guest instructions keep their own PC ranges; zero exits before the tag
+range. Stack accesses, resolver calls, stores and metadata semantics remain
+unchanged. The bounded scratch-code translator recognizes the same pair.
+The runtime UUID invalidates prior caches; no serialized format changes.
+
+This is only the null/tag-test portion of compact accessor execution. It
+does not eliminate the stack frame, memoize metadata results, replay
+metadata or prepare first-open work while idle.
+
+A 20-round rotating-order Rosetta comparison, with native-matching outputs
+and no overlapping build/test jobs, found paired cached-call changes of
+-0.76% JIT and -0.44% copied AOT. Alternating zero/tagged misses regressed
++6.40% JIT and +1.45% AOT. These synthetic results do not establish a net
+application benefit; the experiment is not approved for integration.
+An offline application-cache inspection confirms removal of one block and
+one link, but changes placement of its return. No application was launched
+on the development host, and no target-hardware benefit is established.
+
+Focused native differential checks pass for values, observable resolver
+effects, live flags, 32-bit near-matches and signal register edits. The corrected
+focused test sampled the exact tag instruction in JIT and copied AOT (one
+and nine hits respectively), with no lost edits. Mapped AOT sampled return
+instructions, with no exact tag hit; mapped PC lookup counters were nonzero.
+Sampling is not proof of coverage at every interrupt boundary. The initial
+full gate reported 231 passes and one failure in the original signal test;
+its corrected scoped rerun passes, giving 232 passes, one known Optional
+extra-inhabitant failure and one accepted Rosetta sandbox skip. `make test`
+and ASan/UBSan oracles pass with 20,000 records per mode. The complete mapped
+AOT suite passes. This is combined gate evidence, not a clean single full run.
+
+The first full run exposed a pre-existing asynchronous restart limitation:
+editing x19 while the reported PC is the LDP that restores x19 can leave the
+edit in the caller if translated stores have already committed. The same
+fixture faults on the unchanged baseline, at the same edited address. The
+final pair test edits x19 only at the tag instruction; return sampling edits
+only x0, which neither LDP writes. This scopes that test to the new pair and
+does not fix or claim coverage of edits to partially committed destinations.
+General instruction-atomic signal recovery remains unresolved.
+
+
 ## Swift metadata companion packaging
 
 `hao-image-payload --swmd DIR` stages independently produced version-1

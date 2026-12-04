@@ -378,6 +378,7 @@ mapped-aot-test: all
 	OUT=$(abspath $(B))/mapped-admission B=$(abspath $(B)) tests/aot/mapped_admission.sh
 	OUT=$(abspath $(B))/mapped-differential B=$(abspath $(B)) tests/aot/mapped.sh
 	OUT=$(abspath $(B))/mapped-combined B=$(abspath $(B)) tests/aot/combined.sh
+	OUT=$(abspath $(B))/mapped-cached-access B=$(abspath $(B)) tests/aot/cached_access.sh
 endif
 
 check: test

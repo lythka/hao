@@ -173,6 +173,7 @@ static unsigned helper_group(uint32_t i)
 static uint64_t st_sites, st_sites_unaligned, st_link_skips;   /* chainable exits emitted / not 4-aligned; links refused */
 static uint64_t st_fused;             /* instructions folded into the one before them (constant chains) */
 static uint64_t st_fused_calls;       /* BLs to import stubs emitted as fused calls (t_bl_import) */
+static uint64_t st_cached_tests;      /* adjacent null/tag tests emitted without an intermediate exit */
 static uint64_t st_fl_exits, st_fl_unsaved;   /* direct exits reached with NZCV in EFLAGS / of those, left unsaved */
 static uint64_t st_rc_hits, st_rc_fills, st_rc_copies;   /* guest register reads from a host register / loads kept / MOVs */
 static int jit_disabled_native;       /* HAO_JIT_HELPERS_ONLY=1: every insn via helper */
@@ -5276,6 +5277,17 @@ static bool t_bl_import(tctx *t, uint64_t pc, uint64_t target)
 }
 
 /* returns: 0 = continue block, 1 = block ended */
+/* CBZ Xn, +8; TBZ Wn, #0, target. The first branch's target is exactly
+ * the second's fall-through, so the pair has the same two successors as
+ * its last instruction. Keep both guest instructions and their PC ranges:
+ * only the intermediate fall-through exit is removed. */
+static bool cached_test_pair(uint32_t first, uint32_t second)
+{
+    return (first & 0xffffffe0u) == 0xb4000040u &&
+           (second & 0xfff80000u) == 0x36000000u &&
+           (first & 31) == (second & 31);
+}
+
 static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
 {
     bool ok = false;
@@ -5346,6 +5358,17 @@ static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
     if ((i & 0x7E000000) == 0x34000000) {                       /* CBZ / CBNZ: jrcxz keeps flags */
         uint64_t target = pc + (uint64_t)(sext(BITS(i, 23, 5), 19) * 4);
         ldx(t, RCX, BITS(i, 4, 0), BIT(i, 31), false);
+        if (t->idx + 1 < t->n && cached_test_pair(i, t->insns[t->idx + 1])) {
+            size_t zero = x_jrcxz8(&t->b);
+            size_t next = x_jmp32(&t->b);
+            x_patch8(&t->b, zero, xb_len(&t->b));
+            bool saved_in = t->in_eflags, saved_dirty = t->dirty;
+            exit_direct(t, target);
+            t->in_eflags = saved_in; t->dirty = saved_dirty;
+            x_patch32(&t->b, next, xb_len(&t->b));
+            ST(st_native); ST(st_cached_tests);
+            return 0;
+        }
         size_t jz = x_jrcxz8(&t->b);
         size_t skip = x_jmp8(&t->b);         /* rcx != 0 */
         size_t zero = xb_len(&t->b);
@@ -5368,9 +5391,14 @@ static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
         unsigned bit = BIT(i, 31) << 5 | BITS(i, 23, 19);
         if (t->in_eflags && t->dirty && (exit_live(t, pc + 4) || exit_live(t, target))) fl_materialize(t);
         t->in_eflags = t->dirty = false;                        /* the test below replaces EFLAGS */
-        x_mov_ld(&t->b, 1, RCX, xm(RBX, CPU_OFF_X(BITS(i, 4, 0)) + (int32_t)(bit / 8)));
-        if (BITS(i, 4, 0) == 31) x_mov_ri(&t->b, RCX, 0);
-        x_test_ri(&t->b, 0, RCX, 1 << (bit % 8));
+        int test_reg = RCX;
+        if (t->idx > 0 && cached_test_pair(t->insns[t->idx - 1], i))
+            test_reg = rc_src(t, RCX, BITS(i, 4, 0), false);
+        else {
+            x_mov_ld(&t->b, 1, RCX, xm(RBX, CPU_OFF_X(BITS(i, 4, 0)) + (int32_t)(bit / 8)));
+            if (BITS(i, 4, 0) == 31) x_mov_ri(&t->b, RCX, 0);
+        }
+        x_test_ri(&t->b, 0, test_reg, 1 << (bit % 8));
         size_t j = x_jcc32(&t->b, BIT(i, 24) ? XCC_NE : XCC_E);
         exit_direct(t, pc + 4);
         x_patch32(&t->b, j, xb_len(&t->b));
@@ -5433,7 +5461,17 @@ static int fetch_block(uint64_t pc, hao_image *im, uint32_t *insns)
         uint64_t a = pc + 4u * (unsigned)n;
         if (im ? !im_has_code(im, a) : hao_image_for_code(a) != NULL) break;
         memcpy(&insns[n], hao_code_ptr_im(im, a), 4);   /* hao/code.h */
-        if (is_block_end(insns[n++])) break;
+        if (is_block_end(insns[n++])) {
+            /* Look ahead only inside immutable image code, with room for
+             * the second instruction and with the same boundary check. */
+            uint64_t next = a + 4;
+            if (im && n < MAX_BLOCK_INSNS && im_has_code(im, next)) {
+                uint32_t second;
+                memcpy(&second, hao_code_ptr_im(im, next), 4);
+                if (cached_test_pair(insns[n - 1], second)) insns[n++] = second;
+            }
+            break;
+        }
     }
     return n;
 }
@@ -8187,7 +8225,7 @@ void hao_jit_stats(void)
     fprintf(stderr, "hao-jit: aot_blocks=%llu aot_rejected=%llu jit_blocks=%llu guest_insns=%llu native=%llu helper=%llu (%.1f%% native) links=%llu code=%lluKB"
             " sites=%llu sites_unaligned=%llu link_skips=%llu table=%u/%u table_kb=%llu maps_kb=%llu map_grows=%u fused=%llu"
             " flag_exits=%llu flag_exits_unsaved=%llu helper_calls=%llu aot_lazy_blobs=%llu aot_lazy_kb=%llu aot_lazy_bursts=%llu mapped_full=%llu mapped_lookups=%llu wx_writes=%llu wx_frozen=%d mapped_locates=%llu"
-            " regcache_hits=%llu regcache_fills=%llu regcache_copies=%llu import_calls=%llu\n",
+            " regcache_hits=%llu regcache_fills=%llu regcache_copies=%llu import_calls=%llu cached_tests=%llu\n",
             (unsigned long long)st_aot_blocks, (unsigned long long)st_aot_rejected, (unsigned long long)st_blocks, (unsigned long long)st_insns, (unsigned long long)st_native,
             (unsigned long long)st_helper, st_native + st_helper ? 100.0 * st_native / (st_native + st_helper) : 0,
             (unsigned long long)st_links, (unsigned long long)(st_bytes >> 10), (unsigned long long)st_sites,
@@ -8199,7 +8237,8 @@ void hao_jit_stats(void)
             (unsigned long long)(st_aot_lazy_bytes >> 10), (unsigned long long)st_aot_lazy_bursts, (unsigned long long)__atomic_load_n(&st_mapped_full, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&st_mapped_lookups, __ATOMIC_RELAXED), (unsigned long long)st_wx, wx_frozen,
             (unsigned long long)__atomic_load_n(&st_mapped_locates, __ATOMIC_RELAXED), (unsigned long long)st_rc_hits,
-            (unsigned long long)st_rc_fills, (unsigned long long)st_rc_copies, (unsigned long long)st_fused_calls);
+            (unsigned long long)st_rc_fills, (unsigned long long)st_rc_copies, (unsigned long long)st_fused_calls,
+            (unsigned long long)st_cached_tests);
     uint64_t counts[HG_COUNT][2];
     for (unsigned g = 0; g < HG_COUNT; g++)
         for (unsigned k = 0; k < 2; k++)
@@ -8271,6 +8310,7 @@ int hao_jit_exec_code(hao_cpu *c, const uint32_t *code, int n, uint64_t base)
         if (pc < base || pc > base + 4u * (unsigned)n || (pc & 3)) return -3;
         int k = (int)((pc - base) / 4), m = 0;
         while (k + m < n && m < MAX_BLOCK_INSNS) if (is_block_end(code[k + m++])) break;
+        if (m && m < MAX_BLOCK_INSNS && k + m < n && cached_test_pair(code[k + m - 1], code[k + m])) m++;
         /* the block left in scratch by the previous call is reused if it and
          * the code around it (its exits look at their targets) are identical */
         if (pc != es->last_pc || m != es->last_m || base != es->last_base || n != es->last_n ||

@@ -788,3 +788,13 @@ table drop accounting. Run with `B=build-profile tests/check.sh host/svroutes`.
 `host/bare-witness` strips the fixture's local native function symbol and checks
 that caller-controlled metadata-shaped bytes cannot permanently remove argument
 scanning. It also checks that symbol-certified `swift_retain` stays exact/raw.
+
+`guest/cached-access` checks adjacent 64-bit null / bit-zero tests against
+native ARM: cached values, zero and tagged fallback side effects, high-half
+values, all NZCV inputs, live flags produced in the same block and a 32-bit
+near-match. It covers JIT, interpreter, helpers, copied AOT and no-JIT memory.
+Signal sampling edits distinct guest registers at the tag test and only
+x0 (not a load destination) in the cached return; the log reports exact tag hits separately because Rosetta may expose
+no interrupt point there. Only a no-sample attempt is retried.
+`tests/aot/cached_access.sh`, included in `make mapped-aot-test`, checks the
+same values and signal recovery through immutable mapped text.
