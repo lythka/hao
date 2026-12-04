@@ -6571,9 +6571,14 @@ static int aot_generate(hao_image *im, const uint8_t *gen, int dfd, const hao_ao
 #define PUSH(a) do { uint64_t _a = (a); if (hao_image_for_code(_a) == im && !(_a & 3) && !seen[(_a - im->base) / 4]) { \
         if (nwork == cap) { uint64_t *_n = realloc(work, cap * 2 * 8); if (!_n) { oom = true; break; } work = _n; cap *= 2; } \
         seen[(_a - im->base) / 4] = 1; work[nwork++] = _a; } } while (0)
-    /* LC_FUNCTION_STARTS as macho.c decoded it at load */
-    for (size_t k = 0; k < im->nfstarts; k++) PUSH(im->fstarts[k]);
+    /* Blocks are emitted depth-first from a stack, so that a block's fall-through successor and a call's
+     * return block follow it in the cache, and a function's blocks lie together, as in the guest image
+     * (block_successors lists the branch target before the fall-through, which is therefore taken
+     * first). The breadth-first order before put a metadata accessor's call 11 KB into the cache and its
+     * return block 14 MB in. Leaders are pushed highest address first, so they are taken in address order.
+     * LC_FUNCTION_STARTS as macho.c decoded it at load */
     if (im->entry) PUSH(im->entry);
+    for (size_t k = im->nfstarts; k-- > 0;) PUSH(im->fstarts[k]);
     char hn[64];
     aot_name(im, hn, sizeof hn, "hints");
     int hfd = openat(dfd, hn, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);
@@ -6587,7 +6592,9 @@ static int aot_generate(hao_image *im, const uint8_t *gen, int dfd, const hao_ao
             fprintf(stderr, "hao-aot: %s/%s ignored: %s\n", dir, hn, w);
         if (hf) {
             unsigned long long off;
+            size_t from = nwork;
             while (fscanf(hf, "%llx", &off) == 1) PUSH(im->base + off);
+            for (size_t a = from, b = nwork; a + 1 < b; a++, b--) { uint64_t x = work[a]; work[a] = work[b - 1]; work[b - 1] = x; }
             fclose(hf);
         } else close(hfd);
     }
@@ -6625,8 +6632,8 @@ static int aot_generate(hao_image *im, const uint8_t *gen, int dfd, const hao_ao
         t.rec_fl = flags;
     }
     uint64_t ninsns = 0;
-    for (size_t wi = 0; wi < nwork; wi++) {
-        uint64_t pc = work[wi];
+    while (nwork) {
+        uint64_t pc = work[--nwork];
         uint32_t insns[MAX_BLOCK_INSNS];
         int n = fetch_block(pc, im, insns);
         if (n <= 0) continue;
