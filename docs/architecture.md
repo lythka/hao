@@ -33,7 +33,9 @@ that exist natively bind directly to the x86_64 library.
 Guest `__TEXT` is mapped non-executable. hao runs it in one of three modes:
 
 - **JIT** (`src/jit.c`, `src/x86_emit.c`): translates basic blocks to x86_64,
-  chains direct branches and keeps guest registers in a CPU structure.
+  chains direct branches and keeps guest registers in a CPU structure. Within
+  a block, values that later instructions read are also kept in host
+  registers (write-through: the structure is always current).
   Instructions without a native translation call the interpreter as a helper.
 - **Interpreter** (`src/a64_interp.c`, `src/a64_simd.c`, `src/a64_fp.c`): the
   reference implementation, checked against native ARM by the oracle tests.

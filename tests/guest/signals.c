@@ -21,6 +21,12 @@
  *   noalloc   the allocations made while a signal is delivered, counted
  *             with malloc_logger (all zones, nano too): none, as natively
  *   restart   a SA_RESTART handler interrupting a blocked read()
+ *   regedit   handlers that change registers and return to the same pc:
+ *             a SIGSEGV handler that makes the faulting load's base register
+ *             valid and changes a register a MOV copied (the load runs
+ *             again with them), and SIGUSR2 anywhere in a loop body that
+ *             reads a register early and stores it late: a change made
+ *             before the store must reach it
  *   segvnative  a native function (_exit) as the SIGSEGV handler
  *   segvreset   a SA_RESETHAND SIGSEGV handler: recovers once, then the
  *               second fault takes the default action
@@ -384,6 +390,88 @@ static int locate(int fp)
     return 0;
 }
 
+/* --------------------------------------------------------- regedit
+ * rx_fault(page, good): x9 = good (a MOV: x1 and x9 hold one value), then a
+ * load from page faults; the handler points x0 at good, adds 16 to x9 and
+ * returns. The load runs again and the code after it reads the new x9 and
+ * the old x1.
+ * rx_spin(stop, out, v): x11 = v, read (never written) at the top of a loop
+ * body and stored to out[1] later (B). SIGUSR2 sets x11 = 7 and *stop
+ * wherever it lands: landing before B, the iteration stores 7 at B (and
+ * the loop ends there or one iteration later). rx_spin returns out[1].
+ * (Natively the signal lands after B nearly always; under hao often before.
+ * Later, the outcome depends on the interrupted instruction's progress.) */
+__asm__(".text\n .p2align 2\n .globl _rx_fault\n_rx_fault:\n"
+        " mov x9, x1\n add x10, x9, #8\n ldr x11, [x0]\n ldr x12, [x9]\n"
+        " sub x13, x9, x1\n add x0, x11, x12\n add x0, x0, x13\n ldr x14, [x10]\n add x0, x0, x14\n ret\n");
+long rx_fault(volatile long *page, long *good);
+#define RX_TOP 8    /* the loop, from rx_spin */
+#define RX_B 32     /* the store of x11 (B) */
+__asm__(".text\n .p2align 2\n .globl _rx_spin\n_rx_spin:\n"
+        " mov x11, x2\n mov x9, #0\n"
+        "Lrx_loop:\n add x13, x13, x11\n add x14, x13, #3\n eor x15, x14, x13\n add x13, x13, x15\n"
+        " add x14, x14, #5\n eor x15, x15, x14\n str x11, [x1, #8]\n add x9, x9, #1\n str x9, [x1, #16]\n"
+        " ldr w12, [x0]\n cmp w12, #0\n b.eq Lrx_loop\n ldr x0, [x1, #8]\n ret\n");
+long rx_spin(volatile int *stop, volatile long *out, long v);
+static volatile int rx_faults;
+static long rx_good[4] = {100, 3000, 20, 0};
+static void rx_segv(int sig, siginfo_t *si, void *ctx)
+{
+    (void)sig; (void)si;
+    ucontext_t *uc = ctx;
+    if (rx_faults++ > 3) { SET_PC_RAW(uc, __darwin_arm_thread_state64_get_lr(SS(uc))); return; }   /* hopeless: give up */
+    SS(uc).__x[0] = (uintptr_t)rx_good;
+    SS(uc).__x[9] += 16;
+}
+static volatile int rx_stop, rx_window, rx_hit;
+static volatile long rx_out[3];
+static void rx_usr2(int sig, siginfo_t *si, void *ctx)
+{
+    (void)sig; (void)si;
+    ucontext_t *uc = ctx;
+    uintptr_t pc = GET_PC(uc), top = STRIP(rx_spin) + RX_TOP;
+    rx_window = pc >= top && pc < STRIP(rx_spin) + RX_B;
+    rx_hit = pc >= top && pc < top + 12 * 4;
+    SS(uc).__x[11] = 7;
+    rx_stop = 1;
+}
+static void *rx_thread(void *arg)
+{
+    (void)arg;
+    return (void *)rx_spin(&rx_stop, rx_out, 1);
+}
+static int regedit(void)
+{
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_sigaction = rx_segv;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    long r = rx_fault((volatile long *)(uintptr_t)0x10, rx_good);
+    printf("regedit fault: result %ld (want 100 + 20 + 16 + 3000 = 3136), faults %d\n", r, rx_faults);
+    sa.sa_sigaction = rx_usr2;
+    sigaction(SIGUSR2, &sa, NULL);
+    int runs = 300, inloop = 0, window = 0, wrong = 0;
+    for (int k = 0; k < runs; k++) {
+        rx_stop = 0;
+        rx_out[2] = 0;
+        rx_window = rx_hit = 0;
+        pthread_t th;
+        pthread_create(&th, NULL, rx_thread, NULL);
+        while (rx_out[2] < 1000) usleep(20);
+        pthread_kill(th, SIGUSR2);
+        void *v;
+        pthread_join(th, &v);
+        inloop += rx_hit;
+        window += rx_window;
+        if (rx_window && (long)(intptr_t)v != 7) wrong++;
+    }
+    printf("regedit spin: %d runs, most in the loop %d, stale %d\n", runs, inloop * 10 >= runs * 9, wrong);
+    fprintf(stderr, "regedit spin: %d of %d signals landed before the store\n", window, runs);
+    return 0;
+}
+
 /* ---------------------------------------------------------- native */
 void *sighelper_malloc_loop(void *stop);
 static volatile int handled;
@@ -587,7 +675,8 @@ int main(int argc, char **argv)
     if (!strcmp(m, "mlocked")) return mlocked();
     if (!strcmp(m, "noalloc")) return noalloc();
     if (!strcmp(m, "restart")) return restart();
+    if (!strcmp(m, "regedit")) return regedit();
     if (!strncmp(m, "segv", 4)) return segv(m);
-    fprintf(stderr, "usage: signals disp|uctx|prof|jitlock|locate|locatefp|native|mlocked|noalloc|restart|segvnative|segvreset|segvrecurse|segvjmp\n");
+    fprintf(stderr, "usage: signals disp|uctx|prof|jitlock|locate|locatefp|native|mlocked|noalloc|restart|regedit|segvnative|segvreset|segvrecurse|segvjmp\n");
     return 2;
 }

@@ -172,6 +172,7 @@ static unsigned helper_group(uint32_t i)
 static uint64_t st_sites, st_sites_unaligned, st_link_skips;   /* chainable exits emitted / not 4-aligned; links refused */
 static uint64_t st_fused;             /* instructions folded into the one before them (constant chains) */
 static uint64_t st_fl_exits, st_fl_unsaved;   /* direct exits reached with NZCV in EFLAGS / of those, left unsaved */
+static uint64_t st_rc_hits, st_rc_fills, st_rc_copies;   /* guest register reads from a host register / loads kept / MOVs */
 static int jit_disabled_native;       /* HAO_JIT_HELPERS_ONLY=1: every insn via helper */
 
 /* The optional CPU features (hao/cpufeat.h) the JIT translates for: this
@@ -738,6 +739,8 @@ static void rmap_add(const void *code, uint64_t pc)
 
 /* ------------------------------------------------------- translation */
 
+#define RC_SLOTS 6                      /* host registers of the guest register cache (rc_host) */
+
 typedef struct {
     xbuf b;
     uint64_t pc;
@@ -774,6 +777,18 @@ typedef struct {
     uint32_t *rec_off;
     bool *rec_fl;
     int nrec;
+    /* the guest register cache (rc_*, below) */
+    bool rc_on;                         /* the current translator is one rc_on lists */
+    int8_t rc_slot[32];                 /* x0..x30, SP (31): the slot holding its value, or -1 */
+    uint32_t rc_regs[RC_SLOTS];         /* the guest registers whose value a slot holds (bit 31: SP) */
+    uint32_t rc_used[RC_SLOTS], rc_tick;
+    uint32_t rc_pin;                    /* slots the current instruction still reads or computes in */
+    uint32_t rc_live[MAX_BLOCK_INSNS];  /* registers read after instruction k before the block overwrites them */
+    uint32_t rc_kill[MAX_BLOCK_INSNS];  /* registers instruction k overwrites in full (a subset) */
+    /* hao_jit_locate_regs: the host register of each guest register as of
+     * host offset loc_rel, or -1 (memory only) */
+    int8_t *loc_map;
+    size_t loc_rel;
 } tctx;
 #define ST(x) do { if (!t->dry) x++; } while (0)
 
@@ -836,16 +851,199 @@ static void fl_load(tctx *t)
     }
 }
 
+/*
+ * The guest register cache. Within one block, the value of a guest register
+ * that a later instruction of the block reads is kept in a host register
+ * (a slot: r13-r15, r9-r11, which no translator uses), so that read is a
+ * register move instead of a load from hao_cpu. It is write-through: every
+ * guest register write still stores to hao_cpu.x in the same instruction, so
+ * the registers in memory are exactly what they are without the cache at
+ * every point (helpers, exits, faults, signals, thread_get_state, the
+ * interpreter). What the cache removes are loads; a register MOV (ORR Xd,
+ * XZR, Xm; ADD Xd, Xn, #0 to or from SP) becomes one store from the slot
+ * already holding the value, and Xd then reads from the same slot.
+ *
+ * The state (which slot holds which guest registers) is known at emission
+ * time and is the same in every emission of a block (hao_jit_locate's
+ * re-emission, AOT), since it depends only on the block's instructions.
+ * It is right on every path through the code only where the code between
+ * two cache operations is straight-line: a translator that branches
+ * internally must not fill a slot on one path and read it after the join,
+ * and a loop must not change a slot it reads. So the cache is used only by
+ * the translators rc_on lists (translate_insn), each checked for that: their
+ * ldx/stx run before any internal branch or after the last join, and no
+ * internal loop contains one. Everywhere else ldx and stx go to memory
+ * (and a store drops the register from the cache), so a slot is never
+ * written there and stays valid on every path. hao_cpu.x is written other
+ * than by stx only in the two translators that drop the register first
+ * (t_movewide, t_ldst_pair) and by the interpreter helper, which empties the
+ * cache (helper()). A block starts empty; chained blocks share nothing.
+ *
+ * A signal handler that changes a register without moving pc would leave
+ * a slot stale, so hao_jit_locate_regs reports the slot of each register at
+ * the interrupted host instruction and signals.c writes the change there too.
+ * A slot counts from the instruction after the one that made it hold the
+ * register's value in memory as well (store from the slot, or load into
+ * it), until the emission that drops it (before the store that replaces
+ * it): at no host instruction does a counted slot differ from memory.
+ *
+ * Which registers are worth keeping comes from rc_live (reads and full
+ * writes of each instruction, rc_reads/rc_writes); a wrong guess costs a
+ * move, never correctness.
+ */
+static const int8_t rc_host[RC_SLOTS] = {R13, R14, R15, R9, R10, R11};
+
+/* the map for hao_jit_locate_regs, while emission is at or before its offset */
+static void rc_note(tctx *t)
+{
+    if (t->loc_map && xb_len(&t->b) <= t->loc_rel)
+        for (unsigned r = 0; r < 32; r++) t->loc_map[r] = t->rc_slot[r] < 0 ? -1 : rc_host[t->rc_slot[r]];
+}
+static void rc_reset(tctx *t)
+{
+    memset(t->rc_slot, -1, sizeof t->rc_slot);
+    memset(t->rc_regs, 0, sizeof t->rc_regs);
+    rc_note(t);
+}
+/* guest register r (31: SP) is no longer cached */
+static void rc_drop(tctx *t, unsigned r)
+{
+    int s = t->rc_slot[r];
+    if (s < 0) return;
+    t->rc_regs[s] &= ~(1u << r);
+    t->rc_slot[r] = -1;
+    rc_note(t);
+}
+/* registers read after the current instruction (and the ones it folded) */
+static uint32_t rc_later(const tctx *t)
+{
+    int k = t->idx + t->skip;
+    return k < t->n ? t->rc_live[k] : 0;
+}
+/* a slot for a new value, emptied: a free one, else one whose registers
+ * are not read again, else the least recently used; never one the current
+ * instruction still uses (rc_pin). -1 if all are pinned. */
+static int rc_victim(tctx *t)
+{
+    uint32_t later = rc_later(t);
+    int best = -1, dead = -1;
+    for (int s = 0; s < RC_SLOTS; s++) {
+        if (t->rc_pin >> s & 1) continue;
+        if (!t->rc_regs[s]) { best = s; dead = -1; break; }
+        if (dead < 0 && !(t->rc_regs[s] & later)) dead = s;
+        if (best < 0 || t->rc_used[s] < t->rc_used[best]) best = s;
+    }
+    if (dead >= 0) best = dead;
+    if (best < 0) return -1;
+    if (t->rc_regs[best]) {
+        for (unsigned r = 0; r < 32; r++) if (t->rc_slot[r] == best) t->rc_slot[r] = -1;
+        t->rc_regs[best] = 0;
+        rc_note(t);
+    }
+    return best;
+}
+/* slot s holds r's value, in memory too from here */
+static void rc_bind(tctx *t, int s, unsigned r)
+{
+    t->rc_regs[s] |= 1u << r;
+    t->rc_slot[r] = (int8_t)s;
+    t->rc_used[s] = ++t->rc_tick;
+    rc_note(t);
+}
+static int rc_slot_of(int host)
+{
+    for (int s = 0; s < RC_SLOTS; s++) if (rc_host[s] == host) return s;
+    return -1;
+}
+
 /* guest register access (ZR reads as 0; SP when sp_ok) */
 static void ldx(tctx *t, int host, unsigned r, int sf, bool sp_ok)
 {
     if (r == 31 && !sp_ok) { x_mov_ri(&t->b, host, 0); return; }
+    if (t->rc_on) {
+        int s = t->rc_slot[r];
+        if (s >= 0) {
+            x_mov_rr(&t->b, sf, host, rc_host[s]);   /* a 32-bit move zero-extends, as the 4-byte load */
+            t->rc_used[s] = ++t->rc_tick;
+            ST(st_rc_hits);
+            return;
+        }
+        if (rc_later(t) & ~t->rc_kill[t->idx] & 1u << r && (s = rc_victim(t)) >= 0) {
+            x_mov_ld(&t->b, 8, rc_host[s], XR(r));
+            rc_bind(t, s, r);
+            x_mov_rr(&t->b, sf, host, rc_host[s]);
+            ST(st_rc_fills);
+            return;
+        }
+    }
     x_mov_ld(&t->b, sf ? 8 : 4, host, XR(r));
 }
 static void stx(tctx *t, unsigned r, int host, bool sp_ok)
 {
     if (r == 31 && !sp_ok) return;
-    x_mov_st(&t->b, 8, XR(r), host);
+    rc_drop(t, r);
+    int s = rc_slot_of(host);
+    if (s < 0 && t->rc_on && rc_later(t) & 1u << r && (s = rc_victim(t)) >= 0) x_mov_rr(&t->b, 1, rc_host[s], host);
+    if (s < 0) { x_mov_st(&t->b, 8, XR(r), host); return; }
+    /* the value is in slot s (rc_dst, or moved there above) */
+    x_mov_st(&t->b, 8, XR(r), rc_host[s]);
+    rc_bind(t, s, r);
+}
+/* A host register holding r's whole 64-bit value for the current
+ * instruction to read (not change): its slot, filled from memory if r is
+ * read again later, or `scratch` loaded with it. A slot returned is kept
+ * (rc_pin) until the instruction ends. */
+static int rc_src(tctx *t, int scratch, unsigned r, bool sp_ok)
+{
+    if (r == 31 && !sp_ok) { x_mov_ri(&t->b, scratch, 0); return scratch; }
+    if (t->rc_on) {
+        int s = t->rc_slot[r];
+        if (s >= 0) ST(st_rc_hits);
+        else if (rc_later(t) & ~t->rc_kill[t->idx] & 1u << r && (s = rc_victim(t)) >= 0) {
+            x_mov_ld(&t->b, 8, rc_host[s], XR(r));
+            rc_bind(t, s, r);
+            ST(st_rc_fills);
+        }
+        if (s >= 0) {
+            t->rc_used[s] = ++t->rc_tick;
+            t->rc_pin |= 1u << s;
+            return rc_host[s];
+        }
+    }
+    x_mov_ld(&t->b, 8, scratch, XR(r));
+    return scratch;
+}
+/* Where the current instruction computes r's new value: an empty slot
+ * (kept until the instruction ends) when r is read again later, else
+ * `scratch`. stx(t, r, that register, ...) stores it and, from a slot,
+ * caches it with no move. */
+static int rc_dst(tctx *t, unsigned r, int scratch, bool sp_ok)
+{
+    if (r == 31 && !sp_ok) return scratch;
+    int s;
+    if (!t->rc_on || !(rc_later(t) & 1u << r) || (s = rc_victim(t)) < 0) return scratch;
+    t->rc_pin |= 1u << s;
+    return rc_host[s];
+}
+/* 64-bit register move rd = rs (31: SP for both; the caller excludes ZR):
+ * rd shares rs's slot. False when neither is read again (the plain
+ * translation is as short). */
+static bool rc_copy(tctx *t, unsigned rd, unsigned rs)
+{
+    if (!t->rc_on || rd == rs) return false;
+    int s = t->rc_slot[rs];
+    uint32_t later = rc_later(t);
+    if (s < 0) {
+        if (!(later & (1u << rs | 1u << rd)) || (s = rc_victim(t)) < 0) return false;
+        x_mov_ld(&t->b, 8, rc_host[s], XR(rs));
+        rc_bind(t, s, rs);
+    }
+    rc_drop(t, rd);
+    x_mov_st(&t->b, 8, XR(rd), rc_host[s]);
+    if (later & 1u << rd) rc_bind(t, s, rd);
+    else t->rc_used[s] = ++t->rc_tick;
+    ST(st_rc_copies);
+    return true;
 }
 
 static void exit_with(tctx *t, int reason)
@@ -926,6 +1124,7 @@ static void exit_indirect(tctx *t)
 
 static void helper(tctx *t, uint32_t insn, uint64_t pc, bool declined)
 {
+    rc_reset(t);   /* the interpreter may write any register; the call clobbers r9-r11 */
     fl_materialize(t);
     t->in_eflags = false;
     x_mov_rr(&t->b, 1, RDI, RBX);
@@ -970,6 +1169,53 @@ static int flag_effect(uint32_t i)
         if ((i & 0x7FFFFC00) == 0x1E7E0000) return FL_WRITE;                              /* FJCVTZS */
     }
     return FL_NONE;
+}
+
+/* For the register cache's choices only (rc_live), never for correctness:
+ * the general registers (bit 31: SP or ZR) an instruction may read (a
+ * superset: every register field unless the class is known), and some it
+ * overwrites in full (a subset). */
+static uint32_t rc_reads(uint32_t i)
+{
+    uint32_t d = 1u << BITS(i, 4, 0), n = 1u << BITS(i, 9, 5), m = 1u << BITS(i, 20, 16), a = 1u << BITS(i, 14, 10);
+    unsigned op0 = BITS(i, 28, 25);
+    if (op0 == 0x8 || op0 == 0x9) {                                   /* data processing, immediate */
+        switch (BITS(i, 25, 23)) {
+        case 0: case 1: return 0;                                     /* ADR, ADRP */
+        case 5: return BITS(i, 30, 29) == 3 ? d : 0;                  /* MOVK reads Rd; MOVZ, MOVN nothing */
+        case 6: return BITS(i, 30, 29) == 1 ? n | d : n;              /* BFM keeps the rest of Rd */
+        case 7: return n | m;                                         /* EXTR */
+        default: return n;
+        }
+    }
+    if (op0 == 0x5 || op0 == 0xD) {                                   /* data processing, register */
+        if ((i & 0x1F000000) == 0x1B000000) return n | m | a;         /* MADD and the rest */
+        if ((i & 0x5FE00000) == 0x5AC00000) return n | d;             /* one source (PAC/AUT read Rd) */
+        return n | m;
+    }
+    if ((i & 0x3A000000) == 0x38000000 && !(BIT(i, 21) && BITS(i, 11, 10) != 2)) {   /* LDR/STR, not atomics */
+        uint32_t r = n | (BIT(i, 21) ? m : 0);
+        return BIT(i, 26) || BITS(i, 23, 22) ? r : r | d;             /* a store of a general register reads Rt */
+    }
+    if ((i & 0x3A000000) == 0x28000000)                               /* LDP/STP */
+        return BIT(i, 22) || BIT(i, 26) ? n : n | d | a;
+    if ((i & 0x7C000000) == 0x14000000 || (i & 0xFF000000) == 0x54000000) return 0;   /* B, BL, B.cond */
+    if ((i & 0x7C000000) == 0x34000000) return d;                      /* CBZ, CBNZ, TBZ, TBNZ */
+    if ((i & 0xFE000000) == 0xD6000000) return n | 1u << 30;            /* BR, BLR, RET (and their PAC forms) */
+    return d | n | m | a;
+}
+static uint32_t rc_writes(uint32_t i)
+{
+    unsigned rd = BITS(i, 4, 0), op0 = BITS(i, 28, 25);
+    uint32_t d = rd == 31 ? 0 : 1u << rd;   /* 31 is SP for some, ZR for others: neither counted */
+    if (op0 == 0x8 || op0 == 0x9) {
+        unsigned g = BITS(i, 25, 23);
+        if ((g == 5 && BITS(i, 30, 29) == 3) || (g == 6 && BITS(i, 30, 29) == 1)) return 0;   /* MOVK, BFM */
+        return d;
+    }
+    if (op0 == 0x5 || op0 == 0xD) return (i & 0x1FE00000) == 0x1A400000 ? 0 : d;          /* not CCMP */
+    if ((i & 0x7C000000) == 0x14000000) return BIT(i, 31) ? 1u << 30 : 0;                    /* BL */
+    return 0;
 }
 
 static bool is_block_end(uint32_t i)
@@ -1072,17 +1318,20 @@ static bool t_addsub_imm(tctx *t, uint32_t i)
     unsigned rd = BITS(i, 4, 0), rn = BITS(i, 9, 5);
     int32_t imm = (int32_t)BITS(i, 21, 10) << (BIT(i, 22) ? 12 : 0);
     if (BITS(i, 25, 23) != 2) return false;
-    ldx(t, RAX, rn, sf, true);
     if (!S) {
-        if (imm) x_lea(&t->b, sf, RAX, xm(RAX, op ? -imm : imm));
-        else if (!sf) x_mov_rr(&t->b, 0, RAX, RAX);
-        stx(t, rd, RAX, true);
+        if (!imm && sf && rc_copy(t, rd, rn)) return true;          /* MOV to or from SP */
+        int src = rc_src(t, RAX, rn, true), d = rc_dst(t, rd, RAX, true);
+        if (imm) x_lea(&t->b, sf, d, xm(src, op ? -imm : imm));
+        else if (!sf || d != src) x_mov_rr(&t->b, sf, d, src);
+        stx(t, rd, d, true);
         return true;
     }
-    x_alu_ri(&t->b, op ? XSUB : XADD, sf, RAX, imm);
+    int d = rc_dst(t, rd, RAX, false);
+    ldx(t, d, rn, sf, true);
+    x_alu_ri(&t->b, op ? XSUB : XADD, sf, d, imm);
     if (!op) x_cmc(&t->b);
     fl_defined(t);
-    stx(t, rd, RAX, false);
+    stx(t, rd, d, false);
     return true;
 }
 
@@ -1098,19 +1347,23 @@ static bool t_addsub_shift(tctx *t, uint32_t i)
     unsigned rd = BITS(i, 4, 0), rn = BITS(i, 9, 5), rm = BITS(i, 20, 16), type = BITS(i, 23, 22), amt = BITS(i, 15, 10);
     if (type == 3 || (!sf && amt >= 32)) return false;
     if (!S && !op && (amt == 0 || (type == 0 && amt <= 3))) {      /* flag-free ADD via lea */
-        ldx(t, RAX, rn, sf, false);
-        ldx(t, RCX, rm, sf, false);
-        x_lea(&t->b, sf, RAX, xmi(RAX, RCX, 1 << amt, 0));
-        stx(t, rd, RAX, false);
+        int n = rc_src(t, RAX, rn, false), m = rc_src(t, RCX, rm, false), d = rc_dst(t, rd, RAX, false);
+        x_lea(&t->b, sf, d, xmi(n, m, 1 << amt, 0));                /* a 32-bit lea uses the low halves */
+        stx(t, rd, d, false);
         return true;
     }
     if (!S) fl_clobber(t);
-    ldx(t, RAX, rn, sf, false);
-    ldx(t, RCX, rm, sf, false);
-    shift_host(t, RCX, sf, type, amt);
-    x_alu_rr(&t->b, op ? XSUB : XADD, sf, RAX, RCX);
+    int m = RCX;
+    if (!amt) m = rc_src(t, RCX, rm, false);
+    else {
+        ldx(t, RCX, rm, sf, false);
+        shift_host(t, RCX, sf, type, amt);
+    }
+    int d = rc_dst(t, rd, RAX, false);
+    ldx(t, d, rn, sf, false);
+    x_alu_rr(&t->b, op ? XSUB : XADD, sf, d, m);
     if (S) { if (!op) x_cmc(&t->b); fl_defined(t); }
-    stx(t, rd, RAX, false);
+    stx(t, rd, d, false);
     return true;
 }
 
@@ -1152,17 +1405,19 @@ static bool t_logical_imm(tctx *t, uint32_t i)
     if (!sf && N) return false;
     if (!a64_decode_bitmask_imm(sf, N, BITS(i, 21, 16), BITS(i, 15, 10), &imm)) return false;
     if (opc == 1 && rn == 31) {                                    /* MOV (bitmask imm) */
-        x_mov_ri(&t->b, RAX, sf ? imm : (uint32_t)imm);
-        stx(t, rd, RAX, true);
+        int d = rc_dst(t, rd, RAX, true);
+        x_mov_ri(&t->b, d, sf ? imm : (uint32_t)imm);
+        stx(t, rd, d, true);
         return true;
     }
     if (opc != 3) fl_clobber(t);
-    ldx(t, RAX, rn, sf, false);
+    int d = rc_dst(t, rd, RAX, opc != 3);
+    ldx(t, d, rn, sf, false);
     static const int ops[4] = {XAND, XOR_, XXOR, XAND};
-    if (!sf || (int64_t)imm == (int32_t)imm) x_alu_ri(&t->b, ops[opc], sf, RAX, (int32_t)imm);
-    else { x_mov_ri(&t->b, RCX, imm); x_alu_rr(&t->b, ops[opc], sf, RAX, RCX); }
-    if (opc == 3) { x_stc(&t->b); fl_defined(t); stx(t, rd, RAX, false); }
-    else stx(t, rd, RAX, true);
+    if (!sf || (int64_t)imm == (int32_t)imm) x_alu_ri(&t->b, ops[opc], sf, d, (int32_t)imm);
+    else { x_mov_ri(&t->b, RCX, imm); x_alu_rr(&t->b, ops[opc], sf, d, RCX); }
+    if (opc == 3) { x_stc(&t->b); fl_defined(t); stx(t, rd, d, false); }
+    else stx(t, rd, d, true);
     return true;
 }
 
@@ -1173,26 +1428,35 @@ static bool t_logical_shift(tctx *t, uint32_t i)
     unsigned rd = BITS(i, 4, 0), rn = BITS(i, 9, 5), rm = BITS(i, 20, 16);
     if (!sf && amt >= 32) return false;
     if (opc == 1 && !N && rn == 31 && amt == 0) {                   /* MOV reg */
-        ldx(t, RAX, rm, sf, false);
-        stx(t, rd, RAX, false);
+        if (sf && rd != 31 && rm != 31 && rc_copy(t, rd, rm)) return true;
+        int d = rc_dst(t, rd, RAX, false);
+        ldx(t, d, rm, sf, false);
+        stx(t, rd, d, false);
         return true;
     }
     if (opc == 1 && N && rn == 31 && amt == 0) {                    /* MVN */
-        ldx(t, RAX, rm, sf, false);
-        x_unary(&t->b, XNOT, sf, RAX);
-        stx(t, rd, RAX, false);
+        int d = rc_dst(t, rd, RAX, false);
+        ldx(t, d, rm, sf, false);
+        x_unary(&t->b, XNOT, sf, d);
+        stx(t, rd, d, false);
         return true;
     }
     if (opc != 3) fl_clobber(t);
     else if (amt) fl_clobber(t);
-    ldx(t, RCX, rm, sf, false);
-    shift_host(t, RCX, sf, type, amt);
-    if (N) x_unary(&t->b, XNOT, sf, RCX);
-    ldx(t, RAX, rn, sf, false);
     static const int ops[4] = {XAND, XOR_, XXOR, XAND};
-    x_alu_rr(&t->b, ops[opc], sf, RAX, RCX);
+    /* Rm read in place (a 32-bit operation reads its low half), or shifted/inverted in rcx */
+    int m = RCX;
+    if (!amt && !N) m = rc_src(t, RCX, rm, false);
+    else {
+        ldx(t, RCX, rm, sf, false);
+        shift_host(t, RCX, sf, type, amt);
+        if (N) x_unary(&t->b, XNOT, sf, RCX);
+    }
+    int d = rc_dst(t, rd, RAX, false);
+    ldx(t, d, rn, sf, false);
+    x_alu_rr(&t->b, ops[opc], sf, d, m);
     if (opc == 3) { x_stc(&t->b); fl_defined(t); }
-    stx(t, rd, RAX, false);
+    stx(t, rd, d, false);
     return true;
 }
 
@@ -1243,22 +1507,27 @@ static bool t_movewide(tctx *t, uint32_t i)
         uint64_t mask = 0xffffull << (16 * hw), val = imm16 << (16 * hw);
         int run = movk_run(t, t->idx + 1, rd, sf, &mask, &val);
         if (mask == all) {                                          /* every part replaced: a constant */
-            x_mov_ri(&t->b, RAX, val);
-            stx(t, rd, RAX, false);
+            t->skip = run;
+            int d = rc_dst(t, rd, RAX, false);
+            x_mov_ri(&t->b, d, val);
+            stx(t, rd, d, false);
         } else if (t->in_eflags && t->dirty && t->live_out[t->idx]) {
             /* NZCV is live in EFLAGS: store the 16 bits and leave the flags
              * (from a register: an imm16 store has a length-changing prefix) */
             x_mov_ri(&t->b, RAX, imm16);
+            rc_drop(t, rd);
             x_mov_st(&t->b, 2, xm(RBX, CPU_OFF_X(rd) + 2 * (int)hw), RAX);
             if (!sf) x_mov_mi(&t->b, 4, xm(RBX, CPU_OFF_X(rd) + 4), 0);
             return true;
         } else {                                                    /* one read-modify-write of the register */
             fl_clobber(t);
-            ldx(t, RAX, rd, sf, false);
-            and_imm(t, sf, RAX, ~mask & all);
-            if (!sf || (int64_t)val == (int32_t)val) { if (val) x_alu_ri(&t->b, XOR_, sf, RAX, (int32_t)(uint32_t)val); }
-            else { x_mov_ri(&t->b, RDX, val); x_alu_rr(&t->b, XOR_, 1, RAX, RDX); }
-            stx(t, rd, RAX, false);
+            t->skip = run;
+            int d = rc_dst(t, rd, RAX, false);
+            ldx(t, d, rd, sf, false);
+            and_imm(t, sf, d, ~mask & all);
+            if (!sf || (int64_t)val == (int32_t)val) { if (val) x_alu_ri(&t->b, XOR_, sf, d, (int32_t)(uint32_t)val); }
+            else { x_mov_ri(&t->b, RDX, val); x_alu_rr(&t->b, XOR_, 1, d, RDX); }
+            stx(t, rd, d, false);
         }
         t->skip = run;
         return true;
@@ -1268,8 +1537,9 @@ static bool t_movewide(tctx *t, uint32_t i)
     if (!sf) v = (uint32_t)v;
     t->skip = movk_run(t, t->idx + 1, rd, sf, &mask, &val);
     v = (v & ~mask) | val;
-    x_mov_ri(&t->b, RAX, v);
-    stx(t, rd, RAX, false);
+    int d = rc_dst(t, rd, RAX, false);
+    x_mov_ri(&t->b, d, v);
+    stx(t, rd, d, false);
     return true;
 }
 
@@ -1286,8 +1556,9 @@ static bool t_adr(tctx *t, uint32_t i, uint64_t pc)
             t->skip = 1;
         }
     }
-    gaddr(t, RAX, v);
-    stx(t, rd, RAX, false);
+    int d = rc_dst(t, rd, RAX, false);
+    gaddr(t, d, v);
+    stx(t, rd, d, false);
     return true;
 }
 
@@ -1739,15 +2010,15 @@ static bool t_ldst_reg(tctx *t, uint32_t i)
     xmem m;
     int wb = 0;
     int32_t wboff = 0;
-    ldx(t, RAX, rn, 1, true);
+    int base = rc_src(t, RAX, rn, true);
     if (BIT(i, 24)) {
-        m = xm(RAX, (int32_t)(BITS(i, 21, 10) * (unsigned)bytes));
+        m = xm(base, (int32_t)(BITS(i, 21, 10) * (unsigned)bytes));
     } else if (!BIT(i, 21)) {
         unsigned mode = BITS(i, 11, 10);
         int32_t simm = (int32_t)sext(BITS(i, 20, 12), 9);
         if (mode == 2) return false;
         if ((mode == 1 || mode == 3) && !V && rn != 31 && rn == rt) return false;   /* UNDEFINED */
-        m = xm(RAX, mode == 1 ? 0 : simm);
+        m = xm(base, mode == 1 ? 0 : simm);
         if (mode == 1 || mode == 3) { wb = 1; wboff = simm; }
     } else if (BITS(i, 11, 10) == 2) {
         unsigned rm = BITS(i, 20, 16), opt = BITS(i, 15, 13), S = BIT(i, 12);
@@ -1758,7 +2029,7 @@ static bool t_ldst_reg(tctx *t, uint32_t i)
         else x_mov_ld(&t->b, 8, RCX, XR(rm));
         int scale = S ? bytes : 1;
         if (scale == 16) { x_lea(&t->b, 1, RCX, xmi(XNONE, RCX, 8, 0)); scale = 2; }   /* index * 16, EFLAGS untouched */
-        m = xmi(RAX, RCX, scale, 0);
+        m = xmi(base, RCX, scale, 0);
     } else {
         return false;   /* SIMD encodings of the atomics/LDRAA space: UNDEFINED, helper */
     }
@@ -1777,14 +2048,14 @@ static bool t_ldst_reg(tctx *t, uint32_t i)
             else { x_sse_rr(&t->b, 0x66, 0x7E, 0, 0, RDX); x_mov_st(&t->b, bytes, m, RDX); }
         }
     } else if (kind == 0) {
-        ldx(t, RDX, rt, 1, false);
-        x_mov_st(&t->b, bytes, m, RDX);
+        x_mov_st(&t->b, bytes, m, rc_src(t, RDX, rt, false));
     } else {
-        if (kind == 1) x_mov_ld(&t->b, bytes, RDX, m);
-        else x_movs_ld(&t->b, bytes, kind == 2, RDX, m);
-        stx(t, rt, RDX, false);
+        int d = rc_dst(t, rt, RDX, false);
+        if (kind == 1) x_mov_ld(&t->b, bytes, d, m);
+        else x_movs_ld(&t->b, bytes, kind == 2, d, m);
+        stx(t, rt, d, false);
     }
-    if (wb) { x_lea(&t->b, 1, RAX, xm(RAX, wboff)); stx(t, rn, RAX, true); }
+    if (wb) { int d = rc_dst(t, rn, RAX, true); x_lea(&t->b, 1, d, xm(base, wboff)); stx(t, rn, d, true); }
     return true;
 }
 
@@ -1796,16 +2067,17 @@ static bool t_ldst_reg(tctx *t, uint32_t i)
  * checks it), so for SP-based pairs the alignment is known here; otherwise
  * it is tested at run time without touching EFLAGS: the address is copied
  * into xmm1, shifted left by 60 (psllq), copied back to rcx and tested with
- * jrcxz. Leaves the loaded pair in rdx/rsi; for stores rdx/rsi hold the data.
+ * jrcxz. The address is base + disp; the pair is r1/r2 (loaded into them,
+ * or the data to store). r1 and r2 are not rcx or rdi, nor the base of a load.
  */
-static void pair128(tctx *t, bool load, int32_t disp, bool sp_base)
+static void pair128(tctx *t, bool load, int base, int32_t disp, bool sp_base, int r1, int r2)
 {
     xmem m = xm(RDI, 0);
-    x_lea(&t->b, 1, RDI, xm(RAX, disp));
+    x_lea(&t->b, 1, RDI, xm(base, disp));
     size_t to_aligned = 0, to_done = 0;
     if (sp_base && (disp & 15)) {
-        if (load) { x_mov_ld(&t->b, 8, RDX, m); x_mov_ld(&t->b, 8, RSI, xm(RDI, 8)); }
-        else { x_mov_st(&t->b, 8, m, RDX); x_mov_st(&t->b, 8, xm(RDI, 8), RSI); }
+        if (load) { x_mov_ld(&t->b, 8, r1, m); x_mov_ld(&t->b, 8, r2, xm(RDI, 8)); }
+        else { x_mov_st(&t->b, 8, m, r1); x_mov_st(&t->b, 8, xm(RDI, 8), r2); }
         return;
     }
     if (!sp_base) {
@@ -1813,19 +2085,19 @@ static void pair128(tctx *t, bool load, int32_t disp, bool sp_base)
         x_psllq_ri(&t->b, 1, 60);
         x_sse_rr(&t->b, 0x66, 0x7E, 1, 1, RCX);                 /* movq rcx, xmm1 */
         to_aligned = x_jrcxz8(&t->b);
-        if (load) { x_mov_ld(&t->b, 8, RDX, m); x_mov_ld(&t->b, 8, RSI, xm(RDI, 8)); }
-        else { x_mov_st(&t->b, 8, m, RDX); x_mov_st(&t->b, 8, xm(RDI, 8), RSI); }
+        if (load) { x_mov_ld(&t->b, 8, r1, m); x_mov_ld(&t->b, 8, r2, xm(RDI, 8)); }
+        else { x_mov_st(&t->b, 8, m, r1); x_mov_st(&t->b, 8, xm(RDI, 8), r2); }
         to_done = x_jmp8(&t->b);
         x_patch8(&t->b, to_aligned, xb_len(&t->b));
     }
     if (load) {
         x_movdqa_ld(&t->b, 0, m);
-        x_sse_rr(&t->b, 0x66, 0x7E, 1, 0, RDX);                 /* movq rdx, xmm0 */
+        x_sse_rr(&t->b, 0x66, 0x7E, 1, 0, r1);                  /* movq r1, xmm0 */
         x_sse_rr(&t->b, 0x66, 0x6D, 0, 0, 0);                   /* punpckhqdq xmm0, xmm0 */
-        x_sse_rr(&t->b, 0x66, 0x7E, 1, 0, RSI);                 /* movq rsi, xmm0 */
+        x_sse_rr(&t->b, 0x66, 0x7E, 1, 0, r2);                  /* movq r2, xmm0 */
     } else {
-        x_sse_rr(&t->b, 0x66, 0x6E, 1, 0, RDX);                 /* movq xmm0, rdx */
-        x_sse_rr(&t->b, 0x66, 0x6E, 1, 1, RSI);                 /* movq xmm1, rsi */
+        x_sse_rr(&t->b, 0x66, 0x6E, 1, 0, r1);                  /* movq xmm0, r1 */
+        x_sse_rr(&t->b, 0x66, 0x6E, 1, 1, r2);                  /* movq xmm1, r2 */
         x_sse_rr(&t->b, 0x66, 0x6C, 0, 0, 1);                   /* punpcklqdq xmm0, xmm1 */
         x_movdqa_st(&t->b, m, 0);
     }
@@ -1846,7 +2118,7 @@ static bool t_ldst_pair(tctx *t, uint32_t i)
     if (L && rt == rt2) return false;
     if (!V && (type == 1 || type == 3) && rn != 31 && (rn == rt || rn == rt2)) return false;
     int32_t off = (int32_t)sext(BITS(i, 21, 15), 7) * bytes;
-    ldx(t, RAX, rn, 1, true);
+    int rb = rc_src(t, RAX, rn, true);
     int32_t base = type == 1 ? 0 : off;
     if (!V && bytes == 8) {
         if (L && rn == 31 && !(base & 15)) {
@@ -1854,20 +2126,26 @@ static bool t_ldst_pair(tctx *t, uint32_t i)
              * 16-byte read, then write its lanes straight to guest state.
              * No address copy, GPR extraction or high-lane shuffle needed.
              * Both destinations remain unchanged if the load faults. */
-            x_movdqa_ld(&t->b, 0, xm(RAX, base));
+            x_movdqa_ld(&t->b, 0, xm(rb, base));
+            rc_drop(t, rt);
+            rc_drop(t, rt2);
             if (rt != 31) x_movq_st(&t->b, XR(rt), 0);
             if (rt2 != 31) x_sse_rm(&t->b, 0x66, 0x17, 0, 0, XR(rt2)); /* movhpd */
         } else {
-            if (!L) { ldx(t, RDX, rt, 1, false); ldx(t, RSI, rt2, 1, false); }
-            pair128(t, L, base, rn == 31);
-            if (L) { stx(t, rt, RDX, false); stx(t, rt2, RSI, false); }
+            int r1, r2;
+            if (L) { r1 = rc_dst(t, rt, RDX, false); r2 = rc_dst(t, rt2, RSI, false); }
+            else { r1 = rc_src(t, RDX, rt, false); r2 = rc_src(t, RSI, rt2, false); }
+            pair128(t, L, rb, base, rn == 31, r1, r2);
+            if (L) { stx(t, rt, r1, false); stx(t, rt2, r2, false); }
         }
-        if (type == 1 || type == 3) { x_lea(&t->b, 1, RAX, xm(RAX, off)); stx(t, rn, RAX, true); }
+        if (type == 1 || type == 3) { int d = rc_dst(t, rn, RAX, true); x_lea(&t->b, 1, d, xm(rb, off)); stx(t, rn, d, true); }
         return true;
     }
+    int r1 = RDX, r2 = RSI;
+    if (L && !V) { r1 = rc_dst(t, rt, RDX, false); r2 = rc_dst(t, rt2, RSI, false); }
     for (int k = 0; k < 2; k++) {
         unsigned r = k ? rt2 : rt;
-        xmem m = xm(RAX, base + k * bytes);
+        xmem m = xm(rb, base + k * bytes);
         if (V) {
             if (L) {
                 if (bytes == 16) x_movdqu_ld(&t->b, k, m); else if (bytes == 8) x_movq_ld(&t->b, k, m); else x_movd_ld(&t->b, k, m);
@@ -1876,18 +2154,17 @@ static bool t_ldst_pair(tctx *t, uint32_t i)
                 if (bytes == 16) x_movdqu_st(&t->b, m, k); else if (bytes == 8) x_movq_st(&t->b, m, k); else x_movd_st(&t->b, m, k);
             }
         } else if (L) {
-            int h = k ? RSI : RDX;
+            int h = k ? r2 : r1;
             if (sx) x_movs_ld(&t->b, 4, 1, h, m); else x_mov_ld(&t->b, bytes, h, m);
         } else {
-            ldx(t, RDX, r, 1, false);
-            x_mov_st(&t->b, bytes, m, RDX);
+            x_mov_st(&t->b, bytes, m, rc_src(t, RDX, r, false));
         }
     }
     if (L) {   /* write back after both loads (rt may alias rn) */
         if (V) { x_movdqu_st(&t->b, xm(RBX, CPU_OFF_V(rt)), 0); x_movdqu_st(&t->b, xm(RBX, CPU_OFF_V(rt2)), 1); }
-        else { stx(t, rt, RDX, false); stx(t, rt2, RSI, false); }
+        else { stx(t, rt, r1, false); stx(t, rt2, r2, false); }
     }
-    if (type == 1 || type == 3) { x_lea(&t->b, 1, RAX, xm(RAX, off)); stx(t, rn, RAX, true); }
+    if (type == 1 || type == 3) { int d = rc_dst(t, rn, RAX, true); x_lea(&t->b, 1, d, xm(rb, off)); stx(t, rn, d, true); }
     return true;
 }
 
@@ -4891,8 +5168,15 @@ static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
     bool ok = false;
     t->vfp_prev = t->vfp_consts;
     t->vfp_consts = false;
+    /* The translators that may use the register cache (see rc_note): data
+     * processing on general registers, general-register loads and stores,
+     * and the control flow below. The others (system, FP and SIMD) read and
+     * write hao_cpu.x directly. */
+    t->rc_on = false;
+    t->rc_pin = 0;
     if (!jit_disabled_native) switch (BITS(i, 28, 25)) {
     case 0x8: case 0x9:
+        t->rc_on = true;
         switch (BITS(i, 25, 23)) {
         case 0: case 1: ok = t_adr(t, i, pc); break;
         case 2: ok = t_addsub_imm(t, i); break;
@@ -4904,6 +5188,7 @@ static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
         }
         break;
     case 0x5: case 0xD:
+        t->rc_on = true;
         if ((i & 0x1F000000) == 0x0A000000) ok = t_logical_shift(t, i);
         else if ((i & 0x1F200000) == 0x0B000000) ok = t_addsub_shift(t, i);
         else if ((i & 0x1F200000) == 0x0B200000) ok = t_addsub_ext(t, i);
@@ -4915,11 +5200,12 @@ static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
         else if ((i & 0x5FE00000) == 0x5AC00000) ok = t_dp1(t, i);
         break;
     case 0x4: case 0x6: case 0xC: case 0xE:
+        t->rc_on = true;
         if ((i & 0x3A000000) == 0x38000000) ok = t_ldst_reg(t, i);
         else if ((i & 0x3A000000) == 0x28000000) ok = t_ldst_pair(t, i);
         else if ((i & 0x3B000000) == 0x18000000) ok = t_ldr_lit(t, i, pc);
         else if ((i & 0x3F000000) == 0x08000000) ok = t_ordered(t, i);
-        else if ((i & 0xBE000000) == 0x0C000000) ok = t_ldst_simd(t, i, pc);
+        else if ((i & 0xBE000000) == 0x0C000000) { t->rc_on = false; ok = t_ldst_simd(t, i, pc); }
         break;
     case 0xA: case 0xB:
         if ((i & 0xFFC00000) == 0xD5000000) ok = t_system(t, i);
@@ -4934,6 +5220,7 @@ static int translate_insn(tctx *t, uint32_t i, uint64_t pc)
         break;
     default: break;
     }
+    t->rc_on = true;   /* control flow: straight-line up to its exits */
     /* control flow is always native */
     if ((i & 0x7C000000) == 0x14000000) {                       /* B / BL */
         uint64_t target = pc + (uint64_t)(sext(BITS(i, 25, 0), 26) * 4);
@@ -5053,6 +5340,15 @@ static void emit_block(tctx *t, uint64_t pc, const uint32_t *insns, int n)
     t->insns = insns;
     t->n = n;
     t->skip = 0;
+    /* the register cache starts empty; what each instruction leaves live */
+    uint32_t rlive = 0;
+    for (int k = n - 1; k >= 0; k--) {
+        t->rc_live[k] = rlive;
+        t->rc_kill[k] = rc_writes(insns[k]);
+        rlive = rc_reads(insns[k]) | (rlive & ~t->rc_kill[k]);
+    }
+    t->rc_tick = 0;
+    rc_reset(t);
     int k;
     for (k = 0; k < n; k++) {
         t->idx = k;
@@ -5251,7 +5547,8 @@ bool hao_aot_mapped_address(uint64_t addr) { return mapped_owner(addr, true) != 
 /* Translated code as hao_in_code_cache answers for the arena: a mapped text reservation, not its metadata. */
 bool hao_aot_mapped_text(uint64_t addr) { return mapped_owner(addr, false) != NULL; }
 
-static bool mapped_locate(uint64_t addr, uint64_t *guest, bool *flags)
+static bool mapped_regs(const aot_resident *r, uint64_t off, int8_t *xhost);
+static bool mapped_locate(uint64_t addr, uint64_t *guest, bool *flags, int8_t *xhost, bool *at_start)
 {
     const aot_resident *r = mapped_owner(addr, false);
     if (!r) return false;
@@ -5267,6 +5564,13 @@ static bool mapped_locate(uint64_t addr, uint64_t *guest, bool *flags)
     __atomic_fetch_add(&st_mapped_locates, 1, __ATOMIC_RELAXED);
     *guest = r->base + v->ranges[lo].guest_off;
     *flags = v->ranges[lo].flags_in_host != 0;
+    if (at_start) *at_start = off == v->ranges[lo].start;
+    if (xhost && !mapped_regs(r, off, xhost)) {
+        /* the records found the instruction but its block cannot be re-emitted: no register is known to be
+         * in memory only, so no instruction boundary is claimed either */
+        if (at_start) *at_start = false;
+        return false;
+    }
     return true;
 }
 
@@ -5297,9 +5601,21 @@ static void *mapped_take(uint64_t pc)
 static bool aot_lazy_locate(uint64_t a, uint64_t *code, uint64_t *pc);
 static uint64_t aot_cpu_at(const hao_image *im, uint64_t code);
 
-bool hao_jit_locate(uint64_t a, uint64_t *guest_pc, bool *flags_in_host)
+/* xhost (when not NULL): the register cache at a (jit.c rc_note), all -1 if
+ * not located; at_start: a is where the instruction's code begins, nothing
+ * of it executed. */
+static bool locate(uint64_t a, uint64_t *guest_pc, bool *flags_in_host, int8_t *xhost, bool *at_start)
 {
-    if (mapped_locate(a, guest_pc, flags_in_host)) return true;
+    if (xhost) memset(xhost, -1, 32);
+    if (at_start) *at_start = false;
+    uint64_t gpc;
+    bool gfl;
+    if (mapped_owner(a, false)) {
+        if (!mapped_locate(a, &gpc, &gfl, xhost, at_start)) return false;
+        *guest_pc = gpc;
+        *flags_in_host = gfl;
+        return true;
+    }
     if (!cache || a < (uint64_t)(uintptr_t)cache || a >= (uint64_t)(uintptr_t)cache_end) return false;
     uint64_t code, pc;
     if (!aot_lazy_locate(a, &code, &pc)) {
@@ -5326,6 +5642,9 @@ bool hao_jit_locate(uint64_t a, uint64_t *guest_pc, bool *flags_in_host)
     t.rec_fl = fl;
     t.base = im->base;
     t.base_slot = im->jit_slot;
+    int8_t map[32];
+    t.loc_map = xhost ? map : NULL;
+    t.loc_rel = a - code;
     xb_init_count(&t.b, (const void *)(uintptr_t)code, MAX_BLOCK_BYTES);
     bool ok = false;
     if (ni > 0) {
@@ -5336,10 +5655,59 @@ bool hao_jit_locate(uint64_t a, uint64_t *guest_pc, bool *flags_in_host)
             while (k > 0 && off[k] > rel) k--;
             *guest_pc = pc + 4u * (unsigned)k;
             *flags_in_host = fl[k];
+            if (xhost) memcpy(xhost, map, sizeof map);
+            if (at_start) *at_start = off[k] == rel;
             ok = true;
         }
     }
     return ok;
+}
+
+bool hao_jit_locate(uint64_t a, uint64_t *guest_pc, bool *flags_in_host) { return locate(a, guest_pc, flags_in_host, NULL, NULL); }
+bool hao_jit_locate_regs(uint64_t a, uint64_t *guest_pc, bool *flags_in_host, int8_t xhost[32], bool *at_start)
+{
+    return locate(a, guest_pc, flags_in_host, xhost, at_start);
+}
+
+/* The register cache of the mapped AOT block holding code offset off, by
+ * the same count-only re-emission as mapped_oracle: false if it fails. */
+static bool mapped_regs(const aot_resident *r, uint64_t off, int8_t *xhost)
+{
+    const hao_aot_mapped_view *v = &r->map.view;
+    uint32_t lo = 0, hi = v->legacy.hdr->nblocks;   /* last block with code_off <= off */
+    if (!hi || v->legacy.ents[0].code_off > off) return false;
+    hi--;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo + 1) / 2;
+        if (v->legacy.ents[mid].code_off <= off) lo = mid; else hi = mid - 1;
+    }
+    const hao_aot_ent *e = &v->legacy.ents[lo];
+    uint64_t pc = r->base + e->guest_off;
+    hao_image *im = hao_image_for_code_peek(pc);
+    if (!im) return false;
+    uint32_t insns[MAX_BLOCK_INSNS], offsets[MAX_BLOCK_INSNS + 1];
+    bool flags[MAX_BLOCK_INSNS + 1];
+    int8_t map[32];
+    tctx t;
+    memset(&t, 0, sizeof t);
+    t.dry = true;
+    t.mapped_text = true;
+    t.pic = true;
+    t.cpu = v->legacy.hdr->cpu_profile;
+    t.im = im;
+    t.base_slot = r->map.slot;
+    t.base = im->base;
+    t.rec_off = offsets;
+    t.rec_fl = flags;
+    t.loc_map = map;
+    t.loc_rel = off - e->code_off;
+    xb_init_count(&t.b, r->map.slot + e->code_off, MAX_BLOCK_BYTES);
+    int n = fetch_block(pc, im, insns);
+    if (n <= 0) return false;
+    emit_block(&t, pc, insns, n);
+    if (t.b.overflow || t.b.bad || t.loc_rel >= xb_len(&t.b)) return false;
+    memcpy(xhost, map, sizeof map);
+    return true;
 }
 
 /* ---------------------------------------------------------------- AOT */
@@ -7553,7 +7921,8 @@ void hao_jit_stats(void)
     hao_gmap_totals(&maps_mapped, &maps_grows);   /* hao's growable maps (hao/gmap.h) */
     fprintf(stderr, "hao-jit: aot_blocks=%llu aot_rejected=%llu jit_blocks=%llu guest_insns=%llu native=%llu helper=%llu (%.1f%% native) links=%llu code=%lluKB"
             " sites=%llu sites_unaligned=%llu link_skips=%llu table=%u/%u table_kb=%llu maps_kb=%llu map_grows=%u fused=%llu"
-            " flag_exits=%llu flag_exits_unsaved=%llu helper_calls=%llu aot_lazy_blobs=%llu aot_lazy_kb=%llu aot_lazy_bursts=%llu mapped_full=%llu mapped_lookups=%llu wx_writes=%llu wx_frozen=%d mapped_locates=%llu\n",
+            " flag_exits=%llu flag_exits_unsaved=%llu helper_calls=%llu aot_lazy_blobs=%llu aot_lazy_kb=%llu aot_lazy_bursts=%llu mapped_full=%llu mapped_lookups=%llu wx_writes=%llu wx_frozen=%d mapped_locates=%llu"
+            " regcache_hits=%llu regcache_fills=%llu regcache_copies=%llu\n",
             (unsigned long long)st_aot_blocks, (unsigned long long)st_aot_rejected, (unsigned long long)st_blocks, (unsigned long long)st_insns, (unsigned long long)st_native,
             (unsigned long long)st_helper, st_native + st_helper ? 100.0 * st_native / (st_native + st_helper) : 0,
             (unsigned long long)st_links, (unsigned long long)(st_bytes >> 10), (unsigned long long)st_sites,
@@ -7564,7 +7933,8 @@ void hao_jit_stats(void)
             (unsigned long long)__atomic_load_n(&st_helper_calls, __ATOMIC_RELAXED), (unsigned long long)st_aot_lazy_blobs,
             (unsigned long long)(st_aot_lazy_bytes >> 10), (unsigned long long)st_aot_lazy_bursts, (unsigned long long)__atomic_load_n(&st_mapped_full, __ATOMIC_RELAXED),
             (unsigned long long)__atomic_load_n(&st_mapped_lookups, __ATOMIC_RELAXED), (unsigned long long)st_wx, wx_frozen,
-            (unsigned long long)__atomic_load_n(&st_mapped_locates, __ATOMIC_RELAXED));
+            (unsigned long long)__atomic_load_n(&st_mapped_locates, __ATOMIC_RELAXED), (unsigned long long)st_rc_hits,
+            (unsigned long long)st_rc_fills, (unsigned long long)st_rc_copies);
     uint64_t counts[HG_COUNT][2];
     for (unsigned g = 0; g < HG_COUNT; g++)
         for (unsigned k = 0; k < 2; k++)

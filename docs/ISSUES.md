@@ -8695,3 +8695,58 @@ caller stacks are not exclusive bridge cost. Lower conversion counts or timings
 must not be presented as proof of more animation images or eliminated stalls.
 The measured application and transition do not establish wider OS or image
 acceptance; view/type attribution and a reproducible frame benefit remain open.
+
+## Translated code reloaded guest registers it had just stored (2026-12-03)
+
+Every guest register read in translated code was a load from `hao_cpu.x`
+and every write a store (`jit.c` `ldx`/`stx`), so a value written by one
+instruction and read by the next went through memory, and a register MOV
+was a load and a store. In ControlCenter's arm64e text 19.5 % of the
+instructions are register-to-register MOVs, and its AOT code had 1.37
+million guest-register loads in 9.18 million x86 instructions.
+
+Within a block the JIT and AOT emitter now keep the value of a guest
+register that a later instruction of the block reads in a host register
+(r13-r15, r9-r11; `jit.c` `rc_*`). It is write-through: every write still
+stores to `hao_cpu.x` in the same instruction, so the guest registers in
+memory are exact wherever they were before (helpers, exits, faults, signal
+contexts, `thread_get_state`). Only loads go away: a read is a register
+move or an operand, a MOV is one store from the host register holding the
+value, which then stands for both registers, and a load or ALU result is
+computed in the host register that keeps it. The cache is used only by the
+translators for general-register data processing, loads and stores and
+control flow, whose register accesses are straight-line; others go to
+memory and drop what they write. The interpreter helper empties it. A
+block starts with it empty.
+
+A signal handler that changes registers and returns to the same pc: after
+a fault, or with the signal taken before the instruction's code began, the
+instruction is now restarted from the dispatcher with the new registers
+(also new: before, a changed base register of a faulting load was not seen
+by the retried access, which faulted again). Inside an instruction, the
+changes are also written to the host registers holding those registers
+(`hao_jit_locate_regs`, emitted state as of the interrupted host
+instruction).
+
+Measured (AOT, `--cpu=baseline`): ControlCenter guest-register loads
+1,371,324 -> 762,101, x86 instructions 9,177,806 -> 8,730,342, code
+56.4 -> 53.5 MB; MenuBarAgent loads 796,244 -> 434,005, instructions
+5,560,330 -> 5,302,975, code 34.0 -> 32.4 MB. Stores are unchanged.
+`tests/guest/bench.c` on the host under Rosetta (JIT, median of five
+interleaved runs): sieve 32 -> 26 ms, integer hash 94 -> 64 ms, qsort with
+guest comparator 285 -> 271 ms, double matrix multiply 140 -> 143 ms (not
+covered), total 551 -> 499 ms. Tests: oracle mode `regfwd` (register-pool
+blocks against native, and interpreter against JIT at faults), the other
+oracle modes, `guest/signals` mode `regedit`.
+
+Limits: values do not stay in host registers across blocks, and stores
+are not removed: 11 % of ControlCenter's guest-register stores are
+overwritten later in their block before any read, but eliding them would
+need every reader of a thread's guest state (signal delivery,
+`thread_get_state`, fault reports) to rebuild it from host registers. SIMD,
+FP and system-register translators and the interpreter helper do not use
+the cache. A handler that changes, inside an instruction, two registers a
+MOV made share a host register to different values has those changes
+dropped (as a change to a register the interrupted instruction writes is
+lost there). The interpreter still repeats a faulting access with the
+address it had computed.

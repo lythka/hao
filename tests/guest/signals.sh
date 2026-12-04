@@ -10,7 +10,11 @@
 # compares only its first line: the interpreter updates the pc and the
 # registers of one instruction at different times, so an asynchronous signal
 # can show a register already written at the instruction's own pc, or the
-# next pc with it not yet written (ISSUES.md). The JIT leg of the locate
+# next pc with it not yet written (ISSUES.md). regedit under --interp and
+# nojit compares only its second line: the interpreter repeats a faulting
+# access with the address it had computed, so a handler that changes the
+# base register and returns faults again (the JIT restarts the instruction
+# from the changed registers). The JIT leg of the locate
 # modes also runs with --stats: its counts of translated instructions must
 # add up (native + helper = guest_insns), which locating must not change.
 #   OUT=dir HAO=build/hao [T=30] [MODES="disp uctx ..."] tests/guest/signals.sh
@@ -23,7 +27,7 @@ OUT=${OUT:-$(mktemp -d -t hao-signals)}
 mkdir -p "$OUT"; OUT=$(cd "$OUT" && pwd)
 HAO=${HAO:-$repo/build/hao}
 T=${T:-30}
-MODES=${MODES:-disp uctx prof jitlock locate locatefp native mlocked noalloc restart segvnative segvreset segvrecurse segvjmp}
+MODES=${MODES:-disp uctx prof jitlock locate locatefp native mlocked noalloc restart regedit segvnative segvreset segvrecurse segvjmp}
 mkdir -p "$OUT"
 set -e
 clang -arch x86_64 -arch arm64 -arch arm64e -dynamiclib -O1 \
@@ -54,6 +58,8 @@ for m in $MODES; do
         [ $m = segvrecurse ] && want=139
         if [ $m.$v = locate.interp ] || [ $m.$v = locate.nojit ]; then
             head -1 "$OUT/$m.native.out" >"$OUT/$m.native.cmp"; head -1 "$OUT/$m.$v.out" >"$OUT/$m.$v.cmp"
+        elif [ $m.$v = regedit.interp ] || [ $m.$v = regedit.nojit ]; then
+            tail -1 "$OUT/$m.native.out" >"$OUT/$m.native.cmp"; tail -1 "$OUT/$m.$v.out" >"$OUT/$m.$v.cmp"
         else
             cp "$OUT/$m.native.out" "$OUT/$m.native.cmp"; cp "$OUT/$m.$v.out" "$OUT/$m.$v.cmp"
         fi
