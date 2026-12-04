@@ -79,6 +79,8 @@ installs for them is unverified.
 
 ## 2. Bring your own OpenCore
 
+What real machines needed beyond hao's merge (firmware, quirks, input, the cryptex check): [own-opencore.md](../own-opencore.md).
+
 **Decision:** for a PC (or a Mac with a hand-made OpenCore) hao merges only what macOS 27 needs into the user's own
 OpenCore and never touches what makes their machine boot.
 

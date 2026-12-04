@@ -214,7 +214,7 @@ what to do on the Intel Mac.
 | `--cache DIR` | where downloads are kept (default `~/Library/Caches/hao`) |
 | `--minimum-bytes N` | the smallest USB drive accepted |
 | `--keep-kit` | keep the prepared installation files on this Mac (default: removed once the USB installer is written and checked) |
-| `--opencore EFI` | your own OpenCore EFI folder (a PC, or a Mac with its own OpenCore): shows what hao adds to it (kexts, boot arguments, SIP, two settings) and that your ACPI, SSDTs, device properties, SMBIOS, Booter and UEFI sections stay as they are; then the image is [blank](layout.md#blank-image) with your OpenCore as its start-up files, and the USB installer starts with it too. Your boot arguments are kept, hao's added after them (`opencore-user`). Its SMBIOS model names the machine; not proven, so `--unproven` |
+| `--opencore EFI` | your own OpenCore EFI folder (a PC, or a Mac with its own OpenCore): shows what hao adds to it (kexts, boot arguments, SIP, two settings) and that your ACPI, SSDTs, device properties, SMBIOS, Booter and UEFI sections stay as they are; then the image is [blank](layout.md#blank-image) with your OpenCore as its start-up files, and the USB installer starts with it too. Your boot arguments are kept, hao's added after them (`opencore-user`). Its SMBIOS model names the machine; not proven, so `--unproven`. What other machines needed in their config: [own-opencore.md](own-opencore.md) |
 | `--opencore ESP.tar` | (developers) the USB installer's EFI partition from this tar instead of the kit's |
 | `--with-image` | an SSD that holds the installer and the macOS 27 image (below) |
 | `--shared-cache rebuilt\|stock` | with `--with-image`: [which shared cache](#the-shared-cache); asked when not given |
