@@ -44,6 +44,7 @@ unless hao has a driver path for the machine. On the Surface Book that is `-igfx
 
 | Symptom | Cause and fix | Measured on |
 |---|---|---|
+| Skylake GPU presented as Kaby Lake (`AAPL,ig-platform-id` 00001659, `device-id` 16590000, `-disablegfxfirmware`, no `-igfxvesa`): the driver loads, then WindowServer crashes in a loop with `Failed to create MetalDevice` | The kernel side works: Tahoe's Kaby Lake framebuffer and accelerator load, and `system_profiler` shows the GPU. But Tahoe keeps the Metal driver's code (`AppleIntelKBLGraphicsMTLDriver`) in its own shared cache. The bundle on macOS 27's System has no binary, so Metal has no driver to load. Leave `-igfxvesa` in until hao ships that driver. | Surface Book 1 (HD 520), 2026-12-03 |
 | First boot: black screen, the pointer moves | Setup's language screen ("hello") draws only through Metal. The generic image skips it; an own-OpenCore image does not yet. Over SSH: `touch /private/tmp/.skipHello` and `killall "Language Chooser"`, on every boot until Setup is done. | Surface Book 1 |
 
 ## The machine
