@@ -22,8 +22,11 @@ Validation: `make test` with 20,000 oracle records per mode, 37 release tests,
 and mapped admission, differential and mixed mapped/copied/native/fallback
 tests pass. The stock runtime refuses signed test-launcher pins; guarded and
 set-ID test processes cannot use fixture pins; the mapped opt-out preserves
-native output through copied AOT. Broader guest and sanitizer checks are still
-pending. Fixed-volume guarded-process acceptance requires an image test.
+native output through copied AOT. The ASan/UBSan oracle passes. The broader
+gate reports 230 passes, one known failure and two skips; rerunning packaging
+with its missing kernel input passes, leaving 231 passes, the known Optional
+extra-inhabitant failure and the accepted Rosetta sandbox skip across the
+combined runs. Fixed-volume guarded-process acceptance requires an image test.
 
 
 ## AOT compatibility after fused import calls
