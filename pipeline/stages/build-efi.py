@@ -124,7 +124,9 @@ def build_user(recipe, target, opencore, selected, source, out):
     if not (efi/'OC/config.plist').is_file():
         raise ValueError('target %s: %s holds no OC/config.plist' % (target.stem, folder))
     merge = runpy.run_path(str(ROOT/'tools/hao/src/byo_opencore.py'))
-    avx2 = 'avx2' in {f.lower() for f in recipe.get('facts', {}).get('cpu', {}).get('flags', [])}
+    # -crypt_force_avx always: a composed target's CPU flags are often assumed, not probed (a Skylake read as
+    # lacking AVX2 restarted on every boot), and a CPU without AVX2 never reads it (byo_opencore.plan does the same)
+    avx2 = True
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='efi-build-', dir=out.parent) as temporary:
         tree = Path(temporary)/'esp'

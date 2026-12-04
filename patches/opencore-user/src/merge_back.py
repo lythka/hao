@@ -4,7 +4,8 @@
 
 CONFIG is the ESP's config.plist after hao-opencore, YOURS the user's configuration as build-efi (base user) found it.
 boot-args: every argument of theirs, in their order, then each of CONFIG's whose name they do not set (hao's; a value
-of theirs for the same name wins). NVRAM Delete: theirs and CONFIG's, each once. The protected sections (ACPI, Booter,
+of theirs for the same name wins), then -crypt_force_avx unless set: hao-opencore's arguments do not carry it, and
+CryptexFixup does nothing on a CPU with AVX2 without it (a CPU without AVX2 never reads it). NVRAM Delete: theirs and CONFIG's, each once. The protected sections (ACPI, Booter,
 DeviceProperties, PlatformInfo, UEFI, Kernel Block/Emulate/Force: tools/hao/data/opencore-merge.json) must still be
 byte for byte theirs, or nothing is written and it exits 1.
 """
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 
 GUID = '7C436110-AB2A-4BBB-A880-FE41995C9F82'
+AVX2_ARG = '-crypt_force_avx'   # tools/hao/data/opencore-merge.json boot_args_avx2 (a test checks they agree)
 PROTECTED = ('ACPI', 'Booter', 'DeviceProperties', 'PlatformInfo', 'UEFI', 'Kernel.Block', 'Kernel.Emulate',
              'Kernel.Force')
 
@@ -40,7 +42,7 @@ def merge_back(config, yours):
         raise ValueError('your OpenCore\'s %s changed: refused' % ', '.join(changed))
     add = config.setdefault('NVRAM', {}).setdefault('Add', {}).setdefault(GUID, {})
     theirs = str(_get(yours, 'NVRAM.Add.' + GUID + '.boot-args') or '')
-    add['boot-args'] = boot_args(theirs, str(add.get('boot-args', '')))
+    add['boot-args'] = boot_args(theirs, ' '.join([str(add.get('boot-args', '')), AVX2_ARG]))
     delete = config['NVRAM'].setdefault('Delete', {}).setdefault(GUID, [])
     for key in (_get(yours, 'NVRAM.Delete.' + GUID) or []):
         if key not in delete:

@@ -38,8 +38,19 @@ class MergeBack(unittest.TestCase):
     def test_their_arguments_first_and_theirs_win(self):
         out = M['merge_back'](after_hao(yours()), yours())
         self.assertEqual(out['NVRAM']['Add'][GUID]['boot-args'],
-                         'alcid=1 agdpmod=pikera keepsyms=0 -lilubetaall amfi_get_out_of_my_way=1')
+                         'alcid=1 agdpmod=pikera keepsyms=0 -lilubetaall amfi_get_out_of_my_way=1 -crypt_force_avx')
         self.assertEqual(out['NVRAM']['Delete'][GUID], ['boot-args', 'csr-active-config', 'prev-lang:kbd'])
+
+    def test_cryptexfixup_forced_once(self):
+        """Surface Book 1 (Skylake, 12-03): without -crypt_force_avx every boot restarted on the root hash."""
+        mine = yours()
+        mine['NVRAM']['Add'][GUID]['boot-args'] += ' -crypt_force_avx'
+        out = M['merge_back'](after_hao(mine), mine)
+        self.assertEqual(out['NVRAM']['Add'][GUID]['boot-args'].split().count('-crypt_force_avx'), 1)
+
+    def test_the_avx2_argument_is_the_merge_rules(self):
+        rules = json.loads((TOP / 'tools/hao/data/opencore-merge.json').read_text())
+        self.assertEqual(M['AVX2_ARG'], rules['boot_args_avx2']['arg'])
 
     def test_a_changed_protected_section_is_refused(self):
         c = after_hao(yours())

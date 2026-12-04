@@ -990,6 +990,40 @@ class BuilderTest(unittest.TestCase):
         listing = plistlib.dumps({'AllDisksAndPartitions': [{'Partitions': []}]})
         self.assertFalse(BUILD.set_startup_disk(c, host, 'disk0'))    # no EFI partition: a warning, not a stop
 
+    def test_an_own_opencore_starts_macos_by_default(self):
+        esp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__('shutil').rmtree(esp))
+        (esp / 'EFI' / 'OC').mkdir(parents=True)
+        (esp / 'EFI' / 'BOOT').mkdir()
+        (esp / 'EFI' / 'BOOT' / 'BOOTX64.EFI').write_bytes(b'')
+        (esp / 'EFI' / 'OC' / 'config-yours.plist').write_bytes(plistlib.dumps({}))
+        listing = plistlib.dumps({'AllDisksAndPartitions': [{'Partitions': [
+            {'DeviceIdentifier': 'disk0s1', 'Content': 'EFI'}, {'DeviceIdentifier': 'disk0s2', 'Content': 'Apple_APFS'}]}]})
+        apfs = plistlib.dumps({'Containers': [{'PhysicalStores': [{'DeviceIdentifier': 'disk0s2'}], 'Volumes': [
+            {'DeviceIdentifier': 'disk1s1', 'Roles': ['Data']}, {'DeviceIdentifier': 'disk1s2', 'Roles': ['System']}]}]})
+
+        class Host:
+            def __init__(self):
+                self.calls = []
+            def run(self, argv, check=True, timeout=120):
+                argv = [str(x) for x in argv]
+                self.calls.append(argv)
+                out = (listing if argv[:2] == ['diskutil', 'list'] else apfs if argv[:3] == ['diskutil', 'apfs', 'list']
+                       else plistlib.dumps({'MountPoint': '/Volumes/macOS' if argv[-1] == 'disk1s2' else str(esp)})
+                       if argv[:2] == ['diskutil', 'info'] else b'')
+                return subprocess.CompletedProcess(argv, 0, out, b'')
+        for routing, want in ((True, ['bless', '--mount', '/Volumes/macOS', '--setBoot']), (False, None)):
+            (esp / 'EFI' / 'OC' / 'config.plist').write_bytes(plistlib.dumps(
+                {'UEFI': {'Quirks': {'RequestBootVarRouting': routing}}}))
+            host = Host()
+            c, out = console('steps')
+            self.assertTrue(BUILD.set_startup_disk(c, host, 'disk0'))
+            blessed = [x for x in host.calls if x[0] == 'bless']
+            # OpenCore first; then macOS as its default, only with routing (never the APFS volume to the firmware)
+            self.assertEqual(blessed, [['bless', '--mount', str(esp), '--file', '%s/EFI/BOOT/BOOTX64.EFI' % esp,
+                                        '--setBoot']] + ([want] if want else []))
+            self.assertIn('OpenCore default', out.getvalue())
+
     def test_no_restart_when_the_start_up_disk_was_not_set(self):
         host = FakeMac(root_device='disk9s1', **self.RELAXED)
         with tempfile.TemporaryDirectory() as d:

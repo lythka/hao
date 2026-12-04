@@ -28,13 +28,14 @@ hao keeps your ACPI, Booter, DeviceProperties, SMBIOS and UEFI sections as they 
 | Stops right after `EXITBS:START`, no kernel text | Firmware with a memory attributes table (the DEBUG log says `MAT support 1`). Use Dortania's quirk set for that case: `SetupVirtualMap`, `RebuildAppleMemoryMap`, `SyncRuntimePermissions`, `ProvideCustomSlide`, `AvoidRuntimeDefrag` on; `EnableWriteUnprotector`, `DevirtualiseMmio`, `ProtectUefiServices` off. | Surface Book 1 |
 | Some USB devices missing | Without a USB map macOS uses at most 15 ports of a controller. Add a map (e.g. USBToolBox with UTBDefault, or one made for the machine). | Surface Book 1 |
 | Trackpad works, keyboard does nothing | A kext built for I2C touchpads (VoodooI2C) claimed a keyboard that is a USB device sharing one HID interface with the trackpad. Leave VoodooI2C out; macOS's own driver then takes both. | Surface Book 1 (keyboard base 045e:07cd) |
+| After the install, OpenCore's picker counts down to the USB installer or the Recovery, not macOS | `hao install` makes macOS OpenCore's default entry when your config has `UEFI -> Quirks -> RequestBootVarRouting` on (Dortania's default). With it off, hao leaves the default alone: choose macOS in the picker. | Surface Book 1 |
 | Apple's boot screens are small on a high-density panel | Set NVRAM `4D1EDE05-38C7-4A6A-9CC6-4BCCA8B38C14:UIScale` to `02`. This scales the boot screens only; the Recovery and the desktop stay at 1x until there is a graphics driver. | Surface Book 1 (3000x2000) |
 
 ## macOS 27 on a newer CPU
 
 | Symptom | Cause and fix | Measured on |
 |---|---|---|
-| Verbose shows `root_hash mismatch`, `Failed to authenticate root hash`, `graftdmg: 80` and `failed to write ignition failure key`, then the machine restarts | hao modifies macOS's OS cryptex, so its root hash differs from Apple's. CryptexFixup lets APFS accept it, but on a CPU with AVX2 (Intel Haswell and later, AMD Ryzen) it does nothing unless boot-args contain `-crypt_force_avx`. hao's merge is meant to add it; v0.0.1's `hao install` did not. Add it yourself. | Surface Book 1 (Skylake): without it every boot restarted |
+| Verbose shows `root_hash mismatch`, `Failed to authenticate root hash`, `graftdmg: 80` and `failed to write ignition failure key`, then the machine restarts | hao modifies macOS's OS cryptex, so its root hash differs from Apple's. CryptexFixup lets APFS accept it, but on a CPU with AVX2 (Intel Haswell and later, AMD Ryzen) it does nothing unless boot-args contain `-crypt_force_avx`. hao adds it. An installer made before 2026-12-04 lost it during `hao install`: add it yourself there. | Surface Book 1 (Skylake): without it every boot restarted |
 | The same restart on some boots even with `-crypt_force_avx` | Not understood yet. On test: an OpenCore kernel patch that makes APFS accept the cryptex on every boot, without depending on CryptexFixup. hao will add it for own-OpenCore installs once it holds. | Surface Book 1: one boot passed, the next failed |
 
 ## Without a graphics driver
@@ -45,6 +46,7 @@ unless hao has a driver path for the machine. On the Surface Book that is `-igfx
 | Symptom | Cause and fix | Measured on |
 |---|---|---|
 | Skylake GPU presented as Kaby Lake (`AAPL,ig-platform-id` 00001659, `device-id` 16590000, `-disablegfxfirmware`, no `-igfxvesa`): the driver loads, then WindowServer crashes in a loop with `Failed to create MetalDevice` | The kernel side works: Tahoe's Kaby Lake framebuffer and accelerator load, and `system_profiler` shows the GPU. But Tahoe keeps the Metal driver's code (`AppleIntelKBLGraphicsMTLDriver`) in its own shared cache. The bundle on macOS 27's System has no binary, so Metal has no driver to load. Leave `-igfxvesa` in until hao ships that driver. | Surface Book 1 (HD 520), 2026-12-03 |
+| OCLP's Skylake driver (OCLP root patch set `12.5`, its Metal driver from `12.5-25`) linked into the system kernel collection: the boot panics in `AppleIntelFramebufferController::getUnifiedMemorySize` (AppleIntelController.cpp) | Not solved: adding `framebuffer-unifiedmem` did not get it to the desktop either. Keep `-igfxvesa`. | Surface Book 1 (HD 520), 2026-12-03 |
 | First boot: black screen, the pointer moves | Setup's language screen ("hello") draws only through Metal. The generic image skips it; an own-OpenCore image does not yet. Over SSH: `touch /private/tmp/.skipHello` and `killall "Language Chooser"`, on every boot until Setup is done. | Surface Book 1 |
 
 ## The machine

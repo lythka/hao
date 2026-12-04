@@ -13,7 +13,7 @@ and sets `boot-args` and the NVRAM Delete list whole. Right after it, `apply.sh`
 
 | What | Result |
 |---|---|
-| `boot-args` | every argument of theirs, in their order, then each of hao's whose name they do not set |
+| `boot-args` | every argument of theirs, in their order, then each of hao's whose name they do not set, then `-crypt_force_avx` unless set (CryptexFixup needs it on an AVX2 CPU; hao-opencore's arguments do not carry it) |
 | NVRAM Delete | theirs and hao's, each once |
 | ACPI, Booter, DeviceProperties, PlatformInfo, UEFI, Kernel Block/Emulate/Force | checked: byte for byte theirs, or the step fails and nothing is written |
 
