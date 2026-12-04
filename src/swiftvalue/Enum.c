@@ -10,6 +10,7 @@
 #include "hao/runtime.h"
 #include "hao/macho.h"
 #include "hao/dlsym_once.h"
+#include "Facts.h"
 #endif
 #define SWIFT __attribute__((swiftcall))
 typedef const void *SWIFT resolve_fn(const char *, size_t, const void *, const void *const *);
@@ -386,14 +387,33 @@ static unsigned bit_at(const unsigned char *bytes, uint64_t i) { return bytes[i 
  * byte offset (bits 16-31) and byte count (0-15) and the mask bytes. The
  * name is a symbolic reference to the descriptor, direct (1) or through a
  * pointer slot (2). Returns 1 when the record exists and uses spare bits. */
-static int guest_spare_mask(hao_image *image, const char *desc, unsigned char *spare, uint64_t area)
+/* The record of DESC in IMAGE's __swift5_mpenum, or NULL. A linear search of
+ * the section with three image lookups per record: Control Center asked it
+ * ~4,800 times per Wi-Fi expansion (~190,000 records read), so the answer
+ * is kept per (descriptor, walk memo generation): the section is immutable
+ * in a mapped image, and the generation changes with the guest images. */
+static hao_gmap mpenum_records = HAO_GMAP_INIT(3, 2, 6, 16);   /* (desc, generation) -> record + 1, or 1: none */
+static const char *mpenum_record_scan(hao_image *image, const char *desc);
+static const char *mpenum_record(hao_image *image, const char *desc)
+{
+    uint64_t gen = walk_memo_generation(), key[2] = {(uint64_t)(uintptr_t)desc, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&mpenum_records, key) : NULL;
+    if (e) return (const char *)(uintptr_t)(e[2] - 1);
+    const char *p = mpenum_record_scan(image, desc);
+    if (gen && gen == walk_memo_generation()) {
+        uint64_t kept = (uint64_t)(uintptr_t)p + 1;
+        sv_remember(&mpenum_records, key, &kept, 1);
+    }
+    return p;
+}
+static const char *mpenum_record_scan(hao_image *image, const char *desc)
 {
     uint64_t size = 0, base = hao_image_section(image, NULL, "__swift5_mpenum", &size);
-    if (!base || size > (1u << 24)) return 0;
+    if (!base || size > (1u << 24)) return NULL;
     const char *p = (const char *)(uintptr_t)base, *end = p + size;
     while (end - p >= 8) {
         uint32_t header = u32(p + 4), words = header >> 16;
-        if (!words || (uint64_t)(end - p) < 4 + 4 * (uint64_t)words) return 0;
+        if (!words || (uint64_t)(end - p) < 4 + 4 * (uint64_t)words) return NULL;
         const char *name = relative(p), *target = NULL;
         if (name && hao_image_for_addr((uint64_t)(uintptr_t)name) == image &&
             hao_image_for_addr((uint64_t)(uintptr_t)name + 5) == image && (name[0] == 1 || name[0] == 2)) {
@@ -405,16 +425,23 @@ static int guest_spare_mask(hao_image *image, const char *desc, unsigned char *s
                 target = (const char *)(uintptr_t)(pointer & ((UINT64_C(1) << 47) - 1));
             }
         }
-        if (target == desc) {
-            if (!(header & 1) || words < 2) return 0;   /* no spare bit: an extra tag byte (tag_byte_case) */
-            uint32_t placement = u32(p + 8);
-            uint64_t offset = placement >> 16, bytes = placement & 0xffff;
-            if (bytes > 4 * (uint64_t)(words - 2) || offset + bytes > area) return 0;
-            memset(spare, 0, (size_t)area);
-            memcpy(spare + offset, p + 12, (size_t)bytes);
-            return 1;
-        }
+        if (target == desc) return p;
         p += 4 + 4 * (uint64_t)words;
+    }
+    return NULL;
+}
+static int guest_spare_mask(hao_image *image, const char *desc, unsigned char *spare, uint64_t area)
+{
+    const char *p = mpenum_record(image, desc);
+    if (p) {
+        uint32_t header = u32(p + 4), words = header >> 16;
+        if (!(header & 1) || words < 2) return 0;   /* no spare bit: an extra tag byte (tag_byte_case) */
+        uint32_t placement = u32(p + 8);
+        uint64_t offset = placement >> 16, bytes = placement & 0xffff;
+        if (bytes > 4 * (uint64_t)(words - 2) || offset + bytes > area) return 0;
+        memset(spare, 0, (size_t)area);
+        memcpy(spare + offset, p + 12, (size_t)bytes);
+        return 1;
     }
     return 0;
 }
@@ -512,28 +539,59 @@ static int guest_spare_bit_case(const void *type, const unsigned char *value, fi
  * payload's first extra inhabitants (GenEnum.cpp SinglePayloadEnumImplStrategy
  * with no extra tag bits: the enum is the payload's size, and the payload's
  * inhabitants left over are the enum's). Its witnesses are arm64 code. */
+/* Asked per value (Control Center: ~118,000 times per Wi-Fi expansion) about
+ * the type alone: kept per (metadata, walk memo generation). Metadata is
+ * never freed, and its cases and value witness table do not change once
+ * complete; the generation covers the guest images coming and going. */
+static int single_payload_status(const void *type, const void **payload, unsigned *empty);
+static hao_gmap single_payload_answers = HAO_GMAP_INIT(4, 2, 6, 16);   /* (type, generation) -> payload, empty << 1 | 1, or 0: no */
 int guest_single_payload_enum(const void *type, const void **payload, unsigned *empty)
 {
     const char *desc = type ? ((const void *const *)type)[1] : NULL;
-    if (!desc || !hao_image_for_addr((uint64_t)(uintptr_t)desc)) return 0;
-    return single_payload_enum(type, payload, empty);
+    if (!desc) return 0;
+    uint64_t gen = walk_memo_generation(), key[2] = {(uint64_t)(uintptr_t)type, gen};
+    const uint64_t *e = gen ? hao_gmap_get(&single_payload_answers, key) : NULL;
+    if (e) {
+        if (!(e[3] & 1)) return 0;
+        *payload = (const void *)(uintptr_t)e[2];
+        *empty = (unsigned)(e[3] >> 1);
+        return 1;
+    }
+    const void *p = NULL;
+    unsigned n = 0;
+    int ok = hao_image_for_addr((uint64_t)(uintptr_t)desc) ? single_payload_status(type, &p, &n) : 0;
+    if (ok >= 0 && gen && gen == (uint64_t)walk_memo_generation()) {
+        uint64_t kept[2] = {ok ? (uint64_t)(uintptr_t)p : 0, ok ? (uint64_t)n << 1 | 1 : 0};
+        sv_remember(&single_payload_answers, key, kept, 2);
+    }
+    if (ok <= 0) return 0;
+    *payload = p;
+    *empty = n;
+    return 1;
 }
 
 /* The same layout for an enum of any image (a native one's metadata is the
  * native runtime's: Enum.cpp swift_initEnumMetadataSinglePayload gives the
  * same rule). */
-int single_payload_enum(const void *type, const void **payload, unsigned *empty)
+/* single_payload_enum, and -1 when a case's type did not resolve (an answer not to keep) */
+static int single_payload_status(const void *type, const void **payload, unsigned *empty)
 {
     if (!type || !((const void *const *)type)[1]) return 0;
     const void *payloads[HAO_SV_MAX_ENUM_PAYLOADS];
     uint64_t maximum;
     unsigned e;
-    if (enum_cases(type, 2, 1, payloads, &e, &maximum) != 1 || !e) return 0;
+    int cases = enum_cases(type, 2, 1, payloads, &e, &maximum);
+    if (cases < 0) return -1;
+    if (cases != 1 || !e) return 0;
     const witnesses *v = vwt(type), *p = vwt(payloads[0]);
     if (v->size != p->size || p->extra < e || v->extra != p->extra - e) return 0;
     *payload = payloads[0];
     *empty = e;
     return 1;
+}
+int single_payload_enum(const void *type, const void **payload, unsigned *empty)
+{
+    return single_payload_status(type, payload, empty) > 0;
 }
 
 int guest_spare_bit_xi(const void *type, uint32_t k, unsigned char *out)
