@@ -861,7 +861,9 @@ static void fl_load(tctx *t)
  * every point (helpers, exits, faults, signals, thread_get_state, the
  * interpreter). What the cache removes are loads; a register MOV (ORR Xd,
  * XZR, Xm; ADD Xd, Xn, #0 to or from SP) becomes one store from the slot
- * already holding the value, and Xd then reads from the same slot.
+ * already holding the value, and a register move into a slot of Xd's own if
+ * Xd is read again. A slot never holds two guest registers: a signal handler
+ * may give them different values, and only one fits in the host register.
  *
  * The state (which slot holds which guest registers) is known at emission
  * time and is the same in every emission of a block (hao_jit_locate's
@@ -942,7 +944,7 @@ static int rc_victim(tctx *t)
     }
     return best;
 }
-/* slot s holds r's value, in memory too from here */
+/* slot s holds r's value, in memory too from here; s holds no other register (rc_copy) */
 static void rc_bind(tctx *t, int s, unsigned r)
 {
     t->rc_regs[s] |= 1u << r;
@@ -983,6 +985,15 @@ static void stx(tctx *t, unsigned r, int host, bool sp_ok)
     if (r == 31 && !sp_ok) return;
     rc_drop(t, r);
     int s = rc_slot_of(host);
+    if (s >= 0 && t->rc_regs[s]) {
+        /* host is another register's slot (an operand from rc_src): r gets its own, as in rc_copy */
+        int d = -1;
+        t->rc_pin |= 1u << s;
+        if (t->rc_on && rc_later(t) & 1u << r && (d = rc_victim(t)) >= 0) x_mov_rr(&t->b, 1, rc_host[d], host);
+        x_mov_st(&t->b, 8, XR(r), host);
+        if (d >= 0) rc_bind(t, d, r);
+        return;
+    }
     if (s < 0 && t->rc_on && rc_later(t) & 1u << r && (s = rc_victim(t)) >= 0) x_mov_rr(&t->b, 1, rc_host[s], host);
     if (s < 0) { x_mov_st(&t->b, 8, XR(r), host); return; }
     /* the value is in slot s (rc_dst, or moved there above) */
@@ -1026,22 +1037,35 @@ static int rc_dst(tctx *t, unsigned r, int scratch, bool sp_ok)
     return rc_host[s];
 }
 /* 64-bit register move rd = rs (31: SP for both; the caller excludes ZR):
- * rd shares rs's slot. False when neither is read again (the plain
- * translation is as short). */
+ * one store of rd from the slot holding rs. rd, if read again, gets a slot
+ * of its own (a register move), never rs's: a slot holds one guest register,
+ * so that a signal handler can give the two different values (signals.c
+ * writes each changed register into its slot). False when neither is read
+ * again (the plain translation is as short). */
 static bool rc_copy(tctx *t, unsigned rd, unsigned rs)
 {
     if (!t->rc_on || rd == rs) return false;
     int s = t->rc_slot[rs];
     uint32_t later = rc_later(t);
+    bool keep_s = later & 1u << rs, keep_d = later & 1u << rd;
     if (s < 0) {
-        if (!(later & (1u << rs | 1u << rd)) || (s = rc_victim(t)) < 0) return false;
+        if ((!keep_s && !keep_d) || (s = rc_victim(t)) < 0) return false;
         x_mov_ld(&t->b, 8, rc_host[s], XR(rs));
-        rc_bind(t, s, rs);
+        if (keep_s) rc_bind(t, s, rs);
     }
     rc_drop(t, rd);
+    if (keep_d && !keep_s) rc_drop(t, rs);   /* rs is not read again: rd takes its slot */
+    t->rc_used[s] = ++t->rc_tick;
+    int d = -1;
+    if (keep_d) {
+        if (!t->rc_regs[s]) d = s;
+        else {
+            t->rc_pin |= 1u << s;
+            if ((d = rc_victim(t)) >= 0) x_mov_rr(&t->b, 1, rc_host[d], rc_host[s]);
+        }
+    }
     x_mov_st(&t->b, 8, XR(rd), rc_host[s]);
-    if (later & 1u << rd) rc_bind(t, s, rd);
-    else t->rc_used[s] = ++t->rc_tick;
+    if (d >= 0) rc_bind(t, d, rd);
     ST(st_rc_copies);
     return true;
 }

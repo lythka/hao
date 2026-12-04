@@ -8712,8 +8712,10 @@ stores to `hao_cpu.x` in the same instruction, so the guest registers in
 memory are exact wherever they were before (helpers, exits, faults, signal
 contexts, `thread_get_state`). Only loads go away: a read is a register
 move or an operand, a MOV is one store from the host register holding the
-value, which then stands for both registers, and a load or ALU result is
-computed in the host register that keeps it. The cache is used only by the
+value (plus a register move if the destination is read again: a host
+register never stands for two guest registers, which a signal handler may
+make different), and a load or ALU result is computed in the host register
+that keeps it. The cache is used only by the
 translators for general-register data processing, loads and stores and
 control flow, whose register accesses are straight-line; others go to
 memory and drop what they write. The interpreter helper empties it. A
@@ -8737,7 +8739,10 @@ interleaved runs): sieve 32 -> 26 ms, integer hash 94 -> 64 ms, qsort with
 guest comparator 285 -> 271 ms, double matrix multiply 140 -> 143 ms (not
 covered), total 551 -> 499 ms. Tests: oracle mode `regfwd` (register-pool
 blocks against native, and interpreter against JIT at faults), the other
-oracle modes, `guest/signals` mode `regedit`.
+oracle modes, `guest/signals` modes `regedit` and `regalias` (a handler
+interrupting unrelated instructions changes one of two registers a MOV made
+equal: an earlier version kept them in one host register and dropped the
+change in 213 of 215 such signals under JIT, 220 of 224 under AOT).
 
 Limits: values do not stay in host registers across blocks, and stores
 are not removed: 11 % of ControlCenter's guest-register stores are
@@ -8745,8 +8750,6 @@ overwritten later in their block before any read, but eliding them would
 need every reader of a thread's guest state (signal delivery,
 `thread_get_state`, fault reports) to rebuild it from host registers. SIMD,
 FP and system-register translators and the interpreter helper do not use
-the cache. A handler that changes, inside an instruction, two registers a
-MOV made share a host register to different values has those changes
-dropped (as a change to a register the interrupted instruction writes is
-lost there). The interpreter still repeats a faulting access with the
+the cache. A change, inside an instruction, to a register that instruction
+writes is lost, as before the cache. The interpreter still repeats a faulting access with the
 address it had computed.

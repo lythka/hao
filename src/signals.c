@@ -665,23 +665,13 @@ static void deliver(hao_thread *t, int sig, uint64_t h, int flags, const siginfo
      * signal taken before the instruction began, the instruction runs again
      * from the dispatcher with them, as the processor runs it again when the
      * handler returns. Inside an instruction the changes go into those host
-     * registers too; registers sharing one (a MOV made them equal) that the
-     * handler made different keep their old value, as a change to a register
-     * the interrupted instruction itself writes is lost there. */
+     * registers too: each holds at most one guest register (jit.c rc_copy),
+     * so every change has its own place. */
     bool edited = memcmp(m->ss.x, orig.ss.x, sizeof m->ss.x) || m->ss.fp != orig.ss.fp || m->ss.lr != orig.ss.lr ||
                   m->ss.sp != orig.ss.sp;
     if (!moved && edited && located && t->seg) {
         if (synchronous(sig, si) || at_start) moved = true;   /* to m->ss.pc, the located pc */
         else {
-            uint64_t was[32];
-            memcpy(was, orig.ss.x, sizeof orig.ss.x);
-            was[29] = orig.ss.fp;
-            was[30] = orig.ss.lr;
-            was[31] = orig.ss.sp;
-            for (int k = 0; k < 32; k++)
-                for (int j = k + 1; j < 32 && xhost[k] >= 0; j++)
-                    if (xhost[j] == xhost[k] && c->x[j] != c->x[k])
-                        for (int i = 0; i < 32; i++) if (xhost[i] == xhost[k]) c->x[i] = was[i];
             for (int k = 0; k < 32; k++) {
                 uint64_t *r = xhost[k] >= 0 ? host_reg(hs, xhost[k]) : NULL;
                 if (r) *r = c->x[k];
