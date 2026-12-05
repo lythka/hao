@@ -1,5 +1,37 @@
 # Runtime issues and measured scope
 
+## Combined runtime optimization validation
+
+The candidate at `e2e9ad46` integrates the corrected boundary memos, AOT layout,
+stub fusion, register forwarding, cached-accessor block coalescing, secondary
+indirect-dispatch cache and disabled-diagnostic bookkeeping bypass. The separate
+experiment descriptions below retain their historical measurement scope.
+
+The combined `make test` and sanitizer oracle pass at 20,000 records per mode.
+The full guest/packaging gate reports 232 passes, the known `svoptionalxi` failure,
+and one sandbox-profile input failure. Rerunning that fixture unchanged with its
+required WindowManager profile succeeds with the accepted Rosetta skip. The
+original full invocation still exited nonzero; the corrected aggregate has no
+unexpected failure. Signal, cached-accessor, mapped-cache, packaging, fuzz and
+hot-path checks are included. Independent review remains pending.
+
+Nine physical Intel application trials compare this candidate with `595ed8c3`,
+using the same guarded app, recorder and runtime-specific copied AOT caches.
+Three rotated blocks each include two baseline trials. Second-open first-update
+latency improves by a median paired 5.5%, Control Center CPU by 2.8%, and menu-bar
+agent CPU by 19.2%. All three blocks favor the candidate on those measures;
+same-build variation overlaps the smaller CPU and latency effects. Worst update
+gaps show no consistent improvement. First-use comparisons are background-load
+flagged. These are bounded descriptive results, not per-feature attribution,
+frame-presentation measurements, usable-time proof or release acceptance.
+
+Mapped-cache support is compiled, but the live overlay cannot meet read-only
+root-volume admission; application mapped-cache acceptance needs an image boot.
+Metadata companion support is compiled without a useful application artifact.
+Idle preparation is unimplemented. Recorder overhead is not calibrated and
+submenu transitions are outside this comparison. Normal runtime and cache
+identities were restored and verified after measurement.
+
 ## Secondary indirect-dispatch cache (experimental)
 
 A 64-entry per-thread cache retains displaced primary jump-cache entries.
