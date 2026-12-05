@@ -41,6 +41,7 @@ include/hao/runtime.h
 include/hao/swmd.h
 include/hao/swmd_graph.h
 include/hao/swmd_provider.h
+include/hao/swmd_region.h
 include/hao/swift_reverse.h
 include/hao/swiftschema.h
 include/hao/swiftvalue.h
@@ -113,6 +114,7 @@ src/swmd_admit.c
 src/swmd_admit.h
 src/swmd_graph.c
 src/swmd_provider.c
+src/swmd_region.c
 src/swmd_runtime.c
 src/swmd_graph_runtime.inc
 src/metacount.c
@@ -839,6 +841,7 @@ tests/host/svbigrule.swift
 tests/host/swmd_graph.c
 tests/host/swmd_provider.c
 tests/host/swmd_admit.c
+tests/host/swmd_region.c
 tests/host/test_x86_emit.c
 tests/host/traps.c
 tests/host/x86args.c
