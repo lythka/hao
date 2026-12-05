@@ -1,5 +1,26 @@
 # Runtime issues and measured scope
 
+## Boot-volume mapped AOT and metadata companion acceptance
+
+The unchanged combined runtime at `e2e9ad46` was subsequently booted from a
+read-only Intel system snapshot with signed mapped AOT and target-produced
+metadata companions for Control Center and its menu-bar agent. Production logs
+confirm mapped AOT text loading in both processes and adoption of 87 and 119
+Optional/POD metadata candidates, respectively. Production canonicalization
+remains authoritative; generated records need not all become new identities.
+This establishes application admission, not that all candidate types are hot.
+
+Three first/second-open and dismissal trials pass process, artifact, recorder
+identity and accessibility-state admission. Relative to the earlier three trials
+on the same runtime with copied AOT and no metadata companion, median warm first
+update remains 715 ms. Control Center CPU is approximately 5.2% lower, but worst
+panel-update gaps do not improve. The comparison is before/after a boot and
+system cache refresh, not interleaved; it cannot isolate either cache's benefit.
+First-use phases remain background-load flagged. No usable-time, 60 fps, submenu
+coverage or full release-image acceptance is established. The target remains on
+the new snapshot with normal diagnostic settings; the previous snapshot and
+replaced files are preserved for rollback.
+
 ## Combined runtime optimization validation
 
 The candidate at `e2e9ad46` integrates the corrected boundary memos, AOT layout,
