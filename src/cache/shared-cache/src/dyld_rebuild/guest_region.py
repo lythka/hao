@@ -81,8 +81,9 @@ def _entry_identity(blob):
 
 
 def entry_from_file(blob):
-    """A graph v2 `.swmd` file's bytes as a region entry, for comparison and tests: the source is validated first
-    (version, header size, file size, record limit, a complete identity block, its payload hash), then the generator,
+    """A graph v2 `.swmd` file's bytes as a region entry, for comparison and tests: the source's header is validated
+    first (version, header size, file size, record limit, a complete identity block, its payload hash; NOT the graph's
+    object tables, references or relocations, which admission validates in full), then the generator,
     cache and Swift UUIDs and the provider offset are cleared and the payload hash recomputed. The records are
     unchanged, which is exactly why a converted file must never go into a family build: its cache references are
     offsets into the family it was packed for. Entries in a family come only from records resolved for that family."""
