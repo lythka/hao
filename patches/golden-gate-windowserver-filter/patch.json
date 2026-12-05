@@ -4,7 +4,7 @@
   "stage": "oclp-hook",
   "inputs": ["windowserver_filter_shim"],
   "status": "product",
-  "validated": false,
+  "validated": true,
   "files": [
     {"path": "usr/lib/dss_shim.dylib", "edits": "edits/dss-shim.json",
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
@@ -14,5 +14,6 @@
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
   ],
   "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 5, "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"}]
+  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 5, "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"},
+               {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "revision": 11, "evidence": "laptop boot 2026-12-05 with library a30f8e06 in the system snapshot: vibrant route adapted at launch; SwiftUI glass repro press +1.9 vs drag +2.2 (was +38.4 vs +1.6); Control Center Sound slider held press shows no halo; Siri bubble, menus, Spotlight and Control Center draw; WindowServer kept its PID, no crash reports"}]
 }

@@ -138,11 +138,12 @@ On a built image, `otool -L /usr/lib/dss_shim.dylib` lists `/usr/lib/windowserve
 Setup and login with no new crash report at `prepare_one_filter` or `prepare_layers_roi`.
 
 ## Validation
-NEEDS VALIDATION: r11 (vibrant route) is proven in an offscreen `CARenderer` on the laptop's HD 4000 (26B131): the
-real shim code, in a hardened-runtime `CS_KILL` process, logs the adaptation and renders the backdrop-aware glow
-like the plain filter (container 0.0375: +3.1, was +31; full: +72.8, was +31). Not yet run in WindowServer: what
-should be seen is the log line above, WindowServer keeping its PID through login, and in Control Center no halo
-when a slider is pressed and held.
+r11, laptop 2026-12-05 (26B131, library a30f8e06 written into the system snapshot, one boot): WindowServer logs
+`vibrant backdrop route adapted for QuartzCore 26B131` and keeps its PID through login. A native SwiftUI Liquid Glass
+window with Control Center's press glow measures +1.9 (press) and +2.2 (drag) over the module; before the fix +38.4
+and +1.6, on the M4 host +2.0 and +2.3. Control Center's Sound and Display sliders held under the pointer show only
+the knob's own press response (no halo) and settle within 0.25 s. The Siri bubble, menus, Spotlight and the Control
+Center panel draw. An offscreen CARenderer on the HD 4000 gives +3.1 (was +31), pixel-identical to the plain filter.
 Laptop 2026-11-11, image 4d1c48c (26B131): desktop, menus, Dock, Liquid Glass, login window and the Spotlight panel draw correctly.
 Earlier: Host tests pass, and in QEMU WindowServer stays on its first launch with the backdrop adapter
 installed (26A428, r4). r5: the 26A428 profile reproduces r4's values exactly; the 26B131 profile is derived and
