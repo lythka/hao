@@ -360,6 +360,37 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((payload / name).read_bytes(), data)
         with self.assertRaisesRegex(r.Invalid, 'already exists'): r.stage_swmd(source, payload, '3' * 32)
 
+    def graph_metadata(self):
+        """A minimal version 2 graph: one object, two keys, no relocations (include/hao/swmd_graph.h)."""
+        data = bytearray(192 + 48 + 2 * 24 + 16)
+        struct.pack_into('<8sII', data, 0, b'HAOSWMD\0', 2, 192)
+        data[16:32] = bytes.fromhex('2' * 32); data[32:48] = bytes.fromhex('1' * 32)
+        data[48:64] = bytes.fromhex('3' * 32); data[64:80] = bytes.fromhex('4' * 32)
+        data[80:100] = bytes.fromhex('c0' * 20)
+        struct.pack_into('<IIIQ', data, 100, 2, 1, 0, len(data))
+        struct.pack_into('<4IQ5Q', data, 128, 0, 2, 0, 0, 4096, 192, 192, 240, 288, 288)
+        struct.pack_into('<6I3Q', data, 192, 1, 0, 2, 1, 0, 0, 0, 16, 8)
+        struct.pack_into('<IIQQ', data, 240, 5, 0, 64, 0); struct.pack_into('<IIQQ', data, 264, 2, 0, 128, 0)
+        h = 14695981039346656037
+        for b in data: h = ((h ^ b) * 1099511628211) & ((1 << 64) - 1)
+        struct.pack_into('<Q', data, 120, h)
+        return data
+
+    def test_graph_metadata_is_staged_and_checked(self):
+        name = self.aot_name[:-4] + '.swmd'
+        data = self.graph_metadata()
+        source = self.base / 'graph-source'; source.mkdir()
+        path = source / Path(name).name; path.write_bytes(data)
+        md = r.swmd_identity(path)
+        self.assertEqual((md['records'], md['version'], md['native_cache_uuid']), (1, 2, '3' * 32))
+        payload = self.base / 'graph-payload'; target = payload / self.aot_name
+        target.parent.mkdir(parents=True); target.write_bytes((self.generated / self.aot_name).read_bytes())
+        with self.assertRaisesRegex(r.Invalid, 'native cache'): r.stage_swmd(source, payload, '0' * 32)
+        self.assertEqual(r.stage_swmd(source, payload, '3' * 32), dict(format_version=2, caches=1, records=1))
+        for offset, message in ((-1, 'payload hash'), (152, 'extents'), (12, 'format')):
+            changed = bytearray(data); changed[offset] ^= 1; path.write_bytes(changed)
+            with self.assertRaisesRegex(r.Invalid, message): r.swmd_identity(path)
+
     def test_old_aot_versions_rejected(self):
         for version in (5, 6, 7, 8, 9):
             self.packages['aot']['format_version'] = r.AOT_VERSION

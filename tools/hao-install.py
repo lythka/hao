@@ -676,14 +676,24 @@ def check_aot_caches(system, errors, gen=None, remove=True):
         path = os.path.join(d, name)
         if os.path.islink(path) or not os.path.isfile(path): continue
         ok = name[:32] in valid
-        with open(path, "rb") as f: h = f.read(128)
+        with open(path, "rb") as f: h = f.read(192)
         if ok:
             with open(os.path.join(d, name[:32] + ".aot"), "rb") as f: standard = f.read(144)
-            ok = len(h) == 128 and h[:8] == b"HAOSWMD\0" and int.from_bytes(h[8:12], "little") == 1 and \
-                 int.from_bytes(h[12:16], "little") == 128 and h[16:48] == standard[16:48] and \
+            # Version 1 (include/hao/swmd.h): 128-byte header, 168-byte records. Version 2
+            # (include/hao/swmd_graph.h): 192-byte header, a dependency graph of at most 16 MiB.
+            # Both are bound to the guest, its cdhash and the generating libhao, as the AOT cache
+            # is. The native cache UUID is not compared: an installed cache may still be rebuilt
+            # (the runtime refuses a companion for another cache from its header alone).
+            v = int.from_bytes(h[8:12], "little")
+            records = int.from_bytes(h[104:108], "little")
+            size = os.path.getsize(path)
+            ok = len(h) >= 128 and h[:8] == b"HAOSWMD\0" and h[16:48] == standard[16:48] and \
                  h[80:100] == standard[104:124] and h[100:104] == standard[100:104] and \
-                 0 < int.from_bytes(h[104:108], "little") <= 512 and h[108:112] == bytes(4) and \
-                 int.from_bytes(h[112:120], "little") == os.path.getsize(path) == 128 + 168 * int.from_bytes(h[104:108], "little")
+                 h[108:112] == bytes(4) and int.from_bytes(h[112:120], "little") == size and (
+                     (v == 1 and int.from_bytes(h[12:16], "little") == 128 and 0 < records <= 512 and
+                      size == 128 + 168 * records) or
+                     (v == 2 and len(h) == 192 and int.from_bytes(h[12:16], "little") == 192 and
+                      0 < records <= 16384 and size <= 16 * 1024 * 1024 and h[140:144] == bytes(4)))
         if ok:
             rec["metadata_caches"] += 1
             rec["bytes"] += os.path.getsize(path)

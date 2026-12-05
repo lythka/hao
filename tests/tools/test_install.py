@@ -178,6 +178,29 @@ class InstallPaths(unittest.TestCase):
         self.assertEqual(rec['metadata_caches'], 0); self.assertFalse((installed / name).exists())
         self.assertTrue((installed / ('2' * 32 + '.aot')).exists())
 
+    def test_graph_metadata_companion_kept(self):
+        cache = self.payload / 'root/usr/lib/hao/aot'; cache.mkdir()
+        ordinary = bytearray(144); ordinary[:8] = b'HAOAOT2\0'
+        struct.pack_into('<II', ordinary, 8, 10, 144)
+        ordinary[16:32] = bytes.fromhex('2' * 32); ordinary[32:48] = bytes.fromhex('1' * 32)
+        struct.pack_into('<II', ordinary, 96, 1, 2); ordinary[104:124] = bytes.fromhex('c0' * 20)
+        (cache / ('2' * 32 + '.aot')).write_bytes(ordinary)
+        # Version 2: 192-byte header; the native cache UUID (48) may name a cache not yet built.
+        metadata = bytearray(512); metadata[:8] = b'HAOSWMD\0'
+        struct.pack_into('<II', metadata, 8, 2, 192); metadata[16:48] = ordinary[16:48]
+        metadata[48:64] = bytes.fromhex('3' * 32)
+        metadata[80:100] = ordinary[104:124]; metadata[100:104] = ordinary[100:104]
+        struct.pack_into('<IIQ', metadata, 104, 3, 0, len(metadata))
+        name = '2' * 32 + '.swmd'; (cache / name).write_bytes(metadata)
+        rc, out = self.run_install(); self.assertEqual(rc, 0, out)
+        installed = self.system / 'usr/lib/hao/aot'
+        self.assertEqual((installed / name).read_bytes(), metadata)
+        install = importlib.machinery.SourceFileLoader('graph_install', str(INSTALL)).load_module()
+        self.assertEqual(install.check_aot_caches(str(self.system), [], remove=False)['metadata_caches'], 1)
+        for offset in (32, 80, 12, 140):
+            bad = bytearray(metadata); bad[offset] ^= 1; (installed / name).write_bytes(bad)
+            self.assertEqual(install.check_aot_caches(str(self.system), [], remove=False)['removed_stale'], [name])
+
     def test_manifest_names_are_relative(self):
         other = self.outside / 'prog'
         other.write_bytes(self.guest)

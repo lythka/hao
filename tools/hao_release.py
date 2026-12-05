@@ -185,11 +185,12 @@ def mapped_aot_identity(path):
 
 
 def swmd_identity(path):
-    """Bounded v1 Optional/POD data format; runtime rechecks all relocations."""
+    """Bounded v1 Optional/POD data or v2 dependency graph; runtime rechecks all relocations."""
     size = path.stat().st_size
-    require(128 <= size <= 128 + 512 * 168, 'invalid Swift metadata size')
-    with path.open('rb') as f: data = f.read(128 + 512 * 168 + 1)
+    require(128 <= size <= 16 * 1024 * 1024, 'invalid Swift metadata size')
+    with path.open('rb') as f: data = f.read(16 * 1024 * 1024 + 1)
     magic, version, hs = struct.unpack_from('<8sII', data)
+    if version == 2: return swmd_graph_identity(data)
     count, reserved, fs, digest = struct.unpack_from('<IIQQ', data, 104)
     require((magic, version, hs) == (b'HAOSWMD\0', 1, 128) and reserved == 0
             and 0 < count <= 512 and fs == len(data) == 128 + count * 168,
@@ -215,6 +216,31 @@ def swmd_identity(path):
     return dict(uuid=data[16:32].hex(), runtime_uuid=data[32:48].hex(), native_cache_uuid=data[48:64].hex(),
                 swift_uuid=data[64:80].hex(), code_id=data[80:100].hex(),
                 id_hash=struct.unpack_from('<I', data, 100)[0], records=count)
+
+
+def swmd_graph_identity(data):
+    """Version 2 (include/hao/swmd_graph.h): header, section extents, record bounds and the
+    payload hash; reference kinds and object shapes are the runtime's to check."""
+    require(len(data) >= 192 and len(data) <= 16 * 1024 * 1024, 'invalid Swift metadata size')
+    magic, version, hs = struct.unpack_from('<8sII', data)
+    count, reserved, fs, digest = struct.unpack_from('<IIQQ', data, 104)
+    images, keys, relocations, reserved2, provider = struct.unpack_from('<4IQ', data, 128)
+    offsets = struct.unpack_from('<5Q', data, 152)
+    require((magic, version, hs) == (b'HAOSWMD\0', 2, 192) and reserved == reserved2 == 0
+            and 0 < count <= 16384 and fs == len(data) and images <= 4096 and keys <= 64 * count
+            and provider and provider % 8 == 0, 'unsupported Swift metadata format')
+    cursor = 192
+    for offset, n, width in zip(offsets, (images, count, keys, relocations), (16, 48, 24, 32)):
+        require(offset == cursor and n <= (len(data) - offset) // width, 'invalid Swift metadata extents')
+        cursor = offset + n * width
+    require(offsets[4] == cursor and cursor % 8 == 0, 'invalid Swift metadata extents')
+    h = 14695981039346656037
+    for i, byte in enumerate(data):
+        h = ((h ^ (0 if 120 <= i < 128 else byte)) * 1099511628211) & ((1 << 64) - 1)
+    require(h == digest, 'Swift metadata payload hash mismatch')
+    return dict(uuid=data[16:32].hex(), runtime_uuid=data[32:48].hex(), native_cache_uuid=data[48:64].hex(),
+                swift_uuid=data[64:80].hex(), code_id=data[80:100].hex(),
+                id_hash=struct.unpack_from('<I', data, 100)[0], records=count, version=2)
 
 
 def check_swmd_binding(path, identity, cache_uuid):
@@ -246,7 +272,8 @@ def stage_swmd(source, payload, cache_uuid):
         with dest.open('xb') as f: f.write(path.read_bytes())
         dest.chmod(0o644)
         require(sha(dest) == digest, 'Swift metadata changed during staging')
-    return dict(format_version=1, caches=len(checked), records=sum(md['records'] for _, _, md, _ in checked))
+    return dict(format_version=max(md.get('version', 1) for _, _, md, _ in checked), caches=len(checked),
+                records=sum(md['records'] for _, _, md, _ in checked))
 
 
 def mapped_companions(name):
