@@ -9087,3 +9087,24 @@ native ARM. The runtime gate passes (2,000 oracle records per mode for this
 permission-only change). Application adoption and the extended fixture's AOT
 run remain pending. No application coverage or performance claim follows from
 this fixture.
+
+Metadata admission must not request per-page VM statistics
+--------------------------------------------------------
+The full recursive VM query in the permission fix made small metadata graphs
+spend seconds in the kernel. In-process samples of an eight-record target
+fixture repeatedly stopped at mach_vm_region_recurse inside graph_memory,
+including constructor and witness validation. A native watchdog cut the trial
+off after eight CPU seconds. The short recursive query supplies the same leaf
+range/protection information without requesting resident/dirty-page statistics.
+Both graph admission and the native-call validator now use that short form.
+No permission check or VM protection is removed or relaxed.
+
+The bounded eight-record preparation trial now finishes in about 0.2 seconds.
+The captured application graph prepares in 2.1 seconds with 3,120 of 4,824
+packaged records adopted; the diagnostic exits before guest registration or
+entry, so that is not a GUI acceptance or first-open timing. The production
+runtime gate passes with 2,000 oracle records per mode. JIT and AOT fixture
+execution match native ARM values, ownership, concurrency and canonical
+identity. Full application operation and release-image acceptance remain
+separate gates. The private diagnostic watchdog and self-sampler are not part
+of the shipped runtime.

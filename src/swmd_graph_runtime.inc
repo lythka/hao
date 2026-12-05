@@ -21,14 +21,15 @@ static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
     if (!address || size > UINTPTR_MAX-address) return false;
     mach_vm_address_t start;
     mach_vm_size_t length;
-    vm_region_submap_info_data_64_t info;
+    vm_region_submap_short_info_data_64_t info;
     natural_t depth=0;
     kern_return_t result;
     /* System shared-cache mappings are nested. The outer submap permissions
-     * do not describe its writable data or executable code leaves. */
+     * do not describe its writable data or executable code leaves. The short
+     * query omits per-page statistics: only range and permissions are needed. */
     for (;;) {
         start=address;length=0;
-        mach_msg_type_number_t count=VM_REGION_SUBMAP_INFO_COUNT_64;
+        mach_msg_type_number_t count=VM_REGION_SUBMAP_SHORT_INFO_COUNT_64;
         result=mach_vm_region_recurse(mach_task_self(),&start,&length,&depth,
                                       (vm_region_recurse_info_t)&info,&count);
         if (result!=KERN_SUCCESS || !info.is_submap) break;
