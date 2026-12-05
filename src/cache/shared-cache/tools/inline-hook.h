@@ -40,6 +40,31 @@ static inline void inline_apply(gpointer mem, gpointer data) {
 
 // Replace target with replacement; *original receives a callable trampoline to the old code. false: refused.
 static inline bool inline_replace(InlineHook &hook, gpointer target, gpointer replacement, gpointer *original) {
+  // A rebuilt cache can redirect this ABI entry to its prespecialized wrapper.
+  // Instrument that wrapper, preserving the redirect and the wrapper's fallback.
+  // Never overwrite bytes after a short unconditional jump: they may be a
+  // separate entry. Bound the walk so cyclic or unreadable redirects refuse.
+  gpointer seen[8] = {};
+  for (unsigned depth = 0;; ++depth) {
+    if (depth == 8 || !gum_memory_is_readable(target, 5)) {
+      std::fprintf(stderr, "inline-hook: unreadable or excessive redirect at %p\n", target);
+      return false;
+    }
+    for (unsigned i = 0; i < depth; ++i) if (seen[i] == target) {
+      std::fprintf(stderr, "inline-hook: cyclic redirect at %p\n", target);
+      return false;
+    }
+    seen[depth] = target;
+    auto bytes = (const guint8 *)target;
+    if (bytes[0] == 0xe9) {
+      gint32 displacement;
+      std::memcpy(&displacement, bytes + 1, sizeof displacement);
+      target = (gpointer)((guintptr)target + 5 + displacement);
+    } else if (gum_memory_is_readable(target, 14) &&
+               !std::memcmp(bytes, "\xff\x25\x00\x00\x00\x00", 6)) {
+      std::memcpy(&target, bytes + 6, sizeof target);
+    } else break;
+  }
   // Written while RW, then made RX: an RWX page is refused where W^X is enforced.
   auto page = gum_query_page_size();
   auto trampoline = (guint8 *)gum_memory_allocate(nullptr, page, page, GUM_PAGE_RW);

@@ -207,6 +207,14 @@ same family byte for byte apart from `build.json` (date, commit, revision and pa
 NEEDS VALIDATION: no family built by this revision has been booted yet. A boot of an image that installs it (a
 rebuilt-cache set) is the check; a build and its readback are not.
 
+### Recapturing a rebuilt cache
+
+The witness recorder and the dependency replays (`tools/inline-hook.h`) follow bounded relative or absolute entry
+redirects before installing a temporary hook, so a rebuilt cache's prespecialized wrapper and its fallback are
+preserved. Cyclic, deep (8) or unreadable redirects refuse. `tests/inline-hook.cpp` exercises argument forwarding,
+original calls and restoration on native x86_64 with the pinned Gum devkit. An inventory or saved request graph does
+not need the static-analysis frontend to write its provenance. Isolated replay does not establish installed adoption.
+
 ## Licences
 
 See the repository's [NOTICE.md](../../../NOTICE.md). The frida-gum header, Swift's Remote Mirror headers, dyld,

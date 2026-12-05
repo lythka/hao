@@ -226,8 +226,10 @@ def expand(args):
               *[Path(__file__).with_name(name) for name in
                 ('metadata_expand.py', 'metadata_graph.py', 'swift_abi.py', 'swift_graph.py',
                  'witness_graph.py', 'runtime_capture.py', 'witness_initializers.py')]]
-    inputs += [ROOT.parent/'swift-analysis/lib'/name for name in
-               ('analysis.py', 'static_mirror.py', 'generation_graph.py')]
+    # Inventory and saved request graphs do not execute the static frontend.
+    if not (args.inventory or args.reflection_graph or args.request_graph):
+        inputs += [ROOT.parent/'swift-analysis/lib'/name for name in
+                   ('analysis.py', 'static_mirror.py', 'generation_graph.py')]
     inputs.append(output/'requests.json')
     inputs += component_files
     if args.inventory or args.reflection_graph:
