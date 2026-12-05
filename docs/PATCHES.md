@@ -584,7 +584,7 @@ Revision r4, status product. [Recipe](../patches/golden-gate-wifi-compat/README.
 
 ## golden-gate-windowserver-filter
 
-Revision r10, status product. [Recipe](../patches/golden-gate-windowserver-filter/README.md)
+Revision r11, status product. [Recipe](../patches/golden-gate-windowserver-filter/README.md)
 
 - `usr/lib/dss_shim.dylib`: from hao (row display_state_shim); 1 edit, applied by the installer, then signed: ad hoc, once, keeping the file's identifier, entitlements, flags, runtime. Installed mode 0755, owner root:wheel, flags restricted.
   1. `load-windowserver-filter`: macho.add-dylib LC_LOAD_DYLIB /usr/lib/windowserver_filter.dylib.

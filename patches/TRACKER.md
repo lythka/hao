@@ -49,7 +49,7 @@ Optional: the patch's optional group (skipped when its inputs are missing or the
 | golden-gate-userspace | r98 | oclp-hook | product |  | x | x |  |  | ok (r97) | r98 2026-11-22 Validated r97 on hardware (Validation). Nothing it installs changes. |
 | golden-gate-wallpaper-export | r2 | post | product | caches |  |  |  |  | **needs** | r2 2026-11-19 Pack os-extras: dev profiles name it, release profiles leave it out (Apple-derived; returns when |
 | golden-gate-wifi-compat | r4 | oclp-hook | product |  | x | x |  |  | ok (r3) | r4 2026-11-19 Validated r3 on hardware (Validation). Nothing it installs changes. |
-| golden-gate-windowserver-filter | r10 | oclp-hook | product |  | x | x |  |  | ok (r5) | r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated |
+| golden-gate-windowserver-filter | r11 | oclp-hook | product |  | x | x |  |  | **needs** | r11 2026-12-05 Vibrant route adapter: a backdrop-aware `vibrantColorMatrix` takes the plain in-place route |
 | hao-command | r16 | post | product |  | x |  |  |  | ok (r15) | r16 2026-11-22 Validated r15 on hardware (Validation). Nothing it installs changes. |
 | hao-opencore | r88 | post | product |  | x | x |  |  | ok (r87) | r88 2026-11-22 Validated r87 on hardware (Validation). Nothing it installs changes. |
 | hao-runtime | r95 | oclp-hook | product |  | x | x |  |  | **needs** | r95 2026-11-21 Input row `hao_runtime` (26B131) now names the payload built with hao-runtime 497f126 (hao-runt |
