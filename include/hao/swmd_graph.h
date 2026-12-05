@@ -37,4 +37,7 @@ typedef struct {
     size_t data_size;
 } hao_swmd_graph_view;
 bool hao_swmd_graph_validate(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);
+/* A region entry: provider offset 0; IDENTITY's generator, cache and Swift UUIDs
+ * must be zero (the entry is bound by the cache family that holds it). */
+bool hao_swmd_graph_validate_entry(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);
 #endif

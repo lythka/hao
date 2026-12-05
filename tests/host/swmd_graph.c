@@ -48,6 +48,26 @@ int main(void)
     BAD(f.relocations[0].reference.offset=64);
     BAD(f.relocations[0].reference.kind=HAO_SWMD_REF_OBJECT;f.relocations[0].reference.index=1;f.relocations[0].reference.offset=0);
     BAD(f.data[1]=42);
-    puts("PASS: complete graph extent, identity, relocation and truncation admission");
+    /* Region entries (include/hao/swmd_region.h): provider offset 0, bound to
+     * the app only; the generator, cache and Swift UUIDs are zero. */
+    {
+        struct fixture e=good;
+        memset(e.header.base.identity.guest,0xaa,16);memset(e.header.base.identity.cdhash,0x11,20);
+        e.header.base.identity.hash_type=2;e.header.provider_offset=0;seal(&e);
+        hao_swmd_identity app={0};
+        memset(app.guest,0xaa,16);memset(app.cdhash,0x11,20);app.hash_type=2;
+        assert(hao_swmd_graph_validate_entry(&e,sizeof e,&app,&view));
+        assert(!hao_swmd_graph_validate(&e,sizeof e,&app,&view));              /* not a file: no provider offset */
+        assert(!hao_swmd_graph_validate_entry(&good,sizeof good,&identity,&view)); /* a file is not an entry */
+        hao_swmd_identity other=app;other.guest[0]^=1;
+        assert(!hao_swmd_graph_validate_entry(&e,sizeof e,&other,&view));       /* another app */
+        struct fixture bound=e;bound.header.base.identity.cache[0]=1;seal(&bound);
+        hao_swmd_identity cached=app;cached.cache[0]=1;
+        assert(!hao_swmd_graph_validate_entry(&bound,sizeof bound,&cached,&view)); /* entries bind no cache */
+        struct fixture off=e;off.header.provider_offset=4096;seal(&off);
+        assert(!hao_swmd_graph_validate_entry(&off,sizeof off,&app,&view));
+        for(size_t n=0;n<sizeof e;n++)assert(!hao_swmd_graph_validate_entry(&e,n,&app,&view));
+    }
+    puts("PASS: complete graph extent, identity, relocation and truncation admission; region entries");
     return 0;
 }

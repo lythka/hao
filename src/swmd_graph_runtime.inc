@@ -1,6 +1,9 @@
 /* Included by the v1 consumer to share identity and trusted-open policy. */
 #include "hao/swmd_graph.h"
 #include "swmd_admit.h"
+#include "hao/swmd_region.h"
+#include <sys/stat.h>
+#include <uuid/uuid.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <mach-o/loader.h>
@@ -359,16 +362,22 @@ static void graph_adopted(void *ctx, uintptr_t value)
 
 /* No guest image registration, initializer or +load may have happened yet.
  * Only keys depending on this newly mapped main image can enter the map. */
-static bool graph_install(context *c, const void *bytes, size_t size, unsigned *adopted)
+/* ENTRY: the bytes are a region entry (include/hao/swmd_region.h), bound to
+ * the app only, and PROVIDER_OFFSET comes from the cache family's sidecar;
+ * otherwise a .swmd file that names its provider itself. */
+static bool graph_install(context *c, const void *bytes, size_t size, bool entry, uint64_t entry_provider,
+                          unsigned *adopted)
 {
     graph_placement p={.context=c};
     uint64_t started=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
-    if (!hao_swmd_graph_validate(bytes,size,&c->identity,&p.view) || c->guest->is_dylib ||
-        c->guest->objc_prepared_early) return false;
+    hao_swmd_identity app=c->identity;
+    if (entry) {memset(app.generator,0,16);memset(app.cache,0,16);memset(app.swift,0,16);}
+    if (!(entry?hao_swmd_graph_validate_entry(bytes,size,&app,&p.view):hao_swmd_graph_validate(bytes,size,&app,&p.view)) ||
+        c->guest->is_dylib || c->guest->objc_prepared_early) return false;
     const void *(*cache_range)(size_t *)=dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
     if (!cache_range) return false;
     p.cache=(uintptr_t)cache_range(&p.cache_size);
-    uint64_t provider_offset=p.view.header->provider_offset;
+    uint64_t provider_offset=entry?entry_provider:p.view.header->provider_offset;
     if (provider_offset>p.cache_size || HAO_SWMD_PROVIDER_V1_SIZE>p.cache_size-provider_offset ||
         provider_offset>UINTPTR_MAX-p.cache) return false;
     p.provider=(void *)(p.cache+provider_offset);
@@ -460,9 +469,138 @@ invalid:
     return false;
 }
 
+/* The protection of the one leaf region holding [address, address+size). */
+static bool graph_protection(uintptr_t address, size_t size, vm_prot_t *protection)
+{
+    if (!address || size > UINTPTR_MAX-address) return false;
+    mach_vm_address_t start;
+    mach_vm_size_t length;
+    vm_region_submap_short_info_data_64_t info;
+    natural_t depth=0;
+    kern_return_t result;
+    for (;;) {
+        start=address;length=0;
+        mach_msg_type_number_t count=VM_REGION_SUBMAP_SHORT_INFO_COUNT_64;
+        result=mach_vm_region_recurse(mach_task_self(),&start,&length,&depth,(vm_region_recurse_info_t)&info,&count);
+        if (result!=KERN_SUCCESS || !info.is_submap) break;
+        if (depth>=32) return false;
+        depth++;
+    }
+    if (result!=KERN_SUCCESS || start>address || address-start>=length || size>length-(address-start)) return false;
+    *protection=info.protection;
+    return true;
+}
+
+/* The cache family's sidecar (the guest metadata contract): read only beside the
+ * system's own cache file, root-owned and not writable by others, bound to
+ * the UUID of the cache this process mapped. Gives the provider offset. */
+static bool graph_sidecar(uint64_t *provider_offset)
+{
+    const char *(*cache_path)(void)=dlsym(RTLD_DEFAULT,"dyld_shared_cache_file_path");
+    const char *path=cache_path?cache_path():NULL;
+    static const char *const trusted[]={"/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/",
+                                         "/System/Library/dyld/"};
+    bool ok=false;
+    for (unsigned i=0;path && i<2;i++) {
+        size_t n=strlen(trusted[i]);
+        if (!strncmp(path,trusted[i],n) && !strchr(path+n,'/')) ok=true;
+    }
+    char name[1024];
+    if (!ok || (size_t)snprintf(name,sizeof name,"%s.hao",path)>=sizeof name) return false;
+    int fd=open(name,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
+    if (fd<0) return false;
+    struct stat st;
+    struct { char magic[8]; uint32_t version, size; uint8_t cache[16]; uint64_t provider, reserved; } side;
+    _Static_assert(sizeof side==48,"sidecar layout");
+    bool good=!fstat(fd,&st) && S_ISREG(st.st_mode) && st.st_uid==0 && !(st.st_mode&(S_IWGRP|S_IWOTH)) &&
+              st.st_size==(off_t)sizeof side && pread(fd,&side,sizeof side,0)==(ssize_t)sizeof side;
+    close(fd);
+    uuid_t loaded;
+    if (!good || memcmp(side.magic,"HAOCACHE",8) || side.version!=1 || side.size!=sizeof side || side.reserved ||
+        !side.provider || side.provider%8 || !_dyld_get_shared_cache_uuid(loaded) || memcmp(side.cache,loaded,16))
+        return false;
+    *provider_offset=side.provider;
+    return true;
+}
+
+/* Every native image the region names is in the loaded cache with that UUID. */
+typedef struct { uint64_t version, load_address, text_size; uint8_t uuid[16]; const char *path; uint64_t text_offset; } graph_text_info;
+static int graph_uuid_order(const void *a, const void *b) { return memcmp(a,b,16); }
+typedef struct { const uint8_t *list; size_t n; } graph_uuid_list;
+static bool graph_cache_has(const uint8_t uuid[16], void *ctx)
+{
+    const graph_uuid_list *l=ctx;
+    return l->list && bsearch(uuid,l->list,l->n,16,graph_uuid_order);
+}
+static bool graph_region_images(const void *region)
+{
+    int (*iterate)(const uuid_t, void (^)(const graph_text_info *))=dlsym(RTLD_DEFAULT,"dyld_shared_cache_iterate_text");
+    uuid_t cache;
+    if (!iterate || !_dyld_get_shared_cache_uuid(cache)) return false;
+    __block size_t n=0,cap=0;
+    __block uint8_t *list=NULL;
+    __block bool failed=false;
+    if (iterate(cache,^(const graph_text_info *info) {
+            if (failed) return;
+            if (n==cap) {
+                uint8_t *grown=realloc(list,(cap=cap?2*cap:2048)*16);
+                if (!grown) {failed=true;return;}
+                list=grown;
+            }
+            memcpy(list+16*n++,info->uuid,16);
+        }) || failed) {free(list);return false;}
+    qsort(list,n,16,graph_uuid_order);
+    graph_uuid_list found={list,n};
+    bool ok=hao_swmd_region_images(region,graph_cache_has,&found);
+    free(list);
+    return ok;
+}
+
+/* The region path: the provider found through the sidecar, checked in place
+ * (v2, inside the cache, writable header, read-only region), the region and
+ * its native-image binding checked, then this app's entry admitted. */
+static bool graph_start_region(const hao_image *guest)
+{
+    uint64_t provider_offset;
+    const void *(*cache_range)(size_t *)=dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
+    size_t cache_size=0;
+    uintptr_t cache=cache_range?(uintptr_t)cache_range(&cache_size):0;
+    if (!cache || !graph_sidecar(&provider_offset)) {HAO_LOG(1,"swmd region: no family sidecar for this cache\n");return false;}
+    vm_prot_t protection;
+    const hao_swmd_provider *provider=(const void *)(cache+provider_offset);
+    if (provider_offset>cache_size || sizeof *provider>cache_size-provider_offset ||
+        !graph_protection((uintptr_t)provider,sizeof *provider,&protection) ||
+        (protection&(VM_PROT_READ|VM_PROT_WRITE))!=(VM_PROT_READ|VM_PROT_WRITE) ||
+        provider->version!=HAO_SWMD_PROVIDER_VERSION || !hao_swmd_provider_valid(provider) || !provider->region_offset) {
+        HAO_LOG(1,"swmd region: provider header refused\n");return false;
+    }
+    const void *region=(const void *)(cache+provider->region_offset);
+    if (provider->region_offset>cache_size || provider->region_size>cache_size-provider->region_offset ||
+        !graph_protection((uintptr_t)region,provider->region_size,&protection) ||
+        !(protection&VM_PROT_READ) || (protection&VM_PROT_WRITE) ||
+        !hao_swmd_region_check(region,provider->region_size) || !graph_region_images(region)) {
+        HAO_LOG(1,"swmd region: region refused\n");return false;
+    }
+    size_t size=0;
+    const void *entry=hao_swmd_region_find(region,guest->uuid,guest->cdhash,guest->cdhash_type,&size);
+    if (!entry) {HAO_LOG(1,"swmd region: no entry for this app\n");return false;}
+    context c;
+    if (!init_context(&c,guest)) return false;
+    unsigned adopted=0;
+    memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
+    bool accepted=graph_install(&c,entry,size,true,provider_offset,&adopted);
+    graph_regions_on=false;
+    HAO_LOG(1,"swmd region: entry %s\n",accepted?"admitted":"refused");
+    return accepted;
+}
+
 void hao_swmd_graph_start(const hao_image *guest)
 {
     if (!guest || guest->is_dylib || !guest->has_uuid || !guest->cdhash_type || guest->objc_prepared_early) return;
+    /* HAO_SWMD_SOURCE: file (default until the region path is proven), region, or auto (region, else file). */
+    if (hao_opt.swmd_source) {
+        if (graph_start_region(guest) || hao_opt.swmd_source==1) return;
+    }
     char name[48]={0};
     for (unsigned i=0;i<16;i++) snprintf(name+i*2,3,"%02x",guest->uuid[i]);
     strlcat(name,".swmd",sizeof name);
@@ -488,7 +626,7 @@ void hao_swmd_graph_start(const hao_image *guest)
         }
         close(fd);unsigned adopted=0;
         memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
-        bool accepted=bytes && got==size && graph_install(&c,bytes,size,&adopted);
+        bool accepted=bytes && got==size && graph_install(&c,bytes,size,false,0,&adopted);
         graph_regions_on=false;
         free(bytes);
         if (accepted) return;

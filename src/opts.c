@@ -161,6 +161,7 @@ void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *b
     if (env_on(o, envp, "HAO_INTERP", tier)) o->interp = true;
     if ((v = env_get(o, envp, "HAO_WATCHDOG", tier))) o->watchdog = (unsigned)atoi(v);
     if ((v = env_get(o, envp, "HAO_JIT_CACHE_MB", tier)) && atoi(v) > 0) o->jit_cache_mb = (unsigned)atoi(v);
+    if ((v = env_get(o, envp, "HAO_SWMD_SOURCE", tier))) o->swmd_source = !strcmp(v, "region") ? 1 : !strcmp(v, "auto") ? 2 : 0;
     if ((v = env_get(o, envp, "HAO_AOT_LIMIT_KB", tier)) && atoi(v) > 0) o->aot_limit_kb = (unsigned)atoi(v);
     if ((v = env_get(o, envp, "HAO_AOT_LIST_DIR", tier))) snprintf(o->aot_list_dir, sizeof o->aot_list_dir, "%s", v);
     if ((v = env_get(o, envp, "HAO_NATIVE_CPU_DIR", tier))) snprintf(o->native_cpu_dir, sizeof o->native_cpu_dir, "%s", v);
