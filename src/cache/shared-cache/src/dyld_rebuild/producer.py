@@ -203,7 +203,7 @@ def _loaders(system, os_root, app, data, program_files, intake, assembly, meta, 
 
 
 def build(system, os_root, app, data, build_id, selection, work, output, program_files=None, swift_catalog=None,
-          swift_runtime_toolchain=None, prebuilt_loaders=True):
+          swift_runtime_toolchain=None, prebuilt_loaders=True, guest_catalogs=()):
     work.mkdir(parents=True)
     print('Read cache and selected providers', flush=True)
     intake = prepare_inputs(os_root, system, build_id, work / 'intake', provider_profile=selection)
@@ -212,7 +212,8 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
     structure = emit_structural(prep['path'], work / 'structural', preparation_sha256=prep['sha256'])['structural_manifest']
     meta = prepare_metadata(prep['path'], structure['path'], work / 'metadata',
                             preparation_sha256=prep['sha256'], structural_sha256=structure['sha256'],
-                            swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain)['report']
+                            swift_catalog=swift_catalog,swift_runtime_toolchain=swift_runtime_toolchain,
+                            guest_catalogs=guest_catalogs)['report']
     patch = prepare_patch(prep['path'], meta['path'], structure['path'], work / 'patch',
                           preparation_sha256=prep['sha256'], metadata_sha256=meta['sha256'],
                           structural_sha256=structure['sha256'])
@@ -299,6 +300,7 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         capture_record = Path(swift_catalog).parent / 'build.json'
         if capture_record.is_file():
             inputs.add(str(capture_record.resolve()))
+    inputs.update(str(Path(p).resolve()) for p in guest_catalogs)
     if swift_runtime_toolchain:
         inputs.update(str((Path(swift_runtime_toolchain)/name).resolve()) for name in ('runtime.o','relocate','build.json'))
     # These are external, source-built linker inputs, not products of this cache run.

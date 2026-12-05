@@ -118,6 +118,8 @@ def main():
     parser.add_argument('--program-files', type=Path, help='readable exports or matching installer tree for execute-only programs')
     swift = parser.add_mutually_exclusive_group(required=True)
     swift.add_argument('--swift-catalog', type=Path, help='regenerated catalog from swift-capture for this Mach-O build')
+    swift.add_argument('--swift-guest-catalog', type=Path, action='append', default=[],
+                       help='a guest metadata catalog (schema 2, one app) to resolve into the family\'s guest-record region')
     swift.add_argument('--swift-recipe', type=Path, help='semantic type recipe to regenerate using the target runtime')
     swift.add_argument('--no-swift-catalog', action='store_true',
                        help='add no Swift metadata; the source cache\'s prespecialized entries are kept')
@@ -183,7 +185,7 @@ def main():
         result = build(system, os_root, app, data, version['ProductBuildVersion'], selection,
                        args.work / 'build', args.output.resolve(), program_files=args.program_files,
                        swift_catalog=args.swift_catalog,swift_runtime_toolchain=args.swift_runtime_toolchain,
-                       prebuilt_loaders=not args.no_prebuilt_loaders)
+                       prebuilt_loaders=not args.no_prebuilt_loaders,guest_catalogs=args.swift_guest_catalog)
     if not args.keep_work:
         disk_guard.remove_intermediates(args.work)
     print(f'rebuilt_cache - {result}')

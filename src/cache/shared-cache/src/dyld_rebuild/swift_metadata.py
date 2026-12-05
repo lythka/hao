@@ -386,7 +386,7 @@ def emit_table(entries, directory):
     return blob, json.loads(result.stdout)
 
 
-def prepare(catalog, family, layout, output, runtime_toolchain=None):
+def prepare(catalog, family, layout, output, runtime_toolchain=None, guest_catalogs=()):
     from .witness_initializers import normalize
     catalog,initializers=normalize(catalog,family)
     if any(constructor_keyed(r) for r in catalog['records']):
@@ -397,7 +397,7 @@ def prepare(catalog, family, layout, output, runtime_toolchain=None):
         catalog=dict(catalog,schema=3,kind='swift-value-catalog')
     if catalog.get('kind') == 'swift-dependency-catalog' and runtime_toolchain:
         from .swift_dependency_install import prepare as prepare_dependencies
-        result=prepare_dependencies(catalog,family,layout,Path(output),Path(runtime_toolchain))
+        result=prepare_dependencies(catalog,family,layout,Path(output),Path(runtime_toolchain),guest_catalogs=guest_catalogs)
         result['witness_initializers']=initializers
         return result
     data, fields, entries, roots, records, original = materialize(catalog, family, layout['swift_metadata']['address'])

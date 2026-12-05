@@ -8,7 +8,7 @@ from .swift_metadata import emit_table
 from .witness_runtime import recipe as runtime_recipe
 
 
-def prepare(catalog,family,layout,output,toolchain):
+def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
     result=materialize_dependencies(catalog,family,layout['swift_metadata']['address'])
     roots=result['roots'];base=roots['base']
     metadata,metadata_lookup=emit_table(result['metadata_entries'],output/'metadata')
@@ -32,13 +32,25 @@ def prepare(catalog,family,layout,output,toolchain):
     # The constructor-keyed table (registered as 'metatype') holds every constructor-keyed kind; each kind present
     # gets the redirect at its own constructor.
     present={kind_of(r) for r in result['records']}
-    # The guest-record region (contract 3a): no entries until the build resolves guest records (MD-2c); the
-    # header and index still exercise the provider header v2, the reservation and the readback.
-    region=b''
+    # The guest-record region (contract 3a): each guest catalog resolved for this family (image references against
+    # it, native catalog records at the addresses just given them); empty when there are none.
+    region=b'';guest_reports=[]
     if 'swift_guest_records' in layout:
+        import json as _json
+        from pathlib import Path as _Path
+        from .guest_records import entry as guest_entry
         from .guest_region import build_region, read_region
-        region=build_region([],[])
+        from .swift_metadata import References
+        refs=References(family)
+        installed={r['id']:r['address'] for r in result['records']}
+        entries,images=[],set()
+        for path in guest_catalogs:
+            blob,used,report=guest_entry(_json.loads(_Path(path).read_text()),refs.decode,refs.base,installed)
+            guest_reports.append(dict(report,catalog=str(path)))
+            if blob:entries.append(blob);images.update(used)
+        region=build_region(entries,sorted(images))
         read_region(region)
+        require(len(region)<=layout['swift_guest_records']['reserve'],'guest-record region exceeds its reservation')
         blobs.append(dict(reservation='swift_guest_records',address=layout['swift_guest_records']['address'],data=region.hex()))
     runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,
                            objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
@@ -49,7 +61,7 @@ def prepare(catalog,family,layout,output,toolchain):
     metadata_address=layout['swift_table']['address']
     records=[r for r in result['records'] if r['kind']=='metadata' and not constructor_keyed(r)]
     witnesses=[r for r in result['records'] if r['kind']=='protocol-witness']
-    report=dict(schema=1,blobs=blobs+runtime['blobs'],records=records,witnesses=witnesses,
+    report=dict(schema=1,blobs=blobs+runtime['blobs'],records=records,witnesses=witnesses,guest_records=guest_reports,
         new_pointer_fields=result['pointers']+runtime['new_pointer_fields'],
         retained_entries=[dict(key=list(k),values=v) for k,v in sorted(result['original'].items())],
         original_keys=len(result['original']),total_keys=len(result['metadata_entries']),source_lookup=metadata_lookup,

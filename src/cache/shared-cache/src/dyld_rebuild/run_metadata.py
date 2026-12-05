@@ -115,7 +115,7 @@ def allocate_metadata(plan, baseline, inventory, transfer, *, program_pool_size,
 
 
 def prepare_metadata(preparation_report, structural_manifest, output, *, preparation_sha256, structural_sha256,
-                     swift_catalog=None, swift_runtime_toolchain=None):
+                     swift_catalog=None, swift_runtime_toolchain=None, guest_catalogs=()):
     """Emit allocation, fresh name pools and checked provider ObjC recipe."""
     preparation_report = Path(preparation_report).resolve(strict=True)
     structural_manifest = Path(structural_manifest).resolve(strict=True)
@@ -174,9 +174,17 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                 # per redirect; the data page holds every redirect's configuration.
                 swift_sizes.update(swift_witness_table=tables.get('witness', 0),
                                    swift_runtime_code=16384,swift_runtime_data=4096)
-                # Read-only guest-record region (contract 3a): header and index only until guest records are
-                # resolved here (MD-2c); then its size is the region build_region writes.
-                swift_sizes['swift_guest_records']=4096
+                # Read-only guest-record region (contract 3a). Its size does not depend on where things land, so
+                # a sizing pass that lets every native record resolve gives an upper bound.
+                from .guest_region import build_region
+                from .guest_records import entry as guest_entry
+                class _Every(dict):
+                    def __contains__(self,key):return True
+                    def __missing__(self,key):return 0
+                guests=[json.loads(Path(p).read_text()) for p in guest_catalogs]
+                sized=[guest_entry(g,lambda ref:0,0,_Every())[0] for g in guests]
+                region=build_region([b for b in sized if b],[])
+                swift_sizes['swift_guest_records']=max(4096,len(region)+16*64)
                 metatypes=sum(constructor_keyed(r) for r in catalog['records'])
                 if metatypes:swift_sizes['swift_metatype_table']=tables['metatype']
                 if 'normalized' in tables:
@@ -191,7 +199,8 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
         geometry = validate(layout,candidate,plan)
         pools = out/'canonical-additions'; pools.mkdir()
         if swift_catalog:
-            swift_recipe = prepare(catalog, candidate, layout, out / 'swift',runtime_toolchain=swift_runtime_toolchain)
+            swift_recipe = prepare(catalog, candidate, layout, out / 'swift',runtime_toolchain=swift_runtime_toolchain,
+                                   guest_catalogs=guest_catalogs)
             swift_recipe['catalog'] = pin(swift_catalog)
             _json(out / 'swift/recipe.json', swift_recipe)
         allocation_pin = _json(out/'metadata-layout.json',layout)
