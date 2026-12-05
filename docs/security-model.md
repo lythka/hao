@@ -443,6 +443,17 @@ process exit because older translation tables and guest callbacks retain
 entry addresses. A process that needs to run without direct chaining uses
 the previous backend.
 
+Prebuilt guest Swift metadata can also come from the shared-cache family
+itself (HAO_SWMD_SOURCE=region, or auto for the region else files; files stay
+the default). The family's sidecar is read only beside the system's own cache
+file, must be a root-owned regular file not writable by others, and must name
+the UUID of the cache the process mapped. The provider header it points to is
+checked in place (version 2, inside the cache, writable), the region must lie
+in memory with no write permission, pass its own header, bounds and hash
+checks, and list only native images present in that cache with those UUIDs.
+Each entry is bound to one app build (UUID, cdhash) and goes through the same
+graph validation and admission as a file.
+
 The runtime opens a UUID.aot9 container and its independently installed
 32-byte SHA-256 pin from /usr/lib/hao/aot through the system cache directory
 rules. Both descriptors must pass the fixed boot-volume rule used by the
