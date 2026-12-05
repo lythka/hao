@@ -182,7 +182,10 @@ static const void *install(context *c, const void *data, size_t size, unsigned *
         if (r->argument_kind == HAO_SWMD_RECORD) p[i].metadata[3] = (uintptr_t)p[r->argument_record].canonical;
         md_response response = c->canonical(0, &p[i].metadata[1], &p[i].canonical);
         if (!response.value || response.state || p[i].canonical != response.value) return NULL; /* retained */
-        if (response.value == &p[i].metadata[1]) ++*adopted;
+        if (response.value == &p[i].metadata[1]) {
+            ++*adopted;
+            hao_metacount_prebuilt((uintptr_t)response.value);
+        }
     }
     return p[count - 1].canonical; /* p retained for process lifetime */
 invalid:

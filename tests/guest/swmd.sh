@@ -45,10 +45,16 @@ grep -q 'swmd-fixture: adopted 2' "$OUT/aot.err"
 mkdir -m 700 "$OUT/startup"
 uuid=$(dwarfdump --uuid "$OUT/swmd.arm64e" | awk '{print tolower($2)}' | tr -d '-')
 cp "$OUT/a2.swmd" "$OUT/startup/$uuid.swmd"
-HAO_CACHE="$OUT/startup" HAO_VERBOSE=1 timeout -s KILL 40 "$HAO" "$OUT/swmd.arm64e" "$OUT/a2.swmd" 1 2 > "$OUT/startup.out" 2> "$OUT/startup.err"
+HAO_CACHE="$OUT/startup" HAO_VERBOSE=1 HAO_METADATA_COUNT=1 timeout -s KILL 40 "$HAO" "$OUT/swmd.arm64e" "$OUT/a2.swmd" 1 2 > "$OUT/startup.out" 2> "$OUT/startup.err"
 cmp "$OUT/native.out" "$OUT/startup.out"
 grep -q 'swmd: .*: 2 Optional records adopted' "$OUT/startup.err"
 grep -q 'swmd-fixture: adopted 0' "$OUT/startup.err"
+# Adopted records are heap-backed, but are not runtime construction misses.
+grep -Eq 'hao-metadata: report .* prebuilt [1-9][0-9]*' "$OUT/startup.err"
+if grep -E 'hao-metadata-built .*type=Swift.Optional<.*swmd.Token' "$OUT/startup.err"; then
+    echo 'adopted Optional metadata was misclassified as built' >&2
+    exit 1
+fi
 # Alter one independent format/identity/reference property per fresh process.
 python3 - "$OUT" <<'PY'
 import pathlib,struct,sys

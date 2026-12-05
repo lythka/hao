@@ -6,6 +6,8 @@
  *   static  in an image or the shared cache: static metadata, or the
  *           cache's catalog of prespecialized metadata answered it;
  *   replayed  built before it was asked for, by the program's replay file (mdreplay.c);
+ *   prebuilt  an exact canonical metadata object adopted from a .swmd artifact,
+ *           even when its relocated storage is on the heap;
  *   built   in memory the runtime allocates metadata from: libswiftCore's
  *           initial pool (its zero-fill data, which lies inside the shared
  *           cache's range) or the heap. The first time this process saw that
@@ -34,8 +36,8 @@ extern const void *_dyld_get_shared_cache_range(size_t *length);   /* mach-o/dyl
 #include <stdlib.h>
 #include <string.h>
 
-enum { MC_CACHE, MC_REPLAY, MC_BUILT, MC_REPEAT, MC_NULL, MC_N };
-static const char *const mc_names[MC_N] = {"static", "replayed", "built", "repeat", "null"};
+enum { MC_CACHE, MC_REPLAY, MC_BUILT, MC_REPEAT, MC_NULL, MC_PREBUILT, MC_N };
+static const char *const mc_names[MC_N] = {"static", "replayed", "built", "repeat", "null", "prebuilt"};
 
 static const char *const entry_names[] = {
     "swift_getGenericMetadata",
@@ -73,12 +75,29 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* writers of seen and the built list */
 void hao_metacount_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 static hao_gmap seen = HAO_GMAP_INIT(2, 1, 10, 22);       /* run-time-built metadata -> entry + 1 */
+static hao_gmap prebuilt = HAO_GMAP_INIT(2, 1, 10, 22);  /* exact adopted .swmd metadata identities */
 static struct built { uint64_t metadata; unsigned entry; } *built;   /* since the last report */
 static size_t nbuilt, capbuilt;
 static uint32_t reports;
 
 
 static void report(const char *why);
+
+/* Heap placement does not imply runtime construction. Record only candidates
+ * that the ordinary Swift canonical registration actually adopted. Disabled
+ * diagnostics allocate nothing, and canonicalization is never changed. */
+void hao_metacount_prebuilt(uint64_t metadata)
+{
+    if (!hao_opt.metadata_count || !metadata) return;
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh = false;
+    uint64_t *slot = hao_gmap_claim1(&prebuilt, metadata, &fresh);
+    if (slot && fresh) {
+        slot[1] = 1;
+        hao_gmap_publish1(&prebuilt, slot, metadata);
+    }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
+}
 
 static void init(void)
 {
@@ -123,6 +142,7 @@ void hao_metacount_note(int entry, uint64_t result)
     unsigned where;
     if (!result) where = MC_NULL;
     else if (!in_pool(result) && ((result >= cache_lo && result < cache_hi) || hao_image_for_addr(result))) where = MC_CACHE;
+    else if (hao_gmap_get1(&prebuilt, result)) where = MC_PREBUILT;
     else if (hao_mdreplay_contains(result)) where = MC_REPLAY;   /* built before it was asked for (mdreplay.c) */
     else if (hao_gmap_get1(&seen, result)) where = MC_REPEAT;
     else {
@@ -174,10 +194,10 @@ static void report(const char *why)
             if (d) { hao_diag_prefix(f); fprintf(f, "hao-metadata: entry %s %s %llu\n", entry_names[k], mc_names[w], (unsigned long long)d); }
         }
     hao_diag_prefix(f);
-    fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, replayed %llu, built %llu, repeat %llu, null %llu\n", seq, why,
-            (unsigned long long)(total[0] + total[1] + total[2] + total[3] + total[4]), (unsigned long long)total[MC_CACHE],
+    fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, replayed %llu, built %llu, repeat %llu, null %llu, prebuilt %llu\n", seq, why,
+            (unsigned long long)(total[0] + total[1] + total[2] + total[3] + total[4] + total[MC_PREBUILT]), (unsigned long long)total[MC_CACHE],
             (unsigned long long)total[MC_REPLAY], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
-            (unsigned long long)total[MC_NULL]);
+            (unsigned long long)total[MC_NULL], (unsigned long long)total[MC_PREBUILT]);
     for (size_t i = 0; i < n; i++) {
         const uint64_t *m = (const uint64_t *)(uintptr_t)list[i].metadata;
         uint64_t kind = m[0] > 0x7ff ? 0 : m[0];

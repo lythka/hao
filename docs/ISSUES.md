@@ -9135,3 +9135,20 @@ with unchanged ControlCenter/MenuBarAgent PIDs. The original warm attempt used
 a numeric AX path displaced by the recording badge; it was excluded and
 repeated with the helper's existing semantic identifiers. Normal logging was
 restored before these checks. The laptop is left running the installed build.
+
+Metadata counts must distinguish adopted heap-backed records
+----------------------------------------------------------
+The location-based metadata diagnostic classified relocated .swmd objects as
+runtime-built because their storage is on the heap. Adoption now records exact
+canonical identities for the enabled diagnostic, and requests for those objects
+are reported as `prebuilt`. Registration only marks a candidate when Swift
+actually returns that candidate; existing canonical answers remain unchanged.
+Disabled counting performs no registry allocation. The report appends a prebuilt
+category, which is included in the request total; readers must not interpret the
+old built/repeat categories as counting artifact-backed answers.
+
+The native-equivalent Optional fixture reports three requests: two prebuilt,
+one built, and no repeats, instead of classifying the two adopted objects as
+new construction. Native/JIT/interpreter/AOT value and identity checks, racing
+canonical entries, refusal tests, and make test (2,000 oracle records per mode)
+pass. Full graph classification on the target remains a separate check.

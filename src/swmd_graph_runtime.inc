@@ -336,7 +336,10 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
                 if (!response.value || response.state) {
                     __atomic_store_n(&entry->value,NULL,__ATOMIC_RELEASE);p.ready[i]=2;continue;
                 }
-                if (response.value==(const void *)candidate) (*adopted)++;
+                if (response.value==(const void *)candidate) {
+                    (*adopted)++;
+                    hao_metacount_prebuilt(candidate);
+                }
                 candidate=(uintptr_t)response.value;
                 __atomic_store_n(&entry->value,response.value,__ATOMIC_RELEASE);
             } else (*adopted)++;

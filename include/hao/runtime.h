@@ -251,6 +251,7 @@ bool hao_is_trap(uint64_t pc);
 /* metacount.c (HAO_METADATA_COUNT): the Swift metadata entry point PC is (-1: none), and one request's answer */
 int hao_metacount_entry(uint64_t pc);
 void hao_metacount_note(int entry, uint64_t result);
+void hao_metacount_prebuilt(uint64_t metadata);
 #define HAO_TRAP_BYTES (65536u * 16)       /* the trap table: HAO_TRAP_BYTES from *hao_trap_base_slot() (0 before it is made) */
 uint8_t *const *hao_trap_base_slot(void);
 void hao_install_fault_handler(void);
