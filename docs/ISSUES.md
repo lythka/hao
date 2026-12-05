@@ -2,636 +2,270 @@
 
 ## Boot-volume mapped AOT and metadata companion acceptance
 
-The unchanged combined runtime at `e2e9ad46` was subsequently booted from a
-read-only Intel system snapshot with signed mapped AOT and target-produced
-metadata companions for Control Center and its menu-bar agent. Production logs
-confirm mapped AOT text loading in both processes and adoption of 87 and 119
-Optional/POD metadata candidates, respectively. Production canonicalization
-remains authoritative; generated records need not all become new identities.
-This establishes application admission, not that all candidate types are hot.
-
-Three first/second-open and dismissal trials pass process, artifact, recorder
-identity and accessibility-state admission. Relative to the earlier three trials
-on the same runtime with copied AOT and no metadata companion, median warm first
-update remains 715 ms. Control Center CPU is approximately 5.2% lower, but worst
-panel-update gaps do not improve. The comparison is before/after a boot and
-system cache refresh, not interleaved; it cannot isolate either cache's benefit.
-First-use phases remain background-load flagged. No usable-time, 60 fps, submenu
-coverage or full release-image acceptance is established. The target remains on
-the new snapshot with normal diagnostic settings; the previous snapshot and
-replaced files are preserved for rollback.
+From a read-only system volume with signed mapped AOT and target-produced
+metadata companions, Control Center and its menu-bar agent load mapped AOT
+text and adopt 87 and 119 Optional/POD metadata candidates. Production
+canonicalization remains authoritative. This establishes admission, not
+that all candidate types are hot. In three first/second-open trials,
+median warm first update stays at 715 ms against copied AOT without
+companions; Control Center CPU is about 5.2% lower and worst panel-update
+gaps do not improve. The comparison spans a boot and system cache refresh,
+is not interleaved and cannot isolate either cache's benefit; first-use
+phases are background-load flagged. No usable-time, 60 fps, submenu or
+release-image acceptance is established.
 
 ## Combined runtime optimization validation
 
-The candidate at `e2e9ad46` integrates the corrected boundary memos, AOT layout,
-stub fusion, register forwarding, cached-accessor block coalescing, secondary
-indirect-dispatch cache and disabled-diagnostic bookkeeping bypass. The separate
-experiment descriptions below retain their historical measurement scope.
+The combined runtime integrates the boundary memos, AOT layout, stub
+fusion, register forwarding, cached-accessor block coalescing, secondary
+dispatch cache and diagnostic bookkeeping bypass below. `make test` and the
+sanitizer oracle pass at 20,000 records per mode; the guest/packaging gate
+has 232 passes, the known `svoptionalxi` failure and one sandbox-profile
+input failure that passes only when rerun with its WindowManager profile.
+Independent review is pending.
 
-The combined `make test` and sanitizer oracle pass at 20,000 records per mode.
-The full guest/packaging gate reports 232 passes, the known `svoptionalxi` failure,
-and one sandbox-profile input failure. Rerunning that fixture unchanged with its
-required WindowManager profile succeeds with the accepted Rosetta skip. The
-original full invocation still exited nonzero; the corrected aggregate has no
-unexpected failure. Signal, cached-accessor, mapped-cache, packaging, fuzz and
-hot-path checks are included. Independent review remains pending.
-
-Nine physical Intel application trials compare this candidate with `595ed8c3`,
-using the same guarded app, recorder and runtime-specific copied AOT caches.
-Three rotated blocks each include two baseline trials. Second-open first-update
-latency improves by a median paired 5.5%, Control Center CPU by 2.8%, and menu-bar
-agent CPU by 19.2%. All three blocks favor the candidate on those measures;
-same-build variation overlaps the smaller CPU and latency effects. Worst update
-gaps show no consistent improvement. First-use comparisons are background-load
-flagged. These are bounded descriptive results, not per-feature attribution,
-frame-presentation measurements, usable-time proof or release acceptance.
-
-Mapped-cache support is compiled, but the live overlay cannot meet read-only
-root-volume admission; application mapped-cache acceptance needs an image boot.
-Metadata companion support is compiled without a useful application artifact.
-Idle preparation is unimplemented. Recorder overhead is not calibrated and
-submenu transitions are outside this comparison. Normal runtime and cache
-identities were restored and verified after measurement.
+Nine physical Intel trials against the preceding runtime (three rotated
+blocks, copied AOT): second-open first-update latency improves by a median
+paired 5.5%, Control Center CPU by 2.8% and menu-bar agent CPU by 19.2%,
+consistently across blocks, though same-build variation overlaps the
+smaller effects. Worst update gaps do not improve consistently. These are
+not per-feature attribution, frame-presentation, usable-time or release
+results. Mapped AOT and metadata companions were not part of this
+comparison; idle preparation is unimplemented; recorder overhead is not
+calibrated; submenu transitions were not measured.
 
 ## Secondary indirect-dispatch cache (experimental)
 
-A 64-entry per-thread cache retains displaced primary jump-cache entries.
-Primary hits keep their existing emitted path; primary misses can avoid the
-full translation-table probe. Both caches point to retained table entries with
-stable guest PCs, so interrupted replacement cannot combine one target with
-another target's code. The additional storage is 512 bytes per thread and per
-oracle execution state. Guest CPU layout and on-disk cache versions are unchanged;
-the normal runtime identity check still rejects caches from other builds.
-
-The empty-entry sentinel is not a valid secondary hit. A branch to that address
-must reach the existing unmapped-target refusal, rather than cycle through the
-probe stub. The regression explicitly checks termination. The existing signal
-mismatch remains: native ARM raises SIGBUS; hao refuses with SIGABRT.
-
-The dispatch fixture retains its function-pointer cases and adds direct guest
-addresses 8 KiB apart, since rewritten function pointers do not preserve guest
-spacing. On the development host under Rosetta, ten alternating rounds of the
-final prototype improved this controlled collision case by 11% under AOT
-(median paired workload time), with no clear JIT improvement. A separate
-20-pair single-call AOT comparison did not reproduce an earlier slowdown.
-All 240 final-prototype timing outputs matched native ARM. These measurements
-establish neither application benefit nor target-hardware performance. The
-prototype remains separate from integration pending review and wider evidence.
-
-Validation: `make check ORACLE_N=20000 ORACLE_ASAN_N=20000` passes,
-including native oracle comparisons, ASan/UBSan, fork tests, and mapped-cache
-admission, differential and mixed-backend checks. The guest suite reports
-231 passes, zero unexpected failures, one known expected failure and one
-accepted Rosetta sandbox skip. Signals and the expanded state-dispatch fixture
-pass, including JIT, interpreter, helpers-only and copied AOT checks plus
-invalid-target termination.
+A 64-entry per-thread cache keeps displaced primary jump-cache entries, so
+primary misses can avoid the translation-table probe (512 bytes per
+thread). Entries point to retained table entries with stable guest PCs, so
+interrupted replacement cannot pair one target with another's code. The
+empty-entry sentinel is never a hit: a branch to it reaches the
+unmapped-target refusal. The existing signal mismatch remains (native ARM
+SIGBUS, hao SIGABRT). Cache formats are unchanged; the runtime identity
+check rejects other builds' caches. On the host under Rosetta a controlled
+collision case improves 11% under AOT, with no clear JIT gain; outputs
+match native ARM. No application or target-hardware benefit is
+established.
 
 ## Adjacent cached-result tests (experimental)
 
-The translator keeps adjacent `CBZ Xn,+8; TBZ Wn,#0,target` in one block
-when both instructions are in the same immutable image. This removes the
-intermediate exit and lets the tag test reuse a forwarded register. Both
-guest instructions keep their own PC ranges; zero exits before the tag
-range. Stack accesses, resolver calls, stores and metadata semantics remain
-unchanged. The bounded scratch-code translator recognizes the same pair.
-The runtime UUID invalidates prior caches; no serialized format changes.
+Adjacent `CBZ Xn,+8; TBZ Wn,#0,target` in one immutable image stay in one
+block, removing the intermediate exit and letting the tag test reuse a
+forwarded register; both instructions keep their own PC ranges. Semantics
+and serialized formats are unchanged. This is only the null/tag-test part
+of compact accessor execution: no frame elimination, metadata memoization,
+replay or idle preparation. Under Rosetta, cached calls change -0.76% JIT
+and -0.44% AOT while alternating zero/tagged misses regress +6.40% and
++1.45%: no net application or hardware benefit is established.
 
-This is only the null/tag-test portion of compact accessor execution. It
-does not eliminate the stack frame, memoize metadata results, replay
-metadata or prepare first-open work while idle.
-
-A 20-round rotating-order Rosetta comparison, with native-matching outputs
-and no overlapping build/test jobs, found paired cached-call changes of
--0.76% JIT and -0.44% copied AOT. Alternating zero/tagged misses regressed
-+6.40% JIT and +1.45% AOT. These synthetic results do not establish a net
-application benefit; the experiment is not approved for integration.
-An offline application-cache inspection confirms removal of one block and
-one link, but changes placement of its return. No application was launched
-on the development host, and no target-hardware benefit is established.
-
-Focused native differential checks pass for values, observable resolver
-effects, live flags, 32-bit near-matches and signal register edits. The corrected
-focused test sampled the exact tag instruction in JIT and copied AOT (one
-and nine hits respectively), with no lost edits. Mapped AOT sampled return
-instructions, with no exact tag hit; mapped PC lookup counters were nonzero.
-Sampling is not proof of coverage at every interrupt boundary. The initial
-full gate reported 231 passes and one failure in the original signal test;
-its corrected scoped rerun passes, giving 232 passes, one known Optional
-extra-inhabitant failure and one accepted Rosetta sandbox skip. `make test`
-and ASan/UBSan oracles pass with 20,000 records per mode. The complete mapped
-AOT suite passes. This is combined gate evidence, not a clean single full run.
-
-The first full run exposed a pre-existing asynchronous restart limitation:
-editing x19 while the reported PC is the LDP that restores x19 can leave the
-edit in the caller if translated stores have already committed. The same
-fixture faults on the unchanged baseline, at the same edited address. The
-final pair test edits x19 only at the tag instruction; return sampling edits
-only x0, which neither LDP writes. This scopes that test to the new pair and
-does not fix or claim coverage of edits to partially committed destinations.
-General instruction-atomic signal recovery remains unresolved.
+Signal edits sampled at the tag instruction are kept in JIT and copied AOT;
+mapped AOT sampled no exact tag hit, and sampling does not prove every
+interrupt boundary. The guest gate passes only across combined runs, not
+one clean run. A pre-existing limitation remains: an edit to x19 while the
+reported PC is the LDP restoring x19 can be lost once translated stores
+have committed (the baseline fails the same way). General
+instruction-atomic signal recovery is unresolved.
 
 
 ## Swift type diagnostic bookkeeping
 
-The type-facts walk previously claimed a diagnostic map entry, classified the
-metadata address with image/shared-cache lookups and incremented counters even
-when neither statistics nor Swift-key logging was requested. A small wrapper now
-skips the out-of-line `key_met` body, including its diagnostic scratch frame,
-when both options are disabled. Fact selection,
-identity/layout validation, generation invalidation and value conversion are
-unchanged. With either `--stats` or `HAO_SWIFT_KEYS=1`, diagnostic bookkeeping
-retains its existing once-per-metadata behavior.
-
-Validation: the initial guard passes `make test` at 200,000 oracle records
-per mode. The final wrapper passes the test and sanitizer portions of
-`make check ORACLE_N=20000`; the guest gate was interrupted when this patch
-moved into a combined candidate. The extended value-facts fixture covers
-both switches together, statistics alone, key logging alone and neither
-switch; its final result is pending the combined gate. This removes unused
-bookkeeping; it does not establish an application latency or frame-rate gain.
-Existing bridge plans, type graphs, nested conversion plans and callee stack
-analysis are already cached; this change adds no new cache.
+The type-facts walk did diagnostic map, image-lookup and counter work even
+with statistics and Swift-key logging off. A wrapper now skips the
+out-of-line `key_met` body when both are disabled; facts, validation and
+conversion are unchanged, and `--stats` or `HAO_SWIFT_KEYS=1` keep the
+once-per-metadata behavior. No latency or frame-rate gain is established.
 
 ## Swift metadata companion packaging
 
 `hao-image-payload --swmd DIR` stages independently produced version-1
-metadata companions for guests in the AOT list. It requires an explicit native
-cache and checks guest UUID, signature identity, runtime UUID, native cache UUID,
-bounded record layout and payload hash before staging. Runtime admission still
-checks the loaded Swift image, relocations and supported metadata semantics.
-Release validation recognizes companions as local generation outputs; release
-regeneration accepts exact independently generated inputs through `--metadata`.
-The installer removes companions with stale guest/runtime identities.
-
-Validation: 42 release tests and 55 installer tests pass, including rehashed
-identity mismatches, orphan/corrupt artifacts and stale-companion cleanup.
-An independently produced source-fixture artifact passes the actual payload
-builder and installer; the normal runtime loads its AOT and adopts its Optional
-metadata before guest requests, and value output matches native ARM.
-No runtime C code changes are part of this packaging step. Useful application
-coverage, native-cache-specific target production, application adoption and
-first-open performance remain separate acceptance checks. This does not add
+metadata companions for guests in the AOT list, after checking guest UUID,
+signature identity, runtime UUID, native cache UUID (an explicit native
+cache is required), bounded record layout and payload hash. Runtime
+admission still checks the loaded Swift image, relocations and metadata
+semantics. Release regeneration accepts exact inputs through `--metadata`;
+the installer removes stale companions. Release and installer tests pass,
+and a source-fixture companion is adopted before guest requests with
+native-equal output. Application coverage, target production, application
+adoption and first-open performance are separate checks; this adds no
 metadata replay or idle preparation.
 
 
 ## Approved file-backed AOT integration
 
 Normal builds now try signed mapped artifacts in the approved fixed-volume
-system store, including guarded processes. Set-ID processes remain excluded.
-`HAO_NO_MAPPED_AOT=1` selects copied AOT. Test launcher digest tables remain
-restricted to explicitly opted-in open-tier test builds. Same-descriptor
-signature registration, library validation, full-file digest, guest and runtime
-identity, bounds and fixed-volume checks remain mandatory. A refusal falls
-back to ordinary AOT and then JIT. This does not establish that the target
-kernel admits these artifacts in guarded Apple processes.
-
-`hao-image-payload --aot-mapped` generates ordinary and mapped artifacts with
-the normal runtime; the old trial spelling is an alias. Release validation
-requires complete companion pairs and matching identities and digests.
-Installation removes stale or corrupt mapped pairs while retaining valid
-ordinary caches. Mapped files remain local generation outputs.
-
-Validation: `make test` with 20,000 oracle records per mode, 37 release tests,
-54 installer tests, real signed payload generation/install/stale-pair cleanup,
-and mapped admission, differential and mixed mapped/copied/native/fallback
-tests pass. The stock runtime refuses signed test-launcher pins; guarded and
-set-ID test processes cannot use fixture pins; the mapped opt-out preserves
-native output through copied AOT. The ASan/UBSan oracle passes. The broader
-gate reports 230 passes, one known failure and two skips; rerunning packaging
-with its missing kernel input passes, leaving 231 passes, the known Optional
-extra-inhabitant failure and the accepted Rosetta sandbox skip across the
-combined runs. Fixed-volume guarded-process acceptance requires an image test.
+system store, including guarded processes; set-ID processes are excluded
+and `HAO_NO_MAPPED_AOT=1` selects copied AOT. Signature, library
+validation, full-file digest, identity, bounds and fixed-volume checks
+remain mandatory; a refusal falls back to ordinary AOT, then JIT. Test
+launcher digest tables stay limited to opted-in open-tier test builds.
+`hao-image-payload --aot-mapped` generates both artifact kinds; release
+validation requires complete matching pairs and installation removes stale
+ones. Admission, differential and fallback tests pass. Guarded-process
+admission by the target kernel needs an image test.
 
 
 ## AOT compatibility after fused import calls
 
-Standard caches now use format 10, invalidating format 8 generated code
-that predates the `hao_cpu.rt_fused` runtime-layout contract. Version 9
-remains the separate experimental mapped wrapper; its embedded standard
-cache must pass the format-10 and generator-identity checks. The 144-byte
-standard header and its field offsets are unchanged. Packaging, release
-validation, installation and cache extension use the same new version.
-Old caches must be regenerated with this runtime; no in-place conversion
-is supported. Version rejection applies even with a matching generator
-identity and recomputed payload hash.
-
-Validation: `make test`, the ASan/UBSan oracle, installer and release tests,
-mapped admission/differential/combined tests pass. The initial payload
-gate exposed a leftover format-8 assertion; the mapped integration corrects
-that assertion and its generation/install/load test passes. Rehashed format-8 and format-9 standard caches are
-rejected end to end while the guest still runs through JIT. The initial
-broader gate reported that packaging assertion plus missing external inputs;
-target hardware installation is not established.
+Standard caches now use format 10, invalidating format-8 code that
+predates the `hao_cpu.rt_fused` layout. Version 9 remains the experimental
+mapped wrapper, whose embedded cache must pass the format-10 checks. The
+144-byte header is unchanged. Old caches must be regenerated; there is no
+conversion, and rejection holds even with a matching generator identity
+and recomputed hash. Target-hardware installation is not established.
 
 ## Control Center rapid transitions: disappearance and glass artifacts
 
-Whole-panel disappearance and overlapping glass during rapid media interactions
-remain unresolved. Collapsing media details back to the main panel is valid
-behavior. In the retained disappearance capture both processes remained alive;
-two outside-tap dismissals were followed by menu requests about 150–176 ms later.
-The top-edge reproduction also occurs on the earlier 019576f5 build with leaf
-execution disabled in both processes. This bounds that reproduction only and
-does not establish when every reported symptom began.
+Whole-panel disappearance and overlapping glass during rapid media
+interactions remain unresolved; no runtime fix is claimed. Collapsing
+media details to the main panel is valid behavior.
 
-Native ARM, native Intel and hao CLI probes agree that registering a handler
-from within the same executing Core Animation phase (0–4) returns false and
-does not invoke the nested handler. A phase warning alone therefore does not
-identify a runtime error. Live diagnostic captures attribute phase-4-from-0
-warnings to AppKit display-cycle work reached through NSView setSubviews in
-MenuBarAgent. The same phase/caller combination occurs during a failed top-edge
-close and a successful center-click return to the full panel. A native ARM/hao
-probe of that phase combination returns false but invokes the nested handler
-at the next flush; the warning does not establish dropped callback delivery.
+Core Animation phase warnings do not identify a runtime error. Native ARM,
+native Intel and hao agree that registering a handler from within the
+executing phase returns false without invoking it; the phase-4-from-0
+warnings come from AppKit display work under NSView setSubviews in
+MenuBarAgent, occur in failed and successful transitions, and the nested
+handler still runs at the next flush. A top-edge failed close also
+reproduces with bridge counting on (raw_step direct dispatch off) and on
+an earlier runtime with leaf execution off; both processes stay alive.
+These did not identify the first incorrect state or callback order.
 
-The failed close persists with bridge counting enabled in both processes,
-which disables raw_step direct dispatch. This bounds one reproduction only:
-fixed-ABI and argument-mask classification remain enabled, and counting can
-perturb timing. Outside-tap and matching-anchor requests were 152 ms apart in
-the normal diagnostic run and 169 ms apart in this control; both processes
-remained alive. That capture did not identify the first incorrect transition
-state or callback order. Diagnostic identity replacement passed CLI/native and QEMU checks;
-the original identity library and optimized candidate were restored afterward.
+The first-use failure (opaque panel then abrupt removal on the first quick
+close after Wi-Fi details; the repeat fades) has a supported mechanism: a
+stale queued update. The application's queued expansion-completion block
+sets the transition model to expanded 299–336 ms after dismissal; that
+expansion's end-frame deadline was already 37 ms past when published; the
+repeat goes straight from dismissed to hidden. Values agree across the
+native boundary. An earlier release-candidate runtime shows the same
+sequence, so later changes are not required for it (this says nothing of
+historical failure frequency; earlier recordings vary with timing). The
+runtime defect, if any, and the timing regression's origin are not
+identified; recording perturbs timing, and rendering stalls, metadata cost
+and native UI equivalence are not established. A rebuilt matching
+MenuBarAgent AOT cache does not fix it.
 
-Visible glass artifacts occurred without a corresponding Invalid Configuration
-entry in the retained unified logs. The private error/fault-entry recorder did
-not cover the generic os_log entry used by the earlier glassEffect fault, so
-its empty ControlCenter output cannot establish absence of that fault. Their
-causal relationship remains unresolved. No runtime fix, application acceptance
-or release-image acceptance is claimed.
+A glassEffect fault appears only during repeated closes, so it is not
+required for the disappearance. Its absence elsewhere is not established,
+and it does not explain all glass artifacts.
 
-First-use clarification: a quick desktop close after requesting Wi-Fi details
-reproduces an opaque panel followed by abrupt removal on the first attempt
-after process restart; the repeat fades. The contrast repeated under 20 ms
-sampling. Waiting for expansion to settle produced fades on first and repeated
-Wi-Fi, Bluetooth and media desktop closes. The earlier top-edge failure occurs
-on repeated use too, so it cannot substitute for this first-use distinction.
-
-During the sampled first quick dismissal, ControlCenter's main thread was busy
-in all 40 samples, with graph-update frames in 32; WindowServer waited in 35.
-The repeat also had synchronous work, with a shorter dismissal interval.
-A later private recorder on source 90381db2 observes the same transition model
-being set to dismissed, then expanded 299 ms later, then hidden during the first
-abrupt close. The successful repeat goes from dismissed to hidden without that
-expanded write. Setter inputs and subsequent getter results agree across the
-native boundary; the recording has no overflow. This establishes an overwrite
-in the failed sequence, not the runtime defect or introducing commit.
-
-The recorder passed native ARM/hao Published-value comparisons, nested payload
-checks, concurrent capture stress, make test and QEMU CLI checks before hardware.
-Recording and sampling perturb timing. Deadline expiry and metadata-specific
-cost are not established, and no native physical UI equivalence or shared runtime
-fix is claimed. Earlier RC7 and RC8 quick-close recordings also vary with timing;
-they are not confirmed good baselines for the owner's first-use report.
-
-A second capture identifies the late write's caller as the application's
-queued expansion-completion block: dismissed is followed by expanded 336 ms
-later. The first expansion's end-frame deadline is already 37 ms past when
-published; the repeat's deadline is still 63 ms ahead. A native Intel clock
-probe establishes that absolute and continuous clocks differ by only about
-5 microseconds on this boot. The corresponding earlier capture was 57 ms late
-on first use and 94 ms early on repeat. Static code queues expansion completion
-on the main queue after the deadline passes. This supports a stale queued update
-as the disappearance mechanism. It does not establish the timing regression's
-introducing revision; recorder overhead and separate rendering stalls remain.
-
-The actual RC6 runtime, 626ba481 (same source tree as 8866455f), also reproduces
-the first-close failure on the current installation with its matching identity
-library and ControlCenter AOT cache. Its uninstrumented first close begins
-fading, returns to opaque Wi-Fi details, then clears abruptly; the repeat fades.
-Its separately validated recorder observes dismissed followed 333 ms later by
-expandWithEndFrame, then expanded, then hidden. The repeat has no opening-state
-write after dismissal. Queued opening work can therefore outlive dismissal in
-both runtime revisions; changes after RC6 are not required for this reproduction.
-This comparison is not an RC6 release-image boot, does not establish historical
-failure frequency, and does not resolve the separate glassEffect fault. Native
-Published-value and recorder stress checks, make test and exact-runtime QEMU
-CLI checks passed before hardware tracing. The preferred runtime, identity and
-cache were restored; no runtime workaround was introduced.
-
-A cache control found that MenuBarAgent's installed AOT cache belonged to a
-different runtime and was not mapped. Rebuilding it with the active 90381db2
-runtime restores cache loading, but does not fix the first-close failure:
-matched-cache, old-cache and matched-cache-again trials yielded one first-close
-fade followed by two first-close failures. All three repeated closes faded.
-Thus the first passing trial is not evidence of a reliable cache repair for
-this symptom. The matching MenuBarAgent cache remains with the preferred runtime;
-no runtime, identity or ControlCenter-cache bytes changed in this control.
-
-The same three pairs each log the previously decoded glassEffect fault during
-the repeated close, about 463–571 ms after the close command starts. None logs
-it during the first close. Matching native framework UUID, log site and stack
-identify the message. The fault can accompany a fading close and is not required
-for the first-close disappearance. This does not explain all visible glass
-artifacts or establish native-equivalent glass update behavior.
-
-A six-witness ownership memo was also rejected before hardware deployment.
-It passed make test, native ARM/JIT/interpreter/AOT Optional and enum fixtures,
-and live-witness/table replacement checks, but its host microprobe improved the
-guest-owned case while slowing the native-type rejection case. Those measurements
-do not establish application benefit. The candidate was removed; its QEMU and
-hardware acceptance were not run. No shared runtime fix is established.
+Rejected: a six-witness ownership memo, because it slowed the native-type
+rejection case on a host microprobe.
 
 ## Control Center Wi-Fi return stalls: transaction delivery
 
-On 26B131 with runtime 019576f5 (installed library SHA-256 prefix 7d7c7887),
-clicking the Wi-Fi detail header to restore the full panel produces an interior
-animation pause. A screen recording without stack profiling contains a 265 ms
-gap between an intermediate and a completed panel frame. Replay is inactive.
+On 26B131, returning from Wi-Fi details to the full panel pauses mid
+animation (a 265 ms frame gap, replay inactive). Stackshots show long
+WindowServer waits (423.86 of a 452.78 ms interval; 294.10 ms in another)
+with little server work, while ControlCenter's main thread runs
+AttributeGraph updates, native Swift operations, hao callbacks and Swift
+value walks. The stall is delayed application transaction delivery, not
+rendering. Profiling lengthens intervals, so these are not animation
+timings, and removing the stalls alone would not prove 60 fps. An earlier
+low CPU figure for this transition is invalid: its input was not
+delivered.
 
-Chronological stackshots correlate the slow display intervals with
-ControlCenter's main-thread view-graph and layout work. In a repeat without
-screen capture, a 452.78 ms WindowServer frame interval contains 423.86 ms of
-waiting and 14.00 ms of server work. ControlCenter is executing during that
-wait; 77 of its 85 samples contain AttributeGraph's update stack. WindowServer
-is waiting in 84 of 85 samples, and MenuBarAgent in all 85. Another interval
-contains 294.10 ms of waiting and 17.06 ms of server work. The stacks include
-SwiftUI updates, native Swift operations, hao callbacks and Swift value walks.
-The immediate cause of these long gaps is delayed application transaction
-delivery, not hundreds of milliseconds of WindowServer rendering work.
+The cause of the excess graph work is unknown; native stack residency
+does not show native-equivalent invalidation. Measurements come from one
+machine (a recording indicator stayed visible even without capture)
+without a native ARM animation comparison. Metadata creation, missing type
+information and halo-related updates need separate tests.
 
-Reducing stackshot frequency from 5 ms to 20 ms still produces 336.00 ms and
-248.40 ms intervals, with 313.97 ms and 230.89 ms of WindowServer waiting.
-These are warmed repetitions in the same process. Profiling affects duration;
-these numbers must not be substituted for unprofiled animation timing. Normal
-frames in the same trace also contain server work around a refresh interval,
-so eliminating the long application stalls alone does not prove 60 fps.
+`VALUE_PROFILE=1` builds with `HAO_METADATA_COUNT=1` report value walks per
+metadata snapshot (root type, main-thread mode, time, calls, patches,
+refusals, flat-plan use and missing-field observations), in bounded tables
+that report drops; normal builds have no instrumentation. Counting changes
+dispatch paths, so its timings are diagnostic only, and zero missing-field
+observations do not prove coverage.
 
-The earlier phase tool's 14 ms "Wi-Fi back" CPU result is not valid evidence
-that this transition is cheap. Its Escape command uses osascript, discards
-stderr and ignores failure, without checking the resulting panel state. A
-reproduction of that exact command reports error -10810 and leaves Wi-Fi
-details open. Escape posted by the GUI helper does restore the full panel.
-The phase tool needs verified input delivery and before/after state checks.
-
-Initial frame-profiling scope: one physical Intel machine, unchanged installed runtime,
-header-click returns with video and with 5/20 ms chronological stackshots;
-AX state verification and reproduction of the phase tool's failed input.
-The no-capture runs still show a recent screen-recording indicator in the
-panel. Those runs did not include a fresh-image or native ARM animation comparison.
-The specific source of excessive graph work remains unknown: native stack
-residency does not establish native-equivalent invalidation or value semantics.
-Metadata creation, missing type information, and halo-related application
-updates require separate controlled tests. No runtime fix or smoothness
-acceptance is claimed.
-
-The measurement-only `VALUE_PROFILE=1` build now reports value walks when
-`HAO_METADATA_COUNT=1` is enabled. Each metadata snapshot includes root type,
-walk mode (bit 17 identifies the main thread), inclusive walk time, calls,
-patch/refusal counts, collect visits, flat-plan uses/leaves/builds, recursive
-aggregate fallbacks and failed field-count observations. The last type with
-missing fields is representative, not a complete missing-type inventory.
-Cached negative answers may avoid field inspection; zero observations do not
-establish complete metadata coverage. Tables are bounded and report drops.
-Snapshot reporting resolves names outside the counter lock; fork resets the
-lock and counters. There is no instrumentation in normal builds.
-
-The measurement build passes make test and five focused native/JIT/interpreter/
-AOT value fixtures (multi-payload enums, tuple/struct extra inhabitants,
-indirect enums and extended existentials), with metadata counting enabled for
-those fixtures. The deep-value fixture also matches native ARM for six shapes
-under JIT/interpreter/AOT/default policy, and reports both patched walks and
-flat-plan reuse with no dropped rows. The same enum fixture also matches the
-native ARM output in an x86 QEMU boot with the measurement build. Its timing includes instrumentation and nested
-work; it is not an animation acceptance measurement. Enabling metadata counting
-also changes runtime dispatch paths, so timings cannot be compared directly
-with a normal build.
-
-Physical measurements with a matching AOT cache now cover three AX-verified
-Escape returns and one verified header-click return. The Escape intervals
-contain 18,984 / 18,821 / 17,865 main-thread walks, 308,312 / 308,016 / 306,181
-collect visits and 97.14 / 97.30 / 84.49 ms of summed inclusive walk time.
-The header return contains 18,996 walks, 315,926 visits and 90.60 ms. Counters
-drop no rows. These intervals include the subsequent AX state query, not only
-the animation; idle snapshots contain zero or sub-millisecond walk work.
-
-The existing flat plans are already reused heavily: about 41,000 uses and
-155,000 visited leaves per Escape return, with zero plan builds or recursive
-aggregate fallbacks. Thus another aggregate-plan cache alone is not the
-missing optimization. BentoGridElementButton accounts for 1,144 root walks
-and 73,804 collect visits in every return, with 15.80–19.39 ms inclusive walk
-time; its wrappers contribute additional work. These counts identify a
-repeatable conversion target, not permission to skip value-dependent checks.
-
-Return metadata counters report zero first-seen heap results, zero replay
-hits and zero null results: 1,255–1,261 repeat requests for Escape, and 1,330
-repeat plus two static results for the header click. First-seen results are
-not allocation counts, and native-to-native requests are outside this counter.
-No failed field-count observations occur, subject to the cached-negative
-limitation above. These measurements do not establish a missing private
-metadata schema as the return bottleneck or justify replay as its fix.
-
-A native ARM SwiftUI trace on the same OS build now covers three independently
-verified Escape returns. The action-bracketed windows contain 2,910 / 2,777 /
-2,735 view-body updates and about 101,000–105,000 total update records. The
-complete export resolves every row. Native module content differs, these are
-instrumented windows rather than frame timings, and SwiftUI updates are not
-comparable directly to hao value-walk calls. Excess invalidation remains
-unproven. The previous native trace covered panel openings, not these returns.
-
-The original library and AOT bytes were restored and both panel processes
-restarted after measurement. No conversion optimization, metadata-coverage
-fix, fresh-image acceptance or end-to-end smoothness result is claimed yet.
+Each verified return has about 18,000–19,000 main-thread walks, 306,000–
+316,000 collect visits and 84–98 ms of inclusive walk time (intervals
+include the following state query). Flat plans are already reused with no
+rebuilds, so another aggregate cache is not the missing piece.
+BentoGridElementButton is a repeatable target (1,144 root walks per
+return). No first-seen metadata or replay hits occur (these are not
+allocation counts, and native-to-native requests are not counted), so
+missing metadata is not shown to be the bottleneck. A native ARM SwiftUI
+trace counts about 2,700–2,900 view-body updates per return; these are not
+comparable with value walks, and excess invalidation is unproven.
 
 ### Field-operation specialization candidate
 
-Flat plans now retain the proven type prefix and an operation for each remaining
-field. Common String and pointer/function/tag/byte/POD Optional operations use
-their precomputed offsets and discriminator rules directly. A payload whose
-type alone settles it can return its recorded pass class after the live outer
-discriminator is checked. Other proven prefixes enter the existing value rules
-directly; unknown or conversion-fact prefixes retain the generic walker.
+Flat plans now retain the proven type prefix and an operation per remaining
+field. String and pointer/function/tag/byte/POD Optional fields use
+precomputed offsets and discriminator rules; a payload whose type settles
+it returns its recorded pass class after the live discriminator is checked.
+Unknown prefixes use the generic walker. Live cases, existentials,
+ownership, patch capacity, recursion and weak storage keep their runtime
+checks, and no value is cached. A differential regression of 447,588
+changing-value calls matches the unplanned walk.
 
-The plan's existing metadata generation, source, mode, depth and layout-callback
-keys still apply. Live enum cases, existential payloads, ownership decisions,
-patch capacity, recursion limits and weak storage retain their runtime checks.
-No object or current value is cached. Surveys and the unpruned differential
-oracle do not use these operations. The retained plan costs 32 additional bytes
-per leaf, with the same leaf-count and table bounds and publication lock.
+Generic `collect_inner` entries per return fall from about 185,000 to
+55,000 and inclusive walk time from 84–97 ms to 60–70 ms (diagnostic
+timings), but total collect visits fall only from 315,926 to 303,685,
+since live checks remain. The visible pause plainly remains: the largest
+changed-frame gap in the first 1.5 s stays near 233 ms, against 233–283 ms
+before (a fixed-window metric, not FPS or settled time). No smoothness
+acceptance is claimed.
 
-The differential regression exercises 447,588 calls across changing values and
-all byte discriminators in raw scratch storage for optionals, enums, functions
-and strings, six source/publication modes and three patch capacities. Invalid
-values followed by valid ones do not poison the plans. Nonzero-capacity calls
-match the unplanned walk's result, patches and refusal classes. Twelve focused
-gates pass, including native ARM/JIT/interpreter/AOT value fixtures, deep values
-and the native layout/table oracle. make test passes in measurement/test-switch
-and normal configurations. The production candidate also matches native ARM
-output for the enum and deep-40 fixtures in QEMU. The VM's GUI session was
-stopped to complete the CLI gate; this is not application acceptance.
-
-The physical comparison confirms reduced conversion work, but not elimination
-of the stutter. In three verified Escape returns, generic `collect_inner`
-entries fall from 184,446–186,120 to 53,588–56,910. Summed inclusive diagnostic
-walk time falls from 84.49–97.30 ms to 59.75–70.40 ms. In the verified header
-return, entries fall from 191,077 to 57,816 and time from 90.60 to 69.81 ms;
-both intervals contain 5,781 patch-producing walks and no refused walks or
-dropped counter rows. Total collect visits fall only from 315,926 to 303,685:
-many live value checks remain necessary even after their type prefix is cached.
-These intervals include AX state validation. Content and background activity
-vary, and instrumentation changes dispatch paths; the timings are diagnostic.
-
-Three normal-build header returns with the matching AOT cache still have a
-232.78 ms largest changed-display-frame gap within the first 1.5 seconds of
-input. Baseline captures have 282.66 / 232.78 / 232.78 ms gaps under the same
-procedure. The initial interval from pre-input idle is excluded. This fixed
-window metric is not animation FPS or settled time. After restoring the original
-library and cache and restarting both panel processes, three further returns
-have 232.78 / 266.03 / 249.40 ms gaps. The small series and frame quantization
-do not establish a reliable reduction of the main pause; it plainly remains.
-No smoothness acceptance is claimed. The temporary cache overlay was unmounted
-and the original runtime/cache hashes verified after the comparison.
-
-Normal builds also exclude the startup `.mdreplay` call and reject direct replay
-startup. The recorder and test-switch replay fixture remain diagnostic tools.
-This retires speculative captured-call replay from normal startup; it does not
-implement the proposed persistent `.swmd` format, serializer, verifier or native
-metadata resolver. Those requirements are separate from value-conversion plans.
+Normal builds no longer run startup `.mdreplay` and reject direct replay;
+the persistent `.swmd` format, verifier and resolver are separate work.
 
 ### Nested present-payload plans
 
-Supported Optional field operations now retain an immutable program for their
-present payload: a plain aggregate's flattened fields, or the next proven field
-operation. The live discriminator still selects nil versus present. Unsupported
-cases, surveys, nesting limits and declined subtrees use the existing walker.
-The outer generation/source/mode/layout key covers the entire program tree.
-Construction is bounded to 16 payload levels and 4096 retained leaves total;
-failed or losing publications free all owned subtrees. Each leaf adds one pointer.
+Supported Optional field operations now keep an immutable program for the
+present payload (bounded to 16 levels and 4096 leaves); the live
+discriminator still selects nil or present, and unsupported cases use the
+walker. Native ARM, JIT, interpreter and AOT agree for tuples nested up to
+16 levels. Under Rosetta a 16-level walk drops from about 0.55 to 0.33 µs;
+depths 32/33 still refuse. No frame timing is claimed.
 
-The differential oracle now checks zero-capacity calls and unresolved metadata
-identity as well as patch order, refusal classes and successful pass classes.
-Changing raw-byte tests include nested aggregates, two patch-producing nils,
-all six source/publication modes, capacities 0/1/8 and payload depths 30–33.
-Native ARM, JIT, interpreter and AOT agree for supported Optional tuples nested
-1/8/16 levels. Eleven focused fixtures pass; one newly recorded pre-existing
-failure is expected. The normal runtime's make test passes at 200000 oracle
-records. No hardware animation or image-acceptance claim is made for this change.
-
-Three interleaved host runs at 100000 walks each reduce an eight-level present
-Optional tuple from 0.31–0.40 to 0.19–0.22 microseconds per walk, and a 16-level
-one from 0.50–0.58 to 0.31–0.36. Depths 32/33 still refuse as before. These are
-Rosetta microbenchmarks, not physical frame timings or a Control Center estimate.
-
-The new `guest/svoptionalxi` known-failure fixture preserves a separate existing
-representation gap: `Optional<(C??, Int)>` needs three pointer inhabitants along
-its selected path, while `selected_walk` admits at most two. With an inner outer
-nil, strict mode refuses; report-only forwarding leaves the arm64 word 1 for a
-native tuple witness, which faults in `swift_retain`. Native ARM succeeds and
-the previous field-operation runtime fails identically. This optimization does
-not expand the XI representation policy or claim that gap fixed.
+The new `guest/svoptionalxi` known-failure fixture records an existing gap:
+`Optional<(C??, Int)>` needs three pointer inhabitants on its path but
+`selected_walk` admits two, so a native tuple witness faults in
+`swift_retain` where native ARM succeeds; the previous runtime fails
+identically. It is not fixed.
 
 ### Bound nested enum settlement to the graph
 
-The runtime-laid multi-payload enum proof remains valid within its existing
-layout checks. Its eager whole-payload check, however, recursively called
-`settled_node` for nested enums before the bounded graph builder could visit
-them. A cold host chain of 512 such enum types spent about 738 ms in that
-check, and a 1025-level chain about 4.4 s. The latter was marked whole without
-going through the graph's depth cap. No incorrect valid-value result was
-observed; this was repeated type analysis outside the intended traversal bounds.
-
-Nested enum payloads now use a completed current-epoch graph node as their
-only whole shortcut. Otherwise the outer enum establishes only its own layout,
-and the existing heap-stack graph checks its children under its normal limits.
-Struct payloads already return whole=false unless independently proven opaque,
-so they cannot reintroduce recursive enum settlement. Incomplete, failed and
-old-epoch graph nodes do not provide this shortcut.
-
-The host regression checks cold chains through depth 1025, completed graph
-convergence, and unresolved nil-bearing children including a struct wrapper.
-It asserts settlement decisions rather than elapsed time. Seven focused
-native/differential fixtures pass, including newly nested generic enum values
-under native ARM, JIT, interpreter and AOT. make test passes with 20000 oracle
-records after this correction. The private direct-check comparison fell to
-about 3.4 ms at depth 512 and 9.4 ms at depth 1025; these timings exclude full
-graph construction and do not establish application or animation performance.
+The multi-payload enum proof's eager whole-payload check recursed into
+nested enums before the bounded graph builder saw them: a 512-level chain
+spent about 738 ms and a 1025-level chain 4.4 s, bypassing the depth cap.
+Nested payloads now use only a completed current-epoch graph node as a
+shortcut; otherwise the graph checks them under its normal limits. No
+incorrect value was observed. The direct check drops to 3.4 and 9.4 ms,
+excluding full graph construction; no application performance follows.
 
 ## Inline pointer stripping candidate
 
-The diagnostic profile reports 152433/154212 XPACD x17 helper calls in two
-warm MenuBarAgent opens (14.422/14.383 ms in the helper-class timer), and
-11130/10658 in ControlCenter. XPACI/XPACD now emit the same bit transform as
-a64_xpac directly in the block: bit 55 selects the sign-extending upper half;
-the lower half preserves bits 46:0 and, for data pointers, the top byte.
-Live NZCV is saved before host flag operations. Invalid encodings still fall
-back to the interpreter's undefined-instruction handling; XPACLRI is unchanged.
-The new sequence removes one helper call per XPACI/XPACD and introduces no
-guest dispatch exit. Authentication and pointer-validation rules are unchanged.
-
-The instruction fixture matches native ARM in JIT, interpreter, helper-only
-JIT and AOT (1614 rows), including live/dead NZCV for both strip forms. The
-existing pointer-strip fixture also matches native in JIT/interpreter/AOT for
-tagged values, guest return sentinels, native callbacks, threads and signal
-handlers. Six alternating physical Intel runs (first discarded) reduce the
-pointer-strip loop median user CPU time from 0.36 to 0.06 s at five million
-iterations, with counters disabled and native-equivalent output. The final
-clean gate passes 224 checks, zero failures, one expected Rosetta skip; all
-requested native oracle modes at 200000 plus the dedicated PAC mode pass.
-
-In two instrumented Control Center opens, XPAC helper calls fall to zero in
-both processes, from 152433/154212 in MenuBarAgent and 11130/10658 in
-ControlCenter. With the retained stack-pair change, translated counters are
-346.884/325.637 ms and 84.649/72.619 ms respectively, versus baseline
-357.959/351.381 and 82.554/75.518 ms. These are all-thread interval totals;
-inlining also moves work from the helper state into the translated state.
-Settled times are 1795/1595 ms versus 1662/1612 ms. This does not establish an
-end-to-end improvement or meet the approximately one-second target. Diagnostic
-instrumentation and small sample counts limit causal timing claims. The
-original library bytes/environment were restored and verified after each group;
-post-run harvests reported no crashes, respawn loops or refusals.
+XPACI/XPACD now emit the a64_xpac bit transform inline (bit 55 selects the
+upper half; the lower keeps bits 46:0 and, for data pointers, the top
+byte), saving live NZCV first. Invalid encodings still trap; XPACLRI is
+unchanged. This removes one helper call per instruction (about 152,000 per
+MenuBarAgent open). Native fixtures match in all engines. On physical
+Intel a strip loop drops from 0.36 to 0.06 s. In two Control Center opens
+helper calls fall to zero, but settled times (1795/1595 vs 1662/1612 ms)
+show no end-to-end gain and do not meet the one-second target.
 
 ## Rejected narrow-store MOVK candidate
 
-Sampled metadata wrappers contain isolated MOVK writes to the high half of
-pointer-authentication modifiers. Reusing the live-flags halfword store for
-lone 64-bit MOVK when flags are dead reduced that case from seven x86
-instructions to two. All native oracles and the clean full gate passed
-(224 passes, zero failures, one expected skip).
-
-Physical Intel measurements reject that general lowering. In six alternating
-runs (first discarded), the modifier-only loop improved from 0.30 to 0.23 s
-median user CPU time, but the loop with immediate full-register consumers
-regressed from 1.02 to 2.63 s. Both use 100 million iterations and match native
-output. Partial-store forwarding is the likely cause of the consumer penalty;
-the timing, rather than that inference, determines the rejection. The previous
-full-register merge is restored. Additional halfword-position fixture coverage
-is retained; the pre-existing live-NZCV path is unchanged.
+Rejected because a lone-MOVK halfword store, though faster alone (0.30 to
+0.23 s), slowed loops with immediate full-register consumers from 1.02 to
+2.63 s on physical Intel. The full-register merge stays.
 
 ## Aligned stack-pair load candidate
 
-The 2026-12-02 laptop profile repeatedly samples MenuBarAgent's metadata-cache
-lookup (+0x2d84), especially its two-LDP return block (+0x2dc4). Aligned SP-based
-64-bit LDP now stores the vector's low and high lanes directly into guest CPU
-state. This removes four x86 instructions per pair (one address copy and three
-GPR extraction/shuffle instructions), preserving the single 16-byte atomic
-load, destination order, flags and writeback. Unaligned offsets and other bases
-retain the prior path. No application/image/PC condition is introduced.
+Aligned SP-based 64-bit LDP, frequent in MenuBarAgent's metadata-cache
+lookup, now stores both lanes directly into guest state, saving four x86
+instructions per pair while keeping the single atomic 16-byte load, order,
+flags and writeback. Other forms are unchanged; no application, image or
+PC condition is used. Native fixtures match. A Rosetta loop did not
+improve; on physical Intel a loop of aligned LDPs drops from 0.44 to 0.34
+s, but two Control Center opens show no latency gain.
 
-The focused fixture matches native ARM under JIT/interpreter/AOT for 131072
-lane/NZCV/writeback cases. The clean full gate passes 224 checks, with zero
-failures and one expected skip; native instruction oracles at 200000 and the
-LSE2 concurrency/read-only controls pass. A Rosetta loop did not improve.
-On physical Intel, six alternating runs (first discarded) reduce median user
-CPU time from 0.44 to 0.34 s for 100 million iterations of four aligned LDPs,
-with counters disabled. LDP alone yields translated counters of
-337.839/339.858 ms in MenuBarAgent and 83.531/83.077 ms in ControlCenter;
-settled times are 1678/1630 ms. The loop establishes cheaper instruction
-execution, but these two opens do not establish an application latency gain.
-
-Gate-reader follow-up: the first clean full run had 222 passes, two failures
-and one expected skip. A valid strlen first report was hidden by grep's
-"Binary file ... matches" output when a later nested-fault prefix contained
-NUL bytes. faultstack now reads the actual first line with text-mode grep;
-its accepted fault locations are unchanged. Replay accepts the two captured
-strlen reports and still rejects the two diagnostic-prerequisite
-hao_signal_forward reports. The malformed later prefix remains a diagnostic
-limitation; no signal-stack implementation was changed. A serial rerun passes
-JIT/interpreter depths 0–27 and the overflow at 28.
-
-The other failure was a pre-existing AOT link-array realloc exposed under
-exit_direct after a compiler inlining change (previously translate_insn).
-Its cold translation-time edge is now explicitly recorded in the lint allow
-file; no allocator call was added. Both normal and TEST_SWITCHES lint pass.
-The full corrected gate passes: 224 passed, zero failed, one expected skip.
+`faultstack` now reads its first report line in text mode, after grep
+hid a valid report behind "Binary file matches"; the malformed later
+prefix remains a diagnostic limitation. A pre-existing AOT link-array
+realloc is recorded in the lint allow file.
 
 ## Process-wide identity hooks
 
@@ -8760,164 +8394,87 @@ has not been established as correct.
 
 ### Swift value certification frequency: provenance census
 
-A value-walk count does not count SwiftUI graph updates. A single update can
-copy, destroy, lend and publish multiple values, with each operation requiring
-its own live-value checks. Existing type/mode counters cannot establish which
-of these operations explains repeated walks, nor establish excess invalidation
-relative to native execution.
-
-A `VALUE_PROFILE=1` build with `HAO_METADATA_COUNT=1` now emits
-`hao-value-route` JSON rows at the existing metadata snapshot notification.
-Rows separate the root type, active type, boundary reason, source mode,
-main-thread flag, guest caller, native callee, active guest callback and enclosing
-native target (image UUID plus offset).
-Missing address identities are explicitly unresolved. Counters record
-certification calls, partial retries, failed certifications, patch-producing
-calls and number of returned patch records. They describe certification before
-later ownership filtering or encoding; they do not count actual byte writes.
-A retry contributes one root certification here and two walks to the existing
-value profile. Null-storage failures can contribute a route without a walk.
-Native-owned storage final destruction is counted separately; explicit survey
-and audit-only walks are outside this census.
-
-The table retains no value or value-storage address. It has 16,384 rows and a
-64-probe bound per update; dropped calls are reported in each snapshot. Updates
-and snapshot resets are serialized, and the fork-child reset clears inherited
-counts. Name/address resolution and allocation occur only after the snapshot
-has detached. Timing ends at the successful initial walk (before pass-note logging), null
-storage detection (before refusal reporting), or completed retry/refusal decision
-(including that reporting). It includes nested callbacks and cannot be summed
-as exclusive CPU or frame time. The two census tables snapshot independently;
-active calls may straddle their boundaries. Profiling also uses the existing
-metadata-count dispatch path, so normal-build frame evidence remains a separate
-gate. Normal builds contain no route census.
-
-Validation: the host fixture exercises real scalar and nested-optional
-certification, both conversion directions, concurrent counts, snapshot reset,
-the fork-child reset hook and saturation/drop accounting. Native ARM compared
-with translated witness, result-publication, borrowed-view, enum, tuple and
-indirect fixtures passes with counting enabled. These checks validate the
-instrumentation; they do not identify a redundant Control Center conversion
-or prove native-equivalent graph-update frequency.
+A value-walk count is not a SwiftUI update count: one update can copy,
+destroy, lend and publish several values, each with its own live checks,
+and type counters alone cannot show which operation repeats or whether
+invalidation exceeds native. `VALUE_PROFILE=1` builds with
+`HAO_METADATA_COUNT=1` now emit `hao-value-route` rows per snapshot,
+keyed by root and active type, boundary reason, source mode, main-thread
+flag, guest caller, native callee, active guest callback and enclosing
+native target (image UUID plus offset; unknown addresses are marked
+unresolved). They count certifications, retries, failures and patches
+before ownership filtering or encoding, not byte writes. The table holds
+no value addresses, is bounded (16,384 rows, 64 probes) with reported
+drops, and is reset on fork. Times include nested callbacks and are not
+exclusive CPU or frame time; the two census tables snapshot independently.
+Profiling changes dispatch paths, so normal-build frame evidence remains a
+separate gate; normal builds have no census. Fixtures validate the
+instrumentation only, not a redundant Control Center conversion or
+native-equivalent update frequency.
 
 ### Bare native addresses are not certified by metadata-shaped bytes
 
-An unexported native function could acquire a permanent exact/no-scan bridge
-plan when one call's registers pointed to readable words resembling a Swift
-value witness table. Readability and equality to the target address did not
-establish that those words were metadata. A synthetic ordinary C function and
-three stack words reproduced the promotion; after clearing all argument
-registers, its later calls still used the cached zero argument mask.
-
-Remove this speculative promotion. Unknown entries retain conservative
-argument scanning and the existing bounded ObjC discovery. Named Swift value
-witnesses, metadata accessors and explicitly listed runtime refcount functions
-keep their exact routes. Value conversion, ownership and witness interception
-remain separate checks. A future bare-witness optimization needs an admission
-source that establishes metadata identity, not just readable bytes in a caller's
-registers.
-
-The regression strips a native fixture's local function name, presents the
-metadata-shaped words, clears them, and requires scanning on both calls. It
-fails against the previous runtime and passes after the change; a known
-`swift_retain` binding remains exact with its raw route. Normal-build `make
-test` and native/differential witness, publication, enum, tuple and indirect
-fixtures pass. Conservative scanning may cost more for previously inferred
-unexported witnesses; no animation performance conclusion follows from this
-correctness test, and it does not establish that this inference caused the
-observed Control Center stutter.
+An unexported native function could gain a permanent exact/no-scan bridge
+plan when one call's registers pointed to readable words resembling a
+Swift value witness table; later calls then skipped argument scanning.
+Readable bytes do not establish metadata identity, so that promotion is
+removed: unknown entries keep conservative scanning and bounded ObjC
+discovery, while named witnesses, accessors and listed refcount functions
+keep exact routes. A regression fails before and passes after. Formerly
+inferred unexported witnesses may cost more to scan; this is not shown to
+cause the Control Center stutter.
 
 
 ## Native callback contracts precede leaf inference
 
-The leaf fast path returned before the existing native-call-site callback
-contract lookup. Such a contract describes the caller's argument/result ABI
-regardless of which guest body it reaches; a short leaf body does not override
-that mapping. The same lock-free lookup now runs before leaf classification,
-under its unchanged signature-tag guard. Explicit tagged recipes are unchanged.
-
-Validation: callback-route, deep-callback and Swift callback conversion/refusal
-fixtures pass alongside value-route, nested-plan and bare-witness regressions;
-the native callback contract unit gate passed in make test. Independent source
-review accepted the precedence change. This is a source-path correction: no
-end-to-end fixture combining a registered return-PC contract and a leaf body,
-and no Control Center causal or performance claim, has been established.
+The leaf fast path returned before the native-call-site callback contract
+lookup, although such a contract fixes the caller's ABI whatever guest body
+it reaches. The lookup now runs before leaf classification, under its
+unchanged signature-tag guard. This is a source-path correction: no
+end-to-end fixture combines a return-PC contract with a leaf body, and no
+Control Center effect is claimed.
 
 ### Bounded persistent Optional metadata
 
-The previous captured-call replay experiment cannot establish persistent
-metadata correctness: it runs accessors again and does not preserve already
-built records. The `.swmd` v1 consumer now relocates complete supported Optional
-records and registers them through Swift's canonical-specialization API. It
-checks the complete file before publication and uses returned canonical
-pointers for dependent records. All adopted storage remains live; a failed
-later registration cannot invalidate pointers already held by Swift.
-
-Tested scope: source-defined static POD struct arguments, one and two Optional
-levels, two independent byte-identical captures, fresh-process adoption before
-the guest accessor, already-existing canonical metadata, a mixed existing/new
-dependency, eight concurrent loaders, and ordinary AOT-directory startup.
-Native ARM nil/some/nested copies agree with JIT, interpreter and loaded-AOT
-guest results. Identity,
-format, forward/cyclic dependencies, pointer overflow, late-record pointer,
-checksum, truncation, writable-file and symlink controls reject without
-registering any record. The native descriptor guard rejects a layout-string
-prefix; unsupported ownership/address-sensitive witness flags refuse. Revoking
-read access to a guest metadata page also refuses through guarded reads before
-the fixture restores the original protection. The producer is available only in test-switch builds.
-
-Limits: this is an end-to-end bounded consumer and fixture gate, not general
-`hao aot` discovery/generation. General generic types and dynamically built
-argument metadata are unsupported; no application artifacts or Control Center
-coverage have been established. The native Optional descriptor shape and all
-code/cache identities must match. No target-laptop or release-image acceptance
-is implied by host native/Rosetta fixtures.
+Captured-call replay reruns accessors and cannot establish persistent
+metadata correctness. The `.swmd` v1 consumer instead relocates complete
+supported Optional records, checks the whole file, and registers them
+through Swift's canonical-specialization API, using returned canonical
+pointers for dependents and keeping all adopted storage live. It is tested
+on static POD struct arguments with one or two Optional levels, including
+existing canonical metadata, concurrent loaders and AOT-directory startup,
+with native-equal results; malformed, stale, writable and symlinked files
+are rejected before any registration. The producer exists only in
+test-switch builds. Limits: no general `hao aot` generation, no generic or
+dynamically built argument metadata, no application artifact or Control
+Center coverage, exact identity matching required, and no target-hardware
+or release-image acceptance.
 
 ## Class-bound existential ownership is a reusable type decision
 
-Ordinary class-bound existential values at witness/storage boundaries already
-return the owned pass without reading their object or conformance words. Admit
-that same outcome to the static type memo and aggregate plans after their
-existing size, facts and architecture-difference gates. This removes repeated
-inner walks without caching a live value. Publication still checks conformances;
-opaque, extended and special existential representations retain their existing
-paths. Source mode, known layout, facts generation and depth bounds are unchanged.
-
-Validation: `make test` passes with value profiling and test switches enabled.
-The field-operation differential oracle covers ordinary class-bound
-and AnyObject values, nested nils and an opaque existential holding a nested nil.
-Missing conformance words still refuse publication in each source mode while
-witness mode keeps its existing owned policy. Native ARM comparisons cover
-copied, borrowed and retained ordinary class-bound references through final array
-release, extended existential copies, indirect values, native final destruction
-and sealed storage; facts and architecture-difference regression fixtures also
-pass. A diagnostic microprobe confirms the AnyObject inner walk
-count falls to zero while root collection remains. These checks do not establish
-an application frame-time benefit; boundary setup and ownership operations still
-run, and a zero-patch observation alone never authorizes skipping another type.
+Ordinary class-bound existentials at witness/storage boundaries already
+take the owned pass without reading their words; that outcome is now
+admitted to the static type memo and aggregate plans after the existing
+size, facts and architecture-difference gates. No live value is cached;
+publication still checks conformances, and opaque, extended and special
+existentials keep their paths. Differential and native ARM ownership
+fixtures pass, and the AnyObject inner walk count falls to zero. No
+frame-time benefit is established; a zero-patch observation never
+authorizes skipping another type.
 
 ## Combined value optimizations: animation limit
 
-A normal-build Control Center Wi-Fi-detail return comparison of the earlier
-field-plan specialization and combined nested plans, bounded enum settlement,
-class-bound memo and bridge correctness changes does not establish an animation
-smoothness improvement. Six warmed returns per condition gave median worst
-region display-update gaps in the first 500 ms of 182.89 ms baseline, 182.90 ms
-combined and 166.27 ms restored baseline. Separate timestamped video crops still
-showed a roughly quarter-second visible pause. Matching AOT and loaded runtime
-identities were verified; diagnostic counters were disabled. No application
-metadata artifact was installed, so this does not measure persistent metadata.
-
-Chronological 5 ms and separate 20 ms/no-recorder traces show long WindowServer
-wait intervals while ControlCenter performs synchronous dependency-graph and
-native/runtime work. They do not identify a single dominating function or the
-individual views owning those updates. Private SwiftUICore frames remain
-unnamed even against the matching native cache. AttributeGraph layout-descriptor
-comparison is value comparison, not by itself visual-layout work. Inclusive
-caller stacks are not exclusive bridge cost. Lower conversion counts or timings
-must not be presented as proof of more animation images or eliminated stalls.
-The measured application and transition do not establish wider OS or image
-acceptance; view/type attribution and a reproducible frame benefit remain open.
+Together, the field plans, nested plans, enum settlement, class-bound memo
+and bridge fixes do not make the Control Center Wi-Fi return smoother:
+over six warmed returns per condition, median worst gaps in the first
+500 ms were 182.89 ms baseline, 182.90 ms combined and 166.27 ms restored
+baseline, and a roughly quarter-second visible pause remains. Persistent
+metadata was not installed. Traces show long WindowServer waits during
+synchronous graph and native/runtime work without a dominating function
+or identifiable views; private SwiftUICore frames stay unnamed, and
+inclusive stacks are not exclusive bridge cost. Lower conversion counts
+must not be presented as more frames or removed stalls; view attribution
+and a reproducible frame benefit remain open.
 
 ## Fused import calls and the raw route's guard
 
@@ -9019,157 +8576,106 @@ the cache. A change, inside an instruction, to a register that instruction
 writes is lost, as before the cache. The interpreter still repeats a faulting access with the
 address it had computed.
 
-Explicit metadata snapshot observer build support
-------------------------------------------------
-A dedicated build may link a metadata observer object and invoke it from the
-explicit metadata-notification snapshot. The observer receives the observed
-metadata roots after the counter lock is released. Ordinary builds neither
-reference the observer nor link its dependencies; there is no runtime plugin
-path. This adds capture plumbing, not persistent metadata coverage.
 
-Validation: make test passed. A linked reader compiled successfully and decoded
-matching native ARM and x86 CLI dependency graphs on repeated snapshots. Target
-application capture and persistent artifact adoption remain unverified.
+## Explicit metadata snapshot observer build support
 
-Explicit capture builds also report successfully rewritten Swift callback
-fields after releasing the guest writer lock. A reader can then preserve the
-exact typed bridge selected by that field, rather than reconstructing a bridge
-from the guest target alone. Ordinary builds have no field observer calls.
-Validation: make test passed; the linked target observer resolved 117 captured
-value-witness callback references to their rewritten fields. This remains
-capture plumbing; persistent metadata adoption is a separate, unverified gate.
+A dedicated build may link an observer called from the metadata snapshot,
+outside the counter lock, with the observed roots, and may report
+rewritten Swift callback fields so a reader keeps the exact typed bridge.
+Ordinary builds reference no observer and have no plugin path. A linked
+reader decodes matching native ARM and x86 dependency graphs and resolved
+117 callback references. This is capture plumbing; application capture
+and artifact adoption are unverified.
 
-Persistent dependency-graph format and early registration (in development)
-------------------------------------------------------------------------
-Version 2 carries bounded dependency objects, keys and explicit relocations.
-The consumer requires a trusted system directory, matching guest/cdhash, runtime,
-Swift and cache identities, and the corresponding cache-provider ABI header.
-It runs only for a main image, after callback rewriting and before Swift/ObjC
-registration. All admitted keys must depend on that image. Fixed guest value
-arguments are supported; lazy, resilient and guest class metadata are refused.
-Ordinary v1 artifacts retain their existing admission and registration path.
+## Persistent dependency-graph format and early registration (in development)
 
-The native cache provider publishes process-lifetime maps with atomic entry
-activation. It normalizes generic witness arguments by conformance descriptor.
-Generic records enter Swift's ordinary canonical cache with completed provider
-data; no metadata accessor is used to manufacture the captured object. Data
-and maps remain retained after publication, including partial adoption.
+Version 2 carries bounded dependency objects, keys and relocations. The
+consumer requires a trusted system directory, matching guest/cdhash,
+runtime, Swift and cache identities and the cache-provider ABI header; it
+runs for a main image only, after callback rewriting and before Swift/ObjC
+registration, and every admitted key must depend on that image. Fixed
+guest value arguments are supported; lazy, resilient and guest class
+metadata are refused. v1 artifacts keep their path. The native cache
+provider publishes process-lifetime maps with atomic activation,
+normalizes generic witness arguments by conformance descriptor and enters
+records into Swift's canonical cache with completed data, never through
+an accessor; data stays retained even after partial adoption.
 
-Validation so far: structural/truncation/stale-identity graph tests; provider key
-equivalence and concurrent-publication tests; library build. Normal-runtime
-adoption, Swift ownership/concurrency equivalence, cache-provider integration,
-image packaging and application acceptance remain UNTESTED. This is not an
-accepted release feature; no new performance or coverage claim is established.
+Graph and provider tests pass; on physical Intel, generic values with
+owned references, concurrent construction, 64 exact destructions and
+canonical identity match native ARM, and fresh JIT and AOT processes adopt
+all packaged generic records. Normal application activation and
+auxiliary/witness adoption remain unverified; fixture results establish
+neither complete metadata coverage nor speed, and this is not an accepted
+release feature.
 
-Graph provider validation: the runtime gate passes at the auxiliary-key
-validation revision. A native ARM reference and the physical Intel target
-agree on generic values containing owned references, concurrent construction,
-64 exact destruction events and repeated canonical identity. Both JIT and AOT
-fresh processes adopt all three packaged generic records. The rebuilt cache
-loads in a private target process and exposes the expected provider header.
-The provider placement template matches native linker output at three addresses.
-Normal app activation and auxiliary/witness adoption remain application gates;
-these fixture results do not establish complete metadata coverage or speed.
+Admission refuses, besides malformed records: tuple keys whose label
+length and hash differ from the metadata's labels, shared-cache references
+into an image's zero-fill sections (process-local memory such as the Swift
+metadata pool), and generic records the cache provider would not answer
+in the request's own form, so Swift never constructs one in their place.
+A companion for another runtime, cache or guest build is refused from its
+header. Refusals are final for the run and recent region answers are
+reused; with verbose logging the summary gives the time taken and the
+unregistered records by reason and family. The installer keeps version 2
+companions bound to their guest, cdhash and runtime, and the release tool
+checks their extents, hash and native cache. Graph admission itself needs
+a provider cache and is exercised only on the target, not by the
+repository's tests.
 
-System shared-region permission lookup
--------------------------------------
-The first boot with the provider exposed a difference from private-cache tests:
-`mach_vm_region` returned the outer shared submap's read-only permissions for
-both writable provider data and executable Swift code. The graph consumer
-therefore refused valid records. It now descends submaps with
-`mach_vm_region_recurse` and checks the actual leaf range and permissions; it
-does not change protections or disable admission checks.
+## System shared-region permission lookup
 
-On the physical Intel target, the leaf lookup admits all eight records in a
-fixture including an allocated conditional witness table. Values, 64 exact
-destruction events, 64 concurrent workers and repeated canonical identity match
-native ARM. The runtime gate passes (2,000 oracle records per mode for this
-permission-only change). Application adoption and the extended fixture's AOT
-run remain pending. No application coverage or performance claim follows from
-this fixture.
+On the installed system `mach_vm_region` reported the outer shared
+submap's read-only permissions for both writable provider data and Swift
+code, so valid records were refused. Admission now descends submaps with
+`mach_vm_region_recurse` and checks the leaf range and permissions;
+protections and checks are unchanged. An eight-record fixture with a
+conditional witness table is admitted and matches native ARM; its AOT run
+and application coverage were not checked.
 
-Metadata admission must not request per-page VM statistics
---------------------------------------------------------
-The full recursive VM query in the permission fix made small metadata graphs
-spend seconds in the kernel. In-process samples of an eight-record target
-fixture repeatedly stopped at mach_vm_region_recurse inside graph_memory,
-including constructor and witness validation. A native watchdog cut the trial
-off after eight CPU seconds. The short recursive query supplies the same leaf
-range/protection information without requesting resident/dirty-page statistics.
-Both graph admission and the native-call validator now use that short form.
-No permission check or VM protection is removed or relaxed.
+## Metadata admission must not request per-page VM statistics
 
-The bounded eight-record preparation trial now finishes in about 0.2 seconds.
-The captured application graph prepares in 2.1 seconds with 3,120 of 4,824
-packaged records adopted; the diagnostic exits before guest registration or
-entry, so that is not a GUI acceptance or first-open timing. The production
-runtime gate passes with 2,000 oracle records per mode. JIT and AOT fixture
-execution match native ARM values, ownership, concurrency and canonical
-identity. Full application operation and release-image acceptance remain
-separate gates. The private diagnostic watchdog and self-sampler are not part
-of the shipped runtime.
+The full recursive VM query spent seconds in the kernel for small graphs.
+The short query gives the same leaf range and protection without page
+statistics and is now used by graph admission and the native-call
+validator; no check is relaxed. An eight-record preparation takes about
+0.2 s, and the captured application graph prepares in 2.1 s with 3,120 of
+4,824 records adopted, measured before guest entry, so not a GUI or
+first-open timing.
 
 
-Captured guest metadata on the installed Intel system
-----------------------------------------------------
-Runtime `73150b77` boots from a read-only system snapshot with the rebuilt
-provider cache and matching metadata companions. Normal ControlCenter startup
-logs confirm 3,120 of 4,824 packaged graph records adopted. MenuBarAgent adopts
-119 Optional/POD records. Both processes load signed mapped AOT text from the
-system volume. The same runtime previously passed bounded Wi-Fi, Bluetooth and
-media UI trials with copied AOT and captured metadata active.
+## Captured guest metadata on the installed Intel system
 
-The exported workload contains 6,422 objects; only 4,824 have a supported closed
-guest-dependent graph, and not all packaged records are admitted. Unsupported
-records retain ordinary Swift construction. This is not zero metadata work,
-complete application metadata coverage, or a 0.8-second/60-fps result. The UI
-checks disable frame capture and establish functionality only.
-Representation/ownership audit diagnostics still appear in application logs;
-fixture native parity does not establish whole-application correctness.
-Independent review and reproducible release-payload acceptance remain pending.
-The installed experiment preserves its prior runtime archive and snapshots.
+With the provider cache and companions on a read-only system volume,
+ControlCenter adopts 3,120 of 4,824 packaged graph records at startup and
+MenuBarAgent 119 Optional/POD records, and both load mapped AOT text.
+First-use and two warm Wi-Fi, Bluetooth and media cycles (24 actions) pass
+with no process restart. Of 6,422 exported objects only 4,824 have a
+supported closed graph and not all are admitted; the rest use ordinary
+Swift construction. This is not zero metadata work, full coverage or a
+0.8 s/60 fps result; the checks ran without frame capture and show
+function only. Audit diagnostics still appear, fixture parity does not
+establish whole-application correctness, and independent review and
+reproducible release-payload acceptance are pending.
 
-Installed ordinary processes also pass first-use and two warm Wi-Fi, Bluetooth
-and media expansions, returns, dismissal and reopening: 24 admitted actions,
-with unchanged ControlCenter/MenuBarAgent PIDs. The original warm attempt used
-a numeric AX path displaced by the recording badge; it was excluded and
-repeated with the helper's existing semantic identifiers. Normal logging was
-restored before these checks. The laptop is left running the installed build.
+## Metadata counts must distinguish adopted heap-backed records
 
-Metadata counts must distinguish adopted heap-backed records
-----------------------------------------------------------
-The location-based metadata diagnostic classified relocated .swmd objects as
-runtime-built because their storage is on the heap. Adoption now records exact
-canonical identities for the enabled diagnostic, and requests for those objects
-are reported as `prebuilt`. Registration only marks a candidate when Swift
-actually returns that candidate; existing canonical answers remain unchanged.
-Disabled counting performs no registry allocation. The report appends a prebuilt
-category, which is included in the request total; readers must not interpret the
-old built/repeat categories as counting artifact-backed answers.
+The metadata diagnostic counted relocated `.swmd` objects as runtime-built
+because they live on the heap. Adoption now records the canonical
+identities Swift actually returns, and requests for them count as a new
+`prebuilt` category within the total; built/repeat no longer include
+them. Disabled counting allocates nothing. Full graph classification on
+the target is unchecked.
 
-The native-equivalent Optional fixture reports three requests: two prebuilt,
-one built, and no repeats, instead of classifying the two adopted objects as
-new construction. Native/JIT/interpreter/AOT value and identity checks, racing
-canonical entries, refusal tests, and make test (2,000 oracle records per mode)
-pass. Full graph classification on the target remains a separate check.
-## Control Center pressed-control appearance remains unverified
+## Control Center pressed-control appearance: halo is native, shake unexamined
 
-The installed build's functional submenu acceptance does not cover the reported
-toggle shaking, pale press halo, or slider-highlight tracking. The owner reproduced
-the same symptoms with the six application transition guards bypassed; removing
-those guards is not a remedy.
-
-A targeted layer observation identifies SwiftUI's `FlexInteraction.LittleGlow`
-as the source of the pale flash: temporarily suppressing that layer removes the
-flash while the slider and glass deformation remain visible. Its observed center
-tracks horizontal movement after accounting for its changing scale. Its opacity
-matches a native ARM cursor-glow default. An isolated, windowless rendering check
-using the captured color matrix produces closely matching Metal output on native
-ARM and native Intel. These checks do not establish correctness of the complete
-application layer tree or its timing, and suppression is not an accepted fix.
-
-The first incorrect value or rendering operation has not been established. A
-matched comparison with the actual native application remains pending. No
-animation-correctness or frame-rate claim follows from the metadata or AOT
-acceptance. The temporary observation dependency has been removed from the
-laptop's executable, and the normal guarded application has been restarted.
+The pale slider halo during press-and-hold is not caused by hao. SwiftUI's
+`FlexInteraction.LittleGlow` sets a small opacity on a non-group container,
+and its `vibrantColorMatrix` filter is backdrop-aware; on the Intel HD 4000
+render server that filter is drawn without the inherited opacity, so the
+glow appears at full strength. A native x86_64 reproduction without hao or
+Control Center shows it on that GPU and not on Apple silicon, and clearing
+only the backdrop-aware flag in the running application removes it. A fix
+belongs to the graphics stack or a client-side workaround, not the runtime.
+Toggle shaking is not examined. No animation or frame-rate claim follows
+from the metadata or AOT acceptance.
