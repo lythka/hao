@@ -35,6 +35,24 @@ class GuestRegionTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<Q', self.a, 144)[0], 0)
         self.assertEqual(self.a[192:], source[192:])         # the records are unchanged
 
+    def test_source_validated_before_conversion(self):
+        source = bytearray(graph_file(A))
+        cases = {}
+        bad = bytearray(source); bad[200] ^= 1; cases['payload hash'] = bad
+        bad = bytearray(source); struct.pack_into('<Q', bad, 112, len(source) + 8); cases['header fields'] = bad
+        bad = bytearray(source); bad[32:48] = bytes(16); cases['identity block'] = bad
+        bad = bytearray(source); bad[80:100] = bytes(20); cases['code identity'] = bad
+        bad = bytearray(source); struct.pack_into('<I', bad, 8, 1); cases['not a graph v2'] = bad
+        for reason, blob in cases.items():
+            if reason != 'payload hash':          # every other edit re-hashed, so only the named check refuses
+                struct.pack_into('<Q', blob, 120, 0); struct.pack_into('<Q', blob, 120, gr.fnv1a64(blob))
+            with self.subTest(reason=reason), self.assertRaisesRegex(Refusal, reason):
+                gr.entry_from_file(bytes(blob))
+        # The converted entry carries its own, recomputed payload hash.
+        entry = gr.entry_from_file(bytes(source))
+        self.assertNotEqual(entry[120:128], source[120:128])
+        self.assertEqual(struct.unpack_from('<Q', entry, 120)[0], gr.fnv1a64(entry, (120, 128)))
+
     def test_round_trip_and_determinism(self):
         view = gr.read_region(self.region)
         self.assertEqual(view['images'], sorted(IMAGES))

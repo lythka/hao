@@ -81,10 +81,23 @@ def _entry_identity(blob):
 
 
 def entry_from_file(blob):
-    """A graph v2 `.swmd` file's bytes as a region entry: generator, cache and Swift UUIDs and the provider offset
-    cleared, payload hash recomputed. The records are unchanged."""
+    """A graph v2 `.swmd` file's bytes as a region entry, for comparison and tests: the source is validated first
+    (version, header size, file size, record limit, a complete identity block, its payload hash), then the generator,
+    cache and Swift UUIDs and the provider offset are cleared and the payload hash recomputed. The records are
+    unchanged, which is exactly why a converted file must never go into a family build: its cache references are
+    offsets into the family it was packed for. Entries in a family come only from records resolved for that family."""
     blob = bytearray(blob)
-    require(len(blob) >= GRAPH_HEADER and bytes(blob[:8]) == GRAPH_MAGIC, 'not a graph v2 file')
+    require(len(blob) >= GRAPH_HEADER and len(blob) <= ENTRY_MAX, 'graph file size outside the graph limits')
+    magic, version, header_size = struct.unpack_from('<8sII', blob)
+    require((magic, version, header_size) == (GRAPH_MAGIC, RECORD_VERSION, GRAPH_HEADER), 'not a graph v2 file')
+    records, = struct.unpack_from('<I', blob, RECORDS)
+    file_size, payload_hash = struct.unpack_from('<QQ', blob, FILE_SIZE)
+    require(records <= ENTRY_OBJECTS_MAX and file_size == len(blob), 'graph file header fields invalid')
+    for start in (GUEST, GENERATOR, CACHE, SWIFT):
+        require(bytes(blob[start:start + 16]) != bytes(16), 'graph file identity block incomplete')
+    require(bytes(blob[CDHASH:CDHASH + 20]) != bytes(20) and struct.unpack_from('<I', blob, HASH_TYPE)[0],
+            'graph file has no code identity')
+    require(payload_hash == fnv1a64(blob, (PAYLOAD_HASH, PAYLOAD_HASH + 8)), 'graph file payload hash differs')
     blob[GENERATOR:GUEST + 64] = bytes(48)
     struct.pack_into('<Q', blob, PROVIDER_OFFSET, 0)
     struct.pack_into('<Q', blob, PAYLOAD_HASH, 0)
