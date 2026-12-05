@@ -72,6 +72,29 @@ def family_provider(read, base, provider_offset):
     return region_offset, region_size, entries
 
 
+# The region as its own file (owner 2026-12-05: guest records outside the cryptex, so adding coverage is one file, no
+# cryptex rebuild): a 32-byte header binding it to one cache (its offsets name that cache's objects), then the region.
+FILE_MAGIC = b'HAOREGF\0'
+FILE_VERSION = 1
+FILE_HEADER = struct.Struct('<8sII16s')        # magic, version, header size, cache UUID: 32 bytes
+
+
+def region_file(cache_uuid, region):
+    """The region file for the cache CACHE_UUID (16 bytes)."""
+    require(len(cache_uuid) == 16 and cache_uuid != bytes(16), 'region file needs the cache UUID')
+    read_region(region)
+    return FILE_HEADER.pack(FILE_MAGIC, FILE_VERSION, FILE_HEADER.size, bytes(cache_uuid)) + region
+
+
+def read_region_file(data):
+    """(cache UUID, read_region view) of a region file; refuses anything else."""
+    require(len(data) >= FILE_HEADER.size, 'region file truncated')
+    magic, version, size, cache_uuid = FILE_HEADER.unpack_from(data)
+    require((magic, version, size) == (FILE_MAGIC, FILE_VERSION, FILE_HEADER.size) and cache_uuid != bytes(16),
+            'not a region file')
+    return cache_uuid, read_region(data[FILE_HEADER.size:])
+
+
 def fnv1a64(data, skip=None):
     """FNV-1a 64 (a corruption check, not a cryptographic one); bytes in `skip` (start, end) count as zero."""
     value = 14695981039346656037

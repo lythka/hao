@@ -121,3 +121,31 @@ def entry(catalog, decode, base, installed):
     struct.pack_into('<Q', blob, 120, fnv1a64(blob))
     report.update(bytes=len(blob), native_images=len(images))
     return bytes(blob), sorted(images), report
+
+
+def build_region_file(cache, native_catalog, guest_catalogs):
+    """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
+    catalog resolved against that family; native catalog records found by identity where that family installed them
+    (NATIVE_CATALOG: the catalog the family was built from)."""
+    import json
+    from pathlib import Path
+    from .guest_region import build_region, region_file
+    from .loader_generation import LoaderFamily
+    from .swift_graph import installed_identities
+    from .swift_metadata import References
+    native = json.loads(Path(native_catalog).read_text())
+    family = LoaderFamily(Path(cache))
+    try:
+        refs = References(family)
+        installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
+        entries, images, reports = [], set(), []
+        for path in guest_catalogs:
+            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed)
+            reports.append(dict(report, catalog=str(path)))
+            if blob:
+                entries.append(blob)
+                images.update(used)
+        cache_uuid = bytes(family.main.data[88:104])
+    finally:
+        family.close()
+    return region_file(cache_uuid, build_region(entries, sorted(images))), reports

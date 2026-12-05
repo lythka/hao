@@ -163,6 +163,19 @@ class GuestRegionTests(unittest.TestCase):
         with self.assertRaises(Refusal):
             gr.family_provider(read, base, provider)
 
+    def test_region_file_binds_one_cache(self):
+        cache = bytes(range(16, 32))
+        data = gr.region_file(cache, self.region)
+        self.assertEqual(len(data), 32 + len(self.region))
+        uuid, view = gr.read_region_file(data)
+        self.assertEqual((uuid, len(view['entries'])), (cache, 2))
+        for bad in (b'HAOREGX\0' + data[8:], data[:8] + struct.pack('<I', 2) + data[12:], data[:16] + bytes(16) + data[32:],
+                    data[:40]):
+            with self.assertRaises(Refusal):
+                gr.read_region_file(bad)
+        with self.assertRaises(Refusal):
+            gr.region_file(bytes(16), self.region)
+
     def test_empty_region(self):
         region = gr.build_region([], [])
         self.assertEqual(gr.read_region(region), dict(images=[], entries={}))

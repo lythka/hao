@@ -47,6 +47,16 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='swift-select':
         from dyld_rebuild.swift_inventory import select_command
         return select_command(sys.argv[2:])
+    if len(sys.argv)>1 and sys.argv[1]=='guest-region':
+        # make guest-region CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the guest-record region file for an installed
+        # family (dyld_rebuild/guest_records.build_region_file); no cache rebuild.
+        if len(sys.argv) < 6:
+            raise SystemExit('usage: make guest-region CACHE NATIVE_CATALOG OUT GUEST_CATALOG...')
+        from dyld_rebuild.guest_records import build_region_file
+        data, reports = build_region_file(sys.argv[2], sys.argv[3], sys.argv[5:])
+        Path(sys.argv[4]).write_bytes(data)
+        print(json.dumps(dict(bytes=len(data), catalogs=reports)))
+        return 0
     if len(sys.argv)>1 and sys.argv[1]=='swift-filter':
         from dyld_rebuild.swift_filter import main as filter_main
         return filter_main(sys.argv[2:])
