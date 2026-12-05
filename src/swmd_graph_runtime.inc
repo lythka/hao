@@ -174,6 +174,44 @@ static bool graph_object_shape(graph_placement *p, unsigned index, const uintptr
         if (p->view.keys[o->key_start+i].kind==HAO_SWMD_REF_GUEST &&
             !graph_fixed_guest_type(p->context,raw[i-1])) return false;
     if (m[0]==0x304 || m[0]==0x305) return o->key_count==2 && m[1]==raw[0];
+    if (m[0]==0x303) {
+        unsigned flags=(uint32_t)m[1],count=(unsigned)(m[1]>>32);
+        unsigned superclass=(flags&0x40000000u)!=0;
+        unsigned constraint=((flags&0x80000000u)!=0)|(superclass<<1);
+        if (constructor-expected!=constraint || count>63 || count+superclass!=o->key_count-1 ||
+            available<16+8*(count+superclass)) return false;
+        /* Class initialization/canonicalization has a separate contract. */
+        if (superclass) return false;
+        for (unsigned i=0;i<count;i++) if (m[2+i]!=raw[i]) return false;
+    }
+    if (m[0]==0x302) {
+        if (m[1]>UINT32_MAX || o->key_count<3 || raw[0]!=p->cache+m[1]) return false;
+        unsigned flags=(uint32_t)m[1],count=flags&0xffff, key=1;
+        if (count>60 || available<24+8*count || o->key_count<count+3) return false;
+        for (unsigned i=0;i<=count;i++) if (m[2+i]!=raw[key++]) return false;
+        size_t offset=24+8*count;
+        if (flags&0x02000000u) {
+            if (available<offset+4*count || o->key_count-1-key<count) return false;
+            for (unsigned i=0;i<count;i++)
+                if (raw[key++]!=p->cache+word32((const uint8_t *)m+offset+4*i)) return false;
+            offset+=4*count;
+        }
+        offset=(offset+7)&~(size_t)7;
+        for (unsigned bit=0x08000000u;bit<=0x10000000u;bit<<=1) if (flags&bit) {
+            if (available<offset+8 || key>=o->key_count-1) return false;
+            uintptr_t field;memcpy(&field,(const uint8_t *)m+offset,8);
+            if (bit==0x08000000u) {
+                if (field>UINT32_MAX || raw[key++]!=p->cache+field) return false;
+            } else if (raw[key++]!=field) return false;
+            offset+=8;
+        }
+        if (flags&0x80000000u) {
+            if (available<offset+4 || key>=o->key_count-1) return false;
+            unsigned extended=word32((const uint8_t *)m+offset);
+            if ((extended&1) || raw[key++]!=p->cache+extended) return false;
+        }
+        if (key!=o->key_count-1) return false;
+    }
     if (m[0]==0x301) {
         if (available<24 || m[1]>60 || available<24+16*m[1] || o->key_count!=m[1]+3) return false;
         for (unsigned i=0;i<m[1];i++) if (m[3+2*i]!=raw[i]) return false;
