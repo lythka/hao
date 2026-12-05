@@ -3,6 +3,20 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 
+/* Why a record stayed unregistered. Counted once per process at load and
+ * printed with the summary, so coverage gaps are classified by observation
+ * rather than inferred from the record count. */
+enum {
+    GR_OK, GR_DEPENDENCY, GR_KEY, GR_NO_GUEST_KEY, GR_RELOCATION, GR_ARGUMENTS,
+    GR_GUEST_TYPE, GR_VALUE_WITNESSES, GR_KEY_MISMATCH, GR_GENERIC_LAYOUT,
+    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_COUNT
+};
+static const char *const graph_reason_name[GR_COUNT]={
+    "registered","dependency","key","no-guest-key","relocation","arguments",
+    "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
+    "constructor","class-bound-existential","layout","swift-refused"
+};
+
 typedef struct {
     context *context;
     hao_swmd_graph_view view;
@@ -129,7 +143,7 @@ static bool graph_fixed_guest_type(const context *c, uintptr_t address)
     return !(d[0]&0x80) && !((d[0]>>16)&3) && ((d[0]&31)==17 || (d[0]&31)==18);
 }
 
-static bool graph_object_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
+static unsigned graph_object_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
 {
     const hao_swmd_graph_object *o=&p->view.objects[index];
     const uint8_t *begin=p->storage+o->data_offset;
@@ -138,94 +152,94 @@ static bool graph_object_shape(graph_placement *p, unsigned index, const uintptr
     uintptr_t constructor=p->keys[o->key_start];
     if (o->family==HAO_SWMD_WITNESS) {
         if (p->view.keys[o->key_start+1].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[0])) return false;
-        return available>=8 && m[0]==constructor;
+            !graph_fixed_guest_type(p->context,raw[0])) return GR_GUEST_TYPE;
+        return available>=8 && m[0]==constructor?GR_OK:GR_LAYOUT;
     }
-    if (o->address_point<8 || available<16) return false;
+    if (o->address_point<8 || available<16) return GR_LAYOUT;
     uintptr_t witness=m[-1];
-    if (!graph_memory(witness,88,VM_PROT_READ)) return false;
+    if (!graph_memory(witness,88,VM_PROT_READ)) return GR_VALUE_WITNESSES;
     const uintptr_t *w=(const void *)witness;
-    if (!w[9] || w[8]>w[9] || (w[10]&0x400000)) return false;
+    if (!w[9] || w[8]>w[9] || (w[10]&0x400000)) return GR_VALUE_WITNESSES;
     unsigned slots=w[10]&0x200000?14:11;
-    if (!graph_memory(witness,slots*8,VM_PROT_READ)) return false;
-    for (unsigned i=0;i<slots;i++) if ((i<8 || i>10) && !graph_memory(w[i],1,VM_PROT_EXECUTE)) return false;
+    if (!graph_memory(witness,slots*8,VM_PROT_READ)) return GR_VALUE_WITNESSES;
+    for (unsigned i=0;i<slots;i++) if ((i<8 || i>10) && !graph_memory(w[i],1,VM_PROT_EXECUTE)) return GR_VALUE_WITNESSES;
     if (o->family==HAO_SWMD_GENERIC) {
         if (available<16+8*(o->key_count-1) || m[1]!=constructor ||
-            (m[0]!=0x200 && m[0]!=0x201 && m[0]!=0x202)) return false;
-        for (unsigned i=0;i<o->key_count-1;i++) if (m[2+i]!=raw[i]) return false;
+            (m[0]!=0x200 && m[0]!=0x201 && m[0]!=0x202)) return GR_LAYOUT;
+        for (unsigned i=0;i<o->key_count-1;i++) if (m[2+i]!=raw[i]) return GR_KEY_MISMATCH;
         for (unsigned i=0;i<o->types;i++)
             if (p->view.keys[o->key_start+i+1].kind==HAO_SWMD_REF_GUEST &&
-                !graph_fixed_guest_type(p->context,raw[i])) return false;
+                !graph_fixed_guest_type(p->context,raw[i])) return GR_GUEST_TYPE;
         const uint32_t *d=(const void *)constructor;
         uintptr_t pattern=(uintptr_t)&d[8]+(int32_t)d[8];
-        if (!graph_memory(pattern,12,VM_PROT_READ)) return false;
+        if (!graph_memory(pattern,12,VM_PROT_READ)) return GR_GENERIC_LAYOUT;
         uint32_t flags=word32((const void *)(pattern+8));
-        if ((flags>>21)!=m[0]) return false;
+        if ((flags>>21)!=m[0]) return GR_GENERIC_LAYOUT;
         size_t end=1+o->key_count;
         if ((d[0]&31)==17 && d[6]) {
-            if (d[6]<end || d[6]>4096 || d[5]>4096) return false;
+            if (d[6]<end || d[6]>4096 || d[5]>4096) return GR_GENERIC_LAYOUT;
             end=d[6]+(d[5]+1u)/2;
         }
         if ((d[0]&31)==18 && d[5]>>24) {
-            if (d[5]>>24!=end) return false;
+            if (d[5]>>24!=end) return GR_GENERIC_LAYOUT;
             end++;
         }
         if (flags&2) end++;
-        if (end>available/8 || ((flags&2) && m[end-1])) return false;
-        return true;
+        if (end>available/8 || ((flags&2) && m[end-1])) return GR_GENERIC_LAYOUT;
+        return GR_OK;
     }
     const char *symbol=m[0]==0x304?"swift_getMetatypeMetadata":
         m[0]==0x305?"swift_getObjCClassMetadata":m[0]==0x303?"swift_getExistentialTypeMetadata":
         m[0]==0x302?"swift_getFunctionTypeMetadata":m[0]==0x301?"swift_getTupleTypeMetadata":NULL;
     uintptr_t expected=symbol?(uintptr_t)dlsym(RTLD_DEFAULT,symbol):0;
-    if (!expected || (m[0]==0x303 ? constructor<expected || constructor-expected>3 : constructor!=expected)) return false;
+    if (!expected || (m[0]==0x303 ? constructor<expected || constructor-expected>3 : constructor!=expected)) return GR_CONSTRUCTOR;
     if (m[0]!=0x303) for (unsigned i=1;i<o->key_count;i++)
         if (p->view.keys[o->key_start+i].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[i-1])) return false;
-    if (m[0]==0x304 || m[0]==0x305) return o->key_count==2 && m[1]==raw[0];
+            !graph_fixed_guest_type(p->context,raw[i-1])) return GR_GUEST_TYPE;
+    if (m[0]==0x304 || m[0]==0x305) return o->key_count==2 && m[1]==raw[0]?GR_OK:GR_KEY_MISMATCH;
     if (m[0]==0x303) {
         unsigned flags=(uint32_t)m[1],count=(unsigned)(m[1]>>32);
         unsigned superclass=(flags&0x40000000u)!=0;
         unsigned constraint=((flags&0x80000000u)!=0)|(superclass<<1);
         if (constructor-expected!=constraint || count>63 || count+superclass!=o->key_count-1 ||
-            available<16+8*(count+superclass)) return false;
+            available<16+8*(count+superclass)) return GR_LAYOUT;
         /* Class initialization/canonicalization has a separate contract. */
-        if (superclass) return false;
-        for (unsigned i=0;i<count;i++) if (m[2+i]!=raw[i]) return false;
+        if (superclass) return GR_CLASS_EXISTENTIAL;
+        for (unsigned i=0;i<count;i++) if (m[2+i]!=raw[i]) return GR_KEY_MISMATCH;
     }
     if (m[0]==0x302) {
-        if (m[1]>UINT32_MAX || o->key_count<3 || raw[0]!=p->cache+m[1]) return false;
+        if (m[1]>UINT32_MAX || o->key_count<3 || raw[0]!=p->cache+m[1]) return GR_KEY_MISMATCH;
         unsigned flags=(uint32_t)m[1],count=flags&0xffff, key=1;
-        if (count>60 || available<24+8*count || o->key_count<count+3) return false;
-        for (unsigned i=0;i<=count;i++) if (m[2+i]!=raw[key++]) return false;
+        if (count>60 || available<24+8*count || o->key_count<count+3) return GR_LAYOUT;
+        for (unsigned i=0;i<=count;i++) if (m[2+i]!=raw[key++]) return GR_KEY_MISMATCH;
         size_t offset=24+8*count;
         if (flags&0x02000000u) {
-            if (available<offset+4*count || o->key_count-1-key<count) return false;
+            if (available<offset+4*count || o->key_count-1-key<count) return GR_LAYOUT;
             for (unsigned i=0;i<count;i++)
-                if (raw[key++]!=p->cache+word32((const uint8_t *)m+offset+4*i)) return false;
+                if (raw[key++]!=p->cache+word32((const uint8_t *)m+offset+4*i)) return GR_KEY_MISMATCH;
             offset+=4*count;
         }
         offset=(offset+7)&~(size_t)7;
         for (unsigned bit=0x08000000u;bit<=0x10000000u;bit<<=1) if (flags&bit) {
-            if (available<offset+8 || key>=o->key_count-1) return false;
+            if (available<offset+8 || key>=o->key_count-1) return GR_LAYOUT;
             uintptr_t field;memcpy(&field,(const uint8_t *)m+offset,8);
             if (bit==0x08000000u) {
-                if (field>UINT32_MAX || raw[key++]!=p->cache+field) return false;
-            } else if (raw[key++]!=field) return false;
+                if (field>UINT32_MAX || raw[key++]!=p->cache+field) return GR_KEY_MISMATCH;
+            } else if (raw[key++]!=field) return GR_KEY_MISMATCH;
             offset+=8;
         }
         if (flags&0x80000000u) {
-            if (available<offset+4 || key>=o->key_count-1) return false;
+            if (available<offset+4 || key>=o->key_count-1) return GR_LAYOUT;
             unsigned extended=word32((const uint8_t *)m+offset);
-            if ((extended&1) || raw[key++]!=p->cache+extended) return false;
+            if ((extended&1) || raw[key++]!=p->cache+extended) return GR_KEY_MISMATCH;
         }
-        if (key!=o->key_count-1) return false;
+        if (key!=o->key_count-1) return GR_KEY_MISMATCH;
     }
     if (m[0]==0x301) {
-        if (available<24 || m[1]>60 || available<24+16*m[1] || o->key_count!=m[1]+3) return false;
-        for (unsigned i=0;i<m[1];i++) if (m[3+2*i]!=raw[i]) return false;
+        if (available<24 || m[1]>60 || available<24+16*m[1] || o->key_count!=m[1]+3) return GR_LAYOUT;
+        for (unsigned i=0;i<m[1];i++) if (m[3+2*i]!=raw[i]) return GR_KEY_MISMATCH;
     }
-    return true;
+    return GR_OK;
 }
 
 static bool graph_object_ready(graph_placement *p, unsigned index)
@@ -263,8 +277,9 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
     p.storage=malloc(p.view.data_size);p.values=calloc(n,sizeof *p.values);
     p.keys=calloc(p.view.header->keys,sizeof *p.keys);
     p.ready=calloc(n,1);p.guest_keys=calloc(n,1);
+    uint8_t *why=calloc(n,1);
     p.entries=calloc(n,sizeof *p.entries);p.map=calloc(1,sizeof *p.map);
-    if (!p.storage || !p.values || !p.keys || !p.ready || !p.guest_keys || !p.entries || !p.map) goto invalid;
+    if (!p.storage || !p.values || !p.keys || !p.ready || !p.guest_keys || !p.entries || !p.map || !why) goto invalid;
     memcpy(p.storage,p.view.data,p.view.data_size);
     /* Resolve constructors before sorting; no constructor is an owned object. */
     for (unsigned i=0;i<n;i++) {
@@ -303,14 +318,14 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
                 if (!graph_reference(&p,i,&p.view.keys[o->key_start+j],&p.keys[o->key_start+j],&guest)) {valid=false;break;}
                 guest_key|=guest;
             }
-            if (!valid || !guest_key) continue;
+            if (!valid || !guest_key) {why[i]=valid?GR_NO_GUEST_KEY:GR_KEY;continue;}
             for (unsigned j=0;j<o->relocation_count;j++) {
                 const hao_swmd_graph_relocation *r=&p.view.relocations[o->relocation_start+j];
                 uintptr_t value;bool guest;
                 if (!graph_reference(&p,i,&r->reference,&value,&guest)) {valid=false;break;}
                 memcpy(p.storage+o->data_offset+r->offset,&value,8);
             }
-            if (!valid) continue;
+            if (!valid) {why[i]=GR_RELOCATION;continue;}
             uintptr_t candidate=(uintptr_t)p.storage+o->data_offset+o->address_point;
             hao_swmd_provider_entry *entry=by_object[i];
             uintptr_t raw[63];
@@ -320,21 +335,22 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
                     if (!graph_memory(raw[j],8,VM_PROT_READ)) {valid=false;break;}
                     memcpy(p.keys+o->key_start+1+j,(const void *)raw[j],8);
                 }
-                if (!valid) continue;
+                if (!valid) {why[i]=GR_ARGUMENTS;continue;}
             }
             const void *existing=hao_swmd_provider_find(p.provider,o->family,entry->constructor,entry->count,raw);
             if (existing) {
                 p.values[i]=(uintptr_t)existing;p.guest_keys[i]=1;p.ready[i]=1;finished++;
                 continue;
             }
-            if (!graph_object_shape(&p,i,raw)) {p.ready[i]=2;continue;}
+            unsigned shape=graph_object_shape(&p,i,raw);
+            if (shape!=GR_OK) {p.ready[i]=2;why[i]=(uint8_t)shape;continue;}
             __atomic_store_n(&entry->value,(const void *)candidate,__ATOMIC_RELEASE);
             if (o->family==HAO_SWMD_GENERIC) {
                 /* Register through Swift's ordinary cache. The provider gives
                  * it completed data; no accessor builds metadata here. */
                 md_response response=c->generic(0,(const void *const *)raw,(const void *)entry->constructor);
                 if (!response.value || response.state) {
-                    __atomic_store_n(&entry->value,NULL,__ATOMIC_RELEASE);p.ready[i]=2;continue;
+                    __atomic_store_n(&entry->value,NULL,__ATOMIC_RELEASE);p.ready[i]=2;why[i]=GR_SWIFT;continue;
                 }
                 if (response.value==(const void *)candidate) {
                     (*adopted)++;
@@ -348,10 +364,28 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
         if (finished==before) break;
     }
     HAO_LOG(1,"swmd graph: %u/%u records registered, %u prebuilt objects adopted\n",finished,n,*adopted);
-    free(by_object);free(p.values);free(p.ready);free(p.guest_keys);
+    if (finished<n && hao_verbose>=1) {
+        /* Per family (generic value, witness table, other runtime-built type):
+         * an object never attempted because an object it names never became
+         * ready counts as "dependency". */
+        unsigned counts[GR_COUNT][3]={{0}};
+        for (unsigned i=0;i<n;i++) if (p.ready[i]!=1) {
+            unsigned f=p.view.objects[i].family;
+            counts[why[i]?why[i]:GR_DEPENDENCY][f==HAO_SWMD_GENERIC?0:f==HAO_SWMD_WITNESS?1:2]++;
+        }
+        char line[512];size_t used=0;line[0]=0;
+        for (unsigned r=GR_DEPENDENCY;r<GR_COUNT && used<sizeof line;r++)
+            if (counts[r][0]|counts[r][1]|counts[r][2]) {
+                int w=snprintf(line+used,sizeof line-used," %s=%u/%u/%u",graph_reason_name[r],
+                               counts[r][0],counts[r][1],counts[r][2]);
+                if (w>0) used+=(size_t)w;
+            }
+        HAO_LOG(1,"swmd graph: unregistered by reason (generic/witness/other):%s\n",line);
+    }
+    free(by_object);free(p.values);free(p.ready);free(p.guest_keys);free(why);
     return finished>0;
 invalid:
-    free(p.storage);free(p.values);free(p.keys);free(p.ready);free(p.guest_keys);free(p.entries);free(p.map);
+    free(p.storage);free(p.values);free(p.keys);free(p.ready);free(p.guest_keys);free(p.entries);free(p.map);free(why);
     return false;
 }
 
