@@ -738,9 +738,10 @@ def stage(target, bundle, record, allow_provider_change=False, ops=None):
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(mode=0o755)
-    for path in sorted(target.current.iterdir()):
-        if path.is_file() and not path.is_symlink() and not path.name.startswith('.'):
-            run(['/bin/cp', '-c', str(path), str(staging / path.name)])
+    for name in IMAGES:                    # only what apply replaces (the fold rebuilds both from os.dmg)
+        if not (target.current / name).is_file():
+            raise Refused('the live cryptex has no %s' % name)
+        run(['/bin/cp', '-c', str(target.current / name), str(staging / name)])
     if not state:
         state = dict(image_family_digest=image_digest, source_inputs=record['source_inputs'],
                      image_cache_uuid=None, installs=[])
