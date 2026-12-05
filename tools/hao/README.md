@@ -178,6 +178,13 @@ manifests `hao verify` reads. Its record, `Data/private/var/db/hao/cache-loop/cu
 payload must then be rebuilt) and when hao-runtime's install.json names another cache (hao-install.py refuses until
 `revert`). `revert` puts the image's os.dmg and manifests back. A release has neither the command nor the bundle.
 
+The live loop does the same without the Recovery, the way a macOS update does: `cacheloop.py stage --live --bundle
+BUNDLE` builds the new sealed OS cryptex beside the live one (APFS clones of `cryptex1/current`, folded) while the Mac
+is in use; `apply --live --restart` swaps it in with two atomic renames and the manifests (the running system keeps
+the image it booted with) and restarts; a one-shot launch daemon then runs `confirm --live`, which keeps the family
+when the booted cache is the applied one and otherwise puts the previous images and manifests back and restarts. A boot
+that never reaches macOS still needs the Recovery's `revert`.
+
 ### hao patch
 
 Applies pack overlays (one pack's final files + `manifest.json` with each file's sha256, mode, owner and flags) to

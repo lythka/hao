@@ -441,6 +441,112 @@ class Install(Fixture):
         self.assertEqual(out['image_family_digest'], L.family_digest({L.BASE: L.sha256(dyld / L.BASE)}))
 
 
+class LiveLoop(Fixture):
+    """Prepare while running, apply for the next boot, confirm after it (cacheloop stage/apply/confirm)."""
+
+    def stage(self, bundle, **kwargs):
+        record = L.load_bundle(bundle)
+        self.last_bundle = bundle
+        self.last_family_files = [n for n in record['files'] if n.startswith(L.BASE)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            return L.stage(self.target, bundle, record, ops=kwargs.pop('ops', None) or self.ops(), **kwargs)
+
+    def quiet(self, fn, *args, **kwargs):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return fn(*args, **kwargs)
+
+    def staging(self):
+        return self.current.parent / L.STAGED
+
+    def manifests_now(self):
+        return {p.name: p.read_bytes() for p in (self.data / L.MANIFESTS).iterdir()}
+
+    def test_stage_prepares_beside_the_live_cryptex_and_changes_nothing_live(self):
+        bundle = self.bundle()
+        out = self.stage(bundle)
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'image os')       # live untouched
+        self.assertEqual((self.staging() / 'os.dmg').read_bytes(), b'new os bundle')
+        self.assertIn(('fold', self.staging(), bundle / 'family'), self.calls)
+        self.assertIn(('/bin/cp', '-c', str(self.current / 'os.dmg'), str(self.staging() / 'os.dmg')), self.calls)
+        self.assertEqual(self.manifests_now(), self.original)                     # manifests untouched
+        self.assertEqual(L.load_state(self.target)['phase'], 'staged')
+        self.assertEqual(out['cache_uuid'], L.load_bundle(bundle)['cache_uuid'])
+
+    def test_apply_puts_the_staged_images_in_place_and_keeps_the_previous(self):
+        bundle = self.bundle()
+        self.stage(bundle)
+        out = self.quiet(L.apply, self.target, ops=self.ops())
+        for name in L.IMAGES:
+            self.assertEqual((self.current / name).read_bytes(), b'new os bundle')
+            self.assertEqual((self.current.parent / L.PREVIOUS / name).read_bytes(), b'image os')
+        self.assertFalse(self.staging().exists())
+        m = json.loads((self.data / L.MANIFESTS / 'golden-gate-shared-cache-install.json').read_text())
+        record = L.load_bundle(bundle)
+        want = {L.CRYPTEX_DYLD + n: record['files'][n] for n in record['files'] if n.startswith(L.BASE)}
+        self.assertEqual({p: e['sha256'] for p, e in m['files'].items() if p.startswith(L.CRYPTEX_DYLD)}, want)
+        state = L.load_state(self.target)
+        self.assertEqual((state['phase'], state['expected_cache_uuid']), ('pending-confirm', record['cache_uuid']))
+        self.assertEqual(out['action'], 'apply')
+
+    def test_apply_refuses_without_a_stage_or_after_the_staged_image_changed(self):
+        with self.assertRaises(L.Refused):
+            self.quiet(L.apply, self.target, ops=self.ops())
+        self.stage(self.bundle())
+        (self.staging() / 'os.dmg').write_bytes(b'something else')
+        with self.assertRaisesRegex(L.Refused, 'changed after stage'):
+            self.quiet(L.apply, self.target, ops=self.ops())
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'image os')
+
+    def test_confirm_keeps_the_applied_family_on_the_expected_boot(self):
+        bundle = self.bundle()
+        self.stage(bundle)
+        self.quiet(L.apply, self.target, ops=self.ops())
+        out = self.quiet(L.confirm, self.target, booted=L.load_bundle(bundle)['cache_uuid'].lower())
+        self.assertEqual(out['decision'], 'kept')
+        self.assertEqual(L.load_state(self.target)['phase'], 'loop')
+        self.assertFalse((self.current.parent / L.PREVIOUS).exists())
+        self.assertEqual((self.current / 'os.dmg').read_bytes(), b'new os bundle')
+
+    def test_confirm_puts_the_previous_back_on_another_boot(self):
+        self.stage(self.bundle())
+        self.quiet(L.apply, self.target, ops=self.ops())
+        out = self.quiet(L.confirm, self.target, booted='00000000-0000-0000-0000-000000000000')
+        self.assertEqual(out['decision'], 'reverted')
+        for name in L.IMAGES:
+            self.assertEqual((self.current / name).read_bytes(), b'image os')
+        self.assertEqual(self.manifests_now(), self.original)
+        state = L.load_state(self.target)
+        self.assertEqual(state['phase'], 'loop')
+        self.assertIn('reverted', state)
+
+    def test_apply_leaves_a_one_shot_confirm_daemon_that_confirm_removes(self):
+        bundle = self.bundle()
+        self.stage(bundle)
+        out = self.quiet(L.apply, self.target, ops=dict(self.ops(), python='/py', code='/code/cacheloop.py'))
+        daemon = self.data / L.CONFIRM_PLIST
+        value = plistlib.loads(daemon.read_bytes())
+        self.assertEqual(value['ProgramArguments'], ['/py', '/code/cacheloop.py', 'confirm', '--live',
+                                                     '--restart-on-revert'])
+        self.assertTrue(value['RunAtLoad'])
+        self.assertEqual(out['confirm_daemon'], str(daemon))
+        self.quiet(L.confirm, self.target, booted=L.load_bundle(bundle)['cache_uuid'])
+        self.assertFalse(daemon.exists())
+
+    def test_no_new_stage_while_a_boot_is_unconfirmed(self):
+        bundle = self.bundle()
+        self.stage(bundle)
+        self.quiet(L.apply, self.target, ops=self.ops())
+        with self.assertRaisesRegex(L.Refused, 'pending-confirm'):
+            self.stage(bundle)
+
+    def test_the_live_target_is_the_booted_volume_group(self):
+        t = L.live_target(lambda: dict(APFSVolumeGroupID='GROUP-1'))
+        self.assertEqual((t.system, t.preboot, t.group), (Path('/'), Path('/System/Volumes/Preboot'), 'GROUP-1'))
+        self.assertEqual(t.current, Path('/System/Volumes/Preboot/GROUP-1/cryptex1/current'))
+        with self.assertRaises(L.Refused):
+            L.live_target(lambda: {})
+
+
 class Tidy(unittest.TestCase):
     def test_a_folder_with_a_mount_below_is_left(self):
         with tempfile.TemporaryDirectory() as d:

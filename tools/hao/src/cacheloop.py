@@ -10,6 +10,15 @@ Host (`make swiftmeta pack`, or directly):
       golden-gate-userspace's src, golden-image.py), OUT/cache-loop.json (every file's sha256, the family digest, the
       source cache the family must come from, the runtime decision) and OUT/cache-loop (the launcher).
 
+Target, live (root, on the booted Mac; like a macOS update: prepare while in use, apply at restart):
+  cacheloop.py stage --live --bundle OUT        the new sealed OS cryptex in Preboot/GROUP/cryptex1/hao-staged (APFS
+                                                clones of current, folded); nothing live changes
+  cacheloop.py apply --live [--restart]         two atomic renames (os.clone.dmg, os.dmg) and the manifests; the
+                                                running system keeps its booted image; leaves a one-shot daemon
+  cacheloop.py confirm --live [--restart-on-revert]   after that boot (the daemon runs it): keep the family when the
+                                                booted cache is the one applied, else put the previous back
+  A boot that never reaches macOS still needs the Recovery (install/revert below).
+
 Target (root, from the NetBoot Recovery; the internal disk is not booted):
   cacheloop.py install --bundle OUT [--disk diskN] [--allow-provider-change] [--dry-run]
   cacheloop.py revert [--disk diskN]           the image's own family back, and the manifests hao verify reads
@@ -41,6 +50,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 HERE = Path(__file__).resolve().parent
 TOP = HERE.parents[2]                     # a checkout, or a bundle's code/ folder: the same layout
@@ -669,6 +679,211 @@ def install(target, bundle, record, allow_provider_change=False, dry_run=False, 
     return record_out
 
 
+# Live loop: prepare while running, apply at restart, confirm after boot -------------------------------------------
+#
+# Like a macOS update: the slow part (building and checking the new sealed OS cryptex) runs while the Mac is in use,
+# into a staging folder beside cryptex1/current made of APFS clones of it; the live cryptex and the manifests are not
+# touched. Applying is two atomic renames (os.clone.dmg, then os.dmg: each a complete sealed image) plus the manifests;
+# the running system keeps the image it booted with until the restart grafts the new one. After the boot, confirm
+# keeps the new family when the booted cache is the one applied, else puts the previous images and manifests back.
+
+STAGED = 'hao-staged'                      # Preboot/GROUP/cryptex1/STAGED: the prepared cryptex
+PREVIOUS = 'hao-previous'                  # Preboot/GROUP/cryptex1/PREVIOUS: what apply replaced, for confirm
+IMAGES = ('os.clone.dmg', 'os.dmg')        # replaced by apply, in this order
+CONFIRM_LABEL = 'dev.hao.cache-loop.confirm'
+CONFIRM_PLIST = 'Library/LaunchDaemons/' + CONFIRM_LABEL + '.plist'   # on Data: runs confirm once after the boot
+
+
+def confirm_daemon(target, python=None, code=None):
+    """The launch daemon that runs `confirm --live --restart-on-revert` once at the next boot, with this bundle's
+    Python and code; confirm removes it."""
+    path = target.data / CONFIRM_PLIST
+    path.parent.mkdir(parents=True, exist_ok=True)
+    value = dict(Label=CONFIRM_LABEL, RunAtLoad=True, LaunchOnlyOnce=True,
+                 ProgramArguments=[str(python or sys.executable), str(code or Path(__file__).resolve()), 'confirm',
+                                   '--live', '--restart-on-revert'],
+                 StandardOutPath='/private/var/log/hao-cache-loop-confirm.log',
+                 StandardErrorPath='/private/var/log/hao-cache-loop-confirm.log')
+    temporary = path.with_name('.' + path.name)
+    temporary.write_bytes(plistlib.dumps(value))
+    os.chmod(temporary, 0o644)
+    os.replace(temporary, path)
+    return path
+
+
+def identity_of(path):
+    st = os.stat(path)
+    return dict(inode=st.st_ino, size=st.st_size, mtime_ns=st.st_mtime_ns)
+
+
+def stage(target, bundle, record, allow_provider_change=False, ops=None):
+    """Prepare BUNDLE's family as a sealed OS cryptex in Preboot/GROUP/cryptex1/STAGED (clones of current, folded),
+    with the manifest entries it will need; nothing live is changed. Returns the staged record."""
+    ops = ops or {}
+    started = time.monotonic()
+    fold, image = (ops['fold'], ops['image']) if 'fold' in ops else modules()
+    run = ops.get('run', default_run)
+    family = Path(bundle) / 'family'
+    art = fold.load_artifact(family)
+    names = ops.get('names')
+    if names is None:
+        names = install_names(family)
+    facts = plan(target, bundle, record, art, fold, allow_provider_change, ops.get('free'), names)
+    state, manifests = facts.pop('state'), facts.pop('manifests')
+    if state.get('phase') in ('installing', 'applying', 'pending-confirm'):
+        raise Refused('the loop is in phase %s: finish it (confirm or revert) first' % state['phase'])
+    listed = image_family(manifests)
+    image_digest = state.get('image_family_digest') or (family_digest(listed) if listed else None)
+    staging = target.current.parent / STAGED
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(mode=0o755)
+    for path in sorted(target.current.iterdir()):
+        if path.is_file() and not path.is_symlink() and not path.name.startswith('.'):
+            run(['/bin/cp', '-c', str(path), str(staging / path.name)])
+    if not state:
+        state = dict(image_family_digest=image_digest, source_inputs=record['source_inputs'],
+                     image_cache_uuid=None, installs=[])
+    state.update(keep_image(target, manifests, image_digest, run))
+    old_names = []
+    fold_record = dict(artifact=Path(bundle).resolve().name, generator_revision=art['revision'],
+                       generator_commit=art['git_commit'], generator_dirty=art['git_dirty'],
+                       providers={r: art['providers'][r] for r in art['roots']})
+    image_input = facts['image_record'].get('input', 'as-built')
+
+    def check_input(dyld):
+        old_names.extend(install_names(dyld) if 'names_of' not in ops else ops['names_of'](dyld))
+        if state.get('image_cache_uuid') is None:
+            state['image_cache_uuid'] = cache_uuid(Path(dyld) / BASE)
+            state['image_names'] = list(old_names)
+        return image_input
+    workspace = Path(tempfile.mkdtemp(prefix='cache-loop-', dir=ops.get('mount_root', MOUNT_ROOT)))
+    try:
+        new_names = fold.fold_cryptex(staging, family, art, workspace, fold_record, check_input)
+        fold_record['holes_filled'] = image['allocate_cryptex_images'](staging)
+        mount = ops.get('image_mount') or image_mount
+        with mount(staging / 'os.dmg', workspace / 'staged-os') as staged:
+            files = entries(staged / DYLD, [n for n in art['files']])
+    finally:
+        tidy(workspace)
+    installed = {p[len(CRYPTEX_DYLD):]: e['sha256'] for p, e in files.items()}
+    out = dict(action='stage', date=datetime.datetime.now(datetime.timezone.utc).isoformat(), bundle=str(bundle),
+               family_digest=record['family_digest'], cache_uuid=record['cache_uuid'], files=files,
+               installed=installed, installed_digest=family_digest(installed),
+               images={n: identity_of(staging / n) for n in IMAGES},
+               runtime=runtime_binding(state.get('image_names') or old_names, new_names),
+               providers_changed=facts['providers_changed'], fold=fold_record,
+               timings=dict(total=round(time.monotonic() - started, 1)))
+    state.update(phase='staged', staged=record['family_digest'])
+    write_json(target.state / 'staged.json', out)
+    save_state(target, state)
+    say('staged %s (cache %s) in %s s: apply it, then restart' % (record['family_digest'][:12], record['cache_uuid'],
+                                                                   out['timings']['total']))
+    return out
+
+
+def apply(target, ops=None):
+    """Put the staged cryptex in place for the next boot and the manifests with it; keeps what it replaced in
+    Preboot/GROUP/cryptex1/PREVIOUS for confirm. The running system keeps its booted image until the restart."""
+    ops = ops or {}
+    run = ops.get('run', default_run)
+    state = load_state(target)
+    staged_path = target.state / 'staged.json'
+    staging = target.current.parent / STAGED
+    if state.get('phase') != 'staged' or not staged_path.is_file() or not staging.is_dir():
+        raise Refused('nothing staged to apply (phase %s)' % state.get('phase'))
+    staged = json.loads(staged_path.read_text())
+    for name in IMAGES:
+        if not (staging / name).is_file() or identity_of(staging / name) != staged['images'][name]:
+            raise Refused('the staged %s changed after stage: stage again' % name)
+    manifests = installed_manifests(target)
+    previous = target.current.parent / PREVIOUS
+    if previous.exists():
+        shutil.rmtree(previous)
+    previous.mkdir(mode=0o755)
+    for name in IMAGES:
+        run(['/bin/cp', '-c', str(target.current / name), str(previous / name)])
+    kept = previous / 'manifests'
+    kept.mkdir(mode=0o755)
+    for name in manifests:
+        shutil.copy2(target.manifests / name, kept / name)
+    state.update(phase='applying', applying=staged['family_digest'],
+                 previous_cache_uuid=state.get('current_cache_uuid') or state.get('image_cache_uuid'))
+    save_state(target, state)
+    for name in IMAGES:
+        os.replace(staging / name, target.current / name)
+    changed = rewrite_manifests(target, manifests, staged['files'])
+    shutil.rmtree(staging)
+    out = dict(staged, action='apply', date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+               previous_cache_uuid=state['previous_cache_uuid'], manifests_changed=changed,
+               ledger=ledger_line(staged['installed_digest'], Path(staged['bundle']).name, 'install'))
+    out.pop('files', None)
+    write_json(target.state / 'current.json', out)
+    staged_path.unlink()
+    state.update(phase='pending-confirm', expected_cache_uuid=staged['cache_uuid'],
+                 current_family_digest=staged['installed_digest'], current_cache_uuid=staged['cache_uuid'])
+    state.pop('staged', None)
+    state.pop('applying', None)
+    save_state(target, state)
+    if ops.get('daemon', True):
+        out['confirm_daemon'] = str(confirm_daemon(target, ops.get('python'), ops.get('code')))
+    say('applied %s: restart to boot it; confirm runs after the boot' % staged['family_digest'][:12])
+    return out
+
+
+def booted_cache_uuid():
+    """The UUID of the shared cache this process mapped (dyld)."""
+    import ctypes
+    buffer = (ctypes.c_ubyte * 16)()
+    if not ctypes.CDLL(None)._dyld_get_shared_cache_uuid(buffer):
+        raise Refused('this process has no shared cache')
+    return str(uuid.UUID(bytes=bytes(buffer))).upper()
+
+
+def confirm(target, booted=None, ops=None):
+    """After the boot that followed apply: keep the applied family when the booted cache is it, else put the
+    previous images and manifests back (another restart then boots them). Returns the decision."""
+    ops = ops or {}
+    state = load_state(target)
+    daemon = target.data / CONFIRM_PLIST
+    if daemon.exists():
+        daemon.unlink()                    # once: whatever is decided below, the next boot does not run it again
+    if state.get('phase') != 'pending-confirm':
+        raise Refused('nothing to confirm (phase %s)' % state.get('phase'))
+    booted = (booted or booted_cache_uuid()).upper()
+    expected = state['expected_cache_uuid'].upper()
+    previous = target.current.parent / PREVIOUS
+    if booted == expected:
+        state.update(phase='loop', confirmed=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        state.pop('expected_cache_uuid', None)
+        save_state(target, state)
+        shutil.rmtree(previous, ignore_errors=True)
+        say('confirmed: booted cache %s is the applied one' % booted)
+        return dict(decision='kept', booted=booted)
+    for name in IMAGES:
+        os.replace(previous / name, target.current / name)
+    for path in sorted((previous / 'manifests').iterdir()):
+        os.replace(path, target.manifests / path.name)
+    shutil.rmtree(previous, ignore_errors=True)
+    state.update(phase='loop', current_cache_uuid=state.get('previous_cache_uuid'),
+                 reverted=dict(date=datetime.datetime.now(datetime.timezone.utc).isoformat(), booted=booted,
+                               expected=expected))
+    state.pop('expected_cache_uuid', None)
+    save_state(target, state)
+    say('NOT confirmed: booted cache %s, applied %s; the previous images and manifests are back: restart' % (
+        booted, expected))
+    return dict(decision='reverted', booted=booted, expected=expected)
+
+
+def live_target(run_plist=None):
+    """The booted install's volumes (the live loop): System /, Data, Preboot and the boot volume group."""
+    info = (run_plist or (lambda: plist('/usr/sbin/diskutil', 'info', '-plist', '/')))()
+    group = info.get('APFSVolumeGroupID')
+    if not group:
+        raise Refused('the boot volume has no APFS volume group')
+    return Target('/', '/System/Volumes/Data', '/System/Volumes/Preboot', group)
+
+
 def report(out):
     say('%s done in %s s: cache %s (family %s)' % (out['action'], out['timings'].get('total'), out['cache_uuid'],
                                                     out['family_digest'][:12]))
@@ -757,10 +972,26 @@ def parser():
     q.add_argument('--source-inputs', type=Path, help='default: pipeline/cache-rebuild/BUILD-inputs.json')
     q.add_argument('--python', type=Path, help='the x86_64 CPython archive (row python_x86_64) for a Recovery without')
     q.add_argument('--previous', type=Path, help='the installed family folder: decide the runtime binding here')
+    for name in ('stage', 'apply', 'confirm'):
+        q = sub.add_parser(name, help='target, as root on the booted Mac (the live loop): ' +
+                           dict(stage='prepare the family as a cryptex beside the live one',
+                                apply='put the staged cryptex in place for the next boot',
+                                confirm='after that boot: keep it, or put the previous one back')[name])
+        q.add_argument('--live', action='store_true', required=True, help='the booted install (required)')
+        if name == 'stage':
+            q.add_argument('--bundle', type=Path, required=True)
+            q.add_argument('--allow-provider-change', action='store_true')
+            q.add_argument('--no-verify', action='store_true', help='skip hashing the bundle (it was just checked)')
+        if name == 'apply':
+            q.add_argument('--restart', action='store_true', help='restart once applied')
+        if name == 'confirm':
+            q.add_argument('--restart-on-revert', action='store_true', help='restart when the previous family is back')
     for name in ('install', 'revert', 'status'):
         q = sub.add_parser(name, help='target, as root from its Recovery')
         q.add_argument('--bundle', type=Path, required=name == 'install')
         q.add_argument('--disk', help='the internal disk (default: the one macOS volume group on an internal disk)')
+        if name == 'status':
+            q.add_argument('--live', action='store_true', help='the booted install (the live loop)')
         if name == 'install':
             q.add_argument('--allow-provider-change', action='store_true')
             q.add_argument('--dry-run', action='store_true')
@@ -775,6 +1006,20 @@ def main(argv=None):
             pack(a.family, a.out, a.source_inputs, a.python, a.previous)
             return 0
         preflight()
+        if a.op in ('stage', 'apply', 'confirm') or getattr(a, 'live', False):
+            target = live_target()
+            if a.op == 'stage':
+                stage(target, a.bundle, load_bundle(a.bundle, verify=not a.no_verify), a.allow_provider_change)
+            elif a.op == 'apply':
+                apply(target)
+                if a.restart:
+                    subprocess.run(['/sbin/shutdown', '-r', 'now'], check=True)
+            elif a.op == 'confirm':
+                if confirm(target)['decision'] == 'reverted' and a.restart_on_revert:
+                    subprocess.run(['/sbin/shutdown', '-r', 'now'], check=True)
+            else:
+                status(target)
+            return 0
         record = load_bundle(a.bundle, verify=not a.no_verify) if a.op == 'install' else None
         found = discover(a.disk)
         say('volume group %s: System %s, Data %s, Preboot %s' % (found['group'], found['system'], found['data'],
