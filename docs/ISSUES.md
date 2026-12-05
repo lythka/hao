@@ -9108,3 +9108,30 @@ execution match native ARM values, ownership, concurrency and canonical
 identity. Full application operation and release-image acceptance remain
 separate gates. The private diagnostic watchdog and self-sampler are not part
 of the shipped runtime.
+
+
+Captured guest metadata on the installed Intel system
+----------------------------------------------------
+Runtime `73150b77` boots from a read-only system snapshot with the rebuilt
+provider cache and matching metadata companions. Normal ControlCenter startup
+logs confirm 3,120 of 4,824 packaged graph records adopted. MenuBarAgent adopts
+119 Optional/POD records. Both processes load signed mapped AOT text from the
+system volume. The same runtime previously passed bounded Wi-Fi, Bluetooth and
+media UI trials with copied AOT and captured metadata active.
+
+The exported workload contains 6,422 objects; only 4,824 have a supported closed
+guest-dependent graph, and not all packaged records are admitted. Unsupported
+records retain ordinary Swift construction. This is not zero metadata work,
+complete application metadata coverage, or a 0.8-second/60-fps result. The UI
+checks disable frame capture and establish functionality only.
+Representation/ownership audit diagnostics still appear in application logs;
+fixture native parity does not establish whole-application correctness.
+Independent review and reproducible release-payload acceptance remain pending.
+The installed experiment preserves its prior runtime archive and snapshots.
+
+Installed ordinary processes also pass first-use and two warm Wi-Fi, Bluetooth
+and media expansions, returns, dismissal and reopening: 24 admitted actions,
+with unchanged ControlCenter/MenuBarAgent PIDs. The original warm attempt used
+a numeric AX path displaced by the recording badge; it was excluded and
+repeated with the helper's existing semantic identifiers. Normal logging was
+restored before these checks. The laptop is left running the installed build.
