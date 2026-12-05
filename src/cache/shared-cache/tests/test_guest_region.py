@@ -137,6 +137,32 @@ class GuestRegionTests(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, 'entry hash'):
             gr.read_region(bytes(body))
 
+    def test_sidecar(self):
+        uuid = bytes(range(1, 17))
+        data = gr.sidecar(uuid, 0x7f169000)
+        self.assertEqual(len(data), 48)
+        self.assertEqual(gr.read_sidecar(data), (uuid, 0x7f169000))
+        bad = {'magic': b'HAOCACHX' + data[8:], 'version': data[:8] + struct.pack('<I', 2) + data[12:],
+               'reserved': data[:40] + struct.pack('<Q', 1), 'size': data[:47], 'uuid': data[:16] + bytes(16) + data[32:],
+               'offset': data[:32] + struct.pack('<Q', 4) + data[40:]}
+        for name, value in bad.items():
+            with self.subTest(case=name), self.assertRaises(Refusal):
+                gr.read_sidecar(value)
+        for args in ((bytes(16), 8), (uuid, 0), (uuid, 12)):
+            with self.subTest(args=args), self.assertRaises(Refusal):
+                gr.sidecar(*args)
+
+    def test_family_provider_reads_header_and_region(self):
+        base, provider, region_at = 0x10000, 0x200, 0x1000
+        memory = bytearray(0x2000)
+        memory[provider:provider + 40] = gr.provider_header(region_at, len(self.region))
+        memory[region_at:region_at + len(self.region)] = self.region
+        read = lambda address, size: bytes(memory[address - base:address - base + size])
+        self.assertEqual(gr.family_provider(read, base, provider), (region_at, len(self.region), 2))
+        memory[provider + 8] = 1                                  # a version 1 header is not a v2 family
+        with self.assertRaises(Refusal):
+            gr.family_provider(read, base, provider)
+
     def test_empty_region(self):
         region = gr.build_region([], [])
         self.assertEqual(gr.read_region(region), dict(images=[], entries={}))

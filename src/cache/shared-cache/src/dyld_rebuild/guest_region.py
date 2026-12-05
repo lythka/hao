@@ -36,6 +36,40 @@ CDHASH, HASH_TYPE, RECORDS, FILE_SIZE, PAYLOAD_HASH = 80, 100, 104, 112, 120
 PROVIDER_OFFSET = 144
 
 
+SIDECAR_MAGIC = b'HAOCACHE'
+SIDECAR_VERSION = 1
+SIDECAR = struct.Struct('<8sII16sQQ')          # magic, version, size, cache UUID, provider offset, reserved: 48 bytes
+SIDECAR_NAME = 'dyld_shared_cache_x86_64.hao'
+
+
+def sidecar(cache_uuid, provider_offset):
+    """The family sidecar beside the cache file: which cache it belongs to and where its provider header is
+    (contract 3a, "Finding the provider"). libhao re-validates the header it names."""
+    require(len(cache_uuid) == 16 and cache_uuid != bytes(16), 'sidecar needs the cache UUID')
+    require(provider_offset and provider_offset % 8 == 0, 'provider offset missing or unaligned')
+    return SIDECAR.pack(SIDECAR_MAGIC, SIDECAR_VERSION, SIDECAR.size, bytes(cache_uuid), provider_offset, 0)
+
+
+def read_sidecar(data):
+    """(cache UUID, provider offset) of a family sidecar; refuses anything else."""
+    require(len(data) == SIDECAR.size, 'sidecar size differs')
+    magic, version, size, cache_uuid, offset, reserved = SIDECAR.unpack(data)
+    require((magic, version, size, reserved) == (SIDECAR_MAGIC, SIDECAR_VERSION, SIDECAR.size, 0), 'not a family sidecar')
+    require(cache_uuid != bytes(16) and offset and offset % 8 == 0, 'sidecar fields invalid')
+    return cache_uuid, offset
+
+
+def family_provider(read, base, provider_offset):
+    """Check a built family's provider header v2 and its region through READ(address, size), BASE the cache's
+    main mapping address: the header at BASE + PROVIDER_OFFSET and, if it names one, the region parse. Returns
+    (region_offset, region_size, entries)."""
+    region_offset, region_size = read_provider_header(read(base + provider_offset, PROVIDER_SIZE))
+    entries = 0
+    if region_offset:
+        entries = len(read_region(read(base + region_offset, region_size))['entries'])
+    return region_offset, region_size, entries
+
+
 def fnv1a64(data, skip=None):
     """FNV-1a 64 (a corruption check, not a cryptographic one); bytes in `skip` (start, end) count as zero."""
     value = 14695981039346656037

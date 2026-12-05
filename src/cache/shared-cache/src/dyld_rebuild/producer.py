@@ -256,6 +256,19 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         value, text, _ = sidecars.derive(family, exclusions)
         swift_recipe = read(md['outputs']['swift/recipe.json']) if swift_catalog else None
         optimizations = inspect_optimizations(family, layout, swift_recipe, prebuilt_loaders=prebuilt_loaders)
+        # The guest metadata provider, read back from the built cache: header v2 at the recipe's offset and the
+        # region it names must parse before the family's sidecar may point at them (contract 3a).
+        provider = (swift_recipe or {}).get('witness_runtime', {}).get('guest_provider')
+        side = None
+        if provider:
+            from .guest_region import family_provider, sidecar
+            base = family.main.mappings[0].address
+            region_offset, region_size, entries = family_provider(family.read, base, provider['offset'])
+            require((region_offset, region_size) == (provider['region_offset'], provider['region_size']),
+                    'built provider header differs from its recipe')
+            side = sidecar(bytes(family.main.data[88:104]), provider['offset'])
+            optimizations['guest_records'] = dict(provider_offset=provider['offset'], region_offset=region_offset,
+                                                  region_size=region_size, entries=entries)
     finally:
         family.close()
     output.mkdir(parents=True)
@@ -263,6 +276,9 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
         subprocess.run(['cp', '-c', str(path), str(output / path.name)], check=True)
     atlas.write(output / (BASE + '.atlas'), value)
     (output / (BASE + '.map')).write_text(text)
+    if side:
+        from .guest_region import SIDECAR_NAME
+        (output / SIDECAR_NAME).write_bytes(side)
     selected = json.loads(Path(selection).read_text())['providers']
     (output / 'retired-roots.txt').write_text(''.join(path.lstrip('/') + '\n' for path in selected.values()))
     optimizations['swift']['conformance'] = read(assembly)['conformance']
