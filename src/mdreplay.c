@@ -20,7 +20,7 @@
  * An argument is v<hex> (a value), 0 (null), g<i>+<hex> or n<i>+<hex> (an
  * offset in image i), r<k> (the answer of the k-th R line), A<n>:a,b,...
  * (a pointer to n such words), or ? (none of these: the line is not replayed).
- * a separate tool turns the lines into a replay file.
+ * A separate converter turns the lines into a replay file.
  *
  * Replay (TEST_SWITCHES builds only): before main, a thread reads <UUID>.mdreplay, UUID the
  * main image's, from the system cache directories (hao_aot_open_trusted: root
