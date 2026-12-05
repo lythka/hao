@@ -1298,7 +1298,7 @@ static bool in_cache_data(uint64_t t)
 }
 /* TYPE met with answer ROW; KEY its table key when the caller has it. Once
  * per metadata: a lock-free check, then the claim under the table's lock. */
-static void key_met(const void *type, const char *key, int row)
+static __attribute__((noinline)) void key_met(const void *type, const char *key, int row)
 {
     uint64_t t = (uint64_t)(uintptr_t)type;
     if (!t || hao_gmap_get1(&keys_seen, t)) return;
@@ -1346,6 +1346,13 @@ static void key_met(const void *type, const char *key, int row)
     funlockfile(f);
     hao_crit_leave();
 }
+/* Keep the disabled path outside key_met's diagnostic scratch frame. These
+ * counters describe the walk; they never decide its answer. */
+static void key_note(const void *type, const char *key, int row)
+{
+    if (hao_opt.stats || hao_opt.swift_keys) key_met(type, key, row);
+}
+
 void walk_keys_counts(uint64_t rows[WALK_KEY_NROWS], uint64_t where[3], uint64_t *dropped)
 {
     for (unsigned k = 0; k < WALK_KEY_NROWS; ++k) rows[k] = __atomic_load_n(&key_rows[k], __ATOMIC_RELAXED);
@@ -1372,7 +1379,7 @@ static __attribute__((noinline)) uint64_t fact_find(const void *type, bool guest
     if (named) {
         for (unsigned i = 0; i < nftypes; ++i)
             if (!strcmp(ftypes[i].key, key) && !fixture_applies(i)) {
-                key_met(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE;
+                key_note(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE;
             }
         for (unsigned i = 0; i < nftypes; ++i)
             if (!strcmp(ftypes[i].key, key) && fixture_applies(i)) { found = (UINT64_C(1) << 32) + i + 1; break; }
@@ -1381,12 +1388,12 @@ static __attribute__((noinline)) uint64_t fact_find(const void *type, bool guest
         if (pk >= 0 && (mid < 0 || ptypes[pk].override)) {
             int a = defs_applies(pk, &v);
             if (a == 1) found = (UINT64_C(4) << 32) + (uint64_t)pk + 1;
-            else if (mid < 0 && a == 0) { key_met(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE; }
+            else if (mid < 0 && a == 0) { key_note(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE; }
             else if (mid < 0) met = WALK_KEY_LAYOUT;
         }
         if (found >> 63 && mid >= 0) {
             /* The row describes this type only while its live layout is the row's. */
-            if (!row_applies(mid, type)) { key_met(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE; }
+            if (!row_applies(mid, type)) { key_note(type, key, WALK_KEY_OTHER_IMAGE); *keep = true; return FACT_NONE; }
             if (v.size == types[mid].size && v.stride == types[mid].stride && v.flags == types[mid].flags &&
                 v.extra == types[mid].x86_xi) found = (uint64_t)mid + 1;
             else met = WALK_KEY_LAYOUT;
@@ -1400,7 +1407,7 @@ static __attribute__((noinline)) uint64_t fact_find(const void *type, bool guest
         found = UINT64_C(1) << 63;
         met = WALK_KEY_IDENTITY;
     }
-    if (found >> 63 && !guests) { key_met(type, named ? key : NULL, met); return FACT_NONE; }
+    if (found >> 63 && !guests) { key_note(type, named ? key : NULL, met); return FACT_NONE; }
     if (found >> 63 && readable) {   /* a guest type's row, by identity; one whose fields are not the row's refuses */
         guest_proof proof = {{0}, 0, 0, 0};
         long row = guest_identity(type, &proof);
@@ -1413,7 +1420,7 @@ static __attribute__((noinline)) uint64_t fact_find(const void *type, bool guest
             met = WALK_KEY_GUEST_OPTIONAL;
         }
     }
-    key_met(type, named ? key : NULL, met);
+    key_note(type, named ? key : NULL, met);
     /* Rows of the generated table, a fixture or a definitions file: kept for good (rechecked against
      * their images at each use). Missing and guest-dependent answers: kept per generation (by_type_gen). */
     *keep = readable;

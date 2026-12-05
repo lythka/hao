@@ -78,6 +78,27 @@ does not fix or claim coverage of edits to partially committed destinations.
 General instruction-atomic signal recovery remains unresolved.
 
 
+## Swift type diagnostic bookkeeping
+
+The type-facts walk previously claimed a diagnostic map entry, classified the
+metadata address with image/shared-cache lookups and incremented counters even
+when neither statistics nor Swift-key logging was requested. A small wrapper now
+skips the out-of-line `key_met` body, including its diagnostic scratch frame,
+when both options are disabled. Fact selection,
+identity/layout validation, generation invalidation and value conversion are
+unchanged. With either `--stats` or `HAO_SWIFT_KEYS=1`, diagnostic bookkeeping
+retains its existing once-per-metadata behavior.
+
+Validation: the initial guard passes `make test` at 200,000 oracle records
+per mode. The final wrapper passes the test and sanitizer portions of
+`make check ORACLE_N=20000`; the guest gate was interrupted when this patch
+moved into a combined candidate. The extended value-facts fixture covers
+both switches together, statistics alone, key logging alone and neither
+switch; its final result is pending the combined gate. This removes unused
+bookkeeping; it does not establish an application latency or frame-rate gain.
+Existing bridge plans, type graphs, nested conversion plans and callee stack
+analysis are already cached; this change adds no new cache.
+
 ## Swift metadata companion packaging
 
 `hao-image-payload --swmd DIR` stages independently produced version-1

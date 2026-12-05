@@ -145,6 +145,30 @@ if [ $rc = 0 ] && cmp -s "$OUT/native.same.out" "$OUT/keys.out" && [ "$n" = 1 ] 
    grep -qE "^hao-swift-keys: met=[0-9]+ same=$same_count " "$OUT/keys.err"; then r=RECORDED; else r=NOT-RECORDED; fail=1; fi
 echo "same     keys    rc=$rc $r"
 [ $r = RECORDED ] || grep -a 'hao-swift-key' "$OUT/keys.err" | head -4 | cut -c1-300 | sed 's/^/    /'
+# Each diagnostic switch independently enables key bookkeeping. Default execution
+# must keep the same value behavior without producing either diagnostic format.
+for diag in off stats keys; do
+    case $diag in
+    off) set -- env HAO_NO_AOT=1 HAO_SWIFT_KEYS=0 HAO_SWIFT_WALK_FACTS="$facts" "$HAO" ;;
+    stats) set -- env HAO_NO_AOT=1 HAO_SWIFT_KEYS=0 HAO_SWIFT_WALK_FACTS="$facts" "$HAO" --stats ;;
+    keys) set -- env HAO_NO_AOT=1 HAO_SWIFT_KEYS=1 HAO_SWIFT_WALK_FACTS="$facts" "$HAO" ;;
+    esac
+    timeout -s KILL "$T" "$@" "$OUT/svfacts.arm64e" same >"$OUT/diag.$diag.out" 2>"$OUT/diag.$diag.err"; rc=$?
+    ok=1
+    [ "$rc" = 0 ] && cmp -s "$OUT/native.same.out" "$OUT/diag.$diag.out" || ok=0
+    case $diag in
+    off) grep -qE '^hao-swift-key(s:| )' "$OUT/diag.$diag.err" && ok=0 ;;
+    stats)
+        grep -qE '^hao-swift-keys: met=[1-9][0-9]* same=[1-9][0-9]* ' "$OUT/diag.$diag.err" || ok=0
+        grep -q '^hao-swift-key ' "$OUT/diag.$diag.err" && ok=0 ;;
+    keys)
+        n=$(grep -cE '^hao-swift-key .*"key":"s11InlineArrayVy\$1_SiG","row":"same"' "$OUT/diag.$diag.err")
+        [ "$n" = 1 ] || ok=0
+        grep -q '^hao-swift-keys:' "$OUT/diag.$diag.err" && ok=0 ;;
+    esac
+    echo "same     diagnostic-$diag rc=$rc correct=$ok"
+    [ "$ok" = 1 ] || fail=1
+done
 # A release build (REL, default build/hao) ignores the audit and the strict switch, says so once, and
 # under HAO_SWIFT_VALUE_REPORT=1 reports the uncertified value. Use the inner nil and live reference here: copying
 # an outer nil as found would ask the native witness to retain the guest nil.
