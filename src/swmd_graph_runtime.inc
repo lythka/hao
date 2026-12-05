@@ -500,13 +500,15 @@ static bool graph_sidecar(uint64_t *provider_offset)
     const char *path=cache_path?cache_path():NULL;
     static const char *const trusted[]={"/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/",
                                          "/System/Library/dyld/"};
-    bool ok=false;
+    const char *dir=NULL;
     for (unsigned i=0;path && i<2;i++) {
         size_t n=strlen(trusted[i]);
-        if (!strncmp(path,trusted[i],n) && !strchr(path+n,'/')) ok=true;
+        if (!strncmp(path,trusted[i],n) && !strchr(path+n,'/')) dir=trusted[i];
     }
+    /* Not named like a cache file: tools take every dyld_shared_cache_x86_64*
+     * file for one. */
     char name[1024];
-    if (!ok || (size_t)snprintf(name,sizeof name,"%s.hao",path)>=sizeof name) return false;
+    if (!dir || (size_t)snprintf(name,sizeof name,"%shao-cache-provider",dir)>=sizeof name) return false;
     int fd=open(name,O_RDONLY|O_NOFOLLOW|O_CLOEXEC);
     if (fd<0) return false;
     struct stat st;
