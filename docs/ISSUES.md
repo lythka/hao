@@ -9173,4 +9173,3 @@ matched comparison with the actual native application remains pending. No
 animation-correctness or frame-rate claim follows from the metadata or AOT
 acceptance. The temporary observation dependency has been removed from the
 laptop's executable, and the normal guarded application has been restarted.
-
