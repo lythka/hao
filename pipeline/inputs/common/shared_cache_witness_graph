@@ -1,2 +1,2 @@
-# shared_cache_witness_graph: the toolchain build with the metadata kinds (KINDS.md), which ran coverage B's native construction and replay
-b0fbd1024732bbb576064a7922a18d60ea588d0f43ed990e51306ca63cfd4709 store/artifacts/consumer-helpers-20261130-7850b95ac1c8/witness-graph
+# shared_cache_witness_graph: src/build consumer-helpers at the provider runtime.o; hooks follow a rebuilt cache's entry redirects (captured on the installed provider cache)
+41ad09f2bdc47e7e0fb23bc0697747fa85aa3c61038b7c8357820ca04a946717 store/artifacts/consumer-helpers-20261205-319af1bbf8ea/witness-graph
