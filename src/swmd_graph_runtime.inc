@@ -491,7 +491,7 @@ static bool graph_protection(uintptr_t address, size_t size, vm_prot_t *protecti
     return true;
 }
 
-/* The cache family's sidecar (the guest metadata contract): read only beside the
+/* The cache family's sidecar (docs/security-model.md): read only beside the
  * system's own cache file, root-owned and not writable by others, bound to
  * the UUID of the cache this process mapped. Gives the provider offset. */
 static bool graph_sidecar(uint64_t *provider_offset)
