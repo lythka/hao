@@ -9060,3 +9060,13 @@ equivalence and concurrent-publication tests; library build. Normal-runtime
 adoption, Swift ownership/concurrency equivalence, cache-provider integration,
 image packaging and application acceptance remain UNTESTED. This is not an
 accepted release feature; no new performance or coverage claim is established.
+
+Graph provider validation: the runtime gate passes at the auxiliary-key
+validation revision. A native ARM reference and the physical Intel target
+agree on generic values containing owned references, concurrent construction,
+64 exact destruction events and repeated canonical identity. Both JIT and AOT
+fresh processes adopt all three packaged generic records. The rebuilt cache
+loads in a private target process and exposes the expected provider header.
+The provider placement template matches native linker output at three addresses.
+Normal app activation and auxiliary/witness adoption remain application gates;
+these fixture results do not establish complete metadata coverage or speed.
