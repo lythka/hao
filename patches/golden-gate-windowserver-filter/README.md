@@ -1,7 +1,8 @@
 # golden-gate-windowserver-filter
 
-Adapts two native WindowServer rendering paths on Golden Gate (x86_64): the display-inversion query made while
-preparing the Siri bubble's color filter, and deferred backdrop clipping before software rendering. The adapter
+Adapts three native WindowServer rendering paths on Golden Gate (x86_64): the display-inversion query made while
+preparing the Siri bubble's color filter, deferred backdrop clipping before software rendering, and the route of a
+backdrop-aware vibrant color matrix on GPUs without in-place backdrop capture. The adapter
 library loads through the display-state shim installed by `golden-gate-userspace` and acts only in WindowServer
 with an x86_64 SkyLight and QuartzCore listed in `src/profiles.h` (26A428 and 26B131).
 
@@ -20,6 +21,17 @@ confusion is in Apple's x86_64 code (unchanged from 26A428 to 26B131); it is not
 dispatching drawing workers. When the update's will-clip-backdrops flag is set, QuartzCore defers completion of
 backdrop invalidations, and the software path reaches drawing without completing that pass. WindowServer then
 aborts in `CA::OGL::prepare_layers_roi` with the finalized bit clear and a null invalidation array.
+
+**Backdrop-aware vibrancy.** `prepare_layer_image` sends a `vibrantColorMatrix` filter with
+`inputBackdropAware` to an in-place backdrop path only when the render context reports in-place backdrop capture
+(`MetalContext::get` property 0x1b, which needs `supportsMemorylessRenderTargets`). Every legacy Intel GPU answers no
+(the HD 4000's `MTLIGAccelDevice` in MetalOld returns NO), so the filter falls to the generic filter-node path. That
+path draws the layer's source without the filter and without the opacity inherited from a non-group parent. SwiftUI's
+Liquid Glass press glow (`FlexInteraction`) is such a layer: in Control Center a pressed slider shows a pale-white halo
+(the glow at full opacity, unfiltered) that disappears once the pointer moves, because SwiftUI then puts the opacity on
+the glow itself. Measured in an offscreen `CARenderer` on the HD 4000 (same QuartzCore, no WindowServer): container
+opacity 0.0375 over the glow gives +31 grey levels with `inputBackdropAware`, +3.1 without; the M4 host gives +3.1
+either way. The x86_64 and arm64 QuartzCore code is the same; only the capability answer differs.
 
 ## How it works
 
@@ -40,7 +52,18 @@ BUILD`. Every other process and caller passes through.
   infinite clip region, keeps all invalidations, builds the array and publishes completion itself. The shim does
   not set the finalized bit, suppress the assertion or touch the drawing workers.
 
-No executable pages or global tables are modified.
+- Vibrant route: at load, in WindowServer only, for a QuartzCore UUID with a route in `src/profiles.h`, the
+  constructor checks that the profile's site is exactly `je` to the generic path (`filter_vibrant_branch`) and
+  redirects that one 6-byte branch to the route the same filter takes without `inputBackdropAware`
+  (`vibrantColorMatrixSourceOver`, drawn in place with the layer's opacity). On the HD 4000 this renders the
+  backdrop-aware filter pixel-identically to the plain filter, as the M4 host does. It writes QuartzCore's text in
+  WindowServer's own copy of the page (`VM_PROT_COPY`) before rendering starts, and only when code pages are not
+  enforced (no `CS_ENFORCEMENT` in the process, `vm.cs_process_enforcement` 0: the image's
+  `amfi_get_out_of_my_way=1`); otherwise it logs `adapter off` and changes nothing. Logs:
+  `windowserver-filter: vibrant backdrop route adapted for QuartzCore BUILD`.
+
+The inversion and backdrop adapters modify no executable pages or global tables; the vibrant route modifies one
+branch in WindowServer's private copy of one QuartzCore text page.
 
 ### Profiles
 
@@ -61,6 +84,7 @@ It prints the two lines to add to `src/profiles.h`, or stops with `MISSING: <wha
 | Software caller | return address of `layer_tile_traverse`'s only `CARenderUpdateAddedAllContexts` call | `0x361271` (+0x59) | `0x366e9b` (+0x59) |
 | Inverse slot | index of `Display::actual_inverse_color` in `CA::WindowServer::Display`'s vtable; `prepare_one_filter` calls it | 124 (`*0x3e0`) | 126 (`*0x3f0`) |
 | Update flags | `testb $0x1, OFF` before `finalize_backdrop_invalidations` in `CARenderUpdateClipBackdropInvalidations2`; `prepare_layers_roi` tests `$0x4, OFF` | `0x543` | `0x553` |
+| Vibrant route | in `prepare_layer_image` after `cmpl $0x30b`: the `je` after `get_int_key($0x158)` (plain route, starts `movl $0x30c`) and the `je` after the context property `$0x1b` query (branch, generic target) | 0, 0, 0 (off: not derived) | `0xa2ce1`, `0xa22dd`, `0xa41fe` |
 
 From 26A428 to 26B131 (SkyLight 953.5.5 to 957.8.8, QuartzCore 1223.2.3 to 1223.10.17) the code of both paths
 is unchanged in shape; in QuartzCore `actual_inverse_color` moved two vtable slots and the `CA::Render::Update`
@@ -101,7 +125,9 @@ python3.14 -I -m unittest discover -s patches/golden-gate-windowserver-filter/te
 The native x86_64 harness reproduces the out-of-bounds read without the adapter at slots 124 and 126, then checks
 the false answer, all fourteen callbacks, context writes, restoration, reentry and passthrough with it. The
 backdrop test covers every flag value at both flag offsets with matching and unmatched callers. Gate tests cover
-the profile table (26A428 keeps its validated values), architecture mismatch and a non-WindowServer process. With
+the profile table (26A428 keeps its validated values), architecture mismatch and a non-WindowServer process. The
+vibrant test accepts only `je generic` at the site (Apple's 26B131 bytes `0f 84 f6 f5 ff ff`), writes
+`0f 84 17 15 00 00`, and refuses a redirected, short, foreign or unreachable branch. With
 `WINDOWSERVER_FILTER_DSC="26A428=/path/cache 26B131=/path/cache"` (needs `ipsw`) the profile test re-derives
 every listed build from its own shared cache and requires the lines in `src/profiles.h`.
 
@@ -112,6 +138,11 @@ On a built image, `otool -L /usr/lib/dss_shim.dylib` lists `/usr/lib/windowserve
 Setup and login with no new crash report at `prepare_one_filter` or `prepare_layers_roi`.
 
 ## Validation
+NEEDS VALIDATION: r11 (vibrant route) is proven in an offscreen `CARenderer` on the laptop's HD 4000 (26B131): the
+real shim code, in a hardened-runtime `CS_KILL` process, logs the adaptation and renders the backdrop-aware glow
+like the plain filter (container 0.0375: +3.1, was +31; full: +72.8, was +31). Not yet run in WindowServer: what
+should be seen is the log line above, WindowServer keeping its PID through login, and in Control Center no halo
+when a slider is pressed and held.
 Laptop 2026-11-11, image 4d1c48c (26B131): desktop, menus, Dock, Liquid Glass, login window and the Spotlight panel draw correctly.
 Earlier: Host tests pass, and in QEMU WindowServer stays on its first launch with the backdrop adapter
 installed (26A428, r4). r5: the 26A428 profile reproduces r4's values exactly; the 26B131 profile is derived and
@@ -119,6 +150,9 @@ checked statically only: no 26B131 image has run it (OPEN). Correct rendering on
 are not yet proven; restart rendering artifacts after a WindowServer crash are outside this patch.
 
 ## Revisions
+- r11 2026-12-05 Vibrant route adapter: a backdrop-aware `vibrantColorMatrix` takes the plain in-place route
+  when the context cannot capture in-place backdrops (Control Center slider halo). Profiles gain three derived
+  offsets (26B131; 26A428 off). The inversion and backdrop adapters are unchanged.
 - r10 2026-11-17 Status product (was experiment): it ships in the release profiles. Declaration only; `validated` stays false until a boot proves the re-cut. Nothing it installs changes.
 - r9 2026-11-17 Declares its scope (`requires`, docs/requires.md): profiles for 26A428 and 26B131 in src/profiles.h. `proven_on` records the laptop boot of 2026-11-11. Nothing it installs changes.
 - r8 2026-11-16 Declares its pack (base): recipe layout format pass; its pack decides the machines (applies.models dropped); nothing it installs changes.

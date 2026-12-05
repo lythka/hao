@@ -2,11 +2,14 @@
 #include <mach-o/dyld.h>
 #include <mach-o/getsect.h>
 #include <mach-o/loader.h>
+#include <mach/mach.h>
 #include <os/log.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdatomic.h>
 #include <stdio.h>
+#include <sys/sysctl.h>
+#include <unistd.h>
 #include "adapter.h"
 
 extern void CARenderOGLRenderDisplayWithOptions(void *, void *, const void *, void *, unsigned);
@@ -23,17 +26,18 @@ struct quartzcore_profile {
     uint8_t uuid[16];
     unsigned inverse_slot;
     size_t update_flags;
+    uintptr_t vibrant_branch, vibrant_generic, vibrant_plain;
 };
 #define UUID(...) {__VA_ARGS__}
 #define SKYLIGHT_PROFILE(b, u, a, n, d, r) {b, u, a, n, d, r},
-#define QUARTZCORE_PROFILE(b, u, s, f)
+#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp)
 static const struct skylight_profile skylight_profiles[] = {
 #include "profiles.h"
 };
 #undef SKYLIGHT_PROFILE
 #undef QUARTZCORE_PROFILE
 #define SKYLIGHT_PROFILE(b, u, a, n, d, r)
-#define QUARTZCORE_PROFILE(b, u, s, f) {b, u, s, f},
+#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp) {b, u, s, f, vb, vg, vp},
 static const struct quartzcore_profile quartzcore_profiles[] = {
 #include "profiles.h"
 };
@@ -142,6 +146,53 @@ static void identify(void)
     update_flags = q->update_flags;
     os_log(OS_LOG_DEFAULT, "windowserver-filter: adapters enabled for SkyLight %{public}s, QuartzCore %{public}s",
            s->build, q->build);
+}
+
+extern int csops(pid_t, unsigned int, void *, size_t);
+
+// Page validation would kill WindowServer (CS_KILL) on the first changed text page.
+static bool code_pages_unenforced(void)
+{
+    uint32_t flags = 0;
+    int enforcement = 1;
+    size_t size = sizeof enforcement;
+    if (csops(getpid(), 0 /* CS_OPS_STATUS */, &flags, sizeof flags)) return false;
+    if (flags & 0x1000 /* CS_ENFORCEMENT */) return false;
+    if (sysctlbyname("vm.cs_process_enforcement", &enforcement, &size, NULL, 0)) return false;
+    return enforcement == 0;
+}
+
+// Runs while WindowServer's image initializers run, before it starts rendering threads.
+__attribute__((constructor)) static void route_vibrant_backdrops(void)
+{
+    if (!getsectbyname("__SLSERVER", "__slserver")) return;   // not WindowServer
+    uint8_t uuid[16];
+    const struct mach_header *qc = loaded(QUARTZCORE_PATH, uuid);
+    const struct quartzcore_profile *q = qc ? quartzcore_for(uuid) : NULL;
+    if (!q || !q->vibrant_branch) return;   // identify() reports a missing image or profile
+    uint8_t *site = (uint8_t *)qc + q->vibrant_branch;
+    unsigned char branch[6];
+    if (!filter_vibrant_branch(site, (uintptr_t)site, (uintptr_t)qc + q->vibrant_generic,
+                               (uintptr_t)qc + q->vibrant_plain, branch)) {
+        os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: unexpected code in QuartzCore %{public}s; adapter off", q->build);
+        return;
+    }
+    if (!code_pages_unenforced()) {
+        os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: code pages are enforced; adapter off");
+        return;
+    }
+    vm_address_t page = (vm_address_t)site & ~(vm_address_t)(vm_page_size - 1);
+    vm_size_t length = (vm_address_t)site + sizeof branch > page + vm_page_size ? 2 * vm_page_size : vm_page_size;
+    // COPY gives this process its own copy of the page. Keep it executable if the process
+    // allows that; otherwise it is briefly not executable, before any rendering thread exists.
+    if (vm_protect(mach_task_self(), page, length, false, VM_PROT_ALL | VM_PROT_COPY) &&
+        vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY)) {
+        os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: text not writable; adapter off");
+        return;
+    }
+    memcpy(site, branch, sizeof branch);
+    vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_EXECUTE);
+    os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route adapted for QuartzCore %{public}s", q->build);
 }
 
 static void render_display(void *renderer, void *update, const void *callbacks,

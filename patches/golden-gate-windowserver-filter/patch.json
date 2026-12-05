@@ -1,12 +1,10 @@
 {
-  "revision": 10,
+  "revision": 11,
   "pack": "base",
   "stage": "oclp-hook",
   "inputs": ["windowserver_filter_shim"],
   "status": "product",
-  "validated": true,
-  "validated_revision": 5,
-  "validated_digest": "d391c2a0fe1d553c6d9a2106484d79580e1ad1da1ac57436477b0424e0371ca3",
+  "validated": false,
   "files": [
     {"path": "usr/lib/dss_shim.dylib", "edits": "edits/dss-shim.json",
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}},
