@@ -1,4 +1,4 @@
 # src/build runtime-helpers: the witness runtime object with the redirects of the metadata kinds (KINDS.md) and the
-# guest metadata provider (tools/hao/swmd_provider.{c,h}, hao-runtime 0987deee): hao maps a guest's prebuilt
-# generic metadata and witness tables into the cache lookups. Was 899ea8e9 (no provider).
-4d65e9a3d005b54e369a63476a4dde1cdafe44253c65c0a1b4cbd2cd95d03f17 store/artifacts/runtime-helpers-20261205-c610ef43222e/runtime.o
+# guest metadata provider, header version 2 naming the family's guest-record region (tools/hao/swmd_provider.{c,h},
+# hao-runtime 632c945d). Was 4d65e9a3 (provider header v1).
+c51805637cd096a8a8ba2515d2a103ef3fa107d9f094dcdb6a9722a80fc82f13 store/artifacts/runtime-helpers-20261205-2c61f83a58a6/runtime.o
