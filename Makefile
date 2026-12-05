@@ -308,7 +308,7 @@ $(B)/test_swmd_provider: tests/host/swmd_provider.c src/swmd_provider.c include/
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_provider.c
 	codesign -s - -f $@
 
-$(B)/test_swmd_admit: tests/host/swmd_admit.c src/swmd_admit.c src/swmd_admit.h src/swmd_provider.c include/hao/swmd_provider.h $(MIN_STAMP)
+$(B)/test_swmd_admit: tests/host/swmd_admit.c src/swmd_admit.c src/swmd_admit.h src/swmd_provider.c include/hao/swmd_provider.h include/hao/swmd_graph.h include/hao/swmd.h $(MIN_STAMP)
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_provider.c
 	codesign -s - -f $@
 
