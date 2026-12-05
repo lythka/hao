@@ -229,3 +229,4 @@ d03dbb553928deef32929f51c0091272438430630dfd45788e5d11ed8011dfe3	/System/Library
 cdc1de2db6f4e238d925d4413b16a2d888e1969dab956229980ca39527db36d6	/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/libhao.dylib	dropped: metadata admission order change (hao-runtime f4312c9f) tested live before its payload; removed after the test
 d03dbb553928deef32929f51c0091272438430630dfd45788e5d11ed8011dfe3	/usr/lib/hao/libhao.dylib	dropped: comparison build (hao-runtime b4165f3e) for the metadata admission order change; removed after the test
 cdc1de2db6f4e238d925d4413b16a2d888e1969dab956229980ca39527db36d6	/usr/lib/hao/libhao.dylib	dropped: metadata admission order change (hao-runtime f4312c9f) tested live before its payload; removed after the test
+982759ec271f6c7fceb58032177fa027df067ff28beec9c1540b0f355b0026c2	/usr/lib/hao/libhao.dylib	dropped: metadata admission order (hao-runtime e56df65d) tested live before its payload; removed after the test
