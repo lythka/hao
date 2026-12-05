@@ -39,7 +39,9 @@ PROVIDER_OFFSET = 144
 SIDECAR_MAGIC = b'HAOCACHE'
 SIDECAR_VERSION = 1
 SIDECAR = struct.Struct('<8sII16sQQ')          # magic, version, size, cache UUID, provider offset, reserved: 48 bytes
-SIDECAR_NAME = 'dyld_shared_cache_x86_64.hao'
+# Not named dyld_shared_cache_x86_64*: many tools take every such file for a cache file. Installed beside the cache
+# by patches/golden-gate-shared-cache fold.replace_cache.
+SIDECAR_NAME = 'hao-cache-provider'
 
 
 def sidecar(cache_uuid, provider_offset):

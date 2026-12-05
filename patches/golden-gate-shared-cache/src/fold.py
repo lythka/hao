@@ -79,6 +79,9 @@ def not_loaded(path=PROVIDERS):
     return sorted(reviewed_lines(path)['N'])
 
 
+SIDECAR = 'hao-cache-provider'   # beside the cache; not a cache file (dyld_rebuild/guest_region.py)
+
+
 def cache_files(directory):
     """The x86_64 cache family's files in DIRECTORY (main, subcaches, .map, .atlas), by name."""
     return sorted(p.name for p in Path(directory).iterdir() if p.name.startswith(PREFIX) and not p.is_symlink())
@@ -255,7 +258,22 @@ def replace_cache(dyld, artifact, files):
         os.chmod(temporary, reference.st_mode & 0o7777)
         os.replace(temporary, dyld/name)
         os.chflags(dyld/name, reference.st_flags)
-    return removed, list(files)
+    # The family's guest metadata sidecar (the cache producer's guest_region.SIDECAR_NAME): any previous one goes,
+    # the artifact's comes with its cache; same owner and flags as the main cache file, never executable.
+    installed = list(files)
+    if (dyld/SIDECAR).exists() or (dyld/SIDECAR).is_symlink():
+        os.chflags(dyld/SIDECAR, 0, follow_symlinks=False)
+        (dyld/SIDECAR).unlink()
+        removed = removed + [SIDECAR]
+    if (artifact/SIDECAR).is_file() and not (artifact/SIDECAR).is_symlink():
+        temporary = dyld/('.new-' + SIDECAR)
+        shutil.copyfile(artifact/SIDECAR, temporary)
+        os.chown(temporary, reference.st_uid, reference.st_gid)
+        os.chmod(temporary, reference.st_mode & 0o644)
+        os.replace(temporary, dyld/SIDECAR)
+        os.chflags(dyld/SIDECAR, reference.st_flags)
+        installed.append(SIDECAR)
+    return removed, installed
 
 
 def retire(system, roots):

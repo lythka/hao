@@ -240,6 +240,26 @@ class StandIn(unittest.TestCase):
             self.assertEqual(os.stat(Path(dyld, n)).st_mode & 0o7777, 0o755)
         self.assertEqual(Path(dyld, 'dyld_shared_cache_arm64e').read_bytes(), b'apple')
 
+    def test_the_guest_metadata_sidecar_follows_its_cache(self):
+        dyld = Path(self.tmp.name)/'dyld-sidecar'; dyld.mkdir()
+        for n in ('dyld_shared_cache_x86_64', 'dyld_shared_cache_x86_64.01'):
+            Path(dyld, n).write_bytes(b'old')
+        os.chmod(Path(dyld, 'dyld_shared_cache_x86_64'), 0o755)
+        Path(dyld, fold.SIDECAR).write_bytes(b'stale')            # an earlier family's
+        art = fold.load_artifact(self.artifact)
+        self.assertNotIn(fold.SIDECAR, art['files'])              # never treated as a cache file
+        removed, installed = fold.replace_cache(dyld, self.artifact, art['files'])
+        self.assertIn(fold.SIDECAR, removed)
+        self.assertFalse(Path(dyld, fold.SIDECAR).exists())       # this artifact has none
+        (self.artifact/fold.SIDECAR).write_bytes(b'H' * 48)
+        try:
+            removed, installed = fold.replace_cache(dyld, self.artifact, art['files'])
+            self.assertEqual(installed[-1], fold.SIDECAR)
+            self.assertEqual(Path(dyld, fold.SIDECAR).read_bytes(), b'H' * 48)
+            self.assertEqual(os.stat(Path(dyld, fold.SIDECAR)).st_mode & 0o7777, 0o644)
+        finally:
+            (self.artifact/fold.SIDECAR).unlink()
+
     # 5. retirement and gate
     def test_after_retirement_no_cache_image_is_on_disk(self):
         images = ['/' + r for r in self.roots if r in REQUIRED] + ['/usr/lib/dyld', '/usr/lib/libz.1.dylib']
