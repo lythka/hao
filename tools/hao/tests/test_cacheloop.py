@@ -532,6 +532,16 @@ class LiveLoop(Fixture):
         self.quiet(L.confirm, self.target, booted=L.load_bundle(bundle)['cache_uuid'])
         self.assertFalse(daemon.exists())
 
+    def test_progress_names_each_phase_and_status_shows_the_current_one(self):
+        bundle = self.bundle()
+        self.stage(bundle)
+        phases = [p['phase'].split(':')[0] for p in L.load_state(self.target)['progress']]
+        self.assertEqual(phases, ['stage', 'stage', 'stage', 'stage', 'staged'])
+        self.quiet(L.apply, self.target, ops=self.ops())
+        out = self.quiet(L.status, self.target)
+        self.assertTrue(out['now']['phase'].startswith('applied'))
+        self.assertEqual(out['now']['expected_cache_uuid'], L.load_bundle(bundle)['cache_uuid'])
+
     def test_no_new_stage_while_a_boot_is_unconfirmed(self):
         bundle = self.bundle()
         self.stage(bundle)

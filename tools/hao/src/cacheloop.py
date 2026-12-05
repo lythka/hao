@@ -711,6 +711,18 @@ def confirm_daemon(target, python=None, code=None):
     return path
 
 
+def progress(target, state, phase):
+    """Record PHASE with its start time in the loop state (what `status --live` shows while a long step runs)."""
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    steps = state.setdefault('progress', [])
+    if steps and 'ended' not in steps[-1]:
+        steps[-1]['ended'] = now
+    steps.append(dict(phase=phase, started=now))
+    del steps[:-20]
+    save_state(target, state)
+    say('%s: %s' % (now[11:19], phase))
+
+
 def identity_of(path):
     st = os.stat(path)
     return dict(inode=st.st_ino, size=st.st_size, mtime_ns=st.st_mtime_ns)
@@ -738,6 +750,8 @@ def stage(target, bundle, record, allow_provider_change=False, ops=None):
     if staging.exists():
         shutil.rmtree(staging)
     staging.mkdir(mode=0o755)
+    state['progress'] = []
+    progress(target, state, 'stage: cloning the live cryptex images')
     for name in IMAGES:                    # only what apply replaces (the fold rebuilds both from os.dmg)
         if not (target.current / name).is_file():
             raise Refused('the live cryptex has no %s' % name)
@@ -760,8 +774,11 @@ def stage(target, bundle, record, allow_provider_change=False, ops=None):
         return image_input
     workspace = Path(tempfile.mkdtemp(prefix='cache-loop-', dir=ops.get('mount_root', MOUNT_ROOT)))
     try:
+        progress(target, state, 'stage: folding the family into a new sealed os.dmg (copy, replace, compact, seal)')
         new_names = fold.fold_cryptex(staging, family, art, workspace, fold_record, check_input)
+        progress(target, state, 'stage: filling image holes')
         fold_record['holes_filled'] = image['allocate_cryptex_images'](staging)
+        progress(target, state, 'stage: reading the staged family for the manifests')
         mount = ops.get('image_mount') or image_mount
         with mount(staging / 'os.dmg', workspace / 'staged-os') as staged:
             files = entries(staged / DYLD, [n for n in art['files']])
@@ -777,7 +794,7 @@ def stage(target, bundle, record, allow_provider_change=False, ops=None):
                timings=dict(total=round(time.monotonic() - started, 1)))
     state.update(phase='staged', staged=record['family_digest'])
     write_json(target.state / 'staged.json', out)
-    save_state(target, state)
+    progress(target, state, 'staged')
     say('staged %s (cache %s) in %s s: apply it, then restart' % (record['family_digest'][:12], record['cache_uuid'],
                                                                    out['timings']['total']))
     return out
@@ -810,7 +827,7 @@ def apply(target, ops=None):
         shutil.copy2(target.manifests / name, kept / name)
     state.update(phase='applying', applying=staged['family_digest'],
                  previous_cache_uuid=state.get('current_cache_uuid') or state.get('image_cache_uuid'))
-    save_state(target, state)
+    progress(target, state, 'apply: renaming the staged images into place')
     for name in IMAGES:
         os.replace(staging / name, target.current / name)
     changed = rewrite_manifests(target, manifests, staged['files'])
@@ -825,7 +842,7 @@ def apply(target, ops=None):
                  current_family_digest=staged['installed_digest'], current_cache_uuid=staged['cache_uuid'])
     state.pop('staged', None)
     state.pop('applying', None)
-    save_state(target, state)
+    progress(target, state, 'applied: restart to boot it')
     if ops.get('daemon', True):
         out['confirm_daemon'] = str(confirm_daemon(target, ops.get('python'), ops.get('code')))
     say('applied %s: restart to boot it; confirm runs after the boot' % staged['family_digest'][:12])
@@ -857,7 +874,7 @@ def confirm(target, booted=None, ops=None):
     if booted == expected:
         state.update(phase='loop', confirmed=datetime.datetime.now(datetime.timezone.utc).isoformat())
         state.pop('expected_cache_uuid', None)
-        save_state(target, state)
+        progress(target, state, 'confirmed: booted cache %s' % booted)
         shutil.rmtree(previous, ignore_errors=True)
         say('confirmed: booted cache %s is the applied one' % booted)
         return dict(decision='kept', booted=booted)
@@ -870,7 +887,7 @@ def confirm(target, booted=None, ops=None):
                  reverted=dict(date=datetime.datetime.now(datetime.timezone.utc).isoformat(), booted=booted,
                                expected=expected))
     state.pop('expected_cache_uuid', None)
-    save_state(target, state)
+    progress(target, state, 'reverted: booted %s, expected %s' % (booted, expected))
     say('NOT confirmed: booted cache %s, applied %s; the previous images and manifests are back: restart' % (
         booted, expected))
     return dict(decision='reverted', booted=booted, expected=expected)
@@ -957,6 +974,13 @@ def status(target):
     current = target.state / 'current.json'
     out = dict(state=state or None, last=json.loads(current.read_text()) if current.is_file() else None,
                kept=(target.kept / 'os.dmg').is_file())
+    steps = (state or {}).get('progress') or []
+    if steps:
+        last = steps[-1]
+        started = datetime.datetime.fromisoformat(last['started'])
+        out['now'] = dict(phase=last['phase'], phase_seconds=round(
+            (datetime.datetime.now(datetime.timezone.utc) - started).total_seconds()),
+            staged=(state or {}).get('staged'), expected_cache_uuid=(state or {}).get('expected_cache_uuid'))
     print(json.dumps(out, indent=2, sort_keys=True))
     return out
 
