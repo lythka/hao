@@ -191,6 +191,20 @@ static void report(const char *why)
                 kind == 0x200 || kind == 0x201 || kind == 0x202 ? (guest ? "guest" : "native") : "-",
                 entry_names[list[i].entry], (int)(t.length > 2000 ? 2000 : t.length), t.text);
     }
+#ifdef HAO_METADATA_CAPTURE
+    /* The observer is linked only in a dedicated capture build. Invoke it on
+     * the explicit snapshot queue, outside the counter lock and never from a
+     * native-call/signal path or during process teardown. */
+    if (!strcmp(why, "notify")) {
+        extern void hao_metadata_capture(FILE *, const uint64_t *, size_t);
+        uint64_t *roots = n ? malloc(n * sizeof *roots) : NULL;
+        if (!n || roots) {
+            for (size_t i = 0; i < n; ++i) roots[i] = list[i].metadata;
+            hao_metadata_capture(f, roots, n);
+        } else fprintf(f, "hao-metadata-capture: root allocation failed\n");
+        free(roots);
+    }
+#endif
     hao_diag_block_end(&blk);
     free(list);
 }

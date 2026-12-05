@@ -48,11 +48,16 @@ endif
 ifdef VALUE_PROFILE
 REPRO     += -DHAO_VALUE_PROFILE
 endif
+# A private, linked metadata observer for explicit capture builds only. No
+# runtime plugin path, dynamic injection, or release dependency is introduced.
+ifdef METADATA_CAPTURE_OBJ
+REPRO     += -DHAO_METADATA_CAPTURE
+endif
 WARN      := -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
 CFLAGS    := $(ARCH) -std=gnu11 -O2 -g -ffp-contract=off $(WARN) -Iinclude -Isrc -mcx16 $(REPRO)
 OSO       := -Wl,-oso_prefix,$(CURDIR)/
 # Changing MACOS_MIN in one B rebuilds everything there.
-MIN_STAMP := $(B)/.macos-min-$(MACOS_MIN)$(if $(MAPPED_AOT_TRIAL),-mapped-trial)$(if $(TEST_SWITCHES),-test-switches)$(if $(SURVEY),-survey)$(if $(VALUE_PROFILE),-value-profile)
+MIN_STAMP := $(B)/.macos-min-$(MACOS_MIN)$(if $(MAPPED_AOT_TRIAL),-mapped-trial)$(if $(TEST_SWITCHES),-test-switches)$(if $(SURVEY),-survey)$(if $(VALUE_PROFILE),-value-profile)$(if $(METADATA_CAPTURE_OBJ),-metadata-capture)
 
 CORE := src/a64_interp.c src/a64_simd.c src/a64_fp.c src/sysreg.c src/x86_emit.c \
         src/a64_imm.c src/a64_cond.c src/a64_regs.c src/aot_mapped.c src/aot_policy.c src/opts.c src/ifunit.c src/gmap.c src/x86args.c src/cpufeat.c \
@@ -66,7 +71,7 @@ RT += src/metacount.c src/leaf.c src/mdreplay.c src/swmd_runtime.c
 RT += src/aot_mapped_vm.c src/ioreg.c src/ids.c src/aot_use.c src/hostcpu.c src/defs.c src/machthread.c src/apilayout.c
 RT += src/swiftvalue/Recipe.c src/swiftvalue/Enum.c src/swiftvalue/Common.c src/swiftvalue/Aggregate.c
 RT += src/swiftvalue/NativeLeaf.c src/swiftvalue/Tables.c src/swiftvalue/Facts.c
-RT_O := $(patsubst src/%.c,$(B)/%.o,$(RT)) $(B)/bridge_x86_64.o
+RT_O := $(patsubst src/%.c,$(B)/%.o,$(RT)) $(B)/bridge_x86_64.o $(METADATA_CAPTURE_OBJ)
 
 # libhao.dylib holds the runtime; hao (CLI, kext launcher) and hao-stub (the
 # x86_64 slice tools/hao-embed adds to arm64e-only programs) are front ends.
@@ -109,7 +114,7 @@ NO_TLV = @if otool -l $@ | grep -q __thread_vars; then \
 	rm -f $@; exit 1; fi
 
 $(B)/libhao.dylib: $(RT_O) $(B)/libhaocore.a
-	$(CC) $(ARCH) -dynamiclib -install_name @rpath/libhao.dylib $(OSO) -o $@ $(RT_O) $(B)/libhaocore.a -lobjc -lffi
+	$(CC) $(ARCH) -dynamiclib -install_name @rpath/libhao.dylib $(OSO) -o $@ $(RT_O) $(B)/libhaocore.a -lobjc -lffi $(METADATA_CAPTURE_LDFLAGS)
 	$(NO_TLV)
 	codesign -s - -f $@
 

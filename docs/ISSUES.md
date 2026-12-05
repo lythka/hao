@@ -9018,3 +9018,15 @@ FP and system-register translators and the interpreter helper do not use
 the cache. A change, inside an instruction, to a register that instruction
 writes is lost, as before the cache. The interpreter still repeats a faulting access with the
 address it had computed.
+
+Explicit metadata snapshot observer build support
+------------------------------------------------
+A dedicated build may link a metadata observer object and invoke it from the
+explicit metadata-notification snapshot. The observer receives the observed
+metadata roots after the counter lock is released. Ordinary builds neither
+reference the observer nor link its dependencies; there is no runtime plugin
+path. This adds capture plumbing, not persistent metadata coverage.
+
+Validation: make test passed. A linked reader compiled successfully and decoded
+matching native ARM and x86 CLI dependency graphs on repeated snapshots. Target
+application capture and persistent artifact adoption remain unverified.
