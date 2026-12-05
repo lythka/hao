@@ -9152,3 +9152,25 @@ one built, and no repeats, instead of classifying the two adopted objects as
 new construction. Native/JIT/interpreter/AOT value and identity checks, racing
 canonical entries, refusal tests, and make test (2,000 oracle records per mode)
 pass. Full graph classification on the target remains a separate check.
+## Control Center pressed-control appearance remains unverified
+
+The installed build's functional submenu acceptance does not cover the reported
+toggle shaking, pale press halo, or slider-highlight tracking. The owner reproduced
+the same symptoms with the six application transition guards bypassed; removing
+those guards is not a remedy.
+
+A targeted layer observation identifies SwiftUI's `FlexInteraction.LittleGlow`
+as the source of the pale flash: temporarily suppressing that layer removes the
+flash while the slider and glass deformation remain visible. Its observed center
+tracks horizontal movement after accounting for its changing scale. Its opacity
+matches a native ARM cursor-glow default. An isolated, windowless rendering check
+using the captured color matrix produces closely matching Metal output on native
+ARM and native Intel. These checks do not establish correctness of the complete
+application layer tree or its timing, and suppression is not an accepted fix.
+
+The first incorrect value or rendering operation has not been established. A
+matched comparison with the actual native application remains pending. No
+animation-correctness or frame-rate claim follows from the metadata or AOT
+acceptance. The temporary observation dependency has been removed from the
+laptop's executable, and the normal guarded application has been restarted.
+
