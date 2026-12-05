@@ -40,6 +40,25 @@ int main(void)
     provider.version++;
     assert(!hao_swmd_provider_find(&provider,HAO_SWMD_GENERIC,100,0,args));
     provider.version--;
+    /* Headers: version 1 (24 bytes, the caches built before regions) and
+     * version 2 (40 bytes) only; a version 2 header's region fields agree. */
+    args[1]=(uintptr_t)witness_a;
+    provider.version=1;provider.size=HAO_SWMD_PROVIDER_V1_SIZE;
+    assert(hao_swmd_provider_valid(&provider) && hao_swmd_provider_find(&provider,HAO_SWMD_GENERIC,100,0,args)==&value);
+    provider.size=sizeof provider;
+    assert(!hao_swmd_provider_valid(&provider) && !hao_swmd_provider_find(&provider,HAO_SWMD_GENERIC,100,0,args));
+    provider.version=2;provider.size=HAO_SWMD_PROVIDER_V1_SIZE;
+    assert(!hao_swmd_provider_valid(&provider));
+    provider.size=sizeof provider;
+    assert(hao_swmd_provider_valid(&provider));
+    const struct { uint64_t offset, size; int valid; } regions[]={
+        {0x10000,4096,1},{0x10008,4096,0},{0x10000,0,0},{0,4096,0},{0x10000,HAO_SWMD_REGION_MAX,1},
+        {0x10000,(uint64_t)HAO_SWMD_REGION_MAX+16,0}};
+    for (unsigned i=0;i<sizeof regions/sizeof regions[0];i++) {
+        provider.region_offset=regions[i].offset;provider.region_size=regions[i].size;
+        assert(hao_swmd_provider_valid(&provider)==regions[i].valid);
+    }
+    provider.region_offset=provider.region_size=0;
     __atomic_store_n(&provider.head,0,__ATOMIC_RELEASE);
     pthread_t threads[4];
     for (unsigned i=0;i<4;i++)assert(!pthread_create(&threads[i],0,reader,0));
@@ -54,6 +73,6 @@ int main(void)
     __atomic_store_n(&done,1,__ATOMIC_RELEASE);
     for (unsigned i=0;i<4;i++)assert(!pthread_join(threads[i],0));
     for (unsigned i=0;i<128;i++)assert(hao_swmd_provider_find(&provider,HAO_SWMD_AUXILIARY,i+1,1,&argument)==&value);
-    puts("PASS: metadata key equivalence, family separation and concurrent map publication and deferred activation");
+    puts("PASS: provider header v1/v2, metadata key equivalence, family separation and concurrent map publication and deferred activation");
     return 0;
 }

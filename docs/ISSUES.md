@@ -8602,6 +8602,11 @@ return at every registration. The object whose registration fails is
 answerable during that one call, on the admission thread, before its image
 is registered or runs; its storage is retained.
 
+Provider header version 2 (40 bytes) adds the offset and size of the cache
+family's guest-record region. Lookups and admission accept version 1
+(24 bytes, caches built before regions) and version 2, nothing else, and
+read the region fields only from a version 2 header.
+
 Graph and provider tests pass; on physical Intel, generic values with
 owned references, concurrent construction, 64 exact destructions and
 canonical identity match native ARM, and fresh JIT and AOT processes adopt

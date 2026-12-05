@@ -7,7 +7,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #define HAO_SWMD_PROVIDER_MAGIC UINT64_C(0x315056444d535748)
-#define HAO_SWMD_PROVIDER_VERSION 1u
+#define HAO_SWMD_PROVIDER_VERSION 2u      /* the version a cache build writes */
+#define HAO_SWMD_PROVIDER_V1_SIZE 24u      /* version 1: no region fields; still read */
+#define HAO_SWMD_REGION_MAX (64u << 20)
 #define HAO_SWMD_PROVIDER_KEY_MAX 63u
 #define HAO_SWMD_PROVIDER_MAP_MAX 4096u
 #define HAO_SWMD_PROVIDER_ENTRY_MAX 65536u
@@ -27,7 +29,15 @@ typedef struct {
     uint64_t magic;
     uint32_t version, size;
     const hao_swmd_provider_map *head; /* accessed only with atomic operations */
+    /* Version 2 only (size 40): the cache family's guest-record region, from
+     * the start of the cache's main mapping, 16-byte aligned; 0 and 0 when the
+     * family has none. Never read from a version 1 header: the bytes after its
+     * 24 belong to something else. */
+    uint64_t region_offset, region_size;
 } hao_swmd_provider;
+/* The header is version 1 (24 bytes) or version 2 (40 bytes) and nothing else;
+ * a version 2 header's region fields are consistent. */
+int hao_swmd_provider_valid(const hao_swmd_provider *);
 /* All memory reachable from a published map lives for the process lifetime.
  * Query does no allocation, locking, symbol lookup or guest execution. */
 const void *hao_swmd_provider_find(const hao_swmd_provider *, unsigned family,

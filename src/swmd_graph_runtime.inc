@@ -369,12 +369,15 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
     if (!cache_range) return false;
     p.cache=(uintptr_t)cache_range(&p.cache_size);
     uint64_t provider_offset=p.view.header->provider_offset;
-    if (provider_offset>p.cache_size || sizeof(hao_swmd_provider)>p.cache_size-provider_offset ||
+    if (provider_offset>p.cache_size || HAO_SWMD_PROVIDER_V1_SIZE>p.cache_size-provider_offset ||
         provider_offset>UINTPTR_MAX-p.cache) return false;
     p.provider=(void *)(p.cache+provider_offset);
-    if (!graph_memory((uintptr_t)p.provider,sizeof *p.provider,VM_PROT_READ|VM_PROT_WRITE) ||
-        p.provider->magic!=HAO_SWMD_PROVIDER_MAGIC || p.provider->version!=HAO_SWMD_PROVIDER_VERSION ||
-        p.provider->size!=sizeof *p.provider) return false;
+    /* Version 1 or 2: check the common 24 bytes, then the rest of a v2 header. */
+    if (!graph_memory((uintptr_t)p.provider,HAO_SWMD_PROVIDER_V1_SIZE,VM_PROT_READ|VM_PROT_WRITE) ||
+        (p.provider->version==HAO_SWMD_PROVIDER_VERSION &&
+         (sizeof *p.provider>p.cache_size-provider_offset ||
+          !graph_memory((uintptr_t)p.provider,sizeof *p.provider,VM_PROT_READ|VM_PROT_WRITE))) ||
+        !hao_swmd_provider_valid(p.provider)) return false;
     unsigned n=p.view.header->base.records;
     p.storage=malloc(p.view.data_size);p.values=calloc(n,sizeof *p.values);
     p.keys=calloc(p.view.header->keys,sizeof *p.keys);

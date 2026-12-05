@@ -1,11 +1,18 @@
 #include "hao/swmd_provider.h"
 
+int hao_swmd_provider_valid(const hao_swmd_provider *provider)
+{
+    if (!provider || provider->magic != HAO_SWMD_PROVIDER_MAGIC) return 0;
+    if (provider->version == 1) return provider->size == HAO_SWMD_PROVIDER_V1_SIZE;
+    return provider->version == HAO_SWMD_PROVIDER_VERSION && provider->size == sizeof *provider &&
+           (provider->region_offset == 0) == (provider->region_size == 0) && provider->region_offset % 16 == 0 &&
+           provider->region_size <= HAO_SWMD_REGION_MAX;
+}
+
 const void *hao_swmd_provider_find(const hao_swmd_provider *provider, unsigned family,
                                  uintptr_t constructor, size_t count, const uintptr_t *arguments)
 {
-    if (!provider || provider->magic != HAO_SWMD_PROVIDER_MAGIC ||
-        provider->version != HAO_SWMD_PROVIDER_VERSION || provider->size != sizeof *provider ||
-        family < HAO_SWMD_GENERIC || family > HAO_SWMD_AUXILIARY || !constructor ||
+    if (!hao_swmd_provider_valid(provider) || family < HAO_SWMD_GENERIC || family > HAO_SWMD_AUXILIARY || !constructor ||
         (family != HAO_SWMD_GENERIC && count > HAO_SWMD_PROVIDER_KEY_MAX)) return 0;
     const hao_swmd_provider_map *map = __atomic_load_n(&provider->head, __ATOMIC_ACQUIRE);
     unsigned maps = 0;
