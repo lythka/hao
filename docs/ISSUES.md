@@ -9070,3 +9070,20 @@ loads in a private target process and exposes the expected provider header.
 The provider placement template matches native linker output at three addresses.
 Normal app activation and auxiliary/witness adoption remain application gates;
 these fixture results do not establish complete metadata coverage or speed.
+
+System shared-region permission lookup
+-------------------------------------
+The first boot with the provider exposed a difference from private-cache tests:
+`mach_vm_region` returned the outer shared submap's read-only permissions for
+both writable provider data and executable Swift code. The graph consumer
+therefore refused valid records. It now descends submaps with
+`mach_vm_region_recurse` and checks the actual leaf range and permissions; it
+does not change protections or disable admission checks.
+
+On the physical Intel target, the leaf lookup admits all eight records in a
+fixture including an allocated conditional witness table. Values, 64 exact
+destruction events, 64 concurrent workers and repeated canonical identity match
+native ARM. The runtime gate passes (2,000 oracle records per mode for this
+permission-only change). Application adoption and the extended fixture's AOT
+run remain pending. No application coverage or performance claim follows from
+this fixture.

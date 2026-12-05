@@ -19,14 +19,22 @@ typedef struct {
 static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
 {
     if (!address || size > UINTPTR_MAX-address) return false;
-    mach_vm_address_t start=address;
-    mach_vm_size_t length=0;
-    vm_region_basic_info_data_64_t info;
-    mach_msg_type_number_t count=VM_REGION_BASIC_INFO_COUNT_64;
-    mach_port_t object=MACH_PORT_NULL;
-    kern_return_t result=mach_vm_region(mach_task_self(),&start,&length,VM_REGION_BASIC_INFO_64,
-                                       (vm_region_info_t)&info,&count,&object);
-    if (object!=MACH_PORT_NULL) mach_port_deallocate(mach_task_self(),object);
+    mach_vm_address_t start;
+    mach_vm_size_t length;
+    vm_region_submap_info_data_64_t info;
+    natural_t depth=0;
+    kern_return_t result;
+    /* System shared-cache mappings are nested. The outer submap permissions
+     * do not describe its writable data or executable code leaves. */
+    for (;;) {
+        start=address;length=0;
+        mach_msg_type_number_t count=VM_REGION_SUBMAP_INFO_COUNT_64;
+        result=mach_vm_region_recurse(mach_task_self(),&start,&length,&depth,
+                                      (vm_region_recurse_info_t)&info,&count);
+        if (result!=KERN_SUCCESS || !info.is_submap) break;
+        if (depth>=32) return false;
+        depth++;
+    }
     return result==KERN_SUCCESS && start<=address && address-start<=length &&
            size<=length-(address-start) && (info.protection&protection)==protection;
 }
