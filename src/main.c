@@ -1384,9 +1384,6 @@ static int run_guest(const char *path, int fd, hao_slice *mapped, const char *ma
         return 126;
     }
     hao_swmd_start(img);
-#ifdef HAO_TEST_SWITCHES
-    hao_mdreplay_start(img);   /* captured-call experiment; no startup replay in normal builds */
-#endif
     hao_phase("main");
     uint64_t args[4] = {(uint64_t)argc, (uint64_t)(uintptr_t)argv, (uint64_t)(uintptr_t)envp, (uint64_t)(uintptr_t)g_apple};
     uint64_t rc = hao_call_guest(hao_current(), img->entry, args, 4);

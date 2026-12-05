@@ -5,7 +5,6 @@
  *
  *   static  in an image or the shared cache: static metadata, or the
  *           cache's catalog of prespecialized metadata answered it;
- *   replayed  built before it was asked for, by the program's replay file (mdreplay.c);
  *   prebuilt  an exact canonical metadata object adopted from a .swmd artifact,
  *           even when its relocated storage is on the heap;
  *   built   in memory the runtime allocates metadata from: libswiftCore's
@@ -36,8 +35,8 @@ extern const void *_dyld_get_shared_cache_range(size_t *length);   /* mach-o/dyl
 #include <stdlib.h>
 #include <string.h>
 
-enum { MC_CACHE, MC_REPLAY, MC_BUILT, MC_REPEAT, MC_NULL, MC_PREBUILT, MC_N };
-static const char *const mc_names[MC_N] = {"static", "replayed", "built", "repeat", "null", "prebuilt"};
+enum { MC_CACHE, MC_BUILT, MC_REPEAT, MC_NULL, MC_PREBUILT, MC_N };
+static const char *const mc_names[MC_N] = {"static", "built", "repeat", "null", "prebuilt"};
 
 static const char *const entry_names[] = {
     "swift_getGenericMetadata",
@@ -143,7 +142,6 @@ void hao_metacount_note(int entry, uint64_t result)
     if (!result) where = MC_NULL;
     else if (!in_pool(result) && ((result >= cache_lo && result < cache_hi) || hao_image_for_addr(result))) where = MC_CACHE;
     else if (hao_gmap_get1(&prebuilt, result)) where = MC_PREBUILT;
-    else if (hao_mdreplay_contains(result)) where = MC_REPLAY;   /* built before it was asked for (mdreplay.c) */
     else if (hao_gmap_get1(&seen, result)) where = MC_REPEAT;
     else {
         where = MC_BUILT;
@@ -194,9 +192,9 @@ static void report(const char *why)
             if (d) { hao_diag_prefix(f); fprintf(f, "hao-metadata: entry %s %s %llu\n", entry_names[k], mc_names[w], (unsigned long long)d); }
         }
     hao_diag_prefix(f);
-    fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, replayed %llu, built %llu, repeat %llu, null %llu, prebuilt %llu\n", seq, why,
-            (unsigned long long)(total[0] + total[1] + total[2] + total[3] + total[4] + total[MC_PREBUILT]), (unsigned long long)total[MC_CACHE],
-            (unsigned long long)total[MC_REPLAY], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
+    fprintf(f, "hao-metadata: report %u (%s): requests %llu: static %llu, built %llu, repeat %llu, null %llu, prebuilt %llu\n", seq, why,
+            (unsigned long long)(total[MC_CACHE] + total[MC_BUILT] + total[MC_REPEAT] + total[MC_NULL] + total[MC_PREBUILT]),
+            (unsigned long long)total[MC_CACHE], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
             (unsigned long long)total[MC_NULL], (unsigned long long)total[MC_PREBUILT]);
     for (size_t i = 0; i < n; i++) {
         const uint64_t *m = (const uint64_t *)(uintptr_t)list[i].metadata;
@@ -211,20 +209,6 @@ static void report(const char *why)
                 kind == 0x200 || kind == 0x201 || kind == 0x202 ? (guest ? "guest" : "native") : "-",
                 entry_names[list[i].entry], (int)(t.length > 2000 ? 2000 : t.length), t.text);
     }
-#ifdef HAO_METADATA_CAPTURE
-    /* The observer is linked only in a dedicated capture build. Invoke it on
-     * the explicit snapshot queue, outside the counter lock and never from a
-     * native-call/signal path or during process teardown. */
-    if (!strcmp(why, "notify")) {
-        extern void hao_metadata_capture(FILE *, const uint64_t *, size_t);
-        uint64_t *roots = n ? malloc(n * sizeof *roots) : NULL;
-        if (!n || roots) {
-            for (size_t i = 0; i < n; ++i) roots[i] = list[i].metadata;
-            hao_metadata_capture(f, roots, n);
-        } else fprintf(f, "hao-metadata-capture: root allocation failed\n");
-        free(roots);
-    }
-#endif
     hao_diag_block_end(&blk);
     free(list);
 }

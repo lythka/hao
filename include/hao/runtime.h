@@ -858,13 +858,7 @@ extern uint64_t hao_vb_metadata_calls, hao_vb_va_lists, hao_vb_deallocs, hao_vb_
 void hao_swift_objects_fork_child(void);
 void hao_leaf_fork_child(void);
 void hao_metacount_fork_child(void);
-void hao_mdreplay_fork_child(void);
-/* mdreplay.c: recording (HAO_METADATA_RECORD) and replay of a program's Swift metadata requests */
-int hao_mdreplay_entry(uint64_t pc);
-void hao_mdreplay_record(int entry, const uint64_t args[8], uint64_t result);
-bool hao_mdreplay_contains(uint64_t a);
 struct hao_image;
-void hao_mdreplay_start(const struct hao_image *main_image);
 void hao_swmd_start(const struct hao_image *main_image);
 void hao_swmd_graph_start(const struct hao_image *main_image);
 void hao_swift_objects_stats(void);

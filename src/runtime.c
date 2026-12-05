@@ -290,7 +290,6 @@ static void fork_child(void)
     hao_swift_objects_fork_child();
     hao_leaf_fork_child();
     hao_metacount_fork_child();
-    hao_mdreplay_fork_child();
     hao_swift_result_fork_child();
     hao_swiftcc_fork_child();
     hao_interpose_fork_child();
@@ -956,12 +955,8 @@ __attribute__((noinline, cold)) static void native_call_traced(hao_cpu *c, uint6
 __attribute__((noinline, cold)) static void native_call_counted(hao_cpu *c, uint64_t pc, const hao_plan *p)
 {
     int entry = hao_opt.metadata_count ? hao_metacount_entry(pc) : -1;
-    int rec = hao_opt.metadata_record ? hao_mdreplay_entry(pc) : -1;   /* HAO_METADATA_RECORD (mdreplay.c) */
-    uint64_t a[8];
-    if (rec >= 0) memcpy(a, c->x, sizeof a);
     native_call(c, pc, p);
     if (entry >= 0) hao_metacount_note(entry, c->x[0]);
-    if (rec >= 0) hao_mdreplay_record(rec, a, c->x[0]);
 }
 
 static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg, uint64_t pc, const hao_plan *p);
@@ -1049,7 +1044,7 @@ static inline __attribute__((always_inline)) void native_step_with(hao_seg *seg,
     for (unsigned k = 0; swift_enum && k < 8; k++)
         if (swift_enum & (1u << k)) c->x[k] = hao_swift_textalign_value(c->x[k]);
     if (hao_verbose > 2) native_call_traced(c, pc, p);
-    else if (__builtin_expect(hao_opt.metadata_count | hao_opt.metadata_record, 0)) native_call_counted(c, pc, p);
+    else if (__builtin_expect(hao_opt.metadata_count, 0)) native_call_counted(c, pc, p);
     else native_call(c, pc, p);
     t->native_target = outer_target;
     seg->async_target = 0;
@@ -1118,7 +1113,7 @@ static inline __attribute__((always_inline)) int native_from_code(hao_cpu *c)
     seg->nc_target = target;
     seg->nc_key = 0;
     bool raw = plan && plan->raw && !t->swift_values && !__builtin_expect(hao_bridge_counting, 0) && hao_verbose <= 2 &&
-               !__builtin_expect(hao_opt.metadata_count | hao_opt.metadata_record, 0);
+               !__builtin_expect(hao_opt.metadata_count, 0);
     long landed = raw ? raw_call(seg) : hao_eh_guard(native_step, seg, HAO_GUARD_NATIVE);
     seg->nc_hit = false;
     t->cpu_saves_n = seg->cpu_saves_at_entry;   /* also when an exception skipped a callback's pop */

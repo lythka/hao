@@ -207,7 +207,7 @@ changed-frame gap in the first 1.5 s stays near 233 ms, against 233–283 ms
 before (a fixed-window metric, not FPS or settled time). No smoothness
 acceptance is claimed.
 
-Normal builds no longer run startup `.mdreplay` and reject direct replay;
+Startup `.mdreplay` replay and its request recorder were later removed;
 the persistent `.swmd` format, verifier and resolver are separate work.
 
 ### Nested present-payload plans
@@ -8576,16 +8576,6 @@ the cache. A change, inside an instruction, to a register that instruction
 writes is lost, as before the cache. The interpreter still repeats a faulting access with the
 address it had computed.
 
-
-## Explicit metadata snapshot observer build support
-
-A dedicated build may link an observer called from the metadata snapshot,
-outside the counter lock, with the observed roots, and may report
-rewritten Swift callback fields so a reader keeps the exact typed bridge.
-Ordinary builds reference no observer and have no plugin path. A linked
-reader decodes matching native ARM and x86 dependency graphs and resolved
-117 callback references. This is capture plumbing; application capture
-and artifact adoption are unverified.
 
 ## Persistent dependency-graph format and early registration (in development)
 

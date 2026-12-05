@@ -87,12 +87,10 @@ recursively) lies entirely in the native shared cache or includes a guest-define
 
 ## Prespecialized metadata
 
-### Persistent guest metadata and captured-call replay
+### Persistent guest metadata
 
-Normal builds do not load `.mdreplay` files or start a metadata replay thread.
-The recorder and replay experiment remain available for diagnosis; executing
-replay requires a `TEST_SWITCHES` build. Replay reissues captured calls and is
-not a serialized metadata cache. Its counter category is `replayed`.
+The runtime has no metadata recorder and no captured-call replay. Persistent
+metadata comes only from `.swmd` artifacts produced outside this repository.
 
 The first `.swmd` consumer supports a deliberately bounded subset: complete
 `Optional` metadata whose argument is an image-resident, non-generic,

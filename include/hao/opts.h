@@ -29,8 +29,6 @@ typedef struct {
          no_varsniff, no_libval, bridge_stats, no_ifunits, no_swift_thunks, no_thunks, no_swift_values,
          no_leaf,                /* HAO_NO_LEAF: guest leaf functions native code calls take the ordinary callback (jit.c) */
          metadata_count,         /* HAO_METADATA_COUNT: count guest Swift metadata requests by answer (metacount.c) */
-         metadata_record,        /* HAO_METADATA_RECORD: record guest Swift metadata requests for a replay file (mdreplay.c) */
-         no_mdreplay,            /* HAO_NO_MDREPLAY: no replay of a program's recorded metadata requests (mdreplay.c) */
          diag_time,              /* HAO_DIAG_TIME: diagnostics lines stamped with the mach clock, and startup phase
                                     lines (runtime.c hao_phase) */
          no_objc_record,         /* HAO_NO_OBJC_RECORD: guest messages to native methods derive their method's facts
@@ -73,8 +71,6 @@ typedef struct {
     char guest_root[1024];      /* HAO_GUEST_ROOT ("" = unset) */
     char aot_list_dir[1024];    /* HAO_AOT_LIST_DIR: where hao --aot with no FILE reads its lists (tests; "" = /usr/lib/hao) */
     char native_cpu_dir[1024];  /* HAO_NATIVE_CPU_DIR: the native-cpu list's directory, owned by the user (tests; hostcpu.c) */
-    char mdreplay_dir[1024];    /* HAO_MDREPLAY_DIR: the replay file's directory, owned by the user (tests; mdreplay.c) */
-    bool mdreplay_wait;         /* HAO_MDREPLAY_WAIT: the replay done before main (tests; mdreplay.c) */
     bool arm_app_host;          /* HAO_ARM_APP_HOST: hardware queries answered as for a selected ARM app (tests; hostcpu.c) */
     char aot_free_mb[128];      /* HAO_AOT_FREE_MB=N[,N...]: free megabytes hao --aot --auto measures, one value per
                                    measurement, the last repeated (tests; "" = statfs; main.c aot_space) */

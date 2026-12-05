@@ -259,7 +259,6 @@ hao_sv_reflect_offset_fn.cold.1 swift_reflectionMirror_recursiveChildOffset unre
 hao_sv_reflect_offset_fn.cold.2 swift_reflectionMirror_recursiveChildMetadata unreviewed
 hao_sv_resolve_type_name pthread_mutex_lock memo-miss
 hao_leaf_ok pthread_mutex_lock memo-miss
-hao_mdreplay_record * cold HAO_METADATA_RECORD only: a diagnostic recording run (mdreplay.c), from native_call_counted
 hao_sv_settled_node.cold.2 swift_reflectionMirror_recursiveCount unreviewed
 hao_sv_translated_nil_type.cold.2 swift_reflectionMirror_recursiveCount unreviewed
 hao_sv_walk_fact_payload mach_vm_read_overwrite unreviewed

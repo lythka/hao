@@ -108,7 +108,6 @@ src/macho.c
 src/machthread.c
 src/apilayout.c
 src/main.c
-src/mdreplay.c
 src/swmd.c
 src/swmd_graph.c
 src/swmd_provider.c
@@ -339,8 +338,6 @@ tests/guest/catstart.m
 tests/guest/catstart.sh
 tests/guest/labelalign.m
 tests/guest/labelalign.sh
-tests/guest/mdreplay.sh
-tests/guest/mdreplay.swift
 tests/guest/swmd.sh
 tests/guest/swmd-shape.c
 tests/guest/swmd.swift
