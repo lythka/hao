@@ -8591,6 +8591,17 @@ normalizes generic witness arguments by conformance descriptor and enters
 records into Swift's canonical cache with completed data, never through
 an accessor; data stays retained even after partial adoption.
 
+Admission order (src/swmd_admit.c): every object is first checked
+against a private map; one map of the accepted objects is then published
+with every value empty; each value is set only when everything it names
+is registered, and a generic object must come back from Swift's cache as
+exactly that object, complete. Otherwise it is cleared and its dependents,
+never set, are refused. Duplicate keys within one graph are refused.
+`tests/host/swmd_admit.c` forces each refusal and checks what lookups
+return at every registration. The object whose registration fails is
+answerable during that one call, on the admission thread, before its image
+is registered or runs; its storage is retained.
+
 Graph and provider tests pass; on physical Intel, generic values with
 owned references, concurrent construction, 64 exact destructions and
 canonical identity match native ARM, and fresh JIT and AOT processes adopt

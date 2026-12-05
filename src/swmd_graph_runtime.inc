@@ -1,5 +1,6 @@
 /* Included by the v1 consumer to share identity and trusted-open policy. */
 #include "hao/swmd_graph.h"
+#include "swmd_admit.h"
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <mach-o/loader.h>
@@ -8,11 +9,6 @@
 /* Why a record stayed unregistered. Counted once per process at load and
  * printed with the summary, so coverage gaps are classified by observation
  * rather than inferred from the record count. */
-enum {
-    GR_OK, GR_DEPENDENCY, GR_KEY, GR_NO_GUEST_KEY, GR_RELOCATION, GR_ARGUMENTS,
-    GR_GUEST_TYPE, GR_VALUE_WITNESSES, GR_KEY_MISMATCH, GR_GENERIC_LAYOUT,
-    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_COUNT
-};
 static const char *const graph_reason_name[GR_COUNT]={
     "registered","dependency","key","no-guest-key","relocation","arguments",
     "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
@@ -311,18 +307,54 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
     return GR_OK;
 }
 
-static bool graph_object_ready(graph_placement *p, unsigned index)
+
+/* hao_swmd_admit's callbacks (swmd_admit.h). */
+static unsigned graph_prepare(void *ctx, unsigned i, uintptr_t *candidate)
 {
-    const hao_swmd_graph_object *o=&p->view.objects[index];
+    graph_placement *p=ctx;
+    const hao_swmd_graph_object *o=&p->view.objects[i];
+    bool guest_key=false;
     for (unsigned j=0;j<o->key_count;j++) {
-        const hao_swmd_graph_ref *r=&p->view.keys[o->key_start+j];
-        if (r->kind==HAO_SWMD_REF_OBJECT && p->ready[r->index]!=1) return false;
+        bool guest=false;
+        if (!graph_reference(p,i,&p->view.keys[o->key_start+j],&p->keys[o->key_start+j],&guest)) return GR_KEY;
+        guest_key|=guest;
     }
+    if (!guest_key) return GR_NO_GUEST_KEY;
     for (unsigned j=0;j<o->relocation_count;j++) {
-        const hao_swmd_graph_ref *r=&p->view.relocations[o->relocation_start+j].reference;
-        if (r->kind==HAO_SWMD_REF_OBJECT && p->ready[r->index]!=1) return false;
+        const hao_swmd_graph_relocation *r=&p->view.relocations[o->relocation_start+j];
+        uintptr_t value;bool guest;
+        if (!graph_reference(p,i,&r->reference,&value,&guest)) return GR_RELOCATION;
+        memcpy(p->storage+o->data_offset+r->offset,&value,8);
     }
-    return true;
+    *candidate=(uintptr_t)p->storage+o->data_offset+o->address_point;
+    unsigned count=o->key_count-1;
+    uintptr_t *request=p->arguments+o->key_start+1;
+    memcpy(request,p->keys+o->key_start+1,count*sizeof *request);
+    if (o->family==HAO_SWMD_GENERIC)
+        /* Map keys hold a witness argument's conformance descriptor;
+         * requests hold the witness table. */
+        for (unsigned j=o->types;j<count;j++) {
+            if (!graph_memory(request[j],8,VM_PROT_READ)) return GR_ARGUMENTS;
+            memcpy(p->keys+o->key_start+1+j,(const void *)request[j],8);
+        }
+    return GR_OK;
+}
+static unsigned graph_shape(void *ctx, unsigned i, const uintptr_t *request)
+{
+    return graph_object_shape(ctx,i,request);
+}
+static const void *graph_enroll(void *ctx, unsigned i, uintptr_t constructor, const uintptr_t *request, uintptr_t *state)
+{
+    (void)i;
+    graph_placement *p=ctx;
+    md_response response=p->context->generic(0,(const void *const *)request,(const void *)constructor);
+    *state=response.state;
+    return response.value;
+}
+static void graph_adopted(void *ctx, uintptr_t value)
+{
+    (void)ctx;
+    hao_metacount_prebuilt(value);
 }
 
 /* No guest image registration, initializer or +load may have happened yet.
@@ -365,135 +397,24 @@ static bool graph_install(context *c, const void *bytes, size_t size, unsigned *
     /* Sorting pointers to entries would add a lookup indirection. Keep the
      * sorted entries and a temporary object-to-entry index instead. */
     hao_swmd_provider_entry **by_object=calloc(n,sizeof *by_object);
-    unsigned *object_of=calloc(n,sizeof *object_of),*order=calloc(n,sizeof *order);
+    unsigned *object_of=calloc(n,sizeof *object_of);
     p.arguments=calloc(p.view.header->keys,sizeof *p.arguments);
-    if (!by_object || !object_of || !order || !p.arguments) {free(by_object);free(object_of);free(order);goto invalid;}
+    if (!by_object || !object_of || !p.arguments) {free(by_object);free(object_of);goto invalid;}
     qsort(p.entries,n,sizeof *p.entries,graph_entry_order);
     for (unsigned k=0;k<n;k++) {
         object_of[k]=p.entries[k].reserved-1;
         by_object[object_of[k]]=&p.entries[k];
         p.entries[k].reserved=0;
     }
-    /* Phase 1 (contract 3b): relocate and validate every object with nothing
-     * visible. The map is private until phase 2; lookups that must answer an
-     * object are asked of a local provider whose head is this map, chained to
-     * the maps already published. An accepted object's value is its own
-     * storage, and its dependents are relocated against that. An object that
-     * names a refused object is never accepted (reason: dependency). */
-    p.map->entries=p.entries;p.map->count=n;
-    p.map->next=__atomic_load_n(&p.provider->head,__ATOMIC_ACQUIRE);
-    hao_swmd_provider local={p.provider->magic,p.provider->version,p.provider->size,p.map};
-    unsigned accepted=0;
-    for (unsigned pass=0;pass<n && accepted<n;pass++) {
-        unsigned before=accepted;
-        for (unsigned i=0;i<n;i++) {
-            if (p.ready[i] || !graph_object_ready(&p,i)) continue;
-            const hao_swmd_graph_object *o=&p.view.objects[i];
-            bool valid=true,guest_key=false;
-            for (unsigned j=0;j<o->key_count;j++) {
-                bool guest=false;
-                if (!graph_reference(&p,i,&p.view.keys[o->key_start+j],&p.keys[o->key_start+j],&guest)) {valid=false;break;}
-                guest_key|=guest;
-            }
-            if (!valid || !guest_key) {p.ready[i]=2;why[i]=valid?GR_NO_GUEST_KEY:GR_KEY;continue;}
-            for (unsigned j=0;j<o->relocation_count;j++) {
-                const hao_swmd_graph_relocation *r=&p.view.relocations[o->relocation_start+j];
-                uintptr_t value;bool guest;
-                if (!graph_reference(&p,i,&r->reference,&value,&guest)) {valid=false;break;}
-                memcpy(p.storage+o->data_offset+r->offset,&value,8);
-            }
-            if (!valid) {p.ready[i]=2;why[i]=GR_RELOCATION;continue;}
-            uintptr_t candidate=(uintptr_t)p.storage+o->data_offset+o->address_point;
-            hao_swmd_provider_entry *entry=by_object[i];
-            uintptr_t *raw=p.arguments+o->key_start+1;
-            memcpy(raw,p.keys+o->key_start+1,entry->count*sizeof *raw);
-            if (o->family==HAO_SWMD_GENERIC) {
-                /* Map keys hold a witness argument's conformance descriptor;
-                 * requests (raw) hold the witness table. */
-                for (unsigned j=o->types;j<entry->count;j++) {
-                    if (!graph_memory(raw[j],8,VM_PROT_READ)) {valid=false;break;}
-                    memcpy(p.keys+o->key_start+1+j,(const void *)raw[j],8);
-                }
-                if (!valid) {p.ready[i]=2;why[i]=GR_ARGUMENTS;continue;}
-            }
-            /* An object an earlier, immutable map already answers is used as is. */
-            const void *existing=hao_swmd_provider_find(p.provider,o->family,entry->constructor,entry->count,raw);
-            if (existing) {
-                p.values[i]=(uintptr_t)existing;p.guest_keys[i]=1;p.ready[i]=1;order[accepted++]=i;
-                continue;
-            }
-            if (hao_swmd_provider_find(&local,o->family,entry->constructor,entry->count,raw)) {
-                p.ready[i]=2;why[i]=GR_DUPLICATE;continue;
-            }
-            unsigned shape=graph_object_shape(&p,i,raw);
-            if (shape!=GR_OK) {p.ready[i]=2;why[i]=(uint8_t)shape;continue;}
-            entry->value=(const void *)candidate;
-            /* The lookup Swift's cache makes first (the request's form: witness
-             * arguments by table) must answer this object, or Swift would
-             * construct the type instead. */
-            if (o->family==HAO_SWMD_GENERIC &&
-                hao_swmd_provider_find(&local,HAO_SWMD_GENERIC,entry->constructor,0,raw)!=(const void *)candidate) {
-                entry->value=NULL;p.ready[i]=2;why[i]=GR_SWIFT;continue;
-            }
-            p.values[i]=candidate;p.guest_keys[i]=1;p.ready[i]=1;order[accepted++]=i;
-        }
-        if (accepted==before) break;
-    }
-    /* Phase 2: one immutable map of the accepted objects only, published
-     * atomically. Entries of refused objects and of objects an earlier map
-     * answers are not in it. */
-    unsigned kept=0;
-    for (unsigned k=0;k<n;k++) if (p.entries[k].value) kept++;
-    hao_swmd_provider_entry *published=kept?calloc(kept,sizeof *published):NULL;
-    if (kept && !published) {free(by_object);free(object_of);free(order);goto invalid;}
-    memset(by_object,0,n*sizeof *by_object);
-    for (unsigned k=0,m=0;k<n;k++) if (p.entries[k].value) {
-        published[m]=p.entries[k];
-        by_object[object_of[k]]=&published[m++];
-    }
-    free(p.entries);p.entries=published;
-    if (kept) {
-        p.map->entries=published;p.map->count=kept;
-        const hao_swmd_provider_map *head=__atomic_load_n(&p.provider->head,__ATOMIC_ACQUIRE);
-        do {p.map->next=head;} while (!__atomic_compare_exchange_n(&p.provider->head,&head,p.map,false,
-                                                                __ATOMIC_RELEASE,__ATOMIC_ACQUIRE));
-    }
-    /* Phase 3: register in dependency (acceptance) order. Swift's cache must
-     * answer exactly this object; otherwise it and every accepted object that
-     * depends on it are withdrawn before any of those registers. From
-     * publication onward all storage is retained. */
-    unsigned finished=0;
-    for (unsigned k=0;k<accepted;k++) {
-        unsigned i=order[k];
-        if (p.ready[i]!=1) continue;
-        hao_swmd_provider_entry *entry=by_object[i];
-        if (!entry) {finished++;continue;}   /* answered by an earlier map */
-        const hao_swmd_graph_object *o=&p.view.objects[i];
-        uintptr_t candidate=p.values[i];
-        bool registered=true;
-        if (o->family==HAO_SWMD_GENERIC) {
-            const uintptr_t *raw=p.arguments+o->key_start+1;
-            md_response response={0};
-            registered=hao_swmd_provider_find(p.provider,HAO_SWMD_GENERIC,entry->constructor,0,raw)==(const void *)candidate;
-            if (registered) response=c->generic(0,(const void *const *)raw,(const void *)entry->constructor);
-            registered=registered && response.value==(const void *)candidate && !response.state;
-        }
-        if (!registered) {
-            __atomic_store_n(&entry->value,NULL,__ATOMIC_RELEASE);
-            p.ready[i]=2;why[i]=GR_SWIFT;
-            for (unsigned l=k+1;l<accepted;l++) {
-                unsigned d=order[l];
-                if (p.ready[d]!=1 || graph_object_ready(&p,d)) continue;
-                if (by_object[d]) __atomic_store_n(&by_object[d]->value,NULL,__ATOMIC_RELEASE);
-                p.ready[d]=2;why[d]=GR_DEPENDENCY;
-            }
-            continue;
-        }
-        (*adopted)++;
-        hao_metacount_prebuilt(candidate);
-        finished++;
-    }
-    free(object_of);free(order);free(p.arguments);
+    hao_swmd_admission a={.view=&p.view,.n=n,.provider=p.provider,.map=p.map,.entries=p.entries,
+                          .by_object=by_object,.object_of=object_of,.values=p.values,.requests=p.arguments,
+                          .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.ctx=&p,
+                          .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted};
+    unsigned finished=0;bool kept=false;
+    bool admitted=hao_swmd_admit(&a,&finished,adopted,&kept);
+    p.entries=a.entries;
+    free(object_of);free(p.arguments);p.arguments=NULL;
+    if (!admitted) {free(by_object);goto invalid;}
     HAO_LOG(1,"swmd graph: %u/%u records registered, %u prebuilt objects adopted, %llu us\n",finished,n,*adopted,
             (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000));
     if (hao_verbose>=2) {
