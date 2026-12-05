@@ -2,4 +2,6 @@
 # 20261201: the bundle with the four dyld-linked helper rows that carry the APSL notice, the notice text
 # (licenses/dyld-APSL-NOTICE.txt), source.patch keeping Apple's header in its stub and NOTICE.md; the catalog is
 # unchanged.
-26712383b608569eb3a33dd9b68b80816667a41b8771afb0681256ec7061c53a store/artifacts/cache-builder-20261201-16234361bcec/cache-builder.tar.gz
+# 20261205: the producer with the guest metadata provider (rows shared_cache_runtime_object 4d65e9a3,
+# shared_cache_witness_template bb231222); the catalog is unchanged (swift_metadata_catalog 62511cee).
+5a740ab793bcad0f7457c9ccaec5b59074367854d7abcf4b0b5b0a7fe8c3eec4 store/artifacts/cache-builder-20261205-1ab079e07448/cache-builder.tar.gz

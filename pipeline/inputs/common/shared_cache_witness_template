@@ -1,2 +1,3 @@
-# src/build witness-template: where the linked witness runtime (runtime.o 899ea8e9) holds code and data addresses
-45bb3e7788dca63fc49bf511befa3bb13255b3d4d44596c25ffa46d44db19f85 store/artifacts/witness-template-20261201-c48753b453e6/witness-template.json
+# src/build witness-template: where the linked witness runtime (runtime.o 4d65e9a3, with the guest provider) holds code
+# and data addresses. Was 45bb3e77.
+bb231222b386083a8783f48708a9d6d8bf831464046a9fdf433bff007f9d2674 store/artifacts/witness-template-20261205-a3e528c269e0/witness-template.json
