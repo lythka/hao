@@ -175,7 +175,7 @@ def developer_link(toolchain,code_address,data_address,output):
 
 
 def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
-           tuples=False,metadata_shapes=None):
+           tuples=False,metadata_shapes=None,guest_region_size=0):
     output.mkdir(parents=True,exist_ok=False)
     p=profile(family)
     code_address=layout['swift_runtime_code']['address']
@@ -244,11 +244,15 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         pointers.extend(dict(address=config+8*i,target=target) for i,target in enumerate(fields))
         patches.append(dict(address=entry,before=source.read_bytes()[:len(patch)].hex(),after=patch.hex()))
         relocations[name]=dict(wrapper=wrapper,trampoline=trampoline,relocation=relocation)
+    from .guest_region import PROVIDER_SIZE, PROVIDER_VERSION, provider_header
     extension=symbols['_hao_swmd_extension']
-    require(data_address<=extension and extension+24<=data_address+4096,
+    require(data_address<=extension and extension+PROVIDER_SIZE<=data_address+4096,
             'guest provider header leaves runtime data reservation')
-    data_size=max(data_size,extension+24-data_address)
-    scalar_fields.append((extension-data_address,struct.pack('<QIIQ',0x315056444d535748,1,24,0)))
+    data_size=max(data_size,extension+PROVIDER_SIZE-data_address)
+    # Provider header v2: the guest-record region's offset from the cache base, when the family has one.
+    region=layout.get('swift_guest_records')
+    region_offset=region['address']-p['base'] if region and guest_region_size else 0
+    scalar_fields.append((extension-data_address,provider_header(region_offset,guest_region_size if region_offset else 0)))
     if metadata_shapes:
         require(data_size<=4096,'Swift runtime configuration overlaps metadata shapes')
         for i,(descriptor,(types,count)) in enumerate(sorted(metadata_shapes.items())):
@@ -264,7 +268,8 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         blobs=[dict(reservation='swift_runtime_code',address=code_address,data=blob.hex()),
                dict(reservation='swift_runtime_data',address=data_address,data=data.hex())],
         new_pointer_fields=pointers,byte_edits=patches,pointer_edits=[])
-    result['guest_provider']=dict(version=1,address=extension,offset=extension-p['base'],size=24)
+    result['guest_provider']=dict(version=PROVIDER_VERSION,address=extension,offset=extension-p['base'],size=PROVIDER_SIZE,
+                                  region_offset=region_offset,region_size=guest_region_size if region_offset else 0)
     # make runtime-probes --runtime-recipe reads this to probe the redirected lookups (cache-use measurement).
     write_json(output/'recipe.json',result)
     return result

@@ -32,10 +32,18 @@ def prepare(catalog,family,layout,output,toolchain):
     # The constructor-keyed table (registered as 'metatype') holds every constructor-keyed kind; each kind present
     # gets the redirect at its own constructor.
     present={kind_of(r) for r in result['records']}
+    # The guest-record region (contract 3a): no entries until the build resolves guest records (MD-2c); the
+    # header and index still exercise the provider header v2, the reservation and the readback.
+    region=b''
+    if 'swift_guest_records' in layout:
+        from .guest_region import build_region, read_region
+        region=build_region([],[])
+        read_region(region)
+        blobs.append(dict(reservation='swift_guest_records',address=layout['swift_guest_records']['address'],data=region.hex()))
     runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,
                            objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
                            functions='function' in present,tuples='tuple' in present,
-                           metadata_shapes=result['metadata_shapes'])
+                           metadata_shapes=result['metadata_shapes'],guest_region_size=len(region))
     for row in blobs:
         require(len(bytes.fromhex(row['data']))<=layout[row['reservation']]['reserve'],'Swift dependency allocation too small')
     metadata_address=layout['swift_table']['address']

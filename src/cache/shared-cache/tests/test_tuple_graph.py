@@ -180,13 +180,15 @@ class TupleReplayVerdictTests(unittest.TestCase):
 
 
 class TupleRuntimeRecipeTests(unittest.TestCase):
-    def run_recipe(self, prefix):
+    def run_recipe(self, prefix, region=0):
         from dyld_rebuild import witness_runtime
         profile = dict(base=0x1000, cache_uuid='u', entry=0x2000, tuple_entry=0x2900, tuple_entry_prefix=prefix,
                        lookup=0x2300, once=0x5000, initialize=0x2400, mode=0x5008, state=0x5010,
                        metadata_lookup=0x2500, override_callback=0x2600)
         layout = dict(swift_runtime_code=dict(address=0x10000, reserve=8192), swift_runtime_data=dict(address=0x20000, reserve=4096),
                       swift_witness_table=dict(address=0x30000), swift_metatype_table=dict(address=0x31000))
+        if region:
+            layout['swift_guest_records'] = dict(address=0x40000, reserve=4096)
         family = type('F', (), dict(read=lambda self, address, size: bytes([0x55, 0x48, 0x89, 0xe5, 0x41, 0x57]+[0x90]*(size-6))))()
         def relocate(command, **_):
             Path(command[5]).write_bytes(b'\xe9'+struct.pack('<i', int(command[3], 16)-int(command[2], 16)-5))
@@ -200,16 +202,25 @@ class TupleRuntimeRecipeTests(unittest.TestCase):
              patch.object(witness_runtime, 'link', return_value=(b'\xc3'*64, symbols, ['link'])), \
              patch('dyld_rebuild.artifacts.helper', return_value=Path('/relocate')), \
              patch.object(witness_runtime.subprocess, 'run', side_effect=relocate):
-            return witness_runtime.recipe(family, Path('/toolchain'), layout, Path(temp)/'recipe', tuples=True)
+            return witness_runtime.recipe(family, Path('/toolchain'), layout, Path(temp)/'recipe', tuples=True, guest_region_size=region)
 
     def test_tuple_family_fields(self):
         result = self.run_recipe(112)
         fields = [r['target'] for r in result['new_pointer_fields'] if 0x20300 <= r['address'] < 0x20328]
         self.assertEqual(fields, [0x31000, 0x2300, 0x2900, 0x1000, result['families']['tuple']['trampoline']])
-        # The guest metadata provider header: magic, version 1, size 24, no map published yet.
-        self.assertEqual(result['guest_provider'], dict(version=1, address=0x20f00, offset=0x1ff00, size=24))
+        # The guest metadata provider header v2: magic, version 2, size 40, no map published, no region.
+        self.assertEqual(result['guest_provider'], dict(version=2, address=0x20f00, offset=0x1ff00, size=40,
+                                                        region_offset=0, region_size=0))
         data = bytes.fromhex(next(b['data'] for b in result['blobs'] if b['reservation'] == 'swift_runtime_data'))
-        self.assertEqual(data[0xf00:0xf18], struct.pack('<QIIQ', 0x315056444d535748, 1, 24, 0))
+        self.assertEqual(data[0xf00:0xf28], struct.pack('<QIIQQQ', 0x315056444d535748, 2, 40, 0, 0, 0))
+
+    def test_provider_header_names_the_region(self):
+        # A family with a guest-record region: offset from the cache base (0x1000), its size.
+        result = self.run_recipe(112, region=64)
+        self.assertEqual((result['guest_provider']['region_offset'], result['guest_provider']['region_size']),
+                         (0x40000 - 0x1000, 64))
+        data = bytes.fromhex(next(b['data'] for b in result['blobs'] if b['reservation'] == 'swift_runtime_data'))
+        self.assertEqual(data[0xf00:0xf28], struct.pack('<QIIQQQ', 0x315056444d535748, 2, 40, 0, 0x3f000, 64))
 
     def test_another_entry_layout_is_refused(self):
         with self.assertRaisesRegex(Refusal, 'tuple cache entries differently'):

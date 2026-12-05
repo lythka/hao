@@ -174,6 +174,9 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                 # per redirect; the data page holds every redirect's configuration.
                 swift_sizes.update(swift_witness_table=tables.get('witness', 0),
                                    swift_runtime_code=16384,swift_runtime_data=4096)
+                # Read-only guest-record region (contract 3a): header and index only until guest records are
+                # resolved here (MD-2c); then its size is the region build_region writes.
+                swift_sizes['swift_guest_records']=4096
                 metatypes=sum(constructor_keyed(r) for r in catalog['records'])
                 if metatypes:swift_sizes['swift_metatype_table']=tables['metatype']
                 if 'normalized' in tables:
