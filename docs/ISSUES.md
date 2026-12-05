@@ -9030,3 +9030,11 @@ path. This adds capture plumbing, not persistent metadata coverage.
 Validation: make test passed. A linked reader compiled successfully and decoded
 matching native ARM and x86 CLI dependency graphs on repeated snapshots. Target
 application capture and persistent artifact adoption remain unverified.
+
+Explicit capture builds also report successfully rewritten Swift callback
+fields after releasing the guest writer lock. A reader can then preserve the
+exact typed bridge selected by that field, rather than reconstructing a bridge
+from the guest target alone. Ordinary builds have no field observer calls.
+Validation: make test passed; the linked target observer resolved 117 captured
+value-witness callback references to their rewritten fields. This remains
+capture plumbing; persistent metadata adoption is a separate, unverified gate.

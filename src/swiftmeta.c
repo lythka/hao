@@ -1149,6 +1149,19 @@ static size_t rewrite(hao_image *img, const struct ent *e, size_t n)
         }
         hao_guest_write_end(prot);
     }
+#ifdef HAO_METADATA_CAPTURE
+    /* The observer records the ABI field, not an island ordinal or merely a
+     * guest target: one guest function can have several typed bridges. Run
+     * after releasing the guest writer lock, and report only actual writes. */
+    extern void hao_metadata_capture_field(uint64_t, uint64_t, unsigned);
+    for (size_t k = 0; k < n; k++) {
+        uint64_t actual;
+        if (!hao_probe_read8(e[k].field, &actual)) continue;
+        if (!e[k].abs) actual = e[k].field + (int64_t)(int32_t)actual;
+        if (actual == e[k].target)
+            hao_metadata_capture_field(e[k].field, actual, e[k].abs ? 8 : 4);
+    }
+#endif
     return done;
 }
 
