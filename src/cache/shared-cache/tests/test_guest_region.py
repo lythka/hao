@@ -1,0 +1,128 @@
+from pathlib import Path
+import struct
+import sys
+import unittest
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from dyld_rebuild import guest_region as gr
+from dyld_rebuild.exports import Refusal
+
+
+def graph_file(guest, cdhash=b'\x11' * 20, records=1, payload=b'\xab' * 40):
+    """A graph v2 `.swmd` file as the packer writes it (identity block filled, provider offset set)."""
+    header = struct.pack('<8sII', b'HAOSWMD\0', 2, 192)
+    header += guest + b'\x22' * 16 + b'\x33' * 16 + b'\x44' * 16
+    header += struct.pack('<20sIIIQQ', cdhash, 2, records, 0, 192 + len(payload), 0)
+    header += struct.pack('<4I6Q', 0, 0, 0, 0, 0x1234, 192, 192, 192, 192, 192)
+    blob = bytearray(header + payload)
+    struct.pack_into('<Q', blob, 120, gr.fnv1a64(blob))
+    return bytes(blob)
+
+
+A, B = b'\xaa' * 16, b'\xbb' * 16
+IMAGES = [b'\x02' * 16, b'\x01' * 16]
+
+
+class GuestRegionTests(unittest.TestCase):
+    def setUp(self):
+        self.a = gr.entry_from_file(graph_file(A))
+        self.b = gr.entry_from_file(graph_file(B, payload=b'\xcd' * 72))
+        self.region = gr.build_region([self.b, self.a], IMAGES)
+
+    def test_entry_drops_runtime_cache_and_swift_binding_only(self):
+        source = graph_file(A)
+        self.assertEqual(self.a[16:32], A)
+        self.assertEqual(self.a[32:80], bytes(48))
+        self.assertEqual(struct.unpack_from('<Q', self.a, 144)[0], 0)
+        self.assertEqual(self.a[192:], source[192:])         # the records are unchanged
+
+    def test_round_trip_and_determinism(self):
+        view = gr.read_region(self.region)
+        self.assertEqual(view['images'], sorted(IMAGES))
+        self.assertEqual(view['entries'][(A, b'\x11' * 20, 2)], self.a)
+        self.assertEqual(view['entries'][(B, b'\x11' * 20, 2)], self.b)
+        self.assertEqual(gr.build_region([self.a, self.b], list(reversed(IMAGES))), self.region)
+        for key, blob in view['entries'].items():
+            offset = self.region.index(blob)
+            self.assertEqual(offset % 16, 0)
+
+    def test_provider_header_v2(self):
+        data = gr.provider_header(0x10000, len(self.region))
+        self.assertEqual(len(data), 40)
+        self.assertEqual(gr.read_provider_header(data), (0x10000, len(self.region)))
+        self.assertEqual(gr.read_provider_header(gr.provider_header()), (0, 0))
+        v1 = struct.pack('<QIIQ', gr.PROVIDER_MAGIC, 1, 24, 0) + bytes(16)
+        for bad in (v1, data[:39], bytearray(data[:16]) + struct.pack('<Q', 8) + data[24:]):
+            with self.subTest(bad=bytes(bad)[:16]), self.assertRaises(Refusal):
+                gr.read_provider_header(bytes(bad))
+        for args in ((8, 64), (0x10000, 0), (0, 64), (0x10000, gr.REGION_MAX + 16)):
+            with self.subTest(args=args), self.assertRaises(Refusal):
+                gr.provider_header(*args)
+
+    def test_build_refusals(self):
+        with self.assertRaisesRegex(Refusal, 'two entries'):
+            gr.build_region([self.a, self.a], IMAGES)
+        bound = bytearray(self.a); bound[40] = 1
+        struct.pack_into('<Q', bound, 120, 0); struct.pack_into('<Q', bound, 120, gr.fnv1a64(bound))
+        with self.assertRaisesRegex(Refusal, 'binds a generator'):
+            gr.build_region([bytes(bound)], IMAGES)
+        with self.assertRaisesRegex(Refusal, 'payload hash'):
+            gr.build_region([self.a[:-1] + b'\0'], IMAGES)
+        with self.assertRaises(Refusal):
+            gr.build_region([self.a], [b'\x01' * 15])
+
+    def corrupt(self, offset, value, fmt='<Q', rehash=True):
+        data = bytearray(self.region)
+        struct.pack_into(fmt, data, offset, value)
+        if rehash:
+            header = gr.HEADER.unpack_from(data)
+            start = (header[8] + gr.INDEX.size * header[6] + 15) // 16 * 16
+            struct.pack_into('<Q', data, 56, gr.fnv1a64(bytes(data[:start]), (56, 64)))
+        return bytes(data)
+
+    def swapped_index(self, index):
+        """The two index rows exchanged (each still names its own entry): only the order is wrong."""
+        data = bytearray(self.region)
+        row = gr.INDEX.size
+        data[index:index + 2 * row] = data[index + row:index + 2 * row] + data[index:index + row]
+        header = gr.HEADER.unpack_from(data)
+        start = (header[8] + row * header[6] + 15) // 16 * 16
+        struct.pack_into('<Q', data, 56, gr.fnv1a64(bytes(data[:start]), (56, 64)))
+        return bytes(data)
+
+    def test_read_refusals(self):
+        header = gr.HEADER.unpack_from(self.region)
+        index = header[8]
+        cases = {
+            'magic': self.corrupt(0, 0, '<Q'),
+            'version': self.corrupt(8, 2, '<I'),
+            'record version': self.corrupt(12, 3, '<I'),
+            'size': self.region + bytes(16),
+            'hash': self.corrupt(56, 1, rehash=False),
+            'image order': self.corrupt(64, 0xff, '<B'),
+            'index order': self.swapped_index(index),
+            'guest images': self.corrupt(index + 40, 1, '<I'),
+            'unaligned entry': self.corrupt(index + 48, gr.INDEX.unpack_from(self.region, index)[5] + 8),
+            'entry beyond region': self.corrupt(index + 56, len(self.region)),
+            'overlap': self.corrupt(index + gr.INDEX.size + 48, gr.INDEX.unpack_from(self.region, index)[5]),
+            'entry hash': self.corrupt(index + 64, 1),
+        }
+        reasons = {'magic': 'reader knows', 'version': 'reader knows', 'record version': 'reader knows',
+                   'size': 'size differs', 'hash': 'region hash', 'image order': 'image table',
+                   'index order': 'not sorted', 'guest images': 'guest images', 'unaligned entry': 'out of bounds',
+                   'entry beyond region': 'out of bounds', 'overlap': 'overlapping', 'entry hash': 'entry hash'}
+        for name, data in cases.items():
+            with self.subTest(case=name), self.assertRaisesRegex(Refusal, reasons[name]):
+                gr.read_region(data)
+        body = bytearray(self.region)
+        first = gr.INDEX.unpack_from(self.region, index)[5]
+        body[first + 192] ^= 1                                  # a record byte: entry hash catches it
+        with self.assertRaisesRegex(Refusal, 'entry hash'):
+            gr.read_region(bytes(body))
+
+    def test_empty_region(self):
+        region = gr.build_region([], [])
+        self.assertEqual(gr.read_region(region), dict(images=[], entries={}))
+
+
+if __name__ == '__main__':
+    unittest.main()
