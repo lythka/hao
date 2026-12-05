@@ -47,8 +47,12 @@ class MetadataTests(unittest.TestCase):
         layout,_=allocate_metadata(plan,baseline,inventory,dict(incoming=[]),program_pool_size=4096,cached_size=4096,
             patch_size=4096,atlas_size=4096,swift_code_anchor=anchor,
             swift_sizes=dict(swift_metadata=4096,swift_table=4096,swift_witness_table=4096,swift_metatype_table=4096,
-                             swift_runtime_code=8192,swift_runtime_data=4096))
+                             swift_runtime_code=8192,swift_runtime_data=4096,swift_guest_records=4096))
         report=validate(layout,self.family,plan)
+        # The guest-record region is read-only data: in the third (read-only) metadata mapping.
+        ro=layout['mappings'][2]
+        self.assertEqual(ro['initial'],1)
+        self.assertTrue(ro['address']<=layout['swift_guest_records']['address']<ro['address']+ro['size'])
         code=layout['swift_runtime_code']['address']
         self.assertLess(abs(code-anchor),1<<31)
         self.assertGreaterEqual(slot_file_offset(layout,'swift_runtime_code',8192),report['header_used_end'])

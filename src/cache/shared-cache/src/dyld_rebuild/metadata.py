@@ -11,7 +11,8 @@ SLOTS = {'selector_names','class_names','protocol_names','selector','class','pro
 SWIFT_SLOTS = {'swift_metadata', 'swift_table'}
 METATYPE_SLOTS = {'swift_metatype_table'}
 NORMALIZED_SLOTS = {'swift_normalized_table'}
-WITNESS_SLOTS = {'swift_witness_table','swift_runtime_code','swift_runtime_data'}
+# swift_guest_records: the read-only guest-record region (guest_region.py), reserved with the witness runtime.
+WITNESS_SLOTS = {'swift_witness_table','swift_runtime_code','swift_runtime_data','swift_guest_records'}
 
 
 def validate(layout, family, provider_plan):
