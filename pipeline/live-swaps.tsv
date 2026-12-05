@@ -231,3 +231,4 @@ d03dbb553928deef32929f51c0091272438430630dfd45788e5d11ed8011dfe3	/usr/lib/hao/li
 cdc1de2db6f4e238d925d4413b16a2d888e1969dab956229980ca39527db36d6	/usr/lib/hao/libhao.dylib	dropped: metadata admission order change (hao-runtime f4312c9f) tested live before its payload; removed after the test
 982759ec271f6c7fceb58032177fa027df067ff28beec9c1540b0f355b0026c2	/usr/lib/hao/libhao.dylib	dropped: metadata admission order (hao-runtime e56df65d) tested live before its payload; removed after the test
 c9b21386e12194a1dc4e7c451a0df99f9cbfd36788a0eb267847464926c00d1b	/usr/lib/hao/libhao.dylib	dropped: provider header v2 reader (hao-runtime fe686802) tested live on a version 1 cache before its payload; removed after the test
+1e986618d5b974d6aea4a73d7e5d491e0df0c8d8cd86fee50eb13ec5dc53373a	/usr/lib/hao/libhao.dylib	dropped: region file loader (hao-runtime 7c995c15) tested live on cache 6A9B7F99 before its payload; removed after the test
