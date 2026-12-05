@@ -75,16 +75,12 @@ words, names) and relocates: in-record pointers as `local`, a generic superclass
 as `owned` plus `addend`. `check_record` reads an installed record back against obligations 2 to 7; it
 passes on Apple's 1,178 non-resilient entries in both caches.
 
-Capture: `tools/swift-graph.c` built with `-DSWIFT_CLASS_GRAPH`, the `src/build helpers` output
-`swift-class-graph` (`helper_build.SOURCES`; the `swift-graph` output is built without the macro and is
-unchanged by it). The variant also
-accepts class descriptors in `@generic` constructors and exact keys, and after each class root sends
-`+self` and reports what Objective-C sees (`class_realized` lines).
+Capture is the private recorder's. Its class collector also accepts class descriptors in `@generic`
+constructors and exact keys, and after each class root sends `+self` and reports what Objective-C sees
+(`class_realized` lines).
 
 Witness arguments built at run time (conditional conformances such as `[Int]: Hashable`, imported
-classes' conformances) need the constructor collector: `swift-graph.c` with both `SWIFT_WITNESS_GRAPH` and
-`SWIFT_CLASS_GRAPH` and `swift-witness-graph.cpp` (`witness_graph.compile_fixture(classes=True)`,
-`swift_class.compile_witness_capture`). Its `swift_graph_generic_arguments` reads class generic headers
+classes' conformances) need the recorder's constructor collector. It reads class generic headers
 through the ABI's per-kind accessors; the witness tables become protocol-witness records and the class's
 argument slots point at them (dependency catalog, schema 4).
 
@@ -102,15 +98,13 @@ chain, packs and values.
 
 - **Capture Control Center's classes.** Recipes from the warm trace against 31DA2287, both checked the same
   way on the host:
-  - class probe (`helpers/swift-class-graph`): 68 roots (59 exact keys, 9 through 16 constructors);
+  - class probe: 68 roots (59 exact keys, 9 through 16 constructors);
   - constructor collector: 160 roots (59 exact keys, 101 through 260 constructors that carry type arguments
     only; witness keys are rebuilt in the process). Left out: 396 have an argument made outside the trace,
     15 a guest descriptor.
 
-  On the Intel Mac (or x86_64 QEMU guest) running that family: `./swift-capture < names.tsv > capture.jsonl
-  2> capture.log` (or `./swift-class-graph`). On the host: `python3.14 -I src/cache/shared-cache/make
-  swift-capture FAMILY/dyld_shared_cache_x86_64 recipe.json OUT --captured capture.jsonl --base-catalog
-  CATALOG.json`, with the shipped dependency catalog as the base for the collector's capture.
+  The recorder captures them on the Intel Mac (or x86_64 QEMU guest) running that family, with the shipped
+  dependency catalog as the base for the collector's capture.
 - **Installed check.** After a family is built with class records: the exact-key verification recipe
   (`swift_graph.verification_recipe(catalog, profile)`) run through the same binary; each root must return
   its installed address and report `class_realized` with `self`, `superclass`, `instance_size` and

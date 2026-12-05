@@ -110,8 +110,7 @@ from this source; 31DA2287 keeps the gated redirect.
 
 ## 3. Objective-C class wrappers
 
-- **Capture.** `swift_graph_capture_objc_wrapper` (`tools/swift-witness-graph.cpp`) is called from the
-  generator's `capture()` (`tools/swift-graph.c`) next to the metatype capture. It requires an image-backed
+- **Capture** (the recorder's collector, next to its metatype capture). It requires an image-backed
   class, cache-backed value witnesses, and `swift_getObjCClassMetadata(class)` to return the same object. Its
   owner is the class's image. `prepare_argument` checks the same identity for exact-key replays.
 - **Normalize and serialize.** `swift_kinds.py` holds the constructor-keyed kinds. Its exporter
@@ -131,11 +130,11 @@ from this source; 31DA2287 keeps the gated redirect.
   forced to Disabled. `replay_summary` refuses an incomplete `objc_wrapper_summary`.
 - **Tests.** `tests/test_objc_wrapper_graph.py` uses fixtures. With `SWIFT_WITNESS_RUNTIME_TOOLCHAIN` set it also
   compiles the redirect, and with `SWIFT_RUNTIME_TEST_CACHE` set it relocates the entry of a real 26B131 family.
-  `tests/swift-exact-dependencies.c` checks the replay identity.
+  The recorder's native replay checks the identity.
 
 ## 4. Existentials
 
-- **Capture.** `swift_graph_capture_existential` (`tools/swift-witness-graph.cpp`) requires image-backed
+- **Capture** (the recorder's collector) requires image-backed
   protocol references (pointer part), the constructor to return the same object for the same arguments, and a
   captured superclass when it is not image-backed. A heap value-witness table is exported for copying when every
   witness function is image-backed. `prepare_argument` re-checks the identity.
@@ -183,38 +182,11 @@ native APIs agree the recorded argument stands for the resolved one) and count i
 ## 7. What a family needs before it carries these kinds
 
 The pinned runtime object, witness template, witness-graph worker and replay helpers predate these redirects.
-`witness_runtime.recipe` refuses an object without the redirect a kind needs. Rebuild `runtime-helpers` and
-`consumer-helpers` from this source and pin them. Then capture on the target and generate a catalog. The new
+`witness_runtime.recipe` refuses an object without the redirect a kind needs. Rebuild `runtime-helpers` from this source
+and pin it (the recorder rebuilds its workers). Then the recorder captures on the target and makes a catalog. The new
 family has a new UUID, so it goes in by agreement with the runtime lane (OPTIMIZATIONS.md section 4).
 
 ## 8. Native verification (Intel target running 26B131)
 
-Prepare both bundles on any host. Run each on the target with the explicit local adapter
-`tools/metadata-local-runner`:
-
-```sh
-# 1. capture bundle: names.tsv from a generic-values recipe of the roots to unblock, plus the witness-graph worker
-python3.14 -I -B src/cache/shared-cache/make swift-capture FAMILY RECIPE.json CAPTURE --prepare-only --base-catalog CATALOG
-cp WITNESS_GRAPH_WORKER CAPTURE/swift-capture
-#    on the target:
-tools/metadata-local-runner capture CAPTURE > capture.jsonl 2> capture.stderr
-# 2. normalize (wrappers, existentials, function types and tuples become records), allocate, build the replay
-python3.14 -I -B src/cache/shared-cache/make swift-capture FAMILY RECIPE.json OUT --captured capture.jsonl --base-catalog CATALOG
-python3.14 -I -B src/cache/shared-cache/make swift-witness graph-materialize FAMILY OUT/catalog.json ALLOC --address ADDRESS
-python3.14 -I -B src/cache/shared-cache/make swift-witness graph-replay-prepare ALLOC OUT/catalog.json TOOLCHAIN DEVKIT VERIFY --llvm LLVM
-#    on the target:
-tools/metadata-local-runner verify VERIFY > verification.jsonl
-# 3. verdict: every record resolved, named and read back
-python3.14 -I -B src/cache/shared-cache/make swift-witness graph-replay-summarize ALLOC/allocation.json verification.jsonl summary.json
-```
-
-On the development host the same chain ran under Rosetta against stock 262FA161, with 150 roots that the 11-20
-generation had refused because of a wrapper. 82 roots were included and 60 wrappers were exported. The replay
-completed with 0 failures, and all 60 wrappers resolved and read back. The runtime replay served the wrappers
-with the mode disabled. A second rehearsal took 400 roots the 11-20 generation had refused because of an
-existential: 320 resolved, 246 were included, with 117 existential, 13 metatype and 380 generic records; replay
-0 failures, all 117 existentials resolved by name with their layout read back, and the runtime replay served
-existentials and metatypes with the mode disabled. With the merged worker, 400 roots refused at a function type
-gave 73 function records (all eight entries agree; one imported-type alias) and 400 refused at a tuple gave 239
-tuple records whose entries the runtime's own state check reads as complete; both replays had 0 failures and
-served every kind with the mode disabled. These runs are development rehearsals; the target run is the proof.
+Each kind is constructed and replayed natively on an x86_64 Mac by the private recorder before its records enter a
+catalog; `make swift-filter` drops a record whose replay changed its identity, and everything that refers to it.

@@ -57,7 +57,7 @@ A provider's bytes come from the System given, at the path its feature names. A 
 file outside the System for a provider (`"sources": {"NAME": {"path": FILE, "sha256": HASH}}`), for example a
 library built after the image; the hash is checked before the build.
 
-`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog that `make swift-capture` made for the
+`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`; `src/build cache-builder` makes it from the recorder's rows) for the
 same Mach-O build (it is captured on the target, a 26B131 x86_64 system); its entries go into libswiftCore's
 pointer-keyed table next to Apple's. Without it (`--no-swift-catalog`) Apple's entries are kept as they are.
 
@@ -98,92 +98,28 @@ tool.
 
 ## Other commands
 
-`make` takes a subcommand instead of an image as its first argument for the Swift metadata work: `swift-capture`
-(prepare a capture bundle for the target, or normalize a capture into a catalog), `inventory`, `swift-select` and `swift-filter`
-(list, subset and filter a catalog: `swift-filter` drops what a native replay found changed), `prespecialization-overrides` (edit libswiftCore and dyld so prespecialization stays on
-with overridden images, the alternative to folding them in), `fastpaths`, `metadata-expand`, `swift-coverage` and
-the probes listed in `make`. Each prints its usage with `--help`.
+`make` takes a subcommand instead of an image as its first argument: `swift-filter` (drop from a catalog what a
+native replay found changed, and everything that refers to it), `guest-region` (the guest-record region file for an
+installed family), `swift-conformance`, `witness-initializers`, `prespecialization-overrides` (edit libswiftCore and
+dyld so prespecialization stays on with overridden images, the alternative to folding them in), `swift-discover`,
+and the runtime probes (`runtime-probes`, `summarize-runtime`, `verify-capture`). Each prints its usage with `--help`.
 
-## Census and capture from launch
+## Census, capture and native verification
 
-What one process asks the Swift runtime for, and what the cache serves of it. Host steps are Python; the target
-needs only `/bin/sh`, `sed`, `dtrace` and `vmmap` (SIP allowing dtrace, 0x20, and task_for_pid, 0x4).
-
-- `make capture-plan CACHE BUNDLE [--runtime-recipe RECIPE] [--seconds N]` (host) reads the installed family and
-  writes a bundle: `capture.d.template` (dtrace), `profile.json`, `bundle.env` and `capture.sh`. It traces every
-  metadata-producing entry point the family's libswiftCore exports, with its result: generic and prespecialized
-  metadata, tuples, function types, existentials (plain and extended), metatypes and existential metatypes,
-  foreign types, ObjC class wrappers, singletons, fixed arrays, opaque types and their conformances, witness tables
-  and conformance queries, associated types and conformances, mangled-name lookups, and class and value metadata
-  initialization. Addresses come from the family's symbols; a pure jump thunk moves the probe to its target, so
-  calls from inside the runtime are seen too. Return sites are the returns at the entry's stack depth, reached by
-  following direct branches, tail jumps and jump tables, never into data-in-code. The injected witness runtime's
-  wrappers are entered only with its recipe (default: `swift-runtime-recipe.json` beside CACHE). `profile.json`
-  names every entry point whose results cannot be read (`untraced_entries`) and every dynamic tail jump.
-- `capture.sh` (target, root) binds the template to this boot's cache slide (from its own `vmmap`), starts tracing
-  before the process's first request (`--mode wait`: `dtrace -W NAME`; `--mode stop`: stopped at exec, then
-  grabbed; `--mode attach --pid PID` for a warm process), restarts the launchd service (`--relaunch`), and writes
-  `trace.txt`, `vmmap.txt`, `images.txt` and `meta.json` (process, pid, scenario, mode, image revision, cache UUID,
-  slide, OS build, SIP). `--hao-env HAO_BRIDGE_STATS` (or `HAO_SWIFT_KEYS`) sets that switch in the user's launchd
-  domain for the launch and keeps hao's log lines from the capture window (`hao-process.log`). The trace checks the
-  mapped cache's UUID at the bound address (`I` line). `--bind-only --template FILE` binds another template of the
-  same cache, such as `runtime-probes`' `runtime.d`.
-- `make census --capture DIR --family CACHE [--stock STOCK] --output OUT.json` (host) summarizes the trace and
-  classes every generic result: served by the prespecialized table (Apple's entries or the catalog's) or by static
-  metadata, or built: whole closure in the cache (struct or enum, or class), made from other entry points' results,
-  an argument of unknown origin, or a guest type (an arm64 image hao maps, from `vmmap`). Each built key lists its
-  blockers, and each heap argument the entry point that made it; `heap-unknown` is a value no traced constructor
-  made (made before the trace began, or seen only through a lookup). `--trace JSON --vmmap FILE [--images FILE]`
-  takes an already summarized trace (schema 1, `swift_getGenericMetadata` only, is accepted). The text report is
-  written beside the JSON. Beside the Swift classes it reports the cache features the process used
-  (`census_features.py`): a launch loader set in the cache for its program, images mapped from disk and any
-  overridden cache image, the capture's counters of calls into dyld's selector, class, protocol, conformance and
-  prespecialized tables, selector, class and protocol results inside the cache (preoptimized) or made at run time,
-  Swift conformance queries, and hao's refusals for the process.
-
-- `make census-requests --family CACHE --stock STOCK --output OUT CAPTURE...` (host) turns the built struct and enum
-  keys whose whole closure is in the cache into a request graph of Apple's stock cache for `make metadata-expand
-  --request-graph` (each argument a static metadata reference, or the constructor of the traced request or table
-  key that made it; keys naming a folded provider are dropped with their reason). `tools/coverage-run` drives the
-  whole growth from a folder of captures: census, requests, metadata-expand with the target runner (the native
-  construction and replay run on the x86_64 target against the stock cache), swift-filter, a gate (the pinned
-  catalog unchanged, every added record constructed and replayed natively), the builder bundle and the rebuild.
-  `capture.sh --open APP --user UID` opens an app as that user once dtrace waits (process names may hold spaces).
-
-In the pipeline driver: `make swiftmeta capture --plan CACHE --output OUT` makes the bundle (OUT/bundle),
-`make swiftmeta capture --run RUN --output OUT` stores a `capture.sh` output folder with its tags from `meta.json`,
-`make swiftmeta normalize --family CACHE` classes each trace with the census, and `make swiftmeta use --census RUN`
-adds the census to the runtime probes. `make swiftmeta pack --rebuild REBUILD --output BUNDLE` packs a rebuilt family
-for a dev image (tools/hao/src/cacheloop.py: the family as clones, the fold code, `cache-loop.json`, the `cache-loop`
-launcher) with this capture bundle for it in `BUNDLE/capture`. `BUNDLE/cache-loop install`, as root from the dev
-image's Recovery, puts the family into its OS cryptex with golden-gate-shared-cache's `fold_cryptex` (no image
-build), and `cache-loop revert` puts the image's own back; `pipeline/swaps.py record-cache` records each in the swap
-ledger. It refuses an image without the dev pack and a family made from another source cache.
-
-On the target (hold its lock first; `TARGET` is its address):
-
-```sh
-python3.14 -I src/cache/shared-cache/make capture-plan FAMILY/dyld_shared_cache_x86_64 BUNDLE
-scp -r BUNDLE root@TARGET:/private/var/root/swiftmeta-bundle
-ssh root@TARGET /private/var/root/swiftmeta-bundle/capture.sh --process ControlCenter \
-    --relaunch gui/501/com.apple.controlcenter --user 501 --hao-env HAO_BRIDGE_STATS \
-    --scenario "cold launch" --image-rev REV --seconds 120 --out /private/var/root/swiftmeta-runs/cc-cold-1
-scp -r root@TARGET:/private/var/root/swiftmeta-runs/cc-cold-1 RUNS/
-python3.14 -I src/cache/shared-cache/make census --capture RUNS/cc-cold-1 \
-    --family FAMILY/dyld_shared_cache_x86_64 --stock STOCK/dyld_shared_cache_x86_64 --output RUNS/cc-cold-1/census.json
-```
-
-A trace with `B` and `P` lines but no `I` line or records means `-W` enabled no probes: use `--mode stop`. If dtrace
-refuses the program's size, raise `kern.dtrace.dof_maxsize`.
+The Swift metadata recorder (capture from launch, census, request graphs, expansion, and the native construction
+and replay that verify each record on an x86_64 Mac) is private. This producer consumes its pinned outputs only:
+the rows `swift_catalog_expanded`, `swift_catalog_allocation` and `swift_catalog_replay`, which `make swift-filter`
+(run by `src/build cache-builder`) turns into `swift_metadata_catalog`, and guest catalogs for `--swift-guest-catalog`
+and `make guest-region`.
 
 `runtime-probes` (catalog hit and miss per request) on the same target, with the family's runtime recipe:
 
 ```sh
 python3.14 -I src/cache/shared-cache/make runtime-probes FAMILY/dyld_shared_cache_x86_64 DYLD PROBES \
     --swift-catalog CATALOG --runtime-recipe FAMILY/swift-runtime-recipe.json
-# target: bind with capture.sh (or PROBES/bind-runtime-probes PROBES/runtime.d UUID PID), then trace a running process
-BUNDLE/capture.sh --bind-only --template PROBES/runtime.d --out BOUND
-dtrace -q -p PID -s BOUND/runtime.d -n 'tick-60s { exit(0); }' -o probes.txt 2> probes.err
+# target: bind to this boot's cache slide, then trace a running process
+PROBES/bind-runtime-probes PROBES/runtime.d UUID PID > runtime.bound.d
+dtrace -q -p PID -s runtime.bound.d -n 'tick-60s { exit(0); }' -o probes.txt 2> probes.err
 # host
 python3.14 -I src/cache/shared-cache/make summarize-runtime PROBES/profile.json probes.txt probes.json --stderr probes.err
 ```
@@ -197,7 +133,7 @@ python3.14 -I -B -m unittest discover -s src/cache/shared-cache/tests
 The host suite (about 470 tests, a few seconds) uses synthetic Mach-O and cache fixtures; it needs no Apple data.
 Tests that need a real cache, a built toolchain or a target runtime skip unless their variables are set:
 `CACHE_TOOLCHAIN` (a `toolchain/toolchain` output), `SHARED_CACHE_STORE` (a store with saved catalogs),
-`SWIFT_WITNESS_RUNTIME_TOOLCHAIN`, `SWIFT_WITNESS_CONSUMER_BUNDLE`.
+`SWIFT_WITNESS_RUNTIME_TOOLCHAIN`.
 
 The fold-in build is reproducible: built from a fresh clone, with toolchains for arm64 and for x86_64, it gives the
 same family byte for byte apart from `build.json` (date, commit, revision and paths).
@@ -206,14 +142,6 @@ same family byte for byte apart from `build.json` (date, commit, revision and pa
 
 NEEDS VALIDATION: no family built by this revision has been booted yet. A boot of an image that installs it (a
 rebuilt-cache set) is the check; a build and its readback are not.
-
-### Recapturing a rebuilt cache
-
-The witness recorder and the dependency replays (`tools/inline-hook.h`) follow bounded relative or absolute entry
-redirects before installing a temporary hook, so a rebuilt cache's prespecialized wrapper and its fallback are
-preserved. Cyclic, deep (8) or unreadable redirects refuse. `tests/inline-hook.cpp` exercises argument forwarding,
-original calls and restoration on native x86_64 with the pinned Gum devkit. An inventory or saved request graph does
-not need the static-analysis frontend to write its provenance. Isolated replay does not establish installed adoption.
 
 ## Licences
 
@@ -262,8 +190,7 @@ a missing or corrupt pinned file always refuses. Developer compilation also need
 | Former Xcode dependency | Replacement and input rows |
 | --- | --- |
 | Host C++ serializers and cache-builder objects | `helpers/helpers`; `shared_cache_generator`, `shared_cache_objc_writer`, `shared_cache_swift_table_writer`, `shared_cache_swift_conformance_writer` |
-| Target C/ObjC probes, capture and reflection reader | `helpers/helpers`; `shared_cache_objc_probe`, `shared_cache_bind_runtime_probes`, `shared_cache_swift_*`, `shared_cache_witness_probe`, `shared_cache_witness_v4`, `shared_cache_witness_v5` |
-| Swift/C++ witness consumer and graph/replay fixtures | `consumer-helpers/consumer-helpers`; `shared_cache_witness_consumer`, `shared_cache_witness_graph`, `shared_cache_dependency_*` |
+| Target C/ObjC probes | `helpers/helpers`; `shared_cache_objc_probe`, `shared_cache_bind_runtime_probes`, `shared_cache_swift_conformance_probe` |
 | Per-cache witness runtime link | `shared_cache_witness_template`: Python places checked address fields and relocations, preserving the platform linker's bytes |
 | Runtime relocator and target object | `runtime-helpers/runtime-helpers`; `shared_cache_relocate`, `shared_cache_runtime_object` |
 | `dwarfdump --uuid` | Python reads the x86_64 Mach-O `LC_UUID` |
@@ -272,8 +199,7 @@ a missing or corrupt pinned file always refuses. Developer compilation also need
 | System Git shim used for build records | Python reads checkout HEAD and hashes source; `git_dirty: null` means Git cleanliness was not queried |
 
 Profile-dependent probes read generated data files beside their executables or candidate, instead of compiling
-profile values into code. `runtime-helpers/runtime-helpers` takes the two pinned Frida devkits. `consumer-helpers/consumer-helpers` takes
-those target headers, a prepared Swift source toolchain, LLVM headers and the runtime object. Each producer's
+profile values into code. `runtime-helpers/runtime-helpers` takes the two pinned Frida devkits. Each producer's
 `--help` lists its inputs. `helpers/helpers` takes arm64 and x86_64 outputs from `toolchain/toolchain` (which replays `toolchain/plan.json`,
 what xcodebuild runs, recorded by `toolchain/xcode-plan`); the resulting
 executables include the builder code, so cache rebuilding does not need its source or object tree.

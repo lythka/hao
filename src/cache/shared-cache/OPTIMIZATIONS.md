@@ -177,20 +177,14 @@ like every Intel Mac. The dispatch costs particular to this machine are in trans
 
 ## 7. Tools: one copy per stage
 
-`make swiftmeta STAGE` drives the stages below and writes a manifest per stage (inputs, outputs and tool source by
-sha256); a stage whose tool does not exist yet refuses by name.
+Since 2026-12-05 the capture, normalize, library and expansion stages are the private Swift metadata recorder's
+(one recorder; it pins its outputs here as rows). This folder keeps the stages that consume them:
 
-The copies in the Tahoe image builder are older parents of this folder (many files byte-identical, the rest from
-before macOS 27's prespecialization ABI) and retire.
-
-| Stage | Survivor | Folded in |
-|---|---|---|
-| capture | `swift-runtime-graph` (dtrace: complete keys and results), `swift-capture` (native constructions), `swift-live-capture` (Remote Mirror); on the target, the inventory daemon the `dev-capture` recipe ships | the research dtrace profiler's guest/native classification and libhao callback probes |
-| normalize | `swift-capture` normalize | the inventory classifier and key harvester |
-| library | the research metadata library, pinned as an input | the 25G332-to-26B131 keymap (already a seed) |
-| generate | `metadata-expand`, `metadata-dependencies`, `metadata-reconcile`, `witness-initializers`, `swift-select`, `swift-filter`, `swift-conformance`, `prespecialization-overrides` | `catalog_graph.py` (store-only) as a subcommand, with its argument-count filter |
-| rebuild | `make`, `src/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte); `make swiftmeta rebuild` reproduced 31DA2287, 36 of 36 files, on this host | |
-| use | `runtime-probes`, `verify-capture`, `swift-witness` replay, `fastpaths`, `swift-coverage`, `tools/prespecialization-adoption.py`; hao-runtime keeps `make catalog-gate` | `catalog-counts --readback` (per-table counts) into the readback |
+| Stage | Here |
+|---|---|
+| generate | `swift-filter` (inside `src/build cache-builder`), `witness-initializers`, `swift-conformance`, `prespecialization-overrides` |
+| rebuild | `make`, `src/build cache-builder` (`--check` makes 054f97cf and d57be3dc again, byte for byte) |
+| use | `runtime-probes`, `verify-capture`, `tools/prespecialization-adoption.py`; hao-runtime keeps `make catalog-gate` |
 
 hao-runtime's `HAO_SWIFT_KEYS` stays in hao-runtime (walk lookups in translated processes, with verdicts); the
 daemon sees every process. Nothing collects its records yet: dev images should set `hao_swift_keys=1` and the
@@ -226,9 +220,8 @@ generic metadata built before the trace started (INFERRED); the rest come from t
 entry points traced (M2) names each one. KINDS.md ranks those kinds by what they block in the 11-20 generation
 and assesses each for a prebuilt, canonical form.
 
-`make census` reproduces this table from the 11-30 trace (every count above, and the 784). `make capture-plan` and
-`tools/swiftmeta-capture.sh` make the capture from launch with every entry point and its result (README, "Census
-and capture from launch"); it has not run on the target yet.
+The recorder's census reproduces this table from the 11-30 trace (every count above, and the 784), and its capture
+from launch records every entry point and its result.
 
 ## Appendix: specific in-cache repairs (not metadata; kept so nothing is lost)
 

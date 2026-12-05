@@ -7,7 +7,7 @@ LLVM 21.1.8 libraries of a src/build llvm-disasm folder (third_party/llvm-projec
 build), so the tools load no LLVM when they run and run on any Mac.
 
 OUTPUT holds swift-caab90f7.../ (the patched source), build/ (the tools and the generated Config headers) and llvm/
-(the LLVM headers the tools compiled against): consumer-helpers and swift-demangle compile against them. The
+(the LLVM headers the tools compiled against): swift-demangle (and the recorder's workers) compile against them. The
 compiler and SDK are src/host-tools/llvm-toolchain/compilers.py's (HAO_LLVM_TOOLCHAIN, CC/CXX/LD, SDKROOT, else
 Xcode); CMake and make. OUTPUT must be new or empty.
 """

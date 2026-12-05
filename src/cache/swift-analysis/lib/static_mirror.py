@@ -33,7 +33,7 @@ def compilers():
 def llvm_headers(llvm, destination):
     """DESTINATION/include: the LLVM headers the tools compiled against (third_party's llvm/include and the build's
     generated Config headers) and lib/cmake/llvm/LLVMConfigVersion.cmake, from the llvm-disasm folder LLVM, for
-    the producers that compile against this toolchain (consumer-helpers)."""
+    the producers that compile against this toolchain (the recorder's workers)."""
     source, build = llvm / 'work/llvm-project-21.1.8.src/llvm', llvm / 'work/build/llvm'
     for top in (source / 'include', build / 'include'):
         for p in sorted(top.rglob('*')):
