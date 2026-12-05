@@ -1,6 +1,6 @@
-/* The guest-record region of a shared-cache family (the guest metadata
- * contract, section 3a): a read-only area holding one graph v2 entry per app, indexed by
- * the app's identity. The entries' generator, cache and Swift UUIDs are zero:
+/* The guest-record region of a shared-cache family: a read-only area holding
+ * one graph v2 entry per app, indexed by the app's identity. The entries'
+ * generator, cache and Swift UUIDs are zero:
  * being inside the family binds them. Every integer is little-endian; offsets
  * are from the region's first byte. */
 #ifndef HAO_SWMD_REGION_H
