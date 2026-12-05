@@ -2,10 +2,22 @@
 // The generator resolves the target's existing initialization/mode state; the
 // original runtime keeps ownership of environment and image-override policy.
 #include "swift-witness-runtime.h"
+#include "hao/swmd_provider.h"
+hao_swmd_provider hao_swmd_extension;
+static const void *hao_swmd_auxiliary(WitnessLookup *original,const void *table,
+                                      const void *key,size_t count,const void **arguments) {
+  const void *found=original(table,key,count,arguments);
+  return found ? found : hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_AUXILIARY,
+                                               (uintptr_t)key,count,(const uintptr_t *)arguments);
+}
 struct WitnessRuntime hao_witness_runtime;
 const void *hao_witness_lookup(const void *conformance,const void *type,
                                 const void *const *arguments) {
   const struct WitnessRuntime *runtime=&hao_witness_runtime;
+  const uintptr_t guest_arguments[1]={(uintptr_t)type};
+  const void *guest=hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_WITNESS,
+                                         (uintptr_t)conformance,1,guest_arguments);
+  if(guest)return guest;
   if (__atomic_load_n(runtime->once,__ATOMIC_ACQUIRE)!=-1)
     runtime->initialize();
   // 2 is the native shared-cache pointer-map mode in the profiled ABI. Debug,
@@ -29,7 +41,7 @@ struct MetatypeRuntime hao_metatype_runtime;
 const void *hao_metatype_lookup(const void *instance) {
   const struct MetatypeRuntime *runtime=&hao_metatype_runtime;
   const void *rest[1]={instance};
-  const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
+  const void *found=hao_swmd_auxiliary(runtime->lookup,runtime->table,runtime->key,1,rest);
   return found ? found : runtime->original(instance);
 }
 
@@ -47,7 +59,7 @@ const void *hao_objc_wrapper_lookup(const void *theClass) {
   const struct ObjCWrapperRuntime *runtime=&hao_objc_wrapper_runtime;
   if (theClass) {
     const void *rest[1]={theClass};
-    const void *found=runtime->lookup(runtime->table,runtime->key,1,rest);
+    const void *found=hao_swmd_auxiliary(runtime->lookup,runtime->table,runtime->key,1,rest);
     if (found) return found;
   }
   return runtime->original(theClass);
@@ -71,7 +83,7 @@ const void *hao_existential_lookup(bool classConstraint,const void *superclass,s
     if (superclass) rest[n++]=superclass;
     for (size_t i=0;i<count;i++) rest[n++]=protocols[i];
     const void *key=runtime->key+(classConstraint?1:0)+(superclass?2:0);
-    const void *found=runtime->lookup(runtime->table,key,n,rest);
+    const void *found=hao_swmd_auxiliary(runtime->lookup,runtime->table,key,n,rest);
     if (found) return found;
   }
   return runtime->original(classConstraint,superclass,count,protocols);
@@ -105,7 +117,7 @@ static const void *function_find(const struct FunctionRuntime *runtime,uintptr_t
   if (flags&FUNCTION_DIFFERENTIABLE) rest[n++]=runtime->base+diff;
   if (flags&FUNCTION_GLOBAL_ACTOR) rest[n++]=actor;
   if (flags&FUNCTION_EXTENDED) rest[n++]=runtime->base+ext;
-  return runtime->lookup(runtime->table,runtime->key,n,rest);
+  return hao_swmd_auxiliary(runtime->lookup,runtime->table,runtime->key,n,rest);
 }
 
 typedef const void *FunctionOriginal(uintptr_t,const void *const *,const uint32_t *,const void *);
@@ -194,7 +206,7 @@ struct TupleResponse hao_tuple_lookup(uintptr_t request,size_t flags,const void 
     if (labels) for (;labels[length];length++) hash=(hash^(unsigned char)labels[length])*0x01000193u;
     rest[n++]=runtime->base+length;
     rest[n++]=runtime->base+hash;
-    const uintptr_t *found=runtime->lookup(runtime->table,runtime->key,n,rest);
+    const uintptr_t *found=hao_swmd_auxiliary(runtime->lookup,runtime->table,runtime->key,n,rest);
     if (found) {
       // Labels: the record's text against the request's (none and empty are the same).
       const char *mine=(const char *)found[2], *theirs=labels ? labels : "";
@@ -215,7 +227,10 @@ struct MetadataRuntime hao_metadata_runtime;
 const void *hao_metadata_lookup(const void *descriptor,const void *const *arguments) {
   const struct MetadataRuntime *runtime=&hao_metadata_runtime;
   const void *found=runtime->original(descriptor,arguments);
-  if (found || __atomic_load_n(runtime->mode,__ATOMIC_RELAXED)!=2) return found;
+  if(found)return found;
+  found=hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_GENERIC,
+                              (uintptr_t)descriptor,0,(const uintptr_t *)arguments);
+  if(found || __atomic_load_n(runtime->mode,__ATOMIC_RELAXED)!=2)return found;
   size_t low=0,high=runtime->count;
   while (low<high) {
     size_t mid=low+(high-low)/2;
@@ -230,3 +245,5 @@ const void *hao_metadata_lookup(const void *descriptor,const void *const *argume
     key[i]=i<shape->types ? arguments[i] : *(const void *const *)arguments[i];
   return runtime->lookup(runtime->table,descriptor,shape->count,key);
 }
+
+#include "hao/swmd_provider.c"

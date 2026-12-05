@@ -124,11 +124,16 @@ def produce(devkit,output):
     flags=[*c(),'-arch','x86_64','-mmacosx-version-min=14.0','-O2','-Wall','-Wextra','-Werror']
     commands=[flags+['-Wl,-reproducible','-ffile-prefix-map='+str(output)+'=/build','-I',str(gum),'-I',str(vendor),str(relocate),'-L',str(gum),'-lfrida-gum','-lresolv','-o',str(output/'relocate')],
         ['codesign','-s','-',str(output/'relocate')],
-        flags+['-ffreestanding','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fvisibility=hidden',
-               '-c',str(runtime),'-o',str(output/'runtime.o')]]
+        # runtime.o is linked into the macOS 27 shared cache: it targets that release, as the guest
+        # provider objects that read its header do.
+        [*flags[:flags.index('-mmacosx-version-min=14.0')],'-mmacosx-version-min=27.0',
+         *flags[flags.index('-mmacosx-version-min=14.0')+1:],
+         '-ffreestanding','-fno-stack-protector','-fno-asynchronous-unwind-tables','-fvisibility=hidden',
+         '-I',str(ROOT/'tools'),'-c',str(runtime),'-o',str(output/'runtime.o')]]
     with (output/'compile.log').open('w') as log:
         for command in commands:subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True)
     write_json(output/'build.json',provenance([devkit,relocate,runtime,ROOT/'tools/swift-witness-runtime.h',
+        ROOT/'tools/hao/swmd_provider.h',ROOT/'tools/hao/swmd_provider.c',
         vendor/'gumx86relocator.h',frida_gum_license(),Path(__file__),Path(__file__).with_name('witness_consumer.py')],
         operation='swift-witness-runtime-toolchain',architecture='x86_64',frida_gum=GUM_VERSION,commands=commands))
     return output
@@ -239,6 +244,11 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         pointers.extend(dict(address=config+8*i,target=target) for i,target in enumerate(fields))
         patches.append(dict(address=entry,before=source.read_bytes()[:len(patch)].hex(),after=patch.hex()))
         relocations[name]=dict(wrapper=wrapper,trampoline=trampoline,relocation=relocation)
+    extension=symbols['_hao_swmd_extension']
+    require(data_address<=extension and extension+24<=data_address+4096,
+            'guest provider header leaves runtime data reservation')
+    data_size=max(data_size,extension+24-data_address)
+    scalar_fields.append((extension-data_address,struct.pack('<QIIQ',0x315056444d535748,1,24,0)))
     if metadata_shapes:
         require(data_size<=4096,'Swift runtime configuration overlaps metadata shapes')
         for i,(descriptor,(types,count)) in enumerate(sorted(metadata_shapes.items())):
@@ -254,6 +264,7 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         blobs=[dict(reservation='swift_runtime_code',address=code_address,data=blob.hex()),
                dict(reservation='swift_runtime_data',address=data_address,data=data.hex())],
         new_pointer_fields=pointers,byte_edits=patches,pointer_edits=[])
+    result['guest_provider']=dict(version=1,address=extension,offset=extension-p['base'],size=24)
     # make runtime-probes --runtime-recipe reads this to probe the redirected lookups (cache-use measurement).
     write_json(output/'recipe.json',result)
     return result

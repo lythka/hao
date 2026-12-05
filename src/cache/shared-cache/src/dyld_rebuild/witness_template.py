@@ -55,6 +55,15 @@ def produce(toolchain, output):
             for j in range(count):
                 address, bits = struct.unpack_from('<II', obj, rel+8*j)
                 # X86_64_RELOC_SIGNED, 32-bit, PC-relative: external (a data symbol) or section-local (0x15).
+                if bits >> 24 in (0x2d,0x25):
+                    # A linked PC-relative call wholly inside this code blob
+                    # moves with the blob, so its displacement stays constant.
+                    require(address+4<=len(blob)-text_offset,'branch relocation leaves text')
+                    offset=text_offset+address
+                    displacement=struct.unpack_from('<i',blob,offset)[0]
+                    target=code+offset+4+displacement
+                    require(code<=target<code+len(blob),'branch leaves provider code')
+                    continue
                 require(bits >> 24 in (0x1d, 0x15) and address + 4 <= len(blob)-text_offset,
                         'unsupported witness object relocation')
                 offset = text_offset+address
