@@ -120,3 +120,4 @@ a8d4e940d8d449c8838e90cff0bb9c888294e72c3b18f31d51cc5eda0b5ab133	/System/Library
 aa2696f6b2b82502c32eda02bb1dfe16d117ec4c52602e75ccf7c94984f8cb38	/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter	dropped: diagnostic (Control Center guard bypass for an A/B test)
 3689f011a213a3a64606652649b5c47cd7a85a78049b3a7b2c2a33b139f7ba99	/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter	dropped: diagnostic (Control Center trace stub for the slider halo)
 9390387dfc299dff479b0b088048aed600919159f52db4021a18f0abca60b13d	/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter	dropped: diagnostic (image original re-put for an A/B test)
+a30f8e065f7e7aff32c07f2956b71d74fd290767e819c98bbf5ea760585457f1	/usr/lib/windowserver_filter.dylib	recipe golden-gate-windowserver-filter
