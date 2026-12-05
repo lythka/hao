@@ -9038,3 +9038,25 @@ from the guest target alone. Ordinary builds have no field observer calls.
 Validation: make test passed; the linked target observer resolved 117 captured
 value-witness callback references to their rewritten fields. This remains
 capture plumbing; persistent metadata adoption is a separate, unverified gate.
+
+Persistent dependency-graph format and early registration (in development)
+------------------------------------------------------------------------
+Version 2 carries bounded dependency objects, keys and explicit relocations.
+The consumer requires a trusted system directory, matching guest/cdhash, runtime,
+Swift and cache identities, and the corresponding cache-provider ABI header.
+It runs only for a main image, after callback rewriting and before Swift/ObjC
+registration. All admitted keys must depend on that image. Fixed guest value
+arguments are supported; lazy, resilient and guest class metadata are refused.
+Ordinary v1 artifacts retain their existing admission and registration path.
+
+The native cache provider publishes process-lifetime maps with atomic entry
+activation. It normalizes generic witness arguments by conformance descriptor.
+Generic records enter Swift's ordinary canonical cache with completed provider
+data; no metadata accessor is used to manufacture the captured object. Data
+and maps remain retained after publication, including partial adoption.
+
+Validation so far: structural/truncation/stale-identity graph tests; provider key
+equivalence and concurrent-publication tests; library build. Normal-runtime
+adoption, Swift ownership/concurrency equivalence, cache-provider integration,
+image packaging and application acceptance remain UNTESTED. This is not an
+accepted release feature; no new performance or coverage claim is established.

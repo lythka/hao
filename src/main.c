@@ -106,6 +106,7 @@ void hao_guest_image_init(hao_image *img)
      * may look up this image's types and conformances. */
     extern void hao_swift_register_image(hao_image *);
     hao_swiftmeta_image(img);   /* relative pointers to guest functions -> island thunks, before the runtime reads them */
+    hao_swmd_graph_start(img); /* publish guest-dependent records before Swift can construct these keys */
     hao_swift_register_image(img);
     hao_swift_witness_setup();   /* the Optional witnesses guest calls are recognized by (swiftvalue.c) */
     if (!img->objc_prepared_early) {

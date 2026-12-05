@@ -1,0 +1,40 @@
+/* Version 2 adds the deployed producer's complete dependency objects. The
+ * file remains data-only and is admitted only from a trusted system directory.
+ * All offsets refer to the payload, an identified image or a described object. */
+#ifndef HAO_SWMD_GRAPH_H
+#define HAO_SWMD_GRAPH_H
+#include "hao/swmd.h"
+#include "hao/swmd_provider.h"
+#define HAO_SWMD_GRAPH_VERSION 2u
+#define HAO_SWMD_GRAPH_MAX_OBJECTS 16384u
+#define HAO_SWMD_GRAPH_MAX_BYTES (16u * 1024u * 1024u)
+enum {
+    HAO_SWMD_REF_NATIVE = 1, HAO_SWMD_REF_GUEST, HAO_SWMD_REF_OBJECT,
+    HAO_SWMD_REF_LOCAL, HAO_SWMD_REF_CACHE, HAO_SWMD_REF_BRIDGE32,
+    HAO_SWMD_REF_BRIDGE64, HAO_SWMD_REF_SCALAR
+};
+typedef struct { uint32_t kind, index; uint64_t offset, target; } hao_swmd_graph_ref;
+typedef struct { uint8_t uuid[16]; } hao_swmd_graph_image;
+typedef struct {
+    uint32_t family, key_start, key_count, types;
+    uint32_t relocation_start, relocation_count;
+    uint64_t data_offset, data_size, address_point;
+} hao_swmd_graph_object;
+typedef struct { uint64_t offset; hao_swmd_graph_ref reference; } hao_swmd_graph_relocation;
+typedef struct {
+    hao_swmd_header base;
+    uint32_t images, keys, relocations, reserved;
+    uint64_t provider_offset;
+    uint64_t images_offset, objects_offset, keys_offset, relocations_offset, data_offset;
+} hao_swmd_graph_header;
+typedef struct {
+    const hao_swmd_graph_header *header;
+    const hao_swmd_graph_image *images;
+    const hao_swmd_graph_object *objects;
+    const hao_swmd_graph_ref *keys;
+    const hao_swmd_graph_relocation *relocations;
+    const uint8_t *data;
+    size_t data_size;
+} hao_swmd_graph_view;
+bool hao_swmd_graph_validate(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);
+#endif

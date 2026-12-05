@@ -865,6 +865,7 @@ bool hao_mdreplay_contains(uint64_t a);
 struct hao_image;
 void hao_mdreplay_start(const struct hao_image *main_image);
 void hao_swmd_start(const struct hao_image *main_image);
+void hao_swmd_graph_start(const struct hao_image *main_image);
 void hao_swift_objects_stats(void);
 
 #endif

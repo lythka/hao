@@ -239,6 +239,8 @@ void hao_swmd_start(const hao_image *guest)
     }
 }
 
+#include "swmd_graph_runtime.inc"
+
 #ifdef HAO_TEST_SWITCHES
 /* Source-fixture producer only. General discovery/build/equivalence tooling
  * belongs outside the distribution. Mode0 writes one/two already-built
