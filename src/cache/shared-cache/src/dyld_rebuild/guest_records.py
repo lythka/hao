@@ -1,0 +1,123 @@
+"""Guest metadata records resolved for the family being built: one region entry per app (guest_region.py).
+
+Input: a guest catalog (kind hao-guest-metadata-catalog, schema 2) that names its app (`app`: guest UUID, cdhash, hash
+type) and refers to what it depends on only by portable identity: image references (image, UUID, segment, section,
+offset), records of its own (owned), its own data (local), scalars, the guest image, callback bridges, and objects the
+native catalog installed (catalog_record: that row's identity). This module resolves image references against the
+family and catalog_record against the addresses the build gave the native catalog's rows, then encodes the records
+the runtime admits as one graph v2 entry bound to its app only (generator, cache and Swift UUIDs zero, provider
+offset 0). A record that depends on anything unresolvable, or that has no key depending on the app, is left out
+together with everything that depends on it; the report counts them. No address from another cache is ever used.
+"""
+import struct
+import uuid
+from functools import lru_cache
+
+from .exports import require
+from .guest_region import fnv1a64, GRAPH_HEADER, GRAPH_MAGIC, RECORD_VERSION
+
+FAMILY = {'generic-value': 1, 'protocol-witness': 2, 'metatype': 3, 'tuple': 3, 'existential': 3, 'function': 3,
+          'objc-class-wrapper': 3}
+# include/hao/swmd_graph.h reference kinds
+GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR = 2, 3, 4, 5, 6, 7, 8
+
+
+def app_identity(catalog):
+    """(guest UUID bytes, cdhash bytes, hash type) the catalog is for."""
+    app = catalog.get('app') or {}
+    guest = uuid.UUID(app['guest']).bytes if app.get('guest') else b''
+    cdhash = bytes.fromhex(app.get('cdhash', ''))
+    require(len(guest) == 16 and len(cdhash) == 20 and app.get('hash_type'), 'guest catalog names no app identity')
+    return guest, cdhash, app['hash_type']
+
+
+def entry(catalog, decode, base, installed):
+    """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
+    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}."""
+    require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
+            'not a schema 2 guest metadata catalog')
+    guest, cdhash, hash_type = app_identity(catalog)
+    app = dict(guest=str(uuid.UUID(bytes=guest)), cdhash=cdhash.hex(), hash_type=hash_type)
+    records = {r['id']: r for r in catalog['records']}
+
+    def own_guest(ref):
+        return 'guest' in ref and (ref['guest'], ref['cdhash'], ref['hash_type']) == (app['guest'], app['cdhash'], hash_type)
+
+    @lru_cache(None)
+    def guest_key(key):
+        return any(own_guest(r) or ('owned' in r and guest_key(r['owned'])) for r in records[key]['key'])
+
+    def external(ref):
+        if 'catalog_record' in ref:
+            return ref['catalog_record'] in installed
+        if 'cache_object' in ref:
+            return False                                   # a source-cache offset: never portable
+        if 'guest' in ref:
+            return own_guest(ref)
+        if 'bridge' in ref:
+            return own_guest(ref['bridge']) and own_guest(ref['target']) and ref['width'] in (4, 8)
+        if 'image' in ref:
+            return True
+        return 'local' in ref or 'scalar' in ref
+
+    @lru_cache(None)
+    def supported(key):
+        if key not in records:
+            return False
+        row = records[key]
+        if row['record_kind'] not in FAMILY or not guest_key(key):
+            return False
+        return all((r['owned'] in records and supported(r['owned'])) if 'owned' in r else external(r)
+                   for r in row['key'] + [p['ref'] for p in row['pointers']])
+
+    selected = [r for key, r in records.items() if supported(key)]
+    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected))
+    if not selected:
+        return None, [], report
+    indices = {r['id']: i for i, r in enumerate(selected)}
+    images = set()
+
+    def reference(ref):
+        if 'owned' in ref:
+            return (OWNED, indices[ref['owned']], 0, 0)
+        if 'local' in ref:
+            return (LOCAL, 0, ref['local'], 0)
+        if 'scalar' in ref:
+            return (SCALAR, 0, ref['scalar'], 0)
+        if 'catalog_record' in ref:
+            return (CACHE, 0, installed[ref['catalog_record']] - base, 0)
+        if 'bridge' in ref:
+            return (BRIDGE32 if ref['width'] == 4 else BRIDGE64, 0, ref['bridge']['offset'], ref['target']['offset'])
+        if 'guest' in ref:
+            return (GUEST, 0, ref['offset'], 0)
+        images.add(uuid.UUID(ref['image_uuid']).bytes)
+        return (CACHE, 0, decode(ref) - base, int(ref.get('executable', False)))
+
+    keys, relocations, objects, data = [], [], [], bytearray()
+    for row in selected:
+        start_key = len(keys)
+        keys.extend(reference(r) for r in row['key'])
+        start_relocation = len(relocations)
+        relocations.extend((p['offset'], reference(p['ref'])) for p in sorted(row['pointers'], key=lambda p: p['offset']))
+        blob = bytes.fromhex(row['data'])
+        objects.append((FAMILY[row['record_kind']], start_key, len(row['key']), row.get('type_arguments', len(row['key']) - 1),
+                        start_relocation, len(row['pointers']), len(data), len(blob), row['metadata_offset']))
+        data.extend(blob)
+    object_bytes = b''.join(struct.pack('<6I3Q', *o) for o in objects)
+    key_bytes = b''.join(struct.pack('<IIQQ', *r) for r in keys)
+    relocation_bytes = b''.join(struct.pack('<QIIQQ', offset, *r) for offset, r in relocations)
+    objects_offset = GRAPH_HEADER
+    keys_offset = objects_offset + len(object_bytes)
+    relocations_offset = keys_offset + len(key_bytes)
+    data_offset = relocations_offset + len(relocation_bytes)
+    payload = object_bytes + key_bytes + relocation_bytes + bytes(data)
+    header = struct.pack('<8sII', GRAPH_MAGIC, RECORD_VERSION, GRAPH_HEADER)
+    header += guest + bytes(48)                           # generator, cache, Swift: bound by the family
+    header += struct.pack('<20sIIIQQ', cdhash, hash_type, len(objects), 0, GRAPH_HEADER + len(payload), 0)
+    header += struct.pack('<4I6Q', 0, len(keys), len(relocations), 0, 0,
+                          GRAPH_HEADER, objects_offset, keys_offset, relocations_offset, data_offset)
+    require(len(header) == GRAPH_HEADER, 'graph header layout')
+    blob = bytearray(header + payload)
+    struct.pack_into('<Q', blob, 120, fnv1a64(blob))
+    report.update(bytes=len(blob), native_images=len(images))
+    return bytes(blob), sorted(images), report
