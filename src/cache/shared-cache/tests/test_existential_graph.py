@@ -208,7 +208,8 @@ class ExistentialRuntimeRecipeTests(unittest.TestCase):
             Path(command[6]).write_bytes(b'\x55\x48\x89\xe5\x41\x57\xe9\0\0\0\0')
             return type('R', (), dict(stdout=json.dumps(dict(displaced=6))))()
         symbols = {'_hao_witness_lookup': 0x10000, '_hao_witness_runtime': 0x20000,
-                   '_hao_existential_lookup': 0x10020, '_hao_existential_runtime': 0x20200}
+                   '_hao_existential_lookup': 0x10020, '_hao_existential_runtime': 0x20200,
+                   '_hao_swmd_extension': 0x20f00}
         with tempfile.TemporaryDirectory() as temp, \
              patch.object(witness_runtime, 'profile', return_value=profile), \
              patch.object(witness_runtime, 'link', return_value=(b'\xc3'*64, symbols, ['link'])), \

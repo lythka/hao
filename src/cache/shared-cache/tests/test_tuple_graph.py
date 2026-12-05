@@ -193,7 +193,8 @@ class TupleRuntimeRecipeTests(unittest.TestCase):
             Path(command[6]).write_bytes(b'\x55\x48\x89\xe5\x41\x57\xe9\0\0\0\0')
             return type('R', (), dict(stdout=json.dumps(dict(displaced=6))))()
         symbols = {'_hao_witness_lookup': 0x10000, '_hao_witness_runtime': 0x20000,
-                   '_hao_tuple_lookup': 0x10040, '_hao_tuple_runtime': 0x20300}
+                   '_hao_tuple_lookup': 0x10040, '_hao_tuple_runtime': 0x20300,
+                   '_hao_swmd_extension': 0x20f00}
         with tempfile.TemporaryDirectory() as temp, \
              patch.object(witness_runtime, 'profile', return_value=profile), \
              patch.object(witness_runtime, 'link', return_value=(b'\xc3'*64, symbols, ['link'])), \
@@ -205,6 +206,10 @@ class TupleRuntimeRecipeTests(unittest.TestCase):
         result = self.run_recipe(112)
         fields = [r['target'] for r in result['new_pointer_fields'] if 0x20300 <= r['address'] < 0x20328]
         self.assertEqual(fields, [0x31000, 0x2300, 0x2900, 0x1000, result['families']['tuple']['trampoline']])
+        # The guest metadata provider header: magic, version 1, size 24, no map published yet.
+        self.assertEqual(result['guest_provider'], dict(version=1, address=0x20f00, offset=0x1ff00, size=24))
+        data = bytes.fromhex(next(b['data'] for b in result['blobs'] if b['reservation'] == 'swift_runtime_data'))
+        self.assertEqual(data[0xf00:0xf18], struct.pack('<QIIQ', 0x315056444d535748, 1, 24, 0))
 
     def test_another_entry_layout_is_refused(self):
         with self.assertRaisesRegex(Refusal, 'tuple cache entries differently'):

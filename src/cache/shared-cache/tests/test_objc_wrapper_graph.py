@@ -208,7 +208,8 @@ class ObjCWrapperRuntimeRecipeTests(unittest.TestCase):
 
     def test_wrapper_family_fields_and_entry_patch(self):
         symbols = {'_hao_witness_lookup': 0x10000, '_hao_witness_runtime': 0x20000,
-                   '_hao_objc_wrapper_lookup': 0x10010, '_hao_objc_wrapper_runtime': 0x20100}
+                   '_hao_objc_wrapper_lookup': 0x10010, '_hao_objc_wrapper_runtime': 0x20100,
+                   '_hao_swmd_extension': 0x20f00}
         result = self.run_recipe(symbols)
         self.assertEqual(set(result['families']), {'witness', 'objc_wrapper'})
         trampoline = result['families']['objc_wrapper']['trampoline']

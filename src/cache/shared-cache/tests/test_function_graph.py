@@ -181,7 +181,8 @@ class FunctionRuntimeRecipeTests(unittest.TestCase):
             Path(command[5]).write_bytes(b'\xe9'+struct.pack('<i', int(command[3], 16)-int(command[2], 16)-5))
             Path(command[6]).write_bytes(b'\x55\x48\x89\xe5\x41\x57\xe9\0\0\0\0')
             return type('R', (), dict(stdout=json.dumps(dict(displaced=6))))()
-        symbols = {'_hao_witness_lookup': 0x10000, '_hao_witness_runtime': 0x20000}
+        symbols = {'_hao_witness_lookup': 0x10000, '_hao_witness_runtime': 0x20000,
+                   '_hao_swmd_extension': 0x20f00}
         for i, (name, _) in enumerate(witness_runtime.FUNCTION_ENTRIES):
             symbols['_hao_'+name+'_lookup'] = 0x10100 + 0x10 * i
             symbols['_hao_'+name+'_runtime'] = 0x20100 + 0x40 * i
