@@ -8658,6 +8658,22 @@ function only. Audit diagnostics still appear, fixture parity does not
 establish whole-application correctness, and independent review and
 reproducible release-payload acceptance are pending.
 
+## Captured metadata coverage on the installed system, by reason
+
+With the admission checks above, Control Center still registers 3,120 of
+4,824 packaged graph records, in 69 ms before guest entry. Of the other
+1,704, 547 name a guest type argument that is a class or needs run-time
+metadata initialization, so it is incomplete when admission runs; 1,155
+depend on those; 2 have an unresolved relocation. Of the 6,422 captured
+objects, 1,592 have no guest-dependent key: they are native metadata,
+which belong in the shared cache, not in a guest companion. With the
+corrected counters, first use still builds 830 unique metadata at run
+time (310 by idle after launch, 380 for the first panel, 129 for the
+first Wi-Fi details, 11 for the rest of the first round) and two further
+rounds build none. Admitting records whose guest types complete later
+needs a deferred admission with canonical-identity checks and is not
+implemented.
+
 ## Metadata counts must distinguish adopted heap-backed records
 
 The metadata diagnostic counted relocated `.swmd` objects as runtime-built
