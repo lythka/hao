@@ -39,10 +39,6 @@ DEVELOPER = {
     ('src/cache/shared-cache/package-user-inputs', 'third_party/fetch'): 'the producer of row shared_cache_builder',
     ('src/cache/shared-cache/toolchain/toolchain', 'third_party/fetch'): 'the builder\'s toolchain, built by developers',
     ('src/cache/shared-cache/src/dyld_rebuild/third_party.py', 'third_party/fetch'): 'the builder\'s toolchain',
-    **{(f, 'import ' + m): 'static Swift analysis (analyze), a developer step'
-       for f in ('src/cache/shared-cache/src/dyld_rebuild/component_metadata.py',
-                 'src/cache/shared-cache/src/dyld_rebuild/metadata_expand.py')
-       for m in ('analysis', 'static_mirror', 'generation_graph')},
     ('src/build', 'third_party'): 'only a target with {third_party:NAME}; make-on-mac builds none',
     ('src/build', 'third_party/fetch'): 'only a target with {third_party:NAME}; make-on-mac builds none',
     ('src/host-tools/edit-engine/verify-declaration', 'pipeline/tests'): 'a developer lint',
