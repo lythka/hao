@@ -30,6 +30,20 @@ typedef struct {
 _Static_assert(sizeof(hao_swmd_region_header) == 64, "region header layout");
 _Static_assert(sizeof(hao_swmd_region_index) == 72, "region index layout");
 
+/* The region as its own file (guest records outside the cryptex): this
+ * 32-byte header binds it to one cache UUID, the region follows. */
+#define HAO_SWMD_REGION_FILE_MAGIC "HAOREGF"
+typedef struct {
+    char magic[8];
+    uint32_t version, header_size;                      /* 1, 32 */
+    uint8_t cache[16];
+} hao_swmd_region_file_header;
+_Static_assert(sizeof(hao_swmd_region_file_header) == 32, "region file header layout");
+
+/* The region inside a region file for the cache CACHE, or NULL; *SIZE is
+ * the region's size. The region still needs hao_swmd_region_check. */
+const void *hao_swmd_region_file(const void *file, size_t size, const uint8_t cache[16], size_t *region_size);
+
 /* FNV-1a 64: a corruption check, not a cryptographic one. */
 uint64_t hao_swmd_region_hash(const void *, size_t);
 

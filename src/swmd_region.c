@@ -94,3 +94,14 @@ const void *hao_swmd_region_find(const void *region, const uint8_t guest[16], co
     }
     return NULL;
 }
+
+const void *hao_swmd_region_file(const void *file, size_t size, const uint8_t cache[16], size_t *region_size)
+{
+    const hao_swmd_region_file_header *h = file;
+    static const uint8_t zero[16];
+    if (!file || size < sizeof *h || (uintptr_t)file % 8 || memcmp(h->magic, HAO_SWMD_REGION_FILE_MAGIC, 8) ||
+        h->version != 1 || h->header_size != sizeof *h || !memcmp(h->cache, zero, 16) || memcmp(h->cache, cache, 16))
+        return NULL;
+    *region_size = size - sizeof *h;
+    return (const uint8_t *)file + sizeof *h;
+}

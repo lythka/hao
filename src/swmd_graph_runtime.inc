@@ -4,6 +4,7 @@
 #include "hao/swmd_region.h"
 #include <sys/stat.h>
 #include <uuid/uuid.h>
+#include <sys/mman.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <mach-o/loader.h>
@@ -573,15 +574,44 @@ static bool graph_start_region(const hao_image *guest)
     if (provider_offset>cache_size || sizeof *provider>cache_size-provider_offset ||
         !graph_protection((uintptr_t)provider,sizeof *provider,&protection) ||
         (protection&(VM_PROT_READ|VM_PROT_WRITE))!=(VM_PROT_READ|VM_PROT_WRITE) ||
-        provider->version!=HAO_SWMD_PROVIDER_VERSION || !hao_swmd_provider_valid(provider) || !provider->region_offset) {
+        provider->version!=HAO_SWMD_PROVIDER_VERSION || !hao_swmd_provider_valid(provider)) {
         HAO_LOG(1,"swmd region: provider header refused\n");return false;
     }
-    const void *region=(const void *)(cache+provider->region_offset);
-    if (provider->region_offset>cache_size || provider->region_size>cache_size-provider->region_offset ||
-        !graph_protection((uintptr_t)region,provider->region_size,&protection) ||
-        !(protection&VM_PROT_READ) || (protection&VM_PROT_WRITE) ||
-        !hao_swmd_region_check(region,provider->region_size) || !graph_region_images(region)) {
-        HAO_LOG(1,"swmd region: region refused\n");return false;
+    /* The region file for this cache (guest records outside the cryptex),
+     * else the region the family carries in the cache itself. */
+    const void *region=NULL;
+    size_t region_size=0;
+    const char *where="file";
+    uuid_t loaded;
+    if (_dyld_get_shared_cache_uuid(loaded)) {
+        char name[48]={0};
+        for (unsigned i=0;i<16;i++) snprintf(name+i*2,3,"%02x",loaded[i]);
+        strlcat(name,".region",sizeof name);
+        hao_aot_dir dirs[HAO_AOT_MAX_DIRS];int count=hao_aot_current_dirs(dirs);
+        for (int i=0;i<count && !region;i++) {
+            if (dirs[i].kind!=HAO_AOT_SYS && dirs[i].kind!=HAO_AOT_SYS_RO) continue;
+            struct stat st;char why[200];
+            int fd=hao_aot_open_trusted(&dirs[i],name,&st,why,sizeof why);
+            if (fd<0) continue;
+            void *map=MAP_FAILED;
+            if (!st.st_gid && st.st_size>(off_t)sizeof(hao_swmd_region_file_header) &&
+                st.st_size<=(off_t)(HAO_SWMD_REGION_MAX+sizeof(hao_swmd_region_file_header)))
+                map=mmap(NULL,(size_t)st.st_size,PROT_READ,MAP_PRIVATE,fd,0);
+            close(fd);
+            if (map==MAP_FAILED) continue;
+            region=hao_swmd_region_file(map,(size_t)st.st_size,loaded,&region_size);
+            if (!region) munmap(map,(size_t)st.st_size);   /* another cache's, or not a region file */
+        }
+    }
+    if (!region && provider->region_offset) {
+        where="cache";
+        region=(const void *)(cache+provider->region_offset);region_size=provider->region_size;
+        if (provider->region_offset>cache_size || provider->region_size>cache_size-provider->region_offset ||
+            !graph_protection((uintptr_t)region,provider->region_size,&protection) ||
+            !(protection&VM_PROT_READ) || (protection&VM_PROT_WRITE)) region=NULL;
+    }
+    if (!region || !hao_swmd_region_check(region,region_size) || !graph_region_images(region)) {
+        HAO_LOG(1,"swmd region: region refused or absent\n");return false;
     }
     size_t size=0;
     const void *entry=hao_swmd_region_find(region,guest->uuid,guest->cdhash,guest->cdhash_type,&size);
@@ -592,7 +622,7 @@ static bool graph_start_region(const hao_image *guest)
     memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
     bool accepted=graph_install(&c,entry,size,true,provider_offset,&adopted);
     graph_regions_on=false;
-    HAO_LOG(1,"swmd region: entry %s\n",accepted?"admitted":"refused");
+    HAO_LOG(1,"swmd region: entry from the %s %s\n",where,accepted?"admitted":"refused");
     return accepted;
 }
 

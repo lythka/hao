@@ -453,6 +453,10 @@ in memory with no write permission, pass its own header, bounds and hash
 checks, and list only native images present in that cache with those UUIDs.
 Each entry is bound to one app build (UUID, cdhash) and goes through the same
 graph validation and admission as a file.
+The guest records themselves come from `<cache UUID>.region` in the system AOT
+directories (the same ownership checks as other AOT files), mapped read-only,
+whose header must name the loaded cache; a region inside the cache family is
+used only when no such file exists.
 
 The runtime opens a UUID.aot9 container and its independently installed
 32-byte SHA-256 pin from /usr/lib/hao/aot through the system cache directory

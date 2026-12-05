@@ -143,6 +143,23 @@ int main(int argc, char **argv)
             assert(hao_swmd_region_find(other, r[i].guest, r[i].cdhash, r[i].hash_type, &n) && n == r[i].size);
         printf("swmd_region: %s: %u entries, %u images accepted\n", argv[1], o->entries, o->images);
     }
-    puts("swmd_region: header, image table, index order, entry bounds/overlap/hash and app lookup checked");
+    {   /* The region file: bound to one cache. */
+        static _Alignas(16) uint8_t file[32 + sizeof region];
+        build();
+        hao_swmd_region_file_header fh = {.version = 1, .header_size = 32};
+        memcpy(fh.magic, HAO_SWMD_REGION_FILE_MAGIC, 8);
+        memset(fh.cache, 0x5c, 16);
+        memcpy(file, &fh, 32); memcpy(file + 32, region, region_size);
+        uint8_t mine[16], other[16];
+        memset(mine, 0x5c, 16); memset(other, 0x5d, 16);
+        size_t rs = 0;
+        const void *r = hao_swmd_region_file(file, 32 + region_size, mine, &rs);
+        assert(r == file + 32 && rs == region_size && hao_swmd_region_check(r, rs));
+        assert(!hao_swmd_region_file(file, 32 + region_size, other, &rs));          /* another cache's */
+        file[0] = 'X';
+        assert(!hao_swmd_region_file(file, 32 + region_size, mine, &rs));
+        assert(!hao_swmd_region_file(file, 31, mine, &rs));
+    }
+    puts("swmd_region: header, image table, index order, entry bounds/overlap/hash and app lookup checked; region file bound to its cache");
     return 0;
 }
