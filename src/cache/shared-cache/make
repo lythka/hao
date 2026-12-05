@@ -32,21 +32,9 @@ def main():
     if '--developer-build' in sys.argv:
         sys.argv.remove('--developer-build')
         os.environ['SHARED_CACHE_DEVELOPER_BUILD'] = '1'
-    if len(sys.argv)>1 and sys.argv[1]=='swiftmeta':
-        from dyld_rebuild.swiftmeta import main as swiftmeta_main
-        return swiftmeta_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='census-requests':
-        from dyld_rebuild.census_requests import main as census_requests_main
-        return census_requests_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='swift-conformance':
         from dyld_rebuild.swift_conformance import main as conformance_main
         return conformance_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='inventory':
-        from dyld_rebuild.swift_inventory import main as inventory_main
-        return inventory_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-select':
-        from dyld_rebuild.swift_inventory import select_command
-        return select_command(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='guest-region':
         # make guest-region CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the guest-record region file for an installed
         # family (dyld_rebuild/guest_records.build_region_file); no cache rebuild.
@@ -63,57 +51,15 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='witness-initializers':
         from dyld_rebuild.witness_initializers import main as initializers_main
         return initializers_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='metadata-dependencies':
-        from dyld_rebuild.component_graph import main as component_main
-        return component_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='metadata-reconcile':
-        from dyld_rebuild.metadata_reconcile import main as reconcile_main
-        return reconcile_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='metadata-expand':
-        from dyld_rebuild.metadata_expand import main as expand_main
-        return expand_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-cache-resolve':
-        from dyld_rebuild.swift_cache_view import main as cache_view_main
-        return cache_view_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-runtime-graph':
-        from dyld_rebuild.swift_runtime_graph import main as runtime_graph_main
-        return runtime_graph_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='capture-plan':
-        from dyld_rebuild.swift_runtime_graph import plan_main
-        return plan_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='census':
-        from dyld_rebuild.swift_census import main as census_main
-        return census_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-reflection-plan':
-        from dyld_rebuild.swift_generation import main as generation_main
-        return generation_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-live-capture':
-        from dyld_rebuild.swift_live import main as live_main
-        return live_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-dependencies':
-        from dyld_rebuild.swift_dependencies import main as dependencies_main
-        return dependencies_main(sys.argv[2:])
-    if len(sys.argv)>1 and sys.argv[1]=='swift-witness':
-        from dyld_rebuild.witness_probe import main as witness_main
-        return witness_main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == 'fastpaths':
-        from dyld_rebuild.fastpaths import main as fastpaths_main
-        return fastpaths_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == 'prespecialization-overrides':
         from dyld_rebuild.prespecialization_overrides import main as overrides_main
         return overrides_main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == 'swift-coverage':
-        from dyld_rebuild.swift_coverage import main as coverage_main
-        return coverage_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == 'swift-discover':
         from dyld_rebuild.swift_graph import discover_main
         return discover_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == 'verify-capture':
         from dyld_rebuild.runtime_probes import verify_capture_main
         return verify_capture_main(sys.argv[2:])
-    if len(sys.argv) > 1 and sys.argv[1] == 'swift-capture':
-        from dyld_rebuild.swift_metadata import capture_main
-        return capture_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] in ('runtime-probes', 'summarize-runtime'):
         from dyld_rebuild.runtime_probes import prepare_main, summarize_main
         action = prepare_main if sys.argv[1] == 'runtime-probes' else summarize_main
@@ -127,18 +73,14 @@ def main():
     parser.add_argument('--data', type=Path)
     parser.add_argument('--program-files', type=Path, help='readable exports or matching installer tree for execute-only programs')
     swift = parser.add_mutually_exclusive_group(required=True)
-    swift.add_argument('--swift-catalog', type=Path, help='regenerated catalog from swift-capture for this Mach-O build')
+    swift.add_argument('--swift-catalog', type=Path, help='the Swift metadata catalog for this Mach-O build (row swift_metadata_catalog; the private recorder makes its inputs)')
     parser.add_argument('--swift-guest-catalog', type=Path, action='append', default=[],
                        help='a guest metadata catalog (schema 2, one app) to resolve into the family\'s guest-record region')
-    swift.add_argument('--swift-recipe', type=Path, help='semantic type recipe to regenerate using the target runtime')
     swift.add_argument('--no-swift-catalog', action='store_true',
                        help='add no Swift metadata; the source cache\'s prespecialized entries are kept')
     parser.add_argument('--no-prebuilt-loaders', action='store_true',
                         help='write no cached/program PrebuiltLoader sets (dyld uses JIT loaders); the source\'s sets are not carried')
-    parser.add_argument('--swift-runtime-cache', type=Path, help='exact cache family mapped by the capture runner')
     parser.add_argument('--swift-runtime-toolchain',type=Path,help='runtime-toolchain-prepare output for metadata/witness catalogs')
-    parser.add_argument('--swift-runner', type=Path, help='native execution adapter; executable argv[1], stdin names, stdout JSONL')
-    parser.add_argument('--swift-base-catalog', type=Path, help='catalog retained when extending with a generic-value recipe')
     parser.add_argument('--features', nargs='+', required=True, help='names under features/, or JSON files')
     parser.add_argument('--toolchain', type=Path, help='developer fallback: output of toolchain/toolchain')
     parser.add_argument('--output', type=Path, required=True)
@@ -154,12 +96,6 @@ def main():
         export_gb = -(-json.loads((args.run / 'image.json').read_text())['size'] // 10**9)
     disk_guard.check(args.work, args.output, f'fold {args.output.name}', work_gb=disk_guard.WORK_GB + export_gb)
     args.work.mkdir(parents=True)
-    if args.swift_recipe:
-        if not args.swift_runtime_cache:
-            parser.error('--swift-recipe requires --swift-runtime-cache')
-        from dyld_rebuild.swift_metadata import capture
-        args.swift_catalog = capture(args.swift_runtime_cache, args.swift_recipe, args.work / 'swift-capture', args.swift_runner,
-                                     base_catalog=args.swift_base_catalog)
     if args.swift_catalog and args.swift_runtime_toolchain is None:
         from dyld_rebuild.witness_runtime import prepare as prepare_runtime
         args.swift_runtime_toolchain = prepare_runtime(None, args.work/'runtime-toolchain')

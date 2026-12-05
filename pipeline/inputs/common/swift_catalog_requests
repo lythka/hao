@@ -1,5 +1,0 @@
-# The request graph swift_catalog_expanded was expanded from (make metadata-expand --request-graph, store/runs record
-# consolidate-20261120-catalog, expand-fast2/requests.json), pinned as a raw input (src/cache/shared-cache/BOOTSTRAP.md
-# G6): its four sources and the merge that made it are not pinned, and its "inputs" field was set afterwards to the
-# inventory's identity. With the 11-20 capture, make metadata-expand remakes the expanded catalog from it.
-a03c51e143c1684036f7f3bd934133a1556b5e114733dffba3e27d82ddbc1da6 store/artifacts/swift-catalog-requests-26B131-20261120/requests.json

@@ -376,18 +376,3 @@ def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
     return problems
 
 
-def compile_capture(destination):
-    """The class capture probe (helper_build SOURCES 'swift-class-graph', a src/build helpers output)."""
-    from .helper_build import compile_probe
-    return compile_probe('swift-class-graph', destination)
-
-
-def compile_witness_capture(toolchain, devkit, output, llvm):
-    """The constructor collector with class capture: swift-graph.c with SWIFT_WITNESS_GRAPH and
-    SWIFT_CLASS_GRAPH, linked with swift-witness-graph.cpp (witness_graph.compile_fixture). Class roots whose
-    witness arguments are constructed need it. Writes OUTPUT/swift-capture."""
-    from pathlib import Path
-    from .witness_graph import compile_fixture
-    output = Path(output)
-    output.mkdir(parents=True, exist_ok=True)
-    return compile_fixture(Path(toolchain), Path(devkit), output, Path(llvm), classes=True)

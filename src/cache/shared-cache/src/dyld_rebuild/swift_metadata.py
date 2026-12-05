@@ -4,7 +4,6 @@ Names are the recipe. Runtime captures are build inputs, never cross-build layou
 templates. References use image UUID and section identity rather than old cache
 addresses; process-local references must be dependencies in the same catalog.
 """
-import argparse
 from bisect import bisect_right
 from datetime import datetime, timezone
 import json
@@ -17,7 +16,6 @@ from .cache import commands
 from .exports import require
 from .host_tools import compile_adapter
 from .image_indexes import swift_roots
-from .loader_generation import LoaderFamily
 from .objc_emit import FamilyReader
 from .run_inputs import pin
 from .swift_kinds import constructor_keyed
@@ -185,92 +183,6 @@ def normalize(recipe, captured, family):
     return dict(schema=1, kind='swift-optional-catalog', source_cache_uuid=header['cache_uuid'], records=result)
 
 
-def capture(cache, recipe_path, output, runner=None, captured=None, prepare_only=False, base_catalog=None):
-    output = Path(output)
-    output.mkdir(parents=True)
-    recipe = json.loads(Path(recipe_path).read_text())
-    from .metadata_graph import KIND, MetadataGraph
-    family = LoaderFamily(cache)
-    try:
-        if recipe.get('kind') == KIND:
-            write_json(output / 'graph.json', recipe)
-            recipe = MetadataGraph(recipe).bind(family)
-        elif recipe.get('cache_uuid'):
-            # Old exact-key verification/capture artifacts are bound evidence.
-            # Replacing their UUID would reuse stale constructor offsets.
-            require(str(uuid.UUID(recipe['cache_uuid'])) == str(uuid.UUID(bytes=bytes(family.main.data[88:104]))),
-                    'bound recipe and target cache differ; use a portable graph or regenerate installed keys')
-    finally:
-        family.close()
-    rows = recipe_rows(recipe)
-    graph = recipe.get('kind') == 'generic-values'
-    require(not graph or base_catalog is not None, 'generic extension needs --base-catalog to retain existing entries')
-    if graph and recipe.get('discover_all_modules'):
-        from .swift_graph import framework_owners
-        family = LoaderFamily(cache)
-        try:
-            recipe['owners'] = framework_owners(family)
-        finally:
-            family.close()
-    if base_catalog:
-        (output / 'base-catalog.json').write_bytes(Path(base_catalog).read_bytes())
-    write_json(output / 'recipe.json', recipe)
-    write_json(output / 'capture-inputs.json', dict(cache=str(Path(cache).resolve()), graph=graph))
-    recipe_input = output / 'names.tsv'
-    recipe_input.write_text(recipe_text(recipe, graph))
-    raw = output / 'capture.jsonl'
-    source = ROOT / ('tools/swift-graph.c' if graph else 'tools/swift-capture.c')
-    inputs = [Path(recipe_path), source, Path(__file__).with_name('metadata_graph.py'), Path(__file__).with_name('swift_abi.py')] + ([Path(base_catalog)] if base_catalog else [])
-    if graph:
-        inputs.append(ROOT / "tools/cache-address.h")
-    if captured is None:
-        binary = output / 'swift-capture'
-        from .helper_build import probe
-        probe('swift-graph' if graph else 'swift-capture', binary)
-        if prepare_only:
-            family = LoaderFamily(cache)
-            try:
-                write_json(output / 'build.json', provenance(inputs + [f.path for f in family.files],
-                           operation='swift-capture-bundle', records=len(rows),
-                           cache_uuid=str(uuid.UUID(bytes=bytes(family.main.data[88:104])))))
-            finally:
-                family.close()
-            return output
-        # Runner contract: one executable argument, recipe on stdin, JSONL on
-        # stdout, diagnostics on stderr, nonzero status for any failed record.
-        # The caller owns transport and the target session; no implicit SSH/boot.
-        command = [str(binary.resolve())] if runner is None else [str(Path(runner).resolve()), str(binary.resolve())]
-        with recipe_input.open('rb') as source, raw.open('wb') as dest, (output / 'capture.log').open('wb') as log:
-            subprocess.run(command, stdin=source, stdout=dest, stderr=log, check=True)
-        if runner:
-            inputs.append(Path(runner))
-    else:
-        raw.write_bytes(Path(captured).read_bytes())
-    family = LoaderFamily(cache)
-    try:
-        observations = [json.loads(line) for line in raw.read_text().splitlines()]
-        if graph:
-            from .swift_graph import normalize_graph, verification_recipe
-            catalog, coverage = normalize_graph(recipe, observations, family, json.loads(Path(base_catalog).read_text()))
-            write_json(output / 'coverage.json', coverage)
-            # Use all catalog names, including retained entries, on the verification
-            # boot. Payload image owners make the existing Optional roots resolvable.
-            write_json(output / 'verification-recipe.json', verification_recipe(catalog))
-            print(f"Swift extension: {coverage['added']} added, {coverage['retained']} retained; "
-                  f"{coverage['included']} catalog roots, {coverage.get('compiler_provided',0)} compiler-provided, "
-                  f"{coverage['requested']} requested; see {output / 'coverage.json'}")
-        else:
-            catalog = normalize(recipe, observations, family)
-        inputs += [f.path for f in family.files]
-        inputs.append(raw)
-        write_json(output / 'catalog.json', catalog)
-        write_json(output / 'build.json', provenance(inputs, operation='swift-runtime-generation',
-                   records=len(catalog['records']), cache_uuid=catalog['source_cache_uuid']))
-    finally:
-        family.close()
-    return output / 'catalog.json'
-
-
 def pointer_entries(family):
     base, roots = swift_roots(family)
     reader = FamilyReader(family)
@@ -418,15 +330,3 @@ def prepare(catalog, family, layout, output, runtime_toolchain=None, guest_catal
                                  after=struct.pack('<Q', address - roots['base']).hex())])
 
 
-def capture_main(argv):
-    parser = argparse.ArgumentParser(description='Regenerate Swift layouts on the matching native runtime')
-    parser.add_argument('cache', type=Path)
-    parser.add_argument('recipe', type=Path)
-    parser.add_argument('output', type=Path)
-    parser.add_argument('--runner', type=Path)
-    parser.add_argument('--base-catalog', type=Path, help='existing catalog to retain while extending generic value coverage')
-    action = parser.add_mutually_exclusive_group()
-    action.add_argument('--captured', type=Path, help='normalize an already completed native JSONL capture')
-    action.add_argument('--prepare-only', action='store_true', help='build a signed bundle for netboot/bench --swift-metadata')
-    args = parser.parse_args(argv)
-    print(capture(args.cache, args.recipe, args.output, args.runner, args.captured, args.prepare_only, args.base_catalog))

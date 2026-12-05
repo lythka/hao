@@ -9,7 +9,6 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
-from dyld_rebuild.witness_graph import schemas, summarize, merge_catalogs, replay_summary
 from dyld_rebuild.swift_graph import normalize_graph, optional_records, record_id, materialize_dependencies
 from dyld_rebuild.swift_metadata import materialize
 from dyld_rebuild.exports import Refusal
@@ -282,22 +281,6 @@ class WitnessGraphTests(unittest.TestCase):
         self.assertEqual(w['key'],v['key'])
         self.assertNotEqual(w['address'],v['address'])
 
-    def test_native_summary_requires_every_record_and_ordinary_witness_adoption(self):
-        layout=dict(records=[dict(kind='metadata'),dict(kind='protocol-witness')])
-        events=[dict(record=0,direct=True,ordinary=None),dict(record=1,direct=True,ordinary=True),
-                dict(complete=True,metadata_requests=1,metadata_names=1,witness_requests=1,
-                     ordinary_requests=1,ordinary_adopted=1,failures=0)]
-        self.assertTrue(replay_summary(layout,events)['complete'])
-        associated=dict(associated_summary=True,before_metadata_replay=True,requests=4,validated=4)
-        ordered=events[:-1]+[associated,events[-1]]
-        self.assertTrue(replay_summary(layout,ordered)['complete'])
-        self.assertFalse(replay_summary(layout,events[:-1]+[dict(associated,validated=3),events[-1]])['complete'])
-        self.assertFalse(replay_summary(layout,events[:-1]+[dict(associated,before_metadata_replay=False),events[-1]])['complete'])
-        for broken in (events[1:],events[:-1],events[:1]+events,events[:2]+[dict(events[-1],metadata_names=0)],
-                       [events[0],dict(events[1],ordinary=False),events[-1]]):
-            self.assertFalse(replay_summary(layout,broken)['complete'])
-        self.assertFalse(replay_summary(layout,events[:2]+[dict(events[-1],runtime_policy=True,policy_disabled_fallback=False)])['complete'])
-        self.assertTrue(replay_summary(layout,events[:2]+[dict(events[-1],runtime_policy=True,policy_disabled_fallback=True)])['complete'])
 
     def test_installation_keeps_metadata_root_and_registers_a_separate_witness_table(self):
         from dyld_rebuild.swift_dependency_install import prepare
@@ -346,34 +329,6 @@ class WitnessGraphTests(unittest.TestCase):
                 self.assertEqual(report['added'],0)
                 self.assertEqual(catalog['records'],optional_records(self.fixture.base))
 
-    def test_associated_type_and_conformance_tags_are_schema_roles(self):
-        row=witness();row['private_words']=0;row['arguments']=[];row['conditional_requirements']=[]
-        row['requirements']=[dict(kind=k,flags=0,data=False) for k in (7,7,8,8)]
-        row['public_words']=5;row['words']=[row['descriptor'],0x6401,0x8000,0x6501,0x8300]
-        parsed=schemas([row])[0]
-        self.assertFalse(parsed['errors'])
-        self.assertEqual([p['kind'] for p in parsed['pointers']],['descriptor','typeref','metadata','typeref','witness'])
-
-    def test_associated_completion_memos_export_the_image_initializer(self):
-        for kind in (7,8):
-            events=copy.deepcopy(self.events)
-            row=events[-4]
-            row['requirements']=[dict(kind=kind,flags=kind,data=False)]
-            row['words'][-1]=0xdeadbeef0  # Resolved only in the capture process.
-            self.assertEqual(self.generate(events)[1]['added'],0)
-            row['requirements'][0]['initializer']=0x6401
-            catalog,report=self.generate(events)
-            self.assertEqual((report['added_metadata'],report['added_witnesses']),(2,2))
-            pointer=next(p for p in schemas([row])[0]['pointers'] if p['word']==2)
-            self.assertEqual((pointer['kind'],pointer['target']),('typeref',0x6401))
-            expected=self.fixture.refs.encode(0x1401)
-            self.assertTrue(any(p['ref']==expected for r in catalog['witnesses'] for p in r['pointers']))
-
-    def test_incomplete_recorder_is_not_a_complete_capture(self):
-        self.assertTrue(summarize(self.events)['complete'])
-        self.assertFalse(summarize(self.events[:-1])['complete'])
-        events=copy.deepcopy(self.events);events[-2]['records']=3
-        self.assertFalse(summarize(events)['complete'])
 
     def test_rebase_does_not_change_generated_bytes_or_identities(self):
         expected,_=self.generate()
@@ -390,16 +345,6 @@ class WitnessGraphTests(unittest.TestCase):
                 for k in ('words','arguments'):row[k]=[p+delta for p in row[k]]
         self.assertEqual(self.generate(events)[0],expected)
 
-    def test_merge_uses_exact_keys_and_payloads_not_printable_private_names(self):
-        first,_=self.generate();second=copy.deepcopy(first)
-        row=next(r for r in second['records'] if 'id' in r)
-        row['name']='Private$1234Context'
-        merged,counts=merge_catalogs([first,second])
-        self.assertEqual(merged,first)
-        self.assertEqual(counts[1],dict(metadata_added=0,witnesses_added=0))
-        row['data']='ff'+row['data'][2:]
-        with self.assertRaisesRegex(Refusal,'conflicting generated dependency'):
-            merge_catalogs([first,second])
 
     @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_GRAPH_HELPER'),'set SWIFT_WITNESS_GRAPH_HELPER to signed recorder')
     def test_native_unavailable_reference_does_not_abort_other_constructors(self):
@@ -417,35 +362,6 @@ class WitnessGraphTests(unittest.TestCase):
         self.assertTrue(next(r for r in rows if 'root' in r)['metadata'])
         self.assertTrue(rows[-1]['complete'])
 
-    @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_GRAPH_HELPER'),'set SWIFT_WITNESS_GRAPH_HELPER to signed recorder')
-    def test_native_rejected_tuple_reports_upstream_metadata_kind(self):
-        helper=Path(os.environ['SWIFT_WITNESS_GRAPH_HELPER']).resolve()
-        result=subprocess.run([str(helper)],input='Si_SSt\t/usr/lib/swift/libswiftCore.dylib\n',
-                              text=True,capture_output=True,check=True,timeout=60)
-        events=[json.loads(line) for line in result.stdout.splitlines()]
-        self.assertTrue(summarize(events)['complete'])
-        root=next(row for row in events if 'root' in row)
-        node=next(row for row in events if row.get('node')==root['metadata'])
-        self.assertEqual(node['metadata_kind'],0x301)
-        self.assertEqual(node['status'],'unsupported')
-
-    @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_GRAPH_HELPER'),'set SWIFT_WITNESS_GRAPH_HELPER to signed recorder')
-    def test_native_compiler_specializations_are_not_serialized(self):
-        helper=Path(os.environ['SWIFT_WITNESS_GRAPH_HELPER']).resolve()
-        # Exercise both enum and struct canonical specializations supplied by
-        # the host Swift library. This opt-in integration test uses no laptop.
-        result=subprocess.run([str(helper)],input='SSSg\t/usr/lib/swift/libswiftCore.dylib\nSDyS2SG\t/usr/lib/swift/libswiftCore.dylib\n',
-                              text=True,capture_output=True,check=True,timeout=60)
-        events=[json.loads(line) for line in result.stdout.splitlines()]
-        self.assertTrue(summarize(events)['complete'])
-        nodes={row['node']:row for row in events if 'node' in row}
-        roots=[row for row in events if 'root' in row]
-        self.assertEqual(len(roots),2)
-        for root in roots:
-            row=nodes[root['metadata']]
-            self.assertEqual(row['status'],'compiler_static')
-            self.assertTrue(row['canonical'] and row['static_specialization'])
-            self.assertNotIn('full_metadata',row)
 
     @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_GRAPH_HELPER'),'set SWIFT_WITNESS_GRAPH_HELPER to signed recorder')
     def test_native_exact_key_retains_compiler_canonical_dependency(self):
@@ -474,51 +390,4 @@ class WitnessGraphTests(unittest.TestCase):
         roots=[r for r in rows if 'root' in r]
         self.assertEqual(roots[0]['metadata'],roots[1]['metadata'])
 
-    @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_GRAPH_HELPER'),'set SWIFT_WITNESS_GRAPH_HELPER to signed recorder')
-    def test_native_reflected_constructor_resolves_conditional_witnesses(self):
-        helper=Path(os.environ['SWIFT_WITNESS_GRAPH_HELPER']).resolve()
-        name='Shys6UInt32VSgG'
-        first=subprocess.run([str(helper)],input=name+'\t/usr/lib/swift/libswiftCore.dylib\n',
-                             text=True,capture_output=True,check=True,timeout=60)
-        events=[json.loads(line) for line in first.stdout.splitlines()]
-        header=events[0]
-        root=next(row for row in events if 'root' in row)
-        value=next(row for row in events if row.get('node')==root['metadata'])
-        descriptor=value['key'][0]-header['base']
-        request=(f'@cache\t{header["cache_uuid"]}\n@type\t1\ts6UInt32VSg\n'
-                 f'@generic\t2\t{descriptor:x}\t1\n'
-                 f'{name}\t/usr/lib/swift/libswiftCore.dylib\t&2\n'
-                 f'{name}\t/usr/lib/swift/libswiftCore.dylib\n')
-        result=subprocess.run([str(helper)],input=request,text=True,capture_output=True,check=True,timeout=60)
-        rows=[json.loads(line) for line in result.stdout.splitlines()]
-        constructors=[r for r in rows if 'constructor' in r]
-        self.assertTrue(all('error' not in r for r in constructors),constructors)
-        roots=[r for r in rows if 'root' in r]
-        self.assertEqual(len(roots),2)
-        self.assertEqual(roots[0]['metadata'],roots[1]['metadata'])
-        self.assertTrue(summarize(rows)['complete'])
-        self.assertTrue(any(r.get('protocol_witness') for r in rows))
-        failed=subprocess.run([str(helper)],input=request.replace('s6UInt32VSg','Siyc'),
-                              text=True,capture_output=True,check=True,timeout=60)
-        failures=[json.loads(line) for line in failed.stdout.splitlines()]
-        self.assertEqual(next(r for r in failures if r.get('constructor')==2)['error'],
-                         'generic protocol requirement did not resolve')
 
-    @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_GRAPH_HELPER'),'set SWIFT_WITNESS_GRAPH_HELPER to signed recorder')
-    def test_native_static_recipe_records_both_conditional_and_base_witnesses(self):
-        helper=Path(os.environ['SWIFT_WITNESS_GRAPH_HELPER']).resolve()
-        # Set<Optional<UInt32>> needs Optional's conditional Hashable/Equatable tables.
-        result=subprocess.run([str(helper)],input='Shys6UInt32VSgG\t/usr/lib/swift/libswiftCore.dylib\n',
-                              text=True,capture_output=True,check=True,timeout=60)
-        events=[json.loads(line) for line in result.stdout.splitlines()]
-        report=summarize(events)
-        self.assertTrue(report['complete'])
-        self.assertTrue(any(r['private_words'] and not r['errors'] for r in report['records']))
-        self.assertTrue(any(r.get('derived_base') for r in report['records']))
-        self.assertTrue(any(r.get('status')=='captured' and r.get('type_arguments')==1 and len(r.get('key',[]))==3 for r in events))
-        selections=[r for r in events if 'conformance_lookup' in r]
-        self.assertTrue(selections)
-        witnesses={r['protocol_witness'] for r in report['records']}
-        self.assertTrue(all(r['selected'] in witnesses for r in selections))
-        self.assertEqual({(r['descriptor'],r['type'],r['conformance_lookup']) for r in selections},
-                         {(r['descriptor'],r['type'],r['protocol_witness']) for r in report['records']})

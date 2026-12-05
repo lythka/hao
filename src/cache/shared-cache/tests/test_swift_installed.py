@@ -9,7 +9,6 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'src'))
 from dyld_rebuild.exports import Refusal
 from dyld_rebuild.swift_installed import records
 from dyld_rebuild.swift_graph import verification_recipe
-from dyld_rebuild.witness_graph import replay_summary
 import test_witness_graph as fixtures
 
 
@@ -53,16 +52,6 @@ class InstalledSwiftTests(unittest.TestCase):
         self.fields[self.fixture.roots['base']+first[3]]+=8
         with self.assertRaisesRegex(Refusal,'descriptor differs'):self.read()
 
-    def test_installed_summary_cannot_accept_an_isolated_replay(self):
-        layout=dict(installed=True,records=[dict(kind='metadata')])
-        footer=dict(complete=True,metadata_requests=1,metadata_names=1,witness_requests=0,
-                    ordinary_requests=0,ordinary_adopted=0,failures=0)
-        events=[dict(record=0,direct=True),footer]
-        self.assertFalse(replay_summary(layout,events)['complete'])
-        footer['installed']=True
-        self.assertTrue(replay_summary(layout,events)['complete'])
-        layout['installed']=False
-        self.assertFalse(replay_summary(layout,events)['complete'])
 
     def test_combined_verification_recipe_keeps_metadata_keys_and_excludes_witness_roots(self):
         rows=self.read();base=self.fixture.roots['base']

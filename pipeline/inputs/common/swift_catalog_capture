@@ -1,6 +1,0 @@
-# The native capture swift_catalog_expanded was normalized from (store/runs record consolidate-20261120-catalog,
-# expand-fast2/capture.jsonl): one attempt on the MBP9,2 running the stock 26B131 cache 262FA161, exit 0, worker
-# d5bcffc6 (a developer build; the pinned shared_cache_witness_graph is 548c41cd). Raw input: it holds absolute
-# addresses, so a new capture gives other bytes (src/cache/shared-cache/BOOTSTRAP.md, "Reproducing the expanded
-# catalog"). With swift_catalog_requests, make metadata-expand remakes the expanded catalog from it.
-8dff092837e913abf1db58d6dad76580bc2586fed55605f568ac4fdfd17380ab store/artifacts/swift-catalog-capture-26B131-20261120/capture.jsonl

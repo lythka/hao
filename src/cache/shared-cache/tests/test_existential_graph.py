@@ -17,7 +17,6 @@ sys.path.insert(0, str(ROOT/'src'))
 from dyld_rebuild.exports import Refusal
 from dyld_rebuild.swift_graph import normalize_graph, materialize_dependencies
 from dyld_rebuild.swift_kinds import constructor_keyed, kind_of
-from dyld_rebuild.witness_graph import replay_kind, replay_summary
 import test_swift_graph as fixtures
 
 ANY = 0x80000000
@@ -47,25 +46,6 @@ class ExistentialGraphTests(unittest.TestCase):
              patch('dyld_rebuild.swift_metadata.pointer_entries', return_value=({}, f.roots)):
             return materialize_dependencies(catalog, f.family, 0x3000)
 
-    def test_existential_exports_with_constraint_bits_and_relocates_with_its_parent(self):
-        f, events = self.fixture()
-        catalog, report = self.normalize(f, events)
-        self.assertEqual((report['included'], report['added_metadata']), (1, 2))
-        node = next(r for r in catalog['records'] if r.get('record_kind') == 'existential')
-        self.assertTrue(node['key'][0]['executable'])
-        self.assertEqual(node['key'][0]['offset'], 0x301)                 # constructor 0x1300 + Any
-        self.assertEqual(struct.unpack('<5Q', bytes.fromhex(node['data'])), (0, 0, 0x303, ANY | 1 | (1 << 32), 0))
-        self.assertEqual([p['offset'] for p in node['pointers']], [8, 32])
-        result = self.allocate(f, catalog)
-        existential = next(r for r in result['records'] if r.get('abi_family') == 'existential')
-        parent = next(r for r in result['records'] if r['name'] == 'Parent')
-        fields = {r['address']: r['target'] for r in result['pointers']}
-        self.assertEqual(fields[parent['address']+16], existential['address'])
-        self.assertEqual(fields[existential['address']-8], 0x1200)
-        self.assertEqual(fields[existential['address']+16], 0x1110)
-        self.assertEqual(result['metatype_entries'][(0x301, 0x110)], [existential['address']-0x1000])
-        self.assertIn((0x500, existential['address']-0x1000), result['metadata_entries'])
-        self.assertEqual(replay_kind(existential), 4)
 
     def test_objc_protocol_tag_and_class_constraint(self):
         node = copy.deepcopy(EXISTENTIAL)
@@ -182,16 +162,6 @@ class ExistentialReplayVerdictTests(unittest.TestCase):
     def events(self, summary, **footer):
         return [dict(begin=0, kind=4), dict(record=0, direct=True, ordinary=None),
                 dict(existential_summary=True, **summary), dict(self.footer, **footer)]
-
-    def test_existential_summary_gates_completion(self):
-        good = dict(requests=1, resolved=1, layouts=1, policy_served=None)
-        self.assertTrue(replay_summary(self.layout, self.events(good))['complete'])
-        for field in ('requests', 'resolved', 'layouts'):
-            with self.subTest(field=field):
-                self.assertFalse(replay_summary(self.layout, self.events(dict(good, **{field: 0})))['complete'])
-        runtime = dict(runtime_policy=True, policy_disabled_fallback=True)
-        self.assertTrue(replay_summary(self.layout, self.events(dict(good, policy_served=True), **runtime))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(dict(good, policy_served=False), **runtime))['complete'])
 
 
 class ExistentialRuntimeRecipeTests(unittest.TestCase):

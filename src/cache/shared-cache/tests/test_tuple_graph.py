@@ -18,7 +18,6 @@ sys.path.insert(0, str(ROOT/'src'))
 from dyld_rebuild.exports import Refusal
 from dyld_rebuild.swift_graph import normalize_graph, materialize_dependencies
 from dyld_rebuild.swift_kinds import constructor_keyed, labels_key
-from dyld_rebuild.witness_graph import replay_kind, replay_summary
 import test_swift_graph as fixtures
 
 
@@ -60,30 +59,6 @@ class TupleGraphTests(unittest.TestCase):
         self.assertEqual(labels_key(None), labels_key(''))
         self.assertEqual(labels_key('a b '), [dict(scalar=4), dict(scalar=0x04224596)])
 
-    def test_tuple_entry_exports_and_relocates(self):
-        f, events = self.fixture()
-        catalog, report = self.normalize(f, events)
-        self.assertEqual(report['included'], 1)
-        node = next(r for r in catalog['records'] if r.get('record_kind') == 'tuple')
-        wrapper = next(r for r in catalog['records'] if r.get('record_kind') == 'objc-class-wrapper')
-        self.assertEqual(node['metadata_offset'], 112)
-        self.assertEqual(node['key'][1:3], [f.refs.encode(0x1110), dict(owned=wrapper['id'])])
-        self.assertEqual(node['key'][3:], labels_key('a b '))
-        data = bytes.fromhex(node['data'])
-        self.assertEqual(len(data), 112 + 56 + 8)
-        self.assertEqual(data[168:173], b'a b \0')
-        self.assertEqual(struct.unpack_from('<2Q', data, 0), (4, 0))
-        result = self.allocate(f, catalog)
-        rows = {r['abi_family']: r for r in result['records'] if 'abi_family' in r}
-        fields = {r['address']: r['target'] for r in result['pointers']}
-        tuple_, objc = rows['tuple'], rows['objc-class-wrapper']
-        self.assertEqual(fields[tuple_['address']-8], tuple_['address']-96)        # header -> embedded witnesses
-        self.assertEqual(fields[tuple_['address']-96], 0x1300)                     # first witness function
-        self.assertEqual(fields[tuple_['address']+16], tuple_['address']-112+168)  # own label text
-        self.assertEqual(fields[tuple_['address']+24], 0x1110)
-        self.assertEqual(fields[tuple_['address']+40], objc['address'])
-        self.assertIn((0x320, 0x110, objc['address']-0x1000, 4, 0x04224596), result['metatype_entries'])
-        self.assertEqual(replay_kind(tuple_), 6)
 
     def test_unlabeled_tuple_has_no_label_copy(self):
         node = copy.deepcopy(TUPLE)
@@ -167,16 +142,6 @@ class TupleReplayVerdictTests(unittest.TestCase):
     def events(self, summary, **footer):
         return [dict(begin=0, kind=6), dict(record=0, direct=True, ordinary=None),
                 dict(tuple_summary=True, **summary), dict(self.footer, **footer)]
-
-    def test_tuple_summary_gates_completion(self):
-        good = dict(requests=1, resolved=1, states=1, argument_aliases=0, policy_served=None)
-        self.assertTrue(replay_summary(self.layout, self.events(good))['complete'])
-        for field in ('requests', 'resolved', 'states'):
-            with self.subTest(field=field):
-                self.assertFalse(replay_summary(self.layout, self.events(dict(good, **{field: 0})))['complete'])
-        runtime = dict(runtime_policy=True, policy_disabled_fallback=True)
-        self.assertTrue(replay_summary(self.layout, self.events(dict(good, policy_served=True), **runtime))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(dict(good, policy_served=False), **runtime))['complete'])
 
 
 class TupleRuntimeRecipeTests(unittest.TestCase):

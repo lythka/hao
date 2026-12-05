@@ -8,7 +8,7 @@ import uuid
 from .exports import require
 from .runtime_probes import cached_symbols, disk_symbols, unique_symbol, Disassembler
 from .swift_metadata import ROOT, pointer_entries, provenance, write_json
-from .witness_consumer import gum_devkit, GUM_VERSION
+from .third_party import gum_devkit, GUM_VERSION
 
 
 def policy_profile(read, symbols, dis):
@@ -134,7 +134,7 @@ def produce(devkit,output):
         for command in commands:subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True)
     write_json(output/'build.json',provenance([devkit,relocate,runtime,ROOT/'tools/swift-witness-runtime.h',
         ROOT/'tools/hao/swmd_provider.h',ROOT/'tools/hao/swmd_provider.c',
-        vendor/'gumx86relocator.h',frida_gum_license(),Path(__file__),Path(__file__).with_name('witness_consumer.py')],
+        vendor/'gumx86relocator.h',frida_gum_license(),Path(__file__),Path(__file__).with_name('third_party.py')],
         operation='swift-witness-runtime-toolchain',architecture='x86_64',frida_gum=GUM_VERSION,commands=commands))
     return output
 

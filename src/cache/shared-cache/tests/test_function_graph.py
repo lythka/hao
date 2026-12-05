@@ -17,7 +17,6 @@ sys.path.insert(0, str(ROOT/'src'))
 from dyld_rebuild.exports import Refusal
 from dyld_rebuild.swift_graph import normalize_graph, materialize_dependencies
 from dyld_rebuild.swift_kinds import constructor_keyed, function_layout
-from dyld_rebuild.witness_graph import replay_kind, replay_summary
 import test_swift_graph as fixtures
 
 ESCAPING, PARAM_FLAGS, GLOBAL_ACTOR, EXTENDED = 0x04000000, 0x02000000, 0x10000000, 0x80000000
@@ -61,24 +60,6 @@ class FunctionGraphTests(unittest.TestCase):
                          dict(count=1, result=16, params=24, param_flags=32, global_actor=40, extended=48, end=52))
         self.assertEqual(function_layout(3 | PARAM_FLAGS | 0x08000000)['differentiability'], 64)
 
-    def test_function_exports_and_relocates_with_its_parameter_record(self):
-        f, events = self.fixture()
-        catalog, report = self.normalize(f, events)
-        self.assertEqual(report['included'], 1)
-        node = next(r for r in catalog['records'] if r.get('record_kind') == 'function')
-        wrapper = next(r for r in catalog['records'] if r.get('record_kind') == 'objc-class-wrapper')
-        self.assertTrue(node['key'][0]['executable'])
-        self.assertEqual(node['key'][1], dict(scalar=ESCAPING | 1))
-        self.assertEqual(node['key'][3], dict(owned=wrapper['id']))
-        self.assertEqual([p['offset'] for p in node['pointers']], [8, 32, 40])
-        result = self.allocate(f, catalog)
-        rows = {r['abi_family']: r for r in result['records'] if 'abi_family' in r}
-        fields = {r['address']: r['target'] for r in result['pointers']}
-        function, objc = rows['function'], rows['objc-class-wrapper']
-        self.assertEqual(fields[function['address']+24], objc['address'])
-        self.assertEqual(fields[function['address']+16], 0x1110)
-        self.assertIn((0x300, ESCAPING | 1, 0x110, objc['address']-0x1000), result['metatype_entries'])
-        self.assertEqual(replay_kind(function), 5)
 
     def test_optional_fields_enter_the_key_in_order(self):
         f, events = self.fixture(rich())
@@ -154,16 +135,6 @@ class FunctionReplayVerdictTests(unittest.TestCase):
     def events(self, summary, **footer):
         return [dict(begin=0, kind=5), dict(record=0, direct=True, ordinary=None),
                 dict(function_summary=True, **summary), dict(self.footer, **footer)]
-
-    def test_function_summary_gates_completion(self):
-        good = dict(requests=1, resolved=1, entries=1, argument_aliases=0, policy_served=None)
-        self.assertTrue(replay_summary(self.layout, self.events(good))['complete'])
-        for field in ('requests', 'resolved', 'entries'):
-            with self.subTest(field=field):
-                self.assertFalse(replay_summary(self.layout, self.events(dict(good, **{field: 0})))['complete'])
-        runtime = dict(runtime_policy=True, policy_disabled_fallback=True)
-        self.assertTrue(replay_summary(self.layout, self.events(dict(good, policy_served=True), **runtime))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(dict(good, policy_served=False), **runtime))['complete'])
 
 
 class FunctionRuntimeRecipeTests(unittest.TestCase):

@@ -16,7 +16,6 @@ sys.path.insert(0, str(ROOT/'src'))
 from dyld_rebuild.exports import Refusal
 from dyld_rebuild.swift_graph import normalize_graph, materialize_dependencies
 from dyld_rebuild.swift_kinds import constructor_keyed, kind_of
-from dyld_rebuild.witness_graph import replay_kind, replay_summary
 import test_swift_graph as fixtures
 
 WRAPPER = dict(node=0x8000, status='captured', name='So8CKRecordC', owner='/swift', abi_family='objc-class-wrapper',
@@ -81,21 +80,6 @@ class ObjCWrapperGraphTests(unittest.TestCase):
         self.assertEqual(report['included'], 0)
         self.assertIn('outside image sections', report['entries'][0]['reason'])
 
-    def test_metatypes_and_wrappers_share_one_table_with_disjoint_keys(self):
-        f, events = self.fixture()
-        second = copy.deepcopy(f.parent)
-        second.update(node=0x8300, name='Parent2', key=[0x6510, 0x8200], full_metadata=[0, 0x9100, 0x200, 0x6510, 0x8200, 0])
-        events = events[:1] + [dict(root=1, name='Parent', metadata=0x8100), dict(root=2, name='Parent2', metadata=0x8300),
-                               events[2], copy.deepcopy(METATYPE), events[3], second, dict(complete=True)]
-        recipe = dict(f.recipe, records=[dict(name='Parent', owner='/swift'), dict(name='Parent2', owner='/swift')])
-        catalog, report = self.normalize(f, events, recipe)
-        self.assertEqual(report['included'], 2)
-        result = self.allocate(f, catalog)
-        self.assertEqual(set(result['metatype_entries']), {(0x310, 0x100), (0x300, 0x100)})
-        kinds = {r['abi_family'] for r in result['records'] if 'abi_family' in r}
-        self.assertEqual(kinds, {'metatype', 'objc-class-wrapper'})
-        self.assertEqual([replay_kind(r) for r in result['records'] if 'abi_family' in r and r['abi_family'] == 'objc-class-wrapper'], [3])
-        self.assertEqual([replay_kind(r) for r in result['records'] if r.get('abi_family') == 'metatype'], [2])
 
     def test_installed_wrapper_resolves_from_the_constructor_table_and_checks_its_class(self):
         from dyld_rebuild.swift_installed import records
@@ -148,13 +132,6 @@ class ObjCWrapperGraphTests(unittest.TestCase):
         with self.assertRaisesRegex(Refusal, 'source-built runtime toolchain'):
             prepare(catalog, None, {}, 'unused')
 
-    def test_kind_registry(self):
-        self.assertEqual(kind_of(dict(record_kind='objc-class-wrapper')), 'objc-class-wrapper')
-        self.assertEqual(kind_of(dict(abi_family='metatype')), 'metatype')
-        self.assertIsNone(kind_of(dict(record_kind='protocol-witness')))
-        self.assertEqual(replay_kind(dict(kind='protocol-witness')), 1)
-        self.assertEqual(replay_kind(dict(kind='metadata')), 0)
-
 
 class ObjCWrapperReplayVerdictTests(unittest.TestCase):
     """The verdict for native replay output: every wrapper must be resolved by name and read back to its class;
@@ -167,22 +144,6 @@ class ObjCWrapperReplayVerdictTests(unittest.TestCase):
         return [dict(begin=0, kind=3), dict(record=0, direct=True, ordinary=None),
                 dict(metatype_summary=True, requests=0, resolved=0, value_operations=0),
                 dict(objc_wrapper_summary=True, **summary), dict(self.footer, **footer)]
-
-    def test_wrapper_summary_gates_completion(self):
-        good = dict(requests=1, resolved=1, classes=1, policy_served=None)
-        result = replay_summary(self.layout, self.events(good))
-        self.assertTrue(result['complete'])
-        self.assertEqual(result['objc_class_wrappers']['classes'], 1)
-        for field in ('requests', 'resolved', 'classes'):
-            with self.subTest(field=field):
-                self.assertFalse(replay_summary(self.layout, self.events(dict(good, **{field: 0})))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(good)[:3]+self.events(good)[4:])['complete'])
-
-    def test_runtime_replay_requires_wrappers_served_with_policy_disabled(self):
-        served = dict(requests=1, resolved=1, classes=1, policy_served=True)
-        runtime = dict(runtime_policy=True, policy_disabled_fallback=True)
-        self.assertTrue(replay_summary(self.layout, self.events(served, **runtime))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(dict(served, policy_served=False), **runtime))['complete'])
 
 
 class ObjCWrapperRuntimeRecipeTests(unittest.TestCase):

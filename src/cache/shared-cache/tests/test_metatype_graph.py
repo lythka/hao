@@ -128,10 +128,3 @@ class MetatypeReplayPolicyTests(unittest.TestCase):
                 dict(metatype_summary=True, requests=1, resolved=1, value_operations=1, policy_served=served),
                 dict(self.footer, **footer)]
 
-    def test_runtime_replay_requires_metatypes_served_with_policy_disabled(self):
-        from dyld_rebuild.witness_graph import replay_summary
-        runtime = dict(runtime_policy=True, policy_disabled_fallback=True)
-        self.assertTrue(replay_summary(self.layout, self.events(True, **runtime))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(False, **runtime))['complete'])
-        self.assertFalse(replay_summary(self.layout, self.events(None, **runtime))['complete'])
-        self.assertTrue(replay_summary(self.layout, self.events(None))['complete'])
