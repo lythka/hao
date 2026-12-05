@@ -1,5 +1,6 @@
 /* The guest-record region of a shared-cache family (include/hao/swmd_region.h). */
 #include "hao/swmd_region.h"
+#include "hao/swmd_provider.h"   /* HAO_SWMD_REGION_MAX */
 #include <string.h>
 
 uint64_t hao_swmd_region_hash(const void *data, size_t size)
@@ -24,16 +25,20 @@ static int compare_key(const hao_swmd_region_index *row, const uint8_t guest[16]
 bool hao_swmd_region_check(const void *region, size_t size)
 {
     const hao_swmd_region_header *h = region;
-    if (!region || size < sizeof *h || (uintptr_t)region % 8) return false;
+    /* Every bound below is checked by subtraction from a size already known
+     * to be at most 64 MiB, before any sum or pointer is formed, so no
+     * header value can wrap a sum around (review of fe686802). */
+    if (!region || size < sizeof *h || size > HAO_SWMD_REGION_MAX || (uintptr_t)region % 8) return false;
     if (memcmp(h->magic, HAO_SWMD_REGION_MAGIC, 8) || h->version != HAO_SWMD_REGION_VERSION ||
         h->record_version != HAO_SWMD_REGION_RECORD_VERSION || h->header_size != sizeof *h ||
-        h->layout != HAO_SWMD_REGION_LAYOUT || h->size != size || h->images_offset != sizeof *h ||
-        h->index_offset % 16 || h->images > size / 16 || h->entries > size / sizeof(hao_swmd_region_index))
+        h->layout != HAO_SWMD_REGION_LAYOUT || h->size != size || h->images_offset != sizeof *h)
         return false;
-    uint64_t images_end = h->images_offset + 16ull * h->images;
-    uint64_t index_end = h->index_offset + (uint64_t)sizeof(hao_swmd_region_index) * h->entries;
-    if (images_end > h->index_offset || index_end > size) return false;
-    uint64_t start = align16(index_end);
+    if (h->images > (size - sizeof *h) / 16) return false;
+    uint64_t images_end = sizeof *h + 16ull * h->images;                   /* <= size */
+    if (h->index_offset > size || h->index_offset < images_end || h->index_offset % 16) return false;
+    if (h->entries > (size - h->index_offset) / sizeof(hao_swmd_region_index)) return false;
+    uint64_t index_end = h->index_offset + (uint64_t)sizeof(hao_swmd_region_index) * h->entries;   /* <= size */
+    uint64_t start = align16(index_end);                                     /* <= 64 MiB + 15 */
     if (start > size) return false;
     /* The region hash covers the header (hash field as zero), images and index. */
     hao_swmd_region_header copy = *h;
