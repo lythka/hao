@@ -1,4 +1,4 @@
 # src/build runtime-helpers: the witness runtime object with the redirects of the metadata kinds (KINDS.md) and the
-# guest metadata provider, header version 2 naming the family's guest-record region (tools/hao/swmd_provider.{c,h},
-# hao-runtime 632c945d). Was 4d65e9a3 (provider header v1).
-c51805637cd096a8a8ba2515d2a103ef3fa107d9f094dcdb6a9722a80fc82f13 store/artifacts/runtime-helpers-20261205-2c61f83a58a6/runtime.o
+# guest metadata provider (header v2). The function and tuple runtimes take the cache base + 4096: slide info v2
+# cannot point at the base itself. Was c5180563.
+0126d8f7abac3884f466d017e8f5ba58ebb0311950a9893e2df5074f8dd97940 store/artifacts/runtime-helpers-20261206-757733d6e9f7/runtime.o
