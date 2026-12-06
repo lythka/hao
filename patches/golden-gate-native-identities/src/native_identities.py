@@ -213,27 +213,30 @@ def slice_bytes(path, found):
 
 
 def load_programs(path=PROGRAMS):
-    """programs.txt -> {relative path: dict(recipe, libs, refs, digests, ents, policies, builds)}: the inserted library
-    paths (+PATH) and, for each input build, one line's tuple (ref, digest, ents, policy) in builds; refs, digests,
-    ents and policies are the sets of their values. A program has one line per input build; every line of a program
-    names the same recipe and libraries."""
+    """programs.txt -> {relative path: dict(recipe, libs, arch, refs, digests, ents, policies, builds)}: the inserted
+    library paths (+PATH), the arm slice of a program hao runs through its stub (@ARCH, else None) and, for each input
+    build, one line's tuple (ref, digest, ents, policy) in builds; refs, digests, ents and policies are the sets of
+    their values. A program has one line per input build; every line of a program names the same recipe, libraries
+    and arch."""
     out = {}
     for line in Path(path).read_text().splitlines():
         words = re.split(r'\s{2,}|\t', line.split('#', 1)[0].strip()) if line.split('#', 1)[0].strip() else []
         if not words:
             continue
-        libs, one = set(), dict(refs=[], digests=[], ents=[], policies=[])
+        libs, arch, one = set(), [], dict(refs=[], digests=[], ents=[], policies=[])
         for w in words[2:]:
-            kind = {'+': 'libs', '=': 'refs', '~': 'digests', '%': 'ents', '!': 'policies'}.get(w[:1])
-            shape = {'libs': r'/\S.*', 'refs': r'[0-9a-f]{40}'}.get(kind, r'[0-9a-f]{64}')
+            kind = {'+': 'libs', '@': 'arch', '=': 'refs', '~': 'digests', '%': 'ents', '!': 'policies'}.get(w[:1])
+            shape = {'libs': r'/\S.*', 'arch': '|'.join(ARM_ARCHS), 'refs': r'[0-9a-f]{40}'}.get(kind, r'[0-9a-f]{64}')
             if not kind or not re.fullmatch(shape, w[1:]):
                 raise ValueError(f'{path}: bad field {w!r}: {line}')
-            (libs.add if kind == 'libs' else one[kind].append)(w[1:])
-        if len(words) < 3 or any(len(v) != 1 for v in one.values()):
-            raise ValueError(f'{path}: bad line (needs one each of =CDHASH ~DIGEST %ENTITLEMENTS !POLICY): {line}')
-        entry = out.setdefault(words[0], dict(recipe=words[1], libs=frozenset(libs), builds=frozenset()))
-        if entry['recipe'] != words[1] or entry['libs'] != libs:
-            raise ValueError(f'{path}: lines for {words[0]} differ in recipe or libraries')
+            (libs.add if kind == 'libs' else arch.append if kind == 'arch' else one[kind].append)(w[1:])
+        if len(words) < 3 or any(len(v) != 1 for v in one.values()) or len(arch) > 1 or (arch and libs):
+            raise ValueError(f'{path}: bad line (needs one each of =CDHASH ~DIGEST %ENTITLEMENTS !POLICY, at most one '
+                             f'@ARCH, and no +LIBRARY with it): {line}')
+        arch = arch[0] if arch else None
+        entry = out.setdefault(words[0], dict(recipe=words[1], libs=frozenset(libs), arch=arch, builds=frozenset()))
+        if entry['recipe'] != words[1] or entry['libs'] != libs or entry['arch'] != arch:
+            raise ValueError(f'{path}: lines for {words[0]} differ in recipe, libraries or arch')
         entry['builds'] = entry['builds'] | {(one['refs'][0], one['digests'][0], one['ents'][0], one['policies'][0])}
     for entry in out.values():
         for n, kind in enumerate(('refs', 'digests', 'ents', 'policies')):
@@ -357,7 +360,7 @@ def _typed(value, depth=0):
     raise ValueError(f'unsupported entitlement value {type(value).__name__}')
 
 
-def signature_profile(data):
+def signature_profile(data, page_shift=12, bound=()):
     """The one signature layout this accepts, read strictly, or ValueError:
     exactly one LC_CODE_SIGNATURE and one __LINKEDIT, the signature at the end of the slice, __LINKEDIT ending with it (vmsize its filesize rounded to 4 or 16 KiB); the SuperBlob's blobs
     contiguous right after its index, in the slots codesign writes for an ad hoc signature with entitlements and no
@@ -368,7 +371,9 @@ def signature_profile(data):
     requirements and entitlements blobs, the others but -1 must be empty) and of the requirements blob;
     entitlements a sha256 of the typed entitlements; slack the bytes between the SuperBlob and the end of the signature
     space, which slack_problem() requires to be exactly the original's bytes there (how much codesign reserves differs
-    between Macs, so the policy leaves them out)."""
+    between Macs, so the policy leaves them out). PAGE_SHIFT is the code page size codesign uses for the slice (12; 14
+    for an arm64 slice); BOUND names further special slots that may hash a file (3: a bundle's resource seal, for a
+    bundle's main executable bound as its Apple original was): the policy covers their hashes like every other."""
     cmds = _commands(data)
     sig = [at for command, at, length in cmds if command == 0x1d and length == 16]
     link = [at for command, at, length in cmds
@@ -403,7 +408,7 @@ def signature_profile(data):
     version, flags, hash_offset, ident_offset, n_special, n_code, limit = struct.unpack_from('>IIIIIII', cd, 8)
     hash_size, hash_type, platform, page = cd[36], cd[37], cd[38], cd[39]
     if version not in (0x20400, 0x20500, 0x20600) or not flags & CS_ADHOC or hash_type != 2 or hash_size != 32 \
-            or page != 12 or limit != dataoff or n_code != (limit + 4095) // 4096 or n_special < 7 \
+            or page != page_shift or limit != dataoff or n_code != (limit + (1 << page) - 1) >> page or n_special < 7 \
             or hash_offset != len(cd) - 32 * n_code or hash_offset < 32 * n_special or not 88 <= ident_offset < hash_offset:
         raise ValueError('CodeDirectory is not a plain SHA-256 ad hoc one covering the whole slice')
     ident = cd[ident_offset:cd.index(b'\0', ident_offset, hash_offset)]
@@ -412,7 +417,7 @@ def signature_profile(data):
         if special[slot] != hashlib.sha256(blobs[kind]).digest():
             raise ValueError(f'special slot -{slot} does not hash its blob')
     for slot in range(3, n_special + 1):                        # resources, app-specific, DMG and beyond: absent
-        if slot not in (5, 7) and special[slot] != bytes(32):
+        if slot not in (5, 7) and slot not in bound and special[slot] != bytes(32):
             raise ValueError(f'special slot -{slot} is not empty')
     fixed = cd[8:hash_offset]                    # every field, the identifier and every special slot (-1 Info.plist)
     xml, der = blobs[5], blobs[7]
@@ -433,14 +438,15 @@ def signature_profile(data):
                 entitlements=hashlib.sha256(json.dumps(from_xml, sort_keys=True).encode()).hexdigest())
 
 
-def slack_problem(profile, reference):
+def slack_problem(profile, reference, moved=0):
     """Why the signature's slack is not exactly the one this layout allows, or None. codesign leaves the input's old
     signature where its new one is shorter than the space it reserves, and the input's old signature is the original's
     (the recipes edit only load commands and code). So the slack must be the original's x86_64-slice bytes at the same
     offsets, byte for byte, and zeros past the original's end: one value for a given layout, nothing to choose. A byte
-    zeroed where the original has another is refused, like any other change."""
+    zeroed where the original has another is refused, like any other change. MOVED: how far the edit moved the
+    signature's start (an edit that grows __LINKEDIT moves the original's old signature with it)."""
     start, slack = profile['slack']
-    expected = reference[start:start + len(slack)]
+    expected = reference[start - moved:start - moved + len(slack)]
     expected += bytes(len(slack) - len(expected))
     if slack != expected:
         at = next(i for i in range(len(slack)) if slack[i] != expected[i])
@@ -448,13 +454,15 @@ def slack_problem(profile, reference):
     return None
 
 
-def verify_observed(path):
-    """codesign checks the x86_64 slice's signature against its bytes; returns (ok, why, the CDHash it reports)."""
-    result = subprocess.run(['codesign', '--verify', '--strict', '--arch', 'x86_64', str(path)],
+def verify_observed(path, arch='x86_64', strict=True):
+    """codesign checks the ARCH slice's signature against its bytes; returns (ok, why, the CDHash it reports). Not
+    STRICT for a bundle's main executable: Apple's resource envelopes use custom omit rules, which the strict check
+    accepts only for the running System, not for the image's volume this runs on; the slice is checked the same."""
+    result = subprocess.run(['codesign', '--verify', '--strict' if strict else '--no-strict', '--arch', arch, str(path)],
                             capture_output=True, text=True)
     if result.returncode:
         return False, result.stderr.strip(), None
-    shown = subprocess.run(['codesign', '-dvvv', '--arch', 'x86_64', str(path)], capture_output=True, text=True).stderr
+    shown = subprocess.run(['codesign', '-dvvv', '--arch', arch, str(path)], capture_output=True, text=True).stderr
     cdhash = next((line.split('=', 1)[1].strip() for line in shown.splitlines() if line.startswith('CDHash=')), None)
     return True, '', cdhash
 
@@ -510,6 +518,148 @@ def candidates(system):
     WALK['seconds'] += time.monotonic() - started
 
 
+# Programs hao runs through an x86_64 stub (programs.txt @ARCH): the identity is that arm slice's
+ARM_ARCHS = {'arm64e': (0x0100000c, 2), 'arm64': (0x0100000c, 0)}
+BUNDLE_BOUND = {1: 'Info.plist', 3: '_CodeSignature/CodeResources'}   # special slot -> file of the bundle's Contents
+SLICE_MAGIC = b'haoslice'
+
+
+def arch_slice(data, arch):
+    """(offset, size) of DATA's first slice of ARCH (cputype and cpusubtype, capability bits aside), or None."""
+    cpu, sub = ARM_ARCHS[arch]
+    if data[:4] != b'\xca\xfe\xba\xbe':
+        return None
+    for k in range(min(struct.unpack_from('>I', data, 4)[0], 32)):
+        c, s, offset, size = struct.unpack_from('>iIII', data, 8 + 20 * k)
+        if c == cpu and s & 0x00ffffff == sub:
+            return offset, size
+    return None
+
+
+def slice_record(data):
+    """The 32-byte __TEXT,__hao_slice section of a hao stub (thin x86_64 slice DATA), or None."""
+    for command, at, length in _commands(data):
+        if command != 0x19:
+            continue
+        for k in range(struct.unpack_from('<I', data, at + 64)[0]):
+            s = at + 72 + 80 * k
+            if data[s:s + 16].rstrip(b'\0') == b'__hao_slice' and data[s + 16:s + 32].rstrip(b'\0') == b'__TEXT':
+                size, offset = struct.unpack_from('<Q', data, s + 40)[0], struct.unpack_from('<I', data, s + 48)[0]
+                return bytes(data[offset:offset + size]) if size == 32 else None
+    return None
+
+
+def contents_of(rel):
+    """The bundle Contents folder of a bundle's main executable REL (X.app/Contents/MacOS/NAME), or None."""
+    parts = rel.split('/')
+    if len(parts) >= 4 and parts[-2] == 'MacOS' and parts[-3] == 'Contents':
+        return '/'.join(parts[:-2])
+    return None
+
+
+def stub_program(system, rel, sig, sources, want):
+    """('row', row) | ('refused', why) | ('skipped', why) for a program programs.txt lists with @ARCH: an edited arm
+    slice that hao runs through the file's x86_64 stub (SIG, signed ad hoc, not in stub-identities). The row's observed
+    cdhash is the stub's (what the kernel reports); its reference is the Apple-signed ARCH slice of the original at
+    the same path in a source root, copied with the bundle files its signature binds. The edited slice must be the
+    pinned line's (original's cdhash, content digest, entitlements, signing policy), verify against its bytes, be
+    the same program (90% of the original's pieces), bind the same Info.plist and resource seal as the original,
+    and be the slice the stub's __hao_slice record names."""
+    arch, path = want['arch'], Path(system)/rel
+    data = path.read_bytes()
+    place = arch_slice(data, arch)
+    if place is None:
+        return 'refused', f'listed with @{arch} but has no {arch} slice'
+    observed = data[place[0]:place[0] + place[1]]
+    osig = signature(data, *place)
+    if osig is None or not osig['adhoc']:
+        return 'refused', f'its {arch} slice is not signed ad hoc (the stub is not hao\'s own, yet its slice is unedited)'
+    record = slice_record(slice_bytes(path, x86_64_signature(path)))
+    want_record = SLICE_MAGIC + bytes([1, 2, 0, 0]) + bytes.fromhex(osig['cdhash'])
+    if record != want_record:
+        return 'refused', f'its x86_64 stub does not name its {arch} slice (__TEXT,__hao_slice)'
+    if osig['identifier'] != sig['identifier']:
+        return 'refused', f'the stub ({sig["identifier"]}) and the {arch} slice ({osig["identifier"]}) differ in identifier'
+    contents = contents_of(rel)
+    if contents is None:
+        return 'refused', 'not a bundle\'s main executable'
+    reasons = []
+    for source in sources:
+        original = Path(source)/rel
+        if not original.is_file() or original.is_symlink():
+            continue
+        odata = original.read_bytes()
+        oplace = arch_slice(odata, arch)
+        ref = oplace and signature(odata, *oplace)
+        if not ref:
+            reasons.append(f'{source}: no signed {arch} slice')
+            continue
+        if ref['adhoc'] or ref['identifier'] != osig['identifier']:
+            reasons.append(f'{source}: not Apple-signed, or another identifier')
+            continue
+        reference = odata[oplace[0]:oplace[0] + oplace[1]]
+        same, measure = same_program(observed, reference, ref['limit'])
+        if not same:
+            reasons.append(f'{source}: another program ({measure} code blocks unchanged)')
+            continue
+        if ref['cdhash'] not in want['refs']:
+            return 'refused', (f'its original {original} has cdhash {ref["cdhash"]}, not one programs.txt pins '
+                               f'({", ".join(sorted(want["refs"]))})')
+        for a in ('x86_64', arch):
+            ok, why, shown = verify_observed(path, a, strict=False)
+            if not ok:
+                return 'refused', f'its {a} signature does not verify against its bytes: {why}'
+            if shown != (sig if a == 'x86_64' else osig)['cdhash']:
+                return 'refused', f'codesign reports {shown} for its {a} slice'
+        try:
+            profile = signature_profile(observed, page_shift=14, bound=(3,))
+            seen = (ref['cdhash'], content_digest(observed), profile['entitlements'], profile['policy'])
+            special = special_slots(observed), special_slots(reference)
+        except (ValueError, struct.error, IndexError, UnicodeDecodeError, plistlib.InvalidFileException) as e:
+            return 'refused', f'its {arch} signature is not the plain ad hoc one this accepts: {e}'
+        for slot, name in BUNDLE_BOUND.items():
+            bound = Path(system)/contents/name
+            if special[0].get(slot) != special[1].get(slot) or not bound.is_file() or \
+                    hashlib.sha256(bound.read_bytes()).digest() != special[0].get(slot) or \
+                    not (Path(source)/contents/name).is_file() or \
+                    (Path(source)/contents/name).read_bytes() != bound.read_bytes():
+                return 'refused', f'special slot -{slot} does not bind the original\'s {name}, as Apple\'s signature does'
+        moved = struct.unpack_from('<I', observed, _signature_command(observed) + 8)[0] - \
+            struct.unpack_from('<I', reference, _signature_command(reference) + 8)[0]
+        problem = slack_problem(profile, reference, moved)
+        if problem:
+            return 'refused', problem
+        if seen not in want['builds']:
+            return 'refused', (f'(original, content digest, entitlements, signature policy) = {seen} is not a line '
+                               f'programs.txt pins ({want["recipe"]})')
+        if dylibs(observed) != dylibs(reference):
+            return 'refused', f'its libraries differ from {original}\'s'
+        return 'row', dict(path=rel, observed=sig['cdhash'], reference=ref['cdhash'], arch=arch, source=str(original),
+                           root=str(source), bundle=[f'{contents}/{n}' for n in BUNDLE_BOUND.values()],
+                           identifier=sig['identifier'], same=measure)
+    return 'skipped', '; '.join(reasons) or 'no original at this path in any source'
+
+
+def _signature_command(data):
+    found = [at for command, at, length in _commands(data) if command == 0x1d]
+    if len(found) != 1:
+        raise ValueError('not one LC_CODE_SIGNATURE')
+    return found[0]
+
+
+def special_slots(data):
+    """{slot: hash} of the special slots of a slice's one SHA-256 CodeDirectory."""
+    dataoff, datasize = struct.unpack_from('<II', data, _signature_command(data) + 8)
+    blob = data[dataoff:dataoff + datasize]
+    for k in range(struct.unpack_from('>I', blob, 8)[0]):
+        kind, at = struct.unpack_from('>II', blob, 12 + 8 * k)
+        if struct.unpack_from('>I', blob, at)[0] == 0xfade0c02 and blob[at + 37] == 2:
+            cd = blob[at:at + struct.unpack_from('>I', blob, at + 4)[0]]
+            hash_offset, _, n_special = struct.unpack_from('>III', cd, 16)
+            return {i: bytes(cd[hash_offset - 32 * i:hash_offset - 32 * (i - 1)]) for i in range(1, n_special + 1)}
+    raise ValueError('no SHA-256 CodeDirectory')
+
+
 def scan(system, sources, programs=None):
     """(rows, skipped, refused): rows = [dict(path, observed, reference, source, same)], skipped = {path: reason},
     refused = {path: reason} (would match an original but is not in PROGRAMS, or inserts other libraries than listed).
@@ -525,6 +675,11 @@ def scan(system, sources, programs=None):
     for rel, sig, found in candidates(system):
         if sig['cdhash'] in stubs:
             skipped[rel] = 'hao stub (stub-identities)'
+            continue
+        if rel in programs and programs[rel].get('arch'):
+            outcome, value = stub_program(system, rel, sig, sources, programs[rel])
+            {'row': rows.append, 'refused': lambda why: refused.__setitem__(rel, why),
+             'skipped': lambda why: skipped.__setitem__(rel, why)}[outcome](value)
             continue
         reasons = []
         for source in sources:
@@ -594,6 +749,8 @@ def scan(system, sources, programs=None):
     for rel in programs:
         if rel in enrolled or rel in refused or not (system/rel).is_file():
             continue
+        if programs[rel].get('arch') and skipped.get(rel) == 'hao stub (stub-identities)':
+            continue   # not edited in this set: hao's own list answers for its stub
         found = x86_64_signature(system/rel)
         if found is None or found[0] is None or found[0]['adhoc'] or not verify(system/rel)[0]:
             refused[rel] = ('listed but not enrolled, and not an Apple-signed program either: ' +
@@ -601,8 +758,11 @@ def scan(system, sources, programs=None):
     return rows, skipped, refused
 
 
-def verify(path):
-    result = subprocess.run(['codesign', '--verify', '--arch', 'x86_64', '-R=anchor apple', str(path)],
+def verify(path, arch='x86_64'):
+    """The ARCH slice passes anchor apple. An arm slice's original is a bundle's main executable kept with only the
+    two files its signature binds (Info.plist, the resource seal): its resources are not there to check."""
+    extra = [] if arch == 'x86_64' else ['--ignore-resources']
+    result = subprocess.run(['codesign', '--verify', '--arch', arch, '-R=anchor apple'] + extra + [str(path)],
                             capture_output=True, text=True)
     return result.returncode == 0, result.stderr.strip()
 
@@ -652,16 +812,19 @@ def install(system, sources, owner=(0, 0), programs=None):
     kept = []
     for row in rows:
         copy = system/ORIGINALS/row['path']
+        for rel in row.get('bundle', []):          # the files the original's signature binds, beside it
+            _real_folders(system, (system/ORIGINALS/rel).parent, owner)
+            _write_new(system/ORIGINALS/rel, (Path(row['root'])/rel).read_bytes(), owner)
         _real_folders(system, copy.parent, owner)
         _write_new(copy, Path(row['source']).read_bytes(), owner)
-        ok, why = verify(copy)
+        ok, why = verify(copy, row.get('arch', 'x86_64'))
         if not ok:
             copy.unlink()
             raise SystemExit(f'native-identities: the original of {row["path"]} fails anchor apple: {why}')
         kept.append(row)
-    text = ['# native-identities: native programs this image re-signed ad hoc -> their Apple-signed originals',
+    text = ['# native-identities: programs this image re-signed ad hoc -> their Apple-signed originals',
             '# (golden-gate-native-identities; hao-runtime include/hao/idlist.h). Generated; do not edit.']
-    text += [f'{r["observed"]}  {r["reference"]}  x86_64  {ORIGINALS}/{r["path"]}' for r in kept]
+    text += [f'{r["observed"]}  {r["reference"]}  {r.get("arch", "x86_64")}  {ORIGINALS}/{r["path"]}' for r in kept]
     target = system/LIST
     _write_new(target, ('\n'.join(text) + '\n').encode(), owner)
     record = dict(list=LIST, rows=kept, skipped=skipped, sources=[str(s) for s in sources],

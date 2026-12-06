@@ -1,0 +1,39 @@
+{
+ "pack": "base",
+ "stage": "oclp-hook",
+ "target_step": {"script": "src/kc-hook.sh", "reads": ["row:golden_gate_userspace", "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter"], "writes": ["System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter", "System/Library/CoreServices/golden-gate-control-center-guards.json"], "why": "Rebuilds Control Center's program from Apple's original after hao-runtime embedded its x86_64 stub: the arm64e slice gets the transition-step guards and their function starts and is re-signed ad hoc as Apple's identifier with Apple's entitlements, and the installed stub is bound to that slice (its slice record, LC_UUID and signature), so it needs the stub hao-runtime's step installs there."},
+ "inputs": [
+  "golden_gate_userspace"
+ ],
+ "status": "product",
+ "files": [
+  {
+   "path": "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+   "origin": {
+    "kind": "apple",
+    "note": "Golden Gate's ControlCenter (26B131) as hao-runtime embedded it, remade by src/cc_guards.py install on the target: the arm64e slice with the six transition-step guards (src/ccguard.py) and their LC_FUNCTION_STARTS entries, signed ad hoc (identifier com.apple.controlcenter, Apple's entitlements, hardened runtime, Info.plist and resource seal bound as Apple binds them); the installed x86_64 stub names that slice; the arm64e.x1 slice is Apple's; mode, owner and flags kept"
+   },
+   "after": [
+    "usr/lib/hao/install.json"
+   ]
+  },
+  {
+   "path": "System/Library/CoreServices/golden-gate-control-center-guards.json",
+   "origin": {
+    "kind": "hao",
+    "note": "record written by src/cc_guards.py install: the original's, installed and new sha256, the slices' cdhashes, the stub's LC_UUID and the guards' addresses; 0644"
+   }
+  }
+ ],
+ "requires": {
+  "os": [
+   "26B131"
+  ],
+  "donor": [
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
+}

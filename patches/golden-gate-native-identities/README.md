@@ -45,6 +45,20 @@ takes the first source root that has, at the same path, the program's original:
 - copied to `/usr/lib/hao/originals/<path>` (root:wheel, 0644, directories 0755), the copy passes
   `codesign --verify --arch x86_64 -R='anchor apple'`.
 
+**Programs hao runs through a stub.** A line with `@ARCH` (e.g. `@arm64e`) names a program whose ARCH slice a recipe
+edited and re-signed ad hoc and whose x86_64 hao stub that recipe bound to the edited slice (golden-gate-control-center-
+guards' ControlCenter). Its stub is not in `stub-identities` (hao-runtime lists the stub it made for Apple's slice), so
+it gets its row here: observed = the stub's cdhash (what the kernel reports), reference = the Apple-signed ARCH slice
+of the original at the same path in a source root. The stub's `__TEXT,__hao_slice` record must name the edited
+slice; both slices must verify (`codesign --verify --no-strict`: Apple's bundle resource envelopes use custom omit
+rules, which the strict check accepts only on the running System); the edited slice must be 90% the original's
+pieces, insert no library, bind the same Info.plist and resource seal (special slots -1, -3) as the original, and
+match the line's four pins (its policy read with 16 KiB pages and slot -3 allowed; its signature slack is the
+original's moved by as much as the edit moved the signature). The original is copied with the two bundle files its
+signature binds (`<bundle>/Contents/Info.plist`, `_CodeSignature/CodeResources`), without which its signature does not
+check, and must pass `codesign --verify --arch ARCH -R='anchor apple' --ignore-resources`. A listed stub program that
+is not edited in a set (its stub in `stub-identities`) needs no row.
+
 It then writes `/usr/lib/hao/native-identities` (root:wheel 0644) in hao-runtime's format
 (`include/hao/idlist.h`): `<observed cdhash>  <reference cdhash>  x86_64  usr/lib/hao/originals/<path>`. The
 observed cdhash is that of the re-signed slice (what the kernel reports for the running program); the reference is
@@ -69,7 +83,7 @@ to `/` and none is writable by group or others. The carrier gives a listed progr
 original gets; the program itself is the edited one (security trade-off: hao-runtime `docs/security-model.md`,
 "Apple identity for listed programs").
 
-Declared files: `patch.json` `files` lists `usr/lib/hao/native-identities`, the record, and the original of every program in `src/programs.txt`. `tests/test_edits.py` derives the expected paths from that list. They are generated or copied whole, so no edit spec is needed; `tests/test_edits.py` checks the paths against the script. Each says `"after": ["overlays"]`: the list is keyed on the CDHashes of the re-signed programs as installed (an overlay signed on another machine has other CDHashes, if only from signature padding), so it is generated on the target after every overlay file is in place; `pipeline/materialize.py` defers it and lists it last in `deferred.json`.
+Declared files: `patch.json` `files` lists `usr/lib/hao/native-identities`, the record, and the original of every program in `src/programs.txt` (with its two bound bundle files for an `@ARCH` program). `tests/test_edits.py` derives the expected paths from that list. They are generated or copied whole, so no edit spec is needed; `tests/test_edits.py` checks the paths against the script. Each says `"after": ["overlays"]`: the list is keyed on the CDHashes of the re-signed programs as installed (an overlay signed on another machine has other CDHashes, if only from signature padding), so it is generated on the target after every overlay file is in place; `pipeline/materialize.py` defers it and lists it last in `deferred.json`.
 
 ## Verify
 
