@@ -4,6 +4,7 @@
 // The build-specific values come from profiles.h.
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 
 typedef void (*render_fn)(void *, void *, const void *, void *, unsigned);
@@ -66,5 +67,29 @@ static bool filter_render(render_fn render, struct filter_identity identity,
     // It and VTableDisplay already live on the synchronous caller's stack.
     render(renderer, update, callbacks, info, options);
     memcpy(info, &original, sizeof original);
+    return true;
+}
+
+// prepare_layer_image sends a backdrop-aware vibrantColorMatrix to the generic filter
+// path when the context cannot capture in-place backdrops (every legacy Intel GPU). That
+// path renders the layer's source without the filter and without the opacity inherited
+// from a non-group parent. Redirect that one je to the route the same filter takes without
+// inputBackdropAware. site is the je at address `at`; generic and plain are absolute
+// targets. Writes the replacement into out and returns true only if site is exactly
+// `je generic` (0f 84 rel32) and plain is reachable with a rel32.
+static inline bool filter_vibrant_branch(const unsigned char site[6], uintptr_t at,
+                                         uintptr_t generic, uintptr_t plain, unsigned char out[6])
+{
+    if (!at || !generic || !plain) return false;
+    int64_t from = (int64_t)at + 6;
+    int64_t old = (int64_t)generic - from, new_ = (int64_t)plain - from;
+    if (old != (int32_t)old || new_ != (int32_t)new_) return false;
+    int32_t rel = (int32_t)old;
+    unsigned char expect[6] = {0x0f, 0x84};
+    memcpy(expect + 2, &rel, 4);
+    if (memcmp(site, expect, 6)) return false;
+    rel = (int32_t)new_;
+    out[0] = 0x0f; out[1] = 0x84;
+    memcpy(out + 2, &rel, 4);
     return true;
 }

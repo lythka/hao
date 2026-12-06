@@ -30,6 +30,11 @@ FILTER = '__ZN2CA3OGLL18prepare_one_filterERPNS0_6FilterERNS0_8RendererERNS0_5La
 CLIP = '_CARenderUpdateClipBackdropInvalidations2'
 FINALIZE = '__ZN2CA6Render6Update31finalize_backdrop_invalidationsEb'
 ROI = '__ZN2CA3OGL18prepare_layers_roiERNS0_8RendererEPNS0_5LayerERKNS0_6GstateEPS4_'
+IMAGE = '__ZN2CA3OGL19prepare_layer_imageERNS0_8RendererEPNS0_5LayerERKNS0_6GstateE'
+GET_INT = '__ZNK2CA6Render13KeyValueArray11get_int_keyEji'
+VIBRANT_COLOR_MATRIX, VIBRANT_SOURCE_OVER = 0x30b, 0x30c   # CA atoms
+BACKDROP_AWARE = 0x158                                      # inputBackdropAware atom
+IN_PLACE_BACKDROP = 0x1b                                    # ContextProperty: in-place backdrop capture
 
 
 class Missing(Exception):
@@ -90,6 +95,12 @@ class Image:
             if vmaddr <= address < vmaddr+filesize:
                 return struct.unpack_from('<Q', self.data, fileoff+address-vmaddr)[0]
         raise Missing(f'mapped pointer at {address:#x} in {self.path.name}')
+
+    def offset(self, address):
+        for vmaddr, filesize, fileoff in self.segments:
+            if vmaddr <= address < vmaddr+filesize:
+                return fileoff+address-vmaddr
+        raise Missing(f'mapped address {address:#x} in {self.path.name}')
 
     def code(self, name):
         self.symbol(name)
@@ -167,7 +178,44 @@ def quartzcore_profile(qc):
     need(flags, f'will_clip_backdrops test before {FINALIZE} in {CLIP}')
     if not any(op == 'testb' and args.startswith(f'$0x4, {flags:#x}(') for _, op, args, _ in qc.code(ROI)):
         raise Missing(f'backdrop_invalidations_finalized test at {flags:#x} in prepare_layers_roi')
-    return dict(inverse_slot=slot, update_flags=flags)
+    return dict(inverse_slot=slot, update_flags=flags, **vibrant_route(qc))
+
+
+def vibrant_route(qc):
+    """prepare_layer_image's vibrantColorMatrix branch:
+         cmpl $0x30b, %ecx; ...; movl $0x158, %esi; callq get_int_key; testl; je PLAIN
+         ...; movl $0x1b, %esi; callq *SLOT(%rax); testl %eax, %eax; je GENERIC   <- branch
+       PLAIN must build vibrantColorMatrixSourceOver (movl $0x30c, ...)."""
+    rows = qc.code(IMAGE)
+    get_int = qc.symbol(GET_INT)
+    at = {address: i for i, (address, *_) in enumerate(rows)}
+    found = []
+    for i, (_, op, args, _) in enumerate(rows):
+        if not (op == 'cmpl' and args.startswith(f'${VIBRANT_COLOR_MATRIX:#x}, %')):
+            continue
+        window = rows[i+1:i+40]
+        aware = [k for k, (_, o, a, _) in enumerate(window[:-3]) if o == 'movl' and a == f'${BACKDROP_AWARE:#x}, %esi'
+                 and any(o2 == 'callq' and call_target(a2) == get_int for _, o2, a2, _ in window[k+1:k+4])]
+        if not aware:
+            continue
+        k = aware[0]
+        tail = window[k:]
+        plain = next((call_target(a) for _, o, a, _ in tail[:6] if o == 'je'), None)
+        for j, (_, o, a, _) in enumerate(tail[:-3]):
+            if o == 'movl' and a == f'${IN_PLACE_BACKDROP:#x}, %esi' and tail[j+1][1] == 'callq' and \
+                    tail[j+1][2].startswith('*') and tail[j+2][1] == 'testl' and tail[j+3][1] == 'je':
+                found.append((tail[j+3][0], call_target(tail[j+3][2]), plain))
+                break
+    if len(found) != 1:
+        raise Missing(f'one in-place backdrop branch for vibrantColorMatrix in prepare_layer_image (found {len(found)})')
+    branch, generic, plain = found[0]
+    need(generic, 'generic route target'); need(plain, 'plain vibrant route target')
+    if qc.data[qc.offset(branch):qc.offset(branch)+2] != b'\x0f\x84':
+        raise Missing(f'6-byte je at {branch:#x}')
+    first = rows[need(at.get(plain), f'plain route {plain:#x} inside prepare_layer_image')]
+    if not (first[1] == 'movl' and first[2].startswith(f'${VIBRANT_SOURCE_OVER:#x}, ')):
+        raise Missing(f'vibrantColorMatrixSourceOver at the plain route {plain:#x}')
+    return dict(vibrant_branch=branch-qc.base, vibrant_generic=generic-qc.base, vibrant_plain=plain-qc.base)
 
 
 def c_uuid(uuid):
@@ -183,7 +231,8 @@ def lines(build, sky, qc):
     s, q = skylight_profile(sky), quartzcore_profile(qc)
     return [f'SKYLIGHT_PROFILE("{build}", {c_uuid(sky.uuid)}, {s["api_table"]:#x}, {s["api_count"]}, '
             f'{s["display_callbacks"]:#x}, {s["software_update_return"]:#x}) // {text_uuid(sky.uuid)}',
-            f'QUARTZCORE_PROFILE("{build}", {c_uuid(qc.uuid)}, {q["inverse_slot"]}, {q["update_flags"]:#x})'
+            f'QUARTZCORE_PROFILE("{build}", {c_uuid(qc.uuid)}, {q["inverse_slot"]}, {q["update_flags"]:#x}, '
+            f'{q["vibrant_branch"]:#x}, {q["vibrant_generic"]:#x}, {q["vibrant_plain"]:#x})'
             f' // {text_uuid(qc.uuid)}']
 
 

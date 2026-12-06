@@ -26,6 +26,14 @@ class FilterTest(unittest.TestCase):
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
 
+    def test_vibrant_branch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp)/'vibrant'
+            run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra',
+                '-Wno-unused-function', '-Werror', PATCH/'tests/vibrant_test.c', '-o', exe)
+            run('codesign', '-s', '-', exe)
+            self.assertIn('PASS:', run(exe).stdout)
+
     def test_native_adapter_and_unadapted_fault(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'adapter'
@@ -77,11 +85,15 @@ class FilterTest(unittest.TestCase):
                 'const struct skylight_profile *s=skylight_for(s0); assert(s && !strcmp(s->build,"26A428"));\n'
                 'assert(s->api_table==0x398e4a40 && s->api_count==14 && s->display_callbacks==0x398d85b0 && s->software_update_return==0x361271);\n'
                 'const struct quartzcore_profile *q=quartzcore_for(q0); assert(q && q->inverse_slot==124 && q->update_flags==0x543);\n'
+                'assert(!q->vibrant_branch && !q->vibrant_generic && !q->vibrant_plain);\n'
                 's=skylight_for(s1); assert(s && !strcmp(s->build,"26B131") && s->api_count==14);\n'
                 'q=quartzcore_for(q1); assert(q && !strcmp(q->build,"26B131") && q->inverse_slot==126 && q->update_flags==0x553);\n'
+                'assert(q->vibrant_branch==0xa2ce1 && q->vibrant_generic==0xa22dd && q->vibrant_plain==0xa41fe);\n'
                 'assert(!skylight_for(q0) && !quartzcore_for(s0));\n'
                 'char t[37]; uuid_text(s1,t); assert(!strcmp(t,"21ACABFA-B6CC-3EC9-A3CF-6D4D6B637F5A"));\n'
-                'identify(); assert(!identity.api_table && !identity.display_callbacks && !update_flags); return 0; }\n')
+                'identify(); assert(!identity.api_table && !identity.display_callbacks && !update_flags);\n'
+                # The constructor already ran in this process and, without __SLSERVER, changed nothing.
+                'route_vibrant_backdrops(); return 0; }\n')
             run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
                 '-framework', 'QuartzCore', src, '-o', tmp/'gate')
             run('codesign', '-s', '-', tmp/'gate')

@@ -12,5 +12,6 @@
      "install": {"mode": "0755", "owner": "root:wheel", "flags": ["restricted"]}}
   ],
   "requires": {"os": ["26A428", "26B131"], "donor": ["25G332", "25G342"], "cpu": "any", "gpu": "any", "firmware": "any"},
-  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "659e67dc57613b327582505f6f20d58012d4906cae4eed8b8ef5d744873b0576", "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"}]
+  "proven_on": [{"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "659e67dc57613b327582505f6f20d58012d4906cae4eed8b8ef5d744873b0576", "evidence": "laptop boot 2026-11-11, image 4d1c48c: desktop, menus, Dock and login window draw correctly"},
+               {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "803bab67c980793ac0ebbee6ef24e3f382313e4e1af46994163ef0ba5cf2bdf3", "evidence": "laptop boot 2026-12-05 with library a30f8e06 in the system snapshot: vibrant route adapted at launch; Control Center Sound slider held press shows no halo; Siri bubble, menus, Spotlight and Control Center draw; WindowServer kept its PID, no crash reports"}]
 }
