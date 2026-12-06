@@ -235,3 +235,4 @@ c9b21386e12194a1dc4e7c451a0df99f9cbfd36788a0eb267847464926c00d1b	/usr/lib/hao/li
 a2ced094e947725cbc178573e7b2579f32eb69f889bfe7d0cff60e34b2ef89d7	/usr/lib/hao/libhao.dylib	dropped: guest class argument admission (hao-runtime experiment) measured live on cache 01D5D80B; removed after the test
 574155b54f68c67d35999f80da9169cebf9d433b4eac7eb1bdfda7af91d8ae14	/usr/lib/hao/libhao.dylib	dropped: late guest admission, first form (hao-runtime experiment); crashed in its first measurement, removed
 6a23b4163f6bb1b1b1b8ba045d18c400fde7a78ebbbe9414192078a4b822f242	/usr/lib/hao/libhao.dylib	dropped: late guest admission (hao-runtime 8f288ddf) measured live on cache 01D5D80B; removed after the test
+afc41bfd0eb885d5a27505da30223d5e597d4871f516d75aba29a9aa0781830d	/usr/lib/hao/libhao.dylib	dropped: late guest admission with the cache region as default source (hao-runtime experiment); the owner saw ControlCenter fail in use, removed
