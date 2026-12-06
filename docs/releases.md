@@ -138,17 +138,11 @@ generated for another build, or for `dyld_shared_cache_x86_64h`, are refused.
 allowlist that commit carried (`distribution/runtime-files.txt` before the
 file moved to `releases/`).
 
-### Optional persistent Swift metadata
+### Prebuilt Swift metadata
 
-A payload can include `--swmd DIR` with `--aot` or `--aot-list` and an explicit
-`--x86-cache DIR`. The input directory contains only `UUID.swmd` files produced
-for the exact runtime, signed guest and native cache being packaged. Unsupported
-records and identity mismatches fail packaging; these are optional companions,
-not substitutes for ordinary metadata construction. The runtime validates the
-native Swift UUID and every relocation again when loading them.
-
-Assembly validation and materialization include these files as local generation
-outputs. `hao_release.py generate --metadata DIR` takes independently generated
-companions whose bytes must match the pinned assembly. Metadata is never captured
+A payload carries no Swift metadata files. Prebuilt guest metadata ships in the
+shared-cache family's guest-record region, built with the cache, and
+`hao_release.py` refuses a `UUID.swmd` file in a bundle. Metadata is never captured
+by running a GUI application during payload generation.Metadata is never captured
 by running a GUI application during payload generation. Application-specific
 coverage and first-open performance require their own acceptance evidence.

@@ -342,9 +342,6 @@ tests/guest/catstart.m
 tests/guest/catstart.sh
 tests/guest/labelalign.m
 tests/guest/labelalign.sh
-tests/guest/swmd.sh
-tests/guest/swmd-shape.c
-tests/guest/swmd.swift
 tests/guest/sealedstorage.s
 tests/guest/sealedstorage.sh
 tests/guest/sealedstorage.swift

@@ -1,6 +1,7 @@
-/* Version 2 adds the deployed producer's complete dependency objects. The
- * file remains data-only and is admitted only from a trusted system directory.
- * All offsets refer to the payload, an identified image or a described object. */
+/* Version 2: the deployed producer's complete dependency objects, carried as
+ * one entry per app in the cache family's guest region (hao/swmd_region.h).
+ * Data only; all offsets refer to the payload, an identified image or a
+ * described object. */
 #ifndef HAO_SWMD_GRAPH_H
 #define HAO_SWMD_GRAPH_H
 #include "hao/swmd.h"
@@ -36,7 +37,6 @@ typedef struct {
     const uint8_t *data;
     size_t data_size;
 } hao_swmd_graph_view;
-bool hao_swmd_graph_validate(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);
 /* A region entry: provider offset 0; IDENTITY's generator, cache and Swift UUIDs
  * must be zero (the entry is bound by the cache family that holds it). */
 bool hao_swmd_graph_validate_entry(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);

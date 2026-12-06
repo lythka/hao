@@ -1,4 +1,4 @@
-/* Included by the v1 consumer to share identity and trusted-open policy. */
+/* Included by swmd_runtime.c, which holds the identity and range checks. */
 #include "hao/swmd_graph.h"
 #include "swmd_admit.h"
 #include "hao/swmd_region.h"
@@ -363,22 +363,20 @@ static void graph_adopted(void *ctx, uintptr_t value)
 
 /* No guest image registration, initializer or +load may have happened yet.
  * Only keys depending on this newly mapped main image can enter the map. */
-/* ENTRY: the bytes are a region entry (include/hao/swmd_region.h), bound to
- * the app only, and PROVIDER_OFFSET comes from the cache family's sidecar;
- * otherwise a .swmd file that names its provider itself. */
-static bool graph_install(context *c, const void *bytes, size_t size, bool entry, uint64_t entry_provider,
+/* The bytes are a region entry (include/hao/swmd_region.h), bound to the app
+ * only; PROVIDER_OFFSET comes from the cache family's sidecar. */
+static bool graph_install(context *c, const void *bytes, size_t size, uint64_t provider_offset,
                           unsigned *adopted)
 {
     graph_placement p={.context=c};
     uint64_t started=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     hao_swmd_identity app=c->identity;
-    if (entry) {memset(app.generator,0,16);memset(app.cache,0,16);memset(app.swift,0,16);}
-    if (!(entry?hao_swmd_graph_validate_entry(bytes,size,&app,&p.view):hao_swmd_graph_validate(bytes,size,&app,&p.view)) ||
+    memset(app.generator,0,16);memset(app.cache,0,16);memset(app.swift,0,16);
+    if (!hao_swmd_graph_validate_entry(bytes,size,&app,&p.view) ||
         c->guest->is_dylib || c->guest->objc_prepared_early) return false;
     const void *(*cache_range)(size_t *)=dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
     if (!cache_range) return false;
     p.cache=(uintptr_t)cache_range(&p.cache_size);
-    uint64_t provider_offset=entry?entry_provider:p.view.header->provider_offset;
     if (provider_offset>p.cache_size || HAO_SWMD_PROVIDER_V1_SIZE>p.cache_size-provider_offset ||
         provider_offset>UINTPTR_MAX-p.cache) return false;
     p.provider=(void *)(p.cache+provider_offset);
@@ -620,7 +618,7 @@ static bool graph_start_region(const hao_image *guest)
     if (!init_context(&c,guest)) return false;
     unsigned adopted=0;
     memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
-    bool accepted=graph_install(&c,entry,size,true,provider_offset,&adopted);
+    bool accepted=graph_install(&c,entry,size,provider_offset,&adopted);
     graph_regions_on=false;
     HAO_LOG(1,"swmd region: entry from the %s %s\n",where,accepted?"admitted":"refused");
     return accepted;
@@ -629,38 +627,5 @@ static bool graph_start_region(const hao_image *guest)
 void hao_swmd_graph_start(const hao_image *guest)
 {
     if (!guest || guest->is_dylib || !guest->has_uuid || !guest->cdhash_type || guest->objc_prepared_early) return;
-    /* HAO_SWMD_SOURCE: file, region, or auto (the default: region, else file). */
-    if (hao_opt.swmd_source) {
-        if (graph_start_region(guest) || hao_opt.swmd_source==1) return;
-    }
-    char name[48]={0};
-    for (unsigned i=0;i<16;i++) snprintf(name+i*2,3,"%02x",guest->uuid[i]);
-    strlcat(name,".swmd",sizeof name);
-    hao_aot_dir dirs[HAO_AOT_MAX_DIRS];int count=hao_aot_current_dirs(dirs);
-    for (int i=0;i<count;i++) {
-        if (dirs[i].kind!=HAO_AOT_SYS && dirs[i].kind!=HAO_AOT_SYS_RO) continue;
-        struct stat st;char why[200];
-        int fd=hao_aot_open_trusted(&dirs[i],name,&st,why,sizeof why);
-        if (fd<0) continue;
-        hao_swmd_header header;
-        context c;
-        /* A companion for another runtime, cache or guest build is refused
-         * from its header, before the file is read. */
-        if (pread(fd,&header,sizeof header,0)!=sizeof header || header.version!=HAO_SWMD_GRAPH_VERSION ||
-            st.st_gid || st.st_size<(off_t)sizeof(hao_swmd_graph_header) || st.st_size>HAO_SWMD_GRAPH_MAX_BYTES ||
-            !init_context(&c,guest) || memcmp(&header.identity,&c.identity,sizeof c.identity)) {close(fd);continue;}
-        size_t size=(size_t)st.st_size,got=0;void *bytes=malloc(size);
-        while (bytes && got<size) {
-            ssize_t n=pread(fd,(char *)bytes+got,size-got,(off_t)got);
-            if (n<0 && errno==EINTR) continue;
-            if (n<=0) break;
-            got+=(size_t)n;
-        }
-        close(fd);unsigned adopted=0;
-        memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
-        bool accepted=bytes && got==size && graph_install(&c,bytes,size,false,0,&adopted);
-        graph_regions_on=false;
-        free(bytes);
-        if (accepted) return;
-    }
+    graph_start_region(guest);
 }

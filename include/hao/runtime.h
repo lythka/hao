@@ -859,7 +859,6 @@ void hao_swift_objects_fork_child(void);
 void hao_leaf_fork_child(void);
 void hao_metacount_fork_child(void);
 struct hao_image;
-void hao_swmd_start(const struct hao_image *main_image);
 void hao_swmd_graph_start(const struct hao_image *main_image);
 void hao_swift_objects_stats(void);
 

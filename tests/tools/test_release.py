@@ -290,106 +290,17 @@ class ReleaseTests(unittest.TestCase):
         self.add(mapped, data); self.add(pin, hashlib.sha256(data).digest()); self.save()
         with self.assertRaisesRegex(r.Invalid, 'mapped AOT extents'): self.preflight()
 
-    def add_metadata(self):
-        data = bytearray(128 + 168)
-        struct.pack_into('<8sII', data, 0, b'HAOSWMD\0', 1, 128)
-        data[16:32] = bytes.fromhex('2' * 32); data[32:48] = bytes.fromhex('1' * 32)
-        data[48:64] = bytes.fromhex('3' * 32); data[64:80] = bytes.fromhex('4' * 32)
-        data[80:100] = bytes.fromhex('c0' * 20)
-        struct.pack_into('<IIIQ', data, 100, 2, 1, 0, len(data))
-        struct.pack_into('<II20Q', data, 128, 1, 0, 8, 0, 0x202, 16, 0, 1,
-                         *([8] * 8 + [9, 16, 0x200007] + [8] * 3))
-        h = 14695981039346656037
-        for b in data: h = ((h ^ b) * 1099511628211) & ((1 << 64) - 1)
-        struct.pack_into('<Q', data, 120, h)
+    def test_retired_metadata_companion_rejected(self):
+        # Prebuilt Swift metadata ships only in the cache family's guest region: a UUID.swmd
+        # companion is no payload file any more.
         name = self.aot_name[:-4] + '.swmd'
-        self.add(name, data); self.save()
-        return name, data
-
-    def test_metadata_companion_materializes(self):
-        name, data = self.add_metadata()
-        self.assertEqual(r.swmd_identity(self.generated / name)['records'], 1)
-        self.assertEqual(self.preflight()['aot_caches'], 1)
-        r.materialize(self.bundle, self.base / 'metadata-staged', self.generated)
-        self.assertEqual((self.base / 'metadata-staged' / name).read_bytes(), data)
-
-    def test_metadata_identity_rejected_even_with_new_hash(self):
-        name, data = self.add_metadata()
-        for offset, message in ((16, 'guest/runtime'), (32, 'guest/runtime'), (48, 'native cache'), (80, 'guest/runtime')):
-            changed = bytearray(data); changed[offset] ^= 1; changed[120:128] = bytes(8)
-            h = 14695981039346656037
-            for b in changed: h = ((h ^ b) * 1099511628211) & ((1 << 64) - 1)
-            struct.pack_into('<Q', changed, 120, h)
-            self.add(name, changed); self.save()
-            with self.assertRaisesRegex(r.Invalid, message): self.preflight()
-
-    def test_metadata_corruption_and_orphan_rejected(self):
-        name, data = self.add_metadata()
-        data[-1] ^= 1; self.add(name, data); self.save()
-        with self.assertRaisesRegex(r.Invalid, 'payload hash'): self.preflight()
-        del self.packages['aot']['guests'][self.aot_name]; self.save()
-        with self.assertRaisesRegex(r.Invalid, 'guest inventory'): self.preflight()
-
-    def test_metadata_generation_requires_and_checks_external_input(self):
-        name, data = self.add_metadata()
-        build = self.base / 'build'; build.mkdir()
-        for source in ('hao', 'libhao.dylib', 'libhao_swift_compat.dylib', 'libhao_identity.dylib'):
-            (build / source).write_bytes(self.runtime)
-        (build / 'hao-stub').write_bytes(self.stub)
-        self.embed.update(inputs_sha256={}, stub_sha256=hashlib.sha256(self.stub).hexdigest())
-        self.add('embed/manifest.json', r.canonical(self.embed)); self.save()
-        source = self.base / 'metadata-input'; source.mkdir()
-        (source / Path(name).name).write_bytes(data)
-        out = self.base / 'generated-metadata'
-        with self.assertRaisesRegex(r.Invalid, 'independently generated --metadata'):
-            r.generate(self.bundle, self.root, self.cache, build, out, only=[name])
-        self.assertFalse(out.exists())
-        receipt = r.generate(self.bundle, self.root, self.cache, build, out, only=[name], metadata=source)
-        self.assertEqual(receipt['generated'], [name]); self.assertEqual((out / name).read_bytes(), data)
-
-    def test_metadata_staging_checks_before_writing(self):
-        name, data = self.add_metadata()
-        source = self.base / 'metadata-source'; source.mkdir()
-        (source / Path(name).name).write_bytes(data)
-        payload = self.base / 'metadata-payload'; target = payload / self.aot_name
-        target.parent.mkdir(parents=True); target.write_bytes((self.generated / self.aot_name).read_bytes())
-        with self.assertRaisesRegex(r.Invalid, 'native cache'):
-            r.stage_swmd(source, payload, '0' * 32)
-        self.assertFalse((payload / name).exists())
-        self.assertEqual(r.stage_swmd(source, payload, '3' * 32), dict(format_version=1, caches=1, records=1))
-        self.assertEqual((payload / name).read_bytes(), data)
-        with self.assertRaisesRegex(r.Invalid, 'already exists'): r.stage_swmd(source, payload, '3' * 32)
-
-    def graph_metadata(self):
-        """A minimal version 2 graph: one object, two keys, no relocations (include/hao/swmd_graph.h)."""
-        data = bytearray(192 + 48 + 2 * 24 + 16)
-        struct.pack_into('<8sII', data, 0, b'HAOSWMD\0', 2, 192)
-        data[16:32] = bytes.fromhex('2' * 32); data[32:48] = bytes.fromhex('1' * 32)
-        data[48:64] = bytes.fromhex('3' * 32); data[64:80] = bytes.fromhex('4' * 32)
-        data[80:100] = bytes.fromhex('c0' * 20)
-        struct.pack_into('<IIIQ', data, 100, 2, 1, 0, len(data))
-        struct.pack_into('<4IQ5Q', data, 128, 0, 2, 0, 0, 4096, 192, 192, 240, 288, 288)
-        struct.pack_into('<6I3Q', data, 192, 1, 0, 2, 1, 0, 0, 0, 16, 8)
-        struct.pack_into('<IIQQ', data, 240, 5, 0, 64, 0); struct.pack_into('<IIQQ', data, 264, 2, 0, 128, 0)
-        h = 14695981039346656037
-        for b in data: h = ((h ^ b) * 1099511628211) & ((1 << 64) - 1)
-        struct.pack_into('<Q', data, 120, h)
-        return data
-
-    def test_graph_metadata_is_staged_and_checked(self):
-        name = self.aot_name[:-4] + '.swmd'
-        data = self.graph_metadata()
-        source = self.base / 'graph-source'; source.mkdir()
-        path = source / Path(name).name; path.write_bytes(data)
-        md = r.swmd_identity(path)
-        self.assertEqual((md['records'], md['version'], md['native_cache_uuid']), (1, 2, '3' * 32))
-        payload = self.base / 'graph-payload'; target = payload / self.aot_name
-        target.parent.mkdir(parents=True); target.write_bytes((self.generated / self.aot_name).read_bytes())
-        with self.assertRaisesRegex(r.Invalid, 'native cache'): r.stage_swmd(source, payload, '0' * 32)
-        self.assertEqual(r.stage_swmd(source, payload, '3' * 32), dict(format_version=2, caches=1, records=1))
-        for offset, message in ((-1, 'payload hash'), (152, 'extents'), (12, 'format')):
-            changed = bytearray(data); changed[offset] ^= 1; path.write_bytes(changed)
-            with self.assertRaisesRegex(r.Invalid, message): r.swmd_identity(path)
+        with self.assertRaisesRegex(r.Invalid, 'unrecognized payload file'): r.role_for(name)
+        data = b'HAOSWMD\0' + bytes(120)
+        (self.generated / name).parent.mkdir(parents=True, exist_ok=True); (self.generated / name).write_bytes(data)
+        self.packages['aot']['files'][name] = dict(sha256=hashlib.sha256(data).hexdigest(), size=len(data), mode=0o644,
+                                                   delivery='generate-locally')
+        self.save()
+        with self.assertRaises(r.Invalid): self.preflight()
 
     def test_old_aot_versions_rejected(self):
         for version in (5, 6, 7, 8, 9):

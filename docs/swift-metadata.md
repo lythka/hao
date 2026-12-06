@@ -90,67 +90,34 @@ recursively) lies entirely in the native shared cache or includes a guest-define
 ### Persistent guest metadata
 
 The runtime has no metadata recorder and no captured-call replay. Persistent
-metadata comes only from `.swmd` artifacts produced outside this repository.
+guest metadata comes only from the shared-cache family: a guest-record region
+holds one entry per application build, either in `<cache UUID>.region` in the
+system AOT directories or, when no such file exists, inside the cache family
+itself. No per-application metadata file is read; the earlier `UUID.swmd`
+companions are retired, and the installer removes any it finds.
 
-The first `.swmd` consumer supports a deliberately bounded subset: complete
-`Optional` metadata whose argument is an image-resident, non-generic,
-non-initialized POD struct, or an earlier supported Optional record. It does
-not yet support general generic structs, classes, functions, tuples,
-existentials, protocol witnesses, parameter packs, dynamic argument metadata,
-or private types in arbitrary dependent images. It is not a complete
-implementation of metadata discovery or `hao aot` metadata generation.
+`include/hao/swmd_region.h` defines the region, `include/hao/swmd_graph.h` an
+entry: a dependency graph of complete metadata, witness and auxiliary objects
+with keys, relocations and data, bound to the guest's UUID and verified
+cdhash. The region names the native images it refers to by UUID; the process
+admits it only when they are the images of the cache it mapped. The family's
+sidecar names the cache's metadata provider, which is checked in place.
 
-`include/hao/swmd.h` defines the versioned fixed layout. Every file binds the
-main guest's verified cdhash/hash type and UUID, libhao UUID, shared-cache UUID,
-and libswiftCore UUID. Its checksum detects accidental corruption; it does not
-replace ownership checks. The consumer uses the existing AOT directory and
-trust policy, including environment tiers and library-validation restrictions.
-Searching for an artifact does not load Swift when no file passes the AOT
-ownership/open check.
+Admission (`src/swmd_graph_runtime.inc`, `src/swmd_admit.c`) checks every
+object privately, publishes one provider map with every value empty, then
+sets each value only once everything it names is registered and Swift's own
+cache answers the request with exactly that object. Refused objects and
+their dependents stay unregistered and Swift constructs those types as usual.
+Records whose guest type arguments are not complete at launch (classes that
+need run-time initialization, singleton-initialized types) are kept pending
+and offered again by a few later passes; a type the runtime built meanwhile is
+refused as a duplicate. Record storage lives for the process lifetime.
 
-Records contain five metadata words (including the value-witness prefix) and
-fourteen enum-witness words. Pointer fields are offsets into the identified
-native Swift image or the main guest, or an earlier-record argument reference.
-Only scalar layout data are copied unchanged. Files, counts, dependency order,
-all relocations, executable witness targets, readable static argument metadata,
-copyable/bitwise POD witness flags, and the
-supported native Optional descriptor shape are checked before any registration.
-The current supported shape has one type key, the inverse requirement without
-a witness key, no packs, and a trailing-flags slot. Other shapes are refused.
-
-The consumer marks the copied record as a noncanonical static specialization
-and uses Swift's `swift_getCanonicalSpecializedMetadata` to establish canonical
-identity. Later records use the canonical pointer Swift actually returns,
-including when the type already existed or another thread wins insertion.
-Native and guest requests therefore use the same Swift cache. Record storage
-and the API's cache slot live for the process lifetime. After any registration,
-storage cannot be rolled back or freed; an unexpected subsequent failure keeps
-that storage and leaves ordinary Swift construction available. There is no new
-loader lock or mutable shared registry for a fork to inherit.
-
-The ABI basis is Swift's [canonical specialization API](https://github.com/swiftlang/swift/blob/main/include/swift/Runtime/Metadata.h),
-[value metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h),
-and [canonical cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
-Argument metadata and descriptors use guarded reads even when their image
-commands declare the segment readable. The prefix contains the value-witness
-pointer, not runtime cache bookkeeping;
-Swift creates its own cache entry. These source definitions are backed by
-fresh-process adoption and value tests on the supported native runtime, rather
-than assumed to establish compatibility with every Swift version.
-
-`guest/swmd` provides a test-only source-fixture producer and a fresh-process
-gate. Two independent builds must serialize identically; a new process must
-adopt the copied records before a guest accessor, agree with native ARM value
-behavior, and preserve identity with existing and racing canonical entries.
-General discovery, construction/equality tooling and per-application coverage
-remain separate work. No application `.swmd` files are generated or shipped by
-this change, and no Control Center smoothness benefit is claimed. Private type
-coverage ultimately needs image-relative identities and complete dependencies,
-not only globally resolvable names.
-
-Value-conversion field plans are separate: they cache proven layout decisions
-within a process and retain live value checks. They do not instantiate metadata
-speculatively or persist metadata addresses across launches.
+The ABI basis is Swift's [metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h)
+and [cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
+Host tests cover the entry and region formats and the admission order with
+forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`);
+admission itself needs a provider cache and runs only on the target.
 
 ### Shared-cache prespecialization
 

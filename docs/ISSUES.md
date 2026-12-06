@@ -8701,3 +8701,18 @@ only the backdrop-aware flag in the running application removes it. A fix
 belongs to the graphics stack or a client-side workaround, not the runtime.
 Toggle shaking is not examined. No animation or frame-rate claim follows
 from the metadata or AOT acceptance.
+
+## Prebuilt guest metadata comes only from the cache family's region
+
+Guest metadata records were read from two places: a per-application
+`UUID.swmd` file beside the AOT caches (an Optional-only version 1 and the
+version 2 graph), and the guest-record region of the shared-cache family. A
+file is bound to one cache build and was silently unused once the cache was
+rebuilt, while the region is built and installed with the cache. The file
+loaders, the version 1 consumer and its test-only producer, the switch that
+chose between the sources, and the payload, install and release handling of
+`.swmd` files are removed: the region is the only source, an installed
+`.swmd` is removed as stale, and a bundle containing one is refused. Host
+tests now cover the entry form only. No coverage change is claimed; records
+that were shipped only as files must be built into the region.
+

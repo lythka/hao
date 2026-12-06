@@ -443,16 +443,16 @@ process exit because older translation tables and guest callbacks retain
 entry addresses. A process that needs to run without direct chaining uses
 the previous backend.
 
-Prebuilt guest Swift metadata can also come from the shared-cache family
-itself (HAO_SWMD_SOURCE=region, or auto, the default, for the region else files;
-HAO_SWMD_SOURCE=file reads files only). The family's sidecar (`hao-cache-provider`) is read only beside the
+Prebuilt guest Swift metadata comes only from the shared-cache family's
+guest-record region; no per-application metadata file is read. The family's
+sidecar (`hao-cache-provider`) is read only beside the
 system's own cache file, must be a root-owned regular file not writable by others, and must name
 the UUID of the cache the process mapped. The provider header it points to is
 checked in place (version 2, inside the cache, writable), the region must lie
 in memory with no write permission, pass its own header, bounds and hash
 checks, and list only native images present in that cache with those UUIDs.
-Each entry is bound to one app build (UUID, cdhash) and goes through the same
-graph validation and admission as a file.
+Each entry is bound to one app build (UUID, cdhash) and goes through graph
+validation and admission (`src/swmd_graph.c`, `src/swmd_admit.c`).
 The guest records themselves come from `<cache UUID>.region` in the system AOT
 directories (the same ownership checks as other AOT files), mapped read-only,
 whose header must name the loaded cache; a region inside the cache family is

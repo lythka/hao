@@ -5,7 +5,7 @@
  *
  *   static  in an image or the shared cache: static metadata, or the
  *           cache's catalog of prespecialized metadata answered it;
- *   prebuilt  an exact canonical metadata object adopted from a .swmd artifact,
+ *   prebuilt  an exact canonical metadata object adopted from a guest region record,
  *           even when its relocated storage is on the heap;
  *   built   in memory the runtime allocates metadata from: libswiftCore's
  *           initial pool (its zero-fill data, which lies inside the shared
@@ -74,7 +74,7 @@ static pthread_once_t once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;   /* writers of seen and the built list */
 void hao_metacount_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 static hao_gmap seen = HAO_GMAP_INIT(2, 1, 10, 22);       /* run-time-built metadata -> entry + 1 */
-static hao_gmap prebuilt = HAO_GMAP_INIT(2, 1, 10, 22);  /* exact adopted .swmd metadata identities */
+static hao_gmap prebuilt = HAO_GMAP_INIT(2, 1, 10, 22);  /* exact adopted prebuilt metadata identities */
 static struct built { uint64_t metadata; unsigned entry; } *built;   /* since the last report */
 static size_t nbuilt, capbuilt;
 static uint32_t reports;
