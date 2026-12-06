@@ -1,0 +1,98 @@
+"""swift-filter is fail-closed: only records with their own passing replay result are kept (MD-18)."""
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+from dyld_rebuild.swift_filter import EvidenceError, filter_catalog
+
+
+def fixture():
+    """Records a, b (b refers to a), c; witness w (refers to c). Layout order a, b, c, w."""
+    records = [dict(id='a', key=[]), dict(id='b', key=[dict(owned='a')]), dict(id='c', key=[])]
+    witnesses = [dict(id='w', key=[dict(owned='c')])]
+    catalog = dict(kind='swift-value-catalog', records=records, witnesses=witnesses)
+    layout = dict(records=[dict(id='a', kind='metadata'), dict(id='b', kind='metadata'),
+                           dict(id='c', kind='metadata'), dict(id='w', kind='protocol-witness')])
+    return catalog, layout
+
+
+def line(**fields):
+    return json.dumps(fields)
+
+
+PASS = [line(record=0, direct=True, ordinary=None), line(record=1, direct=True, ordinary=None),
+        line(record=2, direct=True, ordinary=None),
+        line(record=3, direct=True, ordinary=True, ordinary_valid=True, ordinary_source='catalog', ordinary_record=3)]
+
+
+def footer(failures=0):
+    return line(complete=True, failures=failures)
+
+
+class FilterTests(unittest.TestCase):
+    def test_all_passing_is_kept_and_passed(self):
+        catalog, layout = fixture()
+        out, report = filter_catalog(catalog, layout, PASS + [footer()])
+        self.assertEqual(report['stage'], 'passed')
+        self.assertEqual((report['records'], report['witnesses']), (3, 1))
+
+    def test_identity_failure_drops_the_record_and_its_dependents(self):
+        catalog, layout = fixture()
+        lines = [PASS[0].replace('true', 'false', 1), line(identity_failure=0, phase='metadata')] + PASS[1:] + [footer(1)]
+        out, report = filter_catalog(catalog, layout, lines)
+        self.assertEqual(report['stage'], 'rejected')
+        self.assertEqual(report['rejected'], {'identity_failure': ['a']})
+        self.assertEqual(report['dependents'], ['b'])
+
+    def test_empty_replay_is_refused(self):
+        catalog, layout = fixture()
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, [])
+
+    def test_footer_alone_keeps_nothing(self):
+        catalog, layout = fixture()
+        out, report = filter_catalog(catalog, layout, [footer()])
+        self.assertEqual(report['rejected'], {'no_result': ['a', 'b', 'c', 'w']})
+        self.assertEqual((report['records'], report['witnesses']), (0, 0))
+
+    def test_not_direct_without_identity_failure_is_rejected(self):
+        catalog, layout = fixture()
+        lines = [line(record=0, direct=False, ordinary=None)] + PASS[1:] + [footer(1)]
+        out, report = filter_catalog(catalog, layout, lines)
+        self.assertEqual(report['rejected'], {'not_direct': ['a']})
+        self.assertNotIn('b', [r['id'] for r in out['records']])
+
+    def test_uncovered_witness_is_rejected(self):
+        catalog, layout = fixture()
+        lines = PASS[:3] + [line(record=3, direct=True, ordinary=False, ordinary_valid=True, ordinary_source='runtime',
+                                 ordinary_record=None), footer()]
+        out, report = filter_catalog(catalog, layout, lines)
+        self.assertEqual(report['rejected'], {'uncovered': ['w']})
+        self.assertEqual(report['witnesses'], 0)
+
+    def test_replay_that_stopped_early_is_refused(self):
+        catalog, layout = fixture()
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS)
+
+    def test_index_outside_the_layout_is_refused(self):
+        catalog, layout = fixture()
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [line(record=9, direct=True), footer()])
+
+    def test_layout_of_another_catalog_is_refused(self):
+        catalog, layout = fixture()
+        layout['records'][2]['id'] = 'x'
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [footer()])
+
+    def test_footer_failure_count_must_match_the_results(self):
+        catalog, layout = fixture()
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [footer(2)])
+
+
+if __name__ == '__main__':
+    unittest.main()

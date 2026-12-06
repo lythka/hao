@@ -3,11 +3,15 @@ identity, and every entry that refers to one of them, transitively.
 
 CATALOG is a metadata-expand catalog.json and ALLOCATION its verification/allocation.json (the layout the replay ran);
 REPLAY is that replay's JSONL, run to the end (REPLAY_CONTINUE), whose `identity_failure` lines index ALLOCATION's
-records. NEW_OUTPUT/catalog.json is the filtered catalog and NEW_OUTPUT/dropped.json what was dropped and why. A
-filtered catalog is verified again by staging and replaying it (metadata-expand) before it is pinned.
+records. NEW_OUTPUT/catalog.json is the filtered catalog and NEW_OUTPUT/dropped.json what was dropped and why. Fail-closed:
+only records with their own passing replay result are kept (identity failures, non-direct results, uncovered or
+invalid witness lookups and records without a result are dropped, with everything that refers to them), and the
+evidence must belong to the catalog and show a completed run. `stage` in dropped.json says whether anything was
+rejected: a rejecting filter is a diagnostic; the filtered catalog is verified by replaying it again before pinning.
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .swift_metadata import write_json
@@ -19,20 +23,91 @@ def owned(row):
     return {r['owned'] for r in refs if isinstance(r, dict) and 'owned' in r}
 
 
+class EvidenceError(ValueError):
+    """The replay evidence does not belong to this catalog and layout, or does not show a completed run."""
+
+
+def classify(layout, replay_lines):
+    """{layout index: (verdict, reason)} for every record the replay layout holds. A record passes only with its own
+    passing result: a direct identity match, and for a witness an ordinary lookup that adopted a catalog witness.
+    Everything else is rejected with its reason: an identity failure, a non-direct result, an uncovered witness
+    (the runtime's own witness answered the ordinary lookup), an invalid ordinary result, or no result at all."""
+    try:
+        events = [json.loads(line) for line in replay_lines if line.strip()]
+    except json.JSONDecodeError as error:
+        raise EvidenceError(f'replay line is not JSON: {error}')
+    if not events or 'record' in events[-1] or events[-1].get('complete') is not True:
+        raise EvidenceError('replay did not run to its end (no complete footer)')
+    footer, records = events[-1], layout['records']
+    results, failed = {}, set()
+    for event in events:
+        for field in ('record', 'identity_failure'):
+            if field in event:
+                index = event[field]
+                if type(index) is not int or not 0 <= index < len(records):
+                    raise EvidenceError(f'replay {field} {index!r} is outside the layout ({len(records)} records)')
+        if 'record' in event:
+            results.setdefault(event['record'], []).append(event)
+        if 'identity_failure' in event:
+            failed.add(event['identity_failure'])
+    verdicts = {}
+    for index, record in enumerate(records):
+        rows = results.get(index, [])
+        if index in failed:
+            verdicts[index] = ('rejected', 'identity_failure')
+        elif not rows:
+            verdicts[index] = ('rejected', 'no_result')
+        elif any(row.get('direct') is not True for row in rows):
+            verdicts[index] = ('rejected', 'not_direct')
+        elif record['kind'] == 'protocol-witness':
+            row = rows[-1]
+            if row.get('ordinary_source') == 'runtime':
+                verdicts[index] = ('rejected', 'uncovered')
+            elif (row.get('ordinary_valid') is True and row.get('ordinary') is True and
+                  row.get('ordinary_source') == 'catalog' and isinstance(row.get('ordinary_record'), int) and
+                  0 <= row['ordinary_record'] < len(records) and
+                  records[row['ordinary_record']]['kind'] == 'protocol-witness'):
+                verdicts[index] = ('passed', None)
+            else:
+                verdicts[index] = ('rejected', 'ordinary_invalid')
+        else:
+            verdicts[index] = ('passed', None)
+    reported = footer.get('failures')
+    if reported is not None and reported != sum(1 for v, why in verdicts.values()
+                                                 if why in ('identity_failure', 'not_direct')):
+        raise EvidenceError(f'replay footer reports {reported} failures; the result lines show another number')
+    return verdicts
+
+
 def filter_catalog(catalog, layout, replay_lines):
-    """(filtered catalog, dropped record) for CATALOG, the replay's ALLOCATION layout and its JSONL lines."""
-    bad = {layout['records'][json.loads(l)['identity_failure']]['id'] for l in replay_lines if 'identity_failure' in l}
+    """(filtered catalog, report) for CATALOG, the replay's ALLOCATION layout and its JSONL lines: keep only records
+    with their own passing evidence, and drop every rejected record and everything that refers to it, transitively.
+    The layout must hold exactly the catalog's records and witnesses. A report whose `stage` is `rejected` is a
+    completed diagnostic, not verification: the filtered catalog is verified by replaying it again."""
     rows = catalog['records'] + catalog['witnesses']
-    dropped = set(bad)
+    ids = [r['id'] for r in rows]
+    laid = [r['id'] for r in layout['records']]
+    if len(set(laid)) != len(laid) or set(laid) != set(ids):
+        raise EvidenceError(f'the replay layout does not hold exactly this catalog ({len(set(laid) - set(ids))} '
+                            f'unknown, {len(set(ids) - set(laid))} without a layout place)')
+    verdicts = classify(layout, replay_lines)
+    reasons = {}
+    for index, (verdict, why) in verdicts.items():
+        if verdict != 'passed':
+            reasons.setdefault(why, []).append(laid[index])
+    rejected = {i for group in reasons.values() for i in group}
+    dropped = set(rejected)
     while True:
         more = {r['id'] for r in rows if r['id'] not in dropped and owned(r) & dropped}
         if not more:
             break
         dropped |= more
-    catalog = dict(catalog, records=[r for r in catalog['records'] if r['id'] not in dropped],
-                   witnesses=[r for r in catalog['witnesses'] if r['id'] not in dropped])
-    return catalog, dict(identity_failures=sorted(bad), dropped=sorted(dropped),
-                         records=len(catalog['records']), witnesses=len(catalog['witnesses']))
+    filtered = dict(catalog, records=[r for r in catalog['records'] if r['id'] not in dropped],
+                    witnesses=[r for r in catalog['witnesses'] if r['id'] not in dropped])
+    report = dict(stage='rejected' if rejected else 'passed', rejected={k: sorted(v) for k, v in sorted(reasons.items())},
+                  identity_failures=sorted(reasons.get('identity_failure', [])), dependents=sorted(dropped - rejected),
+                  dropped=sorted(dropped), records=len(filtered['records']), witnesses=len(filtered['witnesses']))
+    return filtered, report
 
 
 def main(argv=None):
@@ -41,10 +116,15 @@ def main(argv=None):
     for name in ('catalog', 'allocation', 'replay', 'output'):
         p.add_argument(name, type=Path)
     a = p.parse_args(argv)
-    catalog, report = filter_catalog(json.loads(a.catalog.read_text()), json.loads(a.allocation.read_text()),
-                                     a.replay.read_text().splitlines())
+    try:
+        catalog, report = filter_catalog(json.loads(a.catalog.read_text()), json.loads(a.allocation.read_text()),
+                                         a.replay.read_text().splitlines())
+    except EvidenceError as error:
+        print(f'swift-filter: refused: {error}', file=sys.stderr)
+        return 2
     a.output.mkdir(parents=True, exist_ok=False)
     write_json(a.output / 'catalog.json', catalog)
     write_json(a.output / 'dropped.json', report)
-    print(json.dumps({k: len(v) if isinstance(v, list) else v for k, v in report.items()}))
+    print(json.dumps({k: (len(v) if isinstance(v, list) else {r: len(i) for r, i in v.items()} if isinstance(v, dict)
+                          else v) for k, v in report.items()}))
     return 0
