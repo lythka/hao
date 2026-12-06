@@ -1,11 +1,21 @@
 """swift-filter is fail-closed: only records with their own passing replay result are kept (MD-18)."""
+import hashlib
 import json
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from dyld_rebuild.swift_filter import EvidenceError, filter_catalog
+from dyld_rebuild.swift_filter import EvidenceError, filter_catalog as _filter_catalog
+
+
+def digest(catalog):
+    return hashlib.sha256(json.dumps(catalog, sort_keys=True).encode()).hexdigest()
+
+
+def filter_catalog(catalog, layout, lines, catalog_sha256=None):
+    """The filter, given the hash of the catalog file (the JSON the layout was made from)."""
+    return _filter_catalog(catalog, layout, lines, catalog_sha256 or digest(catalog))
 
 
 def fixture():
@@ -13,7 +23,8 @@ def fixture():
     records = [dict(id='a', key=[]), dict(id='b', key=[dict(owned='a')]), dict(id='c', key=[])]
     witnesses = [dict(id='w', key=[dict(owned='c')])]
     catalog = dict(kind='swift-value-catalog', records=records, witnesses=witnesses)
-    layout = dict(records=[dict(id='a', kind='metadata'), dict(id='b', kind='metadata'),
+    layout = dict(catalog_sha256=digest(catalog),
+                  records=[dict(id='a', kind='metadata'), dict(id='b', kind='metadata'),
                            dict(id='c', kind='metadata'), dict(id='w', kind='protocol-witness')])
     return catalog, layout
 
@@ -92,6 +103,27 @@ class FilterTests(unittest.TestCase):
         catalog, layout = fixture()
         with self.assertRaises(EvidenceError):
             filter_catalog(catalog, layout, PASS + [footer(2)])
+
+
+class BindingTests(unittest.TestCase):
+    def test_changed_payload_under_the_same_ids_is_refused(self):
+        catalog, layout = fixture()
+        catalog['records'][2]['data'] = 'ff'          # same ids, other bytes than the layout was made from
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [footer()])
+
+    def test_layout_naming_no_catalog_is_refused(self):
+        catalog, layout = fixture()
+        del layout['catalog_sha256']
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [footer()])
+
+    def test_duplicate_catalog_ids_are_refused(self):
+        catalog, layout = fixture()
+        catalog['records'].append(dict(id='c', key=['other']))
+        layout['catalog_sha256'] = digest(catalog)
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [footer()])
 
 
 if __name__ == '__main__':

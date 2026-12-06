@@ -79,14 +79,20 @@ def classify(layout, replay_lines):
     return verdicts
 
 
-def filter_catalog(catalog, layout, replay_lines):
+def filter_catalog(catalog, layout, replay_lines, catalog_sha256):
     """(filtered catalog, report) for CATALOG, the replay's ALLOCATION layout and its JSONL lines: keep only records
     with their own passing evidence, and drop every rejected record and everything that refers to it, transitively.
-    The layout must hold exactly the catalog's records and witnesses. A report whose `stage` is `rejected` is a
+    The layout must hold exactly the catalog's records and witnesses and name the SHA256 of the catalog file it was
+    made from (CATALOG_SHA256): IDs alone do not show that these bytes were the ones replayed. A report whose `stage` is `rejected` is a
     completed diagnostic, not verification: the filtered catalog is verified by replaying it again."""
+    if layout.get('catalog_sha256') != catalog_sha256:
+        raise EvidenceError('the replay layout was not made from this catalog file '
+                            f'(layout names {layout.get("catalog_sha256")}, catalog is {catalog_sha256})')
     rows = catalog['records'] + catalog['witnesses']
     ids = [r['id'] for r in rows]
     laid = [r['id'] for r in layout['records']]
+    if len(set(ids)) != len(ids):
+        raise EvidenceError(f'the catalog repeats {len(ids) - len(set(ids))} ids')
     if len(set(laid)) != len(laid) or set(laid) != set(ids):
         raise EvidenceError(f'the replay layout does not hold exactly this catalog ({len(set(laid) - set(ids))} '
                             f'unknown, {len(set(ids) - set(laid))} without a layout place)')
@@ -116,9 +122,11 @@ def main(argv=None):
     for name in ('catalog', 'allocation', 'replay', 'output'):
         p.add_argument(name, type=Path)
     a = p.parse_args(argv)
+    import hashlib
+    raw = a.catalog.read_bytes()
     try:
-        catalog, report = filter_catalog(json.loads(a.catalog.read_text()), json.loads(a.allocation.read_text()),
-                                         a.replay.read_text().splitlines())
+        catalog, report = filter_catalog(json.loads(raw), json.loads(a.allocation.read_text()),
+                                         a.replay.read_text().splitlines(), hashlib.sha256(raw).hexdigest())
     except EvidenceError as error:
         print(f'swift-filter: refused: {error}', file=sys.stderr)
         return 2
