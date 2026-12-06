@@ -184,11 +184,62 @@ static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descri
     }
     return keys==g[2];
 }
+/* A guest Swift class whose metadata the image emits complete: not generic and
+ * without metadata initialization (no resilient ancestor), so its address is
+ * the class's canonical metadata for the life of the process (Objective-C
+ * realization happens in place). The data word (+0x20) carries a Swift class
+ * bit from the image on; the descriptor is at +0x40. */
+static bool graph_fixed_guest_class(const context *c, uintptr_t address)
+{
+    if (!guest_range(c->guest,address,0x48) || !graph_memory(address,0x48,VM_PROT_READ)) return false;
+    const uintptr_t *metadata=(const void *)address;
+    if (!(metadata[4]&3)) return false;
+    uintptr_t descriptor=metadata[8];
+    if (!guest_range(c->guest,descriptor,4) || !graph_memory(descriptor,4,VM_PROT_READ)) return false;
+    uint32_t flags=*(const uint32_t *)descriptor;
+    return (flags&31)==16 && !(flags&0x80) && !((flags>>16)&3);
+}
+
+/* MD-7 late admission (experiment): a pass run after launch accepts a guest
+ * argument that the Swift runtime reports complete, whatever its kind of
+ * initialization. Launch admission keeps the fixed-object rule. */
+static bool graph_late;
+/* A guest type with singleton (in-place) metadata initialization is complete
+ * once its descriptor's SingletonMetadataCache holds the metadata: the ABI
+ * lets clients read that word with a dependency-ordered load, and it is never
+ * set before completion. Calling the runtime (swift_checkMetadataState) is
+ * not safe here: on a type whose initializer has not run it reads fields that
+ * are still empty. The trailing SingletonMetadataInitialization follows a
+ * non-generic value descriptor at 28 bytes, a class descriptor at 44 (48 with
+ * a resilient superclass); its incomplete-metadata pointer must name this
+ * very object, which proves the layout and that initialization is in place. */
+static int32_t graph_word32(uintptr_t address) { return *(const int32_t *)address; }
+static bool graph_guest_complete(const context *c, uintptr_t address)
+{
+    if (!guest_range(c->guest,address,0x48) || !graph_memory(address,0x48,VM_PROT_READ)) return false;
+    const uintptr_t *metadata=(const void *)address;
+    uintptr_t descriptor;size_t trailing;unsigned kind;
+    if (metadata[0]==0x200 || metadata[0]==0x201 || metadata[0]==0x202) {descriptor=metadata[1];trailing=28;kind=0;}
+    else if (metadata[0]>0x7ff && (metadata[4]&3)) {descriptor=metadata[8];trailing=44;kind=16;}
+    else return false;
+    if (!guest_range(c->guest,descriptor,60) || !graph_memory(descriptor,60,VM_PROT_READ)) return false;
+    uint32_t flags=(uint32_t)graph_word32(descriptor);
+    if (kind==16 && (flags>>29)&1) trailing+=4;
+    if ((kind==16 ? (flags&31)!=16 : (flags&31)!=17 && (flags&31)!=18) || (flags&0x80) || ((flags>>16)&3)!=1)
+        return false;
+    uintptr_t at=descriptor+trailing;
+    uintptr_t cache=at+(intptr_t)graph_word32(at), incomplete=at+4+(intptr_t)graph_word32(at+4);
+    if (incomplete!=address || !guest_range(c->guest,cache,16) || !graph_memory(cache,16,VM_PROT_READ)) return false;
+    return __atomic_load_n((const uintptr_t *)cache,__ATOMIC_ACQUIRE)==address;
+}
+
 static bool graph_fixed_guest_type(const context *c, uintptr_t address)
 {
     if (address<8 || address%8 || !guest_range(c->guest,address-8,24) ||
         !graph_memory(address-8,24,VM_PROT_READ)) return false;
+    if (graph_late && graph_guest_complete(c,address)) return true;
     const uintptr_t *metadata=(const void *)address;
+    if (metadata[0]>0x7ff) return graph_fixed_guest_class(c,address);   /* an isa pointer: a class */
     if (metadata[0]!=0x200 && metadata[0]!=0x201 && metadata[0]!=0x202) return false;
     uintptr_t descriptor=metadata[1];
     if (!guest_range(c->guest,descriptor,28) || !graph_memory(descriptor,28,VM_PROT_READ)) return false;
@@ -426,8 +477,12 @@ static bool graph_install(context *c, const void *bytes, size_t size, uint64_t p
     p.entries=a.entries;
     free(object_of);free(p.arguments);p.arguments=NULL;
     if (!admitted) {free(by_object);goto invalid;}
-    HAO_LOG(1,"swmd graph: %u/%u records registered, %u prebuilt objects adopted, %llu us\n",finished,n,*adopted,
-            (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000));
+    if (graph_late)
+        HAO_LOG(1,"swmd late: %u/%u records registered, %u newly adopted, %llu us\n",finished,n,*adopted,
+                (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000));
+    else
+        HAO_LOG(1,"swmd graph: %u/%u records registered, %u prebuilt objects adopted, %llu us\n",finished,n,*adopted,
+                (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000));
     if (hao_verbose>=2) {
         /* Which records were admitted and why the others were not, as one
          * digest: two runs (or two builds) admitted the same set exactly when
@@ -557,6 +612,30 @@ static bool graph_region_images(const void *region)
     return ok;
 }
 
+/* Late passes over the same entry, on one serial queue: what an earlier map
+ * holds is reused, what the runtime built meanwhile is refused (duplicate),
+ * and records whose guest arguments became complete are published in a new
+ * map. Times are seconds after launch admission. */
+static struct { context c; const void *entry; size_t size; uint64_t provider; } graph_pending;
+static void graph_late_pass(void *unused)
+{
+    (void)unused;
+    unsigned adopted=0;
+    graph_late=true;
+    memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
+    graph_install(&graph_pending.c,graph_pending.entry,graph_pending.size,graph_pending.provider,&adopted);
+    graph_regions_on=false;
+    graph_late=false;
+}
+static void graph_schedule_late(const context *c, const void *entry, size_t size, uint64_t provider)
+{
+    static const unsigned seconds[]={2,6,15,40};
+    graph_pending.c=*c;graph_pending.entry=entry;graph_pending.size=size;graph_pending.provider=provider;
+    dispatch_queue_t queue=dispatch_queue_create("hao.swmd.late",DISPATCH_QUEUE_SERIAL);
+    for (unsigned i=0;i<sizeof seconds/sizeof *seconds;i++)
+        dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW,(int64_t)seconds[i]*NSEC_PER_SEC),queue,NULL,graph_late_pass);
+}
+
 /* The region path: the provider found through the sidecar, checked in place
  * (v2, inside the cache, writable header, read-only region), the region and
  * its native-image binding checked, then this app's entry admitted. */
@@ -621,6 +700,7 @@ static bool graph_start_region(const hao_image *guest)
     bool accepted=graph_install(&c,entry,size,provider_offset,&adopted);
     graph_regions_on=false;
     HAO_LOG(1,"swmd region: entry from the %s %s\n",where,accepted?"admitted":"refused");
+    if (accepted) graph_schedule_late(&c,entry,size,provider_offset);
     return accepted;
 }
 
