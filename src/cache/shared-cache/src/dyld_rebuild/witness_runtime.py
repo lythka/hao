@@ -174,6 +174,11 @@ def developer_link(toolchain,code_address,data_address,output):
     return raw[file_offset:file_offset+file_size].ljust(text_size,b'\0'),symbols,command
 
 
+# swift-witness-runtime.h HAO_RUNTIME_BASE_BIAS: a slide-info v2 pointer to the cache base itself would be offset 0,
+# which dyld reads as null, so the function and tuple runtimes take base + this bias.
+RUNTIME_BASE_BIAS = 4096
+
+
 def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
            tuples=False,metadata_shapes=None,guest_region_size=0):
     output.mkdir(parents=True,exist_ok=False)
@@ -228,10 +233,10 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         if name in dict(FUNCTION_ENTRIES):
             # struct FunctionRuntime: table, lookup, key (the first entry), cache base for scalar key words,
             # the relocated original, and the two descriptors the extended entry's normalization compares.
-            fields=[table,p['lookup'],p['function_entries']['function'],p['base'],trampoline,
+            fields=[table,p['lookup'],p['function_entries']['function'],p['base']+RUNTIME_BASE_BIAS,trampoline,
                     p['never_descriptor'],p['error_protocol']]
         if name=='tuple':
-            fields=[table,p['lookup'],entry,p['base'],trampoline]
+            fields=[table,p['lookup'],entry,p['base']+RUNTIME_BASE_BIAS,trampoline]
         if name in ('objc_wrapper','existential'):
             # struct ObjCWrapperRuntime: no policy fields. The table is a top-level cache for this kind, so it is
             # consulted in every mode (KINDS.md: a mode change after launch must not change a wrapper's identity).

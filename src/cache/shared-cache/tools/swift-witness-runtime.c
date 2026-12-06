@@ -109,14 +109,15 @@ static const void *function_find(const struct FunctionRuntime *runtime,uintptr_t
   if (flags>>32 || (count && !params) || (hasFlags && count && !pflags) ||
       3+count*(hasFlags?2:1)+3>64) return 0;
   const void *rest[63];
+  const char *base=runtime->base-HAO_RUNTIME_BASE_BIAS;
   size_t n=0;
-  rest[n++]=runtime->base+flags;
+  rest[n++]=base+flags;
   rest[n++]=result;
   for (size_t i=0;i<count;i++) rest[n++]=params[i];
-  if (hasFlags) for (size_t i=0;i<count;i++) rest[n++]=runtime->base+pflags[i];
-  if (flags&FUNCTION_DIFFERENTIABLE) rest[n++]=runtime->base+diff;
+  if (hasFlags) for (size_t i=0;i<count;i++) rest[n++]=base+pflags[i];
+  if (flags&FUNCTION_DIFFERENTIABLE) rest[n++]=base+diff;
   if (flags&FUNCTION_GLOBAL_ACTOR) rest[n++]=actor;
-  if (flags&FUNCTION_EXTENDED) rest[n++]=runtime->base+ext;
+  if (flags&FUNCTION_EXTENDED) rest[n++]=base+ext;
   return hao_swmd_auxiliary(runtime->lookup,runtime->table,runtime->key,n,rest);
 }
 
@@ -204,8 +205,9 @@ struct TupleResponse hao_tuple_lookup(uintptr_t request,size_t flags,const void 
     for (size_t i=0;i<count;i++) rest[n++]=elements[i];
     uint32_t hash=0x811c9dc5u; size_t length=0;
     if (labels) for (;labels[length];length++) hash=(hash^(unsigned char)labels[length])*0x01000193u;
-    rest[n++]=runtime->base+length;
-    rest[n++]=runtime->base+hash;
+    const char *base=runtime->base-HAO_RUNTIME_BASE_BIAS;
+    rest[n++]=base+length;
+    rest[n++]=base+hash;
     const uintptr_t *found=hao_swmd_auxiliary(runtime->lookup,runtime->table,runtime->key,n,rest);
     if (found) {
       // Labels: the record's text against the request's (none and empty are the same).

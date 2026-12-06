@@ -172,7 +172,10 @@ class TupleRuntimeRecipeTests(unittest.TestCase):
     def test_tuple_family_fields(self):
         result = self.run_recipe(112)
         fields = [r['target'] for r in result['new_pointer_fields'] if 0x20300 <= r['address'] < 0x20328]
-        self.assertEqual(fields, [0x31000, 0x2300, 0x2900, 0x1000, result['families']['tuple']['trampoline']])
+        from dyld_rebuild.witness_runtime import RUNTIME_BASE_BIAS
+        self.assertEqual(fields, [0x31000, 0x2300, 0x2900, 0x1000 + RUNTIME_BASE_BIAS,
+                                  result['families']['tuple']['trampoline']])
+        self.assertNotIn(0x1000, {r['target'] for r in result['new_pointer_fields']})
         # The guest metadata provider header v2: magic, version 2, size 40, no map published, no region.
         self.assertEqual(result['guest_provider'], dict(version=2, address=0x20f00, offset=0x1ff00, size=40,
                                                         region_offset=0, region_size=0))
@@ -216,7 +219,7 @@ static __attribute__((swiftcall)) struct TupleResponse original(uintptr_t r,size
 }
 int main(void) {
   record[2]=(uintptr_t)"a b ";
-  hao_tuple_runtime=(struct TupleRuntime){&table,lookup,key,base,(const void *)original};
+  hao_tuple_runtime=(struct TupleRuntime){&table,lookup,key,base+HAO_RUNTIME_BASE_BIAS,(const void *)original};
   const void *elements[]={&e0,&e1};
   char temporary[8]; strcpy(temporary,"a b ");
   struct TupleResponse r=hao_tuple_lookup(0,2,elements,"a b ",0);

@@ -167,8 +167,10 @@ class FunctionRuntimeRecipeTests(unittest.TestCase):
         for i, (name, _) in enumerate(witness_runtime.FUNCTION_ENTRIES):
             config = 0x20100 + 0x40 * i
             fields = [r['target'] for r in result['new_pointer_fields'] if config <= r['address'] < config + 0x38]
-            self.assertEqual(fields, [0x31000, 0x2300, entries['function'], 0x1000,
+            self.assertEqual(fields, [0x31000, 0x2300, entries['function'], 0x1000 + witness_runtime.RUNTIME_BASE_BIAS,
                                       result['families'][name]['trampoline'], 0x4100, 0x4200])
+        # slide info v2 cannot express a pointer to the cache base (offset 0 is null): no field may target it
+        self.assertNotIn(0x1000, {r['target'] for r in result['new_pointer_fields']})
 
 
 @unittest.skipUnless(os.environ.get('SWIFT_WITNESS_RUNTIME_TOOLCHAIN'), 'set SWIFT_WITNESS_RUNTIME_TOOLCHAIN for the compiled redirect')
@@ -198,7 +200,7 @@ static const void *o8(uintptr_t f,uintptr_t d,const void *const *p,const uint32_
   (void)f;(void)d;(void)p;(void)pf;(void)r;(void)a;(void)e;(void)t; originals++; return &heap; }
 int main(void) {
   never[1]=(uintptr_t)&never_descriptor; error_existential[2]=(uintptr_t)&error_protocol;
-  struct FunctionRuntime c={&table,lookup,key,base,0,&never_descriptor,&error_protocol};
+  struct FunctionRuntime c={&table,lookup,key,base+HAO_RUNTIME_BASE_BIAS,0,&never_descriptor,&error_protocol};
   hao_function_runtime=c; hao_function_runtime.original=(const void *)o4;
   hao_function1_runtime=c; hao_function1_runtime.original=(const void *)o1;
   hao_function_extended_runtime=c; hao_function_extended_runtime.original=(const void *)o8;

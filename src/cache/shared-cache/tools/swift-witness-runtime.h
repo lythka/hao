@@ -57,11 +57,15 @@ const void *hao_existential_lookup(bool, const void *, size_t, const void *const
 // only when the flags say it is present). Scalars are encoded as cache offsets
 // (base + value), which dyld's table accepts. never and error are $ss5NeverOMn
 // and $ss5ErrorMp, for the thrown-error normalization the extended entry does.
+// The cache base reaches the function and tuple runtimes as base + HAO_RUNTIME_BASE_BIAS: a slide-info v2 pointer
+// holds its target's offset from the cache base and offset 0 means null (never slid), so no field can point at the
+// base itself.
+#define HAO_RUNTIME_BASE_BIAS 4096
 struct FunctionRuntime {
   const void *table;
   WitnessLookup *lookup;
   const char *key;
-  const char *base;
+  const char *base;                 // the cache base + HAO_RUNTIME_BASE_BIAS
   const void *original;
   const void *never;
   const void *error;
@@ -89,7 +93,7 @@ struct TupleRuntime {
   const void *table;
   WitnessLookup *lookup;
   const char *key;
-  const char *base;
+  const char *base;                 // the cache base + HAO_RUNTIME_BASE_BIAS
   const void *original;
 };
 extern struct TupleRuntime hao_tuple_runtime;
