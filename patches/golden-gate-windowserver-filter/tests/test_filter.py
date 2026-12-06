@@ -30,7 +30,7 @@ class FilterTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'vibrant'
             run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra',
-                '-Wno-unused-function', '-Werror', PATCH/'tests/vibrant_test.c', '-o', exe)
+                '-Wno-unused-function', '-Werror', SHIM/'tests/vibrant_test.c', '-o', exe)
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
 

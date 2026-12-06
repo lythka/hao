@@ -2,7 +2,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
-#include "../src/adapter.h"
+#include "../adapter.h"
 
 static void je(unsigned char out[6], uintptr_t at, uintptr_t target)
 {
