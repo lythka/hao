@@ -20,7 +20,7 @@ typedef struct {
     unsigned watchdog;          /* HAO_WATCHDOG=N seconds (open tier: it takes SIGALRM and exits 124) */
     unsigned jit_cache_mb;      /* HAO_JIT_CACHE_MB=N: translated-code space (0 = default) */
     unsigned swmd_source;       /* HAO_SWMD_SOURCE=file|region|auto: guest metadata records from .swmd files (0), the
-                                   cache family's region only (1), or the region else files (2) (swmd_graph_runtime.inc) */
+                                   cache family's region only (1), or the region else files (2, default) (swmd_graph_runtime.inc) */
     unsigned aot_limit_kb;      /* HAO_AOT_LIMIT_KB=N: AOT loading's memory limit instead of the kernel's (tests; jit.c aot_fits) */
     uint64_t cpu_clear;         /* HAO_CPU_FEATURES=HEX (tests): the optional CPU features (hao/cpufeat.h) the mask
                                    leaves out, which hao then never uses; it can only clear bits (a value that is not

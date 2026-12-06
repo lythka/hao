@@ -444,8 +444,8 @@ entry addresses. A process that needs to run without direct chaining uses
 the previous backend.
 
 Prebuilt guest Swift metadata can also come from the shared-cache family
-itself (HAO_SWMD_SOURCE=region, or auto for the region else files; files stay
-the default). The family's sidecar (`hao-cache-provider`) is read only beside the
+itself (HAO_SWMD_SOURCE=region, or auto, the default, for the region else files;
+HAO_SWMD_SOURCE=file reads files only). The family's sidecar (`hao-cache-provider`) is read only beside the
 system's own cache file, must be a root-owned regular file not writable by others, and must name
 the UUID of the cache the process mapped. The provider header it points to is
 checked in place (version 2, inside the cache, writable), the region must lie

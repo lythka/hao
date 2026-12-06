@@ -132,6 +132,7 @@ static bool env_on(hao_opts_t *o, char **envp, const char *name, int tier)
 void hao_opts_parse(hao_opts_t *o, char **envp, const char *flags, const char *bootargs, bool pid1, int tier)
 {
     memset(o, 0, sizeof *o);
+    o->swmd_source = 2;   /* guest metadata records: the cache's region, else .swmd files */
     if (bootargs) {
         char ba[1024];
         snprintf(ba, sizeof ba, "%s", bootargs);

@@ -629,7 +629,7 @@ static bool graph_start_region(const hao_image *guest)
 void hao_swmd_graph_start(const hao_image *guest)
 {
     if (!guest || guest->is_dylib || !guest->has_uuid || !guest->cdhash_type || guest->objc_prepared_early) return;
-    /* HAO_SWMD_SOURCE: file (default until the region path is proven), region, or auto (region, else file). */
+    /* HAO_SWMD_SOURCE: file, region, or auto (the default: region, else file). */
     if (hao_opt.swmd_source) {
         if (graph_start_region(guest) || hao_opt.swmd_source==1) return;
     }
