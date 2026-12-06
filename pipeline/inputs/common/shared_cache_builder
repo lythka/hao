@@ -4,4 +4,6 @@
 # unchanged.
 # 20261205: the producer with the guest metadata provider (rows shared_cache_runtime_object 4d65e9a3,
 # shared_cache_witness_template bb231222); the catalog is unchanged (swift_metadata_catalog 62511cee).
-eacdd4a7c525e9fa9fa95bd83c97f8b87e327638c617cc8f3b5762c14193af9a store/artifacts/cache-builder-20261205-48311e94f7e7/cache-builder.tar.gz
+# 20261206: the catalog verified by a replay of exactly its bytes (110,246 records, 29,248 witnesses; swift_metadata_catalog
+# cbdde03d) and the producer with the function and tuple base bias.
+a85ef8427082ca0fb908d8dff4f985df8d5cceb068e2a9a4226de5ea0a1744a0 store/artifacts/cache-builder-20261206-a8c9a402ed8f/cache-builder.tar.gz
