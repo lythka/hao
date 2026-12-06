@@ -90,6 +90,17 @@ class GraphTests(unittest.TestCase):
         with patch('dyld_rebuild.swift_metadata.References', return_value=references()):
             self.assertEqual(len(portable.bind(family())['records']), 1)
 
+    def test_scalar_key_words_round_trip(self):
+        """A function type's key holds its flags as a value: the graph keeps it as one (native capture of `yyc`)."""
+        row = dict(id='f', name='yyc', record_kind='function', key=[dict(scalar=0x4000000)],
+                   data='00'*32, metadata_offset=8, pointers=[dict(offset=0, ref=reference(8))])
+        catalog = dict(schema=4, kind='swift-dependency-catalog', source_cache_uuid='source',
+                       loads=['/Swift'], records=[row], witnesses=[])
+        portable = graph()
+        portable.import_catalog(catalog)
+        self.assertEqual(portable.document['objects']['f']['key'], [dict(kind='scalar', value=0x4000000)])
+        self.assertEqual(portable.catalog(), catalog)
+
     def test_full_existing_catalog_round_trip(self):
         store = os.environ.get('SHARED_CACHE_STORE')
         path = Path(store or '/nonexistent') / 'artifacts/swift-dependencies-25G332-20261031-6a4c9b536c3d/catalog.json'
