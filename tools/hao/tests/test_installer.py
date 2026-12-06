@@ -824,5 +824,47 @@ class PrelinkedKit(unittest.TestCase):
             self.assertEqual(kit.resolve(), INST.prepare_kit(a, c, None))
 
 
+
+class MultiModelSelectionTest(unittest.TestCase):
+    def test_release_assembly_matches_target_profile_or_yields_to_checkout(self):
+        rel = {
+            'assembly': 'mbp92-26B131',
+            'target': 'mbp92',
+            'profiles': {
+                'golden-gate-26B131': {'assembly': 'mbp92-26B131', 'target': 'mbp92'},
+                'mbp82-26B131': {'assembly': 'mbp82-26B131', 'target': 'mbp82'},
+            },
+        }
+        self.assertEqual(INST.release_assembly(rel, None, target='mbp92'), 'mbp92-26B131')
+        self.assertEqual(INST.release_assembly(rel, None, target='mbp82'), 'mbp82-26B131')
+        single = {'assembly': 'mbp92-26B131', 'target': 'mbp92'}
+        self.assertEqual(INST.release_assembly(single, None, target='mbp92'), 'mbp92-26B131')
+        self.assertIsNone(INST.release_assembly(single, None, target='mbp82'))
+        self.assertEqual(INST.release_assembly(single, None, target=None), 'mbp92-26B131')
+
+    def test_ask_mac_lists_recorded_unproven_models_only_with_flag(self):
+        orig = INST.recorded_unproven_models
+        orig_t = INST.DETECT.target_for_model
+        INST.recorded_unproven_models = lambda rel: ['MacBookPro8,2']
+        INST.DETECT.target_for_model = lambda m: ('mbp82', {'gpu': 'Intel HD 3000 + AMD HD 6490M'}) if m == 'MacBookPro8,2' else orig_t(m)
+        try:
+            host = FakeMac()
+            rel = {'assembly': 'mbp92-26B131', 'proven_models': ['MacBookPro9,2']}
+            c1, out1, _ = console(['1'])
+            a1 = ns(unproven=False)
+            INST.ask_mac(a1, c1, host, rel)
+            self.assertEqual(a1.model, 'MacBookPro9,2')
+            self.assertNotIn('MacBookPro8,2', out1.getvalue())
+
+            c2, out2, _ = console(['2'])
+            a2 = ns(unproven=True)
+            INST.ask_mac(a2, c2, host, rel)
+            self.assertEqual(a2.model, 'MacBookPro8,2')
+            self.assertIn('2  MacBookPro8,2', out2.getvalue())
+            self.assertIn('(unproven)', out2.getvalue())
+        finally:
+            INST.recorded_unproven_models = orig
+            INST.DETECT.target_for_model = orig_t
+
 if __name__ == '__main__':
     unittest.main()

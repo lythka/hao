@@ -110,6 +110,23 @@ def proven_models(release):
     return out
 
 
+def recorded_unproven_models(release):
+    """Models with both a pipeline target and a recorded OCLP profile that are not in proven_models(release)."""
+    proven = set(proven_models(release))
+    out = []
+    for p in sorted(DETECT.TARGETS.glob('*.json')):
+        data = json.loads(p.read_text())
+        model = data.get('model')
+        if not model or data.get('generic') or model in proven:
+            continue
+        try:
+            DETECT.for_model(model)
+        except DETECT.DetectError:
+            continue
+        out.append(model)
+    return out
+
+
 GENERIC_LABEL = 'the generic image: software graphics, no GPU acceleration; a test baseline'
 
 
@@ -124,6 +141,10 @@ def ask_mac(a, c, host, release):
     for model in proven_models(release):
         _, target = DETECT.target_for_model(model)
         choices.append(('%-14s %s  (proven)' % (model, (target or {}).get('gpu') or ''), ('model', model)))
+    if getattr(a, 'unproven', False):
+        for model in recorded_unproven_models(release):
+            _, target = DETECT.target_for_model(model)
+            choices.append(('%-14s %s  (unproven)' % (model, (target or {}).get('gpu') or ''), ('model', model)))
     intel = host.run(['uname', '-m'], check=False).stdout.decode(errors='replace').strip() == 'x86_64'
     if intel:
         choices.append(('This Mac (you are running hao on the Mac you will install on)', ('detect', None)))
@@ -161,10 +182,21 @@ def ask_mac(a, c, host, release):
         a.profile = str(Path(path).expanduser())
 
 
-def release_assembly(release, image=None):
-    """The assembly RELEASE builds for image profile IMAGE (its "profiles"), else its top-level assembly (the first
-    profile's: a release that knows no profiles has only that one)."""
+def release_assembly(release, image=None, target=None):
+    """The assembly RELEASE builds for image profile IMAGE (its "profiles"), or for TARGET when IMAGE is absent,
+    else its top-level assembly (the first profile's: a release that knows no profiles has only that one)."""
     if not image:
+        if target:
+            for entry in (release.get('profiles') or {}).values():
+                if entry.get('target') == target:
+                    return entry['assembly']
+            if release.get('target') and release.get('target') != target:
+                return None
+            top = release.get('assembly')
+            if top:
+                asm_path = BUILD.ASSEMBLIES / (top + '.json')
+                if asm_path.is_file() and json.loads(asm_path.read_text()).get('target') != target:
+                    return None
         return release.get('assembly')
     entry = (release.get('profiles') or {}).get(image)
     if entry is None:
@@ -502,7 +534,17 @@ def create_installer(a, c, host, acquire=None):
             raise no_release(release_path)
     ask_mac(a, c, host, release)
     if release and not getattr(a, 'assembly', None):
-        a.assembly = release_assembly(release, BUILD.image_profile(a))
+        target = None
+        if getattr(a, 'profile_data', None):
+            target = a.profile_data.get('target')
+        elif getattr(a, 'model', None):
+            target, _ = DETECT.target_for_model(a.model)
+        elif getattr(a, 'profile', None) and not BUILD.image_profile(a):
+            try:
+                target = json.loads(Path(a.profile).expanduser().read_text()).get('target')
+            except (OSError, ValueError):
+                target = None
+        a.assembly = release_assembly(release, BUILD.image_profile(a), target=target)
     if getattr(a, 'kit', None) and not getattr(a, 'assembly', None):
         a.assembly = kit_assembly(a.kit)
     if release:

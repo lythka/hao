@@ -41,7 +41,7 @@ def build(psp_root, psp_archive, rsr_repair, output, profile_path=HERE/'profiles
     if archive_sha != profile['psp_sha256']:
         raise ValueError('PSP archive differs from the hardware profile input')
     output = Path(output); output.mkdir(parents=True, exist_ok=False)
-    selected = sorted({entry['support_package_relative_path'] for entry in profile['entries']})
+    selected = sorted({entry['support_package_relative_path'] for entry in profile['entries'] if entry.get('support_package_relative_path')})
     for relative in selected:
         source = Path(psp_root)/relative
         if not source.exists():
@@ -78,6 +78,7 @@ def main():
     make = sub.add_parser('build')
     for name in ('psp-root','psp-archive','rsr-repair','out'):
         make.add_argument('--'+name,type=Path,required=True)
+    make.add_argument('--profile',type=Path,default=HERE/'profiles/mbp92.json')
     apply = sub.add_parser('apply')
     for name in ('artifact','system-root','data-root'):
         apply.add_argument('--'+name,type=Path,required=True)
@@ -85,7 +86,7 @@ def main():
     apply.add_argument('--report',type=Path)
     args = parser.parse_args()
     if args.command == 'build':
-        print(build(args.psp_root,args.psp_archive,args.rsr_repair,args.out))
+        print(build(args.psp_root,args.psp_archive,args.rsr_repair,args.out,args.profile))
     else:
         result = runpy.run_path(str(HERE/'lib/installer.py'))['apply'](args.artifact,args.system_root,args.data_root,args.owner)
         body = json.dumps(result,indent=2)+'\n'

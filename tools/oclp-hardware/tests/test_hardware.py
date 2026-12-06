@@ -140,6 +140,35 @@ class Hardware(unittest.TestCase):
             self.assertTrue((extensions/'Keep.kext').is_dir())
             self.assertTrue((data/'Library/Relocated Extensions/Ancient.kext').is_dir())
 
+    def test_remove_system_volume_deletes_existing_and_skips_missing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            profile, profile_path, psp, archive, rsr = self.inputs(root)
+            profile['patchset_order'] = list(profile['patchset_order']) + ['Non-Metal Cleanup']
+            profile['entries'] = list(profile['entries']) + [
+                {'patch': 'Non-Metal Cleanup', 'operation': 'Remove System Volume',
+                 'destination': '/System/Library/Extensions/IncompatibleMetal.kext'},
+                {'patch': 'Non-Metal Cleanup', 'operation': 'Remove System Volume',
+                 'destination': '/System/Library/Extensions/AlreadyAbsent.kext'},
+            ]
+            profile_path.write_text(json.dumps(profile))
+            artifact = TOOL['build'](psp, archive, rsr, root/'artifact', profile_path)
+            system, data = self.target(root, profile)
+            victim = system/'System/Library/Extensions/IncompatibleMetal.kext'
+            (victim/'Contents').mkdir(parents=True)
+            (victim/'Contents/Info.plist').write_text('remove me')
+            shutil.rmtree(psp)
+            command = [sys.executable, '-I', '-B', str(artifact/'install-tools/apply'), 'apply',
+                       '--artifact', str(artifact), '--system-root', str(system),
+                       '--data-root', str(data), '--owner', OWNER]
+            result = subprocess.run(command, cwd='/private/tmp', capture_output=True, text=True)
+            self.assertEqual(0, result.returncode, result.stderr)
+            applied = json.loads(result.stdout)
+            self.assertEqual(25, len(applied['installed']))
+            self.assertEqual(['/System/Library/Extensions/IncompatibleMetal.kext'], applied['removed'])
+            self.assertFalse(victim.exists())
+            self.assertFalse((system/'System/Library/Extensions/AlreadyAbsent.kext').exists())
+
     def test_live_root_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'offline System/Data'):
             INSTALL['apply']('/unused','/','/unused')
