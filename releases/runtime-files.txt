@@ -841,6 +841,9 @@ tests/host/swmd_graph.c
 tests/host/swmd_provider.c
 tests/host/swmd_admit.c
 tests/host/swmd_late.c
+tests/host/swmd_real.c
+tests/host/swmd_real.swift
+tests/host/swmd_real_data.c
 tests/host/swmd_region.c
 tests/host/test_x86_emit.c
 tests/host/traps.c
