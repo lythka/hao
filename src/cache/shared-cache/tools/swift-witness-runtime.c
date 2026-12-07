@@ -253,14 +253,62 @@ static const void *hao_metadata_catalog(const struct MetadataRuntime *runtime,co
 // completion for a prespecialization hit, so this is where Swift's objc_readClassPair would have been. A record
 // whose registration failed is never returned: 0, and Swift constructs the key itself.
 __attribute__((used)) const int hao_class_registration=1;   // the producer installs class records only with this
+__attribute__((used)) const int hao_metadata_packs=1;      // the producer installs pack-keyed records only with this
+// (count, elements) order of a static pack against N ELEMENTS: <0, 0, >0.
+static int hao_pack_order(uintptr_t pack,const uintptr_t *elements,uintptr_t n) {
+  const uintptr_t *own=(const uintptr_t *)(pack&~(uintptr_t)1);
+  if (own[-1]!=n) return own[-1]<n ? -1 : 1;
+  for (uintptr_t i=0;i<n;i++) if (own[i]!=elements[i]) return own[i]<elements[i] ? -1 : 1;
+  return 0;
+}
+// Swift keys a generic type with type packs by [a length per shape class][metadata or a metadata pack per key
+// parameter][witness tables] (GenericPackShapeHeader after the requirements) and compares packs by their elements;
+// the tables here hold each pack-keyed record under the static pack of its elements. ARGUMENTS unchanged for a
+// descriptor without packs; else LOCAL with each metadata pack replaced by the static one with its elements; 0 when
+// one has none (or the pack is of witness tables): no hao record can match.
+static const void *const *hao_metadata_pack_arguments(const struct MetadataRuntime *runtime,const void *descriptor,
+                                                      const void *const *arguments,const void **local) {
+  const uint32_t *d=descriptor;
+  unsigned kind=d[0]&31;
+  if (!(d[0]&0x80) || (kind!=17 && kind!=18)) return arguments;
+  const uint16_t *g=(const void *)(d+9);
+  if (!(g[3]&1)) return arguments;
+  unsigned params=g[0],requirements=g[1],count=g[2];
+  if (count>63) return 0;
+  const unsigned char *param=(const void *)(d+11);
+  const uint32_t *req=(const void *)(param+((params+3)&~3u));
+  const uint16_t *h=(const void *)(req+3*requirements);
+  unsigned npacks=h[0],shapes=h[1];
+  for (unsigned i=0;i<count;i++) local[i]=arguments[i];
+  for (unsigned i=0;i<npacks;i++) {
+    const uint16_t *p=h+2+4*i;
+    if (p[0]!=0 || p[1]>=count || p[2]>=shapes) return 0;
+    uintptr_t n=(uintptr_t)arguments[p[2]];
+    const uintptr_t *elements=(const uintptr_t *)((uintptr_t)arguments[p[1]]&~(uintptr_t)1);
+    if (n>63) return 0;
+    size_t low=0,high=runtime->pack_count;
+    while (low<high) {
+      size_t mid=low+(high-low)/2;
+      if (hao_pack_order(runtime->packs[mid],elements,n)<0) low=mid+1;
+      else high=mid;
+    }
+    if (low==runtime->pack_count || hao_pack_order(runtime->packs[low],elements,n)) return 0;
+    local[p[1]]=(const void *)runtime->packs[low];
+  }
+  return local;
+}
 const void *hao_metadata_lookup(const void *descriptor,const void *const *arguments) {
   const struct MetadataRuntime *runtime=&hao_metadata_runtime;
+  const void *local[63];
+  const void *const *keyed=hao_metadata_pack_arguments(runtime,descriptor,arguments,local);
+  // Apple's table first with the caller's own words, as before; then, for a pack-generic key, with hao's packs.
   const void *found=runtime->original(descriptor,arguments);
+  if (!found && keyed && keyed!=arguments) found=runtime->original(descriptor,keyed);
   if(found)return hao_class_ready(&runtime->classes,found);
   found=hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_GENERIC,
                               (uintptr_t)descriptor,0,(const uintptr_t *)arguments);
   if(found)return found;
-  found=hao_metadata_catalog(runtime,descriptor,arguments);
+  found=keyed ? hao_metadata_catalog(runtime,descriptor,keyed) : 0;
   if(found)return hao_class_ready(&runtime->classes,found);
   return hao_swmd_provider_miss(&hao_swmd_extension,descriptor,arguments);
 }

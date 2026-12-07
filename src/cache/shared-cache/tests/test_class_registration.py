@@ -280,3 +280,45 @@ class ClassRegistration(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+PACKS_FIXTURE = ROOT / 'tests/swift-metadata-packs.c'
+PACK_MUTANTS = {
+    'normalized lookup removed': ('  if (!found && keyed && keyed!=arguments) found=runtime->original(descriptor,keyed);\n', ''),
+    'count not compared': ('  if (own[-1]!=n) return own[-1]<n ? -1 : 1;\n', ''),
+}
+
+
+class MetadataPacks(unittest.TestCase):
+    """hao_metadata_lookup with a pack-generic key (swift-witness-runtime.c hao_metadata_pack_arguments): a caller's
+    own pack finds the record kept under the static pack of the same elements; other elements or another length miss;
+    a key without packs is looked up once with the caller's words. Each mutant of the runtime fails the fixture."""
+
+    def run_fixture(self, tmp, source=None):
+        tools = Path(tmp) / 'tools'
+        shutil.copytree(ROOT / 'tools', tools)
+        if source:
+            (tools / 'swift-witness-runtime.c').write_text(source)
+        runtime, binary = Path(tmp) / 'runtime.o', Path(tmp) / 'packs'
+        subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(tools), '-c',
+                        str(tools / 'swift-witness-runtime.c'), '-o', str(runtime)], check=True)
+        subprocess.run([*clang(), '-arch', 'x86_64', '-O1', '-Wall', '-Wextra', '-Werror', '-I', str(tools),
+                        str(PACKS_FIXTURE), str(runtime), '-o', str(binary)], check=True)
+        subprocess.run(['codesign', '-fs', '-', str(binary)], check=True, capture_output=True)
+        return subprocess.run(['arch', '-x86_64', str(binary)], capture_output=True, text=True, timeout=60)
+
+    @unittest.skipUnless(rosetta(), 'needs x86_64 execution')
+    def test_pack_keyed_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run = self.run_fixture(tmp)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        self.assertTrue(json.loads(run.stdout.splitlines()[-1])['packs'])
+
+    @unittest.skipUnless(rosetta(), 'needs x86_64 execution')
+    def test_mutants_fail(self):
+        original = (ROOT / 'tools/swift-witness-runtime.c').read_text()
+        for name, (old, new) in PACK_MUTANTS.items():
+            with self.subTest(mutant=name), tempfile.TemporaryDirectory() as tmp:
+                self.assertIn(old, original)
+                run = self.run_fixture(tmp, original.replace(old, new, 1))
+                self.assertNotEqual(run.returncode, 0, name)

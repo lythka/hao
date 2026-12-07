@@ -196,6 +196,12 @@ def class_table(address,count,globals_count=0):
                 end=pairs+16*globals_count)
 
 
+def pack_table_address(shape_address,metadata_shapes,classes,globals_count):
+    """Where the static pack table lies in the runtime data page: after the class table, else after the shapes."""
+    after=shape_address+16*len(metadata_shapes or ())
+    return class_table(after,len(classes),globals_count)['end'] if classes else after
+
+
 def class_functions(family):
     """objc_readClassPair, sched_yield, pthread_self, dyld_image_header_containing_address in FAMILY."""
     from .runtime_probes import cached_symbols
@@ -206,7 +212,7 @@ def class_functions(family):
 
 
 def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
-           tuples=False,metadata_shapes=None,guest_region_size=0,classes=(),class_globals=None):
+           tuples=False,metadata_shapes=None,guest_region_size=0,classes=(),class_globals=None,packs=()):
     """CLASSES: the address points of hao-added generic class records; the metadata redirect registers each with
     Objective-C before a hit returns it (swift-class-registration.h, METADATA-CONTRACT 4.3), so it is installed
     whenever there are any, with or without normalized shapes. CLASS_GLOBALS {address: [(global, offset)]}: the field
@@ -239,7 +245,10 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
     if functions:
         families += [(name,p['function_entries'][name],layout['swift_metatype_table']['address'])
                      for name,_ in FUNCTION_ENTRIES]
-    if metadata_shapes or classes:
+    if metadata_shapes or classes or packs:
+        require(not packs or '_hao_metadata_packs' in symbols,
+                'pack-keyed records need the witness runtime that looks packs up by their elements: rebuild '
+                'runtime-helpers from this source')
         require(not classes or '_hao_class_registration' in symbols,
                 'class records need the witness runtime that registers them before a hit returns them: rebuild '
                 'runtime-helpers from this source (METADATA-CONTRACT 4.3)')
@@ -290,6 +299,11 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
                          *class_functions(family),table_layout['image_info'],
                          table_layout.get('global_starts'),table_layout.get('global_pairs')]
                 scalar_fields.append((config-data_address+56,struct.pack('<Q',len(classes))))
+            if packs:
+                # struct MetadataRuntime's packs and pack_count follow the class registration (offset 136): the
+                # sorted static pack pointers, after the class table (or the shapes)
+                fields+=[None]*(17-len(fields))+[pack_table_address(shape_address,metadata_shapes,classes,globals_count)]
+                scalar_fields.append((config-data_address+144,struct.pack('<Q',len(packs))))
         require(config>=data_address,'runtime configuration precedes data reservation')
         data_size=max(data_size,config-data_address+len(fields)*8)
         pointers.extend(dict(address=config+8*i,target=target) for i,target in enumerate(fields) if target)
@@ -304,7 +318,7 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
     region=layout.get('swift_guest_records')
     region_offset=region['address']-p['base'] if region and guest_region_size else 0
     scalar_fields.append((extension-data_address,provider_header(region_offset,guest_region_size if region_offset else 0)))
-    if metadata_shapes or classes:
+    if metadata_shapes or classes or packs:
         require(data_size<=4096,'Swift runtime configuration overlaps metadata shapes')
         for i,(descriptor,(types,count)) in enumerate(sorted((metadata_shapes or {}).items())):
             address=shape_address+i*16
@@ -331,6 +345,10 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
             starts.append(pair)
             scalar_fields.append((table_layout['global_starts']-data_address,struct.pack(f'<{len(starts)}I',*starts)))
         data_size=table_layout['end']-data_address
+    if packs:
+        at=pack_table_address(shape_address,metadata_shapes,classes,globals_count)
+        pointers.extend(dict(address=at+8*i,target=a) for i,a in enumerate(packs))
+        data_size=at+8*len(packs)-data_address
     require(len(blob)<=layout['swift_runtime_code']['reserve'] and data_size<=layout['swift_runtime_data']['reserve'],
             'Swift runtime exceeds producer reservation')
     data=bytearray(data_size)

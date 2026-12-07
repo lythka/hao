@@ -422,7 +422,7 @@ def _materialize_records(metadata, witnesses, family, address):
     entries, roots = pointer_entries(family)
     original = {key:list(value) for key,value in entries.items()}
     # The source ABI is v1.4 (enforced by pointer_entries); it has no witness map.
-    witness_entries, metatype_entries = {}, {}
+    witness_entries, metatype_entries, pack_entries = {}, {}, {}
     base = roots['base']
     pending = {record_id(r):r for r in metadata+witnesses}
     require(pending and len(pending)==len(metadata)+len(witnesses), 'empty or duplicate Swift catalog')
@@ -432,7 +432,7 @@ def _materialize_records(metadata, witnesses, family, address):
     # descriptor. Keep exact map keys, but give equivalent keys one identity.
     # Captured ABI layouts also describe retained records of that descriptor.
     layouts = {refs.decode(r['key'][0])-base:r['type_arguments'] for r in metadata
-               if 'type_arguments' in r}
+               if 'type_arguments' in r and r.get('record_kind') not in ('metadata-pack', 'witness-pack')}
     witness_descriptors, canonical = {}, {}
     reader = None
     def witness_descriptor(offset):
@@ -464,6 +464,33 @@ def _materialize_records(metadata, witnesses, family, address):
         require(ready, 'cyclic or missing Swift owned dependency')
         for name in ready:
             row = pending.pop(name)
+            if row.get('record_kind') in ('metadata-pack', 'witness-pack'):
+                # A parameter pack (swift_abi.pack; hao-runtime docs/swift-metadata.md, "Parameter packs"): its
+                # count word, then its elements. A pack is never looked up by key: the records that use one name
+                # it, and Swift's caches compare packs by their elements. Its pointer is its first element's
+                # address tagged 1 (on heap: static storage lives as long as the process), the count in the word
+                # before, as swift_allocateMetadataPack hands one out; equal packs share one allocation.
+                key = tuple(decode(ref)-base for ref in row['key'])
+                if key in pack_entries:
+                    resolved[name] = pack_entries[key]
+                    records.append(dict(id=name,name=row['name'],kind='pack',key=list(key),address=resolved[name],
+                                        existing=True,abi_family=row['record_kind']))
+                    continue
+                blob = bytes.fromhex(row['data'])
+                count = len(key)-1
+                require(row['metadata_offset']==0 and len(blob)==8*(1+count) and
+                        int.from_bytes(blob[:8],'little')==count and
+                        sorted(p['offset'] for p in row['pointers'])==[8+8*i for i in range(count)],
+                        'invalid Swift pack allocation')
+                start = len(data)
+                data.extend(blob)
+                for p in row['pointers']:
+                    pointers.append(dict(address=address+start+p['offset'],target=decode(p['ref'],start)))
+                resolved[name] = pack_entries[key] = address+start+8+1
+                records.append(dict(id=name,name=row['name'],kind='pack',key=list(key),address=resolved[name],
+                                    existing=False,offset=start,size=len(blob),address_point=8,
+                                    abi_family=row['record_kind']))
+                continue
             is_witness = name in witness_ids
             kind = 'protocol-witness' if is_witness else 'metadata'
             # Constructor-keyed kinds (metatypes, Objective-C class wrappers) share one table; the first key
@@ -534,8 +561,11 @@ def _materialize_records(metadata, witnesses, family, address):
         require(shapes.setdefault(key[0],shape)==shape, 'inconsistent metadata descriptor key arity')
         semantic = runtime_key(key)
         require(normalized.setdefault(semantic,values)==values, 'conflicting normalized metadata identities')
+    # The static packs in the order the runtime searches them (swift-witness-runtime.c hao_metadata_pack_arguments):
+    # by count, then by element address (every element lies in the cache, so the slide keeps this order).
+    packs = [address for key, address in sorted(pack_entries.items(), key=lambda item: (len(item[0]) - 1, item[0][1:]))]
     return dict(data=bytes(data),pointers=pointers,metadata_entries=entries,witness_entries=witness_entries,metatype_entries=metatype_entries,
-                normalized_entries=normalized,metadata_shapes=shapes,
+                normalized_entries=normalized,metadata_shapes=shapes,packs=packs,
                 roots=roots,records=records,original=original)
 
 

@@ -114,6 +114,11 @@ struct MetadataRuntime {
   size_t count;
   // hao-added generic class records, registered with Objective-C before a hit returns them (METADATA-CONTRACT 4.3)
   struct HaoClassRegistration classes;
+  // hao-added static metadata packs (hao-runtime docs/swift-metadata.md, "Parameter packs"): each its first element's
+  // address tagged 1, its count in the word before; sorted by (count, elements). A pack-generic record's key names
+  // one of these; a lookup's own pack (Swift's interned or a caller's stack pack) is replaced by the equal one here.
+  const uintptr_t *packs;
+  size_t pack_count;
 };
 extern struct MetadataRuntime hao_metadata_runtime;
 const void *hao_metadata_lookup(const void *, const void *const *);

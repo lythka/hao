@@ -129,7 +129,8 @@ def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
                            class_globals=globals_set,
                            objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
                            functions='function' in present,tuples='tuple' in present,
-                           metadata_shapes=result['metadata_shapes'],guest_region_size=len(region))
+                           metadata_shapes=result['metadata_shapes'],guest_region_size=len(region),
+                           packs=result.get('packs',()))
     for row in blobs:
         require(len(bytes.fromhex(row['data']))<=layout[row['reservation']]['reserve'],'Swift dependency allocation too small')
     metadata_address=layout['swift_table']['address']

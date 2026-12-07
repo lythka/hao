@@ -215,7 +215,7 @@ int main(int argc, char **argv) {
     int up_shape = (uintptr_t)super_descriptor < (uintptr_t)sub_descriptor;
     shapes[up_shape ? 0 : 1] = (struct MetadataShape){super_descriptor, 1, 1};
     shapes[up_shape ? 1 : 0] = (struct MetadataShape){sub_descriptor, 2, 2};
-    hao_metadata_runtime = (struct MetadataRuntime){&mode, shapes, normalized_lookup, original, shapes, 2, config};
+    hao_metadata_runtime = (struct MetadataRuntime){&mode, shapes, normalized_lookup, original, shapes, 2, config, 0, 0};
     normalized = !strcmp(m, "normalized");
 #else
     CHECK(strcmp(m, "normalized"));
