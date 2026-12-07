@@ -1,6 +1,12 @@
 /* Immutable app-relative metadata maps shared with the cache lookup provider.
- * Publication happens before the guest image is registered with Swift. Entries
- * must have a key depending on that image; later replacement is forbidden.
+ * Entries must have a key depending on the guest image. Maps of every family
+ * are published before that image is registered with Swift (launch
+ * admission). After it, while the app runs, only generic entries are
+ * published, each registered through Swift's generic metadata cache, whose
+ * allocating owner is the only requester that consults this provider; witness
+ * and auxiliary entries, answered by the provider directly, are never
+ * published then (src/swmd_admit.h). An entry never replaces an object
+ * already canonical: a value is cleared only before anyone could get it.
  * The producer and loader independently validate extents and ABI identities. */
 #ifndef HAO_SWMD_PROVIDER_H
 #define HAO_SWMD_PROVIDER_H
