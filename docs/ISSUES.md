@@ -8942,3 +8942,16 @@ No shared runtime value, ownership or callback defect has been established by
 this investigation. A native ARM run of the same Weather workload and a matched
 Tahoe application comparison remain untested. No runtime code change or release
 image acceptance is claimed.
+
+A scrolling follow-up distinguishes wheel input from paired synthetic gesture
+input. The latter reaches Catalyst's gesture handler with usable movement
+and reveals subsequent graph-update and rendering costs. Four short gestures
+spent 260 ms of main-thread CPU in the installed unoptimized framebuffer
+shim's lowering and draw-input scans. In a separate single-gesture trace,
+GraphHost.flushTransactions used 505 ms inclusive CPU across 733 calls, with
+a 38.5 ms maximum; these are instrumented function intervals, not frame times
+or independent nonrecursive costs. Weather's measured geometry getter itself
+was inexpensive. Callback counts alone do not identify runtime overhead or a
+semantic defect. Physical trackpad/momentum input and the identical native ARM
+workload remain untested. The temporary input helper and its original permission
+records were restored and checked; runtime and Apple code were unchanged.
