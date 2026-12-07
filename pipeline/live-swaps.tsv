@@ -307,3 +307,5 @@ c013897f36d75bbea5482cea2f003708e880c17ba390f8ab2802743df9dcb719	/usr/lib/hao/ao
 ff7e21c4024a498d338b9760b095e23322fe20a92e01acab74a56a3d8ed99ff3	/usr/lib/hao/aot/80d55a140fc33236ae03092b148ed79c.aot	dropped: AOT cache of the pinned runtime payload (row hao_runtime_fold_catalog), put in the system folder for a sandboxed program; the image installs the payload's usr/lib/hao/aot
 dc5460a472ec199c240e62329725d2562e6d4dd68fd4da605a1a3b057eac2dc2	/usr/lib/hao/aot/48f35cb152293ae7b420bd85c0a830b3.region	dropped: temporary region (pinned catalogs plus a test program) for the target identity check; removed, the image's file is back
 5841ee94c314e9324f030df7d932f1d44b9e29cfce4d369d694549c53e5515cd	/System/Library/PrivateFrameworks/VectorKit.framework/Versions/A/Resources/default.metallib	row metallib_repairs_golden_gate
+fbd9db4858c175c64ad4f656542d36f12d425834f6d3548bfb9c4e2a4f872d52	/System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64*	recipe golden-gate-shared-cache-install
+e3f783abde8ed7bfd774e120a4d967d389c07566b0989309ff3d31943abb47fc	/usr/lib/hao/aot/7d8ca5b2e66332ca902a5235699daf6c.region	row swift_guest_region_26B131

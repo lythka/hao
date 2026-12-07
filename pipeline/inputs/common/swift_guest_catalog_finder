@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of Finder (guest 2CD2F9EB, cdhash a1e0c5e3), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (3315 records, 41 with unnamed references).
+# its cache references named by the native catalog's record identity (3315 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-ed92e357a368e708e6e98749a72b35f33367b965f80e671835192d75ecc7b194 store/artifacts/swift-guest-catalogs-26B131-20261207c/Finder.json
+3854fbc3f771efaa719cfaaa040c18ca67037c556455752018a9ac0fe4f6de61 store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/Finder.json

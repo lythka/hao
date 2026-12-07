@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of WallpaperAgent (guest 80D55A14, cdhash 039ba56d), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (1630 records, 0 with unnamed references).
+# its cache references named by the native catalog's record identity (1630 records, ? with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-ed6028335272b6058f5fd4366d830338f42c058c07cfb899af32e67cecf9a6c4 store/artifacts/swift-guest-catalogs-26B131-20261207c/WallpaperAgent.json
+0ae61bdfa538c6e317c49988459a14a6d7b8c313300640f91a3e9830107de9c9 store/artifacts/swift-guest-catalogs-26B131-20261207d-closure1/WallpaperAgent.json

@@ -1,12 +1,2 @@
 # src/build cache-builder with the coverage all catalog
-# 20261201: the bundle with the four dyld-linked helper rows that carry the APSL notice, the notice text
-# (licenses/dyld-APSL-NOTICE.txt), source.patch keeping Apple's header in its stub and NOTICE.md; the catalog is
-# unchanged.
-# 20261205: the producer with the guest metadata provider (rows shared_cache_runtime_object 4d65e9a3,
-# shared_cache_witness_template bb231222); the catalog is unchanged (swift_metadata_catalog 62511cee).
-# 20261206: the catalog verified by a replay of exactly its bytes (110,246 records, 29,248 witnesses; swift_metadata_catalog
-# cbdde03d) and the producer with the function and tuple base bias.
-# 20261207: the catalog with Control Center's run-time native witness tables (swift_metadata_catalog c96b1fca).
-# 20261207 (Integration 2): the producer with guest provider header v3 (runtime object d0af048a, the metadata lookup
-# calls the provider miss hook); the catalog is unchanged (swift_metadata_catalog c96b1fca).
-dd1ce896e45eb647846880549cb6d0cae82f80e05374d4fccdad7ead2375e8bf store/artifacts/cache-builder-20261207-ad13937a4816/cache-builder.tar.gz
+10dbf1a404d39c284a984b5b5bb478b7a88c9f5f6dbb7d167f150307fe73597e store/artifacts/cache-builder-20261207-35d38a95dd44/cache-builder.tar.gz
