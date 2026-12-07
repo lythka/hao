@@ -213,6 +213,25 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     if (m[2] != e->empty_cache || m[3]) return "class method cache is not empty";
     if (m[4] != (ro | 2)) return "class data is not its RO data with the Swift bit";
     if ((uint32_t)m[5] != class_flags) return "class flags differ from its pattern";
+    /* Instance layout as Swift's completion computes it for a class with no
+     * stored properties of its own (initClassFieldOffsetVector, Metadata.cpp
+     * 4394-4497 of the pinned runtime): layout starts at the Swift
+     * superclass's instance size less its address point, or at the pattern's
+     * RO instanceStart when that is larger. That start is the RO instanceStart
+     * and, with no fields, the RO instance size; the metadata's instance size
+     * adds the address point (the pattern's instance prefix rounded up to the
+     * superclass's alignment, initializeClassMetadataFromPattern), and its
+     * alignment is the superclass's. */
+    uint32_t super_size = (uint32_t)s[6], super_instance_point = (uint32_t)(s[5] >> 32);
+    uint64_t align = (uint16_t)(s[6] >> 32);
+    if (super_size < super_instance_point) return "superclass instance size is below its address point";
+    uint64_t start = super_size - super_instance_point, template_start = TEMPLATE(ro_at, RO_FLAGS) >> 32;
+    if (template_start > start) start = template_start;
+    uint64_t instance_point = (8u * (uint64_t)u16(l.pattern + 30) + align) & ~align;
+    if ((m[5] >> 32) != instance_point || (uint32_t)m[6] != start + instance_point ||
+        (uint16_t)(m[6] >> 32) != align || (m[6] >> 48))
+        return "instance size, alignment or address point differs from Swift's completion";
+    /* Supported now: exactly the superclass's (no own storage or prefix). */
     if ((m[5] >> 32) != (s[5] >> 32) || m[6] != s[6]) return "instance size or alignment differs from the superclass";
     if (m[7] != (8u * ((uint64_t)l.negative + l.positive) | (uint64_t)(8u * l.negative) << 32))
         return "class size or address point differs from its bounds";
@@ -257,8 +276,11 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     const uintptr_t *r = (const void *)ro, *mr = (const void *)meta_ro;
     if ((uint32_t)r[RO_FLAGS] != (uint32_t)TEMPLATE(ro_at, RO_FLAGS) || (r[RO_FLAGS] & 1))
         return "class RO flags differ from its pattern";
-    if ((uint32_t)r[RO_SIZE] != (uint32_t)m[6] || (uint32_t)(r[RO_FLAGS] >> 32) > (uint32_t)r[RO_SIZE])
-        return "class RO instance size differs from the metadata";
+    /* Whole words: instanceStart and instance size as completion wrote them,
+     * the reserved half as the pattern has it. */
+    if ((r[RO_FLAGS] >> 32) != start) return "class RO instance start differs from Swift's completion";
+    if ((uint32_t)r[RO_SIZE] != start || (r[RO_SIZE] >> 32) != (TEMPLATE(ro_at, RO_SIZE) >> 32))
+        return "class RO instance size differs from Swift's completion";
     if (r[RO_LAYOUT] || r[RO_NAME] || r[RO_IVARS] || r[RO_WEAK]) return "class RO data has a name, layout or ivars";
     if (mr[RO_FLAGS] != TEMPLATE(meta_ro_at, RO_FLAGS) || mr[RO_SIZE] != TEMPLATE(meta_ro_at, RO_SIZE) ||
         !(mr[RO_FLAGS] & 1)) return "metaclass RO data differs from its pattern";
