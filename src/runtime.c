@@ -691,15 +691,40 @@ static unsigned callback_fact(uint64_t pc)
 static bool guest_swift_symbol(uint64_t pc) { return callback_fact(pc) & 2; }
 static bool guest_reads_x8(uint64_t pc) { return callback_fact(pc) & 4; }
 
+/* Per-address answers of the native-call path, kept without a lock or an allocation: 4-way sets of
+ * single words (the address in the high bits, the answer in the low SHIFT bits, 0 empty), the set chosen
+ * by a hash of the address. A direct-mapped table indexed by the low address bits used a quarter of its
+ * slots (functions are 16-byte aligned) and two hot addresses in one slot repeated dladdr on every call.
+ * A full set replaces a pseudo-random way. */
+static inline bool addr_memo_get(uint64_t *tab, unsigned sets, unsigned shift, uint64_t a, uint64_t *answer)
+{
+    uint64_t *set = &tab[4 * (unsigned)((((a >> 2) * 0x9E3779B97F4A7C15ull) >> 40) & (sets - 1))];
+    for (unsigned k = 0; k < 4; k++) {
+        uint64_t w = __atomic_load_n(&set[k], __ATOMIC_RELAXED);
+        if (w && w >> shift == a) { *answer = w & ((1ull << shift) - 1); return true; }
+    }
+    return false;
+}
+static inline void addr_memo_put(uint64_t *tab, unsigned sets, unsigned shift, uint64_t a, uint64_t answer)
+{
+    static unsigned victim;
+    if (a >> (64 - shift)) return;   /* does not fit: asked again */
+    uint64_t *set = &tab[4 * (unsigned)((((a >> 2) * 0x9E3779B97F4A7C15ull) >> 40) & (sets - 1))];
+    unsigned k = 0;
+    while (k < 4 && __atomic_load_n(&set[k], __ATOMIC_RELAXED)) k++;
+    if (k == 4) k = __atomic_fetch_add(&victim, 1, __ATOMIC_RELAXED) & 3;
+    __atomic_store_n(&set[k], a << shift | answer, __ATOMIC_RELAXED);
+}
+
 /* Is the native code at pc in an image with Swift metadata (libswiftCore, SwiftUI and other Swift
  * frameworks)? Their Swift functions are mostly not exported, so no symbol tells. dladdr only on a miss;
- * remembered per address in a direct-mapped table. */
+ * remembered per address (addr_memo). */
 static bool native_swift_image(uint64_t pc)
 {
-    enum { N = 4096 };
-    static uint64_t memo[N];   /* pc << 1 | answer */
-    uint64_t *e = &memo[(pc >> 2) & (N - 1)], v = __atomic_load_n(e, __ATOMIC_RELAXED);
-    if (v && v >> 1 == pc) return v & 1;
+    enum { SETS = 1024 };
+    static uint64_t memo[4 * SETS];   /* pc << 1 | answer (addr_memo) */
+    uint64_t v;
+    if (addr_memo_get(memo, SETS, 1, pc, &v)) return v;
     Dl_info di;
     bool sw = false;
     if (dladdr((void *)(uintptr_t)pc, &di) && di.dli_fbase) {
@@ -708,7 +733,7 @@ static bool native_swift_image(uint64_t pc)
         sw = mh->magic == MH_MAGIC_64 && (getsectiondata(mh, "__TEXT", "__swift5_typeref", &n) || getsectiondata(mh, "__TEXT", "__swift5_types", &n) ||
                                           getsectiondata(mh, "__TEXT", "__swift5_proto", &n));
     }
-    __atomic_store_n(e, pc << 1 | sw, __ATOMIC_RELAXED);
+    addr_memo_put(memo, SETS, 1, pc, sw);
     return sw;
 }
 
@@ -747,17 +772,17 @@ const char *hao_guest_symbol_at(uint64_t pc)
  * exactly pc)? Guest functions passed to it are Swift function values: their entries are marked
  * (hao_swift_thunk_for). Also asked when the plan's names are not Swift ones (hao_plan swiftfn, which
  * dladdr cannot replace: it names no symbol for many exported shared-cache functions). Asked when the guest calls it, never on a callback's
- * path; remembered per address in a direct-mapped table. */
+ * path; remembered per address (addr_memo). */
 static bool native_swift_symbol(uint64_t pc)
 {
-    enum { N = 4096 };
-    static uint64_t memo[N];   /* pc << 1 | answer */
-    uint64_t *e = &memo[(pc >> 2) & (N - 1)], v = __atomic_load_n(e, __ATOMIC_RELAXED);
-    if (v && v >> 1 == pc) return v & 1;
+    enum { SETS = 1024 };
+    static uint64_t memo[4 * SETS];   /* pc << 1 | answer (addr_memo) */
+    uint64_t v;
+    if (addr_memo_get(memo, SETS, 1, pc, &v)) return v;
     Dl_info di;
     const char *n = dladdr((void *)(uintptr_t)pc, &di) && di.dli_sname && di.dli_saddr == (void *)(uintptr_t)pc ? di.dli_sname : "";
     bool sw = n[0] == '$' && (n[1] == 's' || n[1] == 'S');
-    __atomic_store_n(e, pc << 1 | sw, __ATOMIC_RELAXED);
+    addr_memo_put(memo, SETS, 1, pc, sw);
     return sw;
 }
 
