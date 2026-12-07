@@ -191,7 +191,11 @@ guest relocations) and admits it through the runtime's own preparation, class
 check, registration and enrollment: admitted first, the app's object first,
 the owner held before its lookup and after a miss (held in its own
 registration), and a mutated record refused; behaviour equals a run without
-admission.
+admission. Its `kinds` case copies a tuple, a function type, an existential,
+a metatype and an Objective-C class wrapper as Swift's runtime made them into
+records and runs the runtime's own shape check: each is accepted with its
+exact key, and a changed key word, kind word or constructor is refused; an
+existential with a superclass constraint is refused.
 
 ### Shared-cache prespecialization
 

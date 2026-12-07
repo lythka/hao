@@ -77,3 +77,14 @@ private func raw(_ t: Any.Type) -> UnsafeRawPointer { unsafeBitCast(t, to: Unsaf
           + "\(NSStringFromClass(object_getClass(object)!)) \(object.responds(to: #selector(NSArray.object(at:)))) "
           + "super \(NSStringFromClass(class_getSuperclass(object_getClass(object)!)!))")
 }
+
+// One object of each other kind, as the runtime makes it (the shape case of tests/host/swmd_real.c).
+public protocol KindP {}
+extension Plain: KindP {}
+@_cdecl("fix_kind_tuple") public func fixKindTuple() -> UnsafeRawPointer { raw((a: Int, b: Plain).self) }
+@_cdecl("fix_kind_function") public func fixKindFunction() -> UnsafeRawPointer { raw(((Plain) -> Int).self) }
+@_cdecl("fix_kind_existential") public func fixKindExistential() -> UnsafeRawPointer { raw((any KindP).self) }
+@_cdecl("fix_kind_class_existential") public func fixKindClassExistential() -> UnsafeRawPointer { raw((any NSObject & KindP).self) }
+@_cdecl("fix_kind_metatype") public func fixKindMetatype() -> UnsafeRawPointer { raw(Plain.Type.self) }
+@_cdecl("fix_kind_wrapper") public func fixKindWrapper() -> UnsafeRawPointer { raw(NSObject.self as Any.Type) }
+@_cdecl("fix_int") public func fixInt() -> UnsafeRawPointer { raw(Int.self) }

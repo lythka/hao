@@ -59,10 +59,10 @@ __attribute__((visibility("default"))) bool swmd_real_guest_ready(uintptr_t imag
  * graph_enroll (ENROLL, Swift's registration) run under hao_swmd_admit.
  * FLIP, when nonzero, is xored into the literal class flags word: the check
  * must refuse it. Returns the outcome (GR_*); *CANDIDATE is the storage copy. */
-__attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t image, hao_swmd_provider *provider,
-    generic_fn *enroll, bool late, uintptr_t template, uintptr_t argument, uint32_t flip, uintptr_t *candidate)
+/* The fixture image as the guest: its sections, as the loader records them. */
+static hao_image guest;
+static void fixture_guest(uintptr_t image)
 {
-    static hao_image guest;
     memset(&guest, 0, sizeof guest);
     guest.base = image;
     const struct mach_header_64 *h = (const void *)image;
@@ -82,6 +82,11 @@ __attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t 
             guest.sects[guest.nsects].flags = sect[j].flags;
         }
     }
+}
+__attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t image, hao_swmd_provider *provider,
+    generic_fn *enroll, bool late, uintptr_t template, uintptr_t argument, uint32_t flip, uintptr_t *candidate)
+{
+    fixture_guest(image);
     static context c;
     c = (context){.guest = &guest, .generic = enroll};
     graph_placement p = {.context = &c, .provider = provider};
@@ -139,4 +144,39 @@ __attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t 
     *candidate = (uintptr_t)data + before;
     if (!ok) return GR_COUNT;
     return p.ready[0] == 1 && registered == 1 ? GR_OK : why[0] ? why[0] : GR_DEPENDENCY;
+}
+
+/* ---- the runtime's shape check of the other kinds ----
+ *
+ * METADATA is an object Swift's runtime made (tuple, function, existential,
+ * metatype, Objective-C class wrapper); it is copied into storage as a record
+ * of family AUXILIARY with key CONSTRUCTOR + ARGS (KINDS: each argument's
+ * reference kind, GUEST for the fixture image's types) and checked by
+ * graph_object_shape, as launch admission checks a region record. FLIP_WORD
+ * >= 0 xors FLIP into that word of the copy (from the address point). */
+__attribute__((visibility("default"))) unsigned swmd_real_shape(uintptr_t image, uintptr_t metadata, uintptr_t constructor,
+    const uintptr_t *args, const uint32_t *kinds, unsigned count, int flip_word, uintptr_t flip)
+{
+    fixture_guest(image);
+    static context c;
+    c = (context){.guest = &guest};
+    graph_placement p = {.context = &c};
+    const void *(*cache_range)(size_t *) = dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range");
+    p.cache = (uintptr_t)cache_range(&p.cache_size);
+    enum { BEFORE = 8, AFTER = 256 };
+    uint8_t *data = malloc(BEFORE + AFTER);
+    memcpy(data, (const void *)(metadata - BEFORE), BEFORE + AFTER);
+    if (flip_word >= 0) { uintptr_t w; memcpy(&w, data + BEFORE + 8 * flip_word, 8); w ^= flip; memcpy(data + BEFORE + 8 * flip_word, &w, 8); }
+    static hao_swmd_graph_object object;
+    static hao_swmd_graph_ref keys[64];
+    static uintptr_t resolved[64];
+    object = (hao_swmd_graph_object){HAO_SWMD_AUXILIARY, 0, count + 1, 0, 0, 0, 0, BEFORE + AFTER, BEFORE};
+    keys[0] = (hao_swmd_graph_ref){HAO_SWMD_REF_CACHE, 0, constructor - p.cache, 0};
+    resolved[0] = constructor;
+    for (unsigned i = 0; i < count; i++) { keys[i + 1] = (hao_swmd_graph_ref){kinds[i], 0, 0, 0}; resolved[i + 1] = args[i]; }
+    p.view = (hao_swmd_graph_view){.objects = &object, .keys = keys, .data = data, .data_size = BEFORE + AFTER};
+    p.storage = data; p.keys = resolved;
+    unsigned why = graph_object_shape(&p, 0, args);
+    free(data);
+    return why;
 }

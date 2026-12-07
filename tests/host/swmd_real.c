@@ -325,12 +325,93 @@ static int class_case(const char *name)
     return 0;
 }
 
+/* ---- the other kinds through the runtime's shape check ---- */
+
+extern const void *fix_kind_tuple(void), *fix_kind_function(void), *fix_kind_existential(void),
+    *fix_kind_class_existential(void), *fix_kind_metatype(void), *fix_kind_wrapper(void), *fix_int(void);
+extern unsigned swmd_real_shape(uintptr_t image, uintptr_t metadata, uintptr_t constructor, const uintptr_t *args,
+                                const uint32_t *kinds, unsigned count, int flip_word, uintptr_t flip);
+static uintptr_t cache_base(void)
+{
+    size_t size;
+    const void *(*range)(size_t *) = dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range");
+    return (uintptr_t)range(&size);
+}
+static uint32_t guest_or_cache(uintptr_t a)
+{
+    Dl_info info;
+    return dladdr((const void *)a, &info) && (uintptr_t)info.dli_fbase == image_of_fixture() ? HAO_SWMD_REF_GUEST
+                                                                                           : HAO_SWMD_REF_CACHE;
+}
+/* One kind: as made, accepted; KEY_WORD changed, refused as a key mismatch;
+ * the kind word changed, refused; another kind's constructor, refused. */
+static void kind_case(const char *name, const void *object, uintptr_t constructor, const uintptr_t *args, unsigned n,
+                      int key_word, unsigned expect)
+{
+    uint32_t kinds[64];
+    for (unsigned i = 0; i < n; i++) kinds[i] = guest_or_cache(args[i]);
+    uintptr_t image = image_of_fixture(), m = (uintptr_t)object;
+    unsigned why = swmd_real_shape(image, m, constructor, args, kinds, n, -1, 0);
+    if (why != expect) { fprintf(stderr, "swmd_real kinds: %s as made: %u, expected %u\n", name, why, expect); exit(1); }
+    if (expect == GR_OK) {
+        unsigned key = swmd_real_shape(image, m, constructor, args, kinds, n, key_word, 8);
+        unsigned kind = swmd_real_shape(image, m, constructor, args, kinds, n, 0, 3);
+        uintptr_t other = (uintptr_t)symbol(constructor == (uintptr_t)symbol("swift_getMetatypeMetadata")
+                                            ? "swift_getObjCClassMetadata" : "swift_getMetatypeMetadata");
+        unsigned ctor = swmd_real_shape(image, m, other, args, kinds, n, -1, 0);
+        if (key != GR_KEY_MISMATCH || kind == GR_OK || ctor == GR_OK) {
+            fprintf(stderr, "swmd_real kinds: %s mutants: key %u kind %u constructor %u\n", name, key, kind, ctor); exit(1);
+        }
+    }
+    printf("swmd_real kinds: %s %s\n", name, expect == GR_OK ? "accepted as made; key, kind and constructor mutants refused"
+                                                            : "refused (class-bound existential with a superclass)");
+}
+static int kinds_case(void)
+{
+    uintptr_t cache = cache_base(), args[64];
+    const uintptr_t *t = fix_kind_tuple();
+    assert(t[0] == 0x301 && t[1] == 2);
+    const char *labels = (const char *)t[2];
+    uint32_t hash = 0x811c9dc5u; size_t length = 0;
+    for (; labels && labels[length]; length++) hash = (hash ^ (unsigned char)labels[length]) * 0x01000193u;
+    args[0] = t[3]; args[1] = t[5]; args[2] = cache + length; args[3] = cache + hash;
+    kind_case("tuple (a: Int, b: Plain)", t, (uintptr_t)symbol("swift_getTupleTypeMetadata"), args, 4, 5, GR_OK);
+    const uintptr_t *f = fix_kind_function();
+    uint32_t flags = (uint32_t)f[1];
+    assert(f[0] == 0x302 && (flags & 0xffff) == 1 && !(flags & 0x9a000000u));
+    args[0] = cache + flags; args[1] = f[2]; args[2] = f[3];
+    kind_case("function (Plain) -> Int", f, (uintptr_t)symbol("swift_getFunctionTypeMetadata"), args, 3, 3, GR_OK);
+    const uintptr_t *e = fix_kind_existential();
+    assert(e[0] == 0x303 && (e[1] >> 32) == 1);
+    uint32_t ef = (uint32_t)e[1];
+    args[0] = e[2];
+    kind_case("existential any KindP", e, (uintptr_t)symbol("swift_getExistentialTypeMetadata") + ((ef & 0x80000000u) != 0),
+              args, 1, 2, GR_OK);
+    const uintptr_t *ce = fix_kind_class_existential();
+    assert(ce[0] == 0x303 && ((uint32_t)ce[1] & 0x40000000u));
+    uint32_t cf = (uint32_t)ce[1];
+    args[0] = ce[2]; args[1] = ce[3];
+    kind_case("existential any NSObject & KindP", ce,
+              (uintptr_t)symbol("swift_getExistentialTypeMetadata") + (((cf & 0x80000000u) != 0) | 2), args, 2, 2,
+              GR_CLASS_EXISTENTIAL);
+    const uintptr_t *mt = fix_kind_metatype();
+    assert(mt[0] == 0x304);
+    args[0] = mt[1];
+    kind_case("metatype Plain.Type", mt, (uintptr_t)symbol("swift_getMetatypeMetadata"), args, 1, 1, GR_OK);
+    const uintptr_t *w = fix_kind_wrapper();
+    assert(w[0] == 0x305);
+    args[0] = w[1];
+    kind_case("Objective-C class wrapper NSObject", w, (uintptr_t)symbol("swift_getObjCClassMetadata"), args, 1, 1, GR_OK);
+    return 0;
+}
+
 /* ---- the cases ---- */
 
 static int run_case(const char *name)
 {
     unsigned registered;
     if (!strncmp(name, "class-", 6)) return class_case(name);
+    if (!strcmp(name, "kinds")) return kinds_case();
     if (!strcmp(name, "ordinary-first")) {
         setup_pair_plain();
         const void *app = fix_pair_plain();               /* the runtime's own object */
@@ -615,7 +696,7 @@ int main(int argc, char **argv)
     extern int _NSGetExecutablePath(char *, uint32_t *);
     assert(!_NSGetExecutablePath(self, &size));
     static const char *cases[] = {"ordinary-first", "admission-first", "owner-before-lookup", "owner-after-miss",
-                                  "nonblocking", "singleton"};
+                                  "nonblocking", "singleton", "kinds"};
     static char out[65536], native[65536];
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         int rc = spawn(self, cases[i], info.dli_fname, out, sizeof out);
