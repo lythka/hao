@@ -16,7 +16,8 @@ from functools import lru_cache
 from .exports import require
 from .guest_region import fnv1a64, GRAPH_HEADER, GRAPH_MAGIC, RECORD_VERSION
 
-FAMILY = {'generic-value': 1, 'protocol-witness': 2, 'metatype': 3, 'tuple': 3, 'existential': 3, 'function': 3,
+# A generic class instantiation is a generic record: Swift's generic cache publishes it (swift_class.py builds it).
+FAMILY = {'generic-value': 1, 'generic-class': 1, 'protocol-witness': 2, 'metatype': 3, 'tuple': 3, 'existential': 3, 'function': 3,
           'objc-class-wrapper': 3}
 # include/hao/swmd_graph.h reference kinds
 GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR = 2, 3, 4, 5, 6, 7, 8

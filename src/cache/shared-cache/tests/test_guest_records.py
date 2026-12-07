@@ -62,6 +62,19 @@ class GuestRecordTests(unittest.TestCase):
         none, images, report = self.build(catalog(stale))
         self.assertEqual((none, images, report['selected']), (None, [], 0))
 
+    def test_generic_class_is_a_generic_record(self):
+        # _DictionaryStorage<Item, Point>: descriptor, two type arguments (one the app's), Item's Hashable witness.
+        cls = record('storage', 'generic-class', [IMAGE, GUEST, IMAGE, dict(IMAGE, offset=0x80)],
+                     [dict(offset=0, ref=dict(local=0x60)), dict(offset=8, ref=IMAGE)], data=b'\0' * 0x80)
+        cls.update(type_arguments=2, metadata_offset=0x18)
+        blob, _, report = self.build(catalog(cls))
+        self.assertEqual(report['selected'], 1)
+        objects_offset = struct.unpack_from('<Q', blob, 160)[0]
+        family, _, key_count, types, _, relocations, _, size, point = struct.unpack_from('<6I3Q', blob, objects_offset)
+        self.assertEqual((family, key_count, types, relocations, size, point), (1, 4, 2, 2, 0x80, 0x18))
+        native = record('native-class', 'generic-class', [IMAGE, IMAGE])     # standard-library arguments only
+        self.assertEqual(self.build(catalog(native))[2]['selected'], 0)      # the native catalog's, not the app's
+
     def test_catalog_must_name_its_app(self):
         for bad in (dict(catalog(), app={}), dict(catalog(), schema=1), dict(catalog(), app=dict(APP, cdhash='e6'))):
             with self.subTest(bad=bad.get('schema')), self.assertRaises(Refusal):
