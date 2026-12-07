@@ -133,7 +133,8 @@ def prepare(spec, inventory, assets, roots, workspace, binding, console, *, run=
     previous = os.environ.get('TMPDIR'); os.environ['TMPDIR'] = str(scratch)
     try:
         family = cache.build(spec, assets['builder'][0], assets['catalog'][0], system, os_root, app, data,
-                             workspace, console, run=run)
+                             workspace, console, run=run,
+                             guest_catalogs=[assets[role][0] for role in cache.guest_roles(spec)])
     finally:
         if previous is None: os.environ.pop('TMPDIR', None)
         else: os.environ['TMPDIR'] = previous

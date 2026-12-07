@@ -61,10 +61,15 @@ def configuration(release):
     for name, digest in spec['files'].items():
         if not isinstance(name, str) or not isinstance(digest, str) or not re.fullmatch(r'dyld_shared_cache_x86_64(?:\.[A-Za-z0-9_-]+)*', name) or not re.fullmatch('[0-9a-f]{64}', digest):
             raise Stopped('invalid cache family hash entry', code=4)
-    if not isinstance(spec['rows'], dict) or set(spec['rows']) != {'builder', 'catalog'} or not all(isinstance(v, str) for v in spec['rows'].values()):
+    # builder and catalog, plus optional guest_NAME rows: guest metadata catalogs the producer puts in the family's
+    # guest region (--swift-guest-catalog), one per app
+    rows = spec['rows']
+    if not isinstance(rows, dict) or not {'builder', 'catalog'} <= set(rows) \
+            or any(not (k in ('builder', 'catalog') or re.fullmatch('guest_[a-z0-9_]+', k)) for k in rows) \
+            or not all(isinstance(v, str) for v in rows.values()):
         raise Stopped('invalid cache rebuild asset rows', code=4)
-    if len(set(spec['rows'].values())) != 2:
-        raise Stopped('cache builder and catalog must use separate rows', code=4)
+    if len(set(rows.values())) != len(rows):
+        raise Stopped('cache builder, catalog and guest catalogs must use separate rows', code=4)
     if type(spec['space_bytes']) is not int or spec['space_bytes'] < 38_000_000_000:
         raise Stopped('invalid cache rebuild space budget', code=4)
     if not isinstance(spec['features'], str) or not re.fullmatch('[A-Za-z0-9_-]+', spec['features']):
@@ -165,8 +170,13 @@ def run_logged(command, *, env, stdout, stderr, console):
         raise
 
 
+def guest_roles(spec):
+    """The spec's guest catalog roles, in a fixed order (the family depends on the order)."""
+    return sorted(k for k in spec['rows'] if k.startswith('guest_'))
+
+
 def build(spec, builder, catalog, system, os_root, app, data, workspace, console,
-          *, program_files=None, run=None):
+          *, program_files=None, run=None, guest_catalogs=()):
     """Explicit views for the host proof; the user command supplies only the live Mac's roots."""
     source = workspace / 'producer'
     extract(builder, source)
@@ -184,6 +194,8 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
                '--work', str(workspace / 'build'), '--output', str(family)]
     if program_files is not None:
         command += ['--program-files', str(program_files)]
+    for guest in guest_catalogs:
+        command += ['--swift-guest-catalog', str(guest)]
     # A user environment cannot select alternate compiler tools or bypass pinned helpers.
     env = {k: v for k, v in os.environ.items() if not k.startswith(('SHARED_CACHE_', 'CACHE_TOOLCHAIN'))}
     env['DEVELOPER_DIR'] = str(workspace / 'no-developer-tools')
@@ -236,7 +248,8 @@ def command(args, console, release_path):
             acquire['fetch'](rows, workspace / 'downloads')
             inputs = {r['row']: acquire['final_path'](workspace / 'downloads', r) for r in rows}
             family = build(spec, inputs[spec['rows']['builder']], inputs[spec['rows']['catalog']],
-                           system, os_root, app, data, workspace, console)
+                           system, os_root, app, data, workspace, console,
+                           guest_catalogs=[inputs[spec['rows'][role]] for role in guest_roles(spec)])
         except (OSError, ValueError, acquire['AcquireError']) as exc:
             raise Stopped('cache rebuild stopped safely', cause=str(exc), code=1) from exc
         finally:

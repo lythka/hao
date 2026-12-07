@@ -9,6 +9,7 @@ for module in cachebuild console safety; do cp "$TOP/tools/hao/src/$module.py" "
 cp "$TOP/src/host-tools/edit-engine/src/signing.py" "$OUT/cache/"
 cp "$TOP/pipeline/cache-rebuild/26B131.json" "$OUT/cache/config.json"
 cp "$TOP/pipeline/cache-rebuild/26B131-inputs.json" "$OUT/cache/inputs.json"
-for row in shared_cache_builder swift_metadata_catalog; do
+# every row the spec names: builder, catalog and any guest metadata catalogs
+for row in $("${PYTHON:-python3}" -I -c 'import json,sys; print(" ".join(json.load(open(sys.argv[1]))["rows"].values()))' "$TOP/pipeline/cache-rebuild/26B131.json"); do
     cp "$TOP/pipeline/inputs/common/$row" "$OUT/cache/$row.pin"
 done

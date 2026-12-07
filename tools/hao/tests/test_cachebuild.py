@@ -117,5 +117,26 @@ class CacheBuild(unittest.TestCase):
                         workspace,console,run=lambda *a,**k:types.SimpleNamespace(returncode=1))
         self.assertFalse((workspace/'result.json').exists())
 
+    def test_guest_catalog_rows(self):
+        ok=dict(self.spec, rows={'builder':'b','catalog':'c','guest_controlcenter':'g1','guest_menubaragent':'g2'})
+        self.assertEqual(C.guest_roles(C.configuration({'cache_rebuild':ok})),['guest_controlcenter','guest_menubaragent'])
+        for rows in ({'builder':'b','catalog':'c','guest':'g'}, {'builder':'b','catalog':'c','Guest_x':'g'},
+                     {'builder':'b','catalog':'c','guest_x':'c'}, {'builder':'b','guest_x':'g'}):
+            with self.assertRaises(Stopped):
+                C.configuration({'cache_rebuild':dict(self.spec, rows=rows)})
+
+    def test_guest_catalogs_reach_the_producer_in_order(self):
+        workspace=self.root/'work'; workspace.mkdir()
+        catalog=self.root/'catalog.gz'
+        with gzip.open(catalog,'wt') as f: json.dump({'source_cache_uuid':self.spec['source_cache_uuid']},f)
+        seen=[]
+        def run(command,**k): seen.append(command); return types.SimpleNamespace(returncode=1)
+        console=types.SimpleNamespace(item=lambda *a,**k:None)
+        with patch.object(C,'extract'), patch.object(C,'builder_entry',return_value=self.root/'make'), self.assertRaises(Stopped):
+            C.build(self.spec,self.root/'builder',catalog,self.system,self.os,self.os,self.os,workspace,console,
+                    run=run,guest_catalogs=[self.root/'a.json',self.root/'b.json'])
+        flags=[seen[0][i+1] for i,a in enumerate(seen[0]) if a=='--swift-guest-catalog']
+        self.assertEqual(flags,[str(self.root/'a.json'),str(self.root/'b.json')])
+
 
 if __name__=='__main__': unittest.main()
