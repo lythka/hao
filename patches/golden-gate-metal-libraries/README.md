@@ -42,6 +42,11 @@ Metal stack understands, and its frameworks expect those exact libraries:
   texture pass that requires constants. Matrix operations become ordered float/half
   FMAs over the existing shared tiles; bounded dynamic offsets become selections
   among constant-offset samples, keeping the requested pixel and residency status.
+- **Tile memory.** Eight VectorKit fragment functions take an imageblock when their
+  `useFV2BlendLayer` constant is true. The HD 4000 has none, and the compiler service
+  crashes on the argument. 27.2.1's VectorKit never sets that constant for a route's
+  draw-in animation, so Maps passed stack contents: no route line, and the main thread
+  waited 10 s for each restart of the service. The repaired functions read it as false.
 
 Recipes, source and limits are in [src/cache/metallib/README.md](../../src/cache/metallib/README.md).
 
@@ -80,7 +85,7 @@ and the overlay's record (`OpenCore-Legacy-Patcher.plist`) still lists them.
 
 ## Limitations
 
-Texture atomics, imageblocks, texture block reads, rasterization-rate mapping and
+Texture atomics, imageblocks (other than the constants above), texture block reads, rasterization-rate mapping and
 CoreRE indirect calls are not implemented. 27.2 VectorKit's nine new `Flyover::*`
 functions (tile and bindless paths) and `DaVinci::resetLM` still crash the 3802
 compiler, as do VFX's ray-tracing, layered and simdgroup kernels and `vfx_ssao_trace`

@@ -3,6 +3,7 @@ import compatibility
 import legacy_sync
 import re
 import null_compare
+import tile_memory
 import winograd_matrix
 import winograd_offsets
 
@@ -62,6 +63,7 @@ def defer_renderbox_blend_reference(text):
 def rewrite(text):
     text, report = compatibility.rewrite(text)
     text, report['legacy_sync'] = legacy_sync.rewrite(text)
+    text, report['tile_memory'] = tile_memory.rewrite(text)
     if re.search(r'^define void @cnnConvWinograd_', text, re.M):
         text, report['winograd_matrix'] = winograd_matrix.rewrite(text)
         text, report['winograd_offsets'] = winograd_offsets.rewrite(text)
