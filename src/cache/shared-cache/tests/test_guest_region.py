@@ -113,7 +113,7 @@ class GuestRegionTests(unittest.TestCase):
         cases = {
             'magic': self.corrupt(0, 0, '<Q'),
             'version': self.corrupt(8, 2, '<I'),
-            'record version': self.corrupt(12, 3, '<I'),
+            'record version': self.corrupt(12, 4, '<I'),
             'size': self.region + bytes(16),
             'hash': self.corrupt(56, 1, rehash=False),
             'image order': self.corrupt(64, 0xff, '<B'),
@@ -124,6 +124,9 @@ class GuestRegionTests(unittest.TestCase):
             'overlap': self.corrupt(index + gr.INDEX.size + 48, gr.INDEX.unpack_from(self.region, index)[5]),
             'entry hash': self.corrupt(index + 64, 1),
         }
+        # A version 3 region (parameter packs) is read; its entries may be version 2 or 3, never above it.
+        three = self.corrupt(12, 3, '<I')
+        self.assertEqual(len(gr.read_region(three)['entries']), len(gr.read_region(self.region)['entries']))
         reasons = {'magic': 'reader knows', 'version': 'reader knows', 'record version': 'reader knows',
                    'size': 'size differs', 'hash': 'region hash', 'image order': 'image table',
                    'index order': 'not sorted', 'guest images': 'guest images', 'unaligned entry': 'out of bounds',

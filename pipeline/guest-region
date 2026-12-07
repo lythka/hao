@@ -49,7 +49,9 @@ def main(argv):
         with gzip.open(row(spec['rows']['catalog']), 'rb') as src, native.open('wb') as dst:
             shutil.copyfileobj(src, dst)
         out = Path(tmp)/f'{uuid}.region'
+        # Parameter-pack records only when the spec says the runtime it ships reads version 3 regions.
         r = subprocess.run([sys.executable, '-I', str(TOP/'src/cache/shared-cache/make'), 'guest-region',
+                            *(['--pack-records'] if spec.get('guest_pack_records') else []),
                             str(family/'dyld_shared_cache_x86_64'), str(native), str(out),
                             *[str(row(g)) for g in guests]], capture_output=True, text=True)
         if r.returncode:
