@@ -3,4 +3,6 @@
 # natively on an x86_64 Mac. src/build cache-builder filters it into swift_metadata_catalog.
 # 20261206: plus the observer requests of a Control Center capture (all kinds), constructed natively on an x86_64
 # Mac; the strict filter and a replay of exactly the filtered catalog (139,494 entries) passed.
-9aeadc645b0881bc638c3eefe6feb99deb6f2376cbf4f429837cf7b4f2bc2844 store/artifacts/swift-catalog-inputs-26B131-20261206/expanded-catalog.json
+# 20261207: plus the native witness tables Control Center instantiated at run time (conditional conformances)
+# and its re-converted capture; the strict filter and a replay of the filtered catalog (139,600 entries) passed.
+9e0edac987bf1a47907780bda679deedb707102fc0bcab79d7184d7e9286d9b8 store/artifacts/swift-catalog-inputs-26B131-20261207/expanded-catalog.json

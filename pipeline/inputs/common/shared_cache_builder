@@ -6,4 +6,5 @@
 # shared_cache_witness_template bb231222); the catalog is unchanged (swift_metadata_catalog 62511cee).
 # 20261206: the catalog verified by a replay of exactly its bytes (110,246 records, 29,248 witnesses; swift_metadata_catalog
 # cbdde03d) and the producer with the function and tuple base bias.
-a85ef8427082ca0fb908d8dff4f985df8d5cceb068e2a9a4226de5ea0a1744a0 store/artifacts/cache-builder-20261206-a8c9a402ed8f/cache-builder.tar.gz
+# 20261207: the catalog with Control Center's run-time native witness tables (swift_metadata_catalog c96b1fca).
+ac0f27a63b004cf55c5bf7ae003b73cca9ebc96003d5bc17c4da17f1e9e6958d store/artifacts/cache-builder-20261207-60a538457f46/cache-builder.tar.gz
