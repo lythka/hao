@@ -120,7 +120,10 @@ The Swift metadata recorder (capture from launch, census, request graphs, expans
 and replay that verify each record on an x86_64 Mac) is private. This producer consumes its pinned outputs only:
 the rows `swift_catalog_expanded`, `swift_catalog_allocation` and `swift_catalog_replay`, which `make swift-filter`
 (run by `src/build cache-builder`) turns into `swift_metadata_catalog`, and guest catalogs for `--swift-guest-catalog`
-and `make guest-region`.
+and `make guest-region`. Types whose images only a Mac Catalyst process loads (the `/System/iOSSupport` frameworks
+of Weather, Maps and the other Catalyst apps) are replayed in a Catalyst process: their layout and replay are the
+rows `swift_catalog_allocation_maccatalyst` and `swift_catalog_replay_maccatalyst` (both or neither), passed to
+`make swift-filter --partition`; a record is kept only when every replay holding it passed it.
 
 Guest catalogs may carry parameter-pack records (`metadata-pack`, `witness-pack`; hao-runtime docs/swift-metadata.md,
 "Parameter packs"): a pack generic's key keeps Swift's argument layout, its shape-class lengths as `count` words and

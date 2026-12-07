@@ -8,6 +8,15 @@ only records with their own passing replay result are kept (identity failures, n
 invalid witness lookups and records without a result are dropped, with everything that refers to them), and the
 evidence must belong to the catalog and show a completed run. `stage` in dropped.json says whether anything was
 rejected: a rejecting filter is a diagnostic; the filtered catalog is verified by replaying it again before pinning.
+
+Platform partitions (`--partition ALLOCATION REPLAY`, repeatable): a type whose images only a Mac Catalyst process
+loads (the /System/iOSSupport frameworks) is replayed in a Catalyst process, every other type in a macOS one; no
+process loads both a Catalyst-only image and its macOS twin. The recorder then writes one layout per process
+platform, each holding the records that platform replays and every record they refer to (the replay registers
+what its records point at), with `partition.platform` naming it. Each partition's replay is judged on its own,
+exactly as a single replay (classify), and a record is kept only when every partition holding it passed it. The
+partitions must name distinct platforms, be made from the same catalog file and allocation, and hold together
+exactly the catalog's records and witnesses; ALLOCATION REPLAY (positional) is then the first of them.
 """
 import argparse
 import json
@@ -105,28 +114,46 @@ def classify(layout, replay_lines):
     return verdicts
 
 
-def filter_catalog(catalog, layout, replay_lines, catalog_sha256):
+def filter_catalog(catalog, layout, replay_lines, catalog_sha256, partitions=()):
     """(filtered catalog, report) for CATALOG, the replay's ALLOCATION layout and its JSONL lines: keep only records
     with their own passing evidence, and drop every rejected record and everything that refers to it, transitively.
     The layout must hold exactly the catalog's records and witnesses and name the SHA256 of the catalog file it was
     made from (CATALOG_SHA256): IDs alone do not show that these bytes were the ones replayed. A report whose `stage` is `rejected` is a
-    completed diagnostic, not verification: the filtered catalog is verified by replaying it again."""
-    if layout.get('catalog_sha256') != catalog_sha256:
-        raise EvidenceError('the replay layout was not made from this catalog file '
-                            f'(layout names {layout.get("catalog_sha256")}, catalog is {catalog_sha256})')
+    completed diagnostic, not verification: the filtered catalog is verified by replaying it again.
+    PARTITIONS: further (layout, replay lines) pairs, one per process platform (module docstring); LAYOUT is then
+    the first partition, and together they must hold exactly the catalog."""
+    pairs = [(layout, replay_lines), *partitions]
+    for part, _ in pairs:
+        if part.get('catalog_sha256') != catalog_sha256:
+            raise EvidenceError('the replay layout was not made from this catalog file '
+                                f'(layout names {part.get("catalog_sha256")}, catalog is {catalog_sha256})')
     rows = catalog['records'] + catalog['witnesses']
     ids = [r['id'] for r in rows]
-    laid = [r['id'] for r in layout['records']]
     if len(set(ids)) != len(ids):
         raise EvidenceError(f'the catalog repeats {len(ids) - len(set(ids))} ids')
-    if len(set(laid)) != len(laid) or set(laid) != set(ids):
-        raise EvidenceError(f'the replay layout does not hold exactly this catalog ({len(set(laid) - set(ids))} '
-                            f'unknown, {len(set(ids) - set(laid))} without a layout place)')
-    verdicts = classify(layout, replay_lines)
+    if len(pairs) > 1:
+        platforms = [(part.get('partition') or {}).get('platform') for part, _ in pairs]
+        if not all(isinstance(p, str) and p for p in platforms) or len(set(platforms)) != len(platforms):
+            raise EvidenceError(f'partition layouts must each name a distinct platform ({platforms})')
+        shape = {(part.get('address'), part.get('size')) for part, _ in pairs}
+        if len(shape) != 1:
+            raise EvidenceError('partition layouts were not made from one allocation')
+    held = set()
+    for part, _ in pairs:
+        laid = [r['id'] for r in part['records']]
+        if len(set(laid)) != len(laid) or not set(laid) <= set(ids):
+            raise EvidenceError(f'a replay layout repeats ids or holds {len(set(laid) - set(ids))} unknown ones')
+        held |= set(laid)
+    if held != set(ids):
+        raise EvidenceError(f'the replay layout does not hold exactly this catalog ({len(held - set(ids))} '
+                            f'unknown, {len(set(ids) - held)} without a layout place)')
     reasons = {}
-    for index, (verdict, why) in verdicts.items():
-        if verdict != 'passed':
-            reasons.setdefault(why, []).append(laid[index])
+    for part, lines in pairs:
+        laid = [r['id'] for r in part['records']]
+        for index, (verdict, why) in classify(part, lines).items():
+            if verdict != 'passed':
+                reasons.setdefault(why, set()).add(laid[index])
+    reasons = {why: sorted(found) for why, found in reasons.items()}
     # A record that embeds a generic class record other than as a class record's superclass would hand Swift that
     # class without the runtime's registration (swift_class.class_edge_violations): left out with its dependents.
     from .swift_class import class_edge_violations
@@ -143,9 +170,11 @@ def filter_catalog(catalog, layout, replay_lines, catalog_sha256):
         dropped |= more
     filtered = dict(catalog, records=[r for r in catalog['records'] if r['id'] not in dropped],
                     witnesses=[r for r in catalog['witnesses'] if r['id'] not in dropped])
-    report = dict(stage='rejected' if rejected else 'passed', rejected={k: sorted(v) for k, v in sorted(reasons.items())},
+    report = dict(stage='rejected' if rejected else 'passed', rejected={k: v for k, v in sorted(reasons.items())},
                   identity_failures=sorted(reasons.get('identity_failure', [])), dependents=sorted(dropped - rejected),
                   dropped=sorted(dropped), records=len(filtered['records']), witnesses=len(filtered['witnesses']))
+    if len(pairs) > 1:
+        report['partitions'] = {part['partition']['platform']: len(part['records']) for part, _ in pairs}
     return filtered, report
 
 
@@ -154,18 +183,22 @@ def main(argv=None):
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     for name in ('catalog', 'allocation', 'replay', 'output'):
         p.add_argument(name, type=Path)
+    p.add_argument('--partition', nargs=2, type=Path, action='append', default=[], metavar=('ALLOCATION', 'REPLAY'),
+                   help='another process platform\'s layout and replay (Mac Catalyst types); repeatable')
     a = p.parse_args(argv)
     import hashlib
     raw = a.catalog.read_bytes()
     try:
+        partitions = [(json.loads(layout.read_text()), replay.read_text().splitlines()) for layout, replay in a.partition]
         catalog, report = filter_catalog(json.loads(raw), json.loads(a.allocation.read_text()),
-                                         a.replay.read_text().splitlines(), hashlib.sha256(raw).hexdigest())
+                                         a.replay.read_text().splitlines(), hashlib.sha256(raw).hexdigest(),
+                                         partitions)
     except EvidenceError as error:
         print(f'swift-filter: refused: {error}', file=sys.stderr)
         return 2
     a.output.mkdir(parents=True, exist_ok=False)
     write_json(a.output / 'catalog.json', catalog)
     write_json(a.output / 'dropped.json', report)
-    print(json.dumps({k: (len(v) if isinstance(v, list) else {r: len(i) for r, i in v.items()} if isinstance(v, dict)
+    print(json.dumps({k: (len(v) if isinstance(v, list) else {r: (len(i) if isinstance(i, list) else i) for r, i in v.items()} if isinstance(v, dict)
                           else v) for k, v in report.items()}))
     return 0
