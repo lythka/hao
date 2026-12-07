@@ -16,7 +16,7 @@
 static const char *const graph_reason_name[GR_COUNT]={
     "registered","dependency","key","no-guest-key","relocation","arguments",
     "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
-    "constructor","class-bound-existential","layout","swift-refused","duplicate-key"
+    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled"
 };
 
 typedef struct {
@@ -32,10 +32,11 @@ typedef struct {
     hao_swmd_provider *provider;
 } graph_placement;
 
-/* Admission runs once, on the main image's loading thread before any guest
- * code; nothing else uses these. Leaf regions do not change protection
- * while it runs, so recent answers are kept instead of asking the kernel
- * again for each key, relocation and witness slot. */
+/* Launch admission runs on the main image's loading thread before any guest
+ * code; later passes run one at a time on their serial queue after it
+ * (graph_late_pass); nothing else uses these. Leaf regions do not change
+ * protection while one runs, so recent answers are kept instead of asking the
+ * kernel again for each key, relocation and witness slot. */
 #define GRAPH_REGIONS 16
 static struct { uintptr_t start, end; vm_prot_t protection; } graph_regions[GRAPH_REGIONS];
 static unsigned graph_region_next;
@@ -412,8 +413,10 @@ static void graph_adopted(void *ctx, uintptr_t value)
     hao_metacount_prebuilt(value);
 }
 
-/* No guest image registration, initializer or +load may have happened yet.
- * Only keys depending on this newly mapped main image can enter the map. */
+/* At launch no guest image registration, initializer or +load has happened
+ * yet; a later pass (graph_late) runs while the app's threads do, and then
+ * publishes generic records only (swmd_admit.h). Only keys depending on this
+ * main image can enter the map. */
 /* The bytes are a region entry (include/hao/swmd_region.h), bound to the app
  * only; PROVIDER_OFFSET comes from the cache family's sidecar. */
 static bool graph_install(context *c, const void *bytes, size_t size, uint64_t provider_offset,
@@ -470,7 +473,7 @@ static bool graph_install(context *c, const void *bytes, size_t size, uint64_t p
     }
     hao_swmd_admission a={.view=&p.view,.n=n,.provider=p.provider,.map=p.map,.entries=p.entries,
                           .by_object=by_object,.object_of=object_of,.values=p.values,.requests=p.arguments,
-                          .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.ctx=&p,
+                          .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.late=graph_late,.ctx=&p,
                           .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted};
     unsigned finished=0;bool kept=false;
     bool admitted=hao_swmd_admit(&a,&finished,adopted,&kept);
@@ -612,10 +615,14 @@ static bool graph_region_images(const void *region)
     return ok;
 }
 
-/* Late passes over the same entry, on one serial queue: what an earlier map
- * holds is reused, what the runtime built meanwhile is refused (duplicate),
- * and records whose guest arguments became complete are published in a new
- * map. Times are seconds after launch admission. */
+/* Late passes over the same entry, on one serial queue, while the app runs:
+ * what an earlier map holds is reused; a generic record whose guest arguments
+ * completed since is published in a new map and registered through Swift's
+ * cache, where an object the app already built wins (the candidate is then
+ * withdrawn, never having been returned); witness tables and auxiliary
+ * objects are not published late (swmd_admit.h). The times (seconds after
+ * launch admission) are a bounded retry, an optimization: a type completing
+ * after the last pass keeps being built by the runtime. */
 static struct { context c; const void *entry; size_t size; uint64_t provider; } graph_pending;
 static void graph_late_pass(void *unused)
 {

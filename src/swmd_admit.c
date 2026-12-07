@@ -44,6 +44,9 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
                 a->values[i]=(uintptr_t)existing;a->guest_keys[i]=1;a->ready[i]=1;order[accepted++]=i;
                 continue;
             }
+            /* After launch only Swift's registration can make an object
+             * canonical (swmd_admit.h): nothing else may be published. */
+            if (a->late && o->family!=HAO_SWMD_GENERIC) {a->ready[i]=2;a->why[i]=GR_LATE;continue;}
             if (hao_swmd_provider_find(&local,o->family,entry->constructor,entry->count,request)) {
                 a->ready[i]=2;a->why[i]=GR_DUPLICATE;continue;
             }

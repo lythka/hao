@@ -17,10 +17,22 @@
  *    refused; those were never set, so no lookup ever returned them.
  *
  * The one object whose registration fails was answerable only during its own
- * registration call. Admission runs on the main image's loading thread before
- * that image is registered with Swift or the Objective-C runtime and before
- * any of its initializers or code: every key names that image, and nothing
- * outside this call can yet form one. Its storage is never freed.
+ * registration call. Its storage is never freed.
+ *
+ * Launch admission runs on the main image's loading thread before that image
+ * is registered with Swift or the Objective-C runtime and before any of its
+ * initializers or code: every key names that image, and nothing outside this
+ * call can yet form one, so every family may be published.
+ *
+ * A later pass (`late`) runs while the app's threads construct types. Only a
+ * generic object may then be published: Swift reserves a cache entry per key
+ * and only that entry's allocating owner consults the provider, so either an
+ * object the app already has wins registration (and the candidate, never
+ * returned to anyone, is withdrawn) or the candidate becomes the one canonical
+ * object. Witness tables and auxiliary objects are answered by the provider
+ * directly, outside any Swift cache: publishing one late could replace an
+ * object the app already holds, so a late pass refuses them (GR_LATE) and
+ * never tries what names them. Objects published by an earlier map are reused.
  */
 #ifndef HAO_SWMD_ADMIT_H
 #define HAO_SWMD_ADMIT_H
@@ -34,7 +46,7 @@
 enum {
     GR_OK, GR_DEPENDENCY, GR_KEY, GR_NO_GUEST_KEY, GR_RELOCATION, GR_ARGUMENTS,
     GR_GUEST_TYPE, GR_VALUE_WITNESSES, GR_KEY_MISMATCH, GR_GENERIC_LAYOUT,
-    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_COUNT
+    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_COUNT
 };
 
 typedef struct {
@@ -50,6 +62,7 @@ typedef struct {
     uint8_t *ready;                  /* object: 0 untried, 1 accepted then registered, 2 refused */
     uint8_t *why;                    /* object: GR_* when refused */
     uint8_t *guest_keys;             /* object: its value's key depends on the guest image */
+    bool late;                       /* a pass after launch: publish generic objects only */
     void *ctx;
     /* References, relocations and argument normalization of one object; on
      * GR_OK *candidate is its storage and its request words are filled. */
