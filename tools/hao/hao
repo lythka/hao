@@ -893,6 +893,20 @@ def cmd_verify_release(a, c, opener=None):
 def cache_loop(a):
     """hao cache install|revert|status: src/cacheloop.py (developers; it refuses an image without the dev pack)."""
     import cacheloop
+    if a.operation == 'region':
+        if not a.file and not a.revert:
+            print('hao cache region: give --file REGION (make guest-region) or --revert', file=sys.stderr)
+            return 2
+        return cacheloop.main(['region', '--live', '--for', a.region_for] + ([a.file] if a.file else []) +
+                              (['--revert'] if a.revert else []))
+    if a.operation == 'live':
+        if not a.family or not a.ssh:
+            print('hao cache live: give --family BUNDLE and --ssh "ssh -i KEY root@ADDR"', file=sys.stderr)
+            return 2
+        return cacheloop.main(['live', a.family, '--ssh', a.ssh, '--steps', a.steps, '--region-for', a.region_for,
+                               '--restart', a.restart] + (['--region', a.file] if a.file else []) +
+                              (['--recovery-ssh', a.recovery_ssh] if a.recovery_ssh else []) +
+                              (['--record', a.record] if a.record else []))
     argv = [a.operation] + (['--disk', a.disk] if a.disk else [])
     if a.operation == 'install':
         if not a.family:
@@ -1137,21 +1151,46 @@ def main():
     q = sub.add_parser('cache', help=FD.line('cache'))
     # install, revert and status (developers, a checkout only): src/cacheloop.py, the cache loop on a dev image's
     # internal disk from its Recovery; a release has only build
-    loop = ('install', 'revert', 'status') if FD.checkout(REPO) else ()
+    loop = ('install', 'revert', 'status', 'region', 'live') if FD.checkout(REPO) else ()
     q.add_argument('operation', choices=['build', *loop])
     q.add_argument('--release', default=str(HERE / 'release.json'))
     q.add_argument('--work', default='/private/var/db/hao/cache-build')
     q.add_argument('--assets-from')
     q.add_argument('--dry-run', action='store_true')
     if loop:
-        q.add_argument('--family', help='(developers) install: a cache-loop bundle (make swiftmeta pack)')
+        q.add_argument('--views', nargs=4, metavar=('SYSTEM', 'OS', 'APP', 'DATA'),
+                       help='(developers) build: on this Mac from views of the image\'s volumes before the fold, with '
+                            'this checkout\'s pinned rows (no builder VM); needs --work, a new folder')
+        q.add_argument('--build', default='26B131', help='(developers) build --views: the spec (pipeline/cache-rebuild)')
+        q.add_argument('--pin', action='store_true', help='(developers) build --views: write a new family\'s UUID and '
+                                                          'hashes into the spec')
+        q.add_argument('--seed', help='(developers) build --views: keep the family in this family store '
+                                      '(store/cache/shared-cache: golden-run and build-image use it)')
+        q.add_argument('--pack', help='(developers) build --views: the cache-loop bundle for `hao cache install` or '
+                                      'the live loop, in this new folder')
+        q.add_argument('--family', help='(developers) install, live: a cache-loop bundle (hao cache build --pack)')
         q.add_argument('--disk', help='(developers) install, revert, status: the internal disk (default: the one '
                                       'macOS volume group on an internal disk)')
         q.add_argument('--allow-provider-change', action='store_true', help='(developers) install: fold providers '
                        'whose bytes differ from those the image retired')
         q.add_argument('--no-verify', action='store_true', help='(developers) install: skip hashing the bundle')
+        q.add_argument('--file', help='(developers) region: the guest-record region file (<cache UUID>.region) to put '
+                                      'in /private/var/db/hao on this booted Mac')
+        q.add_argument('--for', dest='region_for', choices=('booted', 'applied'), default='booted',
+                       help='(developers) region: for the booted cache, or the cache-loop family applied for the next boot')
+        q.add_argument('--revert', action='store_true', help='(developers) region: put back the file it replaced')
+        q.add_argument('--ssh', help='(developers) live: the booted target\'s root shell, e.g. "ssh -i KEY root@ADDR"')
+        q.add_argument('--steps', default='push,stage,apply,restart,confirm,region',
+                       help='(developers) live: the steps to run (a resumed run names the rest)')
+        q.add_argument('--restart', choices=('plain', 'recovery', 'none'), default='plain',
+                       help='(developers) live: how the target restarts into the applied family')
+        q.add_argument('--recovery-ssh', help='(developers) live --restart recovery: the NetBoot Recovery\'s root shell')
+        q.add_argument('--record', help='(developers) live: the run record (JSON)')
     signed_args(q)
-    build = guarded(lambda a, c: CACHEBUILD.command(a, c, signed_release(a, c, a.release)), log='cache')
+    # --views (developers): the host build of src/cachebuild.py, which the image's cache step, pipeline/cache_host.py
+    # and other host drivers share; the user's build is cachebuild_ui's
+    build = guarded(lambda a, c: __import__('cachebuild').host_command(a, c) if getattr(a, 'views', None) else
+                    CACHEBUILD.command(a, c, signed_release(a, c, a.release)), log='cache')
     q.set_defaults(fn=lambda a: build(a) if a.operation == 'build' else cache_loop(a))
     q = sub.add_parser('patch', help=FD.line('patch'))
     q.add_argument('overlays', nargs='*')

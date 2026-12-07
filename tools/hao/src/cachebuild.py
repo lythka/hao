@@ -176,8 +176,9 @@ def guest_roles(spec):
 
 
 def build(spec, builder, catalog, system, os_root, app, data, workspace, console,
-          *, program_files=None, run=None, guest_catalogs=()):
-    """Explicit views for the host proof; the user command supplies only the live Mac's roots."""
+          *, program_files=None, run=None, guest_catalogs=(), verify=True):
+    """Explicit views for the host proof; the user command supplies only the live Mac's roots. VERIFY False (a
+    candidate family, whose hashes no spec pins yet): the family is checked by candidate_spec instead."""
     source = workspace / 'producer'
     extract(builder, source)
     catalog_path = workspace / 'catalog.json'
@@ -209,12 +210,182 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
             result = run(command, env=env, stdout=log, stderr=subprocess.STDOUT)
     if result.returncode:
         raise Stopped('shared-cache rebuild failed', cause='see ' + str(workspace / 'build.log'), code=1)
+    if not verify:
+        return family
     console.item('Checking the cache UUID and every file against the release')
     hashes = verify_family(family, spec)
     record = dict(state='verified', build=spec['build'], cache_uuid=spec['cache_uuid'], files=hashes,
                   seconds=round(time.monotonic() - started, 3), installed=False)
     (workspace / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
     return family
+
+
+# Developers: the family on a build Mac from views of the image's volumes, with this checkout's pinned rows ----------
+
+SPEC = 'pipeline/cache-rebuild/{build}.json'
+INVENTORY = 'pipeline/cache-rebuild/{build}-inputs.json'
+ROWS = 'pipeline/inputs/common'
+
+
+def checkout_rows(spec, repo=REPO):
+    """{role: path} of the builder, catalog and guest catalog rows the spec names, each checked against its pin."""
+    out = {}
+    for role, name in sorted(spec['rows'].items()):
+        lines = [l for l in (Path(repo) / ROWS / name).read_text().splitlines() if l.strip() and not l.startswith('#')]
+        digest, rel = lines[0].split()[:2]
+        path = Path(repo) / rel
+        if not path.is_file() or path.is_symlink() or sha256(path) != digest:
+            raise Stopped('row %s: %s is not its pinned %s' % (name, rel, digest[:12]), code=4)
+        out[role] = path
+    return out
+
+
+def audit_views(inventory, system, os_root, repo=REPO):
+    """Every file of the source inventory (BUILD-inputs.json) in the views SYSTEM and OS_ROOT with its sha256, or its
+    code identity where the row gives one (a file the overlays sign on another Mac); returns the count."""
+    signing = {}
+    roots = dict(system=Path(system).resolve(), os=Path(os_root).resolve())
+    problems = []
+    for row in inventory['files']:
+        if row['view'] not in roots or not row['path'].startswith('/') or '..' in Path(row['path']).parts:
+            raise Stopped('invalid cache source inventory row: %s' % row['path'], code=4)
+        path = roots[row['view']] / row['path'].lstrip('/')
+        if not path.is_file():
+            problems.append('missing ' + row['path'])
+        elif path.stat().st_size != row['size'] or sha256(path) != row['sha256']:
+            if row.get('code_identity') and not signing:
+                # the edit engine's signing.py (code identity), by path: tools/hao/src has a signing module of its own
+                signing.update(runpy.run_path(str(Path(repo) / 'src/host-tools/edit-engine/src/signing.py')))
+            if not row.get('code_identity') or signing['code_identity'](path.read_bytes()) != row['code_identity']:
+                problems.append('differs ' + row['path'])
+    if problems:
+        raise Stopped('the views differ from the source inventory (%d): %s' % (len(problems), '; '.join(problems[:5])),
+                      code=4)
+    return len(inventory['files'])
+
+
+def candidate_spec(spec, family):
+    """SPEC with the UUID and file hashes of FAMILY (a family no spec pins yet), checked like a pinned one."""
+    files = {p.name: sha256(p) for p in sorted(Path(family).glob(BASE + '*'))}
+    out = dict(spec, cache_uuid=identity(Path(family) / BASE), files=files)
+    verify_family(Path(family), configuration({'cache_rebuild': out}))
+    return out
+
+
+def checkout_identity(repo=REPO):
+    def git(*a):
+        return subprocess.run(['git', '-C', str(repo), *a], capture_output=True, text=True).stdout.strip()
+    return dict(commit=git('rev-parse', 'HEAD') or None, dirty=bool(git('status', '--porcelain', '--untracked-files=no')))
+
+
+def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, builder=None, catalog=None, new='stop'):
+    """The family of this checkout's spec on a build Mac (no builder VM): VIEWS (system, os, app, data: the image's
+    volumes before the fold) audited against the source inventory, the pinned builder and catalog rows (or BUILDER
+    and CATALOG, a candidate bundle not pinned yet), the guest catalog rows. A family the spec pins must come out
+    byte for byte (verified); for another one NEW says what happens: 'stop', 'pin' (its UUID and hashes go into the
+    spec) or 'keep' (a candidate). WORKSPACE/BUILD.json is the spec that pins the family made; WORKSPACE/result.json
+    the run record, which is returned."""
+    repo, workspace = Path(repo), Path(workspace)
+    spec_path = repo / SPEC.format(build=build_name)
+    spec = configuration({'cache_rebuild': json.loads(spec_path.read_text())})
+    inventory = json.loads((repo / INVENTORY.format(build=build_name)).read_text())
+    if inventory.get('format') != 1 or inventory.get('build') != spec['build']:
+        raise Stopped('the cache source inventory belongs to another build', code=4)
+    rows = checkout_rows(spec, repo)
+    if builder or catalog:
+        rows.update(builder=Path(builder or rows['builder']), catalog=Path(catalog or rows['catalog']))
+    system, os_root, app, data = (Path(v) for v in views)
+    if workspace.exists():
+        raise Stopped('%s exists: give a new folder' % workspace, code=2)
+    workspace.parent.mkdir(parents=True, exist_ok=True)
+    workspace.mkdir(mode=0o700)
+    started = time.monotonic()
+    console.item('Checking the views against %s' % INVENTORY.format(build=build_name))
+    audited = audit_views(inventory, system, os_root, repo)
+    family = build(spec, rows['builder'], rows['catalog'], system, os_root, app, data, workspace, console,
+                   guest_catalogs=[rows[r] for r in guest_roles(spec)], verify=False)
+    shutil.rmtree(workspace / 'build', ignore_errors=True)
+    (workspace / 'catalog.json').unlink(missing_ok=True)
+    made = candidate_spec(spec, family)
+    pinned = made['cache_uuid'] == str(uuid.UUID(spec['cache_uuid'])) and made['files'] == spec['files']
+    state = 'verified' if pinned else 'new'
+    # the spec that pins this family (the pinned one when it is that family), in the spec file's own format
+    text = json.dumps(dict(json.loads(spec_path.read_text()), cache_uuid=made['cache_uuid'], files=made['files']),
+                      indent=2) + '\n'
+    (workspace / (build_name + '.json')).write_text(text)
+    if not pinned and new == 'pin':
+        spec_path.write_text(text)
+        state = 'pinned'
+    elif not pinned and new == 'keep':
+        state = 'candidate'
+    record = dict(state=state, build=spec['build'], cache_uuid=made['cache_uuid'], files=made['files'],
+                  spec=dict(path=str(spec_path.relative_to(repo)), cache_uuid=spec['cache_uuid']),
+                  rows={role: dict(path=str(p), sha256=sha256(p)) for role, p in sorted(rows.items())},
+                  inventory=dict(path=INVENTORY.format(build=build_name), sha256=sha256(repo / INVENTORY.format(build=build_name)),
+                                 files=audited),
+                  views=dict(system=str(system), os=str(os_root), app=str(app), data=str(data)),
+                  checkout=checkout_identity(repo), seconds=round(time.monotonic() - started, 1),
+                  family=str(family), installed=False)
+    (workspace / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
+    if state == 'new':
+        raise Stopped('the family %s is not the one %s pins (%s); --pin writes it there' % (
+            made['cache_uuid'], record['spec']['path'], spec['cache_uuid']), cause='record: ' + str(workspace /
+                                                                                                'result.json'), code=4)
+    return record
+
+
+def config_folder(out, build='26B131', repo=REPO):
+    """The build/cache configuration the family store keys on (golden-gate-shared-cache-install/make.sh's cache/
+    folder, its spec, inventory and row pins), from this checkout."""
+    out = Path(out)
+    out.mkdir(parents=True)
+    spec = json.loads((Path(repo) / SPEC.format(build=build)).read_text())
+    shutil.copyfile(Path(repo) / SPEC.format(build=build), out / 'config.json')
+    shutil.copyfile(Path(repo) / INVENTORY.format(build=build), out / 'inputs.json')
+    for name in spec['rows'].values():
+        shutil.copyfile(Path(repo) / ROWS / name, out / (name + '.pin'))
+    return out
+
+
+def host_command(args, console):
+    """hao cache build --views SYSTEM OS APP DATA (developers, a checkout): host_build, then --seed (the family store
+    golden-run and build-image use) and --pack (the cache-loop bundle for a live install)."""
+    if not (REPO / '.git').exists():
+        raise Stopped('--views builds from a checkout\'s pinned rows; a release has none', code=5)
+    if not args.work or str(args.work).startswith('/private/var/db/hao'):
+        raise Stopped('give --work: a new folder of yours for the build (the default is the installed Mac\'s)', code=2)
+    work = Path(args.work)
+    record = host_build(args.views, work, console, build_name=args.build, new='pin' if args.pin else 'stop')
+    console.item('Family %s: %s (%d files)' % (record['cache_uuid'].upper(), record['state'], len(record['files'])))
+    keep(record, work, console, seed=args.seed, pack=args.pack, build_name=args.build)
+    console.item('Record: ' + str(work / 'result.json'))
+    return 0
+
+
+def keep(record, work, console, *, seed=None, pack=None, build_name='26B131', repo=REPO):
+    """After host_build: SEED, the family store golden-run and build-image take a family from (it checks the family
+    against the spec, so only a verified or pinned family goes in), and PACK, the cache-loop bundle (with the
+    python_x86_64 row) a live install or `hao cache install` takes. Adds both to RECORD and WORK/result.json."""
+    family = Path(record['family'])
+    if seed:
+        sys.path.insert(0, str(Path(repo) / 'patches/golden-gate-shared-cache-install/src'))
+        import family_store
+        with tempfile.TemporaryDirectory() as tmp:
+            key = family_store.seed(family, Path(seed), config_folder(Path(tmp) / 'cache', build_name, repo))
+        record['seeded'] = dict(store=str(seed), key=key)
+        console.item('Kept in the family store %s as %s' % (seed, key))
+    if pack:
+        import cacheloop
+        line = next(l for l in (Path(repo) / ROWS / 'python_x86_64').read_text().splitlines()
+                    if l.strip() and not l.startswith('#'))
+        digest, rel = line.split()[:2]
+        if sha256(Path(repo) / rel) != digest:
+            raise Stopped('row python_x86_64: %s is not its pinned %s' % (rel, digest[:12]), code=4)
+        packed = cacheloop.pack(family, Path(pack), python=Path(repo) / rel)
+        record['bundle'] = dict(path=str(pack), family_digest=packed['family_digest'], cache_uuid=packed['cache_uuid'])
+    (Path(work) / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
+    return record
+
 
 
 def command(args, console, release_path):

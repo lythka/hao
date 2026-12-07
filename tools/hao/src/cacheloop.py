@@ -17,7 +17,26 @@ Target, live (root, on the booted Mac; like a macOS update: prepare while in use
                                                 running system keeps its booted image; leaves a one-shot daemon
   cacheloop.py confirm --live [--restart-on-revert]   after that boot (the daemon runs it): keep the family when the
                                                 booted cache is the one applied, else put the previous back
+  cacheloop.py region --live FILE [--for booted|applied]   a guest-record region file (`<cache UUID>.region`, made by
+                                                the producer's `make guest-region`) into Data/private/var/db/hao,
+                                                root:wheel 0644, for the booted cache (default) or the applied one
+                                                that boots next; no restart: each process reads it at its next launch.
+                                                The file it replaces is kept for `region --live --revert`.
   A boot that never reaches macOS still needs the Recovery (install/revert below).
+  The bundle's launcher (BUNDLE/cache-loop OP ...) passes --bundle BUNDLE to every operation: apply and confirm then
+  also check that the staged or applied family is that bundle's.
+
+Host, the live loop on a booted target over SSH (what a developer would otherwise type on the target):
+  cacheloop.py live BUNDLE --ssh 'ssh -i KEY root@ADDR' [--steps push,stage,apply,restart,confirm,region]
+                   [--region FILE [--region-for booted|applied]] [--restart plain|recovery|none]
+                   [--recovery-ssh CMD] [--record FILE]
+      push: the bundle to /private/var/tmp/hao-cache-loop/bundle (its family only when stage runs); stage: the
+      bundle's `cache-loop stage --live` as a one-shot launchd job (it outlives a dropped connection; about 21 min
+      while the Mac is in use), polled until it ends, then `status --live` must say staged with this bundle's family;
+      apply; restart: plain `shutdown -r`, or recovery (a Mac whose firmware starts a NetBoot Recovery: wait for it
+      there, bless the internal disk's OpenCore for the next boot only, restart); confirm: wait for the image and its
+      confirm daemon, then the booted cache must be the bundle's (a reverted confirm stops the run); region: the
+      region file through `cache-loop region --live`. Each step's result goes into --record (JSON); --steps resumes.
 
 Target (root, from the NetBoot Recovery; the internal disk is not booted):
   cacheloop.py install --bundle OUT [--disk diskN] [--allow-provider-change] [--dry-run]
@@ -44,6 +63,7 @@ import os
 from pathlib import Path
 import plistlib
 import runpy
+import shlex
 import shutil
 import stat
 import subprocess
@@ -84,9 +104,11 @@ CODE = (('tools/hao/src/cacheloop.py', None), ('patches/golden-gate-shared-cache
         ('pipeline/stages/golden-image.py', None))
 FLAGS = {0x80000: 'restricted', 0x20000: 'schg', 0x100000: 'sunlnk', 2: 'uchg', 0x8000: 'hidden', 1: 'nodump'}
 LAUNCHER = '''#!/bin/sh
-# cache-loop (developers): BUNDLE/cache-loop install | revert | status [--disk diskN] [--dry-run], as root, from the
-# NetBoot Recovery with the internal disk not booted. Python: the Recovery's hao one, else this bundle's (pack
-# unpacked it and weakened its curses libraries, which a Recovery lacks). Keeps the Mac awake while it runs.
+# cache-loop (developers), as root: BUNDLE/cache-loop install | revert | status [--disk diskN] [--dry-run] from the
+# NetBoot Recovery with the internal disk not booted, or BUNDLE/cache-loop stage | apply | confirm | region FILE |
+# status --live on the booted Mac (the live loop). Every operation gets --bundle BUNDLE. Python: the Recovery's hao
+# one, else this bundle's (pack unpacked it and weakened its curses libraries, which a Recovery lacks). Keeps the
+# Mac awake while it runs.
 D=$(cd "$(dirname "$0")" && pwd)
 PY=
 for p in /usr/local/hao/python/bin/python3 "$D/python/bin/python3"; do
@@ -94,7 +116,7 @@ for p in /usr/local/hao/python/bin/python3 "$D/python/bin/python3"; do
 done
 if [ -z "$PY" ]; then echo "cache-loop: no Python here and none in $D (pack it with --python)" >&2; exit 5; fi
 export PYTHONDONTWRITEBYTECODE=1
-op=${1:?install, revert or status}; shift
+op=${1:?install, revert, status, stage, apply, confirm or region}; shift
 if [ -x /usr/bin/caffeinate ]; then /usr/bin/caffeinate -dims -w $$ & fi
 exec "$PY" -I -B "$D/code/tools/hao/src/cacheloop.py" "$op" --bundle "$D" "$@"
 '''
@@ -800,9 +822,10 @@ def stage(target, bundle, record, allow_provider_change=False, ops=None):
     return out
 
 
-def apply(target, ops=None):
+def apply(target, ops=None, bundle=None):
     """Put the staged cryptex in place for the next boot and the manifests with it; keeps what it replaced in
-    Preboot/GROUP/cryptex1/PREVIOUS for confirm. The running system keeps its booted image until the restart."""
+    Preboot/GROUP/cryptex1/PREVIOUS for confirm. The running system keeps its booted image until the restart.
+    BUNDLE (the launcher passes its own): the staged family must be that bundle's."""
     ops = ops or {}
     run = ops.get('run', default_run)
     state = load_state(target)
@@ -811,6 +834,9 @@ def apply(target, ops=None):
     if state.get('phase') != 'staged' or not staged_path.is_file() or not staging.is_dir():
         raise Refused('nothing staged to apply (phase %s)' % state.get('phase'))
     staged = json.loads(staged_path.read_text())
+    if bundle is not None and load_bundle(bundle, verify=False)['family_digest'] != staged['family_digest']:
+        raise Refused('the staged family %s is not this bundle\'s %s: stage this bundle first' % (
+            staged['family_digest'][:12], load_bundle(bundle, verify=False)['family_digest'][:12]))
     for name in IMAGES:
         if not (staging / name).is_file() or identity_of(staging / name) != staged['images'][name]:
             raise Refused('the staged %s changed after stage: stage again' % name)
@@ -858,11 +884,16 @@ def booted_cache_uuid():
     return str(uuid.UUID(bytes=bytes(buffer))).upper()
 
 
-def confirm(target, booted=None, ops=None):
+def confirm(target, booted=None, ops=None, bundle=None):
     """After the boot that followed apply: keep the applied family when the booted cache is it, else put the
-    previous images and manifests back (another restart then boots them). Returns the decision."""
+    previous images and manifests back (another restart then boots them). Returns the decision. BUNDLE: the applied
+    family must be that bundle's (nothing is changed otherwise)."""
     ops = ops or {}
     state = load_state(target)
+    if bundle is not None and state.get('phase') == 'pending-confirm' and \
+            load_bundle(bundle, verify=False)['cache_uuid'].upper() != state['expected_cache_uuid'].upper():
+        raise Refused('the applied cache %s is not this bundle\'s %s' % (
+            state['expected_cache_uuid'], load_bundle(bundle, verify=False)['cache_uuid']))
     daemon = target.data / CONFIRM_PLIST
     if daemon.exists():
         daemon.unlink()                    # once: whatever is decided below, the next boot does not run it again
@@ -891,6 +922,102 @@ def confirm(target, booted=None, ops=None):
     say('NOT confirmed: booted cache %s, applied %s; the previous images and manifests are back: restart' % (
         booted, expected))
     return dict(decision='reverted', booted=booted, expected=expected)
+
+
+REGION_DIR = 'private/var/db/hao'         # on Data: a system AOT folder hao reads region files from (root:wheel)
+REGION_MAGIC = b'HAOREGF\0'
+
+
+def region_header(path):
+    """The cache UUID (upper case, dashes) a region file is for: its 32-byte header (magic, version 1, size 32, UUID);
+    refused for anything else."""
+    with open(path, 'rb') as stream:
+        head = stream.read(32)
+    if len(head) != 32 or head[:8] != REGION_MAGIC or int.from_bytes(head[8:12], 'little') != 1 or \
+            int.from_bytes(head[12:16], 'little') != 32:
+        raise Refused('%s is not a guest-record region file (no HAOREGF version 1 header)' % path, code=4)
+    return str(uuid.UUID(bytes=head[16:32])).upper()
+
+
+def region_folder(target, owner=(0, 0)):
+    """Data/private/var/db/hao, checked the way hao trusts it: a folder (no link), root:wheel (OWNER), writable by
+    its owner only."""
+    folder = target.data / REGION_DIR
+    st = os.lstat(folder) if os.path.lexists(folder) else None
+    if st is None or not stat.S_ISDIR(st.st_mode):
+        raise Refused('%s is missing or not a folder: hao-runtime\'s install makes it' % folder)
+    if (st.st_uid, st.st_gid) != tuple(owner) or st.st_mode & 0o022:
+        raise Refused('%s is %d:%d mode %o: hao reads AOT and region files only from a root:wheel folder no one '
+                      'else can write (copy with --no-o --no-g, then fix it)' % (folder, st.st_uid, st.st_gid,
+                                                                                stat.S_IMODE(st.st_mode)))
+    return folder
+
+
+def region(target, source, want='booted', booted=None, revert=False, owner=(0, 0)):
+    """Install the region file SOURCE for the booted cache (WANT booted) or the applied one (WANT applied, after
+    apply and before its restart), keeping the file it replaces; REVERT puts that one back. Returns the record.
+    OWNER: what the folder and the file must be (root:wheel; tests run as themselves)."""
+    folder = region_folder(target, owner)
+    state = load_state(target)
+    if want == 'applied':
+        if state.get('phase') != 'pending-confirm':
+            raise Refused('no applied family waiting for its boot (phase %s): install for the booted cache' %
+                          state.get('phase'))
+        cache = state['expected_cache_uuid'].upper()
+    else:
+        cache = (booted or booted_cache_uuid()).upper()
+    name = cache.replace('-', '').lower() + '.region'
+    kept = target.state / 'region-previous'
+    installed = folder / name
+    regions = state.setdefault('regions', {})
+    if revert:
+        previous = kept / name
+        if previous.is_file():
+            data = previous.read_bytes()
+        elif name in regions and regions[name].get('previous') is None:
+            data = None                    # there was none: remove ours
+        else:
+            raise Refused('no earlier region file for cache %s kept' % cache)
+    else:
+        file_cache = region_header(source)
+        if file_cache != cache:
+            raise Refused('%s is for cache %s, the %s cache is %s' % (source, file_cache, want, cache), code=4)
+        data = Path(source).read_bytes()
+    previous_sha = sha256(installed) if installed.is_file() else None
+    if not revert:
+        kept.mkdir(mode=0o755, parents=True, exist_ok=True)
+        if installed.is_file():
+            shutil.copyfile(installed, kept / name)
+        elif (kept / name).exists():
+            (kept / name).unlink()
+    if data is None:
+        installed.unlink(missing_ok=True)
+        digest = None
+    else:
+        temporary = folder / ('.' + name + '.new')
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+        try:
+            os.write(fd, data)
+            os.fchmod(fd, 0o644)
+            if os.geteuid() == 0:
+                os.fchown(fd, *owner)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(temporary, installed)
+        digest = sha256(installed)
+        if digest != hashlib.sha256(data).hexdigest():
+            raise Refused('%s does not read back as written' % installed, code=4)
+    out = dict(action='region-revert' if revert else 'region', date=datetime.datetime.now(
+        datetime.timezone.utc).isoformat(), cache_uuid=cache, file=str(installed), sha256=digest,
+        previous=previous_sha, source=None if revert else str(source))
+    regions[name] = out
+    save_state(target, state)
+    write_json(target.state / 'region.json', out)
+    say('%s %s for cache %s (%s); each process reads it at its next launch. Sandboxed programs cannot read %s: '
+        'their records come from the image\'s usr/lib/hao/aot copy' % (
+            'restored' if revert else 'installed', installed, cache, (digest or 'removed')[:12], '/' + REGION_DIR))
+    return out
 
 
 def live_target(run_plist=None):
@@ -985,6 +1112,186 @@ def status(target):
     return out
 
 
+# Host: the live loop over SSH --------------------------------------------------------------------------------------
+
+REMOTE = '/private/var/tmp/hao-cache-loop'   # on the target's Data volume: survives the restarts
+STAGE_LABEL = 'dev.hao.cache-loop.stage'
+LIVE_STEPS = ('push', 'stage', 'apply', 'restart', 'confirm', 'region')
+STATE_FILE = '/' + STATE + '/state.json'    # on the booted image only: a Recovery has the internal Data unmounted
+ONE_TIME_BOOT = r"""ESP=$(diskutil list internal physical | awk '/^\/dev\// {print $1; exit}')s1
+M=/private/var/tmp/hao-esp; mkdir -p $M
+diskutil mount -mountPoint $M $ESP >/dev/null || exit 3
+[ -f $M/EFI/OC/OpenCore.efi ] || { diskutil unmount $M >/dev/null; echo 'no EFI/OC/OpenCore.efi on the internal ESP'; exit 3; }
+bless --mount $M --file $M/EFI/OC/OpenCore.efi --setBoot --nextonly || exit 3
+diskutil unmount $M >/dev/null
+nvram efi-boot-device 2>/dev/null | head -c 300; echo
+(sleep 2; /sbin/reboot) >/dev/null 2>&1 &
+"""
+
+
+class Remote:
+    """A root shell on the target through SSH (an argument list such as ssh -i KEY root@ADDR)."""
+    def __init__(self, ssh, run=None, sleep=time.sleep):
+        self.ssh = shlex.split(ssh) if isinstance(ssh, str) else list(ssh)
+        self.run = run or subprocess.run
+        self.sleep = sleep
+
+    def sh(self, script, timeout=300, check=True):
+        r = self.run(self.ssh + ['-o', 'ConnectTimeout=20', '/bin/sh -s'], input=script, text=True,
+                     capture_output=True, timeout=timeout)
+        if check and r.returncode:
+            raise Refused('on the target (exit %s): %s' % (r.returncode, (r.stdout + r.stderr).strip()[-600:]))
+        return r
+
+    def up(self, test='true'):
+        try:
+            return self.sh(test, timeout=60, check=False).returncode == 0
+        except subprocess.TimeoutExpired:
+            return False
+
+    def wait(self, test, what, limit, every=20):
+        started = time.monotonic()
+        while not self.up(test):
+            if time.monotonic() - started > limit:
+                raise Refused('%s: not within %d s' % (what, limit))
+            self.sleep(every)
+        return round(time.monotonic() - started)
+
+    def copy(self, source, target, exclude=()):
+        """rsync SOURCE (a folder: its contents) to TARGET on the target; owners are not kept (root owns what it
+        gets: a folder hao trusts must stay root:wheel)."""
+        rsh = ' '.join(shlex.quote(a) for a in self.ssh[:-1])
+        command = ['rsync', '-a', '--delete', '--no-o', '--no-g', *('--exclude=' + e for e in exclude), '-e', rsh,
+                   str(source) + ('/' if Path(source).is_dir() else ''), '%s:%s' % (self.ssh[-1], target)]
+        r = self.run(command, capture_output=True, text=True)
+        if r.returncode:
+            raise Refused('copy to the target failed: %s' % r.stderr.strip()[-400:])
+
+
+def remote_status(remote, launcher):
+    """The target's `cache-loop status --live` (JSON)."""
+    out = remote.sh('%s status --live' % shlex.quote(launcher), timeout=300).stdout
+    return json.loads(out[out.index('{'):])
+
+
+def stage_job(remote, launcher, log):
+    """The stage as a one-shot system launchd job: an SSH drop does not stop it."""
+    value = dict(Label=STAGE_LABEL, ProgramArguments=['/usr/bin/caffeinate', '-dims', launcher, 'stage', '--live'],
+                 RunAtLoad=True, KeepAlive=False, StandardOutPath=log, StandardErrorPath=log)
+    remote.sh("P=%s/stage.plist; cat > $P <<'PLIST'\n%sPLIST\nlaunchctl bootout system/%s 2>/dev/null; : > %s; "
+              "launchctl bootstrap system $P" % (REMOTE, plistlib.dumps(value).decode(), STAGE_LABEL, log))
+
+
+def live(bundle, ssh, steps=LIVE_STEPS, region_file=None, region_for='booted', restart='plain', recovery_ssh=None,
+         record_path=None, poll=60, limits=None, remote=None, recovery=None):
+    """The live loop on a booted target, from this Mac (see the module help). Returns the run record."""
+    bundle = Path(bundle).resolve()
+    record = load_bundle(bundle, verify=False)
+    unknown = [s for s in steps if s not in LIVE_STEPS]
+    if unknown:
+        raise Refused('unknown steps %s (%s)' % (unknown, ', '.join(LIVE_STEPS)), code=2)
+    if 'region' in steps and region_file is None:
+        raise Refused('the region step needs --region FILE', code=2)
+    if region_file is not None:
+        file_cache = region_header(region_file)
+        if region_for == 'applied' and file_cache != record['cache_uuid'].upper():
+            raise Refused('%s is for cache %s, the bundle\'s is %s' % (region_file, file_cache, record['cache_uuid']),
+                          code=4)
+    if restart == 'recovery' and not recovery_ssh and recovery is None and 'restart' in steps:
+        raise Refused('--restart recovery needs --recovery-ssh (the Recovery\'s root shell, its own host key)', code=2)
+    limits = dict(dict(stage=3 * 3600, recovery=900, boot=1800, confirm=900), **(limits or {}))
+    remote = remote or Remote(ssh)
+    recovery = recovery or (Remote(recovery_ssh, remote.run, remote.sleep) if recovery_ssh else None)
+    path = Path(record_path) if record_path else None
+    out = json.loads(path.read_text()) if path and path.is_file() else {}
+    out.update(bundle=str(bundle), cache_uuid=record['cache_uuid'], family_digest=record['family_digest'])
+    out.setdefault('steps', {})
+    launcher = REMOTE + '/bundle/cache-loop'
+
+    def done(step, **facts):
+        out['steps'][step] = dict(facts, ended=datetime.datetime.now(datetime.timezone.utc).isoformat())
+        if path:
+            write_json(path, out)
+        say('live %s: %s' % (step, ', '.join('%s %s' % kv for kv in facts.items()) or 'done'))
+
+    if 'push' in steps:
+        remote.sh('mkdir -p %s && chmod 700 %s' % (REMOTE, REMOTE))
+        remote.copy(bundle, REMOTE + '/bundle', exclude=() if 'stage' in steps else ('family/',))
+        done('push', family='stage' in steps)
+    if 'stage' in steps:
+        log = REMOTE + '/stage.log'
+        stage_job(remote, launcher, log)
+        started = time.monotonic()
+        remote.sleep(poll)
+        while True:
+            r = None
+            try:
+                r = remote.sh('launchctl print system/%s 2>/dev/null | grep -c "state = running"' % STAGE_LABEL,
+                              timeout=60, check=False)
+            except subprocess.TimeoutExpired:
+                pass
+            if r is not None and r.returncode in (0, 1) and r.stdout.strip() in ('0', ''):
+                break                       # no longer running (an SSH failure is "unknown": poll on)
+            if time.monotonic() - started > limits['stage']:
+                raise Refused('stage still running after %d s: see %s on the target' % (limits['stage'], log))
+            remote.sleep(poll)
+        remote.sh('launchctl bootout system/%s 2>/dev/null; true' % STAGE_LABEL)
+        tail = remote.sh('tail -5 %s' % log, check=False).stdout
+        state = remote_status(remote, launcher).get('state') or {}
+        if state.get('phase') != 'staged' or state.get('staged') != record['family_digest']:
+            raise Refused('stage did not stage this bundle (phase %s): %s' % (state.get('phase'), tail.strip()[-400:]))
+        done('stage', seconds=round(time.monotonic() - started), log=log)
+    if 'apply' in steps:
+        r = remote.sh('%s apply --live' % launcher)
+        state = remote_status(remote, launcher).get('state') or {}
+        if state.get('phase') != 'pending-confirm' or \
+                str(state.get('expected_cache_uuid')).upper() != record['cache_uuid'].upper():
+            raise Refused('apply did not leave this family for the next boot: %s' % r.stdout.strip()[-400:])
+        done('apply', expected=record['cache_uuid'])
+    if 'region' in steps and region_for == 'applied':
+        live_region(remote, launcher, region_file, 'applied', done)
+    if 'restart' in steps and restart != 'none':
+        remote.sh('(sleep 2; shutdown -r now) >/dev/null 2>&1 &', check=False)
+        remote.sleep(60)
+        facts = dict(how=restart)
+        if restart == 'recovery':
+            facts['recovery_seconds'] = recovery.wait('[ ! -f %s ]' % STATE_FILE, 'the NetBoot Recovery',
+                                                      limits['recovery'])
+            facts['boot_device'] = recovery.sh(ONE_TIME_BOOT, timeout=120).stdout.strip()[-300:]
+            remote.sleep(60)
+        facts['boot_seconds'] = remote.wait('[ -f %s ]' % STATE_FILE, 'the image after the restart', limits['boot'])
+        done('restart', **facts)
+    if 'confirm' in steps:
+        started = time.monotonic()
+        while True:
+            state = {}
+            try:
+                state = remote_status(remote, launcher).get('state') or {}
+            except (Refused, subprocess.TimeoutExpired, ValueError):
+                pass
+            if state.get('phase') == 'loop':
+                break
+            if time.monotonic() - started > limits['confirm']:
+                raise Refused('no confirm within %d s (phase %s): see /private/var/log/hao-cache-loop-confirm.log'
+                              % (limits['confirm'], state.get('phase')))
+            remote.sleep(20)
+        last = (state.get('progress') or [{}])[-1].get('phase', '')
+        if str(state.get('current_cache_uuid')).upper() != record['cache_uuid'].upper() or \
+                not last.startswith('confirmed'):
+            raise Refused('the target did not keep the family: %s (current %s)' % (last, state.get('current_cache_uuid')))
+        done('confirm', booted=record['cache_uuid'], phase=last)
+    if 'region' in steps and region_for == 'booted':
+        live_region(remote, launcher, region_file, 'booted', done)
+    return out
+
+
+def live_region(remote, launcher, region_file, want, done):
+    name = Path(region_file).name
+    remote.copy(Path(region_file), '%s/%s' % (REMOTE, name))
+    r = remote.sh('%s region --live --for %s %s' % (launcher, want, shlex.quote('%s/%s' % (REMOTE, name))))
+    done('region', file=name, sha256=sha256(region_file), cache=want, said=r.stdout.strip()[-200:])
+
+
 # Command ------------------------------------------------------------------------------------------------------------
 
 def parser():
@@ -997,14 +1304,29 @@ def parser():
     q.add_argument('--source-inputs', type=Path, help='default: pipeline/cache-rebuild/BUILD-inputs.json')
     q.add_argument('--python', type=Path, help='the x86_64 CPython archive (row python_x86_64) for a Recovery without')
     q.add_argument('--previous', type=Path, help='the installed family folder: decide the runtime binding here')
-    for name in ('stage', 'apply', 'confirm'):
+    q = sub.add_parser('live', help='host: the live loop on a booted target over SSH')
+    q.add_argument('bundle', type=Path)
+    q.add_argument('--ssh', required=True, help="the target's root shell, e.g. 'ssh -i KEY root@ADDR'")
+    q.add_argument('--steps', default=','.join(LIVE_STEPS), help='comma-separated, of ' + ','.join(LIVE_STEPS))
+    q.add_argument('--region', type=Path, help='the region file for the region step')
+    q.add_argument('--region-for', choices=('booted', 'applied'), default='booted')
+    q.add_argument('--restart', choices=('plain', 'recovery', 'none'), default='plain')
+    q.add_argument('--recovery-ssh', help="restart recovery: the Recovery's root shell (its own host key)")
+    q.add_argument('--record', type=Path, help='the run record (JSON), updated after each step')
+    for name in ('stage', 'apply', 'confirm', 'region'):
         q = sub.add_parser(name, help='target, as root on the booted Mac (the live loop): ' +
                            dict(stage='prepare the family as a cryptex beside the live one',
                                 apply='put the staged cryptex in place for the next boot',
-                                confirm='after that boot: keep it, or put the previous one back')[name])
+                                confirm='after that boot: keep it, or put the previous one back',
+                                region='a guest-record region file for the booted (or applied) cache')[name])
         q.add_argument('--live', action='store_true', required=True, help='the booted install (required)')
+        q.add_argument('--bundle', type=Path, required=name == 'stage',
+                       help='the bundle (the launcher passes its own); apply and confirm check its family')
+        if name == 'region':
+            q.add_argument('file', type=Path, nargs='?')
+            q.add_argument('--for', dest='want', choices=('booted', 'applied'), default='booted')
+            q.add_argument('--revert', action='store_true', help='put back the region file the last install replaced')
         if name == 'stage':
-            q.add_argument('--bundle', type=Path, required=True)
             q.add_argument('--allow-provider-change', action='store_true')
             q.add_argument('--no-verify', action='store_true', help='skip hashing the bundle (it was just checked)')
         if name == 'apply':
@@ -1030,18 +1352,28 @@ def main(argv=None):
         if a.op == 'pack':
             pack(a.family, a.out, a.source_inputs, a.python, a.previous)
             return 0
+        if a.op == 'live':
+            steps = [x for x in a.steps.split(',') if x]
+            if 'region' in steps and a.region is None:
+                steps.remove('region')
+            live(a.bundle, a.ssh, steps, a.region, a.region_for, a.restart, a.recovery_ssh, a.record)
+            return 0
         preflight()
         if a.op in ('stage', 'apply', 'confirm') or getattr(a, 'live', False):
             target = live_target()
             if a.op == 'stage':
                 stage(target, a.bundle, load_bundle(a.bundle, verify=not a.no_verify), a.allow_provider_change)
             elif a.op == 'apply':
-                apply(target)
+                apply(target, bundle=a.bundle)
                 if a.restart:
                     subprocess.run(['/sbin/shutdown', '-r', 'now'], check=True)
             elif a.op == 'confirm':
-                if confirm(target)['decision'] == 'reverted' and a.restart_on_revert:
+                if confirm(target, bundle=a.bundle)['decision'] == 'reverted' and a.restart_on_revert:
                     subprocess.run(['/sbin/shutdown', '-r', 'now'], check=True)
+            elif a.op == 'region':
+                if not a.revert and a.file is None:
+                    raise Refused('give the region file (or --revert)', code=2)
+                region(target, a.file, a.want, revert=a.revert)
             else:
                 status(target)
             return 0
