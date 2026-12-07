@@ -90,9 +90,11 @@
   "include/hao/swmd_graph.h": {
    "bodies": {},
    "enums": {
+    "HAO_SWMD_PACK": 4,
     "HAO_SWMD_REF_BRIDGE32": 6,
     "HAO_SWMD_REF_BRIDGE64": 7,
     "HAO_SWMD_REF_CACHE": 5,
+    "HAO_SWMD_REF_COUNT": 9,
     "HAO_SWMD_REF_GUEST": 2,
     "HAO_SWMD_REF_LOCAL": 4,
     "HAO_SWMD_REF_NATIVE": 1,
@@ -100,9 +102,13 @@
     "HAO_SWMD_REF_SCALAR": 8
    },
    "macros": {
+    "HAO_SWMD_GRAPH_CLASSES": 1,
+    "HAO_SWMD_GRAPH_KNOWN_FEATURES": "HAO_SWMD_GRAPH_CLASSES",
     "HAO_SWMD_GRAPH_MAX_BYTES": 16777216,
     "HAO_SWMD_GRAPH_MAX_OBJECTS": 16384,
-    "HAO_SWMD_GRAPH_VERSION": 2
+    "HAO_SWMD_GRAPH_VERSION": 2,
+    "HAO_SWMD_GRAPH_VERSION_PACKS": 3,
+    "HAO_SWMD_PACK_MAX": 63
    },
    "prototypes": {
     "hao_swmd_graph_validate_entry": "bool hao_swmd_graph_validate_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)"
@@ -131,7 +137,7 @@
      ],
      [
       "uint32_t",
-      "reserved",
+      "features",
       1
      ],
      [
@@ -410,6 +416,7 @@
     "HAO_SWMD_REGION_LAYOUT": 1,
     "HAO_SWMD_REGION_MAGIC": "\"HAOSWRG\"",
     "HAO_SWMD_REGION_RECORD_VERSION": 2,
+    "HAO_SWMD_REGION_RECORD_VERSION_PACKS": 3,
     "HAO_SWMD_REGION_VERSION": 1
    },
    "prototypes": {
@@ -602,7 +609,7 @@
    "bodies": {
     "align16": "e3bf44f0411aa121",
     "compare_key": "8d01130ffacd9154",
-    "hao_swmd_region_check": "fb81b9d5da075e48",
+    "hao_swmd_region_check": "b2e0fa44c3509995",
     "hao_swmd_region_file": "aab93eb125643395",
     "hao_swmd_region_find": "075efe772c8574c5",
     "hao_swmd_region_hash": "856a60906b57186d"
@@ -617,15 +624,15 @@
    }
   }
  },
- "commit": "e0422273b6c78d35b065c903c2342cb3205b5286",
+ "commit": "934b86b4938083452de2b05ccd74cc67f5be9a89",
  "files": {
   "include/hao/swmd.h": "c6b9535030e0ad7a0cd134cd4ccd6d3387a2f312f3f7ff76ee8b39499ae443d1",
-  "include/hao/swmd_graph.h": "e06f11eb70b5c8ae6eeaca29dbff56bd1ba62c7f45ce38c56aba59db232a3f75",
-  "include/hao/swmd_provider.h": "31b582ba8cdda1304f9f451529b2b40079a14c8d8f7f841fce58818bb2ec2623",
-  "include/hao/swmd_region.h": "916504851f4fcb5f8c88001806a3e13be1748dd6cb57994f80f9dd4bb3a764d0",
-  "src/swmd_graph_runtime.inc": "8ad01e0b8db92287a170426cdf3469d73e8005be1e74e5557a5ee8bbe35c7b6b",
+  "include/hao/swmd_graph.h": "9306b9b7245b8dcc30be9c5e781cc93f4f29e2410db4d6055e962389aed83fe3",
+  "include/hao/swmd_provider.h": "8a79c7c256f510eb86f3114c8f23f15e0dc9e708b2cab063f9107b898e11ef18",
+  "include/hao/swmd_region.h": "b83a61fc29e8c48691467c2436dbfd84a2b786bdc78b81a2005b1020cbf0f4b4",
+  "src/swmd_graph_runtime.inc": "343f7dd0b22e6d845e58879def2238ba22e095af7b5551b4fa38ffdec3573a0e",
   "src/swmd_provider.c": "18f8a38d625e899089c763a067ddea9ffa1066ade4a17dbc81da8b040a126bf2",
-  "src/swmd_region.c": "9f15929c2428da5fb4d6ac903a27bc65d78214bd98bc3196705edaab05d5184e"
+  "src/swmd_region.c": "7a6d93f7bec7f91ed283f3087ec71e3d786bb1a3f9597ba65a9023910f417fbd"
  },
  "runtime": "hao-runtime"
 }
