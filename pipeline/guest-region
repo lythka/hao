@@ -3,6 +3,12 @@
 
     pipeline/guest-region FAMILY [--build 26B131] [--catalog ID=CATALOG.json]... [--date YYYYMMDD] [--expect SHA256]
 
+--catalog ID=FILE pins an exported guest catalog first (as an export writes it, with FILE.report.json
+beside it): FILE is copied to store/artifacts/swift-guest-catalogs-BUILD-DATE/ (refused if a different file of that
+name is there), row swift_guest_catalog_ID points at it, and ID is added to the guest list (a new one at its end;
+the region keeps the list's order). --expect SHA256 refuses to pin a region file with other bytes (the export's
+own region of the same catalogs: the two must agree). The installed file on a running Mac: `hao cache region`.
+
 FAMILY is the folder of the family the spec pins (pipeline/cache-rebuild/BUILD.json: its UUID and every hash are
 checked). The region holds the records of every guest catalog row the spec's guest list names
 (pipeline/cache-rebuild/BUILD-guests.txt: one row name per line), resolved against the pinned Swift catalog by the
@@ -11,12 +17,6 @@ store/artifacts/guest-region-BUILD-DATE-SHA12/UUID.region (UUID: the cache UUID,
 name the runtime looks for in its system AOT folders); the row is rewritten and recipe golden-gate-guest-region's
 declared path follows the UUID. Changing app records is therefore: capture, export, add or update the guest catalog
 row, run this, build the image (or install the one file on a running Mac): the cache family is not rebuilt.
-
---catalog ID=FILE pins an exported guest catalog first (as an export writes it, with FILE.report.json
-beside it): FILE is copied to store/artifacts/swift-guest-catalogs-BUILD-DATE/ (refused if a different file of that
-name is there), row swift_guest_catalog_ID points at it, and ID is added to the guest list (a new one at its end;
-the region keeps the list's order). --expect SHA256 refuses to pin a region file with other bytes (the export's
-own region of the same catalogs: the two must agree). The installed file on a running Mac: `hao cache region`.
 """
 import gzip, hashlib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
