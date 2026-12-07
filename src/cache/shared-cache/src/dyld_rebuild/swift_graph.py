@@ -318,6 +318,27 @@ def normalize_graph(recipe, captured, family, base_catalog, *, witness_closures=
             if hasattr(e,'metadata_kind'):
                 outcome['metadata_kind']=e.metadata_kind
             outcomes.append(outcome)
+    # A requested conformance (a recipe `conformance` constructor): no metadata key reaches the witness table the
+    # runtime's lookup instantiated, so include the one recorded for exactly that type and conformance descriptor.
+    definitions = {d['id']: d for d in recipe.get('definitions', [])}
+    requested_conformances = []
+    for root, request in zip(roots, recipe['records']):
+        definition = definitions.get(request.get('dependency'))
+        if not definition or definition.get('operation') != 'conformance' or root.get('error'):
+            continue
+        descriptor = header['base'] + definition['conformance']
+        matches = sorted(address for address, rows in witness_nodes.items()
+                         if any(r['descriptor'] == descriptor and r['type'] == root['metadata'] for r in rows))
+        outcome = dict(name=root['name'])
+        try:
+            require(matches, 'the requested conformance left no recorded witness table')
+            require(len(matches) == 1, 'the requested conformance has several witness tables')
+            row = convert(matches[0])
+            include(row)
+            outcome.update(status='included', record_id=record_id(row))
+        except Refusal as error:
+            outcome.update(status='unsupported', reason=str(error))
+        requested_conformances.append(outcome)
     # Direct construction and ordinary protocol lookup can choose different
     # witnesses. Include the native-selected closure without replacing the
     # direct key or pretending an unsupported selected dependency was generated.
@@ -360,6 +381,8 @@ def normalize_graph(recipe, captured, family, base_catalog, *, witness_closures=
                   added=len(additions), retained=len(merged)-len(additions), entries=outcomes)
     if ordinary_outcomes:
         report['ordinary_conformances']=ordinary_outcomes
+    if requested_conformances:
+        report['requested_conformances']=requested_conformances
     if witness_closures:
         # Keep both node kinds explicit so the producer installs separate maps
         # and supplies the matching native witness consumer.

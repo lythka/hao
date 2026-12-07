@@ -53,6 +53,28 @@ class WitnessGraphTests(unittest.TestCase):
             materialize(catalog,self.fixture.family,0x3000)
         self.assertEqual(self.generate(enabled=False)[1]['added'],0)
 
+    def test_requested_conformance_includes_its_own_witness_table(self):
+        # A recipe conformance constructor: the table the runtime's lookup made for exactly that type and
+        # descriptor is included although no metadata key names it; another type's table stays out.
+        f=self.fixture
+        f.recipe=dict(f.recipe,definitions=[dict(id='1',operation='resolve',name='Parent'),
+                                            dict(id='2',operation='conformance',type='1',conformance=0x600)],
+                      records=[dict(name='Parent',owner='/swift',dependency='2')])
+        requested,other=witness(0x8400,0x6600),witness(0x8500,0x6600)
+        requested['type']=0x8100
+        events=copy.deepcopy(self.events)
+        events[-2:-2]=[requested,other]
+        events[-2]['records']=4
+        catalog,report=self.generate(events)
+        parent=record_id(next(r for r in catalog['records'] if r['name']=='Parent'))
+        self.assertEqual([r['status'] for r in report['requested_conformances']],['included'])
+        self.assertIn(dict(owned=parent),[w['key'][1] for w in catalog['witnesses']])
+        self.assertEqual(sum(w['key'][1]==dict(owned=parent) for w in catalog['witnesses']),1)
+        f.recipe['definitions'][1]['conformance']=0x700         # a descriptor the lookup did not record
+        _,report=self.generate(events)
+        self.assertEqual(report['requested_conformances'][0]['reason'],
+                         'the requested conformance left no recorded witness table')
+
     def test_incremental_generation_retains_complete_dependency_catalog(self):
         first,_=self.generate()
         self.fixture.base=first
