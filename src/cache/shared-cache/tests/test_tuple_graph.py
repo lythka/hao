@@ -195,11 +195,11 @@ class TupleRuntimeRecipeTests(unittest.TestCase):
         self.assertEqual(fields, [0x31000, 0x2300, 0x2900, 0x1000 + RUNTIME_BASE_BIAS,
                                   result['families']['tuple']['trampoline']])
         self.assertNotIn(0x1000, {r['target'] for r in result['new_pointer_fields']})
-        # The guest metadata provider header v2: magic, version 2, size 40, no map published, no region.
-        self.assertEqual(result['guest_provider'], dict(version=2, address=0x20f00, offset=0x1ff00, size=40,
+        # The guest metadata provider header v3: magic, version 3, size 48, no map published, no region, no hook.
+        self.assertEqual(result['guest_provider'], dict(version=3, address=0x20f00, offset=0x1ff00, size=48,
                                                         region_offset=0, region_size=0))
         data = bytes.fromhex(next(b['data'] for b in result['blobs'] if b['reservation'] == 'swift_runtime_data'))
-        self.assertEqual(data[0xf00:0xf28], struct.pack('<QIIQQQ', 0x315056444d535748, 2, 40, 0, 0, 0))
+        self.assertEqual(data[0xf00:0xf30], struct.pack('<QIIQQQQ', 0x315056444d535748, 3, 48, 0, 0, 0, 0))
 
     def test_provider_header_names_the_region(self):
         # A family with a guest-record region: offset from the cache base (0x1000), its size.
@@ -207,7 +207,7 @@ class TupleRuntimeRecipeTests(unittest.TestCase):
         self.assertEqual((result['guest_provider']['region_offset'], result['guest_provider']['region_size']),
                          (0x40000 - 0x1000, 64))
         data = bytes.fromhex(next(b['data'] for b in result['blobs'] if b['reservation'] == 'swift_runtime_data'))
-        self.assertEqual(data[0xf00:0xf28], struct.pack('<QIIQQQ', 0x315056444d535748, 2, 40, 0, 0x3f000, 64))
+        self.assertEqual(data[0xf00:0xf30], struct.pack('<QIIQQQQ', 0x315056444d535748, 3, 48, 0, 0x3f000, 64, 0))
 
     def test_another_entry_layout_is_refused(self):
         with self.assertRaisesRegex(Refusal, 'tuple cache entries differently'):

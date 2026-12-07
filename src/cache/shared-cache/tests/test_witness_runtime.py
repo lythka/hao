@@ -82,7 +82,9 @@ class WitnessRuntimeTests(unittest.TestCase):
             out=Path(temp);source=out/'test.c';binary=out/'test'
             source.write_text(r'''
 #include "swift-witness-runtime.h"
+#include "hao/swmd_provider.h"
 #include <assert.h>
+extern hao_swmd_provider hao_swmd_extension;
 static intptr_t once;
 static uint32_t mode;
 static unsigned initialized,lookups,misses;
@@ -112,6 +114,11 @@ static const void *originalMetatype(const void *value) {
 }
 static const void *originalMetadata(const void *key,const void *const *args) {
   (void)key;(void)args;misses++;return exactMetadata;
+}
+static int hookHit;
+static unsigned hookCalls;
+static const void *hook(const void *key,const void *const *args) {
+  assert(key==&descriptor && args);hookCalls++;return &hookHit;
 }
 int main(void) {
   hao_witness_runtime=(struct WitnessRuntime){&once,initialize,&mode,&hit,lookup,original};
@@ -150,6 +157,22 @@ int main(void) {
   exactMetadata=0;metadataArgs[1]=witnessA;
   for(unsigned i=0;i<4;i++) { mode=disabled[i];assert(hao_metadata_lookup(&descriptor,metadataArgs)==0); }
   assert(lookups==prior);
+  // Provider version 3: the hook answers only after every table missed, in
+  // every mode; a hit never calls it; no hook stored, or a version 2 header,
+  // is a miss as before.
+  hao_swmd_extension=(hao_swmd_provider){HAO_SWMD_PROVIDER_MAGIC,3,48,0,0,0,0};
+  assert(hao_metadata_lookup(&descriptor,metadataArgs)==0);
+  __atomic_store_n(&hao_swmd_extension.miss,hook,__ATOMIC_RELEASE);
+  for(unsigned i=0;i<4;i++) { mode=disabled[i];assert(hao_metadata_lookup(&descriptor,metadataArgs)==&hookHit); }
+  assert(hookCalls==4);
+  mode=2;
+  assert(hao_metadata_lookup(&descriptor,metadataArgs)==&normalizedHit && hookCalls==4);
+  exactMetadata=&hit;
+  assert(hao_metadata_lookup(&descriptor,metadataArgs)==&hit && hookCalls==4);
+  exactMetadata=0;metadataArgs[1]=witnessOther;
+  assert(hao_metadata_lookup(&descriptor,metadataArgs)==&hookHit && hookCalls==5);
+  hao_swmd_extension.version=2;hao_swmd_extension.size=40;
+  assert(hao_metadata_lookup(&descriptor,metadataArgs)==0 && hookCalls==5);
   return 0;
 }
 ''')

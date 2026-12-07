@@ -1,12 +1,13 @@
-/* Vendored from hao-runtime src/swmd_provider.c (632c945d); keep byte-identical apart from this line. */
+/* Vendored from hao-runtime src/swmd_provider.c (d35ebdd1); keep byte-identical apart from this line. */
 #include "hao/swmd_provider.h"
 
 int hao_swmd_provider_valid(const hao_swmd_provider *provider)
 {
     if (!provider || provider->magic != HAO_SWMD_PROVIDER_MAGIC) return 0;
     if (provider->version == 1) return provider->size == HAO_SWMD_PROVIDER_V1_SIZE;
-    return provider->version == HAO_SWMD_PROVIDER_VERSION && provider->size == sizeof *provider &&
-           (provider->region_offset == 0) == (provider->region_size == 0) && provider->region_offset % 16 == 0 &&
+    if (provider->version == 2 ? provider->size != HAO_SWMD_PROVIDER_V2_SIZE :
+        provider->version != HAO_SWMD_PROVIDER_VERSION || provider->size != sizeof *provider) return 0;
+    return (provider->region_offset == 0) == (provider->region_size == 0) && provider->region_offset % 16 == 0 &&
            provider->region_size <= HAO_SWMD_REGION_MAX;
 }
 
@@ -47,4 +48,13 @@ const void *hao_swmd_provider_find(const hao_swmd_provider *provider, unsigned f
         }
     }
     return 0;
+}
+
+const void *hao_swmd_provider_miss(const hao_swmd_provider *provider, const void *descriptor,
+                                   const void *const *arguments)
+{
+    if (!provider || provider->magic != HAO_SWMD_PROVIDER_MAGIC || provider->version < 3 ||
+        provider->size < sizeof *provider || !descriptor) return 0;
+    hao_swmd_miss_fn *miss = __atomic_load_n(&provider->miss, __ATOMIC_ACQUIRE);
+    return miss ? miss(descriptor, arguments) : 0;
 }
