@@ -62,7 +62,7 @@ CORE_O := $(patsubst src/%.c,$(B)/%.o,$(CORE))
 RT := src/ffi_bridge.c src/spawn_pref.c src/companions.c src/bridge.c src/macho.c src/code.c src/libval.c src/dsc.c src/commpage.c src/runtime.c src/interpose.c src/varsniff.c src/vafmt.c src/syscall.c src/signals.c src/objc.c src/regvar.c src/abi.c src/blocks.c src/fnslots.c src/swiftmeta.c src/swiftobjects.c src/callbacks.c src/gss.c src/cxxstr.c src/thunks.c src/libm.c src/vecsig.c src/swift.c src/swiftcc.c src/jit.c src/trust.c src/idlist.c src/guest_sig.c src/main.c src/unwind.c
 RT += src/swiftresult.c src/swiftvalue.c src/swiftschema.c src/swiftcall.c
 RT += src/async_contract.c src/valist_builder.c
-RT += src/metacount.c src/leaf.c src/swmd_runtime.c src/swmd_admit.c src/swmd_ready.c src/swmd_region.c
+RT += src/metacount.c src/leaf.c src/swmd_runtime.c src/swmd_admit.c src/swmd_ready.c src/swmd_class.c src/swmd_region.c
 RT += src/aot_mapped_vm.c src/ioreg.c src/ids.c src/aot_use.c src/hostcpu.c src/defs.c src/machthread.c src/apilayout.c
 RT += src/swiftvalue/Recipe.c src/swiftvalue/Enum.c src/swiftvalue/Common.c src/swiftvalue/Aggregate.c
 RT += src/swiftvalue/NativeLeaf.c src/swiftvalue/Tables.c src/swiftvalue/Facts.c
@@ -320,11 +320,27 @@ $(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h sr
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c
 	codesign -s - -f $@
 
+SWMD_SWIFT_LIB = $(shell xcrun --show-sdk-path)/usr/lib/swift
+# Prebuilt generic class records against the real Swift runtime: the checker on
+# instantiations libswiftCore makes (and mutants), then those records published
+# through Swift's prespecialization hook and used (tests/host/swmd_class.sh).
+$(B)/swmd_class/libswmd_class.dylib: tests/host/swmd_class.swift $(MIN_STAMP)
+	@mkdir -p $(@D)
+	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target x86_64-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdClass -Xlinker -install_name -Xlinker @rpath/libswmd_class.dylib -o $@ $<
+$(B)/swmd_class/test_swmd_class: tests/host/swmd_class.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/libswmd_class.dylib
+	$(CC) $(CFLAGS) -o $@ tests/host/swmd_class.c src/swmd_class.c -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWMD_SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
+	codesign -f -s - $@
+$(B)/swmd_class/libswmd_class_publish.dylib: tests/host/swmd_class_publish.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/libswmd_class.dylib
+	$(CC) $(CFLAGS) -dynamiclib -o $@ tests/host/swmd_class_publish.c src/swmd_class.c -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWMD_SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
+	codesign -f -s - $@
+test_swmd_class: $(B)/swmd_class/test_swmd_class $(B)/swmd_class/libswmd_class_publish.dylib
+	timeout -s KILL 60 sh tests/host/swmd_class.sh $(B)/swmd_class
+
 $(B)/test_swmd_graph: tests/host/swmd_graph.c src/swmd_graph.c src/swmd.c include/hao/swmd_graph.h $(MIN_STAMP)
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_graph.c src/swmd.c
 	codesign -s - -f $@
 
-unit: $(B)/test_swmd_region $(B)/test_swmd_admit $(B)/test_swmd_late $(B)/test_swmd_graph $(B)/test_swmd_provider $(B)/test_round16 $(B)/test_helper_descriptor $(B)/test_jit_vector $(B)/test_imm_cond $(B)/opts_test $(B)/test_abi_layout $(B)/test_macho $(B)/test_images $(B)/test_identity $(B)/test_ifunit $(B)/test_gmap $(B)/test_x86args $(B)/test_ioreg $(B)/test_native_callback
+unit: test_swmd_class $(B)/test_swmd_region $(B)/test_swmd_admit $(B)/test_swmd_late $(B)/test_swmd_graph $(B)/test_swmd_provider $(B)/test_round16 $(B)/test_helper_descriptor $(B)/test_jit_vector $(B)/test_imm_cond $(B)/opts_test $(B)/test_abi_layout $(B)/test_macho $(B)/test_images $(B)/test_identity $(B)/test_ifunit $(B)/test_gmap $(B)/test_x86args $(B)/test_ioreg $(B)/test_native_callback
 	timeout -s KILL 30 $(B)/test_swmd_graph
 	timeout -s KILL 30 $(B)/test_swmd_provider
 	timeout -s KILL 30 $(B)/test_swmd_admit

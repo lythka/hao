@@ -112,6 +112,8 @@ src/main.c
 src/swmd.c
 src/swmd_admit.c
 src/swmd_admit.h
+src/swmd_class.c
+src/swmd_class.h
 src/swmd_ready.c
 src/swmd_ready.h
 src/swmd_graph.c
@@ -840,6 +842,10 @@ tests/host/svbigrule.swift
 tests/host/swmd_graph.c
 tests/host/swmd_provider.c
 tests/host/swmd_admit.c
+tests/host/swmd_class.c
+tests/host/swmd_class.sh
+tests/host/swmd_class.swift
+tests/host/swmd_class_publish.c
 tests/host/swmd_late.c
 tests/host/swmd_region.c
 tests/host/test_x86_emit.c

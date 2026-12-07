@@ -1,0 +1,219 @@
+/* Prebuilt generic class instantiations (src/swmd_class.c) against the real
+ * Swift runtime: _ContiguousArrayStorage<Point>, _SetStorage<Mode> and
+ * _DictionaryStorage<Item, Point>, instantiated by libswiftCore itself.
+ *
+ *   test_swmd_class                 the checker accepts each instantiation as
+ *                                   Swift made it and as a relocated copy in new
+ *                                   writable memory, and refuses every mutant
+ *   test_swmd_class --snapshot FILE writes the copies' words (literal, own, image)
+ *   test_swmd_class --exercise      runs the Swift uses; with SWMD_CLASS_EXPECT set
+ *                                   (by the publisher, tests/host/swmd_class_publish.c,
+ *                                   loaded with SWIFT_DEBUG_LIB_PRESPECIALIZED_PATH)
+ *                                   requires those uses to run on the published records
+ */
+#include "../../src/swmd_class.h"
+#include <dlfcn.h>
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+
+typedef struct { const void *value; uintptr_t state; } response;
+typedef response __attribute__((swiftcall)) generic_fn(uintptr_t, const void *const *, const void *);
+extern const void *swmd_class_point(void), *swmd_class_mode(void), *swmd_class_item(void);
+extern int swmd_class_exercise(const void *, const void *, const void *);
+extern char *swmd_class_mangled(const void *);
+extern const void *swift_conformsToProtocol(const void *, const void *);
+
+static int failures;
+#define CHECK(c, ...) do { if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static bool readable(void *ctx, uintptr_t address, size_t length)
+{
+    (void)ctx;
+    mach_vm_address_t start = address; mach_vm_size_t size = 0; natural_t depth = 0;
+    vm_region_submap_short_info_data_64_t info; kern_return_t kr;
+    for (;;) {
+        mach_msg_type_number_t count = VM_REGION_SUBMAP_SHORT_INFO_COUNT_64;
+        start = address;
+        kr = mach_vm_region_recurse(mach_task_self(), &start, &size, &depth, (vm_region_recurse_info_t)&info, &count);
+        if (kr != KERN_SUCCESS || !info.is_submap) break;
+        depth++;
+    }
+    return kr == KERN_SUCCESS && start <= address && length <= size - (address - start) && (info.protection & VM_PROT_READ);
+}
+/* Metadata an image defines (not the heap): every process has it there. */
+static bool static_class(void *ctx, uintptr_t metadata)
+{
+    (void)ctx;
+    Dl_info info;
+    return dladdr((const void *)metadata, &info) && info.dli_fbase;
+}
+static hao_swmd_class_env env(void)
+{
+    return (hao_swmd_class_env){readable, static_class, NULL, (uintptr_t)dlsym(RTLD_DEFAULT, "_objc_empty_cache"),
+                                (uintptr_t)dlsym(RTLD_DEFAULT, "$sBoWV"), (uintptr_t)dlsym(RTLD_DEFAULT, "$sBOWV")};
+}
+
+typedef struct {
+    const char *name, *descriptor_symbol;
+    uintptr_t descriptor, metadata;
+    const void *arguments[4];
+    unsigned keys;
+    size_t before, after;            /* bytes of the allocation before and from the address point */
+    unsigned ro, meta, meta_ro;      /* byte offsets from the address point */
+} record;
+
+static bool layout(record *r)
+{
+    uintptr_t d = r->descriptor;
+    const uint32_t *w = (const void *)d;
+    uintptr_t pattern = d + 48 + (intptr_t)(int32_t)w[12];
+    const uint16_t *p = (const void *)pattern;
+    unsigned negative = w[6], positive = w[7];
+    unsigned extra_end = p[18] + p[19];
+    r->before = 8u * negative; r->after = 8u * ((size_t)positive + extra_end);
+    r->ro = 8u * (positive + p[12]); r->meta = 8u * (positive + p[13]); r->meta_ro = 8u * (positive + p[14]);
+    return true;
+}
+
+static bool instantiate(record *r)
+{
+    generic_fn *generic = (generic_fn *)dlsym(RTLD_DEFAULT, "swift_getGenericMetadata");
+    r->descriptor = (uintptr_t)dlsym(RTLD_DEFAULT, r->descriptor_symbol);
+    if (!generic || !r->descriptor) { printf("FAIL: %s unavailable\n", r->descriptor_symbol); failures++; return false; }
+    response m = generic(0, r->arguments, (const void *)r->descriptor);
+    r->metadata = (uintptr_t)m.value;
+    layout(r);
+    const uintptr_t *c = (const void *)r->metadata;
+    CHECK(!m.state && m.value, "%s: incomplete", r->name);
+    /* Swift completed it and has not had the Objective-C runtime realize it:
+     * its data word is still its own RO data with the Swift bit. */
+    CHECK(c[4] == ((r->metadata + r->ro) | 2), "%s: already realized", r->name);
+    return !m.state && m.value;
+}
+
+/* The record copied into new writable memory, its own pointers moved. */
+static uintptr_t copy_of(const record *r)
+{
+    size_t size = r->before + r->after;
+    uint8_t *block = mmap(NULL, (size + 4095) & ~(size_t)4095, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+    memcpy(block, (const void *)(r->metadata - r->before), size);
+    uintptr_t from = r->metadata - r->before, to = (uintptr_t)block;
+    for (size_t o = 0; o < size; o += 8) {
+        uintptr_t v; memcpy(&v, block + o, 8);
+        uintptr_t p = v & ~(uintptr_t)7;
+        if (p >= from && p < from + size) { v = to + (p - from) + (v & 7); memcpy(block + o, &v, 8); }
+    }
+    return to + r->before;
+}
+
+static const char *check(const record *r, uintptr_t metadata, size_t before, size_t after)
+{
+    hao_swmd_class_env e = env();
+    return hao_swmd_class_check(metadata, before, after, r->descriptor, (const uintptr_t *)r->arguments, r->keys, &e);
+}
+
+/* Each mutant changes one word the checker must decide on, then restores it. */
+static void mutants(const record *r, uintptr_t copy)
+{
+    uintptr_t *m = (void *)copy;
+    const uint32_t *d = (const void *)r->descriptor;
+    unsigned positive = d[7], immediate = d[8];
+    uintptr_t other_static = (uintptr_t)dlsym(RTLD_DEFAULT, "$ss12__EmptyArrayStorageCN");
+    struct { const char *what; uintptr_t *at; uintptr_t value; } cases[] = {
+        {"isa", &m[0], m[0] + 8}, {"superclass", &m[1], other_static ? other_static : m[1] + 8},
+        {"cache", &m[2], 0}, {"cache mask", &m[3], 1}, {"data without Swift bit", &m[4], m[4] & ~(uintptr_t)2},
+        {"data realized", &m[4], m[4] + 8}, {"class flags", &m[5], m[5] ^ 8}, {"instance size", &m[6], m[6] + 8},
+        {"class size", &m[7], m[7] + 8}, {"description", &m[8], m[8] + 4}, {"ivar destroyer", &m[9], m[9] ^ 0x10},
+        {"value witnesses", &m[-1], m[-1] + 8}, {"destroyer", &m[-2], m[-2] + 4}, {"layout string", &m[-3], 1},
+        {"key argument", &m[positive - immediate], m[positive - immediate] + 8},
+        {"vtable slot", &m[10], m[10] + 4}, {"last member", &m[positive - 1], m[positive - 1] + 8},
+        {"metaclass isa", (uintptr_t *)(copy + r->meta), 0}, {"metaclass superclass", (uintptr_t *)(copy + r->meta + 8), 8},
+        {"metaclass data", (uintptr_t *)(copy + r->meta + 32), 0},
+        {"RO flags", (uintptr_t *)(copy + r->ro), *(uintptr_t *)(copy + r->ro) ^ 0x40},
+        {"RO size", (uintptr_t *)(copy + r->ro + 8), *(uintptr_t *)(copy + r->ro + 8) + 8},
+        {"RO name", (uintptr_t *)(copy + r->ro + 24), copy}, {"RO methods", (uintptr_t *)(copy + r->ro + 32), copy},
+        {"RO ivars", (uintptr_t *)(copy + r->ro + 48), copy},
+        {"metaclass RO class", (uintptr_t *)(copy + r->meta_ro + 16), copy + 8},
+        {"metaclass RO flags", (uintptr_t *)(copy + r->meta_ro), *(uintptr_t *)(copy + r->meta_ro) ^ 1},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
+        uintptr_t saved = *cases[i].at;
+        if (saved == cases[i].value) continue;
+        *cases[i].at = cases[i].value;
+        const char *why = check(r, copy, r->before, r->after);
+        CHECK(why != NULL, "%s: mutant '%s' accepted", r->name, cases[i].what);
+        *cases[i].at = saved;
+    }
+    CHECK(check(r, copy, r->before, r->after - 8) != NULL, "%s: short extent accepted", r->name);
+    CHECK(check(r, copy, r->before + 8, r->after) != NULL, "%s: wrong address point accepted", r->name);
+    hao_swmd_class_env e = env();
+    CHECK(hao_swmd_class_check(copy, r->before, r->after, r->descriptor, (const uintptr_t *)r->arguments, r->keys - 1, &e) != NULL,
+          "%s: wrong key count accepted", r->name);
+    CHECK(!check(r, copy, r->before, r->after), "%s: a mutant was not restored", r->name);
+}
+
+static void records(record *out)
+{
+    const void *hashable = dlsym(RTLD_DEFAULT, "$sSHMp");
+    const void *point = swmd_class_point(), *mode = swmd_class_mode(), *item = swmd_class_item();
+    out[0] = (record){.name = "_ContiguousArrayStorage<Point>", .descriptor_symbol = "$ss23_ContiguousArrayStorageCMn",
+                      .arguments = {point}, .keys = 1};
+    out[1] = (record){.name = "_SetStorage<Mode>", .descriptor_symbol = "$ss11_SetStorageCMn",
+                      .arguments = {mode, swift_conformsToProtocol(mode, hashable)}, .keys = 2};
+    out[2] = (record){.name = "_DictionaryStorage<Item, Point>", .descriptor_symbol = "$ss18_DictionaryStorageCMn",
+                      .arguments = {item, point, swift_conformsToProtocol(item, hashable)}, .keys = 3};
+}
+
+static int snapshot(const char *path)
+{
+    record r[3]; records(r);
+    FILE *f = fopen(path, "w");
+    if (!f) { perror(path); return 1; }
+    for (int i = 0; i < 3; i++) {
+        if (!instantiate(&r[i])) return 1;
+        uintptr_t c = copy_of(&r[i]), from = c - r[i].before;
+        size_t size = r[i].before + r[i].after;
+        fprintf(f, "R %d %zu %zu %u %s\n", i, size, r[i].before, r[i].keys, swmd_class_mangled((const void *)r[i].metadata));
+        for (size_t o = 0; o < size; o += 8) {
+            uintptr_t v; memcpy(&v, (const void *)(from + o), 8);
+            uintptr_t p = v & ~(uintptr_t)7;
+            Dl_info info;
+            if (p >= from && p < from + size) fprintf(f, "W %zu own %llu\n", o, (unsigned long long)(v - from));
+            else if (v > 0x100000000ull && dladdr((const void *)v, &info) && info.dli_fbase)
+                fprintf(f, "W %zu image %s %llu\n", o, info.dli_fname, (unsigned long long)(v - (uintptr_t)info.dli_fbase));
+            else fprintf(f, "W %zu literal %llu\n", o, (unsigned long long)v);
+        }
+        Dl_info desc; dladdr((const void *)r[i].descriptor, &desc);
+        fprintf(f, "D %d %s %llu\n", i, desc.dli_fname, (unsigned long long)(r[i].descriptor - (uintptr_t)desc.dli_fbase));
+    }
+    fclose(f);
+    return failures != 0;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 3 && !strcmp(argv[1], "--snapshot")) return snapshot(argv[2]);
+    if (argc == 2 && !strcmp(argv[1], "--exercise")) {
+        const void *expect[3] = {0};
+        const char *e = getenv("SWMD_CLASS_EXPECT");
+        if (e) sscanf(e, "%p,%p,%p", &expect[0], &expect[1], &expect[2]);
+        return swmd_class_exercise(expect[0], expect[1], expect[2]) != 0;
+    }
+    record r[3]; records(r);
+    for (int i = 0; i < 3; i++) {
+        if (!instantiate(&r[i])) continue;
+        const char *why = check(&r[i], r[i].metadata, r[i].before, r[i].after);
+        CHECK(!why, "%s as Swift made it: %s", r[i].name, why);
+        uintptr_t c = copy_of(&r[i]);
+        why = check(&r[i], c, r[i].before, r[i].after);
+        CHECK(!why, "%s copied: %s", r[i].name, why);
+        mutants(&r[i], c);
+        printf("%s: accepted as made and copied (%zu bytes); mutants refused\n", r[i].name, r[i].before + r[i].after);
+    }
+    printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
+    return failures != 0;
+}
