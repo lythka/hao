@@ -280,3 +280,4 @@ c7625ec1b25a34174096d451f99c5871e4e4ff3d75a751d200529674ff24dcc3	/usr/lib/hao/ao
 0d9ce1deef04e151282f5f386a1860ad601f0de0f74cae10f58cd48fb23b2d8a	/usr/lib/hao/native-identities	dropped: restoration of the list saved before a Control Center ablation; the image's list is made by golden-gate-native-identities
 4f11a39336276a4836e581b457f567c2a86439d24bbcfe1d97626f6d0273f34d	/usr/lib/hao/libhao.dylib	row hao_runtime_fold_catalog
 0f3e9e278062a11c5265674300937150da9b02ceb3507fb30fac9d2ebcdfc973	/usr/lib/hao/aot/620d253b62a43c8788bfbd220d006cae.aot	dropped: AOT cache from the landed runtime's payload, put in the system folder for a sandboxed program during the device test; the image makes its own
+473df04da65aaae09a0eb8fce5285b143ab958cbb5019859647b12904d9d1018	/usr/lib/windowserver_filter.dylib	recipe golden-gate-windowserver-filter

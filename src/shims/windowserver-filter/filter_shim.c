@@ -27,17 +27,18 @@ struct quartzcore_profile {
     unsigned inverse_slot;
     size_t update_flags;
     uintptr_t vibrant_branch, vibrant_generic, vibrant_plain;
+    struct filter_layer_fields layer;
 };
 #define UUID(...) {__VA_ARGS__}
 #define SKYLIGHT_PROFILE(b, u, a, n, d, r) {b, u, a, n, d, r},
-#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp)
+#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp, r, e, so, c, ba)
 static const struct skylight_profile skylight_profiles[] = {
 #include "profiles.h"
 };
 #undef SKYLIGHT_PROFILE
 #undef QUARTZCORE_PROFILE
 #define SKYLIGHT_PROFILE(b, u, a, n, d, r)
-#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp) {b, u, s, f, vb, vg, vp},
+#define QUARTZCORE_PROFILE(b, u, s, f, vb, vg, vp, r, e, so, c, ba) {b, u, s, f, vb, vg, vp, {r, e, so, c, ba}},
 static const struct quartzcore_profile quartzcore_profiles[] = {
 #include "profiles.h"
 };
@@ -162,6 +163,33 @@ static bool code_pages_unenforced(void)
     return enforcement == 0;
 }
 
+static struct filter_layer_fields vibrant_layer;
+__attribute__((used)) static uintptr_t vibrant_to_generic, vibrant_to_plain, vibrant_resume;
+
+__attribute__((used)) static bool vibrant_takes_plain(const void *layer)
+{
+    return filter_shadow_only(layer, vibrant_layer);
+}
+
+// Entered from the detour in prepare_layer_image, right after its in-place backdrop query:
+// %eax is the answer, %r15 the CA::OGL::Layer, the stack is aligned for a call and the
+// caller-saved registers are free (a call just returned). With in-place backdrops, repeat
+// the two covered instructions and go on as Apple's code does.
+__attribute__((naked)) static void vibrant_stub(void)
+{
+    __asm__("testl %eax, %eax\n"
+            "jne 1f\n"
+            "movq %r15, %rdi\n"
+            "callq _vibrant_takes_plain\n"
+            "testb %al, %al\n"
+            "jne 2f\n"
+            "jmpq *_vibrant_to_generic(%rip)\n"
+            "2: jmpq *_vibrant_to_plain(%rip)\n"
+            "1: movq 0x10(%r15), %rdx\n"
+            "cmpq $0x0, 0x80(%rdx)\n"
+            "jmpq *_vibrant_resume(%rip)\n");
+}
+
 // Runs while WindowServer's image initializers run, before it starts rendering threads.
 __attribute__((constructor)) static void route_vibrant_backdrops(void)
 {
@@ -171,9 +199,13 @@ __attribute__((constructor)) static void route_vibrant_backdrops(void)
     const struct quartzcore_profile *q = qc ? quartzcore_for(uuid) : NULL;
     if (!q || !q->vibrant_branch) return;   // identify() reports a missing image or profile
     uint8_t *site = (uint8_t *)qc + q->vibrant_branch;
-    unsigned char branch[6];
-    if (!filter_vibrant_branch(site, (uintptr_t)site, (uintptr_t)qc + q->vibrant_generic,
-                               (uintptr_t)qc + q->vibrant_plain, branch)) {
+    vibrant_layer = q->layer;
+    vibrant_to_generic = (uintptr_t)qc + q->vibrant_generic;
+    vibrant_to_plain = (uintptr_t)qc + q->vibrant_plain;
+    vibrant_resume = (uintptr_t)site + FILTER_SITE_SIZE;
+    unsigned char detour[FILTER_DETOUR_SIZE];
+    if (!filter_vibrant_detour(site, (uintptr_t)site, vibrant_to_generic, vibrant_to_plain,
+                               (uintptr_t)vibrant_stub, detour)) {
         os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: unexpected code in QuartzCore %{public}s; adapter off", q->build);
         return;
     }
@@ -182,7 +214,7 @@ __attribute__((constructor)) static void route_vibrant_backdrops(void)
         return;
     }
     vm_address_t page = (vm_address_t)site & ~(vm_address_t)(vm_page_size - 1);
-    vm_size_t length = (vm_address_t)site + sizeof branch > page + vm_page_size ? 2 * vm_page_size : vm_page_size;
+    vm_size_t length = (vm_address_t)site + sizeof detour > page + vm_page_size ? 2 * vm_page_size : vm_page_size;
     // COPY gives this process its own copy of the page. Keep it executable if the process
     // allows that; otherwise it is briefly not executable, before any rendering thread exists.
     if (vm_protect(mach_task_self(), page, length, false, VM_PROT_ALL | VM_PROT_COPY) &&
@@ -190,9 +222,9 @@ __attribute__((constructor)) static void route_vibrant_backdrops(void)
         os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route: text not writable; adapter off");
         return;
     }
-    memcpy(site, branch, sizeof branch);
+    memcpy(site, detour, sizeof detour);
     vm_protect(mach_task_self(), page, length, false, VM_PROT_READ | VM_PROT_EXECUTE);
-    os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route adapted for QuartzCore %{public}s", q->build);
+    os_log(OS_LOG_DEFAULT, "windowserver-filter: vibrant backdrop route adapted for shadow-only layers, QuartzCore %{public}s", q->build);
 }
 
 static void render_display(void *renderer, void *update, const void *callbacks,

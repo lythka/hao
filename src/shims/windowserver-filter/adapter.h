@@ -72,24 +72,51 @@ static bool filter_render(render_fn render, struct filter_identity identity,
 
 // prepare_layer_image sends a backdrop-aware vibrantColorMatrix to the generic filter
 // path when the context cannot capture in-place backdrops (every legacy Intel GPU). That
-// path renders the layer's source without the filter and without the opacity inherited
-// from a non-group parent. Redirect that one je to the route the same filter takes without
-// inputBackdropAware. site is the je at address `at`; generic and plain are absolute
-// targets. Writes the replacement into out and returns true only if site is exactly
-// `je generic` (0f 84 rel32) and plain is reachable with a rel32.
-static inline bool filter_vibrant_branch(const unsigned char site[6], uintptr_t at,
-                                         uintptr_t generic, uintptr_t plain, unsigned char out[6])
+// path is right for everything a layer draws except its shadow, which it draws unfiltered
+// and without the opacity inherited from a non-group parent. The plain route (the same
+// filter without inputBackdropAware) draws the shadow right, but it blends with the surface
+// the layer is drawn into: inside an isolated group that is still empty, the layer vanishes.
+// So only a layer that is nothing but a shadow takes the plain route.
+struct filter_layer_fields {
+    size_t render, ext, shadow_opacity;   // CA::OGL::Layer -> CA::Render::Layer -> its extension -> float
+    size_t contents, background_alpha;    // in CA::Render::Layer: pointer, float
+};
+
+static inline bool filter_shadow_only(const void *layer, struct filter_layer_fields f)
 {
-    if (!at || !generic || !plain) return false;
-    int64_t from = (int64_t)at + 6;
-    int64_t old = (int64_t)generic - from, new_ = (int64_t)plain - from;
-    if (old != (int32_t)old || new_ != (int32_t)new_) return false;
-    int32_t rel = (int32_t)old;
-    unsigned char expect[6] = {0x0f, 0x84};
+    const char *render, *ext;
+    const void *contents;
+    float shadow, background;
+    memcpy(&render, (const char *)layer + f.render, sizeof render);
+    if (!render) return false;
+    memcpy(&ext, render + f.ext, sizeof ext);
+    if (!ext) return false;
+    memcpy(&shadow, ext + f.shadow_opacity, sizeof shadow);
+    memcpy(&contents, render + f.contents, sizeof contents);
+    memcpy(&background, render + f.background_alpha, sizeof background);
+    return shadow > 0 && !contents && !(background > 0);
+}
+
+// The site: je GENERIC; movq 0x10(%r15), %rdx; cmpq $0x0, 0x80(%rdx). The last two run only
+// with in-place backdrops; the stub repeats them, so the detour may cover them.
+#define FILTER_SITE_SIZE 18u
+#define FILTER_DETOUR_SIZE 14u
+
+// Writes `jmp *0(%rip); .quad stub` into out and returns true only if site, at address `at`,
+// is exactly the code above with GENERIC as its target.
+static inline bool filter_vibrant_detour(const unsigned char site[FILTER_SITE_SIZE], uintptr_t at, uintptr_t generic,
+                                         uintptr_t plain, uintptr_t stub, unsigned char out[FILTER_DETOUR_SIZE])
+{
+    if (!at || !generic || !plain || !stub) return false;
+    int64_t distance = (int64_t)generic - ((int64_t)at + 6);
+    int32_t rel = (int32_t)distance;
+    if (distance != rel) return false;
+    unsigned char expect[FILTER_SITE_SIZE] = {0x0f, 0x84, 0, 0, 0, 0, 0x49, 0x8b, 0x57, 0x10,
+                                              0x48, 0x83, 0xba, 0x80, 0, 0, 0, 0};
     memcpy(expect + 2, &rel, 4);
-    if (memcmp(site, expect, 6)) return false;
-    rel = (int32_t)new_;
-    out[0] = 0x0f; out[1] = 0x84;
-    memcpy(out + 2, &rel, 4);
+    if (memcmp(site, expect, sizeof expect)) return false;
+    const unsigned char jump[6] = {0xff, 0x25, 0, 0, 0, 0};
+    memcpy(out, jump, sizeof jump);
+    memcpy(out + sizeof jump, &stub, sizeof stub);
     return true;
 }
