@@ -1,6 +1,4 @@
-# Repaired Golden Gate metallibs made by src/cache/metallib/metallib (r56) from 26B131, including VectorKit, AlloyCommon, VFX and SceneKit (macOS and iOSSupport) (SOURCES names the System libraries they replace).
+# Repaired Golden Gate metallibs made by src/cache/metallib/metallib from 26B131, including VectorKit, AlloyCommon, VFX and SceneKit (macOS and iOSSupport) (SOURCES names the System libraries they replace).
 # hash: without build.json  # build records and intermediates: a remake of the same payload matches
-# Remade 2026-11-27 by src/build metallib-repairs at aa416413 (from-image, filesystem.dmg read-only): every payload file byte for byte; tools: the metal_llvm row's llvm-as cf28ddfd, llvm-dis 93fa1f36, opt 98306759 (this artifact's build.json hashes arch wrapper scripts instead).
-# Remade again 2026-11-27 by src/build metallib-repairs at 731fe472, now a function target (needs default to the rows):
-# every payload file byte for byte.
-c7d8d3aa9f120702be75d84d84bbfd96790c8140c020573ad232a1f5e2f0fab2 store/artifacts/metallib-repairs-llvm15-20261122
+# Made 2026-12-07 by src/build metallib-repairs at 6f344f87 (tile_memory.py): only VectorKit's default.metallib differs from the row before it; the other ten libraries are byte for byte.
+f69528ea42e4f5de1e733d34ec375f361da17446d4a274f4b0d007c4cc47554d store/artifacts/metallib-repairs-20261207-f401c6db951b/payload
