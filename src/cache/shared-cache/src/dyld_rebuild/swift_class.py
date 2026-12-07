@@ -228,16 +228,30 @@ def field_offset_globals(read, ptr, layout):
     return [(i, address) for i, address in found if address]
 
 
-def field_offset_problems(read, ptr, layout, offsets):
-    """A record is served Complete, so Swift never runs its completion: every field offset global must already
-    hold the record's offset (in the cache file, as each process maps it). OFFSETS: the record's field offsets."""
-    problems = []
+WRITABLE_SEGMENTS = ('__DATA', '__DATA_DIRTY')    # mapped writable in every process (not __DATA_CONST, not __TEXT)
+
+
+def field_offset_writes(read, ptr, layout, offsets, segment, written=None):
+    """(writes, problems). A record is served Complete, so Swift never runs its completion: each field offset global
+    still holding another value than the record's offset (in the cache file, as each process maps it) is a write the
+    registration must make (swift-class-registration.h), [(address, offset)]. One the registration cannot make is a
+    problem: outside a writable data segment (SEGMENT(address) names its segment), or, with WRITTEN (the installed
+    table's {address: offset}), not listed there."""
+    writes, problems = [], []
     for field, address in field_offset_globals(read, ptr, layout):
         value = struct.unpack('<Q', bytes(read(address, 8)))[0]
-        if value != offsets[field]:
-            problems.append(f'field {field} offset global {address:#x} holds {value:#x}, the record {offsets[field]:#x} '
-                            "(only Swift's completion, which a record skips, writes it)")
-    return problems
+        if value == offsets[field]:
+            continue
+        where = segment(address)
+        if where not in WRITABLE_SEGMENTS:
+            problems.append(f'field {field} offset global {address:#x} holds {value:#x}, the record {offsets[field]:#x}, '
+                            f'and lies in {where} (only Swift\'s completion, which a record skips, writes it)')
+        elif written is not None and written.get(address) != offsets[field]:
+            problems.append(f'field {field} offset global {address:#x} holds {value:#x}, the record {offsets[field]:#x}, '
+                            'and the registration table does not set it')
+        else:
+            writes.append((address, offsets[field]))
+    return writes, problems
 
 
 def member_roles(layouts):
@@ -293,9 +307,10 @@ def generic_class(row, address, reference, refs, slide):
             header[7] >> 32 == point_bytes, 'class size or address point differs from its bounds')
     require(header[1] and header[1] == row['superclass'], 'class has no superclass')
     require(header[4] & SWIFT_STABLE, 'class is not Swift-stable metadata')
-    # Fields reached through global offset variables: only completion sets those, and a record skips it.
+    # Fields reached through global offset variables: only completion sets those, and a record skips it; the
+    # registration writes the ones in writable data (swift-class-registration.h), any other refuses the class.
     offsets = [words[point + layout['field_offset'] + i] for i in range(layout['fields'] if layout['field_offset'] else 0)]
-    problems = field_offset_problems(read, refs.ptr, layout, offsets)
+    _, problems = field_offset_writes(read, refs.ptr, layout, offsets, lambda a: refs.encode(a)['segment'])
     require(not problems, 'class ' + '; '.join(problems))
     require(not header[5] & STATIC_SPECIALIZATION, 'class is a compiler static specialization')
     extra = point + layout['positive']
@@ -427,10 +442,12 @@ def generic_class(row, address, reference, refs, slide):
                 metadata_offset=point_bytes, data=data.hex(), pointers=pointers)
 
 
-def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
+def check_record(read, ptr, metadata, *, empty_cache, descriptor=None, segment=None, written=None):
     """Readback of an installed class record: the unrealized form Objective-C realizes lazily.
 
-    `read(address, size)` gives bytes and `ptr(address)` a relocated pointer of the cache being checked.
+    `read(address, size)` gives bytes and `ptr(address)` a relocated pointer of the cache being checked. A field offset
+    global that does not hold the record's offset must lie in writable data (SEGMENT(address): its segment, when known)
+    and be set by the registration table (WRITTEN: {address: offset}; none when not given).
     Returns a list of problems (empty when the record has Apple's prespecialized-class shape).
     """
     problems = []
@@ -490,7 +507,8 @@ def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
         offsets = [struct.unpack('<Q', bytes(read(metadata + 8 * (layout['field_offset'] + i), 8)))[0]
                    for i in range(layout['fields'])]
         try:
-            problems.extend(field_offset_problems(read, ptr, layout, offsets))
+            problems.extend(field_offset_writes(read, ptr, layout, offsets, segment or (lambda a: '__DATA'),
+                                                written if written is not None else {})[1])
         except Refusal as error:
             problems.append(f'field offset globals: {error}')
     return problems

@@ -14,7 +14,7 @@
 // read from the cache's symbols) jumps to hao_metadata_lookup, so every request is a real Swift allocating owner.
 //
 // Modes: order, normalized (runtime builds), hold, concurrent, fail-super, fail-sub, mismatch, reentry,
-// unloaded-super. One JSON line on stdout; exit 0 only when every assertion holds.
+// unloaded-super, globals. One JSON line on stdout; exit 0 only when every assertion holds.
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -106,6 +106,9 @@ static const void *containing(const void *address) {
 
 static uintptr_t table[2], owners[2];
 static uint32_t states[2];
+// Field offset globals (swift-class-registration.h): one per record, set by its registration where it differs.
+static uintptr_t global_super, global_sub = 7, pairs[4];
+static uint32_t global_starts[3] = {0, 1, 2};
 static const uint32_t image_info[2] = {0, 0};
 
 #ifdef VIA_RUNTIME
@@ -201,7 +204,13 @@ int main(int argc, char **argv) {
         table[0] = (uintptr_t)sub; count = 1; unloaded = 1; sub_state = &states[0];
     }
     struct HaoClassRegistration config = {table, count, states, owners, (HaoClassRegister *)registration,
-                                          counting_yield, self_thread, containing, image_info};
+                                          counting_yield, self_thread, containing, image_info, 0, 0};
+    if (!strcmp(m, "globals")) {                        // table order: each record's pair at its own index
+        uintptr_t *first = up ? &global_super : &global_sub, *second = up ? &global_sub : &global_super;
+        pairs[0] = (uintptr_t)first; pairs[1] = first == &global_super ? 0x10 : 0x18;
+        pairs[2] = (uintptr_t)second; pairs[3] = second == &global_super ? 0x10 : 0x18;
+        config.global_starts = global_starts; config.globals = pairs;
+    }
 #ifdef VIA_RUNTIME
     int up_shape = (uintptr_t)super_descriptor < (uintptr_t)sub_descriptor;
     shapes[up_shape ? 0 : 1] = (struct MetadataShape){super_descriptor, 1, 1};
@@ -308,6 +317,12 @@ int main(int argc, char **argv) {
                "null",
 #endif
                calls_then);
+    } else if (!strcmp(m, "globals")) {
+        CHECK(global_super == 0 && global_sub == 7);
+        CHECK(request_sub() == sub);                     // both registered: each record's global holds its offset
+        CHECK(*super_state == HAO_CLASS_REGISTERED && *sub_state == HAO_CLASS_REGISTERED);
+        CHECK(global_super == 0x10 && global_sub == 0x18);
+        printf("{\"mode\":\"globals\",\"written\":[\"superclass\",\"subclass\"]}\n");
     } else if (!strcmp(m, "reentry")) {
         nested_entered = -1;                             // the subclass registration re-enters a lookup of itself
         const void *value = request_sub();

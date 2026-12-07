@@ -180,13 +180,20 @@ def developer_link(toolchain,code_address,data_address,output):
 RUNTIME_BASE_BIAS = 4096
 
 
-def class_table(address,count):
+def class_table(address,count,globals_count=0):
     """Where the class registration table lies in the runtime data page: COUNT record addresses, COUNT state words
-    (u32), COUNT owner words, the image info."""
+    (u32), COUNT owner words, the image info, then (with GLOBALS_COUNT field offset globals to set) COUNT + 1 start
+    indices (u32) and the (global address, offset) pairs."""
     states=address+8*count
     owners=(states+4*count+7)&~7
     image_info=owners+8*count
-    return dict(classes=address,states=states,owners=owners,image_info=image_info,end=image_info+8)
+    end=image_info+8
+    if not globals_count:
+        return dict(classes=address,states=states,owners=owners,image_info=image_info,end=end)
+    starts=end
+    pairs=(starts+4*(count+1)+7)&~7
+    return dict(classes=address,states=states,owners=owners,image_info=image_info,global_starts=starts,global_pairs=pairs,
+                end=pairs+16*globals_count)
 
 
 def class_functions(family):
@@ -199,10 +206,14 @@ def class_functions(family):
 
 
 def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
-           tuples=False,metadata_shapes=None,guest_region_size=0,classes=()):
+           tuples=False,metadata_shapes=None,guest_region_size=0,classes=(),class_globals=None):
     """CLASSES: the address points of hao-added generic class records; the metadata redirect registers each with
     Objective-C before a hit returns it (swift-class-registration.h, METADATA-CONTRACT 4.3), so it is installed
-    whenever there are any, with or without normalized shapes."""
+    whenever there are any, with or without normalized shapes. CLASS_GLOBALS {address: [(global, offset)]}: the field
+    offset globals the registration sets for a record (swift_dependency_install.class_registration)."""
+    class_globals=class_globals or {}
+    require(set(class_globals)<=set(classes),'field offset globals for a record that is not listed')
+    globals_count=sum(len(v) for v in class_globals.values())
     output.mkdir(parents=True,exist_ok=False)
     p=profile(family)
     code_address=layout['swift_runtime_code']['address']
@@ -274,9 +285,10 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
             fields=[p['mode'],table,p['lookup'],trampoline,shape_address]
             scalar_fields.append((config-data_address+40,struct.pack('<Q',len(metadata_shapes or ()))))
             if classes:
-                table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(classes))
+                table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(classes),globals_count)
                 fields+=[None,table_layout['classes'],None,table_layout['states'],table_layout['owners'],
-                         *class_functions(family),table_layout['image_info']]
+                         *class_functions(family),table_layout['image_info'],
+                         table_layout.get('global_starts'),table_layout.get('global_pairs')]
                 scalar_fields.append((config-data_address+56,struct.pack('<Q',len(classes))))
         require(config>=data_address,'runtime configuration precedes data reservation')
         data_size=max(data_size,config-data_address+len(fields)*8)
@@ -304,9 +316,20 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         # process; the page is copy on write), then objc_image_info {0, 0}
         ordered=sorted(set(classes))
         require(len(ordered)==len(classes),'a class record is listed twice for registration')
-        table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(ordered))
+        table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(ordered),globals_count)
         pointers.extend(dict(address=table_layout['classes']+8*i,target=a) for i,a in enumerate(ordered))
         scalar_fields.append((table_layout['image_info']-data_address,struct.pack('<II',0,0)))
+        if globals_count:
+            # per record (in table order) its first pair; the pairs: the global (relocated) and the record's offset
+            starts,pair=[],0
+            for a in ordered:
+                starts.append(pair)
+                for g,value in class_globals.get(a,()):
+                    pointers.append(dict(address=table_layout['global_pairs']+16*pair,target=g))
+                    scalar_fields.append((table_layout['global_pairs']+16*pair+8-data_address,struct.pack('<Q',value)))
+                    pair+=1
+            starts.append(pair)
+            scalar_fields.append((table_layout['global_starts']-data_address,struct.pack(f'<{len(starts)}I',*starts)))
         data_size=table_layout['end']-data_address
     require(len(blob)<=layout['swift_runtime_code']['reserve'] and data_size<=layout['swift_runtime_data']['reserve'],
             'Swift runtime exceeds producer reservation')
@@ -316,8 +339,9 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         blobs=[dict(reservation='swift_runtime_code',address=code_address,data=blob.hex()),
                dict(reservation='swift_runtime_data',address=data_address,data=data.hex())],
         new_pointer_fields=pointers,byte_edits=patches,pointer_edits=[])
-    result['class_registration']=dict(records=len(classes),
-                                      **(dict(class_table(shape_address+16*len(metadata_shapes or ()),len(classes)),
+    result['class_registration']=dict(records=len(classes),globals=globals_count,
+                                      **(dict(class_table(shape_address+16*len(metadata_shapes or ()),len(classes),
+                                                          globals_count),
                                               config=symbols['_hao_metadata_runtime'],
                                               entry=p['metadata_lookup']) if classes else {}))
     result['guest_provider']=dict(version=PROVIDER_VERSION,address=extension,offset=extension-p['base'],size=PROVIDER_SIZE,

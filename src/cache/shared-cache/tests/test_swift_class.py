@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from dyld_rebuild.exports import Refusal
-from dyld_rebuild.swift_class import check_record, class_layout, member_roles, class_members, field_offset_globals
+from dyld_rebuild.swift_class import check_record, class_layout, member_roles, class_members, field_offset_globals, field_offset_writes
 from dyld_rebuild.swift_graph import materialize_graph, normalize_graph, record_id
 from dyld_rebuild.swift_metadata import References
 
@@ -28,6 +28,7 @@ NAME, TYPE = 0x1a00, 0x1a10
 OUT = 0x4000
 EXTRA_PATTERNS = {BASE_DESC: 0x2500, SUB_DESC: 0x2600}
 PATTERN_IVARS, OFFSET_GLOBAL = 0x2700, 0x2800        # the base's one field: its global offset variable
+CONST_GLOBAL = 0x1f00                                 # a global offset variable in read-only data
 
 
 def class_descriptor(memory, at, pattern, *, positive, immediate, fields, field_offset, vtable=None, init=0):
@@ -218,22 +219,33 @@ class SwiftClassTests(unittest.TestCase):
         _, report = self.normalize(raw)
         self.assertIn('field offset slot', report['entries'][0]['reason'])
 
-    def test_field_offset_global_must_hold_the_record_offset(self):
+    def test_field_offset_globals_are_set_by_the_registration_or_refused(self):
         # Code reaches a field whose offset does not depend on generic arguments through a global that only Swift's
         # completion writes (Metadata.cpp initGenericObjCClass; IRGen NonConstantDirect access). A record skips
-        # completion: a global still holding another value (0: the type is laid out at run time) refuses the class
-        # and its subclass, and the installed readback reports it.
+        # completion: a global in writable data that holds another value (0: the type is laid out at run time) is
+        # set by the registration (the installed readback requires the table to set it); one outside writable data
+        # refuses the class and its subclass.
         self.assertEqual(field_offset_globals(self.read_cache, self.refs.ptr, class_layout(self.read_cache, BASE_DESC)),
                          [(0, OFFSET_GLOBAL)])
-        catalog, _ = self.normalize()
+        struct.pack_into('<Q', self.memory, OFFSET_GLOBAL - BASE, 0)
+        catalog, report = self.normalize()
+        self.assertEqual(report['entries'][0]['status'], 'included')
         data, pointers, _, _, out, _ = self.emit(catalog)
         base = next(r['address'] for r in out if r['name'] == 'Base')
-        struct.pack_into('<Q', self.memory, OFFSET_GLOBAL - BASE, 0)
+        read, ptr = self.installed(data, pointers)
+        segment = lambda address: self.refs.encode(address)['segment']
+        self.assertTrue(any('does not set it' in p for p in check_record(read, ptr, base, empty_cache=EMPTY,
+                                                                          segment=segment, written={})))
+        self.assertEqual(check_record(read, ptr, base, empty_cache=EMPTY, segment=segment,
+                                      written={OFFSET_GLOBAL: 0x10}), [])
+        layout = class_layout(self.read_cache, BASE_DESC)
+        self.assertEqual(field_offset_writes(self.read_cache, self.refs.ptr, layout, [0x10], segment),
+                         ([(OFFSET_GLOBAL, 0x10)], []))
+        # The same global in read-only data: nothing may write it, so the class is refused with its subclass.
+        struct.pack_into('<Q', self.memory, PATTERN_IVARS + 8 - BASE, CONST_GLOBAL)
         _, report = self.normalize()
         self.assertEqual(report['entries'][0]['status'], 'unsupported')
-        self.assertIn('offset global', report['entries'][0]['reason'])
-        read, ptr = self.installed(data, pointers)
-        self.assertTrue(any('offset global' in p for p in check_record(read, ptr, base, empty_cache=EMPTY)))
+        self.assertIn('lies in __TEXT', report['entries'][0]['reason'])
 
     def test_ancestor_with_singleton_initialization_is_refused(self):
         struct.pack_into('<I', self.memory, BASE_DESC - BASE,
