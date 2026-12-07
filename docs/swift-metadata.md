@@ -155,6 +155,14 @@ Admission against an installed cache's provider runs only on the target:
 `tests/target/swmd_identity` is a translated program asking from several
 threads for records admitted at launch and by a later pass, refused because
 it built them first, and never ready; it requires one object per key.
+`tests/target/swmd_interleave` fixes the order there: a native library
+inserted into the process holds a key's allocating owner, translated or
+native, before its provider lookup or after a miss, until the later pass asks
+for that key, which it does after publishing it. Translated and native
+threads ask meanwhile; the owner held before its lookup must adopt the
+published record, the one held after a miss must keep its own object, and
+every request must get the same object. `guest/swmd-interleave` runs the
+same holds on the host, where no provider answers.
 
 ### Shared-cache prespecialization
 
