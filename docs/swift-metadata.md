@@ -172,28 +172,66 @@ compared word for word (shape lengths, packs and witness words by identity).
 A generic struct with a type pack (`struct Tup<each T>`, SwiftUI's
 `TupleContent`) is keyed by Swift as one length word per shape class, then
 each argument, a pack argument being a pointer to its elements, then each
-witness table or witness-table pack. Swift compares packs by their elements
-and stores in instantiated metadata the pointer
-`swift_allocateMetadataPack` (`swift_allocateWitnessTablePack`) returns for
-them: a never-freed table keyed by element identity. Entries holding such
-records are graph version 3 in a region of record version 3; a region without
-them stays version 2. Version 3 adds a pack object (key: the allocator, then
-the elements; data: the count, then the elements) and a length key word.
+witness table or witness-table pack. Entries holding such records are graph
+version 3 in a region of record version 3; a region without them stays
+version 2. Version 3 adds a pack object (key: the allocator, then the
+elements; data: the count, then the elements) and a length key word.
 `src/swmd_pack.c` checks a record's key against its descriptor's pack layout
-word for word. A pack object's value is never its storage: it is the
-allocator's answer for the elements, checked to be that count and those
-elements, obtained when every element is final (a static image reference or
-an object an earlier pass registered), otherwise after its elements
+word for word.
+
+Two relations are involved and they differ. Swift's pack interner
+(`swift_allocateMetadataPack`, `swift_allocateWitnessTablePack`) keeps one
+never-freed allocation per kind and exact sequence of element pointers, and
+instantiated metadata stores its answer. Swift's generic cache compares keys
+more broadly: metadata packs by their elements, witness tables (also inside
+witness packs) by conformance equivalence. Two different witness tables of
+one conformance therefore make equal cache keys but different interned
+packs, and the first requester decides which pack word the one metadata
+object holds. A pack object's value is the interner's answer for the
+record's relocated elements, never its own storage: hao passes the
+allocator an untagged copy (an input already tagged "on heap" would be
+returned unchanged, since the tag states lifetime, not membership) and
+checks the answer has that count and those elements. It is obtained when
+every element is final (a static image reference, or an object an earlier
+map registered), otherwise in the registration step after its elements
 registered and before anything naming it has a value, which then gets the
-canonical word. So the uniquing table never holds a candidate that could be
-withdrawn, and an admitted record's pack word is the one Swift's own
-instantiation stores. A pack record's provider entry compares every word by
-identity: registration, which passes exactly the canonical words, finds it;
-any other first requester misses and Swift builds as usual, after which
-registration withdraws the candidate. Pack objects answer nothing, need no
-guest key and may be admitted by later passes. Enums cannot have packs;
-classes over packs, value generics and native (cache) pack records are
-refused.
+interned word. The interner assumes valid elements and does not canonicalize
+them; that remains the element admission rules' job, so a candidate that
+could still be withdrawn never reaches it. A pack interned over final
+elements stays in Swift's table even if every record naming it is refused
+later: a legitimate pack, not evidence that anything was admitted. The
+claim is therefore narrow: an
+admitted record's pack word is exactly the allocation Swift's interner
+returns in this process for that kind and those elements.
+
+Registration through Swift's cache makes one object canonical for the key;
+it does not validate the copied body (a prespecialized answer is returned
+complete, before ordinary instantiation). Field offsets, value witnesses and
+the other contents rest on capture, relocation, the shape checks and native
+behaviour comparison, which the host tests show for their shapes only. A
+pack record's provider entry compares every word by identity (a witness-pack
+word is never read as a table): registration, which passes exactly its
+words, finds it; any other first requester (an on-stack pack, an equivalent
+but different witness table) misses and Swift builds as usual, after which
+registration withdraws the candidate. The rule only narrows matches; once
+registered, Swift's cache answers every equivalent key with the record.
+
+While the step settles a pack, the keys of the records naming it are already
+in the published map and change: correct only because every map lookup
+(`hao_swmd_provider_find`, which the cache's lookup shares) loads an entry's
+value with acquire and skips an empty one before it reads the key words, and
+the words are rewritten before the release store of the dependent's value.
+A lookup that read key words first would race. Pack objects answer no lookup
+and are not in any published map, so a later pass that only re-interns packs
+over registered elements publishes and retains nothing.
+
+Pack objects need no guest key, but they do not lend one: a pack carries its
+elements' guest-key bit (a guest type, or an accepted record that has the
+bit), and a record over packs still needs a guest reference of its own or
+through such an element. A record of a cache descriptor over a pack of cache
+types or over the empty pack is refused (no guest key), as every native-only
+key is; native pack records need a native table that does not exist yet.
+Enums cannot have packs; classes over packs and value generics are refused.
 
 The ABI basis is Swift's [metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h)
 and [cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
@@ -201,7 +239,12 @@ Host tests cover the entry and region formats and the admission order with
 forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`),
 and later passes against a model of Swift's generic cache with requests held
 at barriers: one object per key in every interleaving, late witness and
-auxiliary refusals, repeated passes, singleton readiness (`swmd_late.c`).
+auxiliary refusals, repeated passes, singleton readiness, and packs: a pass
+held between publication and each pack's settling, an element losing
+registration (its candidate never reaches the interner), the owner held
+before and after its lookup for a record over packs, and witness tables of
+one conformance at different addresses (`swmd_late.c`). `swmd_admit.c` checks
+that a pack keeps its elements' guest-key bit and stays out of the map.
 `swmd_real.c` drives the same admission against the host's real Swift
 runtime, on arm64 and on x86_64 under Rosetta: Swift's generic cache
 consults a prespecializations library from each entry's allocating owner, the
@@ -228,7 +271,9 @@ same thread, an argument still initializing at the first request (refused for
 good), eight first requesters, witness and foreign arguments, cycles, and
 behaviour equal to a run without admission (`swmd_packs.c` runs its pack
 records the same way: launch admits the packs, the records over them are
-decided at their first requests). It prints the costs: launch
+decided at their first requests; Foundation's `Predicate` records over a
+cache-only and an empty pack are refused for no guest key, at launch and at
+their first requests, and over a guest element admitted). It prints the costs: launch
 against 10x and 100x records and regions of up to 1000 apps, and per call on
 Swift's hit path, on the hook without a record, and per decision.
 `tests/target/swmd_interleave` fixes the order there: a native library

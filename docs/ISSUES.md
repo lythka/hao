@@ -8833,3 +8833,46 @@ and 2,918 more at first request. Not proven on the target: distinct
 conformances of one generic type through real Swift ownership; the host
 covers them against Swift's real runtime only for one conformance per key.
 
+
+## Guest records over parameter packs: provenance and the identity claim
+
+Graph version 3 lets guest records hold generic structs with type packs; a
+pack object's value is Swift's interned pack for the record's elements. A
+review found that accepting a pack, which needs no guest key, set its
+guest-key bit anyway, and the bit passes to whatever names the object: a
+record of a cache descriptor over a pack of cache types, or over the empty
+pack, passed the rule that every admitted key must depend on the guest
+image. Producers did not emit such records, so no wrong answer was seen; the
+loader no longer enforced its own rule. Admission now keeps the bit the
+object's checks report (for a pack, its elements' bit) at launch, in later
+passes and at first requests, and refuses any other object without one. A
+host test admits Foundation's `Predicate` records against the real Swift
+runtime (arm64, and x86_64 under Rosetta): over `{Int}` and over the empty
+pack they are refused for no guest key, at launch and at their first
+requests; over a pack holding a guest type the record is admitted and
+behaves as Swift's own. On the previous code the first is admitted and the
+second refused only by registration.
+
+The identity claim is narrowed. Swift's pack interner keys by exact element
+pointers per kind; its generic cache compares witness tables by
+conformance, so equal keys can carry different pack words and the first
+requester decides which one the canonical object holds. The "on heap" tag
+states lifetime, not membership; hao interns an untagged copy and checks the
+answer's elements. Swift's acceptance of a record establishes canonical
+identity, not the correctness of the copied body: that rests on capture,
+relocation, the shape checks and behaviour comparison. The keys of records
+naming a pack still being settled are rewritten while the map is published;
+this is correct because lookups read an entry's key words only after an
+acquire load of a nonempty value, which is stored after the rewrite. Pack
+objects are no longer placed in published maps, so a later pass that only
+re-interns packs retains no storage. A barrier-model test now covers a pass
+held between publication and settling, an element withdrawn before its pack
+is interned, the owner held before and after its lookup, and witness tables
+of one conformance at different addresses.
+
+Not proven: witness packs of tables Swift instantiates at run time (the host
+covers static tables); value and layout behaviour beyond the tested shapes;
+records over packs on the target with an observer capture, in an app, or in
+a release image. Pack records are produced only on request (`make
+guest-region --pack-records`); native pack records, classes over packs and
+value generics are refused.
