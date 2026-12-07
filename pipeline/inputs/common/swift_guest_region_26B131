@@ -1,4 +1,4 @@
-# The guest metadata region file for the 26B131 family 3CC4DDC9-063C-30EE-8A91-37C3E273F699 (pipeline/guest-region):
+# The guest metadata region file for the 26B131 family 4E5F74CE-6EA7-34A2-BBBC-A6E97FE78550 (pipeline/guest-region):
 # the records of swift_guest_catalog_controlcenter, swift_guest_catalog_menubaragent the producer resolves against the pinned Swift catalog
-# (kept 4959/5488, 1631/1954). Installed by golden-gate-guest-region as usr/lib/hao/aot/3cc4ddc9063c30ee8a9137c3e273f699.region.
-80f333869495ac54712560e7f8e0a1a66a62860651579844fdf523e830a55825 store/artifacts/guest-region-26B131-20261207-80f333869495/3cc4ddc9063c30ee8a9137c3e273f699.region
+# (kept 5311/5535, 1652/1976). Installed by golden-gate-guest-region as usr/lib/hao/aot/4e5f74ce6ea734a2bbbca6e97fe78550.region.
+de41b2dd8c8b926efe1b6da0cedecd7a1b9d4f80aad7ea06f4928c375fe54f19 store/artifacts/guest-region-26B131-20261207-de41b2dd8c8b/4e5f74ce6ea734a2bbbca6e97fe78550.region

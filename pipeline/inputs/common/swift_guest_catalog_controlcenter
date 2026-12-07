@@ -1,4 +1,5 @@
 # Guest Swift metadata catalog of Control Center (guest 885273CF), bound to the guarded program the image installs, 26B131: what the program built at run time on a cache with the
 # pinned swift_metadata_catalog, its cache references named by that catalog's record identity.
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-a00b330e00b42768e82ce974a4a6d2bf12dcde7f9a1ad102d55273b5e80096cc store/artifacts/swift-guest-catalogs-26B131-20261206-r2/ControlCenter.json
+# 20261207: exported against the catalog with run-time witness tables; tuple entries read by their low half.
+63a081d468463d51144ffc3dc4e9238bafde98f720a75e8fcc8d87f8533fe65f store/artifacts/swift-guest-catalogs-26B131-20261207/ControlCenter.json
