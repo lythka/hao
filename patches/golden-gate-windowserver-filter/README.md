@@ -26,12 +26,19 @@ aborts in `CA::OGL::prepare_layers_roi` with the finalized bit clear and a null 
 `inputBackdropAware` to an in-place backdrop path only when the render context reports in-place backdrop capture
 (`MetalContext::get` property 0x1b, which needs `supportsMemorylessRenderTargets`). Every legacy Intel GPU answers no
 (the HD 4000's `MTLIGAccelDevice` in MetalOld returns NO), so the filter falls to the generic filter-node path. That
-path draws the layer's source without the filter and without the opacity inherited from a non-group parent. SwiftUI's
-Liquid Glass press glow (`FlexInteraction`) is such a layer: in Control Center a pressed slider shows a pale-white halo
-(the glow at full opacity, unfiltered) that disappears once the pointer moves, because SwiftUI then puts the opacity on
+path matches the in-place one for contents, backgrounds and borders, but it draws a layer's shadow without the filter
+and without the opacity inherited from a non-group parent. SwiftUI's Liquid Glass press glow (`FlexInteraction`) is
+only a shadow: in Control Center a pressed slider shows a pale-white halo (the glow at full opacity, unfiltered) that
+disappears once the pointer moves, because SwiftUI then puts the opacity on
 the glow itself. Measured in an offscreen `CARenderer` on the HD 4000 (same QuartzCore, no WindowServer): container
 opacity 0.0375 over the glow gives +31 grey levels with `inputBackdropAware`, +3.1 without; the M4 host gives +3.1
 either way. The x86_64 and arm64 QuartzCore code is the same; only the capability answer differs.
+
+The plain route (the same filter without `inputBackdropAware`) draws the glow right, but it blends with the surface the
+layer is drawn into. Inside an isolated group that surface is still empty and the layer vanishes. The first version of
+this adapter sent every backdrop-aware layer there, and toolbar segmented controls lost their unselected labels
+(Activity Monitor's CPU / Memory / Energy / Disk / Network): AppKit draws those labels in a group with a `destOut`
+layer that cuts out the selected segment. The selected label is drawn outside that group and stayed.
 
 ## How it works
 
@@ -52,18 +59,20 @@ BUILD`. Every other process and caller passes through.
   infinite clip region, keeps all invalidations, builds the array and publishes completion itself. The shim does
   not set the finalized bit, suppress the assertion or touch the drawing workers.
 
-- Vibrant route: at load, in WindowServer only, for a QuartzCore UUID with a route in `src/profiles.h`, the
-  constructor checks that the profile's site is exactly `je` to the generic path (`filter_vibrant_branch`) and
-  redirects that one 6-byte branch to the route the same filter takes without `inputBackdropAware`
-  (`vibrantColorMatrixSourceOver`, drawn in place with the layer's opacity). On the HD 4000 this renders the
-  backdrop-aware filter pixel-identically to the plain filter, as the M4 host does. It writes QuartzCore's text in
+- Vibrant route: at load, in WindowServer only, for a QuartzCore UUID with a route in `profiles.h`, the constructor
+  checks that the profile's site is exactly Apple's code (`filter_vibrant_detour`: the `je` to the generic path and the
+  two instructions after it) and puts a jump to `vibrant_stub` there. A layer that has a shadow and neither contents
+  nor a background (`filter_shadow_only`) takes the route the same filter takes without `inputBackdropAware`
+  (`vibrantColorMatrixSourceOver`, drawn in place with the layer's opacity); every other layer takes the generic path,
+  as in Apple's code. With in-place backdrops the stub repeats the two covered instructions and Apple's code goes on.
+  A layer with contents or a background and its own shadow keeps the generic path's unfiltered shadow. It writes QuartzCore's text in
   WindowServer's own copy of the page (`VM_PROT_COPY`) before rendering starts, and only when code pages are not
   enforced (no `CS_ENFORCEMENT` in the process, `vm.cs_process_enforcement` 0: the image's
   `amfi_get_out_of_my_way=1`); otherwise it logs `adapter off` and changes nothing. Logs:
-  `windowserver-filter: vibrant backdrop route adapted for QuartzCore BUILD`.
+  `windowserver-filter: vibrant backdrop route adapted for shadow-only layers, QuartzCore BUILD`.
 
-The inversion and backdrop adapters modify no executable pages or global tables; the vibrant route modifies one
-branch in WindowServer's private copy of one QuartzCore text page.
+The inversion and backdrop adapters modify no executable pages or global tables; the vibrant route modifies 14
+bytes in WindowServer's private copy of QuartzCore's text.
 
 ### Profiles
 
@@ -85,6 +94,7 @@ It prints the two lines to add to `src/shims/windowserver-filter/profiles.h`, or
 | Inverse slot | index of `Display::actual_inverse_color` in `CA::WindowServer::Display`'s vtable; `prepare_one_filter` calls it | 124 (`*0x3e0`) | 126 (`*0x3f0`) |
 | Update flags | `testb $0x1, OFF` before `finalize_backdrop_invalidations` in `CARenderUpdateClipBackdropInvalidations2`; `prepare_layers_roi` tests `$0x4, OFF` | `0x543` | `0x553` |
 | Vibrant route | in `prepare_layer_image` after `cmpl $0x30b`: the `je` after `get_int_key($0x158)` (plain route, starts `movl $0x30c`) and the `je` after the context property `$0x1b` query (branch, generic target) | 0, 0, 0 (off: not derived) | `0xa2ce1`, `0xa22dd`, `0xa41fe` |
+| Shadow-only test | layer, extension and shadow opacity from `render_shadow_path`'s first loads; contents from `Render::Layer::set_contents`; background alpha from `LayerNode::retain_surface` | 0 (off) | `0x18`, `0x88`, `0xf0`, `0x68`, `0x1c` |
 
 From 26A428 to 26B131 (SkyLight 953.5.5 to 957.8.8, QuartzCore 1223.2.3 to 1223.10.17) the code of both paths
 is unchanged in shape; in QuartzCore `actual_inverse_color` moved two vtable slots and the `CA::Render::Update`
@@ -128,8 +138,8 @@ The native x86_64 harness reproduces the out-of-bounds read without the adapter 
 the false answer, all fourteen callbacks, context writes, restoration, reentry and passthrough with it. The
 backdrop test covers every flag value at both flag offsets with matching and unmatched callers. Gate tests cover
 the profile table (26A428 keeps its validated values), architecture mismatch and a non-WindowServer process. The
-vibrant test accepts only `je generic` at the site (Apple's 26B131 bytes `0f 84 f6 f5 ff ff`), writes
-`0f 84 17 15 00 00`, and refuses a redirected, short, foreign or unreachable branch. With
+vibrant test accepts only Apple's 18 bytes at the site, refuses any changed byte, checks which layers count as
+shadow-only, and runs the stub to each of its three exits. With
 `WINDOWSERVER_FILTER_DSC="26A428=/path/cache 26B131=/path/cache"` (needs `ipsw`) the profile test re-derives
 every listed build from its own shared cache and requires the lines in `src/shims/windowserver-filter/profiles.h`.
 
@@ -140,7 +150,19 @@ On a built image, `otool -L /usr/lib/dss_shim.dylib` lists `/usr/lib/windowserve
 Setup and login with no new crash report at `prepare_one_filter` or `prepare_layers_roi`.
 
 ## Validation
-r12, laptop 2026-12-05 (26B131, library a30f8e06 written into the system snapshot, one boot): WindowServer logs
+Shadow-only route, M4 host 2026-12-07 (26B131 x86_64 QuartzCore, device answering no memoryless render targets, which
+reproduces the HD 4000's glow numbers exactly; offscreen `CARenderer`, the library's source with only the process check
+stubbed): AppKit's own five-segment toolbar control draws all its labels (blank with the first version), the Control
+Center glow measures +3.13 (stock +3.13, unadapted +30.97), and text, fills and borders match stock QuartzCore in
+nine direct, isolated, masked and translucent group structures.
+
+Shadow-only route, laptop 2026-12-07 (26B131, library 473df04d in the system snapshot, one boot): WindowServer logs
+`vibrant backdrop route adapted for shadow-only layers`. Activity Monitor's and Calendar's toolbars draw every segment
+label; with the first version, minutes earlier on the same image, only the selected one. Finder, System Settings, Font
+Book, Weather, Spotlight and menus draw. Control Center's Sound and Display sliders held under the pointer show only the
+knob's glass lens: the module's mean brightness changes by -1.1 (the halo was about +23).
+
+First vibrant route (every layer), laptop 2026-12-05 (26B131, library a30f8e06 written into the system snapshot, one boot): WindowServer logs
 `vibrant backdrop route adapted for QuartzCore 26B131` and keeps its PID through login. A native SwiftUI Liquid Glass
 window with Control Center's press glow measures +1.9 (press) and +2.2 (drag) over the module; before the fix +38.4
 and +1.6, on the M4 host +2.0 and +2.3. Control Center's Sound and Display sliders held under the pointer show only

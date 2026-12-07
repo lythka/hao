@@ -31,6 +31,9 @@ CLIP = '_CARenderUpdateClipBackdropInvalidations2'
 FINALIZE = '__ZN2CA6Render6Update31finalize_backdrop_invalidationsEb'
 ROI = '__ZN2CA3OGL18prepare_layers_roiERNS0_8RendererEPNS0_5LayerERKNS0_6GstateEPS4_'
 IMAGE = '__ZN2CA3OGL19prepare_layer_imageERNS0_8RendererEPNS0_5LayerERKNS0_6GstateE'
+SHADOW = '__ZN2CA3OGL18render_shadow_pathERNS0_8RendererEPKNS0_5LayerE'
+SET_CONTENTS = '__ZN2CA6Render5Layer12set_contentsEPNS0_6ObjectE'
+RETAIN = '__ZN2CA3OGL9LayerNode14retain_surfaceERfj'
 GET_INT = '__ZNK2CA6Render13KeyValueArray11get_int_keyEji'
 VIBRANT_COLOR_MATRIX, VIBRANT_SOURCE_OVER = 0x30b, 0x30c   # CA atoms
 BACKDROP_AWARE = 0x158                                      # inputBackdropAware atom
@@ -178,7 +181,7 @@ def quartzcore_profile(qc):
     need(flags, f'will_clip_backdrops test before {FINALIZE} in {CLIP}')
     if not any(op == 'testb' and args.startswith(f'$0x4, {flags:#x}(') for _, op, args, _ in qc.code(ROI)):
         raise Missing(f'backdrop_invalidations_finalized test at {flags:#x} in prepare_layers_roi')
-    return dict(inverse_slot=slot, update_flags=flags, **vibrant_route(qc))
+    return dict(inverse_slot=slot, update_flags=flags, **vibrant_route(qc), **layer_fields(qc))
 
 
 def vibrant_route(qc):
@@ -218,6 +221,33 @@ def vibrant_route(qc):
     return dict(vibrant_branch=branch-qc.base, vibrant_generic=generic-qc.base, vibrant_plain=plain-qc.base)
 
 
+def layer_fields(qc):
+    """The fields that tell a shadow-only layer (filter_shadow_only)."""
+    # render_shadow_path(Renderer&, Layer const*): movq RENDER(LAYER), R; movq EXT(R), %rax; testq; je; ...
+    # movss OPACITY(%rax), %xmm0, the first movss from the extension.
+    rows = qc.code(SHADOW)
+    render = ext = opacity = None
+    for i, (_, op, args, _) in enumerate(rows[:-1]):
+        first = re.fullmatch(r'0x([0-9a-f]+)\(%r\w+\), (%r\w+)', args) if op == 'movq' else None
+        second = first and re.fullmatch(rf'0x([0-9a-f]+)\({first[2]}\), %rax', rows[i+1][2]) if rows[i+1][1] == 'movq' else None
+        if second and rows[i+2][1] == 'testq':
+            render, ext = int(first[1], 16), int(second[1], 16)
+            opacity = next((int(m[1], 16) for _, o, a, _ in rows[i+2:i+14] if o == 'movss'
+                            and (m := re.fullmatch(r'0x([0-9a-f]+)\(%rax\), %xmm0', a))), None)
+            break
+    need(opacity, 'shadow opacity load in render_shadow_path')
+    # set_contents(Object*): %rbx is the layer; it loads the old contents: movq CONTENTS(%rbx), %rdi.
+    contents = need([int(m[1], 16) for _, o, a, _ in qc.code(SET_CONTENTS) if o == 'movq'
+                     and (m := re.fullmatch(r'0x([0-9a-f]+)\(%rbx\), %rdi', a))], 'old contents load in set_contents')
+    # retain_surface loads the background alpha: the fourth float of the layer's background colour.
+    alpha = {int(m[1], 16) for _, o, a, _ in qc.code(RETAIN) if o == 'movss'
+             and (m := re.fullmatch(r'0x([0-9a-f]{1,2})\(%rax\), %xmm0', a)) and int(m[1], 16) < 0x30}
+    if len(alpha) != 1:
+        raise Missing(f'one background alpha load in retain_surface (found {sorted(alpha)})')
+    return dict(layer_render=render, render_ext=ext, ext_shadow_opacity=opacity,
+                render_contents=contents[0], render_background_alpha=alpha.pop())
+
+
 def c_uuid(uuid):
     return 'UUID(' + ','.join(f'0x{b:02x}' for b in uuid) + ')'
 
@@ -232,7 +262,9 @@ def lines(build, sky, qc):
     return [f'SKYLIGHT_PROFILE("{build}", {c_uuid(sky.uuid)}, {s["api_table"]:#x}, {s["api_count"]}, '
             f'{s["display_callbacks"]:#x}, {s["software_update_return"]:#x}) // {text_uuid(sky.uuid)}',
             f'QUARTZCORE_PROFILE("{build}", {c_uuid(qc.uuid)}, {q["inverse_slot"]}, {q["update_flags"]:#x}, '
-            f'{q["vibrant_branch"]:#x}, {q["vibrant_generic"]:#x}, {q["vibrant_plain"]:#x})'
+            f'{q["vibrant_branch"]:#x}, {q["vibrant_generic"]:#x}, {q["vibrant_plain"]:#x}, '
+            f'{q["layer_render"]:#x}, {q["render_ext"]:#x}, {q["ext_shadow_opacity"]:#x}, '
+            f'{q["render_contents"]:#x}, {q["render_background_alpha"]:#x})'
             f' // {text_uuid(qc.uuid)}']
 
 

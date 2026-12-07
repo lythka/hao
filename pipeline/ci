@@ -19,6 +19,10 @@ Checks (each prints one line, ok or FAIL, and the run exits 1 if any failed):
               and its assemblies' build pairs)
   hygiene     tools/hao-contract check (contract.json: home folders and private names in tracked files) and
               the commit message of COMMIT
+  provider-abi src/cache/shared-cache/make provider-abi: the vendored provider ABI (tools/hao/swmd_provider.{h,c}) and
+              guest_region.py's region, file, graph-entry and sidecar layouts equal hao-runtime's as recorded in
+              tools/hao/runtime-abi.json; names every differing field. With HAO_RUNTIME_CHECKOUT set (a hao-runtime
+              checkout; HAO_RUNTIME_REF, default HEAD), the record is also compared with that runtime
   outputs     src/build --check-table (src/targets.json is well formed, every target's outputs have a line in
               src/outputs.lock, `SHA256 SIZE NAME/FILE`, and the lock lists nothing else); nothing is built
   suite:DIR   every unittest suite: pipeline/tests, tools/*/tests, tools/*/*/tests, patches/*/tests,
@@ -161,8 +165,22 @@ def check_doctor(tree):
     return rc == 0, '\n'.join([head] + lines) + '\n'
 
 
+def check_provider_abi(tree, ctx):
+    tool = 'src/cache/shared-cache/make'
+    rc, out = run(tree, PY, '-I', '-B', tool, 'provider-abi')
+    ok = rc == 0
+    checkout = os.environ.get('HAO_RUNTIME_CHECKOUT')
+    if checkout:
+        rc, o = run(tree, PY, '-I', '-B', tool, 'provider-abi', '--runtime', checkout, '--ref',
+                    os.environ.get('HAO_RUNTIME_REF', 'HEAD'))
+        ok &= rc == 0
+        out += o
+    return ok, out
+
+
 CHECKS = [('layout', check_layout), ('sets', check_sets), ('edit-specs', check_edit_specs),
-          ('matrix', check_matrix), ('hygiene', check_hygiene), ('outputs', check_outputs)]
+          ('matrix', check_matrix), ('hygiene', check_hygiene), ('outputs', check_outputs),
+          ('provider-abi', check_provider_abi)]
 
 
 def export(commit, where):

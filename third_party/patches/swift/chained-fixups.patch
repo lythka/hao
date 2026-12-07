@@ -1,23 +1,109 @@
 --- a/lib/StaticMirror/ObjectFileContext.cpp
 +++ b/lib/StaticMirror/ObjectFileContext.cpp
-@@ -69,6 +69,20 @@
+@@ -67,6 +67,106 @@
+ 
+       Segments.push_back({Seg.vmaddr, contents});
        HeaderAddress = std::min(HeaderAddress, (uint64_t)Seg.vmaddr);
++    }
++  }
++
++  // Modern Mach-O files keep binds and rebases as pointer chains in their data
++  // pages. Walk every chain with the layouts of <mach-o/fixup-chains.h>: the
++  // 64-bit formats (2, 6) and the arm64e ones (1, 9, 12), which LLVM's
++  // fixupTable() refuses. Feed the records to the existing memory reader.
++  {
++    auto chained = const_cast<llvm::object::MachOObjectFile *>(O);
++    auto starts = chained->getChainedFixupsSegments();
++    if (!starts)
++      llvm::report_fatal_error(llvm::toString(starts.takeError()).c_str());
++    auto targets = chained->getDyldChainedFixupTargets();
++    if (!targets)
++      llvm::report_fatal_error(llvm::toString(targets.takeError()).c_str());
++    std::vector<uint64_t> segmentAddresses;
++    for (const auto &Load : O->load_commands()) {
++      if (Load.C.cmd == LC_SEGMENT_64)
++        segmentAddresses.push_back(O->getSegment64LoadCommand(Load).vmaddr);
++      else if (Load.C.cmd == LC_SEGMENT)
++        segmentAddresses.push_back(O->getSegmentLoadCommand(Load).vmaddr);
++    }
++    auto fail = [](const char *what) { llvm::report_fatal_error(what); };
++    for (const auto &segment : starts->second) {
++      uint16_t format = segment.Header.pointer_format;
++      bool arm64e = format == DYLD_CHAINED_PTR_ARM64E ||
++                    format == DYLD_CHAINED_PTR_ARM64E_USERLAND ||
++                    format == DYLD_CHAINED_PTR_ARM64E_USERLAND24;
++      if (!arm64e && format != DYLD_CHAINED_PTR_64 &&
++          format != DYLD_CHAINED_PTR_64_OFFSET)
++        fail("unsupported chained fixup pointer format");
++      if (segment.SegIdx >= segmentAddresses.size())
++        fail("chained fixups name a segment the file does not have");
++      auto data = O->getSegmentContents(segment.SegIdx);
++      uint64_t vmaddr = segmentAddresses[segment.SegIdx];
++      for (size_t page = 0; page < segment.PageStarts.size(); ++page) {
++        uint16_t start = segment.PageStarts[page];
++        if (start == DYLD_CHAINED_PTR_START_NONE)
++          continue;
++        if (start & DYLD_CHAINED_PTR_START_MULTI)
++          fail("chained fixup page with several starts (32-bit formats only)");
++        uint64_t offset = uint64_t(segment.Header.page_size) * page + start;
++        while (true) {
++          if (offset + 8 > data.size())
++            fail("chained fixup outside its segment");
++          uint64_t raw;
++          memcpy(&raw, data.data() + offset, sizeof(raw));
++          uint64_t address = vmaddr + offset, next;
++          bool bind;
++          uint32_t ordinal = 0;
++          int64_t addend = 0;
++          uint64_t value = 0;
++          if (arm64e) {
++            bool auth = (raw >> 63) & 1;
++            bind = (raw >> 62) & 1;
++            next = (raw >> 51) & 0x7ff;
++            if (bind) {
++              ordinal = format == DYLD_CHAINED_PTR_ARM64E_USERLAND24
++                            ? raw & 0xffffff : raw & 0xffff;
++              if (!auth) {
++                addend = (raw >> 32) & 0x7ffff;          // 19 bits, signed
++                if (addend & 0x40000)
++                  addend -= 0x80000;
++              }
++            } else if (auth) {
++              value = HeaderAddress + (raw & 0xffffffff);  // runtime offset
++            } else {
++              uint64_t target = raw & 0x7ffffffffffULL;
++              if (format != DYLD_CHAINED_PTR_ARM64E)
++                target += HeaderAddress;                   // runtime offset
++              value = target | (((raw >> 43) & 0xff) << 56);
++            }
++          } else {
++            bind = (raw >> 63) & 1;
++            next = (raw >> 51) & 0xfff;
++            if (bind) {
++              ordinal = raw & 0xffffff;
++              addend = (raw >> 24) & 0xff;
++            } else {
++              uint64_t target = raw & 0xfffffffffULL;
++              if (format == DYLD_CHAINED_PTR_64_OFFSET)
++                target += HeaderAddress;
++              value = target | (((raw >> 36) & 0xff) << 56);
++            }
++          }
++          if (bind) {
++            if (ordinal >= targets->size())
++              fail("chained fixup import ordinal out of range");
++            auto &target = (*targets)[ordinal];
++            DynamicRelocations.insert(
++                {address, {target.symbolName(),
++                           uint64_t(addend ? addend : target.addend())}});
++          } else {
++            DynamicRelocations.insert({address, {{}, value}});
++          }
++          if (!next)
++            break;
++          offset += next * (arm64e ? 8 : 4);
++        }
++      }
      }
    }
-+
-+  // LLVM decodes modern Mach-O chained binds and rebases for every supported
-+  // pointer format. Feed those records to the existing Swift memory reader.
-+  llvm::Error chainedError = llvm::Error::success();
-+  auto chainedObject = const_cast<llvm::object::MachOObjectFile *>(O);
-+  for (const auto &fixup : chainedObject->fixupTable(chainedError)) {
-+    if (fixup.isBind())
-+      DynamicRelocations.insert({fixup.address(),
-+                                 {fixup.symbolName(), uint64_t(fixup.addend())}});
-+    else
-+      DynamicRelocations.insert({fixup.address(), {{}, fixup.pointerValue()}});
-+  }
-+  if (chainedError)
-+    llvm::report_fatal_error(llvm::toString(std::move(chainedError)).c_str());
  
-   // Walk through the bindings list to collect all the external references
-   // in the image.
