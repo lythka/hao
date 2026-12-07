@@ -57,6 +57,21 @@ private func raw(_ t: Any.Type) -> UnsafeRawPointer { unsafeBitCast(t, to: Unsaf
     raw(_typeByName(_mangledTypeName(Tup<Pair<Plain>, Int>.self)!)!)
 }
 
+// Foundation's Predicate<each Input>: a pack generic whose descriptor is in the
+// shared cache (a native descriptor). Records of it test guest-key provenance:
+// over a pack of cache types (Int) or the empty pack they have no guest key and
+// are refused; over a pack holding a guest type (Plain) they are the guest's.
+// Predicate<String> and Predicate<> are the templates (built first).
+@_cdecl("pk_pred_string") public func pkPredString() -> UnsafeRawPointer { raw(Predicate<String>.self) }
+@_cdecl("pk_pred_empty") public func pkPredEmpty() -> UnsafeRawPointer { raw(Predicate< >.self) }
+@_cdecl("pk_pred_int") public func pkPredInt() -> UnsafeRawPointer { raw(Predicate<Int>.self) }
+@_cdecl("pk_pred_plain") public func pkPredPlain() -> UnsafeRawPointer { raw(Predicate<Plain>.self) }
+@_cdecl("pk_pred_behaviour") public func pkPredBehaviour() {
+    let p = #Predicate<Plain> { $0.a > 2 }
+    let q = p
+    print("predicate: \((try? p.evaluate(Plain(3, "x"))) ?? false) \((try? q.evaluate(Plain(1, "y"))) ?? true) \(String(describing: type(of: p)))")
+}
+
 // Behaviour, one line each; compared between a run with admission and one without.
 @_cdecl("pk_behaviour") public func pkBehaviour() {
     var t = Tup(Pair(Plain(4, "four"), 2), 9, tag: 7)

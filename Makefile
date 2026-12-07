@@ -316,8 +316,8 @@ $(B)/test_swmd_admit: tests/host/swmd_admit.c src/swmd_admit.c src/swmd_admit.h 
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_provider.c
 	codesign -s - -f $@
 
-$(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c include/hao/swmd_provider.h include/hao/swmd_graph.h $(MIN_STAMP)
-	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c
+$(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c src/swmd_pack.c src/swmd_pack.h include/hao/swmd_provider.h include/hao/swmd_graph.h $(MIN_STAMP)
+	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c src/swmd_pack.c
 	codesign -s - -f $@
 
 # The admission fixture against the real Swift runtime, built and run for

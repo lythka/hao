@@ -3,14 +3,18 @@
  *
  * Swift keys a generic type with type packs by [one length word per shape
  * class][a metadata or metadata-pack pointer per key parameter][a witness table
- * or witness-table-pack pointer per key protocol requirement] and compares
- * packs by their elements. The pack word instantiated metadata holds is what
+ * or witness-table-pack pointer per key protocol requirement]; its generic
+ * cache compares metadata packs by their elements and witness tables by
+ * conformance. The pack word instantiated metadata holds is what
  * swift_allocateMetadataPack (swift_allocateWitnessTablePack) returns for the
- * elements: a global, never-freed table keyed by element identity, the pointer
- * tagged 1 ("on heap"), its count in the word before the elements.
+ * elements: a global, never-freed table keyed by exact element pointers, the
+ * pointer tagged 1 ("on heap": a lifetime, not proof of membership), its count
+ * in the word before the elements. Equal cache keys may thus hold different
+ * pack words (other tables of one conformance); the first requester decides.
  *
- * A record's pack is a PACK object: its value is that same uniqued pointer,
- * obtained in this process once every element is final; never its storage. */
+ * A record's pack is a PACK object: its value is the interner's answer for
+ * exactly its elements, obtained in this process once every element is final;
+ * never its storage. It carries its elements' guest-key bit (swmd_admit.h). */
 #ifndef HAO_SWMD_PACK_H
 #define HAO_SWMD_PACK_H
 #include "hao/swmd_graph.h"

@@ -35,14 +35,18 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
         for (unsigned i=0;i<n;i++) {
             if (a->ready[i] || !named_all(a,i,1)) continue;
             uintptr_t candidate=0;
-            unsigned why=a->prepare(a->ctx,i,&candidate);
-            if (why!=GR_OK) {a->ready[i]=2;a->why[i]=(uint8_t)why;continue;}
+            bool guest_key=false;
+            unsigned why=a->prepare(a->ctx,i,&candidate,&guest_key);
             const hao_swmd_graph_object *o=&a->view->objects[i];
+            /* Only a pack may lack a guest key (it answers nothing); its bit
+             * stays its elements' and passes to what names it (prepare). */
+            if (why==GR_OK && !guest_key && o->family!=HAO_SWMD_PACK) why=GR_NO_GUEST_KEY;
+            if (why!=GR_OK) {a->ready[i]=2;a->why[i]=(uint8_t)why;continue;}
             hao_swmd_provider_entry *entry=a->by_object[i];
             const uintptr_t *request=a->requests+o->key_start+1;
             const void *existing=hao_swmd_provider_find(a->provider,o->family,entry->constructor,entry->count,request);
             if (existing) {
-                a->values[i]=(uintptr_t)existing;a->guest_keys[i]=1;a->ready[i]=1;order[accepted++]=i;
+                a->values[i]=(uintptr_t)existing;a->guest_keys[i]=guest_key;a->ready[i]=1;order[accepted++]=i;
                 if (a->settled) a->settled[i]=1;
                 continue;
             }
@@ -61,17 +65,19 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
                 hao_swmd_provider_find(&local,HAO_SWMD_GENERIC,entry->constructor,0,request)!=(const void *)candidate) {
                 entry->value=NULL;a->ready[i]=2;a->why[i]=GR_SWIFT;continue;
             }
-            a->values[i]=candidate;a->guest_keys[i]=1;a->ready[i]=1;order[accepted++]=i;
+            a->values[i]=candidate;a->guest_keys[i]=guest_key;a->ready[i]=1;order[accepted++]=i;
         }
         if (accepted==before) break;
     }
-    /* 2: publish one map of the accepted objects, every value empty. */
+    /* 2: publish one map of the accepted objects, every value empty. Pack
+     * objects answer no lookup (no family asks for them): they stay out, so
+     * a pass that accepts only packs publishes and retains nothing. */
     unsigned kept=0;
-    for (unsigned k=0;k<m;k++) if (a->entries[k].value) kept++;
+    for (unsigned k=0;k<m;k++) if (a->entries[k].value && a->entries[k].family!=HAO_SWMD_PACK) kept++;
     hao_swmd_provider_entry *entries=kept?calloc(kept,sizeof *entries):NULL;
     if (kept && !entries) {free(order);return false;}
     memset(a->by_object,0,n*sizeof *a->by_object);
-    for (unsigned k=0,used=0;k<m;k++) if (a->entries[k].value) {
+    for (unsigned k=0,used=0;k<m;k++) if (a->entries[k].value && a->entries[k].family!=HAO_SWMD_PACK) {
         entries[used]=a->entries[k];entries[used].value=NULL;
         a->by_object[a->object_of[k]]=&entries[used++];
     }
@@ -88,14 +94,16 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
         unsigned i=order[k];
         if (a->ready[i]!=1) continue;
         hao_swmd_provider_entry *entry=a->by_object[i];
-        if (!entry) {(*registered)++;continue;}    /* an earlier map's object */
         const hao_swmd_graph_object *o=&a->view->objects[i];
         uintptr_t candidate=a->values[i];
         bool ok=true;
         if (o->family==HAO_SWMD_PACK) {
             /* Every element registered (named_all at check time, refusals
              * since then withdrew this one): Swift's pack, then the words
-             * naming it. Answers nothing, so counted but not adopted. */
+             * naming it, which may be keys of the published map: their
+             * entries' values are still empty, and lookups read key words
+             * only behind a nonempty value (swmd_admit.h). Answers nothing,
+             * so counted but not adopted. */
             uintptr_t value=0;
             if (!a->settle || !a->settle(a->ctx,i,candidate,&value) || !value) {
                 a->ready[i]=2;a->why[i]=GR_PACK;
@@ -106,11 +114,11 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
                 continue;
             }
             a->values[i]=value;
-            __atomic_store_n(&entry->value,(const void *)value,__ATOMIC_RELEASE);
             if (a->settled) a->settled[i]=1;
             (*registered)++;
             continue;
         }
+        if (!entry) {(*registered)++;continue;}    /* an earlier map's object */
         unsigned refused=a->publish?a->publish(a->ctx,i,candidate):GR_OK;
         if (refused==GR_OK) __atomic_store_n(&entry->value,(const void *)candidate,__ATOMIC_RELEASE);
         ok=refused==GR_OK;
@@ -360,8 +368,10 @@ static bool admit_object(hao_swmd_admission *a, unsigned object, const void *con
         return false;
     unsigned why=GR_OK;
     uintptr_t candidate=0;
+    bool guest_key=false;
     if (!named_canonical(a,object,0)) why=GR_DEPENDENCY;
-    else if ((why=a->prepare(a->ctx,object,&candidate))==GR_OK) {
+    else if ((why=a->prepare(a->ctx,object,&candidate,&guest_key))==GR_OK && !guest_key) why=GR_NO_GUEST_KEY;
+    else if (why==GR_OK) {
         /* The record's key, as prepare resolved it, is this request's. */
         if (key_compare(a,object,request,arguments)!=GR_OK) {
             /* Another key (the record's conformances differ from this
@@ -381,7 +391,7 @@ static bool admit_object(hao_swmd_admission *a, unsigned object, const void *con
         __atomic_store_n(&a->ready[object],HAO_SWMD_REFUSED,__ATOMIC_RELEASE);
         return true;
     }
-    a->values[object]=candidate;a->guest_keys[object]=1;a->why[object]=GR_OK;
+    a->values[object]=candidate;a->guest_keys[object]=guest_key;a->why[object]=GR_OK;
     if (a->settled) a->settled[object]=1;
     __atomic_store_n(&a->ready[object],HAO_SWMD_ACCEPTED,__ATOMIC_RELEASE);
     if (a->adopted) a->adopted(a->ctx,candidate);

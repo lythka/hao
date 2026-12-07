@@ -1,7 +1,10 @@
 /* Admission order (src/swmd_admit.h): validation refusals, Swift registration
  * refusals (another object, incomplete, none), dependents of a refused object
  * named through keys or relocations, records out of dependency order,
- * duplicate keys, and what the live provider answers at every registration. */
+ * duplicate keys, and what the live provider answers at every registration.
+ * Guest-key provenance: the bit prepare reports is the bit admission keeps
+ * (a pack keeps its elements' bit, possibly none; nothing else is accepted
+ * without one), and pack objects stay out of the published map. */
 #include "../../src/swmd_admit.h"
 #include <assert.h>
 #include <stdio.h>
@@ -21,6 +24,7 @@ typedef struct {
     unsigned family[MAX];
     int depends[MAX], how[MAX], alias[MAX];
     unsigned enroll_as[MAX], prepare_as[MAX];
+    unsigned native[MAX];    /* its own key words name no guest type (a cache constructor and arguments) */
 } scenario;
 
 static const scenario *sc;
@@ -38,20 +42,30 @@ static const void *live(unsigned i)
 {
     return hao_swmd_provider_find(&provider, sc->family[i], constructor[i], 1, &words[2 * i + 1]);
 }
-static unsigned prepare(void *ctx, unsigned i, uintptr_t *candidate)
+/* As the runtime's graph_prepare: a guest word of its own key, or an object
+ * its key names whose kept bit is set. */
+static unsigned prepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
     (void)ctx;
     prepared[i]++;
     /* An object is checked only after every object it names was accepted. */
     if (sc->depends[i] >= 0) assert(ready[sc->depends[i]] == 1);
+    *guest_key = !sc->native[i] || (sc->depends[i] >= 0 && sc->how[i] == BY_KEY && guest_keys[sc->depends[i]]);
     if (sc->prepare_as[i]) return sc->prepare_as[i];
     *candidate = (uintptr_t)&storage[i];
     return GR_OK;
 }
-static unsigned refuse_all(void *ctx, unsigned i, uintptr_t *candidate)
+static unsigned refuse_all(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
-    (void)ctx; (void)i; (void)candidate;
+    (void)ctx; (void)i; (void)candidate; (void)guest_key;
     return GR_KEY;
+}
+static bool settle(void *ctx, unsigned i, uintptr_t candidate, uintptr_t *value)
+{
+    (void)ctx;
+    *value = candidate;
+    registered_now[i] = 1;
+    return true;
 }
 static unsigned shape(void *ctx, unsigned i, const uintptr_t *request)
 {
@@ -70,7 +84,7 @@ static const void *enroll(void *ctx, unsigned i, uintptr_t c, const uintptr_t *r
      * already registered, nothing else: no later or refused object. */
     for (unsigned j = 0; j < sc->n; j++) {
         unsigned k = key_of(j);
-        const void *want = k == i || registered_now[k] ? (const void *)&storage[k] : NULL;
+        const void *want = sc->family[j] != HAO_SWMD_PACK && (k == i || registered_now[k]) ? (const void *)&storage[k] : NULL;
         if (live(j) != want)
             fprintf(stderr, "registering %c: %c answers %p, want %p\n", sc->names[i], sc->names[j], live(j), want);
         assert(live(j) == want);
@@ -91,7 +105,7 @@ static int by_constructor(const void *l, const void *r)
 }
 
 /* Run one scenario on a fresh provider; returns the published map. */
-static hao_swmd_provider_map *run(const scenario *s, unsigned (*prep)(void *, unsigned, uintptr_t *),
+static hao_swmd_provider_map *run(const scenario *s, unsigned (*prep)(void *, unsigned, uintptr_t *, bool *),
                                   unsigned *registered, unsigned *adopted, bool *published)
 {
     sc = s;
@@ -140,7 +154,7 @@ static hao_swmd_provider_map *run(const scenario *s, unsigned (*prep)(void *, un
     hao_swmd_admission a = {.view = &view, .n = n, .provider = &provider, .map = map, .entries = entries,
                             .by_object = by_object, .object_of = object_of, .values = values, .requests = requests,
                             .ready = ready, .why = why, .guest_keys = guest_keys, .prepare = prep,
-                            .shape = shape, .enroll = enroll, .adopted = adopted_note};
+                            .shape = shape, .enroll = enroll, .adopted = adopted_note, .settle = settle};
     assert(hao_swmd_admit(&a, registered, adopted, published));
     return map;
 }
@@ -186,6 +200,29 @@ static const scenario reordered = {
     .enroll_as = {[Q] = OTHER},
 };
 
+/* Guest-key provenance through packs (src/swmd_admit.h). PN: a pack of
+ * cache objects; PE: an empty pack; GE: a guest generic; PG: a pack naming
+ * GE; NN, NE, NG: native generics (cache constructor and arguments) over PN,
+ * PE and PG; GN: a guest generic over PN; NNN: names NN. */
+enum { PN, PE, GE, PG, NN, NE, NG, GN, NNN };
+static const scenario packs = {
+    .n = 9, .names = "pegqNEGnM",
+    .family = {[PN] = HAO_SWMD_PACK, [PE] = HAO_SWMD_PACK, [GE] = HAO_SWMD_GENERIC, [PG] = HAO_SWMD_PACK,
+               [NN] = HAO_SWMD_GENERIC, [NE] = HAO_SWMD_GENERIC, [NG] = HAO_SWMD_GENERIC, [GN] = HAO_SWMD_GENERIC,
+               [NNN] = HAO_SWMD_GENERIC},
+    .depends = {[PN] = -1, [PE] = -1, [GE] = -1, [PG] = GE, [NN] = PN, [NE] = PE, [NG] = PG, [GN] = PN, [NNN] = NN},
+    .how = {[PG] = BY_KEY, [NN] = BY_KEY, [NE] = BY_KEY, [NG] = BY_KEY, [GN] = BY_KEY, [NNN] = BY_KEY},
+    .alias = {-1, -1, -1, -1, -1, -1, -1, -1, -1},
+    .native = {[PN] = 1, [PE] = 1, [PG] = 1, [NN] = 1, [NE] = 1, [NG] = 1, [NNN] = 1},
+};
+static const scenario packs_only = {
+    .n = 2, .names = "pe",
+    .family = {HAO_SWMD_PACK, HAO_SWMD_PACK},
+    .depends = {-1, -1},
+    .alias = {-1, -1},
+    .native = {1, 1},
+};
+
 int main(void)
 {
     unsigned registered, adopted;
@@ -221,7 +258,30 @@ int main(void)
     for (unsigned i = 0; i < reordered.n; i++) assert(ready[i] == 2 || ready[i] == 0);
     free(map);
 
+    /* Provenance through packs: a pack of cache objects (or an empty one)
+     * is accepted without a guest key and keeps none; a native generic
+     * naming it is refused for no guest key, one naming a pack over a guest
+     * object is accepted, and a guest generic over the native pack too.
+     * Packs answer nothing and are not in the published map. */
+    map = run(&packs, prepare, &registered, &adopted, &published);
+    assert(published && provider.head == map);
+    assert(ready[PN] == 1 && !guest_keys[PN] && ready[PE] == 1 && !guest_keys[PE]);
+    assert(ready[GE] == 1 && guest_keys[GE] && ready[PG] == 1 && guest_keys[PG]);
+    assert(ready[NN] == 2 && why[NN] == GR_NO_GUEST_KEY && ready[NE] == 2 && why[NE] == GR_NO_GUEST_KEY);
+    assert(ready[NG] == 1 && guest_keys[NG] && ready[GN] == 1 && guest_keys[GN]);
+    assert(!prepared[NNN] && ready[NNN] == 0);           /* names a refused object: never tried */
+    assert(registered == 6 && adopted == 3 && map->count == 3);
+    for (unsigned k = 0; k < map->count; k++) assert(map->entries[k].family == HAO_SWMD_GENERIC);
+    for (unsigned i = 0; i < packs.n; i++) if (packs.family[i] == HAO_SWMD_PACK) assert(!live(i));
+
+    /* A pass whose only new objects are packs publishes nothing. */
+    map = run(&packs_only, prepare, &registered, &adopted, &published);
+    assert(!published && registered == 2 && adopted == 0 && provider.head == NULL);
+    free(map);
+
     printf("swmd_admit: keyed graph 3 registered (A G K), refused B C D E F H I, J never tried; "
-           "reordered graph by relocation: S T registered, P R refused under Q; nothing accepted publishes nothing\n");
+           "reordered graph by relocation: S T registered, P R refused under Q; nothing accepted publishes nothing; "
+           "packs keep their elements' guest-key bit (native generics over cache-only and empty packs refused, "
+           "over a guest element accepted), stay out of the map, and alone publish nothing\n");
     return 0;
 }
