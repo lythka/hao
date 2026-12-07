@@ -44,7 +44,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-shader-caches | 83e6f94a557f | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate e2d206dc shader-caches-26B131-20261112-3834bc34ea70 |
 | golden-gate-shared-cache | b8367f34a0ba | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
 | golden-gate-shared-cache-catalog | 988c025d9bfd | experiment | oclp-hook | yes | - | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
-| golden-gate-shared-cache-install | f9e5074bf306 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder dd1ce896 cache-builder.tar.gz; swift_metadata_catalog c96b1fca swift-catalog.json.gz |
+| golden-gate-shared-cache-install | 30c941006f35 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder dd1ce896 cache-builder.tar.gz; swift_metadata_catalog c96b1fca swift-catalog.json.gz |
 | golden-gate-unsupported-daemons | 15a125455778 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-user-seed | 0f5aee8f0b02 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
@@ -56,7 +56,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | hao-opencore | 3e70c82cf0c1 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime d4442478 payload; kernel_repair_efi 6536d493 kernel-repairs-26B131-r45; kernel_repair_binding dbee7b9b binding (hao-patcher 4889d829); intel_commpage_abi 9e389c17 commpage_abi.hpp |
 | hao-runtime | 2bc201c5b457 | product | oclp-hook | yes | blank, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | hao_runtime d4442478 payload |
 | hao-runtime-fold | e6ad51c66028 | product | oclp-hook | yes | - | hao_runtime_fold ecb04933 payload |
-| hao-runtime-fold-catalog | c3cc8c422fa0 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog 9dcbbc1d payload |
+| hao-runtime-fold-catalog | 84f451f5a383 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | hao_runtime_fold_catalog df5271aa payload |
 | metal-compiler-compat | 3ad289f593ed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metal_compiler_compat f6ce2899 compiler-service (hao-patcher 97ffe711) |
 | metalold-selectors | 45852a7d18ea | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | metalold_selectors 7075829d metalold-selectors-20261105-03d169d7ddae (hao-patcher 789a8c7d) |
 | opencore-generic | 2e872aa6fb13 | experiment | post | undeclared | dev-generic, generic | qemu_reference_efi 57e3f1c3 qemu-reference-efi-20261117; oclp_source ff509df0 oclp-source.tar |
@@ -279,7 +279,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map`: from hao
   - `System/Library/CoreServices/golden-gate-shared-cache.json`: from hao
-- **golden-gate-shared-cache-install** f9e5074bf306
+- **golden-gate-shared-cache-install** 30c941006f35
   - 37 files under `System/`, from hao
 - **golden-gate-unsupported-daemons** 15a125455778
   - `private/var/db/com.apple.xpc.launchd/disabled.plist`: from hao
@@ -384,7 +384,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `usr/lib/hao/aot`/ (folder): from every file under it from hao (row hao_runtime_fold)
   - `usr/lib/dyld`: from hao (row hao_runtime_fold)
   - `usr/lib/hao/install.json`: from hao
-- **hao-runtime-fold-catalog** c3cc8c422fa0
+- **hao-runtime-fold-catalog** 84f451f5a383
   - `usr/libexec/hao`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/libhao.dylib`: from hao (row hao_runtime_fold_catalog)
   - `usr/lib/hao/libhao_identity.dylib`: from hao (row hao_runtime_fold_catalog)
