@@ -57,7 +57,10 @@ Runs as root inside an image builder (pure Python, no developer tools):
      libhao.dylib: a <uuid>.aot in usr/lib/hao/aot that is not a v7 cache of
      the installed usr/lib/hao/libhao.dylib (left by an earlier payload) is
      removed, since hao would only read and reject it; install.json
-     aot_caches records the count, bytes and removals.
+     aot_caches records the count, bytes and removals. Other files in the
+     directories are removed, except guest-record region files
+     (`<cache UUID>.region` with a valid header) that root already owns,
+     writable by no one else, with one link: nothing makes them again.
   5. Every fat file in SYSTEM whose x86_64 slice is a hao stub must name its
      arm slice (legacy_stubs): one that does not is an error, wherever it is.
   6. Writes SYSTEM/usr/lib/hao/install.json, with "payload": the identity
@@ -525,11 +528,36 @@ def manifest_names(embed, replace):
 
 
 AOT_DIRS = ["usr/lib/hao/aot", "private/var/db/hao"]
+REGION_MAGIC = b"HAOREGF\0"
+
+
+def region_file_kept(dfd, name, st):
+    """Whether NAME (lstat ST) in an AOT directory is a guest-record region file the runtime would read
+    (docs/swift-metadata.md: `<cache UUID>.region`, a 32-byte header of magic, version 1, size 32 and that cache
+    UUID): a regular file with one link, owned by the installing user (root:wheel when root installs) and writable
+    by no one else. Such a file is already root's, so keeping it adopts nothing; it is written for a cache after
+    that cache is installed, and no install or `hao --aot` makes it again."""
+    if len(name) != 39 or not name.endswith(".region") or any(c not in "0123456789abcdef" for c in name[:32]):
+        return False
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_mode & 0o022 or st.st_uid != os.geteuid() or \
+            (os.geteuid() == 0 and st.st_gid != 0):
+        return False
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dfd)
+    except OSError:
+        return False
+    try:
+        h = os.read(fd, 32)
+    finally:
+        os.close(fd)
+    return len(h) == 32 and h[:8] == REGION_MAGIC and struct.unpack_from("<II", h, 8) == (1, 32) and \
+        h[16:32].hex() == name[:32]
 
 
 def ensure_aot_dirs(system, errors, keep=()):
     """Create or fix the root-owned AOT cache directories, emptied of everything but KEEP (the names of the
-    payload's caches just installed into usr/lib/hao/aot); returns a record."""
+    payload's caches just installed into usr/lib/hao/aot) and guest-record region files (region_file_kept);
+    returns a record."""
     done = []
     root = os.geteuid() == 0
     for rel in AOT_DIRS:
@@ -553,17 +581,20 @@ def ensure_aot_dirs(system, errors, keep=()):
         except OSError as x:
             errors.append("%s (%s)" % (rel, x.strerror))
             continue
-        removed = 0
+        removed = regions = 0
         try:
             # What is in the directory already is not adopted: hao trusts a cache there because root owns it, so
             # a file someone else left there must not become root's. Every entry but this payload's own caches
-            # (KEEP) is removed; hao --aot makes the caches again.
+            # (KEEP) and region files root already owns is removed; hao --aot makes the caches again.
             for name in os.listdir(dfd):
                 if rel == AOT_DIRS[0] and name in keep:
                     continue
                 st = os.lstat(name, dir_fd=dfd)
                 if stat.S_ISDIR(st.st_mode):
                     errors.append(os.path.join(rel, name) + " (a directory: not removed)")
+                    continue
+                if region_file_kept(dfd, name, st):
+                    regions += 1
                     continue
                 os.unlink(name, dir_fd=dfd)
                 removed += 1
@@ -574,6 +605,8 @@ def ensure_aot_dirs(system, errors, keep=()):
             os.close(dfd)
         if removed:
             done.append("%s (%d earlier files removed)" % (rel, removed))
+        if regions:
+            done.append("%s (%d region files kept)" % (rel, regions))
         st = os.stat(d)
         done.append("%s (uid %d, mode %o)" % (rel, st.st_uid, st.st_mode & 0o7777))
     return done
