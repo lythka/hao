@@ -7,10 +7,12 @@ native catalog installed (catalog_record: that row's identity). This module reso
 family and catalog_record against the addresses the build gave the native catalog's rows, then encodes the records
 the runtime admits as one graph v2 entry (v3 when it holds a parameter pack) bound to its app only (generator, cache and Swift UUIDs zero, provider
 offset 0). A record that depends on anything unresolvable, or that has no key depending on the app, is left out
-together with everything that depends on it; the report counts them. No address from another cache is ever used.
+together with everything that depends on it; the report counts them, says why per record and names each missing
+dependency by portable identity (left_out_report). No address from another cache is ever used.
 """
 import struct
 import uuid
+from collections import Counter
 from functools import lru_cache
 
 from .exports import require
@@ -28,6 +30,175 @@ GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR, COUNT = 2, 3, 4, 5, 6, 7
 # in graph version 2 and 3 alike. A runtime refuses an entry with a feature bit it does not know, so a feature is set
 # only when the entry uses it and only when the caller says the family's runtime implements it (METADATA-CONTRACT 3a.1).
 FEATURE_CLASSES = 1
+# The region report's version: 2 adds why each record is left out and what it is missing (left_out_report); the
+# counts (records, selected, left_out, classes, bytes, native_images) are the same in both.
+REPORT_VERSION = 2
+# Why a record is left out (left_out_report). The first group are root causes: the record itself cannot be carried, or
+# it names an object this family does not have; `dependent` records are left out only because a record they own is.
+REASONS = {
+    'native-only': 'nothing in it depends on the app: the native catalog\'s to prebuild, not the region\'s',
+    'unsupported kind': 'a record kind the region does not carry',
+    'packs off': 'a parameter-pack record, and the region is made without --pack-records',
+    'classes off': 'a generic class record, and the region is made without --class-records',
+    'native key': 'its key does not depend on the app, but its contents do (no lookup could find it)',
+    'owned with addend': 'an owned reference with an addend (no graph form)',
+    'owned record missing': 'an owned reference to a record the catalog does not have',
+    'another app': 'a reference into another app (or a bridge that is not this app\'s)',
+    'unnamed cache object': 'a reference to an object of the capture\'s cache that no native catalog row names',
+    'catalog record not installed': 'a native catalog record this family does not install',
+    'pack not named': 'a parameter pack no carried record names',
+    'dependent': 'it owns a record that is left out',
+}
+
+
+def portable(ref):
+    """A reference as the report names it: the catalog's own portable form, an owned record by its id."""
+    if 'owned' in ref:
+        return {'record': ref['owned'], **({'addend': ref['addend']} if ref.get('addend') else {})}
+    if 'image' in ref:
+        return {k: ref[k] for k in ('image', 'image_uuid', 'segment', 'section', 'offset')}
+    return dict(ref)
+
+
+def left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes=frozenset()):
+    """Why each left-out record is left out, and the missing dependencies behind it (report version 2).
+
+    Returns dict(left_out_by_reason, missing, missing_by_reason, left_out_records). A missing dependency is a root
+    cause, named by portable identity: a native-only record (the record: kind, name, key, and its id in this catalog,
+    which the native step turns into a constructor of the stock cache), a record the region cannot carry (its kind,
+    name and reason), an unnamed object of the capture's cache (cache UUID and offset, and the records naming it) or
+    a native catalog record this family does not install (its identity) or a native generic class record, which a
+    guest record may not name (reason `native class`, METADATA-CONTRACT 4.3). Each lists how many left-out records it
+    blocks (`blocks`; `blocks_app` those whose key depends on the app) and for how many it is the only cause
+    (`only`, `only_app`). Native-only records that block nothing are only counted (left_out_by_reason).
+    left_out_records: [record id, reason, [indices into missing]] per other left-out record."""
+    kept = {r['id'] for r in selected}
+
+    def refs(row):
+        return [(f'key {i}', r) for i, r in enumerate(row['key'])] + \
+               [(f'pointer {p["offset"]:#x}', p['ref']) for p in row['pointers']]
+
+    native_memo = {}
+
+    def native(rid, stack=()):
+        """Nothing the record reaches through owned references refers to an app (a cycle counts as the app's)."""
+        if rid in native_memo:
+            return native_memo[rid]
+        if rid in stack or rid not in records:
+            return False
+        ok = True
+        for _, ref in refs(records[rid]):
+            if 'guest' in ref or 'bridge' in ref or ('owned' in ref and not native(ref['owned'], stack + (rid,))):
+                ok = False
+                break
+        native_memo[rid] = ok
+        return ok
+
+    missing, index = [], {}
+
+    def item(key, identity):
+        if key not in index:
+            index[key] = len(missing)
+            missing.append(dict(identity, blocks=0, blocks_app=0, only=0, only_app=0))
+        return index[key]
+
+    def record_identity(row, reason):
+        return dict(reason=reason, record=row['id'], record_kind=row['record_kind'], name=row.get('name'),
+                    key=[portable(r) for r in row['key']])
+
+    def own_reason(rid):
+        """(reason, [missing indices]) of the record's own problems, or (None, [])."""
+        row = records[rid]
+        kind = row['record_kind']
+        if native(rid):
+            return 'native-only', [item(('record', rid), record_identity(row, 'native-only'))]
+        def foreign(ref):
+            return ('guest' in ref and not own_guest(ref)) or ('bridge' in ref and not (
+                own_guest(ref['bridge']) and own_guest(ref['target']) and ref['width'] in (4, 8)))
+        root = None
+        if any(foreign(ref) for _, ref in refs(row)):
+            root = 'another app'
+        elif kind not in FAMILY:
+            root = 'unsupported kind'
+        elif kind in PACKS and not packs:
+            root = 'packs off'
+        elif kind == 'generic-class' and not classes:
+            root = 'classes off'
+        elif kind not in PACKS and not guest_key(rid):
+            root = 'native key'
+        if root:
+            return root, [item(('record', rid), record_identity(row, root))]
+        reasons, found = [], []
+        for where, ref in refs(row):
+            if 'owned' in ref:
+                if ref.get('addend'):
+                    reasons.append('owned with addend')
+                    found.append(item(('record', rid), record_identity(row, 'owned with addend')))
+                elif ref['owned'] not in records:
+                    reasons.append('owned record missing')
+                    found.append(item(('owned', ref['owned']), dict(reason='owned record missing', record=ref['owned'])))
+            elif 'cache_object' in ref:
+                reasons.append('unnamed cache object')
+                i = item(('cache', ref['cache_uuid'], ref['cache_object']),
+                         dict(reason='unnamed cache object', cache_uuid=ref['cache_uuid'], cache_object=ref['cache_object'],
+                              named_by=[]))
+                if len(missing[i]['named_by']) < 8:
+                    missing[i]['named_by'].append(dict(record=rid, name=row.get('name'), where=where))
+                found.append(i)
+            elif 'catalog_record' in ref:
+                if ref['catalog_record'] in native_classes:
+                    reasons.append('native class')
+                    found.append(item(('catalog', ref['catalog_record']),
+                                      dict(reason='native class', catalog_record=ref['catalog_record'])))
+                elif ref['catalog_record'] not in installed:
+                    reasons.append('catalog record not installed')
+                    found.append(item(('catalog', ref['catalog_record']),
+                                      dict(reason='catalog record not installed', catalog_record=ref['catalog_record'])))
+        return (reasons[0] if reasons else None), sorted(set(found))
+
+    blockers = {}
+
+    def blocked(rid, stack=()):
+        """(reason, frozenset of missing indices) of a left-out record."""
+        if rid in blockers:
+            return blockers[rid]
+        if rid in stack:
+            return 'dependent', frozenset()
+        reason, found = own_reason(rid)
+        causes = set(found)
+        if reason != 'native-only':          # a native record is requested with its whole closure
+            for _, ref in refs(records[rid]):
+                if 'owned' in ref and ref['owned'] in records and ref['owned'] not in kept:
+                    causes |= blocked(ref['owned'], stack + (rid,))[1]
+        if reason is None:
+            reason = 'dependent' if causes else 'pack not named'
+        blockers[rid] = (reason, frozenset(causes))
+        return blockers[rid]
+
+    rows, by_reason = [], Counter()
+    for rid in records:
+        if rid in kept:
+            continue
+        reason, causes = blocked(rid)
+        by_reason[reason] += 1
+        rows.append([rid, reason, sorted(causes)])
+        app = records[rid]['record_kind'] not in PACKS and guest_key(rid)
+        for i in causes:
+            if missing[i].get('record') == rid:
+                continue
+            missing[i]['blocks'] += 1
+            missing[i]['blocks_app'] += app
+            if len(causes) == 1:
+                missing[i]['only'] += 1
+                missing[i]['only_app'] += app
+    # A native-only record that blocks nothing is simply not the region's (counted in left_out_by_reason): only the
+    # roots that keep something out, or that are the app's own records, are listed.
+    listed = [i for i, m in enumerate(missing) if m['reason'] != 'native-only' or m['blocks']]
+    renumber = {old: new for new, old in enumerate(listed)}
+    rows = [[rid, reason, [renumber[i] for i in causes]] for rid, reason, causes in rows if reason != 'native-only']
+    missing = [missing[i] for i in listed]
+    return dict(left_out_by_reason=dict(by_reason), missing=missing,
+                missing_by_reason=dict(Counter(m['reason'] for m in missing)), left_out_records=rows)
 
 
 def app_identity(catalog):
@@ -100,7 +271,8 @@ def entry(catalog, decode, base, installed, packs=False, classes=False, native_c
     naming = sum(any(r.get('catalog_record') in native_classes for r in row['key'] + [p['ref'] for p in row['pointers']])
                  for row in records.values())
     report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows,
-                  native_class=naming)
+                  native_class=naming, report_version=REPORT_VERSION)
+    report.update(left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes))
     if not selected:
         return None, [], report
     indices = {r['id']: i for i, r in enumerate(selected)}

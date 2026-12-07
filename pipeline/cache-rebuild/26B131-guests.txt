@@ -9,3 +9,6 @@ swift_guest_catalog_spotlight
 swift_guest_catalog_settings
 swift_guest_catalog_weather
 swift_guest_catalog_windowmanager
+swift_guest_catalog_maps
+swift_guest_catalog_campo
+swift_guest_catalog_wallpaper

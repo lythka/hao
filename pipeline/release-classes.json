@@ -1,6 +1,6 @@
 {
  "format": 1,
- "note": "What each input row of a release is, by its content (release-cut reads this; its build-record classes say only whether a row can be made again). ours: our own bytes, published as a release asset (a file row as the file, a folder row as one deterministic tar of the listed files). made-on-mac: made on the user's Mac by the named producer from the named input rows (Apple's files, or third-party downloads); never published. download: Apple or third-party bytes the user's Mac fetches from their own servers, pinned by url, size and sha256. harvested: made on a running laptop; not shipped, unless harvested_assets turns it on for the release's target (then a tar asset marked harvested; hao_contract.py allows that for mbp92 only). in-checkout: a tracked file of hao-patcher, delivered with the source at the release commit. pending: held out of this release for the reason given. made_on_mac_files: files of an ours row that are Apple-derived; the asset leaves them out and the user's Mac adds them from the named row. dev-local: a dev pack's private input (bench SSH keys); never published, listed only by a dev candidate cut (release-cut --candidate --dev), which uses the local store copy.",
+ "note": "What each input row of a release is, by its content (release-cut reads this; its build-record classes say only whether a row can be made again). ours: our own bytes, published as a release asset (a file row as the file, a folder row as one deterministic tar of the listed files). made-on-mac: made on the user's Mac by the named producer from the named input rows (Apple's files, or third-party downloads); never published. download: Apple or third-party bytes the user's Mac fetches from their own servers, pinned by url, size and sha256. harvested: made on a running laptop (or from what was recorded on one); not shipped, unless harvested_assets turns it on for the release's target (then an asset marked harvested: a tar, or the file with \"publish\": \"file\"; a \"check\" command must pass first; hao_contract.py allows that for mbp92 only). in-checkout: a tracked file of hao-patcher, delivered with the source at the release commit. pending: held out of this release for the reason given. made_on_mac_files: files of an ours row that are Apple-derived; the asset leaves them out and the user's Mac adds them from the named row. private-input: a private build input the producer reads from its local store to make and check a row that ships (the apps' capture catalogs, owner 2026-12-07); never published and never named by a release or candidate (release-cut and hao_contract.py refuse one). dev-local: a dev pack's private input (bench SSH keys); never published, listed only by a dev candidate cut (release-cut --candidate --dev), which uses the local store copy.",
  "archive": "tar: POSIX pax, entries sorted by path, folders before their contents, mtime 0, uid and gid 0, no user or group names, mode 0755 for folders and executables and 0644 otherwise, symbolic links kept, no extended attributes, no compression; paths relative to the row's folder",
  "harvested_assets": {
   "_note": "per target: true publishes its harvested rows (laptop-made caches) as release assets marked harvested. Owner, 2026-11-14: 'Ship the caches for 9,2'; how (public, font registry only, or a private testers' channel) is still the owner's to choose, answered 2026-11-15 when asked public / font registry only / private testers: \"Ship the caches for 9,2\" = all four rows, public assets, MacBookPro9,2 only (pm, 0050). Publishing a release still needs the owner's go-ahead at cut time. hao_contract.py allows it only for its HARVESTED_ASSET_TARGETS.",
@@ -686,22 +686,21 @@
    "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
   },
   "swift_guest_region_26B131": {
-   "class": "ours",
+   "class": "harvested",
    "publish": "file",
    "producer": "pipeline/guest-region (the cache producer's guest-region writer)",
-   "reason": "Region file of prebuilt Swift metadata for apps' own generic types, made from the guest catalog rows against the pinned family and Swift catalog: type layouts and references by image UUID, offset or catalog identity; no executable code, no Apple binary bytes."
+   "check": "pipeline/guest-region --check --build 26B131",
+   "reason": "Region file of prebuilt Swift metadata for apps' own generic types (type layouts and references by image UUID, offset or catalog identity; no executable code, no Apple binary bytes), made from metadata recorded while those apps ran on a MacBookPro9,2. Its inputs are private (class private-input), so users can check it against SHA256SUMS but not make it again; release-cut makes it again from them and compares before shipping it."
   },
   "swift_guest_catalog_controlcenter": {
-   "class": "ours",
-   "publish": "file",
+   "class": "private-input",
    "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
-   "reason": "JSON of the Swift metadata Control Center built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity; no executable code, no Apple binary bytes."
+   "reason": "JSON of the Swift metadata ControlCenter built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
   },
   "swift_guest_catalog_menubaragent": {
-   "class": "ours",
-   "publish": "file",
+   "class": "private-input",
    "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
-   "reason": "JSON of the Swift metadata MenuBarAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity; no executable code, no Apple binary bytes."
+   "reason": "JSON of the Swift metadata MenuBarAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
   },
   "swift_metadata_catalog": {
    "class": "ours",
@@ -817,6 +816,56 @@
    "producer": "src/build netboot-booter-source",
    "licence": "GPL-2.0",
    "reason": "The NetBoot booter's corresponding source (GPL-2.0): every file of iPXE v2.0.0 at its pinned commit, with our patches, embedded script, build script and notice (src/installer/netboot/ipxe/source-tar.py); published beside the booter in release.json \"sources\", never fetched by hao"
+  },
+  "swift_guest_catalog_dock": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Dock built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_finder": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Finder built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_notificationcenter": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata NotificationCenter built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_spotlight": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Spotlight built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_settings": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata System Settings built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_weather": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Weather built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_windowmanager": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata WindowManager built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_maps": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Maps built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_campo": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Siri AI built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
+  },
+  "swift_guest_catalog_wallpaper": {
+   "class": "private-input",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata WallpaperAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity. The input pipeline/guest-region makes the region file swift_guest_region_26B131 from (and release-cut checks it with); never published."
   }
  }
 }

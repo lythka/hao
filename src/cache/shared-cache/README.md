@@ -100,7 +100,9 @@ tool.
 
 `make` takes a subcommand instead of an image as its first argument: `swift-filter` (drop from a catalog what a
 native replay found changed, and everything that refers to it), `guest-region` (the guest-record region file for an
-installed family; `--class-records` packs generic class records, for a runtime that admits them), `swift-conformance`, `witness-initializers`, `prespecialization-overrides` (edit libswiftCore and
+installed family; `--class-records` packs generic class records, for a runtime that admits them; its report, version
+2, gives per catalog why each record is left out and names each missing dependency by portable identity, below),
+`swift-conformance`, `witness-initializers`, `prespecialization-overrides` (edit libswiftCore and
 dyld so prespecialization stays on with overridden images, the alternative to folding them in), `swift-discover`,
 and the runtime probes (`runtime-probes`, `summarize-runtime`, `verify-capture`). Each prints its usage with `--help`.
 
@@ -127,6 +129,25 @@ each pack argument as the pack record. Only `make guest-region --pack-records` (
 the entry as graph version 3, the region as record version 3. Otherwise packs and what names them are left out and
 the region stays version 2, byte for byte. Native (cache) pack records are not produced: Swift's pack uniquing table
 lives in each process.
+
+`make guest-region` prints its report on stdout (`pipeline/guest-region` keeps it as `report.json` beside the region
+file). Version 2 keeps the counts of version 1 (`records`, `selected`, `left_out`, `classes`, `bytes`,
+`native_images`) and adds, per catalog (`dyld_rebuild/guest_records.left_out_report`):
+
+- `left_out_by_reason`: every left-out record once, by its first reason: `native-only` (nothing in it depends on the
+  app: the native catalog's to prebuild), `unsupported kind`, `packs off`, `classes off`, `native key` (contents
+  depend on the app, the key does not), `owned with addend`, `owned record missing`, `another app`, `unnamed cache
+  object` (a source-cache offset no native catalog row names), `catalog record not installed`, `pack not named`, or
+  `dependent` (left out only because a record it owns is);
+- `missing`: the root causes, each by portable identity (a native-only record: kind, mangled name, key in image,
+  catalog and record references, and its id in the catalog; a cache object: cache UUID, offset and the records
+  naming it; a catalog record: its identity; a record the region cannot carry: kind, name, reason), with `blocks`
+  (left-out records it keeps out), `blocks_app` (those whose key depends on the app), `only`/`only_app` (those it
+  alone keeps out). Native-only records that keep nothing out are only counted;
+- `left_out_records`: `[record id, reason, [indices into missing]]` for every left-out record that is not
+  native-only.
+
+The private recorder's metadata loop turns the native-only roots into native requests (dependency closure).
 
 `runtime-probes` (catalog hit and miss per request) on the same target, with the family's runtime recipe:
 

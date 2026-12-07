@@ -42,6 +42,11 @@ Metal stack understands, and its frameworks expect those exact libraries:
   texture pass that requires constants. Matrix operations become ordered float/half
   FMAs over the existing shared tiles; bounded dynamic offsets become selections
   among constant-offset samples, keeping the requested pixel and residency status.
+- **Tile memory.** Eight VectorKit fragment functions take an imageblock when their
+  `useFV2BlendLayer` constant is true. The HD 4000 has none, and the compiler service
+  crashes on the argument. 27.2.1's VectorKit never sets that constant for a route's
+  draw-in animation, so Maps passed stack contents: no route line, and the main thread
+  waited 10 s for each restart of the service. The repaired functions read it as false.
 
 Recipes, source and limits are in [src/cache/metallib/README.md](../../src/cache/metallib/README.md).
 
@@ -80,7 +85,7 @@ and the overlay's record (`OpenCore-Legacy-Patcher.plist`) still lists them.
 
 ## Limitations
 
-Texture atomics, imageblocks, texture block reads, rasterization-rate mapping and
+Texture atomics, imageblocks (other than the constants above), texture block reads, rasterization-rate mapping and
 CoreRE indirect calls are not implemented. 27.2 VectorKit's nine new `Flyover::*`
 functions (tile and bindless paths) and `DaVinci::resetLM` still crash the 3802
 compiler, as do VFX's ray-tracing, layered and simdgroup kernels and `vfx_ssao_trace`
@@ -105,6 +110,8 @@ floating association and GPU performance are not measured.
 ## Validation
 
 Laptop 2026-11-22, a MacBookPro9,2 (HD 4000) on the dev-beta image c3c0a5b with this revision's eleven LLVM-built metallibs swapped in (row metallib_repairs_golden_gate, byte-checked on the laptop) and the Metal caches cleared: Maps draws its vector tiles (VectorKit, AlloyCommon), Chess draws its lit, textured 3D board with reflections (SceneKit), Weather renders fully; no crash report and no Metal library error in the log.
+
+Laptop 2026-12-07, a MacBookPro9,2 with VectorKit's library 5841ee94 swapped in (the only one of the eleven metallibs that changed) and Maps' Metal caches cleared: driving directions in Paris and San Francisco and walking directions in New York draw the route and its alternatives, with no MTLCompilerService crash report. With the library before it (ca8dbf24) the same requests drew no route, gave 13 reports and stalled Maps' main thread eight times for 10 s. On the host compiler the eight changed fragments give the same code with the constant on or off as the old library gives with it off.
 
 ## Revisions
 - r26 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).

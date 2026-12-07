@@ -38,8 +38,9 @@ def main():
     if len(sys.argv)>1 and sys.argv[1]=='guest-region':
         # make guest-region [--pack-records] [--class-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the
         # guest-record region file for an installed family (dyld_rebuild/guest_records.build_region_file); no cache
-        # rebuild. --pack-records carries parameter-pack records (a version 3 region: only a runtime that reads version 3
-        # uses it). --class-records: the family's runtime admits generic class records (entry feature bit 0).
+        # rebuild; stdout: the report (version 2: per catalog, why each record is left out and the missing
+        # dependencies behind it, guest_records.left_out_report). --pack-records carries parameter-pack records (a
+        # version 3 region: only a runtime that reads version 3 uses it). --class-records: the family's runtime admits generic class records (entry feature bit 0).
         options = ('--pack-records', '--class-records')
         argv = [a for a in sys.argv[2:] if a not in options]
         if len(argv) < 4:
@@ -49,7 +50,8 @@ def main():
         data, reports = build_region_file(argv[0], argv[1], argv[3:], packs='--pack-records' in sys.argv[2:],
                                           classes='--class-records' in sys.argv[2:])
         Path(argv[2]).write_bytes(data)
-        print(json.dumps(dict(bytes=len(data), catalogs=reports)))
+        from dyld_rebuild.guest_records import REPORT_VERSION
+        print(json.dumps(dict(bytes=len(data), report_version=REPORT_VERSION, catalogs=reports)))
         return 0
     if len(sys.argv)>1 and sys.argv[1]=='class-registration':
         # make class-registration FAMILY: the built family's class registration table read back (exit 1 on a problem)

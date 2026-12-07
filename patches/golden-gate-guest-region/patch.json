@@ -6,6 +6,7 @@
   "swift_guest_region_26B131"
  ],
  "status": "product",
+ "optional": "app-metadata",
  "files": [
   {
    "path": "usr/lib/hao/aot/48f35cb152293ae7b420bd85c0a830b3.region",

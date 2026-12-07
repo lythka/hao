@@ -128,6 +128,28 @@ class FilterTests(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             filter_catalog(catalog, layout, PASS + [footer()])
 
+    def test_failed_check_with_a_direct_result_is_rejected_and_counted_once(self):
+        catalog, layout = fixture()
+        # A name or state check failed after a direct identity match: two lines, one failed record.
+        lines = [PASS[0], line(identity_failure=2, phase='name'), line(identity_failure=2, phase='tuple'),
+                 PASS[1], PASS[2], PASS[3], footer(1)]
+        out, report = filter_catalog(catalog, layout, lines)
+        self.assertEqual(report['rejected'], {'identity_failure': ['c']})
+        self.assertEqual(report['witnesses'], 0)          # w refers to c
+
+    def test_invalid_ordinary_witness_is_counted(self):
+        catalog, layout = fixture()
+        for source in ('catalog', 'runtime'):
+            lines = PASS[:3] + [line(record=3, direct=True, ordinary=False, ordinary_valid=False,
+                                     ordinary_source=source, ordinary_record=None), footer(1)]
+            out, report = filter_catalog(catalog, layout, lines)
+            self.assertEqual(report['rejected'], {'ordinary_invalid': ['w']})
+
+    def test_failed_policy_check_is_refused(self):
+        catalog, layout = fixture()
+        with self.assertRaises(EvidenceError):
+            filter_catalog(catalog, layout, PASS + [line(complete=True, failures=0, policy_failures=1)])
+
     def test_footer_failure_count_must_match_the_results(self):
         catalog, layout = fixture()
         with self.assertRaises(EvidenceError):
