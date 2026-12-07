@@ -154,9 +154,10 @@ static const void *request_super(void) { return lookup_super(); }
 #endif
 
 static const void *results[2];
-static int done;
+static int done, requesting;
 static void *requester(void *slot) {
     intptr_t i = (intptr_t)slot;
+    pthread_mutex_lock(&lock); requesting++; pthread_cond_broadcast(&changed); pthread_mutex_unlock(&lock);
     const void *value = i ? request_super() : request_sub();
     pthread_mutex_lock(&lock);
     if (i || !results[0]) results[i] = value; else results[i] = results[i] == value ? value : (const void *)-1;
@@ -242,11 +243,28 @@ int main(int argc, char **argv) {
         pthread_mutex_unlock(&lock);
         pthread_create(&b, 0, requester, (void *)0);
         pthread_mutex_lock(&lock);
+        const char *evidence = "yield";
 #ifdef HAO_SWIFT
-        // Two requests of one key: Swift reserves it for the first owner and the second waits in Swift's own cache,
-        // never reaching the redirect (no yield to observe): give it a second, then check nothing returned.
-        if (both_sub) { struct timespec until = {time(0) + 1, 0}; pthread_cond_timedwait(&changed, &lock, &until); }
-        else
+        if (both_sub) {
+            // Two requests of one key: Swift reserves it for the first owner and the second waits in Swift's own
+            // cache, never reaching the redirect, so there is no yield to observe. The evidence instead: the second
+            // requester entered the request (it counts itself before calling Swift), and then its thread is seen
+            // blocked (the kernel's TH_STATE_WAITING) while it has not returned and the registration is held.
+            CHECK(wait_until(&requesting, 5, 1));
+            pthread_mutex_unlock(&lock);
+            mach_port_t thread = pthread_mach_thread_np(b);
+            int blocked = 0;
+            for (int i = 0; i < 500 && !blocked; i++) {
+                thread_basic_info_data_t info;
+                mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+                if (thread_info(thread, THREAD_BASIC_INFO, (thread_info_t)&info, &count) == KERN_SUCCESS)
+                    blocked = info.run_state == TH_STATE_WAITING;
+                if (!blocked) usleep(10000);
+            }
+            pthread_mutex_lock(&lock);
+            CHECK(blocked && !done);
+            evidence = "blocked in Swift's wait";
+        } else
 #endif
         CHECK(wait_until(&yields, 5, before));           // the second owner is waiting on the superclass record
         int returned = done;
@@ -260,7 +278,8 @@ int main(int argc, char **argv) {
         CHECK(results[0] == sub && (both_sub || results[1] == super));
         CHECK(ncalls == 2 && calls[0] == super && calls[1] == sub);
         CHECK(reentries == 0);
-        printf("{\"mode\":\"%s\",\"returned_while_held\":false,\"waiter_waited\":true,\"registrations\":2}\n", m);
+        printf("{\"mode\":\"%s\",\"returned_while_held\":false,\"waiter_evidence\":\"%s\",\"registrations\":2}\n",
+               m, evidence);
     } else if (!strcmp(m, "fail-super") || !strcmp(m, "fail-sub") || !strcmp(m, "mismatch")) {
         int fail_super = !strcmp(m, "fail-super");
         refused_class = fail_super ? (const void *)super : (const void *)sub;

@@ -33,11 +33,19 @@ def row(id, kind='generic-value', key=(IMAGE,), pointers=()):
                 metadata_offset=24, type_arguments=len(key) - 1)
 
 
-def superclass_of(parent):
-    return [dict(offset=32, ref=dict(owned=parent)), dict(offset=56, ref=dict(owned=parent, addend=104))]
+def isa(metaclass):
+    """A class record's isa: its own metaclass, `metaclass` bytes into its data (address point 24)."""
+    return dict(offset=24, ref=dict(local=metaclass))
 
 
-SUPER = row('super', 'generic-class')
+def superclass_of(parent, metaclass=160, parent_metaclass=128):
+    """A subclass's two superclass edges: its superclass slot (24 + 8) and its metaclass's superclass slot
+    (metaclass + 8), the parent record plus the parent's metaclass offset from its address point."""
+    return [isa(metaclass), dict(offset=32, ref=dict(owned=parent)),
+            dict(offset=metaclass + 8, ref=dict(owned=parent, addend=parent_metaclass - 24))]
+
+
+SUPER = row('super', 'generic-class', pointers=[isa(128)])
 SUB = row('sub', 'generic-class', pointers=superclass_of('super'))
 VALUE = row('value')
 
@@ -106,6 +114,31 @@ class ClassEdges(unittest.TestCase):
         witnesses = [row('w', 'protocol-witness', key=[IMAGE, dict(owned='sub')])]
         found = swift_class.class_edge_violations(dict(records=records, witnesses=witnesses))
         self.assertEqual(set(found), {'array', 'opt', 'box', 'w'})
+
+    def test_exactly_the_two_superclass_edges(self):
+        other = row('other', 'generic-class', pointers=[isa(128)])
+        def violations(pointers, extra=()):
+            sub = row('sub', 'generic-class', pointers=pointers)
+            return set(swift_class.class_edge_violations(dict(records=[SUPER, other, sub, *extra], witnesses=[])))
+        self.assertEqual(violations(superclass_of('super')), set())                          # the valid pair
+        good = superclass_of('super')
+        cases = {
+            'addend on another slot': good + [dict(offset=80, ref=dict(owned='other', addend=0))],
+            'wrong superclass slot': [good[0], dict(offset=40, ref=dict(owned='super')), good[2]],
+            'metaclass edge to another class': [good[0], good[1], dict(offset=168, ref=dict(owned='other', addend=104))],
+            'wrong addend': [good[0], good[1], dict(offset=168, ref=dict(owned='super', addend=112))],
+            'addend 0 on the metaclass slot': [good[0], good[1], dict(offset=168, ref=dict(owned='super', addend=0))],
+            'metaclass edge at the wrong slot': [good[0], good[1], dict(offset=176, ref=dict(owned='super', addend=104))],
+            'superclass slot with an addend': [good[0], dict(offset=32, ref=dict(owned='super', addend=0)), good[2]],
+            'no isa: no metaclass edge known': good[1:],
+        }
+        for name, pointers in cases.items():
+            with self.subTest(case=name):
+                self.assertIn('sub', violations(pointers))
+        value = row('value', pointers=[dict(offset=8, ref=dict(owned='super', addend=0))])
+        self.assertEqual(violations(good, [value]), {'value'})                    # explicit addend 0 elsewhere
+        plain = row('plain', pointers=[dict(offset=8, ref=dict(owned='x', addend=0))])
+        self.assertEqual(set(swift_class.class_edge_violations(dict(records=[plain], witnesses=[]))), {'plain'})
 
     def test_swift_filter_leaves_them_out_with_dependents(self):
         records = [SUPER, SUB, row('opt', key=[IMAGE, dict(owned='super')]), row('on-opt', key=[IMAGE, dict(owned='opt')])]

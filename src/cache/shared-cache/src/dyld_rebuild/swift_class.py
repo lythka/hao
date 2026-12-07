@@ -21,30 +21,55 @@ from .exports import Refusal, require
 # family is built with one (swift_dependency_install.prepare) and the recorder's coverage-run stops before the builder.
 NATIVE_CLASS_RECORDS_ACCEPTED = False
 
+def superclass_edges(row, records):
+    """{pointer offset: allowed reference} of the two edges a class record RECORDS[...] may have to another class
+    record: its superclass slot (address point + 8) naming its superclass record without an addend, and its metaclass's
+    superclass slot (the metaclass is where the record's isa, a `local` reference, points; + 8) naming that same
+    superclass record plus the superclass's own metaclass offset from its address point. Empty for a record that is
+    not a class, has no superclass record, or whose metaclass or the superclass's cannot be read from the rows."""
+    if row.get('record_kind') != 'generic-class':
+        return {}
+    point = row['metadata_offset']
+    slots = {p['offset']: p['ref'] for p in row.get('pointers', [])}
+    superclass = slots.get(point + 8, {})
+    target = records.get(superclass.get('owned'))
+    if target is None or target.get('record_kind') != 'generic-class' or 'addend' in superclass:
+        return {}
+    isa, target_isa = slots.get(point, {}), {p['offset']: p['ref'] for p in target.get('pointers', [])}.get(
+        target['metadata_offset'], {})
+    edges = {point + 8: dict(owned=target['id'])}
+    if 'local' in isa and 'local' in target_isa:
+        edges[isa['local'] + 8] = dict(owned=target['id'], addend=target_isa['local'] - target['metadata_offset'])
+    return edges
+
+
 def class_edge_violations(catalog):
-    """{record id: reason} of the catalog records (and witnesses) that name a generic class record other than as a
-    class record's superclass (its superclass word, and its metaclass's superclass: the same record plus an addend).
+    """{record id: reason} of the catalog records (and witnesses) that name a generic class record other than through
+    exactly one of the two superclass edges of a class record (superclass_edges), or that carry an addend on any
+    other reference (an addend, even 0, is only the metaclass superclass edge's).
 
     The cache runtime registers a class record only when a lookup returns that record itself (or a subclass record
     names it as superclass); any other record embedding its address (an argument of a generic value or class, a
     witness table, a tuple, a guest record) would hand Swift the class without that registration. Such records are
     left out of a catalog, with everything that depends on them, until a readiness path covers those edges (the
-    metadata contract, section 4.3)."""
-    classes = {r['id'] for r in catalog['records'] if r.get('record_kind') == 'generic-class'}
+    metadata contract, section 4.3). The filter, the producer entry and the recorder's gate share this predicate."""
+    records = {r['id']: r for r in catalog['records']}
+    classes = {i for i, r in records.items() if r.get('record_kind') == 'generic-class'}
     found = {}
-    if not classes:
-        return found
     for row in catalog['records'] + catalog.get('witnesses', []):
-        is_class = row.get('record_kind') == 'generic-class'
         for ref in row['key']:
-            if 'owned' in ref and ref['owned'] in classes:
+            if 'addend' in ref:
+                found.setdefault(row['id'], 'an addend in its key')
+            elif 'owned' in ref and ref['owned'] in classes:
                 found.setdefault(row['id'], 'names a class record in its key')
+        allowed = superclass_edges(row, records) if row['id'] in classes else {}
         for pointer in row.get('pointers', []):
             ref = pointer['ref']
-            if 'owned' not in ref or ref['owned'] not in classes:
+            if allowed.get(pointer['offset']) == ref:
                 continue
-            superclass = is_class and (pointer['offset'] == row['metadata_offset'] + 8 or 'addend' in ref)
-            if not superclass:
+            if 'addend' in ref:
+                found.setdefault(row['id'], 'an addend on a field that is not its metaclass superclass edge')
+            elif 'owned' in ref and ref['owned'] in classes:
                 found.setdefault(row['id'], 'embeds a class record other than as its superclass')
     return found
 

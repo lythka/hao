@@ -132,6 +132,8 @@ class ClassRegistration(unittest.TestCase):
         for mode in ('fail-super', 'fail-sub', 'mismatch'):
             self.assertTrue(lines[mode]['ordinary_canonical'])        # Swift's own object won, the record never returned
         self.assertTrue(lines['order']['canonical'] and lines['normalized']['canonical'])
+        self.assertEqual(lines['hold']['waiter_evidence'], "blocked in Swift's wait")   # observed, not timed
+        self.assertEqual(lines['concurrent']['waiter_evidence'], 'yield')
 
     def test_each_mutant_fails_a_mode(self):
         arch = 'arm64' if platform.machine() == 'arm64' else 'x86_64'
