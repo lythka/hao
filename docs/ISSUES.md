@@ -8923,3 +8923,22 @@ records over packs on the target with an observer capture, in an app, or in
 a release image. Pack records are produced only on request (`make
 guest-region --pack-records`); native pack records, classes over packs and
 value generics are refused.
+
+
+## Weather city-switch performance remains unresolved
+
+On macOS 27 build 26B131, revisiting a saved Weather city still occupies the
+main thread for several seconds with runtime 759a0406. A simple SwiftUI control
+is much faster, but does not exercise the same workload and cannot exclude a
+Weather-specific runtime overhead or correctness defect.
+
+A controlled replacement of the hao framebuffer shim with its optimized build
+passed 16 shim tests and all 720 rendering cases on Intel HD 4000. Weather's
+repeated switch delay remained. This validates the tested rendering scope, not
+a complete application performance fix. The original shim was restored after
+the comparison; Apple binaries and feature settings were unchanged.
+
+No shared runtime value, ownership or callback defect has been established by
+this investigation. A native ARM run of the same Weather workload and a matched
+Tahoe application comparison remain untested. No runtime code change or release
+image acceptance is claimed.
