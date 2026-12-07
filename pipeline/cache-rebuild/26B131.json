@@ -2,17 +2,15 @@
   "format": 1,
   "build": "26B131",
   "source_cache_uuid": "262fa161-f25b-34f2-b18b-c7ed4369d620",
-  "cache_uuid": "3db88b9f-9d2e-3bc0-a4ef-a06d04c3b85a",
+  "cache_uuid": "3cc4ddc9-063c-30ee-8a91-37c3e273f699",
   "features": "fold-in-26B131",
   "space_bytes": 55000000000,
   "rows": {
     "builder": "shared_cache_builder",
-    "catalog": "swift_metadata_catalog",
-    "guest_controlcenter": "swift_guest_catalog_controlcenter",
-    "guest_menubaragent": "swift_guest_catalog_menubaragent"
+    "catalog": "swift_metadata_catalog"
   },
   "files": {
-    "dyld_shared_cache_x86_64": "031b6c3d32a57f2d442210e80c0a33a9ae4557f5c1aeeda59d6dbf7a828c0ca5",
+    "dyld_shared_cache_x86_64": "43974ace7ca881b525e787b95728c1fd8c18294b085a2e637cdf37433bcfd3c0",
     "dyld_shared_cache_x86_64.01": "6537cbc7b8a2fb27fafb4bdbe444761ba73888e84fce35b4682a4611f16a57d4",
     "dyld_shared_cache_x86_64.02": "7c8cbf611cd5fd13dd375b05334ec79dd543eb46e3c5731530df2f20c4a3d972",
     "dyld_shared_cache_x86_64.03": "567e410f3e42f5b8538a203e9ba6da6232e21d516b8fdf81820070b88495ab02",
@@ -45,8 +43,8 @@
     "dyld_shared_cache_x86_64.30": "6ab8bfa65693551083b3d7910f90a246781e9663b6283328c2bf211a2b9a890e",
     "dyld_shared_cache_x86_64.31": "24d9d7b4372c106d1cfa9133c6fad1c3ab6074abf364e28585356404600c5efb",
     "dyld_shared_cache_x86_64.32": "b2502c805defeceb41c2356c0033de1283a7fd474b4c47d64d5444439f3563b2",
-    "dyld_shared_cache_x86_64.33": "8b25e8a8f1835be771f3a722a0549ebacf72bcb2d9f530ac5d694d2d64a368f2",
-    "dyld_shared_cache_x86_64.atlas": "84702dcd35b2f71788afa9b3f715849aae96a3e139a6fecda71af2d7516988aa",
-    "dyld_shared_cache_x86_64.map": "211113d6e23c5ba4b41f9997698364d62d242ec80cfeae6641b6839d764fc6e9"
+    "dyld_shared_cache_x86_64.33": "6ddb0dd2ab23e0ee5d040c5c5fc570f8da58ddec798c83693fb6eccedd0d256a",
+    "dyld_shared_cache_x86_64.atlas": "6472c377e138cd090a8af9d73d44e29dcbe25f42227b664913666c5eed9c5ec9",
+    "dyld_shared_cache_x86_64.map": "2a127d2fe20eb97017c1dafd92f4280d6881a124960dd3652092cee8a349bdb0"
   }
 }
