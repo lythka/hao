@@ -1,12 +1,16 @@
-// Target test (tests/target/swmd_identity.sh): a translated program whose
-// generic types over its own types have records in the booted cache's guest
-// region. Threads ask for the metadata from launch on; types become ready at
+// Target test (tests/target/README.md): a translated program whose generic
+// types over its own types have records in the booted cache's guest region.
+// Threads ask for the metadata from launch on; types become ready at
 // different times relative to the later admission passes (about 2, 6, 15 and
-// 40 s after launch admission). Every pointer any thread got for a key must
+// 40 s after launch admission, provider version 2) or are decided at their
+// first request (version 3). Every pointer any thread got for a key must
 // equal every other: one canonical object per key.
 //
 //   swmd_identity capture   touch every type, then wait (the observer snapshot)
-//   swmd_identity run       the identity run, about 50 s
+//   swmd_identity run       the identity run against later passes, about 50 s
+//   swmd_identity first     the identity run against first requests, about 4 s: each
+//                           key asked by 8 threads at once right after its argument
+//                           became ready (HAO_VERBOSE=1 prints the hook's decisions)
 import Foundation
 
 public struct Fixed { public var a: Int; public var s: String }          // fixed: admissible at launch
@@ -46,6 +50,15 @@ if CommandLine.arguments.dropFirst().first == "capture" {
     exit(0)
 }
 
+if CommandLine.arguments.dropFirst().first == "first" {
+    // From launch: Box<Fixed> from 8 threads at once (its first request decides it).
+    ask("Box<Fixed>", threads: 8, rounds: 200) { box(Fixed.self) }
+    // Each singleton type becomes ready and its Box is asked at once by 8 threads.
+    at(1.0); _ = touch(LateA.self); ask("Box<LateA>", threads: 8, rounds: 200) { box(LateA.self) }
+    _ = touch(LateC.self); _ = LateC(u); ask("Box<LateC>", threads: 8, rounds: 200) { box(LateC.self) }
+    at(1.9); _ = touch(LateR.self); ask("Box<LateR>", threads: 8, rounds: 200) { box(LateR.self) }
+    at(3.0); _ = touch(LateN.self); ask("Box<LateN>", threads: 8, rounds: 200) { box(LateN.self) }
+} else {
 // From launch: Box<Fixed>, from 8 threads (its record is admitted at launch).
 ask("Box<Fixed>", threads: 8, rounds: 200) { box(Fixed.self) }
 // 1 s: LateA and LateC become ready (first access); Box<LateA>/Box<LateC> not asked yet.
@@ -61,6 +74,7 @@ ask("Box<LateC>", threads: 8, rounds: 200) { box(LateC.self) }
 // 45 s: after the last pass, LateN becomes ready and Box<LateN> is asked.
 at(45.0); _ = touch(LateN.self)
 ask("Box<LateN>", threads: 8, rounds: 200) { box(LateN.self) }
+}
 // Values work through whatever metadata answered. (Inside a function: a
 // top-level value of a non-fixed-size type has its metadata built at launch.)
 @inline(never) func values() -> String {
