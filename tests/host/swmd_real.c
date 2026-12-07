@@ -467,6 +467,27 @@ static int spawn(const char *self, const char *name, const char *data_path, char
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
+/* Removes the "race-release:" line; 1 = the racing pass admitted first,
+ * 0 = it was refused first, -1 = no such line (the held case). */
+static int race_strip(char *out)
+{
+    char *line = strstr(out, "race-release: ");
+    if (!line) return -1;
+    int first = !strncmp(line + 14, "admitted", 8);
+    char *end = strchr(line, '\n');
+    end = end ? end + 1 : line + strlen(line);
+    memmove(line, end, strlen(end) + 1);
+    return first;
+}
+
+static int race_differs(const char *name, unsigned iteration, const char *out, const char *native, FILE *report)
+{
+    if (!strcmp(out, native)) return 0;
+    fprintf(report, "swmd_real: behaviour in case %s iteration %u differs from native\n%s:\n%snative:\n%s",
+            name, iteration, name, out, native);
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
     (void)argc;
@@ -493,28 +514,43 @@ int main(int argc, char **argv)
         if (rc) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", cases[i], rc, out); return 1; }
         fputs(out, stdout);
     }
+    /* Every behaviour below is compared with a run without admission. */
+    int rc = spawn(self, "native-records", NULL, native, sizeof native);
+    if (rc) { fprintf(stderr, "swmd_real: case native-records failed (%d)\n%s", rc, native); return 1; }
+    rc = spawn(self, "admitted-records", info.dli_fname, out, sizeof out);
+    if (rc) { fprintf(stderr, "swmd_real: case admitted-records failed (%d)\n%s", rc, out); return 1; }
+    if (strcmp(out, native)) { fprintf(stderr, "swmd_real: behaviour differs\nadmitted:\n%snative:\n%s", out, native); return 1; }
     /* The races: held (deterministic), then released together with a pass
-     * (either order), each in fresh processes; behaviour equal to native. */
-    static char race[65536];
+     * (either order), each in a fresh process; every child's behaviour is
+     * compared with native, not only the last one. */
+    static char race[65536], held[65536];
     unsigned admitted_first = 0, refused_first = 0;
     for (unsigned i = 0; i < 11; i++) {
         const char *c = i ? "race-release" : "race-held";
         int r = spawn(self, c, info.dli_fname, race, sizeof race);
-        if (r) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", c, r, race); return 1; }
-        char *line = strstr(race, "race-release: ");
-        if (line) {
-            if (!strncmp(line + 14, "admitted", 8)) admitted_first++; else refused_first++;
-            memmove(line, strchr(line, '\n') + 1, strlen(strchr(line, '\n') + 1) + 1);
-        }
+        if (r) { fprintf(stderr, "swmd_real: case %s iteration %u failed (%d)\n%s", c, i, r, race); return 1; }
+        int first = race_strip(race);
+        if (first > 0) admitted_first++; else if (!first) refused_first++;
+        if (race_differs(c, i, race, native, stderr)) return 1;
+        if (!i) memcpy(held, race, sizeof held);
     }
+    /* Self-check of that comparison: an earlier child's wrong behaviour fails,
+     * with its case and iteration, whatever the later children print. */
+    static char bad[65536];
+    snprintf(bad, sizeof bad, "%sinjected: wrong behaviour\n", held);
+    FILE *sink = fopen("/dev/null", "w");
+    assert(sink);
+    int caught = race_differs("race-held", 0, bad, native, sink);
+    snprintf(bad, sizeof bad, "%s", held);
+    char *nl = strchr(bad, '\n');
+    if (nl && nl[1]) nl[1] = nl[1] == 'x' ? 'y' : 'x';
+    caught &= race_differs("race-held", 0, bad, native, sink);
+    caught &= !race_differs("race-held", 0, held, native, sink);
+    fclose(sink);
+    if (!caught) { fprintf(stderr, "swmd_real: the race comparison accepted an injected wrong early output\n"); return 1; }
     printf("swmd_real race: initialization held, a pass refused then admitted; released with a pass 10 times: "
-           "%u admitted by that pass, %u refused then admitted\n", admitted_first, refused_first);
-    int rc = spawn(self, "admitted-records", info.dli_fname, out, sizeof out);
-    if (rc) { fprintf(stderr, "swmd_real: case admitted-records failed (%d)\n%s", rc, out); return 1; }
-    rc = spawn(self, "native-records", NULL, native, sizeof native);
-    if (rc) { fprintf(stderr, "swmd_real: case native-records failed (%d)\n%s", rc, native); return 1; }
-    if (strcmp(out, native)) { fprintf(stderr, "swmd_real: behaviour differs\nadmitted:\n%snative:\n%s", out, native); return 1; }
-    if (strcmp(race, native)) { fprintf(stderr, "swmd_real: behaviour after the race differs\nrace:\n%snative:\n%s", race, native); return 1; }
+           "%u admitted by that pass, %u refused then admitted; all 11 children equal to native (an injected "
+           "wrong early output is caught)\n", admitted_first, refused_first);
     printf("swmd_real (%s): one object per key through the real runtime (app first, admission first, owner held "
            "before its map read and after a miss, non-blocking registration); singleton struct/enum/class readiness "
            "before and after initialization, copies and a resilient superclass refused; records naming them refused "
