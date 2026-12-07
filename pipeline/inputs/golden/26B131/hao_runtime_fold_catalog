@@ -1,5 +1,5 @@
-# Runtime adcc1199 for the rebuilt cache 3DB88B9F (fold-in-26B131, verified catalog with Control Center and
-# MenuBarAgent guest records): libhao 7639174B, 1892 of 1892 interface units for 3DB88B9F.
+# Runtime 980aaf25 for the rebuilt cache 3DB88B9F (fold-in-26B131, verified catalog with Control Center and
+# MenuBarAgent guest records): libhao F7E4100D, 1892 of 1892 interface units for 3DB88B9F.
 # hash: without root/usr/lib/hao/aot root/usr/lib/hao/definitions  # definitions: empty here, made by the installer; the public archive has no empty folders
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=ec920faa176aa25a75e4148299d5f93db7626f7f366a4a7734e7374c1c88e966
-62966ce4e5ab3036490057216f5c755d5d27a2b0971859760cd7ccf53c1cfa3e store/artifacts/hao-runtime-26B131-20261206-adcc119-fold-oclp-3db88b9f/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=d8cceff2d21c4ae67754b52f2526e81a46300ea1527890094426d1849a60a89a
+d4ab5390f694551b1b54053a887ba6d7e728ba706b986fb4048cc4794c8ce949 store/artifacts/hao-runtime-26B131-20261207-980aaf2-fold-oclp-3db88b9f/payload

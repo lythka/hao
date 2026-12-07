@@ -7,9 +7,9 @@ recipes and a recipe names its rows, so the two families' payloads need two reci
 
 ## Input
 
-`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261206-adcc119-fold-oclp-3db88b9f,
-a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime adcc1199 for the
-family the release pins (cache 3DB88B9F, `pipeline/cache-rebuild/26B131.json`); libhao 7639174B (the stock row is still rc7).
+`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261207-980aaf2-fold-oclp-3db88b9f,
+a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 980aaf25 for the
+family the release pins (cache 3DB88B9F, `pipeline/cache-rebuild/26B131.json`); libhao F7E4100D (the stock row is still rc7).
 
 ## How it works
 
@@ -27,7 +27,7 @@ family the release pins (cache 3DB88B9F, `pipeline/cache-rebuild/26B131.json`); 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
-- r13 2026-12-06 Row hao_runtime_fold_catalog is hao-runtime adcc1199 for 3DB88B9F (1892 of 1892 units); guest Swift metadata comes only from the family's region.
+- r13 2026-12-06 Row hao_runtime_fold_catalog is hao-runtime 980aaf25 for 3DB88B9F (1892 of 1892 units); guest Swift metadata comes only from the family's region.
 - r12 2026-12-03 Row hao_runtime_fold_catalog is hao-runtime 019576f5 (rc8) for 8FF27903 (1892 of 1892 units); libhao 7d7c7887, identity 7557ac79.
 - r11 2026-12-02 Row hao_runtime_fold_catalog is hao-runtime f3abab48 (rc7) for 8FF27903 (1892 of 1892 units); libhao a37e3aa1, identity 7557ac79, the stock payload's.
 - r10 2026-12-01 Row hao_runtime_fold_catalog is hao-runtime 5277488 built for the OCLP-Metal coverage family 8FF27903 (1892 of 1892 units name its images); libhao 4a05c081, the stock payload's.
