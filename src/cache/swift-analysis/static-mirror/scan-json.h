@@ -19,6 +19,67 @@ static json::Object alias(const TypeAliasInfo &a) {
           {"diagnostic", text(a.SubstitutedTypeDiagnosticPrintName)}};
 }
 
+// Every name in the images' __swift5_typeref sections: the type expressions an image's code and metadata name
+// statically (field and associated types, demangling caches of __swift_instantiateConcreteTypeFromMangledName,
+// generic requirements, captures). Each is read and demangled through the reader, so symbolic references resolve
+// to their context descriptors, then remangled without them. A section may hold other data between names (a 0xff
+// byte starts a non-name record); a run of bytes that is not a mangling is skipped. "info" is the index of the
+// image's reflection sections in the order the images were added.
+// A node the remangler cannot spell without the image: a symbolic reference the reader kept as such (an opaque
+// type's descriptor, an accessor function, an extended existential shape, an Objective-C protocol).
+static bool keepsSymbolicReference(swift::Demangle::NodePointer node) {
+  auto kind = llvm::StringRef(swift::Demangle::getNodeKindString(node->getKind()));
+  if (kind.contains("SymbolicReference") || kind == "AccessorFunctionReference") return true;
+  for (auto child : *node)
+    if (keepsSymbolicReference(child)) return true;
+  return false;
+}
+
+inline json::Array typeReferences(TypeRefBuilder &builder) {
+  json::Array rows;
+  const auto &infos = builder.getReflectionInfos();
+  for (size_t index = 0; index < infos.size(); ++index) {
+    auto start = infos[index].TypeReference.startAddress();
+    size_t size = infos[index].TypeReference.size();
+    auto *bytes = static_cast<const uint8_t *>(start.getLocalBuffer());
+    if (!bytes) continue;
+    size_t i = 0;
+    while (i < size) {
+      if (!bytes[i]) { ++i; continue; }
+      size_t begin = i;
+      bool name = true;
+      while (i < size && bytes[i]) {
+        uint8_t b = bytes[i];
+        if (b <= 0x17) i += 5;                         // relative symbolic reference
+        else if (b <= 0x1f) i += 9;                    // absolute symbolic reference
+        else { name &= b > 0x20 && b < 0x7f; ++i; }
+      }
+      if (!name || i > size) continue;
+      json::Object row{{"info", int64_t(index)}, {"offset", int64_t(begin)}};
+      auto ref = builder.readTypeRef(start.atByteOffset(begin).getRemoteAddress());
+      auto *node = ref ? builder.demangleTypeRef(ref) : nullptr;
+      if (!node) {
+        row["state"] = "unresolved";
+      } else if (keepsSymbolicReference(node)) {
+        row["state"] = "symbolic";
+        row["type"] = text(swift::Demangle::nodeToString(node));
+      } else {
+        auto mangled = swift::Demangle::mangleNode(node);
+        row["type"] = text(swift::Demangle::nodeToString(node));
+        if (mangled.isSuccess()) {
+          row["state"] = "decoded";
+          row["mangled"] = text(swift::Demangle::dropSwiftManglingPrefix(mangled.result()));
+        } else {
+          row["state"] = "unmangled";
+          row["error"] = int64_t(mangled.error().code);
+        }
+      }
+      rows.push_back(std::move(row));
+    }
+  }
+  return rows;
+}
+
 inline json::Object reflectionJSON(const FieldTypeCollectionResult &fields,
                                    const AssociatedTypeCollectionResult &associated,
                                    const ConformanceCollectionResult &conformances,

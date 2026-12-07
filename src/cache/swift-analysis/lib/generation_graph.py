@@ -17,8 +17,9 @@ def walk(node):
         yield from walk(child)
 
 
-def sources(data):
-    """Retain each declaration/field/associated-type source, including failures."""
+def sources(data, prefix=''):
+    """Retain each declaration/field/associated-type/type-reference source, including failures. PREFIX names the
+    inventory the rows come from when several are combined (a binary and the cache images it links)."""
     rows = []
     for i, field in enumerate(data['fields']):
         rows.append(dict(source=f'fields/{i}', name=field['mangled']))
@@ -30,6 +31,14 @@ def sources(data):
             rows.append(dict(source=f'associated_types/{i}/aliases/{j}', name=alias['mangled']))
     for i, conformance in enumerate(data['conformances']):
         rows.append(dict(source=f'conformances/{i}', name=conformance['mangled']))
+    # Every name the image's __swift5_typeref section holds (static-mirror/scan-json.h typeReferences): the type
+    # expressions its code instantiates by mangled name, beyond the reflection records above. Names the reader
+    # could not resolve or remangle stay as failures.
+    for i, ref in enumerate(data.get('type_references', [])):
+        rows.append(dict(source=f'type_references/{i}', name=ref.get('mangled')))
+    if prefix:
+        for row in rows:
+            row['source'] = prefix + row['source']
     return rows
 
 
