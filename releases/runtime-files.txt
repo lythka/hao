@@ -112,6 +112,8 @@ src/main.c
 src/swmd.c
 src/swmd_admit.c
 src/swmd_admit.h
+src/swmd_ready.c
+src/swmd_ready.h
 src/swmd_graph.c
 src/swmd_provider.c
 src/swmd_region.c

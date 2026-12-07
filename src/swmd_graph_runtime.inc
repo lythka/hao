@@ -1,6 +1,7 @@
 /* Included by swmd_runtime.c, which holds the identity and range checks. */
 #include "hao/swmd_graph.h"
 #include "swmd_admit.h"
+#include "swmd_ready.h"
 #include "hao/swmd_region.h"
 #include <sys/stat.h>
 #include <uuid/uuid.h>
@@ -185,62 +186,27 @@ static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descri
     }
     return keys==g[2];
 }
-/* A guest Swift class whose metadata the image emits complete: not generic and
- * without metadata initialization (no resilient ancestor), so its address is
- * the class's canonical metadata for the life of the process (Objective-C
- * realization happens in place). The data word (+0x20) carries a Swift class
- * bit from the image on; the descriptor is at +0x40. */
-static bool graph_fixed_guest_class(const context *c, uintptr_t address)
-{
-    if (!guest_range(c->guest,address,0x48) || !graph_memory(address,0x48,VM_PROT_READ)) return false;
-    const uintptr_t *metadata=(const void *)address;
-    if (!(metadata[4]&3)) return false;
-    uintptr_t descriptor=metadata[8];
-    if (!guest_range(c->guest,descriptor,4) || !graph_memory(descriptor,4,VM_PROT_READ)) return false;
-    uint32_t flags=*(const uint32_t *)descriptor;
-    return (flags&31)==16 && !(flags&0x80) && !((flags>>16)&3);
-}
-
-/* MD-7 late admission (experiment): a pass run after launch accepts a guest
- * argument that the Swift runtime reports complete, whatever its kind of
- * initialization. Launch admission keeps the fixed-object rule. */
+/* Late passes (graph_schedule_late): set while one runs on its serial queue,
+ * after launch admission finished; nothing else writes it or the region
+ * cache below meanwhile. A late pass also accepts a guest argument whose
+ * singleton metadata initialization has completed (swmd_ready.h), and
+ * publishes generic objects only (swmd_admit.h). */
 static bool graph_late;
-/* A guest type with singleton (in-place) metadata initialization is complete
- * once its descriptor's SingletonMetadataCache holds the metadata: the ABI
- * lets clients read that word with a dependency-ordered load, and it is never
- * set before completion. Calling the runtime (swift_checkMetadataState) is
- * not safe here: on a type whose initializer has not run it reads fields that
- * are still empty. The trailing SingletonMetadataInitialization follows a
- * non-generic value descriptor at 28 bytes, a class descriptor at 44 (48 with
- * a resilient superclass); its incomplete-metadata pointer must name this
- * very object, which proves the layout and that initialization is in place. */
-static int32_t graph_word32(uintptr_t address) { return *(const int32_t *)address; }
-static bool graph_guest_complete(const context *c, uintptr_t address)
+static bool graph_readable(void *ctx, uintptr_t address, size_t length)
 {
-    if (!guest_range(c->guest,address,0x48) || !graph_memory(address,0x48,VM_PROT_READ)) return false;
-    const uintptr_t *metadata=(const void *)address;
-    uintptr_t descriptor;size_t trailing;unsigned kind;
-    if (metadata[0]==0x200 || metadata[0]==0x201 || metadata[0]==0x202) {descriptor=metadata[1];trailing=28;kind=0;}
-    else if (metadata[0]>0x7ff && (metadata[4]&3)) {descriptor=metadata[8];trailing=44;kind=16;}
-    else return false;
-    if (!guest_range(c->guest,descriptor,60) || !graph_memory(descriptor,60,VM_PROT_READ)) return false;
-    uint32_t flags=(uint32_t)graph_word32(descriptor);
-    if (kind==16 && (flags>>29)&1) trailing+=4;
-    if ((kind==16 ? (flags&31)!=16 : (flags&31)!=17 && (flags&31)!=18) || (flags&0x80) || ((flags>>16)&3)!=1)
-        return false;
-    uintptr_t at=descriptor+trailing;
-    uintptr_t cache=at+(intptr_t)graph_word32(at), incomplete=at+4+(intptr_t)graph_word32(at+4);
-    if (incomplete!=address || !guest_range(c->guest,cache,16) || !graph_memory(cache,16,VM_PROT_READ)) return false;
-    return __atomic_load_n((const uintptr_t *)cache,__ATOMIC_ACQUIRE)==address;
+    const context *c=ctx;
+    return guest_range(c->guest,address,length) && graph_memory(address,length,VM_PROT_READ);
 }
 
 static bool graph_fixed_guest_type(const context *c, uintptr_t address)
 {
     if (address<8 || address%8 || !guest_range(c->guest,address-8,24) ||
         !graph_memory(address-8,24,VM_PROT_READ)) return false;
-    if (graph_late && graph_guest_complete(c,address)) return true;
+    if (graph_late && hao_swmd_singleton_complete(address,graph_readable,(void *)c)) return true;
     const uintptr_t *metadata=(const void *)address;
-    if (metadata[0]>0x7ff) return graph_fixed_guest_class(c,address);   /* an isa pointer: a class */
+    /* A class is never fixed here: its metadata is complete only once the
+     * runtimes registered it, after launch admission (its singleton
+     * initialization, above, says when). */
     if (metadata[0]!=0x200 && metadata[0]!=0x201 && metadata[0]!=0x202) return false;
     uintptr_t descriptor=metadata[1];
     if (!guest_range(c->guest,descriptor,28) || !graph_memory(descriptor,28,VM_PROT_READ)) return false;
