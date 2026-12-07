@@ -29,7 +29,7 @@ class RealTree(unittest.TestCase):
         rebuilt = P['names'](TOP / 'pipeline/sets/beta-v0.0.1.txt')
         stock = P['names'](TOP / 'pipeline/sets/golden-gate-26B131.txt')
         self.assertEqual(sorted(set(rebuilt) ^ set(stock)),
-                         ['golden-gate-shared-cache-install', 'hao-runtime', 'hao-runtime-fold-catalog'])
+                         ['golden-gate-guest-region', 'golden-gate-shared-cache-install', 'hao-runtime', 'hao-runtime-fold-catalog'])
         with tempfile.TemporaryDirectory() as d:
             write = lambda n, **p: (Path(d) / (n + '.json')).write_text(json.dumps(dict(target='mbp92', **p)))
             write('r', variants=list(P['CACHE_VARIANTS']), release=True, stock_cache='s')

@@ -22,6 +22,7 @@ With real inputs:
                        programs it edits in place) must be exactly the declared set"""
 import hashlib
 import json
+import re
 import os
 from pathlib import Path
 import shutil
@@ -92,6 +93,11 @@ class Declaration(unittest.TestCase):
                 continue
             for entry in json.loads(patch_json.read_text()).get('files', []):
                 for tree in TREES:
+                    # one exception: the guest metadata region file, named by the cache UUID, beside the AOT caches
+                    # (the runtime reads it from its system AOT folder); only golden-gate-guest-region declares it
+                    if patch_json.parent.name == 'golden-gate-guest-region' and \
+                            re.fullmatch(re.escape(tree) + r'/[0-9a-f]{32}\.region', entry['path']):
+                        continue
                     self.assertFalse(entry['path'].startswith(tree + '/'), (patch_json.parent.name, entry['path']))
 
 
