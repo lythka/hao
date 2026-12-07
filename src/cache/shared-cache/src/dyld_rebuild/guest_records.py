@@ -328,14 +328,18 @@ def entry(catalog, decode, base, installed, packs=False, classes=False, native_c
     return bytes(blob), sorted(images), report
 
 
-def bind_installed_dependencies(catalog, installed_by_key):
+def bind_installed_dependencies(catalog, installed_by_key, installed=None, native_classes=frozenset()):
     """CATALOG with each reference to one of its native-only rows (nothing in the row depends on the app) that the
     family installs rewritten as a catalog_record reference to that installed object, and {identity: address} for
     them. INSTALLED_BY_KEY(rows) gives {row id: address} for the rows the family's tables hold under the rows' own
     keys (swift_graph.installed_identities): a guest capture and the native catalog name the same constructor with
     different record ids, so a native row is found by its key, never its id. Class rows are not bound (the metadata
-    contract, section 4.3: a native class record is reached only through its own lookup)."""
+    contract, section 4.3: a native class record is reached only through its own lookup). INSTALLED: {native catalog
+    id: address} of the family's native catalog rows; a key reference to one of them (catalog_record, not a class)
+    is resolved to that object, so a row built over an object the capture already found in the cache binds too."""
     records = {r['id']: r for r in catalog['records']}
+    installed = {i: a for i, a in (installed or {}).items() if i not in native_classes}
+    seed = lambda i: 'native-catalog#' + i
     memo = {}
 
     def native(rid, stack=()):
@@ -348,10 +352,13 @@ def bind_installed_dependencies(catalog, installed_by_key):
             memo[rid] = ok
         return memo[rid]
 
-    rows = [dict(r, name=r.get('name') or rid) for rid, r in records.items()
+    def key_ref(ref):
+        return dict(owned=seed(ref['catalog_record'])) if ref.get('catalog_record') in installed else ref
+    rows = [dict(r, name=r.get('name') or rid, key=[key_ref(k) for k in r['key']]) for rid, r in records.items()
             if native(rid) and r['record_kind'] != 'generic-class'
-            and all('image' in k or 'scalar' in k or 'owned' in k for k in r['key'])]
-    found = installed_by_key(rows)
+            and all('image' in k or 'scalar' in k or 'owned' in k or k.get('catalog_record') in installed
+                    for k in r['key'])]
+    found = installed_by_key(rows, {seed(i): a for i, a in installed.items()})
     if not found:
         return catalog, {}
     name = lambda rid: 'guest-native#' + rid
@@ -385,7 +392,8 @@ def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classe
         for path in guest_catalogs:
             catalog, bound = bind_installed_dependencies(
                 json.loads(Path(path).read_text()),
-                lambda rows: installed_identities(rows, family, refs, by_id=True))
+                lambda rows, known: installed_identities(rows, family, refs, by_id=True, known=known),
+                installed, native_classes)
             blob, used, report = entry(catalog, refs.decode, refs.base, {**installed, **bound}, packs, classes,
                                        native_classes)
             report['bound_native'] = len(bound)

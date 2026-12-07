@@ -92,15 +92,16 @@ def key_identity(key):
     return json.dumps(key, sort_keys=True, separators=(',', ':'))
 
 
-def installed_identities(records, family, refs, *, by_id=False):
-    """Recognize retained generated dependencies before encoding image sections."""
+def installed_identities(records, family, refs, *, by_id=False, known=None):
+    """Recognize retained generated dependencies before encoding image sections. KNOWN: {identity: address} of objects
+    already placed (a native catalog's installed rows), which a record's key may name as owned."""
     from .swift_metadata import pointer_entries
     table, roots = pointer_entries(family)
     from .swift_installed import auxiliary_entries
     witnesses = auxiliary_entries(family, roots) if any(
         r.get('record_kind')=='protocol-witness' or constructor_keyed(r) for r in records) else {}
     pending = {record_id(r): r for r in records}
-    resolved = {}
+    resolved = dict(known or {})
     while pending:
         ready = [i for i, row in pending.items()
                  if all('owned' not in ref or ref['owned'] in resolved for ref in row['key'])]
@@ -114,6 +115,8 @@ def installed_identities(records, family, refs, *, by_id=False):
             values = list(lookup.get(key, []))
             if len(values) == 1:
                 resolved[identity] = roots['base'] + values[0]
+    for identity in known or {}:
+        resolved.pop(identity, None)
     return resolved if by_id else {address: identity for identity, address in resolved.items()}
 
 

@@ -143,7 +143,7 @@ class GuestRecordTests(unittest.TestCase):
         unresolvable = record('u', 'generic-value', [IMAGE, dict(catalog_record='elsewhere')])
         app = record('a', 'generic-value', [GUEST, dict(owned='n')], pointers=[dict(offset=8, ref=dict(owned='c'))])
         asked = []
-        def by_key(rows):
+        def by_key(rows, known):
             asked.extend(r['id'] for r in rows)
             return {r['id']: BASE + 0x3000 for r in rows}
         bound_catalog, bound = gq.bind_installed_dependencies(catalog(native, klass, unresolvable, app), by_key)
@@ -152,8 +152,30 @@ class GuestRecordTests(unittest.TestCase):
         rows = {r['id']: r for r in bound_catalog['records']}
         self.assertEqual(rows['a']['key'][1], dict(catalog_record='guest-native#n'))
         self.assertEqual(rows['a']['pointers'][0]['ref'], dict(owned='c'))
-        unbound, none = gq.bind_installed_dependencies(catalog(native, app), lambda rows: {})
+        unbound, none = gq.bind_installed_dependencies(catalog(native, app), lambda rows, known: {})
         self.assertEqual((none, unbound['records'][1]['key'][1]), ({}, dict(owned='n')))
+
+    def test_native_rows_bind_over_installed_catalog_records(self):
+        # A native-only row whose key names an object the capture already found in the family (catalog_record) binds
+        # through that object's address; one naming a native class record does not (contract 4.3).
+        over = record('o', 'generic-value', [IMAGE, dict(catalog_record='metadata#installed')])
+        over_class = record('k', 'generic-value', [IMAGE, dict(catalog_record='metadata#class')])
+        app = record('a', 'generic-value', [GUEST, dict(owned='o')])
+        seen = {}
+        def by_key(rows, known):
+            seen.update(known)
+            seen['rows'] = [(r['id'], r['key'][1]) for r in rows]
+            return {r['id']: BASE + 0x4000 for r in rows}
+        bound_catalog, bound = gq.bind_installed_dependencies(
+            catalog(over, over_class, app), by_key,
+            {'metadata#installed': BASE + 0x100, 'metadata#class': BASE + 0x200}, frozenset({'metadata#class'}))
+        self.assertEqual(seen['rows'], [('o', dict(owned='native-catalog#metadata#installed'))])
+        self.assertEqual(seen['native-catalog#metadata#installed'], BASE + 0x100)
+        self.assertNotIn('native-catalog#metadata#class', seen)
+        self.assertEqual(bound, {'guest-native#o': BASE + 0x4000})
+        rows = {r['id']: r for r in bound_catalog['records']}
+        self.assertEqual(rows['a']['key'][1], dict(catalog_record='guest-native#o'))
+        self.assertEqual(rows['o']['key'][1], dict(catalog_record='metadata#installed'))   # the catalog keeps its own keys
 
     def test_catalog_must_name_its_app(self):
         for bad in (dict(catalog(), app={}), dict(catalog(), schema=1), dict(catalog(), app=dict(APP, cdhash='e6'))):
