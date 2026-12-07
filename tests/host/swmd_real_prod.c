@@ -117,7 +117,10 @@ __attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t 
     object = (hao_swmd_graph_object){HAO_SWMD_GENERIC, 0, 2, 1, 0, n, 0, size, before};
     keys[0] = (hao_swmd_graph_ref){HAO_SWMD_REF_CACHE, 0, descriptor - p.cache, 0};
     keys[1] = (hao_swmd_graph_ref){HAO_SWMD_REF_GUEST, 0, argument - image, 0};
-    p.view = (hao_swmd_graph_view){.objects = &object, .keys = keys, .relocations = rel, .data = data, .data_size = size};
+    static hao_swmd_graph_header header;                /* an entry declaring class records */
+    header.features = HAO_SWMD_GRAPH_CLASSES; header.base.records = 1;
+    p.view = (hao_swmd_graph_view){.header = &header, .objects = &object, .keys = keys, .relocations = rel, .data = data,
+                                   .data_size = size};
     p.storage = data;                                  /* the runtime's writable copy */
     p.values = calloc(1, sizeof *p.values); p.keys = calloc(2, sizeof *p.keys); p.arguments = calloc(2, sizeof *p.arguments);
     p.ready = calloc(1, 1); p.guest_keys = calloc(1, 1);
@@ -174,7 +177,10 @@ __attribute__((visibility("default"))) unsigned swmd_real_shape(uintptr_t image,
     keys[0] = (hao_swmd_graph_ref){HAO_SWMD_REF_CACHE, 0, constructor - p.cache, 0};
     resolved[0] = constructor;
     for (unsigned i = 0; i < count; i++) { keys[i + 1] = (hao_swmd_graph_ref){kinds[i], 0, 0, 0}; resolved[i + 1] = args[i]; }
-    p.view = (hao_swmd_graph_view){.objects = &object, .keys = keys, .data = data, .data_size = BEFORE + AFTER};
+    static hao_swmd_graph_header header;
+    header.base.records = 1;
+    p.view = (hao_swmd_graph_view){.header = &header, .objects = &object, .keys = keys, .data = data,
+                                   .data_size = BEFORE + AFTER};
     p.storage = data; p.keys = resolved;
     static int8_t kind_of[1] = {-1};
     static uint8_t not_packed[1];
