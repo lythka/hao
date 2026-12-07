@@ -69,7 +69,7 @@ def class_globals(result,family,allocation,listed):
     for address in listed:
         layout=class_layout(family.read,targets[address+64])
         offsets=[word(address+8*(layout['field_offset']+i)) for i in range(layout['fields'] if layout['field_offset'] else 0)]
-        found,problems=field_offset_writes(family.read,ptr,layout,offsets,lambda a:refs.encode(a)['segment'])
+        found,problems=field_offset_writes(family.read,ptr,layout,offsets,refs.segment)
         require(not problems,f'class record at {address:#x}: '+'; '.join(problems))
         if found:
             writes[address]=found
@@ -206,7 +206,7 @@ def class_registration_readback(family_dir):
                     sets[address][reader.ptr(table['global_pairs'] + 16 * g)] = u64(table['global_pairs'] + 16 * g + 8)
         from .swift_metadata import References
         refs = References(family)
-        segment = lambda a: refs.encode(a)['segment']
+        segment = refs.segment
         for address in records:
             found = check_record(family.read, reader.ptr, address, empty_cache=empty, segment=segment,
                                  written=sets[address])

@@ -13,7 +13,7 @@ import subprocess
 import uuid
 
 from .cache import commands
-from .exports import require
+from .exports import Refusal, require
 from .host_tools import compile_adapter
 from .image_indexes import swift_roots
 from .objc_emit import FamilyReader
@@ -76,12 +76,36 @@ class References:
                     self.sections[identity] = row
         self.ranges.sort()
         self.starts = [r[0] for r in self.ranges]
+        self._segments = None
 
     def ptr(self, address):
         """A pointer word of the cache, its slide-chain encoding decoded."""
         if self._reader is None:
             self._reader = FamilyReader(self._family)
         return self._reader.ptr(address)
+
+    def segment(self, address):
+        """The name of the image segment holding ADDRESS, zero-fill sections included (a field offset global that
+        starts at 0 lives in __DATA's __bss or __common, which encode() refuses as process-local); None outside every
+        image segment."""
+        try:
+            return self.encode(address)['segment']
+        except Refusal:
+            pass
+        if getattr(self, '_segments', None) is None:
+            rows = []
+            for path, header in self._family.images:
+                for _, cmd, raw in commands(self._family, header):
+                    if cmd == 0x19:
+                        name = raw[8:24].rstrip(b'\0').decode()
+                        vmaddr, vmsize = struct.unpack_from('<QQ', raw, 24)
+                        if vmsize and name != '__PAGEZERO':
+                            rows.append((vmaddr, vmaddr + vmsize, name))
+            rows.sort()
+            self._segments = (rows, [r[0] for r in rows])
+        rows, starts = self._segments
+        index = bisect_right(starts, address) - 1
+        return rows[index][2] if index >= 0 and address < rows[index][1] else None
 
     def encode(self, address, *, executable=False):
         index = bisect_right(self.starts, address) - 1

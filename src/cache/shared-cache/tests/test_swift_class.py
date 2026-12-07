@@ -321,3 +321,38 @@ class SwiftClassTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ZeroFillSegmentTests(unittest.TestCase):
+    """A field offset global that starts at 0 lives in a zero-fill section (__bss, __common) of writable data:
+    References.segment names its segment, where encode() (portable references) refuses it as process-local."""
+    STOCK = os.environ.get('SWIFT_RUNTIME_TEST_CACHE')
+
+    @unittest.skipUnless(STOCK, 'set SWIFT_RUNTIME_TEST_CACHE to a 26B131 x86_64 family')
+    def test_zero_fill_globals_are_in_writable_data(self):
+        import struct as _struct
+        from dyld_rebuild.cache import commands
+        from dyld_rebuild.exports import Refusal
+        from dyld_rebuild.loader_generation import LoaderFamily
+        from dyld_rebuild.swift_metadata import References
+        family = LoaderFamily(self.STOCK)
+        try:
+            refs = References(family)
+            seen = 0
+            for path, header in family.images:
+                if not path.endswith('/libswiftCore.dylib'):
+                    continue
+                for _, cmd, raw in commands(family, header):
+                    if cmd != 0x19:
+                        continue
+                    for i in range(_struct.unpack_from('<I', raw, 64)[0]):
+                        name, segment, address, size = _struct.unpack_from('<16s16sQQ', raw, 72 + 80 * i)
+                        if name.rstrip(b'\0') in (b'__bss', b'__common') and size:
+                            self.assertEqual(refs.segment(address), segment.rstrip(b'\0').decode())
+                            with self.assertRaises(Refusal):
+                                refs.encode(address)
+                            seen += 1
+            self.assertGreater(seen, 0)
+            self.assertIsNone(refs.segment(8))
+        finally:
+            family.close()

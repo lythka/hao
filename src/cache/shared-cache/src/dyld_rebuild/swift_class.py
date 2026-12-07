@@ -310,7 +310,7 @@ def generic_class(row, address, reference, refs, slide):
     # Fields reached through global offset variables: only completion sets those, and a record skips it; the
     # registration writes the ones in writable data (swift-class-registration.h), any other refuses the class.
     offsets = [words[point + layout['field_offset'] + i] for i in range(layout['fields'] if layout['field_offset'] else 0)]
-    _, problems = field_offset_writes(read, refs.ptr, layout, offsets, lambda a: refs.encode(a)['segment'])
+    _, problems = field_offset_writes(read, refs.ptr, layout, offsets, refs.segment)
     require(not problems, 'class ' + '; '.join(problems))
     require(not header[5] & STATIC_SPECIALIZATION, 'class is a compiler static specialization')
     extra = point + layout['positive']
