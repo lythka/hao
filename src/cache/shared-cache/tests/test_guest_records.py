@@ -135,6 +135,26 @@ class GuestRecordTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', blob, 8)[0], gr.RECORD_VERSION_PACKS)
         self.assertEqual(struct.unpack_from('<I', blob, 140)[0], gq.FEATURE_CLASSES)
 
+    def test_native_rows_bind_to_installed_objects_by_key(self):
+        # A guest capture names a native constructor with its own record id: the family's object is found by the row's
+        # key (installed_by_key), and the app's record then references that object as it does a native catalog record.
+        native = record('n', 'generic-value', [IMAGE, IMAGE])
+        klass = record('c', 'generic-class', [IMAGE, IMAGE])
+        unresolvable = record('u', 'generic-value', [IMAGE, dict(catalog_record='elsewhere')])
+        app = record('a', 'generic-value', [GUEST, dict(owned='n')], pointers=[dict(offset=8, ref=dict(owned='c'))])
+        asked = []
+        def by_key(rows):
+            asked.extend(r['id'] for r in rows)
+            return {r['id']: BASE + 0x3000 for r in rows}
+        bound_catalog, bound = gq.bind_installed_dependencies(catalog(native, klass, unresolvable, app), by_key)
+        self.assertEqual(asked, ['n'])                       # never a class row (contract 4.3), never an unresolvable key
+        self.assertEqual(bound, {'guest-native#n': BASE + 0x3000})
+        rows = {r['id']: r for r in bound_catalog['records']}
+        self.assertEqual(rows['a']['key'][1], dict(catalog_record='guest-native#n'))
+        self.assertEqual(rows['a']['pointers'][0]['ref'], dict(owned='c'))
+        unbound, none = gq.bind_installed_dependencies(catalog(native, app), lambda rows: {})
+        self.assertEqual((none, unbound['records'][1]['key'][1]), ({}, dict(owned='n')))
+
     def test_catalog_must_name_its_app(self):
         for bad in (dict(catalog(), app={}), dict(catalog(), schema=1), dict(catalog(), app=dict(APP, cdhash='e6'))):
             with self.subTest(bad=bad.get('schema')), self.assertRaises(Refusal):
