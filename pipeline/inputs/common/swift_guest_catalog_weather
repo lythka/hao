@@ -1,4 +1,4 @@
 # Guest Swift metadata catalog of Weather (guest E4C0F7D8, cdhash 5b0b465d), 26B131: what the program built at run time,
-# its cache references named by the native catalog's record identity (19228 records, ? with unnamed references).
+# its cache references named by the native catalog's record identity (37254 records, 202 with unnamed references).
 # pipeline/guest-region puts the records it can resolve in the family's guest region file.
-c57c88c5ede225178e4776c83136703f5d20ce82b4fd97901e98fbfdb788c888 store/artifacts/swift-guest-catalogs-26B131-20261207b/Weather.json
+24c53cd0d34fe4536b48d2e8f3c7ffbcb32c18b6b44e887c05e6dfafd97aa397 store/artifacts/swift-guest-catalogs-26B131-20261207c/Weather.json
