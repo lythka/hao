@@ -104,6 +104,14 @@ installed family), `swift-conformance`, `witness-initializers`, `prespecializati
 dyld so prespecialization stays on with overridden images, the alternative to folding them in), `swift-discover`,
 and the runtime probes (`runtime-probes`, `summarize-runtime`, `verify-capture`). Each prints its usage with `--help`.
 
+`provider-abi` checks the Swift metadata provider ABI this producer shares with hao-runtime: the vendored
+`tools/hao/swmd_provider.{h,c}` (compiled into the witness runtime) and the region, region file, graph-entry header
+and sidecar layouts `dyld_rebuild/guest_region.py` writes must equal the runtime's, as recorded field by field
+(offsets, sizes, macros, prototypes, function bodies; comments are not ABI) in `tools/hao/runtime-abi.json`.
+`pipeline/ci` runs it (check `provider-abi`) and fails naming each differing field. When hao-runtime changes one of
+those files, compare with `make provider-abi --runtime CHECKOUT --ref REF`, update the vendored copy or
+guest_region.py, then record the new runtime with `--write` in the same commit.
+
 ## Census, capture and native verification
 
 The Swift metadata recorder (capture from launch, census, request graphs, expansion, and the native construction

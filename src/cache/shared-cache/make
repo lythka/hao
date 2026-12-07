@@ -45,6 +45,10 @@ def main():
         Path(sys.argv[4]).write_bytes(data)
         print(json.dumps(dict(bytes=len(data), catalogs=reports)))
         return 0
+    if len(sys.argv)>1 and sys.argv[1]=='provider-abi':
+        # make provider-abi [--runtime CHECKOUT [--ref REF] [--write]]: the vendored provider ABI equals hao-runtime's
+        from dyld_rebuild.runtime_abi import main as abi_main
+        return abi_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='swift-filter':
         from dyld_rebuild.swift_filter import main as filter_main
         return filter_main(sys.argv[2:])

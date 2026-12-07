@@ -1,0 +1,631 @@
+{
+ "abi": {
+  "include/hao/swmd.h": {
+   "bodies": {},
+   "enums": {},
+   "macros": {
+    "HAO_SWMD_MAGIC": "\"HAOSWMD\""
+   },
+   "prototypes": {
+    "hao_swmd_hash": "uint64_t hao_swmd_hash(const void*,size_t)",
+    "hao_swmd_optional_abi": "bool hao_swmd_optional_abi(const uint32_t descriptor[11],uint32_t pattern_flags)"
+   },
+   "structs": {
+    "hao_swmd_header": [
+     [
+      "char",
+      "magic",
+      8
+     ],
+     [
+      "uint32_t",
+      "version",
+      1
+     ],
+     [
+      "uint32_t",
+      "header_size",
+      1
+     ],
+     [
+      "hao_swmd_identity",
+      "identity",
+      1
+     ],
+     [
+      "uint32_t",
+      "records",
+      1
+     ],
+     [
+      "uint32_t",
+      "reserved",
+      1
+     ],
+     [
+      "uint64_t",
+      "file_size",
+      1
+     ],
+     [
+      "uint64_t",
+      "payload_hash",
+      1
+     ]
+    ],
+    "hao_swmd_identity": [
+     [
+      "uint8_t",
+      "guest",
+      16
+     ],
+     [
+      "uint8_t",
+      "generator",
+      16
+     ],
+     [
+      "uint8_t",
+      "cache",
+      16
+     ],
+     [
+      "uint8_t",
+      "swift",
+      16
+     ],
+     [
+      "uint8_t",
+      "cdhash",
+      20
+     ],
+     [
+      "uint32_t",
+      "hash_type",
+      1
+     ]
+    ]
+   }
+  },
+  "include/hao/swmd_graph.h": {
+   "bodies": {},
+   "enums": {
+    "HAO_SWMD_REF_BRIDGE32": 6,
+    "HAO_SWMD_REF_BRIDGE64": 7,
+    "HAO_SWMD_REF_CACHE": 5,
+    "HAO_SWMD_REF_GUEST": 2,
+    "HAO_SWMD_REF_LOCAL": 4,
+    "HAO_SWMD_REF_NATIVE": 1,
+    "HAO_SWMD_REF_OBJECT": 3,
+    "HAO_SWMD_REF_SCALAR": 8
+   },
+   "macros": {
+    "HAO_SWMD_GRAPH_MAX_BYTES": 16777216,
+    "HAO_SWMD_GRAPH_MAX_OBJECTS": 16384,
+    "HAO_SWMD_GRAPH_VERSION": 2
+   },
+   "prototypes": {
+    "hao_swmd_graph_validate_entry": "bool hao_swmd_graph_validate_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)"
+   },
+   "structs": {
+    "hao_swmd_graph_header": [
+     [
+      "hao_swmd_header",
+      "base",
+      1
+     ],
+     [
+      "uint32_t",
+      "images",
+      1
+     ],
+     [
+      "uint32_t",
+      "keys",
+      1
+     ],
+     [
+      "uint32_t",
+      "relocations",
+      1
+     ],
+     [
+      "uint32_t",
+      "reserved",
+      1
+     ],
+     [
+      "uint64_t",
+      "provider_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "images_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "objects_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "keys_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "relocations_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "data_offset",
+      1
+     ]
+    ],
+    "hao_swmd_graph_image": [
+     [
+      "uint8_t",
+      "uuid",
+      16
+     ]
+    ],
+    "hao_swmd_graph_object": [
+     [
+      "uint32_t",
+      "family",
+      1
+     ],
+     [
+      "uint32_t",
+      "key_start",
+      1
+     ],
+     [
+      "uint32_t",
+      "key_count",
+      1
+     ],
+     [
+      "uint32_t",
+      "types",
+      1
+     ],
+     [
+      "uint32_t",
+      "relocation_start",
+      1
+     ],
+     [
+      "uint32_t",
+      "relocation_count",
+      1
+     ],
+     [
+      "uint64_t",
+      "data_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "data_size",
+      1
+     ],
+     [
+      "uint64_t",
+      "address_point",
+      1
+     ]
+    ],
+    "hao_swmd_graph_ref": [
+     [
+      "uint32_t",
+      "kind",
+      1
+     ],
+     [
+      "uint32_t",
+      "index",
+      1
+     ],
+     [
+      "uint64_t",
+      "offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "target",
+      1
+     ]
+    ],
+    "hao_swmd_graph_relocation": [
+     [
+      "uint64_t",
+      "offset",
+      1
+     ],
+     [
+      "hao_swmd_graph_ref",
+      "reference",
+      1
+     ]
+    ],
+    "hao_swmd_graph_view": [
+     [
+      "pointer",
+      "header",
+      1
+     ],
+     [
+      "pointer",
+      "images",
+      1
+     ],
+     [
+      "pointer",
+      "objects",
+      1
+     ],
+     [
+      "pointer",
+      "keys",
+      1
+     ],
+     [
+      "pointer",
+      "relocations",
+      1
+     ],
+     [
+      "pointer",
+      "data",
+      1
+     ],
+     [
+      "size_t",
+      "data_size",
+      1
+     ]
+    ]
+   }
+  },
+  "include/hao/swmd_provider.h": {
+   "bodies": {},
+   "enums": {
+    "HAO_SWMD_AUXILIARY": 3,
+    "HAO_SWMD_GENERIC": 1,
+    "HAO_SWMD_WITNESS": 2
+   },
+   "macros": {
+    "HAO_SWMD_PROVIDER_ENTRY_MAX": 65536,
+    "HAO_SWMD_PROVIDER_KEY_MAX": 63,
+    "HAO_SWMD_PROVIDER_MAGIC": 3553434957350393672,
+    "HAO_SWMD_PROVIDER_MAP_MAX": 4096,
+    "HAO_SWMD_PROVIDER_V1_SIZE": 24,
+    "HAO_SWMD_PROVIDER_VERSION": 2,
+    "HAO_SWMD_REGION_MAX": 67108864
+   },
+   "prototypes": {
+    "hao_swmd_provider_find": "const void*hao_swmd_provider_find(const hao_swmd_provider*,unsigned family,uintptr_t constructor,size_t count,const uintptr_t*arguments)",
+    "hao_swmd_provider_valid": "int hao_swmd_provider_valid(const hao_swmd_provider*)"
+   },
+   "structs": {
+    "hao_swmd_provider": [
+     [
+      "uint64_t",
+      "magic",
+      1
+     ],
+     [
+      "uint32_t",
+      "version",
+      1
+     ],
+     [
+      "uint32_t",
+      "size",
+      1
+     ],
+     [
+      "pointer",
+      "head",
+      1
+     ],
+     [
+      "uint64_t",
+      "region_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "region_size",
+      1
+     ]
+    ],
+    "hao_swmd_provider_entry": [
+     [
+      "uintptr_t",
+      "constructor",
+      1
+     ],
+     [
+      "pointer",
+      "arguments",
+      1
+     ],
+     [
+      "pointer",
+      "value",
+      1
+     ],
+     [
+      "uint32_t",
+      "family",
+      1
+     ],
+     [
+      "uint32_t",
+      "count",
+      1
+     ],
+     [
+      "uint32_t",
+      "types",
+      1
+     ],
+     [
+      "uint32_t",
+      "reserved",
+      1
+     ]
+    ],
+    "hao_swmd_provider_map": [
+     [
+      "pointer",
+      "next",
+      1
+     ],
+     [
+      "pointer",
+      "entries",
+      1
+     ],
+     [
+      "size_t",
+      "count",
+      1
+     ]
+    ]
+   }
+  },
+  "include/hao/swmd_region.h": {
+   "bodies": {},
+   "enums": {},
+   "macros": {
+    "HAO_SWMD_REGION_ENTRY_MAX": 16777216,
+    "HAO_SWMD_REGION_FILE_MAGIC": "\"HAOREGF\"",
+    "HAO_SWMD_REGION_LAYOUT": 1,
+    "HAO_SWMD_REGION_MAGIC": "\"HAOSWRG\"",
+    "HAO_SWMD_REGION_RECORD_VERSION": 2,
+    "HAO_SWMD_REGION_VERSION": 1
+   },
+   "prototypes": {
+    "_Static_assert": "_Static_assert(sizeof(hao_swmd_region_file_header)==32,\"region file header layout\")",
+    "hao_swmd_region_check": "bool hao_swmd_region_check(const void*region,size_t size)",
+    "hao_swmd_region_file": "const void*hao_swmd_region_file(const void*file,size_t size,const uint8_t cache[16],size_t*region_size)",
+    "hao_swmd_region_find": "const void*hao_swmd_region_find(const void*region,const uint8_t guest[16],const uint8_t cdhash[20],uint32_t hash_type,size_t*entry_size)",
+    "hao_swmd_region_hash": "uint64_t hao_swmd_region_hash(const void*,size_t)",
+    "hao_swmd_region_images": "bool hao_swmd_region_images(const void*region,bool(*loaded)(const uint8_t uuid[16],void*),void*ctx)"
+   },
+   "structs": {
+    "hao_swmd_region_file_header": [
+     [
+      "char",
+      "magic",
+      8
+     ],
+     [
+      "uint32_t",
+      "version",
+      1
+     ],
+     [
+      "uint32_t",
+      "header_size",
+      1
+     ],
+     [
+      "uint8_t",
+      "cache",
+      16
+     ]
+    ],
+    "hao_swmd_region_header": [
+     [
+      "char",
+      "magic",
+      8
+     ],
+     [
+      "uint32_t",
+      "version",
+      1
+     ],
+     [
+      "uint32_t",
+      "record_version",
+      1
+     ],
+     [
+      "uint32_t",
+      "header_size",
+      1
+     ],
+     [
+      "uint32_t",
+      "layout",
+      1
+     ],
+     [
+      "uint32_t",
+      "images",
+      1
+     ],
+     [
+      "uint32_t",
+      "entries",
+      1
+     ],
+     [
+      "uint64_t",
+      "images_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "index_offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "size",
+      1
+     ],
+     [
+      "uint64_t",
+      "hash",
+      1
+     ]
+    ],
+    "hao_swmd_region_index": [
+     [
+      "uint8_t",
+      "guest",
+      16
+     ],
+     [
+      "uint8_t",
+      "cdhash",
+      20
+     ],
+     [
+      "uint32_t",
+      "hash_type",
+      1
+     ],
+     [
+      "uint32_t",
+      "guests",
+      1
+     ],
+     [
+      "uint32_t",
+      "reserved",
+      1
+     ],
+     [
+      "uint64_t",
+      "offset",
+      1
+     ],
+     [
+      "uint64_t",
+      "size",
+      1
+     ],
+     [
+      "uint64_t",
+      "hash",
+      1
+     ]
+    ]
+   }
+  },
+  "literals": {
+   "fnv_basis": 14695981039346656037,
+   "fnv_prime": 1099511628211,
+   "region_align": 16,
+   "region_file_version": 1
+  },
+  "sidecar": {
+   "fields": [
+    [
+     "char",
+     "magic",
+     8
+    ],
+    [
+     "uint32_t",
+     "version",
+     1
+    ],
+    [
+     "uint32_t",
+     "size",
+     1
+    ],
+    [
+     "uint8_t",
+     "cache",
+     16
+    ],
+    [
+     "uint64_t",
+     "provider",
+     1
+    ],
+    [
+     "uint64_t",
+     "reserved",
+     1
+    ]
+   ],
+   "magic": "HAOCACHE",
+   "magic_bytes": 8,
+   "name": "hao-cache-provider",
+   "version": 1
+  },
+  "src/swmd_provider.c": {
+   "bodies": {
+    "hao_swmd_provider_find": "62f6995a7a3e09dc",
+    "hao_swmd_provider_valid": "7509257c7149e967"
+   },
+   "prototypes": {
+    "hao_swmd_provider_find": "const void*hao_swmd_provider_find(const hao_swmd_provider*provider,unsigned family,uintptr_t constructor,size_t count,const uintptr_t*arguments)",
+    "hao_swmd_provider_valid": "int hao_swmd_provider_valid(const hao_swmd_provider*provider)"
+   }
+  },
+  "src/swmd_region.c": {
+   "bodies": {
+    "align16": "e3bf44f0411aa121",
+    "compare_key": "8d01130ffacd9154",
+    "hao_swmd_region_check": "fb81b9d5da075e48",
+    "hao_swmd_region_file": "aab93eb125643395",
+    "hao_swmd_region_find": "075efe772c8574c5",
+    "hao_swmd_region_hash": "856a60906b57186d"
+   },
+   "prototypes": {
+    "align16": "static uint64_t align16(uint64_t value)",
+    "compare_key": "static int compare_key(const hao_swmd_region_index*row,const uint8_t guest[16],const uint8_t cdhash[20],uint32_t hash_type)",
+    "hao_swmd_region_check": "bool hao_swmd_region_check(const void*region,size_t size)",
+    "hao_swmd_region_file": "const void*hao_swmd_region_file(const void*file,size_t size,const uint8_t cache[16],size_t*region_size)",
+    "hao_swmd_region_find": "const void*hao_swmd_region_find(const void*region,const uint8_t guest[16],const uint8_t cdhash[20],uint32_t hash_type,size_t*entry_size)",
+    "hao_swmd_region_hash": "uint64_t hao_swmd_region_hash(const void*data,size_t size)"
+   }
+  }
+ },
+ "commit": "e0422273b6c78d35b065c903c2342cb3205b5286",
+ "files": {
+  "include/hao/swmd.h": "c6b9535030e0ad7a0cd134cd4ccd6d3387a2f312f3f7ff76ee8b39499ae443d1",
+  "include/hao/swmd_graph.h": "e06f11eb70b5c8ae6eeaca29dbff56bd1ba62c7f45ce38c56aba59db232a3f75",
+  "include/hao/swmd_provider.h": "31b582ba8cdda1304f9f451529b2b40079a14c8d8f7f841fce58818bb2ec2623",
+  "include/hao/swmd_region.h": "916504851f4fcb5f8c88001806a3e13be1748dd6cb57994f80f9dd4bb3a764d0",
+  "src/swmd_graph_runtime.inc": "8ad01e0b8db92287a170426cdf3469d73e8005be1e74e5557a5ee8bbe35c7b6b",
+  "src/swmd_provider.c": "18f8a38d625e899089c763a067ddea9ffa1066ade4a17dbc81da8b040a126bf2",
+  "src/swmd_region.c": "9f15929c2428da5fb4d6ac903a27bc65d78214bd98bc3196705edaab05d5184e"
+ },
+ "runtime": "hao-runtime"
+}
