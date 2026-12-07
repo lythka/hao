@@ -139,6 +139,30 @@ forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`),
 and later passes against a model of Swift's generic cache with requests held
 at barriers: one object per key in every interleaving, late witness and
 auxiliary refusals, repeated passes, singleton readiness (`swmd_late.c`).
+`swmd_real.c` drives the same admission against the host's real Swift
+runtime, on arm64 and on x86_64 under Rosetta: Swift's generic cache
+consults a prespecializations library from each entry's allocating owner, the
+call site the cache provider uses on the target, and the test keeps that
+library's map equal to the provider. With the app's owner held before its
+lookup, after a miss, or during completion, one object answers every request;
+compiled types with in-place initialization show the readiness check false
+before and true after their first access, and records naming them are
+refused, then admitted, with behaviour equal to a run without admission.
+`swmd_real.c` also compiles the runtime's own guest-record code and runs its
+argument check while a type's initialization is held inside the Swift
+runtime: a pass before release refuses, a pass after it admits.
+Admission against an installed cache's provider runs only on the target:
+`tests/target/swmd_identity` is a translated program asking from several
+threads for records admitted at launch and by a later pass, refused because
+it built them first, and never ready; it requires one object per key.
+`tests/target/swmd_interleave` fixes the order there: a native library
+inserted into the process holds a key's allocating owner, translated or
+native, before its provider lookup or after a miss, until the later pass asks
+for that key, which it does after publishing it. Translated and native
+threads ask meanwhile; the owner held before its lookup must adopt the
+published record, the one held after a miss must keep its own object, and
+every request must get the same object. `guest/swmd-interleave` runs the
+same holds on the host, where no provider answers.
 
 Generic class instantiations are generic records too. A class record is
 Swift's whole allocation in unrealized form (prefix, header, members, then the
@@ -147,7 +171,6 @@ by word against its descriptor, pattern and superclass before publication
 (`src/swmd_class.c`); classes with stored properties of their own, async or
 dynamic methods, run-time metadata initialization or a resilient or generic
 superclass are refused (`tests/host/swmd_class.sh`).
-Admission against a real provider cache runs only on the target.
 
 ### Shared-cache prespecialization
 

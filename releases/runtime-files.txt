@@ -621,6 +621,7 @@ tests/guest/svcarriers.sh
 tests/guest/svcarriers.swift
 tests/guest/svdeep.sh
 tests/guest/svdeep.swift
+tests/guest/swmd_interleave.sh
 tests/guest/svfacts.facts
 tests/guest/svfacts.sh
 tests/guest/svfacts.swift
@@ -847,6 +848,10 @@ tests/host/swmd_class.sh
 tests/host/swmd_class.swift
 tests/host/swmd_class_publish.c
 tests/host/swmd_late.c
+tests/host/swmd_real.c
+tests/host/swmd_real_prod.c
+tests/host/swmd_real.swift
+tests/host/swmd_real_data.c
 tests/host/swmd_region.c
 tests/host/test_x86_emit.c
 tests/host/traps.c
@@ -1099,3 +1104,7 @@ tests/host/bare-witness.sh
 tests/guest/cached_access.c
 tests/guest/cached_access.sh
 tests/aot/cached_access.sh
+tests/target/README.md
+tests/target/swmd_hold.c
+tests/target/swmd_identity.swift
+tests/target/swmd_interleave.swift
