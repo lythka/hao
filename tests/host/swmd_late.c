@@ -491,7 +491,9 @@ static void transitive_readiness(void)
 
 /* ---- 5: at first request ---- */
 
-enum { FW, FG1, FG2, FG3, FG4, FG5, FG6, FG7, FC1, FC2, FG8, FG9, FG10, FG11, FN };
+/* FG8B and FG12B: FG8's and FG12's constructor and type argument, another
+ * conformance (records sharing the type index). */
+enum { FW, FG1, FG2, FG3, FG4, FG5, FG6, FG7, FC1, FC2, FG8, FG8B, FG12, FG12B, FG9, FG10, FG11, FN };
 static hao_swmd_graph_object fobjects[FN];
 static hao_swmd_graph_ref fkeys[3 * FN];
 static hao_swmd_graph_relocation freloc[FN];
@@ -501,7 +503,7 @@ static uint8_t fready[FN], fwhy[FN], fguest[FN];
 static bool fnot_ready[FN];
 static gate *fhold[FN];
 static unsigned fprepared[FN], fhook_calls;
-static const uintptr_t wt_a[1] = {0x5000}, wt_b[1] = {0x5000}, wt_other[1] = {0x5001};
+static const uintptr_t wt_a[1] = {0x5000}, wt_b[1] = {0x5000}, wt_other[1] = {0x5001}, wt_third[1] = {0x5002};
 static hao_swmd_admission fa;
 static hao_swmd_graph_view fview;
 
@@ -573,6 +575,11 @@ static void fobject(unsigned i, unsigned family, int named, int relocates)
 static const void *first_get(unsigned i) { return swift_get(fconstructor(i), fresolve(&fkeys[3 * i + 1])); }
 static void *first_get_thread(void *i) { return (void *)first_get((unsigned)(uintptr_t)i); }
 static gate start_line;
+static void *admit_same12(void *arguments)
+{
+    bool decided;
+    return (void *)hao_swmd_admit_request(&fa, fconstructor(FG12), arguments, &decided);
+}
 static void *first_get_together(void *i) { gate_pass(&start_line); return (void *)first_get((unsigned)(uintptr_t)i); }
 
 static void first_requests(void)
@@ -587,16 +594,23 @@ static void first_requests(void)
     fobject(FC1, HAO_SWMD_GENERIC, -1, FC2);
     fobject(FC2, HAO_SWMD_GENERIC, -1, FC1);
     fobject(FG11, HAO_SWMD_GENERIC, -1, FG10);
-    fobjects[FG8].key_count = 3;                                   /* (type, witness table) */
-    fkeys[3 * FG8 + 2] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = (uintptr_t)wt_a};
+    /* (type, witness table): FG8 and FG12 conformance 0x5000, FG8B and FG12B 0x5001. */
+    static const unsigned witnessed[4][2] = {{FG8, FG8}, {FG8B, FG8}, {FG12, FG12}, {FG12B, FG12}};
+    for (unsigned k = 0; k < 4; k++) {
+        unsigned i = witnessed[k][0], like = witnessed[k][1];
+        fobjects[i].key_count = 3;
+        fkeys[3 * i] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = fconstructor(like)};
+        fkeys[3 * i + 1] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = 0x3000 + like};
+        fkeys[3 * i + 2] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = (uintptr_t)(i == like ? wt_a : wt_other)};
+    }
     fview = (hao_swmd_graph_view){.objects = fobjects, .keys = fkeys, .relocations = freloc};
     hao_swmd_provider_entry *entries = calloc(FN, sizeof *entries);
     static hao_swmd_provider_entry *by_object[FN];
     static unsigned object_of[FN];
     static uintptr_t words[3 * FN];
-    for (unsigned i = 0; i < FN; i++) {               /* constructors ascend with the index: already sorted */
+    for (unsigned i = 0; i < FN; i++) {               /* constructors never descend with the index: already sorted */
         words[3 * i + 1] = fresolve(&fkeys[3 * i + 1]);
-        entries[i] = (hao_swmd_provider_entry){fconstructor(i), &words[3 * i + 1], NULL, fobjects[i].family, 1,
+        entries[i] = (hao_swmd_provider_entry){fkeys[3 * i].offset, &words[3 * i + 1], NULL, fobjects[i].family, 1,
                                                fobjects[i].types, 0};
         by_object[i] = &entries[i]; object_of[i] = i;
     }
@@ -636,11 +650,40 @@ static void first_requests(void)
     assert(own7 != &fstorage[FG7] && fready[FG7] == HAO_SWMD_REFUSED && fwhy[FG7] == GR_DEPENDENCY);
     /* A cycle: refused, nothing waits. */
     assert(first_get(FC1) != &fstorage[FC1] && fready[FC1] == HAO_SWMD_REFUSED && fready[FC2] == HAO_SWMD_REFUSED);
-    /* Witness arguments: another conformance is another key (the record stays
-     * undecided); another table of the same conformance is this key. */
-    const void *const other[2] = {(const void *)(0x3000 + FG8), wt_other}, *const same[2] = {(const void *)(0x3000 + FG8), wt_b};
-    assert(!hao_swmd_admit_request(&fa, fconstructor(FG8), other, &decided) && !decided && fready[FG8] == HAO_SWMD_DEFERRED);
+    /* Witness arguments: another conformance is another key. Before FG8 is
+     * decided, a request with FG8B's conformance leaves FG8 undecided and gets
+     * FG8B; another table of FG8's conformance is FG8's key. */
+    const void *const other[2] = {(const void *)(0x3000 + FG8), wt_other}, *const same[2] = {(const void *)(0x3000 + FG8), wt_b},
+                      *const third[2] = {(const void *)(0x3000 + FG8), wt_third};
+    assert(hao_swmd_admit_request(&fa, fconstructor(FG8), other, &decided) == &fstorage[FG8B] && decided);
+    assert(fready[FG8] == HAO_SWMD_DEFERRED && fready[FG8B] == HAO_SWMD_ACCEPTED);
     assert(hao_swmd_admit_request(&fa, fconstructor(FG8), same, &decided) == &fstorage[FG8] && decided);
+    /* Accepted records answer only their complete key: a third conformance
+     * gets nothing (Swift builds it), and each accepted key keeps its record. */
+    assert(!hao_swmd_admit_request(&fa, fconstructor(FG8), third, &decided) && !decided);
+    assert(fready[FG8] == HAO_SWMD_ACCEPTED && fready[FG8B] == HAO_SWMD_ACCEPTED);
+    assert(hao_swmd_admit_request(&fa, fconstructor(FG8), same, &decided) == &fstorage[FG8] && !decided);
+    assert(hao_swmd_admit_request(&fa, fconstructor(FG8), other, &decided) == &fstorage[FG8B] && !decided);
+    /* Distinct conformances while one key's owner is deciding (held in
+     * prepare): another conformance's request neither waits for it nor gets
+     * its object; the other record answers its own key. */
+    const void *const same12[2] = {(const void *)(0x3000 + FG12), wt_b},
+                      *const other12[2] = {(const void *)(0x3000 + FG12), wt_other},
+                      *const third12[2] = {(const void *)(0x3000 + FG12), wt_third};
+    gate held12; gate_init(&held12); fhold[FG12] = &held12;
+    pthread_t owner12;
+    pthread_create(&owner12, NULL, admit_same12, (void *)same12);
+    gate_wait_arrived(&held12);
+    assert(fready[FG12] == HAO_SWMD_DECIDING);
+    assert(!hao_swmd_admit_request(&fa, fconstructor(FG12), third12, &decided) && !decided);
+    assert(fready[FG12] == HAO_SWMD_DECIDING && fready[FG12B] == HAO_SWMD_DEFERRED);
+    assert(hao_swmd_admit_request(&fa, fconstructor(FG12), other12, &decided) == &fstorage[FG12B] && decided);
+    gate_open(&held12);
+    void *got12;
+    pthread_join(owner12, &got12);
+    fhold[FG12] = NULL;
+    assert(got12 == &fstorage[FG12] && fready[FG12] == HAO_SWMD_ACCEPTED && fprepared[FG12] == 1);
+    assert(!hao_swmd_admit_request(&fa, fconstructor(FG12), third12, &decided) && !decided);
     /* Many first requesters at once: one decision, one object. */
     pthread_t t[8];
     gate_init(&start_line);

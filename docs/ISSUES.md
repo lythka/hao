@@ -8803,6 +8803,22 @@ about 1.2-1.8 us; launch admission of an entry grows from 66 to 524 us between
 109 and 10,009 records, against 198 us to 119 ms when every record is
 admitted at launch. The entry hash checked when the region is read still
 grows with the entry (about 0.75 us per record of the test's size). A version
-2 cache keeps launch admission and the timed passes. Not measured on the
-target: it needs a cache family with a version 3 provider.
+2 cache keeps launch admission and the timed passes.
+
+Two defects were found after the first version 3 run on the target. The
+hook's state kept a pointer to the launch frame's context, so the first
+request after launch read freed stack memory (SIGSEGV in every process with
+deferred records); the state now holds its own copy, and the host test runs
+launch admission from a stack context that is overwritten afterwards. And an
+accepted record answered any request with its constructor and type
+arguments: records that differ only in witness arguments share the index, and
+the accepted path skipped the conformance comparison, so a different
+conformance could get another key's object. Every candidate's complete key is
+now compared (witness tables by conformance, pack records word for word)
+before an accepted object is returned, and the lookup continues past records
+of other conformances. Laptop test 2026-12-07 (MacBookPro9,2, 26B131), after
+the context fix: no crash reports, and a ControlCenter run admitted 1,277 records at launch
+and 2,918 more at first request. Not proven on the target: distinct
+conformances of one generic type through real Swift ownership; the host
+covers them against Swift's real runtime only for one conformance per key.
 

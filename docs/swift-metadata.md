@@ -147,7 +147,10 @@ its objects' dependencies must be canonical (a witness or auxiliary object
 published at launch; a generic one asked of Swift without blocking, which its
 own owner's hook decides), its checks must pass now (arguments ready: fixed,
 singleton-complete, or foreign canonical), and the request's witness
-arguments must have the record's conformances. An admitted object is returned
+arguments must have the record's conformances. The index holds records by
+constructor and type arguments, so records differing only in conformance share
+a slot chain: each candidate's complete key is compared, an accepted one's too,
+before it answers. An admitted object is returned
 to the owner, which makes it canonical as it does a catalog object; a refused
 one is never offered again and Swift builds the type. No lock is held across a
 Swift call, dependency requests never wait for a completion, and records on a

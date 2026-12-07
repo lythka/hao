@@ -317,6 +317,78 @@ static bool ensure(hao_swmd_admission *a, unsigned d, unsigned depth)
     return false;
 }
 
+/* Whether REQUEST (object I's key words after its constructor, as prepare
+ * resolved them) is the key Swift asks for with ARGUMENTS: GR_OK, or which
+ * part differs. Type arguments compare by address; witness arguments by
+ * conformance (their first word), as Swift's generic cache compares keys; a
+ * record with parameter packs word for word (swmd_pack.h). Reads only. */
+static unsigned key_compare(const hao_swmd_admission *a, unsigned i, const uintptr_t *request,
+                            const void *const *arguments)
+{
+    const hao_swmd_graph_object *o=&a->view->objects[i];
+    for (unsigned j=0;j+1<o->key_count;j++) {
+        uintptr_t mine=request[j],theirs=(uintptr_t)arguments[j];
+        if (j>=o->types && !(a->exact && a->exact[i])) {
+            if (!mine || !theirs) return GR_WITNESS_ARGUMENTS;
+            mine=*(const uintptr_t *)mine;theirs=*(const uintptr_t *)theirs;
+        }
+        if (mine!=theirs) return j<o->types?GR_KEY_MISMATCH:GR_WITNESS_ARGUMENTS;
+    }
+    return GR_OK;
+}
+
+/* Object I, whose constructor and type arguments are the request's, decided
+ * for this request by its key's allocating owner. False: I is not this key's
+ * record (another conformance) or cannot be decided here; the caller looks
+ * further. True: *ANSWER is the decision (NULL when refused). */
+static bool admit_object(hao_swmd_admission *a, unsigned object, const void *const *arguments, bool *decided,
+                         const void **answer)
+{
+    *answer=0;
+    uint8_t state=state_of(a,object);
+    const hao_swmd_graph_object *o=&a->view->objects[object];
+    const uintptr_t *request=a->requests+o->key_start+1;
+    /* Accepted: its request words are final (written before ACCEPTED was
+     * released); it answers only its own complete key. */
+    if (state==HAO_SWMD_ACCEPTED) {
+        if (key_compare(a,object,request,arguments)!=GR_OK) return false;
+        *answer=(const void *)a->values[object];
+        return true;
+    }
+    if ((state!=HAO_SWMD_DEFERRED && state!=HAO_SWMD_UNTRIED) ||
+        !__atomic_compare_exchange_n(&a->ready[object],&state,HAO_SWMD_DECIDING,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return false;
+    unsigned why=GR_OK;
+    uintptr_t candidate=0;
+    if (!named_canonical(a,object,0)) why=GR_DEPENDENCY;
+    else if ((why=a->prepare(a->ctx,object,&candidate))==GR_OK) {
+        /* The record's key, as prepare resolved it, is this request's. */
+        if (key_compare(a,object,request,arguments)!=GR_OK) {
+            /* Another key (the record's conformances differ from this
+             * request's): the record stays undecided for its own key. Its
+             * storage was written but never handed out. */
+            __atomic_store_n(&a->ready[object],state,__ATOMIC_RELEASE);
+            return false;
+        }
+        why=a->shape(a->ctx,object,request);
+        /* Ready for use by others before it is returned (a class record is
+         * registered with the Objective-C runtime, as Swift's completion does). */
+        if (why==GR_OK && a->publish) why=a->publish(a->ctx,object,candidate);
+    }
+    *decided=true;
+    if (why!=GR_OK) {
+        a->why[object]=(uint8_t)why;
+        __atomic_store_n(&a->ready[object],HAO_SWMD_REFUSED,__ATOMIC_RELEASE);
+        return true;
+    }
+    a->values[object]=candidate;a->guest_keys[object]=1;a->why[object]=GR_OK;
+    if (a->settled) a->settled[object]=1;
+    __atomic_store_n(&a->ready[object],HAO_SWMD_ACCEPTED,__ATOMIC_RELEASE);
+    if (a->adopted) a->adopted(a->ctx,candidate);
+    *answer=(const void *)candidate;
+    return true;
+}
+
 const void *hao_swmd_admit_request(hao_swmd_admission *a, uintptr_t descriptor, const void *const *arguments,
                                    bool *decided)
 {
@@ -332,61 +404,17 @@ const void *hao_swmd_admit_request(hao_swmd_admission *a, uintptr_t descriptor, 
     uint64_t words[64];
     for (unsigned j=0;j<types;j++)
         if (!arguments || !a->normalize(a->ctx,(uintptr_t)arguments[j],&ref) || !(words[j]=normal(&ref))) return 0;
-    unsigned object=0;
+    /* Every record with this constructor and these type arguments, until one
+     * is this complete key's: records differing only in witness arguments
+     * share the type index. */
     for (uint32_t at=key_hash(constructor,words,types)&x->mask;x->slots[at];at=(at+1)&x->mask) {
         unsigned i=x->slots[at]-1;
         const hao_swmd_graph_object *o=&a->view->objects[i];
         if (normal(&a->view->keys[o->key_start])!=constructor) continue;
         unsigned j=0;
         while (j<types && normal(&a->view->keys[o->key_start+1+j])==words[j]) j++;
-        if (j==types) {object=i+1;break;}
+        const void *answer;
+        if (j==types && admit_object(a,i,arguments,decided,&answer)) return answer;
     }
-    if (!object--) return 0;
-    uint8_t state=state_of(a,object);
-    if (state==HAO_SWMD_ACCEPTED) return (const void *)a->values[object];
-    if ((state!=HAO_SWMD_DEFERRED && state!=HAO_SWMD_UNTRIED) ||
-        !__atomic_compare_exchange_n(&a->ready[object],&state,HAO_SWMD_DECIDING,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
-        return 0;
-    *decided=true;
-    const hao_swmd_graph_object *o=&a->view->objects[object];
-    unsigned why=GR_OK;
-    bool other_key=false;
-    uintptr_t candidate=0;
-    const uintptr_t *request=a->requests+o->key_start+1;
-    if (!named_canonical(a,object,0)) why=GR_DEPENDENCY;
-    else if ((why=a->prepare(a->ctx,object,&candidate))==GR_OK) {
-        /* The record's key, as prepare resolved it, is this request's:
-         * witness arguments compared by conformance (their first word). */
-        for (unsigned j=0;j+1<o->key_count && why==GR_OK;j++) {
-            uintptr_t mine=request[j],theirs=(uintptr_t)arguments[j];
-            if (j>=o->types && !(a->exact && a->exact[object])) {
-                if (!mine || !theirs) {why=GR_WITNESS_ARGUMENTS;break;}
-                mine=*(const uintptr_t *)mine;theirs=*(const uintptr_t *)theirs;
-            }
-            if (mine!=theirs) why=j<o->types?GR_KEY_MISMATCH:GR_WITNESS_ARGUMENTS;
-        }
-        other_key=why!=GR_OK;
-        if (why==GR_OK) why=a->shape(a->ctx,object,request);
-        /* Ready for use by others before it is returned (a class record is
-         * registered with the Objective-C runtime, as Swift's completion does). */
-        if (why==GR_OK && a->publish) why=a->publish(a->ctx,object,candidate);
-    }
-    if (other_key) {
-        /* Another key (the record's conformances differ from this request's):
-         * the record stays undecided for its own key. Its storage was written
-         * but never handed out. */
-        __atomic_store_n(&a->ready[object],state,__ATOMIC_RELEASE);
-        *decided=false;
-        return 0;
-    }
-    if (why!=GR_OK) {
-        a->why[object]=(uint8_t)why;
-        __atomic_store_n(&a->ready[object],HAO_SWMD_REFUSED,__ATOMIC_RELEASE);
-        return 0;
-    }
-    a->values[object]=candidate;a->guest_keys[object]=1;a->why[object]=GR_OK;
-    if (a->settled) a->settled[object]=1;
-    __atomic_store_n(&a->ready[object],HAO_SWMD_ACCEPTED,__ATOMIC_RELEASE);
-    if (a->adopted) a->adopted(a->ctx,candidate);
-    return (const void *)candidate;
+    return 0;
 }
