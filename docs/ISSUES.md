@@ -8760,5 +8760,20 @@ readiness rule. A host test checks the three storage classes over its own
 struct, enum and class as the real Swift runtime instantiates them, as
 relocated copies and as mutants (every checked word), and runs collection,
 bridging, cast and messaging uses on records published through the generic
-cache's allocation path; arm64 and x86_64 agree. Not yet captured from apps
-or measured on a target.
+cache's allocation path; arm64 and x86_64 agree.
+
+Follow-up: admission registers each class record with the Objective-C runtime
+(`objc_readClassPair`, in place) before its value is set, as Swift's own
+completion registers a class it instantiates, instead of relying on the
+Objective-C runtime accepting an unregistered heap class on first message.
+The superclass must be static metadata in a loaded image. Entries carry class
+records only with graph feature bit 0, so runtimes that predate them refuse
+that app's entry instead of misreading it. Covered further by a library
+generic class (subclass of a record, runtime subclass, deinit), each refused
+kind with its reason, and a record admitted through the runtime's own
+preparation, check, registration and enrollment against the real Swift
+runtime with the owner held before its lookup and after a miss. Measured on
+one system app's capture: 87 of the 114 generic class types it builds
+at run time have this shape with convertible arguments; the others have
+stored properties or an Objective-C ancestor. Not yet captured with the class
+observer or run on a target.

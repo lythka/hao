@@ -168,9 +168,30 @@ Generic class instantiations are generic records too. A class record is
 Swift's whole allocation in unrealized form (prefix, header, members, then the
 pattern's metaclass and RO data), copied into writable memory and checked word
 by word against its descriptor, pattern and superclass before publication
-(`src/swmd_class.c`); classes with stored properties of their own, async or
-dynamic methods, run-time metadata initialization or a resilient or generic
-superclass are refused (`tests/host/swmd_class.sh`).
+(`src/swmd_class.c`); classes with stored properties of their own (actors
+among them), async or dynamic methods, run-time metadata initialization, a
+resilient, generic, Objective-C or missing superclass are refused. The
+superclass must be static metadata in an image the process loaded. Before its
+value is set, admission registers the copy with the Objective-C runtime in
+place (`objc_readClassPair`, as Swift's own completion does for a class it
+instantiates); the class stays unrealized and lazily named until first use. A
+candidate withdrawn afterwards stays registered, unrealized and unnamed, never
+listed or found by name. Class records come only from entries whose graph
+header sets feature bit 0 (`HAO_SWMD_GRAPH_CLASSES`); a runtime refuses an
+entry with a feature bit it does not know, so older runtimes refuse such an
+entry for that app and keep ordinary construction. `tests/host/swmd_class.sh`
+(arm64 and x86_64) checks the storage classes and a library generic class as
+Swift makes them, copies, mutants and each refused kind, then uses records
+registered and published through Swift's prespecialization hook: collections,
+bridging, casts, conformances, a Swift subclass of a record, an Objective-C
+runtime subclass the object is moved to and back, `Mirror`, weak references
+and deinit, the same as an ordinary run. `swmd_real.c` builds a
+`_ContiguousArrayStorage` record as the producer writes one (local, cache and
+guest relocations) and admits it through the runtime's own preparation, class
+check, registration and enrollment: admitted first, the app's object first,
+the owner held before its lookup and after a miss (held in its own
+registration), and a mutated record refused; behaviour equals a run without
+admission.
 
 ### Shared-cache prespecialization
 
