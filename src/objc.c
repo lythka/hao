@@ -868,21 +868,31 @@ static void class_realized(uint64_t c, bool force)
  * swift_getSingletonMetadata, which the guest's metadata accessor calls for
  * every request, returns the metadata in x0 and its state in x1 (0:
  * complete); a class already handled costs two lock-free probes. */
-#define NSWIFT_CLS 5
+#define NSWIFT_CLS 6
 static void *swift_cls_fn[NSWIFT_CLS];
 static const char *const swift_cls_names[NSWIFT_CLS] = {
     "_swift_initClassMetadata2", "_swift_updateClassMetadata2", "_swift_initClassMetadata", "_swift_updateClassMetadata",
-    "_swift_getSingletonMetadata",
+    "_swift_getSingletonMetadata", "_swift_getForeignTypeMetadata",
 };
+/* swift_getForeignTypeMetadata(request, candidate) answers the canonical copy
+ * of an imported C type's metadata (x0) and its state (x1): which copy the
+ * app's own uniquing chose, which guest-record admission accepts as an
+ * argument (src/swmd_ready.h). Nothing about the call is changed. */
 static void trap_swift_class_init(hao_thread *t, uint64_t k)
 {
     hao_cpu *c = &t->cpu;
-    uint64_t cls = c->x[0];
+    uint64_t cls = c->x[0], candidate = c->x[1];
     hao_thunk_native_args(t);
     if (k == 4) cls = 0;   /* the result names it */
     t->native_calls++;
     hao_native_invoke((uint64_t)(uintptr_t)swift_cls_fn[k], c, 16);
-    if (k == 4) class_realized(c->x[1] == 0 ? c->x[0] : 0, true);
+    if (k == 5) {
+        hao_swmd_foreign_note(candidate, c->x[0], c->x[1]);
+        /* counted as before the trap bound it (HAO_METADATA_COUNT, runtime.c native_call_counted) */
+        int entry = hao_opt.metadata_count ? hao_metacount_entry((uint64_t)(uintptr_t)swift_cls_fn[k]) : -1;
+        if (entry >= 0) hao_metacount_note(entry, c->x[0]);
+    }
+    else if (k == 4) class_realized(c->x[1] == 0 ? c->x[0] : 0, true);
     else class_realized(cls, false);
 }
 static hao_name_index swift_cls_ix = HAO_NAME_INDEX(swift_cls_names, NULL);

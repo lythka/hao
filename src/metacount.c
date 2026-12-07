@@ -196,6 +196,8 @@ static void report(const char *why)
             (unsigned long long)(total[MC_CACHE] + total[MC_BUILT] + total[MC_REPEAT] + total[MC_NULL] + total[MC_PREBUILT]),
             (unsigned long long)total[MC_CACHE], (unsigned long long)total[MC_BUILT], (unsigned long long)total[MC_REPEAT],
             (unsigned long long)total[MC_NULL], (unsigned long long)total[MC_PREBUILT]);
+    char first[640];
+    if (hao_swmd_first_requests(first, sizeof first)) { hao_diag_prefix(f); fprintf(f, "hao-metadata: %s\n", first); }
     for (size_t i = 0; i < n; i++) {
         const uint64_t *m = (const uint64_t *)(uintptr_t)list[i].metadata;
         uint64_t kind = m[0] > 0x7ff ? 0 : m[0];

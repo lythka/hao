@@ -20,7 +20,18 @@
  *    that never becomes ready; a further pass changes no answer.
  * 4. Singleton readiness (src/swmd_ready.h): cache zero (not yet, or in
  *    progress), complete, another address, the wrong descriptor kinds, a
- *    resilient superclass, and a record whose arguments are not all ready. */
+ *    resilient superclass, and a record whose arguments are not all ready.
+ * 5. At first request (provider version 3): the model's owner calls the
+ *    provider's miss hook after its map lookup missed, as the cache runtime
+ *    does. Launch defers every generic object no witness names; a first
+ *    request admits the key's object (one hook decision per key, every
+ *    requester gets it); an argument that is another record's object; a
+ *    dependency by relocation registered through the cache on the same thread
+ *    (its own hook decides it); not ready at the first request: refused for
+ *    good, and so is what names it; a cycle refused without waiting; witness
+ *    arguments matched by conformance; many first requesters at once; an
+ *    owner held inside its decision while others ask for the key and for a
+ *    key that needs it. Foreign readiness observation (src/swmd_ready.h). */
 #include "../../src/swmd_admit.h"
 #include "../../src/swmd_ready.h"
 #include <assert.h>
@@ -103,6 +114,10 @@ static const void *swift_get(uintptr_t descriptor, uintptr_t argument)
     gate_pass(before);
     /* The owner: the original answer (none here), then the guest map. */
     const void *found = hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, descriptor, 0, &argument);
+    if (!found) {
+        const void *const words[1] = {(const void *)argument};
+        found = hao_swmd_provider_miss(&provider, (const void *)descriptor, words);
+    }
     gate_pass(after);
     const void *v = found ? found : &ordinary[i];
     pthread_mutex_lock(&cache_lock);
@@ -474,6 +489,210 @@ static void transitive_readiness(void)
     assert(ready[0] == 1 && answer(0) == &storage[1][0] && swift_get(KEY0) == &storage[1][0]);
 }
 
+/* ---- 5: at first request ---- */
+
+enum { FW, FG1, FG2, FG3, FG4, FG5, FG6, FG7, FC1, FC2, FG8, FG9, FG10, FG11, FN };
+static hao_swmd_graph_object fobjects[FN];
+static hao_swmd_graph_ref fkeys[3 * FN];
+static hao_swmd_graph_relocation freloc[FN];
+static uintptr_t frequests[3 * FN], fvalues[FN];
+static int fstorage[FN];
+static uint8_t fready[FN], fwhy[FN], fguest[FN];
+static bool fnot_ready[FN];
+static gate *fhold[FN];
+static unsigned fprepared[FN], fhook_calls;
+static const uintptr_t wt_a[1] = {0x5000}, wt_b[1] = {0x5000}, wt_other[1] = {0x5001};
+static hao_swmd_admission fa;
+static hao_swmd_graph_view fview;
+
+static uintptr_t fconstructor(unsigned i) { return 0x1000 + 16 * i; }
+static uintptr_t fresolve(const hao_swmd_graph_ref *r)
+{
+    if (r->kind == HAO_SWMD_REF_OBJECT) return __atomic_load_n(&fready[r->index], __ATOMIC_ACQUIRE) == HAO_SWMD_ACCEPTED ?
+                                                   fvalues[r->index] : 0;
+    return r->offset;
+}
+static unsigned fprepare(void *ctx, unsigned i, uintptr_t *candidate)
+{
+    (void)ctx;
+    gate_pass(fhold[i]);
+    fprepared[i]++;
+    if (fnot_ready[i]) return GR_GUEST_TYPE;
+    for (unsigned j = 1; j < fobjects[i].key_count; j++)
+        if (!(frequests[fobjects[i].key_start + j] = fresolve(&fkeys[fobjects[i].key_start + j]))) return GR_KEY;
+    for (unsigned j = 0; j < fobjects[i].relocation_count; j++)
+        if (!fresolve(&freloc[fobjects[i].relocation_start + j].reference)) return GR_RELOCATION;
+    *candidate = (uintptr_t)&fstorage[i];
+    return GR_OK;
+}
+static bool frequest(void *ctx, unsigned i, uintptr_t *key)
+{
+    (void)ctx;
+    for (unsigned j = 0; j < fobjects[i].key_count; j++)
+        if (!(key[j] = fresolve(&fkeys[fobjects[i].key_start + j]))) return false;
+    return true;
+}
+static bool fnormalize(void *ctx, uintptr_t address, hao_swmd_graph_ref *out)
+{
+    (void)ctx;
+    *out = (hao_swmd_graph_ref){0};
+    if (address >= (uintptr_t)fstorage && address < (uintptr_t)(fstorage + FN)) {
+        unsigned i = (unsigned)((int *)address - fstorage);
+        if (__atomic_load_n(&fready[i], __ATOMIC_ACQUIRE) != HAO_SWMD_ACCEPTED || fvalues[i] != address) return false;
+        out->kind = HAO_SWMD_REF_OBJECT; out->index = i; return true;
+    }
+    if (address >= 0x1000 && address < 0x4000) { out->kind = HAO_SWMD_REF_GUEST; out->offset = address; return true; }
+    return false;
+}
+static const void *fenroll(void *ctx, unsigned i, uintptr_t c, const uintptr_t *request, uintptr_t *state)
+{
+    (void)ctx; (void)i;
+    *state = 0;
+    return swift_get(c, request[0]);
+}
+static const void *fhook(const void *descriptor, const void *const *arguments)
+{
+    __atomic_fetch_add(&fhook_calls, 1, __ATOMIC_RELAXED);
+    bool decided;
+    return hao_swmd_admit_request(&fa, (uintptr_t)descriptor, arguments, &decided);
+}
+/* Object I: key (constructor, ARG) where ARG is a type (0x3000 + I) or the
+ * object NAMED; RELOCATES: another object it names by relocation. */
+static void fobject(unsigned i, unsigned family, int named, int relocates)
+{
+    fobjects[i] = (hao_swmd_graph_object){.family = family, .key_start = 3 * i, .key_count = 2,
+                                          .types = family == HAO_SWMD_GENERIC ? 1 : 0, .relocation_start = i};
+    fkeys[3 * i] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = fconstructor(i)};
+    fkeys[3 * i + 1] = named >= 0 ? (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_OBJECT, .index = (uint32_t)named}
+                                  : (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = 0x3000 + i};
+    if (relocates >= 0) {
+        fobjects[i].relocation_count = 1;
+        freloc[i] = (hao_swmd_graph_relocation){0, {.kind = HAO_SWMD_REF_OBJECT, .index = (uint32_t)relocates}};
+    }
+}
+static const void *first_get(unsigned i) { return swift_get(fconstructor(i), fresolve(&fkeys[3 * i + 1])); }
+static void *first_get_thread(void *i) { return (void *)first_get((unsigned)(uintptr_t)i); }
+static gate start_line;
+static void *first_get_together(void *i) { gate_pass(&start_line); return (void *)first_get((unsigned)(uintptr_t)i); }
+
+static void first_requests(void)
+{
+    cache_reset();
+    memset(fready, 0, sizeof fready); memset(fwhy, 0, sizeof fwhy); memset(fvalues, 0, sizeof fvalues);
+    for (unsigned i = 0; i < FN; i++) fobject(i, HAO_SWMD_GENERIC, -1, -1);
+    fobject(FW, HAO_SWMD_WITNESS, FG1, -1);
+    fobject(FG3, HAO_SWMD_GENERIC, FG2, -1);
+    fobject(FG4, HAO_SWMD_GENERIC, -1, FG5);
+    fobject(FG7, HAO_SWMD_GENERIC, -1, FG6);
+    fobject(FC1, HAO_SWMD_GENERIC, -1, FC2);
+    fobject(FC2, HAO_SWMD_GENERIC, -1, FC1);
+    fobject(FG11, HAO_SWMD_GENERIC, -1, FG10);
+    fobjects[FG8].key_count = 3;                                   /* (type, witness table) */
+    fkeys[3 * FG8 + 2] = (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = (uintptr_t)wt_a};
+    fview = (hao_swmd_graph_view){.objects = fobjects, .keys = fkeys, .relocations = freloc};
+    hao_swmd_provider_entry *entries = calloc(FN, sizeof *entries);
+    static hao_swmd_provider_entry *by_object[FN];
+    static unsigned object_of[FN];
+    static uintptr_t words[3 * FN];
+    for (unsigned i = 0; i < FN; i++) {               /* constructors ascend with the index: already sorted */
+        words[3 * i + 1] = fresolve(&fkeys[3 * i + 1]);
+        entries[i] = (hao_swmd_provider_entry){fconstructor(i), &words[3 * i + 1], NULL, fobjects[i].family, 1,
+                                               fobjects[i].types, 0};
+        by_object[i] = &entries[i]; object_of[i] = i;
+    }
+    fa = (hao_swmd_admission){.view = &fview, .n = FN, .provider = &provider, .map = calloc(1, sizeof(hao_swmd_provider_map)),
+                              .entries = entries, .by_object = by_object, .object_of = object_of, .values = fvalues,
+                              .requests = frequests, .ready = fready, .why = fwhy, .guest_keys = fguest,
+                              .prepare = fprepare, .shape = shape, .enroll = fenroll,
+                              .request = frequest, .normalize = fnormalize};
+    /* Launch: only the witness and what it names; every other generic object deferred. */
+    assert(hao_swmd_admit_defer(&fa) == FN - 2);
+    unsigned registered, adopted;
+    bool published;
+    assert(hao_swmd_admit(&fa, &registered, &adopted, &published) && published && registered == 2);
+    assert(fready[FW] == HAO_SWMD_ACCEPTED && fready[FG1] == HAO_SWMD_ACCEPTED && fprepared[FG2] == 0);
+    for (unsigned i = FG2; i < FN; i++) assert(fready[i] == HAO_SWMD_DEFERRED && fwhy[i] == GR_DEFERRED);
+    fa.late = true;
+    __atomic_store_n(&provider.miss, fhook, __ATOMIC_RELEASE);
+    for (unsigned i = 0; i < FN; i++) fprepared[i] = 0;
+
+    /* A first request: its owner's hook admits the object; later requests hit. */
+    const void *g2 = first_get(FG2);
+    assert(g2 == &fstorage[FG2] && fready[FG2] == HAO_SWMD_ACCEPTED && first_get(FG2) == g2 && fprepared[FG2] == 1);
+    /* An argument that is another record's object. */
+    assert(first_get(FG3) == &fstorage[FG3]);
+    /* A dependency by relocation: registered through the cache first, on this thread. */
+    assert(first_get(FG4) == &fstorage[FG4] && fready[FG5] == HAO_SWMD_ACCEPTED && first_get(FG5) == &fstorage[FG5]);
+    /* Not ready at its first request: refused for good (Swift's own object),
+     * and so is what names it, even once the argument is ready. */
+    fnot_ready[FG6] = true;
+    const void *own6 = first_get(FG6);
+    assert(own6 != &fstorage[FG6] && fready[FG6] == HAO_SWMD_REFUSED && fwhy[FG6] == GR_GUEST_TYPE);
+    fnot_ready[FG6] = false;
+    bool decided;
+    const void *const again[1] = {(const void *)(0x3000 + FG6)};
+    assert(!hao_swmd_admit_request(&fa, fconstructor(FG6), again, &decided) && !decided && first_get(FG6) == own6);
+    const void *own7 = first_get(FG7);
+    assert(own7 != &fstorage[FG7] && fready[FG7] == HAO_SWMD_REFUSED && fwhy[FG7] == GR_DEPENDENCY);
+    /* A cycle: refused, nothing waits. */
+    assert(first_get(FC1) != &fstorage[FC1] && fready[FC1] == HAO_SWMD_REFUSED && fready[FC2] == HAO_SWMD_REFUSED);
+    /* Witness arguments: another conformance is another key (the record stays
+     * undecided); another table of the same conformance is this key. */
+    const void *const other[2] = {(const void *)(0x3000 + FG8), wt_other}, *const same[2] = {(const void *)(0x3000 + FG8), wt_b};
+    assert(!hao_swmd_admit_request(&fa, fconstructor(FG8), other, &decided) && !decided && fready[FG8] == HAO_SWMD_DEFERRED);
+    assert(hao_swmd_admit_request(&fa, fconstructor(FG8), same, &decided) == &fstorage[FG8] && decided);
+    /* Many first requesters at once: one decision, one object. */
+    pthread_t t[8];
+    gate_init(&start_line);
+    unsigned calls = fhook_calls;
+    for (unsigned k = 0; k < 8; k++) pthread_create(&t[k], NULL, first_get_together, (void *)(uintptr_t)FG9);
+    gate_open(&start_line);
+    for (unsigned k = 0; k < 8; k++) { void *got; pthread_join(t[k], &got); assert(got == &fstorage[FG9]); }
+    assert(fhook_calls == calls + 1 && fprepared[FG9] == 1);
+    /* An owner held inside its decision (prepare): requesters of the key wait
+     * for it; a request whose record needs that object by relocation waits
+     * in registration and gets the same decision. */
+    gate held; gate_init(&held); fhold[FG10] = &held;
+    pthread_t owner, waiter, dependent;
+    pthread_create(&owner, NULL, first_get_thread, (void *)(uintptr_t)FG10);
+    gate_wait_arrived(&held);
+    assert(fready[FG10] == HAO_SWMD_DECIDING);
+    pthread_create(&waiter, NULL, first_get_thread, (void *)(uintptr_t)FG10);
+    pthread_create(&dependent, NULL, first_get_thread, (void *)(uintptr_t)FG11);
+    wait_for_waiter();
+    gate_open(&held);
+    void *a10, *b10, *g11;
+    pthread_join(owner, &a10); pthread_join(waiter, &b10); pthread_join(dependent, &g11);
+    assert(a10 == &fstorage[FG10] && b10 == a10 && g11 == &fstorage[FG11] && fprepared[FG10] == 1);
+    __atomic_store_n(&provider.miss, NULL, __ATOMIC_RELEASE);
+    provider.head = NULL;
+}
+
+/* Foreign copies (src/swmd_ready.h): structure, and the observed answers of
+ * the app's own uniquing. */
+static void foreign_readiness(void)
+{
+    static uint32_t descriptor[4];
+    static uintptr_t mine[4], theirs[4], late[4], wrong[4];
+    descriptor[0] = 17 | (2u << 16);
+    mine[0] = theirs[0] = late[0] = 0x200; mine[1] = theirs[1] = late[1] = (uintptr_t)descriptor;
+    wrong[0] = 0x200; wrong[1] = (uintptr_t)(descriptor + 2);  /* a descriptor without foreign initialization */
+    descriptor[2] = 17 | (1u << 16);
+    assert(hao_swmd_foreign_type((uintptr_t)mine, everything_readable, NULL));
+    assert(!hao_swmd_foreign_type((uintptr_t)wrong, everything_readable, NULL));
+    uintptr_t lo = (uintptr_t)mine < (uintptr_t)late ? (uintptr_t)mine : (uintptr_t)late;
+    hao_swmd_foreign_track(lo < (uintptr_t)theirs ? lo : (uintptr_t)theirs, UINTPTR_MAX);
+    assert(!hao_swmd_foreign_canonical((uintptr_t)mine));        /* not yet uniqued */
+    hao_swmd_foreign_note((uintptr_t)mine, (uintptr_t)mine, 1);  /* this copy, incomplete: not final */
+    assert(!hao_swmd_foreign_canonical((uintptr_t)mine));
+    hao_swmd_foreign_note((uintptr_t)mine, (uintptr_t)mine, 0);
+    assert(hao_swmd_foreign_canonical((uintptr_t)mine));
+    hao_swmd_foreign_note((uintptr_t)late, (uintptr_t)theirs, 0); /* another copy won */
+    assert(!hao_swmd_foreign_canonical((uintptr_t)late));
+    hao_swmd_foreign_note((uintptr_t)late, (uintptr_t)late, 0);   /* the first final answer stays */
+    assert(!hao_swmd_foreign_canonical((uintptr_t)late) && hao_swmd_foreign_canonical((uintptr_t)mine));
+}
+
 int main(void)
 {
     generic_identity();
@@ -481,8 +700,13 @@ int main(void)
     repeated_passes();
     singleton_readiness();
     transitive_readiness();
+    first_requests();
+    foreign_readiness();
     printf("swmd_late: generic keeps one object (app first, admission first, owner held before and after its lookup, "
            "other/incomplete/no answer); late witness/auxiliary refused with dependents, launch ones reused; "
-           "repeated passes reuse, add, refuse and change no answer; singleton readiness cases\n");
+           "repeated passes reuse, add, refuse and change no answer; singleton readiness cases; first requests: "
+           "deferred at launch, one hook decision per key (object arguments, relocation dependency on the same "
+           "thread, not ready refused for good with what names it, cycle, witness conformance, 8 requesters at once, "
+           "owner held in its decision); foreign uniquing observed\n");
     return 0;
 }

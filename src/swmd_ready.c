@@ -31,3 +31,56 @@ bool hao_swmd_singleton_complete(uintptr_t metadata, bool (*readable)(void *, ui
     if (incomplete != metadata || cache % 8 || !readable(ctx, cache, 16)) return false;
     return __atomic_load_n((const uintptr_t *)cache, __ATOMIC_ACQUIRE) == metadata;
 }
+
+bool hao_swmd_foreign_type(uintptr_t metadata, bool (*readable)(void *, uintptr_t, size_t), void *ctx)
+{
+    if (!metadata || metadata % 8 || !readable(ctx, metadata, 16)) return false;
+    uintptr_t kind = word(metadata), descriptor = word(metadata + 8);
+    if (kind != 0x200 && kind != 0x201 && kind != 0x203) return false;
+    if (!descriptor || descriptor % 4 || !readable(ctx, descriptor, 4)) return false;
+    uint32_t flags = (uint32_t)word32(descriptor);
+    unsigned descriptor_kind = flags & 31;
+    if (kind == 0x203 ? descriptor_kind != 16 : descriptor_kind != (kind == 0x200 ? 17u : 18u)) return false;
+    return !(flags & 0x80) && ((flags >> 16) & 3) == 2;
+}
+
+/* Insert-only open addressing: a slot's key is claimed by compare-and-swap
+ * and its verdict (1 canonical and complete, 2 another copy) stored after. */
+#define FOREIGN_SLOTS 4096u
+static struct { uintptr_t key; uint8_t verdict; } foreign[FOREIGN_SLOTS];
+static uintptr_t foreign_lo, foreign_hi;
+
+void hao_swmd_foreign_track(uintptr_t lo, uintptr_t hi)
+{
+    __atomic_store_n(&foreign_lo, lo, __ATOMIC_RELAXED);
+    __atomic_store_n(&foreign_hi, hi, __ATOMIC_RELEASE);
+}
+static unsigned foreign_slot(uintptr_t key) { return (unsigned)((key >> 3) * 0x9e3779b97f4a7c15ull >> 52) & (FOREIGN_SLOTS - 1); }
+
+void hao_swmd_foreign_note(uintptr_t candidate, uintptr_t answer, uintptr_t state)
+{
+    uintptr_t hi = __atomic_load_n(&foreign_hi, __ATOMIC_ACQUIRE);
+    if (!candidate || candidate < __atomic_load_n(&foreign_lo, __ATOMIC_RELAXED) || candidate >= hi || !answer) return;
+    uint8_t verdict = answer != candidate ? 2 : state == 0 ? 1 : 0;
+    if (!verdict) return;                                  /* the copy itself, not yet complete: not final */
+    for (unsigned i = 0, at = foreign_slot(candidate); i < FOREIGN_SLOTS; i++, at = (at + 1) & (FOREIGN_SLOTS - 1)) {
+        uintptr_t key = __atomic_load_n(&foreign[at].key, __ATOMIC_ACQUIRE), empty = 0;
+        if (key == candidate) break;
+        if (key) continue;
+        if (__atomic_compare_exchange_n(&foreign[at].key, &empty, candidate, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            __atomic_store_n(&foreign[at].verdict, verdict, __ATOMIC_RELEASE);
+            return;
+        }
+        if (empty == candidate) break;
+    }
+}
+
+bool hao_swmd_foreign_canonical(uintptr_t metadata)
+{
+    for (unsigned i = 0, at = foreign_slot(metadata); metadata && i < FOREIGN_SLOTS; i++, at = (at + 1) & (FOREIGN_SLOTS - 1)) {
+        uintptr_t key = __atomic_load_n(&foreign[at].key, __ATOMIC_ACQUIRE);
+        if (!key) return false;
+        if (key == metadata) return __atomic_load_n(&foreign[at].verdict, __ATOMIC_ACQUIRE) == 1;
+    }
+    return false;
+}
