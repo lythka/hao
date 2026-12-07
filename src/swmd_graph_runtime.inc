@@ -648,6 +648,7 @@ static bool graph_normalize(void *ctx, uintptr_t address, hao_swmd_graph_ref *ou
  * the hook (acquire) on any thread. */
 static struct {
     graph_placement p;
+    context c;                  /* the placement's context: the launch's own is on its stack */
     hao_swmd_admission a;
     uint64_t calls, unknown, admitted, refused, decide_ns, lookup_ns;   /* atomic */
 } *graph_ondemand;
@@ -862,6 +863,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
                 if (p.kind_of[i]>=0 && p.ready[i]==HAO_SWMD_ACCEPTED) p.packs[k++]=(struct graph_pack_value){p.values[i],i};
             if (p.npacks) qsort(p.packs,p.npacks,sizeof *p.packs,graph_pack_order);
             d->p=p;
+            d->c=*c;d->p.context=&d->c;
             d->a=a;
             d->a.ctx=&d->p;d->a.view=&d->p.view;d->a.late=true;d->a.entries=NULL;d->a.map=NULL;d->a.object_of=NULL;
             d->a.request=graph_request;d->a.normalize=graph_normalize;d->a.exact=d->p.packed;
