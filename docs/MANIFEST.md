@@ -44,7 +44,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-shader-caches | 83e6f94a557f | product | post | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | shader_caches_golden_gate e2d206dc shader-caches-26B131-20261112-3834bc34ea70 |
 | golden-gate-shared-cache | b8367f34a0ba | product | oclp-hook | yes | - | rebuilt_cache 22489f4a rebuilt-cache-fold-in-26B131-20261118-5aacad92 |
 | golden-gate-shared-cache-catalog | 988c025d9bfd | experiment | oclp-hook | yes | - | rebuilt_cache_catalog bdc91744 rebuilt-cache-fold-in-witness-26B131-20261120 |
-| golden-gate-shared-cache-install | 22665dea32d4 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder ac0f27a6 cache-builder.tar.gz; swift_metadata_catalog c96b1fca swift-catalog.json.gz |
+| golden-gate-shared-cache-install | 9cb3e66dfde3 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | shared_cache_builder dd1ce896 cache-builder.tar.gz; swift_metadata_catalog c96b1fca swift-catalog.json.gz |
 | golden-gate-unsupported-daemons | 15a125455778 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-update-policy | a7b9fb5121b0 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-user-seed | 0f5aee8f0b02 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
@@ -279,7 +279,7 @@ Undeclared: opencore-generic, opencore-mbp92.
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.atlas`: from hao
   - `System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.map`: from hao
   - `System/Library/CoreServices/golden-gate-shared-cache.json`: from hao
-- **golden-gate-shared-cache-install** 22665dea32d4
+- **golden-gate-shared-cache-install** 9cb3e66dfde3
   - 37 files under `System/`, from hao
 - **golden-gate-unsupported-daemons** 15a125455778
   - `private/var/db/com.apple.xpc.launchd/disabled.plist`: from hao
