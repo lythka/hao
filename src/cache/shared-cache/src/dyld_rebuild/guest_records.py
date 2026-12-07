@@ -34,9 +34,10 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed):
+def entry(catalog, decode, base, installed, packs=False):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
-    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}."""
+    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
+    PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them."""
     require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
             'not a schema 2 guest metadata catalog')
     guest, cdhash, hash_type = app_identity(catalog)
@@ -68,7 +69,9 @@ def entry(catalog, decode, base, installed):
         if key not in records:
             return False
         row = records[key]
-        if row['record_kind'] not in FAMILY or (row['record_kind'] not in PACKS and not guest_key(key)):
+        if row['record_kind'] not in FAMILY or (row['record_kind'] in PACKS and not packs):
+            return False
+        if row['record_kind'] not in PACKS and not guest_key(key):
             return False
         return all((r['owned'] in records and supported(r['owned'])) if 'owned' in r else external(r)
                    for r in row['key'] + [p['ref'] for p in row['pointers']])
@@ -133,7 +136,7 @@ def entry(catalog, decode, base, installed):
     return bytes(blob), sorted(images), report
 
 
-def build_region_file(cache, native_catalog, guest_catalogs):
+def build_region_file(cache, native_catalog, guest_catalogs, packs=False):
     """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
     catalog resolved against that family; native catalog records found by identity where that family installed them
     (NATIVE_CATALOG: the catalog the family was built from)."""
@@ -150,7 +153,7 @@ def build_region_file(cache, native_catalog, guest_catalogs):
         installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
         entries, images, reports = [], set(), []
         for path in guest_catalogs:
-            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed)
+            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, packs)
             reports.append(dict(report, catalog=str(path)))
             if blob:
                 entries.append(blob)

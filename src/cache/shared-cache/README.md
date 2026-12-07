@@ -112,11 +112,13 @@ the rows `swift_catalog_expanded`, `swift_catalog_allocation` and `swift_catalog
 (run by `src/build cache-builder`) turns into `swift_metadata_catalog`, and guest catalogs for `--swift-guest-catalog`
 and `make guest-region`.
 
-Guest catalogs carry parameter-pack records (`metadata-pack`, `witness-pack`; hao-runtime docs/swift-metadata.md, "Parameter packs"):
-a pack generic's key keeps Swift's argument layout, its shape-class lengths as `count` words and each pack argument as
-the pack record. `guest_records` carries a pack only for a record that names it, writes such an entry as graph
-version 3 and the region holding it as record version 3; regions without packs stay version 2, byte for byte. Native
-(cache) pack records are not produced: Swift's pack uniquing table lives in each process.
+Guest catalogs may carry parameter-pack records (`metadata-pack`, `witness-pack`; hao-runtime docs/swift-metadata.md,
+"Parameter packs"): a pack generic's key keeps Swift's argument layout, its shape-class lengths as `count` words and
+each pack argument as the pack record. Only `make guest-region --pack-records` (spec key `guest_pack_records` for
+`pipeline/guest-region`) carries them, for a runtime that reads version 3: a pack only for a record that names it,
+the entry as graph version 3, the region as record version 3. Otherwise packs and what names them are left out and
+the region stays version 2, byte for byte. Native (cache) pack records are not produced: Swift's pack uniquing table
+lives in each process.
 
 `runtime-probes` (catalog hit and miss per request) on the same target, with the family's runtime recipe:
 

@@ -27,9 +27,9 @@ GUEST = dict(guest=APP['guest'], cdhash=APP['cdhash'], hash_type=2, segment='__T
 
 
 class GuestRecordTests(unittest.TestCase):
-    def build(self, cat):
+    def build(self, cat, packs=True):
         decode = lambda ref: BASE + 0x1000 + ref['offset']
-        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000})
+        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000}, packs)
 
     def test_entry_resolves_for_this_family_and_binds_the_app_only(self):
         a = record('a', 'generic-value', [IMAGE, GUEST], [dict(offset=8, ref=dict(catalog_record='native-1'))])
@@ -103,6 +103,9 @@ class GuestRecordTests(unittest.TestCase):
                                          app=OTHER))
         mixed = gr.read_region(gr.build_region([other, blob], images))   # a v3 region holds v2 entries too
         self.assertEqual(len(mixed['entries']), 2)
+        # Without --pack-records the packs and what names them are left out: the entry stays version 2.
+        none, _, report = self.build(catalog(pack, tup, unused), packs=False)
+        self.assertEqual((none, report['selected']), (None, 0))
 
     def test_pack_exporters_follow_the_argument_layout(self):
         from dyld_rebuild.swift_abi import export
