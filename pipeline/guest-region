@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.14
 """Make the guest metadata region file for the pinned shared-cache family and pin it as row swift_guest_region_BUILD.
 
-    pipeline/guest-region FAMILY [--build 26B131]
+    pipeline/guest-region FAMILY [--build 26B131] [--catalog ID=CATALOG.json]... [--date YYYYMMDD] [--expect SHA256]
 
 FAMILY is the folder of the family the spec pins (pipeline/cache-rebuild/BUILD.json: its UUID and every hash are
 checked). The region holds the records of every guest catalog row the spec's guest list names
@@ -11,6 +11,12 @@ store/artifacts/guest-region-BUILD-DATE-SHA12/UUID.region (UUID: the cache UUID,
 name the runtime looks for in its system AOT folders); the row is rewritten and recipe golden-gate-guest-region's
 declared path follows the UUID. Changing app records is therefore: capture, export, add or update the guest catalog
 row, run this, build the image (or install the one file on a running Mac): the cache family is not rebuilt.
+
+--catalog ID=FILE pins an exported guest catalog first (as an export writes it, with FILE.report.json
+beside it): FILE is copied to store/artifacts/swift-guest-catalogs-BUILD-DATE/ (refused if a different file of that
+name is there), row swift_guest_catalog_ID points at it, and ID is added to the guest list (a new one at its end;
+the region keeps the list's order). --expect SHA256 refuses to pin a region file with other bytes (the export's
+own region of the same catalogs: the two must agree). The installed file on a running Mac: `hao cache region`.
 """
 import gzip, hashlib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -32,11 +38,58 @@ def row(name):
     return p
 
 
+def option(argv, name, default=None):
+    return argv[argv.index(name) + 1] if name in argv else default
+
+
+def pin_catalog(build, ident, source, date):
+    """Copy SOURCE into the store and point row swift_guest_catalog_IDENT at it; IDENT joins the guest list."""
+    import re as _re
+    if not _re.fullmatch('[a-z0-9_]+', ident):
+        raise SystemExit(f'guest-region: catalog id {ident!r}: lower case letters, digits and _')
+    source = Path(source)
+    value = json.loads(source.read_text())
+    if value.get('kind') != 'hao-guest-metadata-catalog' or value.get('schema') != 2 or not value.get('app'):
+        raise SystemExit(f'guest-region: {source} is not an exported guest catalog (schema 2 with its app identity)')
+    report = source.with_suffix('.report.json')
+    report = json.loads(report.read_text()) if report.is_file() else {}
+    folder = Path('store/artifacts') / f'swift-guest-catalogs-{build}-{date}'
+    stored = source.name.replace(' ', '')      # a row is "SHA256 PATH": no spaces in the path
+    target = TOP / folder / stored
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists() and sha256(target) != sha256(source):
+        raise SystemExit(f'guest-region: {target} exists with other bytes: give another --date')
+    if not target.exists():
+        shutil.copyfile(source, target)
+    app = value['app']
+    name = f'swift_guest_catalog_{ident}'
+    (TOP/'pipeline/inputs/common'/name).write_text(
+        f'# Guest Swift metadata catalog of {source.stem} (guest {app["guest"][:8].upper()}, cdhash {app["cdhash"][:8]}), '
+        f'{build}: what the program built at run time,\n'
+        f'# its cache references named by the native catalog\'s record identity ({len(value["records"])} records, '
+        f'{report.get("records_with_unnamed", "?")} with unnamed references).\n'
+        f'# pipeline/guest-region puts the records it can resolve in the family\'s guest region file.\n'
+        f'{sha256(target)} {folder / stored}\n')
+    guests = TOP/f'pipeline/cache-rebuild/{build}-guests.txt'
+    lines = guests.read_text().splitlines()
+    if name not in [l.split('#')[0].strip() for l in lines]:
+        guests.write_text('\n'.join(lines + [name]) + '\n')
+    return name
+
+
 def main(argv):
     if not argv or argv[0].startswith('-'):
         raise SystemExit(__doc__)
     family = Path(argv[0]).resolve()
-    build = argv[argv.index('--build') + 1] if '--build' in argv else '26B131'
+    build = option(argv, '--build', '26B131')
+    date = option(argv, '--date', time.strftime('%Y%m%d'))
+    saved = {}      # the rows and guest list as they were: put back when the region is not the expected one
+    for i, arg in enumerate(argv):
+        if arg == '--catalog':
+            ident, _, source = argv[i + 1].partition('=')
+            for path in (TOP/f'pipeline/cache-rebuild/{build}-guests.txt', TOP/'pipeline/inputs/common'/f'swift_guest_catalog_{ident}'):
+                saved.setdefault(path, path.read_text() if path.is_file() else None)
+            print('guest-region: catalog row', pin_catalog(build, ident, source, date))
     spec = json.loads((TOP/f'pipeline/cache-rebuild/{build}.json').read_text())
     for name, digest in spec['files'].items():
         if sha256(family/name) != digest:
@@ -56,6 +109,14 @@ def main(argv):
             raise SystemExit(f'guest-region: the producer failed:\n{r.stderr[-2000:]}')
         report = json.loads(r.stdout.strip().splitlines()[-1])
         digest = sha256(out)
+        expect = option(argv, '--expect')
+        if expect and digest != expect:
+            for path, text in saved.items():
+                if text is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_text(text)
+            raise SystemExit(f'guest-region: the region is {digest[:12]}, not the expected {expect[:12]}: no row changed')
         folder = TOP/'store/artifacts'/f'guest-region-{build}-{time.strftime("%Y%m%d")}-{digest[:12]}'
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(out, folder/out.name)
