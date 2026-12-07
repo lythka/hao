@@ -326,6 +326,41 @@ class InstallPaths(unittest.TestCase):
         self.assertEqual(list((self.system / 'private/var/db/hao').iterdir()), [])
         self.assertEqual((other.read_bytes(), other.stat().st_mode & 0o777, other.stat().st_nlink), (b'x', 0o600, 1))
 
+    def test_region_files_kept(self):
+        """a guest-record region file (<cache UUID>.region, header magic, version 1, size 32, that UUID) the
+        installing user owns, writable by no one else, with one link, survives an install in either AOT
+        directory; one with a wrong header, name, mode or a second link is removed like any other file"""
+        for rel in ('usr/lib/hao/aot', 'private/var/db/hao'):
+            (self.system / rel).mkdir(parents=True)
+
+        def region(uuid, magic=b'HAOREGF\0', version=1):
+            return magic + struct.pack('<II', version, 32) + bytes.fromhex(uuid) + b'region bytes'
+
+        good, other = 'a' * 32, '4e5f74ce6ea734a2bbbca6e97fe78550'
+        kept = {self.system / 'usr/lib/hao/aot' / (good + '.region'): region(good),
+                self.system / 'private/var/db/hao' / (other + '.region'): region(other)}
+        for path, data in kept.items():
+            path.write_bytes(data); path.chmod(0o644)
+        db = self.system / 'private/var/db/hao'
+        removed = {db / ('b' * 32 + '.region'): region('c' * 32),          # header names another cache
+                   db / ('d' * 32 + '.region'): region('d' * 32, b'HAOREGX\0'),
+                   db / ('e' * 32 + '.region'): region('e' * 32, version=2),
+                   db / ('F' * 32 + '.region'): region('F' * 32),          # not the runtime's lower-case name
+                   db / ('1' * 32 + '.region'): region('1' * 32),          # writable by the group
+                   db / ('2' * 32 + '.region'): region('2' * 32)}          # a second link (below)
+        for path, data in removed.items():
+            path.write_bytes(data); path.chmod(0o644)
+        (db / ('1' * 32 + '.region')).chmod(0o664)
+        os.link(db / ('2' * 32 + '.region'), self.outside / 'linked.region')
+        rc, out = self.run_install()
+        self.assertEqual(rc, 0, out)
+        for path, data in kept.items():
+            self.assertEqual(path.read_bytes(), data)
+        self.assertEqual(sorted(p.name for p in db.iterdir()), [other + '.region'])
+        self.assertEqual(sorted(p.name for p in (self.system / 'usr/lib/hao/aot').iterdir()), [good + '.region'])
+        self.assertIn('private/var/db/hao (1 region files kept)', out)
+        self.assertEqual((self.outside / 'linked.region').read_bytes(), region('2' * 32))
+
     def test_name_collisions(self):
         """names that are one file on a case-insensitive volume, or a file and a directory, are refused
         (hao_release's rule; such a payload can only be made on a case-sensitive volume)"""
