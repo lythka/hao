@@ -31,7 +31,10 @@ def classify(layout, replay_lines):
     """{layout index: (verdict, reason)} for every record the replay layout holds. A record passes only with its own
     passing result: a direct identity match, and for a witness an ordinary lookup that adopted a catalog witness.
     Everything else is rejected with its reason: an identity failure, a non-direct result, an uncovered witness
-    (the runtime's own witness answered the ordinary lookup), an invalid ordinary result, or no result at all."""
+    (the runtime's own witness answered the ordinary lookup), an invalid ordinary result, or no result at all.
+    The footer's failure count must equal the records the worker failed: those with an identity_failure line (any
+    check), a non-direct result, or a witness whose ordinary result is not valid; a failed policy check refuses the
+    evidence."""
     try:
         events = [json.loads(line) for line in replay_lines if line.strip()]
     except json.JSONDecodeError as error:
@@ -39,6 +42,8 @@ def classify(layout, replay_lines):
     if not events or 'record' in events[-1] or events[-1].get('complete') is not True:
         raise EvidenceError('replay did not run to its end (no complete footer)')
     footer, records = events[-1], layout['records']
+    if footer.get('policy_failures'):
+        raise EvidenceError(f"replay policy checks failed ({footer['policy_failures']})")
     results, failed = {}, set()
     for event in events:
         for field in ('record', 'identity_failure'):
@@ -61,9 +66,11 @@ def classify(layout, replay_lines):
             verdicts[index] = ('rejected', 'not_direct')
         elif record['kind'] == 'protocol-witness':
             row = rows[-1]
-            if row.get('ordinary_source') == 'runtime':
+            if row.get('ordinary_valid') is not True:
+                verdicts[index] = ('rejected', 'ordinary_invalid')
+            elif row.get('ordinary_source') == 'runtime':
                 verdicts[index] = ('rejected', 'uncovered')
-            elif (row.get('ordinary_valid') is True and row.get('ordinary') is True and
+            elif (row.get('ordinary') is True and
                   row.get('ordinary_source') == 'catalog' and isinstance(row.get('ordinary_record'), int) and
                   0 <= row['ordinary_record'] < len(records) and
                   records[row['ordinary_record']]['kind'] == 'protocol-witness'):
@@ -72,9 +79,11 @@ def classify(layout, replay_lines):
                 verdicts[index] = ('rejected', 'ordinary_invalid')
         else:
             verdicts[index] = ('passed', None)
+    worker_failed = sum(1 for index, (verdict, why) in verdicts.items()
+                        if why in ('identity_failure', 'not_direct') or
+                        (why == 'ordinary_invalid' and results[index][-1].get('ordinary_valid') is not True))
     reported = footer.get('failures')
-    if reported is not None and reported != sum(1 for v, why in verdicts.values()
-                                                 if why in ('identity_failure', 'not_direct')):
+    if reported is not None and reported != worker_failed:
         raise EvidenceError(f'replay footer reports {reported} failures; the result lines show another number')
     return verdicts
 
