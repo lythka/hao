@@ -479,6 +479,7 @@ rows_of dladdr unreviewed
 rows_of pthread_mutex_lock unreviewed
 run_cfa fprintf unreviewed
 run_loop.cold.1 fprintf unreviewed
+run_trap fprintf cold only under HAO_BRIDGE_ROUTES (prints only): one ROUTE line at each trap's first call; the hao_verbose > 1 trace otherwise
 same_xi_optional mach_vm_read_overwrite memo-miss
 scalar_only free unreviewed
 scalar_only malloc unreviewed
