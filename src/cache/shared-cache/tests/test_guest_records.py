@@ -76,6 +76,11 @@ class GuestRecordTests(unittest.TestCase):
         objects_offset = struct.unpack_from('<Q', blob, 160)[0]
         family, _, key_count, types, _, relocations, _, size, point = struct.unpack_from('<6I3Q', blob, objects_offset)
         self.assertEqual((family, key_count, types, relocations, size, point), (1, 4, 2, 2, 0x80, 0x18))
+        # A class whose superclass is another record (its metaclass pointer carries an addend): left out.
+        base = record('base', 'generic-class', [IMAGE, GUEST])
+        sub = record('sub', 'generic-class', [IMAGE, GUEST], [dict(offset=8, ref=dict(owned='base')),
+                                                            dict(offset=0x68, ref=dict(owned='base', addend=0x68))])
+        self.assertEqual(self.build(catalog(base, sub), classes=True)[2]['selected'], 1)
         native = record('native-class', 'generic-class', [IMAGE, IMAGE])     # standard-library arguments only
         self.assertEqual(self.build(catalog(native), classes=True)[2]['selected'], 0)   # the native catalog's
 

@@ -76,8 +76,10 @@ def entry(catalog, decode, base, installed, classes=False):
             return False
         if row['record_kind'] == 'generic-class' and not classes:
             return False
-        return all((r['owned'] in records and supported(r['owned'])) if 'owned' in r else external(r)
-                   for r in row['key'] + [p['ref'] for p in row['pointers']])
+        # An owned reference with an addend (a class record's metaclass chained into its superclass record) has no
+        # graph form: the runtime's object references name an object's address point only.
+        return all((r['owned'] in records and not r.get('addend') and supported(r['owned'])) if 'owned' in r
+                   else external(r) for r in row['key'] + [p['ref'] for p in row['pointers']])
 
     selected = [r for key, r in records.items() if supported(key)]
     class_rows = sum(r['record_kind'] == 'generic-class' for r in selected)
