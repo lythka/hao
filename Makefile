@@ -323,27 +323,34 @@ $(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h sr
 # The admission fixture against the real Swift runtime, built and run for
 # both architectures (x86_64 under Rosetta on an Apple silicon host).
 SWIFT_LIB = $(shell xcrun --show-sdk-path)/usr/lib/swift
-SWMD_REAL_SRC := tests/host/swmd_real.c tests/host/swmd_real_prod.c tests/host/swmd_real.swift tests/host/swmd_real_data.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c src/swmd_runtime.c src/swmd_graph_runtime.inc src/swmd_graph.c src/swmd.c src/swmd_region.c include/hao/swmd_provider.h include/hao/swmd_graph.h
+SWMD_REAL_SRC := tests/host/swmd_real.c tests/host/swmd_real_prod.c tests/host/swmd_real.swift tests/host/swmd_real_data.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c src/swmd_runtime.c src/swmd_graph_runtime.inc src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_class.c src/swmd_class.h include/hao/swmd_provider.h include/hao/swmd_graph.h
 $(B)/swmd_real/%/test_swmd_real: $(SWMD_REAL_SRC) $(MIN_STAMP)
 	mkdir -p $(@D)
 	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target $*-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdReal -Xlinker -install_name -Xlinker @rpath/libswmd_real.dylib -o $(@D)/libswmd_real.dylib tests/host/swmd_real.swift
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -install_name @rpath/libswmd_real_data.dylib -o $(@D)/libswmd_real_data.dylib tests/host/swmd_real_data.c -L$(SWIFT_LIB) -lswiftCore
-	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -Isrc -o $@ tests/host/swmd_real.c tests/host/swmd_real_prod.c src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c -L$(@D) -lswmd_real -lswmd_real_data -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
+	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -Isrc -o $@ tests/host/swmd_real.c tests/host/swmd_real_prod.c src/swmd_admit.c src/swmd_ready.c src/swmd_class.c src/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c -lobjc -L$(@D) -lswmd_real -lswmd_real_data -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
 	codesign -s - -f $(@D)/libswmd_real.dylib $(@D)/libswmd_real_data.dylib $@
 # Prebuilt generic class records against the real Swift runtime: the checker on
-# instantiations libswiftCore makes (and mutants), then those records published
-# through Swift's prespecialization hook and used (tests/host/swmd_class.sh).
-$(B)/swmd_class/libswmd_class.dylib: tests/host/swmd_class.swift $(MIN_STAMP)
+# instantiations libswiftCore makes (and mutants, and refused kinds), then those
+# records registered with Objective-C, published through Swift's
+# prespecialization hook and used (tests/host/swmd_class.sh), for both
+# architectures (x86_64 under Rosetta on an Apple silicon host).
+# The library is an input of two targets: keep it.
+.PRECIOUS: $(B)/swmd_class/%/libswmd_class.dylib
+SWMD_CLASS_CC = xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers
+$(B)/swmd_class/%/libswmd_class.dylib: tests/host/swmd_class.swift $(MIN_STAMP)
 	@mkdir -p $(@D)
-	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target x86_64-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdClass -Xlinker -install_name -Xlinker @rpath/libswmd_class.dylib -o $@ $<
-$(B)/swmd_class/test_swmd_class: tests/host/swmd_class.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/libswmd_class.dylib
-	$(CC) $(CFLAGS) -o $@ tests/host/swmd_class.c src/swmd_class.c -lobjc -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
+	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target $*-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdClass -Xlinker -install_name -Xlinker @rpath/libswmd_class.dylib -o $@ $<
 	codesign -f -s - $@
-$(B)/swmd_class/libswmd_class_publish.dylib: tests/host/swmd_class_publish.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/libswmd_class.dylib
-	$(CC) $(CFLAGS) -dynamiclib -o $@ tests/host/swmd_class_publish.c src/swmd_class.c -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
+$(B)/swmd_class/%/test_swmd_class: tests/host/swmd_class.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/%/libswmd_class.dylib
+	$(SWMD_CLASS_CC) -o $@ tests/host/swmd_class.c src/swmd_class.c -lobjc -L$(@D) -lswmd_class -Wl,-rpath,@executable_path -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
 	codesign -f -s - $@
-test_swmd_class: $(B)/swmd_class/test_swmd_class $(B)/swmd_class/libswmd_class_publish.dylib
-	timeout -s KILL 60 sh tests/host/swmd_class.sh $(B)/swmd_class
+$(B)/swmd_class/%/libswmd_class_publish.dylib: tests/host/swmd_class_publish.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/%/libswmd_class.dylib
+	$(SWMD_CLASS_CC) -dynamiclib -o $@ tests/host/swmd_class_publish.c src/swmd_class.c -lobjc -L$(@D) -lswmd_class -Wl,-rpath,@loader_path -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
+	codesign -f -s - $@
+test_swmd_class: $(B)/swmd_class/arm64/test_swmd_class $(B)/swmd_class/arm64/libswmd_class_publish.dylib $(B)/swmd_class/x86_64/test_swmd_class $(B)/swmd_class/x86_64/libswmd_class_publish.dylib
+	timeout -s KILL 60 sh tests/host/swmd_class.sh $(B)/swmd_class/arm64
+	timeout -s KILL 120 sh tests/host/swmd_class.sh $(B)/swmd_class/x86_64
 
 $(B)/test_swmd_graph: tests/host/swmd_graph.c src/swmd_graph.c src/swmd.c include/hao/swmd_graph.h $(MIN_STAMP)
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_graph.c src/swmd.c

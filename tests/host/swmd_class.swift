@@ -1,6 +1,11 @@
 // Types whose standard-library storage classes the class-record fixture
 // instantiates (tests/host/swmd_class.c), and the uses it compares between an
 // ordinary run and a run where those instantiations are prebuilt records.
+// Also generic classes of this library: Holder<T> (no stored properties of its
+// own, a non-generic Swift superclass: a record the checker accepts, and a
+// Swift subclass of one instantiation), and the kinds it refuses: own stored
+// properties, a generic superclass, an Objective-C ancestor, a resilient
+// superclass, an actor, a root class.
 import Foundation
 
 public struct Point: Hashable { public var x: Int; public var y: Double }
@@ -64,4 +69,95 @@ private func storageClass<C>(_ collection: C) -> UnsafeRawPointer {
 /// The mangled name Swift's prespecialization lookup uses for a type, with "$s".
 @_cdecl("swmd_class_mangled") public func mangled(_ type: UnsafeRawPointer) -> UnsafeMutablePointer<CChar> {
     strdup("$s" + (_mangledTypeName(unsafeBitCast(type, to: Any.Type.self)) ?? "?"))
+}
+
+// ---- generic classes of this library ----
+
+open class SwmdBase {
+    public nonisolated(unsafe) static var deinits = 0
+    public init() {}
+    open func f() -> Int { 1 }
+    open func name() -> String { "base" }
+}
+public protocol Tagged { func tag() -> String }
+open class Holder<T>: SwmdBase {
+    public override init() { super.init() }
+    open override func f() -> Int { 2 }
+    open func g(_ x: T) -> String { "g(\(x))" }
+    deinit { SwmdBase.deinits += 1 }
+}
+extension Holder: Tagged { public func tag() -> String { "holder<\(T.self)>" } }
+/// A non-generic Swift subclass of one instantiation: its superclass is the record.
+public final class SubOfRecord: Holder<Point> {
+    public override func f() -> Int { 3 }
+}
+// Refused kinds.
+open class Stored<T>: SwmdBase {
+    public var value: T?
+    public override init() { value = nil; super.init() }
+}
+open class DerivedGeneric<T>: Holder<T> {}
+open class ObjCAncestor<T>: NSObject {}
+open class ResilientAncestor<T>: JSONDecoder, @unchecked Sendable {}
+public actor GenericActor<T> { public init() {} }
+open class RootGeneric<T> { public init() {} }
+
+/// Instantiations requested in Swift (for the refused kinds, so the C side compares
+/// against what the runtime built).
+@_cdecl("swmd_class_refused") public func refusedKinds(_ out: UnsafeMutablePointer<UnsafeRawPointer>) -> Int32 {
+    let types: [AnyClass] = [Stored<Point>.self, DerivedGeneric<Point>.self, ObjCAncestor<Point>.self,
+                             ResilientAncestor<Point>.self, GenericActor<Point>.self, RootGeneric<Point>.self]
+    for i in types.indices { out[i] = unsafeBitCast(types[i], to: UnsafeRawPointer.self) }
+    return Int32(types.count)
+}
+
+/// The uses of Holder<Point> and its subclass, compared between an ordinary run and one on a published
+/// record (EXPECT: its address). Swift dispatch, casts, conformance, the Objective-C view (superclass,
+/// isKind, responds, name, a runtime subclass the object is moved to and back, as KVO does), Mirror,
+/// weak references and deinit.
+@_cdecl("swmd_class_holder") public func holderExercise(_ expect: UnsafeRawPointer?) -> Int32 {
+    var failures: Int32 = 0
+    func check(_ ok: Bool, _ what: String) { if !ok { print("FAIL: \(what)"); failures += 1 } }
+    let deinitsBefore = SwmdBase.deinits
+    var h: Holder<Point>? = Holder<Point>()
+    let cls: AnyClass = type(of: h!)
+    if let expect { check(unsafeBitCast(cls, to: UnsafeRawPointer.self) == expect, "Holder<Point> is the record") }
+    check(h!.f() == 2 && h!.g(Point(x: 1, y: 2)) == "g(Point(x: 1, y: 2.0))", "vtable dispatch")
+    let base: SwmdBase = h!
+    check(base.f() == 2 && base is Holder<Point> && !(base is Holder<Int>) && (base as? Holder<Point>) === h, "casts")
+    let any: Any = h!
+    check((any as? Tagged)?.tag() == "holder<Point>", "conformance through Any")
+    let object = h! as AnyObject
+    check(object.isKind(of: SwmdBase.self) && object.isKind(of: cls) && !object.isKind(of: Holder<Int>.self), "isKind(of:)")
+    check(object.responds(to: #selector(NSObjectProtocol.isKind(of:))), "responds(to:)")
+    check(class_getSuperclass(cls) == SwmdBase.self, "Objective-C superclass")
+    let name = NSStringFromClass(cls)
+    check(NSClassFromString(name) == cls, "NSClassFromString(\(name))")
+    // A Swift subclass of the instantiation.
+    var sub: SubOfRecord? = SubOfRecord()
+    check(sub!.f() == 3 && sub!.g(Point(x: 0, y: 0)) == "g(Point(x: 0, y: 0.0))", "subclass dispatch")
+    check(class_getSuperclass(SubOfRecord.self) == cls, "subclass's superclass is the instantiation")
+    check((sub! as SwmdBase) is Holder<Point> && (sub! as Any as? Tagged)?.tag() == "holder<Point>", "subclass casts")
+    check(Mirror(reflecting: sub!).superclassMirror?.subjectType == Holder<Point>.self, "Mirror")
+    // An Objective-C runtime subclass, the object moved to it and back.
+    let observed: AnyClass? = objc_allocateClassPair(cls, "SwmdHolderObserved", 0)
+    check(observed != nil, "runtime subclass")
+    if let observed {
+        objc_registerClassPair(observed)
+        object_setClass(object, observed)
+        check(object.isKind(of: cls) && object.isKind(of: SwmdBase.self) && class_getSuperclass(observed) == cls,
+              "object moved to a runtime subclass")
+        object_setClass(object, cls)
+        check(h!.f() == 2, "moved back")
+        objc_disposeClassPair(observed)
+    }
+    h = nil; sub = nil
+    // Weak references and deinit, on objects nothing else holds.
+    weak var weakHolder: Holder<Point>?
+    weak var weakSub: SubOfRecord?
+    func make() { let x = Holder<Point>(), y = SubOfRecord(); weakHolder = x; weakSub = y; check(weakHolder != nil, "weak") }
+    make()
+    check(weakHolder == nil && weakSub == nil && SwmdBase.deinits >= deinitsBefore + 2, "deinit")
+    print("holder: \(failures == 0 ? "ok" : "\(failures) failures") \(name) \(String(reflecting: cls))")
+    return failures
 }

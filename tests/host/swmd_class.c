@@ -1,12 +1,17 @@
 /* Prebuilt generic class instantiations (src/swmd_class.c) against the real
- * Swift runtime: _ContiguousArrayStorage<Point>, _SetStorage<Mode> and
- * _DictionaryStorage<Item, Point>, instantiated by libswiftCore itself.
+ * Swift runtime: _ContiguousArrayStorage<Point>, _SetStorage<Mode>,
+ * _DictionaryStorage<Item, Point> and this library's Holder<Point> (a generic
+ * class with a non-generic Swift superclass, a subclass and a conformance),
+ * instantiated by libswiftCore itself. Instantiations of the kinds the checker
+ * refuses (own stored properties, generic superclass, Objective-C ancestor,
+ * resilient superclass, actor, root class) are refused with their reason.
  *
  *   test_swmd_class                 the checker accepts each instantiation as
  *                                   Swift made it and as a relocated copy in new
  *                                   writable memory, and refuses every mutant
  *   test_swmd_class --snapshot FILE writes the copies' words (literal, own, image)
- *   test_swmd_class --exercise      runs the Swift uses; with SWMD_CLASS_EXPECT set
+ *   test_swmd_class --exercise      runs the Swift uses (collections, then Holder<Point>
+ *                                   and its subclass); with SWMD_CLASS_EXPECT set
  *                                   (by the publisher, tests/host/swmd_class_publish.c,
  *                                   loaded with SWIFT_DEBUG_LIB_PRESPECIALIZED_PATH)
  *                                   requires those uses to run on the published records
@@ -32,6 +37,8 @@ typedef struct { const void *value; uintptr_t state; } response;
 typedef response __attribute__((swiftcall)) generic_fn(uintptr_t, const void *const *, const void *);
 extern const void *swmd_class_point(void), *swmd_class_mode(void), *swmd_class_item(void);
 extern int swmd_class_exercise(const void *, const void *, const void *);
+extern int swmd_class_holder(const void *);
+extern int swmd_class_refused(const void **);
 extern char *swmd_class_mangled(const void *);
 extern const void *swift_conformsToProtocol(const void *, const void *);
 
@@ -164,6 +171,7 @@ static void mutants(const record *r, uintptr_t copy)
     CHECK(!check(r, copy, r->before, r->after), "%s: a mutant was not restored", r->name);
 }
 
+enum { RECORDS = 4 };
 static void records(record *out)
 {
     const void *hashable = dlsym(RTLD_DEFAULT, "$sSHMp");
@@ -174,14 +182,41 @@ static void records(record *out)
                       .arguments = {mode, swift_conformsToProtocol(mode, hashable)}, .keys = 2};
     out[2] = (record){.name = "_DictionaryStorage<Item, Point>", .descriptor_symbol = "$ss18_DictionaryStorageCMn",
                       .arguments = {item, point, swift_conformsToProtocol(item, hashable)}, .keys = 3};
+    out[3] = (record){.name = "Holder<Point>", .descriptor_symbol = "$s9SwmdClass6HolderCMn", .arguments = {point}, .keys = 1};
+}
+
+/* Instantiations of the kinds phase 1 refuses, as Swift built them: each must
+ * be refused, for its own reason. */
+static void refused(void)
+{
+    static const char *const expect[][2] = {
+        {"Stored<Point>", "stored properties"}, {"DerivedGeneric<Point>", "superclass is not a plain symbolic reference"},
+        {"ObjCAncestor<Point>", "superclass is not a plain symbolic reference"},
+        {"ResilientAncestor<Point>", "class bounds depend on run time"}, {"GenericActor<Point>", "stored properties"},
+        {"RootGeneric<Point>", "superclass name"},
+    };
+    const void *types[8];
+    int n = swmd_class_refused(types);
+    CHECK(n == 6, "refused kinds: %d", n);
+    const void *point = swmd_class_point();
+    for (int i = 0; i < n && i < 6; i++) {
+        record r = {.name = expect[i][0], .arguments = {point}, .keys = 1};
+        r.metadata = (uintptr_t)types[i];
+        r.descriptor = ((const uintptr_t *)types[i])[8];
+        layout(&r);
+        hao_swmd_class_env e = env();
+        const char *why = hao_swmd_class_check(r.metadata, r.before, r.after, r.descriptor, (const uintptr_t *)r.arguments, 1, &e);
+        CHECK(why && strstr(why, expect[i][1]), "%s: refused for '%s', expected '%s'", r.name, why ? why : "(accepted)", expect[i][1]);
+        printf("%s: refused: %s\n", r.name, why ? why : "(accepted)");
+    }
 }
 
 static int snapshot(const char *path)
 {
-    record r[3]; records(r);
+    record r[RECORDS]; records(r);
     FILE *f = fopen(path, "w");
     if (!f) { perror(path); return 1; }
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < RECORDS; i++) {
         if (!instantiate(&r[i])) return 1;
         uintptr_t c = copy_of(&r[i]), from = c - r[i].before;
         size_t size = r[i].before + r[i].after;
@@ -203,8 +238,8 @@ static int snapshot(const char *path)
 }
 
 enum { RACERS = 8 };
-static record racing[3];
-static const void *raced[RACERS][3];
+static record racing[RECORDS];
+static const void *raced[RACERS][RECORDS];
 static atomic_int arrived;
 static void *racer(void *arg)
 {
@@ -212,24 +247,28 @@ static void *racer(void *arg)
     generic_fn *generic = (generic_fn *)dlsym(RTLD_DEFAULT, "swift_getGenericMetadata");
     atomic_fetch_add(&arrived, 1);
     while (atomic_load(&arrived) < RACERS) { }
-    for (int k = 0; k < 3; k++) {
-        int i = (n + k) % 3;               /* each thread starts on a different type */
+    for (int k = 0; k < RECORDS; k++) {
+        int i = (n + k) % RECORDS;         /* each thread starts on a different type */
         raced[n][i] = generic(0, racing[i].arguments, (const void *)racing[i].descriptor).value;
     }
     return NULL;
 }
+static void expected(const void **expect)
+{
+    const char *e = getenv("SWMD_CLASS_EXPECT");
+    if (e) sscanf(e, "%p,%p,%p,%p", &expect[0], &expect[1], &expect[2], &expect[3]);
+}
 static int race(void)
 {
-    const void *expect[3] = {0};
-    const char *e = getenv("SWMD_CLASS_EXPECT");
-    if (e) sscanf(e, "%p,%p,%p", &expect[0], &expect[1], &expect[2]);
+    const void *expect[RECORDS] = {0};
+    expected(expect);
     records(racing);
-    for (int i = 0; i < 3; i++) racing[i].descriptor = (uintptr_t)dlsym(RTLD_DEFAULT, racing[i].descriptor_symbol);
+    for (int i = 0; i < RECORDS; i++) racing[i].descriptor = (uintptr_t)dlsym(RTLD_DEFAULT, racing[i].descriptor_symbol);
     pthread_t threads[RACERS];
     for (int n = 0; n < RACERS; n++) pthread_create(&threads[n], NULL, racer, (void *)(intptr_t)n);
     for (int n = 0; n < RACERS; n++) pthread_join(threads[n], NULL);
-    SEL count = sel_registerName("count");
-    for (int i = 0; i < 3; i++) {
+    SEL count = sel_registerName("count"), probe = sel_registerName("isKindOfClass:");
+    for (int i = 0; i < RECORDS; i++) {
         const void *one = raced[0][i];
         for (int n = 1; n < RACERS; n++) CHECK(raced[n][i] == one, "%s: two objects for one key", racing[i].name);
         if (expect[0]) CHECK(one == expect[i], "%s: not the published record", racing[i].name);
@@ -237,15 +276,16 @@ static int race(void)
         const uintptr_t *m = one;
         CHECK(class_getSuperclass(c) == (Class)(void *)m[1], "%s: Objective-C superclass", racing[i].name);
         const char *name = class_getName(c);
-        CHECK(name && strstr(name, i == 0 ? "ContiguousArrayStorage" : i == 1 ? "SetStorage" : "DictionaryStorage"),
-              "%s: Objective-C name %s", racing[i].name, name ? name : "(null)");
-        CHECK(class_respondsToSelector(c, count), "%s: no -count", racing[i].name);
+        static const char *const names[RECORDS] = {"ContiguousArrayStorage", "SetStorage", "DictionaryStorage", "Holder"};
+        CHECK(name && strstr(name, names[i]), "%s: Objective-C name %s", racing[i].name, name ? name : "(null)");
+        SEL selector = i < 3 ? count : probe;
+        CHECK(class_respondsToSelector(c, selector), "%s: no -%s", racing[i].name, sel_getName(selector));
         char sub[64]; snprintf(sub, sizeof sub, "SwmdClassObserved%d", i);
         Class s = objc_allocateClassPair(c, sub, 0);
         CHECK(s != Nil, "%s: no runtime subclass", racing[i].name);
         if (!s) continue;
         objc_registerClassPair(s);
-        CHECK(class_getSuperclass(s) == c && class_respondsToSelector(s, count) && objc_getClass(sub) == s,
+        CHECK(class_getSuperclass(s) == c && class_respondsToSelector(s, selector) && objc_getClass(sub) == s,
               "%s: runtime subclass", racing[i].name);
         objc_disposeClassPair(s);
     }
@@ -259,13 +299,13 @@ int main(int argc, char **argv)
     if (argc == 2 && !strcmp(argv[1], "--race")) return race();
     if (argc == 3 && !strcmp(argv[1], "--snapshot")) return snapshot(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--exercise")) {
-        const void *expect[3] = {0};
-        const char *e = getenv("SWMD_CLASS_EXPECT");
-        if (e) sscanf(e, "%p,%p,%p", &expect[0], &expect[1], &expect[2]);
-        return swmd_class_exercise(expect[0], expect[1], expect[2]) != 0;
+        const void *expect[RECORDS] = {0};
+        expected(expect);
+        int collections = swmd_class_exercise(expect[0], expect[1], expect[2]);
+        return (collections | swmd_class_holder(expect[3])) != 0;
     }
-    record r[3]; records(r);
-    for (int i = 0; i < 3; i++) {
+    record r[RECORDS]; records(r);
+    for (int i = 0; i < RECORDS; i++) {
         if (!instantiate(&r[i])) continue;
         const char *why = check(&r[i], r[i].metadata, r[i].before, r[i].after);
         CHECK(!why, "%s as Swift made it: %s", r[i].name, why);
@@ -275,6 +315,7 @@ int main(int argc, char **argv)
         mutants(&r[i], c);
         printf("%s: accepted as made and copied (%zu bytes); mutants refused\n", r[i].name, r[i].before + r[i].after);
     }
+    refused();
     printf("%s: %d failures\n", failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }

@@ -3,7 +3,13 @@
  * (include/swift/ABI/Metadata.h: TargetClassMetadata, TargetClassDescriptor,
  * TargetGenericClassMetadataPattern) and the Objective-C class_ro_t. */
 #include "swmd_class.h"
+#include <objc/runtime.h>
 #include <string.h>
+
+/* libobjc's registration of a class Swift instantiated (not in the SDK
+ * headers; exported since macOS 10.10, called by SwiftObject.mm). */
+struct objc_image_info;
+extern Class objc_readClassPair(Class cls, const struct objc_image_info *info);
 
 enum { HEADER = 10 };                           /* isa .. ivar destroyer */
 enum { RO_FLAGS, RO_SIZE, RO_LAYOUT, RO_NAME, RO_METHODS, RO_PROTOCOLS, RO_IVARS, RO_WEAK, RO_PROPERTIES, RO_WORDS };
@@ -271,4 +277,14 @@ const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after
     }
 #undef TEMPLATE
     return NULL;
+}
+
+const char *hao_swmd_class_register(uintptr_t metadata)
+{
+    /* The image info Swift passes (SwiftObject.mm): no flags are read. */
+    static const struct { uint32_t version, flags; } info = {0, 0};
+    Class cls = (Class)(void *)metadata;
+    if (!metadata) return "no class record";
+    Class registered = objc_readClassPair(cls, (const struct objc_image_info *)(const void *)&info);
+    return registered == cls ? NULL : "the Objective-C runtime refused the class";
 }

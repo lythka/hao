@@ -18,7 +18,7 @@
 static const char *const graph_reason_name[GR_COUNT]={
     "registered","dependency","key","no-guest-key","relocation","arguments",
     "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
-    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled","class-layout"
+    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled","class-layout","class-register"
 };
 
 typedef struct {
@@ -202,7 +202,13 @@ static bool graph_class_readable(void *ctx, uintptr_t address, size_t length)
 static bool graph_class_static(void *ctx, uintptr_t metadata)
 {
     graph_placement *p=ctx;
-    return metadata>=p->cache && metadata-p->cache<p->cache_size && graph_cache_static(metadata);
+    /* In an image this process loaded (the Objective-C runtime registered its
+     * classes when dyld mapped it): cache bytes of an image never loaded hold
+     * no registered class. */
+    static const struct mach_header_64 *(*containing)(const void *);
+    if (!containing) containing=dlsym(RTLD_DEFAULT,"dyld_image_header_containing_address");
+    return metadata>=p->cache && metadata-p->cache<p->cache_size && graph_cache_static(metadata) &&
+           containing && containing((const void *)metadata);
 }
 static bool graph_fixed_guest_type(const context *c, uintptr_t address);
 static unsigned graph_class_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
@@ -415,6 +421,21 @@ static const void *graph_enroll(void *ctx, unsigned i, uintptr_t constructor, co
     *state=response.state;
     return response.value;
 }
+/* A class record is registered with the Objective-C runtime before anyone can
+ * be handed it, as Swift's completion registers a class it instantiated
+ * (swmd_class.h); its superclass is registered static metadata (checked). A
+ * candidate later withdrawn stays registered, unrealized and unnamed: never
+ * listed (the runtime lists realized classes), never found by name, its
+ * storage never freed. */
+static unsigned graph_publish(void *ctx, unsigned i, uintptr_t candidate)
+{
+    graph_placement *p=ctx;
+    const hao_swmd_graph_object *o=&p->view.objects[i];
+    if (o->family!=HAO_SWMD_GENERIC || (word32((const void *)p->keys[o->key_start])&31)!=16) return GR_OK;
+    const char *why=hao_swmd_class_register(candidate);
+    if (why) HAO_LOG(1,"swmd graph: class record %u not registered: %s\n",i,why);
+    return why?GR_CLASS_REGISTER:GR_OK;
+}
 static void graph_adopted(void *ctx, uintptr_t value)
 {
     (void)ctx;
@@ -482,7 +503,8 @@ static bool graph_install(context *c, const void *bytes, size_t size, uint64_t p
     hao_swmd_admission a={.view=&p.view,.n=n,.provider=p.provider,.map=p.map,.entries=p.entries,
                           .by_object=by_object,.object_of=object_of,.values=p.values,.requests=p.arguments,
                           .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.late=graph_late,.ctx=&p,
-                          .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted};
+                          .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted,
+                          .publish=graph_publish};
     unsigned finished=0;bool kept=false;
     bool admitted=hao_swmd_admit(&a,&finished,adopted,&kept);
     p.entries=a.entries;

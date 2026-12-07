@@ -89,16 +89,17 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
         if (!entry) {(*registered)++;continue;}    /* an earlier map's object */
         const hao_swmd_graph_object *o=&a->view->objects[i];
         uintptr_t candidate=a->values[i];
-        __atomic_store_n(&entry->value,(const void *)candidate,__ATOMIC_RELEASE);
-        bool ok=true;
-        if (o->family==HAO_SWMD_GENERIC) {
+        unsigned refused=a->publish?a->publish(a->ctx,i,candidate):GR_OK;
+        if (refused==GR_OK) __atomic_store_n(&entry->value,(const void *)candidate,__ATOMIC_RELEASE);
+        bool ok=refused==GR_OK;
+        if (ok && o->family==HAO_SWMD_GENERIC) {
             uintptr_t state=0;
             const void *answer=a->enroll(a->ctx,i,entry->constructor,a->requests+o->key_start+1,&state);
             ok=answer==(const void *)candidate && !state;
         }
         if (!ok) {
             __atomic_store_n(&entry->value,NULL,__ATOMIC_RELEASE);
-            a->ready[i]=2;a->why[i]=GR_SWIFT;
+            a->ready[i]=2;a->why[i]=(uint8_t)(refused!=GR_OK?refused:GR_SWIFT);
             /* Later in the order: objects that name a refused one. Their
              * values were never set. */
             for (unsigned l=k+1;l<accepted;l++) {

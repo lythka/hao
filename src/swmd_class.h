@@ -24,8 +24,8 @@
  * no run-time metadata initialization, no resilient superclass, no packs or
  * value parameters, no compiler static specialization.
  *
- * Nothing here calls the Swift or Objective-C runtime: no guest or foreign
- * code runs. `readable(ctx, address, length)` says whether bytes outside the
+ * The check calls neither the Swift nor the Objective-C runtime: no guest or
+ * foreign code runs. `readable(ctx, address, length)` says whether bytes outside the
  * record may be read; `static_class(ctx, metadata)` whether a superclass is
  * metadata that every process has at that address (registered by its image
  * at load). */
@@ -52,5 +52,14 @@ const uint16_t *hao_swmd_class_generic_header(uintptr_t descriptor);
  * request. Returns NULL when the record is Swift's instantiation, else why not. */
 const char *hao_swmd_class_check(uintptr_t metadata, size_t before, size_t after, uintptr_t descriptor,
                                  const uintptr_t *arguments, unsigned keys, const hao_swmd_class_env *env);
+
+/* Registers a checked record with the Objective-C runtime in place, as
+ * Swift's own completion does for an instantiation it built before handing it
+ * out (swift_instantiateObjCClass: objc_readClassPair). The class stays
+ * unrealized and lazily named; the Objective-C runtime realizes it on first
+ * use. Its superclass must already be registered (static metadata of a loaded
+ * image). Takes the Objective-C runtime lock; runs no Swift or guest code.
+ * Returns NULL when registered in place, else why not. */
+const char *hao_swmd_class_register(uintptr_t metadata);
 
 #endif

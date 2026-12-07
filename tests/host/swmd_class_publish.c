@@ -4,7 +4,9 @@
  * src/swmd_class.c to accept each one, and publishes them in Swift's
  * prespecializations map: the first request for each type then returns the
  * prebuilt record as complete, through the same GenericCacheEntry path a
- * provider-served record takes. SWMD_CLASS_EXPECT tells the test the addresses. */
+ * provider-served record takes. Each is registered with the Objective-C
+ * runtime first (hao_swmd_class_register), as admission does before it sets a
+ * value. SWMD_CLASS_EXPECT tells the test the addresses. */
 #include "../../src/swmd_class.h"
 #include <dlfcn.h>
 #include <mach-o/dyld.h>
@@ -65,7 +67,7 @@ static unsigned key_arguments(int index, uintptr_t *out)
 {
     const void *hashable = dlsym(RTLD_DEFAULT, "$sSHMp");
     const void *point = swmd_class_point(), *mode = swmd_class_mode(), *item = swmd_class_item();
-    if (index == 0) { out[0] = (uintptr_t)point; return 1; }
+    if (index == 0 || index == 3) { out[0] = (uintptr_t)point; return 1; }
     if (index == 1) { out[0] = (uintptr_t)mode; out[1] = (uintptr_t)swift_conformsToProtocol(mode, hashable); return 2; }
     out[0] = (uintptr_t)item; out[1] = (uintptr_t)point; out[2] = (uintptr_t)swift_conformsToProtocol(item, hashable);
     return 3;
@@ -111,11 +113,16 @@ __attribute__((constructor)) static void publish(void)
             memcpy((void *)(metadata + 8u * (d[7] - d[8])), arguments, 8u * keys);
             const char *why = hao_swmd_class_check(metadata, before, size - before, descriptor, arguments, keys, &env);
             if (why) { fprintf(stderr, "publish: %s refused: %s\n", name, why); exit(3); }
+            /* As admission does before setting a value: registered with the
+             * Objective-C runtime in place, still unrealized. */
+            uintptr_t data = ((const uintptr_t *)metadata)[4];
+            if ((why = hao_swmd_class_register(metadata))) { fprintf(stderr, "publish: %s: %s\n", name, why); exit(3); }
+            if (((const uintptr_t *)metadata)[4] != data) { fprintf(stderr, "publish: %s realized by registration\n", name); exit(3); }
             size_t slot = hash(name, strlen(name)) % the_map.size;
             if (the_map.e[slot].key) { fprintf(stderr, "publish: %s: map slot collision\n", name); exit(3); }
             the_map.e[slot] = (struct element){strdup(name), (const void *)metadata};
             snprintf(expect + strlen(expect), sizeof expect - strlen(expect), "%s%p", *expect ? "," : "", (void *)metadata);
-            fprintf(stderr, "publish: %s checked and published at %p\n", name, (void *)metadata);
+            fprintf(stderr, "publish: %s checked, registered and published at %p\n", name, (void *)metadata);
             block = NULL;
         }
     }
