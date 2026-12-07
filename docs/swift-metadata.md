@@ -259,7 +259,11 @@ value is set, admission registers the copy with the Objective-C runtime in
 place (`objc_readClassPair`, as Swift's own completion does for a class it
 instantiates); the class stays unrealized and lazily named until first use. A
 candidate withdrawn afterwards stays registered, unrealized and unnamed, never
-listed or found by name. Class records come only from entries whose graph
+listed or found by name. With first-request admission (provider version 3) a
+class record is deferred at launch like any generic record and decided when
+Swift's allocating owner misses: checked, registered with the Objective-C
+runtime, then returned to that owner (`swmd_real`'s `first-class` case;
+`first-class-launch` admits it at launch with a version 2 provider). Class records come only from entries whose graph
 header sets feature bit 0 (`HAO_SWMD_GRAPH_CLASSES`); a runtime refuses an
 entry with a feature bit it does not know, so older runtimes refuse such an
 entry for that app and keep ordinary construction. `tests/host/swmd_class.sh`
