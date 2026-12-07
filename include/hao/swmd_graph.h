@@ -16,6 +16,13 @@ enum {
 };
 typedef struct { uint32_t kind, index; uint64_t offset, target; } hao_swmd_graph_ref;
 typedef struct { uint8_t uuid[16]; } hao_swmd_graph_image;
+/* Entry features (the header word after `relocations`, required 0 by runtimes
+ * that predate it: an entry using one is refused there as a whole, and the app
+ * keeps ordinary construction). A runtime refuses an entry with a bit it does
+ * not know. CLASSES: generic class instantiations may appear as GENERIC objects
+ * (src/swmd_class.h); without it a class constructor refuses the entry. */
+#define HAO_SWMD_GRAPH_CLASSES 1u
+#define HAO_SWMD_GRAPH_KNOWN_FEATURES HAO_SWMD_GRAPH_CLASSES
 typedef struct {
     uint32_t family, key_start, key_count, types;
     uint32_t relocation_start, relocation_count;
@@ -24,7 +31,7 @@ typedef struct {
 typedef struct { uint64_t offset; hao_swmd_graph_ref reference; } hao_swmd_graph_relocation;
 typedef struct {
     hao_swmd_header base;
-    uint32_t images, keys, relocations, reserved;
+    uint32_t images, keys, relocations, features;   /* HAO_SWMD_GRAPH_* below; 0 in every entry before them */
     uint64_t provider_offset;
     uint64_t images_offset, objects_offset, keys_offset, relocations_offset, data_offset;
 } hao_swmd_graph_header;

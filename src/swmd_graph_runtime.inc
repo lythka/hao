@@ -166,12 +166,13 @@ static int graph_entry_order(const void *left, const void *right)
     const hao_swmd_provider_entry *a=left,*b=right;
     return a->constructor<b->constructor?-1:a->constructor>b->constructor;
 }
-static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descriptor)
+static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descriptor, bool classes)
 {
     if (o->key_count<2 || !graph_memory(descriptor,60,VM_PROT_READ)) return false;
     const uint32_t *d=(const void *)descriptor;
     unsigned kind=d[0]&31;
-    if (!(d[0]&128) || (kind!=16 && kind!=17 && kind!=18)) return false;
+    /* A class only in an entry that declares class records. */
+    if (!(d[0]&128) || ((kind!=16 || !classes) && kind!=17 && kind!=18)) return false;
     /* The generic context header follows the type context: at +36 for a
      * struct or enum, at +52 for a class (superclass name, bounds, members,
      * fields and field offset vector come first). */
@@ -484,7 +485,8 @@ static bool graph_install(context *c, const void *bytes, size_t size, uint64_t p
         uintptr_t constructor;bool guest;
         if ((key->kind!=HAO_SWMD_REF_GUEST && key->kind!=HAO_SWMD_REF_CACHE) ||
             !graph_reference(&p,i,key,&constructor,&guest) ||
-            (o->family==HAO_SWMD_GENERIC && !graph_generic_shape(o,constructor))) goto invalid;
+            (o->family==HAO_SWMD_GENERIC &&
+             !graph_generic_shape(o,constructor,p.view.header->features&HAO_SWMD_GRAPH_CLASSES))) goto invalid;
         p.entries[i]=(hao_swmd_provider_entry){constructor,p.keys+o->key_start+1,NULL,
                                               o->family,o->key_count-1,o->types,i+1};
     }
