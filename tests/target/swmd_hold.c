@@ -48,6 +48,7 @@ static struct {
     uintptr_t released;                      /* BY_PASS or BY_TIMEOUT */
     uintptr_t pass_requested;                /* the pass asked while the owner was held */
     uintptr_t pass_answer;                   /* what the pass got */
+    uintptr_t pass_done;                     /* the pass's request returned */
     uintptr_t allocations, allocated;        /* instantiations of the key, the last object */
     uintptr_t owner_native;                  /* the held owner is a native thread */
     uintptr_t answers[MAX_ANSWERS];
@@ -125,6 +126,8 @@ static __attribute__((swiftcall)) md_response hold_generic(uintptr_t request, co
     if (pass) {
         pthread_mutex_lock(&lock);
         st.pass_answer = (uintptr_t)r.value;
+        st.pass_done = 1;
+        pthread_cond_broadcast(&changed);
         pthread_mutex_unlock(&lock);
     }
     return r;
@@ -136,6 +139,17 @@ interposers[] = {
     {(const void *)hold_allocate, (const void *)swift_allocateGenericValueMetadata},
     {(const void *)hold_generic, (const void *)swift_getGenericMetadata},
 };
+
+/* With LOCK held: a pass that released the owner has finished its request
+ * (bounded: a pass still running after the timeout leaves pass_done 0, which
+ * the program reports as a failure). */
+static void pass_finished_locked(void)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_REALTIME, &until);
+    until.tv_sec += HOLD_TIMEOUT_S;
+    while (st.pass_requested && !st.pass_done && !pthread_cond_timedwait(&changed, &lock, &until)) {}
+}
 
 /* ---- called by the program ---- */
 
@@ -151,6 +165,7 @@ uintptr_t swmd_hold_active(void)
 uintptr_t swmd_hold_arm(uintptr_t descriptor, uintptr_t argument, uintptr_t where, uintptr_t this_thread)
 {
     pthread_mutex_lock(&lock);
+    pass_finished_locked();                  /* the previous key's pass never writes this key's record */
     memset(&st, 0, sizeof st);
     st.descriptor = descriptor; st.argument = argument; st.where = where;
     pthread_mutex_unlock(&lock);
@@ -226,11 +241,14 @@ uintptr_t swmd_hold_join(uintptr_t out, uintptr_t max)
 }
 
 /* The record of the armed key, as eight words into out:
- * held, released, pass_requested, pass_answer, allocations, allocated, owner_native, where. */
+ * held, released, pass_requested, pass_answer, allocations, allocated, owner_native, where.
+ * Joining the requesters does not join the pass: this waits for its answer
+ * (pass_answer stays 0 when it did not finish in time). */
 uintptr_t swmd_hold_report(uintptr_t out)
 {
     uintptr_t *o = (uintptr_t *)out;
     pthread_mutex_lock(&lock);
+    pass_finished_locked();
     o[0] = st.held; o[1] = st.released; o[2] = st.pass_requested; o[3] = st.pass_answer;
     o[4] = st.allocations; o[5] = st.allocated; o[6] = st.owner_native; o[7] = st.where;
     pthread_mutex_unlock(&lock);

@@ -8732,9 +8732,20 @@ refuse witness and auxiliary records with everything naming them; no class
 is taken as complete at launch, only once its singleton initialization
 completed. A host test drives the later passes against a model of that
 cache with requests held at barriers and checks one object per key in every
-interleaving; the real cache's owner behavior is from Swift's sources and
-was not exercised directly. Fewer records are admitted than before; the
-count on a target is not re-measured here.
+interleaving. On the target (`tests/target/swmd_interleave.swift` with an
+inserted helper, `swmd_hold.c`) the real cache's owner was held before its
+provider lookup and after a miss, with translated and native owners and
+requesters of the same key: held before the lookup, the owner adopted the
+published record (no allocation); held after a miss, it kept its own object
+and the pass's record was refused; every requester got one object. Scope:
+generic value metadata over singleton structs, one key per pass, on the tested
+cache; no generic-class or witness-keyed key was held, and the test shows the
+owner/pass order, not that every waiter was already waiting in Swift. The
+helper's interposition makes the two guest Swift imports UNKNOWN routes in
+those runs, so they do not certify the production bridge route. Fewer records
+are admitted than before at launch; with a version 3 provider the rest are
+decided at first request ("Generic guest records are decided at their first
+request").
 
 ## Generic class instantiations as guest records
 

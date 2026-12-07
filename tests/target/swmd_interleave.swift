@@ -11,8 +11,10 @@
 //   B  translated owner held after a miss                 -> the owner's object stays
 //   C  native owner held before the provider lookup       -> the record is adopted
 //   D  native owner held after a miss                     -> the owner's object stays
-// In every case translated and native threads ask while the owner is held;
-// every pointer (owner, waiters, the pass) is kept and must be one object.
+// In every case translated and native threads are started while the owner is
+// held; every pointer (owner, waiters, the pass) is kept and must be one
+// object. Proven: the owner/pass order and that every answer is one object.
+// Not proven: that each waiter entered Swift's wait before the release.
 //
 //   swmd_interleave capture          touch every type, then wait (the observer snapshot)
 //   swmd_interleave run  HELPER      the target run, about 45 s
