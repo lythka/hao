@@ -1182,9 +1182,10 @@ def main():
         q.add_argument('--ssh', help='(developers) live: the booted target\'s root shell, e.g. "ssh -i KEY root@ADDR"')
         q.add_argument('--steps', default='push,stage,apply,restart,confirm,region',
                        help='(developers) live: the steps to run (a resumed run names the rest)')
-        q.add_argument('--restart', choices=('plain', 'recovery', 'none'), default='plain',
-                       help='(developers) live: how the target restarts into the applied family')
-        q.add_argument('--recovery-ssh', help='(developers) live --restart recovery: the NetBoot Recovery\'s root shell')
+        q.add_argument('--restart', choices=('auto', 'none'), default='auto',
+                       help='(developers) live: restart into the applied family wherever the restart lands')
+        q.add_argument('--recovery-ssh', help='(developers) live: the NetBoot Recovery\'s root shell, for a restart '
+                                              'that lands there')
         q.add_argument('--record', help='(developers) live: the run record (JSON)')
     signed_args(q)
     # --views (developers): the host build of src/cachebuild.py, which the image's cache step, pipeline/cache_host.py

@@ -28,13 +28,13 @@ Target, live (root, on the booted Mac; like a macOS update: prepare while in use
 
 Host, the live loop on a booted target over SSH (what a developer would otherwise type on the target):
   cacheloop.py live BUNDLE --ssh 'ssh -i KEY root@ADDR' [--steps push,stage,apply,restart,confirm,region]
-                   [--region FILE [--region-for booted|applied]] [--restart plain|recovery|none]
+                   [--region FILE [--region-for booted|applied]] [--restart auto|none]
                    [--recovery-ssh CMD] [--record FILE]
       push: the bundle to /private/var/tmp/hao-cache-loop/bundle (its family only when stage runs); stage: the
       bundle's `cache-loop stage --live` as a one-shot launchd job (it outlives a dropped connection; about 21 min
       while the Mac is in use), polled until it ends, then `status --live` must say staged with this bundle's family;
-      apply; restart: plain `shutdown -r`, or recovery (a Mac whose firmware starts a NetBoot Recovery: wait for it
-      there, bless the internal disk's OpenCore for the next boot only, restart); confirm: wait for the image and its
+      apply; restart: `shutdown -r`, then wherever it lands (the image from a new boot, or the NetBoot Recovery,
+      where the internal disk's OpenCore is blessed for the next boot only); confirm: wait for the image and its
       confirm daemon, then the booted cache must be the bundle's (a reverted confirm stops the run); region: the
       region file through `cache-loop region --live`. Each step's result goes into --record (JSON); --steps resumes.
 
@@ -1182,7 +1182,7 @@ def stage_job(remote, launcher, log):
               "launchctl bootstrap system $P" % (REMOTE, plistlib.dumps(value).decode(), STAGE_LABEL, log))
 
 
-def live(bundle, ssh, steps=LIVE_STEPS, region_file=None, region_for='booted', restart='plain', recovery_ssh=None,
+def live(bundle, ssh, steps=LIVE_STEPS, region_file=None, region_for='booted', restart='auto', recovery_ssh=None,
          record_path=None, poll=60, limits=None, remote=None, recovery=None):
     """The live loop on a booted target, from this Mac (see the module help). Returns the run record."""
     bundle = Path(bundle).resolve()
@@ -1197,8 +1197,6 @@ def live(bundle, ssh, steps=LIVE_STEPS, region_file=None, region_for='booted', r
         if region_for == 'applied' and file_cache != record['cache_uuid'].upper():
             raise Refused('%s is for cache %s, the bundle\'s is %s' % (region_file, file_cache, record['cache_uuid']),
                           code=4)
-    if restart == 'recovery' and not recovery_ssh and recovery is None and 'restart' in steps:
-        raise Refused('--restart recovery needs --recovery-ssh (the Recovery\'s root shell, its own host key)', code=2)
     limits = dict(dict(stage=3 * 3600, recovery=900, boot=1800, confirm=900), **(limits or {}))
     remote = remote or Remote(ssh)
     recovery = recovery or (Remote(recovery_ssh, remote.run, remote.sleep) if recovery_ssh else None)
@@ -1251,16 +1249,7 @@ def live(bundle, ssh, steps=LIVE_STEPS, region_file=None, region_for='booted', r
     if 'region' in steps and region_for == 'applied':
         live_region(remote, launcher, region_file, 'applied', done)
     if 'restart' in steps and restart != 'none':
-        remote.sh('(sleep 2; shutdown -r now) >/dev/null 2>&1 &', check=False)
-        remote.sleep(60)
-        facts = dict(how=restart)
-        if restart == 'recovery':
-            facts['recovery_seconds'] = recovery.wait('[ ! -f %s ]' % STATE_FILE, 'the NetBoot Recovery',
-                                                      limits['recovery'])
-            facts['boot_device'] = recovery.sh(ONE_TIME_BOOT, timeout=120).stdout.strip()[-300:]
-            remote.sleep(60)
-        facts['boot_seconds'] = remote.wait('[ -f %s ]' % STATE_FILE, 'the image after the restart', limits['boot'])
-        done('restart', **facts)
+        done('restart', **restart_target(remote, recovery, limits))
     if 'confirm' in steps:
         started = time.monotonic()
         while True:
@@ -1283,6 +1272,35 @@ def live(bundle, ssh, steps=LIVE_STEPS, region_file=None, region_for='booted', r
     if 'region' in steps and region_for == 'booted':
         live_region(remote, launcher, region_file, 'booted', done)
     return out
+
+
+def restart_target(remote, recovery, limits, every=20):
+    """Restart the target and wait for the image to answer from a new boot, wherever the restart lands: a Mac whose
+    firmware default is a NetBoot Recovery may start the internal disk by itself (laptop, 2026-12-07) or the
+    Recovery. In the Recovery (its shell RECOVERY answers and the image's loop state is not there) the internal
+    disk's OpenCore is blessed for the next boot only and the Recovery restarts. Returns what happened."""
+    before = remote.sh('sysctl -n kern.boottime', timeout=60).stdout.strip()
+    remote.sh('(sleep 2; shutdown -r now) >/dev/null 2>&1 &', check=False)
+    remote.sleep(60)
+    image = '[ -f %s ] && [ "$(sysctl -n kern.boottime)" != %s ]' % (STATE_FILE, shlex.quote(before))
+    facts, started, blessed = dict(path=[]), time.monotonic(), False
+    while True:
+        if remote.up(image):
+            facts['path'].append('image')
+            break
+        if recovery is not None and not blessed and recovery.up('[ ! -f %s ]' % STATE_FILE):
+            facts['path'].append('recovery')
+            facts['boot_device'] = recovery.sh(ONE_TIME_BOOT, timeout=120).stdout.strip()[-300:]
+            blessed = True
+            remote.sleep(60)
+            continue
+        if time.monotonic() - started > limits['boot']:
+            raise Refused('the image did not answer within %d s after the restart (%s)%s' % (
+                limits['boot'], ' -> '.join(facts['path']) or 'no answer',
+                '' if recovery is not None else ': if it is in the NetBoot Recovery, give --recovery-ssh'))
+        remote.sleep(every)
+    facts['seconds'] = round(time.monotonic() - started) + 60
+    return facts
 
 
 def live_region(remote, launcher, region_file, want, done):
@@ -1310,8 +1328,11 @@ def parser():
     q.add_argument('--steps', default=','.join(LIVE_STEPS), help='comma-separated, of ' + ','.join(LIVE_STEPS))
     q.add_argument('--region', type=Path, help='the region file for the region step')
     q.add_argument('--region-for', choices=('booted', 'applied'), default='booted')
-    q.add_argument('--restart', choices=('plain', 'recovery', 'none'), default='plain')
-    q.add_argument('--recovery-ssh', help="restart recovery: the Recovery's root shell (its own host key)")
+    q.add_argument('--restart', choices=('auto', 'none'), default='auto',
+                   help='auto: restart and continue wherever it lands (the image, or the NetBoot Recovery: one boot '
+                        'into the internal OpenCore from there); none: leave the restart to someone else')
+    q.add_argument('--recovery-ssh', help="the NetBoot Recovery's root shell (its own host key), for a restart that "
+                                          "lands there")
     q.add_argument('--record', type=Path, help='the run record (JSON), updated after each step')
     for name in ('stage', 'apply', 'confirm', 'region'):
         q = sub.add_parser(name, help='target, as root on the booted Mac (the live loop): ' +

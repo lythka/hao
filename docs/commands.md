@@ -456,7 +456,7 @@ outside this repository, which only calls these commands.
 ```sh
 hao cache build --views SYSTEM OS APP DATA --work DIR [--pin] [--seed STORE] [--pack BUNDLE]
 hao cache live --family BUNDLE --ssh "ssh -i KEY root@ADDR" [--steps push,stage,apply,restart,confirm,region]
-               [--file REGION] [--restart plain|recovery|none] [--recovery-ssh CMD] [--record FILE]
+               [--file REGION] [--restart auto|none] [--recovery-ssh CMD] [--record FILE]
 sudo hao cache region --file REGION [--for booted|applied]      (on the dev image; --revert puts the last one back)
 pipeline/guest-region FAMILY [--catalog ID=CATALOG.json]... [--expect SHA256]
 ```
@@ -471,9 +471,10 @@ pipeline/guest-region FAMILY [--catalog ID=CATALOG.json]... [--expect SHA256]
   the `cache-loop` launcher). `DIR/result.json` records the rows, the inventory, the views and the outcome.
 - `live` drives the cache loop on a booted dev image from this Mac: it copies the bundle, runs `cache-loop stage
   --live` as a one-shot launchd job (about 21 minutes while the Mac is in use), checks the target staged this
-  bundle's family, applies it, restarts (`recovery`: a Mac whose firmware starts a NetBoot Recovery is blessed into
-  the internal disk's OpenCore for one boot from there), waits for the confirm daemon and stops unless the booted
-  cache is the bundle's. The region step installs a region file afterwards. Each step's result goes into
+  bundle's family, applies it and restarts. A Mac whose firmware default is a NetBoot Recovery may come back from
+  the internal disk by itself or in the Recovery, so the restart continues from wherever it lands: the image from a
+  new boot, or the Recovery (`--recovery-ssh`), where the internal disk's OpenCore is blessed for one boot. It then
+  waits for the confirm daemon and stops unless the booted cache is the bundle's. The region step installs a region file afterwards. Each step's result goes into
   `--record`; `--steps` resumes a stopped run. The bundle's launcher passes `--bundle` to every operation, so `apply`
   and `confirm` check that the staged or applied family is that bundle's.
 - `region` puts a guest-record region file (`<cache UUID>.region`, header checked) into `/private/var/db/hao`,

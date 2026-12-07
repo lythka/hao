@@ -728,8 +728,44 @@ class Live(Fixture):
         bad.write_bytes(region_file(UUID_IMAGE))
         with self.assertRaisesRegex(L.Refused, 'is for cache'):
             self.live(remote, ['push', 'region'], region_file=bad, region_for='applied')
+
+
+class Restart(unittest.TestCase):
+    """A restart lands in the image or in the NetBoot Recovery; either way the run goes on (laptop, 2026-12-07: a
+    plain reboot came back from the internal disk with NetBoot still the firmware default)."""
+
+    class Shell:
+        def __init__(self, answers):
+            self.answers, self.scripts = list(answers), []
+
+        def sh(self, script, timeout=300, check=True):
+            self.scripts.append(script)
+            return subprocess.CompletedProcess(script, 0, '{ sec = 100 }\n' if 'kern.boottime' in script else '', '')
+
+        def up(self, test='true'):
+            self.scripts.append(test)
+            return self.answers.pop(0) if self.answers else False
+
+        def sleep(self, seconds):
+            pass
+
+    def test_back_in_the_image_without_the_recovery(self):
+        image, recovery = self.Shell([False, True]), self.Shell([False])
+        facts = L.restart_target(image, recovery, dict(boot=60), every=0)
+        self.assertEqual(facts['path'], ['image'])
+        self.assertFalse(any('bless' in s for s in recovery.scripts))
+        self.assertIn('{ sec = 100 }', [s for s in image.scripts if 'STATE' in s or 'state.json' in s][0])
+
+    def test_in_the_recovery_it_blesses_one_boot_then_waits_for_the_image(self):
+        image, recovery = self.Shell([False, False, True]), self.Shell([True])
+        facts = L.restart_target(image, recovery, dict(boot=60), every=0)
+        self.assertEqual(facts['path'], ['recovery', 'image'])
+        self.assertTrue(any('bless --mount' in s and '--nextonly' in s for s in recovery.scripts))
+
+    def test_no_answer_names_the_recovery_shell(self):
+        image = self.Shell([])
         with self.assertRaisesRegex(L.Refused, 'recovery-ssh'):
-            self.live(remote, ['restart'], restart='recovery')
+            L.restart_target(image, None, dict(boot=-1), every=0)
 
 
 class Tidy(unittest.TestCase):
