@@ -59,3 +59,20 @@ static void complete_held(void *self, uintptr_t flags, size_t fields, const void
 }
 __attribute__((used, section("__DATA,__interpose"))) static const struct { const void *replacement, *original; }
     swmd_real_interpose_completion = {(const void *)complete_held, (const void *)swift_initStructMetadata};
+
+/* Swift's completion of a class instantiation registers it with the
+ * Objective-C runtime (swift_instantiateObjCClass: objc_readClassPair), after
+ * the owner's lookup missed and it allocated its own instance: the test can
+ * hold a class key's owner there. (Admission's own registration passes through.) */
+typedef struct objc_class *Class;
+struct objc_image_info;
+extern Class objc_readClassPair(Class cls, const struct objc_image_info *info);
+__attribute__((visibility("default"))) void (*swmd_real_class_after_miss)(void);
+static Class read_class_pair_held(Class cls, const struct objc_image_info *info)
+{
+    void (*hook)(void) = __atomic_load_n(&swmd_real_class_after_miss, __ATOMIC_ACQUIRE);
+    if (hook) hook();
+    return objc_readClassPair(cls, info);
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *replacement, *original; }
+    swmd_real_interpose_class = {(const void *)read_class_pair_held, (const void *)objc_readClassPair};

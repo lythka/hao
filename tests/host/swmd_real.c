@@ -49,7 +49,11 @@ extern md_response swift_getGenericMetadata(uintptr_t request, const void *const
 extern const void *fix_plain(void), *fix_pair_plain(void), *fix_pair_plain2(void), *fix_late_struct(void),
     *fix_late_enum(void), *fix_late_root(void), *fix_late_sub(void), *fix_late_resilient(void), *fix_pair_late(void),
     *fix_pair_late_root(void), *fix_pair_late2(void), *fix_pair_base(void);
-extern void fix_behaviour(void);
+extern void fix_behaviour(void), fix_class_behaviour(void);
+extern const void *fix_plain2(void), *fix_plain_array_class(void);
+typedef md_response __attribute__((swiftcall)) generic_fn(uintptr_t, const void *const *, const void *);
+extern unsigned swmd_real_class_admit(uintptr_t image, hao_swmd_provider *provider, generic_fn *enroll, bool late,
+                                      uintptr_t template, uintptr_t argument, uint32_t flip, uintptr_t *candidate);
 extern bool swmd_real_guest_ready(uintptr_t image, uintptr_t address, bool late);   /* the runtime's check */
 
 struct swmd_real_key { size_t count; const void *pointers[4]; };
@@ -57,7 +61,7 @@ struct swmd_real_entry { const struct swmd_real_key *key; const void *value; };
 struct swmd_real_map { size_t count; struct swmd_real_entry entries[8]; };
 extern struct swmd_real_map swmd_real_map;
 extern struct swmd_real_key swmd_real_keys[8];
-extern void (*swmd_real_after_miss)(void), (*swmd_real_in_completion)(void);
+extern void (*swmd_real_after_miss)(void), (*swmd_real_in_completion)(void), (*swmd_real_class_after_miss)(void);
 
 static const void *symbol(const char *name)
 {
@@ -218,11 +222,115 @@ static volatile int race_go;
 static unsigned admitted_count;
 static void *admission_thread(void *unused) { (void)unused; admit_record(&admitted_count); return NULL; }
 
+/* ---- a generic class record through the runtime's own admission ---- */
+
+static uintptr_t image_of_fixture(void);
+
+/* Swift's registration as the runtime calls it, the provider mirrored into
+ * the map first (as enroll above). */
+static md_response __attribute__((swiftcall)) class_enroll(uintptr_t request, const void *const *arguments,
+                                                           const void *descriptor)
+{
+    mirror(descriptor, arguments[0]);
+    __atomic_store_n(&rec_publishing, 1, __ATOMIC_RELEASE);
+    md_response r = swift_getGenericMetadata(request, arguments, descriptor);
+    rec_answer = r;
+    return r;
+}
+static const void *class_descriptor(void) { return symbol("$ss23_ContiguousArrayStorageCMn"); }
+static uintptr_t class_template(void)
+{
+    const void *argument = fix_plain2();
+    return (uintptr_t)swift_getGenericMetadata(0, &argument, class_descriptor()).value;
+}
+static uintptr_t class_candidate;
+static unsigned class_outcome;
+static void class_admit(uint32_t flip)
+{
+    uintptr_t template = class_template();
+    rec_descriptor = class_descriptor(); rec_argument = fix_plain();
+    class_outcome = swmd_real_class_admit(image_of_fixture(), &provider, class_enroll, true, template,
+                                          (uintptr_t)fix_plain(), flip, &class_candidate);
+    mirror(rec_descriptor, rec_argument);                           /* withdrawn: none */
+}
+static void *class_admission_thread(void *unused) { (void)unused; class_admit(0); return NULL; }
+static void *app_storage_class(void *unused)
+{
+    (void)unused;
+    is_owner = 1;
+    const void *argument = fix_plain();
+    return (void *)swift_getGenericMetadata(0, &argument, class_descriptor()).value;
+}
+/* Registered in place by admission: still unrealized (data = its RO | Swift bit). */
+static bool unrealized(uintptr_t cls)
+{
+    uintptr_t data = ((const uintptr_t *)cls)[4];
+    return (data & 3) == 2 && data > cls && data - cls < 4096;
+}
+
+static int class_case(const char *name)
+{
+    if (!strcmp(name, "class-native")) { fix_class_behaviour(); return 0; }
+    if (!strcmp(name, "class-admission-first")) {
+        class_admit(0);
+        assert(class_outcome == GR_OK && provider_answer() == (const void *)class_candidate);
+        assert(unrealized(class_candidate));
+        assert(fix_plain_array_class() == (const void *)class_candidate);
+    } else if (!strcmp(name, "class-ordinary-first")) {
+        const void *app = fix_plain_array_class();
+        class_admit(0);
+        assert(class_outcome == GR_SWIFT && rec_answer.value == app && !provider_answer());
+        assert(fix_plain_array_class() == app && app != (const void *)class_candidate);
+    } else if (!strcmp(name, "class-owner-before-lookup")) {
+        hold(&swmd_real_map);
+        pthread_create(&owner_thread, NULL, app_storage_class, NULL);
+        wait_flag(&held_arrived);
+        pthread_t admission;
+        pthread_create(&admission, NULL, class_admission_thread, NULL);
+        wait_flag(&rec_publishing);
+        __atomic_store_n(&held_release, 1, __ATOMIC_RELEASE);
+        void *got;
+        pthread_join(owner_thread, &got); pthread_join(admission, NULL);
+        assert(class_outcome == GR_OK && got == (void *)class_candidate && rec_answer.value == got);
+        assert(fix_plain_array_class() == got && provider_answer() == got);
+    } else if (!strcmp(name, "class-owner-after-miss")) {
+        /* The owner missed the map, allocated its own instance and is held
+         * registering it with Objective-C in its completion; admission publishes meanwhile:
+         * the owner's object wins, the candidate (registered with Objective-C,
+         * never returned) is withdrawn. */
+        __atomic_store_n(&swmd_real_class_after_miss, hold_owner_here, __ATOMIC_RELEASE);
+        pthread_create(&owner_thread, NULL, app_storage_class, NULL);
+        wait_flag(&held_arrived);
+        pthread_t admission;
+        pthread_create(&admission, NULL, class_admission_thread, NULL);
+        wait_flag(&rec_publishing);
+        __atomic_store_n(&held_release, 1, __ATOMIC_RELEASE);
+        void *got;
+        pthread_join(owner_thread, &got); pthread_join(admission, NULL);
+        __atomic_store_n(&swmd_real_class_after_miss, NULL, __ATOMIC_RELEASE);
+        assert(class_outcome == GR_SWIFT && got != (void *)class_candidate && rec_answer.value == got);
+        assert(fix_plain_array_class() == got && !provider_answer());
+    } else if (!strcmp(name, "class-mutant")) {
+        class_admit(8);                                   /* class flags: a static specialization */
+        assert(class_outcome == GR_CLASS_LAYOUT && !provider_answer());
+        assert(fix_plain_array_class() != (const void *)class_candidate);
+    } else {
+        fprintf(stderr, "swmd_real: unknown case %s\n", name);
+        return 2;
+    }
+    fix_class_behaviour();
+    /* Objective-C realized the adopted record on first use (it writes the copy). */
+    if (!strcmp(name, "class-admission-first") || !strcmp(name, "class-owner-before-lookup"))
+        assert(!unrealized(class_candidate));
+    return 0;
+}
+
 /* ---- the cases ---- */
 
 static int run_case(const char *name)
 {
     unsigned registered;
+    if (!strncmp(name, "class-", 6)) return class_case(name);
     if (!strcmp(name, "ordinary-first")) {
         setup_pair_plain();
         const void *app = fix_pair_plain();               /* the runtime's own object */
@@ -514,8 +622,27 @@ int main(int argc, char **argv)
         if (rc) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", cases[i], rc, out); return 1; }
         fputs(out, stdout);
     }
+    /* A class record through the runtime's own admission code; each case's
+     * behaviour equals a run without admission. */
+    static char class_native[4096];
+    int rc;
+    if ((rc = spawn(self, "class-native", NULL, class_native, sizeof class_native))) {
+        fprintf(stderr, "swmd_real: case class-native failed (%d)\n%s", rc, class_native); return 1;
+    }
+    static const char *class_cases[] = {"class-admission-first", "class-ordinary-first", "class-owner-before-lookup",
+                                        "class-owner-after-miss", "class-mutant"};
+    for (unsigned i = 0; i < sizeof class_cases / sizeof *class_cases; i++) {
+        int r = spawn(self, class_cases[i], info.dli_fname, out, sizeof out);
+        if (r) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", class_cases[i], r, out); return 1; }
+        if (strcmp(out, class_native)) {
+            fprintf(stderr, "swmd_real: %s behaviour differs\n%snative:\n%s", class_cases[i], out, class_native); return 1;
+        }
+    }
+    printf("swmd_real class record (runtime admission: relocations, class check, Objective-C registration, Swift "
+           "enrollment): admitted first, app first, owner held before its lookup and after a miss, mutant refused; "
+           "behaviour equal to native: %s", class_native);
     /* Every behaviour below is compared with a run without admission. */
-    int rc = spawn(self, "native-records", NULL, native, sizeof native);
+    rc = spawn(self, "native-records", NULL, native, sizeof native);
     if (rc) { fprintf(stderr, "swmd_real: case native-records failed (%d)\n%s", rc, native); return 1; }
     rc = spawn(self, "admitted-records", info.dli_fname, out, sizeof out);
     if (rc) { fprintf(stderr, "swmd_real: case admitted-records failed (%d)\n%s", rc, out); return 1; }

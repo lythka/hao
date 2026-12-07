@@ -54,3 +54,26 @@ private func raw(_ t: Any.Type) -> UnsafeRawPointer { unsafeBitCast(t, to: Unsaf
     print("enum: \(String(describing: LateEnum.link(u)).contains("example")) \(MemoryLayout<LateEnum>.size > 0)")
     print("resilient: \(LateResilient().tag) \((LateResilient() as AnyObject).isKind(of: JSONDecoder.self))")
 }
+
+// A generic class record (_ContiguousArrayStorage<Plain>) admitted through the
+// runtime's own code (tests/host/swmd_real_prod.c, swmd_real_class_admit).
+@_cdecl("fix_plain2") public func fixPlain2() -> UnsafeRawPointer { raw(Plain2.self) }
+/// The class of a [Plain]'s storage object, after using it.
+@_cdecl("fix_plain_array_class") public func fixPlainArrayClass() -> UnsafeRawPointer {
+    var a = [Plain(1, "one")]
+    a.append(Plain(2, "two"))
+    precondition(a.count == 2)
+    return unsafeBitCast(object_getClass(unsafeBitCast(a, to: AnyObject.self))!, to: UnsafeRawPointer.self)
+}
+@_cdecl("fix_class_behaviour") public func fixClassBehaviour() {
+    var a = [Plain(1, "one")]
+    a.append(Plain(2, "two"))
+    var b = a
+    b[0].a = 9
+    let ns = a as NSArray
+    let object = unsafeBitCast(a, to: AnyObject.self)
+    let back = (a as AnyObject) as? [Plain]
+    print("class: \(a.count) \(a[0].a) \(b[0].a) \(ns.count) \((ns.object(at: 1) as? Plain)?.s ?? "-") \(back?.count ?? -1) "
+          + "\(NSStringFromClass(object_getClass(object)!)) \(object.responds(to: #selector(NSArray.object(at:)))) "
+          + "super \(NSStringFromClass(class_getSuperclass(object_getClass(object)!)!))")
+}

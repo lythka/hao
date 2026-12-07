@@ -327,7 +327,7 @@ SWMD_REAL_SRC := tests/host/swmd_real.c tests/host/swmd_real_prod.c tests/host/s
 $(B)/swmd_real/%/test_swmd_real: $(SWMD_REAL_SRC) $(MIN_STAMP)
 	mkdir -p $(@D)
 	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target $*-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdReal -Xlinker -install_name -Xlinker @rpath/libswmd_real.dylib -o $(@D)/libswmd_real.dylib tests/host/swmd_real.swift
-	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -install_name @rpath/libswmd_real_data.dylib -o $(@D)/libswmd_real_data.dylib tests/host/swmd_real_data.c -L$(SWIFT_LIB) -lswiftCore
+	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -install_name @rpath/libswmd_real_data.dylib -o $(@D)/libswmd_real_data.dylib tests/host/swmd_real_data.c -L$(SWIFT_LIB) -lswiftCore -lobjc
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -Isrc -o $@ tests/host/swmd_real.c tests/host/swmd_real_prod.c src/swmd_admit.c src/swmd_ready.c src/swmd_class.c src/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c -lobjc -L$(@D) -lswmd_real -lswmd_real_data -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
 	codesign -s - -f $(@D)/libswmd_real.dylib $(@D)/libswmd_real_data.dylib $@
 # Prebuilt generic class records against the real Swift runtime: the checker on
