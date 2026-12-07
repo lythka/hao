@@ -20,6 +20,10 @@ PROVIDER = struct.Struct('<QIIQQQ')            # magic, version, size, head, reg
 REGION_MAGIC = b'HAOSWRG\0'
 REGION_VERSION = 1
 RECORD_VERSION = 2                              # graph v2 (include/hao/swmd_graph.h)
+# Graph v3 = v2 plus parameter packs (hao-runtime docs/swift-metadata.md, "Parameter packs"): an entry holding a pack record is version 3, and so is a
+# region holding such an entry; anything else stays version 2, byte for byte.
+RECORD_VERSION_PACKS = 3
+RECORD_VERSIONS = (RECORD_VERSION, RECORD_VERSION_PACKS)
 LAYOUT_CONTRACT = 1
 HEADER = struct.Struct('<8sIIIIIIQQQQ')         # 64 bytes
 INDEX = struct.Struct('<16s20sIIIQQQ')          # 72 bytes
@@ -126,7 +130,8 @@ def _entry_identity(blob):
     """(guest UUID, cdhash, hash type) of a region entry, after checking the fields the region fixes."""
     require(len(blob) >= GRAPH_HEADER and len(blob) <= ENTRY_MAX, 'entry size outside the graph limits')
     magic, version, header_size = struct.unpack_from('<8sII', blob)
-    require((magic, version, header_size) == (GRAPH_MAGIC, RECORD_VERSION, GRAPH_HEADER), 'entry is not a graph v2 blob')
+    require(magic == GRAPH_MAGIC and version in RECORD_VERSIONS and header_size == GRAPH_HEADER,
+            'entry is not a graph v2 or v3 blob')
     require(blob[GENERATOR:GUEST + 64] == bytes(48), 'entry binds a generator, cache or Swift UUID')
     records, = struct.unpack_from('<I', blob, RECORDS)
     file_size, payload_hash = struct.unpack_from('<QQ', blob, FILE_SIZE)
@@ -171,11 +176,12 @@ def _align(value):
 
 
 def build_region(entries, native_images):
-    """The region's bytes. ENTRIES: graph v2 entry blobs (entry_from_file); NATIVE_IMAGES: the 16-byte UUIDs of every
+    """The region's bytes. ENTRIES: graph v2 or v3 entry blobs (guest_records.entry); NATIVE_IMAGES: the 16-byte UUIDs of every
     native image the entries reference. Deterministic: the same inputs give the same bytes in any order."""
     images = sorted(set(bytes(u) for u in native_images))
     require(all(len(u) == 16 for u in images), 'native image UUIDs are 16 bytes')
     rows = sorted((_entry_identity(b), bytes(b)) for b in entries)
+    record_version = max((struct.unpack_from('<I', b, 8)[0] for _, b in rows), default=RECORD_VERSION)
     keys = [identity for identity, _ in rows]
     require(len(set(keys)) == len(keys), 'two entries for one app identity')
     images_offset = HEADER.size
@@ -192,7 +198,7 @@ def build_region(entries, native_images):
     region[images_offset:images_offset + 16 * len(images)] = b''.join(images)
     region[index_offset:index_offset + INDEX.size * len(rows)] = b''.join(index)
     region[cursor:] = body
-    HEADER.pack_into(region, 0, REGION_MAGIC, REGION_VERSION, RECORD_VERSION, HEADER.size, LAYOUT_CONTRACT,
+    HEADER.pack_into(region, 0, REGION_MAGIC, REGION_VERSION, record_version, HEADER.size, LAYOUT_CONTRACT,
                      len(images), len(rows), images_offset, index_offset, size, 0)
     struct.pack_into('<Q', region, 56, fnv1a64(bytes(region[:cursor]), (56, 64)))
     return bytes(region)
@@ -203,8 +209,8 @@ def read_region(data):
     require(len(data) >= HEADER.size, 'region truncated')
     (magic, version, record_version, header_size, layout, image_count, entry_count, images_offset, index_offset,
      size, region_hash) = HEADER.unpack_from(data)
-    require(magic == REGION_MAGIC and (version, record_version, header_size, layout) ==
-            (REGION_VERSION, RECORD_VERSION, HEADER.size, LAYOUT_CONTRACT), 'not a guest-record region this reader knows')
+    require(magic == REGION_MAGIC and record_version in RECORD_VERSIONS and (version, header_size, layout) ==
+            (REGION_VERSION, HEADER.size, LAYOUT_CONTRACT), 'not a guest-record region this reader knows')
     require(size == len(data) and size <= REGION_MAX, 'region size differs')
     require(images_offset == HEADER.size and index_offset % ALIGN == 0 and
             images_offset + 16 * image_count <= index_offset and index_offset + INDEX.size * entry_count <= size,
@@ -224,6 +230,7 @@ def read_region(data):
         blob = bytes(data[offset:offset + length])
         require(fnv1a64(blob) == entry_hash, 'entry hash differs')
         require(_entry_identity(blob) == key, 'entry identity differs from its index row')
+        require(struct.unpack_from('<I', blob, 8)[0] <= record_version, 'entry version above the region record version')
         result[key] = blob
         previous, end = key, offset + length
     return dict(images=images, entries=result)

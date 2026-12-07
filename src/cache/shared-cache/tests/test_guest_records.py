@@ -68,5 +68,71 @@ class GuestRecordTests(unittest.TestCase):
                 self.build(bad)
 
 
+    def test_pack_records_make_a_version_3_entry(self):
+        # Parameter packs: Tup<each T> over one element; the pack is keyed by its allocator and elements.
+        allocator = dict(IMAGE, executable=True)
+        pack = record('p', 'metadata-pack', [allocator, GUEST], [dict(offset=8, ref=GUEST)],
+                      data=struct.pack('<2Q', 1, 0))
+        pack.update(metadata_offset=0, type_arguments=0)
+        tup = record('t', 'generic-value', [dict(GUEST, offset=0x200), dict(count=1), dict(owned='p')],
+                     [dict(offset=40, ref=dict(owned='p'))], data=b'\0' * 64)
+        tup.update(type_arguments=2)
+        unused = record('u', 'metadata-pack', [allocator, IMAGE], [dict(offset=8, ref=IMAGE)],
+                        data=struct.pack('<2Q', 1, 0))
+        unused.update(metadata_offset=0, type_arguments=0)
+        blob, images, report = self.build(catalog(pack, tup, unused))
+        self.assertEqual(report['selected'], 2)                            # a pack nothing names is not carried
+        self.assertEqual(struct.unpack_from('<I', blob, 8)[0], gr.RECORD_VERSION_PACKS)
+        objects_offset, keys_offset = struct.unpack_from('<QQ', blob, 160)
+        objects = [struct.unpack_from('<6I3Q', blob, objects_offset + 48 * i) for i in range(2)]
+        self.assertEqual([o[0] for o in objects], [4, 1])                  # PACK, GENERIC
+        self.assertEqual((objects[0][3], objects[0][8]), (0, 0))           # no type split, address point 0
+        self.assertEqual(objects[1][3], 2)                                 # types: shapes + parameters
+        keys = [struct.unpack_from('<IIQQ', blob, keys_offset + 24 * i) for i in range(5)]
+        self.assertEqual(keys[0], (gq.CACHE, 0, 0x1040, 1))                # the allocator, executable
+        self.assertEqual(keys[3], (gq.COUNT, 0, 1, 0))                     # the shape-class length, literal
+        self.assertEqual(keys[4], (gq.OWNED, 0, 0, 0))
+        region = gr.build_region([blob], images)
+        self.assertEqual(struct.unpack_from('<I', region, 12)[0], gr.RECORD_VERSION_PACKS)
+        gr.read_region(region)
+        # Without a pack the entry and region stay version 2.
+        plain, images, _ = self.build(catalog(record('a', 'generic-value', [IMAGE, GUEST])))
+        self.assertEqual(struct.unpack_from('<I', plain, 8)[0], gr.RECORD_VERSION)
+        self.assertEqual(struct.unpack_from('<I', gr.build_region([plain], images), 12)[0], gr.RECORD_VERSION)
+        other, _, _ = self.build(catalog(record('o', 'generic-value', [IMAGE, dict(GUEST, cdhash=OTHER['cdhash'])]),
+                                         app=OTHER))
+        mixed = gr.read_region(gr.build_region([other, blob], images))   # a v3 region holds v2 entries too
+        self.assertEqual(len(mixed['entries']), 2)
+
+    def test_pack_exporters_follow_the_argument_layout(self):
+        from dyld_rebuild.swift_abi import export
+        reference = lambda p, executable=False: dict(owned=p) if p & 1 else dict(at=p, executable=executable)
+        packptr, desc, vwt = 0x6001, 0x5000, 0x7000
+        row = dict(name='Tup', owner='app', key=[desc, 2, packptr], type_arguments=2, shape_classes=1,
+                   packs=[dict(kind=0, index=1, shape=0, pointer=packptr)],
+                   full_metadata=[0, vwt, 0x200, desc, 2, packptr, 0], witness=[1] * 8 + [16, 16, 0x10007],
+                   descriptor_words=[0xd1, 1, 4], pattern_flags=0)
+        out = export('generic-value', row, 0x9000, reference, None, 0)
+        self.assertEqual(out['key'], [dict(at=desc, executable=False), dict(count=2), dict(owned=packptr)])
+        relocated = {p['offset']: p['ref'] for p in out['pointers']}
+        self.assertEqual(relocated[40], dict(owned=packptr))               # the pack word
+        self.assertNotIn(32, relocated)                                    # the length stays a literal word
+        self.assertEqual(struct.unpack_from('<Q', bytes.fromhex(out['data']), 32)[0], 2)
+        with self.assertRaises(Refusal):                                   # a pack word elsewhere than described
+            export('generic-value', dict(row, packs=[dict(kind=0, index=1, shape=0, pointer=0x8001)]), 0x9000,
+                   reference, None, 0)
+        pack = dict(abi_family='metadata-pack', canonical=True, key=[0x4000, 0x3000, 0x3100],
+                    full_metadata=[2, 0x3000, 0x3100])
+        out = export('metadata-pack', pack, packptr, reference, None, 0)
+        self.assertEqual(out['key'][0], dict(at=0x4000, executable=True))
+        self.assertEqual((out['metadata_offset'], out['type_arguments'], out['record_kind']), (0, 0, 'metadata-pack'))
+        self.assertEqual(bytes.fromhex(out['data']), struct.pack('<3Q', 2, 0, 0))
+        self.assertEqual([p['offset'] for p in out['pointers']], [8, 16])
+        for bad in (dict(pack, full_metadata=[3, 0x3000, 0x3100]), dict(pack, canonical=False)):
+            with self.subTest(bad=bad), self.assertRaises(Refusal):
+                export('metadata-pack', bad, packptr, reference, None, 0)
+        with self.assertRaises(Refusal):                                   # not a heap (tagged) pack pointer
+            export('metadata-pack', pack, 0x6000, reference, None, 0)
+
 if __name__ == '__main__':
     unittest.main()

@@ -82,7 +82,15 @@ def generic_value(row, address, reference, refs, slide):
     require(len(w) in (11,14) and w[8] <= w[9] and w[9] > 0 and not w[10] & 0x400000
             and len(w) == (14 if w[10] & 0x200000 else 11), 'unsupported value witness layout')
 
-    normalized_key = [reference(p) for p in key]
+    # Parameter packs (hao-runtime docs/swift-metadata.md, "Parameter packs"): the shape-class lengths lead the arguments and stay literal words;
+    # a pack argument is the pack record the observer captured at that pointer.
+    shapes = row.get('shape_classes', 0)
+    packs = {p['index'] for p in row.get('packs', [])}
+    require(not shapes or (packs and all(p['shape'] < shapes and key[1 + p['shape']] <= 63 and
+                                         key[1 + p['index']] == p['pointer'] for p in row['packs'])),
+            'pack argument layout differs')
+    normalized_key = [reference(key[0])] + [dict(count=key[1 + i]) if i < shapes else reference(key[1 + i])
+                                            for i in range(count)]
     pointers = [dict(offset=8,ref=dict(local=len(m)*8))]
     layout = bytes.fromhex(row.get('layout',''))
     if not flags & 0x100000:
@@ -102,7 +110,7 @@ def generic_value(row, address, reference, refs, slide):
             pointers.append(dict(offset=0,ref=refs.encode(m[0]-slide)))
     else:
         require(not layout, 'layout string without metadata prefix')
-    pointers += [dict(offset=24+8*i,ref=ref) for i,ref in enumerate(normalized_key)]
+    pointers += [dict(offset=24+8*i,ref=ref) for i,ref in enumerate(normalized_key) if 'count' not in ref]
     pointers += [dict(offset=(len(m)+i)*8,ref=reference(p,True))
                  for i,p in enumerate(w) if i<8 or i>10]
     words = list(m)+list(w)
@@ -113,6 +121,21 @@ def generic_value(row, address, reference, refs, slide):
     return dict(name=row['name'], owner=row['owner'], key=normalized_key,
                 metadata_offset=16, data=data.hex(), pointers=pointers,
                 **({'type_arguments':row['type_arguments']} if 'type_arguments' in row else {}))
+
+
+def pack(row, address, reference, refs, slide):
+    """A metadata or witness-table pack (hao-runtime docs/swift-metadata.md, "Parameter packs"): Swift's uniqued element list. Key: the allocator that
+    uniques it, then the elements; data: the count, then the elements (each relocated like its key word). Admission
+    takes the allocator's answer for the elements as its value, never this storage."""
+    words, key = row['full_metadata'], row['key']
+    require(row.get('canonical') is True and row['abi_family'] in ('metadata-pack', 'witness-pack') and
+            1 <= len(key) <= 64 and words[0] == len(key) - 1 and words[1:] == key[1:] and address & 1,
+            'pack extent, elements or heap tag differs')
+    elements = [reference(p) for p in key[1:]]
+    data = struct.pack(f'<{len(words)}Q', len(key) - 1, *([0] * (len(key) - 1)))
+    return dict(name=row.get('name', ''), owner=row.get('owner', ''), record_kind=row['abi_family'],
+                key=[reference(key[0], True)] + elements, metadata_offset=0, data=data.hex(), type_arguments=0,
+                pointers=[dict(offset=8 + 8 * i, ref=ref) for i, ref in enumerate(elements)])
 
 
 def protocol_witness(row, address, reference, refs, slide):
@@ -155,7 +178,7 @@ def generic_class(row, address, reference, refs, slide):
 
 EXPORTERS = {'generic-value': generic_value, 'protocol-witness': protocol_witness, 'metatype': metatype,
              'objc-class-wrapper': objc_class_wrapper, 'existential': existential, 'generic-class': generic_class,
-             'function': function_type, 'tuple': tuple_type}
+             'function': function_type, 'tuple': tuple_type, 'metadata-pack': pack, 'witness-pack': pack}
 
 
 def export(family, row, address, reference, refs, slide):
