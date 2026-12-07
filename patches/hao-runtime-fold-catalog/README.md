@@ -7,9 +7,9 @@ recipes and a recipe names its rows, so the two families' payloads need two reci
 
 ## Input
 
-`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261207-9bc39ef-fold-oclp-48f35cb1,
-a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 9bc39efc for the
-family the release pins (cache 48F35CB1, `pipeline/cache-rebuild/26B131.json`); libhao 4E76D600 (the stock row is still rc7).
+`hao_runtime_fold_catalog` (`pipeline/inputs/golden/26B131/`): hao-runtime-26B131-20261207-405597e-fold-oclp-48f35cb1,
+a payload folder as `hao_runtime` (payload-manifest sha256 checked by the row), from hao-runtime 405597ee for the
+family the release pins (cache 48F35CB1, `pipeline/cache-rebuild/26B131.json`); libhao 1D55D1A3 (the stock row is still rc7).
 
 ## How it works
 
@@ -27,6 +27,7 @@ family the release pins (cache 48F35CB1, `pipeline/cache-rebuild/26B131.json`); 
 Laptop 2026-11-22, a MacBookPro9,2: the dev-beta image c3c0a5b (26B131, built from 7459d3e6 with r6; profile dev-beta-v0.0.1: the beta set plus dev-access) was pushed, booted to Setup and used (Maps, System Settings, Weather, Control Center). Its QEMU first boot passed in 490 s with the shared cache rebuilt in place and checked against the release (UUID 31DA2287, 36 files). Known issues, not this recipe's: first boot is slow (load above 400 for several minutes) and Setup's Transfer pane leaves its selection ring on "From a Mac".
 
 ## Revisions
+- r17 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime 405597ee: an accepted guest record answers only its whole key (witness conformances included); libhao 1D55D1A3.
 - r16 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime 9bc39efc: first-request admission keeps its own copy of the launch context (79175d13 crashed Dock, Finder, WindowManager, Control Center, Notification Center and MenuBarAgent at their first request on a MacBookPro9,2); libhao 4E76D600.
 - r15 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime 79175d13 (first-request admission, packs, generic class records) for 48F35CB1 (guest provider header v3; 1892 of 1892 units); libhao 91FDA058.
 - r14 2026-12-07 Row hao_runtime_fold_catalog is hao-runtime e0422273 (main) for 4E5F74CE (1892 of 1892 units); libhao unchanged (F7E4100D).

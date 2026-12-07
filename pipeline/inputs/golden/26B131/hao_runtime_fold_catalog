@@ -1,6 +1,6 @@
-# Runtime 9bc39efc (Integration 2: MD-7 first-request admission with its own launch context, packs, MD-12 classes) for
-# the rebuilt cache 48F35CB1 (fold-in-26B131, catalog c96b1fca, guest provider header v3; guest records in the region
-# file): libhao 4E76D600 (sha256 e88712a4), 1892 of 1892 interface units for 48F35CB1.
+# Runtime 405597ee (Integration 2: MD-7 first-request admission with its own launch context and full-key comparison,
+# packs, MD-12 classes) for the rebuilt cache 48F35CB1 (fold-in-26B131, catalog c96b1fca, guest provider header v3;
+# guest records in the region file): libhao 1D55D1A3 (sha256 acdc7970), 1892 of 1892 interface units for 48F35CB1.
 # hash: without root/usr/lib/hao/aot root/usr/lib/hao/definitions  # definitions: empty here, made by the installer; the public archive has no empty folders
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=078a07819e11420d185f81b1e3a28a34f8e0a44c9cde8d2e707ea0fc8a0cf917
-df5271aac1e27b883a90e6306b10d05630c1a02e692bd22d349c960552eefaed store/artifacts/hao-runtime-26B131-20261207-9bc39ef-fold-oclp-48f35cb1/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=8260ee5bb749d6a46102bf0f313ba332851613722140eb8d46a63c8561d0e419
+b1c2cab98fb7d8d37eaba71734f3f77685ab2a42c885c0b4f6848d1855a71ef3 store/artifacts/hao-runtime-26B131-20261207-405597e-fold-oclp-48f35cb1/payload
