@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import plistlib
+import struct
 import sys
 import tarfile
 import tempfile
@@ -108,8 +109,9 @@ class CacheBuild(unittest.TestCase):
 
     def test_failed_producer_cannot_write_verified_result(self):
         workspace=self.root/'work'; workspace.mkdir()
-        catalog=self.root/'catalog.gz'
-        with gzip.open(catalog,'wt') as f: json.dump({'source_cache_uuid':self.spec['source_cache_uuid']},f)
+        catalog=self.root/'catalog.bin'          # a binary catalog's header (CATALOG-FORMAT.md)
+        catalog.write_bytes(struct.pack('<8sIIIIQQ16s32s',b'HAOSWCAT',1,88,1,0,0,0,
+                                        uuid.UUID(self.spec['source_cache_uuid']).bytes,bytes(32)))
         console=types.SimpleNamespace(item=lambda *a,**k:None)
         with patch.object(C,'extract'):
             with self.assertRaises(Stopped):
@@ -127,8 +129,9 @@ class CacheBuild(unittest.TestCase):
 
     def test_guest_catalogs_reach_the_producer_in_order(self):
         workspace=self.root/'work'; workspace.mkdir()
-        catalog=self.root/'catalog.gz'
-        with gzip.open(catalog,'wt') as f: json.dump({'source_cache_uuid':self.spec['source_cache_uuid']},f)
+        catalog=self.root/'catalog.bin'          # a binary catalog's header (CATALOG-FORMAT.md)
+        catalog.write_bytes(struct.pack('<8sIIIIQQ16s32s',b'HAOSWCAT',1,88,1,0,0,0,
+                                        uuid.UUID(self.spec['source_cache_uuid']).bytes,bytes(32)))
         seen=[]
         def run(command,**k): seen.append(command); return types.SimpleNamespace(returncode=1)
         console=types.SimpleNamespace(item=lambda *a,**k:None)
@@ -188,6 +191,34 @@ class HostBuild(unittest.TestCase):
     def host(self, work='w', **kw):
         console = types.SimpleNamespace(item=lambda text: None)
         return self.H.host_build(self.views, Path(self.tmp.name) / work, console, build_name='T', repo=self.repo, **kw)
+
+    def test_the_builder_reads_only_the_binary_catalog(self):
+        """cachebuild.build takes the release's binary catalog (CATALOG-FORMAT.md) and refuses the JSON form, another
+        version or another source cache before it runs the producer."""
+        import gzip, struct, subprocess
+        spec = json.loads((self.repo / 'pipeline/cache-rebuild/T.json').read_text())
+        def header(version=1, source=spec['source_cache_uuid']):
+            return struct.pack('<8sIIIIQQ16s32s', b'HAOSWCAT', version, 88, 1, 0, 0, 0, uuid.UUID(source).bytes, bytes(32))
+        cases = {'json': gzip.compress(b'{"kind": "swift-dependency-catalog"}'), 'version': header(2),
+                 'cache': header(source='00000000-0000-0000-0000-000000000001')}
+        ran = []
+        run = lambda command, **kw: ran.append(command) or subprocess.CompletedProcess(command, 0)
+        with patch.object(self.H, 'extract'), patch.object(self.H, 'builder_entry', return_value=Path('/entry')):
+            for name, data in cases.items():
+                with self.subTest(case=name):
+                    catalog = Path(self.tmp.name) / ('c-' + name)
+                    catalog.write_bytes(data)
+                    work = Path(self.tmp.name) / ('w-' + name); work.mkdir()
+                    with self.assertRaises(Stopped):
+                        self.H.build(spec, 'b', catalog, *self.views, work, types.SimpleNamespace(item=print),
+                                     run=run, verify=False)
+            self.assertEqual(ran, [])
+            catalog = Path(self.tmp.name) / 'c-good'; catalog.write_bytes(header())
+            work = Path(self.tmp.name) / 'w-good'; work.mkdir()
+            self.H.build(spec, 'b', catalog, *self.views, work, types.SimpleNamespace(item=lambda t: None),
+                         run=run, verify=False)
+        command = ran[0]
+        self.assertEqual(Path(command[command.index('--swift-catalog') + 1]).read_bytes(), header())
 
     def test_the_pinned_family_is_verified(self):
         with self.fake_build():

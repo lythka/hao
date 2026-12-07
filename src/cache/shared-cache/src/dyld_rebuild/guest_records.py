@@ -166,7 +166,8 @@ def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classe
     from .loader_generation import LoaderFamily
     from .swift_graph import installed_identities
     from .swift_metadata import References
-    native = json.loads(Path(native_catalog).read_text())
+    from .swift_catalog_binary import load_any
+    native = load_any(native_catalog)
     family = LoaderFamily(Path(cache))
     try:
         refs = References(family)

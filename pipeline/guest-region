@@ -101,9 +101,7 @@ def main(argv):
     guests = [l.split('#')[0].strip() for l in (TOP/f'pipeline/cache-rebuild/{build}-guests.txt').read_text().splitlines()]
     guests = [g for g in guests if g]
     with tempfile.TemporaryDirectory() as tmp:
-        native = Path(tmp)/'catalog.json'
-        with gzip.open(row(spec['rows']['catalog']), 'rb') as src, native.open('wb') as dst:
-            shutil.copyfileobj(src, dst)
+        native = row(spec['rows']['catalog'])       # the binary catalog; the producer reads it (CATALOG-FORMAT.md)
         out = Path(tmp)/f'{uuid}.region'
         # Parameter-pack records only when the spec says the runtime it ships reads version 3 regions; class records
         # only when it says that runtime admits them.

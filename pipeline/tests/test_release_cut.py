@@ -201,6 +201,27 @@ class Archive(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.tar(d, ['missing.dylib'])
 
+    def test_the_json_swift_catalog_is_never_published(self):
+        """Only the binary catalog is a release asset: a JSON catalog (plain or gzipped) is refused under any row,
+        and a row whose class names a magic must carry it."""
+        import gzip, hashlib
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            body = b'{"kind": "swift-dependency-catalog", "records": []}'
+            for name, data in (('c.json', body), ('c.json.gz', gzip.compress(body))):
+                (tmp / name).write_bytes(data)
+                hit = (None, (hashlib.sha256(data).hexdigest(), str(tmp / name)))
+                problems = R['make_asset']('swift_metadata_catalog', hit, {'publish': 'file'})[3]
+                self.assertTrue(any('private build input' in p for p in problems), problems)
+            (tmp / 'c.bin').write_bytes(b'HAOSWCAT' + bytes(80))
+            hit = (None, (hashlib.sha256(b'HAOSWCAT' + bytes(80)).hexdigest(), str(tmp / 'c.bin')))
+            entry = {'publish': 'file', 'magic': 'HAOSWCAT'}
+            self.assertEqual(R['make_asset']('swift_metadata_catalog', hit, entry)[3], [])
+            (tmp / 'c.bin').write_bytes(b'HAOSWCAX' + bytes(80))
+            hit = (None, (hashlib.sha256(b'HAOSWCAX' + bytes(80)).hexdigest(), str(tmp / 'c.bin')))
+            self.assertTrue(R['make_asset']('swift_metadata_catalog', hit, entry)[3])
+        self.assertEqual(R['classes']()['swift_metadata_catalog'].get('magic'), 'HAOSWCAT')
+
     def test_an_asset_with_a_private_path_is_refused(self):
         d = self.folder()
         hit = (TOP, ('-', str(d)))

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.14
-"""Package the pinned offline producer and a Swift catalog; never package a cache or programs.
+"""Package the pinned offline producer and the binary Swift catalog; never package a cache or programs.
 
     package-user-inputs --output NEW --catalog CATALOG --dyld-license APPLE_LICENSE
     src/build cache-builder     (the catalog made from its pinned inputs by make swift-filter; dyld's licence from
@@ -55,12 +55,13 @@ def package(output, catalog, dyld_license):
                 info = tarfile.TarInfo(name)
                 info.mode, info.size = mode, len(data)
                 archive.addfile(info, io.BytesIO(data))
-    compressed = output / 'swift-catalog.json.gz'
-    with catalog.open('rb') as source, compressed.open('wb') as raw:
-        with gzip.GzipFile(fileobj=raw, mode='wb', filename='', mtime=0, compresslevel=6) as gz:
-            while block := source.read(1 << 20):
-                gz.write(block)
-    result = {p.name: dict(size=p.stat().st_size, sha256=digest(p)) for p in (bundle, compressed)}
+    # The builder reads only the binary catalog (CATALOG-FORMAT.md), converted deterministically from the JSON, which
+    # stays a private build input of the producer's pipeline.
+    sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
+    from dyld_rebuild.swift_catalog_binary import encode
+    binary = output / 'swift-catalog.bin'
+    binary.write_bytes(encode(json.loads(catalog.read_bytes())))
+    result = {p.name: dict(size=p.stat().st_size, sha256=digest(p)) for p in (bundle, binary)}
     commit = subprocess.check_output(['git', '-C', str(REPO), 'rev-parse', 'HEAD'], text=True).strip()
     dirty = bool(subprocess.check_output(['git', '-C', str(REPO), 'status', '--porcelain'], text=True).strip())
     record = dict(commit=commit, dirty=dirty, outputs=result,
@@ -73,7 +74,7 @@ def package(output, catalog, dyld_license):
 def target(out):
     """src/build cache-builder: OUT/catalog is make swift-filter's catalog of the rows swift_catalog_expanded,
     swift_catalog_allocation and swift_catalog_replay (a metadata-expand catalog, its verification layout and that
-    layout's replay on a 26B131 Mac); it is gzipped beside cache-builder.tar.gz."""
+    layout's replay on a 26B131 Mac); its binary form (swift-catalog.bin) is what the builder reads."""
     row = runpy.run_path(str(REPO / 'src/build'))['row']
     sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
     from dyld_rebuild.swift_filter import main as swift_filter
@@ -81,7 +82,7 @@ def target(out):
                   str(out / 'catalog')])
     work = out / 'package'
     package(work, out / 'catalog/catalog.json', checkout_dyld() / 'APPLE_LICENSE')
-    for name in ('cache-builder.tar.gz', 'swift-catalog.json.gz'):
+    for name in ('cache-builder.tar.gz', 'swift-catalog.bin'):
         (work / name).replace(out / name)
 
 

@@ -260,18 +260,26 @@ def guest_roles(spec):
     return sorted(k for k in spec['rows'] if k.startswith('guest_'))
 
 
+def catalog_source(path):
+    """The source cache UUID a binary Swift catalog's header names (the builder reads only that form:
+    src/cache/shared-cache/CATALOG-FORMAT.md; the producer checks its body hash). Stopped for anything else."""
+    with Path(path).open('rb') as stream:
+        head = stream.read(88)
+    if len(head) < 88 or head[:8] != b'HAOSWCAT':
+        raise Stopped('the Swift catalog is not the binary catalog this builder reads', code=4)
+    if int.from_bytes(head[8:12], 'little') != 1:
+        raise Stopped('the Swift catalog has a version this builder does not read', code=4)
+    return str(uuid.UUID(bytes=head[40:56]))
+
 def build(spec, builder, catalog, system, os_root, app, data, workspace, console,
           *, program_files=None, run=None, guest_catalogs=()):
     """Explicit views for the host proof; the user command supplies only the live Mac's roots."""
     source = workspace / 'producer'
     extract(builder, source)
-    catalog_path = workspace / 'catalog.json'
-    with gzip.open(catalog, 'rb') as src, catalog_path.open('xb') as dst:
-        shutil.copyfileobj(src, dst)
-    value = json.loads(catalog_path.read_text())
-    if str(uuid.UUID(value['source_cache_uuid'])) != str(uuid.UUID(spec['source_cache_uuid'])):
+    catalog_path = workspace / 'catalog.bin'
+    shutil.copyfile(catalog, catalog_path)
+    if catalog_source(catalog_path) != str(uuid.UUID(spec['source_cache_uuid'])):
         raise Stopped('Swift catalog belongs to another source cache', code=4)
-    del value
     family = workspace / 'family'
     command = [sys.executable, '-I', '-B', str(builder_entry(source)),
                '--system', str(system), '--os', str(os_root), '--app', str(app), '--data', str(data),

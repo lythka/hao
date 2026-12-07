@@ -1829,7 +1829,7 @@
    "group": "cache",
    "dir": "src/cache/shared-cache",
    "arch": "none (archives)",
-   "note": "the user-path cache builder bundle (this folder's tracked files, the pinned helper rows, licences) and the gzipped Swift catalog, which make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay",
+   "note": "the user-path cache builder bundle (this folder's tracked files, the pinned helper rows, licences) and the binary Swift catalog (CATALOG-FORMAT.md) converted from the JSON catalog make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay (the JSON stays a private build output)",
    "sources": [
     "package-user-inputs",
     "src/dyld_rebuild/swift_filter.py",
@@ -1837,7 +1837,7 @@
    ],
    "outputs": [
     "cache-builder.tar.gz",
-    "swift-catalog.json.gz",
+    "swift-catalog.bin",
     "catalog/catalog.json",
     "catalog/dropped.json"
    ],

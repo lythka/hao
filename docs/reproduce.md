@@ -27,9 +27,11 @@ sources, so compiling our binaries needs the full source archives. Keep the sign
 with them. Rebuilding also needs the Apple inputs named in that manifest and the third-party source the clone pins in
 `third_party/` (LLVM 15.0.7 among it), which `third_party/fetch` checks out.
 
-libhao compiles from the committed `.inc` tables. The shared-cache builder uses the release's Swift metadata
-catalog with the pinned Apple cache inputs. Those are separate inputs: the catalog alone is not a substitute for
-libhao's `.inc` tables. Patch recipes and their build sources are in the full hao-patcher source archive.
+libhao compiles from the committed `.inc` tables. The shared-cache builder uses the release's binary Swift metadata
+catalog (`swift-catalog.bin`; its format is src/cache/shared-cache/CATALOG-FORMAT.md) with the pinned Apple cache
+inputs. `src/build cache-builder` converts it deterministically from the JSON catalog, which is a private build input
+and not published; the binary is checked by its pinned sha256. Those are separate inputs: the catalog alone is not a
+substitute for libhao's `.inc` tables. Patch recipes and their build sources are in the full hao-patcher source archive.
 
 ## Commands
 

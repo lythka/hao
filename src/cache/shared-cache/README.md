@@ -57,7 +57,7 @@ A provider's bytes come from the System given, at the path its feature names. A 
 file outside the System for a provider (`"sources": {"NAME": {"path": FILE, "sha256": HASH}}`), for example a
 library built after the image; the hash is checked before the build.
 
-`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`; `src/build cache-builder` makes it from the recorder's rows) for the
+`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`: the binary catalog of CATALOG-FORMAT.md, which `src/build cache-builder` converts from the JSON `make swift-filter` makes of the recorder's rows; the user-path builder reads only the binary, this command also the JSON) for the
 same Mach-O build (it is captured on the target, a 26B131 x86_64 system); its entries go into libswiftCore's
 pointer-keyed table next to Apple's. Without it (`--no-swift-catalog`) Apple's entries are kept as they are.
 

@@ -156,7 +156,8 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
         swift_sizes = None; swift_code_anchor = None
         if swift_catalog:
             from .swift_metadata import pointer_entries, prepare, table_reservations, RECORD_SIZE
-            catalog = json.loads(Path(swift_catalog).read_text())
+            from .swift_catalog_binary import load_any
+            catalog = load_any(swift_catalog)       # the builder's binary; the JSON form for the producer pipeline
             entries, _ = pointer_entries(candidate)
             count = len(catalog['records'])
             rows=catalog['records']+catalog.get('witnesses',[])

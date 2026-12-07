@@ -504,6 +504,18 @@ def archive_gaps(row, folder, archive, entry, lock):
                 row, len(missing), 'y' if len(missing) == 1 else 'ies', archive.name, ', '.join(missing[:3]))]
 
 
+def json_swift_catalog(data):
+    """DATA is a Swift metadata catalog in its JSON form (plain or gzipped): never a release asset."""
+    head = data[:1 << 16]
+    if head[:2] == b'\x1f\x8b':
+        try:
+            head = __import__('zlib').decompressobj(31).decompress(head, 1 << 16)
+        except Exception:
+            return False
+    return head.lstrip()[:1] == b'{' and b'"swift-dependency-catalog"' in head or (
+        head.lstrip()[:1] == b'{' and b'"swift-value-catalog"' in head)
+
+
 def make_asset(row, hit, entry, stage=None):
     """(file name, size, sha256, problems) of ROW's release asset; written into STAGE when given."""
     sha, path = hit[1]
@@ -538,6 +550,11 @@ def make_asset(row, hit, entry, stage=None):
         refs = private_refs(data, bool(entry.get('upstream')))
         if refs:
             problems.append('%s: %s holds a %s' % (row, path.name, ', '.join(refs)))
+        if json_swift_catalog(data):
+            problems.append('%s: %s is the JSON Swift metadata catalog, a private build input; only its binary form '
+                            'is published' % (row, path.name))
+        if entry.get('magic') and not data.startswith(entry['magic'].encode()):
+            problems.append('%s: %s is not the %s file the release class names' % (row, path.name, entry['magic']))
         if stage is not None and not problems:
             Path(stage).mkdir(parents=True, exist_ok=True)
             (Path(stage) / name).write_bytes(data)
