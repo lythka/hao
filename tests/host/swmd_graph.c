@@ -52,6 +52,10 @@ int main(void)
     BAD(f.relocations[0].reference.offset=64);
     BAD(f.relocations[0].reference.kind=HAO_SWMD_REF_OBJECT;f.relocations[0].reference.index=1;f.relocations[0].reference.offset=0);
     BAD(f.data[1]=42);
+    /* Entry features: class records (bit 0) known; any other bit refuses the entry. */
+    BAD(f.header.features=2);
+    BAD(f.header.features=0x80000000u);
+    {struct fixture f=good;f.header.features=HAO_SWMD_GRAPH_CLASSES;seal(&f);assert(hao_swmd_graph_validate_entry(&f,sizeof f,&app,&view));}
     BAD(f.header.base.version=4);
     BAD(f.keys[1].kind=HAO_SWMD_REF_COUNT);                  /* COUNT is version 3 only */
     BAD(f.objects[0].family=HAO_SWMD_PACK);                  /* so is PACK */
@@ -96,6 +100,9 @@ int main(void)
     BADP(f.keys[1].kind=HAO_SWMD_REF_COUNT;f.keys[1].offset=1); /* COUNT only in a generic key */
     BADP(f.relocations[1].reference.kind=HAO_SWMD_REF_COUNT);   /* and never relocated */
     BADP(f.objects[0].family=5);
+    /* Class records compose with version 3: the feature word is the same. */
+    {struct packs f=pk;f.header.features=HAO_SWMD_GRAPH_CLASSES;SEALP(f);assert(hao_swmd_graph_validate_entry(&f,sizeof f,&app,&view));}
+    BADP(f.header.features=2);
     hao_swmd_identity cached=app;cached.cache[0]=1;
     assert(!hao_swmd_graph_validate_entry(&good,sizeof good,&cached,&view)); /* the caller binds no cache either */
     /* Optional's pinned structural ABI, checked before any record is admitted. */
@@ -106,6 +113,6 @@ int main(void)
     assert(!hao_swmd_optional_abi(d, 0x40400001)); /* no trailing flags */
     d[10]++; assert(!hao_swmd_optional_abi(d, 0x40400003)); /* extra key */
     d[10]--; d[9]++; assert(!hao_swmd_optional_abi(d, 0x40400003));
-    puts("PASS: region entry extent, identity, relocation and truncation admission; version 3 pack objects and COUNT keys; Optional ABI shape");
+    puts("PASS: region entry extent, identity, features, relocation and truncation admission; version 3 pack objects and COUNT keys; class records with version 3; Optional ABI shape");
     return 0;
 }

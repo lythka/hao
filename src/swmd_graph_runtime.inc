@@ -3,6 +3,7 @@
 #include "swmd_admit.h"
 #include "swmd_ready.h"
 #include "swmd_pack.h"
+#include "swmd_class.h"
 #include "hao/swmd_region.h"
 #include <sys/stat.h>
 #include <uuid/uuid.h>
@@ -18,7 +19,8 @@
 static const char *const graph_reason_name[GR_COUNT]={
     "registered","dependency","key","no-guest-key","relocation","arguments",
     "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
-    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled","pack"
+    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled","pack",
+    "class-layout","class-register"
 };
 
 typedef struct {
@@ -179,22 +181,31 @@ static bool graph_layout_readable(void *ctx, uintptr_t address, size_t length)
 }
 /* *PACKED: the descriptor has type packs; LAYOUT then holds its key layout,
  * which the object's key must match (graph_install, once every object's pack
- * kind is known). */
-static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descriptor, bool *packed,
+ * kind is known). CLASSES: the entry declares class records (a class with
+ * packs is not one of them). */
+static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descriptor, bool classes, bool *packed,
                                 hao_swmd_pack_layout *layout)
 {
     *packed=false;
-    if (o->key_count<2 || !graph_memory(descriptor,44,VM_PROT_READ)) return false;
+    if (o->key_count<2 || !graph_memory(descriptor,60,VM_PROT_READ)) return false;
     const uint32_t *d=(const void *)descriptor;
     unsigned kind=d[0]&31;
-    if (!(d[0]&128) || (kind!=17 && kind!=18)) return false;
-    const uint16_t *g=(const void *)(d+9);
-    if (g[3]&1) return (*packed=hao_swmd_pack_layout_read(descriptor,graph_layout_readable,NULL,layout));
+    /* A class only in an entry that declares class records. */
+    if (!(d[0]&128) || ((kind!=16 || !classes) && kind!=17 && kind!=18)) return false;
+    /* The generic context header follows the type context: at +36 for a
+     * struct or enum, at +52 for a class (superclass name, bounds, members,
+     * fields and field offset vector come first). */
+    size_t header=kind==16?52:36;
+    const uint16_t *g=(const void *)(descriptor+header);
+    if (g[3]&1) {
+        if (kind==16) return false;
+        return (*packed=hao_swmd_pack_layout_read(descriptor,graph_layout_readable,NULL,layout));
+    }
     if (g[0]!=o->types || g[2]!=o->key_count-1 || g[3]&~2u) return false;
     unsigned params=g[0], requirements=g[1];
-    size_t bytes=44+((params+3u)&~3u)+12u*requirements;
+    size_t bytes=header+8+((params+3u)&~3u)+12u*requirements;
     if (bytes>65536 || !graph_memory(descriptor,bytes,VM_PROT_READ)) return false;
-    const unsigned char *parameters=(const void *)(d+11);
+    const unsigned char *parameters=(const void *)(descriptor+header+8);
     for (unsigned i=0;i<params;i++) if (parameters[i]!=0x80) return false;
     const uint32_t *r=(const void *)(parameters+((params+3u)&~3u));
     unsigned keys=params;
@@ -203,6 +214,47 @@ static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descri
         keys++;
     }
     return keys==g[2];
+}
+/* A generic class record (swmd_class.h): what it may read, which superclass
+ * every process has at its address (cache metadata outside zero-fill: static
+ * classes its image registers at load), and the runtime symbols it compares. */
+static bool graph_class_readable(void *ctx, uintptr_t address, size_t length)
+{
+    (void)ctx;
+    return graph_memory(address,length,VM_PROT_READ);
+}
+static bool graph_class_static(void *ctx, uintptr_t metadata)
+{
+    graph_placement *p=ctx;
+    /* In an image this process loaded (the Objective-C runtime registered its
+     * classes when dyld mapped it): cache bytes of an image never loaded hold
+     * no registered class. */
+    static const struct mach_header_64 *(*containing)(const void *);
+    if (!containing) containing=dlsym(RTLD_DEFAULT,"dyld_image_header_containing_address");
+    return metadata>=p->cache && metadata-p->cache<p->cache_size && graph_cache_static(metadata) &&
+           containing && containing((const void *)metadata);
+}
+static bool graph_fixed_guest_type(const context *c, uintptr_t address);
+static unsigned graph_class_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
+{
+    static uintptr_t empty_cache, native, unknown;
+    if (!empty_cache) {
+        empty_cache=(uintptr_t)dlsym(RTLD_DEFAULT,"_objc_empty_cache");
+        native=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBoWV");unknown=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBOWV");
+    }
+    const hao_swmd_graph_object *o=&p->view.objects[index];
+    if (!empty_cache || !native || !unknown) return GR_CLASS_LAYOUT;
+    /* Guest key types follow the rule of value records: complete before the
+     * class that names them is published (graph_fixed_guest_type). */
+    for (unsigned i=0;i<o->types;i++)
+        if (p->view.keys[o->key_start+i+1].kind==HAO_SWMD_REF_GUEST &&
+            !graph_fixed_guest_type(p->context,raw[i])) return GR_GUEST_TYPE;
+    const uint8_t *begin=p->storage+o->data_offset;
+    hao_swmd_class_env env={graph_class_readable,graph_class_static,p,empty_cache,native,unknown};
+    const char *why=hao_swmd_class_check((uintptr_t)(begin+o->address_point),o->address_point,
+                                         o->data_size-o->address_point,p->keys[o->key_start],raw,o->key_count-1,&env);
+    if (why) HAO_LOG(2,"swmd graph: class record %u refused: %s\n",index,why);
+    return why?GR_CLASS_LAYOUT:GR_OK;
 }
 /* Late passes (graph_schedule_late): set while one runs on its serial queue,
  * after launch admission finished; nothing else writes it or the region
@@ -242,6 +294,8 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
     size_t available=o->data_size-o->address_point;
     uintptr_t constructor=p->keys[o->key_start];
     if (o->family==HAO_SWMD_PACK) return GR_OK;        /* graph_prepare_pack checked it */
+    if (o->family==HAO_SWMD_GENERIC && (word32((const void *)constructor)&31)==16)
+        return graph_class_shape(p,index,raw);
     if (o->family==HAO_SWMD_WITNESS) {
         if (p->view.keys[o->key_start+1].kind==HAO_SWMD_REF_GUEST &&
             !graph_fixed_guest_type(p->context,raw[0])) return GR_GUEST_TYPE;
@@ -447,6 +501,21 @@ static const void *graph_enroll(void *ctx, unsigned i, uintptr_t constructor, co
     *state=response.state;
     return response.value;
 }
+/* A class record is registered with the Objective-C runtime before anyone can
+ * be handed it, as Swift's completion registers a class it instantiated
+ * (swmd_class.h); its superclass is registered static metadata (checked). A
+ * candidate later withdrawn stays registered, unrealized and unnamed: never
+ * listed (the runtime lists realized classes), never found by name, its
+ * storage never freed. */
+static unsigned graph_publish(void *ctx, unsigned i, uintptr_t candidate)
+{
+    graph_placement *p=ctx;
+    const hao_swmd_graph_object *o=&p->view.objects[i];
+    if (o->family!=HAO_SWMD_GENERIC || (word32((const void *)p->keys[o->key_start])&31)!=16) return GR_OK;
+    const char *why=hao_swmd_class_register(candidate);
+    if (why) HAO_LOG(1,"swmd graph: class record %u not registered: %s\n",i,why);
+    return why?GR_CLASS_REGISTER:GR_OK;
+}
 static void graph_adopted(void *ctx, uintptr_t value)
 {
     (void)ctx;
@@ -530,7 +599,9 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     for (unsigned i=0;i<n;i++) {
         const hao_swmd_graph_object *o=&p.view.objects[i];
         hao_swmd_pack_layout layout;bool packed=false;
-        if (o->family==HAO_SWMD_GENERIC && !graph_generic_shape(o,p.entries[i].constructor,&packed,&layout)) goto invalid;
+        if (o->family==HAO_SWMD_GENERIC &&
+            !graph_generic_shape(o,p.entries[i].constructor,p.view.header->features&HAO_SWMD_GRAPH_CLASSES,&packed,&layout))
+            goto invalid;
         if (packed ? !hao_swmd_pack_key_matches(&layout,&p.view,i,p.kind_of) : !hao_swmd_pack_free(&p.view,i,p.kind_of))
             goto invalid;
         if (packed) {p.packed[i]=1;p.entries[i].types=o->key_count-1;}
@@ -551,7 +622,7 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
                           .by_object=by_object,.object_of=object_of,.values=p.values,.requests=p.arguments,
                           .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.late=graph_late,.ctx=&p,
                           .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted,
-                          .settled=p.settled,.settle=graph_settle};
+                          .settled=p.settled,.settle=graph_settle,.publish=graph_publish};
     unsigned finished=0;bool kept=false;
     bool admitted=hao_swmd_admit(&a,&finished,adopted,&kept);
     p.entries=a.entries;

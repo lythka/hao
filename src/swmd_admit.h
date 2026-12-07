@@ -11,10 +11,14 @@
  * 2. One map of the accepted objects is published, every value empty: the
  *    map answers nothing yet.
  * 3. In dependency order, each object's value is set only when every object
- *    it names is registered. A generic object is then registered through
- *    Swift's cache, which must answer exactly this object, complete. If it
- *    does not, the value is cleared and every object depending on it is
- *    refused; those were never set, so no lookup ever returned them.
+ *    it names is registered. Just before, `publish` (when given) prepares it
+ *    for use by others (a class record is registered with the Objective-C
+ *    runtime, as Swift's own completion does before it hands a class out); a
+ *    refusal there refuses the object before any value is set. A generic
+ *    object is then registered through Swift's cache, which must answer
+ *    exactly this object, complete. If it does not, the value is cleared and
+ *    every object depending on it is refused; those were never set, so no
+ *    lookup ever returned them.
  *
  * The one object whose registration fails was answerable only during its own
  * registration call. Its storage is never freed.
@@ -53,7 +57,8 @@
 enum {
     GR_OK, GR_DEPENDENCY, GR_KEY, GR_NO_GUEST_KEY, GR_RELOCATION, GR_ARGUMENTS,
     GR_GUEST_TYPE, GR_VALUE_WITNESSES, GR_KEY_MISMATCH, GR_GENERIC_LAYOUT,
-    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_PACK, GR_COUNT
+    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_PACK, GR_CLASS_LAYOUT,
+    GR_CLASS_REGISTER, GR_COUNT
 };
 
 typedef struct {
@@ -83,6 +88,9 @@ typedef struct {
     /* A pack object's final value, from its CANDIDATE (swmd_pack.h); false
      * refuses it (GR_PACK) and what names it. Required when a graph has packs. */
     bool (*settle)(void *ctx, unsigned object, uintptr_t candidate, uintptr_t *value);
+    /* Optional: called once per accepted object right before its value is
+     * set (nothing can return it yet); GR_OK, or why it is refused. */
+    unsigned (*publish)(void *ctx, unsigned object, uintptr_t candidate);
 } hao_swmd_admission;
 
 /* Runs 1-3. false: no memory before anything was published (nothing is). On
