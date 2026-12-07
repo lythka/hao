@@ -84,6 +84,7 @@ guest/svmpenum	300	par	tests/guest/svmpenum.sh
 guest/svdeep	600	par	tests/guest/svdeep.sh
 guest/svoptionalxi	300	xfail	env PART='optional-xi 1' tests/guest/svdeep.sh
 guest/svtuplexi	300	par	tests/guest/svtuplexi.sh
+guest/swmd-interleave	300	par	tests/guest/swmd_interleave.sh
 guest/svlaidxi	300	par	tests/guest/svlaidxi.sh
 guest/svcunion	300	par	tests/guest/svcunion.sh
 guest/svnativeopt	300	par	tests/guest/svnativeopt.sh

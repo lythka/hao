@@ -30,3 +30,39 @@ region file, which is restored):
    later-pass summaries show what was admitted and refused; the program
    prints one line per key and `identity: one object per key`.
 5. Put the kept region file back.
+
+## swmd_interleave: controlled interleavings with translated and native callers
+
+`swmd_interleave.swift` (arm64e) and `swmd_hold.c` (a native x86_64 library
+inserted into the hao process with `DYLD_INSERT_LIBRARIES`, and opened by the
+program) make the orders of one key's allocating owner and the later admission
+pass deterministic. The library's dyld interposers (which `dlsym` also
+returns, so the guest's and libhao's bindings reach them) hold the owner:
+
+- before its provider lookup, in `_dyld_find_pointer_hash_table_entry`, which
+  the original `getLibPrespecializedMetadata` calls on the owner before the
+  cache's lookup consults the guest provider;
+- after a miss, in `swift_allocateGenericValueMetadata`, which the guest's
+  instantiation function calls once both lookups missed;
+
+and release it when `swift_getGenericMetadata` is asked for the same key from
+the queue `hao.swmd.late`, which the pass does after publishing its map. Four
+keys, each `Box` over its own singleton type made ready about a second before
+one pass: a translated owner held before the lookup (A) and after a miss (B), a
+native owner held before the lookup (C) and after a miss (D). Translated and
+native threads ask while the owner is held, every pointer (theirs, the owner's
+and the pass's) is kept and must be one object, and the library records every
+allocation of the key: A and C must adopt the published record (no
+allocation), B and D must keep the owner's object.
+
+Procedure: as for `swmd_identity` (capture with `swmd_interleave capture`,
+records for the four `Box` keys), then, as an ordinary user, with the variable
+set after any `timeout` (a protected binary drops `DYLD_` variables):
+
+    env DYLD_INSERT_LIBRARIES=$PWD/swmd_hold.dylib HAO_VERBOSE=1 ./hao ./swmd_interleave run $PWD/swmd_hold.dylib
+
+The library also binds the guest's `swift_getGenericMetadata` calls to its
+interposer; run once with `HAO_BRIDGE_CHECK=1` with and without it to see the
+routes. `tests/guest/swmd_interleave.sh` (`host` mode, in `make check`) runs
+the same holds on the host with no provider: a queue with the pass's label
+asks instead, and every key ends as the owner's object.
