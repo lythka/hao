@@ -330,8 +330,9 @@ $(B)/swmd_real/%/test_swmd_real: $(SWMD_REAL_SRC) $(MIN_STAMP)
 	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target $*-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdRealOther -import-objc-header tests/host/swmd_real_c.h -Xlinker -install_name -Xlinker @rpath/libswmd_real_other.dylib -o $(@D)/libswmd_real_other.dylib tests/host/swmd_real_other.swift
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -install_name @rpath/libswmd_real_data.dylib -o $(@D)/libswmd_real_data.dylib tests/host/swmd_real_data.c -L$(SWIFT_LIB) -lswiftCore -lobjc
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -DSWMD_REAL_POINTER_ONLY -install_name @rpath/libswmd_real_hook.dylib -o $(@D)/libswmd_real_hook.dylib tests/host/swmd_real_data.c
+	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -dynamiclib -DSWMD_REAL_SYMBOLS -install_name @rpath/libswmd_real_sym.dylib -o $(@D)/libswmd_real_sym.dylib tests/host/swmd_real_data.c
 	xcrun clang -arch $* -mmacosx-version-min=$(MACOS_MIN) -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -Iinclude -Isrc -o $@ tests/host/swmd_real.c tests/host/swmd_real_prod.c src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c src/swmd_graph.c src/swmd.c src/swmd_region.c src/swmd_pack.c src/swmd_class.c -lobjc -L$(@D) -lswmd_real -lswmd_real_other -lswmd_real_data -lswmd_real_hook -L$(SWIFT_LIB) -lswiftCore -Wl,-rpath,@executable_path
-	codesign -s - -f $(@D)/libswmd_real.dylib $(@D)/libswmd_real_other.dylib $(@D)/libswmd_real_data.dylib $(@D)/libswmd_real_hook.dylib $@
+	codesign -s - -f $(@D)/libswmd_real.dylib $(@D)/libswmd_real_other.dylib $(@D)/libswmd_real_data.dylib $(@D)/libswmd_real_hook.dylib $(@D)/libswmd_real_sym.dylib $@
 
 # Prebuilt generic class records against the real Swift runtime: the checker on
 # instantiations libswiftCore makes (and mutants, and refused kinds), then those

@@ -38,7 +38,10 @@
  * good: Swift's object); eight first requesters at once; a witness argument;
  * foreign arguments, canonical and not (the app's own uniquing observed as
  * hao observes it). Every record's object is the one every requester gets,
- * and the program prints the same as without admission. Costs: launch
+ * and the program prints the same as without admission. Class records
+ * (_ContiguousArrayStorage): at the first request and at launch; two class
+ * keys requested cold and at once with every dlsym observed
+ * (first-class-cold, first-class-many). Costs: launch
  * against 10x and 100x records (deferred) and regions with 10x and 100x
  * entries; per call on Swift's hit path, on the hook without a record, and
  * per decision. */
@@ -244,7 +247,9 @@ static unsigned admitted_count;
 static void *admission_thread(void *unused) { (void)unused; admit_record(&admitted_count); return NULL; }
 static void first_prelude(void), first_admitted(void), first_cost(bool installed), region_scale(void);
 static void first_class(unsigned version);
-extern void fix_class3_behaviour(void);
+static void class_cold(const char *name, bool many);
+extern void fix_class3_behaviour(void), fix_class4_behaviour(void);
+extern const void *fix_plain4(void);
 static void first_scale(unsigned fillers, unsigned version);
 extern void fix_first_behaviour(void);
 
@@ -629,6 +634,11 @@ static int run_case(const char *name)
         fix_class3_behaviour();
     } else if (!strcmp(name, "first-class") || !strcmp(name, "first-class-launch")) {
         first_class(!strcmp(name, "first-class") ? 3 : 2);
+    } else if (!strcmp(name, "first-class-pair-native")) {
+        fix_class3_behaviour();
+        fix_class4_behaviour();
+    } else if (!strcmp(name, "first-class-cold") || !strcmp(name, "first-class-many")) {
+        class_cold(name, !strcmp(name, "first-class-many"));
     } else if (!strcmp(name, "first-admitted")) {
         first_admitted();
         fix_first_behaviour();
@@ -1026,6 +1036,125 @@ static void first_class(unsigned version)
     assert(((const uintptr_t *)record)[4] != data);                             /* realized by its first use */
 }
 
+/* ---- class record cases: a failed requirement names its case ---- */
+static const char *order_name;
+#define REQUIRE(c, ...) do { if (!(c)) { fprintf(stderr, "swmd_real %s: ", order_name); fprintf(stderr, __VA_ARGS__); \
+                                         fputc('\n', stderr); exit(1); } } while (0)
+/* Until flag A (or B) is set, at most SECONDS. */
+static bool wait_either(volatile int *a, volatile int *b, unsigned seconds)
+{
+    uint64_t end = now_ns() + seconds * 1000000000ull;
+    while (!__atomic_load_n(a, __ATOMIC_ACQUIRE) && !(b && __atomic_load_n(b, __ATOMIC_ACQUIRE)))
+        if (now_ns() > end) return false; else sched_yield();
+    return true;
+}
+
+/* ---- cold first requests of two class keys at once ----
+ *
+ * Two class records (_ContiguousArrayStorage<Plain3>, <Plain4>) deferred at
+ * launch; nothing in the process has checked a class yet. Their allocating
+ * owners run graph_miss concurrently (Swift serializes owners of one key only).
+ * libswmd_real_sym.dylib (inserted) reports every dlsym: no runtime symbol may
+ * be resolved on a requesting thread (graph_admit_entry resolves the set before
+ * the hook is stored). "first-class-cold" holds a requester that resolves
+ * $sBoWV (where a lazily built set is partly published) until the other
+ * key's request returned; "first-class-many": 8 requesters behind a barrier.
+ * Both records are admitted, each key's object is its record. */
+static __thread int is_requester;
+static void (**symbol_seen)(const char *);
+static int requester_symbols;                           /* atomic */
+static volatile int symbol_held, symbol_release;
+static bool symbol_hold;                                /* first-class-cold: hold the first requester at $sBoWV */
+static void on_symbol(const char *name)
+{
+    static const char *const names[] = {"dyld_image_header_containing_address", "_objc_empty_cache", "$sBoWV", "$sBOWV",
+        "swift_getTupleTypeMetadata", "swift_getFunctionTypeMetadata", "swift_getExistentialTypeMetadata",
+        "swift_getMetatypeMetadata", "swift_getObjCClassMetadata"};
+    bool runtime = false;
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++) runtime |= !strcmp(name, names[i]);
+    if (!is_requester || !runtime) return;
+    __atomic_add_fetch(&requester_symbols, 1, __ATOMIC_ACQ_REL);
+    int none = 0;
+    if (symbol_hold && !strcmp(name, "$sBoWV") &&
+        __atomic_compare_exchange_n(&symbol_held, &none, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        uint64_t end = now_ns() + 10000000000ull;
+        while (!__atomic_load_n(&symbol_release, __ATOMIC_ACQUIRE) && now_ns() < end) sched_yield();
+    }
+}
+static const void *cold_storage, *cold_args[2];
+static unsigned cold_records[2];
+enum { COLD_MANY = 8 };
+static const void *cold_got[COLD_MANY];
+static volatile int cold_done[COLD_MANY];
+static int cold_arrived;
+static bool cold_barrier;
+static void *cold_request(void *k)
+{
+    unsigned i = (unsigned)(uintptr_t)k;
+    is_requester = 1;
+    if (cold_barrier) {
+        __atomic_add_fetch(&cold_arrived, 1, __ATOMIC_ACQ_REL);
+        while (__atomic_load_n(&cold_arrived, __ATOMIC_ACQUIRE) < COLD_MANY) { }
+    }
+    cold_got[i] = swift_getGenericMetadata(0, &cold_args[i % 2], cold_storage).value;
+    __atomic_store_n(&cold_done[i], 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void class_cold(const char *name, bool many)
+{
+    order_name = name;
+    builder_init(4);
+    cold_storage = symbol("$ss23_ContiguousArrayStorageCMn");
+    const void *other = fix_plain2();
+    uintptr_t template = (uintptr_t)swift_getGenericMetadata(0, &other, cold_storage).value;
+    cold_args[0] = fix_plain3(); cold_args[1] = fix_plain4();
+    for (unsigned k = 0; k < 2; k++) cold_records[k] = add_class_record(template, (uintptr_t)cold_args[k]);
+    install_built(3, NULL);
+    for (unsigned k = 0; k < 2; k++)
+        REQUIRE(swmd_real_prod_state(cold_records[k], NULL, NULL) == HAO_SWMD_DEFERRED, "record %u not deferred", k);
+    symbol_seen = dlsym(RTLD_DEFAULT, "swmd_real_symbol_seen");
+    REQUIRE(symbol_seen, "libswmd_real_sym.dylib is not inserted");
+    __atomic_store_n(symbol_seen, on_symbol, __ATOMIC_RELEASE);
+    pthread_t t[COLD_MANY];
+    unsigned threads = many ? COLD_MANY : 2;
+    cold_barrier = many; symbol_hold = !many;
+    if (many) {
+        for (unsigned i = 0; i < threads; i++) pthread_create(&t[i], NULL, cold_request, (void *)(uintptr_t)i);
+    } else {
+        pthread_create(&t[0], NULL, cold_request, (void *)(uintptr_t)0);
+        REQUIRE(wait_either(&symbol_held, &cold_done[0], 60), "the first request neither returned nor resolved symbols");
+        pthread_create(&t[1], NULL, cold_request, (void *)(uintptr_t)1);
+        REQUIRE(wait_either(&cold_done[1], NULL, 60), "the second request did not return");
+        __atomic_store_n(&symbol_release, 1, __ATOMIC_RELEASE);
+    }
+    for (unsigned i = 0; i < threads; i++) pthread_join(t[i], NULL);
+    __atomic_store_n(symbol_seen, NULL, __ATOMIC_RELEASE);
+    bool failed = false;
+    for (unsigned k = 0; k < 2; k++) {
+        unsigned state, why;
+        uintptr_t record = value_of(cold_records[k], &state, &why);
+        if (state != HAO_SWMD_ACCEPTED) {
+            fprintf(stderr, "swmd_real %s: class key %u refused (%s) at its first request\n", name, k,
+                    why == GR_CLASS_LAYOUT ? "class-layout" : "other reason");
+            failed = true;
+        }
+        for (unsigned i = k; i < threads; i += 2)
+            if (cold_got[i] != (const void *)record) {
+                fprintf(stderr, "swmd_real %s: requester %u of key %u got %p, the record is %p\n", name, i, k, cold_got[i],
+                        (void *)record);
+                failed = true;
+            }
+    }
+    int resolved = __atomic_load_n(&requester_symbols, __ATOMIC_ACQUIRE);
+    if (resolved) {
+        fprintf(stderr, "swmd_real %s: %d runtime symbols resolved on requesting threads\n", name, resolved);
+        failed = true;
+    }
+    if (failed) exit(1);
+    fix_class3_behaviour();
+    fix_class4_behaviour();
+}
+
 static void first_admitted(void)
 {
     first_prelude();
@@ -1408,6 +1537,27 @@ int main(int argc, char **argv)
     }
     printf("swmd_real class record through launch admission and graph_miss: deferred, decided at the first request, "
            "registered unrealized, realized on use; at launch with provider v2; behaviour equal to native: %s", class3_native);
+    /* Cold first requests of two class keys at once, every dlsym observed. */
+    char sym_env[1200];
+    snprintf(sym_env, sizeof sym_env, "DYLD_INSERT_LIBRARIES=%s", hook_path);
+    char *sym_slash = strrchr(sym_env, '/');
+    assert(sym_slash);
+    snprintf(sym_slash + 1, sizeof sym_env - (size_t)(sym_slash + 1 - sym_env), "libswmd_real_sym.dylib");
+    static char pair_native[4096];
+    if ((rc = spawn(self, "first-class-pair-native", NULL, pair_native, sizeof pair_native)))
+        { fprintf(stderr, "swmd_real: case first-class-pair-native failed (%d)\n%s", rc, pair_native); return 1; }
+    static const char *const cold[] = {"first-class-cold", "first-class-many"};
+    for (unsigned i = 0; i < 2; i++) {
+        spawn_extra = sym_env;
+        rc = spawn(self, cold[i], hook_path, out, sizeof out);
+        spawn_extra = NULL;
+        if (rc) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", cold[i], rc, out); return 1; }
+        if (strcmp(out, pair_native))
+            { fprintf(stderr, "swmd_real: %s behaviour differs\n%snative:\n%s", cold[i], out, pair_native); return 1; }
+    }
+    printf("swmd_real cold first requests of two class keys at once (one held where a lazily resolved symbol set is "
+           "partly published; 8 behind a barrier): both admitted, one record per key, no runtime symbol resolved on "
+           "a requesting thread; behaviour equal to native: %s", pair_native);
     if ((rc = spawn(self, "first-cost-native", NULL, out, sizeof out))) { fprintf(stderr, "first-cost-native failed\n%s", out); return 1; }
     printf("without the hook: %s", out);
     if ((rc = spawn(self, "first-cost", hook_path, out, sizeof out))) { fprintf(stderr, "first-cost failed\n%s", out); return 1; }
