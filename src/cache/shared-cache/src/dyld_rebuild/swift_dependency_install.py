@@ -51,9 +51,35 @@ def class_registration(result,family,allocation):
     return sorted(listed)
 
 
+def class_globals(result,family,allocation,listed):
+    """{address: [(field offset global, the record's offset)]}: the globals the registration writes for each listed
+    record whose completion would have set them (swift_class.field_offset_writes against FAMILY; a global it cannot
+    write refuses the build)."""
+    if not listed:
+        return {}
+    from .objc_emit import FamilyReader
+    from .swift_class import class_layout, field_offset_writes
+    from .swift_metadata import References
+    refs=References(family)
+    ptr=FamilyReader(family).ptr
+    targets={p['address']:p['target'] for p in result['pointers']}
+    data=bytes(result['data'])
+    word=lambda address: struct.unpack_from('<Q',data,address-allocation)[0]
+    writes={}
+    for address in listed:
+        layout=class_layout(family.read,targets[address+64])
+        offsets=[word(address+8*(layout['field_offset']+i)) for i in range(layout['fields'] if layout['field_offset'] else 0)]
+        found,problems=field_offset_writes(family.read,ptr,layout,offsets,lambda a:refs.encode(a)['segment'])
+        require(not problems,f'class record at {address:#x}: '+'; '.join(problems))
+        if found:
+            writes[address]=found
+    return writes
+
+
 def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
     result=materialize_dependencies(catalog,family,layout['swift_metadata']['address'])
     classes=class_registration(result,family,layout['swift_metadata']['address'])
+    globals_set=class_globals(result,family,layout['swift_metadata']['address'],classes)
     roots=result['roots'];base=roots['base']
     metadata,metadata_lookup=emit_table(result['metadata_entries'],output/'metadata')
     _,tables=swift_roots(family)
@@ -100,6 +126,7 @@ def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
         require(len(region)<=layout['swift_guest_records']['reserve'],'guest-record region exceeds its reservation')
         blobs.append(dict(reservation='swift_guest_records',address=layout['swift_guest_records']['address'],data=region.hex()))
     runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,classes=classes,
+                           class_globals=globals_set,
                            objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
                            functions='function' in present,tuples='tuple' in present,
                            metadata_shapes=result['metadata_shapes'],guest_region_size=len(region))
@@ -168,8 +195,21 @@ def class_registration_readback(family_dir):
         records = [reader.ptr(table['classes'] + 8 * i) for i in range(count)]
         if records != sorted(set(records)):
             problems.append('the table is not ascending and unique')
+        # the field offset globals the table sets, per record (pairs from global_starts; none in an older family)
+        sets = {address: {} for address in records}
+        if table.get('globals'):
+            starts = [u32(table['global_starts'] + 4 * i) for i in range(count + 1)]
+            if starts[0] != 0 or starts != sorted(starts) or starts[-1] != table['globals']:
+                problems.append('the field offset global starts are not ascending from 0 to the pair count')
+            for i, address in enumerate(records):
+                for g in range(starts[i], starts[i + 1]):
+                    sets[address][reader.ptr(table['global_pairs'] + 16 * g)] = u64(table['global_pairs'] + 16 * g + 8)
+        from .swift_metadata import References
+        refs = References(family)
+        segment = lambda a: refs.encode(a)['segment']
         for address in records:
-            found = check_record(family.read, reader.ptr, address, empty_cache=empty)
+            found = check_record(family.read, reader.ptr, address, empty_cache=empty, segment=segment,
+                                 written=sets[address])
             if found:
                 problems.append(f'record {address:#x}: ' + '; '.join(found))
             if not writable(address - 24, 64):
@@ -183,8 +223,10 @@ def class_registration_readback(family_dir):
             problems.append('the image info is not {0, 0}')
         config = table['config']
         fields = [reader.ptr(config + 48), u64(config + 56), reader.ptr(config + 64), reader.ptr(config + 72),
-                  *[reader.ptr(config + 80 + 8 * i) for i in range(4)], reader.ptr(config + 112)]
-        want = [table['classes'], count, table['states'], table['owners'], *class_functions(family), table['image_info']]
+                  *[reader.ptr(config + 80 + 8 * i) for i in range(4)], reader.ptr(config + 112),
+                  reader.ptr(config + 120), reader.ptr(config + 128)]
+        want = [table['classes'], count, table['states'], table['owners'], *class_functions(family), table['image_info'],
+                table.get('global_starts', 0), table.get('global_pairs', 0)]
         if fields != want:
             problems.append(f'MetadataRuntime class fields {[hex(v) for v in fields]} differ from {[hex(v) for v in want]}')
         edits = [e for e in recipe['byte_edits'] if e['address'] == table['entry']]
@@ -192,4 +234,5 @@ def class_registration_readback(family_dir):
             problems.append('the metadata entry does not carry the redirect')
     finally:
         family.close()
-    return dict(records=count, table=table['classes'], states=table['states'], owners=table['owners']), problems
+    return dict(records=count, table=table['classes'], states=table['states'], owners=table['owners'],
+                globals=table.get('globals', 0)), problems

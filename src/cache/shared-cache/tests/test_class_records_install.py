@@ -166,7 +166,7 @@ class ClassEdges(unittest.TestCase):
 
 class Recipe(unittest.TestCase):
     """The runtime recipe with its linker, relocator and family stubbed: the class table it lays out."""
-    def run_recipe(self, classes, symbols_extra=('_hao_class_registration',)):
+    def run_recipe(self, classes, symbols_extra=('_hao_class_registration',), class_globals=None):
         symbols = {'_hao_witness_lookup': 0x10, '_hao_witness_runtime': 0x20100, '_hao_metadata_lookup': 0x40,
                    '_hao_metadata_runtime': 0x20200, '_hao_swmd_extension': 0x20400, **{s: 0x80 for s in symbols_extra}}
         profile = dict(entry=0x7000, metadata_lookup=0x7100, once=0x7200, initialize=0x7300, mode=0x7400, lookup=0x7500,
@@ -185,7 +185,8 @@ class Recipe(unittest.TestCase):
              patch.object(witness_runtime, 'class_functions', return_value=[0xa000, 0xa100, 0xa200, 0xa300]), \
              patch('dyld_rebuild.artifacts.helper', return_value=Path('/relocate')), \
              patch.object(witness_runtime.subprocess, 'run', side_effect=relocator):
-            return witness_runtime.recipe(family, Path(tmp), layout, Path(tmp) / 'out', classes=classes)
+            return witness_runtime.recipe(family, Path(tmp), layout, Path(tmp) / 'out', classes=classes,
+                                          class_globals=class_globals)
 
     def test_runtime_without_registration_refuses_class_records(self):
         with self.assertRaises(Refusal):
@@ -209,6 +210,23 @@ class Recipe(unittest.TestCase):
         self.assertEqual(data[table['states'] - 0x20000:table['owners'] - 0x20000], bytes(table['owners'] - table['states']))
         self.assertEqual(struct.unpack_from('<II', data, table['image_info'] - 0x20000), (0, 0))      # {0, 0}
         self.assertIn(0x7100, [e['address'] for e in result['byte_edits']])     # the metadata redirect, no shapes
+
+
+    def test_field_offset_globals_follow_the_table(self):
+        # swift-class-registration.h: COUNT + 1 starts (table order), then (global, offset) pairs; the config names both
+        classes = [0x50318, 0x50018, 0x50618]
+        result = self.run_recipe(classes, class_globals={0x50318: [(0x90010, 0x10), (0x90018, 0x20)], 0x50618: [(0x90020, 0x18)]})
+        table = result['class_registration']
+        self.assertEqual(table['globals'], 3)
+        pointers = {p['address']: p['target'] for p in result['new_pointer_fields']}
+        data = bytes.fromhex(next(b['data'] for b in result['blobs'] if b['reservation'] == 'swift_runtime_data'))
+        self.assertEqual(struct.unpack_from('<4I', data, table['global_starts'] - 0x20000), (0, 0, 2, 3))
+        pairs = [(pointers[table['global_pairs'] + 16 * g], struct.unpack_from('<Q', data, table['global_pairs'] + 16 * g + 8 - 0x20000)[0])
+                 for g in range(3)]
+        self.assertEqual(pairs, [(0x90010, 0x10), (0x90018, 0x20), (0x90020, 0x18)])
+        self.assertEqual((pointers[0x20200 + 120], pointers[0x20200 + 128]), (table['global_starts'], table['global_pairs']))
+        with self.assertRaises(Refusal):                                   # globals for a record that is not listed
+            self.run_recipe(classes, class_globals={0x50999: [(0x90010, 0x10)]})
 
 
 class InstallerTable(unittest.TestCase):

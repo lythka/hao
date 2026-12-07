@@ -15,7 +15,8 @@ the header each fail a mode.
 
 With SWIFT_CLASS_CATALOG (a catalog whose images are this Mac's x86_64 builds), tests/swift-class-lifecycle.c serves
 the catalog's own class records of LIFECYCLE_IMAGES the same way and makes, uses and destroys real objects of them
-(swift-class-lifecycle.swift): the records the producer admits must survive it, and any it refuses must not."""
+(swift-class-lifecycle.swift) with the field offset globals the registration sets: they must survive it, and
+without those writes a record whose completion would have set one must not."""
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / 'tests/swift-class-registration.c'
 HEADER = 'swift-class-registration.h'
-MODES = ('order', 'hold', 'concurrent', 'fail-super', 'fail-sub', 'mismatch', 'reentry', 'unloaded-super')
+MODES = ('order', 'hold', 'concurrent', 'fail-super', 'fail-sub', 'mismatch', 'reentry', 'unloaded-super', 'globals')
 RUNTIME_MODES = MODES + ('normalized',)
 ROSETTA_CACHE = Path('/System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld/dyld_shared_cache_x86_64')
 RUNTIME_FLAGS = ['-mmacosx-version-min=27.0', '-O2', '-Wall', '-Wextra', '-Werror', '-ffreestanding',
@@ -45,6 +46,9 @@ MUTANTS = {
                         '    if (ok) { r->register_class(metadata, r->image_info); ok = 1; }'),
     'superclass not checked': ('        else ok = r->containing && r->containing((const void *)metadata[1]) != 0;',
                                '        else ok = 1;'),
+    'field offset globals not written': (
+        '            if (__atomic_load_n(global, __ATOMIC_RELAXED) != value) __atomic_store_n(global, value, __ATOMIC_RELAXED);',
+        '            (void)global; (void)value;'),
     'reentry waits on itself': ('            return 0;                                   // this thread is registering it: reentry, never wait on itself',
                                 '            { hao_class_wait(r); continue; }'),
 }
@@ -56,16 +60,17 @@ LIFECYCLE_IMAGES = ('/usr/lib/swift/libswift_StringProcessing.dylib',)
 
 
 def lifecycle_records(catalog, family):
-    """(admitted, refused): the catalog's class records of LIFECYCLE_IMAGES, split by the producer's admission
-    (swift_class.field_offset_problems against FAMILY, this Mac's x86_64 cache), each with its owned closure."""
+    """(served, refused, writes): the catalog's class records of LIFECYCLE_IMAGES with their owned closure, split by
+    the producer's admission (swift_class.field_offset_writes against FAMILY, this Mac's x86_64 cache), and per served
+    class record the field offset globals its registration sets, as image references {id: [(ref, offset)]}."""
     sys.path.insert(0, str(ROOT / 'src'))
     import struct
-    from dyld_rebuild.swift_class import class_layout, field_offset_problems
+    from dyld_rebuild.swift_class import class_layout, field_offset_writes
     from dyld_rebuild.swift_metadata import References
     refs = References(family)
     rows = catalog['records'] + catalog.get('witnesses', [])
     by_id = {r['id']: r for r in rows if 'id' in r}
-    split = ([], [])
+    split, writes = ([], []), {}
     for row in rows:
         if row.get('record_kind') != 'generic-class' or row['key'][0].get('image') not in LIFECYCLE_IMAGES:
             continue
@@ -73,7 +78,11 @@ def lifecycle_records(catalog, family):
         data, point = bytes.fromhex(row['data']), row['metadata_offset']
         offsets = [struct.unpack_from('<Q', data, point + 8 * (layout['field_offset'] + i))[0]
                    for i in range(layout['fields'] if layout['field_offset'] else 0)]
-        split[bool(field_offset_problems(family.read, refs.ptr, layout, offsets))].append(row['id'])
+        found, problems = field_offset_writes(family.read, refs.ptr, layout, offsets,
+                                              lambda a: refs.encode(a)['segment'])
+        split[bool(problems)].append(row['id'])
+        if found and not problems:
+            writes[row['id']] = [(refs.encode(a), v) for a, v in found]
     def closure(ids):
         out, stack = [], list(ids)
         while stack:
@@ -85,11 +94,11 @@ def lifecycle_records(catalog, family):
                 if 'owned' in ref:
                     stack.append(ref['owned'])
         return [by_id[i] for i in out]
-    return closure(split[0]), closure(split[1]), split
+    return closure(split[0]), split[1], writes
 
 
-def lifecycle_source(records):
-    """records.inc for swift-class-lifecycle.c."""
+def lifecycle_source(records, writes):
+    """records.inc for swift-class-lifecycle.c (WRITES: lifecycle_records' field offset globals)."""
     index = {r['id']: i for i, r in enumerate(records)}
     images = []
     def ref(r):
@@ -108,8 +117,12 @@ def lifecycle_source(records):
         lines.append('static const struct Pointer pointers%d[] = {%s};' %
                      (i, ','.join('{%d,%s}' % (p['offset'], ref(p['ref'])) for p in r['pointers']) or '{0}'))
         lines.append('static const struct Ref key%d[] = {%s};' % (i, ','.join(ref(k) for k in r['key'])))
-        rows.append('{%d,%d,data%d,sizeof data%d,pointers%d,%d,key%d,%d}' % (
-            r.get('record_kind') == 'generic-class', r['metadata_offset'], i, i, i, len(r['pointers']), i, len(r['key'])))
+        own = writes.get(r['id'], [])
+        lines.append('static const struct Ref globals%d[] = {%s};' % (i, ','.join(ref(g) for g, _ in own) or '{0}'))
+        lines.append('static const unsigned long values%d[] = {%s};' % (i, ','.join(str(v) for _, v in own) or '0'))
+        rows.append('{%d,%d,data%d,sizeof data%d,pointers%d,%d,key%d,%d,globals%d,values%d,%d}' % (
+            r.get('record_kind') == 'generic-class', r['metadata_offset'], i, i, i, len(r['pointers']), i, len(r['key']),
+            i, i, len(own)))
     lines.append('static const char *images[] = {%s};' % ','.join('"%s"' % p for p in images))
     lines.append('static const struct Record records[] = {%s};' % ','.join(rows))
     return '\n'.join(lines) + '\n'
@@ -215,10 +228,10 @@ class ClassRegistration(unittest.TestCase):
         catalog = json.loads(Path(os.environ['SWIFT_CLASS_CATALOG']).read_text())
         family = LoaderFamily(ROSETTA_CACHE)
         try:
-            admitted, refused, split = lifecycle_records(catalog, family)
+            served_records, refused, writes = lifecycle_records(catalog, family)
         finally:
             family.close()
-        self.assertTrue(split[0], 'the catalog has no admitted class records of ' + ', '.join(LIFECYCLE_IMAGES))
+        self.assertTrue(served_records, 'the catalog has no admitted class records of ' + ', '.join(LIFECYCLE_IMAGES))
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             runtime = out / 'runtime.o'
@@ -228,17 +241,12 @@ class ClassRegistration(unittest.TestCase):
             subprocess.run(['xcrun', 'swiftc', '-target', 'x86_64-apple-macos27.0', '-O', '-emit-library',
                             str(LIFECYCLE_WORKLOAD), '-o', str(workload)], check=True, capture_output=True)
             subprocess.run(['codesign', '-fs', '-', str(workload)], check=True, capture_output=True)
-            def run(records, mode):
-                build = out / ('refused' if records is refused else 'admitted')
-                build.mkdir(exist_ok=True)
-                (build / 'records.inc').write_text(lifecycle_source(records))
-                binary = build / 'swift-class-lifecycle'
-                if not binary.exists():
-                    subprocess.run([*clang(), '-arch', 'x86_64', '-O1', '-Wall', '-Werror', '-I', str(build), '-I',
-                                    str(ROOT / 'tools'), str(LIFECYCLE_FIXTURE), str(runtime), '-o', str(binary)],
-                                   check=True)
-                    shutil.copy(workload, build / workload.name)
-                    subprocess.run(['codesign', '-fs', '-', str(binary)], check=True, capture_output=True)
+            (out / 'records.inc').write_text(lifecycle_source(served_records, writes))
+            binary = out / 'swift-class-lifecycle'
+            subprocess.run([*clang(), '-arch', 'x86_64', '-O1', '-Wall', '-Werror', '-I', str(out), '-I',
+                            str(ROOT / 'tools'), str(LIFECYCLE_FIXTURE), str(runtime), '-o', str(binary)], check=True)
+            subprocess.run(['codesign', '-fs', '-', str(binary)], check=True, capture_output=True)
+            def run(mode):
                 try:
                     done = subprocess.run(['arch', '-x86_64', str(binary), offset, mode, '50'], capture_output=True,
                                           text=True, timeout=90)
@@ -246,14 +254,15 @@ class ClassRegistration(unittest.TestCase):
                     return -1, None
                 lines = done.stdout.splitlines()
                 return done.returncode, json.loads(lines[-1]) if lines else None
-            code, plain = run(admitted, 'plain')
+            code, plain = run('plain')
             self.assertEqual(code, 0, plain)
-            code, served = run(admitted, 'served')
-            self.assertEqual(code, 0, served)                    # admitted records: real objects made and destroyed
+            code, served = run('served')
+            self.assertEqual(code, 0, served)                    # real objects made and destroyed from the records
             self.assertTrue(served['hits'] and served['registered'], served)
             self.assertEqual(served['result'], plain['result'])
-            if split[1]:
-                code, line = run(refused, 'served')              # what the producer refuses does not survive
+            if writes:
+                self.assertEqual(served['globals'], sum(len(v) for v in writes.values()))
+                code, line = run('served-without-globals')        # the registration's writes are what makes it work
                 self.assertNotEqual(code, 0, line)
 
     def test_each_mutant_fails_a_mode(self):

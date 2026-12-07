@@ -16,6 +16,13 @@
 // never waited for: owners[] records the claimant (pthread_self), so a reentry through another hao_class_ready call
 // on the same thread is recognized too.
 //
+// Field offset globals: a generic class's completion also stores each field offset that does not depend on generic
+// arguments into the field's global offset variable when it differs (Swift Metadata.cpp initGenericObjCClass), and code
+// reaches such a field through that global. A record runs no completion, so after its Objective-C registration the
+// listed globals of record INDEX (globals[2*g] = address, globals[2*g+1] = the record's offset, for g from
+// global_starts[INDEX] to global_starts[INDEX+1]) are written where they differ, before the record is marked
+// registered: no thread is handed the record before they hold its offsets, as with Swift's own completion.
+//
 // The table lives in the witness runtime's writable data page, so its state and owner words are per process (copy
 // on write). Plain C with no library calls of its own: the cache runtime links it freestanding, and the host fixture
 // (tests/swift-class-registration.c) builds the same code for arm64 and x86_64.
@@ -42,6 +49,8 @@ struct HaoClassRegistration {
     HaoClassSelf *self;
     HaoClassContaining *containing;
     const void *image_info;         // objc_image_info {0, 0}, as swift_instantiateObjCClass passes (Swift caab90f7)
+    const uint32_t *global_starts;  // count + 1 indices into globals (pairs), or null: no record has a global to set
+    const uintptr_t *globals;       // pairs: a field offset global's address, the record's offset for that field
 };
 
 static inline size_t hao_class_index(const struct HaoClassRegistration *r, uintptr_t value) {
@@ -91,6 +100,11 @@ static inline int hao_class_register_index(const struct HaoClassRegistration *r,
         else ok = r->containing && r->containing((const void *)metadata[1]) != 0;
     }
     if (ok) ok = r->register_class(metadata, r->image_info) == (const void *)metadata;
+    if (ok && r->global_starts)
+        for (uint32_t g = r->global_starts[index]; g < r->global_starts[index + 1]; g++) {
+            uintptr_t *global = (uintptr_t *)r->globals[2 * g], value = r->globals[2 * g + 1];
+            if (__atomic_load_n(global, __ATOMIC_RELAXED) != value) __atomic_store_n(global, value, __ATOMIC_RELAXED);
+        }
     __atomic_store_n(state, ok ? HAO_CLASS_REGISTERED : HAO_CLASS_REFUSED, __ATOMIC_RELEASE);
     return ok;
 }

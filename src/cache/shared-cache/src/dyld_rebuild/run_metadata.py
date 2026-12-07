@@ -194,6 +194,18 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                 classes=sum(r.get('record_kind')=='generic-class' for r in catalog['records'])
                 if classes:      # the registration table: an address and a state word per record, image info
                     swift_sizes['swift_runtime_data']+=20*classes+24
+                    # and the field offset globals the registration may set: a start per record and a pair per
+                    # global its pattern names (swift_class.field_offset_globals; the ones it must set are fewer)
+                    from .objc_emit import FamilyReader
+                    from .swift_class import class_layout, field_offset_globals
+                    from .swift_metadata import References
+                    class_refs, class_ptr = References(candidate), FamilyReader(candidate).ptr
+                    named = 0
+                    for r in catalog['records']:
+                        if r.get('record_kind') == 'generic-class':
+                            layout = class_layout(candidate.read, class_refs.decode(r['key'][0]))
+                            named += len(field_offset_globals(candidate.read, class_ptr, layout))
+                    swift_sizes['swift_runtime_data']+=4*(classes+1)+8+16*named
                 if 'normalized' in tables:
                     swift_sizes['swift_normalized_table']=tables['normalized']
                     descriptors={json.dumps(r['key'][0],sort_keys=True) for r in catalog['records']
