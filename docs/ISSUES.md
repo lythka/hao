@@ -8716,3 +8716,22 @@ chose between the sources, and the payload, install and release handling of
 tests now cover the entry form only. No coverage change is claimed; records
 that were shipped only as files must be built into the region.
 
+## Admission after launch publishes generic records only
+
+Guest records whose type arguments complete after launch were offered again
+by passes at about 2, 6, 15 and 40 seconds, and guest classes without a
+metadata initializer were taken as complete at launch. Both were unsound. A
+late witness table or auxiliary object is answered by the provider directly,
+outside Swift's caches, so an app that had already obtained the ordinary
+object for a key got a different object afterwards. And a class's flags fix
+its address, not its readiness: before its first access it is not yet
+registered with Objective-C, and launch admission runs before the image is
+registered at all. Later passes now publish only generic records, which
+Swift's generic cache registers through one allocating owner per key, and
+refuse witness and auxiliary records with everything naming them; no class
+is taken as complete at launch, only once its singleton initialization
+completed. A host test drives the later passes against a model of that
+cache with requests held at barriers and checks one object per key in every
+interleaving; the real cache's owner behavior is from Swift's sources and
+was not exercised directly. Fewer records are admitted than before; the
+count on a target is not re-measured here.

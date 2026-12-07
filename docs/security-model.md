@@ -456,7 +456,10 @@ validation and admission (`src/swmd_graph.c`, `src/swmd_admit.c`).
 The guest records themselves come from `<cache UUID>.region` in the system AOT
 directories (the same ownership checks as other AOT files), mapped read-only,
 whose header must name the loaded cache; a region inside the cache family is
-used only when no such file exists.
+used only when no such file exists. Admission after launch, while the app's
+threads run, publishes only generic records registered through Swift's
+generic metadata cache; witness tables and auxiliary objects are published
+only before the app's code runs (docs/swift-metadata.md).
 
 The runtime opens a UUID.aot9 container and its independently installed
 32-byte SHA-256 pin from /usr/lib/hao/aot through the system cache directory

@@ -108,16 +108,38 @@ object privately, publishes one provider map with every value empty, then
 sets each value only once everything it names is registered and Swift's own
 cache answers the request with exactly that object. Refused objects and
 their dependents stay unregistered and Swift constructs those types as usual.
-Records whose guest type arguments are not complete at launch (classes that
-need run-time initialization, singleton-initialized types) are kept pending
-and offered again by a few later passes; a type the runtime built meanwhile is
-refused as a duplicate. Record storage lives for the process lifetime.
+Record storage lives for the process lifetime.
+
+Launch admission runs before the app's image is registered with Swift or
+Objective-C and before any of its code, so every family may be published
+then. A guest type argument must be a struct or enum emitted complete in the
+image; a class is never taken as complete at launch (its metadata is complete
+only once the runtimes registered it).
+
+Records refused because a guest argument was not yet complete are offered
+again by later passes at about 2, 6, 15 and 40 seconds, on one serial queue,
+while the app's threads run. A later pass also accepts a non-generic struct,
+enum or class argument whose singleton metadata initialization completed,
+read from its descriptor's metadata cache (`src/swmd_ready.c`; a class with
+a resilient superclass is unsupported). It publishes generic records only:
+they are registered through Swift's generic metadata cache, whose single
+allocating owner per key is the only requester that consults the provider,
+so an object the app already built wins and the candidate is withdrawn
+before anyone got it. Witness tables and auxiliary objects (metatypes,
+tuples, function types, existentials) are answered by the provider directly,
+outside any Swift cache; publishing one late could replace an object the app
+already holds, so later passes refuse them and everything that names them.
+The passes are a bounded retry, an optimization: a type completing after the
+last pass keeps being built by the runtime.
 
 The ABI basis is Swift's [metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h)
 and [cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
 Host tests cover the entry and region formats and the admission order with
-forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`);
-admission itself needs a provider cache and runs only on the target.
+forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`),
+and later passes against a model of Swift's generic cache with requests held
+at barriers: one object per key in every interleaving, late witness and
+auxiliary refusals, repeated passes, singleton readiness (`swmd_late.c`).
+Admission against a real provider cache runs only on the target.
 
 ### Shared-cache prespecialization
 
