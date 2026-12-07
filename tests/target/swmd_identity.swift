@@ -31,12 +31,23 @@ final class Seen: @unchecked Sendable {
 let seen = Seen()
 let start = Date()
 func at(_ seconds: Double) { let d = seconds - Date().timeIntervalSince(start); if d > 0 { Thread.sleep(forTimeInterval: d) } }
+// A start line: every thread is running and waiting before any asks, so the
+// first requests of a key overlap instead of following thread creation.
+final class StartLine: @unchecked Sendable {
+    let cond = NSCondition()
+    var arrived = 0, open = false
+    func pass() { cond.lock(); arrived += 1; cond.broadcast(); while !open { cond.wait() }; cond.unlock() }
+    func release(after n: Int) {
+        cond.lock(); while arrived < n { cond.wait() }; open = true; cond.broadcast(); cond.unlock()
+    }
+}
 func ask(_ key: String, threads: Int, rounds: Int, _ get: @escaping @Sendable () -> UInt) {
-    let group = DispatchGroup()
+    let group = DispatchGroup(), line = StartLine()
     for _ in 0..<threads {
         group.enter()
-        Thread { for _ in 0..<rounds { seen.note(key, get()) }; group.leave() }.start()
+        Thread { line.pass(); for _ in 0..<rounds { seen.note(key, get()) }; group.leave() }.start()
     }
+    line.release(after: threads)
     group.wait()
 }
 let u = URL(string: "https://example.com/x")!
