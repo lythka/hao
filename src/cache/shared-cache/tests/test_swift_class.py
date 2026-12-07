@@ -280,13 +280,13 @@ class SwiftClassTests(unittest.TestCase):
         read, ptr = self.installed(data, pointers)
         self.assertTrue(any('realized' in p for p in check_record(read, ptr, base, empty_cache=EMPTY)))
 
-    def test_no_family_with_hao_class_records_until_accepted(self):
-        # The metadata contract, section 4.3, and its review: the producer refuses to install hao-added class records.
+    def test_no_family_with_hao_class_records_unless_accepted(self):
+        # The metadata contract, section 4.3: with the acceptance switch off the producer refuses hao-added class records.
         from dyld_rebuild import swift_class, swift_dependency_install
-        self.assertFalse(swift_class.NATIVE_CLASS_RECORDS_ACCEPTED)
         result = dict(roots=dict(base=0), records=[dict(kind='metadata', abi_family='generic-class', existing=False,
                                                         address=0x5018)])
-        with patch.object(swift_dependency_install, 'materialize_dependencies', return_value=result):
+        with patch.object(swift_dependency_install, 'materialize_dependencies', return_value=result), \
+             patch.object(swift_class, 'NATIVE_CLASS_RECORDS_ACCEPTED', False):
             with self.assertRaises(Refusal) as refused:
                 swift_dependency_install.prepare(dict(), None, dict(swift_metadata=dict(address=0x5000)), None, None)
         self.assertIn('4.3', str(refused.exception))

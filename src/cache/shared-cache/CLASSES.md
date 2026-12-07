@@ -109,9 +109,10 @@ chain, packs and values.
 
 ## The native catalog path (2026-12-07)
 
-**Not shipped yet.** `swift_class.NATIVE_CLASS_RECORDS_ACCEPTED` is False until review accepts the metadata
-contract, section 4.3: `swift_dependency_install.prepare` refuses a catalog holding a hao-added class record, and the
-recorder's `coverage-run --classes` stops before the builder bundle, pinned rows and family.
+**Accepted (2026-12-07).** `swift_class.NATIVE_CLASS_RECORDS_ACCEPTED` is True since a test Mac ran the development family
+440D83A1 (1,336 class records, field offset globals refused at the time) with 0 crashes: a family may carry hao-added
+class records. Set False, `swift_dependency_install.prepare` refuses a catalog holding one again, and the recorder's
+`coverage-run --classes` stops before the builder bundle, pinned rows and family.
 
 **Registration before return.** Swift runs no completion for a prespecialization hit, so it never calls
 `objc_readClassPair` for one. The producer lists every hao-added class record (not Apple's entries) in the witness

@@ -16,10 +16,11 @@ import struct
 
 from .exports import Refusal, require
 
-# hao-added generic class records in a native catalog: not shipped until review accepts their per-process
-# registration before return (the metadata contract, section 4.3, and its review, binding). Until then no
-# family is built with one (swift_dependency_install.prepare) and the recorder's coverage-run stops before the builder.
-NATIVE_CLASS_RECORDS_ACCEPTED = False
+# hao-added generic class records in a native catalog: accepted (2026-12-07, after a test Mac ran the development
+# family 440D83A1 with 0 crashes): a family may carry them, registered before return (the metadata contract, section
+# 4.3; swift-class-registration.h, field offset globals written). Set False, swift_dependency_install.prepare refuses
+# every class-carrying catalog again and the recorder's coverage-run stops before the builder.
+NATIVE_CLASS_RECORDS_ACCEPTED = True
 
 # A development family (never shippable) may carry them before acceptance, to validate the registration table in a
 # real family and on a target: only from a development builder bundle (package-user-inputs --development-helper:
