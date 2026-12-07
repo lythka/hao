@@ -5,7 +5,7 @@ type) and refers to what it depends on only by portable identity: image referenc
 offset), records of its own (owned), its own data (local), scalars, the guest image, callback bridges, and objects the
 native catalog installed (catalog_record: that row's identity). This module resolves image references against the
 family and catalog_record against the addresses the build gave the native catalog's rows, then encodes the records
-the runtime admits as one graph v2 entry bound to its app only (generator, cache and Swift UUIDs zero, provider
+the runtime admits as one graph v2 entry (v3 when it holds a parameter pack) bound to its app only (generator, cache and Swift UUIDs zero, provider
 offset 0). A record that depends on anything unresolvable, or that has no key depending on the app, is left out
 together with everything that depends on it; the report counts them. No address from another cache is ever used.
 """
@@ -14,12 +14,15 @@ import uuid
 from functools import lru_cache
 
 from .exports import require
-from .guest_region import fnv1a64, GRAPH_HEADER, GRAPH_MAGIC, RECORD_VERSION
+from .guest_region import fnv1a64, GRAPH_HEADER, GRAPH_MAGIC, RECORD_VERSION, RECORD_VERSION_PACKS
 
 FAMILY = {'generic-value': 1, 'protocol-witness': 2, 'metatype': 3, 'tuple': 3, 'existential': 3, 'function': 3,
-          'objc-class-wrapper': 3}
+          'objc-class-wrapper': 3, 'metadata-pack': 4, 'witness-pack': 4}
+# Parameter packs (hao-runtime docs/swift-metadata.md, "Parameter packs"): answer no lookup, so they need no key depending on the app; an entry holding
+# one is graph version 3.
+PACKS = {'metadata-pack', 'witness-pack'}
 # include/hao/swmd_graph.h reference kinds
-GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR = 2, 3, 4, 5, 6, 7, 8
+GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR, COUNT = 2, 3, 4, 5, 6, 7, 8, 9
 
 
 def app_identity(catalog):
@@ -31,9 +34,10 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed):
+def entry(catalog, decode, base, installed, packs=False):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
-    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}."""
+    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
+    PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them."""
     require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
             'not a schema 2 guest metadata catalog')
     guest, cdhash, hash_type = app_identity(catalog)
@@ -58,19 +62,25 @@ def entry(catalog, decode, base, installed):
             return own_guest(ref['bridge']) and own_guest(ref['target']) and ref['width'] in (4, 8)
         if 'image' in ref:
             return True
-        return 'local' in ref or 'scalar' in ref
+        return 'local' in ref or 'scalar' in ref or 'count' in ref
 
     @lru_cache(None)
     def supported(key):
         if key not in records:
             return False
         row = records[key]
-        if row['record_kind'] not in FAMILY or not guest_key(key):
+        if row['record_kind'] not in FAMILY or (row['record_kind'] in PACKS and not packs):
+            return False
+        if row['record_kind'] not in PACKS and not guest_key(key):
             return False
         return all((r['owned'] in records and supported(r['owned'])) if 'owned' in r else external(r)
                    for r in row['key'] + [p['ref'] for p in row['pointers']])
 
     selected = [r for key, r in records.items() if supported(key)]
+    # A pack is carried only for a record that names it: on its own it answers nothing.
+    named = {ref['owned'] for r in selected if r['record_kind'] not in PACKS
+             for ref in r['key'] + [p['ref'] for p in r['pointers']] if 'owned' in ref}
+    selected = [r for r in selected if r['record_kind'] not in PACKS or r['id'] in named]
     report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected))
     if not selected:
         return None, [], report
@@ -84,6 +94,8 @@ def entry(catalog, decode, base, installed):
             return (LOCAL, 0, ref['local'], 0)
         if 'scalar' in ref:
             return (SCALAR, 0, ref['scalar'], 0)
+        if 'count' in ref:
+            return (COUNT, 0, ref['count'], 0)
         if 'catalog_record' in ref:
             return (CACHE, 0, installed[ref['catalog_record']] - base, 0)
         if 'bridge' in ref:
@@ -111,7 +123,8 @@ def entry(catalog, decode, base, installed):
     relocations_offset = keys_offset + len(key_bytes)
     data_offset = relocations_offset + len(relocation_bytes)
     payload = object_bytes + key_bytes + relocation_bytes + bytes(data)
-    header = struct.pack('<8sII', GRAPH_MAGIC, RECORD_VERSION, GRAPH_HEADER)
+    version = RECORD_VERSION_PACKS if any(r['record_kind'] in PACKS for r in selected) else RECORD_VERSION
+    header = struct.pack('<8sII', GRAPH_MAGIC, version, GRAPH_HEADER)
     header += guest + bytes(48)                           # generator, cache, Swift: bound by the family
     header += struct.pack('<20sIIIQQ', cdhash, hash_type, len(objects), 0, GRAPH_HEADER + len(payload), 0)
     header += struct.pack('<4I6Q', 0, len(keys), len(relocations), 0, 0,
@@ -123,7 +136,7 @@ def entry(catalog, decode, base, installed):
     return bytes(blob), sorted(images), report
 
 
-def build_region_file(cache, native_catalog, guest_catalogs):
+def build_region_file(cache, native_catalog, guest_catalogs, packs=False):
     """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
     catalog resolved against that family; native catalog records found by identity where that family installed them
     (NATIVE_CATALOG: the catalog the family was built from)."""
@@ -140,7 +153,7 @@ def build_region_file(cache, native_catalog, guest_catalogs):
         installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
         entries, images, reports = [], set(), []
         for path in guest_catalogs:
-            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed)
+            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, packs)
             reports.append(dict(report, catalog=str(path)))
             if blob:
                 entries.append(blob)
