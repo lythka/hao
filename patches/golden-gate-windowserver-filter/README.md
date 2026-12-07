@@ -154,7 +154,13 @@ Shadow-only route, M4 host 2026-12-07 (26B131 x86_64 QuartzCore, device answerin
 reproduces the HD 4000's glow numbers exactly; offscreen `CARenderer`, the library's source with only the process check
 stubbed): AppKit's own five-segment toolbar control draws all its labels (blank with the first version), the Control
 Center glow measures +3.13 (stock +3.13, unadapted +30.97), and text, fills and borders match stock QuartzCore in
-nine direct, isolated, masked and translucent group structures. Not yet run in WindowServer on the HD 4000 (OPEN).
+nine direct, isolated, masked and translucent group structures.
+
+Shadow-only route, laptop 2026-12-07 (26B131, library 473df04d in the system snapshot, one boot): WindowServer logs
+`vibrant backdrop route adapted for shadow-only layers`. Activity Monitor's and Calendar's toolbars draw every segment
+label; with the first version, minutes earlier on the same image, only the selected one. Finder, System Settings, Font
+Book, Weather, Spotlight and menus draw. Control Center's Sound and Display sliders held under the pointer show only the
+knob's glass lens: the module's mean brightness changes by -1.1 (the halo was about +23).
 
 First vibrant route (every layer), laptop 2026-12-05 (26B131, library a30f8e06 written into the system snapshot, one boot): WindowServer logs
 `vibrant backdrop route adapted for QuartzCore 26B131` and keeps its PID through login. A native SwiftUI Liquid Glass
