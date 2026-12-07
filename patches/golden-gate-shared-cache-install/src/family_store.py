@@ -123,6 +123,8 @@ def check_entry(folder, spec, key=None):
         if got != want:
             raise Refused(f'{name} is {got}, the entry recorded {want}')
     check_family(entry['files'], spec, folder)
+    if (folder/'build.json').is_file() and 'development' in json.loads((folder/'build.json').read_text()):
+        raise Refused('a development family (never shippable) is not an install input')
     return entry
 
 
@@ -241,6 +243,8 @@ def seed(family, store, config, allow_checkout_record=False):
     spec = json.loads((config/'config.json').read_text())
     key = config_key(config)
     build = json.loads((family/'build.json').read_text()) if (family/'build.json').is_file() else {}
+    if 'development' in build:
+        raise Refused('a development family (never shippable) is never kept in the family store')
     checkout = build.get('git_commit') is not None or build.get('git_dirty') is not None
     if checkout and allow_checkout_record:
         print('family_store: --allow-checkout-record: build.json names git commit %s, revision %s; the image record '

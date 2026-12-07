@@ -106,6 +106,15 @@ class ProducerEntry(unittest.TestCase):
         self.assertEqual((installer, len(legacy)), ([], 1))                     # the downgrade as before
 
 
+class DevelopmentSwitch(unittest.TestCase):
+    def test_only_a_development_build_or_acceptance_allows_class_records(self):
+        self.assertFalse(swift_class.class_records_allowed())
+        with patch.object(swift_class, 'DEVELOPMENT', 'development'):
+            self.assertTrue(swift_class.class_records_allowed())
+            installer, legacy = ProducerEntry.prepare(self, FORMS['class-only dependency catalog, toolchain'][0], True)
+            self.assertEqual(len(installer), 1)
+
+
 class ClassEdges(unittest.TestCase):
     def test_only_superclass_edges_of_class_records(self):
         records = [SUPER, SUB, row('array', 'generic-class', key=[IMAGE, dict(owned='sub')]),
@@ -186,7 +195,7 @@ class Recipe(unittest.TestCase):
         classes = [0x50318, 0x50018, 0x50618]
         result = self.run_recipe(classes)
         table = result['class_registration']
-        self.assertEqual(table['records'], 3)
+        self.assertEqual((table['records'], table['config'], table['entry']), (3, 0x20200, 0x7100))
         pointers = {p['address']: p['target'] for p in result['new_pointer_fields']}
         self.assertEqual([pointers[table['classes'] + 8 * i] for i in range(3)], sorted(classes))
         config = 0x20200                                             # struct MetadataRuntime

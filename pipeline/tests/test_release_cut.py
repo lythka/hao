@@ -201,6 +201,21 @@ class Archive(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.tar(d, ['missing.dylib'])
 
+    def test_a_development_builder_is_never_published(self):
+        import gzip, hashlib, io, tarfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for marker in (False, True):
+                raw = io.BytesIO()
+                with tarfile.open(fileobj=raw, mode='w:gz') as archive:
+                    for name in ['src/x'] + (['DEVELOPMENT.json'] if marker else []):
+                        info = tarfile.TarInfo(name); info.size = 1
+                        archive.addfile(info, io.BytesIO(b'x'))
+                path = Path(tmp) / f'cache-builder-{marker}.tar.gz'
+                path.write_bytes(raw.getvalue())
+                hit = (None, (hashlib.sha256(raw.getvalue()).hexdigest(), str(path)))
+                problems = R['make_asset']('shared_cache_builder', hit, {'publish': 'file'})[3]
+                self.assertEqual(any('development builder' in p for p in problems), marker, problems)
+
     def test_the_json_swift_catalog_is_never_published(self):
         """Only the binary catalog is a release asset: a JSON catalog (plain or gzipped) is refused under any row,
         and a row whose class names a magic must carry it."""

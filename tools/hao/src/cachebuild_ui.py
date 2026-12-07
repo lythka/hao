@@ -272,10 +272,14 @@ def catalog_source(path):
     return str(uuid.UUID(bytes=head[40:56]))
 
 def build(spec, builder, catalog, system, os_root, app, data, workspace, console,
-          *, program_files=None, run=None, guest_catalogs=()):
+          *, program_files=None, run=None, guest_catalogs=(), development=False):
     """Explicit views for the host proof; the user command supplies only the live Mac's roots."""
     source = workspace / 'producer'
     extract(builder, source)
+    # A development builder (DEVELOPMENT.json: its own runtime object, maybe class records) builds only when asked
+    # for one (host_build development=True), and an ordinary builder never builds a development family.
+    if (source / 'DEVELOPMENT.json').is_file() != bool(development):
+        raise Stopped('a development builder builds only a development family, and only it does', code=4)
     catalog_path = workspace / 'catalog.bin'
     shutil.copyfile(catalog, catalog_path)
     if catalog_source(catalog_path) != str(uuid.UUID(spec['source_cache_uuid'])):
@@ -287,6 +291,8 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
                '--work', str(workspace / 'build'), '--output', str(family)]
     if program_files is not None:
         command += ['--program-files', str(program_files)]
+    if development:
+        command += ['--development-class-records']
     for guest in guest_catalogs:
         command += ['--swift-guest-catalog', str(guest)]
     # A user environment cannot select alternate compiler tools or bypass pinned helpers.

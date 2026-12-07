@@ -188,11 +188,15 @@ def guest_roles(spec):
 
 
 def build(spec, builder, catalog, system, os_root, app, data, workspace, console,
-          *, program_files=None, run=None, guest_catalogs=(), verify=True):
+          *, program_files=None, run=None, guest_catalogs=(), verify=True, development=False):
     """Explicit views for the host proof; the user command supplies only the live Mac's roots. VERIFY False (a
     candidate family, whose hashes no spec pins yet): the family is checked by candidate_spec instead."""
     source = workspace / 'producer'
     extract(builder, source)
+    # A development builder (DEVELOPMENT.json: its own runtime object, maybe class records) builds only when asked
+    # for one (host_build development=True), and an ordinary builder never builds a development family.
+    if (source / 'DEVELOPMENT.json').is_file() != bool(development):
+        raise Stopped('a development builder builds only a development family, and only it does', code=4)
     catalog_path = workspace / 'catalog.bin'
     shutil.copyfile(catalog, catalog_path)
     if catalog_source(catalog_path) != str(uuid.UUID(spec['source_cache_uuid'])):
@@ -204,6 +208,8 @@ def build(spec, builder, catalog, system, os_root, app, data, workspace, console
                '--work', str(workspace / 'build'), '--output', str(family)]
     if program_files is not None:
         command += ['--program-files', str(program_files)]
+    if development:
+        command += ['--development-class-records']
     for guest in guest_catalogs:
         command += ['--swift-guest-catalog', str(guest)]
     # A user environment cannot select alternate compiler tools or bypass pinned helpers.
@@ -287,14 +293,20 @@ def checkout_identity(repo=REPO):
     return dict(commit=git('rev-parse', 'HEAD') or None, dirty=bool(git('status', '--porcelain', '--untracked-files=no')))
 
 
-def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, builder=None, catalog=None, new='stop'):
+def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, builder=None, catalog=None, new='stop',
+               development=False):
     """The family of this checkout's spec on a build Mac (no builder VM): VIEWS (system, os, app, data: the image's
     volumes before the fold) audited against the source inventory, the pinned builder and catalog rows (or BUILDER
     and CATALOG, a candidate bundle not pinned yet), the guest catalog rows. A family the spec pins must come out
     byte for byte (verified); for another one NEW says what happens: 'stop', 'pin' (its UUID and hashes go into the
     spec) or 'keep' (a candidate). WORKSPACE/BUILD.json is the spec that pins the family made; WORKSPACE/result.json
-    the run record, which is returned."""
+    the run record, which is returned.
+    DEVELOPMENT: a development family (never shippable; METADATA contract 4.3) from BUILDER, a development builder
+    bundle, and CATALOG, both explicit: it may carry hao-added class records; it is kept as a candidate only (no spec
+    is written for it, `pin` is refused, and keep() refuses to seed it)."""
     repo, workspace = Path(repo), Path(workspace)
+    if development and (not builder or not catalog or new != 'keep'):
+        raise Stopped('a development family takes an explicit development builder and catalog and is only kept', code=2)
     spec_path = repo / SPEC.format(build=build_name)
     spec = configuration({'cache_rebuild': json.loads(spec_path.read_text())})
     inventory = json.loads((repo / INVENTORY.format(build=build_name)).read_text())
@@ -312,7 +324,7 @@ def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, bui
     console.item('Checking the views against %s' % INVENTORY.format(build=build_name))
     audited = audit_views(inventory, system, os_root, repo)
     family = build(spec, rows['builder'], rows['catalog'], system, os_root, app, data, workspace, console,
-                   guest_catalogs=[rows[r] for r in guest_roles(spec)], verify=False)
+                   guest_catalogs=[rows[r] for r in guest_roles(spec)], verify=False, development=development)
     shutil.rmtree(workspace / 'build', ignore_errors=True)
     (workspace / 'catalog.bin').unlink(missing_ok=True)
     made = candidate_spec(spec, family)
@@ -321,8 +333,13 @@ def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, bui
     # the spec that pins this family (the pinned one when it is that family), in the spec file's own format
     text = json.dumps(dict(json.loads(spec_path.read_text()), cache_uuid=made['cache_uuid'], files=made['files']),
                       indent=2) + '\n'
-    (workspace / (build_name + '.json')).write_text(text)
-    if not pinned and new == 'pin':
+    if development:
+        state = 'development'
+    else:
+        (workspace / (build_name + '.json')).write_text(text)
+    if development:
+        pass
+    elif not pinned and new == 'pin':
         spec_path.write_text(text)
         state = 'pinned'
     elif not pinned and new == 'keep':
@@ -334,7 +351,7 @@ def host_build(views, workspace, console, *, build_name='26B131', repo=REPO, bui
                                  files=audited),
                   views=dict(system=str(system), os=str(os_root), app=str(app), data=str(data)),
                   checkout=checkout_identity(repo), seconds=round(time.monotonic() - started, 1),
-                  family=str(family), installed=False)
+                  family=str(family), installed=False, **({'development': True} if development else {}))
     (workspace / 'result.json').write_text(json.dumps(record, indent=2) + '\n')
     if state == 'new':
         raise Stopped('the family %s is not the one %s pins (%s); --pin writes it there' % (
@@ -371,11 +388,19 @@ def host_command(args, console):
     return 0
 
 
+def development_family(family):
+    """FAMILY's build.json says a development builder made it (never shippable)."""
+    record = Path(family) / 'build.json'
+    return record.is_file() and 'development' in json.loads(record.read_text())
+
+
 def keep(record, work, console, *, seed=None, pack=None, build_name='26B131', repo=REPO):
     """After host_build: SEED, the family store golden-run and build-image take a family from (it checks the family
     against the spec, so only a verified or pinned family goes in), and PACK, the cache-loop bundle (with the
     python_x86_64 row) a live install or `hao cache install` takes. Adds both to RECORD and WORK/result.json."""
     family = Path(record['family'])
+    if seed and (record.get('development') or development_family(family)):
+        raise Stopped('a development family is never kept in the family store', code=4)
     if seed:
         sys.path.insert(0, str(Path(repo) / 'patches/golden-gate-shared-cache-install/src'))
         import family_store

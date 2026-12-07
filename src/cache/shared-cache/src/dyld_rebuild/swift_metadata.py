@@ -312,8 +312,8 @@ def prepare(catalog, family, layout, output, runtime_toolchain=None, guest_catal
     # installer, whose runtime registers each before a lookup returns it; never through the legacy table path.
     classes=[r for r in catalog['records'] if r.get('record_kind')=='generic-class']
     if classes:
-        from .swift_class import NATIVE_CLASS_RECORDS_ACCEPTED, class_edge_violations
-        require(NATIVE_CLASS_RECORDS_ACCEPTED,
+        from .swift_class import class_edge_violations, class_records_allowed
+        require(class_records_allowed(),
                 f'the catalog holds {len(classes)} generic class records; they are not shipped until review accepts '
                 'their registration before return (the metadata contract, section 4.3)')
         require(catalog.get('kind')=='swift-dependency-catalog' and runtime_toolchain is not None,

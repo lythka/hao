@@ -300,3 +300,10 @@ class FamilyStore(unittest.TestCase):
         (family/C.BASE).write_bytes(self.header(2))
         key=F.seed(family,store,config)
         self.assertEqual(F.check_entry(store/key,self.spec,key)['origin'],'seed')
+        # a development family (never shippable): never seeded, and an entry holding one is no install input
+        (family/'build.json').write_text(json.dumps(dict(build='TEST',git_commit=None,git_dirty=None,
+                                                         development=dict(class_records='x'))))
+        with self.assertRaisesRegex(F.Refused,'development'): F.seed(family,self.root/'store2',config)
+        (store/key/'build.json').chmod(0o644)
+        (store/key/'build.json').write_text((family/'build.json').read_text())
+        with self.assertRaises(F.Refused): F.check_entry(store/key,self.spec,key)

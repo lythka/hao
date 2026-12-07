@@ -20,8 +20,8 @@ def class_registration(result,family,allocation):
     rows=[r for r in result['records'] if r.get('abi_family')=='generic-class']
     if not rows:
         return []
-    from .swift_class import NATIVE_CLASS_RECORDS_ACCEPTED
-    require(NATIVE_CLASS_RECORDS_ACCEPTED,
+    from .swift_class import class_records_allowed
+    require(class_records_allowed(),
             f'the catalog holds {len(rows)} hao-added generic class records; they are not shipped until review '
             'accepts their registration before return (the metadata contract, section 4.3)')
     end=allocation+len(result['data'])
@@ -133,3 +133,63 @@ def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
         report.update(normalized=[dict(key=list(k),address=base+v[0]) for k,v in sorted(result['normalized_entries'].items())],
                       normalized_registration=reports['normalized']['registration'],normalized_lookup=reports['normalized']['lookup'])
     return report
+
+
+def class_registration_readback(family_dir):
+    """Read a built family's class registration back (make class-registration FAMILY): the table the runtime recipe
+    laid out (swift-runtime-recipe.json) as the cache holds it. Every listed record is a class record in its unrealized
+    form (swift_class.check_record), listed once in ascending order, in a writable mapping; every state and owner word
+    is 0 and in a writable mapping; the image info is {0, 0}; MetadataRuntime's class fields name exactly the table,
+    objc_readClassPair, sched_yield, pthread_self and dyld_image_header_containing_address; the metadata entry carries
+    the redirect. Returns (summary, problems)."""
+    import json
+    from pathlib import Path
+    from .loader_generation import LoaderFamily
+    from .objc_emit import FamilyReader
+    from .runtime_probes import cached_symbols
+    from .swift_class import check_record
+    from .witness_runtime import class_functions
+    family_dir = Path(family_dir)
+    recipe = json.loads((family_dir/'swift-runtime-recipe.json').read_text())
+    table = recipe.get('class_registration') or {}
+    problems = []
+    if not table.get('records'):
+        return dict(records=0), ['the family lists no class records for registration']
+    family = LoaderFamily(family_dir/'dyld_shared_cache_x86_64')
+    try:
+        reader = FamilyReader(family)
+        u32 = lambda a: struct.unpack('<I', bytes(family.read(a, 4)))[0]
+        u64 = lambda a: struct.unpack('<Q', bytes(family.read(a, 8)))[0]
+        def writable(address, size):
+            return any(m.address <= address and address + size <= m.address + m.size and m.initial & 2
+                       for f in family.files for m in f.mappings)
+        count = table['records']
+        empty = cached_symbols(family, '/usr/lib/libobjc.A.dylib')['__objc_empty_cache']
+        records = [reader.ptr(table['classes'] + 8 * i) for i in range(count)]
+        if records != sorted(set(records)):
+            problems.append('the table is not ascending and unique')
+        for address in records:
+            found = check_record(family.read, reader.ptr, address, empty_cache=empty)
+            if found:
+                problems.append(f'record {address:#x}: ' + '; '.join(found))
+            if not writable(address - 24, 64):
+                problems.append(f'record {address:#x} is not in a writable mapping')
+        if any(u32(table['states'] + 4 * i) for i in range(count)) or any(
+                u64(table['owners'] + 8 * i) for i in range(count)):
+            problems.append('a state or owner word is not 0 in the cache file')
+        if not writable(table['states'], 4 * count) or not writable(table['owners'], 8 * count):
+            problems.append('the state or owner words are not in a writable mapping')
+        if (u32(table['image_info']), u32(table['image_info'] + 4)) != (0, 0):
+            problems.append('the image info is not {0, 0}')
+        config = table['config']
+        fields = [reader.ptr(config + 48), u64(config + 56), reader.ptr(config + 64), reader.ptr(config + 72),
+                  *[reader.ptr(config + 80 + 8 * i) for i in range(4)], reader.ptr(config + 112)]
+        want = [table['classes'], count, table['states'], table['owners'], *class_functions(family), table['image_info']]
+        if fields != want:
+            problems.append(f'MetadataRuntime class fields {[hex(v) for v in fields]} differ from {[hex(v) for v in want]}')
+        edits = [e for e in recipe['byte_edits'] if e['address'] == table['entry']]
+        if len(edits) != 1 or bytes(family.read(table['entry'], len(edits[0]['after']) // 2)).hex() != edits[0]['after']:
+            problems.append('the metadata entry does not carry the redirect')
+    finally:
+        family.close()
+    return dict(records=count, table=table['classes'], states=table['states'], owners=table['owners']), problems

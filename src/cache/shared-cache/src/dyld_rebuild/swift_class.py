@@ -21,6 +21,17 @@ from .exports import Refusal, require
 # family is built with one (swift_dependency_install.prepare) and the recorder's coverage-run stops before the builder.
 NATIVE_CLASS_RECORDS_ACCEPTED = False
 
+# A development family (never shippable) may carry them before acceptance, to validate the registration table in a
+# real family and on a target: only from a development builder bundle (package-user-inputs --development-helper:
+# DEVELOPMENT.json at its root) run with `make --development-class-records`, which sets this. Its build.json says
+# so, and pinning, seeding, the install recipe and release-cut all refuse it.
+DEVELOPMENT = None
+
+
+def class_records_allowed():
+    """Whether this build may install hao-added class records: accepted, or a development build."""
+    return NATIVE_CLASS_RECORDS_ACCEPTED or DEVELOPMENT is not None
+
 def superclass_edges(row, records):
     """{pointer offset: allowed reference} of the two edges a class record RECORDS[...] may have to another class
     record: its superclass slot (address point + 8) naming its superclass record without an addend, and its metaclass's
@@ -57,7 +68,7 @@ def class_edge_violations(catalog):
     classes = {i for i, r in records.items() if r.get('record_kind') == 'generic-class'}
     found = {}
     for row in catalog['records'] + catalog.get('witnesses', []):
-        for ref in row['key']:
+        for ref in row.get('key', []):
             if 'addend' in ref:
                 found.setdefault(row['id'], 'an addend in its key')
             elif 'owned' in ref and ref['owned'] in classes:
@@ -65,7 +76,7 @@ def class_edge_violations(catalog):
         allowed = superclass_edges(row, records) if row['id'] in classes else {}
         for pointer in row.get('pointers', []):
             ref = pointer['ref']
-            if allowed.get(pointer['offset']) == ref:
+            if allowed and allowed.get(pointer.get('offset')) == ref:
                 continue
             if 'addend' in ref:
                 found.setdefault(row['id'], 'an addend on a field that is not its metaclass superclass edge')

@@ -504,6 +504,18 @@ def archive_gaps(row, folder, archive, entry, lock):
                 row, len(missing), 'y' if len(missing) == 1 else 'ies', archive.name, ', '.join(missing[:3]))]
 
 
+def development_builder(data):
+    """DATA is a cache builder bundle made with development helpers (package-user-inputs --development-helper)."""
+    if data[:2] != b'\x1f\x8b':
+        return False
+    import tarfile, io
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode='r:gz') as archive:
+            return any(m.name == 'DEVELOPMENT.json' for m in archive.getmembers())
+    except (tarfile.TarError, OSError, EOFError):
+        return False
+
+
 def json_swift_catalog(data):
     """DATA is a Swift metadata catalog in its JSON form (plain or gzipped): never a release asset."""
     head = data[:1 << 16]
@@ -550,6 +562,8 @@ def make_asset(row, hit, entry, stage=None):
         refs = private_refs(data, bool(entry.get('upstream')))
         if refs:
             problems.append('%s: %s holds a %s' % (row, path.name, ', '.join(refs)))
+        if development_builder(data):
+            problems.append('%s: %s is a development builder (DEVELOPMENT.json): never published' % (row, path.name))
         if json_swift_catalog(data):
             problems.append('%s: %s is the JSON Swift metadata catalog, a private build input; only its binary form '
                             'is published' % (row, path.name))

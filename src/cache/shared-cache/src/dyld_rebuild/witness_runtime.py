@@ -317,8 +317,9 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
                dict(reservation='swift_runtime_data',address=data_address,data=data.hex())],
         new_pointer_fields=pointers,byte_edits=patches,pointer_edits=[])
     result['class_registration']=dict(records=len(classes),
-                                      **(class_table(shape_address+16*len(metadata_shapes or ()),len(classes))
-                                         if classes else {}))
+                                      **(dict(class_table(shape_address+16*len(metadata_shapes or ()),len(classes)),
+                                              config=symbols['_hao_metadata_runtime'],
+                                              entry=p['metadata_lookup']) if classes else {}))
     result['guest_provider']=dict(version=PROVIDER_VERSION,address=extension,offset=extension-p['base'],size=PROVIDER_SIZE,
                                   region_offset=region_offset,region_size=guest_region_size if region_offset else 0)
     # make runtime-probes --runtime-recipe reads this to probe the redirected lookups (cache-use measurement).

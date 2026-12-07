@@ -121,6 +121,17 @@ never downgrades a class-carrying catalog to the legacy table path; `class_regis
 the build's allocation (aliases once), exempts Apple's own entries only by their source-table keys, and refuses a
 superclass that is neither listed, Apple's nor image-backed.
 
+**Development family (never shippable).** To exercise the registration table in a real family and on a target before
+acceptance: a development builder bundle (`package-user-inputs --development-helper runtime-object=... --development-helper
+witness-template=...`: the source-built runtime that registers class records; `DEVELOPMENT.json` at its root) and
+`cachebuild.host_build(development=True)` (the producer's `make --development-class-records`, accepted only from such a
+bundle). The family's build.json carries `development`; `host_build` keeps it only (no spec, no pin), `keep` and
+`family_store.seed` never store it, `family_store.check_entry` refuses it as an install input, a normal build refuses a
+development bundle, and release-cut refuses a development bundle as an asset. `make class-registration FAMILY` reads the
+built table back (every record unrealized and writable, states and owners 0 and writable, image info {0, 0}, the
+runtime's fields, the redirect). The recorder's `coverage-run development` (or `all --classes --development-classes`)
+drives it.
+
 Everything else is checked before a record enters the catalog (the recorder's `coverage-run --classes`):
 - **Layout-string slot.** Swift never writes a class's layout-string word unless its descriptor has a layout string
   (`initializeClassMetadataFromPattern`); the record holds 0 there (Apple's entries do), whatever the allocator left

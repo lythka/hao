@@ -314,5 +314,15 @@ def build(system, os_root, app, data, build_id, selection, work, output, program
           images=images, cache_files=files, system=str(system), os=str(os_root),
           program_files=str(program_files) if program_files else None, native_acceptance='OPEN', optimizations=optimizations,
           prebuilt_loaders=prebuilt_loaders, sidecars=kept)
+    from .artifacts import REPO as builder_root
+    marker = builder_root / 'DEVELOPMENT.json'
+    if marker.is_file():
+        # a development builder (its own runtime object and template; maybe class records): never shippable
+        record['development'] = dict(json.loads(marker.read_text()), class_records=_class_development())
     write(output / 'build.json', record)
     return output
+
+
+def _class_development():
+    from .swift_class import DEVELOPMENT
+    return DEVELOPMENT
