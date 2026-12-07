@@ -26,11 +26,11 @@ class FilterTest(unittest.TestCase):
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
 
-    def test_vibrant_branch(self):
+    def test_vibrant_route(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'vibrant'
             run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra',
-                '-Wno-unused-function', '-Werror', SHIM/'tests/vibrant_test.c', '-o', exe)
+                '-Wno-unused-function', '-Werror', '-framework', 'QuartzCore', SHIM/'tests/vibrant_test.c', '-o', exe)
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
 
@@ -85,10 +85,11 @@ class FilterTest(unittest.TestCase):
                 'const struct skylight_profile *s=skylight_for(s0); assert(s && !strcmp(s->build,"26A428"));\n'
                 'assert(s->api_table==0x398e4a40 && s->api_count==14 && s->display_callbacks==0x398d85b0 && s->software_update_return==0x361271);\n'
                 'const struct quartzcore_profile *q=quartzcore_for(q0); assert(q && q->inverse_slot==124 && q->update_flags==0x543);\n'
-                'assert(!q->vibrant_branch && !q->vibrant_generic && !q->vibrant_plain);\n'
+                'assert(!q->vibrant_branch && !q->vibrant_generic && !q->vibrant_plain && !q->layer.render);\n'
                 's=skylight_for(s1); assert(s && !strcmp(s->build,"26B131") && s->api_count==14);\n'
                 'q=quartzcore_for(q1); assert(q && !strcmp(q->build,"26B131") && q->inverse_slot==126 && q->update_flags==0x553);\n'
                 'assert(q->vibrant_branch==0xa2ce1 && q->vibrant_generic==0xa22dd && q->vibrant_plain==0xa41fe);\n'
+                'assert(q->layer.render==0x18 && q->layer.ext==0x88 && q->layer.shadow_opacity==0xf0 && q->layer.contents==0x68 && q->layer.background_alpha==0x1c);\n'
                 'assert(!skylight_for(q0) && !quartzcore_for(s0));\n'
                 'char t[37]; uuid_text(s1,t); assert(!strcmp(t,"21ACABFA-B6CC-3EC9-A3CF-6D4D6B637F5A"));\n'
                 'identify(); assert(!identity.api_table && !identity.display_callbacks && !update_flags);\n'
