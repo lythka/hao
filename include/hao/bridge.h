@@ -83,6 +83,8 @@
  * False means absent/malformed export information; no negative proof is valid. */
 typedef void (*hao_native_export_visitor)(void *, const char *, const void *);
 bool hao_bridge_native_exports(const void *address, hao_native_export_visitor visit, void *context);
+/* whether any image dyld has loaded exports name (C name, no leading underscore), in any visibility */
+bool hao_native_exported(const char *name);
 
 enum { HAO_BR_UNKNOWN = 0, HAO_BR_EXACT = 1, HAO_BR_TYPED = 2, HAO_BR_REFUSED = 3, HAO_BR_NCLASS = 4 };
 

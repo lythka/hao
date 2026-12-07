@@ -140,6 +140,7 @@ Measured on an Apple silicon development host (macOS 27.2, 16 cores) with
 | guest/associatedvalue | PASS | 3 | Copyable associated-result publication preserves guest-owned Hashable keys, including Optional and tuple nesting, while converting native-owned String?? fields. Native ARM compared with JIT/interpreter/AOT at -O and -Onone; diagnostic control resolves all 20 getters |
 | guest/gss | PASS | 1 | |
 | guest/heapprobe | PASS | 1 | also a "wrapped" mode: an inserted library wraps hao's fault handler as a sanitizer runtime does (full sa_mask), and probe faults must return through the kernel instead of hanging with SIGSEGV blocked |
+| guest/maskhandler | PASS | 1 | guest code called by a native signal handler whose sa_mask blocks SIGSEGV/SIGBUS passes unreadable values to native code; the argument reads there must not fault (a fault would be re-executed forever). Equal to native arm64 under JIT and `--interp`; a build that probes in that segment hangs |
 | guest/hfasret | PASS | 2 | |
 | guest/identity | PASS | 5 | |
 | guest/indirect-x8 | PASS | 1 | |
@@ -476,8 +477,12 @@ with it, a class method 380 and 73 ns, a guest method 29 ns either way.
 
 `perf/budgets` (tests/perf/run.sh, serial) is the per-call budget gate:
 guest benchmarks of native C calls, bare IMPs, callbacks, blocks, enum and
-format selectors (boundary_bench.m), native calls in a libSystem-only process
-(cbench.c), Swift values through native witnesses, SwiftUI wrappers, key
+format selectors (boundary_bench.m; a native C call again with an inserted
+library whose signal handler blocks SIGSEGV, maskedhandler.c), native calls in
+a libSystem-only process (cbench.c), calls from a guest library of the arm64e
+shared cache into native ones on one and four threads (dscbench.c), generic
+functions of a native library whose results hao converts (genres_bench.swift,
+genres_lib.swift), Swift values through native witnesses, SwiftUI wrappers, key
 paths and modifiers (swift_bench.swift), each run twice under the JIT with
 results equal to native arm64, and the value walk alone in a host process
 (svbench.swift). A shape over its budget in tests/perf/budgets.txt fails;
@@ -714,6 +719,12 @@ ARM and reports the minimum of seven interleaved timing runs; timings have
 no acceptance threshold. `BEFORE=/path/to/older/hao` adds a before column,
 `HAO` selects the current engine, and `N`/`REPEATS` control the sample size.
 The dependent-operation loops remain available through `fpscalar -b`.
+
+`host/dlsym-promotion` links tests/host/dlsym_promotion.c against libhao:
+a `HAO_DLSYM` site must find a symbol on its first call after dlopen
+RTLD_GLOBAL promotes an already loaded RTLD_LOCAL library that exports it,
+and after a new library loads; a name no image exports must cost no dlsym
+per call (under 200 ns). A miss kept only by image count fails the first two.
 
 `host/labels-race` pauses an unlocked re-export reader after it captures the
 name-table pointer, then runs a second binder. The control must finish; a

@@ -54,6 +54,7 @@ guest/fullcache	300	par	tests/guest/fullcache.sh
 guest/fusedstub	300	par	tests/guest/fusedstub.sh
 guest/gss	300	par	tests/guest/gss.sh
 guest/heapprobe	300	par	tests/guest/heapprobe.sh
+guest/maskhandler	120	par	tests/guest/maskhandler.sh
 guest/hfasret	300	par	tests/guest/hfasret.sh
 guest/identity	300	par	tests/guest/identity.sh
 guest/indirect-x8	300	par	tests/guest/indirect-x8.sh
@@ -185,6 +186,7 @@ guest/fmla-bench	300	par	tests/guest/fmla_bench.sh
 guest/state-bench	300	par	tests/guest/state_bench.sh
 guest/msgsend-bench	300	par	tests/guest/msgsend_bench.sh
 perf/budgets	1200	serial	tests/perf/run.sh
+host/dlsym-promotion	120	par	tests/host/dlsym_promotion.sh
 perf/hotpath-lint	120	par	python3 tools/hotpath_lint.py "$LIB/libhao.dylib" --allow tools/hotpath-allow.txt
 guest/objcrecord	300	par	tests/guest/objcrecord.sh
 aot/round16	180	par	make -s B="$B" "$B/test_round16" && timeout -s KILL 120 "$B/test_round16"

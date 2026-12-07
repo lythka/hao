@@ -585,10 +585,7 @@ int walk_fact_key(const char *s, uint64_t n, char *out, uint64_t cap)
 
 static bool peek(uint64_t address, void *out, size_t size)
 {
-    mach_vm_size_t got = 0;
-    return address >= 4096 && address <= UINT64_MAX - size &&
-        mach_vm_read_overwrite(mach_task_self(), address, size, (mach_vm_address_t)(uintptr_t)out, &got) == KERN_SUCCESS &&
-        got == size;
+    return address >= 4096 && address <= UINT64_MAX - size && hao_read_guarded(address, out, size);
 }
 static bool guest_addr(uint64_t a) { return hao_image_for_addr(a) != NULL; }
 /* An address in a native image dyld loaded: not the heap, not a guest image. */

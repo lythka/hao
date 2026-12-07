@@ -3,6 +3,7 @@
 # each regression this gate was made after cost 10-100x (in brackets: the number before its fix).
 boundary cfunc        hao 1500
 boundary cfuncptr     hao 2000
+boundary cfuncmasked  hao 600     # [745: Mach reads per argument once a native handler blocks SIGSEGV]
 boundary impbare      hao 1500
 boundary impothersel  hao 2000    # [8200: class_copyMethodList per call]
 boundary qsortcb      hao 2000
@@ -11,10 +12,12 @@ boundary enumblock    hao 3000
 boundary dispatchsync hao 5000
 boundary enumsel      hao 1200    # [2737: four Mach reads per message]
 boundary enumcb       hao 2000    # [330: class_copyMethodList per callback]
-boundary formatsel    hao 3000
+boundary formatsel    hao 1500    # [278-312: snprintf and sel_registerName per message]
 boundary nativeblock  hao 4000
 cbench   import       hao 1500
-cbench   pointer      hao 12000   # [7407: dlsym miss per call; negative memo excluded (RTLD_GLOBAL promotion), open]
+dscbench direct      hao 2500    # [shared-cache stub chain under a process-wide mutex per call]
+dscbench threads     hao 3000    # [876-1158: one process-wide image hint rewritten per call]
+cbench   pointer     hao 1500    # [7407: dlsym miss per call]
 swiftbench optcopy    hao 8000    # [25000: Mach reads per walked node]
 swiftbench tuplecopy  hao 8000    # [25272]
 swiftbench guesttuple hao 15000   # [26231]
@@ -28,6 +31,9 @@ swiftbench string     hao 12000
 swiftbench lazyclosure hao 10000   # [103495: an NX fault per element]
 swiftbench jsonclosure hao 8000    # [13422: an NX fault per key]
 swiftbench guestclosure hao 300
+swiftbench boxretain  hao 3000    # [655: a mutex and a malloc zone search per hit, pthread_once per read]
+genbench same         hao 10000   # [1870-2048]
+genbench optional     hao 4000    # [1344-2070: a mangled-name lookup per call]
 svbench  optclass     walk 2000   # [10863]
 svbench  optopt       walk 3000   # [30233]
 svbench  tuple        walk 3000   # [18714]

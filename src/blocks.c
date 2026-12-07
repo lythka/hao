@@ -323,11 +323,17 @@ static bool writable(uint64_t a, uint64_t n)
 extern const void *_dyld_get_shared_cache_range(size_t *length);
 static uint64_t block_cache_lo, block_cache_hi;
 static pthread_once_t block_cache_once = PTHREAD_ONCE_INIT;
+static bool block_cache_known;   /* the bounds are set: per-word checks skip pthread_once's call */
 static void block_cache_bounds(void)
 {
     size_t size = 0;
     block_cache_lo = (uint64_t)(uintptr_t)_dyld_get_shared_cache_range(&size);
     block_cache_hi = block_cache_lo + size;
+    __atomic_store_n(&block_cache_known, true, __ATOMIC_RELEASE);
+}
+static inline void block_cache_init(void)
+{
+    if (!__atomic_load_n(&block_cache_known, __ATOMIC_ACQUIRE)) pthread_once(&block_cache_once, block_cache_bounds);
 }
 /* Nor the main thread's native stack window (signals.c): guest code writes its block literals on its own
  * stack (on_guest_stack, asked first) or moves them to the heap, never into a native frame, and an
@@ -337,7 +343,7 @@ static void block_cache_bounds(void)
 static bool heap_candidate(uint64_t a)
 {
     if (a < 0x100000000ull || a >= 0x0000800000000000ull || (a & 7)) return false;
-    pthread_once(&block_cache_once, block_cache_bounds);
+    block_cache_init();
     return (a < block_cache_lo || a >= block_cache_hi) && !hao_in_main_stack_window(a);
 }
 static bool heap_guest_block(hao_thread *t, uint64_t a)
@@ -578,21 +584,16 @@ void hao_blocks_register_image(hao_image *img)
 
 /* The native block at a, when its invoke function is inv and it carries an
  * ObjC signature: the signature (hao_bridge_kind_for_enc types the call).
- * Every read guarded: a is whatever x0 held at a call of inv. */
+ * Every read guarded (hao_read_guarded: no Mach call where the thread may
+ * take a fault): a is whatever x0 held at a call of inv. */
 const char *hao_native_block_sig(uint64_t a, uint64_t inv)
 {
     uint64_t b[4], d[5];
-    mach_vm_size_t got = 0;
     if (!a || (a & 7) || a < 0x1000 || a >= 0x0000800000000000ull || hao_image_for_addr(a)) return NULL;
-    if (mach_vm_read_overwrite(mach_task_self(), a, sizeof b, (mach_vm_address_t)(uintptr_t)b, &got) != KERN_SUCCESS ||
-        got != sizeof b || !is_block_isa(b[0]) || b[2] != inv)
-        return NULL;
+    if (!hao_read_guarded(a, b, sizeof b) || !is_block_isa(b[0]) || b[2] != inv) return NULL;
     uint32_t flags = (uint32_t)b[1];
     if (!(flags & BLOCK_HAS_SIGNATURE) || (flags & BLOCK_SMALL_DESCRIPTOR) || !b[3] || (b[3] & 7)) return NULL;
-    got = 0;
-    if (mach_vm_read_overwrite(mach_task_self(), b[3], sizeof d, (mach_vm_address_t)(uintptr_t)d, &got) != KERN_SUCCESS ||
-        got != sizeof d)
-        return NULL;
+    if (!hao_read_guarded(b[3], d, sizeof d)) return NULL;
     uint64_t sig = d[(flags & BLOCK_HAS_COPY_DISPOSE) ? 4 : 2];
     if (!sig) return NULL;
     /* The string up to its NUL, read in guarded pieces that never cross a page: a
@@ -604,10 +605,7 @@ const char *hao_native_block_sig(uint64_t a, uint64_t inv)
         size_t n = 4096 - (size_t)(at & 4095);
         if (n > sizeof probe) n = sizeof probe;
         if (n > left) n = (size_t)left;
-        got = 0;
-        if (mach_vm_read_overwrite(mach_task_self(), at, n, (mach_vm_address_t)(uintptr_t)probe, &got) != KERN_SUCCESS ||
-            got != n)
-            return NULL;
+        if (!hao_read_guarded(at, probe, n)) return NULL;
         if (memchr(probe, 0, n)) return (const char *)(uintptr_t)sig;
         at += n;
         left -= n;
@@ -634,7 +632,7 @@ uint64_t hao_native_block_sigptr(const hao_thread *t, uint64_t a, uint64_t inv)
 /* a lies in the shared cache: a string there is never freed (no lock, no Mach call) */
 bool hao_native_static_addr(uint64_t a)
 {
-    pthread_once(&block_cache_once, block_cache_bounds);
+    block_cache_init();
     return a >= block_cache_lo && a < block_cache_hi;
 }
 

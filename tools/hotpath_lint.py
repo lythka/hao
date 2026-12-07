@@ -84,9 +84,9 @@ def graph(lib):
             if callee.startswith("_"):
                 callee = callee[1:]
             named = [n for n in lits[-1:] if re.match(r"^[\w$.]+$", n)]
-            if callee == "dlsym" and named:
-                # HAO_DLSYM (hao/dlsym_once.h) or a literal lookup: the site keeps a found address (a miss
-                # is asked again); what counts is the call of what it found
+            if callee in ("dlsym", "hao_dlsym_miss") and named:
+                # HAO_DLSYM (hao/dlsym_once.h) or a literal lookup: the site keeps a found address (and a
+                # miss no loaded image can answer); what counts is the call of what it found
                 edges[cur].add(named[0])
                 lits = []
             elif callee != cur:

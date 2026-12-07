@@ -146,6 +146,7 @@ static void threads_child(void)
     hao_thread_registry_fork_child(t);
 }
 
+static bool thread_keys_made;   /* thread_key_init ran: lookups skip pthread_once's call */
 static void thread_key_init(void)
 {
     pthread_key_create(&thread_key, thread_key_dtor);
@@ -153,13 +154,47 @@ static void thread_key_init(void)
     pthread_key_create(&mapped_dependency_key, NULL);
     prev_hook = pthread_introspection_hook_install(thread_hook);
     pthread_atfork(NULL, NULL, threads_child);
+    __atomic_store_n(&thread_keys_made, true, __ATOMIC_RELEASE);
 }
 __attribute__((constructor)) static void keys_ctor(void) { pthread_once(&thread_once, thread_key_init); }
+
+/* HAO_DLSYM's slow side (hao/dlsym_once.h). A miss is kept only with the
+ * image-add count it was proven at, and only when no loaded image's export
+ * trie names the symbol (hao_native_exported): then only a new image can
+ * make dlsym(RTLD_DEFAULT) find it, and dyld counts every add here before
+ * dlopen returns. The count is read before the lookup and the proof, so an
+ * image added meanwhile leaves the kept miss stale. A symbol some loaded
+ * image exports without dlsym finding it (an RTLD_LOCAL library, which a
+ * later dlopen RTLD_GLOBAL promotes without a new image) is looked up again
+ * on every call. */
+static uint64_t dlsym_images;
+static void dlsym_image_added(const struct mach_header *h, intptr_t slide)
+{
+    (void)h; (void)slide;
+    __atomic_add_fetch(&dlsym_images, 1, __ATOMIC_RELEASE);
+}
+__attribute__((constructor)) static void dlsym_images_ctor(void) { _dyld_register_func_for_add_image(dlsym_image_added); }
+
+void *hao_dlsym_miss(void **site, uint64_t *none, const char *name)
+{
+    uint64_t g = __atomic_load_n(&dlsym_images, __ATOMIC_ACQUIRE) + 1;
+    if (__atomic_load_n(none, __ATOMIC_RELAXED) == g) return NULL;
+    /* A lookup nested in one on this thread answers NULL and records nothing
+     * (hao_dlsym, below): it is not a miss. */
+    hao_thread *t = hao_current_peek();
+    if (t && t->dlsym_depth) return NULL;
+    if (t) t->dlsym_depth++;
+    void *v = dlsym(RTLD_DEFAULT, name);
+    if (v) __atomic_store_n(site, v, __ATOMIC_RELAXED);
+    else if (!hao_native_exported(name)) __atomic_store_n(none, g, __ATOMIC_RELAXED);
+    if (t) t->dlsym_depth--;
+    return v;
+}
 
 /* This thread's guest state, or NULL; never allocates (crash and watchdog paths). */
 hao_thread *hao_current_peek(void)
 {
-    pthread_once(&thread_once, thread_key_init);
+    if (!__atomic_load_n(&thread_keys_made, __ATOMIC_ACQUIRE)) pthread_once(&thread_once, thread_key_init);
     return pthread_getspecific(thread_key);
 }
 
@@ -660,15 +695,40 @@ static unsigned callback_fact(uint64_t pc)
 static bool guest_swift_symbol(uint64_t pc) { return callback_fact(pc) & 2; }
 static bool guest_reads_x8(uint64_t pc) { return callback_fact(pc) & 4; }
 
+/* Per-address answers of the native-call path, kept without a lock or an allocation: 4-way sets of
+ * single words (the address in the high bits, the answer in the low SHIFT bits, 0 empty), the set chosen
+ * by a hash of the address. A direct-mapped table indexed by the low address bits used a quarter of its
+ * slots (functions are 16-byte aligned) and two hot addresses in one slot repeated dladdr on every call.
+ * A full set replaces a pseudo-random way. */
+static inline bool addr_memo_get(uint64_t *tab, unsigned sets, unsigned shift, uint64_t a, uint64_t *answer)
+{
+    uint64_t *set = &tab[4 * (unsigned)((((a >> 2) * 0x9E3779B97F4A7C15ull) >> 40) & (sets - 1))];
+    for (unsigned k = 0; k < 4; k++) {
+        uint64_t w = __atomic_load_n(&set[k], __ATOMIC_RELAXED);
+        if (w && w >> shift == a) { *answer = w & ((1ull << shift) - 1); return true; }
+    }
+    return false;
+}
+static inline void addr_memo_put(uint64_t *tab, unsigned sets, unsigned shift, uint64_t a, uint64_t answer)
+{
+    static unsigned victim;
+    if (a >> (64 - shift)) return;   /* does not fit: asked again */
+    uint64_t *set = &tab[4 * (unsigned)((((a >> 2) * 0x9E3779B97F4A7C15ull) >> 40) & (sets - 1))];
+    unsigned k = 0;
+    while (k < 4 && __atomic_load_n(&set[k], __ATOMIC_RELAXED)) k++;
+    if (k == 4) k = __atomic_fetch_add(&victim, 1, __ATOMIC_RELAXED) & 3;
+    __atomic_store_n(&set[k], a << shift | answer, __ATOMIC_RELAXED);
+}
+
 /* Is the native code at pc in an image with Swift metadata (libswiftCore, SwiftUI and other Swift
  * frameworks)? Their Swift functions are mostly not exported, so no symbol tells. dladdr only on a miss;
- * remembered per address in a direct-mapped table. */
+ * remembered per address (addr_memo). */
 static bool native_swift_image(uint64_t pc)
 {
-    enum { N = 4096 };
-    static uint64_t memo[N];   /* pc << 1 | answer */
-    uint64_t *e = &memo[(pc >> 2) & (N - 1)], v = __atomic_load_n(e, __ATOMIC_RELAXED);
-    if (v && v >> 1 == pc) return v & 1;
+    enum { SETS = 1024 };
+    static uint64_t memo[4 * SETS];   /* pc << 1 | answer (addr_memo) */
+    uint64_t v;
+    if (addr_memo_get(memo, SETS, 1, pc, &v)) return v;
     Dl_info di;
     bool sw = false;
     if (dladdr((void *)(uintptr_t)pc, &di) && di.dli_fbase) {
@@ -677,7 +737,7 @@ static bool native_swift_image(uint64_t pc)
         sw = mh->magic == MH_MAGIC_64 && (getsectiondata(mh, "__TEXT", "__swift5_typeref", &n) || getsectiondata(mh, "__TEXT", "__swift5_types", &n) ||
                                           getsectiondata(mh, "__TEXT", "__swift5_proto", &n));
     }
-    __atomic_store_n(e, pc << 1 | sw, __ATOMIC_RELAXED);
+    addr_memo_put(memo, SETS, 1, pc, sw);
     return sw;
 }
 
@@ -716,17 +776,17 @@ const char *hao_guest_symbol_at(uint64_t pc)
  * exactly pc)? Guest functions passed to it are Swift function values: their entries are marked
  * (hao_swift_thunk_for). Also asked when the plan's names are not Swift ones (hao_plan swiftfn, which
  * dladdr cannot replace: it names no symbol for many exported shared-cache functions). Asked when the guest calls it, never on a callback's
- * path; remembered per address in a direct-mapped table. */
+ * path; remembered per address (addr_memo). */
 static bool native_swift_symbol(uint64_t pc)
 {
-    enum { N = 4096 };
-    static uint64_t memo[N];   /* pc << 1 | answer */
-    uint64_t *e = &memo[(pc >> 2) & (N - 1)], v = __atomic_load_n(e, __ATOMIC_RELAXED);
-    if (v && v >> 1 == pc) return v & 1;
+    enum { SETS = 1024 };
+    static uint64_t memo[4 * SETS];   /* pc << 1 | answer (addr_memo) */
+    uint64_t v;
+    if (addr_memo_get(memo, SETS, 1, pc, &v)) return v;
     Dl_info di;
     const char *n = dladdr((void *)(uintptr_t)pc, &di) && di.dli_sname && di.dli_saddr == (void *)(uintptr_t)pc ? di.dli_sname : "";
     bool sw = n[0] == '$' && (n[1] == 's' || n[1] == 'S');
-    __atomic_store_n(e, pc << 1 | sw, __ATOMIC_RELAXED);
+    addr_memo_put(memo, SETS, 1, pc, sw);
     return sw;
 }
 
@@ -1166,6 +1226,9 @@ static void run_loop(void *arg)
         seg->nc_hit = false;
         seg->nc_key = 0;
         if (ncache_get(t, pc, &target, &x1, &plan)) {   /* what the classification below found last time */
+            /* a redirect chain that reached an address with its own entry: the chain's start leads to
+             * the same target (the redirect table never forgets), so it is remembered too */
+            if (chain_from) ncache_put(t, chain_gen, chain_from, target, x1 ? x1 : chain_x1, plan);
             if (x1) c->x[1] = x1;
             c->pc = target;
             seg->nc_hit = true;
@@ -1280,6 +1343,7 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
     tsan_seg_enter(&seg);
     seg.swift_values_at_entry = t->swift_values;
     seg.cpu_saves_at_entry = t->cpu_saves_n;
+    seg.sync_state = HAO_SYNC_UNKNOWN;   /* a native handler that blocks SIGSEGV may have called in */
     t->seg = &seg;
     /* Re-entry point for a guest longjmp from an inner segment
      * (hao_longjmp_segment) and for a guest signal handler that moved pc
@@ -1287,6 +1351,7 @@ void hao_run(hao_thread *t, const hao_cpu *outer)
     if (_setjmp(seg.jb)) {
         seg.async_target = 0;
         seg.async_resume = false;
+        seg.sync_state = HAO_SYNC_UNKNOWN;   /* a jump out of a native handler keeps its mask */
         t->swift_values = seg.swift_values_at_entry;
         t->cpu_saves_n = seg.cpu_saves_at_entry;   /* saves of the skipped native-to-guest calls */
         /* frames above this hao_run are gone, among them an interrupted cache store at this depth or deeper */
@@ -3722,10 +3787,7 @@ static bool sigtramp_ud2(uint64_t rip, uint64_t *callee)
 /* N bytes at A into BUF, without touching A: false if any is unreadable */
 static bool probe_read(uint64_t a, void *buf, size_t n)
 {
-    mach_vm_size_t got = 0;
-    return a >= 4096 &&
-           mach_vm_read_overwrite(mach_task_self(), a, n, (mach_vm_address_t)(uintptr_t)buf, &got) == KERN_SUCCESS &&
-           got == n;
+    return a >= 4096 && hao_read_guarded(a, buf, n);
 }
 
 static const char *errno_name(int e)

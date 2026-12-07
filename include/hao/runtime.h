@@ -46,7 +46,9 @@ typedef struct hao_seg {
     bool nc_hit;
     uint64_t async_target;  /* guest continuation of the pending native async tail call */
     bool async_resume;  /* native_step resumes the guest continuation at cpu.pc */
+    uint8_t sync_state;  /* HAO_SYNC_*: whether SIGSEGV or SIGBUS is blocked in this segment (hao_probe_safe) */
 } hao_seg;
+enum { HAO_SYNC_UNKNOWN, HAO_SYNC_OPEN, HAO_SYNC_BLOCKED };
 
 /* An exception whose guest handler the search phase found (unwind.c). */
 typedef struct hao_eh_rec {

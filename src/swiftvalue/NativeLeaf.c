@@ -6,6 +6,7 @@
 #include "NativeLeaf.h"
 #include "hao/runtime.h"
 #include "hao/bridge.h"
+#include "hao/gmap.h"
 #include <dlfcn.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -26,9 +27,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 void hao_sv_native_leaf_fork_child(void) { lock = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER; }
 static bool read_at(uint64_t address,void *out,size_t size)
 {
-    mach_vm_size_t got = 0;
-    return address >= 4096 && address <= UINT64_MAX - size &&
-        mach_vm_read_overwrite(mach_task_self(),address,size,(mach_vm_address_t)out,&got) == KERN_SUCCESS && got == size;
+    return address >= 4096 && address <= UINT64_MAX - size && hao_read_guarded(address,out,size);
 }
 static bool relative(uint64_t address,uint64_t *out)
 {
@@ -160,9 +159,15 @@ static bool prove(const void *metadata,const hao_image *head)
     return context_name(desc,name) && context_name(parent,module) &&
         !guest_collision(head,module) && resilient_cases(desc,module,name);
 }
+/* (metadata, image list head) -> 1 + admitted, read without the lock; written under it. A full map
+ * leaves the list, searched under the lock. */
+static hao_gmap proven = HAO_GMAP_INIT(3, 2, 6, 16);
 bool hao_sv_native_resilient_enum(const void *metadata)
 {
     const hao_image *head = hao_images_first();
+    uint64_t key[2] = {(uint64_t)(uintptr_t)metadata, (uint64_t)(uintptr_t)head};
+    const uint64_t *e = metadata ? hao_gmap_get(&proven,key) : NULL;
+    if (e) return e[2] == 2;
     hao_crit_enter(); pthread_mutex_lock(&lock);
     for (cache *c = entries; c; c = c->next) if (c->type == metadata && c->head == head) {
         bool ok = c->admitted;
@@ -171,8 +176,17 @@ bool hao_sv_native_resilient_enum(const void *metadata)
     pthread_mutex_unlock(&lock); hao_crit_leave();
     bool ok = prove(metadata,head);
     if (head != hao_images_first()) return false;
+    hao_crit_enter(); pthread_mutex_lock(&lock);
+    bool fresh;
+    uint64_t *slot = metadata ? hao_gmap_claim(&proven,key,&fresh) : NULL;
+    if (slot) {
+        if (fresh) { slot[2] = ok ? 2 : 1; hao_gmap_publish(&proven,slot,key); }
+        pthread_mutex_unlock(&lock); hao_crit_leave();
+        return ok;
+    }
+    pthread_mutex_unlock(&lock); hao_crit_leave();
     cache *c = malloc(sizeof *c);
-    if (!c) return false;
+    if (!c) return ok;
     *c = (cache){metadata,head,ok,NULL};
     hao_crit_enter(); pthread_mutex_lock(&lock);
     c->next = entries; entries = c;
