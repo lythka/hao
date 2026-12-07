@@ -100,7 +100,7 @@ tool.
 
 `make` takes a subcommand instead of an image as its first argument: `swift-filter` (drop from a catalog what a
 native replay found changed, and everything that refers to it), `guest-region` (the guest-record region file for an
-installed family), `swift-conformance`, `witness-initializers`, `prespecialization-overrides` (edit libswiftCore and
+installed family; `--class-records` packs generic class records, for a runtime that admits them), `swift-conformance`, `witness-initializers`, `prespecialization-overrides` (edit libswiftCore and
 dyld so prespecialization stays on with overridden images, the alternative to folding them in), `swift-discover`,
 and the runtime probes (`runtime-probes`, `summarize-runtime`, `verify-capture`). Each prints its usage with `--help`.
 

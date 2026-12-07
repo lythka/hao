@@ -36,14 +36,18 @@ def main():
         from dyld_rebuild.swift_conformance import main as conformance_main
         return conformance_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='guest-region':
-        # make guest-region [--pack-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the guest-record region file
-        # for an installed family (dyld_rebuild/guest_records.build_region_file); no cache rebuild. --pack-records
-        # carries parameter-pack records (a version 3 region: only a runtime that reads version 3 uses it).
-        argv = [a for a in sys.argv[2:] if a != '--pack-records']
+        # make guest-region [--pack-records] [--class-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the
+        # guest-record region file for an installed family (dyld_rebuild/guest_records.build_region_file); no cache
+        # rebuild. --pack-records carries parameter-pack records (a version 3 region: only a runtime that reads version 3
+        # uses it). --class-records: the family's runtime admits generic class records (entry feature bit 0).
+        options = ('--pack-records', '--class-records')
+        argv = [a for a in sys.argv[2:] if a not in options]
         if len(argv) < 4:
-            raise SystemExit('usage: make guest-region [--pack-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...')
+            raise SystemExit('usage: make guest-region [--pack-records] [--class-records] CACHE NATIVE_CATALOG OUT '
+                             'GUEST_CATALOG...')
         from dyld_rebuild.guest_records import build_region_file
-        data, reports = build_region_file(argv[0], argv[1], argv[3:], packs='--pack-records' in sys.argv[2:])
+        data, reports = build_region_file(argv[0], argv[1], argv[3:], packs='--pack-records' in sys.argv[2:],
+                                          classes='--class-records' in sys.argv[2:])
         Path(argv[2]).write_bytes(data)
         print(json.dumps(dict(bytes=len(data), catalogs=reports)))
         return 0

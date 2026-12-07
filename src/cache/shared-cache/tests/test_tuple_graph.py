@@ -70,23 +70,29 @@ class TupleGraphTests(unittest.TestCase):
         self.assertEqual(row['key'][3:], [dict(scalar=0), dict(scalar=0x811c9dc5)])
         self.assertNotIn(128, [p['offset'] for p in row['pointers']])
 
-    def test_stale_upper_half_of_the_element_word_is_dropped(self):
-        # The runtime writes only the low 32 bits of the word after the state; captured entries carry stale
-        # allocator bytes above them. The record keeps the element index and zeroes the rest.
-        for stale in (1 << 32, 0x7f9100000000, 0x4c67514200000001):
-            with self.subTest(stale=hex(stale)):
-                node = copy.deepcopy(TUPLE)
-                node['full_metadata'][1] = stale
-                f, events = self.fixture(WRAPPER, node)
-                catalog, report = self.normalize(f, events)
+    def test_element_word_kept_only_when_the_runtime_reads_it(self):
+        # 26B131: a u32 element index plus padding, written and read only when the tuple has extra inhabitants (the
+        # high half of the flags word, entry word 12). Without them the word is allocator residue: the record holds 0.
+        # With them the index (low half) must name an element; the padding is dropped.
+        def built(stale, xi):
+            node = copy.deepcopy(TUPLE)
+            node['full_metadata'][1] = stale
+            node['full_metadata'][12] = 0x7 | xi << 32
+            f, events = self.fixture(WRAPPER, node)
+            return self.normalize(f, events)
+        for stale in (1 << 32, 0x7f9100000000, 0x4c67514200000001, 0xffffffffffffe000, 0x600001234560):
+            with self.subTest(stale=hex(stale), xi=0):
+                catalog, _ = built(stale, 0)
                 row = next(r for r in catalog['records'] if r.get('record_kind') == 'tuple')
-                self.assertEqual(struct.unpack_from('<Q', bytes.fromhex(row['data']), 8)[0], stale & 0xffffffff)
-        for stale in ((1 << 32) | (1 << 16), 0xffffffffffffe000):     # stale bits inside the low half: refused
-            with self.subTest(stale=hex(stale)):
-                node = copy.deepcopy(TUPLE)
-                node['full_metadata'][1] = stale
-                f, events = self.fixture(WRAPPER, node)
-                _, report = self.normalize(f, events)
+                self.assertEqual(struct.unpack_from('<Q', bytes.fromhex(row['data']), 8)[0], 0)
+        for stale, index in ((1 << 32, 0), (0x7f9100000001, 1), (1, 1)):
+            with self.subTest(stale=hex(stale), xi=1):
+                catalog, _ = built(stale, 0xfe)
+                row = next(r for r in catalog['records'] if r.get('record_kind') == 'tuple')
+                self.assertEqual(struct.unpack_from('<Q', bytes.fromhex(row['data']), 8)[0], index)
+        for stale in (2, (1 << 32) | (1 << 16), 0xffffffffffffe000):     # not an element of a 2-tuple: refused
+            with self.subTest(stale=hex(stale), xi=1):
+                _, report = built(stale, 0xfe)
                 self.assertEqual(report['included'], 0)
 
     def test_incomplete_or_foreign_layout_entries_are_refused(self):

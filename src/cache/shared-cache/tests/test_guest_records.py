@@ -27,9 +27,9 @@ GUEST = dict(guest=APP['guest'], cdhash=APP['cdhash'], hash_type=2, segment='__T
 
 
 class GuestRecordTests(unittest.TestCase):
-    def build(self, cat, packs=True):
+    def build(self, cat, packs=True, classes=False):
         decode = lambda ref: BASE + 0x1000 + ref['offset']
-        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000}, packs)
+        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000}, packs, classes)
 
     def test_entry_resolves_for_this_family_and_binds_the_app_only(self):
         a = record('a', 'generic-value', [IMAGE, GUEST], [dict(offset=8, ref=dict(catalog_record='native-1'))])
@@ -38,6 +38,7 @@ class GuestRecordTests(unittest.TestCase):
         self.assertEqual(gr._entry_identity(blob), (uuid.UUID(APP['guest']).bytes, bytes.fromhex(APP['cdhash']), 2))
         self.assertEqual(blob[32:80], bytes(48))                          # no runtime, cache or Swift binding
         self.assertEqual(struct.unpack_from('<Q', blob, 144)[0], 0)        # provider from the family
+        self.assertEqual(struct.unpack_from('<I', blob, 140)[0], 0)        # no entry features
         self.assertEqual(images, [uuid.UUID(IMAGE['image_uuid']).bytes])
         self.assertEqual(report['selected'], 2)
         keys_offset, relocations_offset = struct.unpack_from('<QQ', blob, 168)
@@ -61,6 +62,37 @@ class GuestRecordTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from('<I', blob, 104)[0], 1)
         none, images, report = self.build(catalog(stale))
         self.assertEqual((none, images, report['selected']), (None, [], 0))
+
+    def test_generic_class_is_a_generic_record(self):
+        # _DictionaryStorage<Item, Point>: descriptor, two type arguments (one the app's), Item's Hashable witness.
+        cls = record('storage', 'generic-class', [IMAGE, GUEST, IMAGE, dict(IMAGE, offset=0x80)],
+                     [dict(offset=0, ref=dict(local=0x60)), dict(offset=8, ref=IMAGE)], data=b'\0' * 0x80)
+        cls.update(type_arguments=2, metadata_offset=0x18)
+        # Only for a runtime that admits class records: otherwise left out, and the entry declares no feature.
+        self.assertEqual(self.build(catalog(cls))[2]['selected'], 0)
+        blob, _, report = self.build(catalog(cls), classes=True)
+        self.assertEqual((report['selected'], report['classes']), (1, 1))
+        self.assertEqual(struct.unpack_from('<I', blob, 140)[0], 1)            # entry feature: class records
+        objects_offset = struct.unpack_from('<Q', blob, 160)[0]
+        family, _, key_count, types, _, relocations, _, size, point = struct.unpack_from('<6I3Q', blob, objects_offset)
+        self.assertEqual((family, key_count, types, relocations, size, point), (1, 4, 2, 2, 0x80, 0x18))
+        # A class whose superclass is another record (its metaclass pointer carries an addend): left out.
+        base = record('base', 'generic-class', [IMAGE, GUEST])
+        sub = record('sub', 'generic-class', [IMAGE, GUEST], [dict(offset=8, ref=dict(owned='base')),
+                                                            dict(offset=0x68, ref=dict(owned='base', addend=0x68))])
+        self.assertEqual(self.build(catalog(base, sub), classes=True)[2]['selected'], 1)
+        native = record('native-class', 'generic-class', [IMAGE, IMAGE])     # standard-library arguments only
+        self.assertEqual(self.build(catalog(native), classes=True)[2]['selected'], 0)   # the native catalog's
+
+    def test_class_records_compose_with_packs(self):
+        # A class row and a pack-generic row in one entry: graph version 3 with feature bit 0.
+        pack = record('p', 'metadata-pack', [dict(IMAGE, offset=0x90, executable=True), GUEST])
+        holder = record('h', 'generic-value', [IMAGE, dict(count=1), dict(owned='p')])
+        cls = record('c', 'generic-class', [IMAGE, GUEST])
+        blob, _, report = self.build(catalog(pack, holder, cls), packs=True, classes=True)
+        self.assertEqual((report['selected'], report['classes']), (3, 1))
+        self.assertEqual(struct.unpack_from('<I', blob, 8)[0], gr.RECORD_VERSION_PACKS)
+        self.assertEqual(struct.unpack_from('<I', blob, 140)[0], gq.FEATURE_CLASSES)
 
     def test_catalog_must_name_its_app(self):
         for bad in (dict(catalog(), app={}), dict(catalog(), schema=1), dict(catalog(), app=dict(APP, cdhash='e6'))):

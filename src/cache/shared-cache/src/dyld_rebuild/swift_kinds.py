@@ -191,14 +191,22 @@ def tuple_type(row, address, reference, refs, slide):
     require(row.get('canonical') is True and row.get('metadata_kind') == 0x301 and point == TUPLE_ENTRY_PREFIX,
             'incomplete or noncanonical tuple, or another cache entry layout')
     head = point // 8
-    # The word after the state holds the extra-inhabitant-providing element in its low 32 bits; the 26B131 runtime
-    # writes only those (captured entries carry stale allocator bytes above them, never set and never read), so the
-    # record keeps the low half and zeroes the rest.
     words = list(words)
-    words[1] &= 0xffffffff
-    require(len(words) >= head + 5 and words[0] == 4 and words[1] < 1 << 16 and words[head] == 0x301,
-            'tuple cache entry header differs')
+    require(len(words) >= head + 5 and words[0] == 4 and words[head] == 0x301, 'tuple cache entry header differs')
     count = words[head + 1]
+    # The word after the state is `unsigned ExtraInhabitantProvidingElement` and 4 bytes of padding (26B131
+    # libswiftCore; not the newer index<<1-or-pointer form). The runtime writes it (a 32-bit store) only when the
+    # tuple has extra inhabitants (the count in the high half of the value-witness flags word, words[head - 2]) and
+    # reads it only then (tuple get/storeEnumTagSinglePayload, a 32-bit load used as the element index). Otherwise it
+    # holds whatever the metadata allocator's memory held: never written, never read. The record keeps the index when
+    # it is meaningful (it must name an element) and zero otherwise; the padding is always zero.
+    # Evidence: MD-12 tuple study 2026-12-07 (disassembly of getOrInsert, doInitialization and the readers).
+    element = words[1] & 0xffffffff
+    if words[head - 2] >> 32:
+        require(element < count, 'tuple extra-inhabitant element is not one of its elements')
+        words[1] = element
+    else:
+        words[1] = 0
     require(1 <= count <= 60 and len(words) == head + 3 + 2 * count and len(row['key']) == 1 and
             words[head - 1] == address - point + TUPLE_WITNESSES, 'tuple ABI extent or witness placement differs')
     labels = row.get('labels')

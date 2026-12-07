@@ -16,13 +16,18 @@ from functools import lru_cache
 from .exports import require
 from .guest_region import fnv1a64, GRAPH_HEADER, GRAPH_MAGIC, RECORD_VERSION, RECORD_VERSION_PACKS
 
-FAMILY = {'generic-value': 1, 'protocol-witness': 2, 'metatype': 3, 'tuple': 3, 'existential': 3, 'function': 3,
-          'objc-class-wrapper': 3, 'metadata-pack': 4, 'witness-pack': 4}
+# A generic class instantiation is a generic record: Swift's generic cache publishes it (swift_class.py builds it).
+FAMILY = {'generic-value': 1, 'generic-class': 1, 'protocol-witness': 2, 'metatype': 3, 'tuple': 3, 'existential': 3,
+          'function': 3, 'objc-class-wrapper': 3, 'metadata-pack': 4, 'witness-pack': 4}
 # Parameter packs (hao-runtime docs/swift-metadata.md, "Parameter packs"): answer no lookup, so they need no key depending on the app; an entry holding
 # one is graph version 3.
 PACKS = {'metadata-pack', 'witness-pack'}
 # include/hao/swmd_graph.h reference kinds
 GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR, COUNT = 2, 3, 4, 5, 6, 7, 8, 9
+# include/hao/swmd_graph.h entry features (the header word after the relocation count; 0 before features existed),
+# in graph version 2 and 3 alike. A runtime refuses an entry with a feature bit it does not know, so a feature is set
+# only when the entry uses it and only when the caller says the family's runtime implements it (METADATA-CONTRACT 3a.1).
+FEATURE_CLASSES = 1
 
 
 def app_identity(catalog):
@@ -34,10 +39,12 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed, packs=False):
+def entry(catalog, decode, base, installed, packs=False, classes=False):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
     the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
-    PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them."""
+    PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them.
+    CLASSES: the family's runtime admits generic class records (entry feature FEATURE_CLASSES); without it they are
+    left out, with everything naming them, and the app's other records keep a feature-free entry."""
     require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
             'not a schema 2 guest metadata catalog')
     guest, cdhash, hash_type = app_identity(catalog)
@@ -73,15 +80,20 @@ def entry(catalog, decode, base, installed, packs=False):
             return False
         if row['record_kind'] not in PACKS and not guest_key(key):
             return False
-        return all((r['owned'] in records and supported(r['owned'])) if 'owned' in r else external(r)
-                   for r in row['key'] + [p['ref'] for p in row['pointers']])
+        if row['record_kind'] == 'generic-class' and not classes:
+            return False
+        # An owned reference with an addend (a class record's metaclass chained into its superclass record) has no
+        # graph form: the runtime's object references name an object's address point only.
+        return all((r['owned'] in records and not r.get('addend') and supported(r['owned'])) if 'owned' in r
+                   else external(r) for r in row['key'] + [p['ref'] for p in row['pointers']])
 
     selected = [r for key, r in records.items() if supported(key)]
     # A pack is carried only for a record that names it: on its own it answers nothing.
     named = {ref['owned'] for r in selected if r['record_kind'] not in PACKS
              for ref in r['key'] + [p['ref'] for p in r['pointers']] if 'owned' in ref}
     selected = [r for r in selected if r['record_kind'] not in PACKS or r['id'] in named]
-    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected))
+    class_rows = sum(r['record_kind'] == 'generic-class' for r in selected)
+    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows)
     if not selected:
         return None, [], report
     indices = {r['id']: i for i, r in enumerate(selected)}
@@ -127,7 +139,8 @@ def entry(catalog, decode, base, installed, packs=False):
     header = struct.pack('<8sII', GRAPH_MAGIC, version, GRAPH_HEADER)
     header += guest + bytes(48)                           # generator, cache, Swift: bound by the family
     header += struct.pack('<20sIIIQQ', cdhash, hash_type, len(objects), 0, GRAPH_HEADER + len(payload), 0)
-    header += struct.pack('<4I6Q', 0, len(keys), len(relocations), 0, 0,
+    features = FEATURE_CLASSES if class_rows else 0
+    header += struct.pack('<4I6Q', 0, len(keys), len(relocations), features, 0,
                           GRAPH_HEADER, objects_offset, keys_offset, relocations_offset, data_offset)
     require(len(header) == GRAPH_HEADER, 'graph header layout')
     blob = bytearray(header + payload)
@@ -136,10 +149,10 @@ def entry(catalog, decode, base, installed, packs=False):
     return bytes(blob), sorted(images), report
 
 
-def build_region_file(cache, native_catalog, guest_catalogs, packs=False):
+def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classes=False):
     """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
     catalog resolved against that family; native catalog records found by identity where that family installed them
-    (NATIVE_CATALOG: the catalog the family was built from)."""
+    (NATIVE_CATALOG: the catalog the family was built from). PACKS and CLASSES as in entry()."""
     import json
     from pathlib import Path
     from .guest_region import build_region, region_file
@@ -153,7 +166,8 @@ def build_region_file(cache, native_catalog, guest_catalogs, packs=False):
         installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
         entries, images, reports = [], set(), []
         for path in guest_catalogs:
-            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, packs)
+            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, packs,
+                                       classes)
             reports.append(dict(report, catalog=str(path)))
             if blob:
                 entries.append(blob)
