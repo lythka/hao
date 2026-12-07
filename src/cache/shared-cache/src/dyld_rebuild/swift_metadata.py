@@ -51,6 +51,7 @@ class References:
         self.base = family.main.mappings[0].address
         self.ranges, self.sections = [], {}
         self.read = family.read
+        self._family, self._reader = family, None
         for path, header in family.images:
             cmds = commands(family, header)
             image_uuid = next(bytes(raw[8:24]).hex() for _, cmd, raw in cmds if cmd == 0x1b)
@@ -75,6 +76,12 @@ class References:
                     self.sections[identity] = row
         self.ranges.sort()
         self.starts = [r[0] for r in self.ranges]
+
+    def ptr(self, address):
+        """A pointer word of the cache, its slide-chain encoding decoded."""
+        if self._reader is None:
+            self._reader = FamilyReader(self._family)
+        return self._reader.ptr(address)
 
     def encode(self, address, *, executable=False):
         index = bisect_right(self.starts, address) - 1

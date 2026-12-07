@@ -64,6 +64,17 @@ pinned Swift source (`third_party/swift`) or a run; INFERRED means reasoned.
    first use. A record must not carry those flags, and a key must not also have a compiler canonical
    prespecialization.
 
+8. **No completion effect outside the record.** A generic class's completion also stores each field's offset
+   into that field's global offset variable when the field's offset does not depend on generic arguments
+   (Metadata.cpp `initGenericObjCClass`; IRGen ConstantDirect and NonConstantDirect access, GenClass.cpp
+   `getFieldAccess`), and code reaches such a field through the global, not the metadata. IRGen names each global
+   in the pattern RO data's ivar entry (`buildIvar`; null for fields reached through the offset vector). A record
+   runs no completion, so every such global must already hold the record's field offset in the cache file
+   (`swift_class.field_offset_problems`). A global still at its static 0 (a field laid out at run time: a resilient
+   member) refuses the record: with it served, `Regex<Substring>.Program.ProgramBox` stored its `MEProgram` over
+   its own isa and refcount (the 2026-12-07 hardware crashes in `Regex.Program.__deallocating_deinit`). Apple's 1,178
+   entries have no such globals.
+
 ## Record and generator
 
 `src/dyld_rebuild/swift_class.py`. A record is Swift's allocation (layout-string, destroyer and
@@ -144,6 +155,13 @@ Everything else is checked before a record enters the catalog (the recorder's `c
   without a passing one (`class_check`), with everything that refers to it.
 - **Installed readback.** `swift_installed.records` requires `check_record` of every installed class record (and
   the installed replay repeats the native comparison against the installed family).
+- **Field offset globals (obligation 8).** `generic_class` refuses a class whose field offset global does not hold the
+  record's offset (left out with its dependents), and `check_record` reports one, so `make class-registration FAMILY`
+  fails such a family. The replay cannot see it: its own construction runs the completion, which writes the global.
+- **Object lifecycle.** With `SWIFT_CLASS_CATALOG`, `tests/test_class_registration.py` serves a catalog's
+  `_StringProcessing` class records through the compiled redirect and registration and makes, uses and destroys real
+  `Regex` objects (`tests/swift-class-lifecycle.c`, `.swift`): the admitted records must match plain Swift, and the
+  refused ones must not survive.
 
 ## Pending on the target
 

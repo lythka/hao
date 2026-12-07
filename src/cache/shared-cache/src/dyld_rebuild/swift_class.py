@@ -194,6 +194,7 @@ def class_layout(read, descriptor):
     pattern = layout['pattern']
     pattern_flags = _u32(read, pattern + 8)
     require(not pattern_flags & 2, 'class pattern has trailing flags')
+    require(not pattern_flags & (1 << 31), 'class pattern has an immediate-members pattern')
     require(pattern_flags & 1, 'class pattern has no extra data (no Objective-C RO data)')
     ro, metaclass, meta_ro = _u16s(read, pattern + 24, 3)
     extra_offset, extra_size = _u16s(read, pattern + 36, 2)
@@ -202,6 +203,41 @@ def class_layout(read, descriptor):
     require(all(a + n <= b for (a, n), (b, _) in zip(spans, spans[1:])) and spans[-1][0] + spans[-1][1] <= extra,
             'class pattern RO data and metaclass overlap or exceed the extra data')
     return dict(layout, extra=extra, ro=ro, metaclass=metaclass, meta_ro=meta_ro)
+
+
+def field_offset_globals(read, ptr, layout):
+    """[(field, address)]: the global field offset variables a generic class's completion writes.
+
+    IRGen points the pattern RO data's ivar entry of each field whose offset does not depend on generic arguments
+    at the field's global offset variable (GenClass.cpp buildIvar: ConstantDirect and NonConstantDirect access),
+    and leaves it null otherwise; Swift's completion stores the computed offset into each such global when it
+    differs (Metadata.cpp initGenericObjCClass). Code reaches the field through that global, not the metadata.
+    `ptr(address)` reads a relocated pointer of the cache.
+    """
+    pattern = layout['pattern']
+    extra_pattern = _relative(read, pattern + 32)
+    extra_offset, extra_size = _u16s(read, pattern + 36, 2)
+    require(extra_pattern and extra_offset <= layout['ro'] and layout['ro'] + RO_WORDS <= extra_offset + extra_size,
+            'class RO data is not in its extra-data pattern')
+    ivars = ptr(extra_pattern + 8 * (layout['ro'] - extra_offset) + 48)
+    if not ivars:
+        return []
+    entsize, count = struct.unpack('<II', bytes(read(ivars, 8)))
+    require(entsize == IVAR_ENTRY and count == layout['fields'], 'class pattern ivar list differs from the descriptor')
+    found = ((i, ptr(ivars + 8 + IVAR_ENTRY * i)) for i in range(count))
+    return [(i, address) for i, address in found if address]
+
+
+def field_offset_problems(read, ptr, layout, offsets):
+    """A record is served Complete, so Swift never runs its completion: every field offset global must already
+    hold the record's offset (in the cache file, as each process maps it). OFFSETS: the record's field offsets."""
+    problems = []
+    for field, address in field_offset_globals(read, ptr, layout):
+        value = struct.unpack('<Q', bytes(read(address, 8)))[0]
+        if value != offsets[field]:
+            problems.append(f'field {field} offset global {address:#x} holds {value:#x}, the record {offsets[field]:#x} '
+                            "(only Swift's completion, which a record skips, writes it)")
+    return problems
 
 
 def member_roles(layouts):
@@ -257,6 +293,10 @@ def generic_class(row, address, reference, refs, slide):
             header[7] >> 32 == point_bytes, 'class size or address point differs from its bounds')
     require(header[1] and header[1] == row['superclass'], 'class has no superclass')
     require(header[4] & SWIFT_STABLE, 'class is not Swift-stable metadata')
+    # Fields reached through global offset variables: only completion sets those, and a record skips it.
+    offsets = [words[point + layout['field_offset'] + i] for i in range(layout['fields'] if layout['field_offset'] else 0)]
+    problems = field_offset_problems(read, refs.ptr, layout, offsets)
+    require(not problems, 'class ' + '; '.join(problems))
     require(not header[5] & STATIC_SPECIALIZATION, 'class is a compiler static specialization')
     extra = point + layout['positive']
     metaclass, ro, meta_ro = (extra + layout[k] for k in ('metaclass', 'ro', 'meta_ro'))
@@ -446,6 +486,13 @@ def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
                 for i in range(count if entsize == IVAR_ENTRY else 0):
                     check(q(ivars + 8 + IVAR_ENTRY * i) == vector + 8 * i,
                           'ivar offset is not its field offset slot')
+    if layout['field_offset']:
+        offsets = [struct.unpack('<Q', bytes(read(metadata + 8 * (layout['field_offset'] + i), 8)))[0]
+                   for i in range(layout['fields'])]
+        try:
+            problems.extend(field_offset_problems(read, ptr, layout, offsets))
+        except Refusal as error:
+            problems.append(f'field offset globals: {error}')
     return problems
 
 
