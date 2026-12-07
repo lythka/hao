@@ -7,7 +7,9 @@
   "space_bytes": 55000000000,
   "rows": {
     "builder": "shared_cache_builder",
-    "catalog": "swift_metadata_catalog"
+    "catalog": "swift_metadata_catalog",
+    "guest_controlcenter": "swift_guest_catalog_controlcenter",
+    "guest_menubaragent": "swift_guest_catalog_menubaragent"
   },
   "files": {
     "dyld_shared_cache_x86_64": "6c8d39d8df29c74c0187a8c9eaf41a914bb6cd44fb841ae0fa18ce26daa3f2ac",

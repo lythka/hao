@@ -1,0 +1,5 @@
+# Guest Swift metadata catalog of Control Center (guest 885273CF, the guarded program), 26B131: what the program built at run time on a cache with the
+# pinned swift_metadata_catalog, its cache references named by that catalog's record identity. The cache
+# rebuild passes it to the producer (--swift-guest-catalog), which puts the records it can resolve in the family's
+# guest region.
+7f2e14bb410b412d9ed99b1c5825ce2bf24a844cc67865cda95a5fd2b490910d store/artifacts/swift-guest-catalogs-26B131-20261206/ControlCenter.json
