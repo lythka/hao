@@ -685,6 +685,12 @@
    "producer": "src/build cache-builder",
    "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
   },
+  "swift_guest_region_26B131": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "pipeline/guest-region (the cache producer's guest-region writer)",
+   "reason": "Region file of prebuilt Swift metadata for apps' own generic types, made from the guest catalog rows against the pinned family and Swift catalog: type layouts and references by image UUID, offset or catalog identity; no executable code, no Apple binary bytes."
+  },
   "swift_guest_catalog_controlcenter": {
    "class": "ours",
    "publish": "file",

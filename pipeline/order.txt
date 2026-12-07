@@ -26,6 +26,7 @@ golden-gate-metal27                # experimental, opt-in (metal27), for v0.0.2,
 golden-gate-shared-cache           # B image only: the OS cryptex x86_64 cache becomes the rebuilt family (row rebuilt_cache) that holds the on-disk providers, which leave System; after every recipe that changes a provider, before golden-gate-native-identities
 golden-gate-shared-cache-catalog   # B+catalog image only: golden-gate-shared-cache's fold with the B+catalog family (row rebuilt_cache_catalog); after every recipe that changes a provider, before golden-gate-native-identities
 golden-gate-shared-cache-install   # build on the target, then fold the verified family before native identities and the System snapshot
+golden-gate-guest-region           # the guest metadata region file named by that family's cache UUID (usr/lib/hao/aot); after the family it belongs to
 golden-gate-native-identities      # Apple originals of the native programs the image re-signed ad hoc + /usr/lib/hao/native-identities, for golden-gate-userspace's code identity carrier. Last oclp-hook: after every recipe that re-signs
 opencore-mbp92                     # MacBookPro9,2 early Tahoe display/Ethernet kexts in OpenCore's Kernel.Add (none on recorded builds); split out of hao-opencore, right before it (the model's config first; with no kext to add the config is the same)
 opencore-generic                   # generic model (VMs, non-Apple PCs): SMBIOS iMac20,1, VirtualSMC, the QEMU reference's firmware quirks; right before hao-opencore

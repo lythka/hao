@@ -1,5 +1,4 @@
 # Guest Swift metadata catalog of MenuBarAgent (guest 620D253B), 26B131: what the program built at run time on a cache with the
-# pinned swift_metadata_catalog, its cache references named by that catalog's record identity. The cache
-# rebuild passes it to the producer (--swift-guest-catalog), which puts the records it can resolve in the family's
-# guest region.
-72bbaeb0abc4111c5afb2fa3f4bd33d978d2074d70678f4f8154ac0318dfa544 store/artifacts/swift-guest-catalogs-26B131-20261206/MenuBarAgent.json
+# pinned swift_metadata_catalog, its cache references named by that catalog's record identity.
+# pipeline/guest-region puts the records it can resolve in the family's guest region file.
+72bbaeb0abc4111c5afb2fa3f4bd33d978d2074d70678f4f8154ac0318dfa544 store/artifacts/swift-guest-catalogs-26B131-20261206-r2/MenuBarAgent.json

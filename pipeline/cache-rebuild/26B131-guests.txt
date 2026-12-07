@@ -1,0 +1,4 @@
+# Guest catalog rows (pipeline/inputs/common) whose records pipeline/guest-region puts in the region file of the
+# 26B131 family; one row name per line.
+swift_guest_catalog_controlcenter
+swift_guest_catalog_menubaragent

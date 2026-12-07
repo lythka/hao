@@ -1,0 +1,78 @@
+#!/usr/bin/env python3.14
+"""Make the guest metadata region file for the pinned shared-cache family and pin it as row swift_guest_region_BUILD.
+
+    pipeline/guest-region FAMILY [--build 26B131]
+
+FAMILY is the folder of the family the spec pins (pipeline/cache-rebuild/BUILD.json: its UUID and every hash are
+checked). The region holds the records of every guest catalog row the spec's guest list names
+(pipeline/cache-rebuild/BUILD-guests.txt: one row name per line), resolved against the pinned Swift catalog by the
+cache producer (src/cache/shared-cache/make guest-region). The file goes to
+store/artifacts/guest-region-BUILD-DATE-SHA12/UUID.region (UUID: the cache UUID, lowercase hex without dashes, the
+name the runtime looks for in its system AOT folders); the row is rewritten and recipe golden-gate-guest-region's
+declared path follows the UUID. Changing app records is therefore: capture, export, add or update the guest catalog
+row, run this, build the image (or install the one file on a running Mac): the cache family is not rebuilt.
+"""
+import gzip, hashlib, json, re, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+
+TOP = Path(__file__).resolve().parents[1]
+
+
+def sha256(path):
+    with open(path, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def row(name):
+    lines = [l for l in (TOP/'pipeline/inputs/common'/name).read_text().splitlines() if l and not l.startswith('#')]
+    digest, path = lines[0].split()[:2]
+    p = TOP/path
+    if sha256(p) != digest:
+        raise SystemExit(f'guest-region: row {name}: {p} is not {digest[:12]}')
+    return p
+
+
+def main(argv):
+    if not argv or argv[0].startswith('-'):
+        raise SystemExit(__doc__)
+    family = Path(argv[0]).resolve()
+    build = argv[argv.index('--build') + 1] if '--build' in argv else '26B131'
+    spec = json.loads((TOP/f'pipeline/cache-rebuild/{build}.json').read_text())
+    for name, digest in spec['files'].items():
+        if sha256(family/name) != digest:
+            raise SystemExit(f'guest-region: {family/name} is not the pinned family file')
+    uuid = spec['cache_uuid'].replace('-', '').lower()
+    guests = [l.split('#')[0].strip() for l in (TOP/f'pipeline/cache-rebuild/{build}-guests.txt').read_text().splitlines()]
+    guests = [g for g in guests if g]
+    with tempfile.TemporaryDirectory() as tmp:
+        native = Path(tmp)/'catalog.json'
+        with gzip.open(row(spec['rows']['catalog']), 'rb') as src, native.open('wb') as dst:
+            shutil.copyfileobj(src, dst)
+        out = Path(tmp)/f'{uuid}.region'
+        r = subprocess.run([sys.executable, '-I', str(TOP/'src/cache/shared-cache/make'), 'guest-region',
+                            str(family/'dyld_shared_cache_x86_64'), str(native), str(out),
+                            *[str(row(g)) for g in guests]], capture_output=True, text=True)
+        if r.returncode:
+            raise SystemExit(f'guest-region: the producer failed:\n{r.stderr[-2000:]}')
+        report = json.loads(r.stdout.strip().splitlines()[-1])
+        digest = sha256(out)
+        folder = TOP/'store/artifacts'/f'guest-region-{build}-{time.strftime("%Y%m%d")}-{digest[:12]}'
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(out, folder/out.name)
+    (folder/'report.json').write_text(json.dumps(dict(cache_uuid=spec['cache_uuid'], guests=guests, report=report),
+                                                 indent=1) + '\n')
+    kept = ', '.join(f"{c['selected']}/{c['records']}" for c in report['catalogs'])
+    (TOP/f'pipeline/inputs/common/swift_guest_region_{build}').write_text(
+        f'# The guest metadata region file for the {build} family {spec["cache_uuid"].upper()} (pipeline/guest-region):\n'
+        f'# the records of {", ".join(guests)} the producer resolves against the pinned Swift catalog\n'
+        f'# (kept {kept}). Installed by golden-gate-guest-region as usr/lib/hao/aot/{uuid}.region.\n'
+        f'{digest} store/artifacts/{folder.name}/{uuid}.region\n')
+    patch = TOP/'patches/golden-gate-guest-region/patch.json'
+    text = patch.read_text()
+    text = re.sub(r'usr/lib/hao/aot/[0-9a-f]{32}\.region', f'usr/lib/hao/aot/{uuid}.region', text)
+    patch.write_text(text)
+    print(f'guest-region: {uuid}.region {digest[:12]} ({len(report["catalogs"])} apps, kept {kept})')
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])
