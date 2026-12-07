@@ -1,5 +1,5 @@
-# Runtime 019576f5 (rc8, v0.0.1) for the OCLP-Metal rebuilt cache 8FF27903 (fold-in-26B131): libhao 7d7c7887,
-# libhao_identity 7557ac79, 1892 of 1892 interface units for 8FF27903.
+# Runtime adcc1199 for the rebuilt cache 3DB88B9F (fold-in-26B131, verified catalog with Control Center and
+# MenuBarAgent guest records): libhao 7639174B, 1892 of 1892 interface units for 3DB88B9F.
 # hash: without root/usr/lib/hao/aot root/usr/lib/hao/definitions  # definitions: empty here, made by the installer; the public archive has no empty folders
-# check: payload os_build=26B131 layout_version=1 manifest_sha256=add1ae350254d5d4144ade8598ceac12cefae0ce5f3636ea1d6b0d9c9ab5fc81
-16e8ef9cf97b8d62ec454a0ec16a87c7e405a4ba398b15198613194720025bc8 store/artifacts/hao-runtime-26B131-20261203-019576f-fold-oclp-8ff27903/payload
+# check: payload os_build=26B131 layout_version=1 manifest_sha256=ec920faa176aa25a75e4148299d5f93db7626f7f366a4a7734e7374c1c88e966
+62966ce4e5ab3036490057216f5c755d5d27a2b0971859760cd7ccf53c1cfa3e store/artifacts/hao-runtime-26B131-20261206-adcc119-fold-oclp-3db88b9f/payload

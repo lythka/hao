@@ -685,6 +685,18 @@
    "producer": "src/build cache-builder",
    "reason": "Pinned prelinked offline cache builder and Python producer source; dyld APSL 2.0, Frida Gum wxWindows Library Licence 3.1, LLVM Apache 2.0 with LLVM Exceptions; licences included. No Apple system binaries."
   },
+  "swift_guest_catalog_controlcenter": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata Control Center built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity; no executable code, no Apple binary bytes."
+  },
+  "swift_guest_catalog_menubaragent": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "metadata capture on a test Mac (guest records exported by catalog identity)",
+   "reason": "JSON of the Swift metadata MenuBarAgent built at run time on a 26B131 test Mac: type names, layouts and references by image UUID, offset or catalog record identity; no executable code, no Apple binary bytes."
+  },
   "swift_metadata_catalog": {
    "class": "ours",
    "publish": "file",

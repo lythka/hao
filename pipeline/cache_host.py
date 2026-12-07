@@ -142,7 +142,8 @@ def build_family(hook, views, workspace, store, say=print):
     os.environ['TMPDIR'] = str(scratch)
     try:
         family = cache.build(spec, assets['builder'], assets['catalog'], Path(views['system']), Path(views['os']),
-                             Path(views['app']), Path(views['data']), workspace, console)
+                             Path(views['app']), Path(views['data']), workspace, console,
+                             guest_catalogs=[assets[role] for role in cache.guest_roles(spec)])
     finally:
         if previous is None:
             os.environ.pop('TMPDIR', None)
