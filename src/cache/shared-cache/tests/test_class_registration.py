@@ -11,8 +11,13 @@ built (KeyPath<UUID, Int> and its generic superclass PartialKeyPath<UUID>). Buil
 Modes: order, normalized, hold (registration held: nothing returned), concurrent (owners of the superclass and the
 subclass), fail-super, fail-sub, mismatch (a non-null other result), reentry (a nested lookup on the registering
 thread is refused, not waited for), unloaded-super (a superclass neither listed nor in a loaded image). Mutants of
-the header each fail a mode."""
+the header each fail a mode.
+
+With SWIFT_CLASS_CATALOG (a catalog whose images are this Mac's x86_64 builds), tests/swift-class-lifecycle.c serves
+the catalog's own class records of LIFECYCLE_IMAGES the same way and makes, uses and destroys real objects of them
+(swift-class-lifecycle.swift): the records the producer admits must survive it, and any it refuses must not."""
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -43,6 +48,71 @@ MUTANTS = {
     'reentry waits on itself': ('            return 0;                                   // this thread is registering it: reentry, never wait on itself',
                                 '            { hao_class_wait(r); continue; }'),
 }
+
+
+LIFECYCLE_FIXTURE = ROOT / 'tests/swift-class-lifecycle.c'
+LIFECYCLE_WORKLOAD = ROOT / 'tests/swift-class-lifecycle.swift'
+LIFECYCLE_IMAGES = ('/usr/lib/swift/libswift_StringProcessing.dylib',)
+
+
+def lifecycle_records(catalog, family):
+    """(admitted, refused): the catalog's class records of LIFECYCLE_IMAGES, split by the producer's admission
+    (swift_class.field_offset_problems against FAMILY, this Mac's x86_64 cache), each with its owned closure."""
+    sys.path.insert(0, str(ROOT / 'src'))
+    import struct
+    from dyld_rebuild.swift_class import class_layout, field_offset_problems
+    from dyld_rebuild.swift_metadata import References
+    refs = References(family)
+    rows = catalog['records'] + catalog.get('witnesses', [])
+    by_id = {r['id']: r for r in rows if 'id' in r}
+    split = ([], [])
+    for row in rows:
+        if row.get('record_kind') != 'generic-class' or row['key'][0].get('image') not in LIFECYCLE_IMAGES:
+            continue
+        layout = class_layout(family.read, refs.decode(row['key'][0]))     # refuses another build of the image
+        data, point = bytes.fromhex(row['data']), row['metadata_offset']
+        offsets = [struct.unpack_from('<Q', data, point + 8 * (layout['field_offset'] + i))[0]
+                   for i in range(layout['fields'] if layout['field_offset'] else 0)]
+        split[bool(field_offset_problems(family.read, refs.ptr, layout, offsets))].append(row['id'])
+    def closure(ids):
+        out, stack = [], list(ids)
+        while stack:
+            i = stack.pop()
+            if i in out:
+                continue
+            out.append(i)
+            for ref in by_id[i]['key'] + [p['ref'] for p in by_id[i]['pointers']]:
+                if 'owned' in ref:
+                    stack.append(ref['owned'])
+        return [by_id[i] for i in out]
+    return closure(split[0]), closure(split[1]), split
+
+
+def lifecycle_source(records):
+    """records.inc for swift-class-lifecycle.c."""
+    index = {r['id']: i for i, r in enumerate(records)}
+    images = []
+    def ref(r):
+        if 'local' in r:
+            return '{1,0,0,0,%d}' % r['local']
+        if 'owned' in r:
+            return '{2,%d,0,0,%d}' % (index[r['owned']], r.get('addend', 0))
+        if 'scalar' in r:
+            return '{3,0,0,0,%d}' % r['scalar']
+        if r['image'] not in images:
+            images.append(r['image'])
+        return '{0,%d,"%s","%s",%d}' % (images.index(r['image']), r['segment'], r['section'], r['offset'])
+    lines, rows = [], []
+    for i, r in enumerate(records):
+        lines.append('static const unsigned char data%d[] = {%s};' % (i, ','.join(map(str, bytes.fromhex(r['data'])))))
+        lines.append('static const struct Pointer pointers%d[] = {%s};' %
+                     (i, ','.join('{%d,%s}' % (p['offset'], ref(p['ref'])) for p in r['pointers']) or '{0}'))
+        lines.append('static const struct Ref key%d[] = {%s};' % (i, ','.join(ref(k) for k in r['key'])))
+        rows.append('{%d,%d,data%d,sizeof data%d,pointers%d,%d,key%d,%d}' % (
+            r.get('record_kind') == 'generic-class', r['metadata_offset'], i, i, i, len(r['pointers']), i, len(r['key'])))
+    lines.append('static const char *images[] = {%s};' % ','.join('"%s"' % p for p in images))
+    lines.append('static const struct Record records[] = {%s};' % ','.join(rows))
+    return '\n'.join(lines) + '\n'
 
 
 def clang():
@@ -134,6 +204,57 @@ class ClassRegistration(unittest.TestCase):
         self.assertTrue(lines['order']['canonical'] and lines['normalized']['canonical'])
         self.assertEqual(lines['hold']['waiter_evidence'], "blocked in Swift's wait")   # observed, not timed
         self.assertEqual(lines['concurrent']['waiter_evidence'], 'yield')
+
+    @unittest.skipUnless(os.environ.get('SWIFT_CLASS_CATALOG') and rosetta() and shutil.which('xcrun'),
+                         'set SWIFT_CLASS_CATALOG to a catalog of this Mac\'s x86_64 builds')
+    def test_catalog_records_lifecycle(self):
+        offset = lib_prespecialized_offset()
+        self.assertTrue(offset)
+        sys.path.insert(0, str(ROOT / 'src'))
+        from dyld_rebuild.loader_generation import LoaderFamily
+        catalog = json.loads(Path(os.environ['SWIFT_CLASS_CATALOG']).read_text())
+        family = LoaderFamily(ROSETTA_CACHE)
+        try:
+            admitted, refused, split = lifecycle_records(catalog, family)
+        finally:
+            family.close()
+        self.assertTrue(split[0], 'the catalog has no admitted class records of ' + ', '.join(LIFECYCLE_IMAGES))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            runtime = out / 'runtime.o'
+            subprocess.run([*clang(), '-arch', 'x86_64', *RUNTIME_FLAGS, '-I', str(ROOT / 'tools'), '-c',
+                            str(ROOT / 'tools/swift-witness-runtime.c'), '-o', str(runtime)], check=True)
+            workload = out / 'libworkload.dylib'
+            subprocess.run(['xcrun', 'swiftc', '-target', 'x86_64-apple-macos27.0', '-O', '-emit-library',
+                            str(LIFECYCLE_WORKLOAD), '-o', str(workload)], check=True, capture_output=True)
+            subprocess.run(['codesign', '-fs', '-', str(workload)], check=True, capture_output=True)
+            def run(records, mode):
+                build = out / ('refused' if records is refused else 'admitted')
+                build.mkdir(exist_ok=True)
+                (build / 'records.inc').write_text(lifecycle_source(records))
+                binary = build / 'swift-class-lifecycle'
+                if not binary.exists():
+                    subprocess.run([*clang(), '-arch', 'x86_64', '-O1', '-Wall', '-Werror', '-I', str(build), '-I',
+                                    str(ROOT / 'tools'), str(LIFECYCLE_FIXTURE), str(runtime), '-o', str(binary)],
+                                   check=True)
+                    shutil.copy(workload, build / workload.name)
+                    subprocess.run(['codesign', '-fs', '-', str(binary)], check=True, capture_output=True)
+                try:
+                    done = subprocess.run(['arch', '-x86_64', str(binary), offset, mode, '50'], capture_output=True,
+                                          text=True, timeout=90)
+                except subprocess.TimeoutExpired:
+                    return -1, None
+                lines = done.stdout.splitlines()
+                return done.returncode, json.loads(lines[-1]) if lines else None
+            code, plain = run(admitted, 'plain')
+            self.assertEqual(code, 0, plain)
+            code, served = run(admitted, 'served')
+            self.assertEqual(code, 0, served)                    # admitted records: real objects made and destroyed
+            self.assertTrue(served['hits'] and served['registered'], served)
+            self.assertEqual(served['result'], plain['result'])
+            if split[1]:
+                code, line = run(refused, 'served')              # what the producer refuses does not survive
+                self.assertNotEqual(code, 0, line)
 
     def test_each_mutant_fails_a_mode(self):
         arch = 'arm64' if platform.machine() == 'arm64' else 'x86_64'
