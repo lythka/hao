@@ -1097,3 +1097,5 @@ tests/host/bare-witness.sh
 tests/guest/cached_access.c
 tests/guest/cached_access.sh
 tests/aot/cached_access.sh
+tests/target/README.md
+tests/target/swmd_identity.swift
