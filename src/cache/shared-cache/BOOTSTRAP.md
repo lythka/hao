@@ -123,4 +123,5 @@ python3.14 -I src/build swift-demangle helpers --check --with swift-toolchain=bu
 Chain: request graph -> native capture -> catalog (`swift_catalog_expanded`) -> allocation and verification bundle
 (`swift_catalog_allocation`) -> native replay (`swift_catalog_replay`) -> `make swift-filter` ->
 `swift_metadata_catalog`. The steps before `make swift-filter` are the private recorder's; this repository
-reproduces `swift_metadata_catalog` byte for byte from the three pinned rows (`src/build cache-builder`).
+reproduces `swift_metadata_catalog` byte for byte from the three pinned rows (`src/build cache-builder`), and from
+the Mac Catalyst partition's two rows when they are pinned (README, "Census, capture and native verification").

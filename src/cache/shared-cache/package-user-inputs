@@ -73,12 +73,20 @@ def package(output, catalog, dyld_license):
 def target(out):
     """src/build cache-builder: OUT/catalog is make swift-filter's catalog of the rows swift_catalog_expanded,
     swift_catalog_allocation and swift_catalog_replay (a metadata-expand catalog, its verification layout and that
-    layout's replay on a 26B131 Mac); it is gzipped beside cache-builder.tar.gz."""
+    layout's replay on a 26B131 Mac); it is gzipped beside cache-builder.tar.gz. A catalog with Mac Catalyst types
+    has their replay in its own rows, swift_catalog_allocation_maccatalyst and swift_catalog_replay_maccatalyst
+    (make swift-filter --partition): both or neither."""
     row = runpy.run_path(str(REPO / 'src/build'))['row']
     sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
     from dyld_rebuild.swift_filter import main as swift_filter
-    swift_filter([row('swift_catalog_expanded'), row('swift_catalog_allocation'), row('swift_catalog_replay'),
-                  str(out / 'catalog')])
+    partition = [name + '_maccatalyst' for name in ('swift_catalog_allocation', 'swift_catalog_replay')]
+    present = [(REPO / 'pipeline/inputs/common' / name).is_file() for name in partition]
+    if any(present) and not all(present):
+        raise SystemExit('package-user-inputs: rows %s come together' % ' and '.join(partition))
+    extra = ['--partition', row(partition[0]), row(partition[1])] if all(present) else []
+    if swift_filter([row('swift_catalog_expanded'), row('swift_catalog_allocation'), row('swift_catalog_replay'),
+                     str(out / 'catalog'), *extra]):
+        raise SystemExit('package-user-inputs: make swift-filter refused the pinned catalog inputs')
     work = out / 'package'
     package(work, out / 'catalog/catalog.json', checkout_dyld() / 'APPLE_LICENSE')
     for name in ('cache-builder.tar.gz', 'swift-catalog.json.gz'):

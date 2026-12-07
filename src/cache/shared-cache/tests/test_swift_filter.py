@@ -148,5 +148,88 @@ class BindingTests(unittest.TestCase):
             filter_catalog(catalog, layout, PASS + [footer()])
 
 
+def partitions():
+    """The fixture's catalog replayed in two process platforms: macos holds a and b; maccatalyst holds c and w (a
+    Catalyst-only type and its witness) and also a, which it refers to (a replay registers what its records point
+    at). Same allocation (address, size)."""
+    catalog, layout = fixture()
+    common = dict(catalog_sha256=layout['catalog_sha256'], address=4096, size=64)
+    macos = dict(common, partition=dict(platform='macos'), records=layout['records'][:2])
+    catalyst = dict(common, partition=dict(platform='maccatalyst'),
+                    records=[layout['records'][0], layout['records'][2], layout['records'][3]])
+    mac_lines = PASS[:2] + [footer()]
+    cat_lines = [PASS[0], line(record=1, direct=True, ordinary=None),
+                 line(record=2, direct=True, ordinary=True, ordinary_valid=True, ordinary_source='catalog',
+                      ordinary_record=2), footer()]
+    return catalog, (macos, mac_lines), (catalyst, cat_lines)
+
+
+class PartitionTests(unittest.TestCase):
+    def run_filter(self, catalog, first, *rest):
+        return filter_catalog_parts(catalog, first, rest)
+
+    def test_two_platforms_passing_keep_everything(self):
+        catalog, mac, cat = partitions()
+        out, report = self.run_filter(catalog, mac, cat)
+        self.assertEqual(report['stage'], 'passed')
+        self.assertEqual((report['records'], report['witnesses']), (3, 1))
+        self.assertEqual(report['partitions'], dict(macos=2, maccatalyst=3))
+
+    def test_a_record_must_pass_in_every_partition_holding_it(self):
+        catalog, mac, cat = partitions()
+        layout, lines = cat
+        lines = [line(record=0, direct=False, ordinary=None)] + lines[1:-1] + [footer(1)]
+        out, report = self.run_filter(catalog, mac, (layout, lines))
+        self.assertEqual(report['rejected'], {'not_direct': ['a']})      # passed in macos, failed in maccatalyst
+        self.assertEqual(report['dependents'], ['b'])
+        self.assertEqual([r['id'] for r in out['records']], ['c'])
+
+    def test_each_partition_is_judged_as_a_whole_replay(self):
+        catalog, mac, cat = partitions()
+        with self.assertRaises(EvidenceError):
+            self.run_filter(catalog, mac, (cat[0], cat[1][:-1]))         # the Catalyst replay stopped early
+        with self.assertRaises(EvidenceError):
+            self.run_filter(catalog, mac, (cat[0], cat[1][:-1] + [footer(1)]))   # footer disagrees
+
+    def test_partitions_must_hold_exactly_the_catalog(self):
+        catalog, mac, cat = partitions()
+        with self.assertRaises(EvidenceError):
+            self.run_filter(catalog, mac)                    # c and w have no replay
+        layout = dict(cat[0], records=cat[0]['records'] + [dict(id='x', kind='metadata')])
+        with self.assertRaises(EvidenceError):
+            self.run_filter(catalog, mac, (layout, cat[1]))
+
+    def test_partitions_name_distinct_platforms_of_one_allocation(self):
+        catalog, mac, cat = partitions()
+        for change in (dict(partition=dict(platform='macos')), dict(partition=None), dict(address=8192),
+                       dict(catalog_sha256='0' * 64)):
+            with self.subTest(change=change), self.assertRaises(EvidenceError):
+                self.run_filter(catalog, mac, (dict(cat[0], **change), cat[1]))
+
+    def test_command_takes_partitions(self):
+        import tempfile
+        from dyld_rebuild.swift_filter import main
+        catalog, mac, cat = partitions()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            raw = json.dumps(catalog).encode()
+            (root / 'catalog.json').write_bytes(raw)
+            files = []
+            for name, (layout, lines) in (('mac', mac), ('cat', cat)):
+                layout = dict(layout, catalog_sha256=hashlib.sha256(raw).hexdigest())
+                (root / f'{name}.json').write_text(json.dumps(layout))
+                (root / f'{name}.jsonl').write_text('\n'.join(lines) + '\n')
+                files += [root / f'{name}.json', root / f'{name}.jsonl']
+            self.assertEqual(main([str(root / 'catalog.json'), str(files[0]), str(files[1]), str(root / 'out'),
+                                   '--partition', str(files[2]), str(files[3])]), 0)
+            report = json.loads((root / 'out/dropped.json').read_text())
+            self.assertEqual((report['stage'], report['records'], report['witnesses']), ('passed', 3, 1))
+            self.assertEqual(main([str(root / 'catalog.json'), str(files[0]), str(files[1]), str(root / 'out2')]), 2)
+
+
+def filter_catalog_parts(catalog, first, rest):
+    return _filter_catalog(catalog, first[0], first[1], digest(catalog), list(rest))
+
+
 if __name__ == '__main__':
     unittest.main()
