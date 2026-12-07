@@ -2,3 +2,10 @@
 # 26B131 family; one row name per line.
 swift_guest_catalog_controlcenter
 swift_guest_catalog_menubaragent
+swift_guest_catalog_dock
+swift_guest_catalog_finder
+swift_guest_catalog_notificationcenter
+swift_guest_catalog_spotlight
+swift_guest_catalog_settings
+swift_guest_catalog_weather
+swift_guest_catalog_windowmanager

@@ -1,0 +1,4 @@
+# Guest Swift metadata catalog of SystemSettings (guest 8C17156F, cdhash 2aa377cd), 26B131: what the program built at run time,
+# its cache references named by the native catalog's record identity (2091 records, ? with unnamed references).
+# pipeline/guest-region puts the records it can resolve in the family's guest region file.
+2ef71cb1fe652629008d950c7966dfecea26d357ad1e0f85a3b1f182e246bc80 store/artifacts/swift-guest-catalogs-26B131-20261207b/SystemSettings.json
