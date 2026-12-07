@@ -2,6 +2,7 @@
 #include "hao/swmd_graph.h"
 #include "swmd_admit.h"
 #include "swmd_ready.h"
+#include "swmd_class.h"
 #include "hao/swmd_region.h"
 #include <sys/stat.h>
 #include <uuid/uuid.h>
@@ -17,7 +18,7 @@
 static const char *const graph_reason_name[GR_COUNT]={
     "registered","dependency","key","no-guest-key","relocation","arguments",
     "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
-    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled"
+    "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled","class-layout"
 };
 
 typedef struct {
@@ -167,16 +168,20 @@ static int graph_entry_order(const void *left, const void *right)
 }
 static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descriptor)
 {
-    if (o->key_count<2 || !graph_memory(descriptor,44,VM_PROT_READ)) return false;
+    if (o->key_count<2 || !graph_memory(descriptor,60,VM_PROT_READ)) return false;
     const uint32_t *d=(const void *)descriptor;
     unsigned kind=d[0]&31;
-    if (!(d[0]&128) || (kind!=17 && kind!=18)) return false;
-    const uint16_t *g=(const void *)(d+9);
+    if (!(d[0]&128) || (kind!=16 && kind!=17 && kind!=18)) return false;
+    /* The generic context header follows the type context: at +36 for a
+     * struct or enum, at +52 for a class (superclass name, bounds, members,
+     * fields and field offset vector come first). */
+    size_t header=kind==16?52:36;
+    const uint16_t *g=(const void *)(descriptor+header);
     if (g[0]!=o->types || g[2]!=o->key_count-1 || g[3]&~2u) return false;
     unsigned params=g[0], requirements=g[1];
-    size_t bytes=44+((params+3u)&~3u)+12u*requirements;
+    size_t bytes=header+8+((params+3u)&~3u)+12u*requirements;
     if (bytes>65536 || !graph_memory(descriptor,bytes,VM_PROT_READ)) return false;
-    const unsigned char *parameters=(const void *)(d+11);
+    const unsigned char *parameters=(const void *)(descriptor+header+8);
     for (unsigned i=0;i<params;i++) if (parameters[i]!=0x80) return false;
     const uint32_t *r=(const void *)(parameters+((params+3u)&~3u));
     unsigned keys=params;
@@ -185,6 +190,41 @@ static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descri
         keys++;
     }
     return keys==g[2];
+}
+/* A generic class record (swmd_class.h): what it may read, which superclass
+ * every process has at its address (cache metadata outside zero-fill: static
+ * classes its image registers at load), and the runtime symbols it compares. */
+static bool graph_class_readable(void *ctx, uintptr_t address, size_t length)
+{
+    (void)ctx;
+    return graph_memory(address,length,VM_PROT_READ);
+}
+static bool graph_class_static(void *ctx, uintptr_t metadata)
+{
+    graph_placement *p=ctx;
+    return metadata>=p->cache && metadata-p->cache<p->cache_size && graph_cache_static(metadata);
+}
+static bool graph_fixed_guest_type(const context *c, uintptr_t address);
+static unsigned graph_class_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
+{
+    static uintptr_t empty_cache, native, unknown;
+    if (!empty_cache) {
+        empty_cache=(uintptr_t)dlsym(RTLD_DEFAULT,"_objc_empty_cache");
+        native=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBoWV");unknown=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBOWV");
+    }
+    const hao_swmd_graph_object *o=&p->view.objects[index];
+    if (!empty_cache || !native || !unknown) return GR_CLASS_LAYOUT;
+    /* Guest key types follow the rule of value records: complete before the
+     * class that names them is published (graph_fixed_guest_type). */
+    for (unsigned i=0;i<o->types;i++)
+        if (p->view.keys[o->key_start+i+1].kind==HAO_SWMD_REF_GUEST &&
+            !graph_fixed_guest_type(p->context,raw[i])) return GR_GUEST_TYPE;
+    const uint8_t *begin=p->storage+o->data_offset;
+    hao_swmd_class_env env={graph_class_readable,graph_class_static,p,empty_cache,native,unknown};
+    const char *why=hao_swmd_class_check((uintptr_t)(begin+o->address_point),o->address_point,
+                                         o->data_size-o->address_point,p->keys[o->key_start],raw,o->key_count-1,&env);
+    if (why) HAO_LOG(2,"swmd graph: class record %u refused: %s\n",index,why);
+    return why?GR_CLASS_LAYOUT:GR_OK;
 }
 /* Late passes (graph_schedule_late): set while one runs on its serial queue,
  * after launch admission finished; nothing else writes it or the region
@@ -223,6 +263,8 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
     const uintptr_t *m=(const void *)(begin+o->address_point);
     size_t available=o->data_size-o->address_point;
     uintptr_t constructor=p->keys[o->key_start];
+    if (o->family==HAO_SWMD_GENERIC && (word32((const void *)constructor)&31)==16)
+        return graph_class_shape(p,index,raw);
     if (o->family==HAO_SWMD_WITNESS) {
         if (p->view.keys[o->key_start+1].kind==HAO_SWMD_REF_GUEST &&
             !graph_fixed_guest_type(p->context,raw[0])) return GR_GUEST_TYPE;

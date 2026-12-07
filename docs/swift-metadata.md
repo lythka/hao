@@ -139,6 +139,14 @@ forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`),
 and later passes against a model of Swift's generic cache with requests held
 at barriers: one object per key in every interleaving, late witness and
 auxiliary refusals, repeated passes, singleton readiness (`swmd_late.c`).
+
+Generic class instantiations are generic records too. A class record is
+Swift's whole allocation in unrealized form (prefix, header, members, then the
+pattern's metaclass and RO data), copied into writable memory and checked word
+by word against its descriptor, pattern and superclass before publication
+(`src/swmd_class.c`); classes with stored properties of their own, async or
+dynamic methods, run-time metadata initialization or a resilient or generic
+superclass are refused (`tests/host/swmd_class.sh`).
 Admission against a real provider cache runs only on the target.
 
 ### Shared-cache prespecialization

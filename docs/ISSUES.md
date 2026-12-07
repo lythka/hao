@@ -8735,3 +8735,30 @@ cache with requests held at barriers and checks one object per key in every
 interleaving; the real cache's owner behavior is from Swift's sources and
 was not exercised directly. Fewer records are admitted than before; the
 count on a target is not re-measured here.
+
+## Generic class instantiations as guest records
+
+Guest records held generic structs and enums only; every generic class an app
+instantiates at run time was built by Swift each launch. The most common are
+the standard library's collection storage classes (`_ContiguousArrayStorage`,
+`_SetStorage`, `_DictionaryStorage`) over the app's own types. A class record
+is the whole allocation Swift's instantiation makes, in the unrealized form
+Swift hands to the Objective-C runtime, copied into memory the process owns
+and can write (the Objective-C runtime writes a class when it realizes it).
+Before it is published, every word is checked against the class descriptor,
+its generic metadata pattern and its superclass (`src/swmd_class.c`): extent,
+flags, destroyers and value witnesses; isa, data word, empty caches and
+unset names; the superclass the descriptor names, as static metadata; every
+member (the superclass's words, own vtable entries and overrides, the key
+arguments); the metaclass chain and RO data from the pattern. A class with
+stored properties of its own, async or dynamic vtable entries, run-time
+metadata initialization, a resilient superclass, a generic superclass or a
+compiler canonical specialization for the key is refused. Class records are
+generic records: published through Swift's generic cache like the others,
+also by later passes, and their guest type arguments follow the same
+readiness rule. A host test checks the three storage classes over its own
+struct, enum and class as the real Swift runtime instantiates them, as
+relocated copies and as mutants (every checked word), and runs collection,
+bridging, cast and messaging uses on records published through the generic
+cache's allocation path; arm64 and x86_64 agree. Not yet captured from apps
+or measured on a target.
