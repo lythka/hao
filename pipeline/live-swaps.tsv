@@ -281,3 +281,4 @@ c7625ec1b25a34174096d451f99c5871e4e4ff3d75a751d200529674ff24dcc3	/usr/lib/hao/ao
 4f11a39336276a4836e581b457f567c2a86439d24bbcfe1d97626f6d0273f34d	/usr/lib/hao/libhao.dylib	row hao_runtime_fold_catalog
 0f3e9e278062a11c5265674300937150da9b02ceb3507fb30fac9d2ebcdfc973	/usr/lib/hao/aot/620d253b62a43c8788bfbd220d006cae.aot	dropped: AOT cache from the landed runtime's payload, put in the system folder for a sandboxed program during the device test; the image makes its own
 473df04da65aaae09a0eb8fce5285b143ab958cbb5019859647b12904d9d1018	/usr/lib/windowserver_filter.dylib	recipe golden-gate-windowserver-filter
+dec16c59eac0664e7ccdb4a2f2e1bbc161a458ff8e2bb7da1eb658dbaeb487ae	/usr/lib/hao/aot/4e5f74ce6ea734a2bbbca6e97fe78550.region	row swift_guest_region_26B131

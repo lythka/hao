@@ -225,14 +225,15 @@ struct TupleResponse hao_tuple_lookup(uintptr_t request,size_t flags,const void 
 // allocation address (Swift MetadataCache.h, areWitnessTablesEqual). Preserve
 // the original exact-pointer fast path and policy; only its misses consult this
 // secondary map. Unsupported descriptors and distinct conformances still miss.
+// Entered from getLibPrespecializedMetadata, whose one caller is the allocating
+// owner of a generic cache entry: a Swift cache hit never gets here. When every
+// table missed, the guest provider's version 3 hook may answer a guest record
+// at this first request (hao-runtime src/swmd_admit.h); without a hook stored
+// (other processes, older runtimes) it is one load.
 struct MetadataRuntime hao_metadata_runtime;
-const void *hao_metadata_lookup(const void *descriptor,const void *const *arguments) {
-  const struct MetadataRuntime *runtime=&hao_metadata_runtime;
-  const void *found=runtime->original(descriptor,arguments);
-  if(found)return found;
-  found=hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_GENERIC,
-                              (uintptr_t)descriptor,0,(const uintptr_t *)arguments);
-  if(found || __atomic_load_n(runtime->mode,__ATOMIC_RELAXED)!=2)return found;
+static const void *hao_metadata_catalog(const struct MetadataRuntime *runtime,const void *descriptor,
+                                        const void *const *arguments) {
+  if (__atomic_load_n(runtime->mode,__ATOMIC_RELAXED)!=2) return 0;
   size_t low=0,high=runtime->count;
   while (low<high) {
     size_t mid=low+(high-low)/2;
@@ -246,6 +247,16 @@ const void *hao_metadata_lookup(const void *descriptor,const void *const *argume
   for (uint32_t i=0;i<shape->count;i++)
     key[i]=i<shape->types ? arguments[i] : *(const void *const *)arguments[i];
   return runtime->lookup(runtime->table,descriptor,shape->count,key);
+}
+const void *hao_metadata_lookup(const void *descriptor,const void *const *arguments) {
+  const struct MetadataRuntime *runtime=&hao_metadata_runtime;
+  const void *found=runtime->original(descriptor,arguments);
+  if(found)return found;
+  found=hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_GENERIC,
+                              (uintptr_t)descriptor,0,(const uintptr_t *)arguments);
+  if(found)return found;
+  found=hao_metadata_catalog(runtime,descriptor,arguments);
+  return found ? found : hao_swmd_provider_miss(&hao_swmd_extension,descriptor,arguments);
 }
 
 #include "hao/swmd_provider.c"

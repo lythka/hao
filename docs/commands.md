@@ -446,6 +446,47 @@ its output over the running cache.
 | `--assets-from DIR \| URL` | take the release's files from this folder or URL prefix |
 | `--dry-run` | check and show the plan; build nothing |
 
+#### Developers: the family on a build Mac, the live cache loop and region files
+
+In a checkout, `hao cache` also takes the developer operations of `tools/hao/src/cacheloop.py` (the cache loop on a
+dev image) and a build from views instead of the installed Mac. Together with `make guest-region` (through
+`pipeline/guest-region`) they are the native half of the metadata loop: guest records are captured and exported
+outside this repository, which only calls these commands.
+
+```sh
+hao cache build --views SYSTEM OS APP DATA --work DIR [--pin] [--seed STORE] [--pack BUNDLE]
+hao cache live --family BUNDLE --ssh "ssh -i KEY root@ADDR" [--steps push,stage,apply,restart,confirm,region]
+               [--file REGION] [--restart auto|none] [--recovery-ssh CMD] [--record FILE]
+sudo hao cache region --file REGION [--for booted|applied]      (on the dev image; --revert puts the last one back)
+pipeline/guest-region FAMILY [--catalog ID=CATALOG.json]... [--expect SHA256]
+```
+
+- `build --views` builds the family of `pipeline/cache-rebuild/26B131.json` on this Mac without the builder VM:
+  the views (the image's System, OS cryptex, App cryptex and Data before the fold) are audited against
+  `26B131-inputs.json` first (sha256, or code identity where a row gives one), then the pinned `shared_cache_builder`,
+  `swift_metadata_catalog` and guest catalog rows build it, as the image's cache step does. A family the spec pins
+  must come out byte for byte; another one stops, unless `--pin` writes its UUID and hashes into the spec.
+  `--seed` keeps it in the family store golden-run and `build-image` take it from (`store/cache/shared-cache`);
+  `--pack` makes the cache-loop bundle (the family as clones, the fold code, the `python_x86_64` row's Python and
+  the `cache-loop` launcher). `DIR/result.json` records the rows, the inventory, the views and the outcome.
+- `live` drives the cache loop on a booted dev image from this Mac: it copies the bundle, runs `cache-loop stage
+  --live` as a one-shot launchd job (about 21 minutes while the Mac is in use), checks the target staged this
+  bundle's family, applies it and restarts. A Mac whose firmware default is a NetBoot Recovery may come back from
+  the internal disk by itself or in the Recovery, so the restart continues from wherever it lands: the image from a
+  new boot, or the Recovery (`--recovery-ssh`), where the internal disk's OpenCore is blessed for one boot. It then
+  waits for the confirm daemon and stops unless the booted cache is the bundle's. The region step installs a region file afterwards. Each step's result goes into
+  `--record`; `--steps` resumes a stopped run. The bundle's launcher passes `--bundle` to every operation, so `apply`
+  and `confirm` check that the staged or applied family is that bundle's.
+- `region` puts a guest-record region file (`<cache UUID>.region`, header checked) into `/private/var/db/hao`,
+  root:wheel 0644, for the booted cache or the family applied for the next boot. Processes read it at their next
+  launch; no restart. The file it replaces is kept for `--revert`. Sandboxed programs cannot read
+  `/private/var/db/hao`: their records reach them only through the image's `usr/lib/hao/aot` copy (the pinned
+  region row and recipe golden-gate-guest-region).
+- `pipeline/guest-region --catalog ID=FILE` pins an exported guest catalog as row `swift_guest_catalog_ID` (stored
+  under `store/artifacts/swift-guest-catalogs-26B131-DATE/`, added to `26B131-guests.txt` in order) and then makes
+  and pins the region file from every guest row. `--expect` refuses a region with other bytes than the one the
+  export made from the same catalogs, leaving every row as it was.
+
 ## Developer commands
 
 These are listed by `hao help --all` and run anywhere; most of them read a hao checkout (a clone of hao-patcher).

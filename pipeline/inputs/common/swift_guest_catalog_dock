@@ -1,0 +1,4 @@
+# Guest Swift metadata catalog of Dock (guest C53975B1, cdhash 91d1d61b), 26B131: what the program built at run time,
+# its cache references named by the native catalog's record identity (603 records, ? with unnamed references).
+# pipeline/guest-region puts the records it can resolve in the family's guest region file.
+e1ee9b765cd9fd23396c3928aef5d91e38402b94669f730527c74b2e49fa0c11 store/artifacts/swift-guest-catalogs-26B131-20261207b/Dock.json

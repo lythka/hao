@@ -111,7 +111,8 @@
     "HAO_SWMD_PACK_MAX": 63
    },
    "prototypes": {
-    "hao_swmd_graph_validate_entry": "bool hao_swmd_graph_validate_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)"
+    "hao_swmd_graph_validate_entry": "bool hao_swmd_graph_validate_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)",
+    "hao_swmd_graph_validate_hashed_entry": "bool hao_swmd_graph_validate_hashed_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)"
    },
    "structs": {
     "hao_swmd_graph_header": [
@@ -311,11 +312,13 @@
     "HAO_SWMD_PROVIDER_MAGIC": 3553434957350393672,
     "HAO_SWMD_PROVIDER_MAP_MAX": 4096,
     "HAO_SWMD_PROVIDER_V1_SIZE": 24,
-    "HAO_SWMD_PROVIDER_VERSION": 2,
+    "HAO_SWMD_PROVIDER_V2_SIZE": 40,
+    "HAO_SWMD_PROVIDER_VERSION": 3,
     "HAO_SWMD_REGION_MAX": 67108864
    },
    "prototypes": {
     "hao_swmd_provider_find": "const void*hao_swmd_provider_find(const hao_swmd_provider*,unsigned family,uintptr_t constructor,size_t count,const uintptr_t*arguments)",
+    "hao_swmd_provider_miss": "const void*hao_swmd_provider_miss(const hao_swmd_provider*,const void*descriptor,const void*const*arguments)",
     "hao_swmd_provider_valid": "int hao_swmd_provider_valid(const hao_swmd_provider*)"
    },
    "structs": {
@@ -348,6 +351,11 @@
      [
       "uint64_t",
       "region_size",
+      1
+     ],
+     [
+      "pointer",
+      "miss",
       1
      ]
     ],
@@ -598,10 +606,12 @@
   "src/swmd_provider.c": {
    "bodies": {
     "hao_swmd_provider_find": "62f6995a7a3e09dc",
-    "hao_swmd_provider_valid": "7509257c7149e967"
+    "hao_swmd_provider_miss": "3e91474776d2ea69",
+    "hao_swmd_provider_valid": "2aaaf7bc35166d69"
    },
    "prototypes": {
     "hao_swmd_provider_find": "const void*hao_swmd_provider_find(const hao_swmd_provider*provider,unsigned family,uintptr_t constructor,size_t count,const uintptr_t*arguments)",
+    "hao_swmd_provider_miss": "const void*hao_swmd_provider_miss(const hao_swmd_provider*provider,const void*descriptor,const void*const*arguments)",
     "hao_swmd_provider_valid": "int hao_swmd_provider_valid(const hao_swmd_provider*provider)"
    }
   },
@@ -624,14 +634,14 @@
    }
   }
  },
- "commit": "934b86b4938083452de2b05ccd74cc67f5be9a89",
+ "commit": "e5afe379bc01f7f387458f2ebcae01207f8cd17b",
  "files": {
   "include/hao/swmd.h": "c6b9535030e0ad7a0cd134cd4ccd6d3387a2f312f3f7ff76ee8b39499ae443d1",
-  "include/hao/swmd_graph.h": "9306b9b7245b8dcc30be9c5e781cc93f4f29e2410db4d6055e962389aed83fe3",
-  "include/hao/swmd_provider.h": "8a79c7c256f510eb86f3114c8f23f15e0dc9e708b2cab063f9107b898e11ef18",
+  "include/hao/swmd_graph.h": "3760c52aa398e8f1f85a9207b6db96637cf4c12050b2347341fd70d1f52301f4",
+  "include/hao/swmd_provider.h": "7f6e833952d5a1ec0a7433f98314643d52f7587af87ab333e8cafcc51a721e55",
   "include/hao/swmd_region.h": "b83a61fc29e8c48691467c2436dbfd84a2b786bdc78b81a2005b1020cbf0f4b4",
-  "src/swmd_graph_runtime.inc": "343f7dd0b22e6d845e58879def2238ba22e095af7b5551b4fa38ffdec3573a0e",
-  "src/swmd_provider.c": "18f8a38d625e899089c763a067ddea9ffa1066ade4a17dbc81da8b040a126bf2",
+  "src/swmd_graph_runtime.inc": "8f303f55557549a79dda7d205d5ea2c8fc876163de2aae7e22f7dff3d24586ae",
+  "src/swmd_provider.c": "89a1090dfedbd9ecf7c3f299b467e7ab40bd4b89aca5d8cb7a8cb437b41ea689",
   "src/swmd_region.c": "7a6d93f7bec7f91ed283f3087ec71e3d786bb1a3f9597ba65a9023910f417fbd"
  },
  "runtime": "hao-runtime"

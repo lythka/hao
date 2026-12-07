@@ -1,0 +1,4 @@
+# Guest Swift metadata catalog of NotificationCenter (guest 4EF8034C, cdhash 3faa368d), 26B131: what the program built at run time,
+# its cache references named by the native catalog's record identity (2580 records, ? with unnamed references).
+# pipeline/guest-region puts the records it can resolve in the family's guest region file.
+7f2c3e65df0d920b56a814749c4c21d034d73a694b6a97ff6b52d4a806fa5f13 store/artifacts/swift-guest-catalogs-26B131-20261207b/NotificationCenter.json

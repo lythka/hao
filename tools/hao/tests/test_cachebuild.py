@@ -140,3 +140,79 @@ class CacheBuild(unittest.TestCase):
 
 
 if __name__=='__main__': unittest.main()
+
+
+class HostBuild(unittest.TestCase):
+    """cachebuild.host_build (hao cache build --views; coverage-run's rebuild): the views audited against the source
+    inventory, the checkout's pinned rows, and what happens to a family the spec does not pin."""
+
+    def setUp(self):
+        import cachebuild as H
+        self.H = H
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        r = self.repo = Path(self.tmp.name) / 'repo'
+        (r / 'pipeline/cache-rebuild').mkdir(parents=True)
+        (r / 'pipeline/inputs/common').mkdir(parents=True)
+        (r / 'store').mkdir()
+        for name in ('builder.tar.gz', 'catalog.json.gz'):
+            (r / 'store' / name).write_bytes(name.encode())
+            (r / 'pipeline/inputs/common' / name.split('.')[0]).write_text(
+                '# row\n%s store/%s\n' % (hashlib.sha256(name.encode()).hexdigest(), name))
+        self.views = [Path(self.tmp.name) / v for v in ('system', 'os', 'app', 'data')]
+        for v in self.views:
+            v.mkdir()
+        (self.views[0] / 'lib.dylib').write_bytes(b'lib')
+        (r / 'pipeline/cache-rebuild/T-inputs.json').write_text(json.dumps(dict(format=1, build='T', files=[
+            dict(view='system', path='/lib.dylib', sha256=hashlib.sha256(b'lib').hexdigest(), size=3)])))
+        self.made = uuid.UUID('4e5f74ce-6ea7-34a2-bbbc-a6e97fe78550')
+        self.write_spec(self.made, b'family one')
+
+    def write_spec(self, identity, tag):
+        main = b'dyld_v1  x86_64\0' + bytes(72) + identity.bytes + tag
+        spec = dict(format=1, build='T', source_cache_uuid='262fa161-f25b-34f2-b18b-c7ed4369d620',
+                    cache_uuid=str(identity), features='f', space_bytes=55_000_000_000,
+                    rows=dict(builder='builder', catalog='catalog'),
+                    files={'dyld_shared_cache_x86_64': hashlib.sha256(main).hexdigest()})
+        (self.repo / 'pipeline/cache-rebuild/T.json').write_text(json.dumps(spec, indent=2) + '\n')
+
+    def fake_build(self, tag=b'family one'):
+        def build(spec, builder, catalog, system, os_root, app, data, workspace, console, **kw):
+            self.assertEqual((Path(builder).name, Path(catalog).name, kw['verify']), ('builder.tar.gz', 'catalog.json.gz', False))
+            family = workspace / 'family'
+            family.mkdir()
+            (family / 'dyld_shared_cache_x86_64').write_bytes(b'dyld_v1  x86_64\0' + bytes(72) + self.made.bytes + tag)
+            return family
+        return patch.object(self.H, 'build', build)
+
+    def host(self, work='w', **kw):
+        console = types.SimpleNamespace(item=lambda text: None)
+        return self.H.host_build(self.views, Path(self.tmp.name) / work, console, build_name='T', repo=self.repo, **kw)
+
+    def test_the_pinned_family_is_verified(self):
+        with self.fake_build():
+            record = self.host()
+        self.assertEqual((record['state'], record['cache_uuid']), ('verified', str(self.made)))
+        self.assertEqual(record['inventory']['files'], 1)
+        self.assertEqual(json.loads((Path(self.tmp.name) / 'w/T.json').read_text())['files'],
+                         json.loads((self.repo / 'pipeline/cache-rebuild/T.json').read_text())['files'])
+
+    def test_another_family_stops_is_kept_or_pinned(self):
+        with self.fake_build(b'family two'):
+            with self.assertRaisesRegex(Stopped, 'not the one'):
+                self.host('a')
+            self.assertEqual(self.host('b', new='keep')['state'], 'candidate')
+            spec_before = (self.repo / 'pipeline/cache-rebuild/T.json').read_text()
+            self.assertEqual(self.host('c', new='pin')['state'], 'pinned')
+        spec = (self.repo / 'pipeline/cache-rebuild/T.json').read_text()
+        self.assertNotEqual(spec, spec_before)
+        self.assertEqual(spec, (Path(self.tmp.name) / 'c/T.json').read_text())
+
+    def test_views_and_rows_are_checked_first(self):
+        (self.views[0] / 'lib.dylib').write_bytes(b'other')
+        with self.fake_build(), self.assertRaisesRegex(Stopped, 'differ from the source inventory'):
+            self.host()
+        (self.views[0] / 'lib.dylib').write_bytes(b'lib')
+        (self.repo / 'store/catalog.json.gz').write_bytes(b'changed')
+        with self.fake_build(), self.assertRaisesRegex(Stopped, 'row catalog'):
+            self.host('x')

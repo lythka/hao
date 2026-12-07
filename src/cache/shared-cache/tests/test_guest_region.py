@@ -63,13 +63,18 @@ class GuestRegionTests(unittest.TestCase):
             offset = self.region.index(blob)
             self.assertEqual(offset % 16, 0)
 
-    def test_provider_header_v2(self):
+    def test_provider_header_v3(self):
         data = gr.provider_header(0x10000, len(self.region))
-        self.assertEqual(len(data), 40)
+        self.assertEqual(len(data), 48)
         self.assertEqual(gr.read_provider_header(data), (0x10000, len(self.region)))
         self.assertEqual(gr.read_provider_header(gr.provider_header()), (0, 0))
-        v1 = struct.pack('<QIIQ', gr.PROVIDER_MAGIC, 1, 24, 0) + bytes(16)
-        for bad in (v1, data[:39], bytearray(data[:16]) + struct.pack('<Q', 8) + data[24:]):
+        # A version 2 family (40 bytes, no miss hook) is still read.
+        v2 = struct.pack('<QIIQQQ', gr.PROVIDER_MAGIC, 2, 40, 0, 0x10000, len(self.region))
+        self.assertEqual(gr.read_provider_header(v2), (0x10000, len(self.region)))
+        v1 = struct.pack('<QIIQ', gr.PROVIDER_MAGIC, 1, 24, 0) + bytes(24)
+        hooked = data[:40] + struct.pack('<Q', 0x1000)
+        for bad in (v1, data[:39], data[:47], bytearray(data[:16]) + struct.pack('<Q', 8) + data[24:], hooked,
+                    struct.pack('<QIIQQQ', gr.PROVIDER_MAGIC, 3, 40, 0, 0, 0)):
             with self.subTest(bad=bytes(bad)[:16]), self.assertRaises(Refusal):
                 gr.read_provider_header(bytes(bad))
         for args in ((8, 64), (0x10000, 0), (0, 64), (0x10000, gr.REGION_MAX + 16)):
@@ -158,7 +163,7 @@ class GuestRegionTests(unittest.TestCase):
     def test_family_provider_reads_header_and_region(self):
         base, provider, region_at = 0x10000, 0x200, 0x1000
         memory = bytearray(0x2000)
-        memory[provider:provider + 40] = gr.provider_header(region_at, len(self.region))
+        memory[provider:provider + gr.PROVIDER_SIZE] = gr.provider_header(region_at, len(self.region))
         memory[region_at:region_at + len(self.region)] = self.region
         read = lambda address, size: bytes(memory[address - base:address - base + size])
         self.assertEqual(gr.family_provider(read, base, provider), (region_at, len(self.region), 2))

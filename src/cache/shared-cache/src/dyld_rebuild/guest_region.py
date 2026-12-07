@@ -13,9 +13,10 @@ import struct
 from .exports import require
 
 PROVIDER_MAGIC = 0x315056444d535748
-PROVIDER_VERSION = 2
-PROVIDER_SIZE = 40
-PROVIDER = struct.Struct('<QIIQQQ')            # magic, version, size, head, region_offset, region_size
+PROVIDER_VERSION = 3
+PROVIDER_SIZE = 48
+PROVIDER_V2_SIZE = 40                           # still read: families built before the miss hook
+PROVIDER = struct.Struct('<QIIQQQQ')           # magic, version, size, head, region_offset, region_size, miss
 
 REGION_MAGIC = b'HAOSWRG\0'
 REGION_VERSION = 1
@@ -110,18 +111,23 @@ def fnv1a64(data, skip=None):
 
 
 def provider_header(region_offset=0, region_size=0):
-    """The 40 bytes of a provider header v2 as the cache file holds them (head 0)."""
+    """The 48 bytes of a provider header v3 as the cache file holds them (head and miss hook 0: the runtime
+    stores them in its own process, hao-runtime include/hao/swmd_provider.h)."""
     require(bool(region_offset) == bool(region_size), 'region offset and size are both set or both zero')
     require(region_offset % ALIGN == 0 and region_size <= REGION_MAX, 'region offset unaligned or region too large')
-    return PROVIDER.pack(PROVIDER_MAGIC, PROVIDER_VERSION, PROVIDER_SIZE, 0, region_offset, region_size)
+    return PROVIDER.pack(PROVIDER_MAGIC, PROVIDER_VERSION, PROVIDER_SIZE, 0, region_offset, region_size, 0)
 
 
 def read_provider_header(data):
-    """(region_offset, region_size) of a provider header v2; refuses any other header."""
-    require(len(data) >= PROVIDER_SIZE, 'provider header truncated')
-    magic, version, size, head, offset, length = PROVIDER.unpack_from(data)
-    require((magic, version, size) == (PROVIDER_MAGIC, PROVIDER_VERSION, PROVIDER_SIZE), 'not a provider header v2')
+    """(region_offset, region_size) of a provider header v3, or v2 (a family built before the miss hook);
+    refuses any other header."""
+    require(len(data) >= PROVIDER_V2_SIZE, 'provider header truncated')
+    magic, version, size, head, offset, length, miss = PROVIDER.unpack_from(data.ljust(PROVIDER_SIZE, b'\0'))
+    require(magic == PROVIDER_MAGIC and (version, size) in ((2, PROVIDER_V2_SIZE), (PROVIDER_VERSION, PROVIDER_SIZE)),
+            'not a provider header v2 or v3')
+    require(len(data) >= size, 'provider header truncated')
     require(head == 0, 'provider header carries a published map')
+    require(version == 2 or miss == 0, 'provider header carries a miss hook')
     require(bool(offset) == bool(length) and offset % ALIGN == 0 and length <= REGION_MAX, 'provider region fields invalid')
     return offset, length
 

@@ -557,6 +557,217 @@ class LiveLoop(Fixture):
             L.live_target(lambda: {})
 
 
+def region_file(identity, body=b'region'):
+    return b'HAOREGF\0' + (1).to_bytes(4, 'little') + (32).to_bytes(4, 'little') + identity.bytes + body
+
+
+class Region(Fixture):
+    """cacheloop region --live: a region file into Data/private/var/db/hao for the booted or the applied cache."""
+
+    def setUp(self):
+        super().setUp()
+        self.folder = self.data / L.REGION_DIR
+        self.folder.mkdir(parents=True, exist_ok=True)
+        self.folder.chmod(0o755)
+        st = self.folder.stat()
+        self.owner = (st.st_uid, st.st_gid)
+        self.file = self.root / 'new.region'
+        self.file.write_bytes(region_file(UUID_NEW, b'apps v2'))
+
+    def region(self, *args, **kwargs):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return L.region(self.target, *args, owner=self.owner, **kwargs)
+
+    def test_install_keeps_the_previous_and_revert_puts_it_back(self):
+        name = UUID_NEW.hex + '.region'
+        (self.folder / name).write_bytes(region_file(UUID_NEW, b'apps v1'))
+        out = self.region(self.file, booted=str(UUID_NEW))
+        self.assertEqual((self.folder / name).read_bytes(), region_file(UUID_NEW, b'apps v2'))
+        self.assertEqual(oct((self.folder / name).stat().st_mode & 0o777), oct(0o644))
+        self.assertEqual(out['previous'], sha(region_file(UUID_NEW, b'apps v1')))
+        self.assertEqual(L.load_state(self.target)['regions'][name]['sha256'], sha(region_file(UUID_NEW, b'apps v2')))
+        self.region(None, booted=str(UUID_NEW), revert=True)
+        self.assertEqual((self.folder / name).read_bytes(), region_file(UUID_NEW, b'apps v1'))
+        self.assertEqual([p.name for p in self.folder.iterdir() if p.suffix == '.region' or p.name.startswith('.')],
+                         [name])                                         # no temporary file left
+
+    def test_a_first_install_reverts_to_none(self):
+        name = UUID_NEW.hex + '.region'
+        self.region(self.file, booted=str(UUID_NEW))
+        self.region(None, booted=str(UUID_NEW), revert=True)
+        self.assertFalse((self.folder / name).exists())
+
+    def test_another_caches_file_or_no_region_is_refused(self):
+        with self.assertRaisesRegex(L.Refused, 'is for cache'):
+            self.region(self.file, booted=str(UUID_IMAGE))
+        self.file.write_bytes(b'HAOSWMD\0' + bytes(40))
+        with self.assertRaisesRegex(L.Refused, 'not a guest-record region'):
+            self.region(self.file, booted=str(UUID_NEW))
+        self.assertEqual([p for p in self.folder.iterdir() if p.suffix == '.region'], [])
+
+    def test_a_folder_others_can_write_is_refused(self):
+        self.folder.chmod(0o775)
+        with self.assertRaisesRegex(L.Refused, 'root:wheel folder'):
+            self.region(self.file, booted=str(UUID_NEW))
+        self.folder.chmod(0o755)
+        with self.assertRaisesRegex(L.Refused, 'root:wheel folder'):
+            with contextlib.redirect_stdout(io.StringIO()):
+                L.region(self.target, self.file, booted=str(UUID_NEW), owner=(0, 0))
+
+    def test_for_the_applied_family(self):
+        with self.assertRaisesRegex(L.Refused, 'no applied family'):
+            self.region(self.file, 'applied')
+        bundle = self.bundle()
+        record = L.load_bundle(bundle)
+        self.last_bundle, self.last_family_files = bundle, [n for n in record['files'] if n.startswith(L.BASE)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            L.stage(self.target, bundle, record, ops=self.ops())
+            L.apply(self.target, ops=self.ops(), bundle=bundle)
+        out = self.region(self.file, 'applied')
+        self.assertEqual(out['cache_uuid'], str(UUID_NEW).upper())
+
+
+class BundleOnEveryOperation(Fixture):
+    """MD-10: the launcher passes --bundle to every operation; apply and confirm check it."""
+
+    def test_the_launcher_and_the_parser(self):
+        self.assertIn('"$op" --bundle "$D" "$@"', L.LAUNCHER)
+        for op in (['apply', '--live'], ['confirm', '--live'], ['region', '--live', 'F'], ['status', '--live'],
+                   ['stage', '--live'], ['install'], ['revert']):
+            a = L.parser().parse_args(op + ['--bundle', '/b'])
+            self.assertEqual(a.bundle, Path('/b'))
+
+    def test_apply_and_confirm_refuse_another_bundle(self):
+        bundle = self.bundle()
+        other = self.bundle(self.make_family(self.root / 'family2', tag=b'two'), name='bundle2')
+        record = L.load_bundle(bundle)
+        self.last_bundle, self.last_family_files = bundle, [n for n in record['files'] if n.startswith(L.BASE)]
+        with contextlib.redirect_stdout(io.StringIO()):
+            L.stage(self.target, bundle, record, ops=self.ops())
+            with self.assertRaisesRegex(L.Refused, 'not this bundle'):
+                L.apply(self.target, ops=self.ops(), bundle=other)
+            L.apply(self.target, ops=self.ops(), bundle=bundle)
+        state = L.load_state(self.target)
+        state['expected_cache_uuid'] = str(UUID_IMAGE).upper()
+        L.save_state(self.target, state)
+        with self.assertRaisesRegex(L.Refused, 'not this bundle'):
+            L.confirm(self.target, booted=str(UUID_IMAGE), bundle=bundle)
+
+
+class FakeRemote:
+    """The target's shell for cacheloop.live: canned `cache-loop status --live` states, a stage job that has ended."""
+
+    def __init__(self, states, up=True):
+        self.states, self.scripts, self.copies, self.up_ = list(states), [], [], up
+
+    def sh(self, script, timeout=300, check=True):
+        self.scripts.append(script)
+        out = ''
+        if 'status --live' in script:
+            out = json.dumps(dict(state=self.states.pop(0) if len(self.states) > 1 else self.states[0]))
+        elif 'state = running' in script:
+            out = '0\n'
+        return subprocess.CompletedProcess(script, 0 if 'state = running' not in script else 1, out, '')
+
+    def up(self, test='true'):
+        return self.up_
+
+    def wait(self, test, what, limit, every=20):
+        return 0
+
+    def copy(self, source, target, exclude=()):
+        self.copies.append((str(source), target, tuple(exclude)))
+
+    def sleep(self, seconds):
+        pass
+
+
+class Live(Fixture):
+    """cacheloop live: the host side of the live loop, against a fake target."""
+
+    def live(self, remote, steps, **kwargs):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return L.live(self.bundle_path, None, steps, remote=remote, poll=0, **kwargs)
+
+    def setUp(self):
+        super().setUp()
+        self.bundle_path = self.bundle()
+        self.record = L.load_bundle(self.bundle_path)
+        self.region = self.root / 'r.region'
+        self.region.write_bytes(region_file(UUID_NEW))
+
+    def test_the_whole_loop(self):
+        digest, cache = self.record['family_digest'], self.record['cache_uuid']
+        remote = FakeRemote([dict(phase='staged', staged=digest),
+                             dict(phase='pending-confirm', expected_cache_uuid=cache),
+                             dict(phase='loop', current_cache_uuid=cache, progress=[dict(phase='confirmed: x')])])
+        out = self.live(remote, L.LIVE_STEPS, region_file=self.region, record_path=self.root / 'live.json')
+        self.assertEqual(list(out['steps']), ['push', 'stage', 'apply', 'restart', 'confirm', 'region'])
+        self.assertEqual(remote.copies[0][2], ())                                  # with the family
+        self.assertTrue(any('launchctl bootstrap system' in s for s in remote.scripts))
+        self.assertTrue(any('region --live --for booted' in s for s in remote.scripts))
+        self.assertEqual(json.loads((self.root / 'live.json').read_text())['steps']['confirm']['booted'], cache)
+
+    def test_a_stage_of_another_family_stops_before_apply(self):
+        remote = FakeRemote([dict(phase='staged', staged='0' * 64)])
+        with self.assertRaisesRegex(L.Refused, 'did not stage this bundle'):
+            self.live(remote, ['push', 'stage', 'apply'])
+        self.assertFalse(any(' apply --live' in s for s in remote.scripts))
+
+    def test_a_reverted_confirm_stops(self):
+        remote = FakeRemote([dict(phase='loop', current_cache_uuid=str(UUID_IMAGE).upper(),
+                                  progress=[dict(phase='reverted: booted x')])])
+        with self.assertRaisesRegex(L.Refused, 'did not keep the family'):
+            self.live(remote, ['confirm'])
+
+    def test_region_only_copies_no_family_and_checks_the_file(self):
+        remote = FakeRemote([{}])
+        self.live(remote, ['push', 'region'], region_file=self.region)
+        self.assertEqual(remote.copies[0][2], ('family/',))
+        bad = self.root / 'other.region'
+        bad.write_bytes(region_file(UUID_IMAGE))
+        with self.assertRaisesRegex(L.Refused, 'is for cache'):
+            self.live(remote, ['push', 'region'], region_file=bad, region_for='applied')
+
+
+class Restart(unittest.TestCase):
+    """A restart lands in the image or in the NetBoot Recovery; either way the run goes on (laptop, 2026-12-07: a
+    plain reboot came back from the internal disk with NetBoot still the firmware default)."""
+
+    class Shell:
+        def __init__(self, answers):
+            self.answers, self.scripts = list(answers), []
+
+        def sh(self, script, timeout=300, check=True):
+            self.scripts.append(script)
+            return subprocess.CompletedProcess(script, 0, '{ sec = 100 }\n' if 'kern.boottime' in script else '', '')
+
+        def up(self, test='true'):
+            self.scripts.append(test)
+            return self.answers.pop(0) if self.answers else False
+
+        def sleep(self, seconds):
+            pass
+
+    def test_back_in_the_image_without_the_recovery(self):
+        image, recovery = self.Shell([False, True]), self.Shell([False])
+        facts = L.restart_target(image, recovery, dict(boot=60), every=0)
+        self.assertEqual(facts['path'], ['image'])
+        self.assertFalse(any('bless' in s for s in recovery.scripts))
+        self.assertIn('{ sec = 100 }', [s for s in image.scripts if 'STATE' in s or 'state.json' in s][0])
+
+    def test_in_the_recovery_it_blesses_one_boot_then_waits_for_the_image(self):
+        image, recovery = self.Shell([False, False, True]), self.Shell([True])
+        facts = L.restart_target(image, recovery, dict(boot=60), every=0)
+        self.assertEqual(facts['path'], ['recovery', 'image'])
+        self.assertTrue(any('bless --mount' in s and '--nextonly' in s for s in recovery.scripts))
+
+    def test_no_answer_names_the_recovery_shell(self):
+        image = self.Shell([])
+        with self.assertRaisesRegex(L.Refused, 'recovery-ssh'):
+            L.restart_target(image, None, dict(boot=-1), every=0)
+
+
 class Tidy(unittest.TestCase):
     def test_a_folder_with_a_mount_below_is_left(self):
         with tempfile.TemporaryDirectory() as d:
