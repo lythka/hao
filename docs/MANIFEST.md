@@ -28,7 +28,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 | golden-gate-dyld-internal | f7b2430fc1bb | product | oclp-hook | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-fat-kext-mount | 9f71d9df25e8 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | - |
 | golden-gate-font-registry | 17897c70308c | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | font_registry_golden_gate 5bf6a3d3 font-registry-26B131-20261115-e09b952363a1 |
-| golden-gate-guest-region | e183659246a6 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | swift_guest_region_26B131 de41b2dd 4e5f74ce6ea734a2bbbca6e97fe78550.region |
+| golden-gate-guest-region | 27251aef7ad0 | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1 | swift_guest_region_26B131 dec16c59 4e5f74ce6ea734a2bbbca6e97fe78550.region |
 | golden-gate-hd4000-planes | 77e8242f858b | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hd4000_planes bae5502e hd4000-planes-20261114-3030c66cd852 (hao-patcher 789a8c7d) |
 | golden-gate-hello | 145a41665aed | product | oclp-hook | yes | beta-v0.0.1, dev-beta-v0.0.1, dev-ssh-alpha-v0.1.0, golden-gate-26B131 | hello_metallib_golden_gate df65c1dd hello-metallib-llvm15-20261122; libhelloblur 9c273f39 libhelloblur.dylib (hao-patcher f479d6c7) |
 | golden-gate-icon-caches | 063de246f1a1 | product | post | yes | beta-v0.0.1, blank, dev-beta-v0.0.1, dev-generic, dev-ssh-alpha-v0.1.0, generic, golden-gate-26B131 | icon_caches_golden_gate 788ba7d6 icon-caches-26B131-20261111-de36690716f3 |
@@ -135,7 +135,7 @@ Undeclared: opencore-generic, opencore-mbp92.
 - **golden-gate-font-registry** 17897c70308c
   - `private/var/folders/zz/zyxvpxvq6csfxvn_n00000z000007r/C/com.apple.FontRegistry/fontregistry.user`: from hao (row font_registry_golden_gate)
   - `Library/Application Support/PerUserSeed/fonts/fontregistry.user`: from hao (row font_registry_golden_gate)
-- **golden-gate-guest-region** e183659246a6
+- **golden-gate-guest-region** 27251aef7ad0
   - `usr/lib/hao/aot/4e5f74ce6ea734a2bbbca6e97fe78550.region`: from hao (row swift_guest_region_26B131)
 - **golden-gate-hd4000-planes** 77e8242f858b
   - `usr/lib/libhd4000-planes.dylib`: from hao (row hd4000_planes)
