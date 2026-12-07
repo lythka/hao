@@ -10,9 +10,17 @@
  *                                   (by the publisher, tests/host/swmd_class_publish.c,
  *                                   loaded with SWIFT_DEBUG_LIB_PRESPECIALIZED_PATH)
  *                                   requires those uses to run on the published records
+ *   test_swmd_class --race          8 threads request the three types at once: one
+ *                                   object per type (the published record when
+ *                                   SWMD_CLASS_EXPECT is set); then Objective-C sees
+ *                                   each class (superclass, name, methods) and accepts
+ *                                   a runtime subclass of it, as KVO makes
  */
 #include "../../src/swmd_class.h"
 #include <dlfcn.h>
+#include <objc/runtime.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <stdio.h>
@@ -194,8 +202,61 @@ static int snapshot(const char *path)
     return failures != 0;
 }
 
+enum { RACERS = 8 };
+static record racing[3];
+static const void *raced[RACERS][3];
+static atomic_int arrived;
+static void *racer(void *arg)
+{
+    int n = (int)(intptr_t)arg;
+    generic_fn *generic = (generic_fn *)dlsym(RTLD_DEFAULT, "swift_getGenericMetadata");
+    atomic_fetch_add(&arrived, 1);
+    while (atomic_load(&arrived) < RACERS) { }
+    for (int k = 0; k < 3; k++) {
+        int i = (n + k) % 3;               /* each thread starts on a different type */
+        raced[n][i] = generic(0, racing[i].arguments, (const void *)racing[i].descriptor).value;
+    }
+    return NULL;
+}
+static int race(void)
+{
+    const void *expect[3] = {0};
+    const char *e = getenv("SWMD_CLASS_EXPECT");
+    if (e) sscanf(e, "%p,%p,%p", &expect[0], &expect[1], &expect[2]);
+    records(racing);
+    for (int i = 0; i < 3; i++) racing[i].descriptor = (uintptr_t)dlsym(RTLD_DEFAULT, racing[i].descriptor_symbol);
+    pthread_t threads[RACERS];
+    for (int n = 0; n < RACERS; n++) pthread_create(&threads[n], NULL, racer, (void *)(intptr_t)n);
+    for (int n = 0; n < RACERS; n++) pthread_join(threads[n], NULL);
+    SEL count = sel_registerName("count");
+    for (int i = 0; i < 3; i++) {
+        const void *one = raced[0][i];
+        for (int n = 1; n < RACERS; n++) CHECK(raced[n][i] == one, "%s: two objects for one key", racing[i].name);
+        if (expect[0]) CHECK(one == expect[i], "%s: not the published record", racing[i].name);
+        Class c = (Class)(void *)one;
+        const uintptr_t *m = one;
+        CHECK(class_getSuperclass(c) == (Class)(void *)m[1], "%s: Objective-C superclass", racing[i].name);
+        const char *name = class_getName(c);
+        CHECK(name && strstr(name, i == 0 ? "ContiguousArrayStorage" : i == 1 ? "SetStorage" : "DictionaryStorage"),
+              "%s: Objective-C name %s", racing[i].name, name ? name : "(null)");
+        CHECK(class_respondsToSelector(c, count), "%s: no -count", racing[i].name);
+        char sub[64]; snprintf(sub, sizeof sub, "SwmdClassObserved%d", i);
+        Class s = objc_allocateClassPair(c, sub, 0);
+        CHECK(s != Nil, "%s: no runtime subclass", racing[i].name);
+        if (!s) continue;
+        objc_registerClassPair(s);
+        CHECK(class_getSuperclass(s) == c && class_respondsToSelector(s, count) && objc_getClass(sub) == s,
+              "%s: runtime subclass", racing[i].name);
+        objc_disposeClassPair(s);
+    }
+    printf("race: %d threads, one object per key%s; Objective-C views agree\n", RACERS,
+           expect[0] ? ", the published records" : "");
+    return failures != 0;
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--race")) return race();
     if (argc == 3 && !strcmp(argv[1], "--snapshot")) return snapshot(argv[2]);
     if (argc == 2 && !strcmp(argv[1], "--exercise")) {
         const void *expect[3] = {0};

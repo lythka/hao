@@ -328,7 +328,7 @@ $(B)/swmd_class/libswmd_class.dylib: tests/host/swmd_class.swift $(MIN_STAMP)
 	@mkdir -p $(@D)
 	CLANG_MODULE_CACHE_PATH=$(abspath $(B))/module-cache xcrun swiftc -target x86_64-apple-macos$(MACOS_MIN) -O -emit-library -module-name SwmdClass -Xlinker -install_name -Xlinker @rpath/libswmd_class.dylib -o $@ $<
 $(B)/swmd_class/test_swmd_class: tests/host/swmd_class.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/libswmd_class.dylib
-	$(CC) $(CFLAGS) -o $@ tests/host/swmd_class.c src/swmd_class.c -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWMD_SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
+	$(CC) $(CFLAGS) -o $@ tests/host/swmd_class.c src/swmd_class.c -lobjc -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWMD_SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
 	codesign -f -s - $@
 $(B)/swmd_class/libswmd_class_publish.dylib: tests/host/swmd_class_publish.c src/swmd_class.c src/swmd_class.h $(B)/swmd_class/libswmd_class.dylib
 	$(CC) $(CFLAGS) -dynamiclib -o $@ tests/host/swmd_class_publish.c src/swmd_class.c -L$(@D) -lswmd_class -Wl,-rpath,$(abspath $(@D)) -L$(SWMD_SWIFT_LIB) -lswiftCore -Wl,-rpath,/usr/lib/swift
