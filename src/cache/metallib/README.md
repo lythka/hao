@@ -70,6 +70,7 @@ original. `lib/compatibility.py` refuses output that still contains a known unsu
 | Pass | Fixes |
 |---|---|
 | `legacy_sync.py` | 27.0 three-argument barriers and atomics with an extra memory-flags operand, rewritten to the legacy runtime signatures. Only `seq_cst` barriers and relaxed atomics (including compare-exchange) convert; anything else refuses. |
+| `tile_memory.py` | Fragment functions that take tile memory (`air.imageblock_data`) when a function constant asks for it: the constant reads as false, because these GPUs have no tile memory and the compiler crashes on the argument. VectorKit's eight `useFV2BlendLayer` fragments. Unguarded imageblocks and compute kernels are unchanged. |
 | `mkfix_half_vec_int.py` | Integer ops on `bitcast <N x half> to <N x i16>` (N >= 3), scalarized to i16 lanes. |
 | `null_compare.py` | Device-pointer comparisons with null, which crash legalization; validity is threaded as an integer. |
 | `half2_load.py`, `private_half2.py`, `inline_private.py` | Dynamically indexed private `<2 x half>` loads. |
@@ -166,7 +167,7 @@ Tests that need Apple binaries are skipped unless `METALLIB_RUNTIME` (a prepared
 
 - Successful compilation does not prove correct pixels. GPU results are checked per helper and per kernel family,
   not for every application workload; performance is not measured.
-- Known remaining failures: texture atomic max, implicit imageblocks, rasterization-rate coordinate mapping, indirect
+- Known remaining failures: texture atomic max, imageblocks that no function constant guards, rasterization-rate coordinate mapping, indirect
   visible-function tables, CoreRE manual vertex fetch, and MPSImage multifetch block reads in the image.
 - The compiler-entry translation runs only in private test processes; the image installs only the offline repairs.
 - The all-0 / all-1 function-constant specializations used by host sweeps are diagnostic controls, not a claim about
