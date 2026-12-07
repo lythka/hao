@@ -135,6 +135,6 @@
    "digest": "c303f686818074a97f8e169b4920fd2e9bf3d3f12571ea3343dcefe977967565",
    "output": "351bc0802943af2496615e1ee6a2e533ed80f83fae8eb5d8c23d9a7803a33ed2",
    "evidence": "laptop 2026-11-22, dev-beta image c3c0a5b with r24's eleven metallibs in place"
-  }
+  }, {"model": "MacBookPro9,2", "os": "26B131", "donor": "25G342", "digest": "de245b2417df8f2045f6cf8c15b1ffd9f6214066a7b507366cf9b1c7fe7ba586", "evidence": "laptop 2026-12-07 with VectorKit's library 5841ee94 in place (the only one of the eleven metallibs that changed) and Maps' Metal caches cleared: three directions requests each draw their route and alternatives, no MTLCompilerService crash report; with library ca8dbf24 the same requests drew no route and gave 13 reports"}
  ]
 }

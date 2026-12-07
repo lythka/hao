@@ -111,6 +111,8 @@ floating association and GPU performance are not measured.
 
 Laptop 2026-11-22, a MacBookPro9,2 (HD 4000) on the dev-beta image c3c0a5b with this revision's eleven LLVM-built metallibs swapped in (row metallib_repairs_golden_gate, byte-checked on the laptop) and the Metal caches cleared: Maps draws its vector tiles (VectorKit, AlloyCommon), Chess draws its lit, textured 3D board with reflections (SceneKit), Weather renders fully; no crash report and no Metal library error in the log.
 
+Laptop 2026-12-07, a MacBookPro9,2 with VectorKit's library 5841ee94 swapped in (the only one of the eleven metallibs that changed) and Maps' Metal caches cleared: driving directions in Paris and San Francisco and walking directions in New York draw the route and its alternatives, with no MTLCompilerService crash report. With the library before it (ca8dbf24) the same requests drew no route, gave 13 reports and stalled Maps' main thread eight times for 10 s. On the host compiler the eight changed fragments give the same code with the constant on or off as the old library gives with it off.
+
 ## Revisions
 - r26 2026-11-27 The hook is gone; the files install from the overlays (patch.json and edits/ are the recipe).
 - r25 2026-11-22 Validated r24 on hardware (Validation). Nothing it installs changes.
