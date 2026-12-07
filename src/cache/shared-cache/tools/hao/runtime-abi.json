@@ -90,9 +90,11 @@
   "include/hao/swmd_graph.h": {
    "bodies": {},
    "enums": {
+    "HAO_SWMD_PACK": 4,
     "HAO_SWMD_REF_BRIDGE32": 6,
     "HAO_SWMD_REF_BRIDGE64": 7,
     "HAO_SWMD_REF_CACHE": 5,
+    "HAO_SWMD_REF_COUNT": 9,
     "HAO_SWMD_REF_GUEST": 2,
     "HAO_SWMD_REF_LOCAL": 4,
     "HAO_SWMD_REF_NATIVE": 1,
@@ -102,10 +104,13 @@
    "macros": {
     "HAO_SWMD_GRAPH_MAX_BYTES": 16777216,
     "HAO_SWMD_GRAPH_MAX_OBJECTS": 16384,
-    "HAO_SWMD_GRAPH_VERSION": 2
+    "HAO_SWMD_GRAPH_VERSION": 2,
+    "HAO_SWMD_GRAPH_VERSION_PACKS": 3,
+    "HAO_SWMD_PACK_MAX": 63
    },
    "prototypes": {
-    "hao_swmd_graph_validate_entry": "bool hao_swmd_graph_validate_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)"
+    "hao_swmd_graph_validate_entry": "bool hao_swmd_graph_validate_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)",
+    "hao_swmd_graph_validate_hashed_entry": "bool hao_swmd_graph_validate_hashed_entry(const void*,size_t,const hao_swmd_identity*,hao_swmd_graph_view*)"
    },
    "structs": {
     "hao_swmd_graph_header": [
@@ -305,11 +310,13 @@
     "HAO_SWMD_PROVIDER_MAGIC": 3553434957350393672,
     "HAO_SWMD_PROVIDER_MAP_MAX": 4096,
     "HAO_SWMD_PROVIDER_V1_SIZE": 24,
-    "HAO_SWMD_PROVIDER_VERSION": 2,
+    "HAO_SWMD_PROVIDER_V2_SIZE": 40,
+    "HAO_SWMD_PROVIDER_VERSION": 3,
     "HAO_SWMD_REGION_MAX": 67108864
    },
    "prototypes": {
     "hao_swmd_provider_find": "const void*hao_swmd_provider_find(const hao_swmd_provider*,unsigned family,uintptr_t constructor,size_t count,const uintptr_t*arguments)",
+    "hao_swmd_provider_miss": "const void*hao_swmd_provider_miss(const hao_swmd_provider*,const void*descriptor,const void*const*arguments)",
     "hao_swmd_provider_valid": "int hao_swmd_provider_valid(const hao_swmd_provider*)"
    },
    "structs": {
@@ -342,6 +349,11 @@
      [
       "uint64_t",
       "region_size",
+      1
+     ],
+     [
+      "pointer",
+      "miss",
       1
      ]
     ],
@@ -410,6 +422,7 @@
     "HAO_SWMD_REGION_LAYOUT": 1,
     "HAO_SWMD_REGION_MAGIC": "\"HAOSWRG\"",
     "HAO_SWMD_REGION_RECORD_VERSION": 2,
+    "HAO_SWMD_REGION_RECORD_VERSION_PACKS": 3,
     "HAO_SWMD_REGION_VERSION": 1
    },
    "prototypes": {
@@ -591,10 +604,12 @@
   "src/swmd_provider.c": {
    "bodies": {
     "hao_swmd_provider_find": "62f6995a7a3e09dc",
-    "hao_swmd_provider_valid": "7509257c7149e967"
+    "hao_swmd_provider_miss": "3e91474776d2ea69",
+    "hao_swmd_provider_valid": "2aaaf7bc35166d69"
    },
    "prototypes": {
     "hao_swmd_provider_find": "const void*hao_swmd_provider_find(const hao_swmd_provider*provider,unsigned family,uintptr_t constructor,size_t count,const uintptr_t*arguments)",
+    "hao_swmd_provider_miss": "const void*hao_swmd_provider_miss(const hao_swmd_provider*provider,const void*descriptor,const void*const*arguments)",
     "hao_swmd_provider_valid": "int hao_swmd_provider_valid(const hao_swmd_provider*provider)"
    }
   },
@@ -602,7 +617,7 @@
    "bodies": {
     "align16": "e3bf44f0411aa121",
     "compare_key": "8d01130ffacd9154",
-    "hao_swmd_region_check": "fb81b9d5da075e48",
+    "hao_swmd_region_check": "b2e0fa44c3509995",
     "hao_swmd_region_file": "aab93eb125643395",
     "hao_swmd_region_find": "075efe772c8574c5",
     "hao_swmd_region_hash": "856a60906b57186d"
@@ -617,15 +632,15 @@
    }
   }
  },
- "commit": "e0422273b6c78d35b065c903c2342cb3205b5286",
+ "commit": "efc62337421e673c81b474ec4dfaa786cb4107e9",
  "files": {
   "include/hao/swmd.h": "c6b9535030e0ad7a0cd134cd4ccd6d3387a2f312f3f7ff76ee8b39499ae443d1",
-  "include/hao/swmd_graph.h": "e06f11eb70b5c8ae6eeaca29dbff56bd1ba62c7f45ce38c56aba59db232a3f75",
-  "include/hao/swmd_provider.h": "31b582ba8cdda1304f9f451529b2b40079a14c8d8f7f841fce58818bb2ec2623",
-  "include/hao/swmd_region.h": "916504851f4fcb5f8c88001806a3e13be1748dd6cb57994f80f9dd4bb3a764d0",
-  "src/swmd_graph_runtime.inc": "8ad01e0b8db92287a170426cdf3469d73e8005be1e74e5557a5ee8bbe35c7b6b",
-  "src/swmd_provider.c": "18f8a38d625e899089c763a067ddea9ffa1066ade4a17dbc81da8b040a126bf2",
-  "src/swmd_region.c": "9f15929c2428da5fb4d6ac903a27bc65d78214bd98bc3196705edaab05d5184e"
+  "include/hao/swmd_graph.h": "ecc615eb3d030bb122cddb1da782ff94c11e9fb0ba28ac0a47d77a6b2641c287",
+  "include/hao/swmd_provider.h": "7f6e833952d5a1ec0a7433f98314643d52f7587af87ab333e8cafcc51a721e55",
+  "include/hao/swmd_region.h": "b83a61fc29e8c48691467c2436dbfd84a2b786bdc78b81a2005b1020cbf0f4b4",
+  "src/swmd_graph_runtime.inc": "06c0347e382a2c56ab304c8a48f39d214277a0034c7ec2fca345d0b0745b6ce1",
+  "src/swmd_provider.c": "89a1090dfedbd9ecf7c3f299b467e7ab40bd4b89aca5d8cb7a8cb437b41ea689",
+  "src/swmd_region.c": "7a6d93f7bec7f91ed283f3087ec71e3d786bb1a3f9597ba65a9023910f417fbd"
  },
  "runtime": "hao-runtime"
 }
