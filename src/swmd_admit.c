@@ -42,11 +42,12 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
             const void *existing=hao_swmd_provider_find(a->provider,o->family,entry->constructor,entry->count,request);
             if (existing) {
                 a->values[i]=(uintptr_t)existing;a->guest_keys[i]=1;a->ready[i]=1;order[accepted++]=i;
+                if (a->settled) a->settled[i]=1;
                 continue;
             }
             /* After launch only Swift's registration can make an object
              * canonical (swmd_admit.h): nothing else may be published. */
-            if (a->late && o->family!=HAO_SWMD_GENERIC) {a->ready[i]=2;a->why[i]=GR_LATE;continue;}
+            if (a->late && o->family!=HAO_SWMD_GENERIC && o->family!=HAO_SWMD_PACK) {a->ready[i]=2;a->why[i]=GR_LATE;continue;}
             if (hao_swmd_provider_find(&local,o->family,entry->constructor,entry->count,request)) {
                 a->ready[i]=2;a->why[i]=GR_DUPLICATE;continue;
             }
@@ -89,8 +90,27 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
         if (!entry) {(*registered)++;continue;}    /* an earlier map's object */
         const hao_swmd_graph_object *o=&a->view->objects[i];
         uintptr_t candidate=a->values[i];
-        __atomic_store_n(&entry->value,(const void *)candidate,__ATOMIC_RELEASE);
         bool ok=true;
+        if (o->family==HAO_SWMD_PACK) {
+            /* Every element registered (named_all at check time, refusals
+             * since then withdrew this one): Swift's pack, then the words
+             * naming it. Answers nothing, so counted but not adopted. */
+            uintptr_t value=0;
+            if (!a->settle || !a->settle(a->ctx,i,candidate,&value) || !value) {
+                a->ready[i]=2;a->why[i]=GR_PACK;
+                for (unsigned l=k+1;l<accepted;l++) {
+                    unsigned d=order[l];
+                    if (a->ready[d]==1 && !named_all(a,d,1)) {a->ready[d]=2;a->why[d]=GR_DEPENDENCY;}
+                }
+                continue;
+            }
+            a->values[i]=value;
+            __atomic_store_n(&entry->value,(const void *)value,__ATOMIC_RELEASE);
+            if (a->settled) a->settled[i]=1;
+            (*registered)++;
+            continue;
+        }
+        __atomic_store_n(&entry->value,(const void *)candidate,__ATOMIC_RELEASE);
         if (o->family==HAO_SWMD_GENERIC) {
             uintptr_t state=0;
             const void *answer=a->enroll(a->ctx,i,entry->constructor,a->requests+o->key_start+1,&state);
@@ -108,6 +128,7 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
             continue;
         }
         (*adopted)++;(*registered)++;
+        if (a->settled) a->settled[i]=1;
         if (a->adopted) a->adopted(a->ctx,candidate);
     }
     free(order);

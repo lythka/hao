@@ -52,6 +52,50 @@ int main(void)
     BAD(f.relocations[0].reference.offset=64);
     BAD(f.relocations[0].reference.kind=HAO_SWMD_REF_OBJECT;f.relocations[0].reference.index=1;f.relocations[0].reference.offset=0);
     BAD(f.data[1]=42);
+    BAD(f.header.base.version=4);
+    BAD(f.keys[1].kind=HAO_SWMD_REF_COUNT);                  /* COUNT is version 3 only */
+    BAD(f.objects[0].family=HAO_SWMD_PACK);                  /* so is PACK */
+
+    /* Version 3 (parameter packs): a pack object [allocator, element],
+     * data [count, element], and a generic object keyed [descriptor, COUNT 1,
+     * the pack]: Tup<each T> over one element. */
+    struct packs {
+        hao_swmd_graph_header header;
+        hao_swmd_graph_image images[1];
+        hao_swmd_graph_object objects[2];
+        hao_swmd_graph_ref keys[5];
+        hao_swmd_graph_relocation relocations[2];
+        uint64_t data[8];
+    } pk={0};
+    pk.header=good.header;
+    pk.header.base.version=3;pk.header.base.file_size=sizeof pk;pk.header.base.records=2;pk.header.keys=5;pk.header.relocations=2;
+    pk.header.images_offset=offsetof(struct packs,images);pk.header.objects_offset=offsetof(struct packs,objects);
+    pk.header.keys_offset=offsetof(struct packs,keys);pk.header.relocations_offset=offsetof(struct packs,relocations);
+    pk.header.data_offset=offsetof(struct packs,data);
+    pk.objects[0]=(hao_swmd_graph_object){HAO_SWMD_PACK,0,2,0,0,1,0,16,0};
+    pk.objects[1]=(hao_swmd_graph_object){HAO_SWMD_GENERIC,2,3,2,1,1,16,48,16};
+    pk.keys[0]=(hao_swmd_graph_ref){HAO_SWMD_REF_CACHE,0,96,1};       /* the allocator, executable */
+    pk.keys[1]=(hao_swmd_graph_ref){HAO_SWMD_REF_GUEST,0,64,0};
+    pk.keys[2]=(hao_swmd_graph_ref){HAO_SWMD_REF_GUEST,0,32,0};
+    pk.keys[3]=(hao_swmd_graph_ref){HAO_SWMD_REF_COUNT,0,1,0};
+    pk.keys[4]=(hao_swmd_graph_ref){HAO_SWMD_REF_OBJECT,0,0,0};
+    pk.relocations[0]=(hao_swmd_graph_relocation){8,{HAO_SWMD_REF_GUEST,0,64,0}};
+    pk.relocations[1]=(hao_swmd_graph_relocation){24+8,{HAO_SWMD_REF_OBJECT,0,0,0}};
+    pk.data[0]=1;pk.data[4]=1;
+#define SEALP(x) (x).header.base.payload_hash=hao_swmd_hash(&(x),sizeof (x))
+    SEALP(pk);
+    assert(hao_swmd_graph_validate_entry(&pk,sizeof pk,&app,&view));
+#define BADP(change) do {struct packs f=pk;change;SEALP(f);assert(!hao_swmd_graph_validate_entry(&f,sizeof f,&app,&view));}while(0)
+    BADP(f.header.base.version=2);                          /* packs need version 3 */
+    BADP(f.objects[0].types=1);                             /* a pack has no type split */
+    BADP(f.objects[0].address_point=8);                     /* its value is never its storage */
+    BADP(f.objects[0].data_size=24;f.objects[1].data_offset=24;f.objects[1].data_size=40);   /* count + elements only */
+    BADP(f.keys[3].offset=64);                              /* a length above 63 */
+    BADP(f.keys[3].index=1);
+    BADP(f.keys[3].target=1);
+    BADP(f.keys[1].kind=HAO_SWMD_REF_COUNT;f.keys[1].offset=1); /* COUNT only in a generic key */
+    BADP(f.relocations[1].reference.kind=HAO_SWMD_REF_COUNT);   /* and never relocated */
+    BADP(f.objects[0].family=5);
     hao_swmd_identity cached=app;cached.cache[0]=1;
     assert(!hao_swmd_graph_validate_entry(&good,sizeof good,&cached,&view)); /* the caller binds no cache either */
     /* Optional's pinned structural ABI, checked before any record is admitted. */
@@ -62,6 +106,6 @@ int main(void)
     assert(!hao_swmd_optional_abi(d, 0x40400001)); /* no trailing flags */
     d[10]++; assert(!hao_swmd_optional_abi(d, 0x40400003)); /* extra key */
     d[10]--; d[9]++; assert(!hao_swmd_optional_abi(d, 0x40400003));
-    puts("PASS: region entry extent, identity, relocation and truncation admission; Optional ABI shape");
+    puts("PASS: region entry extent, identity, relocation and truncation admission; version 3 pack objects and COUNT keys; Optional ABI shape");
     return 0;
 }

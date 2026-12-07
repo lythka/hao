@@ -33,6 +33,13 @@
  * directly, outside any Swift cache: publishing one late could replace an
  * object the app already holds, so a late pass refuses them (GR_LATE) and
  * never tries what names them. Objects published by an earlier map are reused.
+ *
+ * A pack object (graph version 3, swmd_pack.h) answers no lookup: its value is
+ * Swift's own uniqued pack for its elements, obtained by `settle` only when
+ * every element is final, so it may be admitted late too. At check time its
+ * value may be provisional (an element is not registered yet); `settle` then
+ * runs in step 3, after the elements registered and before any object naming
+ * the pack has a value, and replaces the provisional word in those objects.
  */
 #ifndef HAO_SWMD_ADMIT_H
 #define HAO_SWMD_ADMIT_H
@@ -46,7 +53,7 @@
 enum {
     GR_OK, GR_DEPENDENCY, GR_KEY, GR_NO_GUEST_KEY, GR_RELOCATION, GR_ARGUMENTS,
     GR_GUEST_TYPE, GR_VALUE_WITNESSES, GR_KEY_MISMATCH, GR_GENERIC_LAYOUT,
-    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_COUNT
+    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_PACK, GR_COUNT
 };
 
 typedef struct {
@@ -62,7 +69,8 @@ typedef struct {
     uint8_t *ready;                  /* object: 0 untried, 1 accepted then registered, 2 refused */
     uint8_t *why;                    /* object: GR_* when refused */
     uint8_t *guest_keys;             /* object: its value's key depends on the guest image */
-    bool late;                       /* a pass after launch: publish generic objects only */
+    uint8_t *settled;                /* optional, object: its value is final (an earlier map's, or registered) */
+    bool late;                       /* a pass after launch: publish generic (and pack) objects only */
     void *ctx;
     /* References, relocations and argument normalization of one object; on
      * GR_OK *candidate is its storage and its request words are filled. */
@@ -72,6 +80,9 @@ typedef struct {
     const void *(*enroll)(void *ctx, unsigned object, uintptr_t constructor, const uintptr_t *request,
                           uintptr_t *state);
     void (*adopted)(void *ctx, uintptr_t value);
+    /* A pack object's final value, from its CANDIDATE (swmd_pack.h); false
+     * refuses it (GR_PACK) and what names it. Required when a graph has packs. */
+    bool (*settle)(void *ctx, unsigned object, uintptr_t candidate, uintptr_t *value);
 } hao_swmd_admission;
 
 /* Runs 1-3. false: no memory before anything was published (nothing is). On

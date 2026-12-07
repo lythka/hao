@@ -132,6 +132,34 @@ already holds, so later passes refuse them and everything that names them.
 The passes are a bounded retry, an optimization: a type completing after the
 last pass keeps being built by the runtime.
 
+#### Parameter packs
+
+A generic struct with a type pack (`struct Tup<each T>`, SwiftUI's
+`TupleContent`) is keyed by Swift as one length word per shape class, then
+each argument, a pack argument being a pointer to its elements, then each
+witness table or witness-table pack. Swift compares packs by their elements
+and stores in instantiated metadata the pointer
+`swift_allocateMetadataPack` (`swift_allocateWitnessTablePack`) returns for
+them: a never-freed table keyed by element identity. Entries holding such
+records are graph version 3 in a region of record version 3; a region without
+them stays version 2. Version 3 adds a pack object (key: the allocator, then
+the elements; data: the count, then the elements) and a length key word.
+`src/swmd_pack.c` checks a record's key against its descriptor's pack layout
+word for word. A pack object's value is never its storage: it is the
+allocator's answer for the elements, checked to be that count and those
+elements, obtained when every element is final (a static image reference or
+an object an earlier pass registered), otherwise after its elements
+registered and before anything naming it has a value, which then gets the
+canonical word. So the uniquing table never holds a candidate that could be
+withdrawn, and an admitted record's pack word is the one Swift's own
+instantiation stores. A pack record's provider entry compares every word by
+identity: registration, which passes exactly the canonical words, finds it;
+any other first requester misses and Swift builds as usual, after which
+registration withdraws the candidate. Pack objects answer nothing, need no
+guest key and may be admitted by later passes. Enums cannot have packs;
+classes over packs, value generics and native (cache) pack records are
+refused.
+
 The ABI basis is Swift's [metadata layout](https://github.com/swiftlang/swift/blob/main/include/swift/ABI/Metadata.h)
 and [cache implementation](https://github.com/swiftlang/swift/blob/main/stdlib/public/runtime/Metadata.cpp).
 Host tests cover the entry and region formats and the admission order with
@@ -163,6 +191,16 @@ threads ask meanwhile; the owner held before its lookup must adopt the
 published record, the one held after a miss must keep its own object, and
 every request must get the same object. `guest/swmd-interleave` runs the
 same holds on the host, where no provider answers.
+`tests/host/swmd_packs.c` writes a version 3 entry for compiled pack types
+(a struct over a pack whose element is another record, a witness-table
+pack, a generic nested in a pack context) and admits it with the runtime's
+own graph code against the real Swift runtime, arm64 and x86_64: accessors
+with on-stack packs, a mangled-name lookup and the provider all get the
+record; its packs equal the allocator's and an ordinary sibling's; the app's
+object first wins; a later pass reuses every record; threads asking first
+while a pass admits get one object; nine forced refusals (count, element,
+guest readiness, shape length, a pack word elsewhere, allocator, pack kinds,
+a class, version 2); behaviour equals a run without admission.
 
 ### Shared-cache prespecialization
 

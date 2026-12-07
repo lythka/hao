@@ -12,6 +12,8 @@
 #define HAO_SWMD_REGION_MAGIC "HAOSWRG"
 #define HAO_SWMD_REGION_VERSION 1u
 #define HAO_SWMD_REGION_RECORD_VERSION 2u   /* graph v2, include/hao/swmd_graph.h */
+/* A region holding parameter-pack records (graph v3) says 3; one without says 2. */
+#define HAO_SWMD_REGION_RECORD_VERSION_PACKS 3u
 #define HAO_SWMD_REGION_LAYOUT 1u
 #define HAO_SWMD_REGION_ENTRY_MAX (16u << 20)
 

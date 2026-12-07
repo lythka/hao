@@ -10,7 +10,10 @@ static bool section(uint64_t offset, uint64_t count, size_t width, size_t total,
 static bool reference(const hao_swmd_graph_view *v, const hao_swmd_graph_ref *r,
                       const hao_swmd_graph_object *owner, bool key)
 {
-    if (r->kind < HAO_SWMD_REF_NATIVE || r->kind > HAO_SWMD_REF_SCALAR) return false;
+    bool packs = v->header->base.version == HAO_SWMD_GRAPH_VERSION_PACKS;
+    if (r->kind < HAO_SWMD_REF_NATIVE || r->kind > (packs ? HAO_SWMD_REF_COUNT : HAO_SWMD_REF_SCALAR)) return false;
+    if (r->kind == HAO_SWMD_REF_COUNT)
+        return key && owner->family == HAO_SWMD_GENERIC && !r->index && !r->target && r->offset <= HAO_SWMD_PACK_MAX;
     if (r->kind == HAO_SWMD_REF_NATIVE) return r->index < v->header->images && !r->target;
     if (r->kind == HAO_SWMD_REF_OBJECT)
         return r->index < v->header->base.records && !r->offset && !r->target;
@@ -33,7 +36,7 @@ bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swm
         memcmp(identity->cache, zero, 16) || memcmp(identity->swift, zero, 16) ||
         size < sizeof(hao_swmd_graph_header) || size > HAO_SWMD_GRAPH_MAX_BYTES) return false;
     const hao_swmd_graph_header *h = bytes;
-    if (memcmp(h->base.magic, HAO_SWMD_MAGIC, 8) || h->base.version != HAO_SWMD_GRAPH_VERSION ||
+    if (memcmp(h->base.magic, HAO_SWMD_MAGIC, 8) || (h->base.version != HAO_SWMD_GRAPH_VERSION && h->base.version != HAO_SWMD_GRAPH_VERSION_PACKS) ||
         h->base.header_size != sizeof *h || memcmp(&h->base.identity, identity, sizeof *identity) ||
         h->base.file_size != size || h->base.reserved || h->reserved || !h->base.records ||
         h->base.records > HAO_SWMD_GRAPH_MAX_OBJECTS || h->images > 4096 ||
@@ -53,7 +56,13 @@ bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swm
     uint32_t keys = 0, relocations = 0;
     for (unsigned i=0;i<h->base.records;i++) {
         const hao_swmd_graph_object *o=&v.objects[i];
-        if (o->family < HAO_SWMD_GENERIC || o->family > HAO_SWMD_AUXILIARY ||
+        unsigned last = h->base.version == HAO_SWMD_GRAPH_VERSION_PACKS ? HAO_SWMD_PACK : HAO_SWMD_AUXILIARY;
+        /* A pack: [allocator, elements] key, [count, elements] data, no
+         * type split, address point 0 (its value is never this storage). */
+        if (o->family == HAO_SWMD_PACK &&
+            (o->types || o->address_point || o->key_count - 1u > HAO_SWMD_PACK_MAX ||
+             o->data_size != 8ull * o->key_count)) return false;
+        if (o->family < HAO_SWMD_GENERIC || o->family > last ||
             !o->key_count || o->key_count > 64 || o->key_start != keys ||
             o->key_count > h->keys-keys || o->types > o->key_count-1 ||
             (o->family == HAO_SWMD_WITNESS && o->key_count != 2) ||
