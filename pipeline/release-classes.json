@@ -705,8 +705,9 @@
   "swift_metadata_catalog": {
    "class": "ours",
    "publish": "file",
+   "magic": "HAOSWCAT",
    "producer": "src/build cache-builder",
-   "reason": "Deterministic gzip of 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code."
+   "reason": "The binary Swift metadata catalog (src/cache/shared-cache/CATALOG-FORMAT.md), converted deterministically from the private JSON catalog: 26B131 image UUID/section/offset references and runtime-built metadata with pointers removed; no executable code. The JSON form is never published."
   },
   "hao_runtime_fold_catalog": {
    "class": "ours",

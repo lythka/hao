@@ -53,6 +53,12 @@ def main():
         from dyld_rebuild.guest_records import REPORT_VERSION
         print(json.dumps(dict(bytes=len(data), report_version=REPORT_VERSION, catalogs=reports)))
         return 0
+    if len(sys.argv)>1 and sys.argv[1]=='class-registration':
+        # make class-registration FAMILY: the built family's class registration table read back (exit 1 on a problem)
+        from dyld_rebuild.swift_dependency_install import class_registration_readback
+        summary, problems = class_registration_readback(sys.argv[2])
+        print(json.dumps(dict(summary, problems=problems)))
+        return 1 if problems else 0
     if len(sys.argv)>1 and sys.argv[1]=='provider-abi':
         # make provider-abi [--runtime CHECKOUT [--ref REF] [--write]]: the vendored provider ABI equals hao-runtime's
         from dyld_rebuild.runtime_abi import main as abi_main
@@ -97,10 +103,20 @@ def main():
     parser.add_argument('--toolchain', type=Path, help='developer fallback: output of toolchain/toolchain')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--work', type=Path, required=True)
+    parser.add_argument('--development-class-records', action='store_true',
+                        help='development only: install hao-added generic class records before review accepts them '
+                             '(METADATA contract 4.3); only from a development builder bundle (DEVELOPMENT.json), and '
+                             'the family\'s build.json marks it never shippable')
     parser.add_argument('--keep-work', action='store_true',
                         help='keep WORK/build (about 21 GB) and an exported source.img after the family is written; '
                              'by default they are removed')
     args = parser.parse_args()
+    if args.development_class_records:
+        from dyld_rebuild.artifacts import REPO as builder_root
+        from dyld_rebuild import swift_class
+        if not (builder_root / 'DEVELOPMENT.json').is_file():
+            raise SystemExit('make: --development-class-records needs a development builder bundle (DEVELOPMENT.json)')
+        swift_class.DEVELOPMENT = 'native class records before acceptance (never shippable)'
     if args.toolchain:
         os.environ['CACHE_TOOLCHAIN'] = str(args.toolchain.resolve())
     export_gb = 0                           # an image repository is exported whole into WORK first

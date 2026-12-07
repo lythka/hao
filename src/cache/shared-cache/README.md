@@ -57,7 +57,7 @@ A provider's bytes come from the System given, at the path its feature names. A 
 file outside the System for a provider (`"sources": {"NAME": {"path": FILE, "sha256": HASH}}`), for example a
 library built after the image; the hash is checked before the build.
 
-`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`; `src/build cache-builder` makes it from the recorder's rows) for the
+`--swift-catalog CATALOG` adds Swift prespecialized metadata from a catalog (row `swift_metadata_catalog`: the binary catalog of CATALOG-FORMAT.md, which `src/build cache-builder` converts from the JSON `make swift-filter` makes of the recorder's rows; the user-path builder reads only the binary, this command also the JSON) for the
 same Mach-O build (it is captured on the target, a 26B131 x86_64 system); its entries go into libswiftCore's
 pointer-keyed table next to Apple's. Without it (`--no-swift-catalog`) Apple's entries are kept as they are.
 
@@ -120,7 +120,10 @@ The Swift metadata recorder (capture from launch, census, request graphs, expans
 and replay that verify each record on an x86_64 Mac) is private. This producer consumes its pinned outputs only:
 the rows `swift_catalog_expanded`, `swift_catalog_allocation` and `swift_catalog_replay`, which `make swift-filter`
 (run by `src/build cache-builder`) turns into `swift_metadata_catalog`, and guest catalogs for `--swift-guest-catalog`
-and `make guest-region`.
+and `make guest-region`. Types whose images only a Mac Catalyst process loads (the `/System/iOSSupport` frameworks
+of Weather, Maps and the other Catalyst apps) are replayed in a Catalyst process: their layout and replay are the
+rows `swift_catalog_allocation_maccatalyst` and `swift_catalog_replay_maccatalyst` (both or neither), passed to
+`make swift-filter --partition`; a record is kept only when every replay holding it passed it.
 
 Guest catalogs may carry parameter-pack records (`metadata-pack`, `witness-pack`; hao-runtime docs/swift-metadata.md,
 "Parameter packs"): a pack generic's key keeps Swift's argument layout, its shape-class lengths as `count` words and

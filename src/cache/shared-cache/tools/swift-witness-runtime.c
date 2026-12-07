@@ -248,15 +248,21 @@ static const void *hao_metadata_catalog(const struct MetadataRuntime *runtime,co
     key[i]=i<shape->types ? arguments[i] : *(const void *const *)arguments[i];
   return runtime->lookup(runtime->table,descriptor,shape->count,key);
 }
+// A hit that is one of hao's generic class records is returned only after its Objective-C registration in this
+// process completed (swift-class-registration.h: once per record, its superclass record first); Swift runs no
+// completion for a prespecialization hit, so this is where Swift's objc_readClassPair would have been. A record
+// whose registration failed is never returned: 0, and Swift constructs the key itself.
+__attribute__((used)) const int hao_class_registration=1;   // the producer installs class records only with this
 const void *hao_metadata_lookup(const void *descriptor,const void *const *arguments) {
   const struct MetadataRuntime *runtime=&hao_metadata_runtime;
   const void *found=runtime->original(descriptor,arguments);
-  if(found)return found;
+  if(found)return hao_class_ready(&runtime->classes,found);
   found=hao_swmd_provider_find(&hao_swmd_extension,HAO_SWMD_GENERIC,
                               (uintptr_t)descriptor,0,(const uintptr_t *)arguments);
   if(found)return found;
   found=hao_metadata_catalog(runtime,descriptor,arguments);
-  return found ? found : hao_swmd_provider_miss(&hao_swmd_extension,descriptor,arguments);
+  if(found)return hao_class_ready(&runtime->classes,found);
+  return hao_swmd_provider_miss(&hao_swmd_extension,descriptor,arguments);
 }
 
 #include "hao/swmd_provider.c"

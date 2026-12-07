@@ -176,7 +176,7 @@ ASSETS = {
     'metal_argbuf': target('argbuf', 'iCBE.dylib', 'libargbuf.dylib'),
     'llvm_disasm': target('llvm-disasm', 'libhao-x86-disasm.dylib'),
     'shared_cache_builder': target('cache-builder', 'cache-builder.tar.gz'),
-    'swift_metadata_catalog': target('cache-builder', 'swift-catalog.json.gz'),
+    'swift_metadata_catalog': target('cache-builder', 'swift-catalog.bin'),
     'metal_compiler_compat': live_text('compiler-service'),
     'live_text_framework': live_text('framework'),
     'metal27_installed': metal27,

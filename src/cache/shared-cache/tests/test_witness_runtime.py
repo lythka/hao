@@ -142,7 +142,7 @@ int main(void) {
   const void *witnessA[]={&conformance},*witnessB[]={&conformance},*witnessOther[]={&otherConformance};
   const void *metadataArgs[]={&type,witnessA};
   const struct MetadataShape shapes[]={{&descriptor,1,2}};
-  hao_metadata_runtime=(struct MetadataRuntime){&mode,&normalizedHit,lookup,originalMetadata,shapes,1};
+  hao_metadata_runtime=(struct MetadataRuntime){&mode,&normalizedHit,lookup,originalMetadata,shapes,1,{0,0,0,0,0,0}};
   mode=2;
   assert(hao_metadata_lookup(&descriptor,metadataArgs)==&normalizedHit);
   metadataArgs[1]=witnessB;

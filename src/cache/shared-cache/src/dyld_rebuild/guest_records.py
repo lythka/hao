@@ -60,14 +60,15 @@ def portable(ref):
     return dict(ref)
 
 
-def left_out_report(records, selected, own_guest, guest_key, installed, packs, classes):
+def left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes=frozenset()):
     """Why each left-out record is left out, and the missing dependencies behind it (report version 2).
 
     Returns dict(left_out_by_reason, missing, missing_by_reason, left_out_records). A missing dependency is a root
     cause, named by portable identity: a native-only record (the record: kind, name, key, and its id in this catalog,
     which the native step turns into a constructor of the stock cache), a record the region cannot carry (its kind,
     name and reason), an unnamed object of the capture's cache (cache UUID and offset, and the records naming it) or
-    a native catalog record this family does not install (its identity). Each lists how many left-out records it
+    a native catalog record this family does not install (its identity) or a native generic class record, which a
+    guest record may not name (reason `native class`, METADATA-CONTRACT 4.3). Each lists how many left-out records it
     blocks (`blocks`; `blocks_app` those whose key depends on the app) and for how many it is the only cause
     (`only`, `only_app`). Native-only records that block nothing are only counted (left_out_by_reason).
     left_out_records: [record id, reason, [indices into missing]] per other left-out record."""
@@ -145,7 +146,11 @@ def left_out_report(records, selected, own_guest, guest_key, installed, packs, c
                     missing[i]['named_by'].append(dict(record=rid, name=row.get('name'), where=where))
                 found.append(i)
             elif 'catalog_record' in ref:
-                if ref['catalog_record'] not in installed:
+                if ref['catalog_record'] in native_classes:
+                    reasons.append('native class')
+                    found.append(item(('catalog', ref['catalog_record']),
+                                      dict(reason='native class', catalog_record=ref['catalog_record'])))
+                elif ref['catalog_record'] not in installed:
                     reasons.append('catalog record not installed')
                     found.append(item(('catalog', ref['catalog_record']),
                                       dict(reason='catalog record not installed', catalog_record=ref['catalog_record'])))
@@ -205,12 +210,16 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed, packs=False, classes=False):
+def entry(catalog, decode, base, installed, packs=False, classes=False, native_classes=frozenset()):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
     the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
     PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them.
     CLASSES: the family's runtime admits generic class records (entry feature FEATURE_CLASSES); without it they are
-    left out, with everything naming them, and the app's other records keep a feature-free entry."""
+    left out, with everything naming them, and the app's other records keep a feature-free entry.
+    NATIVE_CLASSES: identities of the native catalog's generic class records. A guest record naming one (a
+    catalog_record reference in its key or pointers) would embed a class the cache runtime registers only when its
+    own lookup returns it (swift-class-registration.h): it is left out, with everything depending on it (the metadata
+    contract, section 4.3); the report counts them (`native_class`)."""
     require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
             'not a schema 2 guest metadata catalog')
     guest, cdhash, hash_type = app_identity(catalog)
@@ -226,7 +235,7 @@ def entry(catalog, decode, base, installed, packs=False, classes=False):
 
     def external(ref):
         if 'catalog_record' in ref:
-            return ref['catalog_record'] in installed
+            return ref['catalog_record'] in installed and ref['catalog_record'] not in native_classes
         if 'cache_object' in ref:
             return False                                   # a source-cache offset: never portable
         if 'guest' in ref:
@@ -259,9 +268,11 @@ def entry(catalog, decode, base, installed, packs=False, classes=False):
              for ref in r['key'] + [p['ref'] for p in r['pointers']] if 'owned' in ref}
     selected = [r for r in selected if r['record_kind'] not in PACKS or r['id'] in named]
     class_rows = sum(r['record_kind'] == 'generic-class' for r in selected)
+    naming = sum(any(r.get('catalog_record') in native_classes for r in row['key'] + [p['ref'] for p in row['pointers']])
+                 for row in records.values())
     report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows,
-                  report_version=REPORT_VERSION)
-    report.update(left_out_report(records, selected, own_guest, guest_key, installed, packs, classes))
+                  native_class=naming, report_version=REPORT_VERSION)
+    report.update(left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes))
     if not selected:
         return None, [], report
     indices = {r['id']: i for i, r in enumerate(selected)}
@@ -317,25 +328,67 @@ def entry(catalog, decode, base, installed, packs=False, classes=False):
     return bytes(blob), sorted(images), report
 
 
+def bind_installed_dependencies(catalog, installed_by_key):
+    """CATALOG with each reference to one of its native-only rows (nothing in the row depends on the app) that the
+    family installs rewritten as a catalog_record reference to that installed object, and {identity: address} for
+    them. INSTALLED_BY_KEY(rows) gives {row id: address} for the rows the family's tables hold under the rows' own
+    keys (swift_graph.installed_identities): a guest capture and the native catalog name the same constructor with
+    different record ids, so a native row is found by its key, never its id. Class rows are not bound (the metadata
+    contract, section 4.3: a native class record is reached only through its own lookup)."""
+    records = {r['id']: r for r in catalog['records']}
+    memo = {}
+
+    def native(rid, stack=()):
+        if rid not in memo:
+            ok = rid in records and rid not in stack
+            for ref in (records[rid]['key'] + [p['ref'] for p in records[rid]['pointers']]) if ok else ():
+                if 'guest' in ref or 'bridge' in ref or ('owned' in ref and not native(ref['owned'], stack + (rid,))):
+                    ok = False
+                    break
+            memo[rid] = ok
+        return memo[rid]
+
+    rows = [dict(r, name=r.get('name') or rid) for rid, r in records.items()
+            if native(rid) and r['record_kind'] != 'generic-class'
+            and all('image' in k or 'scalar' in k or 'owned' in k for k in r['key'])]
+    found = installed_by_key(rows)
+    if not found:
+        return catalog, {}
+    name = lambda rid: 'guest-native#' + rid
+    def rebind(ref):
+        return dict(catalog_record=name(ref['owned'])) if 'owned' in ref and ref['owned'] in found else ref
+    out = dict(catalog, records=[dict(r, key=[rebind(k) for k in r['key']],
+                                      pointers=[dict(p, ref=rebind(p['ref'])) for p in r['pointers']])
+                                 for r in catalog['records']])
+    return out, {name(rid): address for rid, address in found.items()}
+
+
 def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classes=False):
     """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
     catalog resolved against that family; native catalog records found by identity where that family installed them
-    (NATIVE_CATALOG: the catalog the family was built from). PACKS and CLASSES as in entry()."""
+    (NATIVE_CATALOG: the catalog the family was built from), and the guest catalog's own native-only rows by their keys
+    (bind_installed_dependencies). PACKS and CLASSES as in entry()."""
     import json
     from pathlib import Path
     from .guest_region import build_region, region_file
     from .loader_generation import LoaderFamily
     from .swift_graph import installed_identities
     from .swift_metadata import References
-    native = json.loads(Path(native_catalog).read_text())
+    from .swift_catalog_binary import load_any
+    native = load_any(native_catalog)
     family = LoaderFamily(Path(cache))
     try:
         refs = References(family)
         installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
+        native_classes = frozenset(r['id'] for r in native['records'] if r.get('record_kind') == 'generic-class')
         entries, images, reports = [], set(), []
         for path in guest_catalogs:
-            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, packs,
-                                       classes)
+            catalog, bound = bind_installed_dependencies(
+                json.loads(Path(path).read_text()),
+                lambda rows: installed_identities(rows, family, refs, by_id=True))
+            blob, used, report = entry(catalog, refs.decode, refs.base, {**installed, **bound}, packs, classes,
+                                       native_classes)
+            report['bound_native'] = len(bound)
             reports.append(dict(report, catalog=str(path)))
             if blob:
                 entries.append(blob)

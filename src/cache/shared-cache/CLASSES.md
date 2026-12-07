@@ -64,6 +64,19 @@ pinned Swift source (`third_party/swift`) or a run; INFERRED means reasoned.
    first use. A record must not carry those flags, and a key must not also have a compiler canonical
    prespecialization.
 
+8. **Completion's one effect outside the record: field offset globals.** A generic class's completion also stores
+   each field's offset into that field's global offset variable when the field's offset does not depend on generic
+   arguments and the global differs (Metadata.cpp `initGenericObjCClass`; IRGen ConstantDirect and NonConstantDirect
+   access, GenClass.cpp `getFieldAccess`), and code reaches such a field through the global, not the metadata. IRGen
+   names each global in the pattern RO data's ivar entry (`buildIvar`; null for fields reached through the offset
+   vector). A record runs no completion, so the registration does it: after `objc_readClassPair`, before the record
+   is marked registered, it writes each listed global that does not already hold the record's offset
+   (swift-class-registration.h; the producer lists them per record, `swift_class.field_offset_writes`,
+   `swift_dependency_install.class_globals`). A global outside writable data (`__DATA`, `__DATA_DIRTY`) that would
+   need a write refuses the class. Without it, `Regex<Substring>.Program.ProgramBox` (global still at its static 0)
+   stored its `MEProgram` over its own isa and refcount (the 2026-12-07 hardware crashes in
+   `Regex.Program.__deallocating_deinit`). Apple's 1,178 entries have no such globals.
+
 ## Record and generator
 
 `src/dyld_rebuild/swift_class.py`. A record is Swift's allocation (layout-string, destroyer and
@@ -93,6 +106,65 @@ carries `canonical_list: checked`, which the generator requires for such descrip
 Refused for now, each reported per root: resilient superclasses and negative immediate members (bounds
 known only at run time: 10 of Apple's entries), singleton or foreign initialization anywhere in the
 chain, packs and values.
+
+## The native catalog path (2026-12-07)
+
+**Not shipped yet.** `swift_class.NATIVE_CLASS_RECORDS_ACCEPTED` is False until review accepts the metadata
+contract, section 4.3: `swift_dependency_install.prepare` refuses a catalog holding a hao-added class record, and the
+recorder's `coverage-run --classes` stops before the builder bundle, pinned rows and family.
+
+**Registration before return.** Swift runs no completion for a prespecialization hit, so it never calls
+`objc_readClassPair` for one. The producer lists every hao-added class record (not Apple's entries) in the witness
+runtime's data page (`MetadataRuntime.classes`: sorted addresses, one state word each, `objc_readClassPair`,
+`sched_yield`, `pthread_self`, `dyld_image_header_containing_address`, objc_image_info {0, 0} as Swift's own `swift_instantiateObjCClass`; `witness_runtime.recipe(classes=)`), and installs the metadata redirect
+whenever the list is non-empty. `hao_metadata_lookup` passes every hit through `hao_class_ready`
+(`tools/swift-class-registration.h`): a listed record is returned only after it was registered in this process
+(once; its listed superclass record first; other threads wait), and a record whose registration failed is never
+returned (0: Swift constructs the key). A superclass that is not listed must lie in an image the process loaded; a
+lookup that re-enters on the registering thread is refused, not waited for. The runtime object marks this with `hao_class_registration`; the recipe
+refuses class records without it. `tests/test_class_registration.py` runs it against the real Swift and Objective-C
+runtimes on arm64 and x86_64 and through the compiled redirect (held registration: nothing returned; refusal: 0 for
+the record and its subclass, for good), and four mutants of the header each fail it.
+
+Only the lookup of the class record itself (or a listed subclass) registers it, so nothing else may embed one:
+`swift_class.class_edge_violations` (a record naming a class record other than as a class record's superclass) is
+left out with its dependents by swift-filter (`class_edge`) and refused by `swift_metadata.prepare`, and
+`guest_records.entry` leaves out a guest record naming a native class record (`native_class`). The entry point
+never downgrades a class-carrying catalog to the legacy table path; `class_registration` lists every class row inside
+the build's allocation (aliases once), exempts Apple's own entries only by their source-table keys, and refuses a
+superclass that is neither listed, Apple's nor image-backed.
+
+**Development family (never shippable).** To exercise the registration table in a real family and on a target before
+acceptance: a development builder bundle (`package-user-inputs --development-helper runtime-object=... --development-helper
+witness-template=...`: the source-built runtime that registers class records; `DEVELOPMENT.json` at its root) and
+`cachebuild.host_build(development=True)` (the producer's `make --development-class-records`, accepted only from such a
+bundle). The family's build.json carries `development`; `host_build` keeps it only (no spec, no pin), `keep` and
+`family_store.seed` never store it, `family_store.check_entry` refuses it as an install input, a normal build refuses a
+development bundle, and release-cut refuses a development bundle as an asset. `make class-registration FAMILY` reads the
+built table back (every record unrealized and writable, states and owners 0 and writable, image info {0, 0}, the
+runtime's fields, the redirect). The recorder's `coverage-run development` (or `all --classes --development-classes`)
+drives it.
+
+Everything else is checked before a record enters the catalog (the recorder's `coverage-run --classes`):
+- **Layout-string slot.** Swift never writes a class's layout-string word unless its descriptor has a layout string
+  (`initializeClassMetadataFromPattern`); the record holds 0 there (Apple's entries do), whatever the allocator left
+  in the capture. A class with a layout string is refused.
+- **Native equality in the replay.** The recorder's replay compares each class record word for word with Swift's own
+  second construction of its key in the replay process (the descriptor's instantiation and completion functions,
+  outside the metadata cache), then realizes it and reads it back through Objective-C (superclass, instance size,
+  ivar offsets, its lazy name looked up by `objc_lookUpClass`). Its `class_check` lines are the evidence:
+  `swift_filter.classify` rejects a class record (`abi_family: generic-class` in the layout, `swift_kinds.abi_tag`)
+  without a passing one (`class_check`), with everything that refers to it.
+- **Installed readback.** `swift_installed.records` requires `check_record` of every installed class record (and
+  the installed replay repeats the native comparison against the installed family).
+- **Field offset globals (obligation 8).** `generic_class` refuses a class whose field offset global needs a write
+  outside writable data (left out with its dependents); `check_record` reports a global the registration table does not
+  set, so `make class-registration FAMILY` fails such a family. The replay cannot see it: its own construction runs
+  the completion, which writes the global.
+- **Object lifecycle.** With `SWIFT_CLASS_CATALOG`, `tests/test_class_registration.py` serves a catalog's
+  `_StringProcessing` class records through the compiled redirect and registration and makes, uses and destroys real
+  `Regex` objects (`tests/swift-class-lifecycle.c`, `.swift`) with the field offset globals the registration sets:
+  they must match plain Swift, and without those writes a record that needs one must not survive.
 
 ## Pending on the target
 

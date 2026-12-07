@@ -112,6 +112,22 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(portable.document['objects']['f']['key'], [dict(kind='scalar', value=0x4000000)])
         self.assertEqual(portable.catalog(), catalog)
 
+    def test_owned_reference_addend_round_trips(self):
+        """A class record's metaclass superclass is its superclass record's metaclass: the record plus an addend. The
+        graph keeps the addend (losing it pointed the metaclass chain at the superclass class: CLASSES.md)."""
+        base = dict(id='b', name='Base', record_kind='generic-class', key=[reference(0)], data='00'*64,
+                    metadata_offset=24, pointers=[])
+        sub = dict(id='s', name='Sub', record_kind='generic-class', key=[reference(8)], data='00'*64,
+                   metadata_offset=24, pointers=[dict(offset=32, ref=dict(owned='b')),
+                                                 dict(offset=56, ref=dict(owned='b', addend=104))])
+        catalog = dict(schema=4, kind='swift-dependency-catalog', source_cache_uuid='source',
+                       loads=['/Swift'], records=[base, sub], witnesses=[])
+        portable = graph()
+        portable.import_catalog(catalog)
+        self.assertEqual(portable.document['objects']['s']['payload']['relocations'][1]['target'],
+                         dict(kind='object', target='b', addend=104))
+        self.assertEqual(portable.catalog(), catalog)
+
     def test_full_existing_catalog_round_trip(self):
         store = os.environ.get('SHARED_CACHE_STORE')
         path = Path(store or '/nonexistent') / 'artifacts/swift-dependencies-25G332-20261031-6a4c9b536c3d/catalog.json'

@@ -16,6 +16,75 @@ import struct
 
 from .exports import Refusal, require
 
+# hao-added generic class records in a native catalog: not shipped until review accepts their per-process
+# registration before return (the metadata contract, section 4.3, and its review, binding). Until then no
+# family is built with one (swift_dependency_install.prepare) and the recorder's coverage-run stops before the builder.
+NATIVE_CLASS_RECORDS_ACCEPTED = False
+
+# A development family (never shippable) may carry them before acceptance, to validate the registration table in a
+# real family and on a target: only from a development builder bundle (package-user-inputs --development-helper:
+# DEVELOPMENT.json at its root) run with `make --development-class-records`, which sets this. Its build.json says
+# so, and pinning, seeding, the install recipe and release-cut all refuse it.
+DEVELOPMENT = None
+
+
+def class_records_allowed():
+    """Whether this build may install hao-added class records: accepted, or a development build."""
+    return NATIVE_CLASS_RECORDS_ACCEPTED or DEVELOPMENT is not None
+
+def superclass_edges(row, records):
+    """{pointer offset: allowed reference} of the two edges a class record RECORDS[...] may have to another class
+    record: its superclass slot (address point + 8) naming its superclass record without an addend, and its metaclass's
+    superclass slot (the metaclass is where the record's isa, a `local` reference, points; + 8) naming that same
+    superclass record plus the superclass's own metaclass offset from its address point. Empty for a record that is
+    not a class, has no superclass record, or whose metaclass or the superclass's cannot be read from the rows."""
+    if row.get('record_kind') != 'generic-class':
+        return {}
+    point = row['metadata_offset']
+    slots = {p['offset']: p['ref'] for p in row.get('pointers', [])}
+    superclass = slots.get(point + 8, {})
+    target = records.get(superclass.get('owned'))
+    if target is None or target.get('record_kind') != 'generic-class' or 'addend' in superclass:
+        return {}
+    isa, target_isa = slots.get(point, {}), {p['offset']: p['ref'] for p in target.get('pointers', [])}.get(
+        target['metadata_offset'], {})
+    edges = {point + 8: dict(owned=target['id'])}
+    if 'local' in isa and 'local' in target_isa:
+        edges[isa['local'] + 8] = dict(owned=target['id'], addend=target_isa['local'] - target['metadata_offset'])
+    return edges
+
+
+def class_edge_violations(catalog):
+    """{record id: reason} of the catalog records (and witnesses) that name a generic class record other than through
+    exactly one of the two superclass edges of a class record (superclass_edges), or that carry an addend on any
+    other reference (an addend, even 0, is only the metaclass superclass edge's).
+
+    The cache runtime registers a class record only when a lookup returns that record itself (or a subclass record
+    names it as superclass); any other record embedding its address (an argument of a generic value or class, a
+    witness table, a tuple, a guest record) would hand Swift the class without that registration. Such records are
+    left out of a catalog, with everything that depends on them, until a readiness path covers those edges (the
+    metadata contract, section 4.3). The filter, the producer entry and the recorder's gate share this predicate."""
+    records = {r['id']: r for r in catalog['records']}
+    classes = {i for i, r in records.items() if r.get('record_kind') == 'generic-class'}
+    found = {}
+    for row in catalog['records'] + catalog.get('witnesses', []):
+        for ref in row.get('key', []):
+            if 'addend' in ref:
+                found.setdefault(row['id'], 'an addend in its key')
+            elif 'owned' in ref and ref['owned'] in classes:
+                found.setdefault(row['id'], 'names a class record in its key')
+        allowed = superclass_edges(row, records) if row['id'] in classes else {}
+        for pointer in row.get('pointers', []):
+            ref = pointer['ref']
+            if allowed and allowed.get(pointer.get('offset')) == ref:
+                continue
+            if 'addend' in ref:
+                found.setdefault(row['id'], 'an addend on a field that is not its metaclass superclass edge')
+            elif 'owned' in ref and ref['owned'] in classes:
+                found.setdefault(row['id'], 'embeds a class record other than as its superclass')
+    return found
+
+
 CLASS_KIND = 16
 HEADER_WORDS = 10          # isa, superclass, cache[2], data, flags, size, class size, description, ivar destroyer
 OBJC_CLASS_WORDS = 5       # metaclass object: isa, superclass, cache[2], data
@@ -125,6 +194,7 @@ def class_layout(read, descriptor):
     pattern = layout['pattern']
     pattern_flags = _u32(read, pattern + 8)
     require(not pattern_flags & 2, 'class pattern has trailing flags')
+    require(not pattern_flags & (1 << 31), 'class pattern has an immediate-members pattern')
     require(pattern_flags & 1, 'class pattern has no extra data (no Objective-C RO data)')
     ro, metaclass, meta_ro = _u16s(read, pattern + 24, 3)
     extra_offset, extra_size = _u16s(read, pattern + 36, 2)
@@ -133,6 +203,55 @@ def class_layout(read, descriptor):
     require(all(a + n <= b for (a, n), (b, _) in zip(spans, spans[1:])) and spans[-1][0] + spans[-1][1] <= extra,
             'class pattern RO data and metaclass overlap or exceed the extra data')
     return dict(layout, extra=extra, ro=ro, metaclass=metaclass, meta_ro=meta_ro)
+
+
+def field_offset_globals(read, ptr, layout):
+    """[(field, address)]: the global field offset variables a generic class's completion writes.
+
+    IRGen points the pattern RO data's ivar entry of each field whose offset does not depend on generic arguments
+    at the field's global offset variable (GenClass.cpp buildIvar: ConstantDirect and NonConstantDirect access),
+    and leaves it null otherwise; Swift's completion stores the computed offset into each such global when it
+    differs (Metadata.cpp initGenericObjCClass). Code reaches the field through that global, not the metadata.
+    `ptr(address)` reads a relocated pointer of the cache.
+    """
+    pattern = layout['pattern']
+    extra_pattern = _relative(read, pattern + 32)
+    extra_offset, extra_size = _u16s(read, pattern + 36, 2)
+    require(extra_pattern and extra_offset <= layout['ro'] and layout['ro'] + RO_WORDS <= extra_offset + extra_size,
+            'class RO data is not in its extra-data pattern')
+    ivars = ptr(extra_pattern + 8 * (layout['ro'] - extra_offset) + 48)
+    if not ivars:
+        return []
+    entsize, count = struct.unpack('<II', bytes(read(ivars, 8)))
+    require(entsize == IVAR_ENTRY and count == layout['fields'], 'class pattern ivar list differs from the descriptor')
+    found = ((i, ptr(ivars + 8 + IVAR_ENTRY * i)) for i in range(count))
+    return [(i, address) for i, address in found if address]
+
+
+WRITABLE_SEGMENTS = ('__DATA', '__DATA_DIRTY')    # mapped writable in every process (not __DATA_CONST, not __TEXT)
+
+
+def field_offset_writes(read, ptr, layout, offsets, segment, written=None):
+    """(writes, problems). A record is served Complete, so Swift never runs its completion: each field offset global
+    still holding another value than the record's offset (in the cache file, as each process maps it) is a write the
+    registration must make (swift-class-registration.h), [(address, offset)]. One the registration cannot make is a
+    problem: outside a writable data segment (SEGMENT(address) names its segment), or, with WRITTEN (the installed
+    table's {address: offset}), not listed there."""
+    writes, problems = [], []
+    for field, address in field_offset_globals(read, ptr, layout):
+        value = struct.unpack('<Q', bytes(read(address, 8)))[0]
+        if value == offsets[field]:
+            continue
+        where = segment(address)
+        if where not in WRITABLE_SEGMENTS:
+            problems.append(f'field {field} offset global {address:#x} holds {value:#x}, the record {offsets[field]:#x}, '
+                            f'and lies in {where} (only Swift\'s completion, which a record skips, writes it)')
+        elif written is not None and written.get(address) != offsets[field]:
+            problems.append(f'field {field} offset global {address:#x} holds {value:#x}, the record {offsets[field]:#x}, '
+                            'and the registration table does not set it')
+        else:
+            writes.append((address, offsets[field]))
+    return writes, problems
 
 
 def member_roles(layouts):
@@ -188,6 +307,11 @@ def generic_class(row, address, reference, refs, slide):
             header[7] >> 32 == point_bytes, 'class size or address point differs from its bounds')
     require(header[1] and header[1] == row['superclass'], 'class has no superclass')
     require(header[4] & SWIFT_STABLE, 'class is not Swift-stable metadata')
+    # Fields reached through global offset variables: only completion sets those, and a record skips it; the
+    # registration writes the ones in writable data (swift-class-registration.h), any other refuses the class.
+    offsets = [words[point + layout['field_offset'] + i] for i in range(layout['fields'] if layout['field_offset'] else 0)]
+    _, problems = field_offset_writes(read, refs.ptr, layout, offsets, refs.segment)
+    require(not problems, 'class ' + '; '.join(problems))
     require(not header[5] & STATIC_SPECIALIZATION, 'class is a compiler static specialization')
     extra = point + layout['positive']
     metaclass, ro, meta_ro = (extra + layout[k] for k in ('metaclass', 'ro', 'meta_ro'))
@@ -205,8 +329,12 @@ def generic_class(row, address, reference, refs, slide):
     def own(word, target_word, low=0):
         keep(word, dict(local=8 * target_word + low))
     empty = refs.encode(unslid(row['empty_cache']))
-    # Prefix: layout string, heap destroyer, value witnesses.
+    # Prefix: layout string, heap destroyer, value witnesses. Swift never writes the layout-string slot of a class
+    # whose descriptor has no layout string (initializeClassMetadataFromPattern; the allocator's earlier bytes stay
+    # there) and nothing reads it: the record holds 0 there, as Apple's prespecialized classes do.
     for word in range(point - layout['negative'], point - 2):
+        if word == point - 3 and not layout['layout_string']:
+            words[word] = 0
         require(not words[word], 'class layout string or unknown prefix word')
         local.add(word)
     image(point - 2, executable=True, nullable=False)
@@ -314,10 +442,12 @@ def generic_class(row, address, reference, refs, slide):
                 metadata_offset=point_bytes, data=data.hex(), pointers=pointers)
 
 
-def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
+def check_record(read, ptr, metadata, *, empty_cache, descriptor=None, segment=None, written=None):
     """Readback of an installed class record: the unrealized form Objective-C realizes lazily.
 
-    `read(address, size)` gives bytes and `ptr(address)` a relocated pointer of the cache being checked.
+    `read(address, size)` gives bytes and `ptr(address)` a relocated pointer of the cache being checked. A field offset
+    global that does not hold the record's offset must lie in writable data (SEGMENT(address): its segment, when known)
+    and be set by the registration table (WRITTEN: {address: offset}; none when not given).
     Returns a list of problems (empty when the record has Apple's prespecialized-class shape).
     """
     problems = []
@@ -373,6 +503,14 @@ def check_record(read, ptr, metadata, *, empty_cache, descriptor=None):
                 for i in range(count if entsize == IVAR_ENTRY else 0):
                     check(q(ivars + 8 + IVAR_ENTRY * i) == vector + 8 * i,
                           'ivar offset is not its field offset slot')
+    if layout['field_offset']:
+        offsets = [struct.unpack('<Q', bytes(read(metadata + 8 * (layout['field_offset'] + i), 8)))[0]
+                   for i in range(layout['fields'])]
+        try:
+            problems.extend(field_offset_writes(read, ptr, layout, offsets, segment or (lambda a: '__DATA'),
+                                                written if written is not None else {})[1])
+        except Refusal as error:
+            problems.append(f'field offset globals: {error}')
     return problems
 
 

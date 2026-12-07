@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path
 import plistlib
+import struct
 import sys
 import tarfile
 import tempfile
@@ -108,8 +109,9 @@ class CacheBuild(unittest.TestCase):
 
     def test_failed_producer_cannot_write_verified_result(self):
         workspace=self.root/'work'; workspace.mkdir()
-        catalog=self.root/'catalog.gz'
-        with gzip.open(catalog,'wt') as f: json.dump({'source_cache_uuid':self.spec['source_cache_uuid']},f)
+        catalog=self.root/'catalog.bin'          # a binary catalog's header (CATALOG-FORMAT.md)
+        catalog.write_bytes(struct.pack('<8sIIIIQQ16s32s',b'HAOSWCAT',1,88,1,0,0,0,
+                                        uuid.UUID(self.spec['source_cache_uuid']).bytes,bytes(32)))
         console=types.SimpleNamespace(item=lambda *a,**k:None)
         with patch.object(C,'extract'):
             with self.assertRaises(Stopped):
@@ -127,8 +129,9 @@ class CacheBuild(unittest.TestCase):
 
     def test_guest_catalogs_reach_the_producer_in_order(self):
         workspace=self.root/'work'; workspace.mkdir()
-        catalog=self.root/'catalog.gz'
-        with gzip.open(catalog,'wt') as f: json.dump({'source_cache_uuid':self.spec['source_cache_uuid']},f)
+        catalog=self.root/'catalog.bin'          # a binary catalog's header (CATALOG-FORMAT.md)
+        catalog.write_bytes(struct.pack('<8sIIIIQQ16s32s',b'HAOSWCAT',1,88,1,0,0,0,
+                                        uuid.UUID(self.spec['source_cache_uuid']).bytes,bytes(32)))
         seen=[]
         def run(command,**k): seen.append(command); return types.SimpleNamespace(returncode=1)
         console=types.SimpleNamespace(item=lambda *a,**k:None)
@@ -188,6 +191,77 @@ class HostBuild(unittest.TestCase):
     def host(self, work='w', **kw):
         console = types.SimpleNamespace(item=lambda text: None)
         return self.H.host_build(self.views, Path(self.tmp.name) / work, console, build_name='T', repo=self.repo, **kw)
+
+    def test_the_builder_reads_only_the_binary_catalog(self):
+        """cachebuild.build takes the release's binary catalog (CATALOG-FORMAT.md) and refuses the JSON form, another
+        version or another source cache before it runs the producer."""
+        import gzip, struct, subprocess
+        spec = json.loads((self.repo / 'pipeline/cache-rebuild/T.json').read_text())
+        def header(version=1, source=spec['source_cache_uuid']):
+            return struct.pack('<8sIIIIQQ16s32s', b'HAOSWCAT', version, 88, 1, 0, 0, 0, uuid.UUID(source).bytes, bytes(32))
+        cases = {'json': gzip.compress(b'{"kind": "swift-dependency-catalog"}'), 'version': header(2),
+                 'cache': header(source='00000000-0000-0000-0000-000000000001')}
+        ran = []
+        run = lambda command, **kw: ran.append(command) or subprocess.CompletedProcess(command, 0)
+        with patch.object(self.H, 'extract'), patch.object(self.H, 'builder_entry', return_value=Path('/entry')):
+            for name, data in cases.items():
+                with self.subTest(case=name):
+                    catalog = Path(self.tmp.name) / ('c-' + name)
+                    catalog.write_bytes(data)
+                    work = Path(self.tmp.name) / ('w-' + name); work.mkdir()
+                    with self.assertRaises(Stopped):
+                        self.H.build(spec, 'b', catalog, *self.views, work, types.SimpleNamespace(item=print),
+                                     run=run, verify=False)
+            self.assertEqual(ran, [])
+            catalog = Path(self.tmp.name) / 'c-good'; catalog.write_bytes(header())
+            work = Path(self.tmp.name) / 'w-good'; work.mkdir()
+            self.H.build(spec, 'b', catalog, *self.views, work, types.SimpleNamespace(item=lambda t: None),
+                         run=run, verify=False)
+        command = ran[0]
+        self.assertEqual(Path(command[command.index('--swift-catalog') + 1]).read_bytes(), header())
+
+    def test_a_development_family_is_only_kept(self):
+        """host_build development=True: explicit development builder and catalog, kept only (no spec written, no
+        pin), and keep() never seeds it; build() pairs a development builder only with a development build."""
+        with self.assertRaises(Stopped):
+            self.host('d1', development=True, new='keep')                  # no explicit builder and catalog
+        with self.assertRaises(Stopped):
+            self.host('d2', development=True, builder='b', catalog='c', new='pin')
+        seen = {}
+        def build(spec, builder, catalog, *rest, **kw):
+            seen.update(kw)
+            family = rest[-2] / 'family'
+            family.mkdir()
+            (family / 'dyld_shared_cache_x86_64').write_bytes(b'dyld_v1  x86_64\0' + bytes(72) + self.made.bytes + b'x')
+            (family / 'build.json').write_text(json.dumps(dict(development=dict(class_records='x'))))
+            return family
+        with patch.object(self.H, 'build', build):
+            record = self.host('d3', development=True, builder=self.repo / 'store/builder.tar.gz',
+                               catalog=self.repo / 'store/catalog.json.gz', new='keep')
+        self.assertEqual((record['state'], record['development'], seen['development']), ('development', True, True))
+        self.assertFalse((Path(self.tmp.name) / 'd3/T.json').exists())
+        console = types.SimpleNamespace(item=lambda text: None)
+        with self.assertRaisesRegex(Stopped, 'family store'):
+            self.H.keep(record, Path(self.tmp.name) / 'd3', console, seed=Path(self.tmp.name) / 'store')
+        with self.assertRaisesRegex(Stopped, 'family store'):
+            self.H.keep(dict(record, development=None), Path(self.tmp.name) / 'd3', console,
+                        seed=Path(self.tmp.name) / 'store')                  # its build.json says so too
+
+    def test_a_development_builder_builds_only_a_development_family(self):
+        import subprocess
+        spec = json.loads((self.repo / 'pipeline/cache-rebuild/T.json').read_text())
+        def extract(builder, source, marker):
+            source.mkdir(parents=True)
+            if marker:
+                (source / 'DEVELOPMENT.json').write_text('{}')
+        run = lambda command, **kw: subprocess.CompletedProcess(command, 0)
+        for marker, development in ((True, False), (False, True)):
+            with self.subTest(marker=marker, development=development):
+                work = Path(self.tmp.name) / f'b-{marker}-{development}'; work.mkdir()
+                with patch.object(self.H, 'extract', lambda b, s: extract(b, s, marker)), \
+                     self.assertRaisesRegex(Stopped, 'development builder'):
+                    self.H.build(spec, 'b', 'c', *self.views, work, types.SimpleNamespace(item=print), run=run,
+                                 verify=False, development=development)
 
     def test_the_pinned_family_is_verified(self):
         with self.fake_build():

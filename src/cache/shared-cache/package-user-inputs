@@ -1,7 +1,12 @@
 #!/usr/bin/env python3.14
-"""Package the pinned offline producer and a Swift catalog; never package a cache or programs.
+"""Package the pinned offline producer and the binary Swift catalog; never package a cache or programs.
 
     package-user-inputs --output NEW --catalog CATALOG --dyld-license APPLE_LICENSE
+        [--development-helper runtime-object=RUNTIME.o --development-helper witness-template=TEMPLATE.json]
+    --development-helper: a development builder (never shippable): those helpers replace the pinned rows'
+    (a source-built witness runtime that registers class records, METADATA contract 4.3) and DEVELOPMENT.json at the
+    bundle's root says so; the producer then accepts --development-class-records, marks the family's build.json,
+    and the pin, seed, install-recipe and release steps refuse it.
     src/build cache-builder     (the catalog made from its pinned inputs by make swift-filter; dyld's licence from
                                  third_party/dyld)
 """
@@ -27,7 +32,14 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-def package(output, catalog, dyld_license):
+DEVELOPMENT_HELPERS = ('runtime-object', 'witness-template')
+
+
+def package(output, catalog, dyld_license, development=None):
+    """DEVELOPMENT: {helper name: path} replacing pinned helper rows (a development builder, never shippable)."""
+    development = dict(development or {})
+    if set(development) - set(DEVELOPMENT_HELPERS):
+        raise ValueError('only these helpers have development builds: ' + ', '.join(DEVELOPMENT_HELPERS))
     output.mkdir(parents=True, exist_ok=False)
     files = {}
     for name in subprocess.check_output(['git', '-C', str(REPO), 'ls-files', 'src/cache/shared-cache'], text=True).splitlines():
@@ -41,11 +53,19 @@ def package(output, catalog, dyld_license):
         lines = [s.split('#', 1)[0].split() for s in row.read_text().splitlines()]
         expected, relative = next(s for s in lines if s)
         path = REPO / relative
+        short = name[len('shared_cache_'):].replace('_', '-')
+        if short in development:
+            path = Path(development[short])
+            expected = digest(path)
         if digest(path) != expected:
             raise ValueError('input row mismatch: ' + name)
         destination = 'inputs/' + name
         files[destination] = (path.read_bytes(), 0o755 if path.stat().st_mode & 0o111 else 0o644)
         files['pipeline/inputs/common/' + name] = ((expected + ' ' + destination + '\n').encode(), 0o644)
+    if development:
+        files['DEVELOPMENT.json'] = (json.dumps(dict(
+            development='a development builder: never shippable (METADATA contract 4.3)',
+            helpers={k: digest(Path(v)) for k, v in sorted(development.items())}), indent=2, sort_keys=True).encode() + b'\n', 0o644)
     # Include the upstream dyld licence carried with the source-built toolchain.
     files['licenses/dyld-APPLE_LICENSE'] = (dyld_license.read_bytes(), 0o644)
     bundle = output / 'cache-builder.tar.gz'
@@ -55,15 +75,16 @@ def package(output, catalog, dyld_license):
                 info = tarfile.TarInfo(name)
                 info.mode, info.size = mode, len(data)
                 archive.addfile(info, io.BytesIO(data))
-    compressed = output / 'swift-catalog.json.gz'
-    with catalog.open('rb') as source, compressed.open('wb') as raw:
-        with gzip.GzipFile(fileobj=raw, mode='wb', filename='', mtime=0, compresslevel=6) as gz:
-            while block := source.read(1 << 20):
-                gz.write(block)
-    result = {p.name: dict(size=p.stat().st_size, sha256=digest(p)) for p in (bundle, compressed)}
+    # The builder reads only the binary catalog (CATALOG-FORMAT.md), converted deterministically from the JSON, which
+    # stays a private build input of the producer's pipeline.
+    sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
+    from dyld_rebuild.swift_catalog_binary import encode
+    binary = output / 'swift-catalog.bin'
+    binary.write_bytes(encode(json.loads(catalog.read_bytes())))
+    result = {p.name: dict(size=p.stat().st_size, sha256=digest(p)) for p in (bundle, binary)}
     commit = subprocess.check_output(['git', '-C', str(REPO), 'rev-parse', 'HEAD'], text=True).strip()
     dirty = bool(subprocess.check_output(['git', '-C', str(REPO), 'status', '--porcelain'], text=True).strip())
-    record = dict(commit=commit, dirty=dirty, outputs=result,
+    record = dict(commit=commit, dirty=dirty, outputs=result, **({'development': True} if development else {}),
                   inputs=dict(catalog_sha256=digest(catalog), dyld_license_sha256=digest(dyld_license)))
     (output / 'build.json').write_text(json.dumps(record, indent=2) + '\n')
     print(json.dumps(result, indent=2))
@@ -73,15 +94,23 @@ def package(output, catalog, dyld_license):
 def target(out):
     """src/build cache-builder: OUT/catalog is make swift-filter's catalog of the rows swift_catalog_expanded,
     swift_catalog_allocation and swift_catalog_replay (a metadata-expand catalog, its verification layout and that
-    layout's replay on a 26B131 Mac); it is gzipped beside cache-builder.tar.gz."""
+    layout's replay on a 26B131 Mac); its binary form (swift-catalog.bin) is what the builder reads. A catalog with
+    Mac Catalyst types has their replay in its own rows, swift_catalog_allocation_maccatalyst and
+    swift_catalog_replay_maccatalyst (make swift-filter --partition): both or neither."""
     row = runpy.run_path(str(REPO / 'src/build'))['row']
     sys.path.insert(0, str(REPO / 'src/cache/shared-cache/src'))
     from dyld_rebuild.swift_filter import main as swift_filter
-    swift_filter([row('swift_catalog_expanded'), row('swift_catalog_allocation'), row('swift_catalog_replay'),
-                  str(out / 'catalog')])
+    partition = [name + '_maccatalyst' for name in ('swift_catalog_allocation', 'swift_catalog_replay')]
+    present = [(REPO / 'pipeline/inputs/common' / name).is_file() for name in partition]
+    if any(present) and not all(present):
+        raise SystemExit('package-user-inputs: rows %s come together' % ' and '.join(partition))
+    extra = ['--partition', row(partition[0]), row(partition[1])] if all(present) else []
+    if swift_filter([row('swift_catalog_expanded'), row('swift_catalog_allocation'), row('swift_catalog_replay'),
+                     str(out / 'catalog'), *extra]):
+        raise SystemExit('package-user-inputs: make swift-filter refused the pinned catalog inputs')
     work = out / 'package'
     package(work, out / 'catalog/catalog.json', checkout_dyld() / 'APPLE_LICENSE')
-    for name in ('cache-builder.tar.gz', 'swift-catalog.json.gz'):
+    for name in ('cache-builder.tar.gz', 'swift-catalog.bin'):
         (work / name).replace(out / name)
 
 
@@ -94,5 +123,6 @@ if __name__ == '__main__':
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--catalog', type=Path, required=True)
     p.add_argument('--dyld-license', type=Path, required=True)
+    p.add_argument('--development-helper', action='append', default=[], metavar='NAME=PATH')
     a = p.parse_args()
-    package(a.output, a.catalog, a.dyld_license)
+    package(a.output, a.catalog, a.dyld_license, dict(h.split('=', 1) for h in a.development_helper))

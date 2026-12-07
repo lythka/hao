@@ -133,6 +133,7 @@ def produce(devkit,output):
     with (output/'compile.log').open('w') as log:
         for command in commands:subprocess.run(command,stdout=log,stderr=subprocess.STDOUT,check=True)
     write_json(output/'build.json',provenance([devkit,relocate,runtime,ROOT/'tools/swift-witness-runtime.h',
+        ROOT/'tools/swift-class-registration.h',
         ROOT/'tools/hao/swmd_provider.h',ROOT/'tools/hao/swmd_provider.c',
         vendor/'gumx86relocator.h',frida_gum_license(),Path(__file__),Path(__file__).with_name('third_party.py')],
         operation='swift-witness-runtime-toolchain',architecture='x86_64',frida_gum=GUM_VERSION,commands=commands))
@@ -179,8 +180,40 @@ def developer_link(toolchain,code_address,data_address,output):
 RUNTIME_BASE_BIAS = 4096
 
 
+def class_table(address,count,globals_count=0):
+    """Where the class registration table lies in the runtime data page: COUNT record addresses, COUNT state words
+    (u32), COUNT owner words, the image info, then (with GLOBALS_COUNT field offset globals to set) COUNT + 1 start
+    indices (u32) and the (global address, offset) pairs."""
+    states=address+8*count
+    owners=(states+4*count+7)&~7
+    image_info=owners+8*count
+    end=image_info+8
+    if not globals_count:
+        return dict(classes=address,states=states,owners=owners,image_info=image_info,end=end)
+    starts=end
+    pairs=(starts+4*(count+1)+7)&~7
+    return dict(classes=address,states=states,owners=owners,image_info=image_info,global_starts=starts,global_pairs=pairs,
+                end=pairs+16*globals_count)
+
+
+def class_functions(family):
+    """objc_readClassPair, sched_yield, pthread_self, dyld_image_header_containing_address in FAMILY."""
+    from .runtime_probes import cached_symbols
+    return [cached_symbols(family,'/usr/lib/libobjc.A.dylib')['_objc_readClassPair'],
+            cached_symbols(family,'/usr/lib/system/libsystem_pthread.dylib')['_sched_yield'],
+            cached_symbols(family,'/usr/lib/system/libsystem_pthread.dylib')['_pthread_self'],
+            cached_symbols(family,'/usr/lib/system/libdyld.dylib')['_dyld_image_header_containing_address']]
+
+
 def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
-           tuples=False,metadata_shapes=None,guest_region_size=0):
+           tuples=False,metadata_shapes=None,guest_region_size=0,classes=(),class_globals=None):
+    """CLASSES: the address points of hao-added generic class records; the metadata redirect registers each with
+    Objective-C before a hit returns it (swift-class-registration.h, METADATA-CONTRACT 4.3), so it is installed
+    whenever there are any, with or without normalized shapes. CLASS_GLOBALS {address: [(global, offset)]}: the field
+    offset globals the registration sets for a record (swift_dependency_install.class_registration)."""
+    class_globals=class_globals or {}
+    require(set(class_globals)<=set(classes),'field offset globals for a record that is not listed')
+    globals_count=sum(len(v) for v in class_globals.values())
     output.mkdir(parents=True,exist_ok=False)
     p=profile(family)
     code_address=layout['swift_runtime_code']['address']
@@ -206,8 +239,12 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
     if functions:
         families += [(name,p['function_entries'][name],layout['swift_metatype_table']['address'])
                      for name,_ in FUNCTION_ENTRIES]
-    if metadata_shapes:
-        families.append(('metadata',p['metadata_lookup'],layout['swift_normalized_table']['address']))
+    if metadata_shapes or classes:
+        require(not classes or '_hao_class_registration' in symbols,
+                'class records need the witness runtime that registers them before a hit returns them: rebuild '
+                'runtime-helpers from this source (METADATA-CONTRACT 4.3)')
+        families.append(('metadata',p['metadata_lookup'],
+                         layout['swift_normalized_table']['address'] if metadata_shapes else 0))
     shape_address=data_address+4096
     scalar_fields=[]
     for name,entry,table in families:
@@ -242,11 +279,20 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
             # consulted in every mode (KINDS.md: a mode change after launch must not change a wrapper's identity).
             fields=[table,p['lookup'],entry,trampoline]
         if name=='metadata':
+            # struct MetadataRuntime: mode, table, lookup, original, shapes, count, then the class registration
+            # (swift-class-registration.h: classes, count, states, owners, objc_readClassPair, sched_yield,
+            # pthread_self, dyld_image_header_containing_address, image info) laid out after the shapes.
             fields=[p['mode'],table,p['lookup'],trampoline,shape_address]
-            scalar_fields.append((config-data_address+40,struct.pack('<Q',len(metadata_shapes))))
+            scalar_fields.append((config-data_address+40,struct.pack('<Q',len(metadata_shapes or ()))))
+            if classes:
+                table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(classes),globals_count)
+                fields+=[None,table_layout['classes'],None,table_layout['states'],table_layout['owners'],
+                         *class_functions(family),table_layout['image_info'],
+                         table_layout.get('global_starts'),table_layout.get('global_pairs')]
+                scalar_fields.append((config-data_address+56,struct.pack('<Q',len(classes))))
         require(config>=data_address,'runtime configuration precedes data reservation')
         data_size=max(data_size,config-data_address+len(fields)*8)
-        pointers.extend(dict(address=config+8*i,target=target) for i,target in enumerate(fields))
+        pointers.extend(dict(address=config+8*i,target=target) for i,target in enumerate(fields) if target)
         patches.append(dict(address=entry,before=source.read_bytes()[:len(patch)].hex(),after=patch.hex()))
         relocations[name]=dict(wrapper=wrapper,trampoline=trampoline,relocation=relocation)
     from .guest_region import PROVIDER_SIZE, PROVIDER_VERSION, provider_header
@@ -258,13 +304,33 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
     region=layout.get('swift_guest_records')
     region_offset=region['address']-p['base'] if region and guest_region_size else 0
     scalar_fields.append((extension-data_address,provider_header(region_offset,guest_region_size if region_offset else 0)))
-    if metadata_shapes:
+    if metadata_shapes or classes:
         require(data_size<=4096,'Swift runtime configuration overlaps metadata shapes')
-        for i,(descriptor,(types,count)) in enumerate(sorted(metadata_shapes.items())):
+        for i,(descriptor,(types,count)) in enumerate(sorted((metadata_shapes or {}).items())):
             address=shape_address+i*16
             pointers.append(dict(address=address,target=p['base']+descriptor))
             scalar_fields.append((address-data_address+8,struct.pack('<II',types,count)))
-        data_size=4096+len(metadata_shapes)*16
+        data_size=4096+len(metadata_shapes or ())*16
+    if classes:
+        # sorted record addresses (relocated), one state and one owner word each (0: not registered in this
+        # process; the page is copy on write), then objc_image_info {0, 0}
+        ordered=sorted(set(classes))
+        require(len(ordered)==len(classes),'a class record is listed twice for registration')
+        table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(ordered),globals_count)
+        pointers.extend(dict(address=table_layout['classes']+8*i,target=a) for i,a in enumerate(ordered))
+        scalar_fields.append((table_layout['image_info']-data_address,struct.pack('<II',0,0)))
+        if globals_count:
+            # per record (in table order) its first pair; the pairs: the global (relocated) and the record's offset
+            starts,pair=[],0
+            for a in ordered:
+                starts.append(pair)
+                for g,value in class_globals.get(a,()):
+                    pointers.append(dict(address=table_layout['global_pairs']+16*pair,target=g))
+                    scalar_fields.append((table_layout['global_pairs']+16*pair+8-data_address,struct.pack('<Q',value)))
+                    pair+=1
+            starts.append(pair)
+            scalar_fields.append((table_layout['global_starts']-data_address,struct.pack(f'<{len(starts)}I',*starts)))
+        data_size=table_layout['end']-data_address
     require(len(blob)<=layout['swift_runtime_code']['reserve'] and data_size<=layout['swift_runtime_data']['reserve'],
             'Swift runtime exceeds producer reservation')
     data=bytearray(data_size)
@@ -273,6 +339,11 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
         blobs=[dict(reservation='swift_runtime_code',address=code_address,data=blob.hex()),
                dict(reservation='swift_runtime_data',address=data_address,data=data.hex())],
         new_pointer_fields=pointers,byte_edits=patches,pointer_edits=[])
+    result['class_registration']=dict(records=len(classes),globals=globals_count,
+                                      **(dict(class_table(shape_address+16*len(metadata_shapes or ()),len(classes),
+                                                          globals_count),
+                                              config=symbols['_hao_metadata_runtime'],
+                                              entry=p['metadata_lookup']) if classes else {}))
     result['guest_provider']=dict(version=PROVIDER_VERSION,address=extension,offset=extension-p['base'],size=PROVIDER_SIZE,
                                   region_offset=region_offset,region_size=guest_region_size if region_offset else 0)
     # make runtime-probes --runtime-recipe reads this to probe the redirected lookups (cache-use measurement).

@@ -74,8 +74,10 @@ def constructor_keyed(row):
 
 
 def abi_tag(row):
-    """The abi_family tag that allocated and installed rows carry for a constructor-keyed record."""
-    kind = kind_of(row)
+    """The abi_family tag that allocated and installed rows carry for a constructor-keyed record, and for a generic
+    class record (a generic-table record whose replay and installed readback have class checks, CLASSES.md)."""
+    kind = kind_of(row) or ('generic-class' if (row.get('record_kind') or row.get('abi_family')) == 'generic-class'
+                            else None)
     return {'abi_family': kind} if kind else {}
 
 

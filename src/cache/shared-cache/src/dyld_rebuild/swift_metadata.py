@@ -13,7 +13,7 @@ import subprocess
 import uuid
 
 from .cache import commands
-from .exports import require
+from .exports import Refusal, require
 from .host_tools import compile_adapter
 from .image_indexes import swift_roots
 from .objc_emit import FamilyReader
@@ -51,6 +51,7 @@ class References:
         self.base = family.main.mappings[0].address
         self.ranges, self.sections = [], {}
         self.read = family.read
+        self._family, self._reader = family, None
         for path, header in family.images:
             cmds = commands(family, header)
             image_uuid = next(bytes(raw[8:24]).hex() for _, cmd, raw in cmds if cmd == 0x1b)
@@ -75,6 +76,36 @@ class References:
                     self.sections[identity] = row
         self.ranges.sort()
         self.starts = [r[0] for r in self.ranges]
+        self._segments = None
+
+    def ptr(self, address):
+        """A pointer word of the cache, its slide-chain encoding decoded."""
+        if self._reader is None:
+            self._reader = FamilyReader(self._family)
+        return self._reader.ptr(address)
+
+    def segment(self, address):
+        """The name of the image segment holding ADDRESS, zero-fill sections included (a field offset global that
+        starts at 0 lives in __DATA's __bss or __common, which encode() refuses as process-local); None outside every
+        image segment."""
+        try:
+            return self.encode(address)['segment']
+        except Refusal:
+            pass
+        if getattr(self, '_segments', None) is None:
+            rows = []
+            for path, header in self._family.images:
+                for _, cmd, raw in commands(self._family, header):
+                    if cmd == 0x19:
+                        name = raw[8:24].rstrip(b'\0').decode()
+                        vmaddr, vmsize = struct.unpack_from('<QQ', raw, 24)
+                        if vmsize and name != '__PAGEZERO':
+                            rows.append((vmaddr, vmaddr + vmsize, name))
+            rows.sort()
+            self._segments = (rows, [r[0] for r in rows])
+        rows, starts = self._segments
+        index = bisect_right(starts, address) - 1
+        return rows[index][2] if index >= 0 and address < rows[index][1] else None
 
     def encode(self, address, *, executable=False):
         index = bisect_right(self.starts, address) - 1
@@ -308,7 +339,19 @@ def prepare(catalog, family, layout, output, runtime_toolchain=None, guest_catal
     if any(constructor_keyed(r) for r in catalog['records']):
         require(catalog.get('kind')=='swift-dependency-catalog' and runtime_toolchain is not None,
                 'metatype or Objective-C class wrapper catalog requires the dependency installer and source-built runtime toolchain')
-    if catalog.get('kind') == 'swift-dependency-catalog' and not catalog['witnesses'] and not any(
+    # Generic class records (CLASSES.md, the metadata contract section 4.3) are installed only by the dependency
+    # installer, whose runtime registers each before a lookup returns it; never through the legacy table path.
+    classes=[r for r in catalog['records'] if r.get('record_kind')=='generic-class']
+    if classes:
+        from .swift_class import class_edge_violations, class_records_allowed
+        require(class_records_allowed(),
+                f'the catalog holds {len(classes)} generic class records; they are not shipped until review accepts '
+                'their registration before return (the metadata contract, section 4.3)')
+        require(catalog.get('kind')=='swift-dependency-catalog' and runtime_toolchain is not None,
+                'generic class records need the dependency installer and the source-built runtime that registers them')
+        violations=class_edge_violations(catalog)
+        require(not violations,f'{len(violations)} catalog records embed a class record other than as a superclass')
+    if catalog.get('kind') == 'swift-dependency-catalog' and not catalog['witnesses'] and not classes and not any(
             constructor_keyed(r) for r in catalog['records']):
         catalog=dict(catalog,schema=3,kind='swift-value-catalog')
     if catalog.get('kind') == 'swift-dependency-catalog' and runtime_toolchain:

@@ -36,7 +36,7 @@ def records(catalog, family):
     require(len(pending) == len(values) + len(witnesses), 'duplicate installed Swift identity')
     witness_ids = {record_id(row) for row in witnesses}
     refs, reader = References(family), FamilyReader(family)
-    resolved, result = {}, []
+    resolved, result, empty_cache = {}, [], None
     while pending:
         ready = [identity for identity, row in pending.items() if all(
             'owned' not in ref or ref['owned'] in resolved for ref in row['key'])]
@@ -54,6 +54,15 @@ def records(catalog, family):
                 require(reader.ptr(address) == base + key[0], 'installed witness descriptor differs from its key')
             if constructor_keyed(row):
                 check_installed(row, family, reader, address, base, key)
+            if row.get('record_kind') == 'generic-class':
+                # Served as Complete and realized lazily (CLASSES.md): read back in its unrealized form.
+                from .swift_class import check_record
+                if empty_cache is None:
+                    from .runtime_probes import cached_symbols
+                    empty_cache = cached_symbols(family, '/usr/lib/libobjc.A.dylib')['__objc_empty_cache']
+                problems = check_record(family.read, reader.ptr, address, empty_cache=empty_cache,
+                                        descriptor=base + key[0])
+                require(not problems, f'installed class record {identity}: ' + '; '.join(problems))
             resolved[identity] = address
             result.append(dict(id=identity, name=row['name'], kind=kind, key=list(key),
                                address=address, existing=True,

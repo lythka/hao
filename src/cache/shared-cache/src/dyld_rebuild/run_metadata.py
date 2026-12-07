@@ -54,7 +54,10 @@ def allocate_metadata(plan, baseline, inventory, transfer, *, program_pool_size,
         'ro':align(count*32+4096), 'imageinfo':align(count*8+4096),
         'category_lists':align(max(65536,methods*48+categories*1024)),
         'path_trie':align(max(65536,sum(len(p.encode())+16 for p in images)*4)),
-        'patch_table':align(max(65536,patch_size*2+sum(p['import_inventory'].get('records',0) if type(p['import_inventory'].get('records',0)) is int else 0 for p in plan['providers'])*64)),
+        # The source patch table plus a quarter (serialize_patch_arrays refuses a table that outgrows it): 26B131's is
+        # 107.0 MB and a family with 1,336 class records and 155,493 catalog rows has 107.3 MB. Twice the source (214 MB)
+        # pushed a fresh allocation out of the witness runtime's +-2 GiB rel32 reach (479 MB against a 477 MB gap).
+        'patch_table':align(max(65536,patch_size+patch_size//4+sum(p['import_inventory'].get('records',0) if type(p['import_inventory'].get('records',0)) is int else 0 for p in plan['providers'])*64)),
         'cached_pbl':align(cached_size*2+len(plan['providers'])*65536),
         # Twice the source pool plus 4 KiB per provider class plan. build_pool refuses a pool that outgrows it; the measured
         # final pool is 17.9 MB (46,562-record catalog) against the 196 MB that 64 KiB per plan reserved at 66,118 records,
@@ -156,7 +159,8 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
         swift_sizes = None; swift_code_anchor = None
         if swift_catalog:
             from .swift_metadata import pointer_entries, prepare, table_reservations, RECORD_SIZE
-            catalog = json.loads(Path(swift_catalog).read_text())
+            from .swift_catalog_binary import load_any
+            catalog = load_any(swift_catalog)       # the builder's binary; the JSON form for the producer pipeline
             entries, _ = pointer_entries(candidate)
             count = len(catalog['records'])
             rows=catalog['records']+catalog.get('witnesses',[])
@@ -187,6 +191,21 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                 swift_sizes['swift_guest_records']=max(4096,len(region)+16*64)
                 metatypes=sum(constructor_keyed(r) for r in catalog['records'])
                 if metatypes:swift_sizes['swift_metatype_table']=tables['metatype']
+                classes=sum(r.get('record_kind')=='generic-class' for r in catalog['records'])
+                if classes:      # the registration table: an address and a state word per record, image info
+                    swift_sizes['swift_runtime_data']+=20*classes+24
+                    # and the field offset globals the registration may set: a start per record and a pair per
+                    # global its pattern names (swift_class.field_offset_globals; the ones it must set are fewer)
+                    from .objc_emit import FamilyReader
+                    from .swift_class import class_layout, field_offset_globals
+                    from .swift_metadata import References
+                    class_refs, class_ptr = References(candidate), FamilyReader(candidate).ptr
+                    named = 0
+                    for r in catalog['records']:
+                        if r.get('record_kind') == 'generic-class':
+                            layout = class_layout(candidate.read, class_refs.decode(r['key'][0]))
+                            named += len(field_offset_globals(candidate.read, class_ptr, layout))
+                    swift_sizes['swift_runtime_data']+=4*(classes+1)+8+16*named
                 if 'normalized' in tables:
                     swift_sizes['swift_normalized_table']=tables['normalized']
                     descriptors={json.dumps(r['key'][0],sort_keys=True) for r in catalog['records']

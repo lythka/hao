@@ -1727,6 +1727,7 @@
     "/src/cache/shared-cache/tools/swift-witness-relocate.c",
     "/src/cache/shared-cache/tools/swift-witness-runtime.c",
     "/src/cache/shared-cache/tools/swift-witness-runtime.h",
+    "/src/cache/shared-cache/tools/swift-class-registration.h",
     "/src/cache/shared-cache/tools/hao/swmd_provider.h",
     "/src/cache/shared-cache/tools/hao/swmd_provider.c",
     "/src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py",
@@ -1828,7 +1829,7 @@
    "group": "cache",
    "dir": "src/cache/shared-cache",
    "arch": "none (archives)",
-   "note": "the user-path cache builder bundle (this folder's tracked files, the pinned helper rows, licences) and the gzipped Swift catalog, which make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay",
+   "note": "the user-path cache builder bundle (this folder's tracked files, the pinned helper rows, licences) and the binary Swift catalog (CATALOG-FORMAT.md) converted from the JSON catalog make swift-filter makes from the rows swift_catalog_expanded, swift_catalog_allocation and swift_catalog_replay (the JSON stays a private build output)",
    "sources": [
     "package-user-inputs",
     "src/dyld_rebuild/swift_filter.py",
@@ -1836,7 +1837,7 @@
    ],
    "outputs": [
     "cache-builder.tar.gz",
-    "swift-catalog.json.gz",
+    "swift-catalog.bin",
     "catalog/catalog.json",
     "catalog/dropped.json"
    ],

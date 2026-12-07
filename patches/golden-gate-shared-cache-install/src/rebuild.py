@@ -64,7 +64,7 @@ def discard(workspace, names):
 
 
 def cleanup(workspace):
-    discard(workspace, ('producer', 'build', 'scratch', 'catalog.json'))
+    discard(workspace, ('producer', 'build', 'scratch', 'catalog.bin'))
 
 
 METADATA = family_store.METADATA
