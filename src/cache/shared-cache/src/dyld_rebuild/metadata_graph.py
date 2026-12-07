@@ -136,7 +136,10 @@ class MetadataGraph:
                 # when two aliases share an address or a printable type name.
                 def typed(ref):
                     if 'owned' in ref:
-                        return dict(kind='object', target=ref['owned'])
+                        # A class record's metaclass superclass is its superclass record's metaclass: that record
+                        # plus an addend (swift_class.generic_class); the addend is part of the reference.
+                        return dict(kind='object', target=ref['owned'],
+                                    **({'addend': ref['addend']} if 'addend' in ref else {}))
                     if 'local' in ref:
                         return dict(kind='local', offset=ref['local'])
                     if 'scalar' in ref:      # a key word that is a value, such as a function type's flags
@@ -160,7 +163,8 @@ class MetadataGraph:
                     node = self.document['objects'][key]
                     def ref(value):
                         if value['kind'] == 'object':
-                            return dict(owned=value['target'])
+                            return dict(owned=value['target'], **({'addend': value['addend']} if 'addend' in value
+                                                                    else {}))
                         if value['kind'] == 'local':
                             return dict(local=value['offset'])
                         if value['kind'] == 'scalar':
