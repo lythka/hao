@@ -2,7 +2,7 @@
   "format": 1,
   "build": "26B131",
   "source_cache_uuid": "262fa161-f25b-34f2-b18b-c7ed4369d620",
-  "cache_uuid": "4e5f74ce-6ea7-34a2-bbbc-a6e97fe78550",
+  "cache_uuid": "48f35cb1-5229-3ae7-b420-bd85c0a830b3",
   "features": "fold-in-26B131",
   "space_bytes": 55000000000,
   "rows": {
@@ -10,7 +10,7 @@
     "catalog": "swift_metadata_catalog"
   },
   "files": {
-    "dyld_shared_cache_x86_64": "7c49a8db3b2f738fb83c997f06024b7ad4a3d6344c98eba8cd1a4b99f7510e6d",
+    "dyld_shared_cache_x86_64": "962d9b810d574cd46232bddbe237d231ff6a3cece9d656e5bce45f35709cb2a2",
     "dyld_shared_cache_x86_64.01": "6537cbc7b8a2fb27fafb4bdbe444761ba73888e84fce35b4682a4611f16a57d4",
     "dyld_shared_cache_x86_64.02": "7c8cbf611cd5fd13dd375b05334ec79dd543eb46e3c5731530df2f20c4a3d972",
     "dyld_shared_cache_x86_64.03": "567e410f3e42f5b8538a203e9ba6da6232e21d516b8fdf81820070b88495ab02",
@@ -43,8 +43,10 @@
     "dyld_shared_cache_x86_64.30": "6ab8bfa65693551083b3d7910f90a246781e9663b6283328c2bf211a2b9a890e",
     "dyld_shared_cache_x86_64.31": "24d9d7b4372c106d1cfa9133c6fad1c3ab6074abf364e28585356404600c5efb",
     "dyld_shared_cache_x86_64.32": "b2502c805defeceb41c2356c0033de1283a7fd474b4c47d64d5444439f3563b2",
-    "dyld_shared_cache_x86_64.33": "bbc0726352caf403b8e77ebef4d902f4b70dffdde8d4dd16f447ea36d605330c",
-    "dyld_shared_cache_x86_64.atlas": "f1ded1b7c2cae6bae5c6f27fd01d7e12bf05e784e7616ba47abafb051acfc23d",
+    "dyld_shared_cache_x86_64.33": "accf7131801cea05743e1f7c8b6bdf68b8a2dbd8741d6e6194ae260b38320674",
+    "dyld_shared_cache_x86_64.atlas": "9ca126af6ac0d4c3193ea269e34a48a5876642d336529b1e2daac4f320b1b04d",
     "dyld_shared_cache_x86_64.map": "ef1fdc0c993e875b7e0c868902c1b23415d27084026cbf86c1b6b6675571db3f"
-  }
+  },
+  "guest_pack_records": true,
+  "guest_class_records": true
 }

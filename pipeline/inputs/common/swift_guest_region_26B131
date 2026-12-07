@@ -1,4 +1,4 @@
-# The guest metadata region file for the 26B131 family 4E5F74CE-6EA7-34A2-BBBC-A6E97FE78550 (pipeline/guest-region):
+# The guest metadata region file for the 26B131 family 48F35CB1-5229-3AE7-B420-BD85C0A830B3 (pipeline/guest-region):
 # the records of swift_guest_catalog_controlcenter, swift_guest_catalog_menubaragent, swift_guest_catalog_dock, swift_guest_catalog_finder, swift_guest_catalog_notificationcenter, swift_guest_catalog_spotlight, swift_guest_catalog_settings, swift_guest_catalog_weather, swift_guest_catalog_windowmanager the producer resolves against the pinned Swift catalog
-# (kept 5311/5535, 1652/1976, 222/603, 23/101, 1034/2580, 0/558, 1094/2091, 5164/19228, 1203/1696). Installed by golden-gate-guest-region as usr/lib/hao/aot/4e5f74ce6ea734a2bbbca6e97fe78550.region.
-dec16c59eac0664e7ccdb4a2f2e1bbc161a458ff8e2bb7da1eb658dbaeb487ae store/artifacts/guest-region-26B131-20261207-dec16c59eac0/4e5f74ce6ea734a2bbbca6e97fe78550.region
+# (kept 5311/5535, 1652/1976, 222/603, 23/101, 1034/2580, 0/558, 1094/2091, 5164/19228, 1203/1696). Installed by golden-gate-guest-region as usr/lib/hao/aot/48f35cb152293ae7b420bd85c0a830b3.region.
+97b0cd3cca7d693eb447bce9b3c28a61fa0a87f793d7ce9815185063f683eb0e store/artifacts/guest-region-26B131-20261207-97b0cd3cca7d/48f35cb152293ae7b420bd85c0a830b3.region

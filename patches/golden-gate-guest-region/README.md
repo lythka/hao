@@ -16,5 +16,6 @@ which a runtime refuses unless it admits class records (hao-runtime with class-r
 refuse that app's whole entry). Set it only together with a pinned runtime that admits them.
 
 ## Revisions
+- r3 2026-12-07 Region file for family 48F35CB1 (guest provider v3; spec guest_pack_records and guest_class_records on: the pinned runtime 79175d13 reads both), the nine pinned catalogs.
 - r2 2026-12-07 Region file for family 4E5F74CE (Control Center 5311 of 5535 records, MenuBarAgent 1652 of 1976).
 - r1 2026-12-07 Region file for family 3CC4DDC9 (Control Center 4959 of 5488 records, MenuBarAgent 1631 of 1954).

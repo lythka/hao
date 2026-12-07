@@ -92,7 +92,7 @@ class ReleaseCut(unittest.TestCase):
         config = R['cache_rebuild_config'](RELEASE_ASSEMBLY)
         rows = dict(R['release_rows'](RELEASE_ASSEMBLY))
         self.assertEqual(config['build'], '26B131')
-        self.assertEqual(len(config["files"]), 36)      # the pinned OCLP-Metal family (4E5F74CE, witness-table catalog, guest records in the region file)
+        self.assertEqual(len(config["files"]), 36)      # the pinned OCLP-Metal family (48F35CB1, witness-table catalog, guest provider v3, guest records in the region file)
         for row in config['rows'].values():
             self.assertIn(row, rows)
             self.assertEqual(R['classes']()[row]['class'], 'ours')
