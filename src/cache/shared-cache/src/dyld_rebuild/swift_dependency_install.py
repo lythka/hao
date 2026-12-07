@@ -147,7 +147,7 @@ def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
                          after=struct.pack('<Q',metadata_address-base).hex())]+edits+runtime['byte_edits'])
     if 'metatype' in reports:
         # 'metatypes' lists every row of the constructor-keyed table, so the final readback counts it whole.
-        report.update(metatypes=[r for r in result['records'] if constructor_keyed(r)],
+        report.update(metatypes=[r for r in result['records'] if constructor_keyed(r) or r.get('kind')=='pack'],
                       metatype_registration=reports['metatype']['registration'],metatype_lookup=reports['metatype']['lookup'])
         wrappers=[r for r in result['records'] if kind_of(r)=='objc-class-wrapper']
         if wrappers:report['objc_class_wrappers']=wrappers

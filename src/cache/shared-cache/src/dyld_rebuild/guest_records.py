@@ -356,7 +356,7 @@ def bind_installed_dependencies(catalog, installed_by_key, installed=None, nativ
         return dict(owned=seed(ref['catalog_record'])) if ref.get('catalog_record') in installed else ref
     rows = [dict(r, name=r.get('name') or rid, key=[key_ref(k) for k in r['key']]) for rid, r in records.items()
             if native(rid) and r['record_kind'] != 'generic-class'
-            and all('image' in k or 'scalar' in k or 'owned' in k or k.get('catalog_record') in installed
+            and all('image' in k or 'scalar' in k or 'count' in k or 'owned' in k or k.get('catalog_record') in installed
                     for k in r['key'])]
     found = installed_by_key(rows, {seed(i): a for i, a in installed.items()})
     if not found:

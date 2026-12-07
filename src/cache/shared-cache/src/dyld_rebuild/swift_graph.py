@@ -98,8 +98,9 @@ def installed_identities(records, family, refs, *, by_id=False, known=None):
     from .swift_metadata import pointer_entries
     table, roots = pointer_entries(family)
     from .swift_installed import auxiliary_entries
+    packed = lambda r: r.get('record_kind') in ('metadata-pack', 'witness-pack')
     witnesses = auxiliary_entries(family, roots) if any(
-        r.get('record_kind')=='protocol-witness' or constructor_keyed(r) for r in records) else {}
+        r.get('record_kind')=='protocol-witness' or constructor_keyed(r) or packed(r) for r in records) else {}
     pending = {record_id(r): r for r in records}
     resolved = dict(known or {})
     while pending:
@@ -111,7 +112,8 @@ def installed_identities(records, family, refs, *, by_id=False, known=None):
             row = pending.pop(identity)
             key = tuple((resolved[ref['owned']] if 'owned' in ref else refs.decode(ref)) - roots['base']
                         for ref in row['key'])
-            lookup = witnesses if row.get('record_kind')=='protocol-witness' or constructor_keyed(row) else table
+            lookup = witnesses if row.get('record_kind')=='protocol-witness' or constructor_keyed(row) or packed(row) \
+                else table
             values = list(lookup.get(key, []))
             if len(values) == 1:
                 resolved[identity] = roots['base'] + values[0]
@@ -487,6 +489,9 @@ def _materialize_records(metadata, witnesses, family, address):
                 for p in row['pointers']:
                     pointers.append(dict(address=address+start+p['offset'],target=decode(p['ref'],start)))
                 resolved[name] = pack_entries[key] = address+start+8+1
+                # Also under its constructor key in the constructor-keyed table (its first word is the allocator, a
+                # constructor no redirect serves): installed_identities finds an installed pack there by its elements.
+                metatype_entries[key] = [resolved[name]-base]
                 records.append(dict(id=name,name=row['name'],kind='pack',key=list(key),address=resolved[name],
                                     existing=False,offset=start,size=len(blob),address_point=8,
                                     abi_family=row['record_kind']))
