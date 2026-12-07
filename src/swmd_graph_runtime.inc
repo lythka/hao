@@ -12,6 +12,7 @@
 #include <mach/mach_vm.h>
 #include <mach-o/loader.h>
 #include <time.h>
+#include <pthread.h>
 
 /* Why a record stayed unregistered. Counted once per process at load and
  * printed with the summary, so coverage gaps are classified by observation
@@ -123,10 +124,40 @@ static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
  * sections: those (the Swift runtime's metadata pool among them) hold memory
  * each process allocates for itself. Data the cache build added belongs to no
  * image and stays admissible. */
+/* The runtime symbols the checks below compare with or call, resolved as one
+ * set (pthread_once publishes it whole) and first by graph_admit_entry on the
+ * admitting thread, before a first-request hook can be stored: never lazily
+ * on a requesting thread. Swift serializes the owners of one key only, so
+ * owners of different keys check concurrently; a requester must not see part
+ * of the set (a class check would refuse, and that refusal is kept), nor take
+ * dyld's lock for dlsym inside Swift's allocation. No thread-local state. */
+typedef struct {
+    const struct mach_header_64 *(*containing)(const void *);
+    uintptr_t empty_cache, native_witnesses, unknown_witnesses;   /* class records */
+    uintptr_t constructors[5];      /* tuple, function, existential, metatype, Objective-C class wrapper */
+} graph_symbol_set;
+static graph_symbol_set graph_symbol_values;
+static pthread_once_t graph_symbol_once=PTHREAD_ONCE_INIT;
+static void graph_symbol_resolve(void)
+{
+    static const char *const constructors[5]={"swift_getTupleTypeMetadata","swift_getFunctionTypeMetadata",
+        "swift_getExistentialTypeMetadata","swift_getMetatypeMetadata","swift_getObjCClassMetadata"};
+    graph_symbol_set *s=&graph_symbol_values;
+    s->containing=dlsym(RTLD_DEFAULT,"dyld_image_header_containing_address");
+    s->empty_cache=(uintptr_t)dlsym(RTLD_DEFAULT,"_objc_empty_cache");
+    s->native_witnesses=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBoWV");
+    s->unknown_witnesses=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBOWV");
+    for (unsigned i=0;i<5;i++) s->constructors[i]=(uintptr_t)dlsym(RTLD_DEFAULT,constructors[i]);
+}
+static const graph_symbol_set *graph_symbols(void)
+{
+    pthread_once(&graph_symbol_once,graph_symbol_resolve);
+    return &graph_symbol_values;
+}
+
 static bool graph_cache_static(uintptr_t address)
 {
-    static const struct mach_header_64 *(*containing)(const void *);
-    if (!containing) containing=dlsym(RTLD_DEFAULT,"dyld_image_header_containing_address");
+    const struct mach_header_64 *(*containing)(const void *)=graph_symbols()->containing;
     if (!containing) return false;
     const struct mach_header_64 *h=containing((const void *)address);
     if (!h) return true;
@@ -287,28 +318,24 @@ static bool graph_class_static(void *ctx, uintptr_t metadata)
     /* In an image this process loaded (the Objective-C runtime registered its
      * classes when dyld mapped it): cache bytes of an image never loaded hold
      * no registered class. */
-    static const struct mach_header_64 *(*containing)(const void *);
-    if (!containing) containing=dlsym(RTLD_DEFAULT,"dyld_image_header_containing_address");
+    const struct mach_header_64 *(*containing)(const void *)=graph_symbols()->containing;
     return metadata>=p->cache && metadata-p->cache<p->cache_size && graph_cache_static(metadata) &&
            containing && containing((const void *)metadata);
 }
 static bool graph_fixed_guest_type(const context *c, uintptr_t address, bool late);
 static unsigned graph_class_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
 {
-    static uintptr_t empty_cache, native, unknown;
-    if (!empty_cache) {
-        empty_cache=(uintptr_t)dlsym(RTLD_DEFAULT,"_objc_empty_cache");
-        native=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBoWV");unknown=(uintptr_t)dlsym(RTLD_DEFAULT,"$sBOWV");
-    }
+    const graph_symbol_set *s=graph_symbols();
     const hao_swmd_graph_object *o=&p->view.objects[index];
-    if (!empty_cache || !native || !unknown) return GR_CLASS_LAYOUT;
+    if (!s->empty_cache || !s->native_witnesses || !s->unknown_witnesses) return GR_CLASS_LAYOUT;
     /* Guest key types follow the rule of value records: complete before the
      * class that names them is published (graph_fixed_guest_type). */
     for (unsigned i=0;i<o->types;i++)
         if (p->view.keys[o->key_start+i+1].kind==HAO_SWMD_REF_GUEST &&
             !graph_fixed_guest_type(p->context,raw[i],p->late)) return GR_GUEST_TYPE;
     const uint8_t *begin=p->storage+o->data_offset;
-    hao_swmd_class_env env={graph_class_readable,graph_class_static,p,empty_cache,native,unknown};
+    hao_swmd_class_env env={graph_class_readable,graph_class_static,p,s->empty_cache,s->native_witnesses,
+                            s->unknown_witnesses};
     const char *why=hao_swmd_class_check((uintptr_t)(begin+o->address_point),o->address_point,
                                          o->data_size-o->address_point,p->keys[o->key_start],raw,o->key_count-1,&env);
     if (why) HAO_LOG(2,"swmd graph: class record %u refused: %s\n",index,why);
@@ -392,12 +419,8 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
         if (end>available/8 || ((flags&2) && m[end-1])) return GR_GENERIC_LAYOUT;
         return GR_OK;
     }
-    static const char *const symbols[5]={"swift_getTupleTypeMetadata","swift_getFunctionTypeMetadata",
-        "swift_getExistentialTypeMetadata","swift_getMetatypeMetadata","swift_getObjCClassMetadata"};
-    static uintptr_t resolved[5];
     unsigned which=m[0]>=0x301 && m[0]<=0x305?(unsigned)(m[0]-0x301):5;
-    if (which<5 && !resolved[which]) resolved[which]=(uintptr_t)dlsym(RTLD_DEFAULT,symbols[which]);
-    uintptr_t expected=which<5?resolved[which]:0;
+    uintptr_t expected=which<5?graph_symbols()->constructors[which]:0;
     if (!expected || (m[0]==0x303 ? constructor<expected || constructor-expected>3 : constructor!=expected)) return GR_CONSTRUCTOR;
     if (m[0]!=0x303) for (unsigned i=1;i<o->key_count;i++)
         if (p->view.keys[o->key_start+i].kind==HAO_SWMD_REF_GUEST &&
@@ -722,6 +745,8 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
 {
     graph_placement p={.context=c,.late=late};
     uint64_t started=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    /* Before any check, and before the hook below can be stored. */
+    graph_symbols();
     hao_swmd_identity app=c->identity;
     memset(app.generator,0,16);memset(app.cache,0,16);memset(app.swift,0,16);
     if (!hao_swmd_graph_validate_hashed_entry(bytes,size,&app,&p.view) ||

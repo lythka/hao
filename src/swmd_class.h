@@ -18,7 +18,12 @@
  *     non-generic class descriptor), present as static metadata, with the
  *     metaclass chained to its metaclass and root metaclass;
  *   - every member word: the superclass's words, then this class's own
- *     vtable entries and overrides, then the key arguments.
+ *     vtable entries and overrides, then the key arguments;
+ *   - the instance layout Swift's completion computes
+ *     (initClassFieldOffsetVector): the metadata's instance size, alignment
+ *     and address point, and the RO data's instanceStart and instance size
+ *     (with no stored properties: the superclass's size, or the pattern's
+ *     instanceStart when larger), every other RO half as the pattern has it.
  * Supported now: classes with no stored properties of their own (nothing for
  * the Objective-C runtime to slide), no async or coroutine vtable entries,
  * no run-time metadata initialization, no resilient superclass, no packs or

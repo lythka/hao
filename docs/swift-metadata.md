@@ -254,10 +254,15 @@ Generic class instantiations are generic records too. A class record is
 Swift's whole allocation in unrealized form (prefix, header, members, then the
 pattern's metaclass and RO data), copied into writable memory and checked word
 by word against its descriptor, pattern and superclass before publication
-(`src/swmd_class.c`); classes with stored properties of their own (actors
+(`src/swmd_class.c`), including the instance layout Swift's completion
+computes (RO instanceStart and instance size, the metadata's instance size,
+alignment and address point); classes with stored properties of their own (actors
 among them), async or dynamic methods, run-time metadata initialization, a
 resilient, generic, Objective-C or missing superclass are refused. The
-superclass must be static metadata in an image the process loaded. Before its
+superclass must be static metadata in an image the process loaded. The runtime
+symbols the check compares are resolved as one set by launch admission before
+the first-request hook is stored, never on a requesting thread (owners of
+different keys check concurrently). Before its
 value is set, admission registers the copy with the Objective-C runtime in
 place (`objc_readClassPair`, as Swift's own completion does for a class it
 instantiates); the class stays unrealized and lazily named until first use. A
@@ -280,8 +285,16 @@ and deinit, the same as an ordinary run. `swmd_real.c` builds a
 guest relocations) and admits it through the runtime's own preparation, class
 check, registration and enrollment: admitted first, the app's object first,
 the owner held before its lookup and after a miss (held in its own
-registration), and a mutated record refused; behaviour equals a run without
-admission. Its `kinds` case copies a tuple, a function type, an existential,
+registration), and mutated records (class flags, RO instanceStart) refused;
+behaviour equals a run without admission. Its `order-*` cases hold the
+candidate's own `objc_readClassPair` (provider version 2 at launch and in a
+later pass, version 3 at the first request and as a launch dependency): while
+held no provider map, cache lookup or hook answers the class or the record
+naming it and the admitting or requesting thread has not returned; a null or
+other class answered for the runtime refuses it (`class-register`), Swift
+builds the type and nothing naming it is published. `first-class-cold` and
+`first-class-many` request two class keys at once in a fresh process with every
+`dlsym` observed: both admitted, none resolved on a requesting thread. Its `kinds` case copies a tuple, a function type, an existential,
 a metatype and an Objective-C class wrapper as Swift's runtime made them into
 records and runs the runtime's own shape check: each is accepted with its
 exact key, and a changed key word, kind word or constructor is refused; an

@@ -243,3 +243,15 @@ public struct S63 { public var a: Int }
           + "\(NSStringFromClass(object_getClass(object)!)) \(object.responds(to: #selector(NSArray.object(at:)))) "
           + "super \(NSStringFromClass(class_getSuperclass(object_getClass(object)!)!))")
 }
+
+// A second class key for the cold concurrent first requests of tests/host/swmd_real.c
+// ("first-class-cold", "first-class-many"): _ContiguousArrayStorage<Plain4>.
+public struct Plain4 { public var a: Int; public var s: String }
+@_cdecl("fix_plain4") public func fixPlain4() -> UnsafeRawPointer { raw(Plain4.self) }
+@_cdecl("fix_class4_behaviour") public func fixClass4Behaviour() {
+    var a = [Plain4(a: 3, s: "three")]
+    a.append(Plain4(a: 4, s: "four"))
+    let object = unsafeBitCast(a, to: AnyObject.self)
+    print("class4: \(a.count) \(a[1].s) \(((a as NSArray).object(at: 0) as? Plain4)?.a ?? -1) "
+          + "\(NSStringFromClass(object_getClass(object)!)) \(object.responds(to: #selector(NSArray.object(at:))))")
+}

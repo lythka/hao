@@ -8789,6 +8789,53 @@ at run time have this shape with convertible arguments; the others have
 stored properties or an Objective-C ancestor. Not yet captured with the class
 observer or run on a target.
 
+Review corrections:
+- Symbols at first request. The class check compared runtime symbols
+  (`_objc_empty_cache`, `$sBoWV`, `$sBOWV`, the loaded-image query, the other
+  kinds' constructors) that were resolved lazily into plain statics on the
+  first thread to check a class. Swift serializes the allocating owners of one
+  key only, so owners of two class keys could check concurrently; the second
+  could see the cache symbol set and a witness symbol still zero, refuse its
+  record (`class-layout`), and first-request admission keeps a refusal for
+  good. The set is now resolved whole (`pthread_once`) by launch admission
+  before the first-request hook is stored, and no requesting thread calls
+  `dlsym`. Measured with the old code: two cold class keys requested at once
+  refused one in every run when the first requester was held inside the
+  symbol lookup, and eight requesters behind a barrier resolved symbols on
+  requesting threads (5-10 lookups) in every run.
+- RO instanceStart. The check accepted any instanceStart up to the instance
+  size, so zero or a smaller value passed. It now recomputes the instance
+  layout as Swift's completion does for a class with no stored properties
+  (start at the Swift superclass's instance size less its address point, or the
+  pattern's instanceStart if larger; address point from the pattern's instance
+  prefix and the superclass's alignment) and compares the RO data's
+  instanceStart, instance size and reserved half, and the metadata's instance
+  size, alignment, address point and reserved half; phase 1 still requires the
+  superclass's layout. Mutants (instanceStart 0, one word smaller, 1; RO size
+  and reserved half; address point, alignment and reserved half) are refused
+  for that reason on arm64 and x86_64; the old check accepted the first four.
+- Registration before visibility, tested directly. The production-path fixture
+  holds the candidate's own `objc_readClassPair` and checks that no provider
+  map, cache lookup or first-request hook answers the class or the record that
+  names it, and that the admitting or requesting thread has not returned;
+  afterwards the first public answer comes after registration returned. A
+  null or other class answered for the runtime refuses the record
+  (`class-register`): Swift builds the type and the record naming it is never
+  published. Covered for provider version 2 at launch and in a later pass, and
+  version 3 at the first request and as a launch dependency (a metatype record
+  naming the class). Removing the registration hook, publishing the value
+  before registration, accepting a first request before registration, or
+  ignoring a refused registration each fails these cases on the affected paths.
+
+Scope remains generic classes with a static Swift superclass in a loaded image
+and no stored properties of their own; own fields, generic, guest or resilient
+superclasses, Objective-C ancestors and class descriptors with packs are
+refused. Class records placed in a native metadata catalog are answered by the
+cache before this hook and are not registered by this runtime: they are outside
+this admission and are not covered by these tests. The fixtures stand a native
+library in for the guest image; translated callers of a class record, a
+region built from a class capture and target runs are not tested yet.
+
 ## Generic guest records are decided at their first request
 
 Launch admission validated and placed every record of the app's entry, and

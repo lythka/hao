@@ -38,7 +38,12 @@
  * good: Swift's object); eight first requesters at once; a witness argument;
  * foreign arguments, canonical and not (the app's own uniquing observed as
  * hao observes it). Every record's object is the one every requester gets,
- * and the program prints the same as without admission. Costs: launch
+ * and the program prints the same as without admission. Class records
+ * (_ContiguousArrayStorage): at the first request and at launch; the
+ * candidate's Objective-C registration held and answered for (order-*: no
+ * public answer before registration returns, a refused registration refuses
+ * the record and what names it); two class keys requested cold and at once
+ * with every dlsym observed (first-class-cold, first-class-many). Costs: launch
  * against 10x and 100x records (deferred) and regions with 10x and 100x
  * entries; per call on Swift's hit path, on the hook without a record, and
  * per decision. */
@@ -74,7 +79,8 @@ extern void fix_behaviour(void), fix_class_behaviour(void);
 extern const void *fix_plain2(void), *fix_plain_array_class(void);
 typedef md_response __attribute__((swiftcall)) generic_fn(uintptr_t, const void *const *, const void *);
 extern unsigned swmd_real_class_admit(uintptr_t image, hao_swmd_provider *provider, generic_fn *enroll, bool late,
-                                      uintptr_t template, uintptr_t argument, uint32_t flip, uintptr_t *candidate);
+                                      uintptr_t template, uintptr_t argument, size_t flip_at, uint64_t flip,
+                                      uintptr_t *candidate);
 extern bool swmd_real_guest_ready(uintptr_t image, uintptr_t address, bool late);   /* the runtime's check */
 
 struct swmd_real_key { size_t count; const void *pointers[4]; };
@@ -244,7 +250,10 @@ static unsigned admitted_count;
 static void *admission_thread(void *unused) { (void)unused; admit_record(&admitted_count); return NULL; }
 static void first_prelude(void), first_admitted(void), first_cost(bool installed), region_scale(void);
 static void first_class(unsigned version);
-extern void fix_class3_behaviour(void);
+static void class_order(const char *name, unsigned path, int mode);
+static void class_cold(const char *name, bool many);
+extern void fix_class3_behaviour(void), fix_class4_behaviour(void);
+extern const void *fix_plain4(void);
 static void first_scale(unsigned fillers, unsigned version);
 extern void fix_first_behaviour(void);
 
@@ -271,15 +280,15 @@ static uintptr_t class_template(void)
 }
 static uintptr_t class_candidate;
 static unsigned class_outcome;
-static void class_admit(uint32_t flip)
+static void class_admit(size_t flip_at, uint64_t flip)
 {
     uintptr_t template = class_template();
     rec_descriptor = class_descriptor(); rec_argument = fix_plain();
     class_outcome = swmd_real_class_admit(image_of_fixture(), &provider, class_enroll, true, template,
-                                          (uintptr_t)fix_plain(), flip, &class_candidate);
+                                          (uintptr_t)fix_plain(), flip_at, flip, &class_candidate);
     mirror(rec_descriptor, rec_argument);                           /* withdrawn: none */
 }
-static void *class_admission_thread(void *unused) { (void)unused; class_admit(0); return NULL; }
+static void *class_admission_thread(void *unused) { (void)unused; class_admit(0, 0); return NULL; }
 static void *app_storage_class(void *unused)
 {
     (void)unused;
@@ -298,13 +307,13 @@ static int class_case(const char *name)
 {
     if (!strcmp(name, "class-native")) { fix_class_behaviour(); return 0; }
     if (!strcmp(name, "class-admission-first")) {
-        class_admit(0);
+        class_admit(0, 0);
         assert(class_outcome == GR_OK && provider_answer() == (const void *)class_candidate);
         assert(unrealized(class_candidate));
         assert(fix_plain_array_class() == (const void *)class_candidate);
     } else if (!strcmp(name, "class-ordinary-first")) {
         const void *app = fix_plain_array_class();
-        class_admit(0);
+        class_admit(0, 0);
         assert(class_outcome == GR_SWIFT && rec_answer.value == app && !provider_answer());
         assert(fix_plain_array_class() == app && app != (const void *)class_candidate);
     } else if (!strcmp(name, "class-owner-before-lookup")) {
@@ -337,7 +346,17 @@ static int class_case(const char *name)
         assert(class_outcome == GR_SWIFT && got != (void *)class_candidate && rec_answer.value == got);
         assert(fix_plain_array_class() == got && !provider_answer());
     } else if (!strcmp(name, "class-mutant")) {
-        class_admit(8);                                   /* class flags: a static specialization */
+        class_admit(40, 8);                               /* class flags: a static specialization */
+        assert(class_outcome == GR_CLASS_LAYOUT && !provider_answer());
+        assert(fix_plain_array_class() != (const void *)class_candidate);
+    } else if (!strcmp(name, "class-mutant-start")) {
+        /* The RO data's instanceStart (high half of its first word) zero:
+         * every other word as Swift's completion wrote it. */
+        uintptr_t template = class_template(), data = ((const uintptr_t *)template)[4], ro = data & ~(uintptr_t)3;
+        assert((data & 3) == 2 && ro > template && ro - template < 4096);          /* unrealized: its own RO data */
+        uint64_t start = *(const uint64_t *)ro >> 32;
+        assert(start);
+        class_admit(ro - template, start << 32);
         assert(class_outcome == GR_CLASS_LAYOUT && !provider_answer());
         assert(fix_plain_array_class() != (const void *)class_candidate);
     } else {
@@ -629,6 +648,19 @@ static int run_case(const char *name)
         fix_class3_behaviour();
     } else if (!strcmp(name, "first-class") || !strcmp(name, "first-class-launch")) {
         first_class(!strcmp(name, "first-class") ? 3 : 2);
+    } else if (!strncmp(name, "order-", 6)) {
+        static const char *const modes[] = {"hold-", "null-", "other-"}, *const paths[] = {"v2-launch", "v2-late", "v3-first",
+                                                                                          "v3-launch"};
+        int mode = 0, path = -1;
+        for (int k = 0; k < 3; k++) if (!strncmp(name + 6, modes[k], strlen(modes[k]))) mode = k + 1;
+        if (mode) for (int k = 0; k < 4; k++) if (!strcmp(name + 6 + strlen(modes[mode - 1]), paths[k])) path = k;
+        if (path < 0) { fprintf(stderr, "swmd_real: unknown case %s\n", name); return 2; }
+        class_order(name, (unsigned)path, mode);
+    } else if (!strcmp(name, "first-class-pair-native")) {
+        fix_class3_behaviour();
+        fix_class4_behaviour();
+    } else if (!strcmp(name, "first-class-cold") || !strcmp(name, "first-class-many")) {
+        class_cold(name, !strcmp(name, "first-class-many"));
     } else if (!strcmp(name, "first-admitted")) {
         first_admitted();
         fix_first_behaviour();
@@ -676,7 +708,7 @@ static void *racing_admission(void *unused)
 /* ---- first requests (provider version 3) through the runtime's own code ---- */
 
 extern bool swmd_real_prod_install(uintptr_t image, const uint8_t uuid[16], const uint8_t cdhash[20], const void *entry,
-                                   size_t size, hao_swmd_provider *provider, unsigned *adopted);
+                                   size_t size, hao_swmd_provider *provider, bool late, unsigned *adopted);
 extern unsigned swmd_real_prod_state(unsigned object, uintptr_t *value, unsigned *why);
 extern void swmd_real_prod_counters(uint64_t out[6]);
 extern void swmd_real_prod_track(uintptr_t image);
@@ -695,10 +727,13 @@ extern void fix_first_behaviour(void);
 static hao_swmd_provider hooked = {HAO_SWMD_PROVIDER_MAGIC, HAO_SWMD_PROVIDER_VERSION, sizeof(hao_swmd_provider), 0};
 /* The cache runtime's metadata lookup, as patched for version 3: the guest
  * maps, then the hook (after the catalog, which this host has none of). */
+static void seen_public(const void *value);
 static const void *cache_lookup(const void *descriptor, const void *const *arguments)
 {
     const void *found = hao_swmd_provider_find(&hooked, HAO_SWMD_GENERIC, (uintptr_t)descriptor, 0, (const uintptr_t *)arguments);
-    return found ? found : hao_swmd_provider_miss(&hooked, descriptor, arguments);
+    if (!found) found = hao_swmd_provider_miss(&hooked, descriptor, arguments);
+    seen_public(found);                                  /* the class-order cases stamp the candidate's first answer */
+    return found;
 }
 /* hao's trap of the guest's swift_getForeignTypeMetadata (src/objc.c). */
 static uintptr_t foreign_candidate, foreign_answer;
@@ -945,6 +980,7 @@ static unsigned first_records(unsigned *r)
     return B.n;
 }
 static uint64_t find_ns;                               /* of the last launch: region check and find */
+static bool install_late;                              /* version 2: a later pass (graph_late_pass) instead of launch */
 static unsigned install_built(unsigned version, uint64_t *launch_ns);
 static unsigned first_install(unsigned fillers, unsigned version, uint64_t *launch_ns, unsigned *r)
 {
@@ -970,7 +1006,8 @@ static unsigned install_built(unsigned version, uint64_t *launch_ns)
     /* The cache's lookup consults the provider from the start, as on the
      * target: launch admission's own registration (version 2) goes through it. */
     __atomic_store_n(&swmd_real_lookup, cache_lookup, __ATOMIC_RELEASE);
-    bool ok = found && swmd_real_prod_install(fx_image, fx_uuid, fx_cdhash, found, found_size, &hooked, &adopted);
+    bool ok = found && swmd_real_prod_install(fx_image, fx_uuid, fx_cdhash, found, found_size, &hooked, install_late,
+                                              &adopted);
     if (launch_ns) *launch_ns = now_ns() - t0;
     assert(ok);
     return adopted;
@@ -1020,10 +1057,341 @@ static void first_class(unsigned version)
         assert(adopted == 1 && record && got.value == (const void *)record && !got.state);
     }
     uintptr_t data = ((const uintptr_t *)record)[4];
-    assert((data & 3) == 2 && data > record && data - record < 4096);          /* registered in place, unrealized */
+    assert((data & 3) == 2 && data > record && data - record < 4096);          /* unrealized (registration: order-* cases) */
     fix_class3_behaviour();
     assert(swift_getGenericMetadata(0, &argument, storage).value == (const void *)record);
     assert(((const uintptr_t *)record)[4] != data);                             /* realized by its first use */
+}
+
+/* ---- class record cases: a failed requirement names its case ---- */
+static const char *order_name;
+#define REQUIRE(c, ...) do { if (!(c)) { fprintf(stderr, "swmd_real %s: ", order_name); fprintf(stderr, __VA_ARGS__); \
+                                         fputc('\n', stderr); exit(1); } } while (0)
+/* Until flag A (or B) is set, at most SECONDS. */
+static bool wait_either(volatile int *a, volatile int *b, unsigned seconds)
+{
+    uint64_t end = now_ns() + seconds * 1000000000ull;
+    while (!__atomic_load_n(a, __ATOMIC_ACQUIRE) && !(b && __atomic_load_n(b, __ATOMIC_ACQUIRE)))
+        if (now_ns() > end) return false; else sched_yield();
+    return true;
+}
+
+/* ---- a class record's Objective-C registration, observed ----
+ *
+ * Admission registers a class record with the Objective-C runtime
+ * (objc_readClassPair, which tests/host/swmd_real_data.c interposes) before
+ * any lookup can answer it or any request return it. The observer takes the
+ * first registration of the class key under test (the candidate's: nothing
+ * builds that key before admission tries it here) and holds it before the
+ * Objective-C runtime runs. Meanwhile the test asks every public channel: the
+ * provider's maps for the class key and for the record naming it, the cache
+ * lookup Swift's allocating owner makes (maps, then the first-request hook),
+ * and whether the admitting or requesting thread has returned: none may
+ * answer the candidate. Then, by mode, the real registration (hold), or an
+ * answer for the runtime: null, or another class (the superclass). A refused
+ * registration refuses the record (class-register): Swift builds the type,
+ * and the record naming the class is never published. Every public answer of
+ * the candidate is stamped in one sequence with the registration's entry and
+ * return. Paths: provider version 2 at launch and in a later pass (the
+ * runtime's graph_late_pass call), version 3 at the first request and as a
+ * launch dependency (named by an auxiliary record: admitted at launch).
+ * Each case runs in a fresh process; its behaviour equals first-class-native. */
+extern void *(*swmd_real_class_register)(void *cls, const void *info, void *(*registrar)(void *, const void *));
+extern const void *swift_getMetatypeMetadata(const void *instance);
+extern int hao_verbose;
+extern char swmd_real_prod_log[];
+enum { REG_HOLD = 1, REG_NULL, REG_OTHER };
+enum { PATH_V2_LAUNCH, PATH_V2_LATE, PATH_V3_FIRST, PATH_V3_LAUNCH };
+static int reg_mode;
+static uintptr_t reg_descriptor, reg_argument, reg_candidate;   /* reg_candidate: atomic */
+static unsigned reg_slot;
+static volatile int reg_entered, reg_release;
+static uint64_t order_seq, reg_enter_at, reg_return_at, visible_at;   /* atomic */
+static uint64_t stamp(void) { return __atomic_add_fetch(&order_seq, 1, __ATOMIC_ACQ_REL); }
+/* VALUE was answered by a public channel or returned to a requester. */
+static void seen_public(const void *value)
+{
+    uintptr_t c = __atomic_load_n(&reg_candidate, __ATOMIC_ACQUIRE);
+    uint64_t none = 0, now;
+    if (c && (uintptr_t)value == c && !__atomic_load_n(&visible_at, __ATOMIC_ACQUIRE) && (now = stamp()))
+        __atomic_compare_exchange_n(&visible_at, &none, now, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);
+}
+static void *observe_register(void *cls, const void *info, void *(*registrar)(void *, const void *))
+{
+    const uintptr_t *m = cls;
+    uintptr_t none = 0;
+    if (m[8] != reg_descriptor || m[reg_slot] != reg_argument ||
+        !__atomic_compare_exchange_n(&reg_candidate, &none, (uintptr_t)cls, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return registrar(cls, info);
+    __atomic_store_n(&reg_enter_at, stamp(), __ATOMIC_RELEASE);
+    __atomic_store_n(&reg_entered, 1, __ATOMIC_RELEASE);
+    wait_flag(&reg_release);
+    void *result = reg_mode == REG_NULL ? NULL : registrar(cls, info);
+    if (reg_mode == REG_OTHER) result = (void *)m[1];           /* registered, but the runtime answers another class */
+    __atomic_store_n(&reg_return_at, stamp(), __ATOMIC_RELEASE);
+    return result;
+}
+static unsigned order_version, order_adopted;
+static const void *order_storage, *order_argument;
+static volatile int order_done;
+static void *order_install(void *unused)
+{
+    (void)unused;
+    order_adopted = install_built(order_version, NULL);
+    __atomic_store_n(&order_done, 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void *order_request(void *unused)
+{
+    (void)unused;
+    md_response r = swift_getGenericMetadata(0, &order_argument, order_storage);
+    seen_public(r.value);
+    __atomic_store_n(&order_done, 1, __ATOMIC_RELEASE);
+    return (void *)r.value;
+}
+/* An auxiliary record: the metatype of record OBJECT (a class), made from
+ * TEMPLATE (Swift's metatype of a class of the same kind). */
+static unsigned add_metatype_record(const uintptr_t *template, unsigned object)
+{
+    unsigned i = B.n++, rstart = B.nrelocs, kstart = B.nkeys;
+    uint64_t *data = (uint64_t *)(B.data + B.ndata);
+    hao_swmd_graph_ref instance = {.kind = HAO_SWMD_REF_OBJECT, .index = object};
+    data[0] = 0; reloc(0, ref_to(template[-1]));             /* value witnesses */
+    data[1] = template[0];                                   /* kind: metatype */
+    data[2] = 0; reloc(16, instance);
+    B.keys[B.nkeys++] = ref_to((uintptr_t)symbol("swift_getMetatypeMetadata"));
+    B.keys[B.nkeys++] = instance;
+    B.objects[i] = (hao_swmd_graph_object){HAO_SWMD_AUXILIARY, kstart, 2, 0, rstart, B.nrelocs - rstart, B.ndata, 24, 8};
+    B.ndata += 24;
+    return i;
+}
+
+static void class_order(const char *name, unsigned path, int mode)
+{
+    order_name = name;
+    hao_verbose = 1;                                          /* the runtime's refusal summary, in its log */
+    builder_init(6);
+    const void *storage = symbol("$ss23_ContiguousArrayStorageCMn"), *other = fix_plain2(), *argument = fix_plain3();
+    uintptr_t template = (uintptr_t)swift_getGenericMetadata(0, &other, storage).value;
+    unsigned c = add_class_record(template, (uintptr_t)argument), dependent, state, why;
+    uintptr_t dependent_constructor;
+    unsigned dependent_family = path == PATH_V3_LAUNCH ? HAO_SWMD_AUXILIARY : HAO_SWMD_GENERIC;
+    if (path == PATH_V3_LAUNCH) {
+        dependent = add_metatype_record(swift_getMetatypeMetadata((const void *)template), c);
+        dependent_constructor = (uintptr_t)symbol("swift_getMetatypeMetadata");
+        record_arg a = {(uintptr_t)fix_plain3(), -1};
+        add_record(fix_pair_plain3t(), 1, &a, 1);             /* deferred: the first-request hook is stored */
+    } else {
+        record_arg a = {0, (int)c};
+        const uintptr_t *pair = fix_pair_base();             /* Pair<a class>: the template of Pair<the record> */
+        dependent = add_record(pair, 1, &a, 1);
+        dependent_constructor = pair[1];
+    }
+    const uint32_t *d = storage;
+    reg_mode = mode; reg_descriptor = (uintptr_t)storage; reg_argument = (uintptr_t)argument; reg_slot = d[7] - d[8];
+    __atomic_store_n(&swmd_real_class_register, observe_register, __ATOMIC_RELEASE);
+    order_storage = storage; order_argument = argument;
+    order_version = path >= PATH_V3_FIRST ? 3 : 2;
+    install_late = path == PATH_V2_LATE;
+    pthread_t worker;
+    if (path == PATH_V3_FIRST) {
+        install_built(3, NULL);
+        REQUIRE(swmd_real_prod_state(c, NULL, NULL) == HAO_SWMD_DEFERRED &&
+                swmd_real_prod_state(dependent, NULL, NULL) == HAO_SWMD_DEFERRED, "records not deferred at launch");
+        pthread_create(&worker, NULL, order_request, NULL);
+    } else {
+        pthread_create(&worker, NULL, order_install, NULL);
+    }
+    REQUIRE(wait_either(&reg_entered, &order_done, 60), "neither registration nor return within 60 s");
+    REQUIRE(reg_entered, "the record was %s without its Objective-C registration",
+            path == PATH_V3_FIRST ? "returned" : "admitted");
+    /* Held inside the candidate's registration: nothing answers it yet. */
+    uintptr_t candidate = __atomic_load_n(&reg_candidate, __ATOMIC_ACQUIRE), key = (uintptr_t)argument;
+    REQUIRE(!hao_swmd_provider_find(&hooked, HAO_SWMD_GENERIC, (uintptr_t)storage, 0, &key),
+            "the provider answers the class key during its registration");
+    REQUIRE(!cache_lookup(storage, &argument), "the cache lookup answers the class key during its registration");
+    REQUIRE(!hao_swmd_provider_find(&hooked, dependent_family, dependent_constructor,
+                                    dependent_family == HAO_SWMD_GENERIC ? 0 : 1, &candidate),
+            "the record naming the class answers during the class's registration");
+    REQUIRE(!__atomic_load_n(&order_done, __ATOMIC_ACQUIRE), "the %s returned during the registration",
+            path == PATH_V3_FIRST ? "request" : "admission");
+    REQUIRE(!__atomic_load_n(&visible_at, __ATOMIC_ACQUIRE), "the candidate was answered before its registration returned");
+    if (path == PATH_V3_FIRST) REQUIRE(swmd_real_prod_state(c, NULL, NULL) == HAO_SWMD_DECIDING, "not deciding");
+    __atomic_store_n(&reg_release, 1, __ATOMIC_RELEASE);
+    void *got = NULL;
+    pthread_join(worker, &got);
+    __atomic_store_n(&swmd_real_class_register, NULL, __ATOMIC_RELEASE);
+    uintptr_t enter = reg_enter_at, returned = reg_return_at, visible = __atomic_load_n(&visible_at, __ATOMIC_ACQUIRE);
+    md_response swift = swift_getGenericMetadata(0, &argument, storage);
+    uintptr_t dependent_key = (uintptr_t)swift.value;
+    const void *dependent_value = hao_swmd_provider_find(&hooked, dependent_family, dependent_constructor,
+                                                         dependent_family == HAO_SWMD_GENERIC ? 0 : 1, &dependent_key);
+    if (mode == REG_HOLD) {
+        /* Registered, then published, then returned: in that order. */
+        REQUIRE(enter && returned > enter && visible > returned,
+                "order: registration entered %llu, returned %llu; first public answer %llu",
+                (unsigned long long)enter, (unsigned long long)returned, (unsigned long long)visible);
+        REQUIRE(swift.value == (const void *)candidate && !swift.state, "Swift's object is not the record");
+        if (path == PATH_V3_FIRST) REQUIRE(got == (void *)candidate, "the first request did not return the record");
+        if (path >= PATH_V3_FIRST)
+            REQUIRE(value_of(c, &state, &why) == candidate && state == HAO_SWMD_ACCEPTED, "class state %u", state);
+        else
+            REQUIRE(hao_swmd_provider_find(&hooked, HAO_SWMD_GENERIC, (uintptr_t)storage, 0, &key) == (const void *)candidate &&
+                    order_adopted == 2, "not admitted (adopted %u)", order_adopted);
+        if (path == PATH_V3_FIRST) {
+            const void *pair[1] = {(const void *)candidate};
+            const void *p = swift_getGenericMetadata(0, pair, (const void *)dependent_constructor).value;
+            REQUIRE(p == (const void *)value_of(dependent, &state, &why) && state == HAO_SWMD_ACCEPTED,
+                    "the record naming the class was not admitted (state %u)", state);
+        } else {
+            REQUIRE(dependent_value, "the record naming the class was not published");
+            if (path == PATH_V3_LAUNCH)
+                REQUIRE(value_of(dependent, &state, &why) == (uintptr_t)dependent_value && state == HAO_SWMD_ACCEPTED,
+                        "metatype record state %u", state);
+            else {
+                const void *pair[1] = {(const void *)candidate};
+                REQUIRE(swift_getGenericMetadata(0, pair, (const void *)dependent_constructor).value == dependent_value,
+                        "Swift's Pair of the record is not the record naming it");
+            }
+        }
+        uintptr_t data = ((const uintptr_t *)candidate)[4];
+        REQUIRE((data & 3) == 2 && data > candidate && data - candidate < 4096, "realized before its first use");
+    } else {
+        /* Refused at registration: never answered, Swift's own object, nothing naming it published. */
+        REQUIRE(enter && returned > enter && !visible, "the refused candidate was answered (at %llu)",
+                (unsigned long long)visible);
+        REQUIRE(swift.value && swift.value != (const void *)candidate && !swift.state,
+                "Swift did not build its own object");
+        REQUIRE(!hao_swmd_provider_find(&hooked, HAO_SWMD_GENERIC, (uintptr_t)storage, 0, &key) &&
+                !cache_lookup(storage, &argument), "the refused record is answered");
+        REQUIRE(!dependent_value, "the record naming the refused class was published");
+        if (path == PATH_V3_FIRST) {
+            REQUIRE(got == swift.value, "the first request did not return Swift's object");
+            value_of(c, &state, &why);
+            REQUIRE(state == HAO_SWMD_REFUSED && why == GR_CLASS_REGISTER, "class state %u why %u", state, why);
+            const void *pair[1] = {swift.value};
+            const void *p = swift_getGenericMetadata(0, pair, (const void *)dependent_constructor).value;
+            REQUIRE(p && p != (const void *)value_of(dependent, &state, &why) && state == HAO_SWMD_DEFERRED,
+                    "the record naming the class answered Swift's Pair (state %u)", state);
+        } else if (path == PATH_V3_LAUNCH) {
+            value_of(c, &state, &why);
+            REQUIRE(state == HAO_SWMD_REFUSED && why == GR_CLASS_REGISTER, "class state %u why %u", state, why);
+            value_of(dependent, &state, &why);
+            REQUIRE(state == HAO_SWMD_REFUSED && why == GR_DEPENDENCY, "metatype record state %u why %u", state, why);
+        } else {
+            REQUIRE(order_adopted == 0, "adopted %u", order_adopted);
+            REQUIRE(strstr(swmd_real_prod_log, "class-register=1/0/0") && strstr(swmd_real_prod_log, "dependency=1/0/0"),
+                    "the runtime's summary lacks class-register and dependency:\n%s", swmd_real_prod_log);
+        }
+    }
+    hao_verbose = 0;
+    fix_class3_behaviour();
+}
+
+/* ---- cold first requests of two class keys at once ----
+ *
+ * Two class records (_ContiguousArrayStorage<Plain3>, <Plain4>) deferred at
+ * launch; nothing in the process has checked a class yet. Their allocating
+ * owners run graph_miss concurrently (Swift serializes owners of one key only).
+ * libswmd_real_sym.dylib (inserted) reports every dlsym: no runtime symbol may
+ * be resolved on a requesting thread (graph_admit_entry resolves the set before
+ * the hook is stored). "first-class-cold" holds a requester that resolves
+ * $sBoWV (where a lazily built set is partly published) until the other
+ * key's request returned; "first-class-many": 8 requesters behind a barrier.
+ * Both records are admitted, each key's object is its record. */
+static __thread int is_requester;
+static void (**symbol_seen)(const char *);
+static int requester_symbols;                           /* atomic */
+static volatile int symbol_held, symbol_release;
+static bool symbol_hold;                                /* first-class-cold: hold the first requester at $sBoWV */
+static void on_symbol(const char *name)
+{
+    static const char *const names[] = {"dyld_image_header_containing_address", "_objc_empty_cache", "$sBoWV", "$sBOWV",
+        "swift_getTupleTypeMetadata", "swift_getFunctionTypeMetadata", "swift_getExistentialTypeMetadata",
+        "swift_getMetatypeMetadata", "swift_getObjCClassMetadata"};
+    bool runtime = false;
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++) runtime |= !strcmp(name, names[i]);
+    if (!is_requester || !runtime) return;
+    __atomic_add_fetch(&requester_symbols, 1, __ATOMIC_ACQ_REL);
+    int none = 0;
+    if (symbol_hold && !strcmp(name, "$sBoWV") &&
+        __atomic_compare_exchange_n(&symbol_held, &none, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        uint64_t end = now_ns() + 10000000000ull;
+        while (!__atomic_load_n(&symbol_release, __ATOMIC_ACQUIRE) && now_ns() < end) sched_yield();
+    }
+}
+static const void *cold_storage, *cold_args[2];
+static unsigned cold_records[2];
+enum { COLD_MANY = 8 };
+static const void *cold_got[COLD_MANY];
+static volatile int cold_done[COLD_MANY];
+static int cold_arrived;
+static bool cold_barrier;
+static void *cold_request(void *k)
+{
+    unsigned i = (unsigned)(uintptr_t)k;
+    is_requester = 1;
+    if (cold_barrier) {
+        __atomic_add_fetch(&cold_arrived, 1, __ATOMIC_ACQ_REL);
+        while (__atomic_load_n(&cold_arrived, __ATOMIC_ACQUIRE) < COLD_MANY) { }
+    }
+    cold_got[i] = swift_getGenericMetadata(0, &cold_args[i % 2], cold_storage).value;
+    __atomic_store_n(&cold_done[i], 1, __ATOMIC_RELEASE);
+    return NULL;
+}
+static void class_cold(const char *name, bool many)
+{
+    order_name = name;
+    builder_init(4);
+    cold_storage = symbol("$ss23_ContiguousArrayStorageCMn");
+    const void *other = fix_plain2();
+    uintptr_t template = (uintptr_t)swift_getGenericMetadata(0, &other, cold_storage).value;
+    cold_args[0] = fix_plain3(); cold_args[1] = fix_plain4();
+    for (unsigned k = 0; k < 2; k++) cold_records[k] = add_class_record(template, (uintptr_t)cold_args[k]);
+    install_built(3, NULL);
+    for (unsigned k = 0; k < 2; k++)
+        REQUIRE(swmd_real_prod_state(cold_records[k], NULL, NULL) == HAO_SWMD_DEFERRED, "record %u not deferred", k);
+    symbol_seen = dlsym(RTLD_DEFAULT, "swmd_real_symbol_seen");
+    REQUIRE(symbol_seen, "libswmd_real_sym.dylib is not inserted");
+    __atomic_store_n(symbol_seen, on_symbol, __ATOMIC_RELEASE);
+    pthread_t t[COLD_MANY];
+    unsigned threads = many ? COLD_MANY : 2;
+    cold_barrier = many; symbol_hold = !many;
+    if (many) {
+        for (unsigned i = 0; i < threads; i++) pthread_create(&t[i], NULL, cold_request, (void *)(uintptr_t)i);
+    } else {
+        pthread_create(&t[0], NULL, cold_request, (void *)(uintptr_t)0);
+        REQUIRE(wait_either(&symbol_held, &cold_done[0], 60), "the first request neither returned nor resolved symbols");
+        pthread_create(&t[1], NULL, cold_request, (void *)(uintptr_t)1);
+        REQUIRE(wait_either(&cold_done[1], NULL, 60), "the second request did not return");
+        __atomic_store_n(&symbol_release, 1, __ATOMIC_RELEASE);
+    }
+    for (unsigned i = 0; i < threads; i++) pthread_join(t[i], NULL);
+    __atomic_store_n(symbol_seen, NULL, __ATOMIC_RELEASE);
+    bool failed = false;
+    for (unsigned k = 0; k < 2; k++) {
+        unsigned state, why;
+        uintptr_t record = value_of(cold_records[k], &state, &why);
+        if (state != HAO_SWMD_ACCEPTED) {
+            fprintf(stderr, "swmd_real %s: class key %u refused (%s) at its first request\n", name, k,
+                    why == GR_CLASS_LAYOUT ? "class-layout" : "other reason");
+            failed = true;
+        }
+        for (unsigned i = k; i < threads; i += 2)
+            if (cold_got[i] != (const void *)record) {
+                fprintf(stderr, "swmd_real %s: requester %u of key %u got %p, the record is %p\n", name, i, k, cold_got[i],
+                        (void *)record);
+                failed = true;
+            }
+    }
+    int resolved = __atomic_load_n(&requester_symbols, __ATOMIC_ACQUIRE);
+    if (resolved) {
+        fprintf(stderr, "swmd_real %s: %d runtime symbols resolved on requesting threads\n", name, resolved);
+        failed = true;
+    }
+    if (failed) exit(1);
+    fix_class3_behaviour();
+    fix_class4_behaviour();
 }
 
 static void first_admitted(void)
@@ -1147,7 +1515,7 @@ static void first_cost(bool installed)
         hooked.version = 3; hooked.size = sizeof hooked;
         const void *found = region_entry(entry, size, 0, &region, &region_size, &found_size);
         unsigned adopted = 0;
-        assert(found && swmd_real_prod_install(fx_image, fx_uuid, fx_cdhash, found, found_size, &hooked, &adopted));
+        assert(found && swmd_real_prod_install(fx_image, fx_uuid, fx_cdhash, found, found_size, &hooked, false, &adopted));
         __atomic_store_n(&swmd_real_lookup, cache_lookup, __ATOMIC_RELEASE);
     }
     const void *pair = ((const void *const *)fix_pair_plain3t())[1];
@@ -1332,7 +1700,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "swmd_real: case class-native failed (%d)\n%s", rc, class_native); return 1;
     }
     static const char *class_cases[] = {"class-admission-first", "class-ordinary-first", "class-owner-before-lookup",
-                                        "class-owner-after-miss", "class-mutant"};
+                                        "class-owner-after-miss", "class-mutant", "class-mutant-start"};
     for (unsigned i = 0; i < sizeof class_cases / sizeof *class_cases; i++) {
         int r = spawn(self, class_cases[i], info.dli_fname, out, sizeof out);
         if (r) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", class_cases[i], r, out); return 1; }
@@ -1341,7 +1709,8 @@ int main(int argc, char **argv)
         }
     }
     printf("swmd_real class record (runtime admission: relocations, class check, Objective-C registration, Swift "
-           "enrollment): admitted first, app first, owner held before its lookup and after a miss, mutant refused; "
+           "enrollment): admitted first, app first, owner held before its lookup and after a miss, class flags and "
+           "RO instanceStart mutants refused; "
            "behaviour equal to native: %s", class_native);
     /* Every behaviour below is compared with a run without admission. */
     rc = spawn(self, "native-records", NULL, native, sizeof native);
@@ -1408,6 +1777,47 @@ int main(int argc, char **argv)
     }
     printf("swmd_real class record through launch admission and graph_miss: deferred, decided at the first request, "
            "registered unrealized, realized on use; at launch with provider v2; behaviour equal to native: %s", class3_native);
+    /* The candidate's Objective-C registration held: nothing answers it until
+     * registration returned; a refused registration refuses it and what names
+     * it. Per path: provider v2 at launch and in a later pass, v3 at the first
+     * request and as a launch dependency. */
+    static const char *const order_modes[] = {"hold", "null", "other"}, *const order_paths[] = {"v2-launch", "v2-late",
+                                                                                                "v3-first", "v3-launch"};
+    for (unsigned m = 0; m < 3; m++)
+        for (unsigned p = 0; p < 4; p++) {
+            char order[64];
+            snprintf(order, sizeof order, "order-%s-%s", order_modes[m], order_paths[p]);
+            if ((rc = spawn(self, order, hook_path, out, sizeof out)))
+                { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", order, rc, out); return 1; }
+            if (strcmp(out, class3_native))
+                { fprintf(stderr, "swmd_real: %s behaviour differs\n%snative:\n%s", order, out, class3_native); return 1; }
+        }
+    printf("swmd_real class registration before visibility (12 cases): held inside objc_readClassPair, no provider map, "
+           "cache lookup or first-request hook answers the record or the record naming it, and the admitting or "
+           "requesting thread has not returned; registered before its first public answer; a null or other "
+           "registration answer refuses it (class-register), Swift builds the type, the record naming it is never "
+           "published; v2 launch and later pass, v3 first request and launch dependency; behaviour equal to native\n");
+    /* Cold first requests of two class keys at once, every dlsym observed. */
+    char sym_env[1200];
+    snprintf(sym_env, sizeof sym_env, "DYLD_INSERT_LIBRARIES=%s", hook_path);
+    char *sym_slash = strrchr(sym_env, '/');
+    assert(sym_slash);
+    snprintf(sym_slash + 1, sizeof sym_env - (size_t)(sym_slash + 1 - sym_env), "libswmd_real_sym.dylib");
+    static char pair_native[4096];
+    if ((rc = spawn(self, "first-class-pair-native", NULL, pair_native, sizeof pair_native)))
+        { fprintf(stderr, "swmd_real: case first-class-pair-native failed (%d)\n%s", rc, pair_native); return 1; }
+    static const char *const cold[] = {"first-class-cold", "first-class-many"};
+    for (unsigned i = 0; i < 2; i++) {
+        spawn_extra = sym_env;
+        rc = spawn(self, cold[i], hook_path, out, sizeof out);
+        spawn_extra = NULL;
+        if (rc) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", cold[i], rc, out); return 1; }
+        if (strcmp(out, pair_native))
+            { fprintf(stderr, "swmd_real: %s behaviour differs\n%snative:\n%s", cold[i], out, pair_native); return 1; }
+    }
+    printf("swmd_real cold first requests of two class keys at once (one held where a lazily resolved symbol set is "
+           "partly published; 8 behind a barrier): both admitted, one record per key, no runtime symbol resolved on "
+           "a requesting thread; behaviour equal to native: %s", pair_native);
     if ((rc = spawn(self, "first-cost-native", NULL, out, sizeof out))) { fprintf(stderr, "first-cost-native failed\n%s", out); return 1; }
     printf("without the hook: %s", out);
     if ((rc = spawn(self, "first-cost", hook_path, out, sizeof out))) { fprintf(stderr, "first-cost failed\n%s", out); return 1; }

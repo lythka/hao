@@ -163,6 +163,33 @@ static void mutants(const record *r, uintptr_t copy)
         CHECK(why != NULL, "%s: mutant '%s' accepted", r->name, cases[i].what);
         *cases[i].at = saved;
     }
+    /* The instance layout Swift's completion computes (RO instanceStart and
+     * instance size, metadata instance size, alignment and address point):
+     * each changed half-word alone is refused for that reason. instanceStart
+     * zero and a smaller in-range value pass every other check. */
+    uintptr_t *ro = (uintptr_t *)(copy + r->ro);
+    uintptr_t start = ro[0] >> 32;
+    CHECK(start >= 16 && start == (uint32_t)ro[1], "%s: RO instanceStart %lu, size %u", r->name, (unsigned long)start,
+          (uint32_t)ro[1]);
+    struct { const char *what, *why; uintptr_t *at; uintptr_t value; } layout_cases[] = {
+        {"RO instanceStart zero", "RO instance start", &ro[0], (uint32_t)ro[0]},
+        {"RO instanceStart smaller", "RO instance start", &ro[0], (uint32_t)ro[0] | (start - 8) << 32},
+        {"RO instanceStart 1", "RO instance start", &ro[0], (uint32_t)ro[0] | (uintptr_t)1 << 32},
+        {"RO instance size smaller", "RO instance size", &ro[1], ro[1] - 8},
+        {"RO reserved half", "RO instance size", &ro[1], ro[1] ^ (uintptr_t)1 << 32},
+        {"instance address point", "Swift's completion", &m[5], m[5] + ((uintptr_t)8 << 32)},
+        {"instance alignment mask", "Swift's completion", &m[6], m[6] ^ ((uintptr_t)8 << 32)},
+        {"instance reserved half", "Swift's completion", &m[6], m[6] ^ ((uintptr_t)1 << 48)},
+    };
+    for (size_t i = 0; i < sizeof layout_cases / sizeof *layout_cases; i++) {
+        uintptr_t saved = *layout_cases[i].at;
+        if (saved == layout_cases[i].value) continue;
+        *layout_cases[i].at = layout_cases[i].value;
+        const char *why = check(r, copy, r->before, r->after);
+        CHECK(why && strstr(why, layout_cases[i].why), "%s: mutant '%s' %s%s", r->name, layout_cases[i].what,
+              why ? "refused for " : "accepted", why ? why : "");
+        *layout_cases[i].at = saved;
+    }
     CHECK(check(r, copy, r->before, r->after - 8) != NULL, "%s: short extent accepted", r->name);
     CHECK(check(r, copy, r->before + 8, r->after) != NULL, "%s: wrong address point accepted", r->name);
     hao_swmd_class_env e = env();

@@ -7,6 +7,24 @@
  * scans in its debug mode on every generic allocation: from the allocating
  * owner of a cache entry, the call site the cache runtime's provider lookup
  * takes on the target. The test writes its entries. */
+#ifdef SWMD_REAL_SYMBOLS
+/* Built a third time as libswmd_real_sym.dylib, inserted into the cold
+ * first-request cases only (DYLD_INSERT_LIBRARIES): every dlsym in the process
+ * is reported to swmd_real_symbol_seen (found by the test with dlsym) before it
+ * runs, so the test sees which thread resolves the runtime's symbols and can
+ * hold it there. Only in those processes: a caller's RTLD_NEXT or RTLD_SELF
+ * would resolve from this library. */
+#include <dlfcn.h>
+__attribute__((visibility("default"))) void (*swmd_real_symbol_seen)(const char *name);
+static void *dlsym_seen(void *handle, const char *name)
+{
+    void (*seen)(const char *) = __atomic_load_n(&swmd_real_symbol_seen, __ATOMIC_ACQUIRE);
+    if (seen && name) seen(name);
+    return dlsym(handle, name);
+}
+__attribute__((used, section("__DATA,__interpose"))) static const struct { const void *replacement, *original; }
+    swmd_real_interpose_dlsym = {(const void *)dlsym_seen, (const void *)dlsym};
+#else
 #include <stddef.h>
 #include <stdint.h>
 #ifndef SWMD_REAL_POINTER_ONLY
@@ -109,17 +127,25 @@ __attribute__((used, section("__DATA,__interpose"))) static const struct { const
 /* Swift's completion of a class instantiation registers it with the
  * Objective-C runtime (swift_instantiateObjCClass: objc_readClassPair), after
  * the owner's lookup missed and it allocated its own instance: the test can
- * hold a class key's owner there. (Admission's own registration passes through.) */
+ * hold a class key's owner there. Admission's own registration of a class
+ * record is the same call: the test can also observe it (hold it before the
+ * runtime registers the class, or answer for the runtime) through
+ * swmd_real_class_register, which gets the real registration to call. */
 typedef struct objc_class *Class;
 struct objc_image_info;
 extern Class objc_readClassPair(Class cls, const struct objc_image_info *info);
 __attribute__((visibility("default"))) void (*swmd_real_class_after_miss)(void);
+__attribute__((visibility("default"))) Class (*swmd_real_class_register)(Class cls, const struct objc_image_info *info,
+                                                                         Class (*registrar)(Class, const struct objc_image_info *));
 static Class read_class_pair_held(Class cls, const struct objc_image_info *info)
 {
     void (*hook)(void) = __atomic_load_n(&swmd_real_class_after_miss, __ATOMIC_ACQUIRE);
     if (hook) hook();
-    return objc_readClassPair(cls, info);
+    Class (*observe)(Class, const struct objc_image_info *, Class (*)(Class, const struct objc_image_info *)) =
+        __atomic_load_n(&swmd_real_class_register, __ATOMIC_ACQUIRE);
+    return observe ? observe(cls, info, objc_readClassPair) : objc_readClassPair(cls, info);
 }
 __attribute__((used, section("__DATA,__interpose"))) static const struct { const void *replacement, *original; }
     swmd_real_interpose_class = {(const void *)read_class_pair_held, (const void *)objc_readClassPair};
+#endif
 #endif

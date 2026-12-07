@@ -10,11 +10,19 @@
 #include <stdarg.h>
 #include <mach-o/dyld.h>
 
+/* The runtime's log lines (hao_verbose levels) are kept for the fixture, which
+ * reads the admission summaries; SWMD_REAL_TRACE also prints them. */
 int hao_verbose;
+__attribute__((visibility("default"))) char swmd_real_prod_log[16384];
 void hao_log_line(const char *fmt, ...)
 {
-    if (!getenv("SWMD_REAL_TRACE")) return;
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     va_list ap;
+    pthread_mutex_lock(&lock);
+    size_t used = strlen(swmd_real_prod_log);
+    va_start(ap, fmt); vsnprintf(swmd_real_prod_log + used, sizeof swmd_real_prod_log - used, fmt, ap); va_end(ap);
+    pthread_mutex_unlock(&lock);
+    if (!getenv("SWMD_REAL_TRACE")) return;
     va_start(ap, fmt); vfprintf(stderr, fmt, ap); va_end(ap);
 }
 bool hao_aot_generation(uint8_t out[16]) { memset(out, 0, 16); return true; }
@@ -55,8 +63,10 @@ __attribute__((visibility("default"))) bool swmd_real_guest_ready(uintptr_t imag
  * (graph_class_shape: guest key readiness, the class check, a static
  * superclass in a loaded image), graph_publish (Objective-C registration) and
  * graph_enroll (ENROLL, Swift's registration) run under hao_swmd_admit.
- * FLIP, when nonzero, is xored into the literal class flags word: the check
- * must refuse it. Returns the outcome (GR_*); *CANDIDATE is the storage copy. */
+ * FLIP, when nonzero, is xored into the record's word at byte FLIP_AT from
+ * its address point (the class flags word, the RO data's flags and
+ * instanceStart word): the check must refuse it. Returns the outcome (GR_*);
+ * *CANDIDATE is the storage copy. */
 /* The fixture image as the guest: its sections, as the loader records them. */
 static hao_image guest;
 static void fixture_guest(uintptr_t image)
@@ -82,7 +92,8 @@ static void fixture_guest(uintptr_t image)
     }
 }
 __attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t image, hao_swmd_provider *provider,
-    generic_fn *enroll, bool late, uintptr_t template, uintptr_t argument, uint32_t flip, uintptr_t *candidate)
+    generic_fn *enroll, bool late, uintptr_t template, uintptr_t argument, size_t flip_at, uint64_t flip,
+    uintptr_t *candidate)
 {
     fixture_guest(image);
     static context c;
@@ -111,7 +122,14 @@ __attribute__((visibility("default"))) unsigned swmd_real_class_admit(uintptr_t 
         else memcpy(data + o, &w, 8);
         if (r.kind) rel[n++] = (hao_swmd_graph_relocation){o, r};
     }
-    if (flip) { uintptr_t w; memcpy(&w, data + before + 40, 8); w ^= flip; memcpy(data + before + 40, &w, 8); }
+    if (flip) {
+        uintptr_t w; memcpy(&w, data + before + flip_at, 8);
+        if (w == 0 || flip_at % 8 || before + flip_at + 8 > size) return GR_COUNT;   /* a literal word of the record */
+        bool relocated = false;
+        for (unsigned k = 0; k < n; k++) relocated |= rel[k].offset == before + flip_at;
+        if (relocated) return GR_COUNT;
+        w ^= flip; memcpy(data + before + flip_at, &w, 8);
+    }
     static hao_swmd_graph_object object;
     static hao_swmd_graph_ref keys[2];
     object = (hao_swmd_graph_object){HAO_SWMD_GENERIC, 0, 2, 1, 0, n, 0, size, before};
@@ -193,13 +211,14 @@ __attribute__((visibility("default"))) unsigned swmd_real_shape(uintptr_t image,
 /* Launch admission of a region entry for the image at IMAGE, through the
  * runtime's own graph_admit_entry, with PROVIDER as the cache family's header
  * (version 2: every family at launch; version 3: generic records at first
- * request, through graph_miss stored in the header). The guest image is the
+ * request, through graph_miss stored in the header). LATE: a version 2 later
+ * pass instead (graph_late_pass: generic records only). The guest image is the
  * fixture library, described as hao describes a main image. */
 static hao_image prod_guest;
 __attribute__((visibility("default"))) bool swmd_real_prod_install(uintptr_t image, const uint8_t uuid[16],
                                                                    const uint8_t cdhash[20], const void *entry,
                                                                    size_t size, hao_swmd_provider *provider,
-                                                                   unsigned *adopted)
+                                                                   bool late, unsigned *adopted)
 {
     const struct mach_header_64 *h = (const void *)image;
     hao_image *g = &prod_guest;
@@ -233,7 +252,7 @@ __attribute__((visibility("default"))) bool swmd_real_prod_install(uintptr_t ima
     if (!init_context(&c, g)) return false;
     hao_swmd_foreign_track(image, hi);
     memset(graph_regions, 0, sizeof graph_regions); graph_region_next = 0; graph_regions_on = true;
-    bool ok = graph_admit_entry(&c, entry, size, provider, false, adopted);
+    bool ok = graph_admit_entry(&c, entry, size, provider, late, adopted);
     memset(&c, 0xa5, sizeof c);   /* what a later frame leaves there */
     graph_regions_on = false;
     return ok;
