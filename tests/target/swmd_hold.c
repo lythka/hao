@@ -140,15 +140,15 @@ interposers[] = {
     {(const void *)hold_generic, (const void *)swift_getGenericMetadata},
 };
 
-/* With LOCK held: a pass that released the owner has finished its request
- * (bounded: a pass still running after the timeout leaves pass_done 0, which
- * the program reports as a failure). */
-static void pass_finished_locked(void)
+/* With LOCK held: waits (bounded) until a pass that released the owner has
+ * finished its request. 0: it is still running after the timeout. */
+static int pass_finished_locked(void)
 {
     struct timespec until;
     clock_gettime(CLOCK_REALTIME, &until);
     until.tv_sec += HOLD_TIMEOUT_S;
     while (st.pass_requested && !st.pass_done && !pthread_cond_timedwait(&changed, &lock, &until)) {}
+    return !st.pass_requested || st.pass_done;
 }
 
 /* ---- called by the program ---- */
@@ -161,11 +161,13 @@ uintptr_t swmd_hold_active(void)
 
 /* Sets the key and hold point, resetting the record of the previous key.
  * this_thread != 0: the calling thread's next request for the key is held;
- * else the owner is the first thread swmd_hold_native starts. */
+ * else the owner is the first thread swmd_hold_native starts. 0, and nothing
+ * reset: the previous key's pass is still running (it would write into this
+ * key's record); the program must stop. */
 uintptr_t swmd_hold_arm(uintptr_t descriptor, uintptr_t argument, uintptr_t where, uintptr_t this_thread)
 {
     pthread_mutex_lock(&lock);
-    pass_finished_locked();                  /* the previous key's pass never writes this key's record */
+    if (!pass_finished_locked()) { pthread_mutex_unlock(&lock); return 0; }
     memset(&st, 0, sizeof st);
     st.descriptor = descriptor; st.argument = argument; st.where = where;
     pthread_mutex_unlock(&lock);
@@ -243,7 +245,7 @@ uintptr_t swmd_hold_join(uintptr_t out, uintptr_t max)
 /* The record of the armed key, as eight words into out:
  * held, released, pass_requested, pass_answer, allocations, allocated, owner_native, where.
  * Joining the requesters does not join the pass: this waits for its answer
- * (pass_answer stays 0 when it did not finish in time). */
+ * (pass_answer stays 0 when it did not finish in time, a failure). */
 uintptr_t swmd_hold_report(uintptr_t out)
 {
     uintptr_t *o = (uintptr_t *)out;

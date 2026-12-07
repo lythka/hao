@@ -66,6 +66,12 @@ final class Answers: @unchecked Sendable {
 
 var ok = true
 func check(_ c: Bool, _ what: String) { if !c { print("  FAILED: \(what)"); ok = false } }
+// The helper refuses to arm while the previous case's pass is still running: stop.
+func armOrStop(_ descriptor: UInt, _ argument: UInt, _ hold: UInt, _ thisThread: UInt) {
+    if arm(descriptor, argument, hold, thisThread) == 0 {
+        print("  FAILED: the previous case's pass did not finish; stopping"); exit(1)
+    }
+}
 
 func runCase<T>(_ name: String, _ t: T.Type, nativeOwner: Bool, where hold: UInt, ready: Double, armAt: Double) {
     at(ready); let argument = touch(t)                       // ready: singleton initialized
@@ -77,12 +83,12 @@ func runCase<T>(_ name: String, _ t: T.Type, nativeOwner: Bool, where hold: UInt
     }
     var held: UInt = 0
     if nativeOwner {
-        _ = arm(descriptor, argument, hold, 0)
+        armOrStop(descriptor, argument, hold, 0)
         // The first native thread asks alone and is held; four more ask while it is.
         held = native(5, 50, 1, 5000) == 5 ? waitHeld(0) : 0
     } else {
-        _ = arm(descriptor, argument, hold, 0)
-        guestThread { _ = arm(descriptor, argument, hold, 1); owner.note(box(T.self)) }
+        armOrStop(descriptor, argument, hold, 0)
+        guestThread { armOrStop(descriptor, argument, hold, 1); owner.note(box(T.self)) }
         held = waitHeld(5000)
         if held != 0 { _ = native(4, 50, 0, 0) }
     }
