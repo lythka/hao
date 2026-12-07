@@ -847,9 +847,11 @@ tests/host/swmd_late.c
 tests/host/swmd_real.c
 tests/host/swmd_real_prod.c
 tests/host/swmd_real.swift
+tests/host/swmd_real_c.h
 tests/host/swmd_real_data.c
 tests/host/swmd_packs.c
 tests/host/swmd_packs.swift
+tests/host/swmd_real_other.swift
 tests/host/swmd_region.c
 tests/host/test_x86_emit.c
 tests/host/traps.c

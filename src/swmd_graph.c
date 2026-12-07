@@ -28,8 +28,8 @@ static bool reference(const hao_swmd_graph_view *v, const hao_swmd_graph_ref *r,
 /* A region entry (include/hao/swmd_region.h): the provider is found through
  * the cache family, so its offset is 0; the caller's identity has zero
  * generator, cache and Swift UUIDs, as the entry does. */
-bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swmd_identity *identity,
-                                   hao_swmd_graph_view *result)
+static bool validate(const void *bytes, size_t size, const hao_swmd_identity *identity, hao_swmd_graph_view *result,
+                     bool hashed)
 {
     static const uint8_t zero[16];
     if (!bytes || !identity || !result || ((uintptr_t)bytes & 7) || memcmp(identity->generator, zero, 16) ||
@@ -42,7 +42,7 @@ bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swm
         h->base.records > HAO_SWMD_GRAPH_MAX_OBJECTS || h->images > 4096 ||
         h->keys > h->base.records * 64u || h->relocations > HAO_SWMD_GRAPH_MAX_BYTES / 8 ||
         h->provider_offset != 0 ||
-        hao_swmd_hash(bytes, size) != h->base.payload_hash) return false;
+        (!hashed && hao_swmd_hash(bytes, size) != h->base.payload_hash)) return false;
     uint64_t cursor = sizeof *h;
     if (!section(h->images_offset,h->images,sizeof(hao_swmd_graph_image),size,&cursor) ||
         !section(h->objects_offset,h->base.records,sizeof(hao_swmd_graph_object),size,&cursor) ||
@@ -86,4 +86,14 @@ bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swm
     if (keys!=h->keys || relocations!=h->relocations || used!=v.data_size) return false;
     *result=v;
     return true;
+}
+bool hao_swmd_graph_validate_entry(const void *bytes, size_t size, const hao_swmd_identity *identity,
+                                   hao_swmd_graph_view *result)
+{
+    return validate(bytes, size, identity, result, false);
+}
+bool hao_swmd_graph_validate_hashed_entry(const void *bytes, size_t size, const hao_swmd_identity *identity,
+                                          hao_swmd_graph_view *result)
+{
+    return validate(bytes, size, identity, result, true);
 }

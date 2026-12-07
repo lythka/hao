@@ -132,6 +132,38 @@ already holds, so later passes refuse them and everything that names them.
 The passes are a bounded retry, an optimization: a type completing after the
 last pass keeps being built by the runtime.
 
+With a version 3 provider (`include/hao/swmd_provider.h`) there are no later
+passes: generic records are decided at their key's first request. Launch
+admission then admits only witness and auxiliary records and the generic
+records they name, and defers every other generic record without touching it
+(`hao_swmd_admit_defer`). The cache's generic metadata lookup, entered from
+Swift's `getLibPrespecializedMetadata` on the allocating owner of a key Swift
+is about to build, calls the provider's `miss` hook once its tables missed; a
+Swift cache hit never reaches it. The hook (`graph_miss`,
+`hao_swmd_admit_request`) normalizes the request's descriptor and type
+arguments (cache offset, guest offset, or an admitted record's object), finds
+the record through a key index built at the first call, and decides it once:
+its objects' dependencies must be canonical (a witness or auxiliary object
+published at launch; a generic one asked of Swift without blocking, which its
+own owner's hook decides), its checks must pass now (arguments ready: fixed,
+singleton-complete, or foreign canonical), and the request's witness
+arguments must have the record's conformances. An admitted object is returned
+to the owner, which makes it canonical as it does a catalog object; a refused
+one is never offered again and Swift builds the type. No lock is held across a
+Swift call, dependency requests never wait for a completion, and records on a
+reference cycle are refused, so the hook cannot make two owners wait for each
+other. A guest copy of imported C metadata is a ready argument only when
+Swift's own uniquing, called by the app, answered that copy complete: hao
+observes the guest's `swift_getForeignTypeMetadata` answers (`src/objc.c`,
+`src/swmd_ready.c`) and never calls it itself. Region entries are found with
+their hash checked, so admission does not hash an entry a second time;
+launch work for deferred records is a structural check, and the entry hash
+remains proportional to the entry's size. With packs (below), pack
+objects are never deferred: they and what they name are admitted at launch,
+so a deferred record with packs finds Swift's uniqued pack pointers in its
+request already known as this entry's pack objects, and its first request is
+compared word for word (shape lengths, packs and witness words by identity).
+
 #### Parameter packs
 
 A generic struct with a type pack (`struct Tup<each T>`, SwiftUI's
@@ -183,6 +215,19 @@ Admission against an installed cache's provider runs only on the target:
 `tests/target/swmd_identity` is a translated program asking from several
 threads for records admitted at launch and by a later pass, refused because
 it built them first, and never ready; it requires one object per key.
+`swmd_late.c` and `swmd_real.c` also cover first requests (provider version
+3): the model's owner and, on the host's real runtime, Swift's own owner reach
+the provider and its hook (the prespecializations data names a table Swift
+passes to `_dyld_find_pointer_hash_table_entry`, which the test interposes the
+way the cache's lookup is entered), through the runtime's own `graph_admit_entry`
+and hook: deferred records, a record argument, a dependency registered on the
+same thread, an argument still initializing at the first request (refused for
+good), eight first requesters, witness and foreign arguments, cycles, and
+behaviour equal to a run without admission (`swmd_packs.c` runs its pack
+records the same way: launch admits the packs, the records over them are
+decided at their first requests). It prints the costs: launch
+against 10x and 100x records and regions of up to 1000 apps, and per call on
+Swift's hit path, on the hook without a record, and per decision.
 `tests/target/swmd_interleave` fixes the order there: a native library
 inserted into the process holds a key's allocating owner, translated or
 native, before its provider lookup or after a miss, until the later pass asks

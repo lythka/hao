@@ -25,7 +25,10 @@
  * app's own object first (the record is withdrawn, the pack stays Swift's);
  * a later pass reuses the launch records; concurrent first requests from
  * several threads while a pass admits (one object for everyone); forced
- * refusals; behaviour equal to a run without admission. */
+ * refusals; with a version 3 provider, the records with packs deferred at
+ * launch and decided at their first requests through the hook (the
+ * pointer-only data of tests/host/swmd_real_data.c); behaviour equal to a run
+ * without admission. */
 #include "../../src/swmd_runtime.c"
 #include <assert.h>
 #include <pthread.h>
@@ -81,7 +84,9 @@ static const void *symbol(const char *name)
 }
 
 /* ---- the guest provider, mirrored into the prespecializations map ---- */
-static hao_swmd_provider provider = {HAO_SWMD_PROVIDER_MAGIC, HAO_SWMD_PROVIDER_VERSION, sizeof(hao_swmd_provider), 0, 0, 0};
+/* Version 2 (launch admission and later passes); the first-requests case
+ * switches it to version 3 (deferral and the miss hook). */
+static hao_swmd_provider provider = {HAO_SWMD_PROVIDER_MAGIC, 2, HAO_SWMD_PROVIDER_V2_SIZE, 0, 0, 0, 0};
 static unsigned key_words(const void *descriptor) { return ((const uint16_t *)((const uint8_t *)descriptor + 36))[2]; }
 static void mirror(const void *descriptor, const uintptr_t *words)
 {
@@ -133,6 +138,10 @@ static void setup_guest(void)
         if (lc->cmd == LC_UUID) { memcpy(guest.uuid, ((const struct uuid_command *)lc)->uuid, 16); guest.has_uuid = true; }
         if (lc->cmd != LC_SEGMENT_64) continue;
         const struct segment_command_64 *seg = (const void *)lc;
+        /* The image's span, as hao records a main image's (first requests
+         * name guest types by their offset in it). */
+        if (strcmp(seg->segname, "__LINKEDIT") && seg->vmaddr + (uint64_t)slide + seg->vmsize > guest.base + guest.vmsize)
+            guest.vmsize = seg->vmaddr + (uint64_t)slide + seg->vmsize - guest.base;
         const struct section_64 *sect = (const void *)(seg + 1);
         for (uint32_t j = 0; j < seg->nsects && guest.nsects < 128; j++) {
             __typeof__(guest.sects[0]) *s = &guest.sects[guest.nsects++];
@@ -309,9 +318,7 @@ static bool pass(const char *mutate, bool late, unsigned *registered)
     void *b = entry(mutate, &size);
     logused = 0; logbuf[0] = 0;
     unsigned adopted = 0;
-    graph_late = late;
-    bool ok = graph_admit_entry(&ctx, b, size, &provider, &adopted);
-    graph_late = false;
+    bool ok = graph_admit_entry(&ctx, b, size, &provider, late, &adopted);
     remirror();
     *registered = registered_of_log(late ? "swmd late: " : "swmd graph: ");
     if (getenv("SWMD_PACKS_TRACE")) fprintf(stderr, "%s", logbuf);
@@ -344,6 +351,22 @@ static void check_admitted(void)
     assert(pack_word(hp, 2) == hao_swmd_pack_intern(HAO_SWMD_PACK_WITNESS, we, 2));
     uintptr_t iw[3] = {1, pack_word(in, 1), (uintptr_t)pk_plain()};
     assert(answer(symbol("$s8SwmdPack5OuterV5InnerVMn"), iw) == in);
+}
+
+/* Provider version 3: the cache runtime's metadata lookup as the owner
+ * reaches it (tests/host/swmd_real_data.c, pointer-only data): maps, then the
+ * miss hook. */
+extern const void *(*swmd_real_lookup)(const void *descriptor, const void *const *arguments);
+static const void *cache_lookup(const void *descriptor, const void *const *arguments)
+{
+    const void *found = hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, (uintptr_t)descriptor, 0, (const uintptr_t *)arguments);
+    return found ? found : hao_swmd_provider_miss(&provider, descriptor, arguments);
+}
+static bool from_records(const void *metadata)
+{
+    __typeof__(graph_ondemand) d = __atomic_load_n(&graph_ondemand, __ATOMIC_ACQUIRE);
+    uintptr_t at = (uintptr_t)metadata - (uintptr_t)d->p.storage;
+    return at < d->p.view.data_size;
 }
 
 static volatile int go;
@@ -438,6 +461,32 @@ static int run_case(const char *name)
         }
         assert(pk_tup_by_name() == tup);
         printf("refuse-%s: refused as expected\n", m);
+    } else if (!strcmp(name, "first-requests") || !strcmp(name, "first-behaviour")) {
+        /* Provider version 3: launch admits the packs and what they name
+         * (Pair<Plain> and four packs), defers the three records with packs;
+         * their first requests (accessors with on-stack packs, a mangled
+         * name) are decided by the hook, matched word for word. */
+        provider.version = 3; provider.size = sizeof provider;
+        pk_tup_template(); pk_hpack_template(); pk_inner_template(); pk_pair_plain2();
+        __atomic_store_n(&swmd_real_lookup, cache_lookup, __ATOMIC_RELEASE);   /* launch registration finds the maps */
+        assert(pass(NULL, false, &registered) && registered == 5);
+        assert(strstr(logbuf, "the other generic records at first request"));
+        const void *tup = pk_tup(), *hp = pk_hpack(), *in = pk_inner();
+        __typeof__(graph_ondemand) d = __atomic_load_n(&graph_ondemand, __ATOMIC_ACQUIRE);
+        if (getenv("SWMD_PACKS_TRACE")) {
+            char line[640];
+            if (hao_swmd_first_requests(line, sizeof line)) fprintf(stderr, "%s\n", line);
+        }
+        assert(d && d->admitted == 3 && d->refused == 0);
+        assert(from_records(tup) && from_records(hp) && from_records(in));
+        assert(pk_tup_by_name() == tup && pk_tup() == tup && pk_hpack() == hp && pk_inner() == in);
+        assert(pack_word(tup, 1) == intern(pk_pair_plain(), symbol("$sSiN")));   /* Swift's uniqued pack */
+        assert(pack_word(pk_tup2(), 1) == pack_word(tup, 1));
+        uintptr_t we[2] = {(uintptr_t)symbol("$sSiSHsWP"), (uintptr_t)symbol("$sSSSHsWP")};
+        assert(pack_word(hp, 2) == hao_swmd_pack_intern(HAO_SWMD_PACK_WITNESS, we, 2));
+        if (!strcmp(name, "first-behaviour")) pk_behaviour();
+        else printf("first-requests: 5 at launch (packs and what they name), Tup, HPack and Inner admitted at their "
+                    "first requests; accessor and mangled name agree; packs uniqued\n");
     } else if (!strcmp(name, "admitted-behaviour") || !strcmp(name, "native-behaviour")) {
         pk_tup_template(); pk_hpack_template(); pk_inner_template(); pk_pair_plain2();
         if (!strcmp(name, "admitted-behaviour")) { assert(pass(NULL, false, &registered) && registered == 8); check_admitted(); }
@@ -509,10 +558,24 @@ int main(void)
     rc = spawn(self, "admitted-behaviour", info.dli_fname, out, sizeof out);
     if (rc) { fprintf(stderr, "swmd_packs: admitted-behaviour failed (%d)\n%s", rc, out); return 1; }
     if (strcmp(out, native)) { fprintf(stderr, "swmd_packs: behaviour differs\nadmitted:\n%snative:\n%s", out, native); return 1; }
+    /* First requests (provider version 3): the pointer-only prespecializations
+     * data, beside the other, sends Swift's owner to the provider's hook. */
+    char hook_path[1100];
+    snprintf(hook_path, sizeof hook_path, "%s", info.dli_fname);
+    char *slash = strrchr(hook_path, '/');
+    assert(slash);
+    snprintf(slash + 1, sizeof hook_path - (size_t)(slash + 1 - hook_path), "libswmd_real_hook.dylib");
+    rc = spawn(self, "first-requests", hook_path, out, sizeof out);
+    if (rc) { fprintf(stderr, "swmd_packs: first-requests failed (%d)\n%s", rc, out); return 1; }
+    fputs(out, stdout);
+    rc = spawn(self, "first-behaviour", hook_path, out, sizeof out);
+    if (rc) { fprintf(stderr, "swmd_packs: first-behaviour failed (%d)\n%s", rc, out); return 1; }
+    if (strcmp(out, native)) { fprintf(stderr, "swmd_packs: first-request behaviour differs\nadmitted:\n%snative:\n%s", out, native); return 1; }
     printf("swmd_packs (%s): pack records (struct over a pack, witness-table pack, nested in a pack context) "
            "admitted through the runtime's graph code: one object per key for accessors, mangled names and the "
            "provider; packs equal to Swift's uniqued ones; the app's object first wins; a later pass reuses; 20 "
            "concurrent first-request runs agree on one object (%u admission, %u app); 9 forced refusals; "
+           "with a version 3 provider the records with packs decided at their first requests; "
            "behaviour equal to a run without admission\n",
 #if defined(__arm64__)
            "arm64",
