@@ -513,24 +513,27 @@ static bool graph_settle(void *ctx, unsigned i, uintptr_t candidate, uintptr_t *
     return true;
 }
 
-/* hao_swmd_admit's callbacks (swmd_admit.h). */
-static unsigned graph_prepare(void *ctx, unsigned i, uintptr_t *candidate)
+/* hao_swmd_admit's callbacks (swmd_admit.h). *GUEST_KEY: a key word is a
+ * guest reference, or an accepted object whose own bit is set (for a pack:
+ * one of its elements). */
+static unsigned graph_prepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
     graph_placement *p=ctx;
     const hao_swmd_graph_object *o=&p->view.objects[i];
-    bool guest_key=false;
+    *guest_key=false;
     for (unsigned j=0;j<o->key_count;j++) {
         bool guest=false;
         if (!graph_reference(p,i,&p->view.keys[o->key_start+j],&p->keys[o->key_start+j],&guest)) return GR_KEY;
-        guest_key|=guest;
+        *guest_key|=guest;
     }
     /* The object's bytes are copied when it is first tried, not at launch:
      * storage is only reserved for the entry (a deferred object costs nothing
      * until its first request). Only the thread trying an object writes it. */
     memcpy(p->storage+o->data_offset,p->view.data+o->data_offset,o->data_size);
-    /* A pack answers no lookup (swmd_admit.h): it needs no guest key. */
+    /* A pack answers no lookup (swmd_admit.h): it needs no guest key, and
+     * reports its elements' bit, never more, to what names it. */
     if (o->family==HAO_SWMD_PACK) return graph_prepare_pack(p,i,candidate);
-    if (!guest_key) return GR_NO_GUEST_KEY;
+    if (!*guest_key) return GR_NO_GUEST_KEY;
     /* Checked at launch for every object launch admission tries; a deferred
      * object's first, here. */
     if ((p->view.keys[o->key_start].kind!=HAO_SWMD_REF_GUEST && p->view.keys[o->key_start].kind!=HAO_SWMD_REF_CACHE) ||

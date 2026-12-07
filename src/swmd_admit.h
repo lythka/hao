@@ -9,7 +9,9 @@
  *    An object is tried only after every object it names was accepted; one
  *    naming a refused object is never tried (reason: dependency).
  * 2. One map of the accepted objects is published, every value empty: the
- *    map answers nothing yet.
+ *    map answers nothing yet. Pack objects answer no lookup and are not in
+ *    it: a pass that accepts only packs (a later pass that finds every
+ *    record in an earlier map) publishes nothing and retains nothing.
  * 3. In dependency order, each object's value is set only when every object
  *    it names is registered. Just before, `publish` (when given) prepares it
  *    for use by others (a class record is registered with the Objective-C
@@ -44,6 +46,14 @@
  * value may be provisional (an element is not registered yet); `settle` then
  * runs in step 3, after the elements registered and before any object naming
  * the pack has a value, and replaces the provisional word in those objects.
+ * Their keys are in the published map by then and change while it is
+ * published; that is safe only because every lookup of a map
+ * (hao_swmd_provider_find, which the cache's lookup shares) loads an entry's
+ * value with acquire and skips an empty one before it reads the entry's key
+ * words, and step 3 rewrites them before the release store of the dependent's
+ * value. A pack's guest-key bit is its elements' (prepare), so a record over
+ * packs of cache objects only, or over an empty pack, still needs its own
+ * guest reference: packs do not lend provenance.
  *
  * At first request (provider version 3, hao/swmd_provider.h `miss`). At launch
  * only the witness and auxiliary objects and the generic objects they name
@@ -104,13 +114,18 @@ typedef struct {
     const uintptr_t *requests;       /* per key word: the request's form (witness arguments by table) */
     uint8_t *ready;                  /* object: 0 untried, 1 accepted then registered, 2 refused */
     uint8_t *why;                    /* object: GR_* when refused */
-    uint8_t *guest_keys;             /* object: its value's key depends on the guest image */
+    uint8_t *guest_keys;             /* object: its key depends on the guest image (prepare's bit) */
     uint8_t *settled;                /* optional, object: its value is final (an earlier map's, or registered) */
     bool late;                       /* a pass after launch: publish generic (and pack) objects only */
     void *ctx;
     /* References, relocations and argument normalization of one object; on
-     * GR_OK *candidate is its storage and its request words are filled. */
-    unsigned (*prepare)(void *ctx, unsigned object, uintptr_t *candidate);
+     * GR_OK *candidate is its storage and its request words are filled, and
+     * *guest_key says whether its key names the guest image: directly, or
+     * through an accepted object whose own bit says so. Admission stores that
+     * bit as the object's guest_keys entry, never more: a pack object needs
+     * none to be accepted (it answers nothing) and keeps its elements' bit;
+     * every other object without one is refused (GR_NO_GUEST_KEY). */
+    unsigned (*prepare)(void *ctx, unsigned object, uintptr_t *candidate, bool *guest_key);
     unsigned (*shape)(void *ctx, unsigned object, const uintptr_t *request);
     /* Swift's registration of a generic object: the value Swift answers. */
     const void *(*enroll)(void *ctx, unsigned object, uintptr_t constructor, const uintptr_t *request,

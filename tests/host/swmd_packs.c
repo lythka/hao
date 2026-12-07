@@ -28,7 +28,14 @@
  * refusals; with a version 3 provider, the records with packs deferred at
  * launch and decided at their first requests through the hook (the
  * pointer-only data of tests/host/swmd_real_data.c); behaviour equal to a run
- * without admission. */
+ * without admission.
+ *
+ * Guest-key provenance (contract 3b): records of Foundation's
+ * Predicate<each Input>, whose descriptor is in the shared cache, over the
+ * pack {Int} (cache only) and the empty pack have no guest key and are
+ * refused at launch and at their first requests; over the pack {Plain} (a
+ * guest type) the record is the guest's and is admitted. HPack<Int, String>
+ * above is the other positive shape: a guest descriptor over cache elements. */
 #include "../../src/swmd_runtime.c"
 #include <assert.h>
 #include <pthread.h>
@@ -68,8 +75,9 @@ uint64_t hao_swiftmeta_island_target(uint64_t entry) { (void)entry; return 0; }
 extern md_response swift_getGenericMetadata(uintptr_t, const void *const *, const void *) __attribute__((swiftcall));
 extern const void *pk_plain(void), *pk_pair_plain(void), *pk_pair_plain2(void), *pk_tup(void), *pk_hpack(void),
     *pk_inner(void), *pk_tup_template(void), *pk_hpack_template(void), *pk_inner_template(void), *pk_tup2(void),
-    *pk_cpack(void), *pk_late(void), *pk_tup_late(void), *pk_tup_plain_template(void), *pk_tup_by_name(void);
-extern void pk_behaviour(void);
+    *pk_cpack(void), *pk_late(void), *pk_tup_late(void), *pk_tup_plain_template(void), *pk_tup_by_name(void),
+    *pk_pred_string(void), *pk_pred_empty(void), *pk_pred_int(void), *pk_pred_plain(void);
+extern void pk_behaviour(void), pk_pred_behaviour(void);
 struct swmd_real_key { size_t count; const void *pointers[4]; };
 struct swmd_real_entry { const struct swmd_real_key *key; const void *value; };
 struct swmd_real_map { size_t count; struct swmd_real_entry entries[8]; };
@@ -244,6 +252,49 @@ static void *finish(unsigned version, size_t *size)
     return b;
 }
 
+/* A metadata object from TEMPLATE whose descriptor has a layout string: that
+ * word comes first (address point 16). */
+static void metadata_with_layout_string(const uintptr_t *m, unsigned count)
+{
+    const uint32_t *d = (const void *)m[1];
+    unsigned end = 2 + count;
+    if (d[6]) end = d[6] + (d[5] + 1) / 2;
+    uintptr_t pattern = (uintptr_t)&d[8] + (int32_t)d[8];
+    if (word32((const void *)(pattern + 8)) & 2) end++;
+    assert(d[0] & 0x100000);
+    data(m - 2, 8 * (end + 2));
+}
+
+/* Provenance (header comment): Predicate<Int>, Predicate<> and
+ * Predicate<Plain>, each with its pack. */
+static unsigned o_pint, o_pred_int, o_pempty, o_pred_empty, o_pplain, o_pred_plain;
+static const void *pred_descriptor(void) { return (const void *)((const uintptr_t *)pk_pred_string())[1]; }
+static unsigned predicate(const uintptr_t *template, unsigned count, unsigned pack_object)
+{
+    const void *d = pred_descriptor();
+    unsigned i = begin(HAO_SWMD_GENERIC, 2, 16);
+    key_ref(cache_ref(d, false));
+    key(HAO_SWMD_REF_COUNT, 0, count, 0);
+    key_ref(object_ref(pack_object));
+    metadata_with_layout_string(template, 2);
+    reloc(24, cache_ref(d, false)); reloc(40, object_ref(pack_object));
+    return i;
+}
+static void *provenance_entry(size_t *size)
+{
+    nobj = nkey = nrel = 0; ndata = 0;
+    const void *int_m = symbol("$sSiN"), *plain = pk_plain();
+    hao_swmd_graph_ref ei[1] = {cache_ref(int_m, false)}, ep[1] = {guest_ref(plain)};
+    uintptr_t vi[1] = {(uintptr_t)int_m}, vp[1] = {(uintptr_t)plain};
+    o_pint = pack(HAO_SWMD_PACK_METADATA, ei, vi, 1);
+    o_pred_int = predicate(pk_pred_string(), 1, o_pint);
+    o_pempty = pack(HAO_SWMD_PACK_METADATA, NULL, NULL, 0);
+    o_pred_empty = predicate(pk_pred_empty(), 0, o_pempty);
+    o_pplain = pack(HAO_SWMD_PACK_METADATA, ep, vp, 1);
+    o_pred_plain = predicate(pk_pred_string(), 1, o_pplain);
+    return finish(3, size);
+}
+
 /* The records named in the header comment. MUTATE changes one thing. */
 static unsigned o_pair, o_pack, o_tup, o_hmeta, o_hwit, o_hpack, o_ipack, o_inner;
 static void *entry(const char *mutate, size_t *size)
@@ -404,10 +455,15 @@ static int run_case(const char *name)
         pk_tup_template(); pk_hpack_template(); pk_inner_template(); pk_pair_plain2();
         assert(pass(NULL, false, &registered) && registered == 8);
         const void *tup = pk_tup();
+        const hao_swmd_provider_map *head = __atomic_load_n(&provider.head, __ATOMIC_ACQUIRE);
         assert(pass(NULL, true, &registered) && registered == 8);   /* every record found in the earlier map */
         assert(strstr(logbuf, "0 newly adopted") && pk_tup() == tup);
+        /* Its only new objects are packs (Swift's pointers again): no map is
+         * published, so the pass retains no storage. */
+        assert(__atomic_load_n(&provider.head, __ATOMIC_ACQUIRE) == head);
         check_admitted();
-        printf("late-reuse: a later pass interns packs of registered elements at once and reuses every record\n");
+        printf("late-reuse: a later pass interns packs of registered elements at once, reuses every record and "
+               "publishes nothing\n");
     } else if (!strncmp(name, "concurrent-", 11)) {
         stagger = (unsigned)strtoul(name + 11, NULL, 10);
         /* Threads ask for Tup<Pair<Plain>, Int> (on-stack packs) the moment a
@@ -487,6 +543,59 @@ static int run_case(const char *name)
         if (!strcmp(name, "first-behaviour")) pk_behaviour();
         else printf("first-requests: 5 at launch (packs and what they name), Tup, HPack and Inner admitted at their "
                     "first requests; accessor and mangled name agree; packs uniqued\n");
+    } else if (!strcmp(name, "provenance") || !strcmp(name, "provenance-first")) {
+        /* Native Predicate records over a cache-only and an empty pack have
+         * no guest key (packs lend none); over a guest element they have. */
+        bool first = !strcmp(name, "provenance-first");
+        if (first) {
+            provider.version = 3; provider.size = sizeof provider;
+            __atomic_store_n(&swmd_real_lookup, cache_lookup, __ATOMIC_RELEASE);
+        }
+        const void *empty = pk_pred_empty(), *pred_d = pred_descriptor();   /* the templates */
+        size_t size;
+        void *b = provenance_entry(&size);
+        logused = 0; logbuf[0] = 0;
+        unsigned adopted = 0;
+        assert(graph_admit_entry(&ctx, b, size, &provider, false, &adopted));
+        remirror();
+        registered = registered_of_log("swmd graph: ");
+        if (getenv("SWMD_PACKS_TRACE")) fprintf(stderr, "%s", logbuf);
+        uintptr_t plain_e[1] = {(uintptr_t)pk_plain()}, int_e[1] = {(uintptr_t)symbol("$sSiN")};
+        if (!first) {
+            /* The three packs and Predicate<Plain>; the other two refused
+             * for no guest key before anything else is checked. */
+            assert(registered == 4 && adopted == 1 && strstr(logbuf, "no-guest-key=2/0/0"));
+        } else {
+            /* Launch: the three packs; the records wait for their first requests. */
+            assert(registered == 3 && adopted == 0);
+        }
+        const void *pp = pk_pred_plain(), *pi = pk_pred_int();
+        uintptr_t wp[2] = {1, pack_word(pp, 1)}, wi[2] = {1, pack_word(pi, 1)}, we[2] = {0, pack_word(empty, 1)};
+        assert(pack_word(pp, 1) == hao_swmd_pack_intern(HAO_SWMD_PACK_METADATA, plain_e, 1));
+        assert(pack_word(pi, 1) == hao_swmd_pack_intern(HAO_SWMD_PACK_METADATA, int_e, 1));
+        if (!first) {
+            assert(answer(pred_d, wp) == pp);                       /* the record answers every requester */
+            assert(!answer(pred_d, wi) && !answer(pred_d, we));      /* refused: Swift's own objects */
+        } else {
+            __typeof__(graph_ondemand) d = __atomic_load_n(&graph_ondemand, __ATOMIC_ACQUIRE);
+            /* Predicate<>: Swift built it (the template), so its owner never
+             * asks; the hook decides that key when asked directly. */
+            const void *const ek[2] = {(const void *)0, (const void *)pack_word(empty, 1)};
+            assert(!hao_swmd_provider_miss(&provider, pred_d, ek));
+            if (getenv("SWMD_PACKS_TRACE")) {
+                char line[640];
+                if (hao_swmd_first_requests(line, sizeof line)) fprintf(stderr, "%s\n", line);
+            }
+            assert(d && d->admitted == 1 && d->refused == 2);
+            assert(from_records(pp) && !from_records(pi));
+            assert(d->a.ready[o_pred_int] == HAO_SWMD_REFUSED && d->a.why[o_pred_int] == GR_NO_GUEST_KEY);
+            assert(d->a.ready[o_pred_empty] == HAO_SWMD_REFUSED && d->a.why[o_pred_empty] == GR_NO_GUEST_KEY);
+        }
+        assert(pk_pred_plain() == pp && pk_pred_int() == pi && pk_pred_empty() == empty);
+        pk_pred_behaviour();
+        printf("%s: Predicate over {Int} and over the empty pack refused for no guest key; over {Plain} admitted\n", name);
+    } else if (!strcmp(name, "predicate-behaviour")) {
+        pk_pred_behaviour();
     } else if (!strcmp(name, "admitted-behaviour") || !strcmp(name, "native-behaviour")) {
         pk_tup_template(); pk_hpack_template(); pk_inner_template(); pk_pair_plain2();
         if (!strcmp(name, "admitted-behaviour")) { assert(pass(NULL, false, &registered) && registered == 8); check_admitted(); }
@@ -537,12 +646,20 @@ int main(void)
     assert(!_NSGetExecutablePath(self, &size));
     static const char *cases[] = {"admission-first", "ordinary-first", "late-reuse",
         "refuse-count-word", "refuse-element-differs", "refuse-guest-not-fixed", "refuse-shape-length",
-        "refuse-relocated-elsewhere", "refuse-allocator", "refuse-pack-kinds", "refuse-class", "refuse-version-2"};
+        "refuse-relocated-elsewhere", "refuse-allocator", "refuse-pack-kinds", "refuse-class", "refuse-version-2",
+        "provenance"};
     static char out[65536], native[65536];
     for (unsigned i = 0; i < sizeof cases / sizeof *cases; i++) {
         int rc = spawn(self, cases[i], info.dli_fname, out, sizeof out);
         if (rc) { fprintf(stderr, "swmd_packs: case %s failed (%d)\n%s", cases[i], rc, out); return 1; }
         fputs(out, stdout);
+    }
+    /* The admitted Predicate<Plain> behaves as Swift's own. */
+    static char predicate[4096];
+    int prc = spawn(self, "predicate-behaviour", NULL, predicate, sizeof predicate);
+    if (prc || !strstr(out, predicate)) {   /* out: the provenance case, last in the list */
+        fprintf(stderr, "swmd_packs: predicate behaviour differs (%d)\nadmitted:\n%snative:\n%s", prc, out, predicate);
+        return 1;
     }
     unsigned won = 0;
     for (unsigned i = 0; i < 20; i++) {
@@ -568,6 +685,9 @@ int main(void)
     rc = spawn(self, "first-requests", hook_path, out, sizeof out);
     if (rc) { fprintf(stderr, "swmd_packs: first-requests failed (%d)\n%s", rc, out); return 1; }
     fputs(out, stdout);
+    rc = spawn(self, "provenance-first", hook_path, out, sizeof out);
+    if (rc || !strstr(out, predicate)) { fprintf(stderr, "swmd_packs: provenance-first failed (%d)\n%s", rc, out); return 1; }
+    fputs(out, stdout);
     rc = spawn(self, "first-behaviour", hook_path, out, sizeof out);
     if (rc) { fprintf(stderr, "swmd_packs: first-behaviour failed (%d)\n%s", rc, out); return 1; }
     if (strcmp(out, native)) { fprintf(stderr, "swmd_packs: first-request behaviour differs\nadmitted:\n%snative:\n%s", out, native); return 1; }
@@ -575,6 +695,7 @@ int main(void)
            "admitted through the runtime's graph code: one object per key for accessors, mangled names and the "
            "provider; packs equal to Swift's uniqued ones; the app's object first wins; a later pass reuses; 20 "
            "concurrent first-request runs agree on one object (%u admission, %u app); 9 forced refusals; "
+           "native pack records without a guest key refused (cache-only and empty packs), with one admitted; "
            "with a version 3 provider the records with packs decided at their first requests; "
            "behaviour equal to a run without admission\n",
 #if defined(__arm64__)

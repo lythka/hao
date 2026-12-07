@@ -31,9 +31,17 @@
  *    good, and so is what names it; a cycle refused without waiting; witness
  *    arguments matched by conformance; many first requesters at once; an
  *    owner held inside its decision while others ask for the key and for a
- *    key that needs it. Foreign readiness observation (src/swmd_ready.h). */
+ *    key that needs it. Foreign readiness observation (src/swmd_ready.h).
+ * 6. Parameter packs: a pass held between the map's publication and each
+ *    pack's settling (the record over two provisional packs answers nothing;
+ *    its key words become Swift's packs one by one; both are Swift's when its
+ *    value appears); an element that loses registration never reaches the
+ *    interner; the app's owner held before and after its provider lookup;
+ *    witness tables of one conformance at distinct addresses (Swift's key
+ *    relation, not the interner's: the provider misses, one object). */
 #include "../../src/swmd_admit.h"
 #include "../../src/swmd_ready.h"
+#include "../../src/swmd_pack.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -63,7 +71,35 @@ static void gate_wait_arrived(gate *g)
 static void gate_open(gate *g) { pthread_mutex_lock(&g->m); g->open = 1; pthread_cond_broadcast(&g->c); pthread_mutex_unlock(&g->m); }
 
 #define SLOTS 32
-static struct { uintptr_t descriptor, argument; const void *value; int state; } slots[SLOTS];
+#define WORDS 4
+/* A key: descriptor and argument words. Swift compares a pack argument by its
+ * elements (metadata by identity, witness tables by conformance: the first
+ * word here), every other word by identity (MetadataCache.h); LAYOUTS says
+ * which words of a descriptor's keys are packs. A model pack word points at
+ * its elements, the count in the word before; tagged 1 when interned. */
+typedef struct { uintptr_t descriptor; unsigned n; uintptr_t w[WORDS]; } mkey;
+enum { W_PLAIN, W_METADATA_PACK, W_WITNESS_PACK };
+static struct { uintptr_t descriptor; uint8_t kind[WORDS]; } layouts[4];
+static unsigned nlayouts;
+static unsigned word_kind(uintptr_t descriptor, unsigned j)
+{
+    for (unsigned i = 0; i < nlayouts; i++) if (layouts[i].descriptor == descriptor) return layouts[i].kind[j];
+    return W_PLAIN;
+}
+static bool same_key(const mkey *a, const mkey *b)
+{
+    if (a->descriptor != b->descriptor || a->n != b->n) return false;
+    for (unsigned j = 0; j < a->n; j++) {
+        unsigned kind = word_kind(a->descriptor, j);
+        if (kind == W_PLAIN || a->w[j] == b->w[j]) { if (a->w[j] != b->w[j]) return false; continue; }
+        const uintptr_t *x = (const void *)(a->w[j] & ~(uintptr_t)1), *y = (const void *)(b->w[j] & ~(uintptr_t)1);
+        if (x[-1] != y[-1]) return false;
+        for (uintptr_t e = 0; e < x[-1]; e++)
+            if (kind == W_WITNESS_PACK ? *(const uintptr_t *)x[e] != *(const uintptr_t *)y[e] : x[e] != y[e]) return false;
+    }
+    return true;
+}
+static struct { mkey key; const void *value; int state; } slots[SLOTS];
 static unsigned nslots, waiters;
 static pthread_mutex_t cache_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cache_changed = PTHREAD_COND_INITIALIZER;
@@ -71,14 +107,14 @@ static gate *hold_before_lookup, *hold_after_lookup;   /* the next owner stops h
 static int ordinary[SLOTS];                            /* objects the app's own construction makes */
 
 /* Every answer any requester got, per key. */
-static struct { uintptr_t descriptor, argument; const void *value; } seen[256];
+static struct { mkey key; const void *value; } seen[256];
 static unsigned nseen;
-static void note(uintptr_t d, uintptr_t a, const void *v)
+static void note(const mkey *k, const void *v)
 {
     pthread_mutex_lock(&cache_lock);
     for (unsigned i = 0; i < nseen; i++)
-        if (seen[i].descriptor == d && seen[i].argument == a) assert(seen[i].value == v);
-    seen[nseen++] = (typeof(seen[0])){d, a, v};
+        if (same_key(&seen[i].key, k)) assert(seen[i].value == v);
+    seen[nseen++] = (typeof(seen[0])){*k, v};
     pthread_mutex_unlock(&cache_lock);
 }
 
@@ -90,11 +126,11 @@ static void cache_reset(void)
 }
 
 /* swift_getGenericMetadata over the model. */
-static const void *swift_get(uintptr_t descriptor, uintptr_t argument)
+static const void *swift_get_key(const mkey *key)
 {
     pthread_mutex_lock(&cache_lock);
     unsigned i = 0;
-    for (; i < nslots && (slots[i].descriptor != descriptor || slots[i].argument != argument); i++) {}
+    for (; i < nslots && !same_key(&slots[i].key, key); i++) {}
     if (i < nslots) {
         while (slots[i].state == 1) {
             waiters++; pthread_cond_broadcast(&cache_changed);
@@ -103,20 +139,21 @@ static const void *swift_get(uintptr_t descriptor, uintptr_t argument)
         }
         const void *v = slots[i].value;
         pthread_mutex_unlock(&cache_lock);
-        note(descriptor, argument, v);
+        note(key, v);
         return v;
     }
     assert(nslots < SLOTS);
-    slots[i] = (typeof(slots[0])){descriptor, argument, NULL, 1}; nslots++;
+    slots[i] = (typeof(slots[0])){*key, NULL, 1}; nslots++;
     gate *before = hold_before_lookup, *after = hold_after_lookup;
     hold_before_lookup = hold_after_lookup = NULL;
     pthread_mutex_unlock(&cache_lock);
     gate_pass(before);
     /* The owner: the original answer (none here), then the guest map. */
-    const void *found = hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, descriptor, 0, &argument);
+    const void *found = hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, key->descriptor, 0, key->w);
     if (!found) {
-        const void *const words[1] = {(const void *)argument};
-        found = hao_swmd_provider_miss(&provider, (const void *)descriptor, words);
+        const void *words[WORDS];
+        for (unsigned j = 0; j < key->n; j++) words[j] = (const void *)key->w[j];
+        found = hao_swmd_provider_miss(&provider, (const void *)key->descriptor, words);
     }
     gate_pass(after);
     const void *v = found ? found : &ordinary[i];
@@ -124,8 +161,12 @@ static const void *swift_get(uintptr_t descriptor, uintptr_t argument)
     slots[i].value = v; slots[i].state = 2;
     pthread_cond_broadcast(&cache_changed);
     pthread_mutex_unlock(&cache_lock);
-    note(descriptor, argument, v);
+    note(key, v);
     return v;
+}
+static const void *swift_get(uintptr_t descriptor, uintptr_t argument)
+{
+    return swift_get_key(&(mkey){descriptor, 1, {argument}});
 }
 static void wait_for_waiter(void)
 {
@@ -156,9 +197,10 @@ static unsigned pass;
 static uint8_t ready[MAX], why[MAX], guest_keys[MAX];
 
 static unsigned key_of(unsigned i) { return g->alias[i] >= 0 ? (unsigned)g->alias[i] : i; }
-static unsigned prepare(void *ctx, unsigned i, uintptr_t *candidate)
+static unsigned prepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
     (void)ctx;
+    *guest_key = true;                                 /* every key names the guest's constructor */
     if (g->refuse[i]) return g->refuse[i];
     *candidate = (uintptr_t)&storage[pass][i];
     return GR_OK;
@@ -463,9 +505,10 @@ static void singleton_readiness(void)
 /* A record whose arguments are not all ready: refused, then admitted once
  * the last one completes, through the same admission. */
 static singleton arg1, arg2;
-static unsigned prepare_ready(void *ctx, unsigned i, uintptr_t *candidate)
+static unsigned prepare_ready(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
     (void)ctx;
+    *guest_key = true;
     if (!ready_now(&arg1) || !ready_now(&arg2)) return GR_GUEST_TYPE;
     *candidate = (uintptr_t)&storage[pass][i];
     return GR_OK;
@@ -479,11 +522,11 @@ static void transitive_readiness(void)
     g = &two;
     unsigned registered;
     /* admit() uses prepare(); swap in the readiness check for this graph. */
-    two.refuse[0] = prepare_ready(NULL, 0, &(uintptr_t){0});
+    two.refuse[0] = prepare_ready(NULL, 0, &(uintptr_t){0}, &(bool){0});
     admit(&two, true, &registered);
     assert(ready[0] == 2 && why[0] == GR_GUEST_TYPE && !answer(0));
     __atomic_store_n(&arg2.cache[0], (uintptr_t)arg2.metadata, __ATOMIC_RELEASE);
-    two.refuse[0] = prepare_ready(NULL, 0, &(uintptr_t){0});
+    two.refuse[0] = prepare_ready(NULL, 0, &(uintptr_t){0}, &(bool){0});
     pass = 1;
     admit(&two, true, &registered);
     assert(ready[0] == 1 && answer(0) == &storage[1][0] && swift_get(KEY0) == &storage[1][0]);
@@ -514,9 +557,10 @@ static uintptr_t fresolve(const hao_swmd_graph_ref *r)
                                                    fvalues[r->index] : 0;
     return r->offset;
 }
-static unsigned fprepare(void *ctx, unsigned i, uintptr_t *candidate)
+static unsigned fprepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
     (void)ctx;
+    *guest_key = true;
     gate_pass(fhold[i]);
     fprepared[i]++;
     if (fnot_ready[i]) return GR_GUEST_TYPE;
@@ -736,6 +780,364 @@ static void foreign_readiness(void)
     assert(!hao_swmd_foreign_canonical((uintptr_t)late) && hao_swmd_foreign_canonical((uintptr_t)mine));
 }
 
+/* ---- 6: parameter packs (src/swmd_pack.h) ---- */
+
+/* PE1, PE2: generic records, new in the pass. PP1 = {PE1, Int} and PP2 =
+ * {PE2}: metadata packs over them, provisional at check time. PD: a record
+ * over two packs (PP1, PP2), naming them in its key and in its storage. PS =
+ * {Int} and PW = {W2}: a metadata and a witness pack of cache objects, final
+ * at check time. PQ: a record over PS and PW. The pack interner is a model of
+ * Swift's (one tagged pointer per kind and element sequence; every call
+ * logged); keys hold the words Swift's layout gives (shape lengths, then the
+ * packs). */
+enum { PE1, PE2, PP1, PP2, PD, PS, PW, PQ, PN };
+#define PALLOC_M 0x7F00
+#define PALLOC_W 0x7F10
+static hao_swmd_graph_object pobjects[PN];
+static hao_swmd_graph_ref pkeys[24];
+static hao_swmd_graph_relocation preloc[8];
+static hao_swmd_graph_header pheader;
+static hao_swmd_graph_view pview;
+static uintptr_t pwords[24], preqs[24], pvalues[PN], pbytes[32];
+static uint8_t pready[PN], pwhy[PN], pguest[PN], psettled[PN], pprov[PN];
+static gate *psettle_hold[PN];
+static unsigned psettle_calls[PN], pd_visible_checked;
+static const uintptr_t int_md[2] = {0x200, 0};
+static const uintptr_t w1[1] = {0x9000}, w2[1] = {0x9000};     /* two tables of one conformance */
+static uintptr_t pool[256], npool;
+static struct { unsigned kind, n; uintptr_t e[4]; } interned[64];
+static unsigned ninterned;
+static uintptr_t intern_find(unsigned kind, const uintptr_t *e, unsigned n)
+{
+    for (uintptr_t at = 0; at < npool; at += pool[at + 1] + 2)
+        if (pool[at] == kind && pool[at + 1] == n && !memcmp(&pool[at + 2], e, n * sizeof *e))
+            return (uintptr_t)&pool[at + 2] | 1;
+    return 0;
+}
+/* The model of swift_allocateMetadataPack / swift_allocateWitnessTablePack:
+ * uniqued by exact element identity, per kind. */
+static uintptr_t model_intern(unsigned kind, const uintptr_t *e, unsigned n)
+{
+    pthread_mutex_lock(&cache_lock);
+    assert(ninterned < 64 && n <= 4);
+    interned[ninterned].kind = kind; interned[ninterned].n = n; memcpy(interned[ninterned++].e, e, n * sizeof *e);
+    uintptr_t found = intern_find(kind, e, n);
+    if (!found) {
+        assert(npool + n + 2 <= 256);
+        pool[npool] = kind; pool[npool + 1] = n; memcpy(&pool[npool + 2], e, n * sizeof *e);
+        found = (uintptr_t)&pool[npool + 2] | 1;
+        npool += n + 2;
+    }
+    pthread_mutex_unlock(&cache_lock);
+    return found;
+}
+static bool interner_saw(uintptr_t element)
+{
+    for (unsigned i = 0; i < ninterned; i++)
+        for (unsigned j = 0; j < interned[i].n; j++) if (interned[i].e[j] == element) return true;
+    return false;
+}
+static uintptr_t pcandidate(unsigned i) { return (uintptr_t)((uint8_t *)pbytes + pobjects[i].data_offset); }
+static uintptr_t pprovisional(unsigned i) { return (pcandidate(i) + 8) | 1; }
+static uintptr_t presolve(const hao_swmd_graph_ref *r)
+{
+    if (r->kind == HAO_SWMD_REF_OBJECT)
+        return __atomic_load_n(&pready[r->index], __ATOMIC_ACQUIRE) == HAO_SWMD_ACCEPTED ? pvalues[r->index] : 0;
+    return r->offset;
+}
+static unsigned pk;
+static void pobject(unsigned i, unsigned family, uint64_t data_offset, unsigned types)
+{
+    pobjects[i] = (hao_swmd_graph_object){.family = family, .key_start = pk, .types = types,
+                                          .relocation_start = pheader.relocations, .data_offset = data_offset};
+}
+static void pkey(unsigned i, unsigned kind, unsigned index, uint64_t offset)
+{
+    pkeys[pk++] = (hao_swmd_graph_ref){.kind = kind, .index = index, .offset = offset};
+    pobjects[i].key_count++;
+}
+static void preloc_add(unsigned i, uint64_t offset, unsigned object)
+{
+    preloc[pheader.relocations++] = (hao_swmd_graph_relocation){offset, {.kind = HAO_SWMD_REF_OBJECT, .index = object}};
+    pobjects[i].relocation_count++;
+}
+static void pbuild(void)
+{
+    memset(pobjects, 0, sizeof pobjects); memset(pkeys, 0, sizeof pkeys); memset(preloc, 0, sizeof preloc);
+    memset(&pheader, 0, sizeof pheader); pk = 0;
+    pobject(PE1, HAO_SWMD_GENERIC, 0, 1);
+    pkey(PE1, HAO_SWMD_REF_GUEST, 0, 0x6000); pkey(PE1, HAO_SWMD_REF_GUEST, 0, 0x3100);
+    pobject(PE2, HAO_SWMD_GENERIC, 16, 1);
+    pkey(PE2, HAO_SWMD_REF_GUEST, 0, 0x6010); pkey(PE2, HAO_SWMD_REF_GUEST, 0, 0x3101);
+    pobject(PP1, HAO_SWMD_PACK, 32, 0);
+    pkey(PP1, HAO_SWMD_REF_CACHE, 0, PALLOC_M); pkey(PP1, HAO_SWMD_REF_OBJECT, PE1, 0);
+    pkey(PP1, HAO_SWMD_REF_CACHE, 0, (uintptr_t)int_md);
+    pobject(PP2, HAO_SWMD_PACK, 56, 0);
+    pkey(PP2, HAO_SWMD_REF_CACHE, 0, PALLOC_M); pkey(PP2, HAO_SWMD_REF_OBJECT, PE2, 0);
+    pobject(PD, HAO_SWMD_GENERIC, 72, 4);
+    pkey(PD, HAO_SWMD_REF_GUEST, 0, 0x6020); pkey(PD, HAO_SWMD_REF_COUNT, 0, 2); pkey(PD, HAO_SWMD_REF_COUNT, 0, 1);
+    pkey(PD, HAO_SWMD_REF_OBJECT, PP1, 0); pkey(PD, HAO_SWMD_REF_OBJECT, PP2, 0);
+    preloc_add(PD, 24, PP1); preloc_add(PD, 32, PP2);
+    pobject(PS, HAO_SWMD_PACK, 120, 0);
+    pkey(PS, HAO_SWMD_REF_CACHE, 0, PALLOC_M); pkey(PS, HAO_SWMD_REF_CACHE, 0, (uintptr_t)int_md);
+    pobject(PW, HAO_SWMD_PACK, 136, 0);
+    pkey(PW, HAO_SWMD_REF_CACHE, 0, PALLOC_W); pkey(PW, HAO_SWMD_REF_CACHE, 0, (uintptr_t)w2);
+    pobject(PQ, HAO_SWMD_GENERIC, 152, 3);
+    pkey(PQ, HAO_SWMD_REF_GUEST, 0, 0x6030); pkey(PQ, HAO_SWMD_REF_COUNT, 0, 1);
+    pkey(PQ, HAO_SWMD_REF_OBJECT, PS, 0); pkey(PQ, HAO_SWMD_REF_OBJECT, PW, 0);
+    preloc_add(PQ, 16, PS); preloc_add(PQ, 24, PW);
+    pheader.base.records = PN; pheader.keys = pk;
+    pview = (hao_swmd_graph_view){.header = &pheader, .objects = pobjects, .keys = pkeys, .relocations = preloc,
+                                  .data = (const uint8_t *)pbytes, .data_size = sizeof pbytes};
+    nlayouts = 0;
+    layouts[nlayouts++] = (typeof(layouts[0])){0x6020, {W_PLAIN, W_PLAIN, W_METADATA_PACK, W_METADATA_PACK}};
+    layouts[nlayouts++] = (typeof(layouts[0])){0x6030, {W_PLAIN, W_METADATA_PACK, W_WITNESS_PACK}};
+}
+/* As the runtime's graph_prepare and graph_prepare_pack: key words resolved,
+ * storage relocated, the guest-key bit; a pack interned now only when every
+ * element is final, else a provisional private word. */
+static unsigned pprepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
+{
+    (void)ctx;
+    const hao_swmd_graph_object *o = &pobjects[i];
+    *guest_key = false;
+    for (unsigned j = 0; j < o->key_count; j++) {
+        const hao_swmd_graph_ref *r = &pkeys[o->key_start + j];
+        uintptr_t w = presolve(r);
+        if (!w) return GR_KEY;
+        pwords[o->key_start + j] = preqs[o->key_start + j] = w;
+        if (r->kind == HAO_SWMD_REF_GUEST || (r->kind == HAO_SWMD_REF_OBJECT && pguest[r->index])) *guest_key = true;
+    }
+    for (unsigned j = 0; j < o->relocation_count; j++) {
+        const hao_swmd_graph_relocation *r = &preloc[o->relocation_start + j];
+        uintptr_t w = presolve(&r->reference);
+        memcpy((uint8_t *)pbytes + o->data_offset + r->offset, &w, 8);
+    }
+    if (o->family != HAO_SWMD_PACK) { *candidate = pcandidate(i); return GR_OK; }
+    unsigned n = o->key_count - 1;
+    bool final = true;
+    pbytes[o->data_offset / 8] = n;
+    for (unsigned j = 0; j < n; j++) {
+        const hao_swmd_graph_ref *r = &pkeys[o->key_start + 1 + j];
+        pbytes[o->data_offset / 8 + 1 + j] = pwords[o->key_start + 1 + j];
+        if (r->kind == HAO_SWMD_REF_OBJECT && !psettled[r->index]) final = false;
+    }
+    unsigned kind = pwords[o->key_start] == PALLOC_W;
+    pprov[i] = !final;
+    *candidate = final ? model_intern(kind, &pwords[o->key_start + 1], n) : pprovisional(i);
+    return GR_OK;
+}
+/* As graph_settle: the elements registered; Swift's pack, then every word
+ * naming the provisional one. */
+static bool psettle(void *ctx, unsigned i, uintptr_t candidate, uintptr_t *value)
+{
+    (void)ctx;
+    gate_pass(psettle_hold[i]);
+    psettle_calls[i]++;
+    if (!pprov[i]) { *value = candidate; return true; }
+    const hao_swmd_graph_object *o = &pobjects[i];
+    uintptr_t pack = model_intern(pwords[o->key_start] == PALLOC_W, &pwords[o->key_start + 1], o->key_count - 1);
+    hao_swmd_pack_substitute(&pview, i, candidate, pack, pwords, preqs, (uint8_t *)pbytes);
+    pprov[i] = 0;
+    *value = pack;
+    return true;
+}
+static unsigned pshape(void *ctx, unsigned i, const uintptr_t *request) { (void)ctx; (void)i; (void)request; return GR_OK; }
+static const hao_swmd_provider_entry *published_entry(uintptr_t constructor)
+{
+    for (const hao_swmd_provider_map *m = __atomic_load_n(&provider.head, __ATOMIC_ACQUIRE); m; m = m->next)
+        for (unsigned k = 0; k < m->count; k++) if (m->entries[k].constructor == constructor) return &m->entries[k];
+    return NULL;
+}
+static uintptr_t canonical(unsigned pack)
+{
+    const hao_swmd_graph_object *o = &pobjects[pack];
+    uintptr_t e[4];
+    for (unsigned j = 1; j < o->key_count; j++) e[j - 1] = presolve(&pkeys[o->key_start + j]);
+    return intern_find(pwords[o->key_start] == PALLOC_W, e, o->key_count - 1);
+}
+/* PD becomes visible (its value was just stored, release): both its pack
+ * words are Swift's, in the published key, the request and the storage. */
+static void pd_visible(void)
+{
+    const hao_swmd_provider_entry *e = published_entry(0x6020);
+    uintptr_t c1 = canonical(PP1), c2 = canonical(PP2);
+    assert(e && __atomic_load_n(&e->value, __ATOMIC_ACQUIRE) == (const void *)pcandidate(PD));
+    assert(c1 && c2 && (c1 & 1) && (c2 & 1) && c1 != pprovisional(PP1) && c2 != pprovisional(PP2));
+    assert(e->arguments[2] == c1 && e->arguments[3] == c2);
+    assert(preqs[pobjects[PD].key_start + 3] == c1 && preqs[pobjects[PD].key_start + 4] == c2);
+    uintptr_t s1, s2;
+    memcpy(&s1, (uint8_t *)pbytes + pobjects[PD].data_offset + 24, 8);
+    memcpy(&s2, (uint8_t *)pbytes + pobjects[PD].data_offset + 32, 8);
+    assert(s1 == c1 && s2 == c2);
+    pd_visible_checked++;
+}
+static const void *penroll(void *ctx, unsigned i, uintptr_t c, const uintptr_t *request, uintptr_t *state)
+{
+    (void)ctx;
+    *state = 0;
+    if (i == PD) pd_visible();
+    mkey k = {c, pobjects[i].key_count - 1, {0}};
+    memcpy(k.w, request, k.n * sizeof *request);
+    return swift_get_key(&k);
+}
+static int pby_constructor(const void *l, const void *r)
+{
+    const hao_swmd_provider_entry *a = l, *b = r;
+    return a->constructor < b->constructor ? -1 : a->constructor > b->constructor;
+}
+/* One later pass over the pack graph. */
+static void pack_pass(void)
+{
+    pbuild();
+    memset(pwords, 0, sizeof pwords); memset(preqs, 0, sizeof preqs); memset(pvalues, 0, sizeof pvalues);
+    memset(pbytes, 0, sizeof pbytes); memset(pready, 0, sizeof pready); memset(pwhy, 0, sizeof pwhy);
+    memset(pguest, 0, sizeof pguest); memset(psettled, 0, sizeof psettled); memset(pprov, 0, sizeof pprov);
+    memset(psettle_calls, 0, sizeof psettle_calls); pd_visible_checked = 0;
+    hao_swmd_provider_entry *entries = calloc(PN, sizeof *entries);
+    for (unsigned i = 0; i < PN; i++)
+        entries[i] = (hao_swmd_provider_entry){pkeys[pobjects[i].key_start].offset, &pwords[pobjects[i].key_start + 1], NULL,
+                                               pobjects[i].family, pobjects[i].key_count - 1, pobjects[i].types, i + 1};
+    qsort(entries, PN, sizeof *entries, pby_constructor);
+    static hao_swmd_provider_entry *by_object[PN];
+    static unsigned object_of[PN];
+    for (unsigned k = 0; k < PN; k++) {
+        object_of[k] = entries[k].reserved - 1;
+        by_object[object_of[k]] = &entries[k];
+        entries[k].reserved = 0;
+    }
+    hao_swmd_admission a = {.view = &pview, .n = PN, .provider = &provider, .map = calloc(1, sizeof(hao_swmd_provider_map)),
+                            .entries = entries, .by_object = by_object, .object_of = object_of, .values = pvalues,
+                            .requests = preqs, .ready = pready, .why = pwhy, .guest_keys = pguest, .settled = psettled,
+                            .late = true, .prepare = pprepare, .shape = pshape, .enroll = penroll, .settle = psettle};
+    unsigned registered, adopted;
+    bool published;
+    assert(hao_swmd_admit(&a, &registered, &adopted, &published));
+}
+static void *pack_pass_thread(void *unused) { (void)unused; pack_pass(); return NULL; }
+static void pack_reset(void)
+{
+    cache_reset();
+    npool = ninterned = 0;
+    memset(psettle_hold, 0, sizeof psettle_hold);
+}
+static mkey pq_key(uintptr_t metadata_pack, uintptr_t witness_pack) { return (mkey){0x6030, 3, {1, metadata_pack, witness_pack}}; }
+static const void *pq_get(mkey k) { return swift_get_key(&k); }
+static mkey app_key;
+static void *app_request_key(void *unused) { (void)unused; return (void *)swift_get_key(&app_key); }
+
+static void packs(void)
+{
+    /* Stopped between the map's publication and each pack's settling: the
+     * record over two provisional packs is in the published map with no
+     * value, and answers neither its provisional nor its canonical words;
+     * after the first pack settles its word is Swift's and the other still
+     * provisional, the value still empty; when the record becomes visible
+     * both words are Swift's (pd_visible, at its registration). */
+    pack_reset();
+    gate g1, g2; gate_init(&g1); gate_init(&g2);
+    psettle_hold[PP1] = &g1; psettle_hold[PP2] = &g2;
+    pthread_t admission;
+    pthread_create(&admission, NULL, pack_pass_thread, NULL);
+    gate_wait_arrived(&g1);
+    const hao_swmd_provider_entry *pd = published_entry(0x6020);
+    assert(pd && !__atomic_load_n(&pd->value, __ATOMIC_ACQUIRE));
+    assert(!published_entry(PALLOC_M) && !published_entry(PALLOC_W));          /* packs are not in the map */
+    assert(pd->arguments[2] == pprovisional(PP1) && pd->arguments[3] == pprovisional(PP2));
+    assert(pready[PE1] == HAO_SWMD_ACCEPTED && psettled[PE1] && psettled[PE2]);   /* elements registered first */
+    assert(!interner_saw(pcandidate(PE1)) && !interner_saw(pcandidate(PE2)));
+    uintptr_t provisional_words[4] = {2, 1, pprovisional(PP1), pprovisional(PP2)};
+    assert(!hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6020, 0, provisional_words));
+    gate_open(&g1);
+    gate_wait_arrived(&g2);
+    uintptr_t c1 = canonical(PP1);
+    assert(c1 && pd->arguments[2] == c1 && pd->arguments[3] == pprovisional(PP2));
+    assert(!__atomic_load_n(&pd->value, __ATOMIC_ACQUIRE) && interner_saw(pcandidate(PE1)) && !interner_saw(pcandidate(PE2)));
+    uintptr_t half_words[4] = {2, 1, c1, pprovisional(PP2)};
+    assert(!hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6020, 0, half_words));
+    gate_open(&g2);
+    pthread_join(admission, NULL);
+    assert(pd_visible_checked == 1 && pready[PD] == HAO_SWMD_ACCEPTED && pready[PQ] == HAO_SWMD_ACCEPTED);
+    mkey pdk = {0x6020, 4, {2, 1, canonical(PP1), canonical(PP2)}};
+    assert(hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6020, 0, pdk.w) == (const void *)pcandidate(PD));
+    assert(swift_get_key(&pdk) == (const void *)pcandidate(PD));
+    /* An on-stack pack (untagged, same elements) is Swift's same key. */
+    uintptr_t stack_pack[3] = {2, pcandidate(PE1), (uintptr_t)int_md};
+    mkey on_stack = pdk; on_stack.w[2] = (uintptr_t)&stack_pack[1];
+    assert(!hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6020, 0, on_stack.w));
+    assert(swift_get_key(&on_stack) == (const void *)pcandidate(PD));
+
+    /* An element loses its registration (the app built PE1 first): the pack
+     * naming it is refused before it is settled, its candidate never reaches
+     * the interner, and the record over it is refused and never answers. The
+     * other pack is still Swift's own for its element. */
+    pack_reset();
+    const void *app_e1 = swift_get(0x6000, 0x3100);
+    pack_pass();
+    assert(pready[PE1] == HAO_SWMD_REFUSED && pwhy[PE1] == GR_SWIFT && swift_get(0x6000, 0x3100) == app_e1);
+    assert(pready[PP1] == HAO_SWMD_REFUSED && pwhy[PP1] == GR_DEPENDENCY && !psettle_calls[PP1]);
+    assert(pready[PD] == HAO_SWMD_REFUSED && pwhy[PD] == GR_DEPENDENCY && !pd_visible_checked);
+    assert(!interner_saw(pcandidate(PE1)) && pready[PP2] == HAO_SWMD_ACCEPTED && psettle_calls[PP2] == 1);
+    for (unsigned i = 0; i < nseen; i++) assert(seen[i].value != (const void *)pcandidate(PD));
+    assert(!published_entry(0x6020) || !__atomic_load_n(&published_entry(0x6020)->value, __ATOMIC_ACQUIRE));
+
+    /* The app's owner of PQ's key, holding Swift's canonical packs (a
+     * mangled-name lookup), held before its provider lookup while the pass
+     * publishes and registers: it finds the record, one object for all. */
+    uintptr_t int_e[1] = {(uintptr_t)int_md}, w1_e[1] = {(uintptr_t)w1}, w2_e[1] = {(uintptr_t)w2};
+    pack_reset();
+    app_key = pq_key(model_intern(0, int_e, 1), model_intern(1, w2_e, 1));
+    gate before; gate_init(&before); hold_before_lookup = &before;
+    pthread_t app_thread;
+    pthread_create(&app_thread, NULL, app_request_key, NULL);
+    gate_wait_arrived(&before);
+    pthread_create(&admission, NULL, pack_pass_thread, NULL);
+    wait_for_waiter();                         /* PQ's registration waits on the app's entry */
+    assert(hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6030, 0, app_key.w) == (const void *)pcandidate(PQ));
+    gate_open(&before);
+    void *got;
+    pthread_join(app_thread, &got); pthread_join(admission, NULL);
+    assert(got == (void *)pcandidate(PQ) && pready[PQ] == HAO_SWMD_ACCEPTED && pq_get(app_key) == got);
+
+    /* Held after a miss: the app's object wins; the record is withdrawn and
+     * no requester ever got it. */
+    pack_reset();
+    app_key = pq_key(model_intern(0, int_e, 1), model_intern(1, w2_e, 1));
+    gate after; gate_init(&after); hold_after_lookup = &after;
+    pthread_create(&app_thread, NULL, app_request_key, NULL);
+    gate_wait_arrived(&after);
+    pthread_create(&admission, NULL, pack_pass_thread, NULL);
+    wait_for_waiter();
+    gate_open(&after);
+    pthread_join(app_thread, &got); pthread_join(admission, NULL);
+    assert(got != (void *)pcandidate(PQ) && pready[PQ] == HAO_SWMD_REFUSED && pwhy[PQ] == GR_SWIFT);
+    assert(!hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6030, 0, app_key.w) && pq_get(app_key) == got);
+    for (unsigned i = 0; i < nseen; i++) assert(seen[i].value != (const void *)pcandidate(PQ));
+
+    /* Witness tables W1 and W2 of one conformance: Swift's key relation
+     * calls the keys equal, the interner does not (distinct pack pointers).
+     * The provider compares a pack word by identity, never as a table: a
+     * requester with W1's pack misses it. Record first: Swift's cache answers
+     * that requester the record (equal key). App first: its object wins and
+     * the record, registered with W2's pack, is withdrawn. */
+    pack_reset();
+    uintptr_t p1 = model_intern(1, w1_e, 1), p2 = model_intern(1, w2_e, 1), pi = model_intern(0, int_e, 1);
+    assert(p1 != p2 && *(const uintptr_t *)w1 == *(const uintptr_t *)w2 && w1 != w2);
+    pack_pass();
+    assert(pready[PQ] == HAO_SWMD_ACCEPTED && pvalues[PW] == p2 && pvalues[PS] == pi);
+    mkey with_w1 = pq_key(pi, p1);
+    assert(!hao_swmd_provider_find(&provider, HAO_SWMD_GENERIC, 0x6030, 0, with_w1.w));
+    assert(pq_get(with_w1) == (const void *)pcandidate(PQ) && pq_get(pq_key(pi, p2)) == (const void *)pcandidate(PQ));
+    pack_reset();
+    p1 = model_intern(1, w1_e, 1);
+    const void *own = pq_get(pq_key(model_intern(0, int_e, 1), p1));
+    pack_pass();
+    assert(own != (const void *)pcandidate(PQ) && pready[PQ] == HAO_SWMD_REFUSED && pwhy[PQ] == GR_SWIFT);
+    assert(pq_get(pq_key(pvalues[PS], pvalues[PW])) == own);
+    for (unsigned i = 0; i < nseen; i++) assert(seen[i].value != (const void *)pcandidate(PQ));
+    nlayouts = 0;
+}
+
 int main(void)
 {
     generic_identity();
@@ -745,11 +1147,15 @@ int main(void)
     transitive_readiness();
     first_requests();
     foreign_readiness();
+    packs();
     printf("swmd_late: generic keeps one object (app first, admission first, owner held before and after its lookup, "
            "other/incomplete/no answer); late witness/auxiliary refused with dependents, launch ones reused; "
            "repeated passes reuse, add, refuse and change no answer; singleton readiness cases; first requests: "
            "deferred at launch, one hook decision per key (object arguments, relocation dependency on the same "
            "thread, not ready refused for good with what names it, cycle, witness conformance, 8 requesters at once, "
-           "owner held in its decision); foreign uniquing observed\n");
+           "owner held in its decision); foreign uniquing observed; packs: held between publication and "
+           "settling (no answer, one then two words Swift's before the record is visible), an element losing "
+           "registration never reaches the interner, owner before/after its lookup, witness-equivalent tables "
+           "with distinct pack pointers (provider misses, Swift's key relation keeps one object)\n");
     return 0;
 }

@@ -126,9 +126,10 @@ static hao_swmd_graph_object rec_object;
 static hao_swmd_graph_ref rec_keys[2];
 static uint8_t rec_ready_state[1], rec_why[1], rec_guest[1];
 
-static unsigned prepare(void *ctx, unsigned i, uintptr_t *candidate)
+static unsigned prepare(void *ctx, unsigned i, uintptr_t *candidate, bool *guest_key)
 {
     (void)ctx; (void)i;
+    *guest_key = true;                                 /* its descriptor is the guest's */
     if (rec_why_prepare) return rec_why_prepare;
     if (rec_ready && !rec_ready()) return GR_GUEST_TYPE;
     *candidate = rec_candidate;
