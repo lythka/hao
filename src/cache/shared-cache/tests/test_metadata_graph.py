@@ -55,6 +55,17 @@ class GraphTests(unittest.TestCase):
         self.assertEqual(original, portable.document)
         self.assertNotIn('999', json.dumps(original))
 
+    def test_conformance_binds_its_type_first_and_moves_its_descriptor(self):
+        portable = MetadataGraph()
+        from dyld_rebuild.metadata_graph import binary_reference
+        type_key = portable.constructor('resolve', name='Si')
+        key = portable.constructor('conformance', type=type_key, conformance=binary_reference(reference(48), 'x86_64'))
+        portable.request('witness', '/Swift', key)
+        for start, line in ((0x2000, '@conformance\t2\t1\t1030'), (0x6000, '@conformance\t2\t1\t5030')):
+            with patch('dyld_rebuild.swift_metadata.References', return_value=references(start)):
+                text = recipe_text(portable.bind(family()), True)
+            self.assertEqual(text.splitlines()[1:4], ['@type\t1\tSi', line, 'witness\t/Swift\t&2'])
+
     def test_changed_image_requires_analysis_and_old_offsets_are_not_imported(self):
         portable = graph()
         for row in portable.document['constructors'].values():

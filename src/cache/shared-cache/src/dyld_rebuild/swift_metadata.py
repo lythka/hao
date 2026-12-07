@@ -133,6 +133,10 @@ def recipe_text(recipe, graph):
             require(node['arguments'] and all(k in defined for k in node['arguments']),
                     'constructor dependency is not defined before parent')
             lines.append('@generic\t'+identity+'\t'+format(node['descriptor'],'x')+'\t'+','.join(node['arguments']))
+        elif node['operation'] == 'conformance':
+            require(node['type'] in defined and type(node['conformance']) is int and node['conformance'] >= 0,
+                    'conformance needs a defined type and a conformance descriptor')
+            lines.append('@conformance\t'+identity+'\t'+node['type']+'\t'+format(node['conformance'],'x'))
         elif node['operation'] == 'opaque':
             require(all(k in defined for k in node['arguments']), 'opaque dependency is not defined before parent')
             requirements = ','.join(f"{r['subject_address']:x}:{r['subject_length']}:{r['protocol']:x}"

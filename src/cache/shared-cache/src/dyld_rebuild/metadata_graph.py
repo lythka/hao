@@ -242,6 +242,10 @@ class MetadataGraph:
                 row = dict(operation=operation, name=node['name'])
             elif operation == 'reference':
                 row = dict(operation=operation, metadata=address(node['metadata']))
+            elif operation == 'conformance':
+                # The type's conformance through the runtime's own lookup: the witness table it instantiates is
+                # recorded by the worker; the definition's metadata is the type.
+                row = dict(operation=operation, type=emit(node['type']), conformance=address(node['conformance']))
             else:
                 require(operation in ('generic', 'opaque'), 'unsupported runtime operation')
                 row = dict(operation=operation, descriptor=address(node['descriptor']),
