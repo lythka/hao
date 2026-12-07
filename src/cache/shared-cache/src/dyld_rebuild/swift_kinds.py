@@ -191,6 +191,11 @@ def tuple_type(row, address, reference, refs, slide):
     require(row.get('canonical') is True and row.get('metadata_kind') == 0x301 and point == TUPLE_ENTRY_PREFIX,
             'incomplete or noncanonical tuple, or another cache entry layout')
     head = point // 8
+    # The word after the state holds the extra-inhabitant-providing element in its low 32 bits; the 26B131 runtime
+    # writes only those (captured entries carry stale allocator bytes above them, never set and never read), so the
+    # record keeps the low half and zeroes the rest.
+    words = list(words)
+    words[1] &= 0xffffffff
     require(len(words) >= head + 5 and words[0] == 4 and words[1] < 1 << 16 and words[head] == 0x301,
             'tuple cache entry header differs')
     count = words[head + 1]

@@ -70,6 +70,25 @@ class TupleGraphTests(unittest.TestCase):
         self.assertEqual(row['key'][3:], [dict(scalar=0), dict(scalar=0x811c9dc5)])
         self.assertNotIn(128, [p['offset'] for p in row['pointers']])
 
+    def test_stale_upper_half_of_the_element_word_is_dropped(self):
+        # The runtime writes only the low 32 bits of the word after the state; captured entries carry stale
+        # allocator bytes above them. The record keeps the element index and zeroes the rest.
+        for stale in (1 << 32, 0x7f9100000000, 0x4c67514200000001):
+            with self.subTest(stale=hex(stale)):
+                node = copy.deepcopy(TUPLE)
+                node['full_metadata'][1] = stale
+                f, events = self.fixture(WRAPPER, node)
+                catalog, report = self.normalize(f, events)
+                row = next(r for r in catalog['records'] if r.get('record_kind') == 'tuple')
+                self.assertEqual(struct.unpack_from('<Q', bytes.fromhex(row['data']), 8)[0], stale & 0xffffffff)
+        for stale in ((1 << 32) | (1 << 16), 0xffffffffffffe000):     # stale bits inside the low half: refused
+            with self.subTest(stale=hex(stale)):
+                node = copy.deepcopy(TUPLE)
+                node['full_metadata'][1] = stale
+                f, events = self.fixture(WRAPPER, node)
+                _, report = self.normalize(f, events)
+                self.assertEqual(report['included'], 0)
+
     def test_incomplete_or_foreign_layout_entries_are_refused(self):
         def changed(**fields):
             node = copy.deepcopy(TUPLE)
