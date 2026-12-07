@@ -31,8 +31,11 @@ def schemas(captured):
         else:
             for i, (req, argument) in enumerate(zip(keys,row['arguments'])):
                 slot=prefix-1-i
-                if req['kind']!=0 or req['pack'] or req['value']:
-                    errors.append('conditional key requires unsupported pack/value schema')
+                # A protocol requirement over a parameter pack keys the table by a witness-table pack: the slot holds
+                # that pack (heap tagged), exported as its witness-pack record ("Parameter packs"). A value
+                # requirement or a non-protocol key has no schema here.
+                if req['kind']!=0 or req['value']:
+                    errors.append('conditional key requires unsupported value or non-protocol schema')
                 elif words[slot]!=argument:
                     errors.append('conditional witness differs from constructor key')
                 else:

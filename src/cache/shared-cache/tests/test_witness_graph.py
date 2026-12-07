@@ -338,11 +338,12 @@ class WitnessGraphTests(unittest.TestCase):
         self.assertNotIn('witness_runtime',result)
         self.assertEqual(len(result['records']),len(catalog['records']))
 
-    def test_unknown_private_storage_or_pack_excludes_the_entire_root(self):
-        for failure in ('private','pack','canonical','ambiguous'):
+    def test_unknown_private_storage_or_value_key_excludes_the_entire_root(self):
+        # A pack key is a witness-table pack (its own record); a value key has no schema.
+        for failure in ('private','value','canonical','ambiguous'):
             events=copy.deepcopy(self.events);row=events[-4]
             if failure=='private':row['private_words']=2;row['words'].insert(0,0xdeadbeef)
-            elif failure=='pack':row['conditional_requirements'][0]['pack']=True
+            elif failure=='value':row['conditional_requirements'][0]['value']=True
             elif failure=='canonical':row['canonical']=False
             else:
                 duplicate=copy.deepcopy(row);duplicate['type']=0x6110;events.insert(-1,duplicate)
