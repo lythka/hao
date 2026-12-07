@@ -1,5 +1,6 @@
 /* Admission order for a guest metadata graph (swmd_admit.h). */
 #include "swmd_admit.h"
+#include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -20,13 +21,13 @@ static bool named_all(const hao_swmd_admission *a, unsigned object, uint8_t stat
 
 bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopted, bool *published)
 {
-    unsigned n=a->n,accepted=0;
+    unsigned n=a->n,m=a->entry_count?a->entry_count:n,accepted=0;
     *registered=*adopted=0;*published=false;
     unsigned *order=calloc(n?n:1,sizeof *order);
     if (!order) return false;
     /* 1: check against a private map, chained to the maps already published
      * so that an earlier map's object is reused and a duplicate is seen. */
-    a->map->entries=a->entries;a->map->count=n;
+    a->map->entries=a->entries;a->map->count=m;
     a->map->next=__atomic_load_n(&a->provider->head,__ATOMIC_ACQUIRE);
     hao_swmd_provider local={a->provider->magic,a->provider->version,a->provider->size,a->map};
     for (unsigned pass=0;pass<n && accepted<n;pass++) {
@@ -66,13 +67,13 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
     }
     /* 2: publish one map of the accepted objects, every value empty. */
     unsigned kept=0;
-    for (unsigned k=0;k<n;k++) if (a->entries[k].value) kept++;
+    for (unsigned k=0;k<m;k++) if (a->entries[k].value) kept++;
     hao_swmd_provider_entry *entries=kept?calloc(kept,sizeof *entries):NULL;
     if (kept && !entries) {free(order);return false;}
     memset(a->by_object,0,n*sizeof *a->by_object);
-    for (unsigned k=0,m=0;k<n;k++) if (a->entries[k].value) {
-        entries[m]=a->entries[k];entries[m].value=NULL;
-        a->by_object[a->object_of[k]]=&entries[m++];
+    for (unsigned k=0,used=0;k<m;k++) if (a->entries[k].value) {
+        entries[used]=a->entries[k];entries[used].value=NULL;
+        a->by_object[a->object_of[k]]=&entries[used++];
     }
     free(a->entries);a->entries=entries;
     if (kept) {
@@ -135,4 +136,257 @@ bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopt
     }
     free(order);
     return true;
+}
+
+/* ---- at first request (swmd_admit.h) ---- */
+
+static uint8_t state_of(const hao_swmd_admission *a, unsigned i) { return __atomic_load_n(&a->ready[i], __ATOMIC_ACQUIRE); }
+
+unsigned hao_swmd_admit_defer(hao_swmd_admission *a)
+{
+    unsigned n=a->n,deferred=0,top=0;
+    uint8_t *needed=calloc(n?n:1,1);
+    unsigned *stack=calloc(n?n:1,sizeof *stack);
+    if (!needed || !stack) {free(needed);free(stack);return 0;}    /* nothing deferred: launch admits all */
+    for (unsigned i=0;i<n;i++) if (a->view->objects[i].family!=HAO_SWMD_GENERIC && !needed[i]) {
+        needed[i]=1;stack[top++]=i;
+        while (top) {
+            const hao_swmd_graph_object *o=&a->view->objects[stack[--top]];
+            for (unsigned j=0;j<o->key_count+o->relocation_count;j++) {
+                const hao_swmd_graph_ref *r=j<o->key_count?&a->view->keys[o->key_start+j]:
+                    &a->view->relocations[o->relocation_start+j-o->key_count].reference;
+                if (r->kind==HAO_SWMD_REF_OBJECT && !needed[r->index]) {needed[r->index]=1;stack[top++]=r->index;}
+            }
+        }
+    }
+    for (unsigned i=0;i<n;i++) if (!needed[i] && !a->ready[i]) {a->ready[i]=HAO_SWMD_DEFERRED;a->why[i]=GR_DEFERRED;deferred++;}
+    free(needed);free(stack);
+    return deferred;
+}
+
+/* A key word as the index holds it. */
+static uint64_t normal(const hao_swmd_graph_ref *r)
+{
+    if (r->kind==HAO_SWMD_REF_OBJECT) return (uint64_t)HAO_SWMD_REF_OBJECT<<56|r->index;
+    if (r->kind==HAO_SWMD_REF_COUNT) return (uint64_t)HAO_SWMD_REF_COUNT<<56|r->offset;   /* a shape-class length */
+    if ((r->kind!=HAO_SWMD_REF_GUEST && r->kind!=HAO_SWMD_REF_CACHE && r->kind!=HAO_SWMD_REF_SCALAR) ||
+        r->offset>>56) return 0;
+    return (uint64_t)r->kind<<56|r->offset;
+}
+static uint64_t mix(uint64_t h, uint64_t w) { h^=w;h*=0x100000001b3ull;return h^h>>29; }
+static uint32_t key_hash(uint64_t constructor, const uint64_t *types, unsigned count)
+{
+    uint64_t h=mix(0xcbf29ce484222325ull,constructor);
+    for (unsigned i=0;i<count;i++) h=mix(h,types[i]);
+    return (uint32_t)(h*0x9e3779b97f4a7c15ull>>32);
+}
+static uint32_t constructor_slot(const hao_swmd_key_index *x, uint64_t constructor)
+{
+    uint32_t at=(uint32_t)(constructor*0x9e3779b97f4a7c15ull>>32)&x->cmask;
+    while (x->constructors[at] && x->constructors[at]!=constructor) at=(at+1)&x->cmask;
+    return at;
+}
+/* Objects on or behind a cycle of references can never be admitted (every
+ * object needs what it names first) and would make two owners wait for each
+ * other: refuse them. Kahn's order over every object. */
+static bool refuse_cycles(hao_swmd_admission *a)
+{
+    unsigned n=a->n,head=0,tail=0;
+    unsigned *pending=calloc(n?n:1,sizeof *pending),*queue=calloc(n?n:1,sizeof *queue),*start=calloc(n+1,sizeof *start),
+             *users=NULL;
+    size_t edges=0;
+    if (!pending || !queue || !start) goto fail;
+    for (unsigned i=0;i<n;i++) {
+        const hao_swmd_graph_object *o=&a->view->objects[i];
+        for (unsigned j=0;j<o->key_count+o->relocation_count;j++) {
+            const hao_swmd_graph_ref *r=j<o->key_count?&a->view->keys[o->key_start+j]:
+                &a->view->relocations[o->relocation_start+j-o->key_count].reference;
+            if (r->kind==HAO_SWMD_REF_OBJECT) {pending[i]++;start[r->index+1]++;edges++;}
+        }
+    }
+    for (unsigned i=0;i<n;i++) start[i+1]+=start[i];
+    users=calloc(edges?edges:1,sizeof *users);
+    if (!users) goto fail;
+    unsigned *fill=queue;                                  /* reused as the fill cursor, then as the queue */
+    for (unsigned i=0;i<n;i++) fill[i]=start[i];
+    for (unsigned i=0;i<n;i++) {
+        const hao_swmd_graph_object *o=&a->view->objects[i];
+        for (unsigned j=0;j<o->key_count+o->relocation_count;j++) {
+            const hao_swmd_graph_ref *r=j<o->key_count?&a->view->keys[o->key_start+j]:
+                &a->view->relocations[o->relocation_start+j-o->key_count].reference;
+            if (r->kind==HAO_SWMD_REF_OBJECT) users[fill[r->index]++]=i;
+        }
+    }
+    for (unsigned i=0;i<n;i++) if (!pending[i]) queue[tail++]=i;
+    while (head<tail) {
+        unsigned v=queue[head++];
+        for (unsigned k=start[v];k<start[v+1];k++) if (!--pending[users[k]]) queue[tail++]=users[k];
+    }
+    for (unsigned i=0;i<n;i++) if (pending[i] && state_of(a,i)!=HAO_SWMD_ACCEPTED) {
+        a->why[i]=GR_DEPENDENCY;__atomic_store_n(&a->ready[i],HAO_SWMD_REFUSED,__ATOMIC_RELEASE);
+    }
+    free(pending);free(queue);free(start);free(users);
+    return true;
+fail:
+    free(pending);free(queue);free(start);free(users);
+    return false;
+}
+
+static bool index_build(hao_swmd_admission *a)
+{
+    hao_swmd_key_index *x=&a->index;
+    if (!refuse_cycles(a)) return false;
+    unsigned generic=0;
+    for (unsigned i=0;i<a->n;i++) generic+=a->view->objects[i].family==HAO_SWMD_GENERIC;
+    uint32_t size=16;
+    while (size<2u*generic) size<<=1;
+    x->slots=calloc(size,sizeof *x->slots);x->mask=size-1;
+    x->constructors=calloc(size,sizeof *x->constructors);x->types=calloc(size,sizeof *x->types);x->cmask=size-1;
+    if (!x->slots || !x->constructors || !x->types) return false;
+    for (unsigned i=0;i<a->n;i++) {
+        const hao_swmd_graph_object *o=&a->view->objects[i];
+        if (o->family!=HAO_SWMD_GENERIC || o->types+1>o->key_count) continue;
+        uint64_t words[64],constructor=normal(&a->view->keys[o->key_start]);
+        bool ok=constructor && (constructor>>56==HAO_SWMD_REF_GUEST || constructor>>56==HAO_SWMD_REF_CACHE);
+        for (unsigned j=0;ok && j<o->types;j++) ok=(words[j]=normal(&a->view->keys[o->key_start+1+j]))!=0;
+        if (!ok) continue;
+        uint32_t c=constructor_slot(x,constructor);
+        if (x->constructors[c] && x->types[c]!=o->types) continue;   /* one descriptor, one argument count */
+        x->constructors[c]=constructor;x->types[c]=o->types;
+        uint32_t at=key_hash(constructor,words,o->types)&x->mask;
+        while (x->slots[at]) at=(at+1)&x->mask;
+        x->slots[at]=i+1;
+    }
+    return true;
+}
+static bool index_ready(hao_swmd_admission *a)
+{
+    int state=__atomic_load_n(&a->index_state,__ATOMIC_ACQUIRE),none=0;
+    if (state==2) return true;
+    if (state==3) return false;
+    if (state==0 && __atomic_compare_exchange_n(&a->index_state,&none,1,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+        bool built=index_build(a);
+        __atomic_store_n(&a->index_state,built?2:3,__ATOMIC_RELEASE);
+        return built;
+    }
+    /* Another owner builds it: computation only (no Swift call, no lock). */
+    while ((state=__atomic_load_n(&a->index_state,__ATOMIC_ACQUIRE))==1) sched_yield();
+    return state==2;
+}
+
+static bool ensure(hao_swmd_admission *a, unsigned d, unsigned depth);
+/* Every object that object I names (keys and relocations) is canonical. */
+static bool named_canonical(hao_swmd_admission *a, unsigned i, unsigned depth)
+{
+    const hao_swmd_graph_object *o=&a->view->objects[i];
+    for (unsigned j=0;j<o->key_count+o->relocation_count;j++) {
+        const hao_swmd_graph_ref *r=j<o->key_count?&a->view->keys[o->key_start+j]:
+            &a->view->relocations[o->relocation_start+j-o->key_count].reference;
+        if (r->kind==HAO_SWMD_REF_OBJECT && !ensure(a,r->index,depth+1)) return false;
+    }
+    return true;
+}
+/* Generic object D, named by the one being decided, is canonical: asked of
+ * Swift without blocking (the request's owner, perhaps this thread, decides
+ * it through its own hook call) and answered as exactly D's object. A witness
+ * or auxiliary object must have been published at launch. */
+static bool ensure(hao_swmd_admission *a, unsigned d, unsigned depth)
+{
+    uint8_t state=state_of(a,d);
+    if (state==HAO_SWMD_ACCEPTED) return true;
+    const hao_swmd_graph_object *o=&a->view->objects[d];
+    if (depth>64 || state==HAO_SWMD_REFUSED || o->family!=HAO_SWMD_GENERIC || !a->request || !a->enroll) return false;
+    /* Its key's objects first: they are words of its request. */
+    for (unsigned j=1;j<o->key_count;j++) {
+        const hao_swmd_graph_ref *r=&a->view->keys[o->key_start+j];
+        if (r->kind==HAO_SWMD_REF_OBJECT && !ensure(a,r->index,depth+1)) return false;
+    }
+    uintptr_t key[64],swift_state=0;
+    if (!a->request(a->ctx,d,key)) return false;
+    /* DECIDING: another thread is D's owner, inside Swift's allocation of D;
+     * this request waits for that allocation (never for a completion: it does
+     * not block) and gets that thread's decision. */
+    const void *answer=a->enroll(a->ctx,d,key[0],key+1,&swift_state);
+    if (state_of(a,d)==HAO_SWMD_ACCEPTED && answer==(const void *)a->values[d] && !swift_state) return true;
+    /* Swift has its own object for D (or is completing one): D can never be
+     * admitted, nor anything naming it. */
+    for (uint8_t expected=state_of(a,d);expected==HAO_SWMD_DEFERRED || expected==HAO_SWMD_UNTRIED;)
+        if (__atomic_compare_exchange_n(&a->ready[d],&expected,HAO_SWMD_REFUSED,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE)) {
+            a->why[d]=GR_SWIFT;break;
+        }
+    return false;
+}
+
+const void *hao_swmd_admit_request(hao_swmd_admission *a, uintptr_t descriptor, const void *const *arguments,
+                                   bool *decided)
+{
+    *decided=false;
+    hao_swmd_graph_ref ref;
+    if (!a->normalize || !a->normalize(a->ctx,descriptor,&ref) || !index_ready(a)) return 0;
+    const hao_swmd_key_index *x=&a->index;
+    uint64_t constructor=normal(&ref);
+    if (!constructor) return 0;
+    uint32_t c=constructor_slot(x,constructor);
+    if (!x->constructors[c]) return 0;                    /* no record has this constructor */
+    unsigned types=x->types[c];
+    uint64_t words[64];
+    for (unsigned j=0;j<types;j++)
+        if (!arguments || !a->normalize(a->ctx,(uintptr_t)arguments[j],&ref) || !(words[j]=normal(&ref))) return 0;
+    unsigned object=0;
+    for (uint32_t at=key_hash(constructor,words,types)&x->mask;x->slots[at];at=(at+1)&x->mask) {
+        unsigned i=x->slots[at]-1;
+        const hao_swmd_graph_object *o=&a->view->objects[i];
+        if (normal(&a->view->keys[o->key_start])!=constructor) continue;
+        unsigned j=0;
+        while (j<types && normal(&a->view->keys[o->key_start+1+j])==words[j]) j++;
+        if (j==types) {object=i+1;break;}
+    }
+    if (!object--) return 0;
+    uint8_t state=state_of(a,object);
+    if (state==HAO_SWMD_ACCEPTED) return (const void *)a->values[object];
+    if ((state!=HAO_SWMD_DEFERRED && state!=HAO_SWMD_UNTRIED) ||
+        !__atomic_compare_exchange_n(&a->ready[object],&state,HAO_SWMD_DECIDING,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))
+        return 0;
+    *decided=true;
+    const hao_swmd_graph_object *o=&a->view->objects[object];
+    unsigned why=GR_OK;
+    bool other_key=false;
+    uintptr_t candidate=0;
+    const uintptr_t *request=a->requests+o->key_start+1;
+    if (!named_canonical(a,object,0)) why=GR_DEPENDENCY;
+    else if ((why=a->prepare(a->ctx,object,&candidate))==GR_OK) {
+        /* The record's key, as prepare resolved it, is this request's:
+         * witness arguments compared by conformance (their first word). */
+        for (unsigned j=0;j+1<o->key_count && why==GR_OK;j++) {
+            uintptr_t mine=request[j],theirs=(uintptr_t)arguments[j];
+            if (j>=o->types && !(a->exact && a->exact[object])) {
+                if (!mine || !theirs) {why=GR_WITNESS_ARGUMENTS;break;}
+                mine=*(const uintptr_t *)mine;theirs=*(const uintptr_t *)theirs;
+            }
+            if (mine!=theirs) why=j<o->types?GR_KEY_MISMATCH:GR_WITNESS_ARGUMENTS;
+        }
+        other_key=why!=GR_OK;
+        if (why==GR_OK) why=a->shape(a->ctx,object,request);
+        /* Ready for use by others before it is returned (a class record is
+         * registered with the Objective-C runtime, as Swift's completion does). */
+        if (why==GR_OK && a->publish) why=a->publish(a->ctx,object,candidate);
+    }
+    if (other_key) {
+        /* Another key (the record's conformances differ from this request's):
+         * the record stays undecided for its own key. Its storage was written
+         * but never handed out. */
+        __atomic_store_n(&a->ready[object],state,__ATOMIC_RELEASE);
+        *decided=false;
+        return 0;
+    }
+    if (why!=GR_OK) {
+        a->why[object]=(uint8_t)why;
+        __atomic_store_n(&a->ready[object],HAO_SWMD_REFUSED,__ATOMIC_RELEASE);
+        return 0;
+    }
+    a->values[object]=candidate;a->guest_keys[object]=1;a->why[object]=GR_OK;
+    if (a->settled) a->settled[object]=1;
+    __atomic_store_n(&a->ready[object],HAO_SWMD_ACCEPTED,__ATOMIC_RELEASE);
+    if (a->adopted) a->adopted(a->ctx,candidate);
+    return (const void *)candidate;
 }

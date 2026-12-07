@@ -8777,3 +8777,32 @@ one system app's capture: 87 of the 114 generic class types it builds
 at run time have this shape with convertible arguments; the others have
 stored properties or an Objective-C ancestor. Not yet captured with the class
 observer or run on a target.
+
+## Generic guest records are decided at their first request
+
+Launch admission validated and placed every record of the app's entry, and
+records whose type arguments completed after launch were offered again by
+timed passes: launch cost grew with the entry, and a type the app built
+before a pass could no longer be admitted. With a version 3 provider the
+cache's generic lookup calls a hook on the allocating owner of a key Swift is
+about to build, after its tables missed. Launch now admits only witness and
+auxiliary records and what they name, and defers every other generic record;
+the hook finds the key's record through an index built at its first call and
+decides it once, returning it to the owner (which makes it canonical) or
+leaving the type to Swift for good. Dependencies are registered through
+Swift's cache without waiting for completions, and records on reference
+cycles are refused, so owners cannot wait for each other. Imported C type
+arguments are accepted when the app's own uniquing answered the guest's copy. Pack objects (graph version 3)
+stay launch objects with everything they name; records over packs are deferred
+like other generic records and matched word for word at their first request
+(Swift's uniqued pack pointers are this entry's pack objects).
+Measured on the host (arm64, and x86_64 under Rosetta), real Swift runtime:
+Swift's hit path is unchanged (the hook is not on it); the hook costs about 30
+ns (arm64) to 50-75 ns (Rosetta) for a key without a record, and a decision
+about 1.2-1.8 us; launch admission of an entry grows from 66 to 524 us between
+109 and 10,009 records, against 198 us to 119 ms when every record is
+admitted at launch. The entry hash checked when the region is read still
+grows with the entry (about 0.75 us per record of the test's size). A version
+2 cache keeps launch admission and the timed passes. Not measured on the
+target: it needs a cache family with a version 3 provider.
+

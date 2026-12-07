@@ -44,6 +44,24 @@
  * value may be provisional (an element is not registered yet); `settle` then
  * runs in step 3, after the elements registered and before any object naming
  * the pack has a value, and replaces the provisional word in those objects.
+ *
+ * At first request (provider version 3, hao/swmd_provider.h `miss`). At launch
+ * only the witness and auxiliary objects and the generic objects they name
+ * are admitted as above; every other generic object is deferred
+ * (hao_swmd_admit_defer): no work for it at launch. The cache's generic lookup
+ * calls the hook on the allocating owner of a key Swift is about to build,
+ * after every map missed; hao_swmd_admit_request finds the key's object
+ * through a key index (built at the first request, not at launch) and decides
+ * it once: admitted, it is returned to that owner, which makes it canonical
+ * exactly as it does a catalog object (no other thread can hold an object for
+ * the key: Swift reserved it, and other requesters wait for the owner); refused,
+ * 0 is returned and Swift constructs the type, for good. Before admitting it:
+ * every object it names is canonical (a witness or auxiliary one published at
+ * launch; a generic one asked of Swift, without blocking, and answered as
+ * exactly that object, complete: its own owner's hook decided it), the object
+ * passes the same checks (prepare, shape: arguments ready now) and the
+ * request's witness arguments have the record's conformances. No lock is held
+ * across a Swift call; an object is prepared only by the thread deciding it.
  */
 #ifndef HAO_SWMD_ADMIT_H
 #define HAO_SWMD_ADMIT_H
@@ -57,16 +75,29 @@
 enum {
     GR_OK, GR_DEPENDENCY, GR_KEY, GR_NO_GUEST_KEY, GR_RELOCATION, GR_ARGUMENTS,
     GR_GUEST_TYPE, GR_VALUE_WITNESSES, GR_KEY_MISMATCH, GR_GENERIC_LAYOUT,
-    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_PACK, GR_CLASS_LAYOUT,
-    GR_CLASS_REGISTER, GR_COUNT
+    GR_CONSTRUCTOR, GR_CLASS_EXISTENTIAL, GR_LAYOUT, GR_SWIFT, GR_DUPLICATE, GR_LATE, GR_PACK,
+    GR_DEFERRED, GR_WITNESS_ARGUMENTS, GR_CLASS_LAYOUT, GR_CLASS_REGISTER, GR_COUNT
 };
+/* An object's state (hao_swmd_admission.ready). Read and written atomically
+ * once a first-request hook is installed. */
+enum { HAO_SWMD_UNTRIED, HAO_SWMD_ACCEPTED, HAO_SWMD_REFUSED, HAO_SWMD_DEFERRED, HAO_SWMD_DECIDING };
+
+/* The key index for first requests: generic objects by their constructor and
+ * type arguments, each as a normalized reference (kind and offset: guest,
+ * cache, scalar; kind object and index: another record's object). */
+typedef struct {
+    uint32_t *slots, mask;          /* object + 1 by key hash (open addressing); 0 empty */
+    uint64_t *constructors;         /* normalized constructors (kind << 56 | offset), 0 empty */
+    uint32_t *types, cmask;         /* the type-argument count of each constructor's objects */
+} hao_swmd_key_index;
 
 typedef struct {
     const hao_swmd_graph_view *view; /* objects, keys and relocations: the dependencies */
     unsigned n;                      /* objects */
     hao_swmd_provider *provider;     /* the live provider */
     hao_swmd_provider_map *map;      /* this graph's map, private until published */
-    hao_swmd_provider_entry *entries;/* n entries sorted by constructor (value NULL); replaced by the published array */
+    hao_swmd_provider_entry *entries;/* entries sorted by constructor (value NULL); replaced by the published array */
+    unsigned entry_count;            /* entries' length: every object (0: n), or every object not deferred */
     hao_swmd_provider_entry **by_object; /* object -> its entry; NULL afterwards for an object not in the published map */
     const unsigned *object_of;       /* sorted entry -> object */
     uintptr_t *values;               /* object -> its value once accepted */
@@ -89,13 +120,38 @@ typedef struct {
      * refuses it (GR_PACK) and what names it. Required when a graph has packs. */
     bool (*settle)(void *ctx, unsigned object, uintptr_t candidate, uintptr_t *value);
     /* Optional: called once per accepted object right before its value is
-     * set (nothing can return it yet); GR_OK, or why it is refused. */
+     * set (nothing can return it yet), at launch, in a later pass or at its first
+     * request before it is returned; GR_OK, or why it is refused. */
     unsigned (*publish)(void *ctx, unsigned object, uintptr_t candidate);
+    /* First requests only. A generic object's key as Swift is asked for it:
+     * KEY[0] its constructor, then its request words as prepare fills them,
+     * computed without writing anything else (for an object named by the one
+     * being decided, which another thread may be deciding). */
+    bool (*request)(void *ctx, unsigned object, uintptr_t *key);
+    /* An address as a normalized reference (kind HAO_SWMD_REF_GUEST, _CACHE,
+     * or _OBJECT for an accepted object's value); false: no record names it. */
+    bool (*normalize)(void *ctx, uintptr_t address, hao_swmd_graph_ref *out);
+    /* Optional, per object: the request is compared word for word (a record
+     * with parameter packs: no witness normalization, swmd_pack.h). */
+    const uint8_t *exact;
+    hao_swmd_key_index index;       /* built by the first request */
+    int index_state;                /* atomic: 0 none, 1 building, 2 built, 3 failed */
 } hao_swmd_admission;
 
 /* Runs 1-3. false: no memory before anything was published (nothing is). On
  * true, *published says whether a map was published (none when no object
  * was accepted); its entries array replaces a->entries and is owned by it. */
 bool hao_swmd_admit(hao_swmd_admission *a, unsigned *registered, unsigned *adopted, bool *published);
+
+/* Before hao_swmd_admit at launch with a first-request hook: every generic
+ * object no witness or auxiliary object names, directly or through other
+ * objects, becomes DEFERRED (why GR_DEFERRED). Returns how many. */
+unsigned hao_swmd_admit_defer(hao_swmd_admission *a);
+
+/* The hook's decision for a request (Swift's descriptor and argument words):
+ * the record's object, or 0. *decided says whether this call decided an
+ * object (true) or found no record for the key / an object decided before. */
+const void *hao_swmd_admit_request(hao_swmd_admission *a, uintptr_t descriptor, const void *const *arguments,
+                                   bool *decided);
 
 #endif

@@ -59,4 +59,8 @@ typedef struct {
 /* A region entry: provider offset 0; IDENTITY's generator, cache and Swift UUIDs
  * must be zero (the entry is bound by the cache family that holds it). */
 bool hao_swmd_graph_validate_entry(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);
+/* The same checks for an entry whose bytes the caller already checked
+ * against a hash covering all of them (the region index row's entry hash,
+ * hao_swmd_region_find): the payload hash is not computed a second time. */
+bool hao_swmd_graph_validate_hashed_entry(const void *, size_t, const hao_swmd_identity *, hao_swmd_graph_view *);
 #endif

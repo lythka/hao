@@ -20,7 +20,7 @@ static const char *const graph_reason_name[GR_COUNT]={
     "registered","dependency","key","no-guest-key","relocation","arguments",
     "guest-type-not-fixed","value-witnesses","key-mismatch","generic-layout",
     "constructor","class-bound-existential","layout","swift-refused","duplicate-key","late-unenrolled","pack",
-    "class-layout","class-register"
+    "deferred","witness-arguments","class-layout","class-register"
 };
 
 typedef struct {
@@ -39,6 +39,10 @@ typedef struct {
     hao_swmd_provider_entry *entries;
     hao_swmd_provider_map *map;
     hao_swmd_provider *provider;
+    bool late;                  /* after launch: singleton and foreign arguments may be ready */
+    struct graph_pack_value { uintptr_t value; unsigned object; } *packs;   /* accepted packs by value (first requests) */
+    size_t npacks;
+    uintptr_t request_kind;     /* registration: 0 blocking (launch, late pass); 0x100 at first request */
 } graph_placement;
 
 /* Launch admission runs on the main image's loading thread before any guest
@@ -51,6 +55,17 @@ static struct { uintptr_t start, end; vm_prot_t protection; } graph_regions[GRAP
 static unsigned graph_region_next;
 static bool graph_regions_on;
 
+/* First requests run on any thread, for the life of the process: there the
+ * only answers kept are about the shared cache and the main guest image,
+ * which stay mapped and never lose read or execute permission once seen
+ * (hao only adds write to guest pages for a moment, or removes it). Only
+ * read and execute are answered from it. Insert-only: a slot is claimed,
+ * filled, then marked ready (release); readers take ready slots only. */
+#define GRAPH_STABLE 64
+static struct { uintptr_t start, end; vm_prot_t protection; int ready; } graph_stable[GRAPH_STABLE];
+static unsigned graph_stable_used;
+static uintptr_t graph_stable_range[2][2];   /* cache, guest image: set before the hook is stored */
+
 static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
 {
     if (!address || size > UINTPTR_MAX-address) return false;
@@ -58,6 +73,14 @@ static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
         for (unsigned i=0;i<GRAPH_REGIONS;i++)
             if (graph_regions[i].end && address>=graph_regions[i].start && address<graph_regions[i].end)
                 return size<=graph_regions[i].end-address && (graph_regions[i].protection&protection)==protection;
+    bool stable=!graph_regions_on && !(protection&VM_PROT_WRITE);
+    if (stable) {
+        unsigned used=__atomic_load_n(&graph_stable_used,__ATOMIC_ACQUIRE);
+        for (unsigned i=0;i<used && i<GRAPH_STABLE;i++)
+            if (__atomic_load_n(&graph_stable[i].ready,__ATOMIC_ACQUIRE) &&
+                address>=graph_stable[i].start && address<graph_stable[i].end)
+                return size<=graph_stable[i].end-address && (graph_stable[i].protection&protection)==protection;
+    }
     mach_vm_address_t start;
     mach_vm_size_t length;
     vm_region_submap_short_info_data_64_t info;
@@ -82,6 +105,17 @@ static bool graph_memory(uintptr_t address, size_t size, vm_prot_t protection)
         graph_regions[slot].end=(uintptr_t)(start+length);
         graph_regions[slot].protection=info.protection;
     }
+    if (stable && length<=UINTPTR_MAX-start)
+        for (unsigned r=0;r<2;r++)
+            if (start>=graph_stable_range[r][0] && start+length<=graph_stable_range[r][1]) {
+                unsigned slot=__atomic_fetch_add(&graph_stable_used,1,__ATOMIC_ACQ_REL);
+                if (slot<GRAPH_STABLE) {
+                    graph_stable[slot].start=(uintptr_t)start;graph_stable[slot].end=(uintptr_t)(start+length);
+                    graph_stable[slot].protection=info.protection&(VM_PROT_READ|VM_PROT_EXECUTE);
+                    __atomic_store_n(&graph_stable[slot].ready,1,__ATOMIC_RELEASE);
+                }
+                break;
+            }
     return size<=length-(address-start) && (info.protection&protection)==protection;
 }
 
@@ -136,7 +170,7 @@ static bool graph_reference(graph_placement *p, unsigned owner, const hao_swmd_g
 {
     *guest=false;
     if (ref->kind==HAO_SWMD_REF_OBJECT) {
-        if (p->ready[ref->index]!=1) return false;
+        if (__atomic_load_n(&p->ready[ref->index],__ATOMIC_ACQUIRE)!=HAO_SWMD_ACCEPTED) return false;
         *value=p->values[ref->index];*guest=p->guest_keys[ref->index];return true;
     }
     if (ref->kind==HAO_SWMD_REF_LOCAL) {
@@ -180,9 +214,9 @@ static bool graph_layout_readable(void *ctx, uintptr_t address, size_t length)
     return graph_memory(address,length,VM_PROT_READ);
 }
 /* *PACKED: the descriptor has type packs; LAYOUT then holds its key layout,
- * which the object's key must match (graph_install, once every object's pack
- * kind is known). CLASSES: the entry declares class records (a class with
- * packs is not one of them). */
+ * which the object's key must match (graph_record_shape, once every pack
+ * object's kind is known). CLASSES: the entry declares class records (a class
+ * with packs is not one of them). */
 static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descriptor, bool classes, bool *packed,
                                 hao_swmd_pack_layout *layout)
 {
@@ -215,6 +249,30 @@ static bool graph_generic_shape(const hao_swmd_graph_object *o, uintptr_t descri
     }
     return keys==g[2];
 }
+/* A generic record's descriptor and key against Swift's layout: packs only
+ * where the layout has them (swmd_pack.h). A record with packs is answered
+ * only for exactly its words (its entry and a first request compare every
+ * word by identity: no witness normalization), so a hit needs the canonical
+ * packs and the same tables; anything else misses and Swift builds as usual.
+ * Sets the object's packed flag; every pack object's kind is known (packs are
+ * tried at launch). Not a generic record: only no pack where none belongs. */
+static unsigned graph_record_shape(graph_placement *p, unsigned i, uintptr_t constructor)
+{
+    const hao_swmd_graph_object *o=&p->view.objects[i];
+    hao_swmd_pack_layout layout;bool packed=false;
+    if (o->family==HAO_SWMD_GENERIC &&
+        !graph_generic_shape(o,constructor,p->view.header->features&HAO_SWMD_GRAPH_CLASSES,&packed,&layout))
+        return GR_CONSTRUCTOR;
+    if (packed ? !hao_swmd_pack_key_matches(&layout,&p->view,i,p->kind_of) : !hao_swmd_pack_free(&p->view,i,p->kind_of))
+        return GR_CONSTRUCTOR;
+    if (packed) p->packed[i]=1;
+    return GR_OK;
+}
+/* After launch (a late pass, graph_schedule_late, or a first request,
+ * graph_miss) a guest argument is also accepted when its singleton metadata
+ * initialization has completed, or when it is a foreign copy the app's own
+ * uniquing answered as canonical (swmd_ready.h); only generic objects are
+ * published then (swmd_admit.h). */
 /* A generic class record (swmd_class.h): what it may read, which superclass
  * every process has at its address (cache metadata outside zero-fill: static
  * classes its image registers at load), and the runtime symbols it compares. */
@@ -234,7 +292,7 @@ static bool graph_class_static(void *ctx, uintptr_t metadata)
     return metadata>=p->cache && metadata-p->cache<p->cache_size && graph_cache_static(metadata) &&
            containing && containing((const void *)metadata);
 }
-static bool graph_fixed_guest_type(const context *c, uintptr_t address);
+static bool graph_fixed_guest_type(const context *c, uintptr_t address, bool late);
 static unsigned graph_class_shape(graph_placement *p, unsigned index, const uintptr_t *raw)
 {
     static uintptr_t empty_cache, native, unknown;
@@ -248,7 +306,7 @@ static unsigned graph_class_shape(graph_placement *p, unsigned index, const uint
      * class that names them is published (graph_fixed_guest_type). */
     for (unsigned i=0;i<o->types;i++)
         if (p->view.keys[o->key_start+i+1].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[i])) return GR_GUEST_TYPE;
+            !graph_fixed_guest_type(p->context,raw[i],p->late)) return GR_GUEST_TYPE;
     const uint8_t *begin=p->storage+o->data_offset;
     hao_swmd_class_env env={graph_class_readable,graph_class_static,p,empty_cache,native,unknown};
     const char *why=hao_swmd_class_check((uintptr_t)(begin+o->address_point),o->address_point,
@@ -256,23 +314,19 @@ static unsigned graph_class_shape(graph_placement *p, unsigned index, const uint
     if (why) HAO_LOG(2,"swmd graph: class record %u refused: %s\n",index,why);
     return why?GR_CLASS_LAYOUT:GR_OK;
 }
-/* Late passes (graph_schedule_late): set while one runs on its serial queue,
- * after launch admission finished; nothing else writes it or the region
- * cache below meanwhile. A late pass also accepts a guest argument whose
- * singleton metadata initialization has completed (swmd_ready.h), and
- * publishes generic objects only (swmd_admit.h). */
-static bool graph_late;
 static bool graph_readable(void *ctx, uintptr_t address, size_t length)
 {
     const context *c=ctx;
     return guest_range(c->guest,address,length) && graph_memory(address,length,VM_PROT_READ);
 }
 
-static bool graph_fixed_guest_type(const context *c, uintptr_t address)
+static bool graph_fixed_guest_type(const context *c, uintptr_t address, bool late)
 {
     if (address<8 || address%8 || !guest_range(c->guest,address-8,24) ||
         !graph_memory(address-8,24,VM_PROT_READ)) return false;
-    if (graph_late && hao_swmd_singleton_complete(address,graph_readable,(void *)c)) return true;
+    if (late && (hao_swmd_singleton_complete(address,graph_readable,(void *)c) ||
+                 (hao_swmd_foreign_canonical(address) && hao_swmd_foreign_type(address,graph_readable,(void *)c))))
+        return true;
     const uintptr_t *metadata=(const void *)address;
     /* A class is never fixed here: its metadata is complete only once the
      * runtimes registered it, after launch admission (its singleton
@@ -298,16 +352,20 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
         return graph_class_shape(p,index,raw);
     if (o->family==HAO_SWMD_WITNESS) {
         if (p->view.keys[o->key_start+1].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[0])) return GR_GUEST_TYPE;
+            !graph_fixed_guest_type(p->context,raw[0],p->late)) return GR_GUEST_TYPE;
         return available>=8 && m[0]==constructor?GR_OK:GR_LAYOUT;
     }
     if (o->address_point<8 || available<16) return GR_LAYOUT;
     uintptr_t witness=m[-1];
-    if (!graph_memory(witness,88,VM_PROT_READ)) return GR_VALUE_WITNESSES;
+    /* A record's own copy of its witness table (a local reference) is this
+     * entry's storage: readable without asking the kernel. */
+    uintptr_t storage=(uintptr_t)p->storage;
+    bool own=witness>=storage && witness-storage<=p->view.data_size && p->view.data_size-(witness-storage)>=14*8;
+    if (!own && !graph_memory(witness,88,VM_PROT_READ)) return GR_VALUE_WITNESSES;
     const uintptr_t *w=(const void *)witness;
     if (!w[9] || w[8]>w[9] || (w[10]&0x400000)) return GR_VALUE_WITNESSES;
     unsigned slots=w[10]&0x200000?14:11;
-    if (!graph_memory(witness,slots*8,VM_PROT_READ)) return GR_VALUE_WITNESSES;
+    if (!own && !graph_memory(witness,slots*8,VM_PROT_READ)) return GR_VALUE_WITNESSES;
     for (unsigned i=0;i<slots;i++) if ((i<8 || i>10) && !graph_memory(w[i],1,VM_PROT_EXECUTE)) return GR_VALUE_WITNESSES;
     if (o->family==HAO_SWMD_GENERIC) {
         if (available<16+8*(o->key_count-1) || m[1]!=constructor ||
@@ -315,7 +373,7 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
         for (unsigned i=0;i<o->key_count-1;i++) if (m[2+i]!=raw[i]) return GR_KEY_MISMATCH;
         for (unsigned i=0;i<o->types;i++)
             if (p->view.keys[o->key_start+i+1].kind==HAO_SWMD_REF_GUEST &&
-                !graph_fixed_guest_type(p->context,raw[i])) return GR_GUEST_TYPE;
+                !graph_fixed_guest_type(p->context,raw[i],p->late)) return GR_GUEST_TYPE;
         const uint32_t *d=(const void *)constructor;
         uintptr_t pattern=(uintptr_t)&d[8]+(int32_t)d[8];
         if (!graph_memory(pattern,12,VM_PROT_READ)) return GR_GENERIC_LAYOUT;
@@ -343,7 +401,7 @@ static unsigned graph_object_shape(graph_placement *p, unsigned index, const uin
     if (!expected || (m[0]==0x303 ? constructor<expected || constructor-expected>3 : constructor!=expected)) return GR_CONSTRUCTOR;
     if (m[0]!=0x303) for (unsigned i=1;i<o->key_count;i++)
         if (p->view.keys[o->key_start+i].kind==HAO_SWMD_REF_GUEST &&
-            !graph_fixed_guest_type(p->context,raw[i-1])) return GR_GUEST_TYPE;
+            !graph_fixed_guest_type(p->context,raw[i-1],p->late)) return GR_GUEST_TYPE;
     if (m[0]==0x304 || m[0]==0x305) return o->key_count==2 && m[1]==raw[0]?GR_OK:GR_KEY_MISMATCH;
     if (m[0]==0x303) {
         unsigned flags=(uint32_t)m[1],count=(unsigned)(m[1]>>32);
@@ -426,7 +484,7 @@ static unsigned graph_prepare_pack(graph_placement *p, unsigned i, uintptr_t *ca
             if (p->kind_of[r->index]>=0) return GR_PACK;              /* no pack of packs */
             if (!p->settled[r->index]) final=false;
         } else if (r->kind==HAO_SWMD_REF_GUEST && p->kind_of[i]==HAO_SWMD_PACK_METADATA &&
-                   !graph_fixed_guest_type(p->context,elements[j])) return GR_GUEST_TYPE;
+                   !graph_fixed_guest_type(p->context,elements[j],p->late)) return GR_GUEST_TYPE;
         else if (r->kind!=HAO_SWMD_REF_GUEST && r->kind!=HAO_SWMD_REF_CACHE) return GR_PACK;
     }
     memcpy(p->arguments+o->key_start+1,elements,n*sizeof *elements);
@@ -466,9 +524,17 @@ static unsigned graph_prepare(void *ctx, unsigned i, uintptr_t *candidate)
         if (!graph_reference(p,i,&p->view.keys[o->key_start+j],&p->keys[o->key_start+j],&guest)) return GR_KEY;
         guest_key|=guest;
     }
+    /* The object's bytes are copied when it is first tried, not at launch:
+     * storage is only reserved for the entry (a deferred object costs nothing
+     * until its first request). Only the thread trying an object writes it. */
+    memcpy(p->storage+o->data_offset,p->view.data+o->data_offset,o->data_size);
     /* A pack answers no lookup (swmd_admit.h): it needs no guest key. */
     if (o->family==HAO_SWMD_PACK) return graph_prepare_pack(p,i,candidate);
     if (!guest_key) return GR_NO_GUEST_KEY;
+    /* Checked at launch for every object launch admission tries; a deferred
+     * object's first, here. */
+    if ((p->view.keys[o->key_start].kind!=HAO_SWMD_REF_GUEST && p->view.keys[o->key_start].kind!=HAO_SWMD_REF_CACHE) ||
+        graph_record_shape(p,i,p->keys[o->key_start])!=GR_OK) return GR_CONSTRUCTOR;
     for (unsigned j=0;j<o->relocation_count;j++) {
         const hao_swmd_graph_relocation *r=&p->view.relocations[o->relocation_start+j];
         uintptr_t value;bool guest;
@@ -482,7 +548,7 @@ static unsigned graph_prepare(void *ctx, unsigned i, uintptr_t *candidate)
     if (o->family==HAO_SWMD_GENERIC && !p->packed[i])
         /* Map keys hold a witness argument's conformance descriptor;
          * requests hold the witness table. A record with packs keeps every
-         * word as is: its entry compares them by identity (graph_install). */
+         * word as is: its entry compares them by identity (graph_record_shape). */
         for (unsigned j=o->types;j<count;j++) {
             if (!graph_memory(request[j],8,VM_PROT_READ)) return GR_ARGUMENTS;
             memcpy(p->keys+o->key_start+1+j,(const void *)request[j],8);
@@ -497,7 +563,7 @@ static const void *graph_enroll(void *ctx, unsigned i, uintptr_t constructor, co
 {
     (void)i;
     graph_placement *p=ctx;
-    md_response response=p->context->generic(0,(const void *const *)request,(const void *)constructor);
+    md_response response=p->context->generic(p->request_kind,(const void *const *)request,(const void *)constructor);
     *state=response.state;
     return response.value;
 }
@@ -522,47 +588,154 @@ static void graph_adopted(void *ctx, uintptr_t value)
     hao_metacount_prebuilt(value);
 }
 
+/* hao_swmd_admit_request's callbacks (first requests). */
+static bool graph_request(void *ctx, unsigned i, uintptr_t *key)
+{
+    graph_placement *p=ctx;
+    const hao_swmd_graph_object *o=&p->view.objects[i];
+    for (unsigned j=0;j<o->key_count;j++) {
+        bool guest;
+        if (!graph_reference(p,i,&p->view.keys[o->key_start+j],&key[j],&guest)) return false;
+    }
+    return true;
+}
+static int graph_pack_order(const void *l, const void *r)
+{
+    const struct graph_pack_value *a=l,*b=r;
+    return a->value<b->value?-1:a->value>b->value;
+}
+/* Requests name types by address: cache and guest-image data by their
+ * offsets, an accepted object of this entry by its index. Nothing else can be
+ * a record's key word. */
+static int graph_object_at(const void *key, const void *element)
+{
+    uint64_t offset=*(const uint64_t *)key;
+    const hao_swmd_graph_object *o=element;
+    return offset<o->data_offset?-1:offset-o->data_offset>=o->data_size?1:0;
+}
+static bool graph_normalize(void *ctx, uintptr_t address, hao_swmd_graph_ref *out)
+{
+    graph_placement *p=ctx;
+    *out=(hao_swmd_graph_ref){0};
+    const hao_image *g=p->context->guest;
+    /* A shape-class length (records with packs): never an address. */
+    if (address<=HAO_SWMD_PACK_MAX) {out->kind=HAO_SWMD_REF_COUNT;out->offset=address;return true;}
+    /* Swift's uniqued pack that a pack object of this entry holds (packs are
+     * decided at launch only: this table does not change afterwards). First:
+     * Swift allocates packs from its own pool, inside the cache's range. */
+    for (size_t lo=0,hi=p->npacks;lo<hi;) {
+        size_t mid=lo+(hi-lo)/2;
+        if (p->packs[mid].value<address) lo=mid+1;
+        else if (p->packs[mid].value>address) hi=mid;
+        else {out->kind=HAO_SWMD_REF_OBJECT;out->index=p->packs[mid].object;return true;}
+    }
+    if (address-p->cache<p->cache_size) {out->kind=HAO_SWMD_REF_CACHE;out->offset=address-p->cache;return true;}
+    if (address>=g->base && address-g->base<g->vmsize) {out->kind=HAO_SWMD_REF_GUEST;out->offset=address-g->base;return true;}
+    if (address-(uintptr_t)p->storage<p->view.data_size) {
+        uint64_t offset=address-(uintptr_t)p->storage;
+        const hao_swmd_graph_object *o=bsearch(&offset,p->view.objects,p->view.header->base.records,sizeof *o,graph_object_at);
+        if (!o) return false;
+        unsigned i=(unsigned)(o-p->view.objects);
+        if (__atomic_load_n(&p->ready[i],__ATOMIC_ACQUIRE)!=HAO_SWMD_ACCEPTED || p->values[i]!=address) return false;
+        out->kind=HAO_SWMD_REF_OBJECT;out->index=i;return true;
+    }
+    return false;
+}
+
+/* The app's records after launch with a version 3 provider: the placement
+ * and admission state launch admission leaves for first requests. Written
+ * once on the loading thread before the hook is stored (release); read by
+ * the hook (acquire) on any thread. */
+static struct {
+    graph_placement p;
+    hao_swmd_admission a;
+    uint64_t calls, unknown, admitted, refused, decide_ns, lookup_ns;   /* atomic */
+} *graph_ondemand;
+
+/* Provider version 3's hook (hao/swmd_provider.h): the allocating owner of a
+ * generic key Swift is about to build, after every map missed. */
+static const void *graph_miss(const void *descriptor, const void *const *arguments)
+{
+    __typeof__(graph_ondemand) d=__atomic_load_n(&graph_ondemand,__ATOMIC_ACQUIRE);
+    if (!d) return 0;
+    uint64_t started=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+    bool decided=false;
+    const void *answer=hao_swmd_admit_request(&d->a,(uintptr_t)descriptor,arguments,&decided);
+    uint64_t spent=clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started;
+    __atomic_fetch_add(&d->calls,1,__ATOMIC_RELAXED);
+    if (!decided) {
+        __atomic_fetch_add(&d->unknown,1,__ATOMIC_RELAXED);__atomic_fetch_add(&d->lookup_ns,spent,__ATOMIC_RELAXED);
+    } else {
+        __atomic_fetch_add(answer?&d->admitted:&d->refused,1,__ATOMIC_RELAXED);
+        __atomic_fetch_add(&d->decide_ns,spent,__ATOMIC_RELAXED);
+    }
+    return answer;
+}
+/* What first requests decided so far, as one line (hao/runtime.h); false
+ * when this process has no first-request records. */
+bool hao_swmd_first_requests(char *line, size_t size)
+{
+    __typeof__(graph_ondemand) d=__atomic_load_n(&graph_ondemand,__ATOMIC_ACQUIRE);
+    if (!d || !size) return false;
+    unsigned counts[GR_COUNT]={0},deferred=0;
+    for (unsigned i=0;i<d->a.n;i++) {
+        uint8_t state=__atomic_load_n(&d->a.ready[i],__ATOMIC_ACQUIRE);
+        if (state==HAO_SWMD_DEFERRED || state==HAO_SWMD_UNTRIED) deferred++;
+        else if (state==HAO_SWMD_REFUSED && d->a.why[i]<GR_COUNT) counts[d->a.why[i]]++;
+    }
+    char reasons[384];size_t used=0;reasons[0]=0;
+    for (unsigned r=GR_DEPENDENCY;r<GR_COUNT && used<sizeof reasons;r++) if (counts[r]) {
+        int w=snprintf(reasons+used,sizeof reasons-used," %s=%u",graph_reason_name[r],counts[r]);
+        if (w>0) used+=(size_t)w;
+    }
+    uint64_t calls=__atomic_load_n(&d->calls,__ATOMIC_RELAXED),unknown=__atomic_load_n(&d->unknown,__ATOMIC_RELAXED),
+             decided=calls-unknown;
+    snprintf(line,size,"swmd first requests: %llu hook calls (%llu without a record, %llu ns each), %llu admitted, "
+             "%llu refused (%llu ns per decision); not requested %u; refused by reason:%s",
+             (unsigned long long)calls,(unsigned long long)unknown,
+             (unsigned long long)(unknown?__atomic_load_n(&d->lookup_ns,__ATOMIC_RELAXED)/unknown:0),
+             (unsigned long long)__atomic_load_n(&d->admitted,__ATOMIC_RELAXED),
+             (unsigned long long)__atomic_load_n(&d->refused,__ATOMIC_RELAXED),
+             (unsigned long long)(decided?__atomic_load_n(&d->decide_ns,__ATOMIC_RELAXED)/decided:0),deferred,reasons);
+    return true;
+}
+static void graph_ondemand_report(void)
+{
+    char line[640];
+    if (hao_swmd_first_requests(line,sizeof line)) HAO_LOG(1,"%s\n",line);
+}
+
 /* At launch no guest image registration, initializer or +load has happened
- * yet; a later pass (graph_late) runs while the app's threads do, and then
+ * yet; a later pass (LATE) runs while the app's threads do, and then
  * publishes generic records only (swmd_admit.h). Only keys depending on this
- * main image can enter the map. */
-/* The bytes are a region entry (include/hao/swmd_region.h), bound to the app
- * only; PROVIDER_OFFSET comes from the cache family's sidecar. */
-static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_swmd_provider *provider,
-                              unsigned *adopted);
-static bool graph_install(context *c, const void *bytes, size_t size, uint64_t provider_offset,
+ * main image can enter the map. With a version 3 provider, launch admits only
+ * the witness and auxiliary records and what they name, keeps the rest for
+ * first requests and stores the hook.
+ * The bytes are a region entry (include/hao/swmd_region.h) as
+ * hao_swmd_region_find returned it (its hash checked), bound to the app
+ * only; PROVIDER is the cache family's header, found through its sidecar and
+ * checked in place by graph_start_region (inside the cache, writable); a host
+ * fixture passes its own. */
+static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_swmd_provider *provider, bool late,
                           unsigned *adopted)
 {
-    const void *(*cache_range)(size_t *)=dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
-    if (!cache_range) return false;
-    size_t cache_size=0;
-    uintptr_t cache=(uintptr_t)cache_range(&cache_size);
-    if (provider_offset>cache_size || HAO_SWMD_PROVIDER_V1_SIZE>cache_size-provider_offset ||
-        provider_offset>UINTPTR_MAX-cache) return false;
-    hao_swmd_provider *provider=(void *)(cache+provider_offset);
-    /* Version 1 or 2: check the common 24 bytes, then the rest of a v2 header. */
-    if (!graph_memory((uintptr_t)provider,HAO_SWMD_PROVIDER_V1_SIZE,VM_PROT_READ|VM_PROT_WRITE) ||
-        (provider->version==HAO_SWMD_PROVIDER_VERSION &&
-         (sizeof *provider>cache_size-provider_offset ||
-          !graph_memory((uintptr_t)provider,sizeof *provider,VM_PROT_READ|VM_PROT_WRITE))) ||
-        !hao_swmd_provider_valid(provider)) return false;
-    return graph_admit_entry(c,bytes,size,provider,adopted);
-}
-/* An entry against PROVIDER, already found and checked in the cache (a host
- * fixture passes its own). */
-static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_swmd_provider *provider,
-                              unsigned *adopted)
-{
-    graph_placement p={.context=c,.provider=provider};
+    graph_placement p={.context=c,.late=late};
     uint64_t started=clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
     hao_swmd_identity app=c->identity;
     memset(app.generator,0,16);memset(app.cache,0,16);memset(app.swift,0,16);
-    if (!hao_swmd_graph_validate_entry(bytes,size,&app,&p.view) ||
+    if (!hao_swmd_graph_validate_hashed_entry(bytes,size,&app,&p.view) ||
         c->guest->is_dylib || c->guest->objc_prepared_early) return false;
     const void *(*cache_range)(size_t *)=dlsym(RTLD_DEFAULT,"_dyld_get_shared_cache_range");
     if (!cache_range) return false;
     p.cache=(uintptr_t)cache_range(&p.cache_size);
+    p.provider=provider;
+    /* Version 1, 2 or 3: check the common 24 bytes, then the rest. */
+    if (!provider || !graph_memory((uintptr_t)provider,HAO_SWMD_PROVIDER_V1_SIZE,VM_PROT_READ|VM_PROT_WRITE) ||
+        (provider->version>=2 && !graph_memory((uintptr_t)provider,provider->size,VM_PROT_READ|VM_PROT_WRITE)) ||
+        !hao_swmd_provider_valid(provider)) return false;
+    bool first_requests=!late && p.provider->version>=3;
     unsigned n=p.view.header->base.records;
+    /* Reserved, not copied: graph_prepare copies an object when it is tried. */
     p.storage=malloc(p.view.data_size);p.values=calloc(n,sizeof *p.values);
     p.keys=calloc(p.view.header->keys,sizeof *p.keys);
     p.ready=calloc(n,1);p.guest_keys=calloc(n,1);
@@ -572,9 +745,19 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     if (!p.storage || !p.values || !p.keys || !p.ready || !p.guest_keys || !p.entries || !p.map || !why ||
         !p.kind_of || !p.packed || !p.provisional || !p.settled) goto invalid;
     memset(p.kind_of,-1,n);
-    memcpy(p.storage,p.view.data,p.view.data_size);
+    /* With first requests, the generic records nothing published at launch
+     * needs are deferred first: no work for them here, not even their
+     * constructors (graph_prepare checks those at their first request). Pack
+     * objects are never deferred (swmd_admit.h): what they name is admitted
+     * at launch. */
+    hao_swmd_admission a={.view=&p.view,.n=n,.provider=p.provider,.map=p.map,.values=p.values,.requests=NULL,
+                          .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.late=late,.ctx=&p,
+                          .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted,
+                          .settled=p.settled,.settle=graph_settle,.publish=graph_publish};
+    unsigned deferred=first_requests?hao_swmd_admit_defer(&a):0,m=0;
     /* Resolve constructors before sorting; no constructor is an owned object. */
     for (unsigned i=0;i<n;i++) {
+        if (p.ready[i]==HAO_SWMD_DEFERRED) continue;
         const hao_swmd_graph_object *o=&p.view.objects[i];
         const hao_swmd_graph_ref *key=&p.view.keys[o->key_start];
         uintptr_t constructor;bool guest;
@@ -588,23 +771,18 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
                     p.kind_of[i]=(int8_t)k;
             if (p.kind_of[i]<0) goto invalid;
         }
-        p.entries[i]=(hao_swmd_provider_entry){constructor,p.keys+o->key_start+1,NULL,
-                                              o->family,o->key_count-1,o->types,i+1};
+        p.entries[m++]=(hao_swmd_provider_entry){constructor,p.keys+o->key_start+1,NULL,
+                                                o->family,o->key_count-1,o->types,i+1};
     }
     /* Packs only where Swift's argument layout has them (swmd_pack.h). A
      * record with packs is answered only for exactly its words: its entry
      * compares every word by identity (no witness normalization), so a hit
      * needs the canonical packs and the same tables; anything else misses
      * and Swift builds as usual. */
-    for (unsigned i=0;i<n;i++) {
-        const hao_swmd_graph_object *o=&p.view.objects[i];
-        hao_swmd_pack_layout layout;bool packed=false;
-        if (o->family==HAO_SWMD_GENERIC &&
-            !graph_generic_shape(o,p.entries[i].constructor,p.view.header->features&HAO_SWMD_GRAPH_CLASSES,&packed,&layout))
-            goto invalid;
-        if (packed ? !hao_swmd_pack_key_matches(&layout,&p.view,i,p.kind_of) : !hao_swmd_pack_free(&p.view,i,p.kind_of))
-            goto invalid;
-        if (packed) {p.packed[i]=1;p.entries[i].types=o->key_count-1;}
+    for (unsigned k=0;k<m;k++) {
+        unsigned i=p.entries[k].reserved-1;
+        if (graph_record_shape(&p,i,p.entries[k].constructor)!=GR_OK) goto invalid;
+        if (p.packed[i]) p.entries[k].types=p.view.objects[i].key_count-1;
     }
     /* Sorting pointers to entries would add a lookup indirection. Keep the
      * sorted entries and a temporary object-to-entry index instead. */
@@ -612,28 +790,34 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
     unsigned *object_of=calloc(n,sizeof *object_of);
     p.arguments=calloc(p.view.header->keys,sizeof *p.arguments);
     if (!by_object || !object_of || !p.arguments) {free(by_object);free(object_of);goto invalid;}
-    qsort(p.entries,n,sizeof *p.entries,graph_entry_order);
-    for (unsigned k=0;k<n;k++) {
+    qsort(p.entries,m,sizeof *p.entries,graph_entry_order);
+    for (unsigned k=0;k<m;k++) {
         object_of[k]=p.entries[k].reserved-1;
         by_object[object_of[k]]=&p.entries[k];
         p.entries[k].reserved=0;
     }
-    hao_swmd_admission a={.view=&p.view,.n=n,.provider=p.provider,.map=p.map,.entries=p.entries,
-                          .by_object=by_object,.object_of=object_of,.values=p.values,.requests=p.arguments,
-                          .ready=p.ready,.why=why,.guest_keys=p.guest_keys,.late=graph_late,.ctx=&p,
-                          .prepare=graph_prepare,.shape=graph_shape,.enroll=graph_enroll,.adopted=graph_adopted,
-                          .settled=p.settled,.settle=graph_settle,.publish=graph_publish};
+    a.entries=p.entries;a.entry_count=m;a.by_object=by_object;a.object_of=object_of;a.requests=p.arguments;
     unsigned finished=0;bool kept=false;
     bool admitted=hao_swmd_admit(&a,&finished,adopted,&kept);
     p.entries=a.entries;
-    free(object_of);free(p.arguments);p.arguments=NULL;
+    free(object_of);a.object_of=NULL;
     if (!admitted) {free(by_object);goto invalid;}
-    if (graph_late)
+    if (first_requests)
+        /* A generic record launch admission tried for a witness or auxiliary
+         * one and found an argument not yet ready (or never tried: something
+         * it names was refused) is decided at its first request instead. */
+        for (unsigned i=0;i<n;i++)
+            if (p.view.objects[i].family==HAO_SWMD_GENERIC &&
+                ((p.ready[i]==HAO_SWMD_REFUSED && why[i]==GR_GUEST_TYPE) || p.ready[i]==HAO_SWMD_UNTRIED)) {
+                p.ready[i]=HAO_SWMD_DEFERRED;why[i]=GR_DEFERRED;deferred++;
+            }
+    if (late)
         HAO_LOG(1,"swmd late: %u/%u records registered, %u newly adopted, %llu us\n",finished,n,*adopted,
                 (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000));
     else
-        HAO_LOG(1,"swmd graph: %u/%u records registered, %u prebuilt objects adopted, %llu us\n",finished,n,*adopted,
-                (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000));
+        HAO_LOG(1,"swmd graph: %u/%u records registered, %u prebuilt objects adopted, %llu us%s\n",finished,n,*adopted,
+                (unsigned long long)((clock_gettime_nsec_np(CLOCK_UPTIME_RAW)-started)/1000),
+                first_requests?"; the other generic records at first request":"");
     if (hao_verbose>=2) {
         /* Which records were admitted and why the others were not, as one
          * digest: two runs (or two builds) admitted the same set exactly when
@@ -646,12 +830,12 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
         }
         HAO_LOG(2,"swmd graph: outcome digest %016llx over %u records\n",(unsigned long long)digest,n);
     }
-    if (finished<n && hao_verbose>=1) {
+    if (finished+deferred<n && hao_verbose>=1) {
         /* Per family (generic value, witness table, other runtime-built type):
          * an object never attempted because an object it names never became
-         * ready counts as "dependency". */
+         * ready counts as "dependency". Deferred objects are not refusals. */
         unsigned counts[GR_COUNT][3]={{0}};
-        for (unsigned i=0;i<n;i++) if (p.ready[i]!=1) {
+        for (unsigned i=0;i<n;i++) if (p.ready[i]!=HAO_SWMD_ACCEPTED && p.ready[i]!=HAO_SWMD_DEFERRED) {
             unsigned f=p.view.objects[i].family;
             counts[why[i]?why[i]:GR_DEPENDENCY][f==HAO_SWMD_GENERIC?0:f==HAO_SWMD_WITNESS?1:2]++;
         }
@@ -664,7 +848,33 @@ static bool graph_admit_entry(context *c, const void *bytes, size_t size, hao_sw
             }
         HAO_LOG(1,"swmd graph: unregistered by reason (generic/witness/other):%s\n",line);
     }
-    free(by_object);free(p.values);free(p.ready);free(p.guest_keys);free(why);
+    if (first_requests && deferred) {
+        /* Kept for the process lifetime: the hook reads this state. */
+        __typeof__(graph_ondemand) d=calloc(1,sizeof *d);
+        if (d) {
+            p.late=true;p.request_kind=0x100;      /* never block on a completion at a first request */
+            graph_stable_range[0][0]=p.cache;graph_stable_range[0][1]=p.cache+p.cache_size;
+            graph_stable_range[1][0]=c->guest->base;graph_stable_range[1][1]=c->guest->base+c->guest->vmsize;
+            for (unsigned i=0;i<n;i++) if (p.kind_of[i]>=0 && p.ready[i]==HAO_SWMD_ACCEPTED) p.npacks++;
+            p.packs=p.npacks?calloc(p.npacks,sizeof *p.packs):NULL;
+            if (p.npacks && !p.packs) p.npacks=0;
+            for (unsigned i=0,k=0;i<n && k<p.npacks;i++)
+                if (p.kind_of[i]>=0 && p.ready[i]==HAO_SWMD_ACCEPTED) p.packs[k++]=(struct graph_pack_value){p.values[i],i};
+            if (p.npacks) qsort(p.packs,p.npacks,sizeof *p.packs,graph_pack_order);
+            d->p=p;
+            d->a=a;
+            d->a.ctx=&d->p;d->a.view=&d->p.view;d->a.late=true;d->a.entries=NULL;d->a.map=NULL;d->a.object_of=NULL;
+            d->a.request=graph_request;d->a.normalize=graph_normalize;d->a.exact=d->p.packed;
+            d->a.by_object=NULL;free(by_object);
+            if (!kept) {free(p.entries);free(p.map);d->p.entries=NULL;d->p.map=NULL;}
+            __atomic_store_n(&graph_ondemand,d,__ATOMIC_RELEASE);
+            __atomic_store_n(&p.provider->miss,graph_miss,__ATOMIC_RELEASE);
+            if (hao_verbose>=1) atexit(graph_ondemand_report);
+            return true;
+        }
+        /* No memory: deferred records stay unadmitted (ordinary construction). */
+    }
+    free(by_object);free(p.arguments);free(p.values);free(p.ready);free(p.guest_keys);free(why);
     free(p.kind_of);free(p.packed);free(p.provisional);free(p.settled);
     /* Nothing published: no storage is reachable. Either way this artifact
      * was the one for this image: do not try a further directory. */
@@ -773,18 +983,16 @@ static bool graph_region_images(const void *region)
  * objects are not published late (swmd_admit.h). The times (seconds after
  * launch admission) are a bounded retry, an optimization: a type completing
  * after the last pass keeps being built by the runtime. */
-static struct { context c; const void *entry; size_t size; uint64_t provider; } graph_pending;
+static struct { context c; const void *entry; size_t size; hao_swmd_provider *provider; } graph_pending;
 static void graph_late_pass(void *unused)
 {
     (void)unused;
     unsigned adopted=0;
-    graph_late=true;
     memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
-    graph_install(&graph_pending.c,graph_pending.entry,graph_pending.size,graph_pending.provider,&adopted);
+    graph_admit_entry(&graph_pending.c,graph_pending.entry,graph_pending.size,graph_pending.provider,true,&adopted);
     graph_regions_on=false;
-    graph_late=false;
 }
-static void graph_schedule_late(const context *c, const void *entry, size_t size, uint64_t provider)
+static void graph_schedule_late(const context *c, const void *entry, size_t size, hao_swmd_provider *provider)
 {
     static const unsigned seconds[]={2,6,15,40};
     graph_pending.c=*c;graph_pending.entry=entry;graph_pending.size=size;graph_pending.provider=provider;
@@ -804,11 +1012,14 @@ static bool graph_start_region(const hao_image *guest)
     uintptr_t cache=cache_range?(uintptr_t)cache_range(&cache_size):0;
     if (!cache || !graph_sidecar(&provider_offset)) {HAO_LOG(1,"swmd region: no family sidecar for this cache\n");return false;}
     vm_prot_t protection;
-    const hao_swmd_provider *provider=(const void *)(cache+provider_offset);
-    if (provider_offset>cache_size || sizeof *provider>cache_size-provider_offset ||
-        !graph_protection((uintptr_t)provider,sizeof *provider,&protection) ||
+    hao_swmd_provider *provider=(void *)(cache+provider_offset);
+    /* Version 2 (40 bytes) or 3 (48): the header lies inside the cache, writable. */
+    if (provider_offset>cache_size || HAO_SWMD_PROVIDER_V2_SIZE>cache_size-provider_offset ||
+        !graph_protection((uintptr_t)provider,HAO_SWMD_PROVIDER_V2_SIZE,&protection) ||
+        (provider->version>=3 && (provider->size>cache_size-provider_offset ||
+                                  !graph_protection((uintptr_t)provider,provider->size,&protection))) ||
         (protection&(VM_PROT_READ|VM_PROT_WRITE))!=(VM_PROT_READ|VM_PROT_WRITE) ||
-        provider->version!=HAO_SWMD_PROVIDER_VERSION || !hao_swmd_provider_valid(provider)) {
+        provider->version<2 || !hao_swmd_provider_valid(provider)) {
         HAO_LOG(1,"swmd region: provider header refused\n");return false;
     }
     /* The region file for this cache (guest records outside the cryptex),
@@ -854,10 +1065,14 @@ static bool graph_start_region(const hao_image *guest)
     if (!init_context(&c,guest)) return false;
     unsigned adopted=0;
     memset(graph_regions,0,sizeof graph_regions);graph_region_next=0;graph_regions_on=true;
-    bool accepted=graph_install(&c,entry,size,provider_offset,&adopted);
+    /* Foreign copies of this image are observed from now on (swmd_ready.h). */
+    hao_swmd_foreign_track(guest->base,guest->base+guest->vmsize);
+    bool accepted=graph_admit_entry(&c,entry,size,provider,false,&adopted);
     graph_regions_on=false;
     HAO_LOG(1,"swmd region: entry from the %s %s\n",where,accepted?"admitted":"refused");
-    if (accepted) graph_schedule_late(&c,entry,size,provider_offset);
+    /* Version 3: the other generic records are decided at first request
+     * (graph_miss); version 2: bounded later passes. */
+    if (accepted && provider->version<3) graph_schedule_late(&c,entry,size,provider);
     return accepted;
 }
 

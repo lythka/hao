@@ -860,6 +860,13 @@ void hao_leaf_fork_child(void);
 void hao_metacount_fork_child(void);
 struct hao_image;
 void hao_swmd_graph_start(const struct hao_image *main_image);
+/* The guest's swift_getForeignTypeMetadata(request, CANDIDATE) answered ANSWER
+ * in STATE (src/swmd_ready.h). */
+void hao_swmd_foreign_note(uintptr_t candidate, uintptr_t answer, uintptr_t state);
+/* One line on what guest-record first requests decided so far (printed at
+ * exit under HAO_VERBOSE and with each HAO_METADATA_COUNT report); false when
+ * the process has none (no version 3 provider, or nothing deferred). */
+bool hao_swmd_first_requests(char *line, size_t size);
 void hao_swift_objects_stats(void);
 
 #endif

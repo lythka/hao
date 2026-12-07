@@ -23,10 +23,31 @@
  * address) after; a copy at another address and a class with a resilient
  * superclass are refused; a record naming such a type is refused before and
  * admitted after its initialization, and the program behaves the same as one
- * run without admission. */
+ * run without admission.
+ *
+ * First requests (provider version 3), through the runtime's own code
+ * (tests/host/swmd_real_prod.c: graph_admit_entry, the hook graph_miss): a region
+ * entry built from the fixture's own instantiations, found with
+ * hao_swmd_region_find, admitted at launch with deferral; Swift's generic
+ * cache reaches the provider and its hook from the allocating owner, as on
+ * the target (the prespecializations data names a table Swift passes to
+ * _dyld_find_pointer_hash_table_entry, which tests/host/swmd_real_data.c
+ * interposes the way the cache runtime's metadata lookup is entered). Cases:
+ * a fixed and a singleton argument; a record whose argument is another
+ * record; an argument still initializing at the first request (refused for
+ * good: Swift's object); eight first requesters at once; a witness argument;
+ * foreign arguments, canonical and not (the app's own uniquing observed as
+ * hao observes it). Every record's object is the one every requester gets,
+ * and the program prints the same as without admission. Costs: launch
+ * against 10x and 100x records (deferred) and regions with 10x and 100x
+ * entries; per call on Swift's hit path, on the hook without a record, and
+ * per decision. */
 #include "../../src/swmd_admit.h"
 #include "../../src/swmd_ready.h"
+#include "hao/swmd_region.h"
 #include <assert.h>
+#include <mach-o/loader.h>
+#include <time.h>
 #include <dlfcn.h>
 #include <pthread.h>
 #include <sched.h>
@@ -221,6 +242,11 @@ static void *racing_admission(void *unused);
 static volatile int race_go;
 static unsigned admitted_count;
 static void *admission_thread(void *unused) { (void)unused; admit_record(&admitted_count); return NULL; }
+static void first_prelude(void), first_admitted(void), first_cost(bool installed), region_scale(void);
+static void first_class(unsigned version);
+extern void fix_class3_behaviour(void);
+static void first_scale(unsigned fillers, unsigned version);
+extern void fix_first_behaviour(void);
 
 /* ---- a generic class record through the runtime's own admission ---- */
 
@@ -331,7 +357,7 @@ extern const void *fix_kind_tuple(void), *fix_kind_function(void), *fix_kind_exi
     *fix_kind_class_existential(void), *fix_kind_metatype(void), *fix_kind_wrapper(void), *fix_int(void);
 extern unsigned swmd_real_shape(uintptr_t image, uintptr_t metadata, uintptr_t constructor, const uintptr_t *args,
                                 const uint32_t *kinds, unsigned count, int flip_word, uintptr_t flip);
-static uintptr_t cache_base(void)
+static uintptr_t kinds_cache_base(void)
 {
     size_t size;
     const void *(*range)(size_t *) = dlsym(RTLD_DEFAULT, "_dyld_get_shared_cache_range");
@@ -368,7 +394,7 @@ static void kind_case(const char *name, const void *object, uintptr_t constructo
 }
 static int kinds_case(void)
 {
-    uintptr_t cache = cache_base(), args[64];
+    uintptr_t cache = kinds_cache_base(), args[64];
     const uintptr_t *t = fix_kind_tuple();
     assert(t[0] == 0x301 && t[1] == 2);
     const char *labels = (const char *)t[2];
@@ -596,6 +622,24 @@ static int run_case(const char *name)
             assert(fix_pair_late() == (const void *)pair_late);
         }
         fix_behaviour();
+    } else if (!strcmp(name, "first-native")) {
+        first_prelude();
+        fix_first_behaviour();
+    } else if (!strcmp(name, "first-class-native")) {
+        fix_class3_behaviour();
+    } else if (!strcmp(name, "first-class") || !strcmp(name, "first-class-launch")) {
+        first_class(!strcmp(name, "first-class") ? 3 : 2);
+    } else if (!strcmp(name, "first-admitted")) {
+        first_admitted();
+        fix_first_behaviour();
+    } else if (!strcmp(name, "first-cost") || !strcmp(name, "first-cost-native")) {
+        first_cost(!strcmp(name, "first-cost"));
+    } else if (!strcmp(name, "first-scale")) {
+        unsigned fillers = 0, version = 3;
+        assert(getenv("SWMD_REAL_SCALE") && sscanf(getenv("SWMD_REAL_SCALE"), "%u %u", &fillers, &version) == 2);
+        first_scale(fillers, version);
+    } else if (!strcmp(name, "region-scale")) {
+        region_scale();
     } else {
         fprintf(stderr, "swmd_real: unknown case %s\n", name);
         return 2;
@@ -628,14 +672,591 @@ static void *racing_admission(void *unused)
     return NULL;
 }
 
+
+/* ---- first requests (provider version 3) through the runtime's own code ---- */
+
+extern bool swmd_real_prod_install(uintptr_t image, const uint8_t uuid[16], const uint8_t cdhash[20], const void *entry,
+                                   size_t size, hao_swmd_provider *provider, unsigned *adopted);
+extern unsigned swmd_real_prod_state(unsigned object, uintptr_t *value, unsigned *why);
+extern void swmd_real_prod_counters(uint64_t out[6]);
+extern void swmd_real_prod_track(uintptr_t image);
+extern void hao_swmd_foreign_note(uintptr_t candidate, uintptr_t answer, uintptr_t state);
+extern const void *(*swmd_real_lookup)(const void *descriptor, const void *const *arguments);
+extern void (*swmd_real_foreign_answer)(uintptr_t candidate, uintptr_t answer, uintptr_t state);
+extern const void *_dyld_get_shared_cache_range(size_t *length);
+extern const void *fix_plain3(void), *fix_pair_plain3(void), *fix_pair_plain3t(void), *fix_late3(void),
+    *fix_pair_late3(void), *fix_pair_late3t(void), *fix_late4(void), *fix_pair_late4(void), *fix_pair_pair_late4(void),
+    *fix_pair_late4t(void), *fix_pair_pair_late4t(void), *fix_late5(void), *fix_pair_late5(void), *fix_pair_late5t(void),
+    *fix_late6(void), *fix_pair_late6(void), *fix_pair_late6t(void), *fix_late7(void), *fix_keyed_late7(void),
+    *fix_keyed_late7t(void), *fix_cpoint(void), *fix_pair_cpoint(void), *fix_pair_cpoint2(void), *fix_cmode(void),
+    *fix_pair_cmode(void), *fix_pair_cmode2(void), *other_cmode(void);
+extern void fix_first_behaviour(void);
+
+static hao_swmd_provider hooked = {HAO_SWMD_PROVIDER_MAGIC, HAO_SWMD_PROVIDER_VERSION, sizeof(hao_swmd_provider), 0};
+/* The cache runtime's metadata lookup, as patched for version 3: the guest
+ * maps, then the hook (after the catalog, which this host has none of). */
+static const void *cache_lookup(const void *descriptor, const void *const *arguments)
+{
+    const void *found = hao_swmd_provider_find(&hooked, HAO_SWMD_GENERIC, (uintptr_t)descriptor, 0, (const uintptr_t *)arguments);
+    return found ? found : hao_swmd_provider_miss(&hooked, descriptor, arguments);
+}
+/* hao's trap of the guest's swift_getForeignTypeMetadata (src/objc.c). */
+static uintptr_t foreign_candidate, foreign_answer;
+static void foreign_seen(uintptr_t candidate, uintptr_t answer, uintptr_t state)
+{
+    foreign_candidate = candidate; foreign_answer = state ? 0 : answer;
+    hao_swmd_foreign_note(candidate, answer, state);
+}
+
+/* A region entry built from the fixture's instantiations. */
+static struct {
+    hao_swmd_graph_object *objects; unsigned n;
+    hao_swmd_graph_ref *keys; unsigned nkeys;
+    hao_swmd_graph_relocation *relocs; unsigned nrelocs;
+    uint8_t *data; size_t ndata;
+    uint32_t features;
+} B;
+static uintptr_t fx_image, fx_text, fx_text_size, cache_base;
+static size_t cache_size;
+static uint8_t fx_uuid[16], fx_cdhash[20];
+
+static void builder_init(unsigned capacity)
+{
+    free(B.objects); free(B.keys); free(B.relocs); free(B.data);
+    memset(&B, 0, sizeof B);
+    B.objects = calloc(capacity, sizeof *B.objects); B.keys = calloc(4 * capacity, sizeof *B.keys);
+    B.relocs = calloc(24 * capacity, sizeof *B.relocs); B.data = calloc(capacity, 512);
+    assert(B.objects && B.keys && B.relocs && B.data);
+    fx_image = image_of_fixture();
+    cache_base = (uintptr_t)_dyld_get_shared_cache_range(&cache_size);
+    const struct mach_header_64 *h = (const void *)fx_image;
+    const struct load_command *lc = (const void *)(h + 1);
+    uintptr_t slide = 0;
+    for (uint32_t i = 0; i < h->ncmds; i++, lc = (const void *)((const char *)lc + lc->cmdsize)) {
+        if (lc->cmd == LC_UUID) memcpy(fx_uuid, ((const struct uuid_command *)lc)->uuid, 16);
+        if (lc->cmd == LC_SEGMENT_64 && !strcmp(((const struct segment_command_64 *)lc)->segname, "__TEXT")) {
+            const struct segment_command_64 *seg = (const void *)lc;
+            slide = fx_image - seg->vmaddr;
+            const struct section_64 *sec = (const void *)(seg + 1);
+            for (uint32_t j = 0; j < seg->nsects; j++)
+                if (!strcmp(sec[j].sectname, "__text")) { fx_text = sec[j].addr + slide; fx_text_size = sec[j].size; }
+        }
+    }
+    memset(fx_cdhash, 0x5c, 20);
+}
+static hao_swmd_graph_ref ref_to(uintptr_t a)
+{
+    Dl_info info;
+    if (dladdr((const void *)a, &info) && (uintptr_t)info.dli_fbase == fx_image)
+        return (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_GUEST, .offset = a - fx_image};
+    if (a - cache_base < cache_size) return (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_CACHE, .offset = a - cache_base};
+    fprintf(stderr, "swmd_real: %p is neither the fixture's nor the shared cache's\n", (void *)a);
+    exit(3);
+}
+static void reloc(size_t offset, hao_swmd_graph_ref r) { B.relocs[B.nrelocs++] = (hao_swmd_graph_relocation){offset, r}; }
+typedef struct { uintptr_t address; int object; } record_arg;
+/* A generic record: TEMPLATE's metadata (a same-layout instantiation) with
+ * the key ARGS (an address, or another record's object); its value witness
+ * table copied into the record. */
+static unsigned add_record(const void *template, unsigned types, const record_arg *args, unsigned nargs)
+{
+    const uintptr_t *m = template, *w = (const uintptr_t *)m[-1];
+    uintptr_t descriptor = m[1];
+    const uint32_t *d = (const uint32_t *)descriptor;
+    unsigned vw = (w[10] & 0x200000) ? 14 : 11, kind = d[0] & 31;
+    size_t end = 2 + nargs;
+    if (kind == 17 && d[6]) end = d[6] + (d[5] + 1) / 2;
+    if (kind == 18 && d[5] >> 24) end = (d[5] >> 24) + 1;
+    uintptr_t pattern = (uintptr_t)&d[8] + (intptr_t)(int32_t)d[8];
+    if (*(const uint32_t *)(pattern + 8) & 2) end++;
+    unsigned i = B.n++, rstart = B.nrelocs, kstart = B.nkeys;
+    uint64_t *data = (uint64_t *)(B.data + B.ndata);
+    for (unsigned k = 0; k < vw; k++) {
+        data[k] = w[k];
+        if (k >= 8 && k <= 10) continue;
+        if (w[k]) { reloc(8 * k, ref_to(w[k])); data[k] = 0; }
+    }
+    data[vw] = 0; reloc(8 * vw, (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_LOCAL, .offset = 0});
+    for (size_t k = 0; k < end; k++) data[vw + 1 + k] = m[k];
+    data[vw + 2] = 0; reloc(8 * (vw + 2), ref_to(descriptor));
+    B.keys[B.nkeys++] = ref_to(descriptor);
+    for (unsigned a = 0; a < nargs; a++) {
+        hao_swmd_graph_ref r = args[a].object >= 0 ? (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_OBJECT, .index = (uint32_t)args[a].object}
+                                                   : ref_to(args[a].address);
+        data[vw + 3 + a] = 0; reloc(8 * (vw + 3 + a), r);
+        B.keys[B.nkeys++] = r;
+    }
+    size_t size = 8 * (vw + 1 + end);
+    B.objects[i] = (hao_swmd_graph_object){HAO_SWMD_GENERIC, kstart, 1 + nargs, types, rstart, B.nrelocs - rstart,
+                                           B.ndata, size, 8 * (vw + 1)};
+    B.ndata += size;
+    return i;
+}
+/* COUNT more records like SOURCE (one type argument) over arguments nobody
+ * asks for: words of the fixture's code, refused at the type check if tried. */
+static void add_fillers(unsigned source, unsigned count)
+{
+    const hao_swmd_graph_object *o = &B.objects[source];
+    for (unsigned f = 0; f < count; f++) {
+        unsigned i = B.n++, rstart = B.nrelocs, kstart = B.nkeys;
+        hao_swmd_graph_ref arg = {.kind = HAO_SWMD_REF_GUEST, .offset = fx_text - fx_image + 8 * (f % (fx_text_size / 8))};
+        memcpy(B.data + B.ndata, B.data + o->data_offset, o->data_size);
+        for (unsigned r = 0; r < o->relocation_count; r++) {
+            hao_swmd_graph_relocation x = B.relocs[o->relocation_start + r];
+            if (x.offset == o->address_point + 16) x.reference = arg;
+            B.relocs[B.nrelocs++] = x;
+        }
+        B.keys[B.nkeys++] = B.keys[o->key_start];
+        B.keys[B.nkeys++] = arg;
+        B.objects[i] = *o;
+        B.objects[i].key_start = kstart; B.objects[i].relocation_start = rstart; B.objects[i].data_offset = B.ndata;
+        B.ndata += o->data_size;
+    }
+}
+/* A generic class record for TEMPLATE's descriptor over ARGUMENT, made from
+ * TEMPLATE (an instantiation over another argument, by libswiftCore) as the
+ * producer writes one: the whole unrealized allocation, every pointer a
+ * relocation (LOCAL inside it, the Swift bit kept in the offset; CACHE; GUEST),
+ * the key argument's slot a reference to ARGUMENT. Sets the entry's class
+ * feature. */
+static unsigned add_class_record(uintptr_t template, uintptr_t argument)
+{
+    const uintptr_t *tm = (const void *)template;
+    uintptr_t descriptor = tm[8];
+    const uint32_t *d = (const void *)descriptor;
+    const uint16_t *pattern = (const void *)(descriptor + 48 + (intptr_t)(int32_t)d[12]);
+    unsigned negative = d[6], positive = d[7], slot = positive - d[8];
+    size_t before = 8u * negative, size = 8u * ((size_t)negative + positive + pattern[18] + pattern[19]);
+    uintptr_t from = template - before;
+    unsigned i = B.n++, rstart = B.nrelocs, kstart = B.nkeys;
+    uint64_t *data = (uint64_t *)(B.data + B.ndata);
+    for (size_t o = 0; o < size; o += 8) {
+        uintptr_t w = *(const uintptr_t *)(from + o);
+        data[o / 8] = 0;
+        if (o == before + 8u * slot) reloc(o, ref_to(argument));
+        else if (w >= from && w - from < size) reloc(o, (hao_swmd_graph_ref){.kind = HAO_SWMD_REF_LOCAL, .offset = w - from});
+        else {
+            Dl_info info;
+            if (w && (w - cache_base < cache_size ||
+                      (dladdr((const void *)w, &info) && (uintptr_t)info.dli_fbase == fx_image))) reloc(o, ref_to(w));
+            else data[o / 8] = w;
+        }
+    }
+    B.keys[B.nkeys++] = ref_to(descriptor);
+    B.keys[B.nkeys++] = ref_to(argument);
+    B.objects[i] = (hao_swmd_graph_object){HAO_SWMD_GENERIC, kstart, 2, 1, rstart, B.nrelocs - rstart, B.ndata, size, before};
+    B.ndata += size;
+    B.features |= HAO_SWMD_GRAPH_CLASSES;
+    return i;
+}
+static void *entry_bytes(size_t *size)
+{
+    size_t header = sizeof(hao_swmd_graph_header), objects = B.n * sizeof *B.objects, keys = B.nkeys * sizeof *B.keys,
+           relocs = B.nrelocs * sizeof *B.relocs;
+    *size = header + objects + keys + relocs + B.ndata;
+    uint8_t *e = calloc(1, *size);
+    hao_swmd_graph_header *h = (void *)e;
+    memcpy(h->base.magic, HAO_SWMD_MAGIC, 8);
+    h->base.version = HAO_SWMD_GRAPH_VERSION; h->base.header_size = sizeof *h; h->base.file_size = *size;
+    memcpy(h->base.identity.guest, fx_uuid, 16); memcpy(h->base.identity.cdhash, fx_cdhash, 20); h->base.identity.hash_type = 2;
+    h->base.records = B.n; h->keys = B.nkeys; h->relocations = B.nrelocs; h->features = B.features;
+    h->images_offset = header; h->objects_offset = header;
+    h->keys_offset = header + objects; h->relocations_offset = h->keys_offset + keys; h->data_offset = h->relocations_offset + relocs;
+    memcpy(e + h->objects_offset, B.objects, objects); memcpy(e + h->keys_offset, B.keys, keys);
+    memcpy(e + h->relocations_offset, B.relocs, relocs); memcpy(e + h->data_offset, B.data, B.ndata);
+    h->base.payload_hash = hao_swmd_hash(e, *size);
+    return e;
+}
+/* A region holding ENTRY for the fixture and OTHERS more apps' copies of it;
+ * the fixture's entry as hao_swmd_region_find returns it. */
+static const void *region_entry(const void *entry, size_t size, unsigned others, void **region, size_t *region_size,
+                                size_t *found_size)
+{
+    unsigned n = others + 1;
+    size_t stride = (size + 15) & ~(size_t)15, index = 64, first = (index + 72 * n + 15) & ~(size_t)15;
+    *region_size = first + stride * n;
+    uint8_t *r = NULL;
+    assert(!posix_memalign((void **)&r, 16, *region_size));
+    memset(r, 0, *region_size);
+    hao_swmd_region_header *h = (void *)r;
+    memcpy(h->magic, HAO_SWMD_REGION_MAGIC, 8);
+    h->version = HAO_SWMD_REGION_VERSION; h->record_version = HAO_SWMD_REGION_RECORD_VERSION; h->header_size = 64;
+    h->layout = HAO_SWMD_REGION_LAYOUT; h->entries = n; h->images_offset = 64; h->index_offset = index; h->size = *region_size;
+    hao_swmd_region_index *rows = (void *)(r + index);
+    for (unsigned i = 0; i < n; i++) {
+        uint8_t *e = r + first + stride * i;
+        memcpy(e, entry, size);
+        hao_swmd_graph_header *eh = (void *)e;
+        /* The others: the same app UUID with greater code directory hashes,
+         * ascending with i (rows sorted, entries in row order). */
+        if (i) { eh->base.identity.cdhash[0] = 0x5d; eh->base.identity.cdhash[1] = (uint8_t)(i >> 8);
+                 eh->base.identity.cdhash[2] = (uint8_t)i; eh->base.payload_hash = hao_swmd_hash(e, size); }
+        memcpy(rows[i].guest, eh->base.identity.guest, 16); memcpy(rows[i].cdhash, eh->base.identity.cdhash, 20);
+        rows[i].hash_type = 2;
+        rows[i].offset = first + stride * i; rows[i].size = size; rows[i].hash = hao_swmd_region_hash(e, size);
+    }
+    h->hash = 0;
+    h->hash = hao_swmd_region_hash(r, first);
+    *region = r;
+    return hao_swmd_region_find(r, fx_uuid, fx_cdhash, 2, found_size);
+}
+static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+
+/* The first-request records, built before any of their arguments is touched.
+ * Returns the record indices in R. */
+enum { F_PLAIN, F_LATE3, F_DEP, F_CHAIN, F_LATE5, F_LATE6, F_KEYED, F_CPOINT, F_CMODE, F_N };
+static const void *singleton_address(const char *descriptor_symbol)
+{
+    uintptr_t d = (uintptr_t)symbol(descriptor_symbol);
+    return (const void *)(d + 28 + 4 + *(const int32_t *)(d + 32));
+}
+static uintptr_t cpoint_copy, cmode_copy;
+static void first_prelude(void)
+{
+    /* Foreign types: this library's copy of swmd_c_point is uniqued first
+     * (canonical); another image's copy of swmd_c_mode is (this one is not). */
+    swmd_real_prod_track(image_of_fixture());
+    __atomic_store_n(&swmd_real_foreign_answer, foreign_seen, __ATOMIC_RELEASE);
+    const void *cp = fix_cpoint();
+    assert(foreign_candidate == (uintptr_t)cp && foreign_answer == (uintptr_t)cp);
+    cpoint_copy = (uintptr_t)cp;
+    const void *theirs = other_cmode(), *mine = fix_cmode();
+    assert(mine == theirs && foreign_candidate != (uintptr_t)theirs && foreign_answer == (uintptr_t)theirs);
+    cmode_copy = foreign_candidate;
+}
+static unsigned first_records(unsigned *r)
+{
+    record_arg a;
+    a = (record_arg){(uintptr_t)fix_plain3(), -1};           r[F_PLAIN] = add_record(fix_pair_plain3t(), 1, &a, 1);
+    a = (record_arg){(uintptr_t)singleton_address("$s8SwmdReal5Late3VMn"), -1};
+    r[F_LATE3] = add_record(fix_pair_late3t(), 1, &a, 1);
+    a = (record_arg){(uintptr_t)singleton_address("$s8SwmdReal5Late4VMn"), -1};
+    r[F_DEP] = add_record(fix_pair_late4t(), 1, &a, 1);
+    a = (record_arg){0, (int)r[F_DEP]};                      r[F_CHAIN] = add_record(fix_pair_pair_late4t(), 1, &a, 1);
+    a = (record_arg){(uintptr_t)singleton_address("$s8SwmdReal5Late5VMn"), -1};
+    r[F_LATE5] = add_record(fix_pair_late5t(), 1, &a, 1);
+    a = (record_arg){(uintptr_t)singleton_address("$s8SwmdReal5Late6VMn"), -1};
+    r[F_LATE6] = add_record(fix_pair_late6t(), 1, &a, 1);
+    record_arg keyed[2] = {{(uintptr_t)singleton_address("$s8SwmdReal5Late7VMn"), -1},
+                           {(uintptr_t)symbol("$s8SwmdReal5Late7VAA6TaggedAAWP"), -1}};   /* Late7: Tagged, static */
+    r[F_KEYED] = add_record(fix_keyed_late7t(), 1, keyed, 2);
+    a = (record_arg){cpoint_copy, -1};                       r[F_CPOINT] = add_record(fix_pair_cpoint2(), 1, &a, 1);
+    a = (record_arg){cmode_copy, -1};                        r[F_CMODE] = add_record(fix_pair_cmode2(), 1, &a, 1);
+    return B.n;
+}
+static uint64_t find_ns;                               /* of the last launch: region check and find */
+static unsigned install_built(unsigned version, uint64_t *launch_ns);
+static unsigned first_install(unsigned fillers, unsigned version, uint64_t *launch_ns, unsigned *r)
+{
+    builder_init(F_N + fillers + 1);
+    first_records(r);
+    add_fillers(r[F_PLAIN], fillers);
+    return install_built(version, launch_ns);
+}
+/* The entry built so far, in a region, installed through the runtime's own
+ * launch admission with a provider of VERSION (2: at launch; 3: first requests). */
+static unsigned install_built(unsigned version, uint64_t *launch_ns)
+{
+    size_t size, region_size, found_size;
+    void *entry = entry_bytes(&size), *region;
+    hooked.version = version; hooked.size = version == 2 ? HAO_SWMD_PROVIDER_V2_SIZE : sizeof hooked;
+    assert(region_entry(entry, size, 0, &region, &region_size, &found_size));
+    /* Launch: the region path's checks and find, then admission. */
+    uint64_t t0 = now_ns();
+    const void *found = hao_swmd_region_check(region, region_size) ?
+                        hao_swmd_region_find(region, fx_uuid, fx_cdhash, 2, &found_size) : NULL;
+    find_ns = now_ns() - t0;
+    unsigned adopted = 0;
+    /* The cache's lookup consults the provider from the start, as on the
+     * target: launch admission's own registration (version 2) goes through it. */
+    __atomic_store_n(&swmd_real_lookup, cache_lookup, __ATOMIC_RELEASE);
+    bool ok = found && swmd_real_prod_install(fx_image, fx_uuid, fx_cdhash, found, found_size, &hooked, &adopted);
+    if (launch_ns) *launch_ns = now_ns() - t0;
+    assert(ok);
+    return adopted;
+}
+static void *first_late5_owner(void *unused) { (void)unused; is_owner = 1; return (void *)fix_late5(); }
+static const void *late5_pair_descriptor, *late5_argument;
+static void *first_late5_request(void *unused)
+{
+    (void)unused;
+    md_response r = swift_getGenericMetadata(0, &late5_argument, late5_pair_descriptor);
+    return (void *)r.value;
+}
+static volatile int first_go;
+static void *first_late6(void *unused) { (void)unused; wait_flag(&first_go); return (void *)fix_pair_late6(); }
+static uintptr_t value_of(unsigned object, unsigned *state, unsigned *why)
+{
+    uintptr_t v = 0;
+    *state = swmd_real_prod_state(object, &v, why);
+    return v;
+}
+
+/* first-class: a generic class record (_ContiguousArrayStorage<Plain3>, made
+ * from the <Plain2> instantiation) through the runtime's own launch admission
+ * and, with a version 3 provider, its first request: deferred at launch,
+ * decided when Swift's allocating owner misses, registered with Objective-C
+ * before it is returned (still unrealized), then used. Version 2: admitted at
+ * launch. Behaviour equals a run without records. */
+static void first_class(unsigned version)
+{
+    builder_init(4);
+    const void *storage = symbol("$ss23_ContiguousArrayStorageCMn"), *other = fix_plain2(), *argument = fix_plain3();
+    uintptr_t template = (uintptr_t)swift_getGenericMetadata(0, &other, storage).value;
+    unsigned r = add_class_record(template, (uintptr_t)argument), state, why;
+    unsigned adopted = install_built(version, NULL);
+    uintptr_t record;
+    if (version == 3) {
+        value_of(r, &state, &why);
+        assert(adopted == 0 && state == HAO_SWMD_DEFERRED);                    /* nothing at launch */
+        md_response got = swift_getGenericMetadata(0, &argument, storage);
+        record = value_of(r, &state, &why);
+        assert(state == HAO_SWMD_ACCEPTED && got.value == (const void *)record && !got.state);
+    } else {
+        /* Admitted at launch: published in the provider's map and enrolled. */
+        uintptr_t key = (uintptr_t)argument;
+        record = (uintptr_t)hao_swmd_provider_find(&hooked, HAO_SWMD_GENERIC, (uintptr_t)storage, 0, &key);
+        md_response got = swift_getGenericMetadata(0, &argument, storage);
+        assert(adopted == 1 && record && got.value == (const void *)record && !got.state);
+    }
+    uintptr_t data = ((const uintptr_t *)record)[4];
+    assert((data & 3) == 2 && data > record && data - record < 4096);          /* registered in place, unrealized */
+    fix_class3_behaviour();
+    assert(swift_getGenericMetadata(0, &argument, storage).value == (const void *)record);
+    assert(((const uintptr_t *)record)[4] != data);                             /* realized by its first use */
+}
+
+static void first_admitted(void)
+{
+    first_prelude();
+    unsigned r[F_N], state, why;
+    first_install(0, 3, NULL, r);
+    for (unsigned i = 0; i < F_N; i++) assert(swmd_real_prod_state(r[i], NULL, NULL) == HAO_SWMD_DEFERRED);
+    /* A fixed argument, and a singleton one completed before the first request. */
+    assert(fix_pair_plain3() == (const void *)value_of(r[F_PLAIN], &state, &why) && state == HAO_SWMD_ACCEPTED);
+    fix_late3();
+    assert(fix_pair_late3() == (const void *)value_of(r[F_LATE3], &state, &why) && state == HAO_SWMD_ACCEPTED);
+    /* A record whose argument is another record: Pair<Pair<Late4>>. */
+    fix_late4();
+    const void *chain = fix_pair_pair_late4();
+    assert(chain == (const void *)value_of(r[F_CHAIN], &state, &why) && state == HAO_SWMD_ACCEPTED);
+    assert(fix_pair_late4() == (const void *)value_of(r[F_DEP], &state, &why) && state == HAO_SWMD_ACCEPTED);
+    assert(((const uintptr_t *)chain)[2] == (uintptr_t)fix_pair_late4());
+    /* Its argument still initializing at the first request: refused for good;
+     * Swift's own object, which every later request gets. */
+    late5_argument = singleton_address("$s8SwmdReal5Late5VMn");
+    late5_pair_descriptor = ((const void *const *)fix_pair_late5t())[1];
+    held_arrived = held_release = 0;
+    __atomic_store_n(&swmd_real_in_completion, hold_owner_here, __ATOMIC_RELEASE);
+    pthread_t init, request;
+    pthread_create(&init, NULL, first_late5_owner, NULL);
+    wait_flag(&held_arrived);
+    pthread_create(&request, NULL, first_late5_request, NULL);
+    while (swmd_real_prod_state(r[F_LATE5], NULL, NULL) != HAO_SWMD_REFUSED) sched_yield();
+    __atomic_store_n(&held_release, 1, __ATOMIC_RELEASE);
+    void *swift5;
+    pthread_join(init, NULL); pthread_join(request, &swift5);
+    __atomic_store_n(&swmd_real_in_completion, NULL, __ATOMIC_RELEASE);
+    uintptr_t never = value_of(r[F_LATE5], &state, &why);
+    assert(state == HAO_SWMD_REFUSED && why == GR_GUEST_TYPE && swift5 && swift5 != (void *)never);
+    assert(fix_pair_late5() == swift5);
+    /* Eight first requesters at once: the owner's hook decides; one object. */
+    fix_late6();
+    pthread_t t[8];
+    for (unsigned k = 0; k < 8; k++) pthread_create(&t[k], NULL, first_late6, NULL);
+    __atomic_store_n(&first_go, 1, __ATOMIC_RELEASE);
+    uintptr_t six = value_of(r[F_LATE6], &state, &why);
+    for (unsigned k = 0; k < 8; k++) {
+        void *got; pthread_join(t[k], &got);
+        six = value_of(r[F_LATE6], &state, &why);
+        assert(state == HAO_SWMD_ACCEPTED && got == (void *)six);
+    }
+    /* A witness argument (Late7: Tagged), matched by its conformance. */
+    fix_late7();
+    const void *keyed = fix_keyed_late7();
+    uintptr_t keyed_record = value_of(r[F_KEYED], &state, &why);
+    if (getenv("SWMD_REAL_TRACE"))
+        fprintf(stderr, "keyed %p record %p state %u why %u args %p %p\n", keyed, (void *)keyed_record, state, why,
+                (void *)((const uintptr_t *)keyed)[2], (void *)((const uintptr_t *)keyed)[3]);
+    assert(keyed == (const void *)keyed_record && state == HAO_SWMD_ACCEPTED);
+    /* Foreign: the canonical copy admits; the other copy refuses (asked here
+     * directly: no requester has it, since it is not canonical). */
+    assert(fix_pair_cpoint() == (const void *)value_of(r[F_CPOINT], &state, &why) && state == HAO_SWMD_ACCEPTED);
+    const void *mode = (const void *)cmode_copy;
+    md_response m = swift_getGenericMetadata(0, &mode, ((const void *const *)fix_pair_cmode2())[1]);
+    uintptr_t refused = value_of(r[F_CMODE], &state, &why);
+    assert(state == HAO_SWMD_REFUSED && why == GR_GUEST_TYPE && m.value && m.value != (const void *)refused);
+    assert(fix_pair_cmode() != m.value);              /* the canonical copy's key: no record */
+    uint64_t c[6];
+    swmd_real_prod_counters(c);
+    assert(c[2] == 7 && c[3] == 2);                   /* admitted: plain, late3, dep, chain, late6, keyed, cpoint */
+    fflush(stdout);
+}
+
+/* Per-call costs with the hook installed (ns): Swift's hit path never reaches
+ * it; the hook without a record for the key; one decision. */
+static double per_call(const void *descriptor, const void *argument, unsigned rounds)
+{
+    uint64_t t0 = now_ns();
+    for (unsigned i = 0; i < rounds; i++) {
+        md_response x = swift_getGenericMetadata(0, &argument, descriptor);
+        __asm__ volatile("" : : "r"(x.value) : "memory");
+    }
+    return (double)(now_ns() - t0) / rounds;
+}
+static double hook_call(const void *descriptor, const void *argument, unsigned rounds)
+{
+    hao_swmd_miss_fn *miss = __atomic_load_n(&hooked.miss, __ATOMIC_ACQUIRE);
+    uint64_t t0 = now_ns();
+    for (unsigned i = 0; i < rounds; i++) {
+        const void *x = miss(descriptor, &argument);
+        assert(!x);
+    }
+    return (double)(now_ns() - t0) / rounds;
+}
+/* Pair<S0> ... Pair<S63>: records (installed) or not; their first requests. */
+extern const void *fix_pair_st(void);
+static const void *s_metadata(unsigned k)
+{
+    char name[64];
+    snprintf(name, sizeof name, "$s8SwmdReal%uS%uVN", k < 10 ? 2 : 3, k);
+    return symbol(name);
+}
+static double first_requests_of_s(const void *pair)
+{
+    uint64_t t0 = now_ns();
+    for (unsigned k = 0; k < 64; k++) {
+        const void *arg = s_metadata(k);
+        md_response x = swift_getGenericMetadata(0, &arg, pair);
+        assert(x.value && !x.state);
+    }
+    return (double)(now_ns() - t0) / 64;
+}
+static void first_cost(bool installed)
+{
+    unsigned r[F_N];
+    first_prelude();
+    const void *st_pair = fix_pair_st();
+    if (installed) {
+        builder_init(F_N + 1000 + 64 + 1);
+        first_records(r);
+        add_fillers(r[F_PLAIN], 1000);
+        for (unsigned k = 0; k < 64; k++) { record_arg a = {(uintptr_t)s_metadata(k), -1}; add_record(st_pair, 1, &a, 1); }
+        size_t size, region_size, found_size;
+        void *entry = entry_bytes(&size), *region;
+        hooked.version = 3; hooked.size = sizeof hooked;
+        const void *found = region_entry(entry, size, 0, &region, &region_size, &found_size);
+        unsigned adopted = 0;
+        assert(found && swmd_real_prod_install(fx_image, fx_uuid, fx_cdhash, found, found_size, &hooked, &adopted));
+        __atomic_store_n(&swmd_real_lookup, cache_lookup, __ATOMIC_RELEASE);
+    }
+    const void *pair = ((const void *const *)fix_pair_plain3t())[1];
+    const void *plain3t = fix_plain3(), *late3t = ((const void *const *)fix_pair_late3t())[2];
+    fix_pair_plain3();
+    printf("cost hit (Swift's cache, Pair<Plain3>): %.1f ns\n", per_call(pair, plain3t, 1000000));
+    if (!installed) {
+        printf("cost first request built by Swift (Pair<S0..S63>, no record): %.0f ns each\n",
+               first_requests_of_s(((const void *const *)st_pair)[1]));
+        return;
+    }
+    uint64_t before[6], after[6];
+    swmd_real_prod_counters(before);
+    double hit = per_call(pair, plain3t, 1000000);
+    swmd_real_prod_counters(after);
+    assert(after[0] == before[0]);                   /* the hit path never called the hook */
+    printf("cost hit with the hook installed: %.1f ns, hook calls %llu\n", hit, (unsigned long long)(after[0] - before[0]));
+    const void *optional = symbol("$sSqMn");
+    printf("cost hook, constructor without records: %.1f ns\n", hook_call(optional, plain3t, 1000000));
+    printf("cost hook, Pair over an argument without a record: %.1f ns\n", hook_call(pair, late3t, 1000000));
+    const void *heap = fix_pair_plain3t();           /* a runtime-built type: no record can name it */
+    printf("cost hook, argument no record can name: %.1f ns\n", hook_call(pair, heap, 1000000));
+    fix_late3();
+    swmd_real_prod_counters(before);
+    uint64_t t0 = now_ns();
+    fix_pair_late3();
+    uint64_t admitted = now_ns() - t0;
+    t0 = now_ns();
+    fix_pair_plain2();
+    uint64_t built = now_ns() - t0;
+    swmd_real_prod_counters(after);
+    printf("cost first request admitted (Pair<Late3>): %llu ns end to end, %llu ns in the hook; Swift building "
+           "Pair<Plain2> (no record): %llu ns\n", (unsigned long long)admitted,
+           (unsigned long long)(after[5] - before[5]), (unsigned long long)built);
+    assert(after[2] == before[2] + 1);
+    swmd_real_prod_counters(before);
+    double each = first_requests_of_s(((const void *const *)st_pair)[1]);
+    swmd_real_prod_counters(after);
+    assert(after[2] == before[2] + 64);
+    printf("cost first request admitted (Pair<S0..S63>): %.0f ns each end to end, %llu ns each in the hook\n", each,
+           (unsigned long long)((after[5] - before[5]) / 64));
+    /* Refusals: the fillers' keys asked of the hook directly (a refused
+     * record's key; Swift is not asked: their arguments are not types). */
+    hao_swmd_miss_fn *miss = __atomic_load_n(&hooked.miss, __ATOMIC_ACQUIRE);
+    swmd_real_prod_counters(before);
+    uint64_t t1 = now_ns();
+    for (unsigned f = 0; f < 1000; f++) {
+        const void *arg = (const void *)(fx_text + 8 * (f % (fx_text_size / 8)));
+        assert(!miss(pair, &arg));
+    }
+    uint64_t spent = now_ns() - t1;
+    swmd_real_prod_counters(after);
+    printf("cost hook deciding a refusal (argument not a type): %llu ns each over %llu decisions\n",
+           (unsigned long long)(spent / 1000), (unsigned long long)(after[3] - before[3]));
+}
+/* Launch with FILLERS more records (version 2: all at launch; 3: deferred),
+ * and the first hook call (which builds the key index). */
+static void first_scale(unsigned fillers, unsigned version)
+{
+    unsigned r[F_N];
+    first_prelude();
+    uint64_t launch;
+    first_install(fillers, version, &launch, r);
+    uint64_t first_miss = 0;
+    if (version == 3) {
+        const void *pair = ((const void *const *)fix_pair_plain3t())[1], *arg = fix_plain3();
+        hao_swmd_miss_fn *miss = __atomic_load_n(&hooked.miss, __ATOMIC_ACQUIRE);
+        uint64_t t0 = now_ns();
+        (void)miss(pair, &arg);
+        first_miss = now_ns() - t0;
+    }
+    printf("scale v%u records %u: launch %llu us (entry hash and region checks %llu us, admission %llu us), "
+           "first hook call %llu us\n", version, F_N + fillers, (unsigned long long)(launch / 1000),
+           (unsigned long long)(find_ns / 1000), (unsigned long long)((launch - find_ns) / 1000),
+           (unsigned long long)(first_miss / 1000));
+}
+/* Finding the app's entry in regions of 1, 10, 100 and 1000 apps. */
+static void region_scale(void)
+{
+    builder_init(F_N + 1);
+    unsigned r[F_N];
+    first_prelude();
+    first_records(r);
+    size_t size;
+    void *entry = entry_bytes(&size);
+    for (unsigned apps = 1; apps <= 1000; apps *= 10) {
+        void *region;
+        size_t region_size, found_size;
+        assert(region_entry(entry, size, apps - 1, &region, &region_size, &found_size));
+        uint64_t t0 = now_ns();
+        for (unsigned k = 0; k < 100; k++) {
+            assert(hao_swmd_region_check(region, region_size));
+            assert(hao_swmd_region_find(region, fx_uuid, fx_cdhash, 2, &found_size));
+        }
+        printf("region apps %u (%zu bytes): check and find %llu us\n", apps, region_size,
+               (unsigned long long)((now_ns() - t0) / 100000));
+        free(region);
+    }
+}
+
 /* ---- each case in a fresh process ---- */
 
+static const char *spawn_extra;                       /* one more environment variable, or NULL */
 static int spawn(const char *self, const char *name, const char *data_path, char *out, size_t outsize)
 {
     char e1[1100], e2[200];
     snprintf(e1, sizeof e1, "SWIFT_DEBUG_LIB_PRESPECIALIZED_PATH=%s", data_path ? data_path : "");
     snprintf(e2, sizeof e2, "SWMD_REAL_CASE=%s", name);
-    char *env[] = {e1, e2, NULL};
+    char *env[] = {e1, e2, (char *)spawn_extra, NULL};
     int fds[2];
     assert(!pipe(fds));
     posix_spawn_file_actions_t fa;
@@ -759,6 +1380,54 @@ int main(int argc, char **argv)
     printf("swmd_real race: initialization held, a pass refused then admitted; released with a pass 10 times: "
            "%u admitted by that pass, %u refused then admitted; all 11 children equal to native (an injected "
            "wrong early output is caught)\n", admitted_first, refused_first);
+    /* First requests: behaviour against native, then costs and scaling. */
+    char hook_path[1100];
+    snprintf(hook_path, sizeof hook_path, "%s", info.dli_fname);
+    char *slash = strrchr(hook_path, '/');
+    assert(slash);
+    snprintf(slash + 1, sizeof hook_path - (size_t)(slash + 1 - hook_path), "libswmd_real_hook.dylib");
+    static char first_native[65536];
+    if ((rc = spawn(self, "first-native", NULL, first_native, sizeof first_native)))
+        { fprintf(stderr, "swmd_real: case first-native failed (%d)\n%s", rc, first_native); return 1; }
+    if ((rc = spawn(self, "first-admitted", hook_path, out, sizeof out)))
+        { fprintf(stderr, "swmd_real: case first-admitted failed (%d)\n%s", rc, out); return 1; }
+    if (strcmp(out, first_native)) {
+        fprintf(stderr, "swmd_real: first-request behaviour differs\nadmitted:\n%snative:\n%s", out, first_native);
+        return 1;
+    }
+    /* A class record at its first request (version 3) and at launch (version 2). */
+    static char class3_native[4096];
+    if ((rc = spawn(self, "first-class-native", NULL, class3_native, sizeof class3_native)))
+        { fprintf(stderr, "swmd_real: case first-class-native failed (%d)\n%s", rc, class3_native); return 1; }
+    static const char *const class_first[] = {"first-class", "first-class-launch"};
+    for (unsigned i = 0; i < 2; i++) {
+        if ((rc = spawn(self, class_first[i], hook_path, out, sizeof out)))
+            { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", class_first[i], rc, out); return 1; }
+        if (strcmp(out, class3_native))
+            { fprintf(stderr, "swmd_real: %s behaviour differs\n%snative:\n%s", class_first[i], out, class3_native); return 1; }
+    }
+    printf("swmd_real class record through launch admission and graph_miss: deferred, decided at the first request, "
+           "registered unrealized, realized on use; at launch with provider v2; behaviour equal to native: %s", class3_native);
+    if ((rc = spawn(self, "first-cost-native", NULL, out, sizeof out))) { fprintf(stderr, "first-cost-native failed\n%s", out); return 1; }
+    printf("without the hook: %s", out);
+    if ((rc = spawn(self, "first-cost", hook_path, out, sizeof out))) { fprintf(stderr, "first-cost failed\n%s", out); return 1; }
+    fputs(out, stdout);
+    static const unsigned fillers[] = {100, 1000, 10000};
+    for (unsigned version = 2; version <= 3; version++)
+        for (unsigned k = 0; k < 3; k++) {
+            char scale[64];
+            snprintf(scale, sizeof scale, "SWMD_REAL_SCALE=%u %u", fillers[k], version);
+            spawn_extra = scale;
+            rc = spawn(self, "first-scale", hook_path, out, sizeof out);
+            spawn_extra = NULL;
+            if (rc) { fprintf(stderr, "swmd_real: first-scale %u v%u failed (%d)\n%s", fillers[k], version, rc, out); return 1; }
+            fputs(out, stdout);
+        }
+    if ((rc = spawn(self, "region-scale", hook_path, out, sizeof out))) { fprintf(stderr, "region-scale failed\n%s", out); return 1; }
+    fputs(out, stdout);
+    printf("swmd_real first requests: launch defers generic records; each key decided once by its owner's hook "
+           "(fixed, singleton, record argument, still initializing refused for good, 8 requesters at once, witness "
+           "argument, foreign canonical and not); behaviour equal to a run without admission\n");
     printf("swmd_real (%s): one object per key through the real runtime (app first, admission first, owner held "
            "before its map read and after a miss, non-blocking registration); singleton struct/enum/class readiness "
            "before and after initialization, copies and a resilient superclass refused; records naming them refused "

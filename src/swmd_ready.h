@@ -22,4 +22,27 @@
 bool hao_swmd_singleton_complete(uintptr_t metadata, bool (*readable)(void *ctx, uintptr_t address, size_t length),
                                  void *ctx);
 
+/* Foreign (imported C) metadata: the guest image carries its own copy of each
+ * imported type it uses, and Swift makes one copy canonical per process, the
+ * first one passed to swift_getForeignTypeMetadata (MetadataInitialization
+ * "foreign"). A guest copy is accepted as a record's argument only when that
+ * function, called by the app itself, answered exactly this copy, complete:
+ * the runtime observes the answer at the guest's call (src/objc.c) and never
+ * calls the function itself, so it never changes which copy wins.
+ *
+ * hao_swmd_foreign_type: METADATA is a non-generic foreign struct (0x200),
+ * enum (0x201) or foreign class (0x203) whose descriptor (word 1) says
+ * foreign initialization. */
+bool hao_swmd_foreign_type(uintptr_t metadata, bool (*readable)(void *ctx, uintptr_t address, size_t length),
+                           void *ctx);
+/* Observation starts for copies in [lo, hi) (the main guest image's range). */
+void hao_swmd_foreign_track(uintptr_t lo, uintptr_t hi);
+/* The guest's call of swift_getForeignTypeMetadata(request, CANDIDATE)
+ * answered ANSWER with STATE (0: complete). Only the first final answer for
+ * a candidate is kept: the copy itself complete, or another copy. Lock-free;
+ * a full table keeps nothing more (those copies then stay unaccepted). */
+void hao_swmd_foreign_note(uintptr_t candidate, uintptr_t answer, uintptr_t state);
+/* The app's own uniquing answered METADATA itself, complete. */
+bool hao_swmd_foreign_canonical(uintptr_t metadata);
+
 #endif

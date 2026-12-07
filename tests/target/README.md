@@ -31,6 +31,25 @@ region file, which is restored):
    prints one line per key and `identity: one object per key`.
 5. Put the kept region file back.
 
+### First requests (provider version 3)
+
+With a cache family whose provider header is version 3 (the cache's generic
+lookup calls the runtime's hook; hao-patcher's witness runtime from
+`runtime/20261207-md7-phase-b` on), there are no later passes: launch defers
+the generic records and each key is decided at its first request.
+`swmd_identity first` makes each singleton argument ready and at once asks
+for its `Box` from 8 threads (about 4 s). Procedure as above (the same
+capture and records), then:
+
+    HAO_VERBOSE=1 ./hao ./swmd_identity first
+
+Expected: `identity: one object per key`; the launch line ends "the other
+generic records at first request" and admits 0 of these records at launch;
+at exit, `swmd first requests: ... 5 admitted, 0 refused` (Box<Fixed>,
+Box<LateA>, Box<LateC>, Box<LateR>, Box<LateN>; LateR was the record later
+passes lost to the app's own threads). On a version 2 cache the program's
+`run` mode is the reference.
+
 ## swmd_interleave: controlled interleavings with translated and native callers
 
 `swmd_interleave.swift` (arm64e) and `swmd_hold.c` (a native x86_64 library
