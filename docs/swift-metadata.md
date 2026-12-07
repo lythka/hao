@@ -139,7 +139,16 @@ forced refusals (`tests/host/swmd_graph.c`, `swmd_region.c`, `swmd_admit.c`),
 and later passes against a model of Swift's generic cache with requests held
 at barriers: one object per key in every interleaving, late witness and
 auxiliary refusals, repeated passes, singleton readiness (`swmd_late.c`).
-Admission against a real provider cache runs only on the target.
+`swmd_real.c` drives the same admission against the host's real Swift
+runtime, on arm64 and on x86_64 under Rosetta: Swift's generic cache
+consults a prespecializations library from each entry's allocating owner, the
+call site the cache provider uses on the target, and the test keeps that
+library's map equal to the provider. With the app's owner held before its
+lookup, after a miss, or during completion, one object answers every request;
+compiled types with in-place initialization show the readiness check false
+before and true after their first access, and records naming them are
+refused, then admitted, with behaviour equal to a run without admission.
+Admission against an installed cache's provider runs only on the target.
 
 ### Shared-cache prespecialization
 
