@@ -9,4 +9,6 @@
 # 20261207: the catalog with Control Center's run-time native witness tables (swift_metadata_catalog c96b1fca).
 # 20261207 (Integration 2): the producer with guest provider header v3 (runtime object d0af048a, the metadata lookup
 # calls the provider miss hook); the catalog is unchanged (swift_metadata_catalog c96b1fca).
-dd1ce896e45eb647846880549cb6d0cae82f80e05374d4fccdad7ead2375e8bf store/artifacts/cache-builder-20261207-ad13937a4816/cache-builder.tar.gz
+# 20261207: the producer with native class records (gated, not accepted) and the binary Swift catalog reader;
+# the catalog is unchanged (swift_metadata_catalog: its binary form of c96b1fca)
+641ad135a83aee5b21457dc2c014624c9fbb4a1fb168f78122ed859c56897227 store/artifacts/cache-builder-20261207-a583303f7b5e/cache-builder.tar.gz
