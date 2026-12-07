@@ -278,3 +278,4 @@ ae7e2d98b712eb3ceb71c9482bca82c3389cbc029c8c890787fe59d96c336040	/usr/lib/hao/ao
 c7625ec1b25a34174096d451f99c5871e4e4ff3d75a751d200529674ff24dcc3	/usr/lib/hao/aot/885273cfc3963570834a4a4048452fd9.aot9	dropped: AOT cache made on the test laptop for a test runtime; the image makes its own for its runtime
 7679cd01d43057b74ad2abafa212db8d2a51206b47a5a896b609e590c0b8dc25	/usr/lib/hao/aot/620d253b62a43c8788bfbd220d006cae.aot9	dropped: AOT cache made on the test laptop for a test runtime; the image makes its own for its runtime
 0d9ce1deef04e151282f5f386a1860ad601f0de0f74cae10f58cd48fb23b2d8a	/usr/lib/hao/native-identities	dropped: restoration of the list saved before a Control Center ablation; the image's list is made by golden-gate-native-identities
+7831da34f499ee25f8e59be169748fa5da5b453acda9dbc97675eb78278d17ca	/usr/lib/libmetal-framebuffer.dylib	row metal_framebuffer

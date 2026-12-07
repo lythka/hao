@@ -135,11 +135,11 @@
    "toolchain": "Xcode 27.2, python3.14 -I"
   },
   "metal_framebuffer": {
-   "artifact": "metal-framebuffer-26B131-20261117-be8c1574",
+   "artifact": "metal-framebuffer-20261207-d47930375698",
    "repo": "hao-patcher",
-   "commit": "fe579412",
+   "commit": "b28b59ad",
    "result": "identical",
-   "command": "patches/golden-gate-metal-framebuffer/build/metal-framebuffer build OUT",
+   "command": "src/build metal-framebuffer --check",
    "toolchain": "Xcode 27.2 (27B52), python3.14 -I"
   },
   "kernel_repair_binding": {
