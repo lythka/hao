@@ -54,7 +54,10 @@ def allocate_metadata(plan, baseline, inventory, transfer, *, program_pool_size,
         'ro':align(count*32+4096), 'imageinfo':align(count*8+4096),
         'category_lists':align(max(65536,methods*48+categories*1024)),
         'path_trie':align(max(65536,sum(len(p.encode())+16 for p in images)*4)),
-        'patch_table':align(max(65536,patch_size*2+sum(p['import_inventory'].get('records',0) if type(p['import_inventory'].get('records',0)) is int else 0 for p in plan['providers'])*64)),
+        # The source patch table plus a quarter (serialize_patch_arrays refuses a table that outgrows it): 26B131's is
+        # 107.0 MB and a family with 1,336 class records and 155,493 catalog rows has 107.3 MB. Twice the source (214 MB)
+        # pushed a fresh allocation out of the witness runtime's +-2 GiB rel32 reach (479 MB against a 477 MB gap).
+        'patch_table':align(max(65536,patch_size+patch_size//4+sum(p['import_inventory'].get('records',0) if type(p['import_inventory'].get('records',0)) is int else 0 for p in plan['providers'])*64)),
         'cached_pbl':align(cached_size*2+len(plan['providers'])*65536),
         # Twice the source pool plus 4 KiB per provider class plan. build_pool refuses a pool that outgrows it; the measured
         # final pool is 17.9 MB (46,562-record catalog) against the 196 MB that 64 KiB per plan reserved at 66,118 records,
