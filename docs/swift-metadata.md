@@ -148,7 +148,13 @@ lookup, after a miss, or during completion, one object answers every request;
 compiled types with in-place initialization show the readiness check false
 before and true after their first access, and records naming them are
 refused, then admitted, with behaviour equal to a run without admission.
-Admission against an installed cache's provider runs only on the target.
+`swmd_real.c` also compiles the runtime's own guest-record code and runs its
+argument check while a type's initialization is held inside the Swift
+runtime: a pass before release refuses, a pass after it admits.
+Admission against an installed cache's provider runs only on the target:
+`tests/target/swmd_identity` is a translated program asking from several
+threads for records admitted at launch and by a later pass, refused because
+it built them first, and never ready; it requires one object per key.
 
 ### Shared-cache prespecialization
 
