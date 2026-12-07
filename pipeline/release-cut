@@ -237,9 +237,20 @@ def harvested_ship(settings, target):
     return settings.get('harvested_assets', {}).get(target) is True
 
 
+def run_check(row, command):
+    """None when COMMAND (a release class's "check": a program of this checkout and its arguments) exits 0, else the
+    problem naming ROW and the command's last words."""
+    words = command.split()
+    r = subprocess.run([sys.executable, '-I', str(TOP / words[0]), *words[1:]], capture_output=True, text=True,
+                       cwd=TOP)
+    if r.returncode:
+        return '%s: its check %s failed: %s' % (row, command, (r.stdout + r.stderr).strip()[-400:])
+    return None
+
+
 def classes():
     """pipeline/release-classes.json: what each row is by content (ours, made-on-mac, download, harvested,
-    in-checkout, dev-local, pending), with its reason."""
+    in-checkout, dev-local, private-input, pending), with its reason."""
     return json.loads((TOP / 'pipeline' / 'release-classes.json').read_text())['rows']
 
 
@@ -642,19 +653,33 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
         if row == selected_runtime and hit and os.path.isdir(hit[1][1]):
             m = Path(hit[1][1]) / 'payload-manifest.json'
             runtime_commit = json.loads(m.read_text()).get('commit') if m.is_file() else None
+        if kind == 'private-input':
+            # an app capture catalog (owner, 2026-12-07): read from the store to make and check what ships, never
+            # part of a release in any list (hao_contract.py refuses one by name too)
+            problems.append('%s: private input, never part of a release (%s)' % (row, entry['reason']))
+            continue
         if kind == 'harvested' and not (harvested_assets and harvested_ship(data_settings, a['target'])):
             harvested.append(row)
         elif kind == 'harvested':
             # shipped for this target (owner, 2026-11-14, the 9,2): the harvested artifact the build installs, as a tar
-            # asset marked harvested; its commit is the harvest tool's (src/cache/seeds) from the artifact's build.json
+            # asset (or its file, "publish": "file") marked harvested; its commit is the producer's (the harvest tool,
+            # src/cache/seeds, or pipeline/guest-region) from the artifact's build.json. A row whose class names a
+            # "check" (a command of this checkout) ships only when it passes: the region file made again from the
+            # private catalogs must be the pinned one.
             repo, commit = producer_of(row, hit)
-            file, size, digest, bad = make_asset(row, hit, dict(entry, publish='tar'), stage)
+            publish = entry.get('publish', 'tar')
+            file, size, digest, bad = make_asset(row, hit, dict(entry, publish=publish), stage)
             if bad or not commit:
                 problems += bad or ['%s: harvested, but its artifact names no producer commit' % row]
                 continue
+            if entry.get('check'):
+                bad = run_check(row, entry['check'])
+                if bad:
+                    problems.append(bad)
+                    continue
             repo, commit = public_provenance(row, repo, commit, notes)
             item = {'row': row, 'file': file, 'url': ASSET_URL % (name, file), 'size': size, 'sha256': digest,
-                    'commit': commit, 'repo': repo, 'format': 'tar', 'harvested': True, 'reason': entry['reason']}
+                    'commit': commit, 'repo': repo, 'format': publish, 'harvested': True, 'reason': entry['reason']}
             if repo is None:
                 del item['repo']
             assets.append(item)

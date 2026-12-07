@@ -32,7 +32,8 @@ check is one of
         name is its version); hao-runtime is named by commit and archive sha256 ("hao_runtime_archives", each one of
         the release's own assets), never by a release of its own; no row is both an asset and made on the
         user's Mac, and no harvested row ships, except as an asset marked "harvested": true for a target in
-        HARVESTED_ASSET_TARGETS (mbp92); every made-on-Mac row names its producer; the USB installer's Recovery
+        HARVESTED_ASSET_TARGETS (mbp92); no list names a row of PRIVATE_ROW_PREFIXES (the apps' capture
+        catalogs); every made-on-Mac row names its producer; the USB installer's Recovery
         ("installer", optional) names its patch set, build, each recipe's digest and the rows it reads, each placed
         by the release. With dir, every asset
         file is there with its size and sha256, and nothing else is
@@ -47,7 +48,7 @@ import re
 import subprocess
 import sys
 
-__version__ = '0.3.0'
+__version__ = '0.3.1'
 CONTRACT_VERSION = 1
 HOME = ('home folder', re.compile('/' r'Users/(?!Shared\b)[A-Za-z]'))   # built from parts: no self-match
 
@@ -231,6 +232,10 @@ ASSET_FORMATS = ('file', 'tar')
 # "harvested": true. Owner, 2026-11-14: "Ship the caches for 9,2." Every other target still refuses one; release-cut
 # publishes them only while pipeline/release-classes.json's harvested_assets turns it on for the target.
 HARVESTED_ASSET_TARGETS = ('mbp92',)
+# Rows no release or candidate ever names, in any list (asset, source, download, made on the Mac, harvested, ...): the
+# apps' capture catalogs (owner, 2026-12-07: never published). The producer reads them from its own store to check the
+# region file it makes from them; that file ships, they do not.
+PRIVATE_ROW_PREFIXES = ('swift_guest_catalog_',)
 URL_PREFIX = 'https://github.com/lythka/hao-patcher/releases/download'
 # release.json's own format version (2: version and channel, 2026-11-14; 3: one release place, named by its version,
 # hao-runtime by commit and archive sha256, no candidate, 2026-11-26); contract.json keeps CONTRACT_VERSION
@@ -490,6 +495,12 @@ def check_release_file(path, stage=None, url_prefix=URL_PREFIX):
             bad.append('release: made_on_mac %s inputs is not a list' % e.get('row'))
     for row in r['harvested']:
         rows.setdefault(row, []).append('harvested')
+    named = set(rows) | {e.get('row') for e in sources if isinstance(e, dict)} | \
+        {e.get('for') for e in sources if isinstance(e, dict)}
+    for key in ('in_checkout', 'pending', 'dev_local'):
+        named |= {e.get('row') for e in r.get(key, []) if isinstance(e, dict)}
+    for row in sorted(x for x in named if isinstance(x, str) and x.startswith(PRIVATE_ROW_PREFIXES)):
+        bad.append('release: row %s is a private input (an app capture catalog): never part of a release' % row)
     for row, where in sorted(rows.items(), key=lambda x: str(x[0])):
         if row is None:
             bad.append('release: an entry in %s has no row' % where[0])
