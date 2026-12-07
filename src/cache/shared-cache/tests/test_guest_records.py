@@ -27,9 +27,9 @@ GUEST = dict(guest=APP['guest'], cdhash=APP['cdhash'], hash_type=2, segment='__T
 
 
 class GuestRecordTests(unittest.TestCase):
-    def build(self, cat):
+    def build(self, cat, classes=False):
         decode = lambda ref: BASE + 0x1000 + ref['offset']
-        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000})
+        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000}, classes)
 
     def test_entry_resolves_for_this_family_and_binds_the_app_only(self):
         a = record('a', 'generic-value', [IMAGE, GUEST], [dict(offset=8, ref=dict(catalog_record='native-1'))])
@@ -38,6 +38,7 @@ class GuestRecordTests(unittest.TestCase):
         self.assertEqual(gr._entry_identity(blob), (uuid.UUID(APP['guest']).bytes, bytes.fromhex(APP['cdhash']), 2))
         self.assertEqual(blob[32:80], bytes(48))                          # no runtime, cache or Swift binding
         self.assertEqual(struct.unpack_from('<Q', blob, 144)[0], 0)        # provider from the family
+        self.assertEqual(struct.unpack_from('<I', blob, 140)[0], 0)        # no entry features
         self.assertEqual(images, [uuid.UUID(IMAGE['image_uuid']).bytes])
         self.assertEqual(report['selected'], 2)
         keys_offset, relocations_offset = struct.unpack_from('<QQ', blob, 168)
@@ -67,13 +68,16 @@ class GuestRecordTests(unittest.TestCase):
         cls = record('storage', 'generic-class', [IMAGE, GUEST, IMAGE, dict(IMAGE, offset=0x80)],
                      [dict(offset=0, ref=dict(local=0x60)), dict(offset=8, ref=IMAGE)], data=b'\0' * 0x80)
         cls.update(type_arguments=2, metadata_offset=0x18)
-        blob, _, report = self.build(catalog(cls))
-        self.assertEqual(report['selected'], 1)
+        # Only for a runtime that admits class records: otherwise left out, and the entry declares no feature.
+        self.assertEqual(self.build(catalog(cls))[2]['selected'], 0)
+        blob, _, report = self.build(catalog(cls), classes=True)
+        self.assertEqual((report['selected'], report['classes']), (1, 1))
+        self.assertEqual(struct.unpack_from('<I', blob, 140)[0], 1)            # entry feature: class records
         objects_offset = struct.unpack_from('<Q', blob, 160)[0]
         family, _, key_count, types, _, relocations, _, size, point = struct.unpack_from('<6I3Q', blob, objects_offset)
         self.assertEqual((family, key_count, types, relocations, size, point), (1, 4, 2, 2, 0x80, 0x18))
         native = record('native-class', 'generic-class', [IMAGE, IMAGE])     # standard-library arguments only
-        self.assertEqual(self.build(catalog(native))[2]['selected'], 0)      # the native catalog's, not the app's
+        self.assertEqual(self.build(catalog(native), classes=True)[2]['selected'], 0)   # the native catalog's
 
     def test_catalog_must_name_its_app(self):
         for bad in (dict(catalog(), app={}), dict(catalog(), schema=1), dict(catalog(), app=dict(APP, cdhash='e6'))):

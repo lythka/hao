@@ -11,6 +11,9 @@ store/artifacts/guest-region-BUILD-DATE-SHA12/UUID.region (UUID: the cache UUID,
 name the runtime looks for in its system AOT folders); the row is rewritten and recipe golden-gate-guest-region's
 declared path follows the UUID. Changing app records is therefore: capture, export, add or update the guest catalog
 row, run this, build the image (or install the one file on a running Mac): the cache family is not rebuilt.
+Generic class records go into the region only when the spec says the pinned runtime admits them
+("guest_class_records": true; hao-runtime entry feature 1, METADATA-CONTRACT 3a.1); otherwise they are left out and
+those types keep being built at run time.
 """
 import gzip, hashlib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
@@ -49,7 +52,8 @@ def main(argv):
         with gzip.open(row(spec['rows']['catalog']), 'rb') as src, native.open('wb') as dst:
             shutil.copyfileobj(src, dst)
         out = Path(tmp)/f'{uuid}.region'
-        r = subprocess.run([sys.executable, '-I', str(TOP/'src/cache/shared-cache/make'), 'guest-region',
+        classes = ['--class-records'] if spec.get('guest_class_records') else []
+        r = subprocess.run([sys.executable, '-I', str(TOP/'src/cache/shared-cache/make'), 'guest-region', *classes,
                             str(family/'dyld_shared_cache_x86_64'), str(native), str(out),
                             *[str(row(g)) for g in guests]], capture_output=True, text=True)
         if r.returncode:

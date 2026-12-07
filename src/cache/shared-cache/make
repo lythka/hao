@@ -36,12 +36,16 @@ def main():
         from dyld_rebuild.swift_conformance import main as conformance_main
         return conformance_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='guest-region':
-        # make guest-region CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the guest-record region file for an installed
-        # family (dyld_rebuild/guest_records.build_region_file); no cache rebuild.
+        # make guest-region [--class-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the guest-record region file
+        # for an installed family (dyld_rebuild/guest_records.build_region_file); no cache rebuild. --class-records:
+        # the family's runtime admits generic class records (entry feature 1; hao-runtime 3e0fe6ca and later).
+        classes = '--class-records' in sys.argv
+        if classes:
+            sys.argv.remove('--class-records')
         if len(sys.argv) < 6:
-            raise SystemExit('usage: make guest-region CACHE NATIVE_CATALOG OUT GUEST_CATALOG...')
+            raise SystemExit('usage: make guest-region [--class-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...')
         from dyld_rebuild.guest_records import build_region_file
-        data, reports = build_region_file(sys.argv[2], sys.argv[3], sys.argv[5:])
+        data, reports = build_region_file(sys.argv[2], sys.argv[3], sys.argv[5:], classes=classes)
         Path(sys.argv[4]).write_bytes(data)
         print(json.dumps(dict(bytes=len(data), catalogs=reports)))
         return 0

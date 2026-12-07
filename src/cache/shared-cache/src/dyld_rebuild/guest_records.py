@@ -21,6 +21,10 @@ FAMILY = {'generic-value': 1, 'generic-class': 1, 'protocol-witness': 2, 'metaty
           'objc-class-wrapper': 3}
 # include/hao/swmd_graph.h reference kinds
 GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR = 2, 3, 4, 5, 6, 7, 8
+# include/hao/swmd_graph.h entry features (the header word after the relocation count; 0 before features existed).
+# A runtime refuses an entry with a feature bit it does not know, so a feature is set only when the entry uses it and
+# only when the caller says the family's runtime implements it (METADATA-CONTRACT 3a.1).
+FEATURE_CLASSES = 1
 
 
 def app_identity(catalog):
@@ -32,9 +36,11 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed):
+def entry(catalog, decode, base, installed, classes=False):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
-    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}."""
+    the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
+    CLASSES: the family's runtime admits generic class records (entry feature FEATURE_CLASSES); without it they are
+    left out, with everything naming them, and the app's other records keep a feature-free entry."""
     require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
             'not a schema 2 guest metadata catalog')
     guest, cdhash, hash_type = app_identity(catalog)
@@ -68,11 +74,14 @@ def entry(catalog, decode, base, installed):
         row = records[key]
         if row['record_kind'] not in FAMILY or not guest_key(key):
             return False
+        if row['record_kind'] == 'generic-class' and not classes:
+            return False
         return all((r['owned'] in records and supported(r['owned'])) if 'owned' in r else external(r)
                    for r in row['key'] + [p['ref'] for p in row['pointers']])
 
     selected = [r for key, r in records.items() if supported(key)]
-    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected))
+    class_rows = sum(r['record_kind'] == 'generic-class' for r in selected)
+    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows)
     if not selected:
         return None, [], report
     indices = {r['id']: i for i, r in enumerate(selected)}
@@ -115,7 +124,8 @@ def entry(catalog, decode, base, installed):
     header = struct.pack('<8sII', GRAPH_MAGIC, RECORD_VERSION, GRAPH_HEADER)
     header += guest + bytes(48)                           # generator, cache, Swift: bound by the family
     header += struct.pack('<20sIIIQQ', cdhash, hash_type, len(objects), 0, GRAPH_HEADER + len(payload), 0)
-    header += struct.pack('<4I6Q', 0, len(keys), len(relocations), 0, 0,
+    features = FEATURE_CLASSES if class_rows else 0
+    header += struct.pack('<4I6Q', 0, len(keys), len(relocations), features, 0,
                           GRAPH_HEADER, objects_offset, keys_offset, relocations_offset, data_offset)
     require(len(header) == GRAPH_HEADER, 'graph header layout')
     blob = bytearray(header + payload)
@@ -124,10 +134,10 @@ def entry(catalog, decode, base, installed):
     return bytes(blob), sorted(images), report
 
 
-def build_region_file(cache, native_catalog, guest_catalogs):
+def build_region_file(cache, native_catalog, guest_catalogs, classes=False):
     """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
     catalog resolved against that family; native catalog records found by identity where that family installed them
-    (NATIVE_CATALOG: the catalog the family was built from)."""
+    (NATIVE_CATALOG: the catalog the family was built from). CLASSES as in entry()."""
     import json
     from pathlib import Path
     from .guest_region import build_region, region_file
@@ -141,7 +151,7 @@ def build_region_file(cache, native_catalog, guest_catalogs):
         installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
         entries, images, reports = [], set(), []
         for path in guest_catalogs:
-            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed)
+            blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, classes)
             reports.append(dict(report, catalog=str(path)))
             if blob:
                 entries.append(blob)
