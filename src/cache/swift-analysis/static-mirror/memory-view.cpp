@@ -85,9 +85,11 @@ template <template <typename> class Interop, unsigned Size> struct ContextView f
   TypeRefBuilder &builder() override { return context.getBuilder(); }
   llvm::json::Object inventory(const char *architecture) override {
     auto &b = builder();
-    return reflectionJSON(b.collectFieldTypes(std::nullopt),
-                          b.template collectAssociatedTypes<Interop, Size>(std::nullopt),
-                          b.template collectAllConformances<Interop, Size>(), architecture);
+    auto result = reflectionJSON(b.collectFieldTypes(std::nullopt),
+                                 b.template collectAssociatedTypes<Interop, Size>(std::nullopt),
+                                 b.template collectAllConformances<Interop, Size>(), architecture);
+    result["type_references"] = typeReferences(b);
+    return result;
   }
   llvm::json::Object opaque(uint64_t address) override {
     using namespace llvm;
