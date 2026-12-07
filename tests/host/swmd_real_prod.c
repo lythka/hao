@@ -196,7 +196,6 @@ __attribute__((visibility("default"))) unsigned swmd_real_shape(uintptr_t image,
  * request, through graph_miss stored in the header). The guest image is the
  * fixture library, described as hao describes a main image. */
 static hao_image prod_guest;
-static context prod_context;
 __attribute__((visibility("default"))) bool swmd_real_prod_install(uintptr_t image, const uint8_t uuid[16],
                                                                    const uint8_t cdhash[20], const void *entry,
                                                                    size_t size, hao_swmd_provider *provider,
@@ -228,10 +227,14 @@ __attribute__((visibility("default"))) bool swmd_real_prod_install(uintptr_t ima
     g->vmsize = hi - image;
     memcpy(g->uuid, uuid, 16); g->has_uuid = true;
     memcpy(g->cdhash, cdhash, 20); g->cdhash_type = 2;
-    if (!init_context(&prod_context, g)) return false;
+    /* On the stack, as the runtime's launch path has it (swmd_graph_runtime.inc): first requests come after this
+     * frame is gone, so admission must not keep a pointer to it (laptop1 2026-12-07: graph_normalize read it). */
+    context c;
+    if (!init_context(&c, g)) return false;
     hao_swmd_foreign_track(image, hi);
     memset(graph_regions, 0, sizeof graph_regions); graph_region_next = 0; graph_regions_on = true;
-    bool ok = graph_admit_entry(&prod_context, entry, size, provider, false, adopted);
+    bool ok = graph_admit_entry(&c, entry, size, provider, false, adopted);
+    memset(&c, 0xa5, sizeof c);   /* what a later frame leaves there */
     graph_regions_on = false;
     return ok;
 }
