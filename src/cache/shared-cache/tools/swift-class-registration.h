@@ -2,11 +2,22 @@
 // CLASSES.md). Swift's GenericCacheEntry::allocate treats a prespecialization hit as Complete and runs no completion,
 // so it never calls objc_readClassPair for it. The cache's metadata redirect (swift-witness-runtime.c) therefore
 // passes every hit through hao_class_ready: a listed record is returned only after it was registered with
-// Objective-C in this process, once, its listed superclass record first; a record whose registration fails is never
-// returned (0: Swift constructs the key itself), now or later in the process.
+// Objective-C in this process, once, its superclass ready first; a record whose registration fails is never returned
+// (0: Swift constructs the key itself), now or later in the process.
 //
-// The table lives in the witness runtime's writable data page, so its state words are per process (copy on write).
-// Plain C with no library calls of its own: the cache runtime links it freestanding, and the host fixture
+// Superclass readiness: a listed superclass record is registered first (the same steps); any other superclass must be
+// a class in an image this process loaded (dyld_image_header_containing_address: Objective-C registered it when the
+// image was mapped, or it is one of Apple's prespecialized classes in libswiftPrespecialized, which Objective-C
+// realizes lazily exactly as Swift returns them); anything else refuses the record.
+//
+// Waiting and reentry: a record being registered by another thread is waited for (yield); the registering thread
+// holds no lock of its own across objc_readClassPair. A lookup on the registering thread for a record that thread is
+// registering (a callback from inside objc_readClassPair, or a superclass edge back into its own chain) is refused,
+// never waited for: owners[] records the claimant (pthread_self), so a reentry through another hao_class_ready call
+// on the same thread is recognized too.
+//
+// The table lives in the witness runtime's writable data page, so its state and owner words are per process (copy
+// on write). Plain C with no library calls of its own: the cache runtime links it freestanding, and the host fixture
 // (tests/swift-class-registration.c) builds the same code for arm64 and x86_64.
 #ifndef SWIFT_CLASS_REGISTRATION_H
 #define SWIFT_CLASS_REGISTRATION_H
@@ -18,14 +29,19 @@ enum { HAO_CLASS_CHAIN = 64 };      // superclass records followed at most
 
 typedef const void *HaoClassRegister(const void *cls, const void *image_info);    // objc_readClassPair
 typedef int HaoClassYield(void);                                                    // sched_yield
+typedef const void *HaoClassSelf(void);                                             // pthread_self
+typedef const void *HaoClassContaining(const void *address);   // dyld_image_header_containing_address
 
 struct HaoClassRegistration {
     const uintptr_t *classes;       // the records' address points, sorted ascending, unique
     size_t count;
     uint32_t *states;               // one per record, HAO_CLASS_NEW in the cache file
+    uintptr_t *owners;              // one per record: the registering thread (0 in the cache file)
     HaoClassRegister *register_class;
     HaoClassYield *yield;
-    const void *image_info;         // objc_image_info {0, 2}, as swift_instantiateObjCClass passes
+    HaoClassSelf *self;
+    HaoClassContaining *containing;
+    const void *image_info;         // objc_image_info {0, 0}, as swift_instantiateObjCClass passes (Swift caab90f7)
 };
 
 static inline size_t hao_class_index(const struct HaoClassRegistration *r, uintptr_t value) {
@@ -47,10 +63,10 @@ static inline void hao_class_wait(const struct HaoClassRegistration *r) {
 #endif
 }
 
-// 1 when record INDEX is registered in this process (registering it now if no thread has), else 0. CHAIN holds the
-// records this thread is registering (a superclass edge back into it would wait on itself: refused instead).
-static inline int hao_class_register_index(const struct HaoClassRegistration *r, size_t index, size_t *chain, unsigned depth) {
+// 1 when record INDEX is registered in this process (registering it now if no thread has), else 0.
+static inline int hao_class_register_index(const struct HaoClassRegistration *r, size_t index, unsigned depth) {
     uint32_t *state = &r->states[index];
+    uintptr_t me = r->self ? (uintptr_t)r->self() : 0;
     for (;;) {
         uint32_t now = __atomic_load_n(state, __ATOMIC_ACQUIRE);
         if (now == HAO_CLASS_REGISTERED) return 1;
@@ -62,16 +78,17 @@ static inline int hao_class_register_index(const struct HaoClassRegistration *r,
                 break;
             continue;
         }
-        for (unsigned i = 0; i < depth; i++)
-            if (chain[i] == index) return 0;            // this thread holds it: a cycle, never a valid chain
+        if (!me || __atomic_load_n(&r->owners[index], __ATOMIC_ACQUIRE) == me)
+            return 0;                                   // this thread is registering it: reentry, never wait on itself
         hao_class_wait(r);                              // another thread is registering it
     }
+    __atomic_store_n(&r->owners[index], me, __ATOMIC_RELEASE);
     const uintptr_t *metadata = (const uintptr_t *)r->classes[index];
-    int ok = depth < HAO_CLASS_CHAIN && r->register_class != 0;
+    int ok = depth < HAO_CLASS_CHAIN && r->register_class != 0 && me != 0 && metadata[1] != 0;
     if (ok) {
-        chain[depth] = index;
         size_t super = hao_class_index(r, metadata[1]);
-        if (super < r->count) ok = hao_class_register_index(r, super, chain, depth + 1);
+        if (super < r->count) ok = hao_class_register_index(r, super, depth + 1);
+        else ok = r->containing && r->containing((const void *)metadata[1]) != 0;
     }
     if (ok) ok = r->register_class(metadata, r->image_info) == (const void *)metadata;
     __atomic_store_n(state, ok ? HAO_CLASS_REGISTERED : HAO_CLASS_REFUSED, __ATOMIC_RELEASE);
@@ -84,7 +101,6 @@ static inline const void *hao_class_ready(const struct HaoClassRegistration *r, 
     if (!r->count || !value) return value;
     size_t index = hao_class_index(r, (uintptr_t)value);
     if (index == r->count) return value;
-    size_t chain[HAO_CLASS_CHAIN];
-    return hao_class_register_index(r, index, chain, 0) ? value : 0;
+    return hao_class_register_index(r, index, 0) ? value : 0;
 }
 #endif

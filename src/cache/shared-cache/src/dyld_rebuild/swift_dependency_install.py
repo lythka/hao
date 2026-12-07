@@ -1,6 +1,6 @@
 """Prepare Swift payloads and register each ABI family's distinct lookup map."""
 import struct
-from .exports import require
+from .exports import Refusal, require
 from .image_indexes import swift_roots
 from .swift_graph import materialize_dependencies
 from .swift_kinds import constructor_keyed, kind_of
@@ -8,14 +8,52 @@ from .swift_metadata import emit_table
 from .witness_runtime import recipe as runtime_recipe
 
 
+def class_registration(result,family,allocation):
+    """The address points of the hao-added generic class records the runtime must register before a hit returns
+    them (swift-class-registration.h), after checking the table is complete and every superclass is ready.
+
+    A class row whose address lies in this build's metadata allocation is hao's, whether it was emitted for its own
+    key or is an alias (`existing`, `canonical_alias`) of one emitted for another key: listed once. A class row
+    outside it must be one of Apple's prespecialized entries (its key in the source table, not an alias): exempt,
+    Swift's behaviour unchanged. A listed record's superclass must be another listed record (registered first), or
+    image-backed: a static class or an Apple entry (the runtime checks the image is loaded). Refused until accepted."""
+    rows=[r for r in result['records'] if r.get('abi_family')=='generic-class']
+    if not rows:
+        return []
+    from .swift_class import NATIVE_CLASS_RECORDS_ACCEPTED
+    require(NATIVE_CLASS_RECORDS_ACCEPTED,
+            f'the catalog holds {len(rows)} hao-added generic class records; they are not shipped until review '
+            'accepts their registration before return (the metadata contract, section 4.3)')
+    end=allocation+len(result['data'])
+    base=result['roots']['base']
+    original={tuple(k) for k in result['original']}
+    listed=set()
+    for r in rows:
+        if allocation<=r['address']<end:
+            listed.add(r['address'])
+        else:
+            require(r.get('existing') and not r.get('canonical_alias') and tuple(r['key']) in original,
+                    f'class record {r["id"]} lies outside the allocation but is not an Apple entry')
+    from .swift_metadata import References
+    refs=References(family)
+    targets={p['address']:p['target'] for p in result['pointers']}
+    apple={base+v for values in result['original'].values() for v in values}
+    for address in sorted(listed):
+        superclass=targets.get(address+8)
+        require(superclass is not None,f'class record at {address:#x} has no superclass relocation')
+        if superclass in listed or superclass in apple:
+            continue
+        try:
+            refs.encode(superclass)
+        except Refusal:
+            require(False,f'class record at {address:#x}: superclass {superclass:#x} is neither a listed record nor '
+                    'image-backed')
+    return sorted(listed)
+
+
 def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
     result=materialize_dependencies(catalog,family,layout['swift_metadata']['address'])
-    # hao-added generic class records (not Apple's existing entries): registered before a hit returns them.
-    classes=sorted(r['address'] for r in result['records'] if r.get('abi_family')=='generic-class' and not r['existing'])
-    from .swift_class import NATIVE_CLASS_RECORDS_ACCEPTED
-    require(not classes or NATIVE_CLASS_RECORDS_ACCEPTED,
-            f'the catalog holds {len(classes)} hao-added generic class records; they are not shipped until review '
-            'accepts their registration before return (METADATA-CONTRACT 4.3)')
+    classes=class_registration(result,family,layout['swift_metadata']['address'])
     roots=result['roots'];base=roots['base']
     metadata,metadata_lookup=emit_table(result['metadata_entries'],output/'metadata')
     _,tables=swift_roots(family)
@@ -49,9 +87,12 @@ def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
         from .swift_metadata import References
         refs=References(family)
         installed={r['id']:r['address'] for r in result['records']}
+        # native class records are never named by a guest record (guest_records.entry, the metadata contract 4.3)
+        native_classes=frozenset(r['id'] for r in result['records'] if r.get('abi_family')=='generic-class')
         entries,images=[],set()
         for path in guest_catalogs:
-            blob,used,report=guest_entry(_json.loads(_Path(path).read_text()),refs.decode,refs.base,installed)
+            blob,used,report=guest_entry(_json.loads(_Path(path).read_text()),refs.decode,refs.base,installed,
+                                         native_classes=native_classes)
             guest_reports.append(dict(report,catalog=str(path)))
             if blob:entries.append(blob);images.update(used)
         region=build_region(entries,sorted(images))

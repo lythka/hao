@@ -39,12 +39,16 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed, packs=False, classes=False):
+def entry(catalog, decode, base, installed, packs=False, classes=False, native_classes=frozenset()):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
     the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
     PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them.
     CLASSES: the family's runtime admits generic class records (entry feature FEATURE_CLASSES); without it they are
-    left out, with everything naming them, and the app's other records keep a feature-free entry."""
+    left out, with everything naming them, and the app's other records keep a feature-free entry.
+    NATIVE_CLASSES: identities of the native catalog's generic class records. A guest record naming one (a
+    catalog_record reference in its key or pointers) would embed a class the cache runtime registers only when its
+    own lookup returns it (swift-class-registration.h): it is left out, with everything depending on it (the metadata
+    contract, section 4.3); the report counts them (`native_class`)."""
     require(catalog.get('kind') == 'hao-guest-metadata-catalog' and catalog.get('schema') == 2,
             'not a schema 2 guest metadata catalog')
     guest, cdhash, hash_type = app_identity(catalog)
@@ -60,7 +64,7 @@ def entry(catalog, decode, base, installed, packs=False, classes=False):
 
     def external(ref):
         if 'catalog_record' in ref:
-            return ref['catalog_record'] in installed
+            return ref['catalog_record'] in installed and ref['catalog_record'] not in native_classes
         if 'cache_object' in ref:
             return False                                   # a source-cache offset: never portable
         if 'guest' in ref:
@@ -93,7 +97,10 @@ def entry(catalog, decode, base, installed, packs=False, classes=False):
              for ref in r['key'] + [p['ref'] for p in r['pointers']] if 'owned' in ref}
     selected = [r for r in selected if r['record_kind'] not in PACKS or r['id'] in named]
     class_rows = sum(r['record_kind'] == 'generic-class' for r in selected)
-    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows)
+    naming = sum(any(r.get('catalog_record') in native_classes for r in row['key'] + [p['ref'] for p in row['pointers']])
+                 for row in records.values())
+    report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows,
+                  native_class=naming)
     if not selected:
         return None, [], report
     indices = {r['id']: i for i, r in enumerate(selected)}
@@ -164,10 +171,11 @@ def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classe
     try:
         refs = References(family)
         installed = installed_identities(native['records'] + native.get('witnesses', []), family, refs, by_id=True)
+        native_classes = frozenset(r['id'] for r in native['records'] if r.get('record_kind') == 'generic-class')
         entries, images, reports = [], set(), []
         for path in guest_catalogs:
             blob, used, report = entry(json.loads(Path(path).read_text()), refs.decode, refs.base, installed, packs,
-                                       classes)
+                                       classes, native_classes)
             reports.append(dict(report, catalog=str(path)))
             if blob:
                 entries.append(blob)

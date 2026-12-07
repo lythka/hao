@@ -118,6 +118,13 @@ def filter_catalog(catalog, layout, replay_lines, catalog_sha256):
     for index, (verdict, why) in verdicts.items():
         if verdict != 'passed':
             reasons.setdefault(why, []).append(laid[index])
+    # A record that embeds a generic class record other than as a class record's superclass would hand Swift that
+    # class without the runtime's registration (swift_class.class_edge_violations): left out with its dependents.
+    from .swift_class import class_edge_violations
+    already = {i for group in reasons.values() for i in group}
+    edges = sorted(i for i in class_edge_violations(catalog) if i not in already)
+    if edges:
+        reasons['class_edge'] = edges
     rejected = {i for group in reasons.values() for i in group}
     dropped = set(rejected)
     while True:

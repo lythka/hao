@@ -103,14 +103,23 @@ recorder's `coverage-run --classes` stops before the builder bundle, pinned rows
 **Registration before return.** Swift runs no completion for a prespecialization hit, so it never calls
 `objc_readClassPair` for one. The producer lists every hao-added class record (not Apple's entries) in the witness
 runtime's data page (`MetadataRuntime.classes`: sorted addresses, one state word each, `objc_readClassPair`,
-`sched_yield`, objc_image_info {0, 2}; `witness_runtime.recipe(classes=)`), and installs the metadata redirect
+`sched_yield`, `pthread_self`, `dyld_image_header_containing_address`, objc_image_info {0, 0} as Swift's own `swift_instantiateObjCClass`; `witness_runtime.recipe(classes=)`), and installs the metadata redirect
 whenever the list is non-empty. `hao_metadata_lookup` passes every hit through `hao_class_ready`
 (`tools/swift-class-registration.h`): a listed record is returned only after it was registered in this process
 (once; its listed superclass record first; other threads wait), and a record whose registration failed is never
-returned (0: Swift constructs the key). The runtime object marks this with `hao_class_registration`; the recipe
+returned (0: Swift constructs the key). A superclass that is not listed must lie in an image the process loaded; a
+lookup that re-enters on the registering thread is refused, not waited for. The runtime object marks this with `hao_class_registration`; the recipe
 refuses class records without it. `tests/test_class_registration.py` runs it against the real Swift and Objective-C
 runtimes on arm64 and x86_64 and through the compiled redirect (held registration: nothing returned; refusal: 0 for
 the record and its subclass, for good), and four mutants of the header each fail it.
+
+Only the lookup of the class record itself (or a listed subclass) registers it, so nothing else may embed one:
+`swift_class.class_edge_violations` (a record naming a class record other than as a class record's superclass) is
+left out with its dependents by swift-filter (`class_edge`) and refused by `swift_metadata.prepare`, and
+`guest_records.entry` leaves out a guest record naming a native class record (`native_class`). The entry point
+never downgrades a class-carrying catalog to the legacy table path; `class_registration` lists every class row inside
+the build's allocation (aliases once), exempts Apple's own entries only by their source-table keys, and refuses a
+superclass that is neither listed, Apple's nor image-backed.
 
 Everything else is checked before a record enters the catalog (the recorder's `coverage-run --classes`):
 - **Layout-string slot.** Swift never writes a class's layout-string word unless its descriptor has a layout string

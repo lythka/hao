@@ -308,7 +308,19 @@ def prepare(catalog, family, layout, output, runtime_toolchain=None, guest_catal
     if any(constructor_keyed(r) for r in catalog['records']):
         require(catalog.get('kind')=='swift-dependency-catalog' and runtime_toolchain is not None,
                 'metatype or Objective-C class wrapper catalog requires the dependency installer and source-built runtime toolchain')
-    if catalog.get('kind') == 'swift-dependency-catalog' and not catalog['witnesses'] and not any(
+    # Generic class records (CLASSES.md, the metadata contract section 4.3) are installed only by the dependency
+    # installer, whose runtime registers each before a lookup returns it; never through the legacy table path.
+    classes=[r for r in catalog['records'] if r.get('record_kind')=='generic-class']
+    if classes:
+        from .swift_class import NATIVE_CLASS_RECORDS_ACCEPTED, class_edge_violations
+        require(NATIVE_CLASS_RECORDS_ACCEPTED,
+                f'the catalog holds {len(classes)} generic class records; they are not shipped until review accepts '
+                'their registration before return (the metadata contract, section 4.3)')
+        require(catalog.get('kind')=='swift-dependency-catalog' and runtime_toolchain is not None,
+                'generic class records need the dependency installer and the source-built runtime that registers them')
+        violations=class_edge_violations(catalog)
+        require(not violations,f'{len(violations)} catalog records embed a class record other than as a superclass')
+    if catalog.get('kind') == 'swift-dependency-catalog' and not catalog['witnesses'] and not classes and not any(
             constructor_keyed(r) for r in catalog['records']):
         catalog=dict(catalog,schema=3,kind='swift-value-catalog')
     if catalog.get('kind') == 'swift-dependency-catalog' and runtime_toolchain:

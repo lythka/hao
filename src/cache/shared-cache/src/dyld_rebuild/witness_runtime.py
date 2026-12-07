@@ -180,6 +180,24 @@ def developer_link(toolchain,code_address,data_address,output):
 RUNTIME_BASE_BIAS = 4096
 
 
+def class_table(address,count):
+    """Where the class registration table lies in the runtime data page: COUNT record addresses, COUNT state words
+    (u32), COUNT owner words, the image info."""
+    states=address+8*count
+    owners=(states+4*count+7)&~7
+    image_info=owners+8*count
+    return dict(classes=address,states=states,owners=owners,image_info=image_info,end=image_info+8)
+
+
+def class_functions(family):
+    """objc_readClassPair, sched_yield, pthread_self, dyld_image_header_containing_address in FAMILY."""
+    from .runtime_probes import cached_symbols
+    return [cached_symbols(family,'/usr/lib/libobjc.A.dylib')['_objc_readClassPair'],
+            cached_symbols(family,'/usr/lib/system/libsystem_pthread.dylib')['_sched_yield'],
+            cached_symbols(family,'/usr/lib/system/libsystem_pthread.dylib')['_pthread_self'],
+            cached_symbols(family,'/usr/lib/system/libdyld.dylib')['_dyld_image_header_containing_address']]
+
+
 def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,existentials=False,functions=False,
            tuples=False,metadata_shapes=None,guest_region_size=0,classes=()):
     """CLASSES: the address points of hao-added generic class records; the metadata redirect registers each with
@@ -251,17 +269,14 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
             fields=[table,p['lookup'],entry,trampoline]
         if name=='metadata':
             # struct MetadataRuntime: mode, table, lookup, original, shapes, count, then the class registration
-            # (classes, count, states, objc_readClassPair, sched_yield, image info) laid out after the shapes.
+            # (swift-class-registration.h: classes, count, states, owners, objc_readClassPair, sched_yield,
+            # pthread_self, dyld_image_header_containing_address, image info) laid out after the shapes.
             fields=[p['mode'],table,p['lookup'],trampoline,shape_address]
             scalar_fields.append((config-data_address+40,struct.pack('<Q',len(metadata_shapes or ()))))
             if classes:
-                from .runtime_probes import cached_symbols
-                read_class=cached_symbols(family,'/usr/lib/libobjc.A.dylib')['_objc_readClassPair']
-                yield_=cached_symbols(family,'/usr/lib/system/libsystem_pthread.dylib')['_sched_yield']
-                class_address=shape_address+16*len(metadata_shapes or ())
-                states=class_address+8*len(classes)
-                image_info=(states+4*len(classes)+7)&~7
-                fields+=[None,class_address,None,states,read_class,yield_,image_info]
+                table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(classes))
+                fields+=[None,table_layout['classes'],None,table_layout['states'],table_layout['owners'],
+                         *class_functions(family),table_layout['image_info']]
                 scalar_fields.append((config-data_address+56,struct.pack('<Q',len(classes))))
         require(config>=data_address,'runtime configuration precedes data reservation')
         data_size=max(data_size,config-data_address+len(fields)*8)
@@ -285,15 +300,14 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
             scalar_fields.append((address-data_address+8,struct.pack('<II',types,count)))
         data_size=4096+len(metadata_shapes or ())*16
     if classes:
-        # sorted record addresses (relocated), one state word each (0: not registered in this process; the page is
-        # copy on write), then objc_image_info {0, 2}
+        # sorted record addresses (relocated), one state and one owner word each (0: not registered in this
+        # process; the page is copy on write), then objc_image_info {0, 0}
         ordered=sorted(set(classes))
         require(len(ordered)==len(classes),'a class record is listed twice for registration')
-        class_address=shape_address+16*len(metadata_shapes or ())
-        pointers.extend(dict(address=class_address+8*i,target=a) for i,a in enumerate(ordered))
-        image_info=(class_address+12*len(ordered)+7)&~7
-        scalar_fields.append((image_info-data_address,struct.pack('<II',0,2)))
-        data_size=image_info+8-data_address
+        table_layout=class_table(shape_address+16*len(metadata_shapes or ()),len(ordered))
+        pointers.extend(dict(address=table_layout['classes']+8*i,target=a) for i,a in enumerate(ordered))
+        scalar_fields.append((table_layout['image_info']-data_address,struct.pack('<II',0,0)))
+        data_size=table_layout['end']-data_address
     require(len(blob)<=layout['swift_runtime_code']['reserve'] and data_size<=layout['swift_runtime_data']['reserve'],
             'Swift runtime exceeds producer reservation')
     data=bytearray(data_size)
@@ -303,7 +317,8 @@ def recipe(family,toolchain,layout,output,*,metatypes=False,objc_wrappers=False,
                dict(reservation='swift_runtime_data',address=data_address,data=data.hex())],
         new_pointer_fields=pointers,byte_edits=patches,pointer_edits=[])
     result['class_registration']=dict(records=len(classes),
-                                      address=(shape_address+16*len(metadata_shapes or ())) if classes else None)
+                                      **(class_table(shape_address+16*len(metadata_shapes or ()),len(classes))
+                                         if classes else {}))
     result['guest_provider']=dict(version=PROVIDER_VERSION,address=extension,offset=extension-p['base'],size=PROVIDER_SIZE,
                                   region_offset=region_offset,region_size=guest_region_size if region_offset else 0)
     # make runtime-probes --runtime-recipe reads this to probe the redirected lookups (cache-use measurement).
