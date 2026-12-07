@@ -12,6 +12,9 @@ from dyld_rebuild import guest_region, runtime_abi as ra
 
 SNAP = json.loads((ROOT / 'tools/hao/runtime-abi.json').read_text())
 HEADER = (ROOT / 'tools/hao/swmd_provider.h').read_text()
+_PROVIDER = SNAP['abi']['include/hao/swmd_provider.h']
+VERSION = int(_PROVIDER['macros']['HAO_SWMD_PROVIDER_VERSION'])      # the recorded runtime's, not a constant
+PROVIDER_SIZE = sum({'uint32_t': 4}.get(t, 8) * n for t, _, n in _PROVIDER['structs']['hao_swmd_provider'])
 SOURCE = (ROOT / 'tools/hao/swmd_provider.c').read_text()
 
 
@@ -44,14 +47,16 @@ class RuntimeAbiTests(unittest.TestCase):
         self.assertIn('tools/hao/swmd_provider.h hao_swmd_provider.version: runtime uint32_t at 8, 4 bytes; '
                       'here uint64_t at 8, 8 bytes', diffs)
         self.assertTrue(any('hao_swmd_provider.head: runtime pointer at 16' in d for d in diffs), diffs)
-        self.assertIn('tools/hao/swmd_provider.h hao_swmd_provider: size runtime 40, here 48', diffs)
+        size = PROVIDER_SIZE
+        self.assertIn(f'tools/hao/swmd_provider.h hao_swmd_provider: size runtime {size}, here {size + 8}', diffs)
 
     def test_new_field_macro_and_prototype_drift_are_named(self):
         header = (HEADER.replace('uint64_t region_offset, region_size;', 'uint64_t region_offset, region_size, x;')
-                  .replace('#define HAO_SWMD_PROVIDER_VERSION 2u', '#define HAO_SWMD_PROVIDER_VERSION 3u')
+                  .replace(f'#define HAO_SWMD_PROVIDER_VERSION {VERSION}u', f'#define HAO_SWMD_PROVIDER_VERSION {VERSION + 1}u')
                   .replace('size_t count,\n', 'uint32_t count,\n'))
         diffs = ra.compare_vendored(SNAP, vendored(header))
-        self.assertIn("tools/hao/swmd_provider.h macro HAO_SWMD_PROVIDER_VERSION: runtime 2, here 3", diffs)
+        self.assertIn(f"tools/hao/swmd_provider.h macro HAO_SWMD_PROVIDER_VERSION: runtime {VERSION}, here {VERSION + 1}",
+                      diffs)
         self.assertTrue(any(d.startswith('tools/hao/swmd_provider.h hao_swmd_provider.x: not in the runtime')
                             for d in diffs), diffs)
         self.assertTrue(any(d.startswith('tools/hao/swmd_provider.h prototype hao_swmd_provider_find: runtime')
