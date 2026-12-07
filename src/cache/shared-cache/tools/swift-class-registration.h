@@ -1,0 +1,90 @@
+// Registration of hao-added generic class records before Swift receives them (the metadata contract, section 4.3,
+// CLASSES.md). Swift's GenericCacheEntry::allocate treats a prespecialization hit as Complete and runs no completion,
+// so it never calls objc_readClassPair for it. The cache's metadata redirect (swift-witness-runtime.c) therefore
+// passes every hit through hao_class_ready: a listed record is returned only after it was registered with
+// Objective-C in this process, once, its listed superclass record first; a record whose registration fails is never
+// returned (0: Swift constructs the key itself), now or later in the process.
+//
+// The table lives in the witness runtime's writable data page, so its state words are per process (copy on write).
+// Plain C with no library calls of its own: the cache runtime links it freestanding, and the host fixture
+// (tests/swift-class-registration.c) builds the same code for arm64 and x86_64.
+#ifndef SWIFT_CLASS_REGISTRATION_H
+#define SWIFT_CLASS_REGISTRATION_H
+#include <stddef.h>
+#include <stdint.h>
+
+enum { HAO_CLASS_NEW = 0, HAO_CLASS_REGISTERING = 1, HAO_CLASS_REGISTERED = 2, HAO_CLASS_REFUSED = 3 };
+enum { HAO_CLASS_CHAIN = 64 };      // superclass records followed at most
+
+typedef const void *HaoClassRegister(const void *cls, const void *image_info);    // objc_readClassPair
+typedef int HaoClassYield(void);                                                    // sched_yield
+
+struct HaoClassRegistration {
+    const uintptr_t *classes;       // the records' address points, sorted ascending, unique
+    size_t count;
+    uint32_t *states;               // one per record, HAO_CLASS_NEW in the cache file
+    HaoClassRegister *register_class;
+    HaoClassYield *yield;
+    const void *image_info;         // objc_image_info {0, 2}, as swift_instantiateObjCClass passes
+};
+
+static inline size_t hao_class_index(const struct HaoClassRegistration *r, uintptr_t value) {
+    size_t low = 0, high = r->count;
+    while (low < high) {
+        size_t mid = low + (high - low) / 2;
+        if (r->classes[mid] < value) low = mid + 1;
+        else high = mid;
+    }
+    return low < r->count && r->classes[low] == value ? low : r->count;
+}
+
+static inline void hao_class_wait(const struct HaoClassRegistration *r) {
+    if (r->yield) { r->yield(); return; }
+#if defined(__x86_64__)
+    __builtin_ia32_pause();
+#elif defined(__arm64__) || defined(__aarch64__)
+    __asm__ volatile("yield");
+#endif
+}
+
+// 1 when record INDEX is registered in this process (registering it now if no thread has), else 0. CHAIN holds the
+// records this thread is registering (a superclass edge back into it would wait on itself: refused instead).
+static inline int hao_class_register_index(const struct HaoClassRegistration *r, size_t index, size_t *chain, unsigned depth) {
+    uint32_t *state = &r->states[index];
+    for (;;) {
+        uint32_t now = __atomic_load_n(state, __ATOMIC_ACQUIRE);
+        if (now == HAO_CLASS_REGISTERED) return 1;
+        if (now == HAO_CLASS_REFUSED) return 0;
+        if (now == HAO_CLASS_NEW) {
+            uint32_t expected = HAO_CLASS_NEW;
+            if (__atomic_compare_exchange_n(state, &expected, HAO_CLASS_REGISTERING, 0, __ATOMIC_ACQ_REL,
+                                            __ATOMIC_ACQUIRE))
+                break;
+            continue;
+        }
+        for (unsigned i = 0; i < depth; i++)
+            if (chain[i] == index) return 0;            // this thread holds it: a cycle, never a valid chain
+        hao_class_wait(r);                              // another thread is registering it
+    }
+    const uintptr_t *metadata = (const uintptr_t *)r->classes[index];
+    int ok = depth < HAO_CLASS_CHAIN && r->register_class != 0;
+    if (ok) {
+        chain[depth] = index;
+        size_t super = hao_class_index(r, metadata[1]);
+        if (super < r->count) ok = hao_class_register_index(r, super, chain, depth + 1);
+    }
+    if (ok) ok = r->register_class(metadata, r->image_info) == (const void *)metadata;
+    __atomic_store_n(state, ok ? HAO_CLASS_REGISTERED : HAO_CLASS_REFUSED, __ATOMIC_RELEASE);
+    return ok;
+}
+
+// VALUE (a metadata lookup hit) when it is not a listed record or the record is registered in this process; 0 when
+// the record's registration failed (the caller returns 0: Swift constructs the key).
+static inline const void *hao_class_ready(const struct HaoClassRegistration *r, const void *value) {
+    if (!r->count || !value) return value;
+    size_t index = hao_class_index(r, (uintptr_t)value);
+    if (index == r->count) return value;
+    size_t chain[HAO_CLASS_CHAIN];
+    return hao_class_register_index(r, index, chain, 0) ? value : 0;
+}
+#endif

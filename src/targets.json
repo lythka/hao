@@ -1727,6 +1727,7 @@
     "/src/cache/shared-cache/tools/swift-witness-relocate.c",
     "/src/cache/shared-cache/tools/swift-witness-runtime.c",
     "/src/cache/shared-cache/tools/swift-witness-runtime.h",
+    "/src/cache/shared-cache/tools/swift-class-registration.h",
     "/src/cache/shared-cache/tools/hao/swmd_provider.h",
     "/src/cache/shared-cache/tools/hao/swmd_provider.c",
     "/src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py",

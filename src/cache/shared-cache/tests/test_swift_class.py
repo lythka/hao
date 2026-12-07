@@ -168,6 +168,32 @@ class SwiftClassTests(unittest.TestCase):
         self.assertEqual(read(name, 6), b'value\0')
         self.assertEqual(read(ptr(ivars + 24), 2), b'q\0')
 
+    def test_unwritten_layout_string_slot_is_zero_in_the_record(self):
+        # Swift never writes a class's layout-string slot unless its descriptor has a layout string; whatever the
+        # allocator left there is not part of the metadata, so the record holds 0 (as Apple's entries do).
+        raw = copy.deepcopy(self.capture)
+        raw[2]['words'][0] = raw[3]['words'][0] = 0x0dc8f6ae6de8e645
+        catalog, report = self.normalize(raw)
+        self.assertEqual(report['entries'][0]['status'], 'included')
+        for record in catalog['records']:
+            self.assertEqual(bytes.fromhex(record['data'])[:8], bytes(8), record['name'])
+            self.assertNotIn(0, [p['offset'] for p in record['pointers']])
+        data, pointers, _, _, out, _ = self.emit(catalog)
+        self.assertEqual({r['name']: r.get('abi_family') for r in out}, {'Base': 'generic-class', 'Sub': 'generic-class'})
+        read, ptr = self.installed(data, pointers)
+        for r in out:
+            self.assertEqual(check_record(read, ptr, r['address'], empty_cache=EMPTY), [], r['name'])
+
+    def test_a_layout_string_is_refused(self):
+        for desc in (BASE_DESC, SUB_DESC):                                # HasLayoutString (kind flag bit 4)
+            struct.pack_into('<I', self.memory, desc - BASE,
+                             struct.unpack_from('<I', self.memory, desc - BASE)[0] | 1 << 20)
+        raw = copy.deepcopy(self.capture)
+        raw[2]['words'][0] = 0x1a00 + SLIDE
+        _, report = self.normalize(raw)
+        self.assertEqual(report['entries'][0]['status'], 'unsupported')
+        self.assertIn('layout string', report['entries'][0]['reason'])
+
     def test_unknown_member_word_refuses_the_closure(self):
         struct.pack_into('<H', self.memory, 0x1900 + 38 - BASE, 24)      # one extra-data word past the RO data
         raw = copy.deepcopy(self.capture)
@@ -214,6 +240,17 @@ class SwiftClassTests(unittest.TestCase):
         struct.pack_into('<Q', data, base + 32 - OUT, 0x9602)
         read, ptr = self.installed(data, pointers)
         self.assertTrue(any('realized' in p for p in check_record(read, ptr, base, empty_cache=EMPTY)))
+
+    def test_no_family_with_hao_class_records_until_accepted(self):
+        # The metadata contract, section 4.3, and its review: the producer refuses to install hao-added class records.
+        from dyld_rebuild import swift_class, swift_dependency_install
+        self.assertFalse(swift_class.NATIVE_CLASS_RECORDS_ACCEPTED)
+        result = dict(roots=dict(base=0), records=[dict(kind='metadata', abi_family='generic-class', existing=False,
+                                                        address=0x5018)])
+        with patch.object(swift_dependency_install, 'materialize_dependencies', return_value=result):
+            with self.assertRaises(Refusal) as refused:
+                swift_dependency_install.prepare(dict(), None, dict(swift_metadata=dict(address=0x5000)), None, None)
+        self.assertIn('4.3', str(refused.exception))
 
     @unittest.skipUnless(os.environ.get('SWIFT_CLASS_CACHE'), 'set SWIFT_CLASS_CACHE to an x86_64 26B131 cache')
     def test_apple_prespecialized_classes_read_back(self):

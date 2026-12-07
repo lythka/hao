@@ -187,6 +187,9 @@ def prepare_metadata(preparation_report, structural_manifest, output, *, prepara
                 swift_sizes['swift_guest_records']=max(4096,len(region)+16*64)
                 metatypes=sum(constructor_keyed(r) for r in catalog['records'])
                 if metatypes:swift_sizes['swift_metatype_table']=tables['metatype']
+                classes=sum(r.get('record_kind')=='generic-class' for r in catalog['records'])
+                if classes:      # the registration table: an address and a state word per record, image info
+                    swift_sizes['swift_runtime_data']+=12*classes+16
                 if 'normalized' in tables:
                     swift_sizes['swift_normalized_table']=tables['normalized']
                     descriptors={json.dumps(r['key'][0],sort_keys=True) for r in catalog['records']

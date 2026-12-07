@@ -16,6 +16,11 @@ import struct
 
 from .exports import Refusal, require
 
+# hao-added generic class records in a native catalog: not shipped until review accepts their per-process
+# registration before return (the metadata contract, section 4.3, and its review, binding). Until then no
+# family is built with one (swift_dependency_install.prepare) and the recorder's coverage-run stops before the builder.
+NATIVE_CLASS_RECORDS_ACCEPTED = False
+
 CLASS_KIND = 16
 HEADER_WORDS = 10          # isa, superclass, cache[2], data, flags, size, class size, description, ivar destroyer
 OBJC_CLASS_WORDS = 5       # metaclass object: isa, superclass, cache[2], data
@@ -205,8 +210,12 @@ def generic_class(row, address, reference, refs, slide):
     def own(word, target_word, low=0):
         keep(word, dict(local=8 * target_word + low))
     empty = refs.encode(unslid(row['empty_cache']))
-    # Prefix: layout string, heap destroyer, value witnesses.
+    # Prefix: layout string, heap destroyer, value witnesses. Swift never writes the layout-string slot of a class
+    # whose descriptor has no layout string (initializeClassMetadataFromPattern; the allocator's earlier bytes stay
+    # there) and nothing reads it: the record holds 0 there, as Apple's prespecialized classes do.
     for word in range(point - layout['negative'], point - 2):
+        if word == point - 3 and not layout['layout_string']:
+            words[word] = 0
         require(not words[word], 'class layout string or unknown prefix word')
         local.add(word)
     image(point - 2, executable=True, nullable=False)

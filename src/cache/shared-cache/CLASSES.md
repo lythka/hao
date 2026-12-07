@@ -94,6 +94,37 @@ Refused for now, each reported per root: resilient superclasses and negative imm
 known only at run time: 10 of Apple's entries), singleton or foreign initialization anywhere in the
 chain, packs and values.
 
+## The native catalog path (2026-12-07)
+
+**Not shipped yet.** `swift_class.NATIVE_CLASS_RECORDS_ACCEPTED` is False until review accepts the metadata
+contract, section 4.3: `swift_dependency_install.prepare` refuses a catalog holding a hao-added class record, and the
+recorder's `coverage-run --classes` stops before the builder bundle, pinned rows and family.
+
+**Registration before return.** Swift runs no completion for a prespecialization hit, so it never calls
+`objc_readClassPair` for one. The producer lists every hao-added class record (not Apple's entries) in the witness
+runtime's data page (`MetadataRuntime.classes`: sorted addresses, one state word each, `objc_readClassPair`,
+`sched_yield`, objc_image_info {0, 2}; `witness_runtime.recipe(classes=)`), and installs the metadata redirect
+whenever the list is non-empty. `hao_metadata_lookup` passes every hit through `hao_class_ready`
+(`tools/swift-class-registration.h`): a listed record is returned only after it was registered in this process
+(once; its listed superclass record first; other threads wait), and a record whose registration failed is never
+returned (0: Swift constructs the key). The runtime object marks this with `hao_class_registration`; the recipe
+refuses class records without it. `tests/test_class_registration.py` runs it against the real Swift and Objective-C
+runtimes on arm64 and x86_64 and through the compiled redirect (held registration: nothing returned; refusal: 0 for
+the record and its subclass, for good), and four mutants of the header each fail it.
+
+Everything else is checked before a record enters the catalog (the recorder's `coverage-run --classes`):
+- **Layout-string slot.** Swift never writes a class's layout-string word unless its descriptor has a layout string
+  (`initializeClassMetadataFromPattern`); the record holds 0 there (Apple's entries do), whatever the allocator left
+  in the capture. A class with a layout string is refused.
+- **Native equality in the replay.** The recorder's replay compares each class record word for word with Swift's own
+  second construction of its key in the replay process (the descriptor's instantiation and completion functions,
+  outside the metadata cache), then realizes it and reads it back through Objective-C (superclass, instance size,
+  ivar offsets, its lazy name looked up by `objc_lookUpClass`). Its `class_check` lines are the evidence:
+  `swift_filter.classify` rejects a class record (`abi_family: generic-class` in the layout, `swift_kinds.abi_tag`)
+  without a passing one (`class_check`), with everything that refers to it.
+- **Installed readback.** `swift_installed.records` requires `check_record` of every installed class record (and
+  the installed replay repeats the native comparison against the installed family).
+
 ## Pending on the target
 
 - **Capture Control Center's classes.** Recipes from the warm trace against 31DA2287, both checked the same

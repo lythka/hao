@@ -10,6 +10,12 @@ from .witness_runtime import recipe as runtime_recipe
 
 def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
     result=materialize_dependencies(catalog,family,layout['swift_metadata']['address'])
+    # hao-added generic class records (not Apple's existing entries): registered before a hit returns them.
+    classes=sorted(r['address'] for r in result['records'] if r.get('abi_family')=='generic-class' and not r['existing'])
+    from .swift_class import NATIVE_CLASS_RECORDS_ACCEPTED
+    require(not classes or NATIVE_CLASS_RECORDS_ACCEPTED,
+            f'the catalog holds {len(classes)} hao-added generic class records; they are not shipped until review '
+            'accepts their registration before return (METADATA-CONTRACT 4.3)')
     roots=result['roots'];base=roots['base']
     metadata,metadata_lookup=emit_table(result['metadata_entries'],output/'metadata')
     _,tables=swift_roots(family)
@@ -52,7 +58,7 @@ def prepare(catalog,family,layout,output,toolchain,guest_catalogs=()):
         read_region(region)
         require(len(region)<=layout['swift_guest_records']['reserve'],'guest-record region exceeds its reservation')
         blobs.append(dict(reservation='swift_guest_records',address=layout['swift_guest_records']['address'],data=region.hex()))
-    runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,
+    runtime=runtime_recipe(family,toolchain,layout,output/'runtime',metatypes='metatype' in present,classes=classes,
                            objc_wrappers='objc-class-wrapper' in present,existentials='existential' in present,
                            functions='function' in present,tuples='tuple' in present,
                            metadata_shapes=result['metadata_shapes'],guest_region_size=len(region))

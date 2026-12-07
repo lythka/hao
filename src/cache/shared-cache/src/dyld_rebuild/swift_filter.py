@@ -30,8 +30,10 @@ class EvidenceError(ValueError):
 def classify(layout, replay_lines):
     """{layout index: (verdict, reason)} for every record the replay layout holds. A record passes only with its own
     passing result: a direct identity match, and for a witness an ordinary lookup that adopted a catalog witness.
-    Everything else is rejected with its reason: an identity failure, a non-direct result, an uncovered witness
-    (the runtime's own witness answered the ordinary lookup), an invalid ordinary result, or no result at all."""
+    Everything else is rejected with its reason: an identity failure, a non-direct result, a generic class record
+    without a passing class check (equal to Swift's own construction of its key, realized and read back through
+    Objective-C), an uncovered witness (the runtime's own witness answered the ordinary lookup), an invalid ordinary
+    result, or no result at all."""
     try:
         events = [json.loads(line) for line in replay_lines if line.strip()]
     except json.JSONDecodeError as error:
@@ -39,9 +41,9 @@ def classify(layout, replay_lines):
     if not events or 'record' in events[-1] or events[-1].get('complete') is not True:
         raise EvidenceError('replay did not run to its end (no complete footer)')
     footer, records = events[-1], layout['records']
-    results, failed = {}, set()
+    results, failed, classes = {}, set(), {}
     for event in events:
-        for field in ('record', 'identity_failure'):
+        for field in ('record', 'identity_failure', 'class_check'):
             if field in event:
                 index = event[field]
                 if type(index) is not int or not 0 <= index < len(records):
@@ -50,6 +52,10 @@ def classify(layout, replay_lines):
             results.setdefault(event['record'], []).append(event)
         if 'identity_failure' in event:
             failed.add(event['identity_failure'])
+        if 'class_check' in event:
+            if event['class_check'] in classes:
+                raise EvidenceError(f'replay repeats the class check of record {event["class_check"]}')
+            classes[event['class_check']] = event
     verdicts = {}
     for index, record in enumerate(records):
         rows = results.get(index, [])
@@ -59,6 +65,11 @@ def classify(layout, replay_lines):
             verdicts[index] = ('rejected', 'no_result')
         elif any(row.get('direct') is not True for row in rows):
             verdicts[index] = ('rejected', 'not_direct')
+        elif record.get('abi_family') == 'generic-class' and not (
+                classes.get(index, {}).get('native') is True and classes.get(index, {}).get('objc') is True):
+            # Served as Complete with no completion (CLASSES.md): the record must equal Swift's own construction of
+            # its key and be realized and read back through Objective-C, else it is refused.
+            verdicts[index] = ('rejected', 'class_check')
         elif record['kind'] == 'protocol-witness':
             row = rows[-1]
             if row.get('ordinary_source') == 'runtime':
@@ -72,6 +83,12 @@ def classify(layout, replay_lines):
                 verdicts[index] = ('rejected', 'ordinary_invalid')
         else:
             verdicts[index] = ('passed', None)
+    if any(records[i].get('abi_family') != 'generic-class' for i in classes):
+        raise EvidenceError('replay has a class check for a record the layout does not hold as a class')
+    if 'class_failures' in footer and footer['class_failures'] != sum(
+            1 for event in classes.values() if not (event.get('native') is True and event.get('objc') is True)):
+        raise EvidenceError(f'replay footer reports {footer["class_failures"]} class failures; the class checks show '
+                            'another number')
     reported = footer.get('failures')
     if reported is not None and reported != sum(1 for v, why in verdicts.values()
                                                  if why in ('identity_failure', 'not_direct')):

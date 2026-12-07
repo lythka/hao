@@ -57,6 +57,35 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(report['rejected'], {'identity_failure': ['a']})
         self.assertEqual(report['dependents'], ['b'])
 
+    def class_fixture(self):
+        catalog, layout = fixture()
+        layout['records'][2]['abi_family'] = 'generic-class'          # c is a generic class record
+        return catalog, layout
+
+    def test_class_record_passes_only_with_its_class_check(self):
+        catalog, layout = self.class_fixture()
+        check = line(class_check=2, native=True, objc=True)
+        out, report = filter_catalog(catalog, layout, PASS + [check, line(complete=True, failures=0, class_failures=0)])
+        self.assertEqual(report['stage'], 'passed')
+        for lines, footer_failures in (([], None),                                          # no check (old replay)
+                                       ([line(class_check=2, native=False, objc=False, reason='x')], 1),
+                                       ([line(class_check=2, native=True, objc=False, reason='y')], 1)):
+            with self.subTest(lines=lines):
+                tail = line(complete=True, failures=0, **({} if footer_failures is None else
+                                                           dict(class_failures=footer_failures)))
+                out, report = filter_catalog(catalog, layout, PASS + lines + [tail])
+                self.assertEqual(report['rejected'], {'class_check': ['c']})
+                self.assertEqual(report['dependents'], ['w'])                # the witness refers to c
+
+    def test_class_evidence_must_match_the_layout_and_the_footer(self):
+        catalog, layout = self.class_fixture()
+        for lines, tail in (([line(class_check=0, native=True, objc=True)], line(complete=True, failures=0)),
+                            ([line(class_check=2, native=True, objc=True)] * 2, line(complete=True, failures=0)),
+                            ([line(class_check=2, native=False, objc=False)], line(complete=True, failures=0,
+                                                                                  class_failures=0))):
+            with self.subTest(lines=lines), self.assertRaises(EvidenceError):
+                filter_catalog(catalog, layout, PASS + lines + [tail])
+
     def test_empty_replay_is_refused(self):
         catalog, layout = fixture()
         with self.assertRaises(EvidenceError):

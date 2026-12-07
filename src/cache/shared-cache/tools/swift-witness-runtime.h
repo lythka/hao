@@ -104,6 +104,7 @@ struct MetadataShape {
   uint32_t types, count;
 };
 typedef const void *MetadataOriginal(const void *, const void *const *);
+#include "swift-class-registration.h"
 struct MetadataRuntime {
   const uint32_t *mode;
   const void *table;
@@ -111,6 +112,8 @@ struct MetadataRuntime {
   MetadataOriginal *original;
   const struct MetadataShape *shapes;
   size_t count;
+  // hao-added generic class records, registered with Objective-C before a hit returns them (METADATA-CONTRACT 4.3)
+  struct HaoClassRegistration classes;
 };
 extern struct MetadataRuntime hao_metadata_runtime;
 const void *hao_metadata_lookup(const void *, const void *const *);
