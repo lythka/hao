@@ -144,6 +144,8 @@ class MetadataGraph:
                         return dict(kind='local', offset=ref['local'])
                     if 'scalar' in ref:      # a key word that is a value, such as a function type's flags
                         return dict(kind='scalar', value=ref['scalar'])
+                    if 'count' in ref:       # a parameter pack's shape-class length
+                        return dict(kind='count', value=ref['count'])
                     return binary_reference(ref, self.architecture)
                 self.document['objects'][key] = dict(
                     family=family, key=[typed(r) for r in row['key']],
@@ -169,6 +171,8 @@ class MetadataGraph:
                             return dict(local=value['offset'])
                         if value['kind'] == 'scalar':
                             return dict(scalar=value['value'])
+                        if value['kind'] == 'count':
+                            return dict(count=value['value'])
                         return {k: v for k, v in value.items() if k not in ('kind', 'architecture')}
                     return dict(deepcopy(node['attributes']), key=[ref(r) for r in node['key']],
                                 data=node['payload']['data'], metadata_offset=node['payload']['address_point'],

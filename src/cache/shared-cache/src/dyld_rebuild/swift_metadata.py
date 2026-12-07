@@ -120,6 +120,9 @@ class References:
         if 'scalar' in ref:
             require(type(ref['scalar']) is int and 0 <= ref['scalar'] < 1 << 32, 'invalid Swift scalar key word')
             return self.base + ref['scalar']
+        if 'count' in ref:      # a parameter pack's shape-class length: a literal key word, as a scalar
+            require(type(ref['count']) is int and 0 <= ref['count'] <= 63, 'invalid pack shape length')
+            return self.base + ref['count']
         lo, hi, _, image_uuid, protection = self.sections[(ref['image'], ref['segment'], ref['section'])]
         require(ref['image_uuid'] == image_uuid, 'Swift runtime capture belongs to a different Mach-O build: ' + ref['image'])
         offset = ref['offset']
