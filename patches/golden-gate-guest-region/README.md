@@ -10,6 +10,11 @@ The row `swift_guest_region_26B131` is made by `pipeline/guest-region FAMILY` fr
 Swift catalog and the guest catalog rows listed in `pipeline/cache-rebuild/26B131-guests.txt`; it rewrites the row and
 this recipe's declared path. Rerun it whenever the family or a guest catalog changes.
 
+Generic class records (a guest catalog's `generic-class` rows) go into the file only when the build spec sets
+`"guest_class_records": true` (`make guest-region --class-records`): an entry holding them sets graph feature bit 0,
+which a runtime refuses unless it admits class records (hao-runtime with class-record admission; older runtimes then
+refuse that app's whole entry). Set it only together with a pinned runtime that admits them.
+
 ## Revisions
 - r2 2026-12-07 Region file for family 4E5F74CE (Control Center 5311 of 5535 records, MenuBarAgent 1652 of 1976).
 - r1 2026-12-07 Region file for family 3CC4DDC9 (Control Center 4959 of 5488 records, MenuBarAgent 1631 of 1954).
