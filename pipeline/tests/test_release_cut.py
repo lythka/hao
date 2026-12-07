@@ -18,7 +18,7 @@ R = runpy.run_path(str(TOP / 'pipeline' / 'release-cut'))
 ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131.json'
 RELEASE_ASSEMBLY = TOP / 'pipeline/assemblies/mbp92-26B131-beta-v0.0.1.json'
 DEV_ASSEMBLY = TOP / 'pipeline/assemblies/dev-mbp92-26B131-beta-v0.0.1.json'
-CONTENT = {'ours', 'made-on-mac', 'download', 'harvested', 'in-checkout', 'dev-local', 'pending'}
+CONTENT = {"ours", "made-on-mac", "download", "harvested", "in-checkout", "dev-local", "private-input", "pending"}
 STORE = (TOP / 'store/artifacts').is_dir()
 
 
@@ -393,6 +393,52 @@ class HarvestedAssets(unittest.TestCase):
         # owner 2026-11-15: all four harvested rows, as public assets, for MacBookPro9,2 only
         targets = {k: v for k, v in R['settings']()['harvested_assets'].items() if not k.startswith('_')}
         self.assertEqual(targets, {'mbp92': True})
+
+
+class PrivateInputs(unittest.TestCase):
+    """The apps' capture catalogs are private inputs (owner, 2026-12-07): never published, never named by a release;
+    the region file made from them ships as a harvested file, for the MacBookPro9,2 only, after its check passes."""
+
+    def test_capture_catalogs_are_private_and_no_assembly_reaches_one(self):
+        data = R['classes']()
+        catalogs = {r for r in data if r.startswith('swift_guest_catalog_')}
+        self.assertTrue(catalogs)
+        for row in catalogs:
+            self.assertEqual(data[row]['class'], 'private-input', row)
+            self.assertNotIn('publish', data[row], row)
+        private = {r for r, e in data.items() if e.get('class') == 'private-input'}
+        for assembly in sorted((TOP / 'pipeline/assemblies').glob('*.json')):
+            with self.subTest(assembly=assembly.name):
+                self.assertEqual({r for r, _ in R['release_rows'](assembly)} & private, set())
+
+    def test_the_region_is_a_checked_harvested_file(self):
+        e = R['classes']()['swift_guest_region_26B131']
+        self.assertEqual((e['class'], e['publish']), ('harvested', 'file'))
+        self.assertTrue(e['check'].startswith('pipeline/guest-region --check'))
+        recipe = json.loads((TOP / 'patches/golden-gate-guest-region/patch.json').read_text())
+        self.assertTrue(recipe.get('optional'))         # a cut that does not ship it still builds
+
+    def test_a_failing_check_names_the_row(self):
+        self.assertIsNone(R['run_check']('r', 'pipeline/guest-region --classify'))     # every row classed: a no-op
+        self.assertIn('r: its check', R['run_check']('r', 'pipeline/guest-region --no-such-option'))
+
+    @unittest.skipUnless(STORE, 'needs the store')
+    def test_a_release_naming_a_catalog_is_refused_and_the_region_ships_for_the_9_2(self):
+        from unittest import mock
+        g = R['build_release'].__globals__
+        rows, checks = g['release_rows'], []
+        with mock.patch.dict(g, release_rows=lambda a: list(rows(a)) + [('swift_guest_catalog_dock', None)],
+                             run_check=lambda row, command: checks.append((row, command))):
+            rel, problems = R['build_release'](RELEASE_ASSEMBLY, 'v0.1.0', None, channel='dev')
+            self.assertIn('swift_guest_catalog_dock: private input', '\n'.join(problems))
+            self.assertNotIn('swift_guest_catalog_dock', json.dumps(rel))
+            self.assertEqual(rel['target'], 'mbp92')
+            region = [x for x in rel['assets'] if x['row'] == 'swift_guest_region_26B131']
+            self.assertEqual([(x['format'], x['harvested']) for x in region], [('file', True)])
+            self.assertEqual([c[0] for c in checks], ['swift_guest_region_26B131'])
+            rel, _ = R['build_release'](RELEASE_ASSEMBLY, 'v0.1.0', None, channel='dev', harvested_assets=False)
+            self.assertIn('swift_guest_region_26B131', rel['harvested'])
+            self.assertNotIn('swift_guest_region_26B131', [x['row'] for x in rel['assets']])
 
 
 class Write(unittest.TestCase):

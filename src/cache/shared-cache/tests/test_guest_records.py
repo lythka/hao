@@ -63,6 +63,47 @@ class GuestRecordTests(unittest.TestCase):
         none, images, report = self.build(catalog(stale))
         self.assertEqual((none, images, report['selected']), (None, [], 0))
 
+    def test_report_names_why_and_what_is_missing(self):
+        """Report version 2: each left-out record's reason and the missing dependencies behind it, by portable
+        identity; dependents are counted apart (blocks / only), the root itself is not its own dependent."""
+        good = record('good', 'generic-value', [IMAGE, GUEST])
+        stale = record('stale', 'generic-value', [IMAGE, GUEST], [dict(offset=8, ref=dict(cache_object=0x5000, cache_uuid='x'))])
+        on_stale = record('on-stale', 'protocol-witness', [dict(owned='stale'), IMAGE])
+        unknown = record('unknown', 'generic-value', [IMAGE, GUEST], [dict(offset=8, ref=dict(catalog_record='missing'))])
+        arg = record('arg', 'generic-value', [IMAGE, IMAGE])                # Array<Int>: native-only
+        nat = record('nat', 'generic-value', [IMAGE, dict(owned='arg')])    # Optional<Array<Int>>: native-only
+        on_nat = record('on-nat', 'generic-value', [IMAGE, GUEST, dict(owned='nat')])
+        on_both = record('on-both', 'protocol-witness', [dict(owned='on-nat'), dict(owned='stale')])
+        foreign = record('foreign', 'generic-value', [IMAGE, dict(GUEST, cdhash=OTHER['cdhash'])])
+        _, _, report = self.build(catalog(good, stale, on_stale, unknown, arg, nat, on_nat, on_both, foreign))
+        self.assertEqual(report['report_version'], 2)
+        self.assertEqual((report['selected'], report['left_out']), (1, 8))         # the version 1 counts, unchanged
+        self.assertEqual(report['left_out_by_reason'], {'unnamed cache object': 1, 'dependent': 3,
+                                                        'catalog record not installed': 1, 'native-only': 2,
+                                                        'another app': 1})
+        rows = {r[0]: (r[1], [report['missing'][i] for i in r[2]]) for r in report['left_out_records']}
+        missing = {m.get('record') or m.get('catalog_record') or m.get('cache_object'): m for m in report['missing']}
+        self.assertEqual(missing[0x5000]['reason'], 'unnamed cache object')
+        self.assertEqual(missing[0x5000]['named_by'], [dict(record='stale', name='stale', where='pointer 0x8')])
+        self.assertEqual((missing[0x5000]['blocks'], missing[0x5000]['only']), (3, 2))   # stale, on-stale; on-both too
+        self.assertEqual(missing['missing']['reason'], 'catalog record not installed')
+        self.assertEqual(missing['nat']['key'], [{k: IMAGE[k] for k in ('image', 'image_uuid', 'segment', 'section',
+                                                                        'offset')}, dict(record='arg')])
+        self.assertEqual((missing['nat']['blocks'], missing['nat']['blocks_app'], missing['nat']['only']), (2, 2, 1))
+        self.assertNotIn('arg', missing)          # asked for with nat's closure, blocks nothing itself: counted only
+        self.assertNotIn('arg', rows)
+        self.assertEqual(rows['on-both'][0], 'dependent')
+        self.assertEqual({m.get('record', m.get('cache_object')) for m in rows['on-both'][1]}, {'nat', 0x5000})
+        self.assertEqual(rows['foreign'][1][0]['reason'], 'another app')
+        self.assertEqual(report['missing_by_reason'], {'unnamed cache object': 1, 'catalog record not installed': 1,
+                                                       'native-only': 1, 'another app': 1})
+        # the reasons a region made without classes or packs gives
+        cls = record('cls', 'generic-class', [IMAGE, GUEST])
+        pack = record('p', 'metadata-pack', [IMAGE, GUEST])
+        holder = record('h', 'generic-value', [IMAGE, dict(count=1), dict(owned='p')])
+        _, _, report = self.build(catalog(cls, pack, holder), packs=False)
+        self.assertEqual(report['left_out_by_reason'], {'classes off': 1, 'packs off': 1, 'dependent': 1})
+
     def test_generic_class_is_a_generic_record(self):
         # _DictionaryStorage<Item, Point>: descriptor, two type arguments (one the app's), Item's Hashable witness.
         cls = record('storage', 'generic-class', [IMAGE, GUEST, IMAGE, dict(IMAGE, offset=0x80)],

@@ -332,6 +332,22 @@ class Release(unittest.TestCase):
         self.r['harvested'].append('icon_caches')                     # shipped and listed as not shipped
         self.assertIn('row icon_caches is in assets and harvested', '\n'.join(self.check()))
 
+    def test_an_app_capture_catalog_is_never_part_of_a_release(self):
+        self.assertEqual(self.check(), [])
+        for where in ('harvested', 'made_on_mac', 'pending', 'in_checkout'):
+            with self.subTest(where=where):
+                saved = json.loads(json.dumps(self.r))
+                row = 'swift_guest_catalog_dock'
+                self.r.setdefault(where, []).append(row if where == 'harvested' else
+                                                    {'row': row, 'producer': 'x', 'reason': 'x'})
+                self.assertIn('row swift_guest_catalog_dock is a private input', '\n'.join(self.check()))
+                self.r = saved
+        (self.d / 'dock.json').write_bytes(b'{}')
+        self.r['assets'].append({'row': 'swift_guest_catalog_dock', 'file': 'dock.json',
+                                 'url': C['URL_PREFIX'] + '/v0.1.0/dock.json', 'size': 2, 'sha256': sha(b'{}'),
+                                 'commit': 'd' * 7, 'format': 'file'})
+        self.assertIn('row swift_guest_catalog_dock is a private input', '\n'.join(self.check()))
+
     def test_staged_file_must_match(self):
         (self.d / 'libhao.dylib').write_bytes(b'LIB')
         self.assertEqual(self.check(), ['release: staged libhao.dylib does not match its sha256'])
