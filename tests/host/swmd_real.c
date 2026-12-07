@@ -50,6 +50,7 @@ extern const void *fix_plain(void), *fix_pair_plain(void), *fix_pair_plain2(void
     *fix_late_enum(void), *fix_late_root(void), *fix_late_sub(void), *fix_late_resilient(void), *fix_pair_late(void),
     *fix_pair_late_root(void), *fix_pair_late2(void), *fix_pair_base(void);
 extern void fix_behaviour(void);
+extern bool swmd_real_guest_ready(uintptr_t image, uintptr_t address, bool late);   /* the runtime's check */
 
 struct swmd_real_key { size_t count; const void *pointers[4]; };
 struct swmd_real_entry { const struct swmd_real_key *key; const void *value; };
@@ -208,6 +209,12 @@ static void setup_pair_plain(void)
 static bool everything(void *ctx, uintptr_t address, size_t length);
 static bool late_struct_ready(void);
 static bool late_root_ready(void);
+static bool production_ready(void);
+static uintptr_t image_of_fixture(void);
+static const void *late_struct_address(void);
+static void *initialize_late_struct(void *unused);
+static void *racing_admission(void *unused);
+static volatile int race_go;
 static unsigned admitted_count;
 static void *admission_thread(void *unused) { (void)unused; admit_record(&admitted_count); return NULL; }
 
@@ -308,6 +315,65 @@ static int run_case(const char *name)
         }
         /* The superclass completed with its subclass. */
         assert(hao_swmd_singleton_complete((uintptr_t)before[3], everything, NULL));
+    } else if (!strcmp(name, "race-held") || !strcmp(name, "race-release")) {
+        /* LateStruct's first access runs on its own thread and is held inside
+         * its initialization (swift_initStructMetadata). The runtime's check
+         * (graph_fixed_guest_type, guest mapping and readiness) must refuse
+         * the argument then; a record naming it must not be published. Held:
+         * a pass before release refuses, a pass after admits. Release: the
+         * pass and the release start together; refused or admitted, never
+         * early, and a later pass admits what was refused. */
+        uintptr_t image = image_of_fixture();
+        const void *late = late_struct_address();
+        assert(swmd_real_guest_ready(image, (uintptr_t)fix_plain(), false));          /* fixed struct: at launch */
+        assert(!swmd_real_guest_ready(image, (uintptr_t)late, false));               /* singleton: never at launch */
+        const void *template = fix_pair_late2();          /* built before anything is held */
+        rec_descriptor = ((const void *const *)template)[1];
+        rec_argument = late;
+        rec_candidate = candidate_from(template, late);
+        rec_ready = production_ready;
+        held_arrived = held_release = 0;
+        __atomic_store_n(&swmd_real_in_completion, hold_owner_here, __ATOMIC_RELEASE);
+        pthread_t init;
+        pthread_create(&init, NULL, initialize_late_struct, NULL);
+        wait_flag(&held_arrived);
+        assert(!swmd_real_guest_ready(image, (uintptr_t)late, true));               /* initializing: not ready */
+        void *got;
+        if (!strcmp(name, "race-held")) {
+            admit_record(&registered);
+            assert(registered == 0 && rec_why[0] == GR_GUEST_TYPE && !provider_answer());
+            __atomic_store_n(&held_release, 1, __ATOMIC_RELEASE);
+            pthread_join(init, &got);
+            assert(got == late && swmd_real_guest_ready(image, (uintptr_t)late, true));
+            admit_record(&registered);
+            assert(registered == 1 && provider_answer() == (const void *)rec_candidate);
+        } else {
+            pthread_t admission;
+            pthread_create(&admission, NULL, racing_admission, NULL);
+            __atomic_store_n(&race_go, 1, __ATOMIC_RELEASE);
+            __atomic_store_n(&held_release, 1, __ATOMIC_RELEASE);
+            pthread_join(admission, NULL); pthread_join(init, &got);
+            bool first = admitted_count == 1;
+            if (!first) {
+                assert(rec_why[0] == GR_GUEST_TYPE && !provider_answer());
+                assert(swmd_real_guest_ready(image, (uintptr_t)late, true));
+                admit_record(&registered);
+                assert(registered == 1);
+            } else {
+                /* Admitted only if readiness was seen: initialization had completed. */
+                assert(swmd_real_guest_ready(image, (uintptr_t)late, true));
+            }
+            assert(provider_answer() == (const void *)rec_candidate && got == late);
+            printf("race-release: %s\n", first ? "admitted by the racing pass" : "refused, then admitted");
+        }
+        assert(fix_pair_late() == (const void *)rec_candidate && fix_pair_late() == (const void *)rec_candidate);
+        /* Relocated and copied metadata stay refused through the same check. */
+        assert(!swmd_real_guest_ready(image, (uintptr_t)fix_late_resilient(), true));
+        uintptr_t *copy = aligned_alloc(16, 512);
+        memcpy(copy, (const uint8_t *)late - 16, 512);
+        assert(!swmd_real_guest_ready(image, (uintptr_t)(copy + 2), true));
+        __atomic_store_n(&swmd_real_in_completion, NULL, __ATOMIC_RELEASE);
+        fix_behaviour();
     } else if (!strcmp(name, "admitted-records") || !strcmp(name, "native-records")) {
         bool admit = !strcmp(name, "admitted-records");
         if (admit) {
@@ -351,6 +417,27 @@ static int run_case(const char *name)
 static bool everything(void *ctx, uintptr_t address, size_t length) { (void)ctx; (void)address; (void)length; return true; }
 static bool late_struct_ready(void) { return hao_swmd_singleton_complete((uintptr_t)rec_argument, everything, NULL); }
 static bool late_root_ready(void) { return hao_swmd_singleton_complete((uintptr_t)rec_argument, everything, NULL); }
+static uintptr_t image_of_fixture(void)
+{
+    Dl_info info;
+    assert(dladdr((const void *)fix_plain, &info) && info.dli_fbase);
+    return (uintptr_t)info.dli_fbase;
+}
+/* The runtime's guest-argument check in a later pass, on the record's argument. */
+static bool production_ready(void) { return swmd_real_guest_ready(image_of_fixture(), (uintptr_t)rec_argument, true); }
+static const void *late_struct_address(void)
+{
+    uintptr_t d = (uintptr_t)symbol("$s8SwmdReal10LateStructVMn");
+    return (const void *)(d + 28 + 4 + *(const int32_t *)(d + 32));
+}
+static void *initialize_late_struct(void *unused) { (void)unused; is_owner = 1; return (void *)fix_late_struct(); }
+static void *racing_admission(void *unused)
+{
+    (void)unused;
+    wait_flag(&race_go);
+    admit_record(&admitted_count);
+    return NULL;
+}
 
 /* ---- each case in a fresh process ---- */
 
@@ -406,11 +493,28 @@ int main(int argc, char **argv)
         if (rc) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", cases[i], rc, out); return 1; }
         fputs(out, stdout);
     }
+    /* The races: held (deterministic), then released together with a pass
+     * (either order), each in fresh processes; behaviour equal to native. */
+    static char race[65536];
+    unsigned admitted_first = 0, refused_first = 0;
+    for (unsigned i = 0; i < 11; i++) {
+        const char *c = i ? "race-release" : "race-held";
+        int r = spawn(self, c, info.dli_fname, race, sizeof race);
+        if (r) { fprintf(stderr, "swmd_real: case %s failed (%d)\n%s", c, r, race); return 1; }
+        char *line = strstr(race, "race-release: ");
+        if (line) {
+            if (!strncmp(line + 14, "admitted", 8)) admitted_first++; else refused_first++;
+            memmove(line, strchr(line, '\n') + 1, strlen(strchr(line, '\n') + 1) + 1);
+        }
+    }
+    printf("swmd_real race: initialization held, a pass refused then admitted; released with a pass 10 times: "
+           "%u admitted by that pass, %u refused then admitted\n", admitted_first, refused_first);
     int rc = spawn(self, "admitted-records", info.dli_fname, out, sizeof out);
     if (rc) { fprintf(stderr, "swmd_real: case admitted-records failed (%d)\n%s", rc, out); return 1; }
     rc = spawn(self, "native-records", NULL, native, sizeof native);
     if (rc) { fprintf(stderr, "swmd_real: case native-records failed (%d)\n%s", rc, native); return 1; }
     if (strcmp(out, native)) { fprintf(stderr, "swmd_real: behaviour differs\nadmitted:\n%snative:\n%s", out, native); return 1; }
+    if (strcmp(race, native)) { fprintf(stderr, "swmd_real: behaviour after the race differs\nrace:\n%snative:\n%s", race, native); return 1; }
     printf("swmd_real (%s): one object per key through the real runtime (app first, admission first, owner held "
            "before its map read and after a miss, non-blocking registration); singleton struct/enum/class readiness "
            "before and after initialization, copies and a resilient superclass refused; records naming them refused "
