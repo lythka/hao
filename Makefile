@@ -316,14 +316,19 @@ $(B)/test_swmd_admit: tests/host/swmd_admit.c src/swmd_admit.c src/swmd_admit.h 
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_provider.c
 	codesign -s - -f $@
 
+$(B)/test_swmd_late: tests/host/swmd_late.c src/swmd_admit.c src/swmd_admit.h src/swmd_ready.c src/swmd_ready.h src/swmd_provider.c include/hao/swmd_provider.h include/hao/swmd_graph.h $(MIN_STAMP)
+	$(CC) $(CFLAGS) -o $@ $< src/swmd_admit.c src/swmd_ready.c src/swmd_provider.c
+	codesign -s - -f $@
+
 $(B)/test_swmd_graph: tests/host/swmd_graph.c src/swmd_graph.c src/swmd.c include/hao/swmd_graph.h $(MIN_STAMP)
 	$(CC) $(CFLAGS) -o $@ $< src/swmd_graph.c src/swmd.c
 	codesign -s - -f $@
 
-unit: $(B)/test_swmd_region $(B)/test_swmd_admit $(B)/test_swmd_graph $(B)/test_swmd_provider $(B)/test_round16 $(B)/test_helper_descriptor $(B)/test_jit_vector $(B)/test_imm_cond $(B)/opts_test $(B)/test_abi_layout $(B)/test_macho $(B)/test_images $(B)/test_identity $(B)/test_ifunit $(B)/test_gmap $(B)/test_x86args $(B)/test_ioreg $(B)/test_native_callback
+unit: $(B)/test_swmd_region $(B)/test_swmd_admit $(B)/test_swmd_late $(B)/test_swmd_graph $(B)/test_swmd_provider $(B)/test_round16 $(B)/test_helper_descriptor $(B)/test_jit_vector $(B)/test_imm_cond $(B)/opts_test $(B)/test_abi_layout $(B)/test_macho $(B)/test_images $(B)/test_identity $(B)/test_ifunit $(B)/test_gmap $(B)/test_x86args $(B)/test_ioreg $(B)/test_native_callback
 	timeout -s KILL 30 $(B)/test_swmd_graph
 	timeout -s KILL 30 $(B)/test_swmd_provider
 	timeout -s KILL 30 $(B)/test_swmd_admit
+	timeout -s KILL 30 $(B)/test_swmd_late
 	timeout -s KILL 30 $(B)/test_swmd_region
 	timeout -s KILL 30 $(B)/test_ioreg
 	timeout -s KILL 120 $(B)/test_round16
