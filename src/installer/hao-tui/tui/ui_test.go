@@ -466,7 +466,7 @@ func TestFindAndConfigure(t *testing.T) {
 	if p := <-a.f.saved; p.Mac != "MacBookPro9,2" {
 		t.Errorf("the Mac kept is %q", p.Mac)
 	}
-	a.wants("Drivers", "Graphics")
+	a.wants("The image for MacBookPro9,2", "41.4 GB")
 	a.press("down")
 	a.until("the places are read", func() bool { return !a.m.configure.loading })
 	a.wants("~/Library/Caches/hao", "44.0 GB", "812.0 GB free")

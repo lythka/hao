@@ -153,7 +153,9 @@ func (p *configurePage) view(m *UI, h int) []string {
 func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
 	s, l := m.look.s, m.lay
 	facts, nx := factsBand(s, l, p.tiles(m)), p.next(m)
-	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), 10)
+	bare := 4 + len(p.rows.rows) // the panel's edges, its title, a blank row and every setting
+	full := bare + 1 + len(p.about(m, l.w-4))
+	_, f, wk, n := bandRows(h, false, len(facts) > 0, nx.there(), workLeast(l, h, nx.there(), bare, full))
 	if f == 0 {
 		facts = nil
 	}
@@ -163,7 +165,7 @@ func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
 		rows, stride = p.rows.fitted(s.OnSurface(), w-4, h, !m.inMenu, p.about(m, w-4))
 		return s.Panel("Settings", "", append([]string{""}, rows...), w, h)
 	}
-	work, _, _ := pair(l, wk, left, func(w, h int) []string { return p.gets(m, w, h) })
+	work, _, _ := workPair(l, wk, bare, full, left, func(w, h int) []string { return p.gets(m, w, h) })
 	var nb []string
 	if n > 0 {
 		nb = nx.band(s, l.w)
@@ -237,30 +239,99 @@ func (p *configurePage) about(m *UI, w int) []string {
 	return words("Off: the mouse selects text in the terminal, to copy it.", in, on.s.Base)
 }
 
-// gets is the work band's right panel: what the Mac hao is set up for gets, W by H.
-//
-// The stack's place: this panel is to hold the stack of layers for the chosen Mac, drawn by the stack's component with the
-// same layer and source names as Make installer (it comes from the stack's owner at the merge). Until then it lists the
-// drivers, as the first question does.
+// gets is the work band's right panel, W by H: the image for the Mac hao is set up for, as Make installer draws it. With
+// no Mac chosen yet it is the image for the first Mac of the list, which Make installer starts with; the stack's heading
+// names the model.
 func (p *configurePage) gets(m *UI, w, h int) []string {
-	s, on := m.look.s, surface(&m.look)
 	c, ok := m.forMac()
-	if !ok {
-		return s.Panel("What the Mac gets", "", append([]string{""}, words("Choose the Mac first: enter on Mac.", w-4, on.s.Muted)...), w, h)
+	if !ok && len(m.make.macs) > 0 {
+		c = m.make.macs[0]
 	}
-	return s.Panel("What "+c.Model+" gets", "", append([]string{""}, macGets(m, on, c, w-4)...), w, h)
+	return imagePanel(m, c, w, h)
 }
 
-// macGets is what Mac C gets from the release.
-//
-// The stack's place: this is to be the stack of layers the Make page draws for the chosen Mac, with the same layer and
-// source names (the stack's owner provides it at the merge). Until then it is the list the first question shows.
-func macGets(m *UI, on *look, c engine.Choice, w int) []string {
-	parts := m.o.Installer.Drivers(c.Model)
-	if len(parts) == 0 {
-		return para(macNote(c)+". hao knows no drivers for this Mac by its name; the installer finds what it can.", w, on.s.Base)
+// stripH is the stack's panel where the page has one column: its heading and the layers side by side in one row.
+const stripH = 5
+
+// rowsH is the fewest rows of the stack's panel that show a row for each layer of an image of nine.
+const rowsH = 13
+
+// workLeast is the fewest rows the work band of a page H rows high asks for (NEXT: it has a next band). In one column
+// that is the left panel and the stack's strip under it where workPair would show both, so that the facts go before the
+// stack does; where it would not, the facts stay while the left panel has its FULL rows.
+func workLeast(l layout, h int, next bool, bare, full int) int {
+	if next {
+		h -= nextH + 1
 	}
-	return append([]string{on.s.Muted.Render("Drivers")}, covered(on, parts, w)...)
+	switch {
+	case l.right > 0:
+	case h >= full+1+stripH:
+		return full + 1 + stripH
+	case h < full && h >= bare+1+stripH:
+		return bare + 1 + stripH
+	case h >= full: // what is said about the chosen row, before the facts
+		return max(10, full)
+	}
+	return max(10, bare)
+}
+
+// workPair is the work band of the pages beside the installer in H rows: the frame's pair, and in one column the left
+// panel (A) over the stack (B). A needs BARE rows for its list and FULL for the list with what it says about the chosen
+// row. The stack is there when A has FULL rows beside it, or when not even A alone has them; it is a row a layer where
+// there is room for that, else its strip, and A has the other rows.
+func workPair(l layout, h, bare, full int, a, b block) (out []string, bx, by int) {
+	if l.right > 0 || h-len(a(l.w, 0))-1 >= stripH {
+		return pair(l, h, a, b)
+	}
+	need := full
+	if h < full {
+		need = bare
+	}
+	if h-need-1 < stripH {
+		return pair(l, h, a, b)
+	}
+	top := h - stripH - 1
+	if h-need-1 >= rowsH {
+		top = h - rowsH - 1
+	}
+	return append(append(a(l.w, top), ""), b(l.w, h-top-1)...), 0, top + 1
+}
+
+// imagePanel is the work band's right panel on the pages beside the installer: the image for Mac C as the stack's
+// component draws it before a job, by size where it was measured, W by H. Nothing in it can be chosen. A Mac whose image
+// has no layers to draw gets the list of its parts, as the first question shows it.
+func imagePanel(m *UI, c engine.Choice, w, h int) []string {
+	im := m.o.Installer.Image(c.Model) // no IO
+	sc := scene{im: &im, ks: bricks(&im, nil), v: byOrder, at: -1, picture: true, spin: m.spin.View(), now: m.clock}
+	if im.sized() {
+		sc.v = bySize
+	} else {
+		name, line := im.mac()
+		sc.plate = plate{name: name, rest: line}
+	}
+	var st stack // at rest: every size at its value
+	rows, _ := st.render(surface(&m.look), sc, w-4, h-2)
+	if sc.v == bySize && len(rows) <= 4 { // no room to scale: a row a layer where there is room for that
+		order := sc
+		order.v = byOrder
+		if more, _ := st.render(surface(&m.look), order, w-4, h-2); len(more) > 4 {
+			sc, rows = order, more
+		}
+	}
+	if len(rows) > 0 {
+		out, _ := stackPanel(&m.look, &st, sc, nil, w, h)
+		return out
+	}
+	on := surface(&m.look)
+	lines := para(macNote(c)+". hao knows no layers for this Mac by its name; the installer finds what it can.", w-4, on.s.Base)
+	if parts := m.o.Installer.Drivers(c.Model); len(parts) > 0 {
+		lines = covered(on, parts, w-4)
+	}
+	title := "The image"
+	if c.Model != "" {
+		title = "The image for " + c.Model
+	}
+	return m.look.s.Panel(title, "", append([]string{""}, lines...), w, h)
 }
 
 // places are where the downloads and the images are: a tile for each, its path bright, how much is there and the room
