@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from dyld_rebuild.swift_filter import EvidenceError, filter_catalog as _filter_catalog
+from dyld_rebuild.swift_filter import EvidenceError, filter_catalog as _filter_catalog, replaced_images
 
 
 def digest(catalog):
@@ -56,6 +56,26 @@ class FilterTests(unittest.TestCase):
         self.assertEqual(report['stage'], 'rejected')
         self.assertEqual(report['rejected'], {'identity_failure': ['a']})
         self.assertEqual(report['dependents'], ['b'])
+
+    def test_a_record_of_a_replaced_image_is_left_out_with_its_users(self):
+        catalog, layout = fixture()
+        metal, uuid = next(row for row in replaced_images() if row[0].endswith('/Metal'))
+        reference = dict(image=metal, image_uuid=uuid, segment='__DATA_DIRTY', section='__objc_data', offset=0, executable=False)
+        catalog['records'][0]['key'] = [reference]
+        layout['catalog_sha256'] = digest(catalog)
+        out, report = filter_catalog(catalog, layout, PASS + [footer()])
+        self.assertEqual((report['stage'], report['rejected'], report['dependents']), ('rejected', {'replaced_image': ['a']}, ['b']))
+        self.assertEqual([r['id'] for r in out['records']], ['c'])
+        # another build of the image is not the one the family lacks
+        catalog['records'][0]['key'] = [dict(reference, image_uuid='0' * 32)]
+        layout['catalog_sha256'] = digest(catalog)
+        self.assertEqual(filter_catalog(catalog, layout, PASS + [footer()])[1]['stage'], 'passed')
+
+    def test_every_replaced_image_is_a_reviewed_provider(self):
+        providers = Path(__file__).resolve().parents[4] / 'patches/golden-gate-shared-cache/src/providers.txt'
+        reviewed = {'/' + line.split(None, 1)[1].strip() for line in providers.read_text().splitlines() if line.startswith('R ')}
+        self.assertTrue(replaced_images())
+        self.assertLessEqual({image for image, _ in replaced_images()}, reviewed)
 
     def class_fixture(self):
         catalog, layout = fixture()

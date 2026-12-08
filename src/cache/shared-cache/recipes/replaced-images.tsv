@@ -1,0 +1,11 @@
+# Images of Apple's 26B131 x86_64 cache (262FA161) that the rebuilt family replaces with another build: IMAGE, Apple's LC_UUID.
+# A catalog row that names an object of one of these builds cannot be placed in the family: make swift-filter leaves it
+# out with everything that uses it. Each is an R line of patches/golden-gate-shared-cache/src/providers.txt; the R lines
+# not here are Apple's own files, with the cache image's build.
+/System/Library/Extensions/AppleMultitouchDriver.kext/Contents/PlugIns/MultitouchHID.plugin/Contents/MacOS/MultitouchHID	8635f43b1971330bb85000b1275450b3
+/System/Library/Frameworks/Metal.framework/Versions/A/Metal	48f171cdface36bcb49335d09729952e
+/System/Library/PrivateFrameworks/AppleGVA.framework/Versions/A/AppleGVA	8a903b2ab37c3735b5228d85b8a1fd64
+/System/Library/PrivateFrameworks/AppleGVACore.framework/Versions/A/AppleGVACore	c828559b3d893b42873a568c3d42fe5b
+/System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi	fbe4c4d241b7381ba6a05fe4c4e3b3bd
+/System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211	ca44e6cbee133bb49045ae94a902f4b2
+/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer	1f7af8c7a90434acb2c4e8199a549644
