@@ -62,10 +62,10 @@ class Ledger(unittest.TestCase):
         self.assertEqual(led[METAL]['signs'], 2)
         self.assertIn('chain by oclp -> a -> b', L['lint'](led, {})[0])
         # an opt-in (dev) writer may only extend an expected chain at its end
-        self.assertEqual(L['lint'](led, {METAL: {'chain': 'chain', 'writers': ['oclp', 'a']}}, dev={'b'}), [])
-        self.assertTrue(L['lint'](led, {METAL: {'chain': 'chain', 'writers': ['oclp', 'a']}}, dev=()))
-        self.assertTrue(L['lint'](led, {METAL: {'chain': 'chain', 'writers': ['oclp', 'b']}}, dev={'a'}))
-        self.assertEqual(L['lint'](led, {METAL: {'chain': 'chain', 'writers': ['oclp', 'a', 'b']}}), [])
+        self.assertEqual(L['lint'](led, {METAL: [{'chain': 'chain', 'writers': ['oclp', 'a']}]}, dev={'b'}), [])
+        self.assertTrue(L['lint'](led, {METAL: [{'chain': 'chain', 'writers': ['oclp', 'a']}]}, dev=()))
+        self.assertTrue(L['lint'](led, {METAL: [{'chain': 'chain', 'writers': ['oclp', 'b']}]}, dev={'a'}))
+        self.assertEqual(L['lint'](led, {METAL: [{'chain': 'chain', 'writers': ['oclp', 'a', 'b']}]}), [])
 
     def test_two_origins_and_dead_edits(self):
         self.recipe('a', [{'path': 'usr/lib/x', 'origin': {'kind': 'hao'}}])
@@ -82,6 +82,15 @@ class Ledger(unittest.TestCase):
         self.assertEqual(led['usr/lib/hao/extra.dylib']['chain'], 'inside-tree')
         self.assertEqual(L['writer_names'](led['usr/lib/hao/extra.dylib']), ['apple', 'a (tree usr/lib/hao)', 'b'])
 
+    def test_a_layers_file_is_a_base_not_a_write(self):
+        self.recipe('drivers', [{'path': 'System/Library/Frameworks/Metal.framework', 'tree': True, 'layer': 'hardware',
+                                 'origin': {'kind': 'oclp', 'note': 'x'}}])
+        self.recipe('a', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
+        led = self.ledger()
+        self.assertEqual(sorted(led), [METAL])
+        self.assertEqual((led[METAL]['base']['kind'], led[METAL]['base']['recipe'], led[METAL]['chain']),
+                         ('oclp', 'drivers', None))
+
     def test_superseded_oclp_overwrite(self):
         path = OCLP[1][0]
         self.recipe('a', [{'path': path, 'origin': {'kind': 'hao'}}])
@@ -95,7 +104,7 @@ class Ledger(unittest.TestCase):
     def test_stale_expected_entry_refused(self):
         self.recipe('a', [{'path': 'usr/lib/x', 'origin': {'kind': 'hao'}}])
         self.recipe('b', [{'path': 'usr/lib/y', 'origin': {'kind': 'hao'}}])
-        bad = L['lint'](self.ledger(), {'usr/lib/x': {'chain': 'two-origins', 'writers': ['apple', 'a', 'b']}})
+        bad = L['lint'](self.ledger(), {'usr/lib/x': [{'chain': 'two-origins', 'writers': ['apple', 'a', 'b']}]})
         self.assertIn('no longer a chain: remove it', bad[0])
 
     def test_expected_chains_are_shared_by_every_set_with_those_recipes(self):
@@ -103,23 +112,42 @@ class Ledger(unittest.TestCase):
         self.recipe('a', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
         self.recipe('b', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
         self.recipe('dev', [{'path': 'usr/lib/dev', 'origin': {'kind': 'hao'}}])
-        expected = {METAL: {'chain': 'chain', 'writers': ['oclp', 'a', 'b']}}
+        expected = {METAL: [{'chain': 'chain', 'writers': ['oclp', 'a', 'b']}]}
         self.assertEqual(L['lint'](self.ledger(), expected), [])                    # a, b, dev
         self.order.remove('dev')
         self.assertEqual(L['lint'](self.ledger(), expected), [])                    # a, b
         self.order.remove('b')
         self.assertEqual(L['lint'](self.ledger(), expected), [])                    # a alone: entry not about it
 
-    def test_write_expected_keeps_other_sets_entries(self):
+    def test_a_path_may_have_one_chain_per_set(self):
+        # the stock and the rebuilt cache: two sets, two chains on one path; neither makes the other stale
+        for n in ('a', 'b', 'c'):
+            self.recipe(n, [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
+        expected = {METAL: [{'chain': 'chain', 'writers': ['oclp', 'a', 'b']},
+                            {'chain': 'chain', 'writers': ['oclp', 'a', 'b', 'c']}]}
+        self.assertEqual(L['lint'](self.ledger(), expected), [])                    # a, b, c
+        full = self.ledger()
+        self.order.remove('c')
+        self.assertEqual(L['lint'](self.ledger(), expected), [])                    # a, b
+        self.assertEqual(L['unused_entries']({'s': full, 't': self.ledger()}, expected, dev=()), [])
+        self.assertEqual(len(L['unused_entries']({'t': self.ledger()}, expected, dev=())), 1)
+
+    def test_a_pattern_covers_a_name_that_holds_an_identity(self):
+        self.recipe('a', [{'path': 'usr/lib/aot', 'origin': {'kind': 'hao'}, 'tree': True}])
+        self.recipe('b', [{'path': 'usr/lib/aot/7d8ca5b2.region', 'origin': {'kind': 'hao'}}])
+        want = {'usr/lib/aot/*.region': [{'chain': 'inside-tree', 'writers': ['apple', 'a (tree usr/lib/aot)', 'b']}]}
+        self.assertEqual(L['lint'](self.ledger(), want), [])
+
+    def test_write_expected_records_every_set_once(self):
         self.recipe('a', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
         self.recipe('b', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
+        user = self.ledger()
+        self.recipe('dev', [{'path': METAL, 'edits': 'edits/m.json'}], {'m.json': self.spec(METAL)})
         out = self.d / 'expected.json'
-        other = {'usr/lib/z': {'chain': 'two-origins', 'writers': ['apple', 'c', 'd']}}
-        out.write_text(json.dumps({'chains': dict(other, **{'usr/lib/gone': {'chain': 'chain',
-                                                                            'writers': ['apple', 'a', 'b']}})}))
-        self.assertEqual(L['write_expected'](self.ledger(), out), 1)
+        out.write_text(json.dumps({'chains': {'usr/lib/gone': [{'chain': 'chain', 'writers': ['apple', 'a', 'b']}]}}))
+        self.assertEqual(L['write_expected']({'user': user, 'dev': self.ledger()}, out, dev={'dev'}), 1)
         self.assertEqual(json.loads(out.read_text())['chains'],
-                         dict(other, **{METAL: {'chain': 'chain', 'writers': ['oclp', 'a', 'b']}}))
+                         {METAL: [{'chain': 'chain', 'writers': ['oclp', 'a', 'b']}]})
 
     def test_a_recipe_editing_a_file_of_its_own_tree(self):
         kext = 'EFI/OC/Kexts/HaoExec.kext'
@@ -168,13 +196,14 @@ class Repository(unittest.TestCase):
                          ('edits/haoexec-identity.json', 'EFI/OC/Kexts/HaoExec.kext', None))
         self.assertEqual(led['usr/lib/hao/native-identities']['writers'][-1]['after'], ['overlays'])
 
-    def test_shipped_sets_have_only_expected_chains(self):
-        # a new chain, or a listed one that was collapsed, means: update pipeline/ledger-expected.json on purpose.
-        # the dev twins (their end-user set + dev-access) have the same chains
-        for name in ('golden-gate-26B131', 'dev-ssh-alpha-v0.1.0'):
-            setfile = TOP / 'pipeline/sets' / (name + '.txt')
-            led = L['build'](setfile, TOP / 'pipeline/targets/mbp92.json', '26B131/25G342')
-            self.assertEqual(L['lint'](led, L['expected_for'](name)), [], name)
+    def test_every_profile_has_only_expected_chains(self):
+        # a new chain, or a listed one that was collapsed, means: ledger.py --write-expected, and review the diff
+        ledgers = L['profile_ledgers']()
+        self.assertEqual(set(ledgers), {f.stem for f in (TOP / 'pipeline/profiles').glob('*.json')})
+        expected = L['expected_chains']()
+        for name, led in ledgers.items():
+            self.assertEqual(L['lint'](led, expected), [], name)
+        self.assertEqual(L['unused_entries'](ledgers, expected), [])
 
 
 if __name__ == '__main__':

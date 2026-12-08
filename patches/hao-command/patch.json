@@ -99,6 +99,23 @@
    }
   },
   {
+   "path": "private/var/db/hao/manifests",
+   "tree": true,
+   "layer": "posts",
+   "origin": {
+    "kind": "hao",
+    "note": "one file per recipe with the installed files it declares (sha256, mode, owner), for hao verify: golden-image.py writes them after the last recipe, root:wheel 0644 in a 0755 folder"
+   }
+  },
+  {
+   "path": "private/var/db/hao/install-record.json",
+   "layer": "finish",
+   "origin": {
+    "kind": "hao",
+    "note": "which release and disk this Mac was installed from, for hao status, verify and update: tools/hao/src/waydown.py writes it when an image is installed on a Mac"
+   }
+  },
+  {
    "path": "private/var/log/hao",
    "origin": {
     "kind": "hao",

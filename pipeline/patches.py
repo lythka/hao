@@ -1229,7 +1229,7 @@ def digest_parts(name, root=os.path.join(TOP, 'patches'), inputs=None, top=None)
             except (OSError, ValueError):
                 entry['edits'] = 'unreadable ' + f['edits']
         parts.append(('declared', json.dumps(entry, sort_keys=True)))
-    rows = set(p.get('inputs', []))
+    rows = set(p.get('inputs', [])) | layer_rows(p)
     for dirpath, dirs, files in sorted(os.walk(inputs)):
         dirs.sort()
         for f in sorted(files):
@@ -1250,6 +1250,13 @@ def digest_parts(name, root=os.path.join(TOP, 'patches'), inputs=None, top=None)
             staged.append(hashlib.sha256('\n'.join(tree_lines(path, recipe=False)).encode()).hexdigest())
     parts += [('staged', s) for s in sorted(staged)]
     return parts
+
+
+def layer_rows(p):
+    """The rows that a layer before the recipes installs patch.json P's "layer" files from: no input of the recipe (it
+    stages nothing), but the bytes it declares."""
+    return {f['origin']['row'] for f in p.get('files') or [] if isinstance(f, dict) and f.get('layer')
+            and isinstance(f.get('origin'), dict) and isinstance(f['origin'].get('row'), str)}
 
 
 def recipe_digest(name, root=os.path.join(TOP, 'patches'), inputs=None, top=None):
@@ -1384,6 +1391,10 @@ def target_step_problems(d, p):
 STEP_READS = os.path.join(TOP, 'pipeline', 'step-reads.json')
 STEP_ORDER = {'oclp-hook': 0, 'post': 1}       # layer 7 (recipes) before layer 9 (posts), each in set order
 BEFORE_RECIPES_LAYERS = ('golden-system', 'golden-finalize', 'boot-and-esp', 'hardware')
+# What may install a "files" entry with "layer": those, golden-image after the last recipe ("posts"), the finish on the
+# Mac an image was written to ("finish", tools/hao/src/waydown.py), and hao create-installer for the USB installer's own
+# partitions ("create-installer", tools/hao/src/stick.py).
+FILE_LAYERS = BEFORE_RECIPES_LAYERS + ('posts', 'finish', 'create-installer')
 
 
 def step_reads_allow_problems(allow):
@@ -1447,6 +1458,10 @@ def step_reads_problems(sets=None, root=os.path.join(TOP, 'patches'), allow=STEP
         for e in allow.get('before_recipes', []):
             if 'pack' not in e or e['pack'] in packs:
                 have[e['path']] = (('before', e['path']), False)
+        for n in order:                # files a layer before the recipes installs, declared by the recipe that owns them
+            for f in patch(n).get('files') or []:
+                if isinstance(f, dict) and f.get('layer') in BEFORE_RECIPES_LAYERS and relative_path(f.get('path')):
+                    have.setdefault(f['path'], (n, bool(f.get('tree'))))
         retired = {}    # path -> the recipe whose step removed it
 
         def provider(path):
@@ -1488,7 +1503,7 @@ def step_reads_problems(sets=None, root=os.path.join(TOP, 'patches'), allow=STEP
                     found.setdefault((n, 'precondition wants absent', x['path'],
                                       '%s declares it before' % have[x['path']][0]), []).append(sname)
             for f in p.get('files') or []:
-                if isinstance(f, dict) and relative_path(f.get('path')):
+                if isinstance(f, dict) and relative_path(f.get('path')) and not f.get('layer'):
                     have[f['path']] = (n, bool(f.get('tree')))
                     retired.pop(f['path'], None)
             step = p.get('target_step') if isinstance(p.get('target_step'), dict) else {}
@@ -1612,7 +1627,7 @@ def output_parts(name, report, manifests, root=os.path.join(TOP, 'patches'), loc
                 entry['edits'] = 'unreadable ' + f['edits']
         parts.append(('target', json.dumps(dict(entry, outcome=r['outcome'] if r else 'not materialised'),
                                            sort_keys=True)))
-    for row in sorted(p.get('inputs') or []):
+    for row in sorted(set(p.get('inputs') or []) | layer_rows(p)):
         lock = next((l for l in locks or [] if os.path.isfile(os.path.join(l, row))), None)
         parts.append(('row', '%s %s' % (row, row_content(os.path.join(lock, row)) if lock else 'missing')))
     if 'target_step' in p if step is None else step:
@@ -1800,6 +1815,10 @@ def seed_problems(f):
     return []
 
 
+def row_known(name, inputs=os.path.join(TOP, 'pipeline', 'inputs')):
+    return any(name in files for _, _, files in os.walk(inputs))
+
+
 def file_problems(d, p):
     """Problems with patch.json "files" in patch folder D, and edits/*.json files it does not declare."""
     files = p.get('files')
@@ -1811,7 +1830,7 @@ def file_problems(d, p):
         paths = set()
         for f in files:
             if not isinstance(f, dict) or set(f) - {'path', 'edits', 'origin', 'tree', 'install', 'source', 'input',
-                                                    'after', 'content', 'reason', 'unpack', 'exclude'} \
+                                                    'after', 'content', 'reason', 'unpack', 'exclude', 'layer'} \
                     or ('edits' in f) == ('origin' in f):
                 bad.append('files: each entry is {"path", "edits"} or {"path", "origin"} (+ "tree", "install"): %s'
                            % json.dumps(f))
@@ -1823,6 +1842,16 @@ def file_problems(d, p):
                 bad.append('files: %s: after is a list of installed paths (relative) or "overlays" (every overlay file '
                            'installed first), what a file made on the target must come after' % f.get('path'))
             bad += seed_problems(f)
+            layer = f.get('layer')
+            if layer is not None:
+                o = f.get('origin') if isinstance(f.get('origin'), dict) else {}
+                if layer not in FILE_LAYERS or set(f) - {'path', 'origin', 'tree', 'install', 'layer'} or \
+                        set(o) - {'kind', 'name', 'row', 'note'} or not str(o.get('note', '')).strip():
+                    bad.append('files: %s: "layer" (%s) says what installs it instead of the recipe; it goes with '
+                               '{"path", "origin": {"kind", "row", "name", "note" (what it is for)}, "tree", "install"}'
+                               % (f.get('path'), ', '.join(FILE_LAYERS)))
+                elif 'row' in o and not row_known(o['row']):
+                    bad.append('files: %s: origin row %s is no file under pipeline/inputs' % (f.get('path'), o['row']))
             src = f.get('source')
             if src is not None and (not isinstance(src, str) or 'origin' not in f or not f['origin'].get('row')
                                     or src.startswith('/') or '..' in src.replace('!', '/').split('/')):
@@ -1894,7 +1923,7 @@ def file_problems(d, p):
                     bad.append('files: %s: origin system is true (the root-patched System\'s file or folder)' % path)
                 elif 'moved_from' in o and not relative_path(o['moved_from']):
                     bad.append('files: %s: origin moved_from is a path of the same volume' % path)
-                elif 'row' in o and o['row'] not in p.get('inputs', []):
+                elif 'row' in o and o['row'] not in p.get('inputs', []) and not layer:
                     bad.append('files: %s: origin row %s is not one of the patch inputs' % (path, o['row']))
                 elif 'file' in o and (o.get('kind') != 'hao' or 'row' in o or not relative_path(o['file'])
                                       or not os.path.isfile(os.path.join(d, o['file']))):
@@ -1989,6 +2018,11 @@ def explain(what=None, root=os.path.join(TOP, 'patches')):
             out += [path, '  origin   %s' % S['origin_text'](origin)]
             if origin.get('note'):
                 out.append('  note     %s' % origin['note'])
+        if entry.get('layer'):
+            out.append('  install  by the %s layer%s%s' % (
+                entry['layer'], ', before any recipe' if entry['layer'] in BEFORE_RECIPES_LAYERS else '',': ' + install_text(entry['install']) if install_text(entry.get('install')) else ''))
+            out.append('  recipe   %s %s' % (name, digest[:12]))
+            continue
         out.append('  install  %s' % (install_text(entry.get('install')) or 'default: ' + DEFAULT_INSTALL))
         if entry.get('content') == SEED:
             out.append('  content  seed: %s' % entry.get('reason'))

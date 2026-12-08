@@ -3,9 +3,9 @@ python3.14 -I -B -m unittest discover -s patches/hao-opencore/tests
 
 edits/config.json declares the kernel repairs and the IntelCommpage Kernel.Add entry as the external op kc.bind
 (src/kc_bind.py with src/kernel/kc-binder, on the target; tests/test_kc_bind.py proves its bytes) and the keys apply.sh's
-embedded script (the heredoc named PYCONFIG) sets to fixed values. It does not declare the HaoExec entry of Kernel.Add
-(see the spec's origin note and the README). So the tests prove, not byte equality of the whole file, but: every
-declared key holds the value the script writes, and the script's other changes to the config are exactly Kernel.Add.
+embedded script (the heredoc named PYCONFIG) sets to fixed values; its changes of Kernel.Add are the external op
+opencore.kernel-add (the engine does not apply it). The tests prove: every declared key holds the value the script
+writes, the script's other changes to the config are exactly Kernel.Add, and Kernel.Add changes as declared.
 
 Always run, on a synthetic OCLP-shaped config. Real inputs, one variable each, skipped when unset:
   HAO_OPENCORE_INPUT=PATH               OCLP's base config.plist for the image (sha256 4be999f8..., made on the host
@@ -74,8 +74,10 @@ class Config(unittest.TestCase):
         self.assertEqual(S.validate(SPEC), [])
         self.assertEqual(SPEC['path'], 'EFI/OC/config.plist')
         self.assertEqual(FILES['EFI/OC/config.plist'], {'path': SPEC['path'], 'edits': 'edits/config.json'})
-        self.assertEqual([e['op'] for e in SPEC['edits']][:2], ['kc.bind', 'plist.set'])
-        self.assertEqual({e['op'] for e in SPEC['edits'][1:]}, {'plist.set'})
+        self.assertEqual(SPEC['edits'][0]['op'], 'kc.bind')
+        self.assertEqual([e['op'] for e in SPEC['edits'][1:4]],
+                         ['opencore.kernel-patch', 'opencore.kernel-add', 'opencore.kernel-add'])
+        self.assertEqual({e['op'] for e in SPEC['edits'][4:]}, {'plist.set'})
         self.assertIn('kc.bind', S.EXTERNAL_OPS)
         args = SPEC['edits'][0]['args']
         self.assertEqual(args['kernel_collection'], 'System/Library/KernelCollections/BootKernelExtensions.kc')
@@ -110,6 +112,25 @@ class Config(unittest.TestCase):
 
     def test_same_values_as_apply_sh_on_a_synthetic_oclp_config(self):
         self.check(oclp_config())
+
+    def test_kernel_add_changes_as_declared(self):
+        (added,), (off,) = ([e['args'] for e in SPEC['edits'] if e['op'] == 'opencore.kernel-add' and k in e['args']]
+                            for k in ('entry', 'enabled'))
+        config = plistlib.loads(oclp_config())
+        config['Kernel']['Add'] += [{'BundlePath': b, 'Enabled': True} for b in off['bundles']]
+        before = copy.deepcopy(config['Kernel']['Add'])
+        after = plistlib.loads(script_output(plistlib.dumps(config)))['Kernel']['Add']
+        self.assertEqual(after[-1], added['entry'])
+        self.assertEqual(added['bundles'], [added['entry']['BundlePath']])
+        self.assertEqual(after[:-1], [dict(k, Enabled=off['enabled']) if k['BundlePath'] in off['bundles'] else k
+                                      for k in before])
+        self.assertTrue(all((TOP / a['tool']).is_file() for a in (added, off)))
+
+    def test_the_amfi_patch_is_declared_as_its_tool_writes_it(self):
+        (patch,) = [e['args'] for e in SPEC['edits'] if e['op'] == 'opencore.kernel-patch']
+        import runpy
+        tool = runpy.run_path(str(TOP / patch['tool']))
+        self.assertEqual((patch['comment'], patch['identifier']), (tool['COMMENT'], tool['AMFI']))
 
     def test_boot_args_are_the_end_user_ones_in_every_build(self):
         data = oclp_config()

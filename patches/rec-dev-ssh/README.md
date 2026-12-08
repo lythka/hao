@@ -29,3 +29,12 @@ from a USB installer yet.
 
 The Recovery brings up an Ethernet interface with DHCP by itself. The machine needs a USB Ethernet adapter that macOS
 has a driver for (on the Surface Book: in the machine's own USB port).
+
+## Verify
+
+`python3.14 -I -B -m unittest discover -s patches/rec-dev-ssh/tests`; from the developer's Mac, `ssh root@ADDRESS` into the
+Recovery logs in by key.
+
+## Validation
+
+Not run from a USB installer yet (above).

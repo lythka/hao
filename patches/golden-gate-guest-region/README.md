@@ -21,6 +21,17 @@ file ships as a harvested file (class `harvested`, `"publish": "file"`), for the
 --check`). The recipe is optional (group `app-metadata`): a build without the file skips it, and the apps keep
 building those types at run time.
 
+## Verify
+
+- `python3.14 -I -B -m unittest discover -s patches/golden-gate-guest-region/tests`: the file is named by the pinned family.
+- `pipeline/guest-region --check --build 26B131` (with the private catalogs) makes the region again and compares it.
+- On the Mac, a process started with `HAO_VERBOSE=1` names the region file it read and how many records it admitted.
+
+## Validation
+
+No image boot is recorded for this recipe. Region files of earlier families were read on a MacBookPro9,2 through the live
+cache install (2026-12-07).
+
 ## Revisions
 - r4 2026-12-07 Optional (group app-metadata): the region file is a harvested release input, shipped for the
   MacBookPro9,2 only; installs the same file.

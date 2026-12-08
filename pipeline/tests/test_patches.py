@@ -421,11 +421,17 @@ class Format(unittest.TestCase):
         self.edits('badspec', 'x.json', dict(self.SPEC, edits=[dict(self.SPEC['edits'][0], reason='')]))
         self.patch('stray')
         self.edits('stray', 'loose.json', self.SPEC)
+        self.patch('layers', files=[{'path': 'a', 'layer': 'hardware', 'origin': {'kind': 'oclp'}},
+                                    {'path': 'b', 'layer': 'elsewhere', 'origin': {'kind': 'oclp', 'note': 'n'}},
+                                    {'path': 'c', 'layer': 'hardware', 'origin': {'kind': 'oclp', 'row': 'nowhere', 'note': 'n'}},
+                                    {'path': 'd', 'layer': 'hardware', 'origin': {'kind': 'oclp', 'row': 'oclp_hardware', 'note': 'n'}}])
         got = '\n'.join(self.check())
         for want in ('both: files: each entry is', 'abs: files: path must be relative', 'norow: files: a: origin row missing',
                      'kind: files: a: origin is', 'otherpath: edits/x.json: names usr/lib/libx.dylib',
-                     'badspec: edits/x.json: e: reason is required', 'stray: edits/loose.json is not declared'):
+                     'badspec: edits/x.json: e: reason is required', 'stray: edits/loose.json is not declared',
+                     'layers: files: a: "layer"', 'layers: files: b: "layer"', 'layers: files: c: origin row nowhere'):
             self.assertIn(want, got)
+        self.assertNotIn('layers: files: d', got)
 
     def digest(self, name):
         return patches.recipe_digest(name, root=self.d / 'patches')

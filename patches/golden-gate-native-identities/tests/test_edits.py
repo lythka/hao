@@ -23,7 +23,9 @@ class Declaration(unittest.TestCase):
 
     def test_originals_sit_where_the_script_puts_them(self):
         o = SCRIPT['ORIGINALS'] + '/'
-        listed = runpy.run_path(str(PATCH / 'src/native_identities.py'))['load_programs']()
+        # a line of a recipe that is gone names a program no image re-signs: nothing is installed for it
+        listed = {path: want for path, want in runpy.run_path(str(PATCH / 'src/native_identities.py'))['load_programs']().items()
+                  if (PATCH.parent / want['recipe']).is_dir()}
         bundled = {o + SCRIPT['contents_of'](path) + '/' + name for path, want in listed.items() if want['arch']
                    for name in SCRIPT['BUNDLE_BOUND'].values()}   # a stub program's original keeps what it binds
         self.assertEqual({p for p in FILES if p.startswith(o)}, {o + path for path in listed} | bundled)

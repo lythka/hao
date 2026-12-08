@@ -6,7 +6,11 @@
  ],
  "accepts": [
   {"recipe": "golden-gate-live-text-service", "path": "System/Library/CoreServices/golden-gate-shared-cache.json", "why": "the fold record: src/config.py reads it only when it is there (a rebuilt-cache image); without it the libraries must be on disk"},
+  {"recipe": "golden-gate-live-text-service", "path": "usr/lib/hao-live-text/LiveText.dylib", "why": "golden-gate-shared-cache-install folds it into the rebuilt cache: src/config.py takes its SHA256 from the fold record when it is not on disk"},
+  {"recipe": "golden-gate-live-text-service", "path": "usr/lib/libhelloblur.dylib", "why": "as LiveText.dylib: on disk in a stock-cache image, in the fold record in a rebuilt-cache one"},
   {"recipe": "golden-gate-live-text-service", "path": "usr/lib/libHaoMetalShim.dylib", "why": "the other startup library: only a set with the opt-in pack metal27 installs it (golden-gate-metal27), and fold-in-metal27-26B131 folds it; src/config.py accepts whichever is on disk or in the fold record"}
  ],
- "retires": []
+ "retires": [
+  {"recipe": "golden-gate-shared-cache-install", "keeps": ["System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/", "System/Library/CoreServices/golden-gate-shared-cache.json", "private/var/db/hao/manifests/"], "why": "the providers are in the new cache (fold.py retire): dyld would load an on-disk copy instead of the cache image"}
+ ]
 }

@@ -31,6 +31,24 @@
     "mode": "0644",
     "owner": "root:wheel"
    }
+  },
+  {
+   "path": "EFI/OC/Drivers/HaoLoading.efi",
+   "layer": "create-installer",
+   "origin": {
+    "kind": "hao",
+    "note": "member HaoLoading.efi of the installer startup tar: says that the installer is loading while OpenCore reads the Recovery (rec-opencore puts it first in OpenCore's driver list); USB installer only",
+    "row": "installer_boot"
+   }
+  },
+  {
+   "path": "<ESP>/.VolumeIcon.icns",
+   "layer": "create-installer",
+   "origin": {
+    "kind": "hao",
+    "note": "member hao.icns of the installer startup tar: the installer's icon in the Mac's startup picker; also on the HAOBOOT volume and beside its Recovery",
+    "row": "installer_boot"
+   }
   }
  ],
  "requires": {

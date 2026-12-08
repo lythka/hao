@@ -81,6 +81,8 @@ python3.14 -I -B -m unittest discover -s src/host-tools/tahoe-donors/tests
 Tests use authored filesystem fixtures for extraction, metadata, hardlinks,
 exclusions and installer ordering. They do not mount or modify an OS image.
 
+[Base layers](../../../docs/base-layers.md#tahoe-native-roots) lists the roots a 26B131 image takes, each with its reason.
+
 ## Selection before extraction
 
 `selection.py` checks the target's native code and cache image list before Tahoe

@@ -192,7 +192,8 @@ committed as a build's, with its record in `store/runs/JOB-resume-N` (`resumed`:
 ### Layer order
 
 Defined by `LAYERS` in [`golden-image.py`](../pipeline/stages/golden-image.py). Each layer goes
-on top of the previous ones. Layers 1–6 are the same for every set.
+on top of the previous ones. Layers 1–6 are the same for every set. [base-layers.md](base-layers.md) lists what the layers
+put on the image that is not a recipe's, with the reason for each part.
 
 | # | Layer | Adds | Why |
 |---|---|---|---|

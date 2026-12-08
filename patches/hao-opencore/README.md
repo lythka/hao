@@ -6,7 +6,8 @@ arguments below. A model's own drivers and settings are its model pack's (for ex
 [opencore-mbp92](../opencore-mbp92/README.md), which runs just before this recipe); the reasons for its
 model-generated kexts (USB map, ECM override) and their provenance are its target's `platform_data`
 (`opencore_reasons`, `kext_provenance`), so nothing here names a model. It writes the end-user configuration: no OpenCore log
-and no measurement switches. Dev sets add those with `dev-diagnostics` (pack `dev`).
+and no measurement switches. A dev build adds those with `dev-diagnostics` (pack `dev`), which no
+profile names today.
 
 ## How it works
 
@@ -47,14 +48,17 @@ and no measurement switches. Dev sets add those with `dev-diagnostics` (pack `de
   `/usr/libexec/hao`. OS executables never reach it, because [`hao-runtime`](../hao-runtime/README.md) gives them
   an x86_64 slice. The `kern.hao.*` sysctls appear at the first such exec. hao's source is
   [hao-runtime](https://github.com/lythka/hao-runtime); this repository consumes only its built payload.
-- `patch.json` `files` declares the config keys the script in `apply.sh` sets to fixed values (`Misc.Debug.Target`,
-  `Misc.Debug.DisplayLevel`, `boot-args`, the Delete list) as `plist.set` edits in [edits/config.json](edits/config.json),
-  after the kernel repairs and the IntelCommpage Kernel.Add entry as the external op `kc.bind` (made on the target,
-  after the BootKC; `tests/test_kc_bind.py` proves the bytes), and the two kext folders as whole-folder origins. HaoExec's executable is declared on its own
+- `patch.json` `files` declares every change of the config ([edits/config.json](edits/config.json)): the kernel repairs
+  and the IntelCommpage Kernel.Add entry as the external op `kc.bind` (made on the target, after the BootKC;
+  `tests/test_kc_bind.py` proves the bytes), the AMFI dyld policy patch (`opencore.kernel-patch`), the HaoExec
+  Kernel.Add entry and the three OCLP kexts turned off (`opencore.kernel-add`), and the keys the script in `apply.sh` sets
+  to fixed values (`Misc.Debug.Target`, `Misc.Debug.AppleDebug`, `boot-args`, the Delete list) as `plist.set`. The two
+  kext folders are whole-folder origins. What the config and the partition are before this recipe is declared by the
+  target's own recipe ([opencore-mbp92](../opencore-mbp92/README.md), [opencore-generic](../opencore-generic/README.md),
+  [opencore-user](../opencore-user/README.md)). HaoExec's executable is declared on its own
   ([edits/haoexec-identity.json](edits/haoexec-identity.json)): the external op `hao.stamp` (the row's
   `stamp_identity.py` against the linked BootKC), so the materialiser defers it to the target, after the BootKC; the
-  stamp is not re-signed (OpenCore does not check the kext's signature). Not declared yet: the HaoExec `Kernel.Add` entry (no append
-  in `plist.set`). The `boot-args` value is the one without the dev-only statistics arguments. `tests/test_edits.py`
+  stamp is not re-signed (OpenCore does not check the kext's signature). The `boot-args` value is the one without the dev-only statistics arguments. `tests/test_edits.py`
   proves the values against `apply.sh`.
 - Kernel.Add keeps OCLP's RSRHelper, KDKlessWorkaround and CatalinaIntelI210Ethernet entries (and their bundles) but
   sets them `Enabled` false. QEMU booted the image without the first two, and this Mac's wired Ethernet is the BCM5701.

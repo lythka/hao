@@ -17,6 +17,10 @@ and sets `boot-args` and the NVRAM Delete list whole. Right after it, `apply.sh`
 | NVRAM Delete | theirs and hao's, each once |
 | ACPI, Booter, DeviceProperties, PlatformInfo, UEFI, Kernel Block/Emulate/Force | checked: byte for byte theirs, or the step fails and nothing is written |
 
+`patch.json` declares what hao adds to their EFI folder (three kexts they may lack and the kept copy of their
+configuration) and [edits/config.json](edits/config.json) what it changes in the configuration. Their own files are not
+listed: they are theirs.
+
 hao-opencore's reasons check accepts their elements because golden-run names their source in the kit's target data
 (`unreviewed_base`: "your own OpenCore, kept as it is").
 

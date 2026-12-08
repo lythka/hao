@@ -109,7 +109,8 @@ class Declaration(unittest.TestCase):
     def test_origin_entries_are_whole_files_from_this_patchs_rows(self):
         for path, entry in FILES.items():
             if 'origin' in entry:
-                self.assertEqual(entry['origin']['kind'], 'hao', path)
+                made_from_apples = path.startswith('System/Volumes/Preboot/') and 'row' not in entry['origin']
+                self.assertIn(entry['origin']['kind'], ('hao', 'apple') if made_from_apples else ('hao',), path)
                 self.assertTrue(entry['origin'].get('note'), path)
                 if 'row' in entry['origin']:
                     self.assertIn(entry['origin']['row'], PATCH_JSON['inputs'], path)

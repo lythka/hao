@@ -1,0 +1,29 @@
+{
+ "pack": "recovery",
+ "stage": "recovery",
+ "status": "product",
+ "files": [
+  {
+   "path": "EFI/OC/config.plist",
+   "edits": "edits/config.json"
+  },
+  {
+   "path": "EFI/BOOT/BOOTX64.EFI",
+   "layer": "create-installer",
+   "origin": {
+    "kind": "oclp",
+    "note": "a copy of the partition's own OpenCore launcher on the path a firmware starts from a removable drive; in the NetBoot Recovery, OpenCore itself"
+   }
+  }
+ ],
+ "requires": {
+  "os": "any",
+  "donor": [
+   "25G332",
+   "25G342"
+  ],
+  "cpu": "any",
+  "gpu": "any",
+  "firmware": "any"
+ }
+}

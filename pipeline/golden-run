@@ -155,6 +155,14 @@ FIRST_RECIPES = ('darwin27-kernel', 'golden-gate-userspace')
 STEP_SCRIPT = {'oclp-hook': 'src/kc-hook.sh', 'post': 'apply.sh'}   # patches.py TARGET_STEP_SCRIPT
 
 
+def layer_only(name):
+    """Whether a layer before the recipes installs every file recipe NAME declares (patch.json "layer"): it has nothing
+    to install at its turn."""
+    path=TOP/'patches'/name/'patch.json'
+    files=json.loads(path.read_text()).get('files') or [] if path.is_file() else []
+    return bool(files) and all(f.get('layer') for f in files)
+
+
 def has_step(name):
     """Whether recipe NAME has a target step: its stage's script (patches.py check: exactly when patch.json declares
     "target_step"). One without has no script and installs only its declared files, from the overlays. None for a
@@ -563,14 +571,14 @@ def system_build(root):
 
 def declared_files(share):
     """{recipe: {"pack": P, "files": [path, ...], "seed": {path: reason}}} of the set's recipes (SHARE/patches.txt),
-    from each patch.json's declared files ("seed": those with "content": "seed"): golden-image writes one manifest per
-    recipe of these, as installed, for `hao verify`."""
+    from each patch.json's declared files ("seed": those with "content": "seed"; not those a layer before the recipes
+    installs): golden-image writes one manifest per recipe of these, as installed, for `hao verify`."""
     out={}
     for line in (share/'patches.txt').read_text().splitlines():
         parts=line.split()
         if len(parts)<2:continue
         p=json.loads((TOP/'patches'/parts[1]/'patch.json').read_text())
-        out[parts[1]]=dict(pack=p.get('pack'),files=sorted({f['path'] for f in p.get('files',[]) if f.get('path')}),
+        out[parts[1]]=dict(pack=p.get('pack'),files=sorted({f['path'] for f in p.get('files',[]) if f.get('path') and not f.get('layer')}),
                            seed={f['path']:f.get('reason') for f in p.get('files',[]) if f.get('content')=='seed'})
     return out
 
@@ -666,7 +674,8 @@ def _prepare_overlays(recipe, share, work, record, source, options, system, orig
                               force_hook=set(options.get('hooks',())),links=overlays['firmlinks'](system),pinned=pinned,
                               no_hook={name for _,name in overlays['read_rows'](share/'patches.txt') if has_step(name) is False},
                               split={name for _,name in overlays['read_rows'](share/'patches.txt')
-                                     if has_step(name) and not whole_step(name)})
+                                     if has_step(name) and not whole_step(name)},
+                              layered={name for _,name in overlays['read_rows'](share/'patches.txt') if layer_only(name)})
     attach_preconditions(plan,system)
     write(share/'overlay-plan.json',plan);shutil.copy2(share/'overlay-plan.json',record/'overlay-plan.json')
     shutil.copy2(out/'report.json',record/'overlay-report.json');shutil.copy2(out/'deferred.json',record/'overlay-deferred.json')

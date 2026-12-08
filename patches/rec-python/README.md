@@ -13,3 +13,7 @@ kit's copy gets the same change from `pipeline/stages/weaken-dylibs.py`.
 
 ## Verify
 `python3.14 -I -B -m unittest discover -s patches/rec-python/tests`.
+
+## Validation
+
+Host tests only: no hardware boot is recorded for this recipe.
