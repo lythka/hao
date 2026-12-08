@@ -45,7 +45,6 @@ type Config struct {
 	KDK     string // the Kernel Debug Kit's disk image, which must be of the same Tahoe build
 	Tool    string // the ipsw tool's release archive (input row ipsw_tool)
 	ToolPin apple27.Pin
-	Python  string // not read: the step runs no Python. The field goes when its callers no longer set it
 	Work    string // a folder of this user's on the rows' volume; about 40 GB are used for a short time
 	Commit  string // hao's commit, for the rows' records
 

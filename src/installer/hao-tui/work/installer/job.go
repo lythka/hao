@@ -20,6 +20,7 @@ import (
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/apple27"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/fetch"
+	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kcbuilder"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/kdk"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/oclp"
 	"github.com/lythka/hao-patcher/src/installer/hao-tui/work/place"
@@ -243,6 +244,8 @@ func (j *job) part(rows []string) func(context.Context, *work.Report) error {
 		return j.oclp
 	case slices.Contains(tahoe.Rows, rows[0]):
 		return j.tahoe
+	case rows[0] == kcbuilder.Row:
+		return j.kcbuilder
 	}
 	return func(ctx context.Context, rep *work.Report) error { return j.makeOnMac(ctx, rep, rows) }
 }
@@ -275,7 +278,7 @@ func (j *job) userspace(ctx context.Context, rep *work.Report, row string, pin a
 }
 
 func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
-	c := tahoe.Config{Top: j.Top, Tree: j.tree, Images: j.images.Dir, Python: j.Python, Work: j.dir, Commit: j.record.HaoCommit}
+	c := tahoe.Config{Top: j.Top, Tree: j.tree, Images: j.images.Dir, Work: j.dir, Commit: j.record.HaoCommit}
 	var err error
 	if c.Package, c.PackagePin, err = j.input("installer"); err != nil {
 		return err
@@ -287,6 +290,16 @@ func (j *job) tahoe(ctx context.Context, rep *work.Report) error {
 		return err
 	}
 	return tahoe.Make(ctx, rep, c)
+}
+
+// kcbuilder comes after the Tahoe step, which makes the cache it reads.
+func (j *job) kcbuilder(ctx context.Context, rep *work.Report) error {
+	c := kcbuilder.Config{Top: j.Top, Tree: j.tree, Work: j.dir, Commit: j.record.HaoCommit}
+	var err error
+	if c.Cache, c.CachePin, err = j.input("tahoe_os_cache_x86_64h"); err != nil {
+		return err
+	}
+	return kcbuilder.Make(ctx, rep, c)
 }
 
 func (j *job) oclp(ctx context.Context, rep *work.Report) error {
