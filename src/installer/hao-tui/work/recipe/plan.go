@@ -458,6 +458,23 @@ func (p *Plan) Names() []string {
 	return out
 }
 
+// PlanPacks are the packs of the plan's recipes, opt-in ones included, by name: the packs a build of this plan makes overlays
+// for (golden-run's set_packs).
+func (t *Tree) PlanPacks(p *Plan) ([]string, error) {
+	var out []string
+	for _, s := range p.Steps {
+		r, err := t.Recipe(s.Name)
+		if err != nil {
+			return nil, err
+		}
+		if pack := str(get(r, "pack")); pack != "" && !slices.Contains(out, pack) {
+			out = append(out, pack)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
 // Text is what `patches.py plan` prints: a line for each recipe with its stage, its name and its rows.
 func (p *Plan) Text() string {
 	var b strings.Builder

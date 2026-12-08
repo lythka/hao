@@ -66,6 +66,9 @@ func list(v any) []any {
 }
 
 func strs(v any) []string {
+	if s, ok := v.([]string); ok {
+		return s
+	}
 	var out []string
 	for _, x := range list(v) {
 		if s, ok := x.(string); ok {
