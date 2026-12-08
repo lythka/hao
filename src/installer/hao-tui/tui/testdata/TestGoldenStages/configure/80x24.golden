@@ -14,8 +14,8 @@
       Motion                                                             off    
       Mouse                                                               on    
                                                                                 
-                                                                                
-                                                                                
+    Make installer, Images and NetBoot start with it, and each can still        
+    choose another.                                                             
                                                                                 
                                                                                 
                                                                                 

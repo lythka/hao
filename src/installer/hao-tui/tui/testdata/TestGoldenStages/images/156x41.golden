@@ -3,39 +3,39 @@
                        │                                                                                                                                    
   Make installer       │   Images                           Space                            For                             Checked                        
 ▌ Images               │   2                                39.2 GB                          MacBookPro9,2                   not yet                        
-  NetBoot              │   ! 1 not connected                on the connected drives                                          verify it at the right         
+  NetBoot              │   ! 1 not connected                on the connected drives                                          verify it under the list       
                        │                                                                                                                                    
   Configure            │                                                                                                                                    
-  Update               │   Images                                                               2      one                                                  
+  Update               │   Images                                                               2      The image for MacBookPro9,2     41.4 GB, to scale    
                        │                                                                                                                                    
-                       │   ▌ one                                                          39.2 GB      Size    39.2 GB                                      
-                       │     gone                                                   not connected      Where   /images/one                                  
+                       │   ▌ one                                                          39.2 GB          Three quarters is Golden Gate itself. The        
+                       │     gone                                                   not connected          kernel that starts it all is 21 MB.              
                        │     New image                                                                                                                      
-                       │                                                                                 Put on an installer                                
-                       │                                                                                 Verify                                             
-                       │                                                                                 Delete                                             
+                       │                                                                                    First-start caches                   1.2 GB     
+                       │   Size    39.2 GB                                                                  Programs, apps and data             23.8 GB     
+                       │   Where   /images/one                                                             █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │     Put on an installer                                                           █████████████████████████████████████████████    
+                       │     the installer carries it and installs it whole                                █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │     Verify                                                                        █████████████████████████████████████████████    
+                       │     every part against its sha256; nothing is changed                             █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │     Delete                                                                         hao-runtime                          3.9 GB     
+                       │     you type its name first; installers made from it keep working                  Intel frameworks                     7.4 GB     
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                   █████████████████████████████████████████████    
+                       │                                                                                    Intel drivers                        3.1 GB     
+                       │                                                                                   ██████████████████████████████████████ ██ ███    
+                       │                                                                                   Graphics, kernel and OpenCore          526 MB    
+                       │                                                                                    Recovery                             1.5 GB     
+                       │                                                                                                                                    
+                       │                                                                                   GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG TTTTT O hhhhh    
+                       │                                                                                   ■ 31.2 GB Golden Gate   ■ 4.6 GB Tahoe           
+                       │                                                                                   ■ 310 MB OCLP   ■ 5.3 GB hao                     
                        │                                                                                                                                    
                        │                                                                                                                                    
                        │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │                                                                                                                                    
-                       │  enter   put on an installer   verify or delete it at the right                                                                    
+                       │  enter   put on an installer   verify or delete it under the list                                                                  
  ■■■■ hao              │                                                                                                                                    
  ↑↓ move  ←→ list or actions  enter put on an installer                                                                                              ? keys 

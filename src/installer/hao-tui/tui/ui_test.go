@@ -466,7 +466,7 @@ func TestFindAndConfigure(t *testing.T) {
 	if p := <-a.f.saved; p.Mac != "MacBookPro9,2" {
 		t.Errorf("the Mac kept is %q", p.Mac)
 	}
-	a.wants("Drivers", "Graphics")
+	a.wants("The image for MacBookPro9,2", "41.4 GB")
 	a.press("down")
 	a.until("the places are read", func() bool { return !a.m.configure.loading })
 	a.wants("~/Library/Caches/hao", "44.0 GB", "812.0 GB free")
@@ -981,5 +981,53 @@ func TestTheRuntimesPartsAndItsStrip(t *testing.T) {
 	a.press("left")
 	if a.m.run.part != -1 || a.shows("ARM64") {
 		t.Error("left does not leave the parts")
+	}
+}
+
+// In Images a click chooses an image or one of its actions under the list, and a second click is enter; in NetBoot a click
+// chooses what is installed. At every size the actions are on the screen.
+func TestClicksInImagesAndNetBoot(t *testing.T) {
+	for _, size := range [][2]int{{100, 30}, {144, 41}, {214, 47}} {
+		a := start(t, newFake())
+		a.send(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+		a.press("2")
+		a.until("read", func() bool { return !a.m.images.loading })
+		a.clickLast("Verify")
+		if !a.m.images.right || a.m.images.acts.id() != "verify" {
+			t.Fatalf("%v: a click chose %q", size, a.m.images.acts.id())
+		}
+		a.clickLast("Delete")
+		a.clickLast("Delete")
+		if a.m.dialog.Get("delete") == nil {
+			t.Fatalf("%v: a second click on Delete asked nothing", size)
+		}
+		a.press("esc")
+		a.click(newImage)
+		if a.m.images.right || a.m.images.current() != nil {
+			t.Fatalf("%v: a click did not choose the row for a new image", size)
+		}
+		a.press("3")
+		a.until("read", func() bool { return !a.m.netboot.loading })
+		a.clickLast("one")
+		if a.m.netboot.offer(a.m) == nil {
+			t.Fatalf("%v: a click did not choose the image", size)
+		}
+	}
+}
+
+// A path is broken after a slash and nothing of it is left out.
+func TestAPathWrapsAtASlash(t *testing.T) {
+	path := "/Volumes/A drive/hao-images/standard-MacBookPro9.2-26B131-with-a-very-long-name"
+	lines := pathLines(path, 24)
+	if strings.Join(lines, "") != path {
+		t.Fatalf("something is cut: %q", lines)
+	}
+	for i, l := range lines {
+		if ansi.StringWidth(l) > 24 {
+			t.Errorf("line %d is %d cells: %q", i, ansi.StringWidth(l), l)
+		}
+	}
+	if lines[0] != "/Volumes/A drive/" {
+		t.Errorf("the first break is not after a slash: %q", lines)
 	}
 }

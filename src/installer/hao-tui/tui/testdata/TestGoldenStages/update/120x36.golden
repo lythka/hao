@@ -9,25 +9,25 @@
 ▌ Update               │   This release                                                                                 
                        │                                                                                                
                        │   ▌ This release                                                                     v0.0.1    
-                       │     what it is made of, proven on and its notes                                                
-                       │                                                                                                
                        │     Newer release                                                                      none    
-                       │     a release published after this one                                                         
-                       │                                                                                                
                        │     Verify the release                                                                         
-                       │     every file against its sha256, and the signature                                           
-                       │                                                                                                
                        │     Make a report for an issue                                                                 
-                       │     a text file without names or serial numbers                                                
-                       │                                                                                                
                        │     Licences                                                                                   
-                       │     of the software hao is made of                                                             
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
+                       │   The image for MacBookPro9,2                                                            GB    
                        │                                                                                                
-                       │                                                                                                
+                       │   │    First-start caches                                                               1.2    
+                       │   │    Programs, apps and data                                                         23.8    
+                       │   │    hao-runtime                                                                      3.9    
+                       │   │    Intel frameworks                                                                 7.4    
+                       │   │    Graphics, Wi-Fi, audio                                                           0.5    
+                       │   │    Intel drivers                                                                    3.1    
+                       │   │    Darwin 27 kernel                                                                0.02    
+                       │   │    OpenCore                                                                        0.04    
+                       │   │    Recovery                                                                         1.5    
                        │                                                                                                
                        │                                                                                                
                        │                                                                                                
