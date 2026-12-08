@@ -307,3 +307,29 @@ class FamilyStore(unittest.TestCase):
         (store/key/'build.json').chmod(0o644)
         (store/key/'build.json').write_text((family/'build.json').read_text())
         with self.assertRaises(F.Refused): F.check_entry(store/key,self.spec,key)
+
+
+class Declaration(unittest.TestCase):
+    """patch.json and the README name what the install changes."""
+    def setUp(self):
+        self.recipe = json.loads((Path(__file__).parents[1]/'patch.json').read_text())
+
+    def test_the_step_declares_every_provider_it_removes(self):
+        lines = (TOP/'patches/golden-gate-shared-cache/src/providers.txt').read_text().splitlines()
+        roots = {line.split()[1] for line in lines if line[:2] in ('R ', 'C ')}
+        self.assertEqual(26, len(roots))
+        self.assertLessEqual(roots, set(self.recipe['target_step']['writes']))
+
+    def test_every_file_it_makes_is_declared(self):
+        roots = [line.split()[1] for line in
+                 (TOP/'patches/golden-gate-shared-cache/src/providers.txt').read_text().splitlines() if line[:2] in ('R ', 'C ')]
+        self.assertEqual(set(self.recipe['target_step']['writes']) - set(roots), {f['path'] for f in self.recipe['files']})
+
+    def test_the_readme_names_every_redirect(self):
+        readme = (Path(__file__).parents[1]/'README.md').read_text()
+        source = (TOP/'src/cache/shared-cache/src/dyld_rebuild/witness_runtime.py').read_text()
+        for entry in ('swift_getMetatypeMetadata', 'swift_getObjCClassMetadata', 'swift_getExistentialTypeMetadata',
+                      'swift_getTupleTypeMetadata', '_getWitnessTable', 'getLibPrespecializedMetadata'):
+            self.assertIn(entry, readme)
+        # a new family in witness_runtime.recipe() needs a README row
+        self.assertEqual(7, source.count('families.append((') + source.count('families += [(') + source.count('families=[('))
