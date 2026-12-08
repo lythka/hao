@@ -190,10 +190,15 @@ func Key(show, does string, keys ...string) key.Binding {
 	return key.NewBinding(key.WithKeys(keys...), key.WithHelp(show, does))
 }
 
-// prose wraps TEXT to W cells in ST.
+// prose wraps TEXT to W cells in ST, without a last line of one word alone: the lines are made a little shorter until
+// the last has company.
 func prose(text string, w int, st lipgloss.Style) []string {
+	lines := strings.Split(ansi.Wrap(text, max(1, w), ""), "\n")
+	for n := w - 1; n >= w*3/4 && len(lines) > 1 && !strings.Contains(strings.TrimSpace(lines[len(lines)-1]), " "); n-- {
+		lines = strings.Split(ansi.Wrap(text, max(1, n), ""), "\n")
+	}
 	var out []string
-	for _, l := range strings.Split(ansi.Wrap(text, max(1, w), ""), "\n") {
+	for _, l := range lines {
 		out = append(out, st.Render(l))
 	}
 	return out
