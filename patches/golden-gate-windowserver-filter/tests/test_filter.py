@@ -34,6 +34,14 @@ class FilterTest(unittest.TestCase):
             run('codesign', '-s', '-', exe)
             self.assertIn('PASS:', run(exe).stdout)
 
+    def test_pass_wait(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp)/'pass-wait'
+            run('xcrun', 'clang', '-arch', 'x86_64', '-O2', '-Wall', '-Wextra',
+                '-Wno-unused-function', '-Werror', '-framework', 'QuartzCore', SHIM/'tests/pass_wait_test.c', '-o', exe)
+            run('codesign', '-s', '-', exe)
+            self.assertIn('PASS:', run(exe).stdout)
+
     def test_native_adapter_and_unadapted_fault(self):
         with tempfile.TemporaryDirectory() as tmp:
             exe = Path(tmp)/'adapter'
@@ -90,6 +98,7 @@ class FilterTest(unittest.TestCase):
                 'q=quartzcore_for(q1); assert(q && !strcmp(q->build,"26B131") && q->inverse_slot==126 && q->update_flags==0x553);\n'
                 'assert(q->vibrant_branch==0xa2ce1 && q->vibrant_generic==0xa22dd && q->vibrant_plain==0xa41fe);\n'
                 'assert(q->layer.render==0x18 && q->layer.ext==0x88 && q->layer.shadow_opacity==0xf0 && q->layer.contents==0x68 && q->layer.background_alpha==0x1c);\n'
+                'assert(q->pass_wait==0x279064 && q->pass_wait_field==0xe90 && !quartzcore_for(q0)->pass_wait);\n'
                 'assert(!skylight_for(q0) && !quartzcore_for(s0));\n'
                 'char t[37]; uuid_text(s1,t); assert(!strcmp(t,"21ACABFA-B6CC-3EC9-A3CF-6D4D6B637F5A"));\n'
                 'identify(); assert(!identity.api_table && !identity.display_callbacks && !update_flags);\n'

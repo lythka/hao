@@ -34,6 +34,8 @@ IMAGE = '__ZN2CA3OGL19prepare_layer_imageERNS0_8RendererEPNS0_5LayerERKNS0_6Gsta
 SHADOW = '__ZN2CA3OGL18render_shadow_pathERNS0_8RendererEPKNS0_5LayerE'
 SET_CONTENTS = '__ZN2CA6Render5Layer12set_contentsEPNS0_6ObjectE'
 RETAIN = '__ZN2CA3OGL9LayerNode14retain_surfaceERfj'
+SET_SURFACE = '__ZN2CA3OGL12MetalContext11set_surfaceEPNS0_7SurfaceENS0_7Context23PrepareDestinationHintsE'
+FINISH = '__ZN2CA3OGL12MetalContext6finishEv'
 GET_INT = '__ZNK2CA6Render13KeyValueArray11get_int_keyEji'
 VIBRANT_COLOR_MATRIX, VIBRANT_SOURCE_OVER = 0x30b, 0x30c   # CA atoms
 BACKDROP_AWARE = 0x158                                      # inputBackdropAware atom
@@ -181,7 +183,7 @@ def quartzcore_profile(qc):
     need(flags, f'will_clip_backdrops test before {FINALIZE} in {CLIP}')
     if not any(op == 'testb' and args.startswith(f'$0x4, {flags:#x}(') for _, op, args, _ in qc.code(ROI)):
         raise Missing(f'backdrop_invalidations_finalized test at {flags:#x} in prepare_layers_roi')
-    return dict(inverse_slot=slot, update_flags=flags, **vibrant_route(qc), **layer_fields(qc))
+    return dict(inverse_slot=slot, update_flags=flags, **vibrant_route(qc), **layer_fields(qc), **pass_wait(qc))
 
 
 def vibrant_route(qc):
@@ -248,6 +250,31 @@ def layer_fields(qc):
                 render_contents=contents[0], render_background_alpha=alpha.pop())
 
 
+def pass_wait(qc):
+    """The wait interval of a Metal context: set_surface divides the pass count by FIELD and calls finish() when
+         nothing is left: movl FIELD(%r13), %esi; testl; je; movl; xorl; divl %esi; testl %edx, %edx; je FINISHES
+       and one instruction in all of QuartzCore sets it: movl $0x80, FIELD(%r15)."""
+    rows, finish = qc.code(SET_SURFACE), qc.symbol(FINISH)
+    at = {address: i for i, (address, *_) in enumerate(rows)}
+    fields = set()
+    for i, (_, op, args, _) in enumerate(rows):
+        load = re.fullmatch(r'0x([0-9a-f]+)\(%r13\), %esi', args) if op == 'movl' else None
+        if not load or [o for _, o, _, _ in rows[i+1:i+8]] != ['testl', 'je', 'movl', 'xorl', 'divl', 'testl', 'je']:
+            continue
+        target = at.get(call_target(rows[i+7][2]))
+        if target is not None and any(o == 'callq' and call_target(a) == finish for _, o, a, _ in rows[target:target+2]):
+            fields.add(int(load[1], 16))
+    if len(fields) != 1:
+        raise Missing(f'one wait interval read in set_surface (found {sorted(fields)})')
+    field = fields.pop()
+    code = b'\x41\xc7\x87' + struct.pack('<II', field, 0x80)
+    start = qc.offset(qc.base)
+    sites = [m.start() for m in re.finditer(re.escape(code), qc.data)]
+    if len(sites) != 1:
+        raise Missing(f'one `movl $0x80, {field:#x}(%r15)` in QuartzCore (found {len(sites)})')
+    return dict(pass_wait=sites[0]-start, pass_wait_field=field)
+
+
 def c_uuid(uuid):
     return 'UUID(' + ','.join(f'0x{b:02x}' for b in uuid) + ')'
 
@@ -264,7 +291,8 @@ def lines(build, sky, qc):
             f'QUARTZCORE_PROFILE("{build}", {c_uuid(qc.uuid)}, {q["inverse_slot"]}, {q["update_flags"]:#x}, '
             f'{q["vibrant_branch"]:#x}, {q["vibrant_generic"]:#x}, {q["vibrant_plain"]:#x}, '
             f'{q["layer_render"]:#x}, {q["render_ext"]:#x}, {q["ext_shadow_opacity"]:#x}, '
-            f'{q["render_contents"]:#x}, {q["render_background_alpha"]:#x})'
+            f'{q["render_contents"]:#x}, {q["render_background_alpha"]:#x}, '
+            f'{q["pass_wait"]:#x}, {q["pass_wait_field"]:#x})'
             f' // {text_uuid(qc.uuid)}']
 
 
