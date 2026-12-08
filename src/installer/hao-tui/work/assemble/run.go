@@ -69,10 +69,17 @@ const toolPath = "/usr/bin:/bin:/usr/sbin:/sbin"
 
 // System runs commands on this Mac. Each has a process group of its own: a stop interrupts everything it started, and
 // kills what is still there after Grace.
-type System struct{}
+type System struct {
+	// Grace is how long a stopped program may go on; 0: Grace.
+	Grace time.Duration
+}
 
 // Run implements Runner.
-func (System) Run(ctx context.Context, c Call) ([]byte, error) {
+func (s System) Run(ctx context.Context, c Call) ([]byte, error) {
+	grace := s.Grace
+	if grace == 0 {
+		grace = Grace
+	}
 	if err := context.Cause(ctx); err != nil {
 		return nil, err
 	}
@@ -112,7 +119,7 @@ func (System) Run(ctx context.Context, c Call) ([]byte, error) {
 		go func() { _ = wait(ctx, cmd.Process.Pid, ended, 0, time.Second) }()
 		return nil, nil
 	}
-	if err := wait(ctx, cmd.Process.Pid, ended, c.Limit, Grace); err != nil {
+	if err := wait(ctx, cmd.Process.Pid, ended, c.Limit, grace); err != nil {
 		if merged != nil {
 			errs.Write(merged.last)
 		}
