@@ -10,6 +10,7 @@ overlay for the installer's EFI partition or null, "order": [bundle identifier..
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import plistlib
 import runpy
@@ -34,8 +35,17 @@ def expand_kdk(asm, dest):
     """The donor build's KDK (row kdk, hash-checked) expanded as stages/inputs.sh expands it: the dmg attached read
     only, its KernelDebugKit.pkg expanded (pkgutil, no administrator access), the payload's System/Library/Extensions
     kept at DEST/System/Library/Extensions: the Tahoe kexts with their executables, which the Recovery's OpenCore adds.
-    Returns DEST."""
+    Returns DEST; with KDK_EXPANDED in the environment, that folder (lock.py expanded-kdk) and nothing is expanded."""
     dmg = lock_path(TOP / 'pipeline' / 'inputs' / asm['donor_build'], 'kdk')
+    given = os.environ.get('KDK_EXPANDED')
+    if given:
+        # the hao app expanded this kit already (a Recovery has no pkgutil): the folder is checked, then read in place
+        r = subprocess.run([sys.executable, '-I', str(TOP / 'pipeline' / 'lock.py'), 'expanded-kdk', given, str(dmg)],
+                           capture_output=True)
+        if r.returncode:
+            raise Stopped('the Kernel Debug Kit could not be read', cause=r.stderr.decode(errors='replace').strip()[:300],
+                          untouched=NOT_TOUCHED)
+        return Path(r.stdout.decode().strip())
     mount, expanded = Path(dest).parent / 'kdk-mount', Path(dest).parent / 'kdk-expanded'
     mount.mkdir(parents=True)
     if subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noverify', '-mountpoint', str(mount), str(dmg)],

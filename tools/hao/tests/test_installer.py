@@ -162,6 +162,81 @@ class RecoveryPacks(unittest.TestCase):
             ledger['build'](str(s), str(INST.TOP / 'pipeline/targets/generic.json'), '25G342')   # no ValueError
 
 
+class ExpandedKdk(unittest.TestCase):
+    """KDK_EXPANDED: the Kernel Debug Kit the hao app expanded is read in place of expanding it (a Recovery has no
+    pkgutil), only when it is this kit, this user's alone, and nothing but what is used."""
+
+    def setUp(self):
+        import recovery
+        self.REC = recovery
+        self.t = tempfile.TemporaryDirectory()
+        self.d = Path(os.path.realpath(self.t.name))
+        self.dmg = self.d / 'Kernel_Debug_Kit_1.0_build_1A1.dmg'
+        self.dmg.write_bytes(b'not read')
+        self.kit = self.d / 'kdk'
+        (self.kit / 'System/Library/Extensions/Real.kext').mkdir(parents=True)
+        (self.kit / 'System/Library/Extensions/Real.kext/Info.plist').write_text('real')
+        (self.kit / 'System/Library/CoreServices').mkdir()
+        self.version(ProductVersion='1.0', ProductBuildVersion='1A1')
+        self.saved = (recovery.lock_path, recovery.subprocess.run, os.environ.get('KDK_EXPANDED'))
+        recovery.lock_path = lambda *a: self.dmg
+        self.ran = []
+
+        def run(argv, **kw):
+            self.ran.append([str(a) for a in argv][:2])
+            return self.saved[1](argv, **kw)
+        recovery.subprocess.run = run
+
+    def tearDown(self):
+        self.REC.lock_path, self.REC.subprocess.run = self.saved[:2]
+        os.environ.pop('KDK_EXPANDED', None)
+        if self.saved[2] is not None:
+            os.environ['KDK_EXPANDED'] = self.saved[2]
+        self.t.cleanup()
+
+    def version(self, **v):
+        (self.kit / 'System/Library/CoreServices/SystemVersion.plist').write_bytes(plistlib.dumps(v))
+
+    def expand(self, folder=None):
+        os.environ['KDK_EXPANDED'] = str(folder or self.kit)
+        return self.REC.expand_kdk({'donor_build': '25G342'}, self.d / 'work' / 'kdk')
+
+    def test_the_folder_is_used_and_nothing_is_expanded(self):
+        self.assertEqual(self.expand(), self.kit)
+        self.assertEqual([a[0] for a in self.ran if a[0] != sys.executable], [], 'no hdiutil, no pkgutil')
+        self.assertFalse((self.d / 'work').exists())
+
+    def refused(self, why, folder=None):
+        with self.assertRaises(self.REC.Stopped) as x:
+            self.expand(folder)
+        self.assertEqual(x.exception.what, 'the Kernel Debug Kit could not be read')
+        self.assertIn(why, x.exception.cause)
+        self.assertEqual([a[0] for a in self.ran if a[0] != sys.executable], [], 'nothing else is tried')
+
+    def test_another_kit_is_refused(self):
+        self.version(ProductVersion='1.0', ProductBuildVersion='1A2')
+        self.refused('is the kit of 1.0 (1A2), not of 1.0 (1A1)')
+
+    def test_a_folder_others_can_write_is_refused(self):
+        for rel in ('', 'System/Library/Extensions/Real.kext', 'System/Library/Extensions/Real.kext/Info.plist'):
+            with self.subTest(rel=rel):
+                p = self.kit / rel
+                mode = p.stat().st_mode & 0o777
+                p.chmod(mode | 0o002)
+                try:
+                    self.refused('which others can write')
+                finally:
+                    p.chmod(mode)
+
+    def test_a_link_or_more_than_what_is_used_is_refused(self):
+        link = self.d / 'link'
+        link.symlink_to(self.kit)
+        self.refused('is not a folder given by its whole path', link)
+        self.refused('is not a folder given by its whole path', 'kdk')
+        (self.kit / 'System/Library/Kernels').mkdir()
+        self.refused('is not System/Library/Extensions and System/Library/CoreServices/SystemVersion.plist alone')
+
+
 class FakeWriter:
     """Stands in for the kit staging, the input lookup and stick.write: records the call, writes nothing."""
 

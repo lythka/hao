@@ -107,6 +107,50 @@ class InputsStage(unittest.TestCase):
         self.assertIn('pkgutil --expand-full', self.log.read_text())
         self.assertEqual((share2 / 'py/bin/python3.12').read_bytes(), b'#!/bin/sh\necho archive arm64\n')
 
+    def expanded(self):
+        import plistlib
+        kit = Path(os.path.realpath(self.d)) / 'expanded'
+        (kit / 'System/Library/Extensions/Given.kext').mkdir(parents=True)
+        (kit / 'System/Library/Extensions/Given.kext/Info.plist').write_text('given')
+        (kit / 'System/Library/CoreServices').mkdir()
+        (kit / 'System/Library/CoreServices/SystemVersion.plist').write_bytes(
+            plistlib.dumps({'ProductVersion': '1.0', 'ProductBuildVersion': '1A1'}))
+        return kit
+
+    def test_an_expanded_kdk_is_used_in_place_of_expanding(self):
+        """KDK_EXPANDED (the hao app): the kit's row is still checked, nothing is attached or expanded."""
+        kit = self.expanded()
+        r, share = self.run_stage(KDK_EXPANDED=str(kit))
+        self.assertIn('has no row python_site', r.stderr)
+        kdk = share / 'kdk/KDK_1.0_1A1.kdk/System/Library'
+        self.assertEqual((kdk / 'Extensions/Given.kext/Info.plist').read_text(), 'given')
+        self.assertTrue((kdk / 'CoreServices/SystemVersion.plist').is_file())
+        self.assertFalse(self.log.exists(), 'no hdiutil, no pkgutil')
+        p = self.files / 'Kernel_Debug_Kit_1.0_build_1A1.dmg'; good = p.read_bytes()
+        p.write_bytes(good + b'x')
+        r, share = self.run_stage('share-changed', KDK_EXPANDED=str(kit))
+        p.write_bytes(good)
+        self.assertIn('is not %s (kdk)' % sha(good), r.stderr)
+        self.assertFalse((share / 'kdk').exists())
+
+    def test_an_expanded_kdk_that_is_not_this_users_alone_or_not_this_kit_stops(self):
+        kit = self.expanded()
+        plist = kit / 'System/Library/Extensions/Given.kext/Info.plist'
+        plist.chmod(0o666)
+        r, share = self.run_stage('share-open', KDK_EXPANDED=str(kit))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('which others can write', r.stderr)
+        self.assertEqual(list((share / 'kdk').iterdir()), [])
+        plist.chmod(0o644)
+        import plistlib
+        (kit / 'System/Library/CoreServices/SystemVersion.plist').write_bytes(
+            plistlib.dumps({'ProductVersion': '1.0', 'ProductBuildVersion': '1A2'}))
+        r, share = self.run_stage('share-other', KDK_EXPANDED=str(kit))
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('is the kit of 1.0 (1A2), not of 1.0 (1A1)', r.stderr)
+        self.assertEqual(list((share / 'kdk').iterdir()), [])
+        self.assertFalse(self.log.exists())
+
     def test_a_changed_archive_stops_before_it_is_used(self):
         for row, file in (('kdk', 'Kernel_Debug_Kit_1.0_build_1A1.dmg'), ('python_arm64', 'cpython-arm64.tar.gz')):
             with self.subTest(row=row):
