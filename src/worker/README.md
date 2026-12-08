@@ -99,11 +99,31 @@ int main(void) {
 By hand: `(cat request.json; cat) | ./worker 3>&1`; ctrl-D stops it. Without descriptor 3 the messages go to standard
 error.
 
+## The cache rebuild's layer
+
+`cache-rebuild/cache-rebuild` makes the Python shared-cache rebuild a worker without changing it: it reads the
+request, runs the release's cache builder the way `tools/hao/src/cachebuild.py` does, and says the rebuild's 27
+phases with the weights of the measured run (431 s; the measured run's 28th name, `producer`, is the builder's whole
+run and holds 23 of the others). The builder is a pinned artifact (row `shared_cache_builder`) and says nothing
+itself, so `cache-rebuild/inside.py` is loaded into its process and marks the functions a phase begins with. Nothing
+the builder computes passes through the layer: the family is byte for byte the one without it.
+
+From around the builder only where a phase begins can be told. No phase counts anything (libraries, programs) except
+the last, in which the layer takes the checksums itself. A builder that says its own phases
+(`dyld_rebuild/phases.py`) is run as it is.
+
+```sh
+python3.14 -I src/worker/cache-rebuild/cache-rebuild 3>&1 < request.json     # by hand; the request is in the file's head
+```
+
+The app's words for its phases and stops are `work/worker/cacherebuild` in `src/installer/hao-tui`.
+
 ## Tests
 
 ```sh
 python3.14 -I -B -m unittest discover -s src/worker/lib/tests     # no warnings; address, undefined-behaviour and thread sanitizers; C++ and Objective-C
 python3.14 -I src/build test-worker --check                       # the test worker and the broken one, arm64 and x86_64
+python3.14 -I -B -m unittest discover -s src/worker/cache-rebuild/tests   # the layer, with a stand-in builder
 cd src/installer/hao-tui && go test ./work/worker/...             # the app's side, and the conformance test on both
 go test ./work/worker/conformance -worker PATH -request FILE      # the conformance test on any worker
 ```
