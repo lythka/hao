@@ -1,4 +1,4 @@
 # Metal framebuffer adapter made by src/build metal-framebuffer (Xcode 27.2). 2026-12-07: built with -O2, the same
-# source as the artifact before it (be8c1574, which the target reproduced byte for byte without the flag).
+# source as the artifact before it (be8c1574, which the target reproduced byte for byte without the flag), and variants kept by shader content.
 # hash: release-files  (lock.py scope(): the published files plus the made-on-Mac ones, release-classes.json)
-979cb93d2a1e5c62c17c0e4db2d60c74b32c84e13f0b0b792b09d98825a5088c store/artifacts/metal-framebuffer-20261207-d47930375698
+7d9d1ff3b6c416539afa507847dcb4097133ae9b0675f5e7a13ae82f482b5129 store/artifacts/metal-framebuffer-20261207-a515ea4a61a9
