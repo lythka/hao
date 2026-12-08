@@ -278,6 +278,21 @@ class Archive(unittest.TestCase):
         for name in ('../escape','/absolute','a/b',''):
             self.assertTrue(R['make_asset']('fold',hit,dict(entry,file=name))[3])
 
+    def test_the_cache_inventory_pins_the_runtime_the_release_installs(self):
+        d = Path(tempfile.mkdtemp())
+        lib = d / 'payload/root/usr/lib/hao/libhao.dylib'
+        lib.parent.mkdir(parents=True)
+        lib.write_bytes(b'new runtime')
+        row = lambda path, sha: {'view': 'system', 'path': path, 'sha256': sha, 'size': 1}
+        def check(*files):
+            (d / 'x-inputs.json').write_text(json.dumps({'files': list(files)}))
+            return R['inventory_problems'](d / 'x-inputs.json', [('hao_runtime_fold_catalog', d / 'payload')])
+        now = R['sha256_file'](lib)
+        self.assertEqual([], check(row('/usr/lib/hao/libhao.dylib', now), row('/usr/lib/dyld', 'f' * 64)))
+        old, = check(row('/usr/lib/hao/libhao.dylib', 'a' * 64))          # the runtime moved, the inventory did not
+        self.assertIn('hao_runtime_fold_catalog: /usr/lib/hao/libhao.dylib is not the file x-inputs.json pins', old)
+        self.assertEqual(1, len(check(row('/usr/lib/hao/gone.dylib', now))))
+
     def test_file_variant_names_the_archive_from_its_source(self):
         d = self.folder(); source = d / 'hao-runtime-26B131-5277488223ff-public.tar.gz'
         source.write_bytes(b'archive')

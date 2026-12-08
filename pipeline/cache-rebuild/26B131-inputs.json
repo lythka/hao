@@ -2408,7 +2408,7 @@
   {"view":"system","path":"/usr/lib/hao-live-text/libLiveTextLibrary.dylib","sha256":"3709fac0264228d40c0309df0ededf551549a0f9b190bd88f04c2a2f58d899ad","size":19968},
   {"view":"system","path":"/usr/lib/hao-live-text/libLiveTextPolicy.dylib","sha256":"fecdc12103f84f1080812b6f30509680ca0a580a448a7cb8f8e0e997afea54f8","size":29104},
   {"view":"system","path":"/usr/lib/hao-live-text/libhao_input_coherence.dylib","sha256":"c8aab651aedbdec0ef37bb81f5cd1817e332abc21e5c7d7b08eddb42d5e0d440","size":68768},
-  {"view":"system","path":"/usr/lib/hao/libhao.dylib","sha256":"acdc7970a20288e4719d1cb8d637081f6b592fec187126eb24912366f5cd8c0f","size":4852896},
+  {"view":"system","path":"/usr/lib/hao/libhao.dylib","sha256":"5ea64c9878f29bd9a1caa60dbc35b741aa2187240120b7c58bf7a1a1b737212a","size":4900896},
   {"view":"system","path":"/usr/lib/hao/libhao_identity.dylib","sha256":"7557ac7911bcb303d8254cd8f22f480727ff7ea8b33e08ff8444bd20e9fc1065","size":55504},
   {"view":"system","path":"/usr/lib/libhelloblur.dylib","sha256":"8c6bc1b614639e34db88f7ef757a27c781d500f74a8cd6c5d97b25d752cfc045","size":19744},
   {"view":"system","path":"/usr/lib/system/libsystem_kernel.dylib","sha256":"6e484aaee033c8016657ca8fcb9930865a1ce7e01684ce6c6c52c8d94a1bdcbe","size":1856656},

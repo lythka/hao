@@ -254,6 +254,22 @@ def classes():
     return json.loads((TOP / 'pipeline' / 'release-classes.json').read_text())['rows']
 
 
+def inventory_problems(inventory, payloads):
+    """The files of hao's runtime that INVENTORY (pipeline/cache-rebuild/BUILD-inputs.json: the System files the cache
+    rebuild starts from, checked on the user's Mac before it) pins with other bytes than the runtime payload of the
+    release installs. PAYLOADS: [(row, payload folder)]. The rebuild would stop there on every Mac."""
+    pinned = [f for f in json.loads(Path(inventory).read_text())['files']
+              if f['view'] == 'system' and f['path'].startswith('/usr/lib/hao/')]
+    out = []
+    for row, payload in payloads:
+        for f in pinned:
+            made = Path(payload) / 'root' / f['path'].lstrip('/')
+            if not made.is_file() or sha256_file(made) != f['sha256']:
+                out.append('%s: %s is not the file %s pins (%s): the cache rebuild would stop on the user\'s Mac' % (
+                    row, f['path'], Path(inventory).name, f['sha256'][:12]))
+    return out
+
+
 def cache_rebuild_config(assembly):
     """An assembly may offer a pinned, post-install cache producer independently of its image set."""
     a = json.loads(Path(assembly).read_text())
@@ -824,6 +840,11 @@ def build_release(assembly, version, stage=None, prerelease=True, channel=None, 
                                 capture_output=True, text=True).stdout.strip())
     if dirty:
         problems.append('hao-patcher: the checkout has uncommitted changes')
+    if a.get('cache_rebuild'):
+        where = {row: hit[1][1] for row, hit in release_rows(assembly) if hit}
+        installed = [row for _, n, inputs in plan if n.startswith('hao-runtime') for row in inputs if row in where]
+        inventory = TOP / a['cache_rebuild'].replace('.json', '-inputs.json')
+        problems += inventory_problems(inventory, [(row, where[row]) for row in installed])
     for _, n, inputs in plan:
         left_out = sorted(set(harvested) & set(inputs))
         if left_out and not json.loads((TOP / 'patches' / n / 'patch.json').read_text()).get('optional'):
