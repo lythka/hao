@@ -334,24 +334,6 @@ func (r choiceRow) Render(w io.Writer, l list.Model, i int, it list.Item) {
 	}
 }
 
-// block is a panel drawn W wide and H tall; H 0 is as tall as its content.
-type block func(w, h int) []string
-
-// pair sets the work band's two panels: 7 and 5 columns of the grid side by side, both H tall; in one column the second
-// under the first, reaching the band's last row, or left out when there are fewer than six rows for it and the first
-// reaches the last row instead. It says where the second one is: X and Y, or -1 when it is not there.
-func pair(l layout, h int, a, b block) (out []string, bx, by int) {
-	if l.right > 0 {
-		x, _ := l.span(7, 5)
-		return joinBeside(fit(a(l.left, h), l.left, h, ""), fit(b(l.right, h), l.right, h, ""), x), x, 0
-	}
-	top := a(l.w, 0)
-	if rest := h - len(top) - 1; rest >= 6 {
-		return append(append(top, ""), b(l.w, rest)...), 0, len(top) + 1
-	}
-	return a(l.w, h), -1, -1
-}
-
 // tile is one fact: its label, its value, a line about it, and that line's mark ("" for none).
 type tile struct{ label, value, status, mark string }
 

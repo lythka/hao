@@ -150,7 +150,7 @@ func (r *run) compose(m *UI, h int) ([]string, []place) {
 	left := func(w, h int) ([]string, []place) { return r.leftPanels(m, on, w, h) }
 	right := func(w, h int) ([]string, []place) { return stackPanel(l, &r.stack, sc, nil, w, h) }
 	if r.done && r.installer() { // how it ended is in the page's tiles and in the first panel: nothing on the canvas
-		return workBand(lay, h, left, right)
+		return workBand(lay, h, narrowStack(h), left, right)
 	}
 	out := []string{spread(r.heading(l), r.time(m), lay.w)}
 	if r.done {
@@ -158,7 +158,7 @@ func (r *run) compose(m *UI, h int) ([]string, []place) {
 	} else {
 		out = append(out, gauge(l, lay.w, r.board.Fraction()), "")
 	}
-	rows, places := workBand(lay, h-len(out), left, right)
+	rows, places := workBand(lay, h-len(out), narrowStack(h-len(out)), left, right)
 	for i := range places {
 		places[i].y += len(out)
 	}

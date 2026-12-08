@@ -166,7 +166,7 @@ func (p *configurePage) draw(m *UI, h int) ([]string, []hit) {
 		rows, stride = p.rows.fitted(s.OnSurface(), w-4, h, !m.inMenu, p.about(m, w-4))
 		return s.Panel("Settings", "", append([]string{""}, rows...), w, h)
 	}
-	work, _, _ := workPair(l, wk, bare, full, left, func(w, h int) []string { return p.gets(m, w, h) })
+	work := panes(l, wk, bare, full, left, func(w, h int) []string { return p.gets(m, w, h) })
 	var nb []string
 	if n > 0 {
 		nb = nx.band(s, l.w)
@@ -267,7 +267,7 @@ const stripH = 5
 const rowsH = 13
 
 // workLeast is the fewest rows the work band of a page H rows high asks for (NEXT: it has a next band). In one column
-// that is the left panel and the stack's strip under it where workPair would show both, so that the facts go before the
+// that is the left panel and the stack's strip under it where under would show both, so that the facts go before the
 // stack does; where it would not, the facts stay while the left panel has its FULL rows.
 func workLeast(l layout, h int, next bool, bare, full int) int {
 	if next {
@@ -285,26 +285,42 @@ func workLeast(l layout, h int, next bool, bare, full int) int {
 	return max(10, bare)
 }
 
-// workPair is the work band of the pages beside the installer in H rows: the frame's pair, and in one column the left
-// panel (A) over the stack (B). A needs BARE rows for its list and FULL for the list with what it says about the chosen
-// row. The stack is there when A has FULL rows beside it, or when not even A alone has them; it is a row a layer where
-// there is room for that, else its strip, and A has the other rows.
-func workPair(l layout, h, bare, full int, a, b block) (out []string, bx, by int) {
-	if l.right > 0 || h-len(a(l.w, 0))-1 >= stripH {
-		return pair(l, h, a, b)
+// under is the rows the stack's panel has under the left panel on the pages beside the installer, where the page has one
+// column H rows high; 0: it is left out and the left panel has every row. The left panel needs BARE rows for its list,
+// FULL for the list with what it says about the chosen row, and is NATURAL rows as tall as its content. The stack is there
+// when the left panel has FULL rows over it, or when not even alone it has them; it is a row a layer where there is room
+// for that, else its strip.
+func under(h, bare, full, natural int) int {
+	if rest := h - natural - 1; rest >= stripH {
+		if rest > stripH {
+			return rest
+		}
+		return 0
 	}
 	need := full
 	if h < full {
 		need = bare
 	}
-	if h-need-1 < stripH {
-		return pair(l, h, a, b)
+	switch {
+	case h-need-1 < stripH:
+		return 0
+	case h-need-1 >= rowsH:
+		return rowsH
 	}
-	top := h - stripH - 1
-	if h-need-1 >= rowsH {
-		top = h - rowsH - 1
+	return stripH
+}
+
+// panes is the work band of the pages beside the installer in H rows: LEFT, which records its own places, and the stack
+// (workBand; under).
+func panes(l layout, h, bare, full int, left, right func(w, h int) []string) []string {
+	stack := 0
+	if l.right == 0 {
+		stack = under(h, bare, full, len(left(l.w, 0)))
 	}
-	return append(append(a(l.w, top), ""), b(l.w, h-top-1)...), 0, top + 1
+	rows, _ := workBand(l, h, stack,
+		func(w, h int) ([]string, []place) { return left(w, h), nil },
+		func(w, h int) ([]string, []place) { return right(w, h), nil })
+	return rows
 }
 
 // imagePanel is the work band's right panel on the pages beside the installer: the image for Mac C as the stack's

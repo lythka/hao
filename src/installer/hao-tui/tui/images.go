@@ -487,7 +487,7 @@ func (p *imagesPage) draw(m *UI, h int) ([]string, []hit) {
 		return s.Panel("Images", fmt.Sprint(len(p.all)), append(append([]string{""}, strings.Split(ll.View(), "\n")...), under...), w, h)
 	}
 	right := func(w, h int) []string { return imagePanel(m, p.mac(m), nil, w, h) }
-	work, _, _ := workPair(l, wk, bare, bare+len(whole), left, right)
+	work := panes(l, wk, bare, bare+len(whole), left, right)
 	return column(h, facts, work, nb), hits
 }
 

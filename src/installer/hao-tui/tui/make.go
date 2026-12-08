@@ -588,7 +588,7 @@ func (f *makeFlow) compose(m *UI, h int) ([]string, []place) {
 	case stageDrive:
 		left = f.drivePanel(m)
 	}
-	return workBand(m.lay, h, left, right)
+	return workBand(m.lay, h, narrowStack(h), left, right)
 }
 
 // covered are the parts of a Mac and whether the release has drivers for them: what the Mac gets.
