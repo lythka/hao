@@ -1,8 +1,18 @@
 // Package write puts the installer on the USB drive's mounted volumes: OpenCore on EFI, the Recovery on HAOBOOT, hao and
 // the installation files on HAO, and at the end reads everything back. It never erases, mounts or ejects.
 //
-// What is on the drive, and what `hao install` on the MacBook Pro expects of it, is written down in tools/hao/src/stick.py;
-// manifest.json and the launchers have the same bytes whichever of the two wrote them.
+// `hao install` on the MacBook Pro is Python (tools/hao/src: stick.py, builder.py) and reads this drive. It needs:
+//   - manifest.json of format 1 at the top of HAO: each file with sha256, size and mode in four octal digits (every hard
+//     link by its own name), each link with its target, and nothing else there but what skippedTop and the Finder's
+//     .DS_Store leave out. The list of what is left out is stick.py's; changing one means changing both;
+//   - the kit at HAO/kit, with kit.json, CPython in py-x86_64 and patches.txt; the images at
+//     hooks/NN-RECIPE/inputs/golden_gate_userspace of every recipe that reads them, as real folders (no link leads there),
+//     with userspace.json;
+//   - the launchers install and report at the top, which set HAO_STICK, and hao in HAO/hao;
+//   - no file or folder anyone but its owner can write;
+//   - stick.json with hao_commit; release.json with its .sig, or SHA256SUMS for an unsigned release.
+//
+// manifest.json, stick.json, the launchers and OpenCore's config have the same bytes as stick.py's (python_test.go).
 package write
 
 import (
