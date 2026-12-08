@@ -162,6 +162,7 @@ def make_region(family, build, tmp):
     r = subprocess.run([sys.executable, '-I', str(TOP/'src/cache/shared-cache/make'), 'guest-region',
                         *(['--pack-records'] if spec.get('guest_pack_records') else []),
                         *(['--class-records'] if spec.get('guest_class_records') else []),
+                        *(['--witness-pack-records'] if spec.get('guest_witness_pack_records') else []),
                         str(family/'dyld_shared_cache_x86_64'), str(native), str(out),
                         *[str(row(g)) for g in guests]], capture_output=True, text=True)
     if r.returncode:

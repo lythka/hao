@@ -36,19 +36,21 @@ def main():
         from dyld_rebuild.swift_conformance import main as conformance_main
         return conformance_main(sys.argv[2:])
     if len(sys.argv)>1 and sys.argv[1]=='guest-region':
-        # make guest-region [--pack-records] [--class-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the
+        # make guest-region [--pack-records] [--class-records] [--witness-pack-records] CACHE NATIVE_CATALOG OUT GUEST_CATALOG...: the
         # guest-record region file for an installed family (dyld_rebuild/guest_records.build_region_file); no cache
         # rebuild; stdout: the report (version 2: per catalog, why each record is left out and the missing
         # dependencies behind it, guest_records.left_out_report). --pack-records carries parameter-pack records (a
         # version 3 region: only a runtime that reads version 3 uses it). --class-records: the family's runtime admits generic class records (entry feature bit 0).
-        options = ('--pack-records', '--class-records')
+        # --witness-pack-records: it admits witness tables holding witness-table packs (entry feature bit 1).
+        options = ('--pack-records', '--class-records', '--witness-pack-records')
         argv = [a for a in sys.argv[2:] if a not in options]
         if len(argv) < 4:
-            raise SystemExit('usage: make guest-region [--pack-records] [--class-records] CACHE NATIVE_CATALOG OUT '
+            raise SystemExit('usage: make guest-region [--pack-records] [--class-records] [--witness-pack-records] CACHE NATIVE_CATALOG OUT '
                              'GUEST_CATALOG...')
         from dyld_rebuild.guest_records import build_region_file
         data, reports = build_region_file(argv[0], argv[1], argv[3:], packs='--pack-records' in sys.argv[2:],
-                                          classes='--class-records' in sys.argv[2:])
+                                          classes='--class-records' in sys.argv[2:],
+                                          witness_packs='--witness-pack-records' in sys.argv[2:])
         Path(argv[2]).write_bytes(data)
         from dyld_rebuild.guest_records import REPORT_VERSION
         print(json.dumps(dict(bytes=len(data), report_version=REPORT_VERSION, catalogs=reports)))

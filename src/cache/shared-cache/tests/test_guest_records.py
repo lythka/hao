@@ -27,9 +27,9 @@ GUEST = dict(guest=APP['guest'], cdhash=APP['cdhash'], hash_type=2, segment='__T
 
 
 class GuestRecordTests(unittest.TestCase):
-    def build(self, cat, packs=True, classes=False):
+    def build(self, cat, packs=True, classes=False, witness_packs=False):
         decode = lambda ref: BASE + 0x1000 + ref['offset']
-        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000}, packs, classes)
+        return gq.entry(cat, decode, BASE, {'native-1': BASE + 0x2000}, packs, classes, witness_packs=witness_packs)
 
     def test_entry_resolves_for_this_family_and_binds_the_app_only(self):
         a = record('a', 'generic-value', [IMAGE, GUEST], [dict(offset=8, ref=dict(catalog_record='native-1'))])
@@ -221,6 +221,26 @@ class GuestRecordTests(unittest.TestCase):
         # Without --pack-records the packs and what names them are left out: the entry stays version 2.
         none, _, report = self.build(catalog(pack, tup, unused), packs=False)
         self.assertEqual((none, report['selected']), (None, 0))
+
+    def test_a_witness_table_holds_packs_before_its_address_point_only(self):
+        # With a runtime that admits them (entry feature bit 1): a witness-table pack in a private slot.
+        allocator = dict(IMAGE, executable=True)
+        pack = record('p', 'witness-pack', [allocator, GUEST], [dict(offset=8, ref=GUEST)], data=struct.pack('<2Q', 1, 0))
+        pack.update(metadata_offset=0, type_arguments=0)
+        types = record('t', 'metadata-pack', [allocator, GUEST], [dict(offset=8, ref=GUEST)], data=struct.pack('<2Q', 1, 0))
+        types.update(metadata_offset=0, type_arguments=0)
+        def table(name, owned, offset, key=GUEST):
+            row = record(name, 'protocol-witness', [dict(GUEST, offset=0x300), key], [dict(offset=offset, ref=dict(owned=owned))])
+            row['metadata_offset'] = 8
+            return row
+        owner = record('o', 'generic-value', [dict(GUEST, offset=0x400), GUEST], [dict(offset=8, ref=dict(owned='w'))])
+        good = catalog(pack, types, table('w', 'p', 0), owner)
+        blob, _, report = self.build(good, witness_packs=True)
+        self.assertEqual(report['selected'], 3)                              # the pack, the table and its owner
+        self.assertEqual(struct.unpack_from('<I', blob, 140)[0], gq.FEATURE_WITNESS_PACKS)
+        self.assertIsNone(self.build(good)[0])                               # an older runtime's region: none of them
+        for bad in (table('w', 'p', 8), table('w', 't', 0), table('w', 'p', 0, dict(owned='p'))):
+            self.assertEqual(self.build(catalog(pack, types, bad), witness_packs=True)[2]['selected'], 0)
 
     def test_a_witness_table_naming_a_pack_is_left_out_with_what_owns_it(self):
         # The runtime admits pack arguments only in a generic record's key (hao-runtime swmd_pack.c

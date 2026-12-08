@@ -26,21 +26,33 @@ FAMILY = {'generic-value': 1, 'generic-class': 1, 'protocol-witness': 2, 'metaty
 PACKS = {'metadata-pack', 'witness-pack'}
 
 
-def pack_outside_generic(row, records):
+def names_pack(ref, records):
+    return 'owned' in ref and ref['owned'] in records and records[ref['owned']]['record_kind'] in PACKS
+
+
+def pack_outside_generic(row, records, witness_packs=False):
     """Does a record that is neither generic metadata nor a pack name a parameter pack (an owned pack record or a pack
     count in its key or pointers)? The runtime admits pack arguments only in a generic record's key, laid out by its
-    signature (hao-runtime swmd_pack.c hao_swmd_pack_free): any other record naming one makes the whole entry invalid."""
+    signature (hao-runtime swmd_pack.c hao_swmd_pack_free): any other record naming one makes the whole entry invalid.
+    WITNESS_PACKS: the family's runtime also admits a witness table holding witness-table packs in the private slots
+    before its address point (entry feature FEATURE_WITNESS_PACKS); the runtime checks each slot against the
+    conformance descriptor."""
     if FAMILY.get(row['record_kind']) in (1, 4):
         return False
+    if witness_packs and row['record_kind'] == 'protocol-witness':
+        return (any('count' in r or names_pack(r, records) for r in row['key'])
+                or any('count' in p['ref'] or names_pack(p['ref'], records) and
+                       (records[p['ref']['owned']]['record_kind'] != 'witness-pack' or p['offset'] >= row['metadata_offset'])
+                       for p in row['pointers']))
     refs = row['key'] + [p['ref'] for p in row['pointers']]
-    return any('count' in r or ('owned' in r and r['owned'] in records and records[r['owned']]['record_kind'] in PACKS)
-               for r in refs)
+    return any('count' in r or names_pack(r, records) for r in refs)
 # include/hao/swmd_graph.h reference kinds
 GUEST, OWNED, LOCAL, CACHE, BRIDGE32, BRIDGE64, SCALAR, COUNT = 2, 3, 4, 5, 6, 7, 8, 9
 # include/hao/swmd_graph.h entry features (the header word after the relocation count; 0 before features existed),
 # in graph version 2 and 3 alike. A runtime refuses an entry with a feature bit it does not know, so a feature is set
 # only when the entry uses it and only when the caller says the family's runtime implements it (METADATA-CONTRACT 3a.1).
 FEATURE_CLASSES = 1
+FEATURE_WITNESS_PACKS = 2
 # The region report's version: 2 adds why each record is left out and what it is missing (left_out_report); the
 # counts (records, selected, left_out, classes, bytes, native_images) are the same in both.
 REPORT_VERSION = 2
@@ -59,7 +71,8 @@ REASONS = {
     'catalog record not installed': 'a native catalog record this family does not install',
     'pack not named': 'a parameter pack no carried record names',
     'pack outside generic metadata': 'a witness table or other non-generic record keyed by or pointing to a '
-                                     'parameter pack (the runtime admits packs only in generic metadata keys)',
+                                     'parameter pack (the runtime admits packs in generic metadata keys and, with '
+                                     '--witness-pack-records, in a witness table\'s conditional slots)',
     'dependent': 'it owns a record that is left out',
 }
 
@@ -73,7 +86,8 @@ def portable(ref):
     return dict(ref)
 
 
-def left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes=frozenset()):
+def left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes=frozenset(),
+                    witness_packs=False):
     """Why each left-out record is left out, and the missing dependencies behind it (report version 2).
 
     Returns dict(left_out_by_reason, missing, missing_by_reason, left_out_records). A missing dependency is a root
@@ -139,7 +153,7 @@ def left_out_report(records, selected, own_guest, guest_key, installed, packs, c
             root = 'classes off'
         elif kind not in PACKS and not guest_key(rid):
             root = 'native key'
-        elif pack_outside_generic(row, records):
+        elif pack_outside_generic(row, records, witness_packs):
             root = 'pack outside generic metadata'
         if root:
             return root, [item(('record', rid), record_identity(row, root))]
@@ -225,12 +239,13 @@ def app_identity(catalog):
     return guest, cdhash, app['hash_type']
 
 
-def entry(catalog, decode, base, installed, packs=False, classes=False, native_classes=frozenset()):
+def entry(catalog, decode, base, installed, packs=False, classes=False, native_classes=frozenset(), witness_packs=False):
     """(entry bytes or None, native image UUIDs it references, report). DECODE(ref) is an image reference's address in
     the family, BASE the cache's base address, INSTALLED {native catalog record identity: address in this family}.
     PACKS: carry parameter-pack records (a version 3 entry); without it they are left out with what names them.
     CLASSES: the family's runtime admits generic class records (entry feature FEATURE_CLASSES); without it they are
     left out, with everything naming them, and the app's other records keep a feature-free entry.
+    WITNESS_PACKS (with PACKS): its runtime admits witness tables over packs (FEATURE_WITNESS_PACKS, pack_outside_generic).
     NATIVE_CLASSES: identities of the native catalog's generic class records. A guest record naming one (a
     catalog_record reference in its key or pointers) would embed a class the cache runtime registers only when its
     own lookup returns it (swift-class-registration.h): it is left out, with everything depending on it (the metadata
@@ -272,7 +287,7 @@ def entry(catalog, decode, base, installed, packs=False, classes=False, native_c
             return False
         if row['record_kind'] == 'generic-class' and not classes:
             return False
-        if pack_outside_generic(row, records):
+        if pack_outside_generic(row, records, witness_packs):
             return False
         # An owned reference with an addend (a class record's metaclass chained into its superclass record) has no
         # graph form: the runtime's object references name an object's address point only.
@@ -289,7 +304,8 @@ def entry(catalog, decode, base, installed, packs=False, classes=False, native_c
                  for row in records.values())
     report = dict(records=len(records), selected=len(selected), left_out=len(records) - len(selected), classes=class_rows,
                   native_class=naming, report_version=REPORT_VERSION)
-    report.update(left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes))
+    report.update(left_out_report(records, selected, own_guest, guest_key, installed, packs, classes, native_classes,
+                                  witness_packs))
     if not selected:
         return None, [], report
     indices = {r['id']: i for i, r in enumerate(selected)}
@@ -336,6 +352,8 @@ def entry(catalog, decode, base, installed, packs=False, classes=False, native_c
     header += guest + bytes(48)                           # generator, cache, Swift: bound by the family
     header += struct.pack('<20sIIIQQ', cdhash, hash_type, len(objects), 0, GRAPH_HEADER + len(payload), 0)
     features = FEATURE_CLASSES if class_rows else 0
+    if any(r['record_kind'] == 'protocol-witness' and any(names_pack(p['ref'], records) for p in r['pointers']) for r in selected):
+        features |= FEATURE_WITNESS_PACKS
     header += struct.pack('<4I6Q', 0, len(keys), len(relocations), features, 0,
                           GRAPH_HEADER, objects_offset, keys_offset, relocations_offset, data_offset)
     require(len(header) == GRAPH_HEADER, 'graph header layout')
@@ -387,11 +405,11 @@ def bind_installed_dependencies(catalog, installed_by_key, installed=None, nativ
     return out, {name(rid): address for rid, address in found.items()}
 
 
-def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classes=False):
+def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classes=False, witness_packs=False):
     """(region file bytes, per-catalog reports) for the installed cache family CACHE (its main file): each guest
     catalog resolved against that family; native catalog records found by identity where that family installed them
     (NATIVE_CATALOG: the catalog the family was built from), and the guest catalog's own native-only rows by their keys
-    (bind_installed_dependencies). PACKS and CLASSES as in entry()."""
+    (bind_installed_dependencies). PACKS, CLASSES and WITNESS_PACKS as in entry()."""
     import json
     from pathlib import Path
     from .guest_region import build_region, region_file
@@ -412,7 +430,7 @@ def build_region_file(cache, native_catalog, guest_catalogs, packs=False, classe
                 lambda rows, known: installed_identities(rows, family, refs, by_id=True, known=known),
                 installed, native_classes)
             blob, used, report = entry(catalog, refs.decode, refs.base, {**installed, **bound}, packs, classes,
-                                       native_classes)
+                                       native_classes, witness_packs)
             report['bound_native'] = len(bound)
             reports.append(dict(report, catalog=str(path)))
             if blob:
