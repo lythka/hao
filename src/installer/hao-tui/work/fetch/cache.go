@@ -209,12 +209,12 @@ func matches(ctx context.Context, p *os.File, f File, count func(int64)) (bool, 
 	if err != nil || !st.Mode().IsRegular() || st.Size() != f.Size {
 		return false, err
 	}
-	sum, err := Sum(ctx, io.NewSectionReader(p, 0, f.Size+1), count)
-	return sum == f.SHA256, err
+	got, err := sum(ctx, io.NewSectionReader(p, 0, f.Size+1), count)
+	return got == f.SHA256, err
 }
 
-// Sum is the sha256 of everything in R. COUNT gets the bytes as they are hashed; it ends soon after CTX does.
-func Sum(ctx context.Context, r io.Reader, count func(int64)) (string, error) {
+// sum is the sha256 of everything in R. COUNT gets the bytes as they are hashed; it ends soon after CTX does.
+func sum(ctx context.Context, r io.Reader, count func(int64)) (string, error) {
 	h := sha256.New()
 	if _, err := copyAll(ctx, h, r, count); err != nil {
 		return "", err
