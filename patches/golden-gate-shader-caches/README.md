@@ -30,7 +30,7 @@ it. Apps not opened there are not covered. To find misses, harvest a boot of an 
 `src/cache/seeds/seeds compare PACK HARVEST`; each new or changed file is a miss for the next pack.
 
 ## Declared files
-`patch.json` `files` lists the 192 regular files of `data.tar`, all whole files from row `shader_caches_golden_gate` (no edit
+`patch.json` `files` lists the 198 regular files of `data.tar`, all whole files from row `shader_caches_golden_gate` (no edit
 specs): the system accounts' Metal trees under `private/var/folders/zz/` and the per-user trees under
 `PerUserSeed/metal/`. `tests/test_edits.py` derives the list from the artifact manifest; it is exact for this row's artifact and goes stale when the row changes. Not declared: folders and their owners, and
 the per-account copy golden-gate-user-seed makes at run time (its path holds the account's uid and cache-folder hash).
